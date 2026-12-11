@@ -1,0 +1,90 @@
+/* Generated route table — one lazily loaded module per screen. */
+import { lazy } from 'react';
+import type { ComponentType, LazyExoticComponent } from 'react';
+
+export interface ScreenRoute {
+  path: string; // relative to the portal base
+  title: string;
+  Component: LazyExoticComponent<ComponentType>;
+}
+
+export const SA_ROUTES: ScreenRoute[] = [
+  { path: '', title: 'Super Admin dashboard', Component: lazy(() => import('@/portals/sa/Dashboard')) },
+  { path: 'tenants', title: 'Organizations', Component: lazy(() => import('@/portals/sa/Tenants')) },
+  { path: 'tenants/new', title: 'Onboard tenant', Component: lazy(() => import('@/portals/sa/TenantWizard')) },
+  { path: 'tenants/:tenantId', title: 'Tenant details', Component: lazy(() => import('@/portals/sa/TenantDetail')) },
+  { path: 'quotas', title: 'Hierarchy & user quotas', Component: lazy(() => import('@/portals/sa/Quotas')) },
+  { path: 'subscriptions', title: 'Subscriptions', Component: lazy(() => import('@/portals/sa/Subscriptions')) },
+  { path: 'plans', title: 'Plan catalogue', Component: lazy(() => import('@/portals/sa/Plans')) },
+  { path: 'blueprints', title: 'Industry Blueprint Studio', Component: lazy(() => import('@/portals/sa/Blueprints')) },
+  { path: 'blueprints/:code', title: 'Blueprint editor', Component: lazy(() => import('@/portals/sa/BlueprintEditor')) },
+  { path: 'branding', title: 'White-label branding', Component: lazy(() => import('@/portals/sa/Branding')) },
+  { path: 'users', title: 'Global users', Component: lazy(() => import('@/portals/sa/Users')) },
+  { path: 'audit', title: 'Global audit logs', Component: lazy(() => import('@/portals/sa/Audit')) },
+  { path: 'settings', title: 'System settings', Component: lazy(() => import('@/portals/sa/Settings')) },
+  { path: 'banners', title: 'Maintenance banners', Component: lazy(() => import('@/portals/sa/Banners')) },
+  { path: 'app-versions', title: 'App versions & forced update', Component: lazy(() => import('@/portals/sa/AppVersions')) },
+  { path: 'support', title: 'Support access', Component: lazy(() => import('@/portals/sa/Support')) },
+];
+
+export const ORG_ROUTES: ScreenRoute[] = [
+  { path: '', title: 'Organization dashboard', Component: lazy(() => import('@/portals/org/Dashboard')) },
+  { path: 'settings', title: 'Organization settings', Component: lazy(() => import('@/portals/org/Settings')) },
+  { path: 'employees', title: 'Employees', Component: lazy(() => import('@/portals/org/Employees')) },
+  { path: 'employees/import', title: 'Bulk employee import', Component: lazy(() => import('@/portals/org/BulkImport')) },
+  { path: 'employees/:employeeId', title: 'Employee', Component: lazy(() => import('@/portals/org/EmployeeDetail')) },
+  { path: 'roles', title: 'Roles', Component: lazy(() => import('@/portals/org/Roles')) },
+  { path: 'permissions', title: 'Permissions', Component: lazy(() => import('@/portals/org/Permissions')) },
+  { path: 'hierarchy', title: 'Hierarchy builder', Component: lazy(() => import('@/portals/org/HierarchyBuilder')) },
+  { path: 'hierarchy/assignments', title: 'Node assignments', Component: lazy(() => import('@/portals/org/NodeAssignments')) },
+  { path: 'hierarchy/restructure', title: 'Hierarchy restructuring', Component: lazy(() => import('@/portals/org/Restructure')) },
+  { path: 'studio/entities', title: 'Entity builder', Component: lazy(() => import('@/portals/org/EntityBuilder')) },
+  { path: 'studio/forms', title: 'Form builder', Component: lazy(() => import('@/portals/org/FormBuilder')) },
+  { path: 'studio/workflows', title: 'Workflow builder', Component: lazy(() => import('@/portals/org/WorkflowBuilder')) },
+  { path: 'studio/approval-rules', title: 'Approval rules', Component: lazy(() => import('@/portals/org/ApprovalRules')) },
+  { path: 'territories', title: 'Territories', Component: lazy(() => import('@/portals/org/Territories')) },
+  { path: 'territories/map', title: 'Territory map', Component: lazy(() => import('@/portals/org/TerritoryMap')) },
+  { path: 'customers', title: 'Customers', Component: lazy(() => import('@/portals/org/Customers')) },
+  { path: 'customers/:customerId', title: 'Customer 360', Component: lazy(() => import('@/portals/org/Customer360')) },
+  { path: 'records/:entityKey', title: 'Records', Component: lazy(() => import('@/portals/org/EntityRecords')) },
+  { path: 'beat-plans', title: 'Beat plans', Component: lazy(() => import('@/portals/org/BeatPlans')) },
+  { path: 'beat-plans/:planId', title: 'Beat plan', Component: lazy(() => import('@/portals/org/BeatPlanEditor')) },
+  { path: 'tracking', title: 'Live tracking', Component: lazy(() => import('@/portals/org/Tracking')) },
+  { path: 'attendance', title: 'Attendance & leave', Component: lazy(() => import('@/portals/org/Attendance')) },
+  { path: 'visits', title: 'Visits', Component: lazy(() => import('@/portals/org/Visits')) },
+  { path: 'tasks', title: 'Tasks', Component: lazy(() => import('@/portals/org/Tasks')) },
+  { path: 'expenses', title: 'Expenses & claims', Component: lazy(() => import('@/portals/org/Expenses')) },
+  { path: 'approvals', title: 'Approvals', Component: lazy(() => import('@/portals/org/Approvals')) },
+  { path: 'reports', title: 'Reports & analytics', Component: lazy(() => import('@/portals/org/Reports')) },
+  { path: 'reports/view/:reportCode', title: 'Report', Component: lazy(() => import('@/portals/org/ReportView')) },
+  { path: 'reports/builder', title: 'Report builder', Component: lazy(() => import('@/portals/org/ReportBuilder')) },
+  { path: 'notifications', title: 'Notifications & alerts', Component: lazy(() => import('@/portals/org/Notifications')) },
+  { path: 'integrations', title: 'Webhooks & API', Component: lazy(() => import('@/portals/org/Integrations')) },
+  { path: 'devices', title: 'Devices', Component: lazy(() => import('@/portals/org/Devices')) },
+  { path: 'audit', title: 'Audit logs', Component: lazy(() => import('@/portals/org/Audit')) },
+  { path: 'config-history', title: 'Configuration history', Component: lazy(() => import('@/portals/org/ConfigHistory')) },
+];
+
+export const MANAGER_ROUTES: ScreenRoute[] = [
+  { path: '', title: 'Manager dashboard', Component: lazy(() => import('@/portals/manager/Dashboard')) },
+  { path: 'team', title: 'Team live status', Component: lazy(() => import('@/portals/manager/TeamStatus')) },
+  { path: 'location', title: 'Team live location', Component: lazy(() => import('@/portals/manager/TeamLocation')) },
+  { path: 'attendance', title: 'Attendance monitoring', Component: lazy(() => import('@/portals/manager/Attendance')) },
+  { path: 'beat-plans', title: 'Beat plan approval', Component: lazy(() => import('@/portals/manager/BeatPlanApproval')) },
+  { path: 'visits', title: 'Visit monitoring', Component: lazy(() => import('@/portals/manager/Visits')) },
+  { path: 'tasks', title: 'Task assignment', Component: lazy(() => import('@/portals/manager/Tasks')) },
+  { path: 'performance', title: 'Employee performance', Component: lazy(() => import('@/portals/manager/Performance')) },
+  { path: 'approvals', title: 'Approvals inbox', Component: lazy(() => import('@/portals/manager/Approvals')) },
+  { path: 'reports', title: 'Team reports', Component: lazy(() => import('@/portals/manager/Reports')) },
+];
+
+export const EMPLOYEE_ROUTES: ScreenRoute[] = [
+  { path: '', title: 'My dashboard', Component: lazy(() => import('@/portals/employee/Dashboard')) },
+  { path: 'beat-plan', title: 'My beat plan', Component: lazy(() => import('@/portals/employee/BeatPlan')) },
+  { path: 'visits', title: 'My visits', Component: lazy(() => import('@/portals/employee/Visits')) },
+  { path: 'tasks', title: 'My tasks', Component: lazy(() => import('@/portals/employee/Tasks')) },
+  { path: 'attendance', title: 'My attendance', Component: lazy(() => import('@/portals/employee/Attendance')) },
+  { path: 'leave', title: 'Leave', Component: lazy(() => import('@/portals/employee/Leave')) },
+  { path: 'expenses', title: 'My expenses', Component: lazy(() => import('@/portals/employee/Expenses')) },
+  { path: 'profile', title: 'My profile', Component: lazy(() => import('@/portals/employee/Profile')) },
+];

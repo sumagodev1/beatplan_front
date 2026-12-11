@@ -1,0 +1,35 @@
+/* Dev-only test hooks (never used by the UI). */
+import { useSession, type PortalKey } from '@/store/session';
+import { saveJSON } from '@/store/persist';
+import { ensureWorkspace, getWs } from '@/store/workspaces';
+import { usePlatform } from '@/store/platform';
+import { personasOf, switchTenant } from '@/hooks';
+
+function persistNow() {
+  saveJSON('session', useSession.getState());
+}
+
+export function installDevtools() {
+  (window as unknown as Record<string, unknown>).__bp = {
+    session: () => useSession.getState(),
+    personas: () => personasOf(getWs()),
+    /** Act as the first persona whose suggested portal matches (ORG | MANAGER | EMPLOYEE). */
+    actAs(portal: PortalKey) {
+      const p = personasOf(getWs()).find((x) => x.suggestedPortal === portal);
+      if (p) useSession.setState({ userId: p.userId, webSignedIn: true });
+      persistNow();
+      return p;
+    },
+    actAsUser(userId: string) {
+      useSession.setState({ userId, webSignedIn: true });
+      persistNow();
+    },
+    setTenant(tenantId: string) {
+      ensureWorkspace(tenantId);
+      switchTenant(tenantId);
+      persistNow();
+    },
+    tenants: () => usePlatform.getState().tenants.map((t) => [t.id, t.code, t.status]),
+    ws: () => getWs(),
+  };
+}

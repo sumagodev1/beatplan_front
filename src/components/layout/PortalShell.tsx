@@ -1,0 +1,606 @@
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
+import {
+  ArrowLeftRight, Bell, Building2, Check, ChevronDown, ChevronsLeft, ChevronsRight, CircleUserRound, FlaskConical, LayoutGrid,
+  LogOut, Lock, Menu as MenuIcon, RotateCcw, ShieldAlert, Smartphone, X,
+} from 'lucide-react';
+import type { Tenant } from '@/types';
+import { cn, contrastRatio } from '@/lib/utils';
+import { relativeTime } from '@/lib/time';
+import { pendingFor } from '@/lib/approvals';
+import { isOrgAdmin } from '@/lib/rbac';
+import { useSession, type PortalKey } from '@/store/session';
+import { usePlatform } from '@/store/platform';
+import { mutateWs, useWorkspace } from '@/store/workspaces';
+import { confirm } from '@/store/toast';
+import { resetDemo } from '@/store/demo';
+import { PORTAL_BASE, PORTAL_LABEL, allPersonasOf, permissionView, personasOf, resolveLink, switchTenant, switchUser, useMe, usePerms, useTenant, useTerm } from '@/hooks';
+import { entityNavGroup, filterNav, navItemForPath, navLabel, PORTAL_ACCESS_PERM, PORTAL_NAV, type NavGroup } from '@/app/nav';
+import { Avatar, Badge, Button, EmptyState, IconButton, Menu, Popover, StatusBadge } from '@/components/ui';
+import { Banners } from './Banners';
+
+type WebPortal = Exclude<PortalKey, 'MOBILE'>;
+
+/** Apply a white-label brand colour to the document (portals rendered into <body> inherit it). */
+export function useBrandColor(color: string | undefined) {
+  useEffect(() => {
+    const root = document.documentElement;
+    const c = color && /^#[0-9a-f]{6}$/i.test(color) ? color : '#2563eb';
+    root.style.setProperty('--brand', c);
+    root.style.setProperty('--brand-contrast', contrastRatio(c, '#ffffff') >= 3 ? '#ffffff' : '#101828');
+    return () => {
+      root.style.setProperty('--brand', '#2563eb');
+      root.style.setProperty('--brand-contrast', '#ffffff');
+    };
+  }, [color]);
+}
+
+export function PortalShell({ portal }: { portal: WebPortal }) {
+  const tenant = useTenant();
+  const isSA = portal === 'SUPER_ADMIN';
+  useBrandColor(isSA ? '#2563eb' : tenant.branding.primary);
+  const collapsed = useSession((s) => s.sidebarCollapsed);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const location = useLocation();
+  useEffect(() => setMobileOpen(false), [location.pathname]);
+
+  return (
+    <div className="flex h-full min-h-0">
+      {/* desktop sidebar */}
+      <aside className={cn('hidden shrink-0 border-r border-line bg-surface transition-[width] duration-150 lg:flex lg:flex-col', collapsed ? 'w-[64px]' : 'w-[248px]')}>
+        <Sidebar portal={portal} collapsed={collapsed} />
+      </aside>
+      {/* mobile drawer */}
+      {mobileOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden">
+          <div className="absolute inset-0 bg-slate-900/40" onClick={() => setMobileOpen(false)} />
+          <aside className="relative flex h-full w-[272px] animate-slide-in flex-col bg-surface shadow-pop">
+            <button type="button" onClick={() => setMobileOpen(false)} className="absolute top-3 right-3 rounded-md p-1 text-ink-3 hover:bg-slate-100" aria-label="Close menu">
+              <X size={18} />
+            </button>
+            <Sidebar portal={portal} collapsed={false} />
+          </aside>
+        </div>
+      )}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <Topbar portal={portal} onMenu={() => setMobileOpen(true)} />
+        <Banners portal={portal} />
+        <main className="min-h-0 flex-1 overflow-y-auto">
+          <div className="mx-auto w-full max-w-[1480px] px-4 py-5 sm:px-6 lg:px-8">
+            {isSA ? <Outlet /> : <TenantGuard portal={portal}>{<Outlet />}</TenantGuard>}
+          </div>
+        </main>
+      </div>
+    </div>
+  );
+}
+
+function useNav(portal: WebPortal): NavGroup[] {
+  const perms = usePerms();
+  const ws = useWorkspace();
+  return useMemo(() => {
+    if (portal === 'SUPER_ADMIN') return PORTAL_NAV.SUPER_ADMIN;
+    // No portal access → no menu (the guard shows the "No access" screen instead).
+    if (!perms.has(PORTAL_ACCESS_PERM[portal])) return [];
+    let groups = PORTAL_NAV[portal];
+    if (portal === 'ORG') {
+      const rec = entityNavGroup(ws.entities);
+      if (rec) {
+        const idx = groups.findIndex((g) => g.label === 'Customers & territory');
+        groups = [...groups.slice(0, idx + 1), rec, ...groups.slice(idx + 1)];
+      }
+    }
+    return filterNav(groups, perms.has);
+  }, [portal, perms, ws.entities]);
+}
+
+function useBadges(portal: WebPortal) {
+  const ws = useWorkspace();
+  const userId = useSession((s) => s.userId);
+  return useMemo(() => {
+    if (portal === 'SUPER_ADMIN') return {} as Record<string, number>;
+    const admin = isOrgAdmin(ws, userId);
+    return {
+      approvals: admin && portal === 'ORG' ? ws.approvals.filter((a) => a.status === 'PENDING').length : pendingFor(ws, userId).length,
+      notifications: ws.notifications.filter((n) => n.userId === userId && !n.read).length,
+      pendingCustomers: ws.customers.filter((c) => c.status === 'PENDING_VERIFICATION').length,
+      tasks: ws.tasks.filter((t) => t.assigneeId === userId && ['OPEN', 'ACCEPTED', 'IN_PROGRESS', 'RETURNED'].includes(t.status)).length,
+    } as Record<string, number>;
+  }, [portal, ws.approvals, ws.notifications, ws.customers, ws.tasks, ws.roles, userId]); // eslint-disable-line react-hooks/exhaustive-deps
+}
+
+function Sidebar({ portal, collapsed }: { portal: WebPortal; collapsed: boolean }) {
+  const tenant = useTenant();
+  const term = useTerm();
+  const nav = useNav(portal);
+  const badges = useBadges(portal);
+  const isSA = portal === 'SUPER_ADMIN';
+  return (
+    <>
+      <div className={cn('flex h-14 shrink-0 items-center gap-2.5 border-b border-line', collapsed ? 'justify-center px-2' : 'px-4')}>
+        <Link to={PORTAL_BASE[portal]} className="flex min-w-0 items-center gap-2.5">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-600 text-[13px] font-bold text-brand-contrast">{isSA ? 'SB' : tenant.branding.logoText}</span>
+          {!collapsed && (
+            <span className="min-w-0">
+              <span className="block truncate text-sm leading-5 font-semibold">{isSA ? 'Sumago Beatplan' : tenant.branding.appName}</span>
+              <span className="block truncate text-[11px] leading-4 text-ink-3">{isSA ? 'Platform console' : PORTAL_LABEL[portal]}</span>
+            </span>
+          )}
+        </Link>
+      </div>
+      <nav className="min-h-0 flex-1 overflow-y-auto px-2 py-3" aria-label={`${PORTAL_LABEL[portal]} navigation`}>
+        {nav.map((g) => (
+          <div key={g.label} className="mb-3">
+            {!collapsed ? <div className="px-2.5 pb-1 text-[11px] font-semibold tracking-wide text-ink-4 uppercase">{g.label}</div> : <div className="mx-2 mb-1 border-t border-line" />}
+            {g.items.map((it) => {
+              const label = navLabel(it, term);
+              const count = it.badge ? badges[it.badge] : 0;
+              return (
+                <NavLink
+                  key={it.key}
+                  to={it.to}
+                  end={it.end}
+                  title={collapsed ? label : undefined}
+                  className={({ isActive }) =>
+                    cn(
+                      'group relative flex items-center gap-2.5 rounded-lg text-[13px] font-medium transition-colors',
+                      collapsed ? 'h-9 justify-center' : 'h-8 px-2.5',
+                      isActive ? 'bg-brand-50 text-brand-700' : 'text-ink-2 hover:bg-slate-100 hover:text-ink',
+                    )
+                  }
+                >
+                  <it.icon size={16} className="shrink-0" aria-hidden />
+                  {!collapsed && <span className="min-w-0 flex-1 truncate">{label}</span>}
+                  {count > 0 &&
+                    (collapsed ? (
+                      <span className="absolute top-1 right-1.5 h-2 w-2 rounded-full bg-red-500" />
+                    ) : (
+                      <span className="rounded-full bg-slate-100 px-1.5 text-[11px] leading-4 font-semibold text-ink-2 tabular group-[.active]:bg-brand-100">{count > 99 ? '99+' : count}</span>
+                    ))}
+                </NavLink>
+              );
+            })}
+          </div>
+        ))}
+      </nav>
+      <div className={cn('shrink-0 border-t border-line p-2', collapsed && 'flex flex-col items-center')}>
+        {!collapsed && (
+          <div className="mb-2 rounded-lg bg-slate-50 px-2.5 py-2 text-[11px] leading-4 text-ink-3">
+            <span className="inline-flex items-center gap-1 font-medium text-ink-2">
+              <FlaskConical size={11} /> Frontend demo
+            </span>
+            <span className="block">Data is mock and stored in this browser.</span>
+          </div>
+        )}
+        <button
+          type="button"
+          onClick={() => useSession.setState((s) => ({ sidebarCollapsed: !s.sidebarCollapsed }))}
+          className={cn('hidden items-center gap-2 rounded-lg text-[13px] text-ink-3 hover:bg-slate-100 hover:text-ink lg:flex', collapsed ? 'h-9 w-9 justify-center' : 'h-8 w-full px-2.5')}
+          aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+        >
+          {collapsed ? <ChevronsRight size={16} /> : <ChevronsLeft size={16} />}
+          {!collapsed && 'Collapse'}
+        </button>
+      </div>
+    </>
+  );
+}
+
+function Topbar({ portal, onMenu }: { portal: WebPortal; onMenu: () => void }) {
+  const isSA = portal === 'SUPER_ADMIN';
+  return (
+    <header className="flex h-14 shrink-0 items-center gap-2 border-b border-line bg-surface px-3 sm:px-4">
+      <IconButton icon={MenuIcon} label="Open menu" onClick={onMenu} className="lg:hidden" />
+      <div className="min-w-0 flex-1 overflow-hidden">{isSA ? <PlatformContext /> : <TenantSwitcher />}</div>
+      <div className="flex shrink-0 items-center gap-0.5 sm:gap-1.5">
+        <PortalSwitcher portal={portal} />
+        {!isSA && <PersonaSwitcher portal={portal} />}
+        {isSA ? <PlatformAlerts /> : <NotificationBell portal={portal} />}
+        <UserMenu portal={portal} />
+      </div>
+    </header>
+  );
+}
+
+function PlatformContext() {
+  return (
+    <div className="flex min-w-0 items-center gap-2">
+      <Badge tone="blue">Super Admin</Badge>
+      <span className="hidden truncate text-[13px] text-ink-3 sm:inline">Sumago platform management</span>
+    </div>
+  );
+}
+
+function TenantSwitcher() {
+  const tenant = useTenant();
+  const tenants = usePlatform((s) => s.tenants);
+  const navigate = useNavigate();
+  const location = useLocation();
+  return (
+    <Popover
+      align="start"
+      width={340}
+      trigger={(p) => (
+        <button type="button" {...p} className="flex max-w-full min-w-0 items-center gap-2 rounded-lg px-1.5 py-1 text-left hover:bg-slate-50 sm:px-2">
+          <Building2 size={16} className="shrink-0 text-ink-3" />
+          <span className="min-w-0">
+            <span className="block truncate text-[13px] leading-4 font-semibold">{tenant.name}</span>
+            <span className="block truncate text-[11px] leading-4 text-ink-3">
+              Org code {tenant.code} · {tenant.industry}
+            </span>
+          </span>
+          <StatusBadge status={tenant.status} className="hidden md:inline-flex" />
+          <ChevronDown size={14} className="shrink-0 text-ink-4" />
+        </button>
+      )}
+    >
+      {(close) => (
+        <div className="p-1.5">
+          <div className="px-2 pt-1 pb-2 text-xs text-ink-3">Switch organization (demo). Each tenant has its own isolated workspace.</div>
+          {tenants.map((t: Tenant) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => {
+                switchTenant(t.id);
+                close();
+                const base = location.pathname.split('/')[1];
+                navigate(`/${base === 'mgr' || base === 'me' ? 'org' : base}`);
+              }}
+              className={cn('flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-slate-50', t.id === tenant.id && 'bg-brand-50')}
+            >
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[11px] font-bold text-white" style={{ background: t.branding.primary }}>
+                {t.branding.logoText}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[13px] font-medium">{t.name}</span>
+                <span className="block truncate text-[11px] text-ink-3">
+                  {t.code} · {t.industry}
+                </span>
+              </span>
+              <StatusBadge status={t.status} />
+            </button>
+          ))}
+        </div>
+      )}
+    </Popover>
+  );
+}
+
+function PortalSwitcher({ portal }: { portal: WebPortal }) {
+  const navigate = useNavigate();
+  const ws = useWorkspace();
+  const userId = useSession((s) => s.userId);
+  const pv = permissionView(ws, userId);
+  const items = (['SUPER_ADMIN', 'ORG', 'MANAGER', 'EMPLOYEE', 'MOBILE'] as PortalKey[]).map((p) => ({
+    label: PORTAL_LABEL[p] + (p === 'MOBILE' ? ' (prototype)' : ''),
+    icon: p === 'MOBILE' ? Smartphone : p === portal ? Check : LayoutGrid,
+    hint: p === 'SUPER_ADMIN' ? 'platform' : p !== 'MOBILE' && !pv.has(PORTAL_ACCESS_PERM[p as Exclude<PortalKey, 'SUPER_ADMIN'>]) ? 'no access' : undefined,
+    onClick: () => navigate(PORTAL_BASE[p]),
+  }));
+  return (
+    <Menu
+      width={250}
+      header={<div className="text-xs text-ink-3">Open another portal</div>}
+      items={items}
+      trigger={(p) => (
+        <button type="button" {...p} className="hidden h-8 items-center gap-1.5 rounded-lg px-2 text-[13px] font-medium text-ink-2 hover:bg-slate-100 md:inline-flex">
+          <ArrowLeftRight size={14} />
+          {PORTAL_LABEL[portal]}
+          <ChevronDown size={13} className="text-ink-4" />
+        </button>
+      )}
+    />
+  );
+}
+
+function PersonaSwitcher({ portal }: { portal: WebPortal }) {
+  const ws = useWorkspace();
+  const me = useMe();
+  const perms = usePerms();
+  const navigate = useNavigate();
+  const everyone = useMemo(() => allPersonasOf(ws), [ws]);
+  const [pq, setPq] = useState('');
+  const personas = useMemo(() => {
+    const n = pq.trim().toLowerCase();
+    return (n ? everyone.filter((p) => p.name.toLowerCase().includes(n) || p.roleName.toLowerCase().includes(n)) : everyone).slice(0, 60);
+  }, [everyone, pq]);
+  return (
+    <Popover
+      width={330}
+      trigger={(p) => (
+        <button type="button" {...p} className="flex h-9 items-center gap-2 rounded-lg px-1.5 hover:bg-slate-100">
+          <Avatar name={me.fullName} size="sm" />
+          <span className="hidden min-w-0 text-left xl:block">
+            <span className="block max-w-[140px] truncate text-[13px] leading-4 font-medium">{me.fullName}</span>
+            <span className="block max-w-[140px] truncate text-[11px] leading-4 text-ink-3">{perms.roles.map((r) => r.name).join(', ')}</span>
+          </span>
+          <ChevronDown size={13} className="text-ink-4" />
+        </button>
+      )}
+    >
+      {(close) => (
+        <div className="p-1.5">
+          <div className="px-2 pt-1 pb-2 text-xs text-ink-3">
+            Act as another user (demo identity switch). Menus, actions and visible data follow that user's roles and data scope.
+          </div>
+          {everyone.length > 8 && (
+            <div className="px-1 pb-1.5">
+              <input
+                value={pq}
+                onChange={(e) => setPq(e.target.value)}
+                placeholder="Search people or roles…"
+                aria-label="Search people or roles"
+                className="h-8 w-full rounded-md border border-line px-2.5 text-[13px] outline-none focus:border-brand-400"
+              />
+            </div>
+          )}
+          <div className="max-h-[min(60vh,420px)] overflow-y-auto">
+          {personas.length === 0 && <div className="px-2 py-3 text-center text-xs text-ink-3">No active person matches.</div>}
+          {personas.map((p) => (
+            <button
+              key={p.userId}
+              type="button"
+              onClick={() => {
+                switchUser(p.userId);
+                close();
+                const target = portal === 'ORG' && p.suggestedPortal !== 'ORG' ? PORTAL_BASE[p.suggestedPortal] : portal === 'EMPLOYEE' ? '/me' : PORTAL_BASE[portal === 'MANAGER' && p.suggestedPortal === 'EMPLOYEE' ? 'EMPLOYEE' : portal];
+                navigate(target);
+              }}
+              className={cn('flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-slate-50', p.userId === me.id && 'bg-brand-50')}
+            >
+              <Avatar name={p.name} size="sm" />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[13px] font-medium">{p.name}</span>
+                <span className="block truncate text-[11px] text-ink-3">
+                  {p.roleName} · {p.scope.replace(/_/g, ' ').toLowerCase()}
+                </span>
+              </span>
+              <span className="text-[11px] text-ink-4">{PORTAL_LABEL[p.suggestedPortal]}</span>
+            </button>
+          ))}
+          </div>
+          {everyone.length === 1 && (
+            <div className="px-2 pt-1.5 pb-1 text-[11px] text-ink-4">Only active people appear here. New employees appear once they sign in for the first time.</div>
+          )}
+        </div>
+      )}
+    </Popover>
+  );
+}
+
+function NotificationBell({ portal }: { portal: WebPortal }) {
+  const ws = useWorkspace();
+  const userId = useSession((s) => s.userId);
+  const navigate = useNavigate();
+  const mine = useMemo(() => ws.notifications.filter((n) => n.userId === userId).slice(0, 30), [ws.notifications, userId]);
+  const unread = mine.filter((n) => !n.read).length;
+  const markAll = () =>
+    mutateWs(
+      (d) => {
+        d.notifications.forEach((n) => {
+          if (n.userId === userId) n.read = true;
+        });
+      },
+      { quiet: true },
+    );
+  return (
+    <Popover
+      width={380}
+      trigger={(p) => <IconButton icon={Bell} label="Notifications" badge={unread} {...p} />}
+    >
+      {(close) => (
+        <div>
+          <div className="flex items-center justify-between border-b border-line px-4 py-2.5">
+            <span className="text-sm font-semibold">Notifications</span>
+            {unread > 0 && (
+              <button type="button" onClick={markAll} className="text-xs font-medium text-brand-700 hover:underline">
+                Mark all read
+              </button>
+            )}
+          </div>
+          {mine.length === 0 ? (
+            <EmptyState icon={Bell} title="You're all caught up" compact />
+          ) : (
+            <ul className="divide-y divide-line">
+              {mine.slice(0, 12).map((n) => (
+                <li key={n.id}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      mutateWs(
+                        (d) => {
+                          const x = d.notifications.find((y) => y.id === n.id);
+                          if (x) x.read = true;
+                        },
+                        { quiet: true },
+                      );
+                      close();
+                      navigate(resolveLink(portal, n.link));
+                    }}
+                    className="flex w-full gap-2.5 px-4 py-2.5 text-left hover:bg-slate-50"
+                  >
+                    <span className={cn('mt-1.5 h-2 w-2 shrink-0 rounded-full', n.read ? 'bg-transparent' : n.priority === 'HIGH' ? 'bg-red-500' : 'bg-brand-600')} />
+                    <span className="min-w-0 flex-1">
+                      <span className={cn('block text-[13px] leading-5', n.read ? 'text-ink-2' : 'font-medium text-ink')}>{n.title}</span>
+                      <span className="line-clamp-2 block text-xs text-ink-3">{n.body}</span>
+                      <span className="mt-0.5 block text-[11px] text-ink-4">
+                        {n.module} · {relativeTime(n.at)}
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {portal === 'ORG' && (
+            <div className="border-t border-line px-4 py-2">
+              <Link to="/org/notifications" onClick={close} className="text-xs font-medium text-brand-700 hover:underline">
+                Open notification center
+              </Link>
+            </div>
+          )}
+        </div>
+      )}
+    </Popover>
+  );
+}
+
+function PlatformAlerts() {
+  const tenants = usePlatform((s) => s.tenants);
+  const navigate = useNavigate();
+  const alerts = useMemo(() => {
+    const out: { id: string; title: string; body: string; to: string; tone: 'red' | 'amber' | 'sky' }[] = [];
+    for (const t of tenants) {
+      if (t.status === 'TRIAL' && t.trialEndsAt) out.push({ id: `tr_${t.id}`, title: `${t.name}: trial ends ${relativeTime(t.trialEndsAt + 'T00:00:00')}`, body: 'Convert to a paid plan or extend the trial.', to: `/sa/tenants/${t.id}`, tone: 'sky' });
+      if (t.payments.some((p) => p.status === 'OVERDUE')) out.push({ id: `od_${t.id}`, title: `${t.name}: payment overdue`, body: 'Invoice overdue — tenant suspended per billing policy.', to: `/sa/tenants/${t.id}`, tone: 'red' });
+      if (t.limits.maxUsers && t.usage.activeUsers / t.limits.maxUsers >= 0.8) out.push({ id: `us_${t.id}`, title: `${t.name}: ${Math.round((t.usage.activeUsers / t.limits.maxUsers) * 100)}% of user licences used`, body: 'Usage threshold alert.', to: `/sa/tenants/${t.id}`, tone: 'amber' });
+    }
+    return out;
+  }, [tenants]);
+  return (
+    <Popover width={380} trigger={(p) => <IconButton icon={Bell} label="Platform alerts" badge={alerts.length} {...p} />}>
+      {(close) => (
+        <div>
+          <div className="border-b border-line px-4 py-2.5 text-sm font-semibold">Platform alerts</div>
+          {alerts.length === 0 ? (
+            <EmptyState icon={Bell} title="No alerts" compact />
+          ) : (
+            <ul className="divide-y divide-line">
+              {alerts.map((a) => (
+                <li key={a.id}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      close();
+                      navigate(a.to);
+                    }}
+                    className="flex w-full gap-2.5 px-4 py-2.5 text-left hover:bg-slate-50"
+                  >
+                    <span className={cn('mt-1.5 h-2 w-2 shrink-0 rounded-full', a.tone === 'red' ? 'bg-red-500' : a.tone === 'amber' ? 'bg-amber-500' : 'bg-sky-500')} />
+                    <span>
+                      <span className="block text-[13px] font-medium">{a.title}</span>
+                      <span className="block text-xs text-ink-3">{a.body}</span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </Popover>
+  );
+}
+
+function UserMenu({ portal }: { portal: WebPortal }) {
+  const navigate = useNavigate();
+  const isSA = portal === 'SUPER_ADMIN';
+  const platformUserId = useSession((s) => s.platformUserId);
+  const pu = usePlatform((s) => s.platformUsers.find((u) => u.id === platformUserId));
+  const me = useMe();
+  const name = isSA ? pu?.name ?? 'Platform admin' : me.fullName;
+  const sub = isSA ? pu?.role ?? '' : me.email;
+  return (
+    <Menu
+      width={260}
+      header={
+        <div className="flex items-center gap-2.5">
+          <Avatar name={name} />
+          <div className="min-w-0">
+            <div className="truncate text-[13px] font-medium">{name}</div>
+            <div className="truncate text-xs text-ink-3">{sub}</div>
+          </div>
+        </div>
+      }
+      items={[
+        ...(isSA ? [] : [{ label: 'My profile', icon: CircleUserRound, onClick: () => navigate('/me/profile') }]),
+        { label: 'Portal home', icon: LayoutGrid, onClick: () => navigate('/') },
+        { label: 'Mobile app prototype', icon: Smartphone, onClick: () => navigate('/m') },
+        { divider: true, label: '' },
+        {
+          label: 'Clear all data (start empty)',
+          icon: RotateCcw,
+          onClick: async () => {
+            if (await confirm({ title: 'Clear all data?', message: 'Removes every organization, user, configuration and activity stored in this browser. You start again from an empty platform (Super Admin → onboard an organization).', confirmLabel: 'Clear all data', tone: 'danger' })) resetDemo('CLEAN');
+          },
+        },
+        {
+          label: 'Load sample data',
+          icon: RotateCcw,
+          onClick: async () => {
+            if (await confirm({ title: 'Load sample data?', message: 'Replaces everything in this browser with 12 ready-made sample organizations and generated activity.', confirmLabel: 'Load sample data', tone: 'danger' })) resetDemo('SAMPLE');
+          },
+        },
+        {
+          label: 'Sign out',
+          icon: LogOut,
+          onClick: () => {
+            useSession.setState({ webSignedIn: false });
+            navigate('/login');
+          },
+        },
+      ]}
+      trigger={(p) => <IconButton icon={CircleUserRound} label="Account menu" {...p} />}
+    />
+  );
+}
+
+/* ---------------- guards ---------------- */
+function TenantGuard({ portal, children }: { portal: Exclude<WebPortal, 'SUPER_ADMIN'>; children: ReactNode }) {
+  const perms = usePerms();
+  const location = useLocation();
+  const tenant = useTenant();
+  const support = useSession((s) => s.support);
+  const ws = useWorkspace();
+  const personas = useMemo(() => personasOf(ws), [ws]);
+  const navigate = useNavigate();
+
+  if (tenant.status === 'ARCHIVED' && !support) {
+    return (
+      <EmptyState
+        icon={Lock}
+        title={`${tenant.name} is archived`}
+        description="Users of an archived tenant cannot sign in. Data is retained read-only for the retention period; Super Admin can view it through a support session."
+        action={<Button onClick={() => navigate('/sa/tenants/' + tenant.id)}>Open in Super Admin</Button>}
+      />
+    );
+  }
+
+  if (!perms.has(PORTAL_ACCESS_PERM[portal])) {
+    return (
+      <EmptyState
+        icon={ShieldAlert}
+        title={`No access to the ${PORTAL_LABEL[portal]} portal`}
+        description={`Your roles (${perms.roles.map((r) => r.name).join(', ') || 'none'}) do not grant “${PORTAL_ACCESS_PERM[portal]}”. Switch to a user who has it, or open a portal you can use.`}
+        action={
+          <div className="flex flex-wrap justify-center gap-2">
+            {personas
+              .filter((p) => p.suggestedPortal === portal || (portal === 'EMPLOYEE' && p.suggestedPortal !== 'ORG'))
+              .slice(0, 3)
+              .map((p) => (
+                <Button key={p.userId} size="sm" onClick={() => switchUser(p.userId)}>
+                  Act as {p.name} ({p.roleName})
+                </Button>
+              ))}
+          </div>
+        }
+      />
+    );
+  }
+
+  const groups = portal === 'ORG' ? [...PORTAL_NAV.ORG, ...(entityNavGroup(ws.entities) ? [entityNavGroup(ws.entities)!] : [])] : PORTAL_NAV[portal];
+  const item = navItemForPath(groups, location.pathname);
+  if (item?.perm && !(Array.isArray(item.perm) ? perms.any(...item.perm) : perms.has(item.perm))) {
+    return (
+      <EmptyState
+        icon={Lock}
+        title="You don't have permission to open this page"
+        description={`Required permission: ${Array.isArray(item.perm) ? item.perm.join(' or ') : item.perm}. Ask your Org Admin to add it to one of your roles.`}
+        action={<Button onClick={() => navigate(PORTAL_BASE[portal])}>Go to dashboard</Button>}
+      />
+    );
+  }
+  return <>{children}</>;
+}
+

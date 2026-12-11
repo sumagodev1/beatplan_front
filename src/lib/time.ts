@@ -1,0 +1,191 @@
+/**
+ * Demo clock. All mock data is generated relative to a stored "demo date" so the
+ * prototype stays internally consistent across days; the time of day is the real
+ * local time. Resetting demo data moves the demo date to the real today.
+ */
+const DEMO_DATE_KEY = 'beatplan.v2.demoDate';
+
+export function toISODate(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function readDemoDate(): string {
+  try {
+    const stored = localStorage.getItem(DEMO_DATE_KEY);
+    if (stored && /^\d{4}-\d{2}-\d{2}$/.test(stored)) return stored;
+    const today = toISODate(new Date());
+    localStorage.setItem(DEMO_DATE_KEY, today);
+    return today;
+  } catch {
+    return toISODate(new Date());
+  }
+}
+
+let demoDate = readDemoDate();
+
+export function getDemoDate(): string {
+  return demoDate;
+}
+
+export function resetDemoDate() {
+  demoDate = toISODate(new Date());
+  try {
+    localStorage.setItem(DEMO_DATE_KEY, demoDate);
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Current instant on the demo date (real time of day). */
+export function now(): Date {
+  const real = new Date();
+  const [y, m, d] = demoDate.split('-').map(Number);
+  return new Date(y, m - 1, d, real.getHours(), real.getMinutes(), real.getSeconds(), real.getMilliseconds());
+}
+
+export function nowISO(): string {
+  return now().toISOString();
+}
+
+export function todayISO(): string {
+  return demoDate;
+}
+
+export function parseDate(dateISO: string): Date {
+  const [y, m, d] = dateISO.slice(0, 10).split('-').map(Number);
+  return new Date(y, m - 1, d);
+}
+
+export function addDays(dateISO: string, n: number): string {
+  const d = parseDate(dateISO);
+  d.setDate(d.getDate() + n);
+  return toISODate(d);
+}
+
+export function addMonths(dateISO: string, n: number): string {
+  const d = parseDate(dateISO);
+  d.setMonth(d.getMonth() + n);
+  return toISODate(d);
+}
+
+export function daysBetween(fromISO: string, toISO: string): number {
+  return Math.round((parseDate(toISO).getTime() - parseDate(fromISO).getTime()) / 86400000);
+}
+
+/** ISO timestamp for a local date + HH:mm. */
+export function atTime(dateISO: string, hhmm: string): string {
+  const [h, m] = hhmm.split(':').map(Number);
+  const d = parseDate(dateISO);
+  d.setHours(h, m, 0, 0);
+  return d.toISOString();
+}
+
+export function addMinutes(iso: string, minutes: number): string {
+  return new Date(new Date(iso).getTime() + minutes * 60000).toISOString();
+}
+
+export function minutesBetween(aISO: string, bISO: string): number {
+  return Math.round((new Date(bISO).getTime() - new Date(aISO).getTime()) / 60000);
+}
+
+export function localDateOf(iso: string): string {
+  return toISODate(new Date(iso));
+}
+
+export function hhmm(iso: string): string {
+  const d = new Date(iso);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+/** Monday of the week containing the date. */
+export function startOfWeek(dateISO: string): string {
+  const d = parseDate(dateISO);
+  const dow = (d.getDay() + 6) % 7;
+  d.setDate(d.getDate() - dow);
+  return toISODate(d);
+}
+
+export function startOfMonth(dateISO: string): string {
+  return dateISO.slice(0, 8) + '01';
+}
+
+export function endOfMonth(dateISO: string): string {
+  const d = parseDate(startOfMonth(dateISO));
+  d.setMonth(d.getMonth() + 1);
+  d.setDate(0);
+  return toISODate(d);
+}
+
+export function dateRange(fromISO: string, toISO: string): string[] {
+  const out: string[] = [];
+  let cur = fromISO;
+  let guard = 0;
+  while (cur <= toISO && guard < 400) {
+    out.push(cur);
+    cur = addDays(cur, 1);
+    guard++;
+  }
+  return out;
+}
+
+export function dayOfWeek(dateISO: string): number {
+  return parseDate(dateISO).getDay();
+}
+
+const dateFmt = new Intl.DateTimeFormat('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+const shortDateFmt = new Intl.DateTimeFormat('en-IN', { day: '2-digit', month: 'short' });
+const weekdayFmt = new Intl.DateTimeFormat('en-IN', { weekday: 'short', day: '2-digit', month: 'short' });
+const timeFmt = new Intl.DateTimeFormat('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
+const monthFmt = new Intl.DateTimeFormat('en-IN', { month: 'short', year: 'numeric' });
+
+export function fmtDate(value?: string | null): string {
+  if (!value) return '—';
+  return dateFmt.format(value.length === 10 ? parseDate(value) : new Date(value));
+}
+
+export function fmtShortDate(value?: string | null): string {
+  if (!value) return '—';
+  return shortDateFmt.format(value.length === 10 ? parseDate(value) : new Date(value));
+}
+
+export function fmtWeekday(value: string): string {
+  return weekdayFmt.format(value.length === 10 ? parseDate(value) : new Date(value));
+}
+
+export function fmtTime(iso?: string | null): string {
+  if (!iso) return '—';
+  return timeFmt.format(new Date(iso));
+}
+
+export function fmtDateTime(iso?: string | null): string {
+  if (!iso) return '—';
+  return `${fmtShortDate(iso)}, ${fmtTime(iso)}`;
+}
+
+export function fmtMonth(value: string): string {
+  return monthFmt.format(parseDate(value.length === 7 ? value + '-01' : value));
+}
+
+export function relativeTime(iso?: string | null, ref: Date = now()): string {
+  if (!iso) return '—';
+  const diffSec = Math.round((ref.getTime() - new Date(iso).getTime()) / 1000);
+  const abs = Math.abs(diffSec);
+  const future = diffSec < 0;
+  const wrap = (s: string) => (future ? `in ${s}` : `${s} ago`);
+  if (abs < 45) return future ? 'in a moment' : 'just now';
+  if (abs < 3600) return wrap(`${Math.round(abs / 60)} min`);
+  if (abs < 86400) return wrap(`${Math.round(abs / 3600)} h`);
+  if (abs < 86400 * 30) return wrap(`${Math.round(abs / 86400)} d`);
+  return fmtDate(iso);
+}
+
+export function fmtDuration(minutes?: number | null): string {
+  if (minutes === undefined || minutes === null || Number.isNaN(minutes)) return '—';
+  const h = Math.floor(minutes / 60);
+  const m = Math.round(minutes % 60);
+  if (h === 0) return `${m}m`;
+  return m === 0 ? `${h}h` : `${h}h ${m}m`;
+}

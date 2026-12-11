@@ -1,0 +1,28 @@
+import { StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
+import './index.css';
+import App from './App';
+import { useSession } from '@/store/session';
+import { tenantById, usePlatform } from '@/store/platform';
+import { switchTenant } from '@/hooks';
+
+// Make sure the session points at an existing tenant (if any) and its workspace is ready before first paint.
+// After a clean start there are no organizations yet: the session stays empty until Super Admin onboards one.
+const s = useSession.getState();
+if (tenantById(s.tenantId)) switchTenant(s.tenantId, s.userId || undefined);
+else {
+  const first = usePlatform.getState().tenants[0];
+  if (first) switchTenant(first.id);
+  else useSession.setState({ tenantId: '', userId: '' });
+}
+
+// Dev-only helpers for automated smoke tests: __bp.actAs('MANAGER'), __bp.setTenant('ten_medisure').
+if (import.meta.env.DEV) {
+  void import('./devtools').then((m) => m.installDevtools());
+}
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <App />
+  </StrictMode>,
+);

@@ -1,0 +1,228 @@
+/**
+ * Portal navigation. Every item declares the permission(s) that make it visible, so the menu is
+ * generated from the user's effective permissions (RBAC engine). Labels may use tenant terminology.
+ */
+import type { LucideIcon } from 'lucide-react';
+import {
+  Activity, BarChart3, Bell, Boxes, Building2, CalendarCheck, CalendarDays, ClipboardCheck, Cpu, Database, FileBarChart,
+  FileClock, FormInput, GitBranch, GitFork, Inbox, KeyRound, LayoutDashboard, LifeBuoy, ListTodo, Map, MapPin,
+  Megaphone, Network, Package, Palette, Plug, Receipt, Route, ScrollText, Settings, ShieldCheck, Smartphone, Sparkles,
+  Store, TrendingUp, UserCog, UserRound, Users, Workflow, Waypoints, Layers,
+} from 'lucide-react';
+import type { EntityDef, Terminology } from '@/types';
+import type { PortalKey } from '@/store/session';
+
+export interface NavItem {
+  key: string;
+  label: string | ((t: Terminology) => string);
+  to: string;
+  icon: LucideIcon;
+  /** Visible if the user has ANY of these permissions. Omit = always visible inside the portal. */
+  perm?: string | string[];
+  end?: boolean;
+  /** Badge counter key resolved by the shell. */
+  badge?: 'approvals' | 'notifications' | 'pendingCustomers' | 'tasks';
+}
+
+export interface NavGroup {
+  label: string;
+  items: NavItem[];
+}
+
+export const SA_NAV: NavGroup[] = [
+  {
+    label: 'Overview',
+    items: [{ key: 'sa-dash', label: 'Dashboard', to: '/sa', icon: LayoutDashboard, end: true }],
+  },
+  {
+    label: 'Tenants',
+    items: [
+      { key: 'sa-tenants', label: 'Organizations', to: '/sa/tenants', icon: Building2 },
+      { key: 'sa-onboard', label: 'Onboard tenant', to: '/sa/tenants/new', icon: Sparkles },
+      { key: 'sa-quotas', label: 'Hierarchy & quotas', to: '/sa/quotas', icon: Network },
+      { key: 'sa-subs', label: 'Subscriptions', to: '/sa/subscriptions', icon: Receipt },
+      { key: 'sa-plans', label: 'Plan catalogue', to: '/sa/plans', icon: Package },
+    ],
+  },
+  {
+    label: 'Configuration',
+    items: [
+      { key: 'sa-blueprints', label: 'Blueprint Studio', to: '/sa/blueprints', icon: Layers },
+      { key: 'sa-branding', label: 'White-label branding', to: '/sa/branding', icon: Palette },
+    ],
+  },
+  {
+    label: 'Operations',
+    items: [
+      { key: 'sa-users', label: 'Global users', to: '/sa/users', icon: Users },
+      { key: 'sa-audit', label: 'Global audit logs', to: '/sa/audit', icon: ScrollText },
+      { key: 'sa-banners', label: 'Maintenance banners', to: '/sa/banners', icon: Megaphone },
+      { key: 'sa-versions', label: 'App versions', to: '/sa/app-versions', icon: Smartphone },
+      { key: 'sa-support', label: 'Support access', to: '/sa/support', icon: LifeBuoy },
+      { key: 'sa-settings', label: 'System settings', to: '/sa/settings', icon: Settings },
+    ],
+  },
+];
+
+export const ORG_NAV: NavGroup[] = [
+  {
+    label: 'Overview',
+    items: [
+      { key: 'org-dash', label: 'Dashboard', to: '/org', icon: LayoutDashboard, end: true, perm: 'dashboard.org.view' },
+      { key: 'org-approvals', label: 'Approvals', to: '/org/approvals', icon: Inbox, perm: ['approval.inbox.view', 'approval.request.act'], badge: 'approvals' },
+      { key: 'org-notifications', label: 'Notifications', to: '/org/notifications', icon: Bell, perm: ['notify.center.view', 'notify.template.manage', 'notify.channel.manage'], badge: 'notifications' },
+    ],
+  },
+  {
+    label: 'Field operations',
+    items: [
+      { key: 'org-beat', label: (t) => t.beatPlans, to: '/org/beat-plans', icon: Route, perm: 'bpl.plan.view' },
+      { key: 'org-tracking', label: 'Live tracking', to: '/org/tracking', icon: MapPin, perm: ['gps.live.view', 'gps.timeline.view'] },
+      { key: 'org-attendance', label: 'Attendance & leave', to: '/org/attendance', icon: CalendarCheck, perm: 'att.record.view' },
+      { key: 'org-visits', label: (t) => t.visits, to: '/org/visits', icon: ClipboardCheck, perm: 'visit.record.view' },
+      { key: 'org-tasks', label: (t) => t.tasks, to: '/org/tasks', icon: ListTodo, perm: 'task.record.view' },
+      { key: 'org-expenses', label: 'Expenses & claims', to: '/org/expenses', icon: Receipt, perm: 'exp.claim.view' },
+    ],
+  },
+  {
+    label: 'Customers & territory',
+    items: [
+      { key: 'org-customers', label: (t) => t.customers, to: '/org/customers', icon: Store, perm: 'customer.record.view', badge: 'pendingCustomers' },
+      { key: 'org-territories', label: (t) => t.territories, to: '/org/territories', icon: Waypoints, perm: 'territory.node.view', end: true },
+      { key: 'org-territory-map', label: (t) => `${t.territory} map`, to: '/org/territories/map', icon: Map, perm: 'territory.node.view' },
+    ],
+  },
+  {
+    label: 'People & hierarchy',
+    items: [
+      { key: 'org-employees', label: (t) => t.employees, to: '/org/employees', icon: Users, perm: 'employee.record.view' },
+      { key: 'org-hierarchy', label: 'Hierarchy builder', to: '/org/hierarchy', icon: Network, perm: 'hierarchy.node.view', end: true },
+      { key: 'org-assign', label: 'Node assignments', to: '/org/hierarchy/assignments', icon: UserCog, perm: ['hierarchy.assignment.manage', 'hierarchy.node.view'] },
+      { key: 'org-restructure', label: 'Restructuring', to: '/org/hierarchy/restructure', icon: GitFork, perm: 'hierarchy.restructure.execute' },
+      { key: 'org-roles', label: 'Roles', to: '/org/roles', icon: ShieldCheck, perm: 'role.record.view' },
+      { key: 'org-perms', label: 'Permissions', to: '/org/permissions', icon: KeyRound, perm: 'role.record.view' },
+      { key: 'org-devices', label: 'Devices', to: '/org/devices', icon: Cpu, perm: 'device.record.view' },
+    ],
+  },
+  {
+    label: 'Metadata studio',
+    items: [
+      { key: 'org-entities', label: 'Entity builder', to: '/org/studio/entities', icon: Database, perm: 'studio.entity.manage' },
+      { key: 'org-forms', label: 'Form builder', to: '/org/studio/forms', icon: FormInput, perm: 'studio.form.manage' },
+      { key: 'org-workflows', label: 'Workflow builder', to: '/org/studio/workflows', icon: Workflow, perm: 'studio.workflow.manage' },
+      { key: 'org-rules', label: 'Approval rules', to: '/org/studio/approval-rules', icon: GitBranch, perm: 'approval.rule.manage' },
+    ],
+  },
+  {
+    label: 'Insights',
+    items: [
+      { key: 'org-reports', label: 'Reports & analytics', to: '/org/reports', icon: FileBarChart, perm: ['report.standard.view', 'dashboard.org.view'], end: true },
+      { key: 'org-builder', label: 'Report builder', to: '/org/reports/builder', icon: BarChart3, perm: 'report.builder.use' },
+    ],
+  },
+  {
+    label: 'Administration',
+    items: [
+      { key: 'org-settings', label: 'Organization settings', to: '/org/settings', icon: Settings, perm: ['org.profile.view', 'org.profile.manage', 'org.policy.manage'] },
+      { key: 'org-integrations', label: 'Webhooks & API', to: '/org/integrations', icon: Plug, perm: ['integration.webhook.manage', 'integration.apikey.manage'] },
+      { key: 'org-audit', label: 'Audit logs', to: '/org/audit', icon: ScrollText, perm: 'audit.log.view' },
+      { key: 'org-config', label: 'Config history', to: '/org/config-history', icon: FileClock, perm: 'config.version.view' },
+    ],
+  },
+];
+
+/** Dynamic entities appear as menu items automatically (metadata-driven navigation). */
+export function entityNavGroup(entities: EntityDef[]): NavGroup | null {
+  const custom = entities.filter((e) => !e.isSystem && e.isActive);
+  if (!custom.length) return null;
+  return {
+    label: 'Records',
+    items: custom.map((e) => ({ key: `org-rec-${e.key}`, label: e.pluralName || e.displayName, to: `/org/records/${e.key}`, icon: Boxes, perm: `entity.${e.key}.view` })),
+  };
+}
+
+export const MGR_NAV: NavGroup[] = [
+  {
+    label: 'My team',
+    items: [
+      { key: 'mgr-dash', label: 'Dashboard', to: '/mgr', icon: LayoutDashboard, end: true, perm: ['dashboard.team.view', 'portal.manager.access'] },
+      { key: 'mgr-team', label: 'Team live status', to: '/mgr/team', icon: Activity, perm: 'gps.live.view' },
+      { key: 'mgr-location', label: 'Team location', to: '/mgr/location', icon: MapPin, perm: ['gps.live.view', 'gps.timeline.view'] },
+      { key: 'mgr-attendance', label: 'Attendance', to: '/mgr/attendance', icon: CalendarCheck, perm: 'att.record.view' },
+    ],
+  },
+  {
+    label: 'Work',
+    items: [
+      { key: 'mgr-approvals', label: 'Approvals inbox', to: '/mgr/approvals', icon: Inbox, perm: ['approval.inbox.view', 'approval.request.act'], badge: 'approvals' },
+      { key: 'mgr-beat', label: (t) => `${t.beatPlan} approval`, to: '/mgr/beat-plans', icon: Route, perm: ['bpl.plan.approve', 'bpl.plan.view'] },
+      { key: 'mgr-visits', label: (t) => `${t.visit} monitoring`, to: '/mgr/visits', icon: ClipboardCheck, perm: 'visit.record.view' },
+      { key: 'mgr-tasks', label: (t) => `${t.task} assignment`, to: '/mgr/tasks', icon: ListTodo, perm: ['task.record.create', 'task.record.view'] },
+    ],
+  },
+  {
+    label: 'Performance',
+    items: [
+      { key: 'mgr-perf', label: 'Employee performance', to: '/mgr/performance', icon: TrendingUp, perm: ['dashboard.team.view', 'report.standard.view'] },
+      { key: 'mgr-reports', label: 'Team reports', to: '/mgr/reports', icon: FileBarChart, perm: 'report.standard.view' },
+    ],
+  },
+];
+
+export const EMP_NAV: NavGroup[] = [
+  {
+    label: 'My work',
+    items: [
+      { key: 'me-dash', label: 'My dashboard', to: '/me', icon: LayoutDashboard, end: true },
+      { key: 'me-beat', label: (t) => `My ${t.beatPlan.toLowerCase()}`, to: '/me/beat-plan', icon: Route, perm: 'bpl.plan.view' },
+      { key: 'me-visits', label: (t) => `My ${t.visits.toLowerCase()}`, to: '/me/visits', icon: ClipboardCheck, perm: 'visit.record.view' },
+      { key: 'me-tasks', label: (t) => `My ${t.tasks.toLowerCase()}`, to: '/me/tasks', icon: ListTodo, perm: 'task.record.view', badge: 'tasks' },
+    ],
+  },
+  {
+    label: 'Me',
+    items: [
+      { key: 'me-attendance', label: 'My attendance', to: '/me/attendance', icon: CalendarCheck, perm: 'att.record.view' },
+      { key: 'me-leave', label: 'Leave', to: '/me/leave', icon: CalendarDays, perm: 'leave.request.create' },
+      { key: 'me-expenses', label: 'My expenses', to: '/me/expenses', icon: Receipt, perm: 'exp.claim.submit' },
+      { key: 'me-profile', label: 'My profile', to: '/me/profile', icon: UserRound },
+    ],
+  },
+];
+
+export const PORTAL_NAV: Record<Exclude<PortalKey, 'MOBILE'>, NavGroup[]> = {
+  SUPER_ADMIN: SA_NAV,
+  ORG: ORG_NAV,
+  MANAGER: MGR_NAV,
+  EMPLOYEE: EMP_NAV,
+};
+
+export const PORTAL_ACCESS_PERM: Record<Exclude<PortalKey, 'SUPER_ADMIN'>, string> = {
+  ORG: 'portal.org.access',
+  MANAGER: 'portal.manager.access',
+  EMPLOYEE: 'portal.employee.access',
+  MOBILE: 'portal.mobile.access',
+};
+
+export function navLabel(item: NavItem, t: Terminology): string {
+  return typeof item.label === 'function' ? item.label(t) : item.label;
+}
+
+/** Filter a nav tree by a permission predicate (used by the shell and the Permission "menu preview"). */
+export function filterNav(groups: NavGroup[], has: (perm: string) => boolean): NavGroup[] {
+  return groups
+    .map((g) => ({ ...g, items: g.items.filter((i) => !i.perm || (Array.isArray(i.perm) ? i.perm.some(has) : has(i.perm))) }))
+    .filter((g) => g.items.length > 0);
+}
+
+/** Find the nav item that owns a path (longest prefix) — used for route-level permission guards. */
+export function navItemForPath(groups: NavGroup[], path: string): NavItem | undefined {
+  let best: NavItem | undefined;
+  for (const g of groups)
+    for (const i of g.items) {
+      const match = i.end ? path === i.to : path === i.to || path.startsWith(i.to + '/');
+      if (match && (!best || i.to.length > best.to.length)) best = i;
+    }
+  return best;
+}
+

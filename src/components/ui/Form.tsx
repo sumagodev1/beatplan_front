@@ -1,0 +1,261 @@
+import { forwardRef, useEffect, useId, useRef, useState, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
+import { Check, ChevronDown, Search, X } from 'lucide-react';
+import { cn } from '@/lib/utils';
+
+const control =
+  'w-full rounded-lg border border-line-strong bg-surface px-3 text-sm text-ink placeholder:text-ink-4 shadow-card transition-colors focus:border-brand-500 focus:ring-2 focus:ring-brand-100 focus:outline-none disabled:bg-slate-50 disabled:text-ink-3';
+
+export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement> & { invalid?: boolean; inputSize?: 'sm' | 'md' }>(function Input(
+  { className, invalid, inputSize = 'md', ...rest },
+  ref,
+) {
+  return <input ref={ref} className={cn(control, inputSize === 'sm' ? 'h-8 text-[13px]' : 'h-9', invalid && 'border-red-400 focus:border-red-500 focus:ring-red-100', className)} {...rest} />;
+});
+
+export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<HTMLTextAreaElement> & { invalid?: boolean }>(function Textarea({ className, invalid, rows = 3, ...rest }, ref) {
+  return <textarea ref={ref} rows={rows} className={cn(control, 'py-2 leading-5', invalid && 'border-red-400', className)} {...rest} />;
+});
+
+export interface SelectOption {
+  value: string;
+  label: string;
+  disabled?: boolean;
+}
+
+export const Select = forwardRef<
+  HTMLSelectElement,
+  Omit<SelectHTMLAttributes<HTMLSelectElement>, 'onChange'> & { options: (SelectOption | string)[]; onChange?: (value: string) => void; placeholder?: string; invalid?: boolean; selectSize?: 'sm' | 'md' }
+>(function Select({ options, onChange, placeholder, className, invalid, selectSize = 'md', value, ...rest }, ref) {
+  return (
+    <div className={cn('relative', className)}>
+      <select
+        ref={ref}
+        value={value}
+        onChange={(e) => onChange?.(e.target.value)}
+        className={cn(control, 'appearance-none pr-8', selectSize === 'sm' ? 'h-8 text-[13px]' : 'h-9', invalid && 'border-red-400', value === '' && placeholder && 'text-ink-4')}
+        {...rest}
+      >
+        {placeholder !== undefined && <option value="">{placeholder}</option>}
+        {options.map((o) => {
+          const opt = typeof o === 'string' ? { value: o, label: o } : o;
+          return (
+            <option key={opt.value} value={opt.value} disabled={opt.disabled}>
+              {opt.label}
+            </option>
+          );
+        })}
+      </select>
+      <ChevronDown size={15} className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-ink-4" aria-hidden />
+    </div>
+  );
+});
+
+export function Checkbox({ checked, onChange, label, description, disabled, className, indeterminate }: { checked: boolean; onChange: (v: boolean) => void; label?: ReactNode; description?: ReactNode; disabled?: boolean; className?: string; indeterminate?: boolean }) {
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (ref.current) ref.current.indeterminate = Boolean(indeterminate && !checked);
+  }, [indeterminate, checked]);
+  return (
+    <label className={cn('inline-flex items-start gap-2 text-sm', disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer', className)}>
+      <input
+        ref={ref}
+        type="checkbox"
+        checked={checked}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.checked)}
+        className="mt-0.5 h-4 w-4 shrink-0 rounded border-line-strong accent-[var(--brand)]"
+      />
+      {(label || description) && (
+        <span className="min-w-0">
+          {label && <span className="block leading-5 text-ink">{label}</span>}
+          {description && <span className="block text-xs text-ink-3">{description}</span>}
+        </span>
+      )}
+    </label>
+  );
+}
+
+export function Radio({ checked, onChange, label, description, name, disabled }: { checked: boolean; onChange: () => void; label: ReactNode; description?: ReactNode; name?: string; disabled?: boolean }) {
+  return (
+    <label className={cn('inline-flex items-start gap-2 text-sm', disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer')}>
+      <input type="radio" name={name} checked={checked} disabled={disabled} onChange={onChange} className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--brand)]" />
+      <span>
+        <span className="block leading-5">{label}</span>
+        {description && <span className="block text-xs text-ink-3">{description}</span>}
+      </span>
+    </label>
+  );
+}
+
+export function Switch({ checked, onChange, label, description, disabled, size = 'md' }: { checked: boolean; onChange: (v: boolean) => void; label?: ReactNode; description?: ReactNode; disabled?: boolean; size?: 'sm' | 'md' }) {
+  const btn = (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      disabled={disabled}
+      onClick={() => onChange(!checked)}
+      className={cn(
+        'relative inline-flex shrink-0 items-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50',
+        size === 'sm' ? 'h-4 w-7' : 'h-5 w-9',
+        checked ? 'bg-brand-600' : 'bg-slate-300',
+      )}
+    >
+      <span className={cn('inline-block rounded-full bg-white shadow transition-transform', size === 'sm' ? 'h-3 w-3' : 'h-4 w-4', checked ? (size === 'sm' ? 'translate-x-3.5' : 'translate-x-4.5') : 'translate-x-0.5')} />
+    </button>
+  );
+  if (!label && !description) return btn;
+  return (
+    <div className="flex items-start justify-between gap-4">
+      <div className="min-w-0">
+        {label && <div className="text-sm leading-5 font-medium text-ink">{label}</div>}
+        {description && <div className="text-xs text-ink-3">{description}</div>}
+      </div>
+      {btn}
+    </div>
+  );
+}
+
+export function Field({ label, hint, error, required, children, className, htmlFor, action }: { label?: ReactNode; hint?: ReactNode; error?: string | null; required?: boolean; children: ReactNode; className?: string; htmlFor?: string; action?: ReactNode }) {
+  return (
+    <div className={cn('min-w-0', className)}>
+      {(label || action) && (
+        <div className="mb-1 flex items-center justify-between gap-2">
+          {label && (
+            <label htmlFor={htmlFor} className="text-[13px] font-medium text-ink-2">
+              {label}
+              {required && <span className="ml-0.5 text-red-600">*</span>}
+            </label>
+          )}
+          {action}
+        </div>
+      )}
+      {children}
+      {error ? <p className="mt-1 text-xs text-red-600">{error}</p> : hint ? <p className="mt-1 text-xs text-ink-3">{hint}</p> : null}
+    </div>
+  );
+}
+
+export function SearchInput({ value, onChange, placeholder = 'Search…', className, autoFocus }: { value: string; onChange: (v: string) => void; placeholder?: string; className?: string; autoFocus?: boolean }) {
+  return (
+    <div className={cn('relative min-w-0', className)}>
+      <Search size={15} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-ink-4" aria-hidden />
+      <input
+        value={value}
+        autoFocus={autoFocus}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        aria-label={placeholder}
+        className={cn(control, 'h-9 pr-8 pl-8')}
+      />
+      {value && (
+        <button type="button" onClick={() => onChange('')} className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-0.5 text-ink-4 hover:text-ink" aria-label="Clear search">
+          <X size={14} />
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** Multi-select with chips and a filterable dropdown. */
+export function MultiSelect({ options, value, onChange, placeholder = 'Select…', className, maxChips = 4 }: { options: SelectOption[]; value: string[]; onChange: (v: string[]) => void; placeholder?: string; className?: string; maxChips?: number }) {
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState('');
+  const ref = useRef<HTMLDivElement>(null);
+  const id = useId();
+  useEffect(() => {
+    if (!open) return;
+    const h = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', h);
+    return () => document.removeEventListener('mousedown', h);
+  }, [open]);
+  const selected = options.filter((o) => value.includes(o.value));
+  const filtered = options.filter((o) => o.label.toLowerCase().includes(q.toLowerCase()));
+  const toggle = (v: string) => onChange(value.includes(v) ? value.filter((x) => x !== v) : [...value, v]);
+  return (
+    <div ref={ref} className={cn('relative', className)}>
+      <button
+        type="button"
+        aria-haspopup="listbox"
+        aria-controls={id}
+        onClick={() => setOpen((o) => !o)}
+        className={cn(control, 'flex min-h-9 flex-wrap items-center gap-1 py-1 pr-8 text-left')}
+      >
+        {selected.length === 0 && <span className="text-ink-4">{placeholder}</span>}
+        {selected.slice(0, maxChips).map((o) => (
+          <span key={o.value} className="inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 text-xs text-ink-2">
+            {o.label}
+            <span
+              role="button"
+              tabIndex={-1}
+              onClick={(e) => {
+                e.stopPropagation();
+                toggle(o.value);
+              }}
+              className="text-ink-4 hover:text-ink"
+            >
+              ×
+            </span>
+          </span>
+        ))}
+        {selected.length > maxChips && <span className="text-xs text-ink-3">+{selected.length - maxChips} more</span>}
+        <ChevronDown size={15} className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-ink-4" aria-hidden />
+      </button>
+      {open && (
+        <div id={id} role="listbox" className="absolute z-40 mt-1 w-full min-w-56 animate-fade-in rounded-lg border border-line bg-surface p-1 shadow-pop">
+          {options.length > 7 && (
+            <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter…" className="mb-1 h-8 w-full rounded-md border border-line px-2 text-[13px] focus:outline-none" />
+          )}
+          <div className="max-h-60 overflow-y-auto">
+            {filtered.map((o) => (
+              <button
+                key={o.value}
+                type="button"
+                role="option"
+                aria-selected={value.includes(o.value)}
+                onClick={() => toggle(o.value)}
+                className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] hover:bg-slate-50"
+              >
+                <span className={cn('flex h-4 w-4 items-center justify-center rounded border', value.includes(o.value) ? 'border-brand-600 bg-brand-600 text-white' : 'border-line-strong')}>
+                  {value.includes(o.value) && <Check size={11} />}
+                </span>
+                {o.label}
+              </button>
+            ))}
+            {filtered.length === 0 && <div className="px-2 py-3 text-center text-xs text-ink-3">No matches</div>}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function ColorInput({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  return (
+    <div className="flex items-center gap-2">
+      <input type="color" value={value} onChange={(e) => onChange(e.target.value)} className="h-9 w-11 cursor-pointer rounded-lg border border-line-strong bg-surface p-1" aria-label="Pick colour" />
+      <Input value={value} onChange={(e) => onChange(e.target.value)} className="font-mono uppercase" maxLength={7} />
+    </div>
+  );
+}
+
+/** Small numeric stepper input with unit suffix. */
+export function NumberInput({ value, onChange, min, max, step = 1, unit, className, disabled }: { value: number | null; onChange: (v: number | null) => void; min?: number; max?: number; step?: number; unit?: string; className?: string; disabled?: boolean }) {
+  return (
+    <div className={cn('relative', className)}>
+      <Input
+        type="number"
+        value={value ?? ''}
+        min={min}
+        max={max}
+        step={step}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.value === '' ? null : Number(e.target.value))}
+        className={cn('tabular', unit && 'pr-12')}
+      />
+      {unit && <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-xs text-ink-3">{unit}</span>}
+    </div>
+  );
+}

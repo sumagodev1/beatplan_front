@@ -195,6 +195,15 @@ export const enPlatform = {
   'shell.noModule.title': 'Module not enabled',
   'shell.noModule.body': 'This module is not part of your organization’s subscription. Contact your platform provider to add it.',
   'auth.logoAlt': '{name} logo',
+  'shell.alerts.title': 'Platform alerts',
+  'shell.alerts.none': 'No alerts',
+  'shell.alerts.overdue': '{n} payments overdue',
+  'shell.alerts.overdueBody': 'Record the payments or follow up with the organizations.',
+  'shell.alerts.expiring': '{name}: subscription ends {date}',
+  'shell.alerts.autoRenew': 'Renews automatically.',
+  'shell.alerts.noAutoRenew': 'Auto-renew is off — renew or extend it.',
+  'shell.alerts.maintenance': '{n} maintenance windows open',
+  'shell.alerts.maintenanceBody': 'Users see the maintenance message.',
 
   /* ---------- SA: dashboard ---------- */
   'sa.dash.title': 'Platform dashboard',

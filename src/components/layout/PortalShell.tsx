@@ -7,7 +7,7 @@ import {
 import type { Tenant } from '@/types';
 import { cn } from '@/lib/utils';
 import { brandVars, DEFAULT_BRAND } from '@/lib/theme';
-import { relativeTime } from '@/lib/time';
+import { fmtDate, relativeTime } from '@/lib/time';
 import { pendingFor } from '@/lib/approvals';
 import { isOrgAdmin } from '@/lib/rbac';
 import { useSession, type PortalKey } from '@/store/session';
@@ -20,6 +20,8 @@ import { t } from '@/i18n';
 import { PORTAL_BASE, PORTAL_LABEL, allPersonasOf, permissionView, personasOf, resolveLink, switchTenant, switchUser, useMe, usePerms, useTenant, useTerm } from '@/hooks';
 import { entityNavGroup, filterNav, navItemForPath, navLabel, PORTAL_ACCESS_PERM, PORTAL_NAV, type NavGroup } from '@/app/nav';
 import { Avatar, Badge, Button, EmptyState, IconButton, Menu, Popover, StatusBadge } from '@/components/ui';
+import { useAsync } from '@/auth/hooks';
+import { platformApi } from '@/features/platform/api';
 import { moduleEnabled, useLoadOrgEntitlements, useOrgEntitlements } from '@/features/platform/orgEntitlements';
 import { Banners } from './Banners';
 
@@ -462,24 +464,26 @@ function NotificationBell({ portal }: { portal: WebPortal }) {
 }
 
 function PlatformAlerts() {
-  const tenants = usePlatform((s) => s.tenants);
   const navigate = useNavigate();
+  // Alerts come from the platform dashboard (GET /platform/dashboard): payments overdue, subscriptions ending soon,
+  // open maintenance windows. Errors simply show no alerts (the dashboard page shows the error state).
+  const dash = useAsync(() => platformApi.dashboard().catch(() => null), []);
   const alerts = useMemo(() => {
     const out: { id: string; title: string; body: string; to: string; tone: 'red' | 'amber' | 'sky' }[] = [];
-    for (const t of tenants) {
-      if (t.status === 'TRIAL' && t.trialEndsAt) out.push({ id: `tr_${t.id}`, title: `${t.name}: trial ends ${relativeTime(t.trialEndsAt + 'T00:00:00')}`, body: 'Convert to a paid plan or extend the trial.', to: `/sa/tenants/${t.id}`, tone: 'sky' });
-      if (t.payments.some((p) => p.status === 'OVERDUE')) out.push({ id: `od_${t.id}`, title: `${t.name}: payment overdue`, body: 'Invoice overdue — tenant suspended per billing policy.', to: `/sa/tenants/${t.id}`, tone: 'red' });
-      if (t.limits.maxUsers && t.usage.activeUsers / t.limits.maxUsers >= 0.8) out.push({ id: `us_${t.id}`, title: `${t.name}: ${Math.round((t.usage.activeUsers / t.limits.maxUsers) * 100)}% of user licences used`, body: 'Usage threshold alert.', to: `/sa/tenants/${t.id}`, tone: 'amber' });
-    }
+    const d = dash.data;
+    if (!d) return out;
+    if (d.paymentsOverdue > 0) out.push({ id: 'overdue', title: t('shell.alerts.overdue', { n: d.paymentsOverdue }), body: t('shell.alerts.overdueBody'), to: '/sa/subscriptions', tone: 'red' });
+    for (const e of d.expiringIn30Days.slice(0, 8)) out.push({ id: `exp_${e.tenantId}`, title: t('shell.alerts.expiring', { name: e.name, date: fmtDate(e.endDate) }), body: e.autoRenew ? t('shell.alerts.autoRenew') : t('shell.alerts.noAutoRenew'), to: `/sa/tenants/${e.tenantId}?tab=subscription`, tone: e.autoRenew ? 'sky' : 'amber' });
+    if (d.openMaintenanceWindows > 0) out.push({ id: 'mnt', title: t('shell.alerts.maintenance', { n: d.openMaintenanceWindows }), body: t('shell.alerts.maintenanceBody'), to: '/sa/banners', tone: 'amber' });
     return out;
-  }, [tenants]);
+  }, [dash.data]);
   return (
-    <Popover width={380} trigger={(p) => <IconButton icon={Bell} label="Platform alerts" badge={alerts.length} {...p} />}>
+    <Popover width={380} trigger={(p) => <IconButton icon={Bell} label={t('shell.alerts.title')} badge={alerts.length} {...p} />}>
       {(close) => (
         <div>
-          <div className="border-b border-line px-4 py-2.5 text-sm font-semibold">Platform alerts</div>
+          <div className="border-b border-line px-4 py-2.5 text-sm font-semibold">{t('shell.alerts.title')}</div>
           {alerts.length === 0 ? (
-            <EmptyState icon={Bell} title="No alerts" compact />
+            <EmptyState icon={Bell} title={t('shell.alerts.none')} compact />
           ) : (
             <ul className="divide-y divide-line">
               {alerts.map((a) => (

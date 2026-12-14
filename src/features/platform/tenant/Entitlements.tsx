@@ -125,8 +125,7 @@ function EntitlementEditor({ data, onSaved }: { data: TenantEntitlements; onSave
                             <Checkbox checked={limit === null} onChange={(v) => set(i.key, { limit: v ? null : (i.limit ?? i.used ?? 0) })} label={t('p.unlimited')} />
                             {limit !== null && (
                               <span className="w-28">
-                                <NumberInput value={limit ?? 0} min={0} onChange={(v) => set(i.key, { limit: v ?? 0 })} />
-                                <span className="sr-only">{name}</span>
+                                <NumberInput value={limit ?? 0} min={0} aria-label={name} onChange={(v) => set(i.key, { limit: v ?? 0 })} />
                               </span>
                             )}
                           </span>

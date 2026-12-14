@@ -38,7 +38,17 @@ type Step = (typeof STEPS)[number];
 
 interface Form {
   company: { code: string; name: string; legalName: string; industry: string; contactName: string; contactEmail: string; contactPhone: string; address: string; country: string; timezone: string };
-  subscription: { planKey: string; billingCycle: BillingCycle; startDate: string; trial: boolean; trialDays: number | null; maxUsers: number | null; unlimitedUsers: boolean; maxHierarchyLevels: number | null; storageGb: number | null };
+  subscription: {
+    planKey: string;
+    billingCycle: BillingCycle;
+    startDate: string;
+    trial: boolean;
+    trialDays: number | null;
+    maxUsers: number | null;
+    unlimitedUsers: boolean;
+    maxHierarchyLevels: number | null;
+    storageGb: number | null;
+  };
   levelQuotas: LevelQuotaInput[];
   modules: string[] | null;
   templateKey: string;
@@ -63,7 +73,14 @@ export function buildOnboardRequest(f: Form, plan: PlanRow | undefined): Onboard
   const planModules = plan ? plan.entitlements.filter((e) => e.kind === 'MODULE' && e.enabled).map((e) => e.featureKey) : [];
   const modulesChanged = f.modules !== null && (f.modules.length !== planModules.length || f.modules.some((m) => !planModules.includes(m)));
   return {
-    company: { ...f.company, code: f.company.code.trim().toUpperCase(), legalName: opt(f.company.legalName), industry: opt(f.company.industry), contactPhone: opt(f.company.contactPhone), address: opt(f.company.address) },
+    company: {
+      ...f.company,
+      code: f.company.code.trim().toUpperCase(),
+      legalName: opt(f.company.legalName),
+      industry: opt(f.company.industry),
+      contactPhone: opt(f.company.contactPhone),
+      address: opt(f.company.address),
+    },
     subscription: {
       planKey: f.subscription.planKey,
       billingCycle: f.subscription.billingCycle,
@@ -79,7 +96,9 @@ export function buildOnboardRequest(f: Form, plan: PlanRow | undefined): Onboard
     },
     modules: modulesChanged ? f.modules! : undefined,
     templateKey: f.templateKey,
-    branding: f.branding.enabled ? { primaryColor: f.branding.primaryColor, secondaryColor: opt(f.branding.secondaryColor) ?? null, logoUrl: opt(f.branding.logoUrl) ?? null, appName: opt(f.branding.appName) ?? null } : undefined,
+    branding: f.branding.enabled
+      ? { primaryColor: f.branding.primaryColor, secondaryColor: opt(f.branding.secondaryColor) ?? null, logoUrl: opt(f.branding.logoUrl) ?? null, appName: opt(f.branding.appName) ?? null }
+      : undefined,
     admin: { name: f.admin.name.trim(), email: f.admin.email.trim(), mobile: f.admin.mobile.trim(), employeeCode: opt(f.admin.employeeCode) },
   };
 }
@@ -245,10 +264,19 @@ export default function TenantWizardPage() {
                     </legend>
                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
                       {activePlans.map((p) => {
-                        const price = p.prices.find((x) => x.isActive && x.billingCycle === form.subscription.billingCycle && x.minLevels <= (form.subscription.maxHierarchyLevels ?? 1) && (x.maxLevels === null || x.maxLevels >= (form.subscription.maxHierarchyLevels ?? 1)));
+                        const price = p.prices.find(
+                          (x) =>
+                            x.isActive &&
+                            x.billingCycle === form.subscription.billingCycle &&
+                            x.minLevels <= (form.subscription.maxHierarchyLevels ?? 1) &&
+                            (x.maxLevels === null || x.maxLevels >= (form.subscription.maxHierarchyLevels ?? 1)),
+                        );
                         const selected = p.key === form.subscription.planKey;
                         return (
-                          <label key={p.key} className={`cursor-pointer rounded-xl border p-3 text-[13px] ${selected ? 'border-brand-500 ring-2 ring-brand-100' : 'border-line hover:border-brand-300'}`}>
+                          <label
+                            key={p.key}
+                            className={`cursor-pointer rounded-xl border p-3 text-[13px] ${selected ? 'border-brand-500 ring-2 ring-brand-100' : 'border-line hover:border-brand-300'}`}
+                          >
                             <input
                               type="radio"
                               name="plan"
@@ -272,7 +300,11 @@ export default function TenantWizardPage() {
                   </fieldset>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                     <Field label={t('sa.sub.cycle')}>
-                      <Select value={form.subscription.billingCycle} onChange={(v) => patch('subscription', { billingCycle: v as BillingCycle })} options={BILLING_CYCLES.map((c) => ({ value: c, label: codeLabel('p.cycle', c) }))} />
+                      <Select
+                        value={form.subscription.billingCycle}
+                        onChange={(v) => patch('subscription', { billingCycle: v as BillingCycle })}
+                        options={BILLING_CYCLES.map((c) => ({ value: c, label: codeLabel('p.cycle', c) }))}
+                      />
                     </Field>
                     <Field label={t('sa.wiz.startDate')} hint={t('sa.wiz.startDateHint')}>
                       <Input type="date" value={form.subscription.startDate} onChange={(e) => patch('subscription', { startDate: e.target.value })} />
@@ -294,7 +326,12 @@ export default function TenantWizardPage() {
                     </Field>
                   </div>
                   <Checkbox checked={form.subscription.unlimitedUsers} onChange={(v) => patch('subscription', { unlimitedUsers: v })} label={t('sa.wiz.unlimitedUsers')} />
-                  <LevelQuotaList rows={form.levelQuotas} maxLevels={form.subscription.maxHierarchyLevels ?? 1} errors={touched[step] ? errs : {}} onChange={(levelQuotas) => setForm((f) => ({ ...f, levelQuotas }))} />
+                  <LevelQuotaList
+                    rows={form.levelQuotas}
+                    maxLevels={form.subscription.maxHierarchyLevels ?? 1}
+                    errors={touched[step] ? errs : {}}
+                    onChange={(levelQuotas) => setForm((f) => ({ ...f, levelQuotas }))}
+                  />
                 </div>
               )}
 
@@ -340,11 +377,18 @@ export default function TenantWizardPage() {
                           <Input value={form.branding.appName} maxLength={40} onChange={(e) => patch('branding', { appName: e.target.value })} />
                         </Field>
                       </div>
-                      <BrandPreview
-                        branding={{ appName: form.branding.appName || form.company.name, logoText: (form.branding.appName || form.company.name || 'BP').slice(0, 2).toUpperCase(), primary: form.branding.primaryColor, secondary: form.branding.secondaryColor || form.branding.primaryColor }}
-                        tenantName={form.company.name}
-                        orgCode={form.company.code}
-                      />
+                      <div data-a11y-preview>
+                        <BrandPreview
+                          branding={{
+                            appName: form.branding.appName || form.company.name,
+                            logoText: (form.branding.appName || form.company.name || 'BP').slice(0, 2).toUpperCase(),
+                            primary: form.branding.primaryColor,
+                            secondary: form.branding.secondaryColor || form.branding.primaryColor,
+                          }}
+                          tenantName={form.company.name}
+                          orgCode={form.company.code}
+                        />
+                      </div>
                     </div>
                   )}
                 </div>
@@ -435,7 +479,12 @@ function LevelQuotaList({ rows, maxLevels, errors, onChange }: { rows: LevelQuot
     <div className="rounded-xl border border-line p-3">
       <div className="mb-2 flex items-center justify-between">
         <h3 className="text-[13px] font-semibold">{t('sa.wiz.levelQuotas')}</h3>
-        <Button size="xs" onClick={() => onChange([...rows, { treeKey: 'ORG_REPORTING', levelOrder: Math.min(rows.length + 1, maxLevels), levelName: null, maxUsersInLevel: null, maxUsersPerNode: null, maxChildNodes: null }])}>
+        <Button
+          size="xs"
+          onClick={() =>
+            onChange([...rows, { treeKey: 'ORG_REPORTING', levelOrder: Math.min(rows.length + 1, maxLevels), levelName: null, maxUsersInLevel: null, maxUsersPerNode: null, maxChildNodes: null }])
+          }
+        >
           {t('sa.quota.addLevel')}
         </Button>
       </div>
@@ -446,7 +495,12 @@ function LevelQuotaList({ rows, maxLevels, errors, onChange }: { rows: LevelQuot
           {rows.map((r, i) => (
             <li key={i} className="grid grid-cols-2 items-end gap-2 sm:grid-cols-[1fr_90px_1fr_1fr_auto]">
               <Field label={t('sa.quota.tree')}>
-                <Select value={r.treeKey} onChange={(v) => set(i, { treeKey: v as LevelQuotaInput['treeKey'] })} options={TREE_KEYS.map((k) => ({ value: k, label: codeLabel('p.tree', k) }))} selectSize="sm" />
+                <Select
+                  value={r.treeKey}
+                  onChange={(v) => set(i, { treeKey: v as LevelQuotaInput['treeKey'] })}
+                  options={TREE_KEYS.map((k) => ({ value: k, label: codeLabel('p.tree', k) }))}
+                  selectSize="sm"
+                />
               </Field>
               <Field label={t('sa.quota.level')} error={errors[`levelQuotas.${i}`] ? t('sa.quota.tooDeep', { max: maxLevels }) : null}>
                 <NumberInput value={r.levelOrder} min={1} max={50} onChange={(v) => set(i, { levelOrder: v ?? 1 })} />

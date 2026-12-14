@@ -289,7 +289,7 @@ export function ColorInput({ value, onChange }: { value: string; onChange: (v: s
 }
 
 /** Small numeric stepper input with unit suffix. */
-export function NumberInput({ value, onChange, min, max, step = 1, unit, className, disabled }: { value: number | null; onChange: (v: number | null) => void; min?: number; max?: number; step?: number; unit?: string; className?: string; disabled?: boolean }) {
+export function NumberInput({ value, onChange, min, max, step = 1, unit, className, disabled, 'aria-label': ariaLabel }: { value: number | null; onChange: (v: number | null) => void; min?: number; max?: number; step?: number; unit?: string; className?: string; disabled?: boolean; 'aria-label'?: string }) {
   return (
     <div className={cn('relative', className)}>
       <Input
@@ -299,6 +299,7 @@ export function NumberInput({ value, onChange, min, max, step = 1, unit, classNa
         max={max}
         step={step}
         disabled={disabled}
+        aria-label={ariaLabel}
         onChange={(e) => onChange(e.target.value === '' ? null : Number(e.target.value))}
         className={cn('tabular', unit && 'pr-12')}
       />

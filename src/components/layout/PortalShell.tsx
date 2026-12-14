@@ -158,6 +158,7 @@ function Sidebar({ portal, collapsed }: { portal: WebPortal; collapsed: boolean 
                   className={({ isActive }) =>
                     cn(
                       'group relative flex items-center gap-2.5 rounded-xl text-[13px] font-medium transition-colors',
+                      isActive && 'active',
                       collapsed ? 'h-10 justify-center' : 'h-9 px-3',
                       isActive ? 'bg-mint-strong font-semibold text-hero' : 'text-white/85 hover:bg-white/10 hover:text-white',
                     )

@@ -3,11 +3,11 @@
  * with usage, level quotas, and support access granted to the platform team (revoke with a reason).
  */
 import { useState } from 'react';
-import { Gauge, LifeBuoy } from 'lucide-react';
+import { Gauge, LifeBuoy, RefreshCw } from 'lucide-react';
 import { useAsync } from '@/auth/hooks';
 import { t } from '@/i18n';
 import { toast } from '@/store/toast';
-import { Badge, Callout, EmptyState, PageHeader, Panel } from '@/components/ui';
+import { Badge, Button, Callout, EmptyState, PageHeader, Panel } from '@/components/ui';
 import { orgAdminApi } from '@/features/platform/api';
 import { codeLabel, featureName } from '@/features/platform/errors';
 import { GrantTable, RevokeDialog } from '@/features/platform/tenant/Support';
@@ -18,7 +18,16 @@ export default function OrgSubscriptionPage() {
   const ent = useAsync(() => orgAdminApi.entitlements(), []);
   return (
     <>
-      <PageHeader title={t('org.sub.title')} icon={Gauge} description={t('org.sub.description')} />
+      <PageHeader
+        title={t('org.sub.title')}
+        icon={Gauge}
+        description={t('org.sub.description')}
+        actions={
+          <Button size="sm" icon={RefreshCw} onClick={ent.reload}>
+            {t('p.refresh')}
+          </Button>
+        }
+      />
       <Async state={ent}>
         {(e) => (
           <div className="space-y-4">

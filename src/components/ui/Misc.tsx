@@ -132,7 +132,7 @@ export function Stepper({ steps, current, onStepClick, className }: { steps: Ste
 /** Horizontal stepper for compact headers. */
 export function StepperBar({ steps, current }: { steps: string[]; current: number }) {
   return (
-    <ol className="flex items-center gap-2 overflow-x-auto">
+    <ol className="flex items-center gap-2 overflow-x-auto" tabIndex={0}>
       {steps.map((s, i) => (
         <li key={s} className="flex shrink-0 items-center gap-2">
           <span className={cn('flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-semibold', i < current ? 'bg-brand-600 text-white' : i === current ? 'ring-2 ring-brand-600 text-brand-700' : 'bg-slate-100 text-ink-3')}>

@@ -50,7 +50,8 @@ function BrandingEditor({ tenantId, tenantName, orgCode, initial, onSaved }: { t
     app: appName.length <= 40 ? null : t('v.appName'),
   };
   const valid = Object.values(errs).every((e) => !e);
-  const dirty = primary !== initial.branding.primaryColor || secondary !== (initial.branding.secondaryColor ?? '') || logoUrl !== (initial.branding.logoUrl ?? '') || appName !== (initial.branding.appName ?? '');
+  const dirty =
+    primary !== initial.branding.primaryColor || secondary !== (initial.branding.secondaryColor ?? '') || logoUrl !== (initial.branding.logoUrl ?? '') || appName !== (initial.branding.appName ?? '');
   const ratios = [
     { pair: t('sa.brand.pairPrimary'), ratio: isValidHex(primary) ? contrastRatio(primary, '#ffffff') : null },
     { pair: t('sa.brand.pairSecondary'), ratio: secondary && isValidHex(secondary) ? contrastRatio(secondary, '#ffffff') : null },
@@ -110,7 +111,13 @@ function BrandingEditor({ tenantId, tenantName, orgCode, initial, onSaved }: { t
         </div>
       </Card>
       <Panel title={t('sa.brand.preview')} description={t('sa.brand.previewHint')}>
-        <BrandPreview branding={{ appName: appName || tenantName, logoText: (appName || tenantName).slice(0, 2).toUpperCase(), primary, secondary: secondary || primary }} tenantName={tenantName} orgCode={orgCode} />
+        <div data-a11y-preview>
+          <BrandPreview
+            branding={{ appName: appName || tenantName, logoText: (appName || tenantName).slice(0, 2).toUpperCase(), primary, secondary: secondary || primary }}
+            tenantName={tenantName}
+            orgCode={orgCode}
+          />
+        </div>
         {logoUrl && !errs.logo && (
           <div className="mt-3 flex items-center gap-2 text-xs text-ink-3">
             <img src={logoUrl} alt={t('sa.brand.logoAlt', { name: tenantName })} className="h-8 max-w-[160px] object-contain" referrerPolicy="no-referrer" />
@@ -118,7 +125,14 @@ function BrandingEditor({ tenantId, tenantName, orgCode, initial, onSaved }: { t
           </div>
         )}
       </Panel>
-      <ReasonDialog open={saving} title={t('sa.brand.saveTitle')} description={low.length ? t('sa.brand.saveLow') : undefined} confirmLabel={t('p.save')} onClose={() => setSaving(false)} onConfirm={save} />
+      <ReasonDialog
+        open={saving}
+        title={t('sa.brand.saveTitle')}
+        description={low.length ? t('sa.brand.saveLow') : undefined}
+        confirmLabel={t('p.save')}
+        onClose={() => setSaving(false)}
+        onConfirm={save}
+      />
     </div>
   );
 }

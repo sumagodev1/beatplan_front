@@ -1,199 +1,99 @@
-import { useMemo, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router';
-import { CalendarPlus, CreditCard, Download, Eye, MoreHorizontal, Repeat, RefreshCw } from 'lucide-react';
-import type { PaymentRecord, Tenant } from '@/types';
-import { daysBetween, fmtDate, todayISO } from '@/lib/time';
-import { fmtMoney, fmtMoneyCompact, humanize } from '@/lib/format';
-import { downloadText, toCsv } from '@/lib/utils';
-import { usePlatform } from '@/store/platform';
-import { toast } from '@/store/toast';
-import { Button, DataTable, FilterBar, IconButton, Menu, PageHeader, Panel, Progress, SearchInput, Select, StatCard, StatusBadge, Tabs, type Column, type MenuItem } from '@/components/ui';
-import { ChangePlanDialog, TenantCell, changePlan, estimateMrr, extendTrial, recordPayment, renewSubscription } from '@/features/sa/shared';
-
-interface InvoiceRow extends PaymentRecord {
-  tenant: Tenant;
-}
+/**
+ * Super Admin → subscriptions & renewals (J.2 SA-8): renewal reminders (GET /platform/renewal-reminders) with tenant
+ * and date filters, plus the subscriptions expiring in 30 days from the platform dashboard.
+ */
+import { useState } from 'react';
+import { Link, useSearchParams } from 'react-router';
+import { BellRing, ReceiptText } from 'lucide-react';
+import { useAsync } from '@/auth/hooks';
+import { t } from '@/i18n';
+import { fmtDate, fmtDateTime } from '@/lib/time';
+import { Badge, DataTable, EmptyState, Field, FilterBar, Input, PageHeader, Panel } from '@/components/ui';
+import { platformApi } from '@/features/platform/api';
+import { codeLabel } from '@/features/platform/errors';
+import { Async, ErrorState, LoadingState, Pager, PaymentBadge, TenantPicker, usePaged } from '@/features/platform/ui';
 
 export default function SubscriptionsPage() {
-  const { tenants, plans } = usePlatform();
-  const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const tab = params.get('tab') === 'invoices' ? 'invoices' : 'subscriptions';
-  const [q, setQ] = useState('');
-  const [plan, setPlan] = useState('');
-  const [status, setStatus] = useState('');
-  const [renewWindow, setRenewWindow] = useState('');
-  const [invStatus, setInvStatus] = useState('');
-  const [planFor, setPlanFor] = useState<Tenant | null>(null);
-  const today = todayISO();
-
-  const mrr = tenants.reduce((a, t) => a + estimateMrr(t, plans), 0);
-  const invoices: InvoiceRow[] = useMemo(() => tenants.flatMap((t) => t.payments.map((p) => ({ ...p, tenant: t }))), [tenants]);
-  const overdue = invoices.filter((i) => i.status === 'OVERDUE');
-  const licUsed = tenants.filter((t) => t.status !== 'ARCHIVED').reduce((a, t) => a + t.usage.activeUsers, 0);
-
-  const subs = useMemo(() => {
-    const s = q.trim().toLowerCase();
-    return tenants.filter((t) => {
-      if (s && !`${t.name} ${t.code}`.toLowerCase().includes(s)) return false;
-      if (plan && t.planId !== plan) return false;
-      if (status && t.status !== status) return false;
-      const end = t.status === 'TRIAL' ? t.trialEndsAt ?? t.subscriptionEnd : t.subscriptionEnd;
-      if (renewWindow === '30' && !(daysBetween(today, end) <= 30 && daysBetween(today, end) >= 0 && t.status !== 'ARCHIVED')) return false;
-      if (renewWindow === 'past' && !(daysBetween(today, end) < 0 && t.status !== 'ARCHIVED')) return false;
-      return true;
-    });
-  }, [tenants, q, plan, status, renewWindow, today]);
-
-  const subActions = (t: Tenant): MenuItem[] => [
-    { label: 'Open tenant', icon: Eye, onClick: () => navigate(`/sa/tenants/${t.id}?tab=subscription`) },
-    { label: 'Change plan', icon: Repeat, disabled: t.status === 'ARCHIVED', onClick: () => setPlanFor(t) },
-    { label: `Switch to ${t.billingCycle === 'ANNUAL' ? 'monthly' : 'annual'} billing`, icon: Repeat, disabled: t.status === 'ARCHIVED', onClick: () => changePlan(t.id, t.planId, t.billingCycle === 'ANNUAL' ? 'MONTHLY' : 'ANNUAL', false) && toast.success('Billing cycle changed') },
-    { label: 'Renew subscription', icon: RefreshCw, disabled: t.status === 'ARCHIVED' || t.status === 'TRIAL', onClick: () => renewSubscription(t.id) && toast.success('Subscription renewed', `${t.name}: next period added.`) },
-    ...(t.status === 'TRIAL' ? [{ label: 'Extend trial by 14 days', icon: CalendarPlus, onClick: () => extendTrial(t.id, 14) && toast.success('Trial extended by 14 days') }] : []),
-  ];
-
-  const subCols: Column<Tenant>[] = [
-    { key: 'name', header: 'Organization', cell: (t) => <TenantCell tenant={t} />, sortValue: (t) => t.name },
-    { key: 'plan', header: 'Plan', cell: (t) => `${plans.find((p) => p.id === t.planId)?.name ?? t.planId} · ${t.billingCycle === 'ANNUAL' ? 'Annual' : 'Monthly'}`, sortValue: (t) => t.planId },
-    { key: 'status', header: 'Status', cell: (t) => <StatusBadge status={t.status} />, sortValue: (t) => t.status },
-    {
-      key: 'lic',
-      header: 'Licences',
-      cell: (t) => (
-        <div className="w-28">
-          <div className="text-xs tabular">
-            {t.usage.activeUsers} / {t.limits.maxUsers ?? '∞'}
-          </div>
-          {t.limits.maxUsers ? <Progress value={t.usage.activeUsers} max={t.limits.maxUsers} auto size="sm" className="mt-1" /> : null}
-        </div>
-      ),
-      sortValue: (t) => t.usage.activeUsers,
-      hideBelow: 'md',
-    },
-    { key: 'period', header: 'Period', cell: (t) => <span className="whitespace-nowrap text-xs">{fmtDate(t.subscriptionStart)} → {fmtDate(t.subscriptionEnd)}</span>, sortValue: (t) => t.subscriptionEnd, hideBelow: 'lg' },
-    {
-      key: 'renew',
-      header: 'Renewal / trial end',
-      cell: (t) => {
-        const end = t.status === 'TRIAL' ? t.trialEndsAt ?? t.subscriptionEnd : t.subscriptionEnd;
-        const n = daysBetween(today, end);
-        return (
-          <span className={t.status === 'ARCHIVED' ? 'text-ink-4' : n < 0 ? 'text-red-700' : n <= 15 ? 'text-amber-700' : ''}>
-            {t.status === 'ARCHIVED' ? 'Closed' : n < 0 ? `${-n}d overdue` : `${n}d`} <span className="text-xs text-ink-3">{fmtDate(end)}</span>
-          </span>
-        );
-      },
-      sortValue: (t) => (t.status === 'TRIAL' ? t.trialEndsAt ?? '' : t.subscriptionEnd),
-    },
-    { key: 'mrr', header: 'Est. MRR', align: 'right', cell: (t) => fmtMoney(estimateMrr(t, plans)), sortValue: (t) => estimateMrr(t, plans) },
-    {
-      key: 'act',
-      header: '',
-      sortable: false,
-      align: 'right',
-      cell: (t) => (
-        <span onClick={(e) => e.stopPropagation()}>
-          <Menu items={subActions(t)} trigger={(p) => <IconButton icon={MoreHorizontal} label="Subscription actions" size="sm" {...p} />} />
-        </span>
-      ),
-    },
-  ];
-
-  const invRows = invoices.filter((i) => (!invStatus || i.status === invStatus) && (!q || `${i.tenant.name} ${i.invoiceNo}`.toLowerCase().includes(q.toLowerCase())));
-  const invCols: Column<InvoiceRow>[] = [
-    { key: 'invoiceNo', header: 'Invoice', cell: (i) => <span className="font-mono text-xs">{i.invoiceNo}</span> },
-    { key: 'tenant', header: 'Organization', cell: (i) => <TenantCell tenant={i.tenant} />, sortValue: (i) => i.tenant.name },
-    { key: 'period', header: 'Period', hideBelow: 'md' },
-    { key: 'amount', header: 'Amount', align: 'right', cell: (i) => fmtMoney(i.amount), sortValue: (i) => i.amount },
-    { key: 'dueOn', header: 'Due', cell: (i) => fmtDate(i.dueOn), sortValue: (i) => i.dueOn },
-    { key: 'paidOn', header: 'Paid', cell: (i) => (i.paidOn ? `${fmtDate(i.paidOn)} · ${humanize(i.method)}` : '—'), hideBelow: 'lg' },
-    { key: 'status', header: 'Status', cell: (i) => <StatusBadge status={i.status} />, sortValue: (i) => i.status },
-    {
-      key: 'act',
-      header: '',
-      sortable: false,
-      align: 'right',
-      cell: (i) =>
-        i.status !== 'PAID' ? (
-          <span onClick={(e) => e.stopPropagation()}>
-            <Menu
-              items={(['BANK_TRANSFER', 'UPI', 'CHEQUE'] as const).map((m) => ({ label: `Record ${humanize(m)}`, icon: CreditCard, onClick: () => recordPayment(i.tenant.id, i.id, m) && toast.success('Payment recorded (simulated)', `${i.invoiceNo} marked paid.`) }))}
-              trigger={(p) => (
-                <Button size="xs" {...p}>
-                  Mark paid
-                </Button>
-              )}
-            />
-          </span>
-        ) : null,
-    },
-  ];
+  const tenantId = params.get('tenant') ?? '';
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const set = (k: string, v: string) => {
+    if (v) params.set(k, v);
+    else params.delete(k);
+    setParams(params, { replace: true });
+  };
+  const reminders = usePaged((page) => platformApi.reminders({ tenantId: tenantId || undefined, from: from || undefined, to: to || undefined, page }), [tenantId, from, to]);
+  const dash = useAsync(() => platformApi.dashboard(), []);
 
   return (
     <>
-      <PageHeader
-        title="Subscriptions"
-        description="Plans, billing cycles, renewals and invoices across all tenants. Prices are illustrative; no payment gateway is connected."
-        actions={
-          <Button
-            icon={Download}
-            onClick={() =>
-              tab === 'invoices'
-                ? downloadText(`invoices-${today}.csv`, toCsv(invRows.map((i) => ({ invoice: i.invoiceNo, tenant: i.tenant.name, code: i.tenant.code, period: i.period, amount: i.amount, due: i.dueOn, paid: i.paidOn ?? '', method: i.method ?? '', status: i.status }))), 'text/csv')
-                : downloadText(`subscriptions-${today}.csv`, toCsv(subs.map((t) => ({ tenant: t.name, code: t.code, plan: t.planId, cycle: t.billingCycle, status: t.status, users: t.usage.activeUsers, maxUsers: t.limits.maxUsers ?? '', start: t.subscriptionStart, end: t.subscriptionEnd, trialEnds: t.trialEndsAt ?? '', estMrr: Math.round(estimateMrr(t, plans)) }))), 'text/csv')
-            }
-          >
-            Export CSV
-          </Button>
-        }
-      />
-      <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-5">
-        <StatCard label="Est. MRR" value={fmtMoneyCompact(mrr)} hint="Active tenants · illustrative prices" />
-        <StatCard label="Est. ARR" value={fmtMoneyCompact(mrr * 12)} hint="MRR × 12" />
-        <StatCard label="Paying tenants" value={tenants.filter((t) => t.status === 'ACTIVE').length} hint={`${tenants.filter((t) => t.status === 'TRIAL').length} on trial`} />
-        <StatCard label="Licences in use" value={licUsed} hint="Billable active users (assumption)" />
-        <StatCard label="Overdue" value={fmtMoneyCompact(overdue.reduce((a, i) => a + i.amount, 0))} hint={`${overdue.length} invoice(s)`} onClick={() => { setParams({ tab: 'invoices' }); setInvStatus('OVERDUE'); }} />
-      </div>
-      <Panel>
-        <div className="px-4 pt-1">
-          <Tabs
-            value={tab}
-            onChange={(k) => setParams(k === 'subscriptions' ? {} : { tab: k })}
-            items={[
-              { key: 'subscriptions', label: 'Subscriptions', count: tenants.length },
-              { key: 'invoices', label: 'Invoices', count: invoices.length },
+      <PageHeader title={t('sa.subs.title')} icon={ReceiptText} description={t('sa.subs.description')} />
+      <Panel title={t('sa.subs.expiring')} description={t('sa.dash.expiringHint')} bodyClassName="p-0" className="mb-4">
+        <Async state={dash} isEmpty={(d) => d.expiringIn30Days.length === 0} empty={<EmptyState title={t('sa.dash.noExpiring')} compact />}>
+          {(d) => (
+            <DataTable
+              rows={d.expiringIn30Days}
+              rowKey={(r) => r.tenantId}
+              dense
+              columns={[
+                {
+                  key: 'org',
+                  header: t('p.col.org'),
+                  cell: (r) => (
+                    <Link to={`/sa/tenants/${r.tenantId}?tab=subscription`} className="font-medium text-brand-700 hover:underline">
+                      {r.name} <span className="font-mono text-xs text-ink-3">{r.code}</span>
+                    </Link>
+                  ),
+                  sortValue: (r) => r.name,
+                },
+                { key: 'plan', header: t('p.col.plan'), cell: (r) => r.planKey },
+                { key: 'end', header: t('p.col.endDate'), cell: (r) => fmtDate(r.endDate), sortValue: (r) => r.endDate },
+                { key: 'auto', header: t('p.col.autoRenew'), cell: (r) => (r.autoRenew ? t('p.yes') : t('p.no')), hideBelow: 'md' },
+                { key: 'pay', header: t('p.col.payment'), cell: (r) => <PaymentBadge status={r.paymentStatus} /> },
+              ]}
+            />
+          )}
+        </Async>
+      </Panel>
+      <Panel
+        title={t('sa.subs.reminders')}
+        description={t('sa.subs.remindersHint')}
+        bodyClassName="p-0"
+        footer={reminders.data ? <Pager page={reminders.page} pageSize={reminders.data.pageSize} total={reminders.data.total} hasMore={reminders.data.hasMore} onPage={reminders.setPage} className="p-0" /> : undefined}
+      >
+        <FilterBar className="border-b border-line px-4 py-3">
+          <TenantPicker allowAll value={tenantId} onChange={(v) => set('tenant', v)} className="w-60" />
+          <Field label={t('p.from')}>
+            <Input type="date" inputSize="sm" value={from} onChange={(e) => setFrom(e.target.value)} />
+          </Field>
+          <Field label={t('p.to')}>
+            <Input type="date" inputSize="sm" value={to} onChange={(e) => setTo(e.target.value)} />
+          </Field>
+        </FilterBar>
+        {reminders.error ? (
+          <ErrorState error={reminders.error} onRetry={reminders.reload} />
+        ) : !reminders.data ? (
+          <LoadingState />
+        ) : reminders.data.rows.length === 0 ? (
+          <EmptyState icon={BellRing} title={t('sa.subs.noReminders')} description={t('sa.subs.noRemindersBody')} compact />
+        ) : (
+          <DataTable
+            rows={reminders.data.rows}
+            rowKey={(r) => r.id ?? `${r.subscriptionId}:${r.daysBefore}:${r.periodEnd}`}
+            dense
+            pageSize={100}
+            columns={[
+              { key: 'org', header: t('p.col.org'), cell: (r) => <Link to={`/sa/tenants/${r.tenantId}?tab=subscription`} className="text-brand-700 hover:underline">{r.tenantName}</Link>, sortable: false },
+              { key: 'due', header: t('sa.subs.dueOn'), cell: (r) => fmtDate(r.dueOn), sortable: false },
+              { key: 'days', header: t('sa.subs.daysBefore'), cell: (r) => r.daysBefore, sortable: false, hideBelow: 'md' },
+              { key: 'end', header: t('p.col.endDate'), cell: (r) => fmtDate(r.periodEnd), sortable: false, hideBelow: 'md' },
+              { key: 'status', header: t('p.col.status'), cell: (r) => <Badge tone={r.status === 'SENT' ? 'green' : r.status === 'FAILED' ? 'red' : r.status === 'SCHEDULED' ? 'sky' : 'neutral'}>{codeLabel('p.reminder', r.status)}</Badge>, sortable: false },
+              { key: 'sent', header: t('sa.subs.sentAt'), cell: (r) => fmtDateTime(r.sentAt), sortable: false, hideBelow: 'lg' },
             ]}
           />
-        </div>
-        <FilterBar className="px-4 py-3">
-          <SearchInput value={q} onChange={setQ} placeholder={tab === 'invoices' ? 'Search tenant or invoice no.' : 'Search tenant'} className="w-full sm:w-64" />
-          {tab === 'subscriptions' ? (
-            <>
-              <Select value={plan} onChange={setPlan} placeholder="All plans" options={plans.map((p) => ({ value: p.id, label: p.name }))} className="w-full sm:w-36" />
-              <Select value={status} onChange={setStatus} placeholder="All statuses" options={['TRIAL', 'ACTIVE', 'SUSPENDED', 'EXPIRED', 'ARCHIVED'].map((s) => ({ value: s, label: humanize(s) }))} className="w-full sm:w-36" />
-              <Select
-                value={renewWindow}
-                onChange={setRenewWindow}
-                placeholder="Any renewal date"
-                options={[
-                  { value: '30', label: 'Renewing in ≤ 30 days' },
-                  { value: 'past', label: 'Past end date' },
-                ]}
-                className="w-full sm:w-48"
-              />
-            </>
-          ) : (
-            <Select value={invStatus} onChange={setInvStatus} placeholder="All invoice statuses" options={['PAID', 'DUE', 'OVERDUE'].map((s) => ({ value: s, label: humanize(s) }))} className="w-full sm:w-44" />
-          )}
-        </FilterBar>
-        {tab === 'subscriptions' ? (
-          <DataTable rows={subs} columns={subCols} rowKey={(t) => t.id} onRowClick={(t) => navigate(`/sa/tenants/${t.id}?tab=subscription`)} initialSort={{ key: 'renew', dir: 'asc' }} emptyTitle="No subscriptions match" />
-        ) : (
-          <DataTable rows={invRows} columns={invCols} rowKey={(i) => i.id} initialSort={{ key: 'dueOn', dir: 'desc' }} emptyTitle="No invoices match" />
         )}
       </Panel>
-      <ChangePlanDialog tenant={planFor} onClose={() => setPlanFor(null)} />
     </>
   );
 }

@@ -5,7 +5,7 @@
 import { ApiError } from '@/api';
 import { authErrorView } from '@/auth';
 import { getLocale, hasMessage, t, type MessageKey } from '@/i18n';
-import { planPreflightSchema, overridePreflightSchema, type LanguageLabels, type OverridePreflight, type PlanPreflight } from './schemas';
+import { EXPORT_MAX_ROWS, planPreflightSchema, overridePreflightSchema, type LanguageLabels, type OverridePreflight, type PlanPreflight } from './schemas';
 
 export interface PlatformErrorView {
   code: string;
@@ -87,6 +87,16 @@ function validationFields(details: unknown): Record<string, string> | undefined 
   return Object.keys(out).length ? out : undefined;
 }
 
+/** `details.reason` of an error, whether details is an object or a list of field issues. */
+export function detailReason(details: unknown): string | undefined {
+  if (Array.isArray(details)) return details.map((x) => (x && typeof x === 'object' ? (x as Details).reason : undefined)).find((r) => typeof r === 'string') as string | undefined;
+  if (details && typeof details === 'object') {
+    const r = (details as Details).reason;
+    return typeof r === 'string' ? r : undefined;
+  }
+  return undefined;
+}
+
 export function platformErrorView(e: unknown): PlatformErrorView {
   if (!(e instanceof ApiError)) {
     const v = authErrorView(e);
@@ -114,8 +124,11 @@ export function platformErrorView(e: unknown): PlatformErrorView {
     }
     case 'STORAGE_LIMIT_EXCEEDED':
       return { code: e.code, title: title(e.code), message: t('err.STORAGE_LIMIT_EXCEEDED'), upgradeHint: true };
-    case 'INVALID_TRANSITION':
-      return { code: e.code, title: title(e.code), message: t('err.INVALID_TRANSITION') };
+    case 'INVALID_TRANSITION': {
+      // E1: LAST_SUPER_ADMIN / SELF; Phase 3: NO_CURRENT_SUBSCRIPTION — each explained when known.
+      const reason = String(d.reason ?? '');
+      return { code: e.code, title: title(e.code), message: hasMessage(`err.INVALID_TRANSITION.${reason}`) ? t(key(`err.INVALID_TRANSITION.${reason}`)) : t('err.INVALID_TRANSITION') };
+    }
     case 'CONFLICT': {
       const reason = String(d.reason ?? '');
       return { code: e.code, title: title(e.code), message: hasMessage(`err.CONFLICT.${reason}`) ? t(key(`err.CONFLICT.${reason}`)) : t('err.CONFLICT') };
@@ -127,6 +140,8 @@ export function platformErrorView(e: unknown): PlatformErrorView {
     case 'FORBIDDEN':
       return { code: e.code, title: title(e.code), message: d.reason === 'SUPPORT_ACCESS_REQUIRED' ? t('err.FORBIDDEN.SUPPORT_ACCESS_REQUIRED') : t('err.FORBIDDEN') };
     case 'VALIDATION_FAILED':
+      // E8: an export above the row cap is refused with `details.reason: TOO_MANY_ROWS`.
+      if (detailReason(e.details) === 'TOO_MANY_ROWS') return { code: e.code, title: t('err.TOO_MANY_ROWS.title'), message: t('err.TOO_MANY_ROWS', { max: EXPORT_MAX_ROWS.toLocaleString('en-IN') }) };
       return { code: e.code, title: title(e.code), message: t('err.VALIDATION_FAILED'), fields: validationFields(e.details) };
     default: {
       const v = authErrorView(e);

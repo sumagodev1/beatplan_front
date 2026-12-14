@@ -11,7 +11,7 @@ import { toast } from '@/store/toast';
 import { Badge, Callout, Checkbox, DataTable, EmptyState, Field, Input, PageHeader, Panel, Select, Switch, Textarea } from '@/components/ui';
 import { platformApi } from '@/features/platform/api';
 import { codeLabel, pickLabel } from '@/features/platform/errors';
-import { MAINTENANCE_PLATFORMS, type MaintenanceWindowRow } from '@/features/platform/schemas';
+import { CLOSEOUT_REASON_MIN, MAINTENANCE_PLATFORMS, type MaintenanceWindowRow } from '@/features/platform/schemas';
 import { Async, ErrorState, Pager, ReasonDialog, TenantPicker, WriteButton, usePaged, useTenantNames } from '@/features/platform/ui';
 
 type MPlatform = (typeof MAINTENANCE_PLATFORMS)[number];
@@ -96,6 +96,7 @@ export default function MaintenancePage() {
         title={t('sa.mnt.disable')}
         description={disabling ? pickLabel(disabling.message) : undefined}
         confirmLabel={t('sa.mnt.disable')}
+        minReason={CLOSEOUT_REASON_MIN}
         onClose={() => setDisabling(null)}
         onConfirm={async (reason) => {
           await platformApi.disableMaintenance(disabling!.id, reason);
@@ -123,6 +124,7 @@ function EnableDialog({ onClose, onDone }: { onClose: () => void; onDone: () => 
       tone="danger"
       title={t('sa.mnt.enable')}
       confirmLabel={t('sa.mnt.enable')}
+      minReason={CLOSEOUT_REASON_MIN}
       missing={missing}
       onClose={onClose}
       onConfirm={async (reason) => {

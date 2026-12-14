@@ -12,7 +12,7 @@ import { toast } from '@/store/toast';
 import { Badge, Callout, DataTable, EmptyState, Field, Input, NumberInput, PageHeader, Panel, Select, Switch, Textarea } from '@/components/ui';
 import { platformApi, type AppVersionInput } from '@/features/platform/api';
 import { codeLabel, isForbidden } from '@/features/platform/errors';
-import { APP_PLATFORMS, type AppVersionRow } from '@/features/platform/schemas';
+import { CLOSEOUT_REASON_MIN, APP_PLATFORMS, type AppVersionRow } from '@/features/platform/schemas';
 import { Async, ErrorState, Pager, ReasonDialog, WriteButton, WriteIconButton, usePaged } from '@/features/platform/ui';
 
 type Builds = Record<string, number>;
@@ -180,6 +180,7 @@ function VersionDialog({ row, platform, latest, builds, onClose, onSaved }: { ro
       open
       title={row ? t('sa.app.editNamed', { v: row.versionName }) : t('sa.app.addFor', { platform: codeLabel('p.platform', platform) })}
       confirmLabel={t('p.save')}
+      minReason={CLOSEOUT_REASON_MIN}
       tone={impact.risky ? 'danger' : 'primary'}
       missing={missing}
       onClose={onClose}

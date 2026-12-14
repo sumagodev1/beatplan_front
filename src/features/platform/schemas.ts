@@ -42,6 +42,14 @@ export const platformDashboardSchema = z.object({
   usage: z.object({ date: nstr, billableActiveUsers: int, activeUsersDay: int, activeDevices: int, deviceBuilds: z.record(str, z.record(str, int)) }),
   openMaintenanceWindows: int,
   generatedAt: str,
+  /* E4 (close-out): optional until every backend serves them — the dashboard hides a section whose field is absent. */
+  users: z.object({ total: int, active: int }).optional(),
+  activeSessions: int.optional(),
+  utilization: z.object({ usersPct: z.number().nullable(), hierarchyPct: z.number().nullable(), storagePct: z.number().nullable() }).optional(),
+  moduleAdoption: z.array(z.object({ moduleKey: str, organizations: int })).optional(),
+  recentActivity: z.array(z.lazy(() => dashboardActivityRowSchema)).optional(),
+  securityAlerts: z.array(z.lazy(() => dashboardSecurityRowSchema)).optional(),
+  forceUpdateCompliance: z.object({ devices: int, onSupportedBuild: int, pct: z.number().nullable() }).optional(),
 });
 export type PlatformDashboard = z.infer<typeof platformDashboardSchema>;
 
@@ -331,6 +339,8 @@ export const tenantEntitlementsSchema = z.object({
   overrides: z.array(overrideRowSchema),
   levelQuotas: z.array(levelQuotaRowSchema),
   usage: usageNowSchema,
+  /** E7 (close-out): open quota threshold alerts; optional until every backend serves them. */
+  alerts: z.array(z.lazy(() => entitlementAlertSchema)).optional(),
 });
 export type TenantEntitlements = z.infer<typeof tenantEntitlementsSchema>;
 
@@ -659,3 +669,201 @@ export function zodFieldErrors(error: z.ZodError): Record<string, string> {
   }
   return out;
 }
+
+/* ================= Phase 3 close-out (PHASE3_CLOSEOUT_CONTRACT.md E1–E9) ================= */
+/** Lenient on purpose where the close-out contract leaves a detail open (nullable / optional) — the server validates. */
+
+/* E1 platform users and roles */
+export const platformRoleRowSchema = z.object({ key: str, name: str, description: nstr });
+export type PlatformRoleRow = z.infer<typeof platformRoleRowSchema>;
+export const PLATFORM_USER_STATUSES = ['ACTIVE', 'DISABLED'] as const;
+export const platformUserRowSchema = z.object({
+  id: str,
+  email: str,
+  name: str,
+  roles: z.array(str),
+  status: z.enum(PLATFORM_USER_STATUSES),
+  lastLoginAt: nstr,
+  createdAt: str,
+});
+export type PlatformUserRow = z.infer<typeof platformUserRowSchema>;
+/** POST /platform/users → the user and the invitation e-mail result (sent after commit; FAILED never rolls back). */
+export const platformUserCreateResponseSchema = z.object({
+  user: platformUserRowSchema,
+  invitation: z.object({ status: z.enum(['SENT', 'FAILED']), channel: str, expiresAt: str }),
+});
+export type PlatformUserCreateResponse = z.infer<typeof platformUserCreateResponseSchema>;
+export const platformUserInviteSchema = z.object({
+  name: z.string().trim().min(2, 'v.name').max(100, 'v.name'),
+  email: z.string().trim().email('v.email'),
+  roles: z.array(z.string()).min(1, 'v.roles'),
+});
+export type PlatformUserInvite = z.infer<typeof platformUserInviteSchema>;
+/** Minimum reason length of every close-out write (E1–E9). */
+export const CLOSEOUT_REASON_MIN = 5;
+
+/* E2 usage and licence report */
+export const usageTotalsSchema = z.object({
+  organizations: int,
+  activeUsers: int,
+  totalUsers: int,
+  licensedUsers: nint,
+  devices: int,
+  storageGb: z.number(),
+});
+export type UsageTotals = z.infer<typeof usageTotalsSchema>;
+export const usageReportRowSchema = z.object({
+  tenantId: str,
+  orgCode: str,
+  name: str,
+  status: str,
+  planKey: nstr,
+  planName: nstr,
+  activeUsers: int,
+  totalUsers: int,
+  maxUsers: nint,
+  utilizationPct: z.number().nullable(),
+  devices: int,
+  hierarchyDepthUsed: int,
+  maxHierarchyLevels: int,
+  /** Number of enabled modules. */
+  modulesEnabled: int,
+  storageGb: z.number(),
+  measuredOn: nstr,
+});
+export type UsageReportRow = z.infer<typeof usageReportRowSchema>;
+export const usageReportSchema = z.object({
+  totals: usageTotalsSchema,
+  rows: z.array(usageReportRowSchema),
+  page: int,
+  pageSize: int,
+  total: int,
+  hasMore: z.boolean(),
+  /** The day the report was computed for (the `asOf` filter, default today). */
+  asOf: str,
+});
+export type UsageReport = z.infer<typeof usageReportSchema>;
+
+/* E3 platform system settings */
+const intList = z.array(int);
+export const billingPolicySchema = z.object({ reminderDays: intList, graceDays: int, trialDays: int });
+export const platformSecuritySchema = z.object({ passwordMinLength: int, lockoutThreshold: int, lockoutMinutes: int, sessionIdleMinutes: int });
+export const quotaAlertsSettingSchema = z.object({ thresholdsPct: intList });
+export const SETTING_KEYS = ['billing.policy', 'platform.security', 'quota.alerts'] as const;
+export type SettingKey = (typeof SETTING_KEYS)[number];
+export const platformSettingsSchema = z.object({
+  version: int,
+  settings: z.object({ 'billing.policy': billingPolicySchema, 'platform.security': platformSecuritySchema, 'quota.alerts': quotaAlertsSettingSchema }),
+  updatedAt: nstr,
+  /** The platform user who saved last (null = seeded defaults). */
+  updatedBy: z.object({ id: str, name: nstr }).nullable(),
+});
+export type PlatformSettings = z.infer<typeof platformSettingsSchema>;
+export type SettingValues = PlatformSettings['settings'];
+export const settingsHistoryRowSchema = z.object({
+  id: str,
+  key: str,
+  version: nint,
+  before: z.unknown().nullable(),
+  after: z.unknown().nullable(),
+  reason: nstr,
+  actorPlatformUserId: nstr,
+  actorName: nstr,
+  createdAt: str,
+});
+export type SettingsHistoryRow = z.infer<typeof settingsHistoryRowSchema>;
+
+/** Client-side rules of the settings forms (the server validates again; messages are i18n keys). */
+const days = (min: number, max: number) => z.number({ error: 'v.number' }).int('v.whole').min(min, 'v.numRange').max(max, 'v.numRange');
+const uniqueList = (item: z.ZodNumber, minLen: number, maxLen: number) =>
+  z
+    .array(item)
+    .min(minLen, 'v.listLen')
+    .max(maxLen, 'v.listLen')
+    .refine((a) => new Set(a).size === a.length, 'v.unique');
+/** Ranges of the server's setting contracts (BillingPolicySetting, PlatformSecuritySetting, QuotaAlertsSetting). */
+export const SETTING_RANGES = {
+  'billing.policy': { reminderDays: [1, 365], graceDays: [0, 90], trialDays: [1, 365] },
+  'platform.security': { passwordMinLength: [8, 128], lockoutThreshold: [1, 50], lockoutMinutes: [1, 1440], sessionIdleMinutes: [5, 1440] },
+  'quota.alerts': { thresholdsPct: [1, 100] },
+} as const;
+/** Allowed number of values of the list settings. */
+export const SETTING_LIST_LEN = { reminderDays: [1, 10], thresholdsPct: [1, 10] } as const;
+const R = SETTING_RANGES;
+export const settingFormSchemas = {
+  'billing.policy': z.object({
+    reminderDays: uniqueList(days(...R['billing.policy'].reminderDays), ...SETTING_LIST_LEN.reminderDays),
+    graceDays: days(...R['billing.policy'].graceDays),
+    trialDays: days(...R['billing.policy'].trialDays),
+  }),
+  'platform.security': z.object({
+    passwordMinLength: days(...R['platform.security'].passwordMinLength),
+    lockoutThreshold: days(...R['platform.security'].lockoutThreshold),
+    lockoutMinutes: days(...R['platform.security'].lockoutMinutes),
+    sessionIdleMinutes: days(...R['platform.security'].sessionIdleMinutes),
+  }),
+  'quota.alerts': z.object({ thresholdsPct: uniqueList(days(...R['quota.alerts'].thresholdsPct), ...SETTING_LIST_LEN.thresholdsPct) }),
+} as const;
+
+/** "30, 15, 7" → [30, 15, 7]; NaN for a part that is not a whole number (so validation names it). */
+export function parseIntList(text: string): number[] {
+  return text
+    .split(/[\s,;]+/)
+    .filter(Boolean)
+    .map((x) => (/^-?\d+$/.test(x) ? Number(x) : Number.NaN));
+}
+
+/* E5 organization detail views (masked PII as served) */
+export const tenantUserRowSchema = z.object({
+  id: str,
+  employeeCode: str,
+  name: str,
+  roles: z.array(str),
+  status: str,
+  mobileMasked: str,
+  emailMasked: nstr,
+  lastLoginAt: nstr,
+});
+export type TenantUserRow = z.infer<typeof tenantUserRowSchema>;
+export const tenantDeviceRowSchema = z.object({
+  id: str,
+  userName: nstr,
+  platform: str,
+  appBuild: nint,
+  status: str,
+  lastSeenAt: nstr,
+});
+export type TenantDeviceRow = z.infer<typeof tenantDeviceRowSchema>;
+/** GET /platform/tenants/:id/audit row (TenantAuditViewRow: no before / after values). */
+export const tenantAuditRowSchema = z.object({ id: str, action: str, entity: str, entityId: nstr, actorUserId: nstr, actorName: nstr, channel: nstr, reason: nstr, createdAt: str });
+export type TenantAuditRow = z.infer<typeof tenantAuditRowSchema>;
+export const hierarchySummaryRowSchema = z.object({ treeKey: str, levelOrder: int, levelName: nstr, users: int });
+export type HierarchySummaryRow = z.infer<typeof hierarchySummaryRowSchema>;
+
+/* E7 quota threshold alerts */
+export const QUOTA_ALERT_METRICS = ['max_users', 'max_hierarchy_levels', 'storage_gb'] as const;
+/** An open alert on the entitlements response (`alerts`). */
+export const entitlementAlertSchema = z.object({ metric: str, thresholdPct: int, usage: int, limit: int, createdAt: str });
+export type QuotaAlert = z.infer<typeof entitlementAlertSchema>;
+/** GET /platform/quota-alerts row (with the organization and the period; resolved once usage drops again). */
+export const quotaAlertRowSchema = z.object({
+  id: str,
+  tenantId: str,
+  orgCode: str,
+  name: str,
+  metric: str,
+  thresholdPct: int,
+  usage: int,
+  limit: int,
+  periodKey: str,
+  resolvedAt: nstr,
+  createdAt: str,
+});
+export type QuotaAlertRow = z.infer<typeof quotaAlertRowSchema>;
+
+/* E4 dashboard rows (subsets of the audit / security rows) */
+export const dashboardActivityRowSchema = z.object({ id: str, action: str, entity: str, entityId: nstr, tenantId: nstr, actorPlatformUserId: nstr, actorName: nstr, reason: nstr, createdAt: str });
+export const dashboardSecurityRowSchema = z.object({ id: str, type: str, platformUserId: nstr, platformUserName: nstr, ip: nstr, createdAt: str });
+
+/* E8 exports */
+export const EXPORT_MAX_ROWS = 10_000;

@@ -4,6 +4,7 @@ import { saveJSON } from '@/store/persist';
 import { ensureWorkspace, getWs } from '@/store/workspaces';
 import { usePlatform } from '@/store/platform';
 import { personasOf, switchTenant } from '@/hooks';
+import { mockPlatformState } from '@/features/platform/mock';
 
 function persistNow() {
   saveJSON('session', useSession.getState());
@@ -31,5 +32,7 @@ export function installDevtools() {
     },
     tenants: () => usePlatform.getState().tenants.map((t) => [t.id, t.code, t.status]),
     ws: () => getWs(),
+    /** The in-browser platform mock's state (e2e: simulate another admin's change, e.g. a settings version conflict). */
+    mockPlatform: () => mockPlatformState(),
   };
 }

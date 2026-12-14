@@ -10,7 +10,7 @@ import { fmtDate } from '@/lib/time';
 import { DataTable, EmptyState, FilterBar, PageHeader, Panel, SearchInput, Select } from '@/components/ui';
 import { platformApi, type TenantListQuery } from '@/features/platform/api';
 import { codeLabel } from '@/features/platform/errors';
-import { ErrorState, PaymentBadge, Pager, TenantStatusBadge, WriteButton, usePaged, useUrlPage, useUrlText } from '@/features/platform/ui';
+import { ErrorState, ExportButton, PaymentBadge, Pager, TenantStatusBadge, WriteButton, usePaged, useUrlPage, useUrlText } from '@/features/platform/ui';
 import { TENANT_STATUSES, type TenantListRow } from '@/features/platform/schemas';
 
 type Sort = NonNullable<TenantListQuery['sort']>;
@@ -47,9 +47,12 @@ export default function TenantsPage() {
         icon={Building2}
         description={t('sa.tenants.description')}
         actions={
-          <WriteButton variant="primary" icon={Plus} onClick={() => navigate('/sa/tenants/new')}>
-            {t('sa.tenants.onboard')}
-          </WriteButton>
+          <>
+            <ExportButton testId="tenants-export" fileName="organizations.csv" onExport={() => platformApi.exportTenants({ search: q || undefined, status: status || undefined, planKey: planKey || undefined, sort, order })} />
+            <WriteButton variant="primary" icon={Plus} onClick={() => navigate('/sa/tenants/new')}>
+              {t('sa.tenants.onboard')}
+            </WriteButton>
+          </>
         }
       />
       <Panel

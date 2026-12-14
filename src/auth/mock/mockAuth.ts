@@ -393,9 +393,8 @@ export function installMockAuth(server: MockServer, options: MockAuthOptions = {
     if (e === MOCK_DEV.platformEmail) return platformUsers().find((u) => u.status === 'ACTIVE') ?? platformUsers()[0];
     return platformUsers().find((u) => u.email.toLowerCase() === e);
   };
-  /** Platform role keys (contract §0) for a sample platform user's role (the display name is not a key). */
-  const PLATFORM_ROLE_KEYS: Record<string, string> = { 'Platform Owner': 'SUPER_ADMIN', 'Platform Admin': 'SUPER_ADMIN', 'Support Engineer': 'PLATFORM_SUPPORT' };
-  const platformRoleKeys = (u: LocalPlatformUser) => [PLATFORM_ROLE_KEYS[u.role] ?? 'PLATFORM_VIEWER'];
+  /** Platform role keys (contract §0) of a sample platform user. */
+  const platformRoleKeys = (u: LocalPlatformUser): string[] => (u.roles?.length ? [...u.roles] : ['PLATFORM_VIEWER']);
   const platformDto = (u: LocalPlatformUser) => ({ id: u.id, name: u.name, email: u.email, roles: platformRoleKeys(u) });
   const assertWeb = (req: MockRequest) => {
     if (channelOf(req) !== 'WEB') throw fail('CHANNEL_NOT_ALLOWED', 'Platform accounts sign in on the web only', 403);
@@ -694,6 +693,13 @@ export function installMockAuth(server: MockServer, options: MockAuthOptions = {
       if (!u) throw fail('UNAUTHENTICATED', 'User not found', 401);
       save();
       return { id: u.id, name: u.name, roles: platformRoleKeys(u) };
+    },
+    /** E1 mock: disabling a platform user ends all their platform sessions. */
+    revokePlatformSessions(platformUserId: string): number {
+      const live = state.sessions.filter((x) => x.realm === 'platform' && x.subjectId === platformUserId && !x.revokedAt);
+      live.forEach((x) => revokeSession(x, 'platform user disabled'));
+      save();
+      return live.length;
     },
     /** Phase 3 mock: the organization of an `/admin/*` request. */
     adminTenant(req: MockRequest): string {

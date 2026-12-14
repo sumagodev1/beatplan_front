@@ -531,7 +531,7 @@ function UserMenu({ portal }: { portal: WebPortal }) {
   const platformUser = platformAuth.use((s) => s.user);
   const me = useMe();
   const name = isSA ? (platformUser?.name ?? pu?.name ?? 'Platform admin') : me.fullName;
-  const sub = isSA ? (platformUser?.email ?? pu?.role ?? '') : me.email;
+  const sub = isSA ? (platformUser?.email ?? pu?.email ?? '') : me.email;
   return (
     <Menu
       width={260}

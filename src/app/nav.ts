@@ -48,6 +48,7 @@ export const SA_NAV: NavGroup[] = [
       { key: 'sa-onboard', label: () => t('nav.sa.onboard'), to: '/sa/tenants/new', icon: Sparkles },
       { key: 'sa-quotas', label: () => t('nav.sa.quotas'), to: '/sa/quotas', icon: Network },
       { key: 'sa-subs', label: () => t('nav.sa.subscriptions'), to: '/sa/subscriptions', icon: Receipt },
+      { key: 'sa-usage', label: () => t('nav.sa.usage'), to: '/sa/usage', icon: BarChart3 },
       { key: 'sa-plans', label: () => t('nav.sa.plans'), to: '/sa/plans', icon: Package },
     ],
   },

@@ -11,7 +11,7 @@ import { Button, Callout, DataTable, Drawer, EmptyState, Field, FilterBar, Input
 import { platformApi } from '@/features/platform/api';
 import { codeLabel } from '@/features/platform/errors';
 import type { PlatformAuditRow } from '@/features/platform/schemas';
-import { DiffTable, ErrorState, LoadingState, Pager, TenantPicker, usePaged, useTenantNames, useUrlPage, useUrlText } from '@/features/platform/ui';
+import { DiffTable, ErrorState, ExportButton, LoadingState, Pager, TenantPicker, usePaged, useTenantNames, useUrlPage, useUrlText } from '@/features/platform/ui';
 
 /** Human label of an audit action ("platform.tenant.status_changed" → "Tenant status changed"), the code kept as a tooltip. */
 export function auditActionLabel(action: string): string {
@@ -78,9 +78,8 @@ function DateRange({ get, set }: Pick<FilterProps, 'get' | 'set'>) {
   );
 }
 
-/** Day bounds → ISO instants for the API (inclusive `to`). */
-const dayStart = (d: string) => (d ? new Date(`${d}T00:00:00`).toISOString() : undefined);
-const dayEnd = (d: string) => (d ? new Date(`${d}T23:59:59.999`).toISOString() : undefined);
+/** The API takes calendar days (`IsoDate`, inclusive) — sent as picked. */
+const day = (d: string) => d || undefined;
 
 function AuditLog({ get, set, reset }: FilterProps) {
   const [action, setAction, a] = useUrlText('action');
@@ -89,7 +88,8 @@ function AuditLog({ get, set, reset }: FilterProps) {
   const from = get('from');
   const to = get('to');
   const bad = badRange(from, to);
-  const rows = usePaged(bad ? null : (page) => platformApi.auditLogs({ action: a || undefined, entity: e || undefined, tenantId: tenantId || undefined, from: dayStart(from), to: dayEnd(to), page }), [a, e, tenantId, from, to], useUrlPage());
+  const filters = { action: a || undefined, entity: e || undefined, tenantId: tenantId || undefined, from: day(from), to: day(to) };
+  const rows = usePaged(bad ? null : (page) => platformApi.auditLogs({ ...filters, page }), [a, e, tenantId, from, to], useUrlPage());
   const names = useTenantNames();
   const orgName = (id: string | null) => (id ? (names.get(id) ?? id) : t('sa.audit.platformWide'));
   const [open, setOpen] = useState<PlatformAuditRow | null>(null);
@@ -98,17 +98,20 @@ function AuditLog({ get, set, reset }: FilterProps) {
       <FilterBar
         className="border-b border-line px-4 py-3"
         right={
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => {
-              setAction('');
-              setEntity('');
-              reset();
-            }}
-          >
-            {t('p.clearFilters')}
-          </Button>
+          <span className="flex items-center gap-2">
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                setAction('');
+                setEntity('');
+                reset();
+              }}
+            >
+              {t('p.clearFilters')}
+            </Button>
+            {!bad && <ExportButton testId="audit-export" fileName={`audit-log-${from || 'all'}.csv`} onExport={() => platformApi.exportAudit(filters)} />}
+          </span>
         }
       >
         <Field label={t('sa.audit.action')}>
@@ -185,7 +188,7 @@ function SecurityEvents({ get, set, reset }: FilterProps) {
   const from = get('from');
   const to = get('to');
   const bad = badRange(from, to);
-  const rows = usePaged(bad ? null : (page) => platformApi.securityEvents({ type: ty || undefined, from: dayStart(from), to: dayEnd(to), page }), [ty, from, to], useUrlPage());
+  const rows = usePaged(bad ? null : (page) => platformApi.securityEvents({ type: ty || undefined, from: day(from), to: day(to), page }), [ty, from, to], useUrlPage());
   return (
     <Panel bodyClassName="p-0" footer={rows.data ? <Pager page={rows.page} pageSize={rows.data.pageSize} total={rows.data.total} hasMore={rows.data.hasMore} onPage={rows.setPage} className="p-0" /> : undefined}>
       <FilterBar

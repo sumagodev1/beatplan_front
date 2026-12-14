@@ -13,6 +13,8 @@ import { loadJSON, saveJSON } from '@/store/persist';
 import { usePlatform } from '@/store/platform';
 import { ensureWorkspace } from '@/store/workspaces';
 import { uuid } from '@/lib/utils';
+import type { PlatformRole, PlatformUser as LocalPlatformUser } from '@/types';
+import { CLOSEOUT_REASON_MIN, EXPORT_MAX_ROWS, SETTING_KEYS, settingFormSchemas, type HierarchySummaryRow, type PlatformUserRow, type QuotaAlert, type SettingKey, type SettingValues, type SettingsHistoryRow, type TenantAuditRow, type TenantDeviceRow, type TenantUserRow } from './schemas';
 import type {
   AddonRow,
   AdminUserRow,
@@ -221,7 +223,20 @@ export interface MockPlatformState {
   addons: AddonRow[];
   jobRuns: Record<string, NonNullable<JobRow['lastRun']>>;
   reminders: ReminderRow[];
+  /* close-out (E3, E5, E7) */
+  settings: { version: number; values: SettingValues; updatedAt: string | null; updatedBy: { id: string; name: string | null } | null };
+  settingsHistory: SettingsHistoryRow[];
+  /** First time each quota threshold was crossed: `${tenantId}|${metric}|${thresholdPct}` → ISO time (once per org, metric, threshold). */
+  quotaAlertsSeen: Record<string, string>;
+  devices: Record<string, TenantDeviceRow[]>;
 }
+
+/** E3 defaults (the backend seed: reminder days 30/15/7/1, 7 grace days, 14 trial days, quota alerts 80/90/100). */
+export const DEFAULT_SETTINGS: SettingValues = {
+  'billing.policy': { reminderDays: [30, 15, 7, 1], graceDays: 7, trialDays: 14 },
+  'platform.security': { passwordMinLength: 12, lockoutThreshold: 5, lockoutMinutes: 15, sessionIdleMinutes: 480 },
+  'quota.alerts': { thresholdsPct: [80, 90, 100] },
+};
 
 const KEY = 'mockPlatform';
 const nowIso = () => new Date().toISOString();
@@ -354,6 +369,10 @@ function emptyState(): MockPlatformState {
     maintenance: [],
     jobRuns: {},
     reminders: [],
+    settings: { version: 1, values: structuredClone(DEFAULT_SETTINGS), updatedAt: null, updatedBy: null },
+    settingsHistory: [],
+    quotaAlertsSeen: {},
+    devices: {},
     ...seedCatalogue(),
   };
 }
@@ -675,7 +694,30 @@ function entitlementsOf(tenantId: string): TenantEntitlements {
     overrides: state.overrides[tenantId] ?? [],
     levelQuotas: quotaRows(tenantId),
     usage: usageNow(tenantId),
+    alerts: quotaAlertsOf(tenantId, items),
   };
+}
+
+/** E7: open quota alerts — the highest threshold each metric has crossed (first crossing time kept, once per threshold). */
+function quotaAlertsOf(tenantId: string, items: EntitlementItem[]): QuotaAlert[] {
+  const thresholds = [...state.settings.values['quota.alerts'].thresholdsPct].sort((a, b) => a - b);
+  const out: QuotaAlert[] = [];
+  for (const metric of ['max_users', 'max_hierarchy_levels', 'storage_gb']) {
+    const it = items.find((i) => i.key === metric);
+    if (!it || it.limit === null || it.limit <= 0 || it.used === null) continue;
+    const pct = (it.used / it.limit) * 100;
+    const crossed = thresholds.filter((x) => pct >= x);
+    for (const x of crossed) {
+      const k = `${tenantId}|${metric}|${x}`;
+      if (!state.quotaAlertsSeen[k]) {
+        state.quotaAlertsSeen[k] = nowIso();
+        save();
+      }
+    }
+    const top = crossed[crossed.length - 1];
+    if (top !== undefined) out.push({ metric, thresholdPct: top, usage: Math.round(it.used), limit: Math.round(it.limit), createdAt: state.quotaAlertsSeen[`${tenantId}|${metric}|${top}`] });
+  }
+  return out;
 }
 
 const maxLevels = (tenantId: string) => resolve(tenantId).get('max_hierarchy_levels')?.limit ?? 50;
@@ -853,6 +895,8 @@ export interface PlatformMockAuth {
   platformCaller(req: MockRequest): { id: string; name: string; roles: string[] } | null;
   /** Organization of an ORG_ADMIN request (token) or the persona hub's current organization. */
   adminTenant(req: MockRequest): string;
+  /** E1: end every platform session of a user (disabling them). Optional so older test doubles still fit. */
+  revokePlatformSessions?(platformUserId: string): number;
 }
 
 export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, options: { persist?: boolean } = {}) {
@@ -881,29 +925,36 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
   server
     /* ---------- dashboard ---------- */
     .on('GET', '/platform/dashboard', (req) => {
-      read(req);
+      const caller = read(req);
+      const from = req.query.get('from') ?? '';
+      const to = req.query.get('to') ?? '';
+      if (from && to && from > to) throw invalid('to', 'Must be on or after from');
+      // Organization filters narrow every block (server rule); from / to bound only the activity lists.
+      const orgs = dashboardOrgs(req.query);
+      const ids = new Set(orgs.map((tn) => tn.id));
+      const subs = state.subs.filter((x) => ids.has(x.tenantId));
       const byStatus: Record<string, number> = {};
-      for (const tn of state.tenants) byStatus[tn.status] = (byStatus[tn.status] ?? 0) + 1;
+      for (const tn of orgs) byStatus[tn.status] = (byStatus[tn.status] ?? 0) + 1;
       const counts = new Map<string, { planKey: string; status: string; count: number }>();
-      for (const sub of state.subs) {
+      for (const sub of subs) {
         const k = `${sub.planKey}|${sub.status}`;
         const c = counts.get(k) ?? { planKey: sub.planKey, status: sub.status, count: 0 };
         c.count += 1;
         counts.set(k, c);
       }
-      const expiring = state.subs
+      const expiring = subs
         .filter((x) => (x.status === 'ACTIVE' || x.status === 'TRIAL') && daysBetween(today(), x.endDate) <= 30)
         .map((x) => {
           const tn = state.tenants.find((t) => t.id === x.tenantId)!;
           return { tenantId: tn.id, code: tn.code, name: tn.name, planKey: x.planKey, status: x.status, endDate: x.endDate, autoRenew: x.autoRenew, paymentStatus: x.paymentStatus };
         })
         .sort((a, b) => a.endDate.localeCompare(b.endDate));
-      const users = state.tenants.filter((t) => t.status === 'ACTIVE' || t.status === 'TRIAL').reduce((n, t) => n + (state.users[t.id]?.length ?? t.sampleUsers), 0);
+      const users = orgs.filter((t) => t.status === 'ACTIVE' || t.status === 'TRIAL').reduce((n, t) => n + (state.users[t.id]?.length ?? t.sampleUsers), 0);
       return {
         tenantsByStatus: byStatus,
         subscriptionsByPlan: [...counts.values()],
         expiringIn30Days: expiring,
-        paymentsOverdue: state.subs.filter((x) => x.paymentStatus === 'OVERDUE').length,
+        paymentsOverdue: subs.filter((x) => x.paymentStatus === 'OVERDUE').length,
         usage: {
           date: addDays(today(), -1),
           billableActiveUsers: users,
@@ -913,6 +964,7 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
         },
         openMaintenanceWindows: state.maintenance.filter((m) => m.active).length,
         generatedAt: nowIso(),
+        ...dashboardExtension(req.query, Boolean(caller?.roles.includes('PLATFORM_SUPPORT') && !caller.roles.some((r) => r === 'SUPER_ADMIN' || r === 'PLATFORM_VIEWER'))),
       };
     })
 
@@ -1056,6 +1108,35 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
         });
       }),
     )
+    /* ---------- E8 export (before /tenants/:id: routes match in order) ---------- */
+    .on('GET', '/platform/tenants/export.csv', (req) => {
+      readStrict(req);
+      const q = req.query;
+      const search = (q.get('search') ?? '').trim().toLowerCase();
+      const rows = state.tenants
+        .filter(
+          (tn) =>
+            (!search || [tn.name, tn.code, tn.legalName ?? '', tn.contactEmail ?? ''].some((v) => v.toLowerCase().includes(search))) &&
+            (!q.get('status') || tn.status === q.get('status')) &&
+            (!q.get('industry') || tn.industry === q.get('industry')) &&
+            (!q.get('country') || tn.country === q.get('country')) &&
+            (!q.get('planKey') || currentSub(tn.id)?.planKey === q.get('planKey')),
+        )
+        .map((tn) => {
+          const sub = currentSub(tn.id);
+          const plan = sub ? state.plans.find((p) => p.key === sub.planKey) : undefined;
+          return {
+            id: tn.id, code: tn.code, name: tn.name, legalName: tn.legalName, industry: tn.industry, country: tn.country, status: tn.status,
+            planKey: sub?.planKey ?? null, planName: plan?.name ?? null, subscriptionStatus: sub?.status ?? null, billingCycle: sub?.billingCycle ?? null,
+            endDate: sub?.endDate ?? null, paymentStatus: sub?.paymentStatus ?? null, maxHierarchyLevels: resolve(tn.id).get('max_hierarchy_levels')?.limit ?? null,
+            activatedAt: tn.activatedAt ?? null, createdAt: tn.createdAt,
+          };
+        });
+      if (rows.length > EXPORT_MAX_ROWS) throw err('VALIDATION_FAILED', 'Too many rows', 400, { reason: 'TOO_MANY_ROWS', total: rows.length, max: EXPORT_MAX_ROWS });
+      audit('platform.export', 'export', 'organizations', null, null, null, { export: 'organizations', rows: rows.length, filters: Object.fromEntries(q) });
+      save();
+      return csvResponse('organizations', ['id', 'code', 'name', 'legalName', 'industry', 'country', 'status', 'planKey', 'planName', 'subscriptionStatus', 'billingCycle', 'endDate', 'paymentStatus', 'maxHierarchyLevels', 'activatedAt', 'createdAt'], rows);
+    })
     .on('GET', '/platform/tenants/:id', (req) => {
       read(req);
       return detail(tenantOr404(req.params.id));
@@ -1131,20 +1212,13 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
     })
     .on('GET', '/platform/templates', (req) => {
       read(req);
-      return [
-        {
-          id: 'tpl_standard',
-          key: 'STANDARD',
-          name: 'Standard field force',
-          description: 'Default policies, terminology, masters, visit workflow and system roles',
-          industry: null,
-          isActive: true,
-          version: 1,
-          summary: { terminology: 4, masters: 3, workflows: 1, roles: 3 },
-          createdAt: '2026-12-01T00:00:00.000Z',
-          updatedAt: '2026-12-01T00:00:00.000Z',
-        },
-      ];
+      return TEMPLATES.map((x) => omit(x, 'bundle'));
+    })
+    .on('GET', '/platform/templates/:key', (req) => {
+      read(req);
+      const tpl = TEMPLATES.find((x) => x.key === req.params.key);
+      if (!tpl) throw err('NOT_FOUND', 'Template not found', 404);
+      return tpl;
     })
 
     /* ---------- catalogue ---------- */
@@ -1214,7 +1288,7 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
         name: s(b.name),
         description: s(b.description) || null,
         tierOrder: Number(b.tierOrder ?? 1),
-        trialDays: Number(b.trialDays ?? 14),
+        trialDays: Number(b.trialDays ?? state.settings.values['billing.policy'].trialDays),
         isActive: true,
         version: 1,
         entitlements: planEntitlements(b.entitlements),
@@ -1931,18 +2005,7 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
     /* ---------- logs ---------- */
     .on('GET', '/platform/audit-logs', (req) => {
       read(req);
-      const q = req.query;
-      const rows = state.audit.filter(
-        (r) =>
-          (!q.get('action') || r.action.startsWith(q.get('action')!)) &&
-          (!q.get('entity') || r.entity === q.get('entity')) &&
-          (!q.get('entityId') || r.entityId === q.get('entityId')) &&
-          (!q.get('tenantId') || r.tenantId === q.get('tenantId')) &&
-          (!q.get('actorPlatformUserId') || r.actorPlatformUserId === q.get('actorPlatformUserId')) &&
-          (!q.get('from') || r.createdAt.slice(0, 10) >= q.get('from')!) &&
-          (!q.get('to') || r.createdAt.slice(0, 10) <= q.get('to')!),
-      );
-      return paged(req, rows);
+      return paged(req, auditMatches(req.query));
     })
     .on('GET', '/platform/security-events', (req) => {
       read(req);
@@ -1969,6 +2032,7 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
     .on('POST', '/platform/app-versions', (req) => {
       write(req);
       const b = body(req);
+      const reason = needReason(b, CLOSEOUT_REASON_MIN);
       const platform = s(b.platform) as AppVersionRow['platform'];
       if (platform !== 'android' && platform !== 'ios') throw invalid('platform', 'android or ios');
       const build = Number(b.buildNumber);
@@ -1993,7 +2057,7 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
         updatedAt: ts,
       };
       state.appVersions.unshift(row);
-      audit('platform.app_version.created', 'app_version', row.id, null, s(b.reason) || null, null, { platform, buildNumber: build });
+      audit('platform.app_version.created', 'app_version', row.id, null, reason, null, { platform, buildNumber: build });
       return done(row);
     })
     .on('PATCH', '/platform/app-versions/:id', (req) => {
@@ -2001,6 +2065,7 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
       const row = state.appVersions.find((x) => x.id === req.params.id);
       if (!row) throw err('NOT_FOUND', 'App version not found', 404);
       const b = body(req);
+      const reason = needReason(b, CLOSEOUT_REASON_MIN);
       const before = { ...row };
       for (const k of ['versionName', 'releaseNotes', 'storeUrl', 'minimumSupportedBuild', 'latestBuild', 'blockedBuilds', 'forceUpdate', 'gracePeriodHours'] as const)
         if (b[k] !== undefined) (row as unknown as Record<string, unknown>)[k] = b[k];
@@ -2012,7 +2077,7 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
         'app_version',
         row.id,
         null,
-        s(b.reason) || null,
+        reason,
         { minimumSupportedBuild: before.minimumSupportedBuild, forceUpdate: before.forceUpdate },
         { minimumSupportedBuild: row.minimumSupportedBuild, forceUpdate: row.forceUpdate },
       );
@@ -2032,6 +2097,7 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
     .on('POST', '/platform/maintenance/enable', (req) => {
       write(req);
       const b = body(req);
+      const reason = needReason(b, CLOSEOUT_REASON_MIN);
       const scope = s(b.scope) as MaintenanceWindowRow['scope'];
       if (scope === 'TENANT' && !s(b.tenantId)) throw invalid('tenantId', 'Required for a tenant window');
       const platforms = (b.platforms as MaintenanceWindowRow['platforms']) ?? [];
@@ -2052,18 +2118,19 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
         createdAt: nowIso(),
       };
       state.maintenance.unshift(row);
-      audit('platform.maintenance.enabled', 'maintenance_window', row.id, row.tenantId, s(b.reason) || null, null, { scope, platforms });
+      audit('platform.maintenance.enabled', 'maintenance_window', row.id, row.tenantId, reason, null, { scope, platforms });
       return done(row);
     })
     .on('POST', '/platform/maintenance/disable', (req) => {
       write(req);
       const b = body(req);
+      const reason = needReason(b, CLOSEOUT_REASON_MIN);
       const row = state.maintenance.find((x) => x.id === b.id);
       if (!row) throw err('NOT_FOUND', 'Maintenance window not found', 404);
       if (!row.active) throw err('INVALID_TRANSITION', 'Already disabled', 409);
       row.active = false;
       row.disabledAt = nowIso();
-      audit('platform.maintenance.disabled', 'maintenance_window', row.id, row.tenantId, s(b.reason) || null);
+      audit('platform.maintenance.disabled', 'maintenance_window', row.id, row.tenantId, reason);
       return done(row);
     })
     .on('GET', '/platform/maintenance/history', (req) => {
@@ -2133,12 +2200,456 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
       return done(revokeGrant(tid, req.params.id, 'TENANT_USER', reason));
     });
 
+  /* ================= Phase 3 close-out (PHASE3_CLOSEOUT_CONTRACT E1–E8) ================= */
+  /** Close-out reads: SUPER_ADMIN and PLATFORM_VIEWER (support → 403, contract "unless stated"). */
+  const readStrict = (req: MockRequest) => {
+    const u = read(req);
+    if (u && !u.roles.some((r) => r === 'SUPER_ADMIN' || r === 'PLATFORM_VIEWER')) throw err('FORBIDDEN', 'Requires SUPER_ADMIN or PLATFORM_VIEWER', 403);
+    return u;
+  };
+  const platformUsers = () => usePlatform.getState().platformUsers;
+  const setPlatformUsers = (fn: (list: LocalPlatformUser[]) => LocalPlatformUser[]) => usePlatform.setState((st) => ({ ...st, platformUsers: fn(st.platformUsers) }));
+
+  server
+    /* ---------- E1 platform users and roles ---------- */
+    .on('GET', '/platform/roles', (req) => {
+      readStrict(req);
+      return PLATFORM_ROLES;
+    })
+    .on('GET', '/platform/users', (req) => {
+      readStrict(req);
+      const q = (req.query.get('q') ?? '').trim().toLowerCase();
+      const role = req.query.get('role');
+      const st = req.query.get('status');
+      const rows = platformUsers()
+        .filter((u) => (!q || `${u.name} ${u.email}`.toLowerCase().includes(q)) && (!role || u.roles.includes(role as PlatformRole)) && (!st || u.status === st))
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .map(puDto);
+      return paged(req, rows);
+    })
+    .on('POST', '/platform/users', (req) =>
+      idem(req, () => {
+        write(req);
+        const b = body(req);
+        const reason = needReason(b, CLOSEOUT_REASON_MIN);
+        const name = s(b.name);
+        const email = s(b.email).toLowerCase();
+        if (name.length < 2) throw invalid('name', 'At least 2 characters');
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw invalid('email', 'Invalid e-mail');
+        const roles = roleKeysOf(b.roles);
+        if (platformUsers().some((u) => u.email.toLowerCase() === email)) throw err('DUPLICATE', 'E-mail already used', 409, { field: 'email' });
+        const row: LocalPlatformUser = { id: uuid(), name, email, roles, status: 'ACTIVE', mfa: false, createdAt: nowIso() };
+        setPlatformUsers((list) => [...list, row]);
+        audit('platform.user.created', 'platform_user', row.id, null, reason, null, { email, roles });
+        return done({ user: puDto(row), invitation: { status: 'SENT' as const, channel: 'EMAIL', expiresAt: new Date(Date.now() + 72 * 3600_000).toISOString() } });
+      }),
+    )
+    .on('PATCH', '/platform/users/:id', (req) => {
+      const caller = write(req);
+      const b = body(req);
+      const reason = needReason(b, CLOSEOUT_REASON_MIN);
+      const target = platformUsers().find((u) => u.id === req.params.id);
+      if (!target) throw err('NOT_FOUND', 'Platform user not found', 404);
+      const roles = b.roles === undefined ? target.roles : roleKeysOf(b.roles);
+      const status = b.status === undefined ? target.status : s(b.status);
+      if (status !== 'ACTIVE' && status !== 'DISABLED') throw invalid('status', 'ACTIVE or DISABLED');
+      const losesSa = target.roles.includes('SUPER_ADMIN') && (status === 'DISABLED' || !roles.includes('SUPER_ADMIN'));
+      if (b.roles === undefined && b.status === undefined) throw invalid('roles', 'Give roles or status');
+      // Same order as the server: LAST_SUPER_ADMIN is checked before SELF.
+      const activeSa = platformUsers().filter((u) => u.status === 'ACTIVE' && u.roles.includes('SUPER_ADMIN'));
+      if (losesSa && target.status === 'ACTIVE' && activeSa.length <= 1)
+        throw err('INVALID_TRANSITION', 'The last active SUPER_ADMIN cannot be disabled or demoted', 409, { reason: 'LAST_SUPER_ADMIN' });
+      if (caller && caller.id === target.id && (status === 'DISABLED' || losesSa))
+        throw err('INVALID_TRANSITION', 'You cannot disable yourself or remove your own SUPER_ADMIN role', 409, { reason: 'SELF' });
+      const before = { roles: target.roles, status: target.status };
+      const next: LocalPlatformUser = { ...target, roles, status };
+      setPlatformUsers((list) => list.map((u) => (u.id === target.id ? next : u)));
+      if (status === 'DISABLED' && target.status !== 'DISABLED') auth.revokePlatformSessions?.(target.id);
+      const revokedSessions = status === 'DISABLED' && target.status !== 'DISABLED' ? 1 : 0;
+      audit('platform.user.updated', 'platform_user', target.id, null, reason, before, { roles, status, revokedSessions });
+      return done(puDto(next));
+    })
+
+    /* ---------- E2 usage and licence report ---------- */
+    .on('GET', '/platform/usage', (req) => {
+      readStrict(req);
+      const { rows, totals } = usageReport(req);
+      const { page, pageSize } = pageOf(req);
+      const slice = rows.slice((page - 1) * pageSize, page * pageSize);
+      return { totals, rows: slice, page, pageSize, total: rows.length, hasMore: page * pageSize < rows.length, asOf: req.query.get('asOf') || today() };
+    })
+    .on('GET', '/platform/usage/export.csv', (req) => {
+      readStrict(req);
+      const { rows } = usageReport(req);
+      const cols = ['tenantId', 'orgCode', 'name', 'status', 'planKey', 'planName', 'activeUsers', 'totalUsers', 'maxUsers', 'utilizationPct', 'devices', 'hierarchyDepthUsed', 'maxHierarchyLevels', 'modulesEnabled', 'storageGb', 'measuredOn'] as const;
+      audit('platform.export', 'export', 'usage', null, null, null, { export: 'usage', rows: rows.length, filters: Object.fromEntries(req.query) });
+      save();
+      return csvResponse('usage', cols, rows as unknown as Record<string, unknown>[]);
+    })
+
+    /* ---------- E3 platform settings ---------- */
+    .on('GET', '/platform/settings', (req) => {
+      readStrict(req);
+      return settingsDto();
+    })
+    .on('PATCH', '/platform/settings', (req) => {
+      const caller = write(req);
+      const b = body(req);
+      const reason = needReason(b, CLOSEOUT_REASON_MIN);
+      const key = s(b.key) as SettingKey;
+      if (!SETTING_KEYS.includes(key)) throw invalid('key', 'Unknown setting');
+      if (Number(b.version) !== state.settings.version) throw err('CONFLICT', 'Settings changed in the meantime', 409, { reason: 'VERSION_CONFLICT', currentVersion: state.settings.version });
+      const parsed = settingFormSchemas[key].safeParse(b.value);
+      if (!parsed.success) throw err('VALIDATION_FAILED', 'Validation failed', 400, parsed.error.issues.map((i) => ({ path: ['value', ...i.path].join('.'), message: i.message })));
+      const previous = state.settings.values[key];
+      (state.settings.values as Record<SettingKey, unknown>)[key] = parsed.data;
+      state.settings.version += 1;
+      state.settings.updatedAt = nowIso();
+      state.settings.updatedBy = { id: caller?.id ?? '00000000-0000-0000-0000-000000000000', name: caller?.name ?? 'Sample Super Admin' };
+      state.settingsHistory.unshift({ id: uuid(), key, version: state.settings.version, before: previous, after: parsed.data, reason, actorName: state.settings.updatedBy.name, actorPlatformUserId: caller?.id ?? null, createdAt: state.settings.updatedAt });
+      audit('platform.settings.updated', 'platform_setting', key, null, reason, previous, parsed.data);
+      return done(settingsDto());
+    })
+    .on('GET', '/platform/settings/history', (req) => {
+      readStrict(req);
+      const key = req.query.get('key');
+      return paged(
+        req,
+        state.settingsHistory.filter((h) => !key || h.key === key),
+      );
+    })
+
+    /* ---------- E5 organization detail views ---------- */
+    .on('GET', '/platform/tenants/:id/users', (req) => {
+      readStrict(req);
+      const tn = tenantOr404(req.params.id);
+      const q = (req.query.get('q') ?? '').trim().toLowerCase();
+      audit('platform.tenant.viewed', 'tenant', tn.id, tn.id, null, null, { view: 'users' });
+      save();
+      return paged(
+        req,
+        usersOf(tn.id)
+          .filter((u) => !q || [u.name, u.employeeCode].some((v) => v.toLowerCase().includes(q)))
+          .map(
+            (u): TenantUserRow => ({
+              id: u.id,
+              employeeCode: u.employeeCode,
+              name: u.name,
+              roles: u.roleKeys,
+              status: u.status,
+              mobileMasked: maskMobile(u.mobile),
+              emailMasked: u.email ? maskEmail(u.email) : null,
+              lastLoginAt: u.lastLoginAt,
+            }),
+          ),
+      );
+    })
+    .on('GET', '/platform/tenants/:id/devices', (req) => {
+      readStrict(req);
+      const tn = tenantOr404(req.params.id);
+      audit('platform.tenant.viewed', 'tenant', tn.id, tn.id, null, null, { view: 'devices' });
+      save();
+      return paged(req, devicesOf(tn.id));
+    })
+    .on('GET', '/platform/tenants/:id/audit', (req) => {
+      readStrict(req);
+      const tn = tenantOr404(req.params.id);
+      const action = req.query.get('action') ?? '';
+      const rows: TenantAuditRow[] = state.audit
+        .filter((r) => r.tenantId === tn.id && r.action !== 'platform.tenant.viewed')
+        .map((r) => ({ id: r.id, action: r.action.replace(/^platform\./, ''), entity: r.entity, entityId: r.entityId, actorUserId: null, actorName: r.actorName, channel: 'WEB', reason: r.reason, createdAt: r.createdAt }))
+        .concat(usersOf(tn.id).slice(0, 5).map((u) => ({ id: `aud_${u.id}`, action: 'user.created', entity: 'user', entityId: u.id, actorUserId: null, actorName: null, channel: 'WEB', reason: null, createdAt: u.createdAt })))
+        .filter((r) => !action || r.action.startsWith(action))
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      audit('platform.tenant.viewed', 'tenant', tn.id, tn.id, null, null, { view: 'audit' });
+      save();
+      return paged(req, rows);
+    })
+    .on('GET', '/platform/tenants/:id/hierarchy-summary', (req) => {
+      readStrict(req);
+      const tn = tenantOr404(req.params.id);
+      audit('platform.tenant.viewed', 'tenant', tn.id, tn.id, null, null, { view: 'hierarchy' });
+      save();
+      return hierarchySummaryOf(tn.id);
+    })
+
+    /* ---------- E7 quota alerts ---------- */
+    .on('GET', '/platform/quota-alerts', (req) => {
+      readStrict(req);
+      const tid = req.query.get('tenantId');
+      const rows = state.tenants
+        .filter((x) => !tid || x.id === tid)
+        .flatMap((x) => (entitlementsOf(x.id).alerts ?? []).map((a) => ({ id: `${x.id}|${a.metric}|${a.thresholdPct}`, tenantId: x.id, orgCode: x.code, name: x.name, ...a, periodKey: a.createdAt.slice(0, 7), resolvedAt: null })));
+      return paged(req, rows);
+    })
+
+    .on('GET', '/platform/audit/export.csv', (req) => {
+      readStrict(req);
+      const rows = auditMatches(req.query);
+      if (rows.length > EXPORT_MAX_ROWS) throw err('VALIDATION_FAILED', 'Too many rows', 400, { reason: 'TOO_MANY_ROWS', total: rows.length, max: EXPORT_MAX_ROWS });
+      const out = rows.map((r) => ({ createdAt: r.createdAt, action: r.action, entity: r.entity, entityId: r.entityId, tenantId: r.tenantId, actorPlatformUserId: r.actorPlatformUserId, actorName: r.actorName, reason: r.reason, ip: r.ip, requestId: r.requestId, metadata: r.after === null || r.after === undefined ? '' : JSON.stringify(r.after) }));
+      audit('platform.export', 'export', 'platform-audit', null, null, null, { export: 'platform-audit', rows: rows.length, filters: Object.fromEntries(req.query) });
+      save();
+      return csvResponse('platform-audit', ['createdAt', 'action', 'entity', 'entityId', 'tenantId', 'actorPlatformUserId', 'actorName', 'reason', 'ip', 'requestId', 'metadata'], out);
+    });
+
+  function usageReport(req: MockRequest) {
+    const q = req.query;
+    const asOf = q.get('asOf') || today();
+    const search = (q.get('q') ?? '').trim().toLowerCase();
+    const rows = state.tenants
+      .filter((tn) => tn.createdAt.slice(0, 10) <= asOf)
+      .filter((tn) => (!search || `${tn.name} ${tn.code}`.toLowerCase().includes(search)) && (!q.get('status') || tn.status === q.get('status')) && (!q.get('planKey') || currentSub(tn.id)?.planKey === q.get('planKey')))
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((tn) => {
+        const sub = currentSub(tn.id);
+        const u = usageNow(tn.id);
+        const r = resolve(tn.id);
+        const maxUsers = r.get('max_users')?.limit ?? null;
+        return {
+          tenantId: tn.id,
+          orgCode: tn.code,
+          name: tn.name,
+          status: tn.status,
+          planKey: sub?.planKey ?? null,
+          planName: sub?.planName ?? null,
+          activeUsers: u.activeUsers,
+          totalUsers: u.totalUsers,
+          maxUsers,
+          utilizationPct: maxUsers ? Math.round((u.activeUsers / maxUsers) * 1000) / 10 : null,
+          devices: devicesOf(tn.id).filter((d) => d.status === 'ACTIVE').length,
+          hierarchyDepthUsed: u.hierarchyDepthUsed,
+          maxHierarchyLevels: maxLevels(tn.id) ?? 50,
+          modulesEnabled: [...r.values()].filter((x) => x.kind === 'MODULE' && x.enabled).length,
+          storageGb: u.storageGb,
+          measuredOn: addDays(asOf, -1),
+        };
+      });
+    const licensed = rows.every((x) => x.maxUsers !== null) ? rows.reduce((n, x) => n + (x.maxUsers ?? 0), 0) : null;
+    const totals = {
+      organizations: rows.length,
+      activeUsers: rows.reduce((n, x) => n + x.activeUsers, 0),
+      totalUsers: rows.reduce((n, x) => n + x.totalUsers, 0),
+      licensedUsers: licensed,
+      devices: rows.reduce((n, x) => n + x.devices, 0),
+      storageGb: Math.round(rows.reduce((n, x) => n + x.storageGb, 0) * 100) / 100,
+    };
+    return { rows, totals };
+  }
+
   function adminTenant(req: MockRequest) {
     const tid = auth.adminTenant(req);
     tenantOr404(tid);
     return tid;
   }
 }
+
+
+/* ---------------- close-out helpers (E1–E8) ---------------- */
+/** E1: platform roles are data (seeded on the server). */
+const PLATFORM_ROLES = [
+  { key: 'SUPER_ADMIN', name: 'Super Admin', description: 'Full control: organizations, plans and billing, settings, and the platform team.' },
+  { key: 'PLATFORM_SUPPORT', name: 'Platform support', description: 'Dashboard and catalogue views; organization data only through time-boxed support access.' },
+  { key: 'PLATFORM_VIEWER', name: 'Platform viewer', description: 'Read-only access to every Super Admin screen.' },
+];
+const PLATFORM_ROLE_KEYS = PLATFORM_ROLES.map((r) => r.key);
+function roleKeysOf(raw: unknown): PlatformRole[] {
+  const roles = Array.isArray(raw) ? [...new Set(raw.map(String))] : [];
+  if (!roles.length) throw invalid('roles', 'Choose at least one role');
+  const unknown = roles.find((r) => !PLATFORM_ROLE_KEYS.includes(r));
+  if (unknown) throw invalid('roles', `Unknown role ${unknown}`);
+  return roles as PlatformRole[];
+}
+function puDto(u: LocalPlatformUser): PlatformUserRow {
+  return { id: u.id, email: u.email, name: u.name, roles: [...(u.roles ?? [])], status: u.status === 'DISABLED' ? 'DISABLED' : 'ACTIVE', lastLoginAt: u.lastLoginAt ?? null, createdAt: u.createdAt };
+}
+/** E5: contact data is always masked on platform views. */
+export const maskMobile = (m: string) => (m.length > 4 ? `${'•'.repeat(m.length - 4)}${m.slice(-4)}` : '••••');
+export const maskEmail = (e: string) => {
+  const [user, domain] = e.split('@');
+  return domain ? `${user.slice(0, 1)}•••@${domain}` : '•••';
+};
+function devicesOf(tenantId: string): TenantDeviceRow[] {
+  if (state.devices[tenantId]) return state.devices[tenantId];
+  const sample = usePlatform.getState().tenants.find((x) => x.id === tenantId);
+  const users = usersOf(tenantId);
+  let rows: TenantDeviceRow[];
+  if (sample?.workspaceProfile) {
+    const ws = ensureWorkspace(tenantId);
+    const name = new Map(ws.employees.map((e) => [e.id, e.fullName]));
+    rows = (ws.devices ?? []).map((d) => ({
+      id: d.id,
+      userName: name.get(d.employeeId) ?? null,
+      platform: d.os === 'IOS' ? 'ios' : 'android',
+      appBuild: 42,
+      status: d.status,
+      lastSeenAt: d.lastSeenAt,
+    }));
+  } else {
+    rows = users
+      .filter((u) => u.status === 'ACTIVE')
+      .map((u, i) => ({ id: `dev_${u.id}`, userName: u.name, platform: i % 4 === 3 ? 'ios' : 'android', appBuild: i % 5 === 4 ? 40 : 42, status: 'ACTIVE', lastSeenAt: null }));
+  }
+  state.devices[tenantId] = rows;
+  return rows;
+}
+function hierarchySummaryOf(tenantId: string): HierarchySummaryRow[] {
+  const users = usersOf(tenantId);
+  const out = new Map<string, HierarchySummaryRow>();
+  for (const q of state.quotas[tenantId] ?? []) out.set(`${q.treeKey}|${q.levelOrder}`, { treeKey: q.treeKey, levelOrder: q.levelOrder, levelName: q.levelName, users: 0 });
+  for (const u of users) {
+    if (!u.level) continue;
+    const k = `${u.level.treeKey}|${u.level.levelOrder}`;
+    const row = out.get(k) ?? { treeKey: u.level.treeKey, levelOrder: u.level.levelOrder, levelName: null, users: 0 };
+    row.users += 1;
+    out.set(k, row);
+  }
+  return [...out.values()].sort((a, b) => a.treeKey.localeCompare(b.treeKey) || a.levelOrder - b.levelOrder);
+}
+function auditMatches(q: URLSearchParams): PlatformAuditRow[] {
+  return state.audit.filter(
+    (r) =>
+      (!q.get('action') || r.action.startsWith(q.get('action')!)) &&
+      (!q.get('entity') || r.entity === q.get('entity')) &&
+      (!q.get('entityId') || r.entityId === q.get('entityId')) &&
+      (!q.get('tenantId') || r.tenantId === q.get('tenantId')) &&
+      (!q.get('actorPlatformUserId') || r.actorPlatformUserId === q.get('actorPlatformUserId')) &&
+      (!q.get('from') || r.createdAt.slice(0, 10) >= q.get('from')!) &&
+      (!q.get('to') || r.createdAt.slice(0, 10) <= q.get('to')!),
+  );
+}
+/** E8: CSV as the server sends it — UTF-8 with BOM, quoted where needed, a dated file name. */
+export function toCsv(cols: readonly string[], rows: Record<string, unknown>[]): string {
+  const cell = (v: unknown) => {
+    const x = v === null || v === undefined ? '' : Array.isArray(v) ? v.join(' ') : String(v);
+    return /[",\r\n]/.test(x) || /^[=+\-@]/.test(x) ? `"${(/^[=+\-@]/.test(x) ? `'${x}` : x).replace(/"/g, '""')}"` : x;
+  };
+  return `\uFEFF${[cols.join(','), ...rows.map((r) => cols.map((c) => cell(r[c])).join(','))].join('\r\n')}\r\n`;
+}
+function csvResponse(name: string, cols: readonly string[], rows: Record<string, unknown>[]): Response {
+  return new Response(toCsv(cols, rows), {
+    status: 200,
+    headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${name}-${today()}.csv"` },
+  });
+}
+function settingsDto() {
+  return { version: state.settings.version, settings: structuredClone(state.settings.values), updatedAt: state.settings.updatedAt, updatedBy: state.settings.updatedBy };
+}
+/** E4: dashboard additions over the filtered organizations. */
+function dashboardOrgs(q: URLSearchParams) {
+  return state.tenants.filter(
+    (tn) =>
+      (!q.get('status') || tn.status === q.get('status')) &&
+      (!q.get('industry') || (tn.industry ?? '').toLowerCase() === q.get('industry')!.toLowerCase()) &&
+      (!q.get('country') || tn.country === q.get('country')!.toUpperCase()) &&
+      (!q.get('planKey') || currentSub(tn.id)?.planKey === q.get('planKey')),
+  );
+}
+
+/** E4 blocks. A PLATFORM_SUPPORT caller gets aggregates only (both activity lists empty). */
+function dashboardExtension(q: URLSearchParams, aggregatesOnly = false) {
+  const from = q.get('from') ?? '';
+  const to = q.get('to') ?? '';
+  const orgs = dashboardOrgs(q);
+  const inRange = (iso: string) => (!from || iso.slice(0, 10) >= from) && (!to || iso.slice(0, 10) <= to);
+  const avg = (xs: (number | null)[]) => {
+    const v = xs.filter((x): x is number => x !== null);
+    return v.length ? Math.round((v.reduce((a, b) => a + b, 0) / v.length) * 10) / 10 : null;
+  };
+  let total = 0;
+  let active = 0;
+  const usersPct: (number | null)[] = [];
+  const hierarchyPct: (number | null)[] = [];
+  const storagePct: (number | null)[] = [];
+  const adoption = new Map<string, number>();
+  let devices = 0;
+  let supported = 0;
+  const minBuild = Math.min(...(state.appVersions.length ? state.appVersions.map((v) => v.minimumSupportedBuild) : [40]));
+  for (const tn of orgs) {
+    const u = usageNow(tn.id);
+    const r = resolve(tn.id);
+    total += u.totalUsers;
+    active += u.activeUsers;
+    const pct = (used: number, limit: number | null | undefined) => (limit ? (used / limit) * 100 : null);
+    usersPct.push(pct(u.activeUsers, r.get('max_users')?.limit));
+    hierarchyPct.push(pct(u.hierarchyDepthUsed, r.get('max_hierarchy_levels')?.limit));
+    storagePct.push(pct(u.storageGb, r.get('storage_gb')?.limit));
+    if (activeSub(tn.id)) for (const x of r.values()) if (x.kind === 'MODULE' && x.enabled) adoption.set(x.key, (adoption.get(x.key) ?? 0) + 1);
+    for (const d of devicesOf(tn.id).filter((x) => x.status === 'ACTIVE')) {
+      devices += 1;
+      if (typeof d.appBuild === 'number' && d.appBuild >= minBuild) supported += 1;
+    }
+  }
+  if (!state.security.length) seedSecurity();
+  return {
+    users: { total, active },
+    activeSessions: Math.round(active * 0.6),
+    utilization: { usersPct: avg(usersPct), hierarchyPct: avg(hierarchyPct), storagePct: avg(storagePct) },
+    moduleAdoption: [...adoption.entries()].map(([moduleKey, organizations]) => ({ moduleKey, organizations })).sort((a, b) => b.organizations - a.organizations || a.moduleKey.localeCompare(b.moduleKey)),
+    recentActivity: state.audit
+      .filter((r) => !aggregatesOnly && inRange(r.createdAt))
+      .slice(0, 10)
+      .map((r) => ({ id: r.id, action: r.action, entity: r.entity, entityId: r.entityId, tenantId: r.tenantId, actorPlatformUserId: r.actorPlatformUserId, actorName: r.actorName, reason: r.reason, createdAt: r.createdAt })),
+    securityAlerts: state.security
+      .filter((r) => !aggregatesOnly && inRange(r.createdAt) && /FAILED|LOCKED|REVOKED|SUSPICIOUS/.test(r.type))
+      .slice(0, 10)
+      .map((r) => ({ id: r.id, type: r.type, platformUserId: r.platformUserId, platformUserName: r.platformUserName, ip: r.ip, createdAt: r.createdAt })),
+    forceUpdateCompliance: { devices, onSupportedBuild: supported, pct: devices ? Math.round((supported / devices) * 1000) / 10 : null },
+  };
+}
+/** Templates as GET /platform/templates/:key serves them (bundle per TemplateBundle). */
+const TEMPLATES = [
+  {
+    id: 'tpl_standard',
+    key: 'STANDARD',
+    name: 'Standard field force',
+    description: 'Default policies, terminology, masters, visit workflow and system roles',
+    industry: null,
+    isActive: true,
+    version: 1,
+    summary: { terminology: 4, masters: 3, workflows: 1, roles: 3 },
+    createdAt: '2026-12-01T00:00:00.000Z',
+    updatedAt: '2026-12-01T00:00:00.000Z',
+    bundle: {
+      policies: { allowOfflineAttendance: true, visitRadiusMeters: 200 },
+      terminology: [
+        { key: 'customer', labels: { en: 'Customer', hi: 'ग्राहक', mr: 'ग्राहक' } },
+        { key: 'visit', labels: { en: 'Visit', hi: 'विज़िट', mr: 'भेट' } },
+        { key: 'beat', labels: { en: 'Beat', hi: 'बीट', mr: 'बीट' } },
+        { key: 'territory', labels: { en: 'Territory', hi: 'क्षेत्र', mr: 'क्षेत्र' } },
+      ],
+      masters: [
+        { key: 'customer_type', labels: { en: 'Customer type' }, values: [{ code: 'RETAILER', sortOrder: 1, labels: { en: 'Retailer' } }, { code: 'DISTRIBUTOR', sortOrder: 2, labels: { en: 'Distributor' } }] },
+        { key: 'visit_purpose', labels: { en: 'Visit purpose' }, values: [{ code: 'ORDER', sortOrder: 1, labels: { en: 'Order' } }, { code: 'COLLECTION', sortOrder: 2, labels: { en: 'Collection' } }] },
+        { key: 'missed_reason', labels: { en: 'Missed visit reason' }, values: [{ code: 'SHOP_CLOSED', sortOrder: 1, labels: { en: 'Shop closed' } }] },
+      ],
+      workflows: [
+        {
+          key: 'visit',
+          definition: {
+            states: [{ key: 'PLANNED' }, { key: 'CHECKED_IN' }, { key: 'COMPLETED' }, { key: 'MISSED' }],
+            transitions: [
+              { from: 'PLANNED', to: 'CHECKED_IN' },
+              { from: 'CHECKED_IN', to: 'COMPLETED' },
+              { from: 'PLANNED', to: 'MISSED' },
+            ],
+          },
+        },
+      ],
+      roles: [
+        { key: 'ORG_ADMIN', name: 'Organization admin', channel: 'WEB', permissionKeys: ['org.admin'] },
+        { key: 'MANAGER', name: 'Manager', channel: 'BOTH', permissionKeys: ['team.view'] },
+        { key: 'FIELD_EMPLOYEE', name: 'Field employee', channel: 'MOBILE', permissionKeys: ['visit.record.create'] },
+      ],
+      adminRoleKey: 'ORG_ADMIN',
+      hierarchyLevels: [
+        { treeKey: 'ORG_REPORTING', levelOrder: 1, name: 'Head office' },
+        { treeKey: 'ORG_REPORTING', levelOrder: 2, name: 'Region' },
+        { treeKey: 'ORG_REPORTING', levelOrder: 3, name: 'Area' },
+      ],
+    },
+  },
+];
 
 /* ---------------- helpers used by handlers ---------------- */
 const JOBS: Omit<JobRow, 'lastRun'>[] = [

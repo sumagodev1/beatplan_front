@@ -13,6 +13,7 @@ import { codeLabel } from '../errors';
 import { TREE_KEYS, type LevelQuotaInput, type LevelQuotaRow } from '../schemas';
 import { Async, ReasonDialog, TEXT_TONE, WriteButton, WriteIconButton } from '../ui';
 import { cn } from '@/lib/utils';
+import { QuotaAlerts } from './QuotaAlerts';
 
 type Row = LevelQuotaInput & { usersAtLevel: number };
 const toRow = (q: LevelQuotaRow): Row => ({
@@ -27,7 +28,14 @@ const toRow = (q: LevelQuotaRow): Row => ({
 
 export function QuotasPanel({ tenantId, maxLevels }: { tenantId: string; maxLevels: number }) {
   const quotas = useAsync(() => platformApi.quotas(tenantId), [tenantId]);
-  return <Async state={quotas}>{(rows) => <QuotaEditor key={tenantId + JSON.stringify(rows)} tenantId={tenantId} maxLevels={maxLevels} initial={rows.map(toRow)} onSaved={quotas.reload} />}</Async>;
+  // E7: open threshold alerts come with the organization's entitlements (absent on an older backend → nothing shown).
+  const ent = useAsync(() => platformApi.entitlements(tenantId), [tenantId]);
+  return (
+    <>
+      <QuotaAlerts alerts={ent.data?.alerts} audience="platform" />
+      <Async state={quotas}>{(rows) => <QuotaEditor key={tenantId + JSON.stringify(rows)} tenantId={tenantId} maxLevels={maxLevels} initial={rows.map(toRow)} onSaved={quotas.reload} />}</Async>
+    </>
+  );
 }
 
 function QuotaEditor({ tenantId, maxLevels, initial, onSaved }: { tenantId: string; maxLevels: number; initial: Row[]; onSaved: () => void }) {

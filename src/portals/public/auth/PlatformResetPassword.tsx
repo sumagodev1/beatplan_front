@@ -3,6 +3,8 @@
  * The token is read once and removed from the address bar (replace navigation) so it does not stay in the
  * history, and the page sends no Referer while it is open (`<meta name="referrer" content="no-referrer">`).
  * Rules: platform policy defaults (PLATFORM_PASSWORD_POLICY); the server's PASSWORD_POLICY_FAILED rules are shown.
+ * `&invite=1` (close-out E1): the same link is sent to a newly invited platform user — the page then reads
+ * "Set your password" and uses the same reset endpoint.
  */
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
@@ -42,6 +44,8 @@ function useNoReferrer() {
 export default function PlatformResetPassword() {
   useNoReferrer();
   const token = useOneTimeToken();
+  const location = useLocation();
+  const [invite] = useState(() => new URLSearchParams(location.search).get('invite') === '1');
   const policy = PLATFORM_PASSWORD_POLICY;
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -68,23 +72,24 @@ export default function PlatformResetPassword() {
   };
 
   return (
-    <AuthLayout title={t('auth.reset.title')} footer={<FooterLink to="/sa/login">{t('auth.forgot.backToLogin')}</FooterLink>}>
+    <AuthLayout title={invite ? t('auth.invite.title') : t('auth.reset.title')} footer={<FooterLink to="/sa/login">{t('auth.forgot.backToLogin')}</FooterLink>}>
       {!token ? (
         <Callout tone="danger" action={<Link to="/sa/forgot-password" className="text-xs font-medium underline">{t('auth.reset.requestNew')}</Link>}>
-          {t('auth.reset.missingToken')}
+          {invite ? t('auth.invite.missingToken') : t('auth.reset.missingToken')}
         </Callout>
       ) : done ? (
         <Callout tone="success" icon={CheckCircle2}>
-          <span data-testid="reset-done">{t('auth.forgot.done')}</span>
+          <span data-testid="reset-done">{invite ? t('auth.invite.done') : t('auth.forgot.done')}</span>
         </Callout>
       ) : (
         <form className="space-y-3" onSubmit={submit} noValidate>
+          {invite && <p className="text-[13px] text-ink-2">{t('auth.invite.intro')}</p>}
           <TextField label={t('auth.forgot.newPassword')} type="password" autoComplete="new-password" value={newPassword} onChange={setNewPassword} error={passwordFieldError(errors.newPassword, policy)} hint={passwordPolicyHint(policy)} autoFocus />
           <TextField label={t('auth.forgot.confirmPassword')} type="password" autoComplete="new-password" value={confirmPassword} onChange={setConfirmPassword} error={errors.confirmPassword} />
           {/* PASSWORD_POLICY_FAILED lists the server's failed rules (details.rules) under the message. */}
           <AuthErrorCallout error={apiError} realm="platform" />
           <Button type="submit" variant="primary" block icon={KeyRound} loading={busy}>
-            {t('auth.forgot.reset')}
+            {invite ? t('auth.invite.submit') : t('auth.forgot.reset')}
           </Button>
         </form>
       )}

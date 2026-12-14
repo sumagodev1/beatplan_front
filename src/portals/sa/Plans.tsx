@@ -130,7 +130,8 @@ function PlanDialog({ plan, catalogue, onClose, onSaved }: { plan: PlanRow | nul
     name: plan?.name ?? '',
     description: plan?.description ?? '',
     tierOrder: plan?.tierOrder ?? 1,
-    trialDays: plan?.trialDays ?? 14,
+    // New plan: empty = the platform default trial length (Settings → Billing policy).
+    trialDays: plan ? plan.trialDays : null,
     isActive: plan?.isActive ?? true,
     ent: Object.fromEntries(catalogue.map((f) => {
       const e = plan?.entitlements.find((x) => x.featureKey === f.key);
@@ -149,7 +150,7 @@ function PlanDialog({ plan, catalogue, onClose, onSaved }: { plan: PlanRow | nul
   const setPrice = (i: number, p: Partial<PlanPriceInput>) => setD((x) => ({ ...x, prices: x.prices.map((y, j) => (j === i ? { ...y, ...p } : y)) }));
   const entitlements = catalogue.filter((f) => f.isActive).map((f) => (f.kind === 'LIMIT' ? { featureKey: f.key, enabled: true, limitValue: d.ent[f.key].limit } : { featureKey: f.key, enabled: d.ent[f.key].enabled }));
   const save = async (reason: string) => {
-    const body: PlanCreateRequest = { key: d.key, name: d.name.trim(), description: d.description.trim() || undefined, tierOrder: d.tierOrder ?? 1, trialDays: d.trialDays ?? 0, entitlements, prices: d.prices, reason };
+    const body: PlanCreateRequest = { key: d.key, name: d.name.trim(), description: d.description.trim() || undefined, tierOrder: d.tierOrder ?? 1, trialDays: d.trialDays ?? undefined, entitlements, prices: d.prices, reason };
     if (plan) {
       const { key: _k, ...rest } = body;
       await platformApi.updatePlan(plan.id, { ...rest, isActive: d.isActive });
@@ -189,8 +190,8 @@ function PlanDialog({ plan, catalogue, onClose, onSaved }: { plan: PlanRow | nul
           <Field label={t('sa.plans.tierOrder')} required>
             <NumberInput value={d.tierOrder} min={1} onChange={(v) => setD((x) => ({ ...x, tierOrder: v }))} />
           </Field>
-          <Field label={t('sa.plans.trialDaysLabel')}>
-            <NumberInput value={d.trialDays} min={0} max={90} onChange={(v) => setD((x) => ({ ...x, trialDays: v }))} />
+          <Field label={t('sa.plans.trialDaysLabel')} hint={plan ? undefined : t('sa.plans.trialDaysDefault')}>
+            <NumberInput value={d.trialDays} min={0} max={365} onChange={(v) => setD((x) => ({ ...x, trialDays: v }))} />
           </Field>
           <Field label={t('sa.plans.descriptionLabel')} className="sm:col-span-2">
             <Input value={d.description} onChange={(e) => setD((x) => ({ ...x, description: e.target.value }))} />

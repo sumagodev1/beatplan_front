@@ -886,7 +886,7 @@ export const enPlatform = {
   'nav.sa.plans': 'Plan catalogue',
   'nav.sa.blueprints': 'Blueprint Studio',
   'nav.sa.branding': 'White-label branding',
-  'nav.sa.users': 'Global users',
+  'nav.sa.users': 'Platform users',
   'nav.sa.audit': 'Global audit logs',
   'nav.sa.banners': 'Maintenance windows',
   'nav.sa.jobs': 'Scheduled jobs',

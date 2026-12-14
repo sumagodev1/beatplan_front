@@ -4,7 +4,7 @@
  * with the zod schemas in ./schemas. In VITE_API_MODE=mock the in-browser mock (./mock) answers.
  */
 import { z, type ZodType } from 'zod';
-import type { Pagination, QueryValue } from '@/api';
+import type { DownloadResult, Pagination, QueryValue } from '@/api';
 import { platformAuth, tenantAuth } from '@/auth';
 import {
   addonRowSchema,
@@ -56,6 +56,20 @@ import {
   type PaymentRecordRequest,
   type SupportGrantRequest,
   type TenantStatus,
+  hierarchySummaryRowSchema,
+  quotaAlertRowSchema,
+  platformRoleRowSchema,
+  platformSettingsSchema,
+  platformUserCreateResponseSchema,
+  platformUserRowSchema,
+  settingsHistoryRowSchema,
+  tenantAuditRowSchema,
+  tenantDeviceRowSchema,
+  tenantUserRowSchema,
+  usageReportSchema,
+  type PlatformUserInvite,
+  type SettingKey,
+  type SettingValues,
 } from './schemas';
 
 export const DEFAULT_PAGE_SIZE = 20;
@@ -187,7 +201,8 @@ export interface AppVersionInput {
   blockedBuilds?: number[];
   forceUpdate?: boolean;
   gracePeriodHours?: number | null;
-  reason?: string;
+  /** E9: required (min 5), stored in the audit row. */
+  reason: string;
 }
 
 export interface MaintenanceEnableRequest {
@@ -198,13 +213,93 @@ export interface MaintenanceEnableRequest {
   startsAt: string;
   endsAt?: string;
   allowLogin: boolean;
-  reason?: string;
+  /** E9: required (min 5), stored in the audit row. */
+  reason: string;
+}
+
+/** E4 dashboard filters (all optional, kept in the URL by the screen). */
+export interface DashboardQuery {
+  from?: string;
+  to?: string;
+  planKey?: string;
+  status?: string;
+  industry?: string;
+  country?: string;
+}
+
+export interface PlatformUserQuery {
+  q?: string;
+  role?: string;
+  status?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface UsageQuery {
+  asOf?: string;
+  planKey?: string;
+  status?: string;
+  q?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface AuditQuery {
+  action?: string;
+  entity?: string;
+  entityId?: string;
+  tenantId?: string;
+  actorPlatformUserId?: string;
+  from?: string;
+  to?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+/** Drop empty filter values so the URL / request carries only what is set. */
+export function compact<T extends object>(q: T): Partial<T> {
+  return Object.fromEntries(Object.entries(q).filter(([, v]) => v !== undefined && v !== null && v !== '')) as Partial<T>;
+}
+
+/** E8: CSV exports (UTF-8 with BOM, at most EXPORT_MAX_ROWS rows; above → 400 VALIDATION_FAILED `TOO_MANY_ROWS`). */
+async function download(path: string, query: Query): Promise<DownloadResult> {
+  const res = await pc().get<DownloadResult>(path, { query: compact(query) as Query, responseType: 'blob', headers: { Accept: 'text/csv, application/json' } });
+  return res.data;
 }
 
 const t = (id: string) => `/platform/tenants/${enc(id)}`;
 
 export const platformApi = {
-  dashboard: () => get('/platform/dashboard', platformDashboardSchema),
+  dashboard: (q: DashboardQuery = {}) => get('/platform/dashboard', platformDashboardSchema, compact(q) as Query),
+
+  /* E1 platform users and roles */
+  platformRoles: () => get('/platform/roles', z.array(platformRoleRowSchema)),
+  platformUsers: (q: PlatformUserQuery = {}) => list('/platform/users', platformUserRowSchema, compact(q) as Query),
+  invitePlatformUser: (body: PlatformUserInvite & { reason: string }, idempotencyKey: string) => post('/platform/users', body, platformUserCreateResponseSchema, idempotencyKey),
+  updatePlatformUser: (id: string, body: { roles?: string[]; status?: 'ACTIVE' | 'DISABLED'; reason: string }) => patch(`/platform/users/${enc(id)}`, body, platformUserRowSchema),
+
+  /* E2 usage and licence report (the report carries its own paging next to the totals) */
+  usageReport: (q: UsageQuery = {}) => get('/platform/usage', usageReportSchema, compact({ ...q, page: q.page ?? 1, pageSize: q.pageSize ?? DEFAULT_PAGE_SIZE }) as Query),
+  exportUsage: (q: Omit<UsageQuery, 'page' | 'pageSize'> = {}) => download('/platform/usage/export.csv', { ...q }),
+
+  /* E3 platform system settings */
+  settings: () => get('/platform/settings', platformSettingsSchema),
+  updateSetting: <K extends SettingKey>(key: K, value: SettingValues[K], reason: string, version: number) =>
+    patch('/platform/settings', { key, value, reason, version }, platformSettingsSchema),
+  settingsHistory: (q: { key?: string; page?: number } = {}) => list('/platform/settings/history', settingsHistoryRowSchema, compact(q) as Query),
+
+  /* E5 organization detail views (masked PII as served; each read is audited) */
+  tenantUsers: (id: string, q: { q?: string; page?: number } = {}) => list(`${t(id)}/users`, tenantUserRowSchema, compact(q) as Query),
+  tenantDevices: (id: string, page = 1) => list(`${t(id)}/devices`, tenantDeviceRowSchema, { page }),
+  tenantAudit: (id: string, q: { action?: string; page?: number } = {}) => list(`${t(id)}/audit`, tenantAuditRowSchema, compact(q) as Query),
+  hierarchySummary: (id: string) => get(`${t(id)}/hierarchy-summary`, z.array(hierarchySummaryRowSchema)),
+
+  /* E7 quota alerts (all organizations, or one) */
+  quotaAlerts: (q: { tenantId?: string; page?: number } = {}) => list('/platform/quota-alerts', quotaAlertRowSchema, compact(q) as Query),
+
+  /* E8 exports */
+  exportTenants: (q: Omit<TenantListQuery, 'page' | 'pageSize'> = {}) => download('/platform/tenants/export.csv', { ...q }),
+  exportAudit: (q: Omit<AuditQuery, 'page' | 'pageSize'> = {}) => download('/platform/audit/export.csv', { ...q }),
 
   /* organizations */
   tenants: (q: TenantListQuery = {}) => list('/platform/tenants', tenantListRowSchema, { ...q }),
@@ -216,6 +311,7 @@ export const platformApi = {
   resendInvite: (id: string, userId?: string) => post(`${t(id)}/admin/resend-invite`, userId ? { userId } : {}, resendInviteResponseSchema),
   transitions: () => get('/platform/tenant-status-transitions', z.array(transitionRowSchema)),
   templates: () => get('/platform/templates', z.array(templateRowSchema)),
+  template: (key: string) => get(`/platform/templates/${enc(key)}`, templateRowSchema),
 
   /* catalogue */
   features: () => get('/platform/features', z.array(featureRowSchema)),
@@ -282,8 +378,7 @@ export const platformApi = {
   supportOverview: (id: string) => get(`/platform/support/tenants/${enc(id)}/overview`, supportOverviewSchema),
 
   /* logs */
-  auditLogs: (q: { action?: string; entity?: string; entityId?: string; tenantId?: string; actorPlatformUserId?: string; from?: string; to?: string; page?: number; pageSize?: number } = {}) =>
-    list('/platform/audit-logs', platformAuditRowSchema, q),
+  auditLogs: (q: AuditQuery = {}) => list('/platform/audit-logs', platformAuditRowSchema, compact(q) as Query),
   securityEvents: (q: { type?: string; platformUserId?: string; from?: string; to?: string; page?: number; pageSize?: number } = {}) => list('/platform/security-events', securityEventRowSchema, q),
 
   /* app versions & maintenance */

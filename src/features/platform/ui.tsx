@@ -4,16 +4,17 @@
  */
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
-import { AlertTriangle, CalendarX2, ChevronLeft, ChevronRight, Lock, RefreshCw, ShieldCheck } from 'lucide-react';
-import { newIdempotencyKey } from '@/api/http';
+import { AlertTriangle, CalendarX2, ChevronLeft, ChevronRight, Download, Hourglass, Lock, RefreshCw, ShieldCheck } from 'lucide-react';
+import { newIdempotencyKey, type DownloadResult } from '@/api/http';
+import { toast } from '@/store/toast';
 import { isMockMode, platformAuth } from '@/auth';
 import { useAsync, type AsyncState } from '@/auth/hooks';
 import { t } from '@/i18n';
 import { cn } from '@/lib/utils';
 import { Badge, Button, Callout, Dialog, EmptyState, Field, IconButton, Select, Spinner, StatusBadge, Textarea, type ButtonProps, type IconButtonProps } from '@/components/ui';
 import { diffRows } from '@/features/org-admin/JsonDiff';
-import { codeLabel, featureName, isForbidden, isSubscriptionExpired, platformErrorView } from './errors';
-import type { OverridePreflight, PlanPreflight, TenantListRow } from './schemas';
+import { codeLabel, featureName, isForbidden, isMissingEndpoint, isSubscriptionExpired, platformErrorView } from './errors';
+import { EXPORT_MAX_ROWS, type OverridePreflight, type PlanPreflight, type TenantListRow } from './schemas';
 import { platformApi, type PageResult } from './api';
 
 /* ---------------- states ---------------- */
@@ -41,7 +42,20 @@ export function SubscriptionExpiredState({ compact, audience = 'org' }: { compac
   );
 }
 
-export function ErrorState({ error, onRetry, title, compact }: { error: unknown; onRetry?: () => void; title?: string; compact?: boolean }) {
+/**
+ * A close-out view (PHASE3_CLOSEOUT_CONTRACT) whose endpoint the connected backend does not serve yet (404): said
+ * plainly instead of an error, so the rest of the console keeps working until the backend lands.
+ */
+export function PendingBackendState({ compact }: { compact?: boolean }) {
+  return (
+    <div data-testid="pending-backend">
+      <EmptyState icon={Hourglass} title={t('p.pending.title')} description={t('p.pending.body')} compact={compact} />
+    </div>
+  );
+}
+
+export function ErrorState({ error, onRetry, title, compact, missingAsPending }: { error: unknown; onRetry?: () => void; title?: string; compact?: boolean; missingAsPending?: boolean }) {
+  if (missingAsPending && isMissingEndpoint(error)) return <PendingBackendState compact={compact} />;
   if (isSubscriptionExpired(error)) return <SubscriptionExpiredState compact={compact} />;
   if (isForbidden(error)) return <ForbiddenState compact={compact} />;
   const v = platformErrorView(error);
@@ -71,14 +85,17 @@ export function Async<T>({
   isEmpty,
   empty,
   errorTitle,
+  missingAsPending,
 }: {
   state: AsyncState<T>;
   children: (data: T) => ReactNode;
   isEmpty?: (data: T) => boolean;
   empty?: ReactNode;
   errorTitle?: string;
+  /** A 404 means the backend does not serve this close-out view yet (PendingBackendState). */
+  missingAsPending?: boolean;
 }) {
-  if (state.error && !state.data) return <ErrorState error={state.error} onRetry={state.reload} title={errorTitle} />;
+  if (state.error && !state.data) return <ErrorState error={state.error} onRetry={state.reload} title={errorTitle} missingAsPending={missingAsPending} />;
   if (state.data === undefined) return <LoadingState />;
   if (isEmpty?.(state.data)) return <>{empty ?? <EmptyState title={t('p.empty')} compact />}</>;
   return <>{children(state.data)}</>;
@@ -114,6 +131,92 @@ export function useDebounced<T>(value: T, ms: number): T {
     return () => clearTimeout(id);
   }, [value, ms]);
   return v;
+}
+
+/* ---------------- URL filters ---------------- */
+/**
+ * Filters kept in the URL (W-M4): `get(k)` reads one, `set(k, v)` / `setMany({...})` write and go back to page 1,
+ * `reset(keep)` clears every filter except the `keep` keys (e.g. the selected tab).
+ */
+export function useUrlFilters(pageKey = 'page') {
+  const [params, setParams] = useSearchParams();
+  const get = useCallback((k: string) => params.get(k) ?? '', [params]);
+  const setMany = useCallback(
+    (patch: Record<string, string>) =>
+      setParams(
+        (prev) => {
+          const n = new URLSearchParams(prev);
+          for (const [k, v] of Object.entries(patch)) {
+            if (v) n.set(k, v);
+            else n.delete(k);
+          }
+          n.delete(pageKey);
+          return n;
+        },
+        { replace: true },
+      ),
+    [setParams, pageKey],
+  );
+  const set = useCallback((k: string, v: string) => setMany({ [k]: v }), [setMany]);
+  const reset = useCallback(
+    (keep: string[] = []) =>
+      setParams(
+        (prev) => {
+          const n = new URLSearchParams();
+          for (const k of keep) if (prev.get(k)) n.set(k, prev.get(k)!);
+          return n;
+        },
+        { replace: true },
+      ),
+    [setParams],
+  );
+  return { get, set, setMany, reset, params };
+}
+
+/* ---------------- exports (E8) ---------------- */
+/** Saves a downloaded file in the browser (an object URL on a temporary link). */
+export function saveDownload(file: DownloadResult, fallbackName: string) {
+  const url = URL.createObjectURL(file.blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = file.filename ?? fallbackName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/**
+ * "Export CSV" with the screen's current filters. The cap (EXPORT_MAX_ROWS) is explained next to the button; above
+ * it the server answers 400 TOO_MANY_ROWS and the message says to narrow the filters.
+ */
+export function ExportButton({ onExport, fileName, label, testId }: { onExport: () => Promise<DownloadResult>; fileName: string; label?: string; testId?: string }) {
+  const [busy, setBusy] = useState(false);
+  const hintId = useId();
+  const run = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      saveDownload(await onExport(), fileName);
+      toast.success(t('p.export.done'));
+    } catch (e) {
+      const v = platformErrorView(e);
+      if (isMissingEndpoint(e)) toast.error(t('p.pending.title'), t('p.pending.body'));
+      else toast.error(v.title, v.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <span className="inline-flex items-center gap-2">
+      <Button size="sm" icon={Download} loading={busy} onClick={() => void run()} aria-describedby={hintId} data-testid={testId}>
+        {label ?? t('p.export.csv')}
+      </Button>
+      <span id={hintId} className="hidden text-xs text-ink-3 xl:inline">
+        {t('p.export.cap', { max: EXPORT_MAX_ROWS.toLocaleString('en-IN') })}
+      </span>
+    </span>
+  );
 }
 
 /* ---------------- page-numbered lists ---------------- */
@@ -177,6 +280,11 @@ export function useUrlText(key: string, ms = 300): [string, (v: string) => void,
  * `useUrlPage()`) to keep the page number outside (in the URL).
  */
 export function usePaged<T>(fetch: ((page: number) => Promise<PageResult<T>>) | null, deps: unknown[], pageState?: [number, (p: number) => void]): PagedState<T> {
+  return usePagedReport(fetch, deps, pageState);
+}
+
+/** `usePaged` for a paged result of any shape (e.g. the usage report: totals + rows + paging). */
+export function usePagedReport<R>(fetch: ((page: number) => Promise<R>) | null, deps: unknown[], pageState?: [number, (p: number) => void]): AsyncState<R> & { page: number; setPage: (p: number) => void } {
   const local = useState(1);
   const [page, setPage] = pageState ?? local;
   const key = JSON.stringify(deps);

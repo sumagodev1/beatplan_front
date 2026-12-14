@@ -15,7 +15,7 @@ import { clearAllDemoData, loadJSON, saveJSON, scheduleSave } from './persist';
 import { useSession } from './session';
 
 /** Bump when the shape of seeded data changes so stale local copies are replaced. */
-export const DATA_VERSION = 6;
+export const DATA_VERSION = 7;
 
 export type { DataMode };
 
@@ -59,7 +59,7 @@ if (import.meta.hot) import.meta.hot.accept(() => window.location.reload());
 export function platformActor() {
   const s = useSession.getState();
   const u = usePlatform.getState().platformUsers.find((p) => p.id === s.platformUserId);
-  return { id: u?.id ?? 'pu_1', name: u ? `${u.name} (${u.role})` : 'Platform Admin' };
+  return { id: u?.id ?? 'pu_1', name: u ? u.name : 'Platform Admin' };
 }
 
 export interface PlatformAuditInput {

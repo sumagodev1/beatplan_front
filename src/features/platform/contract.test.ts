@@ -129,6 +129,32 @@ const PAIRS: [string, z.ZodType][] = [
 ];
 
 /**
+ * Close-out components (PHASE3_CLOSEOUT_CONTRACT E1–E8): checked exactly like PAIRS as soon as the backend's
+ * openapi.json declares them (the backend implements the close-out in parallel); skipped while absent.
+ */
+const CLOSEOUT_PAIRS: [string, z.ZodType][] = [
+  ['PlatformRoleRow', S.platformRoleRowSchema],
+  ['PlatformUserRow', S.platformUserRowSchema],
+  ['PlatformUserCreateResponse', S.platformUserCreateResponseSchema],
+  ['UsageReportRow', S.usageReportRowSchema],
+  ['UsageReport', S.usageReportSchema],
+  ['BillingPolicySetting', S.billingPolicySchema],
+  ['PlatformSecuritySetting', S.platformSecuritySchema],
+  ['QuotaAlertsSetting', S.quotaAlertsSettingSchema],
+  ['SystemSettings', S.platformSettingsSchema],
+  ['SystemSettingHistoryRow', S.settingsHistoryRowSchema],
+  ['TenantUserViewRow', S.tenantUserRowSchema],
+  ['TenantDeviceViewRow', S.tenantDeviceRowSchema],
+  ['TenantAuditViewRow', S.tenantAuditRowSchema],
+  ['HierarchySummaryRow', S.hierarchySummaryRowSchema],
+  ['QuotaAlertRow', S.quotaAlertRowSchema],
+  ['EntitlementAlert', S.entitlementAlertSchema],
+];
+const closeoutPresent = CLOSEOUT_PAIRS.filter(([n]) => Boolean(all[n]));
+if (available && closeoutPresent.length < CLOSEOUT_PAIRS.length)
+  console.warn(`[contract] close-out components not in openapi.json yet: ${CLOSEOUT_PAIRS.filter(([n]) => !all[n]).map(([n]) => n).join(', ')}`);
+
+/**
  * Fields the web already reads for agreed contract changes the backend has not shipped yet (Phase 3 review
  * decisions). Tolerated while missing from openapi.json; once the server declares them the exact match applies again.
  * Remove an entry when the backend lands it.
@@ -136,6 +162,26 @@ const PAIRS: [string, z.ZodType][] = [
 const PENDING: Record<string, string[]> = {};
 
 const shapeKeys = (schema: z.ZodType): string[] => Object.keys((schema as unknown as { shape?: Record<string, unknown> }).shape ?? {}).sort();
+
+describe.skipIf(!available || closeoutPresent.length === 0)('Phase 3 close-out web ↔ backend contract (docs/openapi.json)', () => {
+  it.each(closeoutPresent)('%s: the web schema declares exactly the server fields', (name, schema) => {
+    expect(shapeKeys(schema)).toEqual(Object.keys(deref(all[name]).properties ?? {}).sort());
+  });
+  it.each(closeoutPresent)('%s: a server sample (all nullable fields filled) parses', (name, schema) => {
+    const r = schema.safeParse(sample(all[name], false));
+    expect(r.success, r.success ? '' : JSON.stringify(r.error.issues.slice(0, 3))).toBe(true);
+  });
+  it.each(closeoutPresent)('%s: a server sample (all nullable fields null) parses', (name, schema) => {
+    const r = schema.safeParse(sample(all[name], true));
+    expect(r.success, r.success ? '' : JSON.stringify(r.error.issues.slice(0, 3))).toBe(true);
+  });
+  it('close-out request bodies the web builds carry only server fields', () => {
+    const req = (n: string) => Object.keys(deref(all[n] ?? {}).properties ?? {});
+    if (all.PlatformUserCreateRequest) for (const k of [...Object.keys(S.platformUserInviteSchema.shape), 'reason']) expect(req('PlatformUserCreateRequest')).toContain(k);
+    if (all.SystemSettingUpdateRequest) for (const k of ['key', 'value', 'reason', 'version']) expect(req('SystemSettingUpdateRequest')).toContain(k);
+    if (all.PlatformUserUpdateRequest) for (const k of ['roles', 'status', 'reason']) expect(req('PlatformUserUpdateRequest')).toContain(k);
+  });
+});
 
 describe.skipIf(!available)('Phase 3 web ↔ backend contract (docs/openapi.json)', () => {
   it.each(PAIRS.map(([n]) => n))('%s exists in the backend contract', (name) => {

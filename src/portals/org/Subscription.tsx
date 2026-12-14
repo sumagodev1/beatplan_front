@@ -11,6 +11,7 @@ import { Badge, Button, Callout, EmptyState, PageHeader, Panel } from '@/compone
 import { orgAdminApi } from '@/features/platform/api';
 import { codeLabel, featureName, planName, rememberFeatureLabels } from '@/features/platform/errors';
 import { GrantTable, RevokeDialog } from '@/features/platform/tenant/Support';
+import { QuotaAlerts } from '@/features/platform/tenant/QuotaAlerts';
 import type { SupportGrantRow } from '@/features/platform/schemas';
 import { Async, ErrorState, LoadingState, Metric, Pager, limitText, usePaged } from '@/features/platform/ui';
 
@@ -36,6 +37,7 @@ export default function OrgSubscriptionPage() {
             <Callout tone={e.subscriptionActive ? 'info' : 'warning'} title={t('org.sub.plan', { plan: planName(e.planKey), status: codeLabel('p.subStatus', e.subscriptionStatus) })}>
               {e.subscriptionActive ? t('org.sub.planHint') : t('org.sub.inactive')}
             </Callout>
+            <QuotaAlerts alerts={e.alerts} audience="org" />
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
               <Metric label={t('sa.usage.activeUsers')} value={e.usage.activeUsers} />
               <Metric label={t('sa.usage.totalUsers')} value={e.usage.totalUsers} testId="org-total-users" />

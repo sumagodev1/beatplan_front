@@ -2,7 +2,12 @@
 
 Frontend implementation of **Sumago Beatplan PRD v2.0**: a metadata-driven, multi-tenant workforce and field-force management platform. Each company configures its own industry blueprint, hierarchy, roles, permissions, entities, forms, workflows and approval rules without a separate custom application.
 
-> **Frontend only.** There is no backend, database, real authentication, GPS, OTP, biometrics, push, payment gateway or third-party integration. Those operations are simulated in local state and labelled **Simulated** in the UI. Demo data is generated deterministically and saved in the browser's `localStorage`.
+> **Status (end of Phase 2, 2026-12-14).** Sign-in and sessions are real: in `live` mode the web app signs in against `beatplan_back` (organization login, Super Admin login, password reset, session refresh, own sessions, Org Admin **Devices** and **Sessions**). The portal screens themselves (org, manager, employee, Super Admin catalogues) still run on a local sample workspace saved in the browser's `localStorage`; they move to the real API from Phase 3 on (see `../docs/GAPS.md`, "Web portals on real backend data"). GPS, maps, push, payments and third-party integrations are simulated and labelled **Simulated** in the UI.
+
+## Requirements
+
+- Node.js 22 (CI uses Node 22; minimum 20.19) and npm (`package-lock.json`).
+- For `live` mode: the backend running (`cd ../beatplan_back && npm run db:embedded` in one terminal, then `npm run prisma:migrate && npm run prisma:seed && npm run dev`).
 
 ## Run it
 
@@ -28,7 +33,7 @@ npm run format           # Prettier (config in .prettierrc.json; existing files 
 
 The E2E run starts its own Vite dev server on port 5179. It loads the sample data once, then opens every route in `src/app/screens.ts`. Review screenshots go to `test-results/ui-review/<project>/` and accessibility findings go to `test-results/a11y/`. Known accessibility issues are listed in [docs/A11Y_REPORT.md](docs/A11Y_REPORT.md).
 
-API layer: `src/api/` is the typed HTTP client for the future backend. It is not wired into screens yet. Copy `.env.example` to `.env.local` to configure it:
+API layer: `src/api/` is the typed HTTP client for the backend. The sign-in, session and device screens use it; the other portal screens do not yet. Copy `.env.example` to `.env.local` to configure it:
 
 - `VITE_API_MODE=mock` (default) uses an in-browser mock server; `live` calls `VITE_API_BASE_URL`.
 - It implements the standard envelope (`{success,data,meta}` and `{success:false,error}`) and the stable error codes.
@@ -36,7 +41,9 @@ API layer: `src/api/` is the typed HTTP client for the future backend. It is not
 - Bearer tokens refresh single-flight. Requests time out and retry with backoff when the error is retryable.
 - Zod validation helpers are included.
 
-Requires Node 20.19+ (CI uses Node 22).
+Environment variables (`.env.example`): `VITE_API_MODE` (`mock` | `live`), `VITE_API_BASE_URL` (default `http://localhost:3000/api/v1`), `VITE_API_TIMEOUT_MS`, `VITE_API_MAX_RETRIES`.
+
+Test status at the end of Phase 2 (2026-12-14): 245 Vitest tests and 271 Playwright tests (including axe accessibility checks) pass.
 
 ## Sign-in and sessions (Phase 2)
 
@@ -44,7 +51,13 @@ Requires Node 20.19+ (CI uses Node 22).
 - `/sa/login` Super Admin sign-in, `/sa/forgot-password`, `/sa/reset-password?token=...`.
 - `/sa/*` needs a platform session; `/org`, `/mgr`, `/me` need a tenant session with the WEB channel. Deep links return after sign-in.
 - Code: `src/auth` (realms, guards, schemas, mock backend), `src/i18n`, `src/features/security`.
+- Org Admin `/org/devices`: list devices, revoke (optionally with remote wipe) and reactivate a revoked device, plus the organization's active sessions with revoke. Super Admin sees and ends own platform sessions at `/sa/security`; employees see and end their own sessions in Profile.
+- `VITE_API_MODE=live`: the same screens call `beatplan_back` (seed data gives the same dev credentials as below).
 - `VITE_API_MODE=mock` (default): the in-browser mock answers the Phase 2 contract and the sample-data hub/persona flow still opens portals without signing in. Dev credentials: org `DEMO`, `admin@demo.local` / `9876543212` (org admin), `9876543211` (manager), `9876543210` (field employee, mobile only), password `Demo@1234`, OTP `123456`; platform `superadmin@beatplan.local` / `ChangeMe!2026`.
+
+## Theme
+
+The default look is **deep teal** (brand `#0F5C57`, hero `#0A3C39`, page `#F2F6F6`, text `#0F1F1E`), shared with the mobile app (`src/lib/theme.ts`, `src/index.css`). An organization's own brand colour still overrides it; the other shades are derived from that colour with contrast checks so text stays readable (WCAG AA).
 
 ## Portals
 
@@ -79,7 +92,7 @@ Two buttons on the hub page (and in every portal's account menu) switch between 
 ```
 src/
   types/            domain model (platform, config metadata, operations, system)
-  api/              typed HTTP client (envelope, ApiError, idempotency, refresh, retry, mock server) — not wired yet
+  api/              typed HTTP client (envelope, ApiError, idempotency, refresh, retry, mock server) — used by sign-in, sessions and devices
   test/             Vitest setup and fixtures built from the real seed generators
   lib/              engines: hierarchy (closure table, back-traversal, quotas, restructure ops),
                     rbac (permission union, data scopes), approvals (JSONLogic rules, levels,
@@ -116,6 +129,3 @@ See [docs/SCREEN_CHECKLIST.md](docs/SCREEN_CHECKLIST.md) for the PRD-to-screen m
 - **Localization.** The organization's date-format setting is saved and previewed in Settings, but screens use one shared date format.
 - **Bulk import** reads CSV; Excel files need to be saved as CSV first.
 - **Drag and drop** in the form designer and beat-plan sequencing also has move-up/down buttons for touch screens; the task board's drag between columns needs a mouse (status can be changed from the task drawer).
-#   b e a t p l a n _ f r o n t 
- 
- 

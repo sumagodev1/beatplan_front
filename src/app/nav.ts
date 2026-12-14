@@ -7,10 +7,11 @@ import {
   Activity, BarChart3, Bell, Boxes, Building2, CalendarCheck, CalendarDays, ClipboardCheck, Cpu, Database, FileBarChart,
   FileClock, FormInput, GitBranch, GitFork, Inbox, KeyRound, LayoutDashboard, LifeBuoy, ListTodo, Map, MapPin,
   Megaphone, Network, Package, Palette, Plug, Receipt, Route, ScrollText, Settings, ShieldCheck, Smartphone, Sparkles,
-  Store, TrendingUp, UserCog, UserRound, Users, Workflow, Waypoints, Layers,
+  Store, TrendingUp, UserCog, UserRound, Users, Workflow, Waypoints, Layers, Timer, Gauge, UserPlus,
 } from 'lucide-react';
 import type { EntityDef, Terminology } from '@/types';
 import type { PortalKey } from '@/store/session';
+import { hasMessage, t } from '@/i18n';
 
 export interface NavItem {
   key: string;
@@ -20,6 +21,11 @@ export interface NavItem {
   /** Visible if the user has ANY of these permissions. Omit = always visible inside the portal. */
   perm?: string | string[];
   end?: boolean;
+  /**
+   * Entitlement module key (backend feature catalogue) the screen belongs to. When the organization does not have
+   * the module enabled the item is hidden and the route shows "module not enabled" (the API enforces it as well).
+   */
+  module?: string;
   /** Badge counter key resolved by the shell. */
   badge?: 'approvals' | 'notifications' | 'pendingCustomers' | 'tasks';
 }
@@ -29,38 +35,41 @@ export interface NavGroup {
   items: NavItem[];
 }
 
+/** Super Admin menu: labels are i18n keys (resolved at render, so they follow the language). */
 export const SA_NAV: NavGroup[] = [
   {
-    label: 'Overview',
-    items: [{ key: 'sa-dash', label: 'Dashboard', to: '/sa', icon: LayoutDashboard, end: true }],
+    label: 'nav.sa.overview',
+    items: [{ key: 'sa-dash', label: () => t('nav.sa.dashboard'), to: '/sa', icon: LayoutDashboard, end: true }],
   },
   {
-    label: 'Tenants',
+    label: 'nav.sa.tenantsGroup',
     items: [
-      { key: 'sa-tenants', label: 'Organizations', to: '/sa/tenants', icon: Building2 },
-      { key: 'sa-onboard', label: 'Onboard tenant', to: '/sa/tenants/new', icon: Sparkles },
-      { key: 'sa-quotas', label: 'Hierarchy & quotas', to: '/sa/quotas', icon: Network },
-      { key: 'sa-subs', label: 'Subscriptions', to: '/sa/subscriptions', icon: Receipt },
-      { key: 'sa-plans', label: 'Plan catalogue', to: '/sa/plans', icon: Package },
+      { key: 'sa-tenants', label: () => t('nav.sa.tenants'), to: '/sa/tenants', icon: Building2 },
+      { key: 'sa-onboard', label: () => t('nav.sa.onboard'), to: '/sa/tenants/new', icon: Sparkles },
+      { key: 'sa-quotas', label: () => t('nav.sa.quotas'), to: '/sa/quotas', icon: Network },
+      { key: 'sa-subs', label: () => t('nav.sa.subscriptions'), to: '/sa/subscriptions', icon: Receipt },
+      { key: 'sa-usage', label: () => t('nav.sa.usage'), to: '/sa/usage', icon: BarChart3 },
+      { key: 'sa-plans', label: () => t('nav.sa.plans'), to: '/sa/plans', icon: Package },
     ],
   },
   {
-    label: 'Configuration',
+    label: 'nav.sa.configuration',
     items: [
-      { key: 'sa-blueprints', label: 'Blueprint Studio', to: '/sa/blueprints', icon: Layers },
-      { key: 'sa-branding', label: 'White-label branding', to: '/sa/branding', icon: Palette },
+      { key: 'sa-blueprints', label: () => t('nav.sa.blueprints'), to: '/sa/blueprints', icon: Layers },
+      { key: 'sa-branding', label: () => t('nav.sa.branding'), to: '/sa/branding', icon: Palette },
     ],
   },
   {
-    label: 'Operations',
+    label: 'nav.sa.operations',
     items: [
-      { key: 'sa-users', label: 'Global users', to: '/sa/users', icon: Users },
-      { key: 'sa-audit', label: 'Global audit logs', to: '/sa/audit', icon: ScrollText },
-      { key: 'sa-banners', label: 'Maintenance banners', to: '/sa/banners', icon: Megaphone },
-      { key: 'sa-versions', label: 'App versions', to: '/sa/app-versions', icon: Smartphone },
-      { key: 'sa-support', label: 'Support access', to: '/sa/support', icon: LifeBuoy },
-      { key: 'sa-settings', label: 'System settings', to: '/sa/settings', icon: Settings },
-      { key: 'sa-security', label: 'Security & sessions', to: '/sa/security', icon: ShieldCheck },
+      { key: 'sa-users', label: () => t('nav.sa.users'), to: '/sa/users', icon: Users },
+      { key: 'sa-audit', label: () => t('nav.sa.audit'), to: '/sa/audit', icon: ScrollText },
+      { key: 'sa-banners', label: () => t('nav.sa.banners'), to: '/sa/banners', icon: Megaphone },
+      { key: 'sa-jobs', label: () => t('nav.sa.jobs'), to: '/sa/jobs', icon: Timer },
+      { key: 'sa-versions', label: () => t('nav.sa.versions'), to: '/sa/app-versions', icon: Smartphone },
+      { key: 'sa-support', label: () => t('nav.sa.support'), to: '/sa/support', icon: LifeBuoy },
+      { key: 'sa-settings', label: () => t('nav.sa.settings'), to: '/sa/settings', icon: Settings },
+      { key: 'sa-security', label: () => t('nav.sa.security'), to: '/sa/security', icon: ShieldCheck },
     ],
   },
 ];
@@ -70,25 +79,25 @@ export const ORG_NAV: NavGroup[] = [
     label: 'Overview',
     items: [
       { key: 'org-dash', label: 'Dashboard', to: '/org', icon: LayoutDashboard, end: true, perm: 'dashboard.org.view' },
-      { key: 'org-approvals', label: 'Approvals', to: '/org/approvals', icon: Inbox, perm: ['approval.inbox.view', 'approval.request.act'], badge: 'approvals' },
-      { key: 'org-notifications', label: 'Notifications', to: '/org/notifications', icon: Bell, perm: ['notify.center.view', 'notify.template.manage', 'notify.channel.manage'], badge: 'notifications' },
+      { key: 'org-approvals', label: 'Approvals', to: '/org/approvals', icon: Inbox, perm: ['approval.inbox.view', 'approval.request.act'], badge: 'approvals', module: 'approvals' },
+      { key: 'org-notifications', label: 'Notifications', to: '/org/notifications', icon: Bell, perm: ['notify.center.view', 'notify.template.manage', 'notify.channel.manage'], badge: 'notifications', module: 'notifications' },
     ],
   },
   {
     label: 'Field operations',
     items: [
-      { key: 'org-beat', label: (t) => t.beatPlans, to: '/org/beat-plans', icon: Route, perm: 'bpl.plan.view' },
-      { key: 'org-tracking', label: 'Live tracking', to: '/org/tracking', icon: MapPin, perm: ['gps.live.view', 'gps.timeline.view'] },
-      { key: 'org-attendance', label: 'Attendance & leave', to: '/org/attendance', icon: CalendarCheck, perm: 'att.record.view' },
-      { key: 'org-visits', label: (t) => t.visits, to: '/org/visits', icon: ClipboardCheck, perm: 'visit.record.view' },
-      { key: 'org-tasks', label: (t) => t.tasks, to: '/org/tasks', icon: ListTodo, perm: 'task.record.view' },
-      { key: 'org-expenses', label: 'Expenses & claims', to: '/org/expenses', icon: Receipt, perm: 'exp.claim.view' },
+      { key: 'org-beat', label: (t) => t.beatPlans, to: '/org/beat-plans', icon: Route, perm: 'bpl.plan.view', module: 'beat_planning' },
+      { key: 'org-tracking', label: 'Live tracking', to: '/org/tracking', icon: MapPin, perm: ['gps.live.view', 'gps.timeline.view'], module: 'gps_tracking' },
+      { key: 'org-attendance', label: 'Attendance & leave', to: '/org/attendance', icon: CalendarCheck, perm: 'att.record.view', module: 'attendance' },
+      { key: 'org-visits', label: (t) => t.visits, to: '/org/visits', icon: ClipboardCheck, perm: 'visit.record.view', module: 'visits' },
+      { key: 'org-tasks', label: (t) => t.tasks, to: '/org/tasks', icon: ListTodo, perm: 'task.record.view', module: 'tasks' },
+      { key: 'org-expenses', label: 'Expenses & claims', to: '/org/expenses', icon: Receipt, perm: 'exp.claim.view', module: 'expenses' },
     ],
   },
   {
     label: 'Customers & territory',
     items: [
-      { key: 'org-customers', label: (t) => t.customers, to: '/org/customers', icon: Store, perm: 'customer.record.view', badge: 'pendingCustomers' },
+      { key: 'org-customers', label: (t) => t.customers, to: '/org/customers', icon: Store, perm: 'customer.record.view', badge: 'pendingCustomers', module: 'customers' },
       { key: 'org-territories', label: (t) => t.territories, to: '/org/territories', icon: Waypoints, perm: 'territory.node.view', end: true },
       { key: 'org-territory-map', label: (t) => `${t.territory} map`, to: '/org/territories/map', icon: Map, perm: 'territory.node.view' },
     ],
@@ -108,24 +117,26 @@ export const ORG_NAV: NavGroup[] = [
   {
     label: 'Metadata studio',
     items: [
-      { key: 'org-entities', label: 'Entity builder', to: '/org/studio/entities', icon: Database, perm: 'studio.entity.manage' },
-      { key: 'org-forms', label: 'Form builder', to: '/org/studio/forms', icon: FormInput, perm: 'studio.form.manage' },
-      { key: 'org-workflows', label: 'Workflow builder', to: '/org/studio/workflows', icon: Workflow, perm: 'studio.workflow.manage' },
-      { key: 'org-rules', label: 'Approval rules', to: '/org/studio/approval-rules', icon: GitBranch, perm: 'approval.rule.manage' },
+      { key: 'org-entities', label: 'Entity builder', to: '/org/studio/entities', icon: Database, perm: 'studio.entity.manage', module: 'dynamic_entities' },
+      { key: 'org-forms', label: 'Form builder', to: '/org/studio/forms', icon: FormInput, perm: 'studio.form.manage', module: 'dynamic_entities' },
+      { key: 'org-workflows', label: 'Workflow builder', to: '/org/studio/workflows', icon: Workflow, perm: 'studio.workflow.manage', module: 'dynamic_entities' },
+      { key: 'org-rules', label: 'Approval rules', to: '/org/studio/approval-rules', icon: GitBranch, perm: 'approval.rule.manage', module: 'approvals' },
     ],
   },
   {
     label: 'Insights',
     items: [
-      { key: 'org-reports', label: 'Reports & analytics', to: '/org/reports', icon: FileBarChart, perm: ['report.standard.view', 'dashboard.org.view'], end: true },
-      { key: 'org-builder', label: 'Report builder', to: '/org/reports/builder', icon: BarChart3, perm: 'report.builder.use' },
+      { key: 'org-reports', label: 'Reports & analytics', to: '/org/reports', icon: FileBarChart, perm: ['report.standard.view', 'dashboard.org.view'], end: true, module: 'reports' },
+      { key: 'org-builder', label: 'Report builder', to: '/org/reports/builder', icon: BarChart3, perm: 'report.builder.use', module: 'report_builder' },
     ],
   },
   {
     label: 'Administration',
     items: [
+      { key: 'org-subscription', label: 'Subscription & usage', to: '/org/subscription', icon: Gauge, perm: ['org.profile.view', 'org.profile.manage'] },
+      { key: 'org-users', label: 'Users & licences', to: '/org/users', icon: UserPlus, perm: 'employee.record.view' },
       { key: 'org-settings', label: 'Organization settings', to: '/org/settings', icon: Settings, perm: ['org.profile.view', 'org.profile.manage', 'org.policy.manage'] },
-      { key: 'org-integrations', label: 'Webhooks & API', to: '/org/integrations', icon: Plug, perm: ['integration.webhook.manage', 'integration.apikey.manage'] },
+      { key: 'org-integrations', label: 'Webhooks & API', to: '/org/integrations', icon: Plug, perm: ['integration.webhook.manage', 'integration.apikey.manage'], module: 'integrations' },
       { key: 'org-audit', label: 'Audit logs', to: '/org/audit', icon: ScrollText, perm: 'audit.log.view' },
       { key: 'org-config', label: 'Config history', to: '/org/config-history', icon: FileClock, perm: 'config.version.view' },
     ],
@@ -205,14 +216,19 @@ export const PORTAL_ACCESS_PERM: Record<Exclude<PortalKey, 'SUPER_ADMIN'>, strin
   MOBILE: 'portal.mobile.access',
 };
 
-export function navLabel(item: NavItem, t: Terminology): string {
-  return typeof item.label === 'function' ? item.label(t) : item.label;
+export function navLabel(item: NavItem, term: Terminology): string {
+  return typeof item.label === 'function' ? item.label(term) : item.label;
+}
+
+/** Group title: an i18n key when it is one, else the literal label. */
+export function navGroupLabel(g: NavGroup): string {
+  return hasMessage(g.label) ? t(g.label as Parameters<typeof t>[0]) : g.label;
 }
 
 /** Filter a nav tree by a permission predicate (used by the shell and the Permission "menu preview"). */
-export function filterNav(groups: NavGroup[], has: (perm: string) => boolean): NavGroup[] {
+export function filterNav(groups: NavGroup[], has: (perm: string) => boolean, moduleOn: (module: string) => boolean = () => true): NavGroup[] {
   return groups
-    .map((g) => ({ ...g, items: g.items.filter((i) => !i.perm || (Array.isArray(i.perm) ? i.perm.some(has) : has(i.perm))) }))
+    .map((g) => ({ ...g, items: g.items.filter((i) => (!i.perm || (Array.isArray(i.perm) ? i.perm.some(has) : has(i.perm))) && (!i.module || moduleOn(i.module))) }))
     .filter((g) => g.items.length > 0);
 }
 

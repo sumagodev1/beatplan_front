@@ -2,7 +2,7 @@
 
 Frontend implementation of **Sumago Beatplan PRD v2.0**: a metadata-driven, multi-tenant workforce and field-force management platform. Each company configures its own industry blueprint, hierarchy, roles, permissions, entities, forms, workflows and approval rules without a separate custom application.
 
-> **Status (end of Phase 2, 2026-12-14).** Sign-in and sessions are real: in `live` mode the web app signs in against `beatplan_back` (organization login, Super Admin login, password reset, session refresh, own sessions, Org Admin **Devices** and **Sessions**). The portal screens themselves (org, manager, employee, Super Admin catalogues) still run on a local sample workspace saved in the browser's `localStorage`; they move to the real API from Phase 3 on (see `../docs/GAPS.md`, "Web portals on real backend data"). GPS, maps, push, payments and third-party integrations are simulated and labelled **Simulated** in the UI.
+> **Status (end of Phase 3, 2026-12-14, tag `phase-03`).** In `live` mode the whole **Super Admin console** (`/sa/*`) runs on the real `beatplan_back` API, together with sign-in, sessions and, in the organization portal, **Devices**, **Sessions**, **Profile**, **Subscription** and **Users**. The other organization, manager and employee screens still run on a local sample workspace saved in the browser's `localStorage`; they move to the real API area by area in Phases 4–7 (see `../docs/GAPS.md`, "Web org portal in live mode"). GPS, maps, push, payments and third-party integrations are simulated and labelled **Simulated** in the UI.
 
 ## Requirements
 
@@ -27,6 +27,9 @@ npm test                 # Vitest unit + component tests (jsdom)
 npm run test:coverage    # same, with v8 coverage of src/lib and src/api → coverage/
 npm run test:e2e         # Playwright smoke + axe accessibility, desktop 1280×800 and tablet 768×1024
                          # first time: npx playwright install chromium
+# Optional live smoke against a running backend (credentials only from the environment, never the repo):
+E2E_LIVE=1 E2E_SA_EMAIL=superadmin@beatplan.local E2E_SA_PASSWORD='<password>' \
+  E2E_API_URL=http://localhost:3000 npx playwright test --project=live
 npm run gen:api          # OpenAPI → src/api/generated/schema.d.ts (no-op until ../beatplan_back/docs/openapi.json exists)
 npm run format           # Prettier (config in .prettierrc.json; existing files are not reformatted yet)
 ```
@@ -41,9 +44,19 @@ API layer: `src/api/` is the typed HTTP client for the backend. The sign-in, ses
 - Bearer tokens refresh single-flight. Requests time out and retry with backoff when the error is retryable.
 - Zod validation helpers are included.
 
-Environment variables (`.env.example`): `VITE_API_MODE` (`mock` | `live`), `VITE_API_BASE_URL` (default `http://localhost:3000/api/v1`), `VITE_API_TIMEOUT_MS`, `VITE_API_MAX_RETRIES`.
+Environment variables (`.env.example`): `VITE_API_MODE` (`mock` | `live`), `VITE_API_BASE_URL` (default `http://localhost:3000/api/v1`), `VITE_API_TIMEOUT_MS`, `VITE_API_MAX_RETRIES`. Optional `VITE_PROXY_TARGET` (for example `http://localhost:3000`) makes the Vite dev server forward `/api` to that backend, so live mode can use `VITE_API_BASE_URL=/api/v1` without CORS set-up.
 
-Test status at the end of Phase 2 (2026-12-14): 245 Vitest tests and 271 Playwright tests (including axe accessibility checks) pass.
+Playwright variables (all optional): `E2E_PORT` (mock dev server, default 5179); for the opt-in `live` project `E2E_LIVE=1`, `E2E_API_URL` (backend, default `http://localhost:3000`), `E2E_SA_EMAIL` / `E2E_SA_PASSWORD` (a Super Admin account on that backend), `E2E_LIVE_PORT` (default 5182). Without `E2E_LIVE=1` the 3 live tests are skipped.
+
+After a backend contract change run `npm run gen:api`; the generated types in `src/api/generated/schema.d.ts` are committed, and the contract tests (`src/auth/contract.test.ts`, `src/features/platform/contract.test.ts`) check the hand-written schemas against `../beatplan_back/docs/openapi.json`.
+
+Test status at the end of Phase 3 (2026-12-14): typecheck and lint clean (0 errors), 544 Vitest tests, 449 Playwright tests (including axe accessibility checks; plus 3 opt-in live tests) pass; live smoke against the real backend 3/3.
+
+## Super Admin console (Phase 3)
+
+All `/sa` screens call the real API in live mode: dashboard (with filters), organizations (search, filters, CSV export), onboarding wizard, organization detail (overview, status, subscription, payments, entitlements, quotas and alerts, usage, branding, domains, configuration versions with rollback, support access, users / devices / audit / hierarchy views), plan catalogue, subscriptions and renewal reminders, jobs, quotas, usage and licence report (CSV), platform users and roles, system settings, app versions and maintenance windows (reason required), audit log and security events (CSV export), own sessions, Blueprint Studio shell. Write buttons appear only for `SUPER_ADMIN`; `PLATFORM_VIEWER` and `PLATFORM_SUPPORT` get read-only views. In live mode the Super Admin shell never reads the browser sample data and hides "Load sample data" / "Clear all data".
+
+Organization portal (Phase 3): menus follow the organization's enabled modules; `/org/subscription` shows plan, limits and quota alerts; `/org/users` creates users within the plan limits; the login page shows the organization's branding.
 
 ## Sign-in and sessions (Phase 2)
 

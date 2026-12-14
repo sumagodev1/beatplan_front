@@ -76,6 +76,29 @@ export interface RequestOptions<T> {
   retries?: number;
   /** Skip the bearer token (sign-in, OTP, public config). */
   anonymous?: boolean;
+  /** `blob`: a file download (CSV export) — a 2xx body is returned as `{ blob, filename }` (`DownloadResult`); errors are still envelopes. */
+  responseType?: 'json' | 'blob';
+}
+
+/** A downloaded file: the body and the file name from Content-Disposition (null when the header is absent or not exposed). */
+export interface DownloadResult {
+  blob: Blob;
+  filename: string | null;
+}
+
+/** File name from a Content-Disposition header (`filename*=UTF-8''…` preferred over `filename="…"`). */
+export function filenameFromDisposition(header: string | null): string | null {
+  if (!header) return null;
+  const star = /filename\*\s*=\s*(?:UTF-8'')?([^;]+)/i.exec(header);
+  if (star) {
+    try {
+      return decodeURIComponent(star[1].trim().replace(/^"|"$/g, ''));
+    } catch {
+      /* fall through to the plain name */
+    }
+  }
+  const plain = /filename\s*=\s*"?([^";]+)"?/i.exec(header);
+  return plain ? plain[1].trim() : null;
 }
 
 export interface ApiResult<T> {
@@ -241,6 +264,10 @@ export class HttpClient {
     }
 
     const serverRequestId = res.headers.get('x-request-id') ?? requestId;
+    if (options.responseType === 'blob' && res.ok) {
+      const file: DownloadResult = { blob: await res.blob(), filename: filenameFromDisposition(res.headers.get('content-disposition')) };
+      return { data: file as T, meta: { requestId: serverRequestId }, status: res.status, requestId: serverRequestId };
+    }
     if (res.status === 204) return { data: undefined as T, meta: { requestId: serverRequestId }, status: 204, requestId: serverRequestId };
 
     let body: unknown;

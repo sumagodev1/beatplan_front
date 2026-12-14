@@ -1,5 +1,8 @@
 /** English messages. Keep keys grouped by feature; other languages override a subset. */
-export const en = {
+import { enPlatform } from './en.platform';
+import { enCloseout } from './en.closeout';
+
+const base = {
   'time.seconds': '{s} s',
   'time.minutes': '{m} min',
   'time.minutesSeconds': '{m} min {s} s',
@@ -281,6 +284,10 @@ export const en = {
   'devices.policyChange': 'Change in Settings › Policies →',
 
   'shell.myProfile': 'My profile',
+  'shell.env.mockTitle': 'Frontend demo',
+  'shell.env.mockBody': 'Data is mock and stored in this browser.',
+  'shell.env.liveTitle': 'Connected to the server',
+  'shell.env.liveBody': 'Some organization screens still use sample data until their phase is built.',
   'shell.noPortal.title': 'No access to the {portal} portal',
   'shell.noPortal.body': 'Your account does not include this portal. Open your own home page instead, or ask your administrator.',
   'shell.noPortal.mockBody': 'Sample data: the current user’s roles ({roles}) do not open this portal. Act as a user who can open it.',
@@ -366,5 +373,8 @@ export const en = {
   'profile.password.changedBody': 'Your other sessions have been signed out.',
   'profile.password.needSession': 'Sign in with your organization code to change your password. The sample-data persona view has no server session.',
 } as const;
+
+/** Phase 3 (Super Admin, subscriptions, entitlements) messages live in en.platform.ts. */
+export const en = { ...base, ...enPlatform, ...enCloseout } as const;
 
 export type MessageKey = keyof typeof en;

@@ -6,12 +6,16 @@ const control =
   'w-full rounded-lg border border-line-strong bg-surface px-3 text-sm text-ink placeholder:text-ink-4 shadow-xs transition-colors hover:border-brand-300 focus:border-brand-500 focus:ring-3 focus:ring-brand-100 focus:outline-none disabled:bg-slate-50 disabled:text-ink-3';
 
 /** Set by <Field>: the control inside it points `aria-describedby` at the field's error / hint and marks itself invalid. */
-const FieldContext = createContext<{ describedBy?: string; invalid: boolean } | null>(null);
+const FieldContext = createContext<{ describedBy?: string; invalid: boolean; controlId?: string } | null>(null);
 
-/** aria props for a control inside a Field (explicit props win). */
-function useFieldAria(props: { 'aria-describedby'?: string; 'aria-invalid'?: boolean | 'true' | 'false' | 'grammar' | 'spelling' }, invalid?: boolean) {
+/**
+ * aria props for a control inside a Field (explicit props win). The Field's label is tied to the control through
+ * `id` (only for the first control that claims it, and never when the control has its own id or aria-label).
+ */
+function useFieldAria(props: { id?: string; 'aria-label'?: string; 'aria-describedby'?: string; 'aria-invalid'?: boolean | 'true' | 'false' | 'grammar' | 'spelling' }, invalid?: boolean) {
   const ctx = useContext(FieldContext);
   return {
+    id: props.id ?? (props['aria-label'] ? undefined : ctx?.controlId),
     'aria-describedby': props['aria-describedby'] ?? ctx?.describedBy,
     'aria-invalid': props['aria-invalid'] ?? (invalid || ctx?.invalid ? true : undefined),
   };
@@ -42,8 +46,8 @@ export const Select = forwardRef<
 >(function Select({ options, onChange, placeholder, className, invalid, selectSize = 'md', value, ...rest }, ref) {
   // Filter selects often have no <label>; fall back to the placeholder / first option as the accessible name.
   const first = options[0];
-  const fallbackName = rest['aria-label'] ?? (rest.id || rest['aria-labelledby'] ? undefined : placeholder || (typeof first === 'string' ? first : first?.label));
   const aria = useFieldAria(rest, invalid);
+  const fallbackName = rest['aria-label'] ?? (aria.id || rest['aria-labelledby'] ? undefined : placeholder || (typeof first === 'string' ? first : first?.label));
   return (
     <div className={cn('relative', className)}>
       <select
@@ -147,13 +151,16 @@ export function Field({ label, hint, error, required, children, className, htmlF
   const errorId = `${base}-error`;
   const hintId = `${base}-hint`;
   const describedBy = error ? errorId : hint ? hintId : undefined;
+  // Without an explicit htmlFor the label is tied to the (single) control inside through a generated id.
+  const controlId = htmlFor ? undefined : `${base}-control`;
+  const labelFor = htmlFor ?? (typeof label === 'string' ? controlId : undefined);
   return (
-    <FieldContext.Provider value={{ describedBy, invalid: Boolean(error) }}>
+    <FieldContext.Provider value={{ describedBy, invalid: Boolean(error), controlId: labelFor ? controlId : undefined }}>
     <div className={cn('min-w-0', className)}>
       {(label || action) && (
         <div className="mb-1 flex items-center justify-between gap-2">
           {label && (
-            <label htmlFor={htmlFor} className="text-[13px] font-medium text-ink-2">
+            <label htmlFor={labelFor} className="text-[13px] font-medium text-ink-2">
               {label}
               {required && <span className="ml-0.5 text-red-600">*</span>}
             </label>
@@ -189,7 +196,7 @@ export function SearchInput({ value, onChange, placeholder = 'Search…', classN
         className={cn(control, 'h-9 rounded-full pr-8 pl-9')}
       />
       {value && (
-        <button type="button" onClick={() => onChange('')} className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded-full p-0.5 text-ink-4 hover:text-ink" aria-label="Clear search">
+        <button type="button" onClick={() => onChange('')} className="absolute top-1/2 right-1.5 inline-flex size-6 -translate-y-1/2 items-center justify-center rounded-full text-ink-4 hover:text-ink" aria-label="Clear search">
           <X size={14} />
         </button>
       )}
@@ -282,7 +289,7 @@ export function ColorInput({ value, onChange }: { value: string; onChange: (v: s
 }
 
 /** Small numeric stepper input with unit suffix. */
-export function NumberInput({ value, onChange, min, max, step = 1, unit, className, disabled }: { value: number | null; onChange: (v: number | null) => void; min?: number; max?: number; step?: number; unit?: string; className?: string; disabled?: boolean }) {
+export function NumberInput({ value, onChange, min, max, step = 1, unit, className, disabled, 'aria-label': ariaLabel }: { value: number | null; onChange: (v: number | null) => void; min?: number; max?: number; step?: number; unit?: string; className?: string; disabled?: boolean; 'aria-label'?: string }) {
   return (
     <div className={cn('relative', className)}>
       <Input
@@ -292,6 +299,7 @@ export function NumberInput({ value, onChange, min, max, step = 1, unit, classNa
         max={max}
         step={step}
         disabled={disabled}
+        aria-label={ariaLabel}
         onChange={(e) => onChange(e.target.value === '' ? null : Number(e.target.value))}
         className={cn('tabular', unit && 'pr-12')}
       />

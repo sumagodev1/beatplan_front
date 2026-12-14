@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -22,39 +22,70 @@ export function Tabs<K extends string>({ items, value, onChange, className, size
     if (l < list.scrollLeft) list.scrollLeft = l - 8;
     else if (l + active.offsetWidth > list.scrollLeft + list.clientWidth) list.scrollLeft = l + active.offsetWidth - list.clientWidth + 8;
   }, [value]);
+  // Scroll cue: fade the edge(s) where more tabs are hidden (narrow screens).
+  const [edges, setEdges] = useState({ left: false, right: false });
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+    const update = () => setEdges({ left: list.scrollLeft > 2, right: list.scrollLeft + list.clientWidth < list.scrollWidth - 2 });
+    update();
+    list.addEventListener('scroll', update, { passive: true });
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : null;
+    ro?.observe(list);
+    return () => {
+      list.removeEventListener('scroll', update);
+      ro?.disconnect();
+    };
+  }, [items.length]);
   return (
-    <div ref={listRef} className={cn('-mb-px flex gap-1 overflow-x-auto border-b border-line', className)} role="tablist">
-      {items
-        .filter((i) => !i.hidden)
-        .map((it) => {
-          const active = it.key === value;
-          return (
-            <button
-              key={it.key}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => onChange(it.key)}
-              className={cn(
-                'inline-flex shrink-0 items-center gap-1.5 border-b-2 px-2.5 font-medium whitespace-nowrap transition-colors',
-                size === 'sm' ? 'h-9 text-[13px]' : 'h-10 text-sm',
-                active ? 'border-brand-600 font-semibold text-brand-700' : 'border-transparent text-ink-3 hover:border-brand-200 hover:text-ink',
-              )}
-            >
-              {it.icon && <it.icon size={15} aria-hidden />}
-              {it.label}
-              {it.count !== undefined && (
-                <span className={cn('rounded-full px-1.5 text-[11px] leading-4 tabular', active ? 'bg-mint-strong text-brand-700' : 'bg-slate-100 text-ink-3')}>{it.count}</span>
-              )}
-            </button>
-          );
-        })}
+    <div className={cn('relative', className)} data-scroll-left={edges.left || undefined} data-scroll-right={edges.right || undefined}>
+      {edges.left && <span aria-hidden className="pointer-events-none absolute inset-y-0 left-0 z-10 w-8 bg-gradient-to-r from-canvas to-transparent" />}
+      {edges.right && <span aria-hidden className="pointer-events-none absolute inset-y-0 right-0 z-10 w-8 bg-gradient-to-l from-canvas to-transparent" data-testid="tabs-more" />}
+      <div ref={listRef} className="-mb-px flex gap-1 overflow-x-auto border-b border-line" role="tablist">
+        {items
+          .filter((i) => !i.hidden)
+          .map((it) => {
+            const active = it.key === value;
+            return (
+              <button
+                key={it.key}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => onChange(it.key)}
+                className={cn(
+                  'inline-flex shrink-0 items-center gap-1.5 border-b-2 px-2.5 font-medium whitespace-nowrap transition-colors',
+                  size === 'sm' ? 'h-9 text-[13px]' : 'h-10 text-sm',
+                  active ? 'border-brand-600 font-semibold text-brand-700' : 'border-transparent text-ink-3 hover:border-brand-200 hover:text-ink',
+                )}
+              >
+                {it.icon && <it.icon size={15} aria-hidden />}
+                {it.label}
+                {it.count !== undefined && (
+                  <span className={cn('rounded-full px-1.5 text-[11px] leading-4 tabular', active ? 'bg-mint-strong text-brand-700' : 'bg-slate-100 text-ink-3')}>{it.count}</span>
+                )}
+              </button>
+            );
+          })}
+      </div>
     </div>
   );
 }
 
 /** Segmented control for compact view switches (list / board, day / week). */
-export function Segmented<K extends string>({ options, value, onChange, className, size = 'md' }: { options: { key: K; label: ReactNode; icon?: LucideIcon }[]; value: K; onChange: (k: K) => void; className?: string; size?: 'sm' | 'md' }) {
+export function Segmented<K extends string>({
+  options,
+  value,
+  onChange,
+  className,
+  size = 'md',
+}: {
+  options: { key: K; label: ReactNode; icon?: LucideIcon }[];
+  value: K;
+  onChange: (k: K) => void;
+  className?: string;
+  size?: 'sm' | 'md';
+}) {
   return (
     <div className={cn('inline-flex shrink-0 rounded-xl bg-mint p-1 ring-1 ring-mint-strong ring-inset', className)} role="radiogroup">
       {options.map((o) => {

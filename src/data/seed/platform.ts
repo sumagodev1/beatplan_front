@@ -96,7 +96,7 @@ function seedClean(): PlatformData {
     tenants: [],
     plans: sample.plans,
     blueprints: sample.blueprints,
-    platformUsers: [{ id: 'pu_1', name: 'Sumago Super Admin', email: 'superadmin@sumago.example', role: 'Platform Owner', status: 'ACTIVE', mfa: true, lastLoginAt: now().toISOString(), createdAt: atTime(today, '09:00') }],
+    platformUsers: [{ id: 'pu_1', name: 'Sumago Super Admin', email: 'superadmin@sumago.example', roles: ['SUPER_ADMIN'], status: 'ACTIVE', mfa: true, lastLoginAt: now().toISOString(), createdAt: atTime(today, '09:00') }],
     audit: [],
     appVersions: sample.appVersions.map((v) => ({ ...v, updatedAt: atTime(today, '09:00') })),
     releases: sample.releases.map((r) => ({ ...r, adoptionPct: 0 })),
@@ -166,12 +166,12 @@ function seedSample(): PlatformData {
   });
 
   const platformUsers: PlatformUser[] = [
-    { id: 'pu_1', name: 'Rakesh Sumago', email: 'rakesh@sumago.example', role: 'Platform Owner', status: 'ACTIVE', mfa: true, lastLoginAt: addMinutes(now().toISOString(), -18), createdAt: '2025-06-01T09:00:00.000Z' },
-    { id: 'pu_2', name: 'Anjali Shinde', email: 'anjali@sumago.example', role: 'Platform Admin', status: 'ACTIVE', mfa: true, lastLoginAt: addMinutes(now().toISOString(), -240), createdAt: '2025-06-03T09:00:00.000Z' },
-    { id: 'pu_3', name: 'Siddharth Rao', email: 'siddharth@sumago.example', role: 'Support Engineer', status: 'ACTIVE', mfa: true, lastLoginAt: addMinutes(now().toISOString(), -35), createdAt: '2025-08-10T09:00:00.000Z' },
-    { id: 'pu_4', name: 'Komal Jadhav', email: 'komal@sumago.example', role: 'Billing Manager', status: 'ACTIVE', mfa: true, lastLoginAt: atTime(addDays(today, -1), '17:20'), createdAt: '2025-09-01T09:00:00.000Z' },
-    { id: 'pu_5', name: 'Ashwin Hegde', email: 'ashwin@sumago.example', role: 'Blueprint Designer', status: 'ACTIVE', mfa: false, lastLoginAt: atTime(addDays(today, -3), '12:00'), createdAt: '2025-10-15T09:00:00.000Z' },
-    { id: 'pu_6', name: 'Farah Mehta', email: 'farah@sumago.example', role: 'Read-only Auditor', status: 'INVITED', mfa: false, createdAt: atTime(addDays(today, -2), '10:00') },
+    { id: 'pu_1', name: 'Rakesh Sumago', email: 'rakesh@sumago.example', roles: ['SUPER_ADMIN'], status: 'ACTIVE', mfa: true, lastLoginAt: addMinutes(now().toISOString(), -18), createdAt: '2025-06-01T09:00:00.000Z' },
+    { id: 'pu_2', name: 'Anjali Shinde', email: 'anjali@sumago.example', roles: ['SUPER_ADMIN'], status: 'ACTIVE', mfa: true, lastLoginAt: addMinutes(now().toISOString(), -240), createdAt: '2025-06-03T09:00:00.000Z' },
+    { id: 'pu_3', name: 'Siddharth Rao', email: 'siddharth@sumago.example', roles: ['PLATFORM_SUPPORT'], status: 'ACTIVE', mfa: true, lastLoginAt: addMinutes(now().toISOString(), -35), createdAt: '2025-08-10T09:00:00.000Z' },
+    { id: 'pu_4', name: 'Komal Jadhav', email: 'komal@sumago.example', roles: ['PLATFORM_VIEWER'], status: 'ACTIVE', mfa: true, lastLoginAt: atTime(addDays(today, -1), '17:20'), createdAt: '2025-09-01T09:00:00.000Z' },
+    { id: 'pu_5', name: 'Ashwin Hegde', email: 'ashwin@sumago.example', roles: ['PLATFORM_VIEWER'], status: 'ACTIVE', mfa: false, lastLoginAt: atTime(addDays(today, -3), '12:00'), createdAt: '2025-10-15T09:00:00.000Z' },
+    { id: 'pu_6', name: 'Farah Mehta', email: 'farah@sumago.example', roles: ['PLATFORM_VIEWER'], status: 'ACTIVE', mfa: false, createdAt: atTime(addDays(today, -2), '10:00') },
   ];
 
   const ago = (d: number, t: string) => atTime(addDays(today, -d), t);

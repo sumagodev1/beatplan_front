@@ -8,6 +8,15 @@ import { defineConfig, devices } from '@playwright/test';
 const PORT = Number(process.env.E2E_PORT ?? 5179);
 const baseURL = `http://localhost:${PORT}`;
 
+/**
+ * Opt-in `live` project (E2E_LIVE=1): a smoke against the real API (E2E_API_URL, default http://localhost:3000)
+ * through a second dev server in live mode that proxies /api. Credentials come only from the environment
+ * (E2E_SA_EMAIL / E2E_SA_PASSWORD) — never from the repository.
+ */
+const LIVE = process.env.E2E_LIVE === '1';
+const LIVE_PORT = Number(process.env.E2E_LIVE_PORT ?? 5182);
+const LIVE_API = process.env.E2E_API_URL ?? 'http://localhost:3000';
+
 export default defineConfig({
   testDir: './e2e',
   outputDir: './test-results/artifacts',
@@ -27,20 +36,40 @@ export default defineConfig({
     { name: 'setup', testMatch: /sample-data\.setup\.ts/ },
     {
       name: 'desktop',
+      testIgnore: /live\//,
       use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 }, storageState: 'test-results/.state/sample.json' },
       dependencies: ['setup'],
     },
     {
       name: 'tablet',
+      testIgnore: /live\//,
       use: { ...devices['Desktop Chrome'], viewport: { width: 768, height: 1024 }, hasTouch: true, storageState: 'test-results/.state/sample.json' },
       dependencies: ['setup'],
     },
+    {
+      name: 'live',
+      testMatch: /live\/.*\.spec\.ts/,
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 }, baseURL: `http://localhost:${LIVE_PORT}` },
+    },
   ],
-  webServer: {
-    command: `npx vite --port ${PORT} --strictPort`,
-    url: baseURL,
-    reuseExistingServer: !process.env.CI,
-    timeout: 120_000,
-    env: { VITE_CACHE_DIR: 'node_modules/.vite-e2e' },
-  },
+  webServer: [
+    {
+      command: `npx vite --port ${PORT} --strictPort`,
+      url: baseURL,
+      reuseExistingServer: !process.env.CI,
+      timeout: 120_000,
+      env: { VITE_CACHE_DIR: 'node_modules/.vite-e2e' },
+    },
+    ...(LIVE
+      ? [
+          {
+            command: `npx vite --port ${LIVE_PORT} --strictPort`,
+            url: `http://localhost:${LIVE_PORT}`,
+            reuseExistingServer: false,
+            timeout: 120_000,
+            env: { VITE_CACHE_DIR: 'node_modules/.vite-e2e-live', VITE_API_MODE: 'live', VITE_API_BASE_URL: '/api/v1', VITE_PROXY_TARGET: LIVE_API },
+          },
+        ]
+      : []),
+  ],
 });

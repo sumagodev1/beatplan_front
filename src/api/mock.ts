@@ -101,6 +101,8 @@ export function createMockServer(opts: { baseUrl?: string; latencyMs?: number } 
         }
         try {
           const data = await r.handler({ method, path, params, query: url.searchParams, body, headers });
+          // A handler may answer with a ready-made Response (file downloads such as CSV exports).
+          if (data instanceof Response) return data;
           const env = isPaged(data) ? ok(data.items, { requestId }, data.pagination) : ok(data, { requestId });
           if (key) idem.set(key, env);
           return json(method === 'POST' ? 201 : 200, env, requestId);

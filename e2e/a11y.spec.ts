@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { actAs, axeScan, expectScreenReady, slug, trackErrors } from './helpers';
 
 /**
- * axe-core WCAG 2.1 A/AA scan on key pages: no "serious" or "critical" violations.
+ * axe-core WCAG 2.1 A/AA + 2.2 AA scan on key pages: no "serious" or "critical" violations.
  * Every run writes the full findings to test-results/a11y/<project>/<page>.json.
  *
  * KNOWN_RULES lists axe rules temporarily excluded pending a fix (currently none: the
@@ -28,6 +28,35 @@ const PAGES: { path: string; persona?: 'ORG' | 'MANAGER' | 'EMPLOYEE'; heading?:
   { path: '/org/devices?tab=sessions', persona: 'ORG' },
   { path: '/sa' },
   { path: '/sa/tenants' },
+  { path: '/sa/tenants/new' },
+  { path: '/sa/tenants/ten_nova' },
+  { path: '/sa/tenants/ten_nova?tab=subscription' },
+  { path: '/sa/tenants/ten_nova?tab=entitlements' },
+  { path: '/sa/tenants/ten_nova?tab=quotas' },
+  { path: '/sa/tenants/ten_nova?tab=branding' },
+  { path: '/sa/tenants/ten_nova?tab=config' },
+  { path: '/sa/tenants/ten_nova?tab=payments' },
+  { path: '/sa/plans' },
+  { path: '/sa/plans?tab=features' },
+  { path: '/sa/subscriptions' },
+  { path: '/sa/jobs' },
+  { path: '/sa/audit' },
+  { path: '/sa/app-versions' },
+  { path: '/sa/banners' },
+  { path: '/sa/support' },
+  // Phase 3 close-out screens
+  { path: '/sa/users' },
+  { path: '/sa/usage' },
+  { path: '/sa/settings' },
+  { path: '/sa/blueprints' },
+  { path: '/sa/blueprints/STANDARD' },
+  { path: '/sa/tenants/ten_nova?tab=users' },
+  { path: '/sa/tenants/ten_nova?tab=devices' },
+  { path: '/sa/tenants/ten_nova?tab=hierarchy' },
+  { path: '/sa/tenants/ten_nova?tab=audit' },
+  { path: '/sa/reset-password?token=x&invite=1' },
+  { path: '/org/subscription', persona: 'ORG' },
+  { path: '/org/users', persona: 'ORG' },
   { path: '/org', persona: 'ORG' },
   { path: '/org/employees', persona: 'ORG' },
   { path: '/org/approvals', persona: 'ORG' },

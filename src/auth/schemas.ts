@@ -109,6 +109,9 @@ export const discoverResponseSchema = z.object({
   orgCode: z.string(),
   loginMethods: z.array(z.string()),
   passwordPolicy: passwordPolicySchema.optional(),
+  /** Phase 3: tenant branding for the credentials step (logo, colour) and country. */
+  branding: z.object({ primaryColor: z.string(), secondaryColor: z.string().nullable(), logoUrl: z.string().nullable(), appName: z.string().nullable() }).optional(),
+  country: z.string().optional(),
 });
 export type DiscoverResponse = z.infer<typeof discoverResponseSchema>;
 

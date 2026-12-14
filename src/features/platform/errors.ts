@@ -1,0 +1,204 @@
+/**
+ * Stable error code → message mapping for the Phase 3 screens (PHASE3_CONTRACT §1). Screens switch on `code` and
+ * `details.reason`, never on the server's message text. Codes not listed here fall back to the auth mapping.
+ */
+import { ApiError } from '@/api';
+import { authErrorView } from '@/auth';
+import { getLocale, hasMessage, t, type MessageKey } from '@/i18n';
+import { EXPORT_MAX_ROWS, planPreflightSchema, overridePreflightSchema, type LanguageLabels, type OverridePreflight, type PlanPreflight } from './schemas';
+
+export interface PlatformErrorView {
+  code: string;
+  title: string;
+  message: string;
+  /** Plan / override preflight returned with 409 QUOTA_EXCEEDED. */
+  preflight?: PlanPreflight | OverridePreflight;
+  /** VALIDATION_FAILED field errors (`path` → message). */
+  fields?: Record<string, string>;
+  /** The organization should upgrade (MODULE_NOT_ENABLED, limits). */
+  upgradeHint?: boolean;
+}
+
+/** Codes this module maps itself (the rest go through `authErrorView`). */
+export const PHASE3_ERROR_CODES = [
+  'MODULE_NOT_ENABLED',
+  'FEATURE_NOT_INCLUDED',
+  'SUBSCRIPTION_EXPIRED',
+  'ENTITLEMENT_NOT_AVAILABLE',
+  'USER_LIMIT_EXCEEDED',
+  'HIERARCHY_LIMIT_EXCEEDED',
+  'QUOTA_EXCEEDED',
+  'STORAGE_LIMIT_EXCEEDED',
+  'INVALID_TRANSITION',
+  'CONFLICT',
+  'DUPLICATE',
+  'NOT_FOUND',
+  'FORBIDDEN',
+] as const;
+
+type Details = Record<string, unknown>;
+const num = (v: unknown) => (typeof v === 'number' ? v : typeof v === 'string' && v !== '' ? Number(v) : undefined);
+const label = (v: unknown) => (v === null ? t('p.unlimited') : v === undefined ? '—' : String(v));
+
+export function isApiError(e: unknown, code?: string): e is ApiError {
+  return e instanceof ApiError && (!code || e.code === code);
+}
+
+/** 403 codes that are entitlement states with their own screens, not "permission denied". */
+const ENTITLEMENT_403 = new Set(['MODULE_NOT_ENABLED', 'FEATURE_NOT_INCLUDED', 'SUBSCRIPTION_EXPIRED', 'ENTITLEMENT_NOT_AVAILABLE']);
+
+export function isForbidden(e: unknown): boolean {
+  return e instanceof ApiError && (e.code === 'FORBIDDEN' || e.status === 403) && !ENTITLEMENT_403.has(e.code);
+}
+
+/** D7: 403 SUBSCRIPTION_EXPIRED — the organization's subscription is not active (its own state, not "forbidden"). */
+export function isSubscriptionExpired(e: unknown): boolean {
+  return e instanceof ApiError && e.code === 'SUBSCRIPTION_EXPIRED';
+}
+
+/** A 404 from an endpoint the connected backend does not have yet (degrade gracefully, e.g. D1 / D6). */
+export function isMissingEndpoint(e: unknown): boolean {
+  return e instanceof ApiError && e.status === 404;
+}
+
+export function isNotFound(e: unknown): boolean {
+  return e instanceof ApiError && (e.code === 'NOT_FOUND' || e.status === 404);
+}
+
+/** Preflight attached to a 409 QUOTA_EXCEEDED (plan change, override, add-on removal). */
+export function preflightOf(e: unknown): PlanPreflight | OverridePreflight | undefined {
+  if (!(e instanceof ApiError) || e.code !== 'QUOTA_EXCEEDED') return undefined;
+  const raw = (e.details as Details | undefined)?.preflight;
+  const full = planPreflightSchema.safeParse(raw);
+  if (full.success) return full.data;
+  const partial = overridePreflightSchema.safeParse(raw);
+  return partial.success ? partial.data : undefined;
+}
+
+function validationFields(details: unknown): Record<string, string> | undefined {
+  if (!Array.isArray(details)) return undefined;
+  const out: Record<string, string> = {};
+  for (const d of details) {
+    if (d && typeof d === 'object' && 'path' in d) {
+      const path = Array.isArray((d as Details).path) ? ((d as Details).path as unknown[]).join('.') : String((d as Details).path);
+      if (!out[path]) out[path] = String((d as Details).message ?? '');
+    }
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+/** `details.reason` of an error, whether details is an object or a list of field issues. */
+export function detailReason(details: unknown): string | undefined {
+  if (Array.isArray(details)) return details.map((x) => (x && typeof x === 'object' ? (x as Details).reason : undefined)).find((r) => typeof r === 'string') as string | undefined;
+  if (details && typeof details === 'object') {
+    const r = (details as Details).reason;
+    return typeof r === 'string' ? r : undefined;
+  }
+  return undefined;
+}
+
+export function platformErrorView(e: unknown): PlatformErrorView {
+  if (!(e instanceof ApiError)) {
+    const v = authErrorView(e);
+    return { code: v.code, title: v.title, message: v.message };
+  }
+  const d = (e.details ?? {}) as Details;
+  const key = (k: string) => k as MessageKey;
+  const title = (code: string) => (hasMessage(`err.${code}.title`) ? t(key(`err.${code}.title`)) : t('err.generic.title'));
+  switch (e.code) {
+    case 'MODULE_NOT_ENABLED':
+    case 'FEATURE_NOT_INCLUDED':
+    case 'ENTITLEMENT_NOT_AVAILABLE':
+      return { code: e.code, title: title(e.code), message: t(key(`err.${e.code}`), { key: featureName(String(d.key ?? '')) }), upgradeHint: Boolean(d.upgradeHint) };
+    case 'SUBSCRIPTION_EXPIRED':
+      return { code: e.code, title: title(e.code), message: t('err.SUBSCRIPTION_EXPIRED'), upgradeHint: true };
+    case 'USER_LIMIT_EXCEEDED':
+      return { code: e.code, title: title(e.code), message: t('err.USER_LIMIT_EXCEEDED', { limit: label(d.limit), used: label(d.used) }), upgradeHint: true };
+    case 'HIERARCHY_LIMIT_EXCEEDED':
+      return { code: e.code, title: title(e.code), message: t('err.HIERARCHY_LIMIT_EXCEEDED', { level: label(d.levelOrder), limit: label(d.limit) }), upgradeHint: true };
+    case 'QUOTA_EXCEEDED': {
+      const preflight = preflightOf(e);
+      if (preflight) return { code: e.code, title: title(e.code), message: t('err.QUOTA_EXCEEDED.preflight'), preflight };
+      const limit = num(d.limit);
+      return { code: e.code, title: title(e.code), message: t('err.QUOTA_EXCEEDED', { level: label(d.levelOrder), limit: label(limit ?? null), used: label(d.used) }), upgradeHint: true };
+    }
+    case 'STORAGE_LIMIT_EXCEEDED':
+      return { code: e.code, title: title(e.code), message: t('err.STORAGE_LIMIT_EXCEEDED'), upgradeHint: true };
+    case 'INVALID_TRANSITION': {
+      // E1: LAST_SUPER_ADMIN / SELF; Phase 3: NO_CURRENT_SUBSCRIPTION — each explained when known.
+      const reason = String(d.reason ?? '');
+      return { code: e.code, title: title(e.code), message: hasMessage(`err.INVALID_TRANSITION.${reason}`) ? t(key(`err.INVALID_TRANSITION.${reason}`)) : t('err.INVALID_TRANSITION') };
+    }
+    case 'CONFLICT': {
+      const reason = String(d.reason ?? '');
+      return { code: e.code, title: title(e.code), message: hasMessage(`err.CONFLICT.${reason}`) ? t(key(`err.CONFLICT.${reason}`)) : t('err.CONFLICT') };
+    }
+    case 'DUPLICATE':
+      return { code: e.code, title: title(e.code), message: t('err.DUPLICATE') };
+    case 'NOT_FOUND':
+      return { code: e.code, title: title(e.code), message: t('err.NOT_FOUND') };
+    case 'FORBIDDEN':
+      return { code: e.code, title: title(e.code), message: d.reason === 'SUPPORT_ACCESS_REQUIRED' ? t('err.FORBIDDEN.SUPPORT_ACCESS_REQUIRED') : t('err.FORBIDDEN') };
+    case 'VALIDATION_FAILED':
+      // E8: an export above the row cap is refused with `details.reason: TOO_MANY_ROWS`.
+      if (detailReason(e.details) === 'TOO_MANY_ROWS') return { code: e.code, title: t('err.TOO_MANY_ROWS.title'), message: t('err.TOO_MANY_ROWS', { max: EXPORT_MAX_ROWS.toLocaleString('en-IN') }) };
+      return { code: e.code, title: title(e.code), message: t('err.VALIDATION_FAILED'), fields: validationFields(e.details) };
+    default: {
+      const v = authErrorView(e);
+      return { code: v.code, title: v.title, message: v.message };
+    }
+  }
+}
+
+/** One line for a toast. */
+export function errorMessage(e: unknown): string {
+  return platformErrorView(e).message;
+}
+
+/** Pick the label for a locale from server data (`{en, hi?, mr?}`): the locale, else English, else `fallback`. */
+export function pickLabel(labels: Partial<LanguageLabels> | null | undefined, locale = getLocale(), fallback = ''): string {
+  if (!labels) return fallback;
+  const l = labels as Record<string, string | undefined>;
+  return l[locale]?.trim() || labels.en?.trim() || fallback;
+}
+
+const humanize = (key: string) => {
+  const s = key.replace(/[_.]/g, ' ').toLowerCase();
+  return s.charAt(0).toUpperCase() + s.slice(1);
+};
+
+/**
+ * Catalogue labels (GET /platform/features, or `labels` on entitlement items from GET /admin/entitlements — D2),
+ * remembered when a screen loads them.
+ */
+const featureLabels = new Map<string, Partial<LanguageLabels>>();
+export function rememberFeatureLabels(rows: { key: string; labels?: Partial<LanguageLabels> | null }[]) {
+  for (const r of rows) if (r.labels && (r.labels.en || r.labels.hi || r.labels.mr)) featureLabels.set(r.key, r.labels);
+}
+
+/** Human label of an entitlement key: the catalogue label when known, else the key humanized. */
+export function featureName(key: string): string {
+  if (!key) return '—';
+  return pickLabel(featureLabels.get(key), getLocale(), humanize(key));
+}
+
+/** Plan names (GET /platform/plans), remembered so screens that only carry a plan key can show its name. */
+const planNames = new Map<string, string>();
+export function rememberPlanNames(rows: { key: string; name: string }[]) {
+  for (const r of rows) planNames.set(r.key, r.name);
+}
+
+/** Human name of a plan key: the plan's name when known, else the key humanized ("ENTERPRISE" → "Enterprise"). */
+export function planName(key: string | null | undefined): string {
+  if (!key) return '—';
+  return planNames.get(key) ?? humanize(key);
+}
+
+/** Label of a server code in a namespace (`status.TRIAL`), falling back to the code humanized. */
+export function codeLabel(ns: string, code: string | null | undefined): string {
+  if (!code) return '—';
+  const k = `${ns}.${code}`;
+  if (hasMessage(k)) return t(k);
+  const s = code.replace(/[_.]/g, ' ').toLowerCase();
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}

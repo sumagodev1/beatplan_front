@@ -27,6 +27,8 @@ const samples = {
     orgCode: 'DEMO',
     loginMethods: ['OTP', 'PASSWORD'],
     passwordPolicy: { minLength: 8, upper: true, lower: true, digit: true, special: false },
+    branding: { primaryColor: '#0F766E', secondaryColor: null, logoUrl: null, appName: 'Demo Field' },
+    country: 'IN',
   },
   OtpRequestResponse: { resendAfterSeconds: 30, expiresInSeconds: 300 },
   TokenResponse: { accessToken: 'a', refreshToken: 'r', expiresIn: 900 },

@@ -20,6 +20,7 @@ import { ensureWorkspace, getWs, mutateWs } from '@/store/workspaces';
 import { loadJSON, saveJSON } from '@/store/persist';
 import { permissionView, personasOf } from '@/hooks';
 import { hashString, uid } from '@/lib/utils';
+import { mockTenantBranding } from '@/features/platform/mock';
 import { DEFAULT_PASSWORD_POLICY, newPasswordSchemaFor, PLATFORM_PASSWORD_POLICY, type PasswordPolicy } from '../schemas';
 
 export const MOCK_DEV = {
@@ -392,7 +393,9 @@ export function installMockAuth(server: MockServer, options: MockAuthOptions = {
     if (e === MOCK_DEV.platformEmail) return platformUsers().find((u) => u.status === 'ACTIVE') ?? platformUsers()[0];
     return platformUsers().find((u) => u.email.toLowerCase() === e);
   };
-  const platformDto = (u: LocalPlatformUser) => ({ id: u.id, name: u.name, email: u.email, roles: [u.role] });
+  /** Platform role keys (contract §0) of a sample platform user. */
+  const platformRoleKeys = (u: LocalPlatformUser): string[] => (u.roles?.length ? [...u.roles] : ['PLATFORM_VIEWER']);
+  const platformDto = (u: LocalPlatformUser) => ({ id: u.id, name: u.name, email: u.email, roles: platformRoleKeys(u) });
   const assertWeb = (req: MockRequest) => {
     if (channelOf(req) !== 'WEB') throw fail('CHANNEL_NOT_ALLOWED', 'Platform accounts sign in on the web only', 403);
   };
@@ -467,7 +470,16 @@ export function installMockAuth(server: MockServer, options: MockAuthOptions = {
       if (!t) throw fail('NOT_FOUND', 'Organization not found', 404);
       assertTenantOpen(t);
       const orgCode = b.email ? (str(b.email).toLowerCase().endsWith(`@${MOCK_DEV.orgEmailDomain}`) ? MOCK_DEV.orgCode : t.code) : str(b.orgCode).toUpperCase();
-      return { tenantName: t.name, orgCode, loginMethods: ['PASSWORD', 'OTP'], passwordPolicy: DEFAULT_PASSWORD_POLICY };
+      // Phase 3: branding (live Super Admin branding when the platform mock knows the organization) and country.
+      const brand = mockTenantBranding(t.id);
+      return {
+        tenantName: t.name,
+        orgCode,
+        loginMethods: ['PASSWORD', 'OTP'],
+        passwordPolicy: DEFAULT_PASSWORD_POLICY,
+        branding: brand?.branding ?? { primaryColor: t.branding.primary, secondaryColor: t.branding.secondary || null, logoUrl: null, appName: t.branding.appName || null },
+        country: brand?.country ?? t.country,
+      };
     })
     .on('POST', '/auth/password/login', (req) => {
       const b = body<{ orgCode: string; identifier: string; password: string }>(req);
@@ -673,6 +685,26 @@ export function installMockAuth(server: MockServer, options: MockAuthOptions = {
   }
 
   return {
+    /** Phase 3 mock: the platform user of a request (null = sample-data persona view without a token). */
+    platformCaller(req: MockRequest): { id: string; name: string; roles: string[] } | null {
+      if (!req.headers.get('Authorization')) return null;
+      const s = authed(req, 'platform');
+      const u = platformUsers().find((x) => x.id === s.subjectId);
+      if (!u) throw fail('UNAUTHENTICATED', 'User not found', 401);
+      save();
+      return { id: u.id, name: u.name, roles: platformRoleKeys(u) };
+    },
+    /** E1 mock: disabling a platform user ends all their platform sessions. */
+    revokePlatformSessions(platformUserId: string): number {
+      const live = state.sessions.filter((x) => x.realm === 'platform' && x.subjectId === platformUserId && !x.revokedAt);
+      live.forEach((x) => revokeSession(x, 'platform user disabled'));
+      save();
+      return live.length;
+    },
+    /** Phase 3 mock: the organization of an `/admin/*` request. */
+    adminTenant(req: MockRequest): string {
+      return adminContext(req).tenantId;
+    },
     /** Dev-only mock e-mail outbox: the last platform reset link. */
     lastResetLink: () => state.lastResetLink ?? null,
     reset() {

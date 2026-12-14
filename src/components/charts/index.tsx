@@ -3,6 +3,7 @@
  * (series-1..8, never cycled), 2px lines, thin bars with 4px rounded data-ends, recessive grid,
  * a hover tooltip on every chart, a legend for ≥ 2 series and a table view for accessibility.
  */
+import { t } from '@/i18n';
 import { useState, type ReactNode } from 'react';
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { BarChart3, Table2 } from 'lucide-react';
@@ -247,12 +248,13 @@ export function ChartCard({
         <div className="flex items-center gap-2">
           {actions}
           {table && (
-            <div className="inline-flex rounded-lg bg-mint p-0.5">
-              <button type="button" aria-label="Chart view" title="Chart view" onClick={() => setView('chart')} className={cn('rounded p-1', view === 'chart' ? 'bg-surface text-ink shadow-card' : 'text-ink-3')}>
-                <BarChart3 size={14} />
+            <div className="inline-flex gap-0.5 rounded-lg bg-mint p-0.5" role="group" aria-label={t('chart.view.label')}>
+              {/* WCAG 2.2 target size: each toggle is at least 24 × 24 px (W-M6). */}
+              <button type="button" aria-label={t('chart.view.chart')} title={t('chart.view.chart')} aria-pressed={view === 'chart'} onClick={() => setView('chart')} className={cn('inline-flex h-7 w-7 items-center justify-center rounded', view === 'chart' ? 'bg-surface text-ink shadow-card' : 'text-ink-3')}>
+                <BarChart3 size={14} aria-hidden />
               </button>
-              <button type="button" aria-label="Table view" title="Table view" onClick={() => setView('table')} className={cn('rounded p-1', view === 'table' ? 'bg-surface text-ink shadow-card' : 'text-ink-3')}>
-                <Table2 size={14} />
+              <button type="button" aria-label={t('chart.view.table')} title={t('chart.view.table')} aria-pressed={view === 'table'} onClick={() => setView('table')} className={cn('inline-flex h-7 w-7 items-center justify-center rounded', view === 'table' ? 'bg-surface text-ink shadow-card' : 'text-ink-3')}>
+                <Table2 size={14} aria-hidden />
               </button>
             </div>
           )}

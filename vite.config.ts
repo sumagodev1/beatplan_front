@@ -12,7 +12,12 @@ export default defineConfig({
   },
   // Separate dep-optimizer caches let several dev servers run side by side (VITE_CACHE_DIR).
   cacheDir: process.env.VITE_CACHE_DIR ?? 'node_modules/.vite',
-  server: { port: 5173 },
+  // VITE_PROXY_TARGET (e.g. http://localhost:3000) proxies /api to a real backend, so live mode can use
+  // VITE_API_BASE_URL=/api/v1 from any dev port without CORS (used by the opt-in `live` Playwright project).
+  server: {
+    port: 5173,
+    proxy: process.env.VITE_PROXY_TARGET ? { '/api': { target: process.env.VITE_PROXY_TARGET, changeOrigin: true } } : undefined,
+  },
   build: {
     rolldownOptions: {
       output: {

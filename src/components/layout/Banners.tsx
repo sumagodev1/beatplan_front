@@ -6,6 +6,15 @@ import { daysBetween, fmtDateTime, nowISO, relativeTime, todayISO } from '@/lib/
 import { useSession, type PortalKey } from '@/store/session';
 import { mutatePlatform, usePlatform } from '@/store/platform';
 import { useTenant } from '@/hooks';
+import { isMockMode } from '@/auth';
+
+/**
+ * The browser sample store feeds banners only in mock mode or in org portals that still run on sample data.
+ * The Super Admin console in live mode never reads it (its maintenance windows come from the API).
+ */
+export function readsSampleBanners(isSA: boolean, mock: boolean): boolean {
+  return mock || !isSA;
+}
 
 /** Platform maintenance banners, read-only support session and tenant lifecycle notices. */
 export function Banners({ portal }: { portal: Exclude<PortalKey, 'MOBILE'> }) {
@@ -17,12 +26,13 @@ export function Banners({ portal }: { portal: Exclude<PortalKey, 'MOBILE'> }) {
   const isSA = portal === 'SUPER_ADMIN';
   const now = nowISO();
 
+  const useSample = readsSampleBanners(isSA, isMockMode);
   const active = useMemo(
     () =>
-      banners.filter(
+      (useSample ? banners : []).filter(
         (b) => b.active && b.channels.includes('WEB') && b.startsAt <= now && b.endsAt >= now && !dismissed.includes(b.id) && (isSA || b.audience === 'ALL' || b.tenantIds.includes(tenant.id)),
       ),
-    [banners, dismissed, isSA, tenant.id, now],
+    [useSample, banners, dismissed, isSA, tenant.id, now],
   );
 
   const supportActive = !isSA && support && support.tenantId === tenant.id && support.expiresAt > now;

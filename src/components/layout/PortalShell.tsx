@@ -524,6 +524,11 @@ function PlatformAlerts() {
   );
 }
 
+/** Sample-data tools (load / clear / prototype): mock mode, or org portals that still read sample data. */
+export function showDemoTools(isSA: boolean, mock: boolean): boolean {
+  return mock || !isSA;
+}
+
 function UserMenu({ portal }: { portal: WebPortal }) {
   const navigate = useNavigate();
   const isSA = portal === 'SUPER_ADMIN';
@@ -533,6 +538,24 @@ function UserMenu({ portal }: { portal: WebPortal }) {
   const me = useMe();
   const name = isSA ? (platformUser?.name ?? pu?.name ?? 'Platform admin') : me.fullName;
   const sub = isSA ? (platformUser?.email ?? pu?.email ?? '') : me.email;
+  const demoMenuItems = [
+    { label: 'Mobile app prototype', icon: Smartphone, onClick: () => navigate('/m') },
+    { divider: true, label: '' },
+    {
+      label: 'Clear all data (start empty)',
+      icon: RotateCcw,
+      onClick: async () => {
+        if (await confirm({ title: 'Clear all data?', message: 'Removes every organization, user, configuration and activity stored in this browser. You start again from an empty platform (Super Admin → onboard an organization).', confirmLabel: 'Clear all data', tone: 'danger' })) resetDemo('CLEAN');
+      },
+    },
+    {
+      label: 'Load sample data',
+      icon: RotateCcw,
+      onClick: async () => {
+        if (await confirm({ title: 'Load sample data?', message: 'Replaces everything in this browser with 12 ready-made sample organizations and generated activity.', confirmLabel: 'Load sample data', tone: 'danger' })) resetDemo('SAMPLE');
+      },
+    },
+  ];
   return (
     <Menu
       width={260}
@@ -549,22 +572,9 @@ function UserMenu({ portal }: { portal: WebPortal }) {
         // The profile opens inside the current portal (ORG / MANAGER / EMPLOYEE all have a profile route).
         ...(isSA ? [] : [{ label: t('shell.myProfile'), icon: CircleUserRound, onClick: () => navigate(`${PORTAL_BASE[portal]}/profile`) }]),
         { label: 'Portal home', icon: LayoutGrid, onClick: () => navigate('/') },
-        { label: 'Mobile app prototype', icon: Smartphone, onClick: () => navigate('/m') },
-        { divider: true, label: '' },
-        {
-          label: 'Clear all data (start empty)',
-          icon: RotateCcw,
-          onClick: async () => {
-            if (await confirm({ title: 'Clear all data?', message: 'Removes every organization, user, configuration and activity stored in this browser. You start again from an empty platform (Super Admin → onboard an organization).', confirmLabel: 'Clear all data', tone: 'danger' })) resetDemo('CLEAN');
-          },
-        },
-        {
-          label: 'Load sample data',
-          icon: RotateCcw,
-          onClick: async () => {
-            if (await confirm({ title: 'Load sample data?', message: 'Replaces everything in this browser with 12 ready-made sample organizations and generated activity.', confirmLabel: 'Load sample data', tone: 'danger' })) resetDemo('SAMPLE');
-          },
-        },
+        // Demo tools rewrite the browser sample store: never in the live Super Admin console (P3-B11). Org portals
+        // keep them in live mode until their screens move to the API (Phases 4–7).
+        ...(showDemoTools(isSA, isMockMode) ? demoMenuItems : []),
         {
           label: 'Sign out',
           icon: LogOut,

@@ -17,6 +17,7 @@ import { confirm } from '@/store/toast';
 import { resetDemo } from '@/store/demo';
 import { isMockMode, platformAuth, signOutPlatform, signOutTenant, tenantAuth, tenantHome } from '@/auth';
 import { t, tn } from '@/i18n';
+import { apiConfig } from '@/api';
 import { PORTAL_BASE, PORTAL_LABEL, allPersonasOf, permissionView, personasOf, resolveLink, switchTenant, switchUser, useMe, usePerms, useTenant, useTerm } from '@/hooks';
 import { entityNavGroup, filterNav, navGroupLabel, navItemForPath, navLabel, PORTAL_ACCESS_PERM, PORTAL_NAV, type NavGroup } from '@/app/nav';
 import { Avatar, Badge, Button, EmptyState, IconButton, Menu, Popover, StatusBadge } from '@/components/ui';
@@ -195,9 +196,9 @@ function Sidebar({ portal, collapsed }: { portal: WebPortal; collapsed: boolean 
         {!collapsed && (
           <div className="mb-2 rounded-xl bg-white/[0.08] px-3 py-2 text-[11px] leading-4 text-white/75">
             <span className="inline-flex items-center gap-1 font-medium text-white">
-              <FlaskConical size={11} /> Frontend demo
+              <FlaskConical size={11} /> {t(apiConfig.mode === 'live' ? 'shell.env.liveTitle' : 'shell.env.mockTitle')}
             </span>
-            <span className="block">Data is mock and stored in this browser.</span>
+            <span className="block">{t(apiConfig.mode === 'live' ? 'shell.env.liveBody' : 'shell.env.mockBody')}</span>
           </div>
         )}
         <button

@@ -284,6 +284,10 @@ const base = {
   'devices.policyChange': 'Change in Settings › Policies →',
 
   'shell.myProfile': 'My profile',
+  'shell.env.mockTitle': 'Frontend demo',
+  'shell.env.mockBody': 'Data is mock and stored in this browser.',
+  'shell.env.liveTitle': 'Connected to the server',
+  'shell.env.liveBody': 'Some organization screens still use sample data until their phase is built.',
   'shell.noPortal.title': 'No access to the {portal} portal',
   'shell.noPortal.body': 'Your account does not include this portal. Open your own home page instead, or ask your administrator.',
   'shell.noPortal.mockBody': 'Sample data: the current user’s roles ({roles}) do not open this portal. Act as a user who can open it.',

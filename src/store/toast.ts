@@ -42,6 +42,8 @@ export interface ConfirmOptions {
   tone?: 'primary' | 'danger';
   /** If set, the user must type a reason; resolves with it. */
   requireReason?: string;
+  /** Help text under the reason field (e.g. who sees the reason). */
+  reasonHint?: string;
 }
 
 interface ConfirmState {

@@ -4,8 +4,9 @@
  * - Unwraps the standard `{ success, data, meta }` envelope and throws `ApiError` for failures.
  * - Sends `X-Request-Id` on every call and `Idempotency-Key` on mutating calls (POST/PUT/PATCH/DELETE).
  *   The same idempotency key is reused across automatic retries of one logical call.
- * - Bearer token from a pluggable auth provider; on 401 / TOKEN_EXPIRED it refreshes once
- *   (single-flight: concurrent 401s share one refresh) and replays the request.
+ * - Bearer token from a pluggable auth provider; on 401 UNAUTHENTICATED / TOKEN_EXPIRED it refreshes once
+ *   (single-flight: concurrent 401s share one refresh) and replays the request. Other 401s (e.g.
+ *   INVALID_CREDENTIALS) are never refreshed. A transient refresh failure rethrows that failure (session kept).
  * - Timeout per attempt and exponential-backoff retry for retryable errors only.
  * - Optional Zod schema to validate `data`.
  *
@@ -20,11 +21,28 @@ import { uuid } from '@/lib/utils';
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 export type QueryValue = string | number | boolean | null | undefined | (string | number | boolean)[];
 
+/** Outcome of a token refresh: transient failures (`definitive: false`) must never end the session. */
+export type RefreshResult = { ok: true; token: string } | { ok: false; definitive: boolean; error?: ApiError };
+
+/** Codes that trigger refresh-and-retry (only with HTTP 401). */
+const REFRESHABLE: readonly string[] = ['UNAUTHENTICATED', 'TOKEN_EXPIRED'];
+/** Codes on a session-carrying call that mean the session is gone. */
+export const SESSION_ENDING_CODES: readonly string[] = ['UNAUTHENTICATED', 'TOKEN_EXPIRED', 'DEVICE_REVOKED', 'CHANNEL_NOT_ALLOWED', 'ACCOUNT_INACTIVE'];
+
+function normalizeRefresh(r: RefreshResult | string | null): RefreshResult {
+  if (typeof r === 'string') return { ok: true, token: r };
+  if (r === null) return { ok: false, definitive: true };
+  return r;
+}
+
 export interface AuthProvider {
   /** Current access token, or null when signed out. */
   getAccessToken(): string | null | Promise<string | null>;
-  /** Obtain a new access token (rotating refresh). Return null if the session cannot be refreshed. */
-  refresh?(): Promise<string | null>;
+  /**
+   * Obtain a new access token (rotating refresh). A plain string / null is accepted for simple providers
+   * (null = definitive failure).
+   */
+  refresh?(): Promise<RefreshResult | string | null>;
   /** Called when the session is definitively gone (refresh failed or auth error after refresh). */
   onAuthFailure?(error: ApiError): void;
 }
@@ -97,7 +115,7 @@ const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
 export class HttpClient {
   private readonly opts: Required<Pick<HttpClientOptions, 'timeoutMs' | 'maxRetries' | 'retryBaseDelayMs'>> & HttpClientOptions;
-  private refreshing: Promise<string | null> | null = null;
+  private refreshing: Promise<RefreshResult> | null = null;
 
   constructor(options: HttpClientOptions) {
     this.opts = { timeoutMs: 15000, maxRetries: 2, retryBaseDelayMs: 300, ...options };
@@ -140,14 +158,16 @@ export class HttpClient {
         return await this.attempt<T>(method, path, options, idempotencyKey, attempt);
       } catch (e) {
         const err = e instanceof ApiError ? e : new ApiError({ code: 'UNKNOWN', message: e instanceof Error ? e.message : String(e), cause: e });
-        if (!options.anonymous && (err.status === 401 || err.code === 'TOKEN_EXPIRED') && !refreshed && this.opts.auth?.refresh) {
+        if (!options.anonymous && err.status === 401 && REFRESHABLE.includes(err.code) && !refreshed && this.opts.auth?.refresh) {
           refreshed = true;
-          const token = await this.refreshToken();
-          if (token) continue;
+          const r = await this.refreshToken();
+          if (r.ok) continue;
+          // Transient refresh failure (network, 5xx, 429, 409): the session is not gone — surface that failure.
+          if (!r.definitive && r.error) throw r.error;
           this.opts.auth.onAuthFailure?.(err);
           throw err;
         }
-        if (err.isAuthError) this.opts.auth?.onAuthFailure?.(err);
+        if (!options.anonymous && SESSION_ENDING_CODES.includes(err.code)) this.opts.auth?.onAuthFailure?.(err);
         if (err.retryable && attempt < maxRetries && !options.signal?.aborted) {
           await (this.opts.sleep ?? defaultSleep)(this.backoff(attempt));
           attempt++;
@@ -159,12 +179,13 @@ export class HttpClient {
   }
 
   /** Single-flight refresh: concurrent callers share one in-flight refresh. */
-  refreshToken(): Promise<string | null> {
+  refreshToken(): Promise<RefreshResult> {
     const refresh = this.opts.auth?.refresh;
-    if (!refresh) return Promise.resolve(null);
+    if (!refresh) return Promise.resolve({ ok: false, definitive: true });
     if (!this.refreshing) {
       this.refreshing = refresh()
-        .catch(() => null)
+        .then(normalizeRefresh)
+        .catch((e): RefreshResult => ({ ok: false, definitive: true, error: e instanceof ApiError ? e : undefined }))
         .finally(() => {
           this.refreshing = null;
         });

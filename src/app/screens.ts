@@ -22,6 +22,7 @@ export const SA_ROUTES: ScreenRoute[] = [
   { path: 'users', title: 'Global users', Component: lazy(() => import('@/portals/sa/Users')) },
   { path: 'audit', title: 'Global audit logs', Component: lazy(() => import('@/portals/sa/Audit')) },
   { path: 'settings', title: 'System settings', Component: lazy(() => import('@/portals/sa/Settings')) },
+  { path: 'security', title: 'Security & sessions', Component: lazy(() => import('@/portals/sa/Security')) },
   { path: 'banners', title: 'Maintenance banners', Component: lazy(() => import('@/portals/sa/Banners')) },
   { path: 'app-versions', title: 'App versions & forced update', Component: lazy(() => import('@/portals/sa/AppVersions')) },
   { path: 'support', title: 'Support access', Component: lazy(() => import('@/portals/sa/Support')) },
@@ -63,6 +64,7 @@ export const ORG_ROUTES: ScreenRoute[] = [
   { path: 'devices', title: 'Devices', Component: lazy(() => import('@/portals/org/Devices')) },
   { path: 'audit', title: 'Audit logs', Component: lazy(() => import('@/portals/org/Audit')) },
   { path: 'config-history', title: 'Configuration history', Component: lazy(() => import('@/portals/org/ConfigHistory')) },
+  { path: 'profile', title: 'My profile', Component: lazy(() => import('@/portals/employee/Profile')) },
 ];
 
 export const MANAGER_ROUTES: ScreenRoute[] = [
@@ -76,6 +78,7 @@ export const MANAGER_ROUTES: ScreenRoute[] = [
   { path: 'performance', title: 'Employee performance', Component: lazy(() => import('@/portals/manager/Performance')) },
   { path: 'approvals', title: 'Approvals inbox', Component: lazy(() => import('@/portals/manager/Approvals')) },
   { path: 'reports', title: 'Team reports', Component: lazy(() => import('@/portals/manager/Reports')) },
+  { path: 'profile', title: 'My profile', Component: lazy(() => import('@/portals/employee/Profile')) },
 ];
 
 export const EMPLOYEE_ROUTES: ScreenRoute[] = [

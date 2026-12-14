@@ -38,6 +38,14 @@ API layer: `src/api/` is the typed HTTP client for the future backend. It is not
 
 Requires Node 20.19+ (CI uses Node 22).
 
+## Sign-in and sessions (Phase 2)
+
+- `/login` organization sign-in (org code or work e-mail -> password or OTP), `/login/:orgCode` direct link, `/login/forgot`.
+- `/sa/login` Super Admin sign-in, `/sa/forgot-password`, `/sa/reset-password?token=...`.
+- `/sa/*` needs a platform session; `/org`, `/mgr`, `/me` need a tenant session with the WEB channel. Deep links return after sign-in.
+- Code: `src/auth` (realms, guards, schemas, mock backend), `src/i18n`, `src/features/security`.
+- `VITE_API_MODE=mock` (default): the in-browser mock answers the Phase 2 contract and the sample-data hub/persona flow still opens portals without signing in. Dev credentials: org `DEMO`, `admin@demo.local` / `9876543212` (org admin), `9876543211` (manager), `9876543210` (field employee, mobile only), password `Demo@1234`, OTP `123456`; platform `superadmin@beatplan.local` / `ChangeMe!2026`.
+
 ## Portals
 
 | Portal | URL | Who |

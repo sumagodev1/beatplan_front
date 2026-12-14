@@ -5,6 +5,8 @@ import App from './App';
 import { useSession } from '@/store/session';
 import { tenantById, usePlatform } from '@/store/platform';
 import { switchTenant } from '@/hooks';
+import { bootstrapAuth } from '@/auth';
+import { flushSaves } from '@/store/persist';
 
 // Make sure the session points at an existing tenant (if any) and its workspace is ready before first paint.
 // After a clean start there are no organizations yet: the session stays empty until Super Admin onboards one.
@@ -15,6 +17,12 @@ else {
   if (first) switchTenant(first.id);
   else useSession.setState({ tenantId: '', userId: '' });
 }
+
+// Debounced local saves are written before the page goes away (reload, navigation, tab close).
+window.addEventListener('pagehide', flushSaves);
+
+// Restore this tab's platform / tenant sessions (refresh token in sessionStorage → /auth/me).
+void bootstrapAuth();
 
 // Dev-only helpers for automated smoke tests: __bp.actAs('MANAGER'), __bp.setTenant('ten_medisure').
 if (import.meta.env.DEV) {

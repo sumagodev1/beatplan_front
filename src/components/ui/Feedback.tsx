@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { AlertTriangle, CheckCircle2, Info, Inbox, Loader2, X, XCircle } from 'lucide-react';
 import type { Tone } from '@/types';
@@ -6,7 +6,8 @@ import { cn } from '@/lib/utils';
 import { useConfirmStore, useToasts } from '@/store/toast';
 import { Button } from './Button';
 import { Dialog } from './Overlay';
-import { Textarea } from './Form';
+import { Field, Textarea } from './Form';
+import { t } from '@/i18n';
 
 export function EmptyState({ icon: Icon = Inbox, title, description, action, compact, className }: { icon?: LucideIcon; title: string; description?: ReactNode; action?: ReactNode; compact?: boolean; className?: string }) {
   return (
@@ -120,6 +121,7 @@ export function Toaster() {
 export function ConfirmHost() {
   const { open, close } = useConfirmStore();
   const [reason, setReason] = useState('');
+  const reasonId = useId();
   if (!open) return null;
   const needReason = Boolean(open.requireReason);
   const done = (ok: boolean) => {
@@ -137,19 +139,18 @@ export function ConfirmHost() {
       tone={open.tone === 'danger' ? 'danger' : 'default'}
       footer={
         <>
-          <Button onClick={() => done(false)}>{open.cancelLabel ?? 'Cancel'}</Button>
+          <Button onClick={() => done(false)}>{open.cancelLabel ?? t('common.cancel')}</Button>
           <Button variant={open.tone === 'danger' ? 'danger' : 'primary'} disabled={needReason && reason.trim().length < 3} onClick={() => done(true)}>
-            {open.confirmLabel ?? 'Confirm'}
+            {open.confirmLabel ?? t('common.confirm')}
           </Button>
         </>
       }
     >
       {open.message && <p className="text-[13px] text-ink-2">{open.message}</p>}
       {needReason && (
-        <div className="mt-3">
-          <label className="mb-1 block text-[13px] font-medium text-ink-2">{open.requireReason}</label>
-          <Textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3} placeholder="Required" />
-        </div>
+        <Field className="mt-3" label={open.requireReason} required htmlFor={reasonId} hint={open.reasonHint ?? t('confirm.reasonHint')}>
+          <Textarea id={reasonId} value={reason} onChange={(e) => setReason(e.target.value)} rows={3} placeholder={t('common.required')} aria-required="true" />
+        </Field>
       )}
     </Dialog>
   );

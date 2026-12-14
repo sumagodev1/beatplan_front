@@ -11,7 +11,8 @@ const VARIANT: Record<ButtonVariant, string> = {
   secondary: 'bg-surface text-ink ring-1 ring-inset ring-line-strong hover:bg-slate-50 shadow-card disabled:text-ink-4',
   ghost: 'text-ink-2 hover:bg-slate-100 hover:text-ink disabled:text-ink-4',
   danger: 'bg-red-600 text-white hover:bg-red-700 shadow-card disabled:bg-red-300',
-  success: 'bg-emerald-600 text-white hover:bg-emerald-700 shadow-card disabled:bg-emerald-300',
+  // emerald-700: white text needs 4.5:1 (emerald-600 is only 3.6:1).
+  success: 'bg-emerald-700 text-white hover:bg-emerald-800 shadow-card disabled:bg-emerald-300',
   subtle: 'bg-brand-50 text-brand-700 hover:bg-brand-100 disabled:text-brand-300',
   link: 'text-brand-700 hover:underline underline-offset-2 px-0 h-auto disabled:text-ink-4',
 };

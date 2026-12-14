@@ -311,7 +311,7 @@ function RequestRow({ ws, req, active, selectable, checked, onCheck, onOpen }: {
             {req.status === 'PENDING' ? <Badge tone="sky">{levelText(req)}</Badge> : <StatusBadge status={req.status} />}
             {step && step.approverIds.length > 1 && <Badge tone={step.quorum === 'ALL' ? 'violet' : 'neutral'}>{step.quorum}</Badge>}
             {overdue && <Badge tone="red">Overdue {relativeTime(step!.dueAt).replace(' ago', '')}</Badge>}
-            {!overdue && step && <span className="text-[11px] text-ink-4">due {relativeTime(step.dueAt)}</span>}
+            {!overdue && step && <span className="text-[11px] text-ink-3">due {relativeTime(step.dueAt)}</span>}
             {req.steps.some((s) => s.status === 'ESCALATED') && <Badge tone="violet">Escalated</Badge>}
             {req.steps.some((s) => s.delegations?.length) && <Badge tone="neutral">Delegated</Badge>}
           </span>

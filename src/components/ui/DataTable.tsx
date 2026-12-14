@@ -22,7 +22,10 @@ export interface DataTableProps<T> {
   rows: T[];
   columns: Column<T>[];
   rowKey: (row: T) => string;
+  /** Opens the row. Clickable rows are also keyboard rows: focusable, Enter / Space open them. */
   onRowClick?: (row: T) => void;
+  /** Accessible name of a clickable row (what Enter opens), e.g. "Open Pixel 8 — Asha". */
+  rowLabel?: (row: T) => string;
   selectable?: boolean;
   selected?: string[];
   onSelectedChange?: (ids: string[]) => void;
@@ -51,6 +54,7 @@ export function DataTable<T>({
   columns,
   rowKey,
   onRowClick,
+  rowLabel,
   selectable,
   selected = [],
   onSelectedChange,
@@ -161,7 +165,24 @@ export function DataTable<T>({
                 <tr
                   key={id}
                   onClick={onRowClick ? () => onRowClick(row) : undefined}
-                  className={cn('border-b border-line last:border-b-0', onRowClick && 'cursor-pointer hover:bg-slate-50', isSel && 'bg-brand-50/60', rowClassName?.(row))}
+                  tabIndex={onRowClick ? 0 : undefined}
+                  aria-label={onRowClick ? rowLabel?.(row) : undefined}
+                  onKeyDown={
+                    onRowClick
+                      ? (e) => {
+                          // Only the row itself: Enter / Space inside a cell control keep their own meaning.
+                          if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
+                          e.preventDefault();
+                          onRowClick(row);
+                        }
+                      : undefined
+                  }
+                  className={cn(
+                    'border-b border-line last:border-b-0',
+                    onRowClick && 'cursor-pointer hover:bg-slate-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-500',
+                    isSel && 'bg-brand-50/60',
+                    rowClassName?.(row),
+                  )}
                 >
                   {selectable && (
                     <td className="w-10 px-3" onClick={(e) => e.stopPropagation()}>

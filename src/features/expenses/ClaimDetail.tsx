@@ -64,7 +64,8 @@ export function KmCell({ item }: { item: ExpenseItem }) {
 export function ClaimItemsTable({ items, compact }: { items: ExpenseItem[]; compact?: boolean }) {
   const sorted = [...items].sort((a, b) => (a.date === b.date ? EXPENSE_TYPES.indexOf(a.type) - EXPENSE_TYPES.indexOf(b.type) : a.date < b.date ? -1 : 1));
   return (
-    <div className="overflow-x-auto rounded-lg border border-line">
+    // Focusable so keyboard users can scroll the wide table (axe scrollable-region-focusable).
+    <div className="overflow-x-auto rounded-lg border border-line focus-visible:outline-2 focus-visible:outline-brand-500" tabIndex={0} role="region" aria-label="Expense line items">
       <table className="w-full min-w-[620px] text-left text-[13px]">
         <thead>
           <tr className="border-b border-line bg-slate-50/80 text-xs text-ink-3">

@@ -14,6 +14,8 @@ import { usePlatform } from '@/store/platform';
 import { mutateWs, useWorkspace } from '@/store/workspaces';
 import { confirm } from '@/store/toast';
 import { resetDemo } from '@/store/demo';
+import { isMockMode, platformAuth, signOutPlatform, signOutTenant, tenantAuth, tenantHome } from '@/auth';
+import { t } from '@/i18n';
 import { PORTAL_BASE, PORTAL_LABEL, allPersonasOf, permissionView, personasOf, resolveLink, switchTenant, switchUser, useMe, usePerms, useTenant, useTerm } from '@/hooks';
 import { entityNavGroup, filterNav, navItemForPath, navLabel, PORTAL_ACCESS_PERM, PORTAL_NAV, type NavGroup } from '@/app/nav';
 import { Avatar, Badge, Button, EmptyState, IconButton, Menu, Popover, StatusBadge } from '@/components/ui';
@@ -194,7 +196,7 @@ function Topbar({ portal, onMenu }: { portal: WebPortal; onMenu: () => void }) {
       <div className="min-w-0 flex-1 overflow-hidden">{isSA ? <PlatformContext /> : <TenantSwitcher />}</div>
       <div className="flex shrink-0 items-center gap-0.5 sm:gap-1.5">
         <PortalSwitcher portal={portal} />
-        {!isSA && <PersonaSwitcher portal={portal} />}
+        {!isSA && isMockMode && <PersonaSwitcher portal={portal} />}
         {isSA ? <PlatformAlerts /> : <NotificationBell portal={portal} />}
         <UserMenu portal={portal} />
       </div>
@@ -498,9 +500,10 @@ function UserMenu({ portal }: { portal: WebPortal }) {
   const isSA = portal === 'SUPER_ADMIN';
   const platformUserId = useSession((s) => s.platformUserId);
   const pu = usePlatform((s) => s.platformUsers.find((u) => u.id === platformUserId));
+  const platformUser = platformAuth.use((s) => s.user);
   const me = useMe();
-  const name = isSA ? pu?.name ?? 'Platform admin' : me.fullName;
-  const sub = isSA ? pu?.role ?? '' : me.email;
+  const name = isSA ? (platformUser?.name ?? pu?.name ?? 'Platform admin') : me.fullName;
+  const sub = isSA ? (platformUser?.email ?? pu?.role ?? '') : me.email;
   return (
     <Menu
       width={260}
@@ -514,7 +517,8 @@ function UserMenu({ portal }: { portal: WebPortal }) {
         </div>
       }
       items={[
-        ...(isSA ? [] : [{ label: 'My profile', icon: CircleUserRound, onClick: () => navigate('/me/profile') }]),
+        // The profile opens inside the current portal (ORG / MANAGER / EMPLOYEE all have a profile route).
+        ...(isSA ? [] : [{ label: t('shell.myProfile'), icon: CircleUserRound, onClick: () => navigate(`${PORTAL_BASE[portal]}/profile`) }]),
         { label: 'Portal home', icon: LayoutGrid, onClick: () => navigate('/') },
         { label: 'Mobile app prototype', icon: Smartphone, onClick: () => navigate('/m') },
         { divider: true, label: '' },
@@ -535,9 +539,10 @@ function UserMenu({ portal }: { portal: WebPortal }) {
         {
           label: 'Sign out',
           icon: LogOut,
-          onClick: () => {
-            useSession.setState({ webSignedIn: false });
-            navigate('/login');
+          onClick: async () => {
+            if (isSA) await signOutPlatform();
+            else await signOutTenant();
+            navigate(isSA ? '/sa/login' : '/login');
           },
         },
       ]}
@@ -555,6 +560,8 @@ function TenantGuard({ portal, children }: { portal: Exclude<WebPortal, 'SUPER_A
   const ws = useWorkspace();
   const personas = useMemo(() => personasOf(ws), [ws]);
   const navigate = useNavigate();
+  const signedInUser = tenantAuth.use((s) => s.user);
+  const ownHome = tenantHome(signedInUser);
 
   if (tenant.status === 'ARCHIVED' && !support) {
     return (
@@ -568,11 +575,27 @@ function TenantGuard({ portal, children }: { portal: Exclude<WebPortal, 'SUPER_A
   }
 
   if (!perms.has(PORTAL_ACCESS_PERM[portal])) {
+    // Live mode: a translated message and a link to the user's own home. Never other users or raw permission keys.
+    if (!isMockMode) {
+      return (
+        <EmptyState
+          icon={ShieldAlert}
+          title={t('shell.noPortal.title', { portal: PORTAL_LABEL[portal] })}
+          description={t('shell.noPortal.body')}
+          action={
+            <Link to={ownHome} className="text-[13px] font-medium text-brand-700 hover:underline">
+              {t('shell.goHome')}
+            </Link>
+          }
+        />
+      );
+    }
+    // Mock mode only (sample data): the demo identity switch.
     return (
       <EmptyState
         icon={ShieldAlert}
-        title={`No access to the ${PORTAL_LABEL[portal]} portal`}
-        description={`Your roles (${perms.roles.map((r) => r.name).join(', ') || 'none'}) do not grant “${PORTAL_ACCESS_PERM[portal]}”. Switch to a user who has it, or open a portal you can use.`}
+        title={t('shell.noPortal.title', { portal: PORTAL_LABEL[portal] })}
+        description={t('shell.noPortal.mockBody', { roles: perms.roles.map((r) => r.name).join(', ') || '—' })}
         action={
           <div className="flex flex-wrap justify-center gap-2">
             {personas
@@ -580,7 +603,7 @@ function TenantGuard({ portal, children }: { portal: Exclude<WebPortal, 'SUPER_A
               .slice(0, 3)
               .map((p) => (
                 <Button key={p.userId} size="sm" onClick={() => switchUser(p.userId)}>
-                  Act as {p.name} ({p.roleName})
+                  {t('shell.actAs', { name: p.name, role: p.roleName })}
                 </Button>
               ))}
           </div>
@@ -595,9 +618,9 @@ function TenantGuard({ portal, children }: { portal: Exclude<WebPortal, 'SUPER_A
     return (
       <EmptyState
         icon={Lock}
-        title="You don't have permission to open this page"
-        description={`Required permission: ${Array.isArray(item.perm) ? item.perm.join(' or ') : item.perm}. Ask your Org Admin to add it to one of your roles.`}
-        action={<Button onClick={() => navigate(PORTAL_BASE[portal])}>Go to dashboard</Button>}
+        title={t('shell.noPage.title')}
+        description={t('shell.noPage.body')}
+        action={<Button onClick={() => navigate(PORTAL_BASE[portal])}>{t('shell.goDashboard')}</Button>}
       />
     );
   }

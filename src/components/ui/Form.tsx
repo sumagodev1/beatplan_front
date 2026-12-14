@@ -1,19 +1,33 @@
-import { forwardRef, useEffect, useId, useRef, useState, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
+import { createContext, forwardRef, useContext, useEffect, useId, useRef, useState, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
 import { Check, ChevronDown, Search, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 const control =
   'w-full rounded-lg border border-line-strong bg-surface px-3 text-sm text-ink placeholder:text-ink-4 shadow-card transition-colors focus:border-brand-500 focus:ring-2 focus:ring-brand-100 focus:outline-none disabled:bg-slate-50 disabled:text-ink-3';
 
+/** Set by <Field>: the control inside it points `aria-describedby` at the field's error / hint and marks itself invalid. */
+const FieldContext = createContext<{ describedBy?: string; invalid: boolean } | null>(null);
+
+/** aria props for a control inside a Field (explicit props win). */
+function useFieldAria(props: { 'aria-describedby'?: string; 'aria-invalid'?: boolean | 'true' | 'false' | 'grammar' | 'spelling' }, invalid?: boolean) {
+  const ctx = useContext(FieldContext);
+  return {
+    'aria-describedby': props['aria-describedby'] ?? ctx?.describedBy,
+    'aria-invalid': props['aria-invalid'] ?? (invalid || ctx?.invalid ? true : undefined),
+  };
+}
+
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement> & { invalid?: boolean; inputSize?: 'sm' | 'md' }>(function Input(
   { className, invalid, inputSize = 'md', ...rest },
   ref,
 ) {
-  return <input ref={ref} className={cn(control, inputSize === 'sm' ? 'h-8 text-[13px]' : 'h-9', invalid && 'border-red-400 focus:border-red-500 focus:ring-red-100', className)} {...rest} />;
+  const aria = useFieldAria(rest, invalid);
+  return <input ref={ref} className={cn(control, inputSize === 'sm' ? 'h-8 text-[13px]' : 'h-9', invalid && 'border-red-400 focus:border-red-500 focus:ring-red-100', className)} {...rest} {...aria} />;
 });
 
 export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<HTMLTextAreaElement> & { invalid?: boolean }>(function Textarea({ className, invalid, rows = 3, ...rest }, ref) {
-  return <textarea ref={ref} rows={rows} className={cn(control, 'py-2 leading-5', invalid && 'border-red-400', className)} {...rest} />;
+  const aria = useFieldAria(rest, invalid);
+  return <textarea ref={ref} rows={rows} className={cn(control, 'py-2 leading-5', invalid && 'border-red-400', className)} {...rest} {...aria} />;
 });
 
 export interface SelectOption {
@@ -29,6 +43,7 @@ export const Select = forwardRef<
   // Filter selects often have no <label>; fall back to the placeholder / first option as the accessible name.
   const first = options[0];
   const fallbackName = rest['aria-label'] ?? (rest.id || rest['aria-labelledby'] ? undefined : placeholder || (typeof first === 'string' ? first : first?.label));
+  const aria = useFieldAria(rest, invalid);
   return (
     <div className={cn('relative', className)}>
       <select
@@ -38,6 +53,7 @@ export const Select = forwardRef<
         onChange={(e) => onChange?.(e.target.value)}
         className={cn(control, 'appearance-none pr-8', selectSize === 'sm' ? 'h-8 text-[13px]' : 'h-9', invalid && 'border-red-400', value === '' && placeholder && 'text-ink-4')}
         {...rest}
+        {...aria}
       >
         {placeholder !== undefined && <option value="">{placeholder}</option>}
         {options.map((o) => {
@@ -92,11 +108,13 @@ export function Radio({ checked, onChange, label, description, name, disabled }:
 }
 
 export function Switch({ checked, onChange, label, description, disabled, size = 'md' }: { checked: boolean; onChange: (v: boolean) => void; label?: ReactNode; description?: ReactNode; disabled?: boolean; size?: 'sm' | 'md' }) {
+  const labelId = useId();
   const btn = (
     <button
       type="button"
       role="switch"
       aria-checked={checked}
+      aria-labelledby={label ? labelId : undefined}
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={cn(
@@ -112,7 +130,11 @@ export function Switch({ checked, onChange, label, description, disabled, size =
   return (
     <div className="flex items-start justify-between gap-4">
       <div className="min-w-0">
-        {label && <div className="text-sm leading-5 font-medium text-ink">{label}</div>}
+        {label && (
+          <div id={labelId} className="text-sm leading-5 font-medium text-ink">
+            {label}
+          </div>
+        )}
         {description && <div className="text-xs text-ink-3">{description}</div>}
       </div>
       {btn}
@@ -121,7 +143,12 @@ export function Switch({ checked, onChange, label, description, disabled, size =
 }
 
 export function Field({ label, hint, error, required, children, className, htmlFor, action }: { label?: ReactNode; hint?: ReactNode; error?: string | null; required?: boolean; children: ReactNode; className?: string; htmlFor?: string; action?: ReactNode }) {
+  const base = useId();
+  const errorId = `${base}-error`;
+  const hintId = `${base}-hint`;
+  const describedBy = error ? errorId : hint ? hintId : undefined;
   return (
+    <FieldContext.Provider value={{ describedBy, invalid: Boolean(error) }}>
     <div className={cn('min-w-0', className)}>
       {(label || action) && (
         <div className="mb-1 flex items-center justify-between gap-2">
@@ -135,8 +162,17 @@ export function Field({ label, hint, error, required, children, className, htmlF
         </div>
       )}
       {children}
-      {error ? <p className="mt-1 text-xs text-red-600">{error}</p> : hint ? <p className="mt-1 text-xs text-ink-3">{hint}</p> : null}
+      {error ? (
+        <p id={errorId} className="mt-1 text-xs text-red-600">
+          {error}
+        </p>
+      ) : hint ? (
+        <p id={hintId} className="mt-1 text-xs text-ink-3">
+          {hint}
+        </p>
+      ) : null}
     </div>
+    </FieldContext.Provider>
   );
 }
 

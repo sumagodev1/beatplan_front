@@ -53,8 +53,7 @@ const TONE: Record<string, Tone> = {
   PENDING_VERIFICATION: 'amber',
   // devices
   REVOKED: 'red',
-  WIPE_PENDING: 'amber',
-  WIPED: 'neutral',
+  BLOCKED: 'red',
   // live
   LIVE: 'green',
   STALE: 'amber',
@@ -91,7 +90,6 @@ const LABEL: Record<string, string> = {
   WEEKLY_OFF: 'Weekly off',
   MISSED_PUNCH: 'Missed punch',
   PENDING_VERIFICATION: 'Pending verification',
-  WIPE_PENDING: 'Wipe pending',
   NOT_TRACKING: 'Not tracking',
   NOT_CONFIGURED: 'Not configured',
   COMPLETED_WITH_ERRORS: 'Completed with errors',

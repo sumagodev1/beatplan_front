@@ -60,6 +60,7 @@ export const SA_NAV: NavGroup[] = [
       { key: 'sa-versions', label: 'App versions', to: '/sa/app-versions', icon: Smartphone },
       { key: 'sa-support', label: 'Support access', to: '/sa/support', icon: LifeBuoy },
       { key: 'sa-settings', label: 'System settings', to: '/sa/settings', icon: Settings },
+      { key: 'sa-security', label: 'Security & sessions', to: '/sa/security', icon: ShieldCheck },
     ],
   },
 ];

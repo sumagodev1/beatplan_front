@@ -173,6 +173,32 @@ describe('token refresh', () => {
     await expect(c2.get('/me')).rejects.toMatchObject({ code: 'UNAUTHENTICATED' });
   });
 
+  it('never refreshes on INVALID_CREDENTIALS or other non-session 401s', async () => {
+    const refresh = vi.fn();
+    const onAuthFailure = vi.fn();
+    const { fetch } = mockFetch(jsonResponse(401, fail('INVALID_CREDENTIALS', 'Wrong current password')));
+    await expect(client(fetch, { auth: { getAccessToken: () => 'x', refresh, onAuthFailure } }).post('/auth/password/change', {})).rejects.toMatchObject({ code: 'INVALID_CREDENTIALS' });
+    expect(refresh).not.toHaveBeenCalled();
+    expect(onAuthFailure).not.toHaveBeenCalled();
+  });
+
+  it('a transient refresh failure rethrows that failure and keeps the session', async () => {
+    const onAuthFailure = vi.fn();
+    const network = new ApiError({ code: 'NETWORK_ERROR', message: 'offline' });
+    const { fetch } = mockFetch(jsonResponse(401, fail('TOKEN_EXPIRED', 'x')));
+    const c = client(fetch, { maxRetries: 0, auth: { getAccessToken: () => 'x', refresh: async () => ({ ok: false, definitive: false, error: network }), onAuthFailure } });
+    await expect(c.get('/me')).rejects.toBe(network);
+    expect(onAuthFailure).not.toHaveBeenCalled();
+  });
+
+  it('accepts typed refresh results', async () => {
+    let token = 'old';
+    const { fetch, calls } = mockFetch(jsonResponse(401, fail('UNAUTHENTICATED', 'x')), jsonResponse(200, ok('fine')));
+    const c = client(fetch, { auth: { getAccessToken: () => token, refresh: async () => ((token = 'new'), { ok: true as const, token: 'new' }) } });
+    await expect(c.get('/me')).resolves.toMatchObject({ data: 'fine' });
+    expect(calls[1].headers.get('Authorization')).toBe('Bearer new');
+  });
+
   it('notifies auth failure for revoked devices without trying refresh', async () => {
     const onAuthFailure = vi.fn();
     const refresh = vi.fn();
@@ -265,7 +291,7 @@ describe('helpers', () => {
       'FORCE_UPDATE_REQUIRED',
       'RATE_LIMITED',
       'MAINTENANCE_BLOCKED',
-      'UNKNOWN',
+      'INTERNAL_ERROR',
     ]);
     const e = new ApiError({ code: 'NETWORK_ERROR', message: 'x' });
     expect(e.retryable).toBe(true);

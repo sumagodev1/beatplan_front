@@ -4,7 +4,7 @@
  * Handlers are registered per method + path pattern (`:param` segments) and return data or throw.
  */
 import { ApiError } from './errors';
-import { fail, ok } from './envelope';
+import { fail, ok, type Pagination } from './envelope';
 import type { HttpMethod } from './http';
 
 export interface MockRequest {
@@ -17,6 +17,22 @@ export interface MockRequest {
 }
 
 export type MockHandler = (req: MockRequest) => unknown | Promise<unknown>;
+
+const PAGED = Symbol('mockPaged');
+interface PagedResult {
+  [PAGED]: true;
+  items: unknown[];
+  pagination: Pagination;
+}
+
+/** Return a page from a mock handler: `data` is the items, the envelope carries `pagination` (as the server does). */
+export function mockPage<T>(all: T[], page: number, pageSize: number): PagedResult {
+  const items = all.slice((page - 1) * pageSize, page * pageSize);
+  const hasMore = page * pageSize < all.length;
+  return { [PAGED]: true, items, pagination: { page, pageSize, total: all.length, hasMore, nextCursor: hasMore ? String(page + 1) : null } };
+}
+
+const isPaged = (v: unknown): v is PagedResult => typeof v === 'object' && v !== null && PAGED in v;
 
 interface Route {
   method: HttpMethod;
@@ -85,7 +101,7 @@ export function createMockServer(opts: { baseUrl?: string; latencyMs?: number } 
         }
         try {
           const data = await r.handler({ method, path, params, query: url.searchParams, body, headers });
-          const env = ok(data, { requestId });
+          const env = isPaged(data) ? ok(data.items, { requestId }, data.pagination) : ok(data, { requestId });
           if (key) idem.set(key, env);
           return json(method === 'POST' ? 201 : 200, env, requestId);
         } catch (e) {

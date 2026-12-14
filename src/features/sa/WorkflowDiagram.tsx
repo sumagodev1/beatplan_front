@@ -33,7 +33,7 @@ export function WorkflowDiagram({ wf, highlight }: { wf: WorkflowDef; highlight?
   const byKey = new Map(states.map((s) => [s.key, s]));
   const pairs = new Set(wf.transitions.map((t) => `${t.from}>${t.to}`));
   return (
-    <div className="overflow-x-auto rounded-lg border border-line bg-white">
+    <div className="overflow-x-auto rounded-lg border border-line bg-white focus-visible:outline-2 focus-visible:outline-brand-500" tabIndex={0} role="region" aria-label={`${wf.name} state diagram`}>
       <svg width={maxX} height={maxY} viewBox={`0 0 ${maxX} ${maxY}`} role="img" aria-label={`${wf.name} state diagram`} className="block">
         <defs>
           <marker id={`arrow-${wf.id}`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">

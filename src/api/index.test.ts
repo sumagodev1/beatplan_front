@@ -22,6 +22,6 @@ describe('default api client', () => {
     });
     await expect(api.get('/secure', { retries: 0 })).rejects.toMatchObject({ code: 'UNKNOWN' });
     setAuthProvider(undefined);
-    expect(await api.refreshToken()).toBeNull();
+    expect(await api.refreshToken()).toEqual({ ok: false, definitive: true });
   });
 });

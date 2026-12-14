@@ -1,0 +1,105 @@
+/**
+ * Stable API error codes (BUILD_GUIDE Part H.1). The backend is the source of truth; keep this list
+ * in sync with the generated contract once `npm run gen:api` has an OpenAPI document to read.
+ */
+export const ERROR_CODES = [
+  'UNAUTHENTICATED',
+  'TOKEN_EXPIRED',
+  'FORBIDDEN',
+  'CHANNEL_NOT_ALLOWED',
+  'SCOPE_VIOLATION',
+  'TENANT_SUSPENDED',
+  'SUBSCRIPTION_EXPIRED',
+  'ENTITLEMENT_NOT_AVAILABLE',
+  'MODULE_NOT_ENABLED',
+  'FEATURE_NOT_INCLUDED',
+  'USER_LIMIT_EXCEEDED',
+  'HIERARCHY_LIMIT_EXCEEDED',
+  'QUOTA_EXCEEDED',
+  'STORAGE_LIMIT_EXCEEDED',
+  'VALIDATION_FAILED',
+  'INVALID_TRANSITION',
+  'EVIDENCE_REQUIRED',
+  'CONFLICT',
+  'DUPLICATE',
+  'NOT_FOUND',
+  'RATE_LIMITED',
+  'FORCE_UPDATE_REQUIRED',
+  'MAINTENANCE_BLOCKED',
+  'DEVICE_NOT_ALLOWED',
+  'DEVICE_REVOKED',
+] as const;
+
+export type KnownErrorCode = (typeof ERROR_CODES)[number];
+
+/** Client-side codes for failures that never reached (or never came back from) the server. */
+export const CLIENT_ERROR_CODES = ['NETWORK_ERROR', 'TIMEOUT', 'ABORTED', 'INVALID_RESPONSE', 'MOCK_NOT_IMPLEMENTED', 'UNKNOWN'] as const;
+export type ClientErrorCode = (typeof CLIENT_ERROR_CODES)[number];
+
+/** Unknown server codes are preserved as plain strings so newer backends don't break older clients. */
+export type ErrorCode = KnownErrorCode | ClientErrorCode | (string & {});
+
+export function isKnownErrorCode(code: string): code is KnownErrorCode {
+  return (ERROR_CODES as readonly string[]).includes(code);
+}
+
+/** Codes that mean "the session is gone": the UI should send the user to sign-in. */
+export const AUTH_ERROR_CODES: readonly ErrorCode[] = ['UNAUTHENTICATED', 'TOKEN_EXPIRED', 'DEVICE_REVOKED'];
+
+/** Codes that are safe to retry automatically when the server does not say otherwise. */
+const DEFAULT_RETRYABLE: readonly ErrorCode[] = ['RATE_LIMITED', 'NETWORK_ERROR', 'TIMEOUT'];
+
+export interface ApiErrorInit {
+  code: ErrorCode;
+  message: string;
+  status?: number;
+  details?: unknown;
+  retryable?: boolean;
+  requestId?: string;
+  cause?: unknown;
+}
+
+export class ApiError extends Error {
+  readonly code: ErrorCode;
+  readonly status: number;
+  readonly details: unknown;
+  readonly retryable: boolean;
+  readonly requestId?: string;
+
+  constructor(init: ApiErrorInit) {
+    super(init.message, init.cause !== undefined ? { cause: init.cause } : undefined);
+    this.name = 'ApiError';
+    this.code = init.code;
+    this.status = init.status ?? 0;
+    this.details = init.details;
+    this.retryable = init.retryable ?? DEFAULT_RETRYABLE.includes(init.code);
+    this.requestId = init.requestId;
+  }
+
+  get isAuthError(): boolean {
+    return AUTH_ERROR_CODES.includes(this.code);
+  }
+
+  /** Field errors when the server returns VALIDATION_FAILED with `details.fields`. */
+  get fieldErrors(): Record<string, string> {
+    const d = this.details as { fields?: Record<string, string> } | undefined;
+    return d && typeof d === 'object' && d.fields && typeof d.fields === 'object' ? d.fields : {};
+  }
+}
+
+export function isApiError(e: unknown): e is ApiError {
+  return e instanceof ApiError;
+}
+
+/** Map an HTTP status to a stable code when the body carries no envelope (proxies, gateways). */
+export function codeForStatus(status: number): ErrorCode {
+  if (status === 400 || status === 422) return 'VALIDATION_FAILED';
+  if (status === 401) return 'UNAUTHENTICATED';
+  if (status === 403) return 'FORBIDDEN';
+  if (status === 404) return 'NOT_FOUND';
+  if (status === 409) return 'CONFLICT';
+  if (status === 426) return 'FORCE_UPDATE_REQUIRED';
+  if (status === 429) return 'RATE_LIMITED';
+  if (status === 503) return 'MAINTENANCE_BLOCKED';
+  return 'UNKNOWN';
+}

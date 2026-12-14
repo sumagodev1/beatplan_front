@@ -273,7 +273,7 @@ function BannerDialog({ initial, isNew, onClose }: { initial: MaintenanceBanner;
                 <S.icon size={15} className="mt-0.5 shrink-0" />
                 <div className="min-w-0 flex-1">
                   <span className="font-medium">{b.title || 'Banner title'}</span> <span className="opacity-90">{b.message || 'Banner message…'}</span>
-                  <span className="ml-1 text-xs opacity-70">
+                  <span className="ml-1 text-xs">
                     ({fmtDateTime(b.startsAt)} – {fmtDateTime(b.endsAt)})
                   </span>
                 </div>

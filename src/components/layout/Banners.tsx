@@ -37,8 +37,8 @@ export function Banners({ portal }: { portal: Exclude<PortalKey, 'MOBILE'> }) {
             <Icon size={16} className="mt-0.5 shrink-0" />
             <div className="min-w-0 flex-1">
               <span className="font-medium">{b.title}</span> <span className="opacity-90">{b.message}</span>
-              <span className="ml-1 text-xs opacity-70">({fmtDateTime(b.startsAt)} – {fmtDateTime(b.endsAt)})</span>
-              {isSA && <span className="ml-2 text-xs opacity-70">· Preview of the banner tenants see</span>}
+              <span className="ml-1 text-xs">({fmtDateTime(b.startsAt)} – {fmtDateTime(b.endsAt)})</span>
+              {isSA && <span className="ml-2 text-xs">· Preview of the banner tenants see</span>}
             </div>
             {b.dismissible && (
               <button type="button" onClick={() => useSession.setState((s) => ({ dismissedBanners: [...s.dismissedBanners, b.id] }))} className="rounded p-0.5 opacity-60 hover:opacity-100" aria-label="Dismiss banner">

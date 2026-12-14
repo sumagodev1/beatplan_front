@@ -21,3 +21,9 @@ npm-debug.log*
 .idea/
 .DS_Store
 Thumbs.db
+
+# Test output — recreated by npm run test:coverage / test:e2e
+coverage/
+test-results/
+playwright-report/
+blob-report/

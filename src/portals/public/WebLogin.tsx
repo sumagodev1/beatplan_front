@@ -87,7 +87,7 @@ export default function WebLogin() {
         <div className="mb-5 flex items-center justify-center gap-2.5">
           <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-brand-600 text-sm font-bold text-brand-contrast">{tenant ? tenant.branding.logoText : 'SB'}</span>
           <div>
-            <div className="text-[15px] leading-5 font-semibold">{tenant ? tenant.branding.appName : 'Sumago Beatplan'}</div>
+            <h1 className="text-[15px] leading-5 font-semibold">{tenant ? tenant.branding.appName : 'Sumago Beatplan'}</h1>
             <div className="text-xs text-ink-3">{tenant ? tenant.branding.loginTagline : 'Sign in to your workspace'}</div>
           </div>
         </div>

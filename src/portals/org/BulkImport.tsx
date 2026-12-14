@@ -231,7 +231,7 @@ export default function BulkImportPage() {
   const exampleNode = treeNodes(ws, 'ORG_REPORTING').find((n) => !checkAssign(ws, tenant, n.id, '__new__'));
 
   const loadText = (name: string, text: string) => {
-    const rows = parseCsv(text.replace(/^﻿/, ''));
+    const rows = parseCsv(text.replace(/^\uFEFF/, ''));
     if (rows.length < 2) return toast.error('Nothing to import', 'The file needs a header row and at least one data row.');
     const hdr = rows[0];
     const auto: Record<string, string> = {};

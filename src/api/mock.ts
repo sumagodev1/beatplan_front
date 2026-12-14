@@ -1,0 +1,100 @@
+/**
+ * Mock transport for VITE_API_MODE=mock. It is a `fetch`-compatible function, so the real
+ * HttpClient pipeline (envelope, errors, retries, idempotency) runs unchanged against it.
+ * Handlers are registered per method + path pattern (`:param` segments) and return data or throw.
+ */
+import { ApiError } from './errors';
+import { fail, ok } from './envelope';
+import type { HttpMethod } from './http';
+
+export interface MockRequest {
+  method: HttpMethod;
+  path: string;
+  params: Record<string, string>;
+  query: URLSearchParams;
+  body: unknown;
+  headers: Headers;
+}
+
+export type MockHandler = (req: MockRequest) => unknown | Promise<unknown>;
+
+interface Route {
+  method: HttpMethod;
+  pattern: RegExp;
+  keys: string[];
+  handler: MockHandler;
+}
+
+function compile(path: string): { pattern: RegExp; keys: string[] } {
+  const keys: string[] = [];
+  const src = path
+    .replace(/^\/+|\/+$/g, '')
+    .split('/')
+    .map((seg) => {
+      if (seg.startsWith(':')) {
+        keys.push(seg.slice(1));
+        return '([^/]+)';
+      }
+      return seg.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    })
+    .join('/');
+  return { pattern: new RegExp(`^/?${src}/?$`), keys };
+}
+
+export interface MockServer {
+  on(method: HttpMethod, path: string, handler: MockHandler): MockServer;
+  fetch: typeof fetch;
+  /** Idempotency keys already seen → replayed response (mirrors the server contract). */
+  readonly seenIdempotencyKeys: ReadonlyMap<string, unknown>;
+}
+
+export function createMockServer(opts: { baseUrl?: string; latencyMs?: number } = {}): MockServer {
+  const routes: Route[] = [];
+  const idem = new Map<string, unknown>();
+  const base = (opts.baseUrl ?? '/api/v1').replace(/\/+$/, '');
+
+  const json = (status: number, body: unknown, requestId: string) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'X-Request-Id': requestId } });
+
+  const server: MockServer = {
+    seenIdempotencyKeys: idem,
+    on(method, path, handler) {
+      routes.push({ method, ...compile(path), handler });
+      return server;
+    },
+    fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (opts.latencyMs) await new Promise((r) => setTimeout(r, opts.latencyMs));
+      const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, 'http://mock.local');
+      const method = (init?.method ?? 'GET').toUpperCase() as HttpMethod;
+      const headers = new Headers(init?.headers);
+      const requestId = headers.get('X-Request-Id') ?? 'mock';
+      let path = url.pathname;
+      if (path.startsWith(base)) path = path.slice(base.length) || '/';
+      const key = headers.get('Idempotency-Key');
+      if (key && idem.has(key)) return json(200, idem.get(key), requestId);
+
+      for (const r of routes) {
+        if (r.method !== method) continue;
+        const m = r.pattern.exec(path);
+        if (!m) continue;
+        const params = Object.fromEntries(r.keys.map((k, i) => [k, decodeURIComponent(m[i + 1])]));
+        let body: unknown;
+        try {
+          body = typeof init?.body === 'string' ? JSON.parse(init.body) : init?.body;
+        } catch {
+          body = init?.body;
+        }
+        try {
+          const data = await r.handler({ method, path, params, query: url.searchParams, body, headers });
+          const env = ok(data, { requestId });
+          if (key) idem.set(key, env);
+          return json(method === 'POST' ? 201 : 200, env, requestId);
+        } catch (e) {
+          if (e instanceof ApiError) return json(e.status || 400, fail(String(e.code), e.message, { details: e.details, retryable: e.retryable, requestId }), requestId);
+          return json(500, fail('UNKNOWN', e instanceof Error ? e.message : 'Mock handler failed', { requestId }), requestId);
+        }
+      }
+      return json(501, fail('MOCK_NOT_IMPLEMENTED', `No mock handler for ${method} ${path}`, { requestId }), requestId);
+    }) as typeof fetch,
+  };
+  return server;
+}

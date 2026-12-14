@@ -26,10 +26,14 @@ export const Select = forwardRef<
   HTMLSelectElement,
   Omit<SelectHTMLAttributes<HTMLSelectElement>, 'onChange'> & { options: (SelectOption | string)[]; onChange?: (value: string) => void; placeholder?: string; invalid?: boolean; selectSize?: 'sm' | 'md' }
 >(function Select({ options, onChange, placeholder, className, invalid, selectSize = 'md', value, ...rest }, ref) {
+  // Filter selects often have no <label>; fall back to the placeholder / first option as the accessible name.
+  const first = options[0];
+  const fallbackName = rest['aria-label'] ?? (rest.id || rest['aria-labelledby'] ? undefined : placeholder || (typeof first === 'string' ? first : first?.label));
   return (
     <div className={cn('relative', className)}>
       <select
         ref={ref}
+        aria-label={fallbackName}
         value={value}
         onChange={(e) => onChange?.(e.target.value)}
         className={cn(control, 'appearance-none pr-8', selectSize === 'sm' ? 'h-8 text-[13px]' : 'h-9', invalid && 'border-red-400', value === '' && placeholder && 'text-ink-4')}

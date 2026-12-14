@@ -1,0 +1,259 @@
+/**
+ * HTTP client for the Beatplan REST API (BUILD_GUIDE Part H.1).
+ *
+ * - Unwraps the standard `{ success, data, meta }` envelope and throws `ApiError` for failures.
+ * - Sends `X-Request-Id` on every call and `Idempotency-Key` on mutating calls (POST/PUT/PATCH/DELETE).
+ *   The same idempotency key is reused across automatic retries of one logical call.
+ * - Bearer token from a pluggable auth provider; on 401 / TOKEN_EXPIRED it refreshes once
+ *   (single-flight: concurrent 401s share one refresh) and replays the request.
+ * - Timeout per attempt and exponential-backoff retry for retryable errors only.
+ * - Optional Zod schema to validate `data`.
+ *
+ * Not wired into screens yet: the prototype still reads local zustand state.
+ */
+import type { ZodType } from 'zod';
+import { ApiError, codeForStatus } from './errors';
+import { envelopeSchema, type ApiMeta, type Page, type Pagination } from './envelope';
+import { parseOrThrow } from './validation';
+import { uuid } from '@/lib/utils';
+
+export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+export type QueryValue = string | number | boolean | null | undefined | (string | number | boolean)[];
+
+export interface AuthProvider {
+  /** Current access token, or null when signed out. */
+  getAccessToken(): string | null | Promise<string | null>;
+  /** Obtain a new access token (rotating refresh). Return null if the session cannot be refreshed. */
+  refresh?(): Promise<string | null>;
+  /** Called when the session is definitively gone (refresh failed or auth error after refresh). */
+  onAuthFailure?(error: ApiError): void;
+}
+
+export interface HttpClientOptions {
+  baseUrl: string;
+  fetch?: typeof fetch;
+  auth?: AuthProvider;
+  timeoutMs?: number;
+  maxRetries?: number;
+  /** Base delay for exponential backoff (ms). */
+  retryBaseDelayMs?: number;
+  /** Extra headers on every request (e.g. X-App-Version, X-Tenant-Code). */
+  defaultHeaders?: Record<string, string> | (() => Record<string, string>);
+  /** Hook for tests / observability. */
+  onRequest?: (info: { method: HttpMethod; url: string; requestId: string; attempt: number }) => void;
+  sleep?: (ms: number) => Promise<void>;
+}
+
+export interface RequestOptions<T> {
+  query?: Record<string, QueryValue>;
+  body?: unknown;
+  headers?: Record<string, string>;
+  /** Validate `data` against this schema. */
+  schema?: ZodType<T>;
+  /** Explicit Idempotency-Key; `false` disables it. Defaults to a fresh UUID for mutating methods. */
+  idempotencyKey?: string | false;
+  signal?: AbortSignal;
+  timeoutMs?: number;
+  /** Override the client's retry count for this call. */
+  retries?: number;
+  /** Skip the bearer token (sign-in, OTP, public config). */
+  anonymous?: boolean;
+}
+
+export interface ApiResult<T> {
+  data: T;
+  meta: ApiMeta;
+  pagination?: Pagination;
+  status: number;
+  requestId: string;
+}
+
+const MUTATING: ReadonlySet<HttpMethod> = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+export function newRequestId(): string {
+  return uuid();
+}
+
+/** A fresh Idempotency-Key for create / submit / approve / sync calls. */
+export function newIdempotencyKey(): string {
+  return uuid();
+}
+
+export function buildUrl(baseUrl: string, path: string, query?: Record<string, QueryValue>): string {
+  const base = baseUrl.replace(/\/+$/, '');
+  const p = /^https?:\/\//.test(path) ? path : `${base}/${path.replace(/^\/+/, '')}`;
+  if (!query) return p;
+  const qs = new URLSearchParams();
+  for (const [k, v] of Object.entries(query)) {
+    if (v === undefined || v === null) continue;
+    if (Array.isArray(v)) for (const item of v) qs.append(k, String(item));
+    else qs.append(k, String(v));
+  }
+  const s = qs.toString();
+  return s ? `${p}${p.includes('?') ? '&' : '?'}${s}` : p;
+}
+
+const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+export class HttpClient {
+  private readonly opts: Required<Pick<HttpClientOptions, 'timeoutMs' | 'maxRetries' | 'retryBaseDelayMs'>> & HttpClientOptions;
+  private refreshing: Promise<string | null> | null = null;
+
+  constructor(options: HttpClientOptions) {
+    this.opts = { timeoutMs: 15000, maxRetries: 2, retryBaseDelayMs: 300, ...options };
+  }
+
+  get baseUrl(): string {
+    return this.opts.baseUrl;
+  }
+
+  get<T>(path: string, options?: RequestOptions<T>) {
+    return this.request<T>('GET', path, options);
+  }
+  post<T>(path: string, body?: unknown, options?: RequestOptions<T>) {
+    return this.request<T>('POST', path, { ...options, body });
+  }
+  put<T>(path: string, body?: unknown, options?: RequestOptions<T>) {
+    return this.request<T>('PUT', path, { ...options, body });
+  }
+  patch<T>(path: string, body?: unknown, options?: RequestOptions<T>) {
+    return this.request<T>('PATCH', path, { ...options, body });
+  }
+  delete<T>(path: string, options?: RequestOptions<T>) {
+    return this.request<T>('DELETE', path, options);
+  }
+
+  /** GET a cursor-paginated list and return `{ items, nextCursor, hasMore }`. */
+  async getPage<T>(path: string, options: RequestOptions<T[]> & { cursor?: string | null; limit?: number } = {}): Promise<Page<T>> {
+    const { cursor, limit, query, ...rest } = options;
+    const res = await this.request<T[]>('GET', path, { ...rest, query: { ...query, ...(cursor ? { cursor } : {}), ...(limit ? { limit } : {}) } });
+    return { items: res.data, nextCursor: res.pagination?.nextCursor ?? null, hasMore: res.pagination?.hasMore ?? false };
+  }
+
+  async request<T>(method: HttpMethod, path: string, options: RequestOptions<T> = {}): Promise<ApiResult<T>> {
+    const idempotencyKey = options.idempotencyKey === false ? undefined : (options.idempotencyKey ?? (MUTATING.has(method) ? newIdempotencyKey() : undefined));
+    const maxRetries = options.retries ?? this.opts.maxRetries;
+    let refreshed = false;
+    let attempt = 0;
+    for (;;) {
+      try {
+        return await this.attempt<T>(method, path, options, idempotencyKey, attempt);
+      } catch (e) {
+        const err = e instanceof ApiError ? e : new ApiError({ code: 'UNKNOWN', message: e instanceof Error ? e.message : String(e), cause: e });
+        if (!options.anonymous && (err.status === 401 || err.code === 'TOKEN_EXPIRED') && !refreshed && this.opts.auth?.refresh) {
+          refreshed = true;
+          const token = await this.refreshToken();
+          if (token) continue;
+          this.opts.auth.onAuthFailure?.(err);
+          throw err;
+        }
+        if (err.isAuthError) this.opts.auth?.onAuthFailure?.(err);
+        if (err.retryable && attempt < maxRetries && !options.signal?.aborted) {
+          await (this.opts.sleep ?? defaultSleep)(this.backoff(attempt));
+          attempt++;
+          continue;
+        }
+        throw err;
+      }
+    }
+  }
+
+  /** Single-flight refresh: concurrent callers share one in-flight refresh. */
+  refreshToken(): Promise<string | null> {
+    const refresh = this.opts.auth?.refresh;
+    if (!refresh) return Promise.resolve(null);
+    if (!this.refreshing) {
+      this.refreshing = refresh()
+        .catch(() => null)
+        .finally(() => {
+          this.refreshing = null;
+        });
+    }
+    return this.refreshing;
+  }
+
+  private backoff(attempt: number): number {
+    const base = this.opts.retryBaseDelayMs * 2 ** attempt;
+    return Math.round(base + Math.random() * base * 0.2);
+  }
+
+  private async attempt<T>(method: HttpMethod, path: string, options: RequestOptions<T>, idempotencyKey: string | undefined, attempt: number): Promise<ApiResult<T>> {
+    const requestId = newRequestId();
+    const url = buildUrl(this.opts.baseUrl, path, options.query);
+    const defaults = typeof this.opts.defaultHeaders === 'function' ? this.opts.defaultHeaders() : (this.opts.defaultHeaders ?? {});
+    const headers: Record<string, string> = { Accept: 'application/json', ...defaults, 'X-Request-Id': requestId, ...options.headers };
+    const isForm = typeof FormData !== 'undefined' && options.body instanceof FormData;
+    if (options.body !== undefined && !isForm) headers['Content-Type'] = 'application/json';
+    if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
+    if (!options.anonymous && this.opts.auth) {
+      const token = await this.opts.auth.getAccessToken();
+      if (token) headers.Authorization = `Bearer ${token}`;
+    }
+    this.opts.onRequest?.({ method, url, requestId, attempt });
+
+    const controller = new AbortController();
+    const timeoutMs = options.timeoutMs ?? this.opts.timeoutMs;
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
+    const onAbort = () => controller.abort();
+    options.signal?.addEventListener('abort', onAbort, { once: true });
+
+    let res: Response;
+    try {
+      const doFetch = this.opts.fetch ?? globalThis.fetch.bind(globalThis);
+      res = await doFetch(url, {
+        method,
+        headers,
+        body: options.body === undefined ? undefined : isForm ? (options.body as FormData) : JSON.stringify(options.body),
+        signal: controller.signal,
+      });
+    } catch (e) {
+      if (timedOut) throw new ApiError({ code: 'TIMEOUT', message: `Request timed out after ${timeoutMs} ms`, requestId, retryable: true, cause: e });
+      if (options.signal?.aborted) throw new ApiError({ code: 'ABORTED', message: 'Request was cancelled', requestId, retryable: false, cause: e });
+      throw new ApiError({ code: 'NETWORK_ERROR', message: 'Network error — check your connection', requestId, retryable: true, cause: e });
+    } finally {
+      clearTimeout(timer);
+      options.signal?.removeEventListener('abort', onAbort);
+    }
+
+    const serverRequestId = res.headers.get('x-request-id') ?? requestId;
+    if (res.status === 204) return { data: undefined as T, meta: { requestId: serverRequestId }, status: 204, requestId: serverRequestId };
+
+    let body: unknown;
+    const text = await res.text();
+    try {
+      body = text ? JSON.parse(text) : undefined;
+    } catch {
+      body = undefined;
+    }
+    const parsed = envelopeSchema.safeParse(body);
+    if (!parsed.success) {
+      if (!res.ok) {
+        const code = codeForStatus(res.status);
+        throw new ApiError({ code, message: res.statusText || `HTTP ${res.status}`, status: res.status, requestId: serverRequestId, retryable: res.status >= 500 || res.status === 429 || undefined });
+      }
+      throw new ApiError({ code: 'INVALID_RESPONSE', message: 'Response is not a standard API envelope', status: res.status, requestId: serverRequestId, details: body });
+    }
+    const env = parsed.data;
+    const reqId = env.meta?.requestId ?? serverRequestId;
+    if (!env.success) {
+      throw new ApiError({
+        code: env.error.code,
+        message: env.error.message,
+        details: env.error.details,
+        retryable: env.error.retryable,
+        status: res.status,
+        requestId: reqId,
+      });
+    }
+    const data = options.schema ? parseOrThrow(options.schema, env.data, 'Response did not match the expected schema') : (env.data as T);
+    return { data, meta: { ...env.meta, requestId: reqId }, pagination: env.pagination, status: res.status, requestId: reqId };
+  }
+}
+
+export function createHttpClient(options: HttpClientOptions): HttpClient {
+  return new HttpClient(options);
+}

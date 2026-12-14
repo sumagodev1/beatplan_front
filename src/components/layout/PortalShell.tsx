@@ -309,7 +309,7 @@ function PersonaSwitcher({ portal }: { portal: WebPortal }) {
     <Popover
       width={330}
       trigger={(p) => (
-        <button type="button" {...p} className="flex h-9 items-center gap-2 rounded-lg px-1.5 hover:bg-slate-100">
+        <button type="button" {...p} aria-label={`Acting as ${me.fullName}. Switch user`} className="flex h-9 items-center gap-2 rounded-lg px-1.5 hover:bg-slate-100">
           <Avatar name={me.fullName} size="sm" />
           <span className="hidden min-w-0 text-left xl:block">
             <span className="block max-w-[140px] truncate text-[13px] leading-4 font-medium">{me.fullName}</span>

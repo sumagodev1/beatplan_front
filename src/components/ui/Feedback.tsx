@@ -65,7 +65,7 @@ export function Progress({ value, max = 100, tone = 'blue', auto, warnAt = 80, c
   const pctVal = max > 0 ? Math.min(100, Math.max(0, (value / max) * 100)) : 0;
   const t: Tone = auto ? (pctVal >= 100 ? 'red' : pctVal >= warnAt ? 'amber' : 'green') : tone;
   return (
-    <div className={cn('w-full overflow-hidden rounded-full bg-slate-100', size === 'sm' ? 'h-1.5' : 'h-2', className)} role="progressbar" aria-valuenow={Math.round(pctVal)} aria-valuemin={0} aria-valuemax={100} aria-label={label}>
+    <div className={cn('w-full overflow-hidden rounded-full bg-slate-100', size === 'sm' ? 'h-1.5' : 'h-2', className)} role="progressbar" aria-valuenow={Math.round(pctVal)} aria-valuemin={0} aria-valuemax={100} aria-label={label ?? `${Math.round(pctVal)}%`}>
       <div className={cn('h-full rounded-full transition-[width]', BAR[t])} style={{ width: `${pctVal}%` }} />
     </div>
   );

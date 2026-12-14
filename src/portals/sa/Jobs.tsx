@@ -70,7 +70,13 @@ export default function JobsPage() {
           setAsOf('');
         }}
         onConfirm={async (reason) => {
-          const r = await platformApi.runJob(running!.key, { asOf: asOf || undefined, reason });
+          const started = await platformApi.runJob(running!.key, { asOf: asOf || undefined, reason });
+          // D4: the run continues in the background; follow it briefly, the table shows the final state either way.
+          let r = started;
+          for (let i = 0; i < 20 && r.status === 'RUNNING'; i++) {
+            await new Promise((res) => setTimeout(res, 1000));
+            r = await platformApi.getJobRun(started.id).catch(() => r);
+          }
           toast.success(t('sa.jobs.ran', { key: r.jobKey, status: codeLabel('p.jobStatus', r.status) }));
           setRunning(null);
           setAsOf('');

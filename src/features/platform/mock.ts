@@ -130,19 +130,25 @@ type Cycle = keyof typeof CYCLE_FACTOR;
 const CYCLE_MONTHS: Record<Cycle, number> = { MONTHLY: 1, QUARTERLY: 3, ANNUAL: 12 };
 
 /** Lifecycle is data (tenant_status_transitions). */
-const TRANSITIONS: { fromStatus: TenantStatus; toStatus: TenantStatus; action: string; revokesSessions: boolean; requiresReason: boolean; labels: { en: string } }[] = [
-  { fromStatus: 'TRIAL', toStatus: 'ACTIVE', action: 'activate', revokesSessions: false, requiresReason: true, labels: { en: 'Activate' } },
-  { fromStatus: 'TRIAL', toStatus: 'SUSPENDED', action: 'suspend', revokesSessions: true, requiresReason: true, labels: { en: 'Suspend' } },
-  { fromStatus: 'TRIAL', toStatus: 'EXPIRED', action: 'expire', revokesSessions: true, requiresReason: true, labels: { en: 'Expire' } },
-  { fromStatus: 'ACTIVE', toStatus: 'SUSPENDED', action: 'suspend', revokesSessions: true, requiresReason: true, labels: { en: 'Suspend' } },
-  { fromStatus: 'ACTIVE', toStatus: 'EXPIRED', action: 'expire', revokesSessions: true, requiresReason: true, labels: { en: 'Expire' } },
-  { fromStatus: 'ACTIVE', toStatus: 'ARCHIVED', action: 'archive', revokesSessions: false, requiresReason: true, labels: { en: 'Archive' } },
-  { fromStatus: 'SUSPENDED', toStatus: 'ACTIVE', action: 'reactivate', revokesSessions: false, requiresReason: true, labels: { en: 'Reactivate' } },
-  { fromStatus: 'SUSPENDED', toStatus: 'EXPIRED', action: 'expire', revokesSessions: true, requiresReason: true, labels: { en: 'Expire' } },
-  { fromStatus: 'SUSPENDED', toStatus: 'ARCHIVED', action: 'archive', revokesSessions: false, requiresReason: true, labels: { en: 'Archive' } },
-  { fromStatus: 'EXPIRED', toStatus: 'ACTIVE', action: 'reactivate', revokesSessions: false, requiresReason: true, labels: { en: 'Reactivate' } },
-  { fromStatus: 'EXPIRED', toStatus: 'ARCHIVED', action: 'archive', revokesSessions: false, requiresReason: true, labels: { en: 'Archive' } },
+const TRANSITIONS: { fromStatus: TenantStatus; toStatus: TenantStatus; action: string; revokesSessions: boolean; requiresReason: boolean; requiresActiveSubscription: boolean; labels: { en: string } }[] = [
+  { fromStatus: 'TRIAL', toStatus: 'ACTIVE', action: 'activate', revokesSessions: false, requiresReason: true, requiresActiveSubscription: true, labels: { en: 'Activate' } },
+  { fromStatus: 'TRIAL', toStatus: 'SUSPENDED', action: 'suspend', revokesSessions: true, requiresReason: true, requiresActiveSubscription: false, labels: { en: 'Suspend' } },
+  { fromStatus: 'TRIAL', toStatus: 'EXPIRED', action: 'expire', revokesSessions: true, requiresReason: true, requiresActiveSubscription: false, labels: { en: 'Expire' } },
+  { fromStatus: 'ACTIVE', toStatus: 'SUSPENDED', action: 'suspend', revokesSessions: true, requiresReason: true, requiresActiveSubscription: false, labels: { en: 'Suspend' } },
+  { fromStatus: 'ACTIVE', toStatus: 'EXPIRED', action: 'expire', revokesSessions: true, requiresReason: true, requiresActiveSubscription: false, labels: { en: 'Expire' } },
+  { fromStatus: 'ACTIVE', toStatus: 'ARCHIVED', action: 'archive', revokesSessions: false, requiresReason: true, requiresActiveSubscription: false, labels: { en: 'Archive' } },
+  { fromStatus: 'SUSPENDED', toStatus: 'ACTIVE', action: 'reactivate', revokesSessions: false, requiresReason: true, requiresActiveSubscription: true, labels: { en: 'Reactivate' } },
+  { fromStatus: 'SUSPENDED', toStatus: 'EXPIRED', action: 'expire', revokesSessions: true, requiresReason: true, requiresActiveSubscription: false, labels: { en: 'Expire' } },
+  { fromStatus: 'SUSPENDED', toStatus: 'ARCHIVED', action: 'archive', revokesSessions: false, requiresReason: true, requiresActiveSubscription: false, labels: { en: 'Archive' } },
+  { fromStatus: 'EXPIRED', toStatus: 'ACTIVE', action: 'reactivate', revokesSessions: false, requiresReason: true, requiresActiveSubscription: true, labels: { en: 'Reactivate' } },
+  { fromStatus: 'EXPIRED', toStatus: 'ARCHIVED', action: 'archive', revokesSessions: false, requiresReason: true, requiresActiveSubscription: false, labels: { en: 'Archive' } },
 ];
+
+/** D4: the run row as GET /platform/jobs/runs/:runId returns it (the mock finishes runs at once). */
+const jobRunDto = (jobKey: string, r: NonNullable<JobRow['lastRun']>) => ({
+  id: r.id, jobKey, runFor: r.runFor, trigger: r.trigger, status: r.status, summary: r.summary ?? null, error: r.error ?? null,
+  attempt: 1, tenantId: null, startedAt: r.startedAt, finishedAt: r.finishedAt ?? null, heartbeatAt: null, nextRetryAt: null,
+});
 
 /** Modules whose switch-off would hide existing records (preflight violation unless forced). */
 const DATA_MODULES = ['customers', 'visits', 'attendance'];
@@ -1600,7 +1606,13 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
       const run = { id: uuid(), runFor, trigger: 'MANUAL', status: 'SUCCEEDED', summary: summaryOut, error: null, startedAt: nowIso(), finishedAt: nowIso() };
       state.jobRuns[job.key] = run;
       audit('platform.job.run', 'job', job.key, null, reason, null, { runFor });
-      return done({ id: run.id, jobKey: job.key, runFor, status: run.status, summary: summaryOut });
+      return done(jobRunDto(job.key, run));
+    })
+    .on('GET', '/platform/jobs/runs/:runId', (req) => {
+      read(req);
+      const hit = Object.entries(state.jobRuns).find(([, r]) => r && r.id === req.params.runId);
+      if (!hit || !hit[1]) throw err('NOT_FOUND', 'Job run not found', 404);
+      return jobRunDto(hit[0], hit[1]);
     })
 
     /* ---------- entitlements, quotas, usage ---------- */

@@ -156,6 +156,7 @@ function EditTenantDialog({ tenant, onClose, onSaved }: { tenant: TenantDetail; 
 export function StatusTab({ tenant, onChanged }: { tenant: TenantDetail; onChanged: () => void }) {
   const [target, setTarget] = useState<TransitionOption | null>(null);
   const history = usePaged((page) => platformApi.statusHistory(tenant.id, page), [tenant.id, tenant.status]);
+  const hasCurrentSubscription = Boolean(tenant.subscription && ['ACTIVE', 'TRIAL'].includes(tenant.subscription.status));
   const apply = async (reason: string) => {
     if (!target) return;
     const r = await platformApi.changeStatus(tenant.id, target.toStatus, reason);
@@ -174,11 +175,24 @@ export function StatusTab({ tenant, onChanged }: { tenant: TenantDetail; onChang
           <p className="text-[13px] text-ink-3">{t('sa.status.none')}</p>
         ) : (
           <div className="flex flex-col gap-2">
-            {tenant.allowedTransitions.map((tr) => (
-              <WriteButton key={tr.toStatus} icon={Power} variant={tr.revokesSessions ? 'danger' : 'secondary'} onClick={() => setTarget(tr)}>
-                {pickLabel(tr.labels, undefined, codeLabel('p.action', tr.action))} → {codeLabel('p.status', tr.toStatus)}
-              </WriteButton>
-            ))}
+            {tenant.allowedTransitions.map((tr) => {
+              // Data flag from the transition table: the server refuses (409) without a current subscription.
+              const needsSub = tr.requiresActiveSubscription && !hasCurrentSubscription;
+              return (
+                <div key={tr.toStatus} className="flex flex-col gap-1">
+                  <WriteButton
+                    icon={Power}
+                    variant={tr.revokesSessions ? 'danger' : 'secondary'}
+                    disabled={needsSub}
+                    title={needsSub ? t('sa.status.needsSubscription') : undefined}
+                    onClick={() => setTarget(tr)}
+                  >
+                    {pickLabel(tr.labels, undefined, codeLabel('p.action', tr.action))} → {codeLabel('p.status', tr.toStatus)}
+                  </WriteButton>
+                  {needsSub ? <p className="text-[12px] text-ink-3">{t('sa.status.needsSubscription')}</p> : null}
+                </div>
+              );
+            })}
           </div>
         )}
       </Card>

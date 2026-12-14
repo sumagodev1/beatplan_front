@@ -133,9 +133,7 @@ const PAIRS: [string, z.ZodType][] = [
  * decisions). Tolerated while missing from openapi.json; once the server declares them the exact match applies again.
  * Remove an entry when the backend lands it.
  */
-const PENDING: Record<string, string[]> = {
-  EntitlementItem: ['labels'], // D2: catalogue labels on GET /admin/entitlements items
-};
+const PENDING: Record<string, string[]> = {};
 
 const shapeKeys = (schema: z.ZodType): string[] => Object.keys((schema as unknown as { shape?: Record<string, unknown> }).shape ?? {}).sort();
 

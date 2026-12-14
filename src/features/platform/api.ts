@@ -249,6 +249,7 @@ export const platformApi = {
   reminders: (q: { tenantId?: string; from?: string; to?: string; page?: number; pageSize?: number } = {}) => list('/platform/renewal-reminders', reminderRowSchema, q),
   jobs: () => get('/platform/jobs', z.array(jobRowSchema)),
   runJob: (key: string, body: { asOf?: string; reason: string }) => post(`/platform/jobs/${enc(key)}/run`, body, jobRunResponseSchema),
+  getJobRun: (runId: string) => get(`/platform/jobs/runs/${enc(runId)}`, jobRunResponseSchema),
 
   /* entitlements, quotas, usage */
   entitlements: (id: string) => get(`${t(id)}/entitlements`, tenantEntitlementsSchema),

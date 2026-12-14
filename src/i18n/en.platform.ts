@@ -300,6 +300,7 @@ export const enPlatform = {
 
   'sa.status.current': 'Current status',
   'sa.status.none': 'No status change is possible from here.',
+  'sa.status.needsSubscription': 'Assign or renew a subscription first. Reactivating without one would leave every module switched off.',
   'sa.status.history': 'Status history',
   'sa.status.noHistory': 'No status changes yet',
   'sa.status.from': 'From',

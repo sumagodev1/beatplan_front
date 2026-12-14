@@ -87,7 +87,15 @@ export type TenantListRow = z.infer<typeof tenantListRowSchema>;
 export const brandingSchema = z.object({ primaryColor: str, secondaryColor: nstr, logoUrl: nstr, appName: nstr });
 export type Branding = z.infer<typeof brandingSchema>;
 
-export const transitionOptionSchema = z.object({ toStatus: tenantStatusSchema, action: str, revokesSessions: z.boolean(), requiresReason: z.boolean(), labels: languageLabelsSchema });
+export const transitionOptionSchema = z.object({
+  toStatus: tenantStatusSchema,
+  action: str,
+  revokesSessions: z.boolean(),
+  requiresReason: z.boolean(),
+  /** Data flag: the move (e.g. reactivation) needs a current subscription; the server answers 409 otherwise. */
+  requiresActiveSubscription: z.boolean(),
+  labels: languageLabelsSchema,
+});
 export type TransitionOption = z.infer<typeof transitionOptionSchema>;
 export const transitionRowSchema = transitionOptionSchema.extend({ fromStatus: tenantStatusSchema });
 export type TransitionRow = z.infer<typeof transitionRowSchema>;
@@ -273,7 +281,22 @@ export const jobRowSchema = z.object({
   lastRun: z.object({ id: str, runFor: str, trigger: str, status: str, summary: z.unknown().nullable(), error: nstr, startedAt: str, finishedAt: nstr }).nullable(),
 });
 export type JobRow = z.infer<typeof jobRowSchema>;
-export const jobRunResponseSchema = z.object({ id: str, jobKey: str, runFor: str, status: str, summary: z.unknown() });
+/** D4: a manual run is claimed and audited, then runs in the background; poll GET /platform/jobs/runs/:runId. */
+export const jobRunResponseSchema = z.object({
+  id: str,
+  jobKey: str,
+  runFor: str,
+  trigger: z.enum(['SCHEDULE', 'MANUAL']),
+  status: z.enum(['RUNNING', 'SUCCEEDED', 'FAILED']),
+  summary: z.unknown().nullable(),
+  error: nstr,
+  attempt: int,
+  tenantId: nstr,
+  startedAt: str,
+  finishedAt: nstr,
+  heartbeatAt: nstr,
+  nextRetryAt: nstr,
+});
 export type JobRunResponse = z.infer<typeof jobRunResponseSchema>;
 
 /* ---------------- entitlements, quotas, usage ---------------- */

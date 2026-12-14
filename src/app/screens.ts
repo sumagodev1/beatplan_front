@@ -26,11 +26,14 @@ export const SA_ROUTES: ScreenRoute[] = [
   { path: 'banners', title: 'Maintenance banners', Component: lazy(() => import('@/portals/sa/Banners')) },
   { path: 'app-versions', title: 'App versions & forced update', Component: lazy(() => import('@/portals/sa/AppVersions')) },
   { path: 'support', title: 'Support access', Component: lazy(() => import('@/portals/sa/Support')) },
+  { path: 'jobs', title: 'Scheduled jobs', Component: lazy(() => import('@/portals/sa/Jobs')) },
 ];
 
 export const ORG_ROUTES: ScreenRoute[] = [
   { path: '', title: 'Organization dashboard', Component: lazy(() => import('@/portals/org/Dashboard')) },
   { path: 'settings', title: 'Organization settings', Component: lazy(() => import('@/portals/org/Settings')) },
+  { path: 'subscription', title: 'Subscription & usage', Component: lazy(() => import('@/portals/org/Subscription')) },
+  { path: 'users', title: 'Users & licences', Component: lazy(() => import('@/portals/org/Users')) },
   { path: 'employees', title: 'Employees', Component: lazy(() => import('@/portals/org/Employees')) },
   { path: 'employees/import', title: 'Bulk employee import', Component: lazy(() => import('@/portals/org/BulkImport')) },
   { path: 'employees/:employeeId', title: 'Employee', Component: lazy(() => import('@/portals/org/EmployeeDetail')) },

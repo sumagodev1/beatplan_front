@@ -20,6 +20,7 @@ import { t } from '@/i18n';
 import { PORTAL_BASE, PORTAL_LABEL, allPersonasOf, permissionView, personasOf, resolveLink, switchTenant, switchUser, useMe, usePerms, useTenant, useTerm } from '@/hooks';
 import { entityNavGroup, filterNav, navItemForPath, navLabel, PORTAL_ACCESS_PERM, PORTAL_NAV, type NavGroup } from '@/app/nav';
 import { Avatar, Badge, Button, EmptyState, IconButton, Menu, Popover, StatusBadge } from '@/components/ui';
+import { moduleEnabled, useLoadOrgEntitlements, useOrgEntitlements } from '@/features/platform/orgEntitlements';
 import { Banners } from './Banners';
 
 type WebPortal = Exclude<PortalKey, 'MOBILE'>;
@@ -75,9 +76,22 @@ export function PortalShell({ portal }: { portal: WebPortal }) {
   );
 }
 
+/** Enabled modules of the signed-in organization (ORG portal only; null = unknown → nothing hidden). */
+function useOrgModules(portal: WebPortal): Set<string> | null {
+  const tenantId = useTenant().id;
+  const isOrg = portal === 'ORG';
+  const location = useLocation();
+  // Re-check on entering the portal and on each top-level section change (entitlements change rarely; cheap call).
+  const section = location.pathname.split('/')[2] ?? '';
+  useLoadOrgEntitlements(tenantId, isOrg, section);
+  const state = useOrgEntitlements();
+  return isOrg && state.tenantKey === tenantId ? state.modules : null;
+}
+
 function useNav(portal: WebPortal): NavGroup[] {
   const perms = usePerms();
   const ws = useWorkspace();
+  const modules = useOrgModules(portal);
   return useMemo(() => {
     if (portal === 'SUPER_ADMIN') return PORTAL_NAV.SUPER_ADMIN;
     // No portal access → no menu (the guard shows the "No access" screen instead).
@@ -90,8 +104,8 @@ function useNav(portal: WebPortal): NavGroup[] {
         groups = [...groups.slice(0, idx + 1), rec, ...groups.slice(idx + 1)];
       }
     }
-    return filterNav(groups, perms.has);
-  }, [portal, perms, ws.entities]);
+    return filterNav(groups, perms.has, (m) => moduleEnabled(modules, m));
+  }, [portal, perms, ws.entities, modules]);
 }
 
 function useBadges(portal: WebPortal) {
@@ -560,6 +574,7 @@ function TenantGuard({ portal, children }: { portal: Exclude<WebPortal, 'SUPER_A
   const navigate = useNavigate();
   const signedInUser = tenantAuth.use((s) => s.user);
   const ownHome = tenantHome(signedInUser);
+  const modules = useOrgModules(portal);
 
   if (tenant.status === 'ARCHIVED' && !support) {
     return (
@@ -612,6 +627,14 @@ function TenantGuard({ portal, children }: { portal: Exclude<WebPortal, 'SUPER_A
 
   const groups = portal === 'ORG' ? [...PORTAL_NAV.ORG, ...(entityNavGroup(ws.entities) ? [entityNavGroup(ws.entities)!] : [])] : PORTAL_NAV[portal];
   const item = navItemForPath(groups, location.pathname);
+  if (item?.module && !moduleEnabled(modules, item.module)) {
+    return (
+      <div data-testid="module-not-enabled">
+        <h1 className="sr-only">{t('shell.noModule.title')}</h1>
+        <EmptyState icon={Lock} title={t('shell.noModule.title')} description={t('shell.noModule.body')} action={<Button onClick={() => navigate(PORTAL_BASE[portal])}>{t('shell.goDashboard')}</Button>} />
+      </div>
+    );
+  }
   if (item?.perm && !(Array.isArray(item.perm) ? perms.any(...item.perm) : perms.has(item.perm))) {
     return (
       <EmptyState

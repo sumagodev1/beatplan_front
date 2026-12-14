@@ -8,6 +8,7 @@ import { Building2, KeyRound, Lock, Mail, MessageSquareText } from 'lucide-react
 import { Button, Segmented, Spinner } from '@/components/ui';
 import { fmtSeconds, t } from '@/i18n';
 import { maskMobile } from '@/lib/format';
+import { brandVars, DEFAULT_BRAND } from '@/lib/theme';
 import {
   discoverByCodeForm,
   discoverByEmailForm,
@@ -95,6 +96,18 @@ export default function OrgLogin() {
     else setErrors(fieldErrors(parsed.error));
   }, [params.orgCode, discover]);
 
+  // White-label: the organization's colour, logo and app name once it is known (discover `branding`).
+  const branding = step !== 'org' ? org?.branding : undefined;
+  useEffect(() => {
+    if (!branding?.primaryColor) return;
+    const root = document.documentElement;
+    for (const [k, v] of Object.entries(brandVars(branding.primaryColor))) root.style.setProperty(k, v);
+    return () => {
+      for (const [k, v] of Object.entries(brandVars(DEFAULT_BRAND))) root.style.setProperty(k, v);
+    };
+  }, [branding?.primaryColor]);
+  const brandName = branding?.appName ?? undefined;
+
   if (status === 'authenticated' && user) return <Navigate to={next ?? tenantHome(user)} replace />;
 
   const finish = async (tokens: unknown) => {
@@ -164,6 +177,9 @@ export default function OrgLogin() {
 
   return (
     <AuthLayout
+      brand={brandName}
+      logo={brandName ? brandName.slice(0, 2).toUpperCase() : undefined}
+      logoUrl={branding?.logoUrl}
       title={org ? org.tenantName : t('auth.org.title')}
       subtitle={org ? `${t('auth.org.codeLabel')}: ${org.orgCode}` : t('auth.tagline')}
       footer={

@@ -2463,11 +2463,11 @@ function roleKeysOf(raw: unknown): PlatformRole[] {
 function puDto(u: LocalPlatformUser): PlatformUserRow {
   return { id: u.id, email: u.email, name: u.name, roles: [...(u.roles ?? [])], status: u.status === 'DISABLED' ? 'DISABLED' : 'ACTIVE', lastLoginAt: u.lastLoginAt ?? null, createdAt: u.createdAt };
 }
-/** E5: contact data is always masked on platform views. */
-export const maskMobile = (m: string) => (m.length > 4 ? `${'•'.repeat(m.length - 4)}${m.slice(-4)}` : '••••');
+/** E5: contact data is always masked on platform views (same format as the server). */
+export const maskMobile = (m: string) => (m.length > 4 ? `${'*'.repeat(m.length - 4)}${m.slice(-4)}` : '****');
 export const maskEmail = (e: string) => {
-  const [user, domain] = e.split('@');
-  return domain ? `${user.slice(0, 1)}•••@${domain}` : '•••';
+  const at = e.lastIndexOf('@');
+  return at < 1 ? '***' : `${e[0]}***${e.slice(at)}`;
 };
 function devicesOf(tenantId: string): TenantDeviceRow[] {
   if (state.devices[tenantId]) return state.devices[tenantId];

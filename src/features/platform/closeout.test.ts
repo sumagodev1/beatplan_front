@@ -71,8 +71,8 @@ describe('CSV helpers', () => {
     expect(filenameFromDisposition(null)).toBeNull();
   });
   it('masks contact data', () => {
-    expect(maskMobile('9876543210')).toBe('••••••3210');
-    expect(maskEmail('asha@example.com')).toBe('a•••@example.com');
+    expect(maskMobile('9876543210')).toBe('******3210');
+    expect(maskEmail('asha@example.com')).toBe('a***@example.com');
   });
 });
 
@@ -177,7 +177,7 @@ describe('close-out mock', () => {
     const alerts = ((await call('GET', '/admin/entitlements')).data as { alerts: { metric: string; thresholdPct: number; usage: number; limit: number }[] }).alerts;
     expect(alerts).toContainEqual(expect.objectContaining({ metric: 'max_users', thresholdPct: 100, usage: 2, limit: 2 }));
     const users = (await call('GET', `/platform/tenants/${id}/users`)).data as { mobileMasked: string }[];
-    expect(users.every((u) => u.mobileMasked.startsWith('••'))).toBe(true);
+    expect(users.every((u) => u.mobileMasked.startsWith('**'))).toBe(true);
     expect(((await call('GET', `/platform/audit-logs?action=platform.tenant.viewed&tenantId=${id}`)).data as unknown[]).length).toBe(1);
   });
 

@@ -196,7 +196,7 @@ export function SearchInput({ value, onChange, placeholder = 'Search…', classN
         className={cn(control, 'h-9 rounded-full pr-8 pl-9')}
       />
       {value && (
-        <button type="button" onClick={() => onChange('')} className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded-full p-0.5 text-ink-4 hover:text-ink" aria-label="Clear search">
+        <button type="button" onClick={() => onChange('')} className="absolute top-1/2 right-1.5 inline-flex size-6 -translate-y-1/2 items-center justify-center rounded-full text-ink-4 hover:text-ink" aria-label="Clear search">
           <X size={14} />
         </button>
       )}

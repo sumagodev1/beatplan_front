@@ -12,6 +12,7 @@ import { createAuthRealm, type KeyValueStorage, type SignOutReason } from './rea
 import { platformUserSchema, tenantMeSchema, type PlatformUser, type TenantMe } from './schemas';
 import { installMockAuth, MOCK_DEV, type MockAuth } from './mock/mockAuth';
 import { claimTab } from './tabClaim';
+import { installPlatformMock } from '@/features/platform/mock';
 import type { PortalKey } from '@/store/session';
 
 export * from './realm';
@@ -23,6 +24,8 @@ export const isMockMode = apiConfig.mode === 'mock';
 
 /** In mock mode: the mock auth backend (dev outbox, reset). */
 export const mockAuth: MockAuth | null = isMockMode ? installMockAuth(mockServer) : null;
+/** In mock mode: the Phase 3 platform / subscription / entitlement mock (same in-browser server). */
+if (mockAuth) installPlatformMock(mockServer, mockAuth);
 
 const memory = new Map<string, string>();
 const tabStorage: KeyValueStorage =

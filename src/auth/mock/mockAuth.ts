@@ -20,6 +20,7 @@ import { ensureWorkspace, getWs, mutateWs } from '@/store/workspaces';
 import { loadJSON, saveJSON } from '@/store/persist';
 import { permissionView, personasOf } from '@/hooks';
 import { hashString, uid } from '@/lib/utils';
+import { mockTenantBranding } from '@/features/platform/mock';
 import { DEFAULT_PASSWORD_POLICY, newPasswordSchemaFor, PLATFORM_PASSWORD_POLICY, type PasswordPolicy } from '../schemas';
 
 export const MOCK_DEV = {
@@ -467,7 +468,16 @@ export function installMockAuth(server: MockServer, options: MockAuthOptions = {
       if (!t) throw fail('NOT_FOUND', 'Organization not found', 404);
       assertTenantOpen(t);
       const orgCode = b.email ? (str(b.email).toLowerCase().endsWith(`@${MOCK_DEV.orgEmailDomain}`) ? MOCK_DEV.orgCode : t.code) : str(b.orgCode).toUpperCase();
-      return { tenantName: t.name, orgCode, loginMethods: ['PASSWORD', 'OTP'], passwordPolicy: DEFAULT_PASSWORD_POLICY };
+      // Phase 3: branding (live Super Admin branding when the platform mock knows the organization) and country.
+      const brand = mockTenantBranding(t.id);
+      return {
+        tenantName: t.name,
+        orgCode,
+        loginMethods: ['PASSWORD', 'OTP'],
+        passwordPolicy: DEFAULT_PASSWORD_POLICY,
+        branding: brand?.branding ?? { primaryColor: t.branding.primary, secondaryColor: t.branding.secondary || null, logoUrl: null, appName: t.branding.appName || null },
+        country: brand?.country ?? t.country,
+      };
     })
     .on('POST', '/auth/password/login', (req) => {
       const b = body<{ orgCode: string; identifier: string; password: string }>(req);
@@ -672,7 +682,23 @@ export function installMockAuth(server: MockServer, options: MockAuthOptions = {
     return { resendAfterSeconds: MOCK_POLICY.otpResend, expiresInSeconds: MOCK_POLICY.otpTtl };
   }
 
+  /** Platform role keys (contract §0) for a sample platform user's role. */
+  const PLATFORM_ROLE_KEYS: Record<string, string> = { 'Platform Owner': 'SUPER_ADMIN', 'Platform Admin': 'SUPER_ADMIN', 'Support Engineer': 'PLATFORM_SUPPORT' };
+
   return {
+    /** Phase 3 mock: the platform user of a request (null = sample-data persona view without a token). */
+    platformCaller(req: MockRequest): { id: string; name: string; roles: string[] } | null {
+      if (!req.headers.get('Authorization')) return null;
+      const s = authed(req, 'platform');
+      const u = platformUsers().find((x) => x.id === s.subjectId);
+      if (!u) throw fail('UNAUTHENTICATED', 'User not found', 401);
+      save();
+      return { id: u.id, name: u.name, roles: [PLATFORM_ROLE_KEYS[u.role] ?? 'PLATFORM_VIEWER'] };
+    },
+    /** Phase 3 mock: the organization of an `/admin/*` request. */
+    adminTenant(req: MockRequest): string {
+      return adminContext(req).tenantId;
+    },
     /** Dev-only mock e-mail outbox: the last platform reset link. */
     lastResetLink: () => state.lastResetLink ?? null,
     reset() {

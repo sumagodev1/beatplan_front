@@ -1,5 +1,7 @@
 /** English messages. Keep keys grouped by feature; other languages override a subset. */
-export const en = {
+import { enPlatform } from './en.platform';
+
+const base = {
   'time.seconds': '{s} s',
   'time.minutes': '{m} min',
   'time.minutesSeconds': '{m} min {s} s',
@@ -366,5 +368,8 @@ export const en = {
   'profile.password.changedBody': 'Your other sessions have been signed out.',
   'profile.password.needSession': 'Sign in with your organization code to change your password. The sample-data persona view has no server session.',
 } as const;
+
+/** Phase 3 (Super Admin, subscriptions, entitlements) messages live in en.platform.ts. */
+export const en = { ...base, ...enPlatform } as const;
 
 export type MessageKey = keyof typeof en;

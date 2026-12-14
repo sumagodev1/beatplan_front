@@ -1,0 +1,303 @@
+/**
+ * Typed Phase 3 API (PHASE3_CONTRACT.md) through the session-aware realm clients: `platformApi` on the platform
+ * realm (Super Admin portal), `orgAdminApi` on the tenant realm (organization admin). Every response is validated
+ * with the zod schemas in ./schemas. In VITE_API_MODE=mock the in-browser mock (./mock) answers.
+ */
+import { z, type ZodType } from 'zod';
+import type { Pagination, QueryValue } from '@/api';
+import { platformAuth, tenantAuth } from '@/auth';
+import {
+  addonRowSchema,
+  adminUserRowSchema,
+  appVersionRowSchema,
+  brandingResponseSchema,
+  domainRemoveResponseSchema,
+  domainRowSchema,
+  entitlementHistoryRowSchema,
+  featureRowSchema,
+  jobRowSchema,
+  jobRunResponseSchema,
+  levelQuotaRowSchema,
+  maintenanceWindowRowSchema,
+  onboardTenantResponseSchema,
+  overridesUpdateResponseSchema,
+  paymentRowSchema,
+  planChangeResponseSchema,
+  planPreflightSchema,
+  planRowSchema,
+  platformAuditRowSchema,
+  platformDashboardSchema,
+  reminderRowSchema,
+  resendInviteResponseSchema,
+  rollbackResponseSchema,
+  securityEventRowSchema,
+  snapshotDetailSchema,
+  snapshotRowSchema,
+  statusChangeResponseSchema,
+  statusHistoryRowSchema,
+  subscriptionHistoryRowSchema,
+  subscriptionSummarySchema,
+  supportGrantRowSchema,
+  supportOverviewSchema,
+  templateRowSchema,
+  tenantDetailSchema,
+  tenantEntitlementsSchema,
+  tenantListRowSchema,
+  tenantSubscriptionViewSchema,
+  tenantUsageSchema,
+  transitionRowSchema,
+  type AdminUserCreateRequest,
+  type BillingCycle,
+  type LanguageLabels,
+  type LevelQuotaInput,
+  type OnboardTenantRequest,
+  type PaymentRecordRequest,
+  type SupportGrantRequest,
+  type TenantStatus,
+} from './schemas';
+
+export const DEFAULT_PAGE_SIZE = 20;
+
+/** One page of a page-numbered list with the server's pagination meta. */
+export interface PageResult<T> {
+  rows: T[];
+  page: number;
+  pageSize: number;
+  total: number;
+  hasMore: boolean;
+}
+
+type Query = Record<string, QueryValue>;
+
+function toPage<T>(rows: T[], p: Pagination | undefined, page: number, pageSize: number): PageResult<T> {
+  return { rows, page: p?.page ?? page, pageSize: p?.pageSize ?? pageSize, total: p?.total ?? rows.length, hasMore: p?.hasMore ?? rows.length >= pageSize };
+}
+
+const enc = encodeURIComponent;
+const pc = () => platformAuth.client;
+const tc = () => tenantAuth.client;
+
+async function get<T>(path: string, schema: ZodType<T>, query?: Query): Promise<T> {
+  return (await pc().get(path, { schema, query })).data;
+}
+async function list<T>(path: string, row: ZodType<T>, query: Query & { page?: number; pageSize?: number } = {}): Promise<PageResult<T>> {
+  const page = Number(query.page ?? 1);
+  const pageSize = Number(query.pageSize ?? DEFAULT_PAGE_SIZE);
+  const res = await pc().get(path, { schema: z.array(row), query: { ...query, page, pageSize } });
+  return toPage(res.data, res.pagination, page, pageSize);
+}
+async function post<T>(path: string, body: unknown, schema: ZodType<T>, idempotencyKey?: string): Promise<T> {
+  return (await pc().post(path, body, { schema, idempotencyKey })).data;
+}
+async function put<T>(path: string, body: unknown, schema: ZodType<T>): Promise<T> {
+  return (await pc().put(path, body, { schema })).data;
+}
+async function patch<T>(path: string, body: unknown, schema: ZodType<T>): Promise<T> {
+  return (await pc().patch(path, body, { schema })).data;
+}
+
+export interface TenantListQuery {
+  search?: string;
+  status?: string;
+  industry?: string;
+  country?: string;
+  planKey?: string;
+  sort?: 'createdAt' | 'name' | 'code' | 'status';
+  order?: 'asc' | 'desc';
+  page?: number;
+  pageSize?: number;
+}
+
+export interface PlanEntitlementInput {
+  featureKey: string;
+  enabled?: boolean;
+  limitValue?: number | null;
+}
+export interface PlanPriceInput {
+  billingCycle: BillingCycle;
+  minLevels?: number;
+  maxLevels?: number | null;
+  currency?: string;
+  amount: string;
+  isActive?: boolean;
+}
+export interface PlanCreateRequest {
+  key: string;
+  name: string;
+  description?: string;
+  tierOrder: number;
+  trialDays?: number;
+  entitlements: PlanEntitlementInput[];
+  prices: PlanPriceInput[];
+  reason: string;
+}
+export type PlanUpdateRequest = Partial<Omit<PlanCreateRequest, 'key' | 'reason'>> & { isActive?: boolean; reason: string };
+
+export interface FeatureCreateRequest {
+  key: string;
+  kind: 'MODULE' | 'LIMIT' | 'FEATURE';
+  category: string;
+  labels: LanguageLabels;
+  description?: string;
+  unit?: string;
+  sortOrder?: number;
+  reason: string;
+}
+export type FeatureUpdateRequest = Partial<Omit<FeatureCreateRequest, 'key' | 'kind' | 'reason'>> & { isActive?: boolean; reason: string };
+
+export interface AddonCreateRequest {
+  key: string;
+  name: string;
+  description?: string;
+  featureKey: string;
+  limitIncrement?: number;
+  prices: Partial<Record<BillingCycle, string>>;
+  currency?: string;
+  reason: string;
+}
+export type AddonUpdateRequest = Partial<Omit<AddonCreateRequest, 'key' | 'featureKey' | 'currency' | 'reason'>> & { isActive?: boolean; reason: string };
+
+export interface PlanChangeRequest {
+  planKey: string;
+  billingCycle?: BillingCycle;
+  effective?: 'NEXT_CYCLE' | 'IMMEDIATE';
+  force?: boolean;
+  remediationPlan?: string;
+  reason: string;
+}
+
+export interface OverrideInput {
+  featureKey: string;
+  enabled?: boolean | null;
+  limitValue?: number | null;
+  unlimited?: boolean;
+  remove?: boolean;
+}
+
+export interface AppVersionInput {
+  platform?: 'android' | 'ios';
+  versionName?: string;
+  buildNumber?: number;
+  releaseNotes?: string | null;
+  storeUrl?: string;
+  minimumSupportedBuild?: number;
+  latestBuild?: number;
+  blockedBuilds?: number[];
+  forceUpdate?: boolean;
+  gracePeriodHours?: number | null;
+  reason?: string;
+}
+
+export interface MaintenanceEnableRequest {
+  scope: 'GLOBAL' | 'TENANT';
+  tenantId?: string;
+  platforms: ('android' | 'ios' | 'web')[];
+  message: LanguageLabels;
+  startsAt: string;
+  endsAt?: string;
+  allowLogin: boolean;
+  reason?: string;
+}
+
+const t = (id: string) => `/platform/tenants/${enc(id)}`;
+
+export const platformApi = {
+  dashboard: () => get('/platform/dashboard', platformDashboardSchema),
+
+  /* organizations */
+  tenants: (q: TenantListQuery = {}) => list('/platform/tenants', tenantListRowSchema, { ...q }),
+  tenant: (id: string) => get(t(id), tenantDetailSchema),
+  onboard: (body: OnboardTenantRequest, idempotencyKey: string) => post('/platform/tenants', body, onboardTenantResponseSchema, idempotencyKey),
+  updateTenant: (id: string, body: Record<string, unknown> & { reason: string }) => patch(t(id), body, tenantDetailSchema),
+  changeStatus: (id: string, status: TenantStatus, reason: string) => post(`${t(id)}/status`, { status, reason }, statusChangeResponseSchema),
+  statusHistory: (id: string, page = 1) => list(`${t(id)}/status-history`, statusHistoryRowSchema, { page }),
+  resendInvite: (id: string, userId?: string) => post(`${t(id)}/admin/resend-invite`, userId ? { userId } : {}, resendInviteResponseSchema),
+  transitions: () => get('/platform/tenant-status-transitions', z.array(transitionRowSchema)),
+  templates: () => get('/platform/templates', z.array(templateRowSchema)),
+
+  /* catalogue */
+  features: () => get('/platform/features', z.array(featureRowSchema)),
+  createFeature: (body: FeatureCreateRequest) => post('/platform/features', body, featureRowSchema),
+  updateFeature: (key: string, body: FeatureUpdateRequest) => patch(`/platform/features/${enc(key)}`, body, featureRowSchema),
+  plans: () => get('/platform/plans', z.array(planRowSchema)),
+  plan: (id: string) => get(`/platform/plans/${enc(id)}`, planRowSchema),
+  createPlan: (body: PlanCreateRequest) => post('/platform/plans', body, planRowSchema),
+  updatePlan: (id: string, body: PlanUpdateRequest) => patch(`/platform/plans/${enc(id)}`, body, planRowSchema),
+  addons: () => get('/platform/addons', z.array(addonRowSchema)),
+  createAddon: (body: AddonCreateRequest) => post('/platform/addons', body, addonRowSchema),
+  updateAddon: (id: string, body: AddonUpdateRequest) => patch(`/platform/addons/${enc(id)}`, body, addonRowSchema),
+
+  /* subscription */
+  subscription: (id: string) => get(`${t(id)}/subscription`, tenantSubscriptionViewSchema),
+  assignSubscription: (id: string, body: { planKey: string; billingCycle: BillingCycle; startDate?: string; trial?: boolean; trialDays?: number; reason: string }) => post(`${t(id)}/subscription`, body, subscriptionSummarySchema),
+  updateSubscription: (id: string, body: { autoRenew?: boolean; paymentStatus?: string; reason: string }) => patch(`${t(id)}/subscription`, body, subscriptionSummarySchema),
+  preflight: (id: string, planKey: string) => get(`${t(id)}/subscription/preflight`, planPreflightSchema, { planKey }),
+  changePlan: (id: string, body: PlanChangeRequest) => post(`${t(id)}/subscription/change-plan`, body, planChangeResponseSchema),
+  cancelScheduledChange: (id: string, reason: string) => post(`${t(id)}/subscription/cancel-scheduled-change`, { reason }, subscriptionSummarySchema),
+  renew: (id: string, body: { billingCycle?: BillingCycle; reason: string }) => post(`${t(id)}/subscription/renew`, body, subscriptionSummarySchema),
+  extend: (id: string, body: { endDate: string; reason: string }) => post(`${t(id)}/subscription/extend`, body, subscriptionSummarySchema),
+  subscriptionHistory: (id: string, page = 1) => list(`${t(id)}/subscription/history`, subscriptionHistoryRowSchema, { page }),
+  attachAddon: (id: string, body: { addonKey: string; quantity?: number; reason: string }) => post(`${t(id)}/subscription/addons`, body, tenantSubscriptionViewSchema),
+  removeAddon: (id: string, rowId: string, body: { reason: string; force?: boolean }) => post(`${t(id)}/subscription/addons/${enc(rowId)}/remove`, body, tenantSubscriptionViewSchema),
+  payments: (id: string, page = 1) => list(`${t(id)}/payments`, paymentRowSchema, { page }),
+  recordPayment: (id: string, body: PaymentRecordRequest) => post(`${t(id)}/payments`, body, paymentRowSchema),
+  reminders: (q: { tenantId?: string; from?: string; to?: string; page?: number; pageSize?: number } = {}) => list('/platform/renewal-reminders', reminderRowSchema, q),
+  jobs: () => get('/platform/jobs', z.array(jobRowSchema)),
+  runJob: (key: string, body: { asOf?: string; reason: string }) => post(`/platform/jobs/${enc(key)}/run`, body, jobRunResponseSchema),
+
+  /* entitlements, quotas, usage */
+  entitlements: (id: string) => get(`${t(id)}/entitlements`, tenantEntitlementsSchema),
+  updateOverrides: (id: string, body: { overrides: OverrideInput[]; force?: boolean; remediationPlan?: string; reason: string }) => put(`${t(id)}/entitlements/overrides`, body, overridesUpdateResponseSchema),
+  entitlementHistory: (id: string, q: { featureKey?: string; page?: number } = {}) => list(`${t(id)}/entitlements/history`, entitlementHistoryRowSchema, q),
+  quotas: (id: string) => get(`${t(id)}/quotas`, z.array(levelQuotaRowSchema)),
+  updateQuotas: (id: string, quotas: LevelQuotaInput[], reason: string) => put(`${t(id)}/quotas`, { quotas, reason }, z.array(levelQuotaRowSchema)),
+  usage: (id: string, q: { from?: string; to?: string } = {}) => get(`${t(id)}/usage`, tenantUsageSchema, q),
+
+  /* branding, domains, config versions */
+  branding: (id: string) => get(`${t(id)}/branding`, brandingResponseSchema),
+  updateBranding: (id: string, body: { primaryColor?: string; secondaryColor?: string | null; logoUrl?: string | null; appName?: string | null; reason: string }) => put(`${t(id)}/branding`, body, brandingResponseSchema),
+  domains: (id: string) => get(`${t(id)}/domains`, z.array(domainRowSchema)),
+  addDomain: (id: string, domain: string, reason: string) => post(`${t(id)}/domains`, { domain, reason }, domainRowSchema),
+  verifyDomain: (id: string, domainId: string) => post(`${t(id)}/domains/${enc(domainId)}/verify`, {}, domainRowSchema),
+  removeDomain: (id: string, domainId: string, reason: string) => post(`${t(id)}/domains/${enc(domainId)}/remove`, { reason }, domainRemoveResponseSchema),
+  configVersions: (id: string, page = 1) => list(`${t(id)}/config-versions`, snapshotRowSchema, { page }),
+  configVersion: (id: string, version: number) => get(`${t(id)}/config-versions/${version}`, snapshotDetailSchema),
+  rollback: (id: string, version: number, reason: string) => post(`${t(id)}/config-versions/${version}/rollback`, { reason }, rollbackResponseSchema),
+
+  /* support access */
+  grantSupport: (id: string, body: SupportGrantRequest) => post(`${t(id)}/support-access`, body, supportGrantRowSchema),
+  supportGrants: (id: string, page = 1) => list(`${t(id)}/support-access`, supportGrantRowSchema, { page }),
+  revokeSupport: (id: string, grantId: string, reason: string) => post(`${t(id)}/support-access/${enc(grantId)}/revoke`, { reason }, supportGrantRowSchema),
+  supportOverview: (id: string) => get(`/platform/support/tenants/${enc(id)}/overview`, supportOverviewSchema),
+
+  /* logs */
+  auditLogs: (q: { action?: string; entity?: string; entityId?: string; tenantId?: string; actorPlatformUserId?: string; from?: string; to?: string; page?: number; pageSize?: number } = {}) => list('/platform/audit-logs', platformAuditRowSchema, q),
+  securityEvents: (q: { type?: string; platformUserId?: string; from?: string; to?: string; page?: number; pageSize?: number } = {}) => list('/platform/security-events', securityEventRowSchema, q),
+
+  /* app versions & maintenance */
+  appVersions: () => get('/platform/app-versions', z.array(appVersionRowSchema)),
+  createAppVersion: (body: AppVersionInput) => post('/platform/app-versions', body, appVersionRowSchema),
+  updateAppVersion: (id: string, body: AppVersionInput) => patch(`/platform/app-versions/${enc(id)}`, body, appVersionRowSchema),
+  appVersionHistory: (page = 1) => list('/platform/app-versions/history', platformAuditRowSchema, { page }),
+  maintenance: () => get('/platform/maintenance', z.array(maintenanceWindowRowSchema)),
+  enableMaintenance: (body: MaintenanceEnableRequest) => post('/platform/maintenance/enable', body, maintenanceWindowRowSchema),
+  disableMaintenance: (id: string, reason: string) => post('/platform/maintenance/disable', { id, reason }, maintenanceWindowRowSchema),
+  maintenanceHistory: (page = 1) => list('/platform/maintenance/history', platformAuditRowSchema, { page }),
+};
+
+/** Organization admin (tenant realm). */
+export const orgAdminApi = {
+  entitlements: () => tc().get('/admin/entitlements', { schema: tenantEntitlementsSchema }).then((r) => r.data),
+  users: async (q: { search?: string; status?: string; page?: number; pageSize?: number } = {}): Promise<PageResult<z.infer<typeof adminUserRowSchema>>> => {
+    const page = q.page ?? 1;
+    const pageSize = q.pageSize ?? DEFAULT_PAGE_SIZE;
+    const res = await tc().get('/admin/users', { schema: z.array(adminUserRowSchema), query: { ...q, page, pageSize } });
+    return toPage(res.data, res.pagination, page, pageSize);
+  },
+  createUser: (body: AdminUserCreateRequest, idempotencyKey: string) => tc().post('/admin/users', body, { schema: adminUserRowSchema, idempotencyKey }).then((r) => r.data),
+  supportGrants: async (page = 1) => {
+    const res = await tc().get('/admin/support-access', { schema: z.array(supportGrantRowSchema), query: { page, pageSize: DEFAULT_PAGE_SIZE } });
+    return toPage(res.data, res.pagination, page, DEFAULT_PAGE_SIZE);
+  },
+  revokeSupport: (id: string, reason: string) => tc().post(`/admin/support-access/${enc(id)}/revoke`, { reason }, { schema: supportGrantRowSchema }).then((r) => r.data),
+};

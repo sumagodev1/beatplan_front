@@ -128,6 +128,15 @@ const PAIRS: [string, z.ZodType][] = [
   ['MaintenanceWindowRow', S.maintenanceWindowRowSchema],
 ];
 
+/**
+ * Fields the web already reads for agreed contract changes the backend has not shipped yet (Phase 3 review
+ * decisions). Tolerated while missing from openapi.json; once the server declares them the exact match applies again.
+ * Remove an entry when the backend lands it.
+ */
+const PENDING: Record<string, string[]> = {
+  EntitlementItem: ['labels'], // D2: catalogue labels on GET /admin/entitlements items
+};
+
 const shapeKeys = (schema: z.ZodType): string[] => Object.keys((schema as unknown as { shape?: Record<string, unknown> }).shape ?? {}).sort();
 
 describe.skipIf(!available)('Phase 3 web ↔ backend contract (docs/openapi.json)', () => {
@@ -137,7 +146,8 @@ describe.skipIf(!available)('Phase 3 web ↔ backend contract (docs/openapi.json
 
   it.each(PAIRS)('%s: the web schema declares exactly the server fields', (name, schema) => {
     const server = Object.keys(deref(all[name]).properties ?? {}).sort();
-    expect(shapeKeys(schema)).toEqual(server);
+    const pending = (PENDING[name] ?? []).filter((k) => !server.includes(k));
+    expect(shapeKeys(schema).filter((k) => !pending.includes(k))).toEqual(server);
   });
 
   it.each(PAIRS)('%s: a server sample (all nullable fields filled) parses', (name, schema) => {

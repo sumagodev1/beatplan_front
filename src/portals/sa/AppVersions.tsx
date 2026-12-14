@@ -6,19 +6,55 @@
 import { useState } from 'react';
 import { Pencil, Plus, Smartphone } from 'lucide-react';
 import { useAsync } from '@/auth/hooks';
-import { t } from '@/i18n';
+import { t, tn } from '@/i18n';
 import { fmtDateTime } from '@/lib/time';
 import { toast } from '@/store/toast';
-import { Badge, Button, Callout, DataTable, EmptyState, Field, IconButton, Input, NumberInput, PageHeader, Panel, Select, Switch, Textarea } from '@/components/ui';
+import { Badge, Callout, DataTable, EmptyState, Field, Input, NumberInput, PageHeader, Panel, Select, Switch, Textarea } from '@/components/ui';
 import { platformApi, type AppVersionInput } from '@/features/platform/api';
-import { codeLabel } from '@/features/platform/errors';
+import { codeLabel, isForbidden } from '@/features/platform/errors';
 import { APP_PLATFORMS, type AppVersionRow } from '@/features/platform/schemas';
-import { Async, ErrorState, Pager, ReasonDialog, usePaged } from '@/features/platform/ui';
+import { Async, ErrorState, Pager, ReasonDialog, WriteButton, WriteIconButton, usePaged } from '@/features/platform/ui';
+
+type Builds = Record<string, number>;
+
+/** Devices per build for a platform from the dashboard's `deviceBuilds` (keys may be lower case). */
+export function buildsFor(deviceBuilds: Record<string, Record<string, number>> | undefined, platform: string): Builds | null {
+  if (!deviceBuilds) return null;
+  const k = Object.keys(deviceBuilds).find((x) => x.toUpperCase() === platform.toUpperCase());
+  return k ? deviceBuilds[k] : {};
+}
+
+/**
+ * W-M7: what a version-policy change does to devices in the field — raising the minimum build, blocking builds or
+ * forcing the update sends the affected devices to the update screen. Device counts come from the dashboard
+ * (`null` when unknown).
+ */
+export function appVersionImpact(
+  before: { minimumSupportedBuild: number; blockedBuilds: number[]; forceUpdate: boolean } | undefined,
+  after: { minimumSupportedBuild: number; blockedBuilds: number[]; forceUpdate: boolean; latestBuild: number },
+  builds: Builds | null,
+) {
+  const count = (pred: (b: number) => boolean) => (builds ? Object.entries(builds).reduce((n, [b, c]) => (pred(Number(b)) ? n + c : n), 0) : null);
+  const minRaised = Boolean(before && after.minimumSupportedBuild > before.minimumSupportedBuild);
+  const newlyBlocked = after.blockedBuilds.filter((b) => !(before?.blockedBuilds ?? []).includes(b));
+  const forceOn = after.forceUpdate && !before?.forceUpdate;
+  return {
+    minRaised,
+    belowMin: minRaised ? count((b) => b < after.minimumSupportedBuild && (before ? b >= before.minimumSupportedBuild : true)) : 0,
+    newlyBlocked,
+    onBlocked: newlyBlocked.length ? count((b) => newlyBlocked.includes(b)) : 0,
+    forceOn,
+    belowLatest: after.forceUpdate ? count((b) => b < after.latestBuild) : 0,
+    risky: minRaised || newlyBlocked.length > 0 || forceOn,
+  };
+}
 
 type Platform = (typeof APP_PLATFORMS)[number];
 
 export default function AppVersionsPage() {
   const versions = useAsync(() => platformApi.appVersions(), []);
+  // Device counts per build (optional: a viewer without dashboard access just sees no numbers).
+  const dash = useAsync(() => platformApi.dashboard().catch((e) => (isForbidden(e) ? null : Promise.reject(e))), []);
   const [editing, setEditing] = useState<AppVersionRow | Platform | null>(null);
   const [nonce, setNonce] = useState(0);
   const history = usePaged((page) => platformApi.appVersionHistory(page), [nonce]);
@@ -45,9 +81,9 @@ export default function AppVersionsPage() {
                   description={policy ? t('sa.app.policy', { min: policy.minimumSupportedBuild, latest: policy.latestBuild }) : t('sa.app.noPolicy')}
                   bodyClassName="p-0"
                   actions={
-                    <Button size="sm" icon={Plus} onClick={() => setEditing(p)}>
+                    <WriteButton size="sm" icon={Plus} onClick={() => setEditing(p)}>
                       {t('sa.app.add')}
-                    </Button>
+                    </WriteButton>
                   }
                 >
                   {policy && (
@@ -55,7 +91,7 @@ export default function AppVersionsPage() {
                       {policy.forceUpdate ? <Badge tone="red">{t('sa.app.forced')}</Badge> : <Badge tone="neutral">{t('sa.app.notForced')}</Badge>}
                       {policy.gracePeriodHours !== null && <Badge tone="amber">{t('sa.app.grace', { h: policy.gracePeriodHours })}</Badge>}
                       {policy.blockedBuilds.length > 0 && <Badge tone="red">{t('sa.app.blocked', { builds: policy.blockedBuilds.join(', ') })}</Badge>}
-                      <Badge tone="violet">{t('sa.app.configVersion', { v: policy.configurationVersion })}</Badge>
+                      <Badge tone="neutral">{t('sa.app.configVersion', { v: policy.configurationVersion })}</Badge>
                     </div>
                   )}
                   {list.length === 0 ? (
@@ -69,7 +105,7 @@ export default function AppVersionsPage() {
                         { key: 'v', header: t('sa.app.version'), cell: (r) => <span className="font-mono">{r.versionName} ({r.buildNumber})</span>, sortValue: (r) => r.buildNumber },
                         { key: 'flags', header: t('p.col.status'), cell: (r) => (r.blockedBuilds.includes(r.buildNumber) ? <Badge tone="red">{t('sa.app.isBlocked')}</Badge> : r.buildNumber < r.minimumSupportedBuild ? <Badge tone="amber">{t('sa.app.belowMin')}</Badge> : r.buildNumber === r.latestBuild ? <Badge tone="green">{t('sa.app.latest')}</Badge> : <Badge tone="neutral">{t('sa.app.supported')}</Badge>), sortable: false },
                         { key: 'at', header: t('p.col.when'), cell: (r) => fmtDateTime(r.createdAt), sortValue: (r) => r.createdAt, hideBelow: 'md' },
-                        { key: 'edit', header: <span className="sr-only">{t('p.col.actions')}</span>, sortable: false, cell: (r) => <IconButton icon={Pencil} size="sm" label={t('sa.app.editNamed', { v: r.versionName })} onClick={() => setEditing(r)} /> },
+                        { key: 'edit', header: <span className="sr-only">{t('p.col.actions')}</span>, sortable: false, cell: (r) => <WriteIconButton icon={Pencil} size="sm" label={t('sa.app.editNamed', { v: r.versionName })} onClick={() => setEditing(r)} /> },
                       ]}
                     />
                   )}
@@ -91,19 +127,19 @@ export default function AppVersionsPage() {
             emptyTitle={history.loading ? t('common.loading') : t('sa.app.noHistory')}
             columns={[
               { key: 'at', header: t('p.col.when'), cell: (r) => fmtDateTime(r.createdAt), sortable: false },
-              { key: 'action', header: t('p.col.action'), cell: (r) => r.action, sortable: false },
+              { key: 'action', header: t('p.col.action'), cell: (r) => codeLabel('p.auditAction', r.action), sortable: false },
               { key: 'actor', header: t('p.col.actor'), cell: (r) => r.actorName ?? '—', sortable: false, hideBelow: 'md' },
               { key: 'reason', header: t('p.col.reason'), cell: (r) => r.reason ?? '—', sortable: false },
             ]}
           />
         )}
       </Panel>
-      {editing && <VersionDialog row={typeof editing === 'string' ? null : editing} platform={typeof editing === 'string' ? editing : editing.platform} latest={(versions.data ?? []).filter((r) => r.platform === (typeof editing === 'string' ? editing : editing.platform)).sort((a, b) => b.buildNumber - a.buildNumber)[0]} onClose={() => setEditing(null)} onSaved={saved} />}
+      {editing && <VersionDialog row={typeof editing === 'string' ? null : editing} platform={typeof editing === 'string' ? editing : editing.platform} latest={(versions.data ?? []).filter((r) => r.platform === (typeof editing === 'string' ? editing : editing.platform)).sort((a, b) => b.buildNumber - a.buildNumber)[0]} builds={buildsFor(dash.data?.usage.deviceBuilds, typeof editing === 'string' ? editing : editing.platform)} onClose={() => setEditing(null)} onSaved={saved} />}
     </>
   );
 }
 
-function VersionDialog({ row, platform, latest, onClose, onSaved }: { row: AppVersionRow | null; platform: Platform; latest?: AppVersionRow; onClose: () => void; onSaved: () => void }) {
+function VersionDialog({ row, platform, latest, builds, onClose, onSaved }: { row: AppVersionRow | null; platform: Platform; latest?: AppVersionRow; builds: Builds | null; onClose: () => void; onSaved: () => void }) {
   const base = row ?? latest;
   const [f, setF] = useState({
     platform,
@@ -127,7 +163,10 @@ function VersionDialog({ row, platform, latest, onClose, onSaved }: { row: AppVe
     min: f.minimumSupportedBuild <= f.latestBuild ? null : t('v.minAboveLatest'),
     blocked: blockedBuilds.every((n) => Number.isInteger(n) && n > 0) ? null : t('v.builds'),
   };
-  const valid = Object.values(errs).every((e) => !e) && f.buildNumber >= 1;
+  const labels: Record<keyof typeof errs, string> = { versionName: t('sa.app.versionName'), storeUrl: t('sa.app.storeUrl'), min: t('sa.app.minBuild'), blocked: t('sa.app.blockedBuilds') };
+  const missing = [...(Object.keys(errs) as (keyof typeof errs)[]).filter((k) => errs[k]).map((k) => labels[k]), ...(f.buildNumber >= 1 ? [] : [t('sa.app.buildNumber')])];
+  const impact = appVersionImpact(base, { minimumSupportedBuild: f.minimumSupportedBuild, blockedBuilds, forceUpdate: f.forceUpdate, latestBuild: f.latestBuild }, builds);
+  const devices = (n: number | null) => (n === null ? t('sa.app.devicesUnknown') : tn('sa.app.devices', n));
   const save = async (reason: string) => {
     const body: AppVersionInput = { versionName: f.versionName, releaseNotes: f.releaseNotes || null, storeUrl: f.storeUrl, minimumSupportedBuild: f.minimumSupportedBuild, latestBuild: f.latestBuild, blockedBuilds, forceUpdate: f.forceUpdate, gracePeriodHours: f.gracePeriodHours, reason };
     if (row) await platformApi.updateAppVersion(row.id, body);
@@ -137,7 +176,24 @@ function VersionDialog({ row, platform, latest, onClose, onSaved }: { row: AppVe
     onSaved();
   };
   return (
-    <ReasonDialog open title={row ? t('sa.app.editNamed', { v: row.versionName }) : t('sa.app.addFor', { platform: codeLabel('p.platform', platform) })} confirmLabel={t('p.save')} canConfirm={valid} onClose={onClose} onConfirm={save}>
+    <ReasonDialog
+      open
+      title={row ? t('sa.app.editNamed', { v: row.versionName }) : t('sa.app.addFor', { platform: codeLabel('p.platform', platform) })}
+      confirmLabel={t('p.save')}
+      tone={impact.risky ? 'danger' : 'primary'}
+      missing={missing}
+      onClose={onClose}
+      onConfirm={save}
+    >
+      {impact.risky && (
+        <Callout tone="warning" className="mb-3" title={t('sa.app.impactTitle')}>
+          <span data-testid="app-version-impact">
+            {impact.minRaised && <span className="block">{t('sa.app.impactMin', { min: f.minimumSupportedBuild, devices: devices(impact.belowMin) })}</span>}
+            {impact.newlyBlocked.length > 0 && <span className="block">{t('sa.app.impactBlocked', { builds: impact.newlyBlocked.join(', '), devices: devices(impact.onBlocked) })}</span>}
+            {impact.forceOn && <span className="block">{t('sa.app.impactForce', { latest: f.latestBuild, devices: devices(impact.belowLatest) })}</span>}
+          </span>
+        </Callout>
+      )}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Field label={t('sa.app.platform')}>
           <Select value={f.platform} disabled onChange={() => undefined} options={APP_PLATFORMS.map((p) => ({ value: p, label: codeLabel('p.platform', p) }))} />

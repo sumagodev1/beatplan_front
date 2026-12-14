@@ -79,10 +79,46 @@ const GROWTH = [...STARTER, 'gps_tracking', 'targets', 'tasks', 'expenses', 'app
 const PRO = [...GROWTH, 'report_builder', 'integrations', 'dynamic_entities'];
 const ENT = [...PRO, 'sso', 'sfa', 'ddm'];
 const PLAN_SEED: { key: string; name: string; tier: number; desc: string; modules: string[]; features: string[]; limits: Record<string, number | null>; monthly: number }[] = [
-  { key: 'STARTER', name: 'Starter', tier: 1, desc: 'Core users, beat plans, visits, attendance, basic hierarchy quotas', modules: STARTER, features: ['data_export'], limits: { max_users: 25, max_hierarchy_levels: 3, storage_gb: 5, max_devices_per_user: 1, api_calls_per_day: 0 }, monthly: 2999 },
-  { key: 'GROWTH', name: 'Growth', tier: 2, desc: 'Starter + GPS, targets, tasks, expenses and approvals', modules: GROWTH, features: ['data_export'], limits: { max_users: 100, max_hierarchy_levels: 5, storage_gb: 25, max_devices_per_user: 2, api_calls_per_day: 10000 }, monthly: 7999 },
-  { key: 'PROFESSIONAL', name: 'Professional', tier: 3, desc: 'Growth + dynamic entities / workflows, report builder, webhooks / API hub', modules: PRO, features: ['data_export', 'white_label'], limits: { max_users: 500, max_hierarchy_levels: 8, storage_gb: 100, max_devices_per_user: 2, api_calls_per_day: 100000 }, monthly: 19999 },
-  { key: 'ENTERPRISE', name: 'Enterprise', tier: 4, desc: 'Professional + custom domains, SSO, industry extensions, unlimited quotas', modules: ENT, features: ['data_export', 'white_label', 'custom_domain'], limits: { max_users: null, max_hierarchy_levels: 15, storage_gb: null, max_devices_per_user: 3, api_calls_per_day: null }, monthly: 49999 },
+  {
+    key: 'STARTER',
+    name: 'Starter',
+    tier: 1,
+    desc: 'Core users, beat plans, visits, attendance, basic hierarchy quotas',
+    modules: STARTER,
+    features: ['data_export'],
+    limits: { max_users: 25, max_hierarchy_levels: 3, storage_gb: 5, max_devices_per_user: 1, api_calls_per_day: 0 },
+    monthly: 2999,
+  },
+  {
+    key: 'GROWTH',
+    name: 'Growth',
+    tier: 2,
+    desc: 'Starter + GPS, targets, tasks, expenses and approvals',
+    modules: GROWTH,
+    features: ['data_export'],
+    limits: { max_users: 100, max_hierarchy_levels: 5, storage_gb: 25, max_devices_per_user: 2, api_calls_per_day: 10000 },
+    monthly: 7999,
+  },
+  {
+    key: 'PROFESSIONAL',
+    name: 'Professional',
+    tier: 3,
+    desc: 'Growth + dynamic entities / workflows, report builder, webhooks / API hub',
+    modules: PRO,
+    features: ['data_export', 'white_label'],
+    limits: { max_users: 500, max_hierarchy_levels: 8, storage_gb: 100, max_devices_per_user: 2, api_calls_per_day: 100000 },
+    monthly: 19999,
+  },
+  {
+    key: 'ENTERPRISE',
+    name: 'Enterprise',
+    tier: 4,
+    desc: 'Professional + custom domains, SSO, industry extensions, unlimited quotas',
+    modules: ENT,
+    features: ['data_export', 'white_label', 'custom_domain'],
+    limits: { max_users: null, max_hierarchy_levels: 15, storage_gb: null, max_devices_per_user: 3, api_calls_per_day: null },
+    monthly: 49999,
+  },
 ];
 const BANDS = [
   { minLevels: 1, maxLevels: 3 as number | null, factor: 1 },
@@ -110,7 +146,16 @@ const TRANSITIONS: { fromStatus: TenantStatus; toStatus: TenantStatus; action: s
 
 /** Modules whose switch-off would hide existing records (preflight violation unless forced). */
 const DATA_MODULES = ['customers', 'visits', 'attendance'];
-const ROLE_KEYS = ['ORG_ADMIN', 'MANAGER', 'FIELD_EMPLOYEE'];
+/** D1: organization roles (GET /admin/roles) — the template's system roles; the login channel follows from permissions. */
+const ORG_ROLES: { key: string; name: string; channel: string }[] = [
+  { key: 'ORG_ADMIN', name: 'Organization admin', channel: 'WEB' },
+  { key: 'MANAGER', name: 'Manager', channel: 'BOTH' },
+  { key: 'FIELD_EMPLOYEE', name: 'Field employee', channel: 'MOBILE' },
+];
+const ROLE_KEYS = ORG_ROLES.map((r) => r.key);
+/** Snapshot areas / policy keys whose rollback changes security (D6: needs `confirmSecurityChanges`). */
+const SECURITY_AREAS = ['roles', 'permissions'];
+const SECURITY_POLICY = /^(auth|security|session|password)/;
 
 /* ---------------- state ---------------- */
 interface MTenant {
@@ -180,17 +225,35 @@ function addDays(date: string, n: number) {
   d.setUTCDate(d.getUTCDate() + n);
   return d.toISOString().slice(0, 10);
 }
+/** Same day N months later, clamped to the month's last day (2026-01-31 + 1 month → 2026-02-28). */
 function addMonths(date: string, n: number) {
   const d = new Date(`${date}T00:00:00Z`);
+  const day = d.getUTCDate();
+  d.setUTCDate(1);
   d.setUTCMonth(d.getUTCMonth() + n);
+  const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+  d.setUTCDate(Math.min(day, last));
   return d.toISOString().slice(0, 10);
 }
+/** D9: a period of N months ends the day before the same date N months later (2026-01-15 + 1 month → 2026-02-14). */
+const periodEnd = (start: string, cycle: Cycle) => addDays(addMonths(start, CYCLE_MONTHS[cycle]), -1);
+/** D9: a trial of N days includes its first day (start + N − 1). */
+const trialEnd = (start: string, days: number) => addDays(start, Math.max(1, days) - 1);
 const daysBetween = (a: string, b: string) => Math.round((new Date(`${b}T00:00:00Z`).getTime() - new Date(`${a}T00:00:00Z`).getTime()) / 86400000);
 const err = (code: string, message: string, status: number, details?: unknown) => new ApiError({ code, message, status, details });
 const money = (n: number) => n.toFixed(2);
 
 function seedCatalogue(): Pick<MockPlatformState, 'features' | 'plans' | 'addons'> {
-  const features: FeatureRow[] = CATALOGUE.map(([key, kind, category, en, unit], i) => ({ key, kind, category, labels: { en }, description: null, unit: unit ?? null, sortOrder: (i + 1) * 10, isActive: true }));
+  const features: FeatureRow[] = CATALOGUE.map(([key, kind, category, en, unit], i) => ({
+    key,
+    kind,
+    category,
+    labels: { en },
+    description: null,
+    unit: unit ?? null,
+    sortOrder: (i + 1) * 10,
+    isActive: true,
+  }));
   const created = '2026-12-01T00:00:00.000Z';
   const plans: PlanRow[] = PLAN_SEED.map((p) => ({
     id: `plan_${p.key.toLowerCase()}`,
@@ -207,15 +270,58 @@ function seedCatalogue(): Pick<MockPlatformState, 'features' | 'plans' | 'addons
       enabled: f.kind === 'LIMIT' ? true : f.kind === 'MODULE' ? p.modules.includes(f.key) : p.features.includes(f.key),
       limitValue: f.kind === 'LIMIT' ? (p.limits[f.key] ?? null) : null,
     })),
-    prices: (Object.keys(CYCLE_FACTOR) as Cycle[]).flatMap((c) => BANDS.map((b) => ({ id: `price_${p.key}_${c}_${b.minLevels}`, billingCycle: c, minLevels: b.minLevels, maxLevels: b.maxLevels, currency: 'INR', amount: money(Math.round(p.monthly * CYCLE_FACTOR[c] * b.factor)), isActive: true }))),
+    prices: (Object.keys(CYCLE_FACTOR) as Cycle[]).flatMap((c) =>
+      BANDS.map((b) => ({
+        id: `price_${p.key}_${c}_${b.minLevels}`,
+        billingCycle: c,
+        minLevels: b.minLevels,
+        maxLevels: b.maxLevels,
+        currency: 'INR',
+        amount: money(Math.round(p.monthly * CYCLE_FACTOR[c] * b.factor)),
+        isActive: true,
+      })),
+    ),
     activeSubscriptions: 0,
     createdAt: created,
     updatedAt: created,
   }));
   const addons: AddonRow[] = [
-    { id: 'addon_users10', key: 'EXTRA_USERS_10', name: '10 extra users', description: 'Adds 10 to the user limit', featureKey: 'max_users', kind: 'LIMIT', limitIncrement: 10, prices: { MONTHLY: '999.00', QUARTERLY: '2799.00', ANNUAL: '9999.00' }, currency: 'INR', isActive: true },
-    { id: 'addon_storage10', key: 'EXTRA_STORAGE_10', name: '10 GB extra storage', description: 'Adds 10 GB of storage', featureKey: 'storage_gb', kind: 'LIMIT', limitIncrement: 10, prices: { MONTHLY: '499.00', QUARTERLY: '1399.00', ANNUAL: '4999.00' }, currency: 'INR', isActive: true },
-    { id: 'addon_gps', key: 'GPS_TRACKING', name: 'GPS tracking', description: 'Enables GPS tracking on lower plans', featureKey: 'gps_tracking', kind: 'MODULE', limitIncrement: null, prices: { MONTHLY: '1999.00', QUARTERLY: '5599.00', ANNUAL: '19999.00' }, currency: 'INR', isActive: true },
+    {
+      id: 'addon_users10',
+      key: 'EXTRA_USERS_10',
+      name: '10 extra users',
+      description: 'Adds 10 to the user limit',
+      featureKey: 'max_users',
+      kind: 'LIMIT',
+      limitIncrement: 10,
+      prices: { MONTHLY: '999.00', QUARTERLY: '2799.00', ANNUAL: '9999.00' },
+      currency: 'INR',
+      isActive: true,
+    },
+    {
+      id: 'addon_storage10',
+      key: 'EXTRA_STORAGE_10',
+      name: '10 GB extra storage',
+      description: 'Adds 10 GB of storage',
+      featureKey: 'storage_gb',
+      kind: 'LIMIT',
+      limitIncrement: 10,
+      prices: { MONTHLY: '499.00', QUARTERLY: '1399.00', ANNUAL: '4999.00' },
+      currency: 'INR',
+      isActive: true,
+    },
+    {
+      id: 'addon_gps',
+      key: 'GPS_TRACKING',
+      name: 'GPS tracking',
+      description: 'Enables GPS tracking on lower plans',
+      featureKey: 'gps_tracking',
+      kind: 'MODULE',
+      limitIncrement: null,
+      prices: { MONTHLY: '1999.00', QUARTERLY: '5599.00', ANNUAL: '19999.00' },
+      currency: 'INR',
+      isActive: true,
+    },
   ];
   return { features, plans, addons };
 }
@@ -264,6 +370,9 @@ export function mockPlatformState(): MockPlatformState {
   return state;
 }
 
+/** Test hook: D9 date math. */
+export const mockDates = { periodEnd: (start: string, cycle: Cycle) => periodEnd(start, cycle), trialEnd: (start: string, days: number) => trialEnd(start, days) };
+
 export function resetMockPlatform() {
   state = emptyState();
   save();
@@ -304,21 +413,77 @@ function syncSampleTenants() {
     const planKey = PLAN_SEED.some((p) => p.key === s.planId) ? s.planId : 'ENTERPRISE';
     const cycle: Cycle = s.billingCycle === 'ANNUAL' ? 'ANNUAL' : 'MONTHLY';
     const start = s.subscriptionStart?.slice(0, 10) || created.slice(0, 10);
-    const end = s.subscriptionEnd?.slice(0, 10) || addMonths(start, CYCLE_MONTHS[cycle]);
+    const end = s.subscriptionEnd?.slice(0, 10) || periodEnd(start, cycle);
     const trial = s.status === 'TRIAL';
     const subStatus = s.status === 'EXPIRED' || s.status === 'ARCHIVED' ? 'EXPIRED' : trial ? 'TRIAL' : 'ACTIVE';
-    state.subs.push(newSub(s.id, planKey, cycle, start, trial ? (s.trialEndsAt?.slice(0, 10) ?? addDays(start, 14)) : end, trial, s.maxHierarchyLevels, subStatus, s.payments.some((p) => p.status === 'OVERDUE') ? 'OVERDUE' : trial ? 'NOT_REQUIRED' : 'PAID'));
-    state.statusHistory[s.id] = s.statusHistory.map((h, i) => ({ id: `sh_${s.id}_${i}`, fromStatus: i === 0 ? null : s.statusHistory[i - 1].status, toStatus: h.status, action: i === 0 ? 'create' : h.status.toLowerCase(), reason: h.reason ?? null, actorType: 'PLATFORM_USER' as const, actorPlatformUserId: null, createdAt: h.at })).reverse();
-    state.quotas[s.id] = s.quotas.map((q) => ({ treeKey: q.treeKey, levelOrder: q.levelNo, levelName: null, maxUsersInLevel: q.maxUsersInLevel, maxUsersPerNode: q.maxUsersPerNode, maxChildNodes: q.maxChildNodes }));
+    state.subs.push(
+      newSub(
+        s.id,
+        planKey,
+        cycle,
+        start,
+        trial ? (s.trialEndsAt?.slice(0, 10) ?? trialEnd(start, 14)) : end,
+        trial,
+        s.maxHierarchyLevels,
+        subStatus,
+        s.payments.some((p) => p.status === 'OVERDUE') ? 'OVERDUE' : trial ? 'NOT_REQUIRED' : 'PAID',
+      ),
+    );
+    state.statusHistory[s.id] = s.statusHistory
+      .map((h, i) => ({
+        id: `sh_${s.id}_${i}`,
+        fromStatus: i === 0 ? null : s.statusHistory[i - 1].status,
+        toStatus: h.status,
+        action: i === 0 ? 'create' : h.status.toLowerCase(),
+        reason: h.reason ?? null,
+        actorType: 'PLATFORM_USER' as const,
+        actorPlatformUserId: null,
+        createdAt: h.at,
+      }))
+      .reverse();
+    state.quotas[s.id] = s.quotas.map((q) => ({
+      treeKey: q.treeKey,
+      levelOrder: q.levelNo,
+      levelName: null,
+      maxUsersInLevel: q.maxUsersInLevel,
+      maxUsersPerNode: q.maxUsersPerNode,
+      maxChildNodes: q.maxChildNodes,
+    }));
     state.payments[s.id] = s.payments
       .filter((p) => p.status === 'PAID' && p.paidOn)
-      .map((p) => ({ id: p.id, subscriptionId: `sub_${s.id}`, amount: money(p.amount), currency: p.currency, paidOn: p.paidOn!, method: p.method ?? 'BANK_TRANSFER', reference: p.reference ?? null, notes: p.invoiceNo, periodStart: `${p.period}-01`, periodEnd: null, gateway: 'MANUAL', recordedBy: null, createdAt: `${p.paidOn}T10:00:00.000Z` }));
-    state.snapshots[s.id] = [{ configVersion: 1, changeType: 'onboarding', reason: null, actorType: 'PLATFORM_USER', actorId: null, createdAt: created, data: snapshotData(state.tenants[state.tenants.length - 1]) }];
+      .map((p) => ({
+        id: p.id,
+        subscriptionId: `sub_${s.id}`,
+        amount: money(p.amount),
+        currency: p.currency,
+        paidOn: p.paidOn!,
+        method: p.method ?? 'BANK_TRANSFER',
+        reference: p.reference ?? null,
+        notes: p.invoiceNo,
+        periodStart: `${p.period}-01`,
+        periodEnd: null,
+        gateway: 'MANUAL',
+        recordedBy: null,
+        createdAt: `${p.paidOn}T10:00:00.000Z`,
+      }));
+    state.snapshots[s.id] = [
+      { configVersion: 1, changeType: 'onboarding', reason: null, actorType: 'PLATFORM_USER', actorId: null, createdAt: created, data: snapshotData(state.tenants[state.tenants.length - 1]) },
+    ];
   }
   if (changed) save();
 }
 
-function newSub(tenantId: string, planKey: string, cycle: Cycle, start: string, end: string, trial: boolean, levels: number, status: SubscriptionSummary['status'], paymentStatus: SubscriptionSummary['paymentStatus']): MSub {
+function newSub(
+  tenantId: string,
+  planKey: string,
+  cycle: Cycle,
+  start: string,
+  end: string,
+  trial: boolean,
+  levels: number,
+  status: SubscriptionSummary['status'],
+  paymentStatus: SubscriptionSummary['paymentStatus'],
+): MSub {
   const plan = state.plans.find((p) => p.key === planKey)!;
   const price = trial ? null : priceFor(plan, cycle, levels);
   return {
@@ -367,7 +532,8 @@ function tenantOr404(id: string): MTenant {
   if (!tn) throw err('NOT_FOUND', 'Organization not found', 404);
   return tn;
 }
-const currentSub = (tenantId: string) => state.subs.find((s) => s.tenantId === tenantId && (s.status === 'TRIAL' || s.status === 'ACTIVE')) ?? [...state.subs].reverse().find((s) => s.tenantId === tenantId) ?? null;
+const currentSub = (tenantId: string) =>
+  state.subs.find((s) => s.tenantId === tenantId && (s.status === 'TRIAL' || s.status === 'ACTIVE')) ?? [...state.subs].reverse().find((s) => s.tenantId === tenantId) ?? null;
 const activeSub = (tenantId: string) => state.subs.find((s) => s.tenantId === tenantId && (s.status === 'TRIAL' || s.status === 'ACTIVE')) ?? null;
 function omit<T extends object, K extends keyof T>(o: T, ...keys: K[]): Omit<T, K> {
   const out = { ...o };
@@ -402,7 +568,7 @@ function usersOf(tenantId: string): AdminUserRow[] {
       employeeCode: `E${String(i + 1).padStart(4, '0')}`,
       name: i === 0 ? (tn?.contactName ?? 'Organization admin') : `User ${i + 1}`,
       mobile: `9${String(700000000 + i).padStart(9, '0')}`,
-      email: i === 0 ? tn?.contactEmail ?? null : null,
+      email: i === 0 ? (tn?.contactEmail ?? null) : null,
       status: 'ACTIVE',
       roleKeys: [i === 0 ? 'ORG_ADMIN' : 'FIELD_EMPLOYEE'],
       level: null,
@@ -418,7 +584,13 @@ function usersOf(tenantId: string): AdminUserRow[] {
 function usageNow(tenantId: string): UsageNow {
   const users = usersOf(tenantId);
   const depth = Math.max(0, ...users.map((u) => u.level?.levelOrder ?? 0), ...(state.quotas[tenantId] ?? []).map((q) => q.levelOrder));
-  return { activeUsers: users.filter((u) => u.status === 'ACTIVE').length, totalUsers: users.length, hierarchyDepthUsed: Math.min(depth, 3), maxDevicesOfOneUser: users.length ? 1 : 0, storageGb: Math.round(users.length * 0.07 * 100) / 100 };
+  return {
+    activeUsers: users.filter((u) => u.status === 'ACTIVE').length,
+    totalUsers: users.length,
+    hierarchyDepthUsed: Math.min(depth, 3),
+    maxDevicesOfOneUser: users.length ? 1 : 0,
+    storageGb: Math.round(users.length * 0.07 * 100) / 100,
+  };
 }
 
 /* ---------------- entitlement resolution: plan → add-ons → overrides ---------------- */
@@ -477,7 +649,15 @@ function entitlementsOf(tenantId: string): TenantEntitlements {
   const sub = activeSub(tenantId);
   const active = Boolean(sub);
   const map = resolve(tenantId);
-  const items: EntitlementItem[] = [...map.values()].map((r) => ({ key: r.key, kind: r.kind, enabled: r.enabled, limit: r.limit, used: usedOf(tenantId, r.key), source: r.source }));
+  const items: EntitlementItem[] = [...map.values()].map((r) => ({
+    key: r.key,
+    kind: r.kind,
+    enabled: r.enabled,
+    limit: r.limit,
+    used: usedOf(tenantId, r.key),
+    source: r.source,
+    labels: state.features.find((f) => f.key === r.key)?.labels ?? { en: r.key },
+  }));
   return {
     tenantId,
     planKey: sub?.planKey ?? currentSub(tenantId)?.planKey ?? null,
@@ -537,7 +717,18 @@ function bumpEntitlements(tn: MTenant, before: Map<string, Resolved>, source: st
     const a = after.get(key)!;
     if (a.enabled === b.enabled && a.limit === b.limit) continue;
     changed = true;
-    hist.unshift({ id: uuid(), featureKey: key, previous: { enabled: b.enabled, limit: b.limit }, next: { enabled: a.enabled, limit: a.limit }, source, reason, effectiveDate: today(), actorType: 'PLATFORM_USER', actorPlatformUserId: null, createdAt: nowIso() });
+    hist.unshift({
+      id: uuid(),
+      featureKey: key,
+      previous: { enabled: b.enabled, limit: b.limit },
+      next: { enabled: a.enabled, limit: a.limit },
+      source,
+      reason,
+      effectiveDate: today(),
+      actorType: 'PLATFORM_USER',
+      actorPlatformUserId: null,
+      createdAt: nowIso(),
+    });
   }
   if (changed) {
     tn.entitlementVersion += 1;
@@ -577,7 +768,22 @@ function detail(tn: MTenant): TenantDetail {
 /* ---------------- audit ---------------- */
 let actor: { id: string | null; name: string | null } = { id: null, name: null };
 function audit(action: string, entity: string, entityId: string | null, tenantId: string | null, reason: string | null, before: unknown = null, after: unknown = null) {
-  state.audit.unshift({ id: uuid(), actorPlatformUserId: actor.id, actorName: actor.name, action, entity, entityId, tenantId, requestId: uuid(), ip: '127.0.0.1', reason, before: before ?? null, after: after ?? null, metadata: null, createdAt: nowIso() });
+  state.audit.unshift({
+    id: uuid(),
+    actorPlatformUserId: actor.id,
+    actorName: actor.name,
+    action,
+    entity,
+    entityId,
+    tenantId,
+    requestId: uuid(),
+    ip: '127.0.0.1',
+    reason,
+    before: before ?? null,
+    after: after ?? null,
+    metadata: null,
+    createdAt: nowIso(),
+  });
   state.audit = state.audit.slice(0, 1000);
 }
 function snapshot(tn: MTenant, changeType: string, reason: string | null) {
@@ -599,6 +805,42 @@ const paged = <T>(req: MockRequest, rows: T[]) => {
   return mockPage(rows, page, pageSize);
 };
 const invalid = (path: string, message: string) => err('VALIDATION_FAILED', 'Validation failed', 400, [{ path, message }]);
+
+/** D3: replay the stored result of a write sent again with the same Idempotency-Key (24 h on the server). */
+const idemResults = new Map<string, unknown>();
+function idem<T>(req: MockRequest, fn: () => T): T {
+  const k = req.headers.get('Idempotency-Key');
+  if (!k) return fn();
+  const key = `${req.method} ${req.path} ${k}`;
+  if (idemResults.has(key)) return structuredClone(idemResults.get(key)) as T;
+  const out = fn();
+  idemResults.set(key, structuredClone(out));
+  if (idemResults.size > 500) idemResults.delete(idemResults.keys().next().value!);
+  return out;
+}
+
+/** Flatten a snapshot area into `path → JSON value` for the rollback preview. */
+function flatten(v: unknown, prefix = '', out: Record<string, string> = {}): Record<string, string> {
+  if (v && typeof v === 'object' && !Array.isArray(v)) {
+    for (const [k, x] of Object.entries(v as Record<string, unknown>)) flatten(x, prefix ? `${prefix}.${k}` : k, out);
+  } else out[prefix || '(value)'] = JSON.stringify(v ?? null);
+  return out;
+}
+
+/** D6: what rolling back to `target` changes compared with the current snapshot. */
+export function rollbackPreviewOf(current: Record<string, unknown>, target: Record<string, unknown>) {
+  const changes: { area: string; key: string; from?: unknown; to?: unknown }[] = [];
+  for (const area of [...new Set([...Object.keys(current), ...Object.keys(target)])].sort()) {
+    const a = flatten(current[area]);
+    const b = flatten(target[area]);
+    for (const key of [...new Set([...Object.keys(a), ...Object.keys(b)])].sort()) {
+      if (a[key] === b[key]) continue;
+      changes.push({ area, key, from: a[key] === undefined ? undefined : JSON.parse(a[key]), to: b[key] === undefined ? undefined : JSON.parse(b[key]) });
+    }
+  }
+  const securityChanges = changes.some((c) => SECURITY_AREAS.includes(c.area) || (c.area === 'policies' && SECURITY_POLICY.test(c.key)));
+  return { changes, securityChanges };
+}
 
 export interface PlatformMockAuth {
   /** Platform user of the request (throws 401 for a bad token); null = sample-data persona view (no token). */
@@ -656,7 +898,13 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
         subscriptionsByPlan: [...counts.values()],
         expiringIn30Days: expiring,
         paymentsOverdue: state.subs.filter((x) => x.paymentStatus === 'OVERDUE').length,
-        usage: { date: addDays(today(), -1), billableActiveUsers: users, activeUsersDay: Math.round(users * 0.7), activeDevices: Math.round(users * 0.8), deviceBuilds: { android: { '42': Math.round(users * 0.6) }, ios: { '42': Math.round(users * 0.2) } } },
+        usage: {
+          date: addDays(today(), -1),
+          billableActiveUsers: users,
+          activeUsersDay: Math.round(users * 0.7),
+          activeDevices: Math.round(users * 0.8),
+          deviceBuilds: { android: { '42': Math.round(users * 0.6) }, ios: { '42': Math.round(users * 0.2) } },
+        },
         openMaintenanceWindows: state.maintenance.filter((m) => m.active).length,
         generatedAt: nowIso(),
       };
@@ -699,83 +947,109 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
         }),
       );
     })
-    .on('POST', '/platform/tenants', (req) => {
-      write(req);
-      const b = body(req) as { company?: Body; subscription?: Body; admin?: Body; modules?: string[]; branding?: Body; templateKey?: string; reason?: string };
-      const c = b.company ?? {};
-      const code = s(c.code).toUpperCase();
-      if (!code || !s(c.name) || !s(c.contactName) || !s(c.contactEmail)) throw invalid('company', 'Company code, name and contact are required');
-      if (state.tenants.some((x) => x.code === code)) throw err('DUPLICATE', 'Organization code already used', 409, { field: 'company.code' });
-      const sb = b.subscription ?? {};
-      const plan = state.plans.find((p) => p.key === sb.planKey && p.isActive);
-      if (!plan) throw invalid('subscription.planKey', 'Unknown plan');
-      const cycle = (sb.billingCycle as Cycle) ?? 'MONTHLY';
-      const quotas = (sb.quotas ?? {}) as { maxUsers?: number | null; maxHierarchyLevels?: number; storageGb?: number | null };
-      const levels = quotas.maxHierarchyLevels ?? plan.entitlements.find((e) => e.featureKey === 'max_hierarchy_levels')?.limitValue ?? 15;
-      if (quotas.maxUsers === 0) throw invalid('subscription.quotas.maxUsers', 'Must be at least 1');
-      const levelQuotas = (sb.levelQuotas ?? []) as Omit<LevelQuotaRow, 'usersAtLevel'>[];
-      const deep = levelQuotas.find((q) => q.levelOrder > levels);
-      if (deep) throw err('HIERARCHY_LIMIT_EXCEEDED', 'Level quota deeper than the hierarchy depth', 409, { levelOrder: deep.levelOrder, limit: levels, upgradeHint: false });
-      const a = b.admin ?? {};
-      if (!s(a.name) || !s(a.email) || !s(a.mobile)) throw invalid('admin', 'Admin name, e-mail and mobile are required');
-      if (b.modules) {
-        const unknown = b.modules.find((m) => !state.features.some((f) => f.key === m && f.kind === 'MODULE'));
-        if (unknown) throw invalid('modules', `Unknown module ${unknown}`);
-      }
-      const trial = Boolean(sb.trial);
-      const start = s(sb.startDate) || today();
-      if (!trial && !priceFor(plan, cycle, levels)) throw invalid('subscription.billingCycle', 'No price for this cycle and depth');
-      const id = uuid();
-      const ts = nowIso();
-      const br = (b.branding ?? {}) as Partial<Branding>;
-      const tn: MTenant = {
-        id,
-        code,
-        name: s(c.name),
-        legalName: s(c.legalName) || null,
-        industry: s(c.industry) || null,
-        country: s(c.country) || 'IN',
-        timezone: s(c.timezone) || 'Asia/Kolkata',
-        status: trial ? 'TRIAL' : 'ACTIVE',
-        configVersion: 1,
-        entitlementVersion: 1,
-        contactName: s(c.contactName),
-        contactEmail: s(c.contactEmail),
-        contactPhone: s(c.contactPhone) || null,
-        address: s(c.address) || null,
-        templateKey: b.templateKey ?? 'STANDARD',
-        branding: { primaryColor: br.primaryColor ?? '#0f5c57', secondaryColor: br.secondaryColor ?? null, logoUrl: br.logoUrl ?? null, appName: br.appName ?? null },
-        activatedAt: trial ? null : ts,
-        createdAt: ts,
-        updatedAt: ts,
-        sampleUsers: 0,
-      };
-      state.tenants.unshift(tn);
-      state.seeded.push(id);
-      const trialDays = Number(sb.trialDays ?? plan.trialDays);
-      state.subs.push(newSub(id, plan.key, cycle, start, trial ? addDays(start, trialDays) : addMonths(start, CYCLE_MONTHS[cycle]), trial, levels, trial ? 'TRIAL' : 'ACTIVE', trial ? 'NOT_REQUIRED' : 'PENDING'));
-      const ov: OverrideRow[] = [];
-      const reason = s(b.reason) || 'Onboarding';
-      if (quotas.maxUsers !== undefined) ov.push({ featureKey: 'max_users', enabled: null, limitValue: quotas.maxUsers, unlimited: quotas.maxUsers === null, reason, updatedAt: ts });
-      if (quotas.maxHierarchyLevels !== undefined) ov.push({ featureKey: 'max_hierarchy_levels', enabled: null, limitValue: quotas.maxHierarchyLevels, unlimited: false, reason, updatedAt: ts });
-      if (quotas.storageGb !== undefined) ov.push({ featureKey: 'storage_gb', enabled: null, limitValue: quotas.storageGb, unlimited: quotas.storageGb === null, reason, updatedAt: ts });
-      if (b.modules) {
-        const planMods = plan.entitlements.filter((e) => e.kind === 'MODULE' && e.enabled).map((e) => e.featureKey);
-        for (const f of state.features.filter((x) => x.kind === 'MODULE')) {
-          const want = b.modules.includes(f.key);
-          if (want !== planMods.includes(f.key)) ov.push({ featureKey: f.key, enabled: want, limitValue: null, unlimited: false, reason, updatedAt: ts });
+    .on('POST', '/platform/tenants', (req) =>
+      idem(req, () => {
+        write(req);
+        const b = body(req) as { company?: Body; subscription?: Body; admin?: Body; modules?: string[]; branding?: Body; templateKey?: string; reason?: string };
+        const c = b.company ?? {};
+        const code = s(c.code).toUpperCase();
+        if (!code || !s(c.name) || !s(c.contactName) || !s(c.contactEmail)) throw invalid('company', 'Company code, name and contact are required');
+        if (state.tenants.some((x) => x.code === code)) throw err('DUPLICATE', 'Organization code already used', 409, { field: 'company.code' });
+        const sb = b.subscription ?? {};
+        const plan = state.plans.find((p) => p.key === sb.planKey && p.isActive);
+        if (!plan) throw invalid('subscription.planKey', 'Unknown plan');
+        const cycle = (sb.billingCycle as Cycle) ?? 'MONTHLY';
+        const quotas = (sb.quotas ?? {}) as { maxUsers?: number | null; maxHierarchyLevels?: number; storageGb?: number | null };
+        const levels = quotas.maxHierarchyLevels ?? plan.entitlements.find((e) => e.featureKey === 'max_hierarchy_levels')?.limitValue ?? 15;
+        if (quotas.maxUsers === 0) throw invalid('subscription.quotas.maxUsers', 'Must be at least 1');
+        const levelQuotas = (sb.levelQuotas ?? []) as Omit<LevelQuotaRow, 'usersAtLevel'>[];
+        const deep = levelQuotas.find((q) => q.levelOrder > levels);
+        if (deep) throw err('HIERARCHY_LIMIT_EXCEEDED', 'Level quota deeper than the hierarchy depth', 409, { levelOrder: deep.levelOrder, limit: levels, upgradeHint: false });
+        const a = b.admin ?? {};
+        if (!s(a.name) || !s(a.email) || !s(a.mobile)) throw invalid('admin', 'Admin name, e-mail and mobile are required');
+        if (b.modules) {
+          const unknown = b.modules.find((m) => !state.features.some((f) => f.key === m && f.kind === 'MODULE'));
+          if (unknown) throw invalid('modules', `Unknown module ${unknown}`);
         }
-      }
-      state.overrides[id] = ov;
-      state.quotas[id] = levelQuotas.map((q) => ({ treeKey: q.treeKey, levelOrder: q.levelOrder, levelName: q.levelName ?? null, maxUsersInLevel: q.maxUsersInLevel ?? null, maxUsersPerNode: q.maxUsersPerNode ?? null, maxChildNodes: q.maxChildNodes ?? null }));
-      const adminRow: AdminUserRow = { id: uuid(), employeeCode: s(a.employeeCode) || 'ADMIN001', name: s(a.name), mobile: s(a.mobile), email: s(a.email), status: 'ACTIVE', roleKeys: ['ORG_ADMIN'], level: null, lastLoginAt: null, createdAt: ts };
-      state.users[id] = [adminRow];
-      state.statusHistory[id] = [{ id: uuid(), fromStatus: null, toStatus: tn.status, action: 'create', reason, actorType: 'PLATFORM_USER', actorPlatformUserId: actor.id, createdAt: ts }];
-      state.snapshots[id] = [];
-      snapshot(tn, 'onboarding', reason);
-      audit('platform.tenant.created', 'tenant', id, id, reason, null, { code, planKey: plan.key, status: tn.status });
-      return done({ tenant: detail(tn), admin: { id: adminRow.id, name: adminRow.name, email: adminRow.email!, mobile: adminRow.mobile, employeeCode: adminRow.employeeCode, roleKey: 'ORG_ADMIN' }, invitation: { status: 'SENT', channel: 'EMAIL' } });
-    })
+        const trial = Boolean(sb.trial);
+        const start = s(sb.startDate) || today();
+        if (!trial && !priceFor(plan, cycle, levels)) throw invalid('subscription.billingCycle', 'No price for this cycle and depth');
+        const id = uuid();
+        const ts = nowIso();
+        const br = (b.branding ?? {}) as Partial<Branding>;
+        const tn: MTenant = {
+          id,
+          code,
+          name: s(c.name),
+          legalName: s(c.legalName) || null,
+          industry: s(c.industry) || null,
+          country: s(c.country) || 'IN',
+          timezone: s(c.timezone) || 'Asia/Kolkata',
+          status: trial ? 'TRIAL' : 'ACTIVE',
+          configVersion: 1,
+          entitlementVersion: 1,
+          contactName: s(c.contactName),
+          contactEmail: s(c.contactEmail),
+          contactPhone: s(c.contactPhone) || null,
+          address: s(c.address) || null,
+          templateKey: b.templateKey ?? 'STANDARD',
+          branding: { primaryColor: br.primaryColor ?? '#0f5c57', secondaryColor: br.secondaryColor ?? null, logoUrl: br.logoUrl ?? null, appName: br.appName ?? null },
+          activatedAt: trial ? null : ts,
+          createdAt: ts,
+          updatedAt: ts,
+          sampleUsers: 0,
+        };
+        state.tenants.unshift(tn);
+        state.seeded.push(id);
+        const trialDays = Number(sb.trialDays ?? plan.trialDays);
+        state.subs.push(
+          newSub(id, plan.key, cycle, start, trial ? trialEnd(start, trialDays) : periodEnd(start, cycle), trial, levels, trial ? 'TRIAL' : 'ACTIVE', trial ? 'NOT_REQUIRED' : 'PENDING'),
+        );
+        const ov: OverrideRow[] = [];
+        const reason = s(b.reason) || 'Onboarding';
+        if (quotas.maxUsers !== undefined) ov.push({ featureKey: 'max_users', enabled: null, limitValue: quotas.maxUsers, unlimited: quotas.maxUsers === null, reason, updatedAt: ts });
+        if (quotas.maxHierarchyLevels !== undefined) ov.push({ featureKey: 'max_hierarchy_levels', enabled: null, limitValue: quotas.maxHierarchyLevels, unlimited: false, reason, updatedAt: ts });
+        if (quotas.storageGb !== undefined) ov.push({ featureKey: 'storage_gb', enabled: null, limitValue: quotas.storageGb, unlimited: quotas.storageGb === null, reason, updatedAt: ts });
+        if (b.modules) {
+          const planMods = plan.entitlements.filter((e) => e.kind === 'MODULE' && e.enabled).map((e) => e.featureKey);
+          for (const f of state.features.filter((x) => x.kind === 'MODULE')) {
+            const want = b.modules.includes(f.key);
+            if (want !== planMods.includes(f.key)) ov.push({ featureKey: f.key, enabled: want, limitValue: null, unlimited: false, reason, updatedAt: ts });
+          }
+        }
+        state.overrides[id] = ov;
+        state.quotas[id] = levelQuotas.map((q) => ({
+          treeKey: q.treeKey,
+          levelOrder: q.levelOrder,
+          levelName: q.levelName ?? null,
+          maxUsersInLevel: q.maxUsersInLevel ?? null,
+          maxUsersPerNode: q.maxUsersPerNode ?? null,
+          maxChildNodes: q.maxChildNodes ?? null,
+        }));
+        const adminRow: AdminUserRow = {
+          id: uuid(),
+          employeeCode: s(a.employeeCode) || 'ADMIN001',
+          name: s(a.name),
+          mobile: s(a.mobile),
+          email: s(a.email),
+          status: 'ACTIVE',
+          roleKeys: ['ORG_ADMIN'],
+          level: null,
+          lastLoginAt: null,
+          createdAt: ts,
+        };
+        state.users[id] = [adminRow];
+        state.statusHistory[id] = [{ id: uuid(), fromStatus: null, toStatus: tn.status, action: 'create', reason, actorType: 'PLATFORM_USER', actorPlatformUserId: actor.id, createdAt: ts }];
+        state.snapshots[id] = [];
+        snapshot(tn, 'onboarding', reason);
+        audit('platform.tenant.created', 'tenant', id, id, reason, null, { code, planKey: plan.key, status: tn.status });
+        return done({
+          tenant: detail(tn),
+          admin: { id: adminRow.id, name: adminRow.name, email: adminRow.email!, mobile: adminRow.mobile, employeeCode: adminRow.employeeCode, roleKey: 'ORG_ADMIN' },
+          invitation: { status: 'SENT', channel: 'EMAIL' },
+        });
+      }),
+    )
     .on('GET', '/platform/tenants/:id', (req) => {
       read(req);
       return detail(tenantOr404(req.params.id));
@@ -819,7 +1093,16 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
       tn.status = tr.toStatus;
       if (tr.toStatus === 'ACTIVE' && !tn.activatedAt) tn.activatedAt = nowIso();
       tn.updatedAt = nowIso();
-      (state.statusHistory[tn.id] ??= []).unshift({ id: uuid(), fromStatus: from, toStatus: tr.toStatus, action: tr.action, reason, actorType: 'PLATFORM_USER', actorPlatformUserId: actor.id, createdAt: nowIso() });
+      (state.statusHistory[tn.id] ??= []).unshift({
+        id: uuid(),
+        fromStatus: from,
+        toStatus: tr.toStatus,
+        action: tr.action,
+        reason,
+        actorType: 'PLATFORM_USER',
+        actorPlatformUserId: actor.id,
+        createdAt: nowIso(),
+      });
       audit(`platform.tenant.${tr.action}`, 'tenant', tn.id, tn.id, reason, { status: from }, { status: tn.status });
       return done({ id: tn.id, fromStatus: from, status: tn.status, action: tr.action, revokedSessions: tr.revokesSessions ? usersOf(tn.id).length : 0 });
     })
@@ -842,7 +1125,20 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
     })
     .on('GET', '/platform/templates', (req) => {
       read(req);
-      return [{ id: 'tpl_standard', key: 'STANDARD', name: 'Standard field force', description: 'Default policies, terminology, masters, visit workflow and system roles', industry: null, isActive: true, version: 1, summary: { terminology: 4, masters: 3, workflows: 1, roles: 3 }, createdAt: '2026-12-01T00:00:00.000Z', updatedAt: '2026-12-01T00:00:00.000Z' }];
+      return [
+        {
+          id: 'tpl_standard',
+          key: 'STANDARD',
+          name: 'Standard field force',
+          description: 'Default policies, terminology, masters, visit workflow and system roles',
+          industry: null,
+          isActive: true,
+          version: 1,
+          summary: { terminology: 4, masters: 3, workflows: 1, roles: 3 },
+          createdAt: '2026-12-01T00:00:00.000Z',
+          updatedAt: '2026-12-01T00:00:00.000Z',
+        },
+      ];
     })
 
     /* ---------- catalogue ---------- */
@@ -857,7 +1153,16 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
       const key = s(b.key);
       if (!/^[a-z][a-z0-9_]{1,62}$/.test(key)) throw invalid('key', 'Use lower_snake_case');
       if (state.features.some((f) => f.key === key)) throw err('DUPLICATE', 'Feature key already used', 409);
-      const row: FeatureRow = { key, kind: b.kind as Kind, category: s(b.category) || 'CORE', labels: (b.labels as FeatureRow['labels']) ?? { en: key }, description: s(b.description) || null, unit: s(b.unit) || null, sortOrder: Number(b.sortOrder ?? state.features.length * 10 + 10), isActive: true };
+      const row: FeatureRow = {
+        key,
+        kind: b.kind as Kind,
+        category: s(b.category) || 'CORE',
+        labels: (b.labels as FeatureRow['labels']) ?? { en: key },
+        description: s(b.description) || null,
+        unit: s(b.unit) || null,
+        sortOrder: Number(b.sortOrder ?? state.features.length * 10 + 10),
+        isActive: true,
+      };
       state.features.push(row);
       for (const p of state.plans) p.entitlements.push({ featureKey: key, kind: row.kind, enabled: false, limitValue: row.kind === 'LIMIT' ? 0 : null });
       audit('platform.feature.created', 'feature', key, null, reason, null, row);
@@ -897,7 +1202,21 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
       if (!/^[A-Z][A-Z0-9_]{1,62}$/.test(key)) throw invalid('key', 'Use UPPER_SNAKE_CASE');
       if (state.plans.some((p) => p.key === key)) throw err('DUPLICATE', 'Plan key already used', 409);
       const ts = nowIso();
-      const p: PlanRow = { id: uuid(), key, name: s(b.name), description: s(b.description) || null, tierOrder: Number(b.tierOrder ?? 1), trialDays: Number(b.trialDays ?? 14), isActive: true, version: 1, entitlements: planEntitlements(b.entitlements), prices: planPrices(b.prices), activeSubscriptions: 0, createdAt: ts, updatedAt: ts };
+      const p: PlanRow = {
+        id: uuid(),
+        key,
+        name: s(b.name),
+        description: s(b.description) || null,
+        tierOrder: Number(b.tierOrder ?? 1),
+        trialDays: Number(b.trialDays ?? 14),
+        isActive: true,
+        version: 1,
+        entitlements: planEntitlements(b.entitlements),
+        prices: planPrices(b.prices),
+        activeSubscriptions: 0,
+        createdAt: ts,
+        updatedAt: ts,
+      };
       state.plans.push(p);
       audit('platform.plan.created', 'plan', p.id, null, reason, null, { key });
       return done(planOut(p));
@@ -938,7 +1257,18 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
       const f = state.features.find((x) => x.key === b.featureKey);
       if (!f) throw invalid('featureKey', 'Unknown feature');
       if (f.kind === 'LIMIT' && !b.limitIncrement) throw invalid('limitIncrement', 'Required for a limit');
-      const row: AddonRow = { id: uuid(), key, name: s(b.name), description: s(b.description) || null, featureKey: f.key, kind: f.kind, limitIncrement: f.kind === 'LIMIT' ? Number(b.limitIncrement) : null, prices: pricesMap(b.prices), currency: s(b.currency) || 'INR', isActive: true };
+      const row: AddonRow = {
+        id: uuid(),
+        key,
+        name: s(b.name),
+        description: s(b.description) || null,
+        featureKey: f.key,
+        kind: f.kind,
+        limitIncrement: f.kind === 'LIMIT' ? Number(b.limitIncrement) : null,
+        prices: pricesMap(b.prices),
+        currency: s(b.currency) || 'INR',
+        isActive: true,
+      };
       state.addons.push(row);
       audit('platform.addon.created', 'addon', row.id, null, reason, null, { key });
       return done(row);
@@ -964,25 +1294,37 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
       tenantOr404(req.params.id);
       return subView(req.params.id);
     })
-    .on('POST', '/platform/tenants/:id/subscription', (req) => {
-      write(req);
-      const tn = tenantOr404(req.params.id);
-      const b = body(req);
-      const reason = needReason(b);
-      if (activeSub(tn.id)) throw err('CONFLICT', 'A current subscription exists', 409, { reason: 'CURRENT_SUBSCRIPTION_EXISTS' });
-      const plan = state.plans.find((p) => p.key === b.planKey);
-      if (!plan) throw invalid('planKey', 'Unknown plan');
-      const before = resolve(tn.id);
-      const cycle = (b.billingCycle as Cycle) ?? 'MONTHLY';
-      const start = s(b.startDate) || today();
-      const trial = Boolean(b.trial);
-      const sub = newSub(tn.id, plan.key, cycle, start, trial ? addDays(start, Number(b.trialDays ?? plan.trialDays)) : addMonths(start, CYCLE_MONTHS[cycle]), trial, maxLevels(tn.id) ?? 3, trial ? 'TRIAL' : 'ACTIVE', trial ? 'NOT_REQUIRED' : 'PENDING');
-      state.subs.push(sub);
-      subHist(tn.id, sub, 'ASSIGN', null, sub, reason);
-      bumpEntitlements(tn, before, 'SUBSCRIPTION', reason);
-      audit('platform.subscription.assigned', 'subscription', sub.id, tn.id, reason, null, { planKey: plan.key });
-      return done(summary(sub));
-    })
+    .on('POST', '/platform/tenants/:id/subscription', (req) =>
+      idem(req, () => {
+        write(req);
+        const tn = tenantOr404(req.params.id);
+        const b = body(req);
+        const reason = needReason(b);
+        if (activeSub(tn.id)) throw err('CONFLICT', 'A current subscription exists', 409, { reason: 'CURRENT_SUBSCRIPTION_EXISTS' });
+        const plan = state.plans.find((p) => p.key === b.planKey);
+        if (!plan) throw invalid('planKey', 'Unknown plan');
+        const before = resolve(tn.id);
+        const cycle = (b.billingCycle as Cycle) ?? 'MONTHLY';
+        const start = s(b.startDate) || today();
+        const trial = Boolean(b.trial);
+        const sub = newSub(
+          tn.id,
+          plan.key,
+          cycle,
+          start,
+          trial ? trialEnd(start, Number(b.trialDays ?? plan.trialDays)) : periodEnd(start, cycle),
+          trial,
+          maxLevels(tn.id) ?? 3,
+          trial ? 'TRIAL' : 'ACTIVE',
+          trial ? 'NOT_REQUIRED' : 'PENDING',
+        );
+        state.subs.push(sub);
+        subHist(tn.id, sub, 'ASSIGNED', null, sub, reason);
+        bumpEntitlements(tn, before, 'SUBSCRIPTION', reason);
+        audit('platform.subscription.assigned', 'subscription', sub.id, tn.id, reason, null, { planKey: plan.key });
+        return done(summary(sub));
+      }),
+    )
     .on('PATCH', '/platform/tenants/:id/subscription', (req) => {
       write(req);
       const tn = tenantOr404(req.params.id);
@@ -1011,18 +1353,22 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
       const sub = activeSub(tn.id);
       if (!sub) throw err('INVALID_TRANSITION', 'No current subscription', 409);
       const pf = planPreflight(tn.id, s(b.planKey));
-      if (pf.direction === 'DOWNGRADE' && !pf.ok && !b.force) throw err('QUOTA_EXCEEDED', 'The new plan is below current usage', 409, { preflight: pf });
+      // M8: any preflight conflict (not only a downgrade) needs force + a remediation plan.
+      if (!pf.ok && !b.force) throw err('QUOTA_EXCEEDED', 'The new plan conflicts with current usage', 409, { preflight: pf });
       if (b.force && s(b.remediationPlan).length < 10) throw invalid('remediationPlan', 'At least 10 characters');
       const plan = state.plans.find((p) => p.key === pf.toPlanKey)!;
       const cycle = (b.billingCycle as Cycle) ?? sub.billingCycle;
       const immediate = sub.status === 'TRIAL' || b.effective === 'IMMEDIATE';
+      // D9: the billing cycle changes only at the next cycle.
+      if (immediate && cycle !== sub.billingCycle) throw invalid('billingCycle', 'The billing cycle can only change at the next cycle');
       const beforeSub = summary(sub);
       if (immediate) {
         const before = resolve(tn.id);
         sub.planId = plan.id;
         sub.planKey = plan.key;
         sub.planName = plan.name;
-        sub.billingCycle = cycle;
+        // D9: an immediate change recomputes the price and the levels band.
+        sub.levelsBand = bandOf(maxLevels(tn.id) ?? 3);
         sub.priceAmount = sub.status === 'TRIAL' ? null : priceFor(plan, cycle, maxLevels(tn.id) ?? 3);
         sub.scheduledChange = null;
         bumpEntitlements(tn, before, 'PLAN_CHANGE', reason);
@@ -1031,7 +1377,15 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
       }
       sub.version += 1;
       subHist(tn.id, sub, immediate ? 'PLAN_CHANGED' : 'PLAN_CHANGE_SCHEDULED', beforeSub, summary(sub), reason);
-      audit('platform.subscription.plan_changed', 'subscription', sub.id, tn.id, reason, { planKey: beforeSub?.planKey }, { planKey: plan.key, applied: immediate ? 'IMMEDIATE' : 'SCHEDULED', force: Boolean(b.force) });
+      audit(
+        'platform.subscription.plan_changed',
+        'subscription',
+        sub.id,
+        tn.id,
+        reason,
+        { planKey: beforeSub?.planKey },
+        { planKey: plan.key, applied: immediate ? 'IMMEDIATE' : 'SCHEDULED', force: Boolean(b.force) },
+      );
       return done({ preflight: pf, subscription: summary(sub), applied: immediate ? 'IMMEDIATE' : 'SCHEDULED' });
     })
     .on('POST', '/platform/tenants/:id/subscription/cancel-scheduled-change', (req) => {
@@ -1046,24 +1400,39 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
       audit('platform.subscription.scheduled_change_cancelled', 'subscription', sub.id, tn.id, reason);
       return done(summary(sub));
     })
-    .on('POST', '/platform/tenants/:id/subscription/renew', (req) => {
-      write(req);
-      const tn = tenantOr404(req.params.id);
-      const b = body(req);
-      const reason = needReason(b);
-      const sub = currentSub(tn.id);
-      if (!sub) throw err('INVALID_TRANSITION', 'No current subscription', 409);
-      const before = summary(sub);
-      const cycle = (b.billingCycle as Cycle) ?? sub.billingCycle;
-      const start = sub.status === 'EXPIRED' || sub.status === 'TRIAL' ? today() : addDays(sub.endDate, 1);
-      const plan = state.plans.find((p) => p.key === sub.planKey)!;
-      const beforeEnt = resolve(tn.id);
-      Object.assign(sub, { status: 'ACTIVE', billingCycle: cycle, startDate: start, endDate: addMonths(start, CYCLE_MONTHS[cycle]), trialEndsOn: null, priceAmount: priceFor(plan, cycle, maxLevels(tn.id) ?? 3), paymentStatus: 'PENDING', version: sub.version + 1 });
-      bumpEntitlements(tn, beforeEnt, 'RENEWAL', reason);
-      subHist(tn.id, sub, 'RENEWED', before, summary(sub), reason);
-      audit('platform.subscription.renewed', 'subscription', sub.id, tn.id, reason);
-      return done(summary(sub));
-    })
+    .on('POST', '/platform/tenants/:id/subscription/renew', (req) =>
+      idem(req, () => {
+        write(req);
+        const tn = tenantOr404(req.params.id);
+        const b = body(req);
+        const reason = needReason(b);
+        const sub = currentSub(tn.id);
+        if (!sub) throw err('INVALID_TRANSITION', 'No current subscription', 409);
+        const before = summary(sub);
+        const cycle = (b.billingCycle as Cycle) ?? sub.billingCycle;
+        // D9: a trial converts on the day after it ends (trialEndsOn is kept); an expired one restarts today; an active
+        // one continues the day after its period ends.
+        const start = sub.status === 'EXPIRED' || sub.status === 'CANCELLED' ? today() : sub.status === 'TRIAL' ? addDays(sub.trialEndsOn ?? sub.endDate, 1) : addDays(sub.endDate, 1);
+        const plan = state.plans.find((p) => p.key === sub.planKey)!;
+        const beforeEnt = resolve(tn.id);
+        const levels = maxLevels(tn.id) ?? 3;
+        Object.assign(sub, {
+          status: 'ACTIVE',
+          billingCycle: cycle,
+          startDate: start,
+          endDate: periodEnd(start, cycle),
+          priceAmount: priceFor(plan, cycle, levels),
+          levelsBand: bandOf(levels),
+          paymentStatus: 'PENDING',
+          autoRenew: true,
+          version: sub.version + 1,
+        });
+        bumpEntitlements(tn, beforeEnt, 'RENEWAL', reason);
+        subHist(tn.id, sub, 'RENEWED', before, summary(sub), reason);
+        audit('platform.subscription.renewed', 'subscription', sub.id, tn.id, reason);
+        return done(summary(sub));
+      }),
+    )
     .on('POST', '/platform/tenants/:id/subscription/extend', (req) => {
       write(req);
       const tn = tenantOr404(req.params.id);
@@ -1086,25 +1455,27 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
       tenantOr404(req.params.id);
       return paged(req, state.subHistory[req.params.id] ?? []);
     })
-    .on('POST', '/platform/tenants/:id/subscription/addons', (req) => {
-      write(req);
-      const tn = tenantOr404(req.params.id);
-      const b = body(req);
-      const reason = needReason(b);
-      const def = state.addons.find((a) => a.key === b.addonKey && a.isActive);
-      if (!def) throw err('NOT_FOUND', 'Add-on not found', 404);
-      const sub = activeSub(tn.id);
-      if (!sub) throw err('INVALID_TRANSITION', 'No current subscription', 409);
-      const before = resolve(tn.id);
-      const rows = (state.tenantAddons[tn.id] ??= []);
-      const existing = rows.find((r) => r.addonId === def.id && r.status === 'ACTIVE');
-      const qty = Math.max(1, Number(b.quantity ?? 1));
-      if (existing) existing.quantity += qty;
-      else rows.push({ id: uuid(), addonId: def.id, addonKey: def.key, name: def.name, featureKey: def.featureKey, quantity: qty, status: 'ACTIVE', startDate: today(), endDate: null });
-      bumpEntitlements(tn, before, 'ADDON', reason);
-      audit('platform.subscription.addon_attached', 'subscription', sub.id, tn.id, reason, null, { addonKey: def.key, quantity: qty });
-      return done(subView(tn.id));
-    })
+    .on('POST', '/platform/tenants/:id/subscription/addons', (req) =>
+      idem(req, () => {
+        write(req);
+        const tn = tenantOr404(req.params.id);
+        const b = body(req);
+        const reason = needReason(b);
+        const def = state.addons.find((a) => a.key === b.addonKey && a.isActive);
+        if (!def) throw err('NOT_FOUND', 'Add-on not found', 404);
+        const sub = activeSub(tn.id);
+        if (!sub) throw err('INVALID_TRANSITION', 'No current subscription', 409);
+        const before = resolve(tn.id);
+        const rows = (state.tenantAddons[tn.id] ??= []);
+        const existing = rows.find((r) => r.addonId === def.id && r.status === 'ACTIVE');
+        const qty = Math.max(1, Number(b.quantity ?? 1));
+        if (existing) existing.quantity += qty;
+        else rows.push({ id: uuid(), addonId: def.id, addonKey: def.key, name: def.name, featureKey: def.featureKey, quantity: qty, status: 'ACTIVE', startDate: today(), endDate: null });
+        bumpEntitlements(tn, before, 'ADDON', reason);
+        audit('platform.subscription.addon_attached', 'subscription', sub.id, tn.id, reason, null, { addonKey: def.key, quantity: qty });
+        return done(subView(tn.id));
+      }),
+    )
     .on('POST', '/platform/tenants/:id/subscription/addons/:rowId/remove', (req) => {
       write(req);
       const tn = tenantOr404(req.params.id);
@@ -1113,9 +1484,17 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
       const row = (state.tenantAddons[tn.id] ?? []).find((r) => r.id === req.params.rowId && r.status === 'ACTIVE');
       if (!row) throw err('NOT_FOUND', 'Add-on not found', 404);
       const before = resolve(tn.id);
-      const after = resolve(tn.id, undefined, undefined, (state.tenantAddons[tn.id] ?? []).filter((r) => r.id !== row.id));
+      const after = resolve(
+        tn.id,
+        undefined,
+        undefined,
+        (state.tenantAddons[tn.id] ?? []).filter((r) => r.id !== row.id),
+      );
       const pf = preflightBetween(tn.id, before, after);
-      if (!pf.ok && !b.force) throw err('QUOTA_EXCEEDED', 'Removing the add-on goes below usage', 409, { preflight: { fromPlanKey: activeSub(tn.id)?.planKey ?? null, toPlanKey: activeSub(tn.id)?.planKey ?? '', direction: 'SAME_TIER', ...pf } });
+      if (!pf.ok && !b.force)
+        throw err('QUOTA_EXCEEDED', 'Removing the add-on goes below usage', 409, {
+          preflight: { fromPlanKey: activeSub(tn.id)?.planKey ?? null, toPlanKey: activeSub(tn.id)?.planKey ?? '', direction: 'SAME_TIER', ...pf },
+        });
       row.status = 'REMOVED';
       row.endDate = today();
       bumpEntitlements(tn, before, 'ADDON', reason);
@@ -1125,23 +1504,47 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
     .on('GET', '/platform/tenants/:id/payments', (req) => {
       read(req);
       tenantOr404(req.params.id);
-      return paged(req, [...(state.payments[req.params.id] ?? [])].sort((a, b) => b.paidOn.localeCompare(a.paidOn)));
+      return paged(
+        req,
+        [...(state.payments[req.params.id] ?? [])].sort((a, b) => b.paidOn.localeCompare(a.paidOn)),
+      );
     })
-    .on('POST', '/platform/tenants/:id/payments', (req) => {
-      write(req);
-      const tn = tenantOr404(req.params.id);
-      const b = body(req);
-      const reason = needReason(b);
-      const sub = currentSub(tn.id);
-      if (!sub) throw err('INVALID_TRANSITION', 'No current subscription', 409);
-      const amount = String(b.amount ?? '');
-      if (!/^\d+(\.\d{1,2})?$/.test(amount)) throw invalid('amount', 'Decimal with at most 2 places');
-      const row: PaymentRow = { id: uuid(), subscriptionId: sub.id, amount: Number(amount).toFixed(2), currency: s(b.currency) || 'INR', paidOn: s(b.paidOn) || today(), method: s(b.method) || 'OTHER', reference: s(b.reference) || null, notes: s(b.notes) || null, periodStart: s(b.periodStart) || null, periodEnd: s(b.periodEnd) || null, gateway: 'MANUAL', recordedBy: actor.id, createdAt: nowIso() };
-      (state.payments[tn.id] ??= []).unshift(row);
-      if (b.markPaid !== false) sub.paymentStatus = 'PAID';
-      audit('platform.payment.recorded', 'payment', row.id, tn.id, reason, null, { amount: row.amount, method: row.method });
-      return done(row);
-    })
+    .on('POST', '/platform/tenants/:id/payments', (req) =>
+      idem(req, () => {
+        write(req);
+        const tn = tenantOr404(req.params.id);
+        const b = body(req);
+        const reason = needReason(b);
+        const sub = currentSub(tn.id);
+        if (!sub) throw err('INVALID_TRANSITION', 'No current subscription', 409);
+        const amount = String(b.amount ?? '');
+        if (!/^\d+(\.\d{1,2})?$/.test(amount)) throw invalid('amount', 'Decimal with at most 2 places');
+        // D5 payment rules.
+        if (Number(amount) <= 0) throw invalid('amount', 'Must be more than 0');
+        if ((s(b.currency) || 'INR') !== sub.currency) throw invalid('currency', `Must be the subscription currency ${sub.currency}`);
+        if (s(b.paidOn) && s(b.paidOn) > today()) throw invalid('paidOn', 'Cannot be in the future');
+        if (s(b.periodStart) && s(b.periodEnd) && s(b.periodStart) > s(b.periodEnd)) throw invalid('periodEnd', 'Must not be before the period start');
+        const row: PaymentRow = {
+          id: uuid(),
+          subscriptionId: sub.id,
+          amount: Number(amount).toFixed(2),
+          currency: s(b.currency) || 'INR',
+          paidOn: s(b.paidOn) || today(),
+          method: s(b.method) || 'OTHER',
+          reference: s(b.reference) || null,
+          notes: s(b.notes) || null,
+          periodStart: s(b.periodStart) || null,
+          periodEnd: s(b.periodEnd) || null,
+          gateway: 'MANUAL',
+          recordedBy: actor.id,
+          createdAt: nowIso(),
+        };
+        (state.payments[tn.id] ??= []).unshift(row);
+        if (b.markPaid !== false) sub.paymentStatus = 'PAID';
+        audit('platform.payment.recorded', 'payment', row.id, tn.id, reason, null, { amount: row.amount, method: row.method });
+        return done(row);
+      }),
+    )
     .on('GET', '/platform/renewal-reminders', (req) => {
       read(req);
       const tid = req.query.get('tenantId');
@@ -1154,10 +1557,26 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
           const due = addDays(sub.endDate, -d);
           if ((from && due < from) || (to && due > to)) continue;
           const sent = state.reminders.find((r) => r.subscriptionId === sub.id && r.daysBefore === d && r.periodEnd === sub.endDate);
-          rows.push(sent ?? { id: null, tenantId: tn.id, tenantCode: tn.code, tenantName: tn.name, subscriptionId: sub.id, periodEnd: sub.endDate, daysBefore: d, dueOn: due, status: due < today() ? 'SKIPPED' : 'SCHEDULED', sentAt: null });
+          rows.push(
+            sent ?? {
+              id: null,
+              tenantId: tn.id,
+              tenantCode: tn.code,
+              tenantName: tn.name,
+              subscriptionId: sub.id,
+              periodEnd: sub.endDate,
+              daysBefore: d,
+              dueOn: due,
+              status: due < today() ? 'SKIPPED' : 'SCHEDULED',
+              sentAt: null,
+            },
+          );
         }
       }
-      return paged(req, rows.sort((a, b) => a.dueOn.localeCompare(b.dueOn)));
+      return paged(
+        req,
+        rows.sort((a, b) => a.dueOn.localeCompare(b.dueOn)),
+      );
     })
     .on('GET', '/platform/jobs', (req) => {
       read(req);
@@ -1170,7 +1589,14 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
       const b = body(req);
       const reason = needReason(b);
       const runFor = s(b.asOf) || today();
-      const summaryOut = job.key === 'usage.metering' ? { organizations: state.tenants.length, measured: state.tenants.length, failed: 0 } : job.key === 'billing.renewal-reminders' ? { subscriptions: state.subs.length, sent: 0, skipped: 0, failed: 0 } : { checked: state.subs.length, renewed: 0, expired: 0, tenantsExpired: 0, failed: 0 };
+      // D4: never for a future day.
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(runFor) || runFor > today()) throw invalid('asOf', 'Must be today or earlier');
+      const summaryOut =
+        job.key === 'usage.metering'
+          ? { organizations: state.tenants.length, measured: state.tenants.length, failed: 0 }
+          : job.key === 'billing.renewal-reminders'
+            ? { subscriptions: state.subs.length, sent: 0, skipped: 0, failed: 0 }
+            : { checked: state.subs.length, renewed: 0, expired: 0, tenantsExpired: 0, failed: 0 };
       const run = { id: uuid(), runFor, trigger: 'MANUAL', status: 'SUCCEEDED', summary: summaryOut, error: null, startedAt: nowIso(), finishedAt: nowIso() };
       state.jobRuns[job.key] = run;
       audit('platform.job.run', 'job', job.key, null, reason, null, { runFor });
@@ -1185,7 +1611,11 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
     .on('PUT', '/platform/tenants/:id/entitlements/overrides', (req) => {
       write(req);
       const tn = tenantOr404(req.params.id);
-      const b = body(req) as { overrides?: { featureKey: string; enabled?: boolean | null; limitValue?: number | null; unlimited?: boolean; remove?: boolean }[]; force?: boolean; remediationPlan?: string };
+      const b = body(req) as {
+        overrides?: { featureKey: string; enabled?: boolean | null; limitValue?: number | null; unlimited?: boolean; remove?: boolean }[];
+        force?: boolean;
+        remediationPlan?: string;
+      };
       const reason = needReason(b as Body);
       const next = [...(state.overrides[tn.id] ?? [])];
       for (const o of b.overrides ?? []) {
@@ -1196,7 +1626,14 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
           if (i >= 0) next.splice(i, 1);
           continue;
         }
-        const row: OverrideRow = { featureKey: f.key, enabled: f.kind === 'LIMIT' ? null : (o.enabled ?? null), limitValue: f.kind === 'LIMIT' && !o.unlimited ? (o.limitValue ?? 0) : null, unlimited: f.kind === 'LIMIT' && Boolean(o.unlimited), reason, updatedAt: nowIso() };
+        const row: OverrideRow = {
+          featureKey: f.key,
+          enabled: f.kind === 'LIMIT' ? null : (o.enabled ?? null),
+          limitValue: f.kind === 'LIMIT' && !o.unlimited ? (o.limitValue ?? 0) : null,
+          unlimited: f.kind === 'LIMIT' && Boolean(o.unlimited),
+          reason,
+          updatedAt: nowIso(),
+        };
         if (i >= 0) next[i] = row;
         else next.push(row);
       }
@@ -1240,10 +1677,18 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
       const users = usersOf(tn.id);
       for (const q of rows) {
         const used = users.filter((u) => u.level?.treeKey === q.treeKey && u.level.levelOrder === q.levelOrder).length;
-        if (q.maxUsersInLevel !== null && q.maxUsersInLevel !== undefined && q.maxUsersInLevel < used) throw err('QUOTA_EXCEEDED', 'Quota below current users', 409, { treeKey: q.treeKey, levelOrder: q.levelOrder, limit: q.maxUsersInLevel, used });
+        if (q.maxUsersInLevel !== null && q.maxUsersInLevel !== undefined && q.maxUsersInLevel < used)
+          throw err('QUOTA_EXCEEDED', 'Quota below current users', 409, { treeKey: q.treeKey, levelOrder: q.levelOrder, limit: q.maxUsersInLevel, used });
       }
       const before = state.quotas[tn.id] ?? [];
-      state.quotas[tn.id] = rows.map((q) => ({ treeKey: q.treeKey, levelOrder: q.levelOrder, levelName: q.levelName ?? null, maxUsersInLevel: q.maxUsersInLevel ?? null, maxUsersPerNode: q.maxUsersPerNode ?? null, maxChildNodes: q.maxChildNodes ?? null }));
+      state.quotas[tn.id] = rows.map((q) => ({
+        treeKey: q.treeKey,
+        levelOrder: q.levelOrder,
+        levelName: q.levelName ?? null,
+        maxUsersInLevel: q.maxUsersInLevel ?? null,
+        maxUsersPerNode: q.maxUsersPerNode ?? null,
+        maxChildNodes: q.maxChildNodes ?? null,
+      }));
       audit('platform.quotas.updated', 'tenant', tn.id, tn.id, reason, before, state.quotas[tn.id]);
       return done(quotaRows(tn.id));
     })
@@ -1257,7 +1702,23 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
       for (let d = from, i = 0; d <= to && i < 92; d = addDays(d, 1), i++) {
         const wobble = ((i * 7) % 5) - 2;
         const day = Math.max(0, Math.round(cur.activeUsers * 0.7) + wobble);
-        days.push({ date: d, activeUsersPeriod: cur.activeUsers, activeUsersDay: day, totalUsers: cur.totalUsers, enabledUsers: cur.activeUsers, activeSessions: day, activeDevices: day, hierarchyDepth: cur.hierarchyDepthUsed, storageMb: Math.round(cur.storageGb * 1024), apiCalls: day * 40, syncOperations: day * 25, deviceBuilds: { android: { '42': day } }, modules: entitlementsOf(tn.id).modules, periodStart: d.slice(0, 8) + '01', computedAt: `${d}T20:00:00.000Z` });
+        days.push({
+          date: d,
+          activeUsersPeriod: cur.activeUsers,
+          activeUsersDay: day,
+          totalUsers: cur.totalUsers,
+          enabledUsers: cur.activeUsers,
+          activeSessions: day,
+          activeDevices: day,
+          hierarchyDepth: cur.hierarchyDepthUsed,
+          storageMb: Math.round(cur.storageGb * 1024),
+          apiCalls: day * 40,
+          syncOperations: day * 25,
+          deviceBuilds: { android: { '42': day } },
+          modules: entitlementsOf(tn.id).modules,
+          periodStart: d.slice(0, 8) + '01',
+          computedAt: `${d}T20:00:00.000Z`,
+        });
       }
       return { current: cur, days };
     })
@@ -1301,7 +1762,17 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
       const domain = s(b.domain).toLowerCase();
       if (!/^(?=.{4,253}$)([a-z0-9-]+\.)+[a-z]{2,}$/.test(domain)) throw invalid('domain', 'Not a valid domain');
       if (Object.values(state.domains).some((list) => list.some((d) => d.domain === domain))) throw err('DUPLICATE', 'Domain already used', 409);
-      const row: DomainRow = { id: uuid(), domain, status: 'PENDING', verificationMethod: 'DNS_TXT', verificationRecord: { type: 'TXT', name: `_beatplan-verify.${domain}`, value: `beatplan-site-verification=${uuid().slice(0, 12)}` }, verifiedAt: null, lastCheckedAt: null, lastError: null, createdAt: nowIso() };
+      const row: DomainRow = {
+        id: uuid(),
+        domain,
+        status: 'PENDING',
+        verificationMethod: 'DNS_TXT',
+        verificationRecord: { type: 'TXT', name: `_beatplan-verify.${domain}`, value: `beatplan-site-verification=${uuid().slice(0, 12)}` },
+        verifiedAt: null,
+        lastCheckedAt: null,
+        lastError: null,
+        createdAt: nowIso(),
+      };
       (state.domains[tn.id] ??= []).push(row);
       audit('platform.domain.added', 'tenant_domain', row.id, tn.id, reason, null, { domain });
       return done(row);
@@ -1349,14 +1820,25 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
       if (!snap) throw err('NOT_FOUND', 'Configuration version not found', 404);
       return { ...snap, current: snap.configVersion === latestSnapshot(tn.id)?.configVersion };
     })
+    .on('GET', '/platform/tenants/:id/config-versions/:version/rollback-preview', (req) => {
+      read(req);
+      const tn = tenantOr404(req.params.id);
+      const snap = (state.snapshots[tn.id] ?? []).find((x) => x.configVersion === Number(req.params.version));
+      if (!snap) throw err('NOT_FOUND', 'Configuration version not found', 404);
+      return rollbackPreviewOf(latestSnapshot(tn.id)?.data ?? {}, snap.data);
+    })
     .on('POST', '/platform/tenants/:id/config-versions/:version/rollback', (req) => {
       write(req);
       const tn = tenantOr404(req.params.id);
-      const reason = needReason(body(req));
+      const b = body(req);
+      const reason = needReason(b);
       const v = Number(req.params.version);
       const snap = (state.snapshots[tn.id] ?? []).find((x) => x.configVersion === v);
       if (!snap) throw err('NOT_FOUND', 'Configuration version not found', 404);
       if (v === latestSnapshot(tn.id)?.configVersion) throw err('INVALID_TRANSITION', 'Already the current version', 409);
+      // D6: restoring roles / security policies needs an explicit confirmation.
+      if (rollbackPreviewOf(latestSnapshot(tn.id)?.data ?? {}, snap.data).securityChanges && b.confirmSecurityChanges !== true)
+        throw invalid('confirmSecurityChanges', 'Confirm the security changes of this rollback');
       const data = snap.data as { branding?: Branding; profile?: { name: string; timezone: string; country: string } };
       if (data.branding) tn.branding = { ...data.branding };
       if (data.profile) Object.assign(tn, data.profile);
@@ -1375,8 +1857,28 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
       const reason = needReason(b, 10);
       const minutes = Number(b.durationMinutes ?? 60);
       if (!Number.isInteger(minutes) || minutes < 15 || minutes > 480) throw invalid('durationMinutes', '15–480 minutes');
+      const forUser = s(b.platformUserId) || u?.id || 'sample-super-admin';
+      // One active grant per platform user and organization: revoke it (or let it expire) first.
+      if (grantsOf(tn.id).some((g) => g.active && g.platformUserId === forUser)) throw err('CONFLICT', 'An active support grant already exists for this user', 409);
       const start = new Date();
-      const row: SupportGrantRow = { id: uuid(), tenantId: tn.id, platformUserId: s(b.platformUserId) || u?.id || 'sample-super-admin', platformUserName: actor.name, grantedBy: u?.id ?? 'sample-super-admin', scope: 'READ_ONLY', reason, ticketRef: s(b.ticketRef) || null, startsAt: start.toISOString(), expiresAt: new Date(start.getTime() + minutes * 60000).toISOString(), revokedAt: null, revokedByType: null, revokeReason: null, lastUsedAt: null, active: true, createdAt: start.toISOString() };
+      const row: SupportGrantRow = {
+        id: uuid(),
+        tenantId: tn.id,
+        platformUserId: forUser,
+        platformUserName: actor.name,
+        grantedBy: u?.id ?? 'sample-super-admin',
+        scope: 'READ_ONLY',
+        reason,
+        ticketRef: s(b.ticketRef) || null,
+        startsAt: start.toISOString(),
+        expiresAt: new Date(start.getTime() + minutes * 60000).toISOString(),
+        revokedAt: null,
+        revokedByType: null,
+        revokeReason: null,
+        lastUsedAt: null,
+        active: true,
+        createdAt: start.toISOString(),
+      };
       state.grants.unshift(row);
       audit('platform.support.granted', 'support_access_grant', row.id, tn.id, reason, null, { durationMinutes: minutes, ticketRef: row.ticketRef });
       return done(row);
@@ -1404,7 +1906,14 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
       const users = usersOf(tn.id);
       const byStatus: Record<string, number> = {};
       for (const x of users) byStatus[x.status] = (byStatus[x.status] ?? 0) + 1;
-      return done({ grant, tenant: { id: tn.id, code: tn.code, name: tn.name, status: tn.status, timezone: tn.timezone, configVersion: tn.configVersion, entitlementVersion: tn.entitlementVersion }, users: { total: users.length, byStatus }, devices: { active: Math.round(users.length * 0.8), byPlatform: { android: Math.round(users.length * 0.6), ios: Math.round(users.length * 0.2) } }, sessions: { active: Math.round(users.length * 0.5) }, sync: { operationsLast24h: users.length * 25, rejectedLast24h: 0 } });
+      return done({
+        grant,
+        tenant: { id: tn.id, code: tn.code, name: tn.name, status: tn.status, timezone: tn.timezone, configVersion: tn.configVersion, entitlementVersion: tn.entitlementVersion },
+        users: { total: users.length, byStatus },
+        devices: { active: Math.round(users.length * 0.8), byPlatform: { android: Math.round(users.length * 0.6), ios: Math.round(users.length * 0.2) } },
+        sessions: { active: Math.round(users.length * 0.5) },
+        sync: { operationsLast24h: users.length * 25, rejectedLast24h: 0 },
+      });
     })
 
     /* ---------- logs ---------- */
@@ -1429,7 +1938,13 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
       if (!state.security.length) seedSecurity();
       return paged(
         req,
-        state.security.filter((r) => (!q.get('type') || r.type === q.get('type')) && (!q.get('platformUserId') || r.platformUserId === q.get('platformUserId')) && (!q.get('from') || r.createdAt.slice(0, 10) >= q.get('from')!) && (!q.get('to') || r.createdAt.slice(0, 10) <= q.get('to')!)),
+        state.security.filter(
+          (r) =>
+            (!q.get('type') || r.type === q.get('type')) &&
+            (!q.get('platformUserId') || r.platformUserId === q.get('platformUserId')) &&
+            (!q.get('from') || r.createdAt.slice(0, 10) >= q.get('from')!) &&
+            (!q.get('to') || r.createdAt.slice(0, 10) <= q.get('to')!),
+        ),
       );
     })
 
@@ -1449,7 +1964,22 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
       if (state.appVersions.some((x) => x.platform === platform && x.buildNumber === build)) throw err('DUPLICATE', 'Build already recorded', 409);
       if (!/^https:\/\//.test(s(b.storeUrl))) throw invalid('storeUrl', 'Must be https');
       const ts = nowIso();
-      const row: AppVersionRow = { id: uuid(), platform, versionName: s(b.versionName), buildNumber: build, releaseNotes: s(b.releaseNotes) || null, storeUrl: s(b.storeUrl), minimumSupportedBuild: Number(b.minimumSupportedBuild ?? 1), latestBuild: Number(b.latestBuild ?? build), blockedBuilds: (b.blockedBuilds as number[]) ?? [], forceUpdate: Boolean(b.forceUpdate), gracePeriodHours: b.gracePeriodHours === undefined ? null : Number(b.gracePeriodHours), configurationVersion: 1, createdAt: ts, updatedAt: ts };
+      const row: AppVersionRow = {
+        id: uuid(),
+        platform,
+        versionName: s(b.versionName),
+        buildNumber: build,
+        releaseNotes: s(b.releaseNotes) || null,
+        storeUrl: s(b.storeUrl),
+        minimumSupportedBuild: Number(b.minimumSupportedBuild ?? 1),
+        latestBuild: Number(b.latestBuild ?? build),
+        blockedBuilds: (b.blockedBuilds as number[]) ?? [],
+        forceUpdate: Boolean(b.forceUpdate),
+        gracePeriodHours: b.gracePeriodHours === undefined ? null : Number(b.gracePeriodHours),
+        configurationVersion: 1,
+        createdAt: ts,
+        updatedAt: ts,
+      };
       state.appVersions.unshift(row);
       audit('platform.app_version.created', 'app_version', row.id, null, s(b.reason) || null, null, { platform, buildNumber: build });
       return done(row);
@@ -1460,11 +1990,20 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
       if (!row) throw err('NOT_FOUND', 'App version not found', 404);
       const b = body(req);
       const before = { ...row };
-      for (const k of ['versionName', 'releaseNotes', 'storeUrl', 'minimumSupportedBuild', 'latestBuild', 'blockedBuilds', 'forceUpdate', 'gracePeriodHours'] as const) if (b[k] !== undefined) (row as unknown as Record<string, unknown>)[k] = b[k];
+      for (const k of ['versionName', 'releaseNotes', 'storeUrl', 'minimumSupportedBuild', 'latestBuild', 'blockedBuilds', 'forceUpdate', 'gracePeriodHours'] as const)
+        if (b[k] !== undefined) (row as unknown as Record<string, unknown>)[k] = b[k];
       if (row.minimumSupportedBuild > row.latestBuild) throw invalid('minimumSupportedBuild', 'Cannot be above the latest build');
       row.configurationVersion += 1;
       row.updatedAt = nowIso();
-      audit('platform.app_version.updated', 'app_version', row.id, null, s(b.reason) || null, { minimumSupportedBuild: before.minimumSupportedBuild, forceUpdate: before.forceUpdate }, { minimumSupportedBuild: row.minimumSupportedBuild, forceUpdate: row.forceUpdate });
+      audit(
+        'platform.app_version.updated',
+        'app_version',
+        row.id,
+        null,
+        s(b.reason) || null,
+        { minimumSupportedBuild: before.minimumSupportedBuild, forceUpdate: before.forceUpdate },
+        { minimumSupportedBuild: row.minimumSupportedBuild, forceUpdate: row.forceUpdate },
+      );
       return done(row);
     })
     .on('GET', '/platform/app-versions/history', (req) => {
@@ -1487,7 +2026,19 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
       if (!platforms.length) throw invalid('platforms', 'Choose at least one platform');
       const msg = (b.message ?? {}) as MaintenanceWindowRow['message'];
       if (!msg.en?.trim()) throw invalid('message.en', 'Required');
-      const row: MaintenanceWindowRow = { id: uuid(), scope, tenantId: scope === 'TENANT' ? s(b.tenantId) : null, platforms, message: msg, startsAt: s(b.startsAt) || nowIso(), endsAt: s(b.endsAt) || null, allowLogin: Boolean(b.allowLogin), active: true, disabledAt: null, createdAt: nowIso() };
+      const row: MaintenanceWindowRow = {
+        id: uuid(),
+        scope,
+        tenantId: scope === 'TENANT' ? s(b.tenantId) : null,
+        platforms,
+        message: msg,
+        startsAt: s(b.startsAt) || nowIso(),
+        endsAt: s(b.endsAt) || null,
+        allowLogin: Boolean(b.allowLogin),
+        active: true,
+        disabledAt: null,
+        createdAt: nowIso(),
+      };
       state.maintenance.unshift(row);
       audit('platform.maintenance.enabled', 'maintenance_window', row.id, row.tenantId, s(b.reason) || null, null, { scope, platforms });
       return done(row);
@@ -1513,6 +2064,10 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
 
     /* ---------- organization admin ---------- */
     .on('GET', '/admin/entitlements', (req) => entitlementsOf(adminTenant(req)))
+    .on('GET', '/admin/roles', (req) => {
+      adminTenant(req);
+      return ORG_ROLES;
+    })
     .on('GET', '/admin/users', (req) => {
       const tid = adminTenant(req);
       const q = (req.query.get('search') ?? '').trim().toLowerCase();
@@ -1522,29 +2077,43 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
         usersOf(tid).filter((u) => (!st || u.status === st) && (!q || [u.name, u.employeeCode, u.mobile, u.email ?? ''].some((v) => v.toLowerCase().includes(q)))),
       );
     })
-    .on('POST', '/admin/users', (req) => {
-      const tid = adminTenant(req);
-      const b = body(req) as { employeeCode?: string; name?: string; mobile?: string; email?: string; roleKeys?: string[]; level?: { treeKey: string; levelOrder: number } };
-      if (!s(b.employeeCode) || !s(b.name) || !/^[6-9]\d{9}$/.test(s(b.mobile))) throw invalid('mobile', 'Employee code, name and a 10-digit mobile are required');
-      const roles = b.roleKeys ?? [];
-      const unknownRole = roles.find((r) => !ROLE_KEYS.includes(r));
-      if (!roles.length || unknownRole) throw invalid('roleKeys', `Unknown role ${unknownRole ?? ''}`.trim());
-      const users = usersOf(tid);
-      const limit = resolve(tid).get('max_users')?.limit ?? null;
-      const used = users.filter((u) => u.status === 'ACTIVE').length;
-      if (limit !== null && used >= limit) throw err('USER_LIMIT_EXCEEDED', 'User limit reached', 409, { key: 'max_users', limit, used, requested: 1, upgradeHint: true });
-      if (b.level) {
-        const depth = maxLevels(tid) ?? 50;
-        if (b.level.levelOrder > depth) throw err('HIERARCHY_LIMIT_EXCEEDED', 'Level deeper than allowed', 409, { levelOrder: b.level.levelOrder, limit: depth, upgradeHint: true });
-        const q = (state.quotas[tid] ?? []).find((x) => x.treeKey === b.level!.treeKey && x.levelOrder === b.level!.levelOrder);
-        const atLevel = users.filter((u) => u.level?.treeKey === b.level!.treeKey && u.level.levelOrder === b.level!.levelOrder).length;
-        if (q?.maxUsersInLevel !== null && q?.maxUsersInLevel !== undefined && atLevel >= q.maxUsersInLevel) throw err('QUOTA_EXCEEDED', 'Level quota reached', 409, { treeKey: q.treeKey, levelOrder: q.levelOrder, limit: q.maxUsersInLevel, used: atLevel });
-      }
-      if (users.some((u) => u.mobile === s(b.mobile) || u.employeeCode.toUpperCase() === s(b.employeeCode).toUpperCase())) throw err('DUPLICATE', 'Mobile or employee code already used', 409);
-      const row: AdminUserRow = { id: uuid(), employeeCode: s(b.employeeCode), name: s(b.name), mobile: s(b.mobile), email: s(b.email) || null, status: 'ACTIVE', roleKeys: roles, level: b.level ?? null, lastLoginAt: null, createdAt: nowIso() };
-      users.unshift(row);
-      return done(row);
-    })
+    .on('POST', '/admin/users', (req) =>
+      idem(req, () => {
+        const tid = adminTenant(req);
+        const b = body(req) as { employeeCode?: string; name?: string; mobile?: string; email?: string; roleKeys?: string[]; level?: { treeKey: string; levelOrder: number } };
+        if (!s(b.employeeCode) || !s(b.name) || !/^[6-9]\d{9}$/.test(s(b.mobile))) throw invalid('mobile', 'Employee code, name and a 10-digit mobile are required');
+        const roles = b.roleKeys ?? [];
+        const unknownRole = roles.find((r) => !ROLE_KEYS.includes(r));
+        if (!roles.length || unknownRole) throw invalid('roleKeys', `Unknown role ${unknownRole ?? ''}`.trim());
+        const users = usersOf(tid);
+        const limit = resolve(tid).get('max_users')?.limit ?? null;
+        const used = users.filter((u) => u.status === 'ACTIVE').length;
+        if (limit !== null && used >= limit) throw err('USER_LIMIT_EXCEEDED', 'User limit reached', 409, { key: 'max_users', limit, used, requested: 1, upgradeHint: true });
+        if (b.level) {
+          const depth = maxLevels(tid) ?? 50;
+          if (b.level.levelOrder > depth) throw err('HIERARCHY_LIMIT_EXCEEDED', 'Level deeper than allowed', 409, { levelOrder: b.level.levelOrder, limit: depth, upgradeHint: true });
+          const q = (state.quotas[tid] ?? []).find((x) => x.treeKey === b.level!.treeKey && x.levelOrder === b.level!.levelOrder);
+          const atLevel = users.filter((u) => u.level?.treeKey === b.level!.treeKey && u.level.levelOrder === b.level!.levelOrder).length;
+          if (q?.maxUsersInLevel !== null && q?.maxUsersInLevel !== undefined && atLevel >= q.maxUsersInLevel)
+            throw err('QUOTA_EXCEEDED', 'Level quota reached', 409, { treeKey: q.treeKey, levelOrder: q.levelOrder, limit: q.maxUsersInLevel, used: atLevel });
+        }
+        if (users.some((u) => u.mobile === s(b.mobile) || u.employeeCode.toUpperCase() === s(b.employeeCode).toUpperCase())) throw err('DUPLICATE', 'Mobile or employee code already used', 409);
+        const row: AdminUserRow = {
+          id: uuid(),
+          employeeCode: s(b.employeeCode),
+          name: s(b.name),
+          mobile: s(b.mobile),
+          email: s(b.email) || null,
+          status: 'ACTIVE',
+          roleKeys: roles,
+          level: b.level ?? null,
+          lastLoginAt: null,
+          createdAt: nowIso(),
+        };
+        users.unshift(row);
+        return done(row);
+      }),
+    )
     .on('GET', '/admin/support-access', (req) => paged(req, grantsOf(adminTenant(req))))
     .on('POST', '/admin/support-access/:id/revoke', (req) => {
       const tid = adminTenant(req);
@@ -1582,7 +2151,15 @@ function planPrices(raw: unknown): PlanRow['prices'] {
   const list = Array.isArray(raw) ? (raw as { billingCycle: Cycle; minLevels?: number; maxLevels?: number | null; currency?: string; amount: string | number; isActive?: boolean }[]) : [];
   return list.map((p) => {
     if (!/^\d+(\.\d{1,2})?$/.test(String(p.amount))) throw invalid('prices.amount', 'Decimal with at most 2 places');
-    return { id: uuid(), billingCycle: p.billingCycle, minLevels: p.minLevels ?? 1, maxLevels: p.maxLevels ?? null, currency: p.currency ?? 'INR', amount: Number(p.amount).toFixed(2), isActive: p.isActive ?? true };
+    return {
+      id: uuid(),
+      billingCycle: p.billingCycle,
+      minLevels: p.minLevels ?? 1,
+      maxLevels: p.maxLevels ?? null,
+      currency: p.currency ?? 'INR',
+      amount: Number(p.amount).toFixed(2),
+      isActive: p.isActive ?? true,
+    };
   });
 }
 function pricesMap(raw: unknown): Record<string, string> {
@@ -1593,11 +2170,22 @@ function pricesMap(raw: unknown): Record<string, string> {
 function subView(tenantId: string) {
   const sub = currentSub(tenantId);
   const days = [30, 15, 7, 1];
-  const next = sub ? days.map((d) => addDays(sub.endDate, -d)).find((d) => d >= today()) ?? null : null;
+  const next = sub ? (days.map((d) => addDays(sub.endDate, -d)).find((d) => d >= today()) ?? null) : null;
   return { current: summary(sub), addons: state.tenantAddons[tenantId] ?? [], reminderDays: days, nextReminderOn: next };
 }
 function subHist(tenantId: string, sub: MSub, action: string, before: unknown, after: unknown, reason: string) {
-  (state.subHistory[tenantId] ??= []).unshift({ id: uuid(), subscriptionId: sub.id, action, before: before ?? null, after: after ?? null, reason, effectiveDate: today(), actorType: 'PLATFORM_USER', actorPlatformUserId: actor.id, createdAt: nowIso() });
+  (state.subHistory[tenantId] ??= []).unshift({
+    id: uuid(),
+    subscriptionId: sub.id,
+    action,
+    before: before ?? null,
+    after: after ?? null,
+    reason,
+    effectiveDate: today(),
+    actorType: 'PLATFORM_USER',
+    actorPlatformUserId: actor.id,
+    createdAt: nowIso(),
+  });
 }
 const latestSnapshot = (tenantId: string) => (state.snapshots[tenantId] ?? []).reduce<MSnapshot | undefined>((m, x) => (!m || x.configVersion > m.configVersion ? x : m), undefined);
 function grantsOf(tenantId: string): SupportGrantRow[] {
@@ -1622,7 +2210,7 @@ function contrastWarnings(b: Branding) {
     ['secondaryColor/white', b.secondaryColor],
   ] as const) {
     if (!c || !/^#[0-9A-Fa-f]{6}$/.test(c)) continue;
-    const ratio = Math.round(((1.05 / (luminance(c) + 0.05)) * 100)) / 100;
+    const ratio = Math.round((1.05 / (luminance(c) + 0.05)) * 100) / 100;
     if (ratio < 4.5) out.push({ pair, ratio, required: 4.5 });
   }
   return out;
@@ -1630,8 +2218,38 @@ function contrastWarnings(b: Branding) {
 function seedAppVersions() {
   const ts = '2026-12-01T09:00:00.000Z';
   state.appVersions = [
-    { id: uuid(), platform: 'android', versionName: '1.0.0', buildNumber: 42, releaseNotes: 'Phase 2 release', storeUrl: 'https://play.google.com/store/apps/details?id=com.sumago.beatplan', minimumSupportedBuild: 40, latestBuild: 42, blockedBuilds: [], forceUpdate: false, gracePeriodHours: 72, configurationVersion: 1, createdAt: ts, updatedAt: ts },
-    { id: uuid(), platform: 'ios', versionName: '1.0.0', buildNumber: 42, releaseNotes: 'Phase 2 release', storeUrl: 'https://apps.apple.com/app/id0000000000', minimumSupportedBuild: 40, latestBuild: 42, blockedBuilds: [], forceUpdate: false, gracePeriodHours: 72, configurationVersion: 1, createdAt: ts, updatedAt: ts },
+    {
+      id: uuid(),
+      platform: 'android',
+      versionName: '1.0.0',
+      buildNumber: 42,
+      releaseNotes: 'Phase 2 release',
+      storeUrl: 'https://play.google.com/store/apps/details?id=com.sumago.beatplan',
+      minimumSupportedBuild: 40,
+      latestBuild: 42,
+      blockedBuilds: [],
+      forceUpdate: false,
+      gracePeriodHours: 72,
+      configurationVersion: 1,
+      createdAt: ts,
+      updatedAt: ts,
+    },
+    {
+      id: uuid(),
+      platform: 'ios',
+      versionName: '1.0.0',
+      buildNumber: 42,
+      releaseNotes: 'Phase 2 release',
+      storeUrl: 'https://apps.apple.com/app/id0000000000',
+      minimumSupportedBuild: 40,
+      latestBuild: 42,
+      blockedBuilds: [],
+      forceUpdate: false,
+      gracePeriodHours: 72,
+      configurationVersion: 1,
+      createdAt: ts,
+      updatedAt: ts,
+    },
   ];
 }
 function seedSecurity() {
@@ -1639,6 +2257,14 @@ function seedSecurity() {
   state.security = [
     { id: uuid(), platformUserId: null, platformUserName: null, type: 'LOGIN_FAILED', ip: '10.0.0.8', metadata: { email: 's***@beatplan.local' }, createdAt: new Date(base - 3600_000).toISOString() },
     { id: uuid(), platformUserId: null, platformUserName: 'Platform Super Admin', type: 'LOGIN_SUCCEEDED', ip: '10.0.0.8', metadata: null, createdAt: new Date(base - 3500_000).toISOString() },
-    { id: uuid(), platformUserId: null, platformUserName: 'Platform Super Admin', type: 'PASSWORD_RESET_REQUESTED', ip: '10.0.0.9', metadata: null, createdAt: new Date(base - 86400_000).toISOString() },
+    {
+      id: uuid(),
+      platformUserId: null,
+      platformUserName: 'Platform Super Admin',
+      type: 'PASSWORD_RESET_REQUESTED',
+      ip: '10.0.0.9',
+      metadata: null,
+      createdAt: new Date(base - 86400_000).toISOString(),
+    },
   ];
 }

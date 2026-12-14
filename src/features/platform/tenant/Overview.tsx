@@ -1,17 +1,30 @@
 /** Organization detail → overview (profile, edit with reason, resend invite) and status (lifecycle + history). */
 import { useState } from 'react';
 import { Mail, Pencil, Power } from 'lucide-react';
-import { t } from '@/i18n';
+import { t, tn, type MessageKey } from '@/i18n';
 import { fmtDate, fmtDateTime } from '@/lib/time';
 import { toast } from '@/store/toast';
-import { Button, Callout, Card, CardHeader, DataTable, EmptyState, Field, Input, KeyValue, Panel } from '@/components/ui';
+import { Callout, Card, CardHeader, DataTable, EmptyState, Field, Input, KeyValue, Panel, Select } from '@/components/ui';
 import { platformApi } from '../api';
-import { codeLabel, errorMessage } from '../errors';
+import { codeLabel, errorMessage, pickLabel } from '../errors';
 import { ORG_CODE, type TenantDetail, type TransitionOption } from '../schemas';
-import { ErrorState, Pager, PaymentBadge, ReasonDialog, SubStatusBadge, TenantStatusBadge, money, usePaged } from '../ui';
+import { ErrorState, Pager, PaymentBadge, ReasonDialog, SubStatusBadge, TenantStatusBadge, WriteButton, timeZoneOptions, usePaged } from '../ui';
+import { pricePerCycle } from './Subscription';
 
 const EDITABLE = ['name', 'legalName', 'industry', 'contactName', 'contactEmail', 'contactPhone', 'address', 'country', 'timezone'] as const;
 type Editable = (typeof EDITABLE)[number];
+
+/** Edit-organization validation (same rules as the onboarding wizard; the server validates again). Field → i18n key. */
+export function editTenantErrors(f: Record<Editable | 'code', string>): Partial<Record<Editable | 'code', MessageKey>> {
+  const out: Partial<Record<Editable | 'code', MessageKey>> = {};
+  if (!ORG_CODE.test(f.code.trim().toUpperCase())) out.code = 'v.orgCode';
+  if (f.name.trim().length < 2) out.name = 'v.name';
+  if (f.contactEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.contactEmail.trim())) out.contactEmail = 'v.email';
+  if (f.contactPhone.trim() && !/^\+?[\d\s-]{6,20}$/.test(f.contactPhone.trim())) out.contactPhone = 'v.contactPhone';
+  if (!/^[A-Za-z]{2}$/.test(f.country.trim())) out.country = 'v.country';
+  if (f.timezone.trim().length < 3) out.timezone = 'v.timezone';
+  return out;
+}
 
 export function OverviewTab({ tenant, onChanged }: { tenant: TenantDetail; onChanged: () => void }) {
   const [editing, setEditing] = useState(false);
@@ -36,12 +49,12 @@ export function OverviewTab({ tenant, onChanged }: { tenant: TenantDetail; onCha
           title={t('sa.overview.profile')}
           actions={
             <>
-              <Button size="sm" icon={Mail} loading={resending} onClick={() => void resend()}>
+              <WriteButton size="sm" icon={Mail} loading={resending} onClick={() => void resend()}>
                 {t('sa.overview.resendInvite')}
-              </Button>
-              <Button size="sm" icon={Pencil} onClick={() => setEditing(true)}>
+              </WriteButton>
+              <WriteButton size="sm" icon={Pencil} onClick={() => setEditing(true)} aria-label={t('sa.overview.editTitle')}>
                 {t('p.edit')}
-              </Button>
+              </WriteButton>
             </>
           }
         />
@@ -72,9 +85,9 @@ export function OverviewTab({ tenant, onChanged }: { tenant: TenantDetail; onCha
               { label: t('p.col.plan'), value: `${sub.planName} · ${codeLabel('p.cycle', sub.billingCycle)}` },
               { label: t('p.col.status'), value: <SubStatusBadge status={sub.status} /> },
               { label: t('sa.sub.period'), value: `${fmtDate(sub.startDate)} – ${fmtDate(sub.endDate)}` },
-              { label: t('sa.sub.price'), value: money(sub.priceAmount, sub.currency) },
+              { label: t('sa.sub.price'), value: pricePerCycle(sub) },
               { label: t('p.col.payment'), value: <PaymentBadge status={sub.paymentStatus} /> },
-              { label: t('sa.sub.daysLeft'), value: sub.daysToExpiry },
+              { label: t('sa.sub.daysLeft'), value: tn('p.days', Math.max(0, sub.daysToExpiry)) },
               { label: t('sa.f.levels'), value: tenant.maxHierarchyLevels },
               { label: t('sa.f.entitlementVersion'), value: tenant.entitlementVersion },
             ]}
@@ -89,9 +102,11 @@ export function OverviewTab({ tenant, onChanged }: { tenant: TenantDetail; onCha
 }
 
 function EditTenantDialog({ tenant, onClose, onSaved }: { tenant: TenantDetail; onClose: () => void; onSaved: () => void }) {
-  const [form, setForm] = useState<Record<Editable | 'code', string>>(() => ({ code: tenant.code, ...Object.fromEntries(EDITABLE.map((k) => [k, tenant[k] ?? ''])) }) as Record<Editable | 'code', string>);
-  const codeOk = ORG_CODE.test(form.code.trim().toUpperCase());
-  const nameOk = form.name.trim().length >= 2;
+  const [form, setForm] = useState<Record<Editable | 'code', string>>(
+    () => ({ code: tenant.code, ...Object.fromEntries(EDITABLE.map((k) => [k, tenant[k] ?? ''])) }) as Record<Editable | 'code', string>,
+  );
+  const errs = editTenantErrors(form);
+  const err = (k: Editable | 'code') => (errs[k] ? t(errs[k]!) : null);
   const set = (k: Editable | 'code', v: string) => setForm((f) => ({ ...f, [k]: v }));
   const save = async (reason: string) => {
     const body: Record<string, unknown> = { reason };
@@ -107,14 +122,30 @@ function EditTenantDialog({ tenant, onClose, onSaved }: { tenant: TenantDetail; 
     onClose();
   };
   return (
-    <ReasonDialog open title={t('sa.overview.editTitle')} confirmLabel={t('p.save')} canConfirm={codeOk && nameOk} onClose={onClose} onConfirm={save}>
+    <ReasonDialog
+      open
+      title={t('sa.overview.editTitle')}
+      confirmLabel={t('p.save')}
+      missing={(Object.keys(errs) as (Editable | 'code')[]).map((k) => t(`sa.f.${k}`))}
+      onClose={onClose}
+      onConfirm={save}
+    >
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <Field label={t('sa.f.code')} hint={tenant.codeEditable ? t('sa.f.codeHint') : t('sa.f.codeLocked')} error={codeOk ? null : t('v.orgCode')}>
+        <Field label={t('sa.f.code')} hint={tenant.codeEditable ? t('sa.f.codeHint') : t('sa.f.codeLocked')} error={err('code')}>
           <Input value={form.code} disabled={!tenant.codeEditable} onChange={(e) => set('code', e.target.value.toUpperCase())} className="font-mono" />
         </Field>
         {EDITABLE.map((k) => (
-          <Field key={k} label={t(`sa.f.${k}`)} required={k === 'name'} error={k === 'name' && !nameOk ? t('v.name') : null} className={k === 'address' ? 'sm:col-span-2' : undefined}>
-            <Input value={form[k]} onChange={(e) => set(k, e.target.value)} />
+          <Field key={k} label={t(`sa.f.${k}`)} required={k === 'name' || k === 'country' || k === 'timezone'} error={err(k)} className={k === 'address' ? 'sm:col-span-2' : undefined}>
+            {k === 'timezone' ? (
+              <Select value={form.timezone} onChange={(v) => set('timezone', v)} options={timeZoneOptions(form.timezone)} />
+            ) : (
+              <Input
+                value={form[k]}
+                type={k === 'contactEmail' ? 'email' : undefined}
+                maxLength={k === 'country' ? 2 : undefined}
+                onChange={(e) => set(k, k === 'country' ? e.target.value.toUpperCase() : e.target.value)}
+              />
+            )}
           </Field>
         ))}
       </div>
@@ -128,7 +159,7 @@ export function StatusTab({ tenant, onChanged }: { tenant: TenantDetail; onChang
   const apply = async (reason: string) => {
     if (!target) return;
     const r = await platformApi.changeStatus(tenant.id, target.toStatus, reason);
-    toast.success(t('sa.status.changed', { status: codeLabel('p.status', r.status) }), r.revokedSessions ? t('sa.status.revoked', { n: r.revokedSessions }) : undefined);
+    toast.success(t('sa.status.changed', { status: codeLabel('p.status', r.status) }), r.revokedSessions ? tn('sa.status.revoked', r.revokedSessions) : undefined);
     setTarget(null);
     onChanged();
   };
@@ -144,14 +175,21 @@ export function StatusTab({ tenant, onChanged }: { tenant: TenantDetail; onChang
         ) : (
           <div className="flex flex-col gap-2">
             {tenant.allowedTransitions.map((tr) => (
-              <Button key={tr.toStatus} icon={Power} variant={tr.revokesSessions ? 'danger' : 'secondary'} onClick={() => setTarget(tr)}>
-                {tr.labels.en ?? codeLabel('p.action', tr.action)} → {codeLabel('p.status', tr.toStatus)}
-              </Button>
+              <WriteButton key={tr.toStatus} icon={Power} variant={tr.revokesSessions ? 'danger' : 'secondary'} onClick={() => setTarget(tr)}>
+                {pickLabel(tr.labels, undefined, codeLabel('p.action', tr.action))} → {codeLabel('p.status', tr.toStatus)}
+              </WriteButton>
             ))}
           </div>
         )}
       </Card>
-      <Panel className="xl:col-span-2" title={t('sa.status.history')} bodyClassName="p-0" footer={history.data ? <Pager page={history.page} pageSize={history.data.pageSize} total={history.data.total} hasMore={history.data.hasMore} onPage={history.setPage} className="p-0" /> : undefined}>
+      <Panel
+        className="xl:col-span-2"
+        title={t('sa.status.history')}
+        bodyClassName="p-0"
+        footer={
+          history.data ? <Pager page={history.page} pageSize={history.data.pageSize} total={history.data.total} hasMore={history.data.hasMore} onPage={history.setPage} className="p-0" /> : undefined
+        }
+      >
         {history.error ? (
           <ErrorState error={history.error} onRetry={history.reload} />
         ) : (
@@ -175,7 +213,7 @@ export function StatusTab({ tenant, onChanged }: { tenant: TenantDetail; onChang
         open={Boolean(target)}
         title={target ? t('sa.status.confirmTitle', { status: codeLabel('p.status', target.toStatus) }) : ''}
         description={t('sa.status.confirmBody', { name: tenant.name })}
-        confirmLabel={target?.labels.en ?? t('common.confirm')}
+        confirmLabel={target ? pickLabel(target.labels, undefined, t('common.confirm')) : t('common.confirm')}
         tone={target?.revokesSessions ? 'danger' : 'primary'}
         onClose={() => setTarget(null)}
         onConfirm={apply}

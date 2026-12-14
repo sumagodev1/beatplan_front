@@ -7,10 +7,21 @@ import { useSearchParams } from 'react-router';
 import { FileClock, ShieldAlert } from 'lucide-react';
 import { t } from '@/i18n';
 import { fmtDateTime } from '@/lib/time';
-import { Button, DataTable, Drawer, EmptyState, Field, FilterBar, Input, KeyValue, PageHeader, Panel, Tabs } from '@/components/ui';
+import { Button, Callout, DataTable, Drawer, EmptyState, Field, FilterBar, Input, KeyValue, PageHeader, Panel, Tabs } from '@/components/ui';
 import { platformApi } from '@/features/platform/api';
+import { codeLabel } from '@/features/platform/errors';
 import type { PlatformAuditRow } from '@/features/platform/schemas';
-import { DiffTable, ErrorState, LoadingState, Pager, TenantPicker, useDebounced, usePaged } from '@/features/platform/ui';
+import { DiffTable, ErrorState, LoadingState, Pager, TenantPicker, usePaged, useTenantNames, useUrlPage, useUrlText } from '@/features/platform/ui';
+
+/** Human label of an audit action ("platform.tenant.status_changed" → "Tenant status changed"), the code kept as a tooltip. */
+export function auditActionLabel(action: string): string {
+  return codeLabel('p.auditAction', action.replace(/^platform\./, ''));
+}
+
+/** True when the date range is the wrong way round (the query is not sent). */
+export function badRange(from: string, to: string): boolean {
+  return Boolean(from && to && from > to);
+}
 
 type Tab = 'audit' | 'security';
 
@@ -18,11 +29,17 @@ export default function AuditPage() {
   const [params, setParams] = useSearchParams();
   const tab: Tab = params.get('tab') === 'security' ? 'security' : 'audit';
   const get = (k: string) => params.get(k) ?? '';
-  const set = (k: string, v: string) => {
-    if (v) params.set(k, v);
-    else params.delete(k);
-    setParams(params, { replace: true });
-  };
+  const set = (k: string, v: string) =>
+    setParams(
+      (prev) => {
+        const n = new URLSearchParams(prev);
+        if (v) n.set(k, v);
+        else n.delete(k);
+        n.delete('page');
+        return n;
+      },
+      { replace: true },
+    );
   const reset = () => setParams(tab === 'audit' ? {} : { tab }, { replace: true });
   return (
     <>
@@ -48,13 +65,14 @@ interface FilterProps {
 }
 
 function DateRange({ get, set }: Pick<FilterProps, 'get' | 'set'>) {
+  const bad = badRange(get('from'), get('to'));
   return (
     <>
       <Field label={t('p.from')}>
-        <Input type="date" inputSize="sm" value={get('from')} onChange={(e) => set('from', e.target.value)} />
+        <Input type="date" inputSize="sm" value={get('from')} max={get('to') || undefined} onChange={(e) => set('from', e.target.value)} />
       </Field>
-      <Field label={t('p.to')}>
-        <Input type="date" inputSize="sm" value={get('to')} onChange={(e) => set('to', e.target.value)} />
+      <Field label={t('p.to')} error={bad ? t('v.dateOrder') : null}>
+        <Input type="date" inputSize="sm" value={get('to')} min={get('from') || undefined} onChange={(e) => set('to', e.target.value)} />
       </Field>
     </>
   );
@@ -65,14 +83,15 @@ const dayStart = (d: string) => (d ? new Date(`${d}T00:00:00`).toISOString() : u
 const dayEnd = (d: string) => (d ? new Date(`${d}T23:59:59.999`).toISOString() : undefined);
 
 function AuditLog({ get, set, reset }: FilterProps) {
-  const [action, setAction] = useState(get('action'));
-  const [entity, setEntity] = useState(get('entity'));
-  const a = useDebounced(action.trim(), 300);
-  const e = useDebounced(entity.trim(), 300);
+  const [action, setAction, a] = useUrlText('action');
+  const [entity, setEntity, e] = useUrlText('entity');
   const tenantId = get('tenant');
   const from = get('from');
   const to = get('to');
-  const rows = usePaged((page) => platformApi.auditLogs({ action: a || undefined, entity: e || undefined, tenantId: tenantId || undefined, from: dayStart(from), to: dayEnd(to), page }), [a, e, tenantId, from, to]);
+  const bad = badRange(from, to);
+  const rows = usePaged(bad ? null : (page) => platformApi.auditLogs({ action: a || undefined, entity: e || undefined, tenantId: tenantId || undefined, from: dayStart(from), to: dayEnd(to), page }), [a, e, tenantId, from, to], useUrlPage());
+  const names = useTenantNames();
+  const orgName = (id: string | null) => (id ? (names.get(id) ?? id) : t('sa.audit.platformWide'));
   const [open, setOpen] = useState<PlatformAuditRow | null>(null);
   return (
     <Panel bodyClassName="p-0" footer={rows.data ? <Pager page={rows.page} pageSize={rows.data.pageSize} total={rows.data.total} hasMore={rows.data.hasMore} onPage={rows.setPage} className="p-0" /> : undefined}>
@@ -103,7 +122,11 @@ function AuditLog({ get, set, reset }: FilterProps) {
         </Field>
         <DateRange get={get} set={set} />
       </FilterBar>
-      {rows.error ? (
+      {bad ? (
+        <Callout tone="warning" className="m-4">
+          {t('v.dateOrder')}
+        </Callout>
+      ) : rows.error ? (
         <ErrorState error={rows.error} onRetry={rows.reload} />
       ) : !rows.data ? (
         <LoadingState />
@@ -116,23 +139,33 @@ function AuditLog({ get, set, reset }: FilterProps) {
           dense
           pageSize={100}
           onRowClick={setOpen}
-          rowLabel={(r) => t('sa.audit.open', { action: r.action })}
+          rowLabel={(r) => t('sa.audit.open', { action: auditActionLabel(r.action) })}
           columns={[
             { key: 'at', header: t('p.col.when'), cell: (r) => fmtDateTime(r.createdAt), sortable: false },
-            { key: 'action', header: t('sa.audit.action'), cell: (r) => <span className="font-mono text-xs" data-testid="audit-row-action">{r.action}</span>, sortable: false },
-            { key: 'entity', header: t('sa.audit.entity'), cell: (r) => r.entity, sortable: false, hideBelow: 'md' },
+            {
+              key: 'action',
+              header: t('sa.audit.action'),
+              cell: (r) => (
+                <span title={r.action} data-testid="audit-row-action" data-action={r.action}>
+                  {auditActionLabel(r.action)}
+                </span>
+              ),
+              sortable: false,
+            },
+            { key: 'org', header: t('p.col.org'), cell: (r) => orgName(r.tenantId), sortable: false, hideBelow: 'md' },
+            { key: 'entity', header: t('sa.audit.entity'), cell: (r) => codeLabel('p.entity', r.entity), sortable: false, hideBelow: 'lg' },
             { key: 'actor', header: t('p.col.actor'), cell: (r) => r.actorName ?? t('sa.audit.system'), sortable: false },
             { key: 'reason', header: t('p.col.reason'), cell: (r) => r.reason ?? '—', sortable: false, hideBelow: 'lg' },
           ]}
         />
       )}
       {open && (
-        <Drawer open onClose={() => setOpen(null)} width="lg" title={open.action} description={fmtDateTime(open.createdAt)}>
+        <Drawer open onClose={() => setOpen(null)} width="lg" title={auditActionLabel(open.action)} description={`${open.action} · ${fmtDateTime(open.createdAt)}`}>
           <KeyValue
             items={[
               { label: t('p.col.actor'), value: open.actorName ?? t('sa.audit.system') },
               { label: t('sa.audit.entity'), value: `${open.entity}${open.entityId ? ` · ${open.entityId}` : ''}` },
-              { label: t('p.col.org'), value: open.tenantId ?? '—' },
+              { label: t('p.col.org'), value: orgName(open.tenantId) },
               { label: t('sa.audit.ip'), value: open.ip ?? '—' },
               { label: t('sa.audit.request'), value: open.requestId ?? '—' },
               { label: t('p.col.reason'), value: open.reason ?? '—', full: true },
@@ -148,11 +181,11 @@ function AuditLog({ get, set, reset }: FilterProps) {
 }
 
 function SecurityEvents({ get, set, reset }: FilterProps) {
-  const [type, setType] = useState(get('type'));
-  const ty = useDebounced(type.trim(), 300);
+  const [type, setType, ty] = useUrlText('type');
   const from = get('from');
   const to = get('to');
-  const rows = usePaged((page) => platformApi.securityEvents({ type: ty || undefined, from: dayStart(from), to: dayEnd(to), page }), [ty, from, to]);
+  const bad = badRange(from, to);
+  const rows = usePaged(bad ? null : (page) => platformApi.securityEvents({ type: ty || undefined, from: dayStart(from), to: dayEnd(to), page }), [ty, from, to], useUrlPage());
   return (
     <Panel bodyClassName="p-0" footer={rows.data ? <Pager page={rows.page} pageSize={rows.data.pageSize} total={rows.data.total} hasMore={rows.data.hasMore} onPage={rows.setPage} className="p-0" /> : undefined}>
       <FilterBar
@@ -175,7 +208,11 @@ function SecurityEvents({ get, set, reset }: FilterProps) {
         </Field>
         <DateRange get={get} set={set} />
       </FilterBar>
-      {rows.error ? (
+      {bad ? (
+        <Callout tone="warning" className="m-4">
+          {t('v.dateOrder')}
+        </Callout>
+      ) : rows.error ? (
         <ErrorState error={rows.error} onRetry={rows.reload} />
       ) : !rows.data ? (
         <LoadingState />
@@ -189,7 +226,7 @@ function SecurityEvents({ get, set, reset }: FilterProps) {
           pageSize={100}
           columns={[
             { key: 'at', header: t('p.col.when'), cell: (r) => fmtDateTime(r.createdAt), sortable: false },
-            { key: 'type', header: t('sa.audit.eventType'), cell: (r) => <span className="font-mono text-xs">{r.type}</span>, sortable: false },
+            { key: 'type', header: t('sa.audit.eventType'), cell: (r) => <span title={r.type}>{codeLabel('p.securityEvent', r.type)}</span>, sortable: false },
             { key: 'user', header: t('sa.audit.user'), cell: (r) => r.platformUserName ?? '—', sortable: false },
             { key: 'ip', header: t('sa.audit.ip'), cell: (r) => r.ip ?? '—', sortable: false, hideBelow: 'md' },
             { key: 'meta', header: t('sa.audit.details'), cell: (r) => (r.metadata ? <code className="text-xs break-all">{JSON.stringify(r.metadata)}</code> : '—'), sortable: false, hideBelow: 'lg' },

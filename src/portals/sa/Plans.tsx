@@ -6,13 +6,13 @@ import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { Layers, Package, Pencil, Plus, Puzzle, Trash2 } from 'lucide-react';
 import { useAsync } from '@/auth/hooks';
-import { t } from '@/i18n';
+import { t, tn } from '@/i18n';
 import { toast } from '@/store/toast';
-import { Badge, Button, Checkbox, DataTable, EmptyState, Field, IconButton, Input, NumberInput, PageHeader, Panel, Select, Switch, Tabs } from '@/components/ui';
+import { Badge, Button, Callout, Checkbox, DataTable, EmptyState, Field, IconButton, Input, NumberInput, PageHeader, Panel, Select, Switch, Tabs } from '@/components/ui';
 import { platformApi, type AddonCreateRequest, type PlanCreateRequest, type PlanPriceInput } from '@/features/platform/api';
-import { codeLabel, featureName, rememberFeatureLabels } from '@/features/platform/errors';
+import { codeLabel, featureName, pickLabel, rememberFeatureLabels } from '@/features/platform/errors';
 import { BILLING_CYCLES, FEATURE_KINDS, type AddonRow, type BillingCycle, type FeatureKind, type FeatureRow, type PlanRow } from '@/features/platform/schemas';
-import { Async, ReasonDialog, limitText, money } from '@/features/platform/ui';
+import { Async, ReasonDialog, WriteButton, WriteIconButton, limitText, money, useCanWritePlatform } from '@/features/platform/ui';
 
 type Tab = 'plans' | 'features' | 'addons';
 const KEY = /^[A-Z][A-Z0-9_]{1,39}$/;
@@ -59,9 +59,9 @@ function PlansTab({ catalogue }: { catalogue: FeatureRow[] }) {
   return (
     <>
       <div className="mb-3 flex justify-end">
-        <Button variant="primary" icon={Plus} onClick={() => setEditing('new')}>
+        <WriteButton variant="primary" icon={Plus} onClick={() => setEditing('new')}>
           {t('sa.plans.new')}
-        </Button>
+        </WriteButton>
       </div>
       <Async state={plans} isEmpty={(r) => r.length === 0} empty={<EmptyState icon={Layers} title={t('sa.plans.none')} />}>
         {(rows) => (
@@ -73,11 +73,11 @@ function PlansTab({ catalogue }: { catalogue: FeatureRow[] }) {
                   key={p.id}
                   title={p.name}
                   description={`${p.key} · ${t('sa.plans.tier', { n: p.tierOrder })}`}
-                  actions={<IconButton icon={Pencil} label={t('sa.plans.editNamed', { name: p.name })} size="sm" onClick={() => setEditing(p)} />}
+                  actions={<WriteIconButton icon={Pencil} label={t('sa.plans.editNamed', { name: p.name })} size="sm" onClick={() => setEditing(p)} />}
                 >
                   <div className="mb-2 flex flex-wrap gap-1">
                     {!p.isActive && <Badge tone="neutral">{t('p.inactive')}</Badge>}
-                    <Badge tone="sky">{t('sa.plans.subs', { n: p.activeSubscriptions })}</Badge>
+                    <Badge tone="sky">{tn('sa.plans.subs', p.activeSubscriptions)}</Badge>
                     <Badge tone="neutral">{t('sa.plans.trialDays', { n: p.trialDays })}</Badge>
                   </div>
                   <ul className="space-y-1 text-[13px]">
@@ -138,7 +138,14 @@ function PlanDialog({ plan, catalogue, onClose, onSaved }: { plan: PlanRow | nul
     })),
     prices: plan?.prices.filter((x) => x.isActive).map((x) => ({ billingCycle: x.billingCycle, minLevels: x.minLevels, maxLevels: x.maxLevels, currency: x.currency, amount: x.amount })) ?? [{ billingCycle: 'ANNUAL', minLevels: 1, maxLevels: null, currency: 'INR', amount: '0' }],
   }));
-  const valid = (plan || KEY.test(d.key)) && d.name.trim().length >= 2 && (d.tierOrder ?? 0) >= 1 && d.prices.every((p) => AMOUNT.test(p.amount) && (p.minLevels ?? 1) >= 1 && (p.maxLevels === null || p.maxLevels === undefined || p.maxLevels >= (p.minLevels ?? 1)));
+  const pricesOk = d.prices.every((p) => AMOUNT.test(p.amount) && (p.minLevels ?? 1) >= 1 && (p.maxLevels === null || p.maxLevels === undefined || p.maxLevels >= (p.minLevels ?? 1)));
+  const missing = [
+    ...(plan || KEY.test(d.key) ? [] : [t('sa.plans.key')]),
+    ...(d.name.trim().length >= 2 ? [] : [t('sa.plans.name')]),
+    ...((d.tierOrder ?? 0) >= 1 ? [] : [t('sa.plans.tierOrder')]),
+    ...(pricesOk ? [] : [t('sa.plans.prices')]),
+  ];
+  const impact = plan ? planEditImpact(plan, d.isActive, d.ent) : null;
   const setPrice = (i: number, p: Partial<PlanPriceInput>) => setD((x) => ({ ...x, prices: x.prices.map((y, j) => (j === i ? { ...y, ...p } : y)) }));
   const entitlements = catalogue.filter((f) => f.isActive).map((f) => (f.kind === 'LIMIT' ? { featureKey: f.key, enabled: true, limitValue: d.ent[f.key].limit } : { featureKey: f.key, enabled: d.ent[f.key].enabled }));
   const save = async (reason: string) => {
@@ -152,8 +159,26 @@ function PlanDialog({ plan, catalogue, onClose, onSaved }: { plan: PlanRow | nul
     onSaved();
   };
   return (
-    <ReasonDialog open title={plan ? t('sa.plans.editNamed', { name: plan.name }) : t('sa.plans.new')} confirmLabel={t('p.save')} canConfirm={Boolean(valid)} onClose={onClose} onConfirm={save}>
+    <ReasonDialog
+      open
+      title={plan ? t('sa.plans.editNamed', { name: plan.name }) : t('sa.plans.new')}
+      confirmLabel={t('p.save')}
+      tone={impact?.risky ? 'danger' : 'primary'}
+      missing={missing}
+      onClose={onClose}
+      onConfirm={save}
+    >
       <div className="max-h-[60vh] space-y-4 overflow-y-auto pr-1">
+        {plan && (
+          <Callout tone={impact?.risky ? 'warning' : 'info'} title={tn('sa.plans.appliesTo', plan.activeSubscriptions)}>
+            <span data-testid="plan-impact">
+              {impact?.deactivated && <span className="block">{t('sa.plans.impactDeactivate')}</span>}
+              {impact && impact.lowered.length > 0 && <span className="block">{t('sa.plans.impactLowered', { keys: impact.lowered.map(featureName).join(', ') })}</span>}
+              {impact && impact.removed.length > 0 && <span className="block">{t('sa.plans.impactRemoved', { keys: impact.removed.map(featureName).join(', ') })}</span>}
+              {!impact?.risky && t('sa.plans.impactNone')}
+            </span>
+          </Callout>
+        )}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label={t('sa.plans.key')} required hint={t('sa.plans.keyHint')} error={!plan && d.key && !KEY.test(d.key) ? t('v.planKey') : null}>
             <Input value={d.key} disabled={Boolean(plan)} className="font-mono" onChange={(e) => setD((x) => ({ ...x, key: e.target.value.toUpperCase() }))} />
@@ -232,31 +257,50 @@ function PlanDialog({ plan, catalogue, onClose, onSaved }: { plan: PlanRow | nul
   );
 }
 
+/**
+ * W-M8: what saving a plan edit does to the organizations on it — deactivation, lowered limits (unlimited → a number
+ * counts as lowered) and modules / features switched off.
+ */
+export function planEditImpact(plan: PlanRow, isActive: boolean, ent: Record<string, { enabled: boolean; limit: number | null }>) {
+  const lowered: string[] = [];
+  const removed: string[] = [];
+  for (const e of plan.entitlements) {
+    const next = ent[e.featureKey];
+    if (!next) continue;
+    if (e.kind === 'LIMIT') {
+      if (next.limit !== null && (e.limitValue === null || next.limit < e.limitValue)) lowered.push(e.featureKey);
+    } else if (e.enabled && !next.enabled) removed.push(e.featureKey);
+  }
+  const deactivated = plan.isActive && !isActive;
+  return { deactivated, lowered, removed, risky: deactivated || lowered.length > 0 || removed.length > 0 };
+}
+
 /* ---------------- feature catalogue ---------------- */
 function FeaturesTab({ catalogue, onChanged }: { catalogue: FeatureRow[]; onChanged: () => void }) {
   const [editing, setEditing] = useState<FeatureRow | 'new' | null>(null);
+  const canWrite = useCanWritePlatform();
   return (
     <Panel
       title={t('sa.plans.tab.features')}
       description={t('sa.feat.help')}
       bodyClassName="p-0"
       actions={
-        <Button size="sm" icon={Plus} onClick={() => setEditing('new')}>
+        <WriteButton size="sm" icon={Plus} onClick={() => setEditing('new')}>
           {t('sa.feat.new')}
-        </Button>
+        </WriteButton>
       }
     >
       <DataTable
         rows={catalogue}
         rowKey={(r) => r.key}
         dense
-        onRowClick={setEditing}
+        onRowClick={canWrite ? setEditing : undefined}
         rowLabel={(r) => t('sa.feat.editNamed', { name: featureName(r.key) })}
         emptyTitle={t('sa.feat.none')}
         columns={[
           { key: 'key', header: t('sa.plans.key'), cell: (r) => <span className="font-mono text-xs">{r.key}</span>, sortValue: (r) => r.key },
-          { key: 'label', header: t('sa.feat.label'), cell: (r) => r.labels.en ?? r.key, sortValue: (r) => r.labels.en ?? r.key },
-          { key: 'kind', header: t('sa.feat.kind'), cell: (r) => <Badge tone={r.kind === 'MODULE' ? 'sky' : r.kind === 'LIMIT' ? 'amber' : 'violet'}>{codeLabel('p.kind', r.kind)}</Badge>, sortValue: (r) => r.kind },
+          { key: 'label', header: t('sa.feat.label'), cell: (r) => pickLabel(r.labels, undefined, r.key), sortValue: (r) => pickLabel(r.labels, undefined, r.key) },
+          { key: 'kind', header: t('sa.feat.kind'), cell: (r) => <Badge tone={r.kind === 'MODULE' ? 'sky' : r.kind === 'LIMIT' ? 'amber' : 'teal'}>{codeLabel('p.kind', r.kind)}</Badge>, sortValue: (r) => r.kind },
           { key: 'cat', header: t('sa.feat.category'), cell: (r) => r.category, hideBelow: 'md' },
           { key: 'unit', header: t('sa.feat.unit'), cell: (r) => r.unit ?? '—', hideBelow: 'lg' },
           { key: 'active', header: t('p.col.status'), cell: (r) => (r.isActive ? <Badge tone="green">{t('p.active')}</Badge> : <Badge tone="neutral">{t('p.inactive')}</Badge>) },
@@ -269,14 +313,15 @@ function FeaturesTab({ catalogue, onChanged }: { catalogue: FeatureRow[]; onChan
 
 function FeatureDialog({ feature, onClose, onSaved }: { feature: FeatureRow | null; onClose: () => void; onSaved: () => void }) {
   const [f, setF] = useState({ key: feature?.key ?? '', kind: (feature?.kind ?? 'MODULE') as FeatureKind, category: feature?.category ?? 'core', en: feature?.labels.en ?? '', hi: feature?.labels.hi ?? '', mr: feature?.labels.mr ?? '', description: feature?.description ?? '', unit: feature?.unit ?? '', sortOrder: feature?.sortOrder ?? 100, isActive: feature?.isActive ?? true });
-  const valid = (feature || FKEY.test(f.key)) && f.en.trim().length >= 2 && f.category.trim().length >= 2;
+  const missing = [...(feature || FKEY.test(f.key) ? [] : [t('sa.plans.key')]), ...(f.en.trim().length >= 2 ? [] : [t('sa.feat.labelEn')]), ...(f.category.trim().length >= 2 ? [] : [t('sa.feat.category')])];
   const labels = { en: f.en.trim(), ...(f.hi.trim() ? { hi: f.hi.trim() } : {}), ...(f.mr.trim() ? { mr: f.mr.trim() } : {}) };
   return (
     <ReasonDialog
       open
       title={feature ? t('sa.feat.editNamed', { name: f.en || f.key }) : t('sa.feat.new')}
       confirmLabel={t('p.save')}
-      canConfirm={Boolean(valid)}
+      tone={feature?.isActive && !f.isActive ? 'danger' : 'primary'}
+      missing={missing}
       onClose={onClose}
       onConfirm={async (reason) => {
         if (feature) await platformApi.updateFeature(feature.key, { category: f.category, labels, description: f.description || undefined, unit: f.unit || undefined, sortOrder: f.sortOrder, isActive: f.isActive, reason });
@@ -324,15 +369,16 @@ function FeatureDialog({ feature, onClose, onSaved }: { feature: FeatureRow | nu
 function AddonsTab({ catalogue }: { catalogue: FeatureRow[] }) {
   const addons = useAsync(() => platformApi.addons(), []);
   const [editing, setEditing] = useState<AddonRow | 'new' | null>(null);
+  const canWrite = useCanWritePlatform();
   return (
     <Panel
       title={t('sa.plans.tab.addons')}
       description={t('sa.addon.help')}
       bodyClassName="p-0"
       actions={
-        <Button size="sm" icon={Plus} onClick={() => setEditing('new')}>
+        <WriteButton size="sm" icon={Plus} onClick={() => setEditing('new')}>
           {t('sa.addon.new')}
-        </Button>
+        </WriteButton>
       }
     >
       <Async state={addons} isEmpty={(r) => r.length === 0} empty={<EmptyState icon={Package} title={t('sa.addon.none')} compact />}>
@@ -341,7 +387,7 @@ function AddonsTab({ catalogue }: { catalogue: FeatureRow[] }) {
             rows={rows}
             rowKey={(r) => r.id}
             dense
-            onRowClick={setEditing}
+            onRowClick={canWrite ? setEditing : undefined}
             rowLabel={(r) => t('sa.addon.editNamed', { name: r.name })}
             columns={[
               { key: 'name', header: t('sa.plans.name'), cell: (r) => r.name, sortValue: (r) => r.name },
@@ -362,14 +408,21 @@ function AddonDialog({ addon, catalogue, onClose, onSaved }: { addon: AddonRow |
   const [a, setA] = useState({ key: addon?.key ?? '', name: addon?.name ?? '', description: addon?.description ?? '', featureKey: addon?.featureKey ?? '', limitIncrement: addon?.limitIncrement ?? null, prices: { ...(addon?.prices ?? {}) } as Record<string, string>, isActive: addon?.isActive ?? true });
   const feature = catalogue.find((f) => f.key === a.featureKey);
   const priceOk = Object.values(a.prices).every((v) => v === '' || AMOUNT.test(v)) && Object.values(a.prices).some((v) => v !== '');
-  const valid = (addon || KEY.test(a.key)) && a.name.trim().length >= 2 && Boolean(feature) && (feature?.kind !== 'LIMIT' || (a.limitIncrement ?? 0) >= 1) && priceOk;
+  const missing = [
+    ...(addon || KEY.test(a.key) ? [] : [t('sa.plans.key')]),
+    ...(a.name.trim().length >= 2 ? [] : [t('sa.plans.name')]),
+    ...(feature ? [] : [t('sa.ent.feature')]),
+    ...(feature?.kind === 'LIMIT' && (a.limitIncrement ?? 0) < 1 ? [t('sa.addon.increment')] : []),
+    ...(priceOk ? [] : [t('sa.plans.prices')]),
+  ];
   const prices = Object.fromEntries(Object.entries(a.prices).filter(([, v]) => v !== '')) as AddonCreateRequest['prices'];
   return (
     <ReasonDialog
       open
       title={addon ? t('sa.addon.editNamed', { name: addon.name }) : t('sa.addon.new')}
       confirmLabel={t('p.save')}
-      canConfirm={Boolean(valid)}
+      tone={addon?.isActive && !a.isActive ? 'danger' : 'primary'}
+      missing={missing}
       onClose={onClose}
       onConfirm={async (reason) => {
         if (addon) await platformApi.updateAddon(addon.id, { name: a.name, description: a.description || undefined, limitIncrement: a.limitIncrement ?? undefined, prices, isActive: a.isActive, reason });

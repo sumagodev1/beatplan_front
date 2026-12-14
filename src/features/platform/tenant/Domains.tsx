@@ -5,11 +5,11 @@ import { useAsync } from '@/auth/hooks';
 import { t } from '@/i18n';
 import { fmtDateTime } from '@/lib/time';
 import { toast } from '@/store/toast';
-import { Button, Callout, DataTable, EmptyState, Field, Input, Panel, StatusBadge } from '@/components/ui';
+import { Callout, DataTable, EmptyState, Field, Input, Panel, StatusBadge } from '@/components/ui';
 import { platformApi } from '../api';
 import { codeLabel, errorMessage } from '../errors';
 import type { DomainRow } from '../schemas';
-import { Async, ReasonDialog } from '../ui';
+import { Async, ReasonDialog, TEXT_TONE, WriteButton } from '../ui';
 
 const DOMAIN = /^(?=.{4,253}$)([a-z0-9-]+\.)+[a-z]{2,}$/;
 
@@ -40,9 +40,9 @@ export function DomainsTab({ tenantId }: { tenantId: string }) {
         description={t('sa.domain.help')}
         bodyClassName="p-0"
         actions={
-          <Button size="sm" icon={Plus} onClick={() => setAdding(true)}>
+          <WriteButton size="sm" icon={Plus} onClick={() => setAdding(true)}>
             {t('sa.domain.add')}
-          </Button>
+          </WriteButton>
         }
       >
         <Async state={domains} isEmpty={(r) => r.length === 0} empty={<EmptyState icon={Globe} title={t('sa.domain.none')} compact />}>
@@ -68,7 +68,13 @@ export function DomainsTab({ tenantId }: { tenantId: string }) {
                   sortable: false,
                   hideBelow: 'md',
                 },
-                { key: 'checked', header: t('sa.domain.checked'), cell: (r) => (r.lastError ? <span className="text-red-700">{r.lastError}</span> : fmtDateTime(r.lastCheckedAt)), sortable: false, hideBelow: 'lg' },
+                {
+                  key: 'checked',
+                  header: t('sa.domain.checked'),
+                  cell: (r) => (r.lastError ? <span className={TEXT_TONE.danger}>{r.lastError}</span> : fmtDateTime(r.lastCheckedAt)),
+                  sortable: false,
+                  hideBelow: 'lg',
+                },
                 {
                   key: 'actions',
                   header: <span className="sr-only">{t('p.col.actions')}</span>,
@@ -76,13 +82,13 @@ export function DomainsTab({ tenantId }: { tenantId: string }) {
                   cell: (r) => (
                     <span className="flex justify-end gap-1">
                       {r.status !== 'VERIFIED' && (
-                        <Button size="xs" icon={ShieldCheck} loading={verifying === r.id} onClick={() => void verify(r)} aria-label={t('sa.domain.verifyNamed', { domain: r.domain })}>
+                        <WriteButton size="xs" icon={ShieldCheck} loading={verifying === r.id} onClick={() => void verify(r)} aria-label={t('sa.domain.verifyNamed', { domain: r.domain })}>
                           {t('sa.domain.verify')}
-                        </Button>
+                        </WriteButton>
                       )}
-                      <Button size="xs" variant="ghost" icon={Trash2} onClick={() => setRemoving(r)} aria-label={t('sa.domain.removeNamed', { domain: r.domain })}>
+                      <WriteButton size="xs" variant="ghost" icon={Trash2} onClick={() => setRemoving(r)} aria-label={t('sa.domain.removeNamed', { domain: r.domain })}>
                         {t('p.remove')}
-                      </Button>
+                      </WriteButton>
                     </span>
                   ),
                 },
@@ -95,7 +101,7 @@ export function DomainsTab({ tenantId }: { tenantId: string }) {
         open={adding}
         title={t('sa.domain.add')}
         confirmLabel={t('sa.domain.add')}
-        canConfirm={valid}
+        missing={valid ? [] : [t('sa.domain.domain')]}
         onClose={() => {
           setAdding(false);
           setDomain('');

@@ -4,8 +4,8 @@
  */
 import { ApiError } from '@/api';
 import { authErrorView } from '@/auth';
-import { hasMessage, t, type MessageKey } from '@/i18n';
-import { planPreflightSchema, overridePreflightSchema, type OverridePreflight, type PlanPreflight } from './schemas';
+import { getLocale, hasMessage, t, type MessageKey } from '@/i18n';
+import { planPreflightSchema, overridePreflightSchema, type LanguageLabels, type OverridePreflight, type PlanPreflight } from './schemas';
 
 export interface PlatformErrorView {
   code: string;
@@ -44,8 +44,25 @@ export function isApiError(e: unknown, code?: string): e is ApiError {
   return e instanceof ApiError && (!code || e.code === code);
 }
 
+/** 403 codes that are entitlement states with their own screens, not "permission denied". */
+const ENTITLEMENT_403 = new Set(['MODULE_NOT_ENABLED', 'FEATURE_NOT_INCLUDED', 'SUBSCRIPTION_EXPIRED', 'ENTITLEMENT_NOT_AVAILABLE']);
+
 export function isForbidden(e: unknown): boolean {
-  return e instanceof ApiError && (e.code === 'FORBIDDEN' || e.status === 403) && e.code !== 'MODULE_NOT_ENABLED' && e.code !== 'FEATURE_NOT_INCLUDED';
+  return e instanceof ApiError && (e.code === 'FORBIDDEN' || e.status === 403) && !ENTITLEMENT_403.has(e.code);
+}
+
+/** D7: 403 SUBSCRIPTION_EXPIRED — the organization's subscription is not active (its own state, not "forbidden"). */
+export function isSubscriptionExpired(e: unknown): boolean {
+  return e instanceof ApiError && e.code === 'SUBSCRIPTION_EXPIRED';
+}
+
+/** A 404 from an endpoint the connected backend does not have yet (degrade gracefully, e.g. D1 / D6). */
+export function isMissingEndpoint(e: unknown): boolean {
+  return e instanceof ApiError && e.status === 404;
+}
+
+export function isNotFound(e: unknown): boolean {
+  return e instanceof ApiError && (e.code === 'NOT_FOUND' || e.status === 404);
 }
 
 /** Preflight attached to a 409 QUOTA_EXCEEDED (plan change, override, add-on removal). */
@@ -123,19 +140,43 @@ export function errorMessage(e: unknown): string {
   return platformErrorView(e).message;
 }
 
-/** Catalogue labels (data from GET /platform/features), remembered when a screen loads the catalogue. */
-const featureLabels = new Map<string, string>();
-export function rememberFeatureLabels(rows: { key: string; labels: { en?: string } }[]) {
-  for (const r of rows) if (r.labels.en) featureLabels.set(r.key, r.labels.en);
+/** Pick the label for a locale from server data (`{en, hi?, mr?}`): the locale, else English, else `fallback`. */
+export function pickLabel(labels: Partial<LanguageLabels> | null | undefined, locale = getLocale(), fallback = ''): string {
+  if (!labels) return fallback;
+  const l = labels as Record<string, string | undefined>;
+  return l[locale]?.trim() || labels.en?.trim() || fallback;
+}
+
+const humanize = (key: string) => {
+  const s = key.replace(/[_.]/g, ' ').toLowerCase();
+  return s.charAt(0).toUpperCase() + s.slice(1);
+};
+
+/**
+ * Catalogue labels (GET /platform/features, or `labels` on entitlement items from GET /admin/entitlements — D2),
+ * remembered when a screen loads them.
+ */
+const featureLabels = new Map<string, Partial<LanguageLabels>>();
+export function rememberFeatureLabels(rows: { key: string; labels?: Partial<LanguageLabels> | null }[]) {
+  for (const r of rows) if (r.labels && (r.labels.en || r.labels.hi || r.labels.mr)) featureLabels.set(r.key, r.labels);
 }
 
 /** Human label of an entitlement key: the catalogue label when known, else the key humanized. */
 export function featureName(key: string): string {
   if (!key) return '—';
-  const known = featureLabels.get(key);
-  if (known) return known;
-  const s = key.replace(/_/g, ' ');
-  return s.charAt(0).toUpperCase() + s.slice(1);
+  return pickLabel(featureLabels.get(key), getLocale(), humanize(key));
+}
+
+/** Plan names (GET /platform/plans), remembered so screens that only carry a plan key can show its name. */
+const planNames = new Map<string, string>();
+export function rememberPlanNames(rows: { key: string; name: string }[]) {
+  for (const r of rows) planNames.set(r.key, r.name);
+}
+
+/** Human name of a plan key: the plan's name when known, else the key humanized ("ENTERPRISE" → "Enterprise"). */
+export function planName(key: string | null | undefined): string {
+  if (!key) return '—';
+  return planNames.get(key) ?? humanize(key);
 }
 
 /** Label of a server code in a namespace (`status.TRIAL`), falling back to the code humanized. */

@@ -3,8 +3,15 @@ import type { Branding } from '@/types';
 import { cn, contrastRatio, isValidHex } from '@/lib/utils';
 import { DEFAULT_BRAND, DEFAULT_BRAND_SECONDARY } from '@/lib/theme';
 
+/** Text colour on a brand background: whichever of white / ink contrasts more (small preview text needs 4.5:1). */
 function textOn(bg: string) {
-  return isValidHex(bg) && contrastRatio(bg, '#ffffff') >= 3 ? '#ffffff' : '#0f1f1e';
+  if (!isValidHex(bg)) return '#0f1f1e';
+  return contrastRatio(bg, '#ffffff') >= contrastRatio(bg, '#0f1f1e') ? '#ffffff' : '#0f1f1e';
+}
+
+/** A brand colour used as text on white, or ink when it is too light to read (WCAG AA 4.5:1). */
+function readableOnWhite(c: string) {
+  return isValidHex(c) && contrastRatio(c, '#ffffff') >= 4.5 ? c : '#0f1f1e';
 }
 
 function tint(hex: string, alpha: number) {
@@ -45,7 +52,7 @@ export function BrandPreview({ branding, tenantName, orgCode, compact }: { brand
               { i: ClipboardCheck, l: 'Visits' },
               { i: Users, l: 'Employees' },
             ].map((n) => (
-              <div key={n.l} className="mb-0.5 flex items-center gap-1.5 rounded px-1.5 py-1 text-[9px]" style={n.a ? { background: tint(p, 0.1), color: p, fontWeight: 600 } : { color: '#475467' }}>
+              <div key={n.l} className="mb-0.5 flex items-center gap-1.5 rounded px-1.5 py-1 text-[9px]" style={n.a ? { background: tint(p, 0.1), color: readableOnWhite(p), fontWeight: 600 } : { color: '#475467' }}>
                 <n.i size={10} />
                 {n.l}
               </div>
@@ -74,7 +81,7 @@ export function BrandPreview({ branding, tenantName, orgCode, compact }: { brand
                 <span className="rounded px-2 py-1 text-[9px] font-medium" style={{ background: p, color: on }}>
                   Primary action
                 </span>
-                <span className="rounded border px-2 py-1 text-[9px] font-medium" style={{ borderColor: s, color: s }}>
+                <span className="rounded border px-2 py-1 text-[9px] font-medium" style={{ borderColor: s, color: readableOnWhite(s) }}>
                   Secondary
                 </span>
               </div>

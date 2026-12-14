@@ -5,14 +5,14 @@
 import { useState } from 'react';
 import { Save } from 'lucide-react';
 import { useAsync } from '@/auth/hooks';
-import { t } from '@/i18n';
+import { t, tn } from '@/i18n';
 import { contrastRatio, isValidHex } from '@/lib/utils';
 import { toast } from '@/store/toast';
-import { Badge, Button, Callout, Card, CardHeader, ColorInput, Field, Input, Panel } from '@/components/ui';
+import { Badge, Callout, Card, CardHeader, ColorInput, Field, Input, Panel } from '@/components/ui';
 import { BrandPreview } from '@/features/sa/BrandPreview';
 import { platformApi } from '../api';
 import { HEX_COLOR, type BrandingResponse } from '../schemas';
-import { Async, ReasonDialog } from '../ui';
+import { Async, ReasonDialog, initials, WriteButton } from '../ui';
 
 export function BrandingPanel({ tenantId, tenantName, orgCode, onChanged }: { tenantId: string; tenantName: string; orgCode: string; onChanged?: () => void }) {
   const brand = useAsync(() => platformApi.branding(tenantId), [tenantId]);
@@ -60,7 +60,7 @@ function BrandingEditor({ tenantId, tenantName, orgCode, initial, onSaved }: { t
 
   const save = async (reason: string) => {
     const r = await platformApi.updateBranding(tenantId, { primaryColor: primary, secondaryColor: secondary || null, logoUrl: logoUrl || null, appName: appName || null, reason });
-    toast.success(t('sa.brand.saved', { v: r.configVersion }), r.warnings.length ? t('sa.brand.savedWarnings', { n: r.warnings.length }) : undefined);
+    toast.success(t('sa.brand.saved', { v: r.configVersion }), r.warnings.length ? tn('sa.brand.savedWarnings', r.warnings.length) : undefined);
     setSaving(false);
     onSaved();
   };
@@ -72,9 +72,9 @@ function BrandingEditor({ tenantId, tenantName, orgCode, initial, onSaved }: { t
           title={t('sa.brand.title')}
           description={t('sa.brand.version', { v: initial.configVersion })}
           actions={
-            <Button size="sm" variant="primary" icon={Save} disabled={!dirty || !valid} onClick={() => setSaving(true)}>
+            <WriteButton size="sm" variant="primary" icon={Save} disabled={!dirty || !valid} onClick={() => setSaving(true)}>
               {t('p.save')}
-            </Button>
+            </WriteButton>
           }
         />
         <div className="space-y-3">
@@ -112,11 +112,7 @@ function BrandingEditor({ tenantId, tenantName, orgCode, initial, onSaved }: { t
       </Card>
       <Panel title={t('sa.brand.preview')} description={t('sa.brand.previewHint')}>
         <div data-a11y-preview>
-          <BrandPreview
-            branding={{ appName: appName || tenantName, logoText: (appName || tenantName).slice(0, 2).toUpperCase(), primary, secondary: secondary || primary }}
-            tenantName={tenantName}
-            orgCode={orgCode}
-          />
+          <BrandPreview branding={{ appName: appName || tenantName, logoText: initials(appName || tenantName), primary, secondary: secondary || primary }} tenantName={tenantName} orgCode={orgCode} />
         </div>
         {logoUrl && !errs.logo && (
           <div className="mt-3 flex items-center gap-2 text-xs text-ink-3">

@@ -9,13 +9,15 @@ import { t } from '@/i18n';
 import { toast } from '@/store/toast';
 import { Badge, Button, Callout, EmptyState, PageHeader, Panel } from '@/components/ui';
 import { orgAdminApi } from '@/features/platform/api';
-import { codeLabel, featureName } from '@/features/platform/errors';
+import { codeLabel, featureName, planName, rememberFeatureLabels } from '@/features/platform/errors';
 import { GrantTable, RevokeDialog } from '@/features/platform/tenant/Support';
 import type { SupportGrantRow } from '@/features/platform/schemas';
 import { Async, ErrorState, LoadingState, Metric, Pager, limitText, usePaged } from '@/features/platform/ui';
 
 export default function OrgSubscriptionPage() {
   const ent = useAsync(() => orgAdminApi.entitlements(), []);
+  // D2: the entitlement items carry their catalogue labels.
+  if (ent.data) rememberFeatureLabels(ent.data.items);
   return (
     <>
       <PageHeader
@@ -31,7 +33,7 @@ export default function OrgSubscriptionPage() {
       <Async state={ent}>
         {(e) => (
           <div className="space-y-4">
-            <Callout tone={e.subscriptionActive ? 'info' : 'warning'} title={t('org.sub.plan', { plan: e.planKey ?? '—', status: codeLabel('p.subStatus', e.subscriptionStatus) })}>
+            <Callout tone={e.subscriptionActive ? 'info' : 'warning'} title={t('org.sub.plan', { plan: planName(e.planKey), status: codeLabel('p.subStatus', e.subscriptionStatus) })}>
               {e.subscriptionActive ? t('org.sub.planHint') : t('org.sub.inactive')}
             </Callout>
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
@@ -122,7 +124,7 @@ function SupportAccess() {
       ) : grants.data.rows.length === 0 ? (
         <EmptyState icon={LifeBuoy} title={t('org.sub.noSupport')} compact />
       ) : (
-        <GrantTable rows={grants.data.rows} onRevoke={setRevoking} />
+        <GrantTable rows={grants.data.rows} onRevoke={setRevoking} orgSide />
       )}
       <RevokeDialog
         grant={revoking}

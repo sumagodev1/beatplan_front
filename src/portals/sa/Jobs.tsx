@@ -5,16 +5,19 @@ import { useAsync } from '@/auth/hooks';
 import { t } from '@/i18n';
 import { fmtDateTime } from '@/lib/time';
 import { toast } from '@/store/toast';
-import { Badge, Button, DataTable, EmptyState, Field, Input, PageHeader, Panel } from '@/components/ui';
+import { Badge, DataTable, EmptyState, Field, Input, PageHeader, Panel } from '@/components/ui';
 import { platformApi } from '@/features/platform/api';
 import { codeLabel } from '@/features/platform/errors';
-import type { JobRow } from '@/features/platform/schemas';
-import { Async, ReasonDialog } from '@/features/platform/ui';
+import { jobAsOfError, localToday, type JobRow } from '@/features/platform/schemas';
+import { Async, ReasonDialog, TEXT_TONE, WriteButton } from '@/features/platform/ui';
 
 export default function JobsPage() {
   const jobs = useAsync(() => platformApi.jobs(), []);
   const [running, setRunning] = useState<JobRow | null>(null);
   const [asOf, setAsOf] = useState('');
+  const today = localToday();
+  // D4: the server refuses a future day (400); say so before sending.
+  const asOfError = jobAsOfError(asOf, today);
   return (
     <>
       <PageHeader title={t('sa.jobs.title')} icon={Timer} description={t('sa.jobs.description')} />
@@ -40,15 +43,15 @@ export default function JobsPage() {
                 { key: 'schedule', header: t('sa.jobs.schedule'), cell: (r) => r.schedule, hideBelow: 'md' },
                 { key: 'status', header: t('sa.jobs.lastRun'), cell: (r) => (r.lastRun ? <Badge tone={r.lastRun.status === 'SUCCEEDED' ? 'green' : r.lastRun.status === 'FAILED' ? 'red' : 'amber'}>{codeLabel('p.jobStatus', r.lastRun.status)}</Badge> : <Badge tone="neutral">{t('sa.jobs.never')}</Badge>), sortable: false },
                 { key: 'when', header: t('p.col.when'), cell: (r) => (r.lastRun ? `${fmtDateTime(r.lastRun.startedAt)} · ${codeLabel('p.trigger', r.lastRun.trigger)}` : '—'), sortable: false, hideBelow: 'md' },
-                { key: 'err', header: t('sa.jobs.result'), cell: (r) => (r.lastRun?.error ? <span className="text-red-700">{r.lastRun.error}</span> : r.lastRun?.summary ? <code className="text-xs break-all">{JSON.stringify(r.lastRun.summary)}</code> : '—'), sortable: false, hideBelow: 'lg' },
+                { key: 'err', header: t('sa.jobs.result'), cell: (r) => (r.lastRun?.error ? <span className={TEXT_TONE.danger}>{r.lastRun.error}</span> : r.lastRun?.summary ? <code className="text-xs break-all">{JSON.stringify(r.lastRun.summary)}</code> : '—'), sortable: false, hideBelow: 'lg' },
                 {
                   key: 'run',
                   header: <span className="sr-only">{t('p.col.actions')}</span>,
                   sortable: false,
                   cell: (r) => (
-                    <Button size="xs" icon={Play} onClick={() => setRunning(r)} aria-label={t('sa.jobs.runNamed', { key: r.key })}>
+                    <WriteButton size="xs" icon={Play} onClick={() => setRunning(r)} aria-label={t('sa.jobs.runNamed', { key: r.key })}>
                       {t('sa.jobs.run')}
-                    </Button>
+                    </WriteButton>
                   ),
                 },
               ]}
@@ -61,6 +64,7 @@ export default function JobsPage() {
         title={running ? t('sa.jobs.runNamed', { key: running.key }) : ''}
         description={t('sa.jobs.runBody')}
         confirmLabel={t('sa.jobs.run')}
+        missing={asOfError ? [t('sa.jobs.asOf')] : []}
         onClose={() => {
           setRunning(null);
           setAsOf('');
@@ -73,8 +77,8 @@ export default function JobsPage() {
           jobs.reload();
         }}
       >
-        <Field label={t('sa.jobs.asOf')} hint={t('sa.jobs.asOfHint')}>
-          <Input type="date" value={asOf} onChange={(e) => setAsOf(e.target.value)} />
+        <Field label={t('sa.jobs.asOf')} hint={t('sa.jobs.asOfHint')} error={asOfError ? t(asOfError as 'v.notFuture') : null}>
+          <Input type="date" value={asOf} max={today} onChange={(e) => setAsOf(e.target.value)} />
         </Field>
       </ReasonDialog>
     </>

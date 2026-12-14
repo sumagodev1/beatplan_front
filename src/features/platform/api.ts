@@ -29,6 +29,8 @@ import {
   platformDashboardSchema,
   reminderRowSchema,
   resendInviteResponseSchema,
+  orgRoleRowSchema,
+  rollbackPreviewSchema,
   rollbackResponseSchema,
   securityEventRowSchema,
   snapshotDetailSchema,
@@ -229,25 +231,29 @@ export const platformApi = {
 
   /* subscription */
   subscription: (id: string) => get(`${t(id)}/subscription`, tenantSubscriptionViewSchema),
-  assignSubscription: (id: string, body: { planKey: string; billingCycle: BillingCycle; startDate?: string; trial?: boolean; trialDays?: number; reason: string }) => post(`${t(id)}/subscription`, body, subscriptionSummarySchema),
+  /** D3: billing writes take an Idempotency-Key — one per user attempt, stable across retries of the same submit. */
+  assignSubscription: (id: string, body: { planKey: string; billingCycle: BillingCycle; startDate?: string; trial?: boolean; trialDays?: number; reason: string }, idempotencyKey?: string) =>
+    post(`${t(id)}/subscription`, body, subscriptionSummarySchema, idempotencyKey),
   updateSubscription: (id: string, body: { autoRenew?: boolean; paymentStatus?: string; reason: string }) => patch(`${t(id)}/subscription`, body, subscriptionSummarySchema),
   preflight: (id: string, planKey: string) => get(`${t(id)}/subscription/preflight`, planPreflightSchema, { planKey }),
   changePlan: (id: string, body: PlanChangeRequest) => post(`${t(id)}/subscription/change-plan`, body, planChangeResponseSchema),
   cancelScheduledChange: (id: string, reason: string) => post(`${t(id)}/subscription/cancel-scheduled-change`, { reason }, subscriptionSummarySchema),
-  renew: (id: string, body: { billingCycle?: BillingCycle; reason: string }) => post(`${t(id)}/subscription/renew`, body, subscriptionSummarySchema),
+  renew: (id: string, body: { billingCycle?: BillingCycle; reason: string }, idempotencyKey?: string) => post(`${t(id)}/subscription/renew`, body, subscriptionSummarySchema, idempotencyKey),
   extend: (id: string, body: { endDate: string; reason: string }) => post(`${t(id)}/subscription/extend`, body, subscriptionSummarySchema),
   subscriptionHistory: (id: string, page = 1) => list(`${t(id)}/subscription/history`, subscriptionHistoryRowSchema, { page }),
-  attachAddon: (id: string, body: { addonKey: string; quantity?: number; reason: string }) => post(`${t(id)}/subscription/addons`, body, tenantSubscriptionViewSchema),
+  attachAddon: (id: string, body: { addonKey: string; quantity?: number; reason: string }, idempotencyKey?: string) =>
+    post(`${t(id)}/subscription/addons`, body, tenantSubscriptionViewSchema, idempotencyKey),
   removeAddon: (id: string, rowId: string, body: { reason: string; force?: boolean }) => post(`${t(id)}/subscription/addons/${enc(rowId)}/remove`, body, tenantSubscriptionViewSchema),
   payments: (id: string, page = 1) => list(`${t(id)}/payments`, paymentRowSchema, { page }),
-  recordPayment: (id: string, body: PaymentRecordRequest) => post(`${t(id)}/payments`, body, paymentRowSchema),
+  recordPayment: (id: string, body: PaymentRecordRequest, idempotencyKey?: string) => post(`${t(id)}/payments`, body, paymentRowSchema, idempotencyKey),
   reminders: (q: { tenantId?: string; from?: string; to?: string; page?: number; pageSize?: number } = {}) => list('/platform/renewal-reminders', reminderRowSchema, q),
   jobs: () => get('/platform/jobs', z.array(jobRowSchema)),
   runJob: (key: string, body: { asOf?: string; reason: string }) => post(`/platform/jobs/${enc(key)}/run`, body, jobRunResponseSchema),
 
   /* entitlements, quotas, usage */
   entitlements: (id: string) => get(`${t(id)}/entitlements`, tenantEntitlementsSchema),
-  updateOverrides: (id: string, body: { overrides: OverrideInput[]; force?: boolean; remediationPlan?: string; reason: string }) => put(`${t(id)}/entitlements/overrides`, body, overridesUpdateResponseSchema),
+  updateOverrides: (id: string, body: { overrides: OverrideInput[]; force?: boolean; remediationPlan?: string; reason: string }) =>
+    put(`${t(id)}/entitlements/overrides`, body, overridesUpdateResponseSchema),
   entitlementHistory: (id: string, q: { featureKey?: string; page?: number } = {}) => list(`${t(id)}/entitlements/history`, entitlementHistoryRowSchema, q),
   quotas: (id: string) => get(`${t(id)}/quotas`, z.array(levelQuotaRowSchema)),
   updateQuotas: (id: string, quotas: LevelQuotaInput[], reason: string) => put(`${t(id)}/quotas`, { quotas, reason }, z.array(levelQuotaRowSchema)),
@@ -255,14 +261,18 @@ export const platformApi = {
 
   /* branding, domains, config versions */
   branding: (id: string) => get(`${t(id)}/branding`, brandingResponseSchema),
-  updateBranding: (id: string, body: { primaryColor?: string; secondaryColor?: string | null; logoUrl?: string | null; appName?: string | null; reason: string }) => put(`${t(id)}/branding`, body, brandingResponseSchema),
+  updateBranding: (id: string, body: { primaryColor?: string; secondaryColor?: string | null; logoUrl?: string | null; appName?: string | null; reason: string }) =>
+    put(`${t(id)}/branding`, body, brandingResponseSchema),
   domains: (id: string) => get(`${t(id)}/domains`, z.array(domainRowSchema)),
   addDomain: (id: string, domain: string, reason: string) => post(`${t(id)}/domains`, { domain, reason }, domainRowSchema),
   verifyDomain: (id: string, domainId: string) => post(`${t(id)}/domains/${enc(domainId)}/verify`, {}, domainRowSchema),
   removeDomain: (id: string, domainId: string, reason: string) => post(`${t(id)}/domains/${enc(domainId)}/remove`, { reason }, domainRemoveResponseSchema),
   configVersions: (id: string, page = 1) => list(`${t(id)}/config-versions`, snapshotRowSchema, { page }),
   configVersion: (id: string, version: number) => get(`${t(id)}/config-versions/${version}`, snapshotDetailSchema),
-  rollback: (id: string, version: number, reason: string) => post(`${t(id)}/config-versions/${version}/rollback`, { reason }, rollbackResponseSchema),
+  /** D6 (new endpoint): 404 until the backend has it — callers fall back to the snapshot diff. */
+  rollbackPreview: (id: string, version: number) => get(`${t(id)}/config-versions/${version}/rollback-preview`, rollbackPreviewSchema),
+  rollback: (id: string, version: number, reason: string, confirmSecurityChanges?: boolean) =>
+    post(`${t(id)}/config-versions/${version}/rollback`, confirmSecurityChanges ? { reason, confirmSecurityChanges: true } : { reason }, rollbackResponseSchema),
 
   /* support access */
   grantSupport: (id: string, body: SupportGrantRequest) => post(`${t(id)}/support-access`, body, supportGrantRowSchema),
@@ -271,7 +281,8 @@ export const platformApi = {
   supportOverview: (id: string) => get(`/platform/support/tenants/${enc(id)}/overview`, supportOverviewSchema),
 
   /* logs */
-  auditLogs: (q: { action?: string; entity?: string; entityId?: string; tenantId?: string; actorPlatformUserId?: string; from?: string; to?: string; page?: number; pageSize?: number } = {}) => list('/platform/audit-logs', platformAuditRowSchema, q),
+  auditLogs: (q: { action?: string; entity?: string; entityId?: string; tenantId?: string; actorPlatformUserId?: string; from?: string; to?: string; page?: number; pageSize?: number } = {}) =>
+    list('/platform/audit-logs', platformAuditRowSchema, q),
   securityEvents: (q: { type?: string; platformUserId?: string; from?: string; to?: string; page?: number; pageSize?: number } = {}) => list('/platform/security-events', securityEventRowSchema, q),
 
   /* app versions & maintenance */
@@ -287,17 +298,31 @@ export const platformApi = {
 
 /** Organization admin (tenant realm). */
 export const orgAdminApi = {
-  entitlements: () => tc().get('/admin/entitlements', { schema: tenantEntitlementsSchema }).then((r) => r.data),
+  /** D1 (new endpoint): organization roles; 404 until the backend has it — callers fall back to the users' role keys. */
+  roles: () =>
+    tc()
+      .get('/admin/roles', { schema: z.array(orgRoleRowSchema) })
+      .then((r) => r.data),
+  entitlements: () =>
+    tc()
+      .get('/admin/entitlements', { schema: tenantEntitlementsSchema })
+      .then((r) => r.data),
   users: async (q: { search?: string; status?: string; page?: number; pageSize?: number } = {}): Promise<PageResult<z.infer<typeof adminUserRowSchema>>> => {
     const page = q.page ?? 1;
     const pageSize = q.pageSize ?? DEFAULT_PAGE_SIZE;
     const res = await tc().get('/admin/users', { schema: z.array(adminUserRowSchema), query: { ...q, page, pageSize } });
     return toPage(res.data, res.pagination, page, pageSize);
   },
-  createUser: (body: AdminUserCreateRequest, idempotencyKey: string) => tc().post('/admin/users', body, { schema: adminUserRowSchema, idempotencyKey }).then((r) => r.data),
+  createUser: (body: AdminUserCreateRequest, idempotencyKey: string) =>
+    tc()
+      .post('/admin/users', body, { schema: adminUserRowSchema, idempotencyKey })
+      .then((r) => r.data),
   supportGrants: async (page = 1) => {
     const res = await tc().get('/admin/support-access', { schema: z.array(supportGrantRowSchema), query: { page, pageSize: DEFAULT_PAGE_SIZE } });
     return toPage(res.data, res.pagination, page, DEFAULT_PAGE_SIZE);
   },
-  revokeSupport: (id: string, reason: string) => tc().post(`/admin/support-access/${enc(id)}/revoke`, { reason }, { schema: supportGrantRowSchema }).then((r) => r.data),
+  revokeSupport: (id: string, reason: string) =>
+    tc()
+      .post(`/admin/support-access/${enc(id)}/revoke`, { reason }, { schema: supportGrantRowSchema })
+      .then((r) => r.data),
 };

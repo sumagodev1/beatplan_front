@@ -8,9 +8,9 @@ import { BellRing, ReceiptText } from 'lucide-react';
 import { useAsync } from '@/auth/hooks';
 import { t } from '@/i18n';
 import { fmtDate, fmtDateTime } from '@/lib/time';
-import { Badge, DataTable, EmptyState, Field, FilterBar, Input, PageHeader, Panel } from '@/components/ui';
+import { Badge, Callout, DataTable, EmptyState, Field, FilterBar, Input, PageHeader, Panel } from '@/components/ui';
 import { platformApi } from '@/features/platform/api';
-import { codeLabel } from '@/features/platform/errors';
+import { codeLabel, planName, rememberPlanNames } from '@/features/platform/errors';
 import { Async, ErrorState, LoadingState, Pager, PaymentBadge, TenantPicker, usePaged } from '@/features/platform/ui';
 
 export default function SubscriptionsPage() {
@@ -18,13 +18,21 @@ export default function SubscriptionsPage() {
   const tenantId = params.get('tenant') ?? '';
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
-  const set = (k: string, v: string) => {
-    if (v) params.set(k, v);
-    else params.delete(k);
-    setParams(params, { replace: true });
-  };
-  const reminders = usePaged((page) => platformApi.reminders({ tenantId: tenantId || undefined, from: from || undefined, to: to || undefined, page }), [tenantId, from, to]);
+  const set = (k: string, v: string) =>
+    setParams(
+      (prev) => {
+        const n = new URLSearchParams(prev);
+        if (v) n.set(k, v);
+        else n.delete(k);
+        return n;
+      },
+      { replace: true },
+    );
+  const bad = Boolean(from && to && from > to);
+  const reminders = usePaged(bad ? null : (page) => platformApi.reminders({ tenantId: tenantId || undefined, from: from || undefined, to: to || undefined, page }), [tenantId, from, to]);
   const dash = useAsync(() => platformApi.dashboard(), []);
+  const plans = useAsync(() => platformApi.plans(), []);
+  if (plans.data) rememberPlanNames(plans.data);
 
   return (
     <>
@@ -47,7 +55,7 @@ export default function SubscriptionsPage() {
                   ),
                   sortValue: (r) => r.name,
                 },
-                { key: 'plan', header: t('p.col.plan'), cell: (r) => r.planKey },
+                { key: 'plan', header: t('p.col.plan'), cell: (r) => planName(r.planKey) },
                 { key: 'end', header: t('p.col.endDate'), cell: (r) => fmtDate(r.endDate), sortValue: (r) => r.endDate },
                 { key: 'auto', header: t('p.col.autoRenew'), cell: (r) => (r.autoRenew ? t('p.yes') : t('p.no')), hideBelow: 'md' },
                 { key: 'pay', header: t('p.col.payment'), cell: (r) => <PaymentBadge status={r.paymentStatus} /> },
@@ -65,13 +73,17 @@ export default function SubscriptionsPage() {
         <FilterBar className="border-b border-line px-4 py-3">
           <TenantPicker allowAll value={tenantId} onChange={(v) => set('tenant', v)} className="w-60" />
           <Field label={t('p.from')}>
-            <Input type="date" inputSize="sm" value={from} onChange={(e) => setFrom(e.target.value)} />
+            <Input type="date" inputSize="sm" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} />
           </Field>
-          <Field label={t('p.to')}>
-            <Input type="date" inputSize="sm" value={to} onChange={(e) => setTo(e.target.value)} />
+          <Field label={t('p.to')} error={bad ? t('v.dateOrder') : null}>
+            <Input type="date" inputSize="sm" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} />
           </Field>
         </FilterBar>
-        {reminders.error ? (
+        {bad ? (
+          <Callout tone="warning" className="m-4">
+            {t('v.dateOrder')}
+          </Callout>
+        ) : reminders.error ? (
           <ErrorState error={reminders.error} onRetry={reminders.reload} />
         ) : !reminders.data ? (
           <LoadingState />

@@ -2,16 +2,15 @@
  * Super Admin → Organization directory (J.2 SA-3, GET /platform/tenants): server-side search, filters, sort and
  * pagination. Rows open the organization detail.
  */
-import { useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router';
+import { useNavigate, useSearchParams } from 'react-router';
 import { Building2, Plus } from 'lucide-react';
 import { useAsync } from '@/auth/hooks';
-import { t } from '@/i18n';
+import { t, tn } from '@/i18n';
 import { fmtDate } from '@/lib/time';
 import { DataTable, EmptyState, FilterBar, PageHeader, Panel, SearchInput, Select } from '@/components/ui';
 import { platformApi, type TenantListQuery } from '@/features/platform/api';
 import { codeLabel } from '@/features/platform/errors';
-import { ErrorState, PaymentBadge, Pager, TenantStatusBadge, useDebounced, usePaged } from '@/features/platform/ui';
+import { ErrorState, PaymentBadge, Pager, TenantStatusBadge, WriteButton, usePaged, useUrlPage, useUrlText } from '@/features/platform/ui';
 import { TENANT_STATUSES, type TenantListRow } from '@/features/platform/schemas';
 
 type Sort = NonNullable<TenantListQuery['sort']>;
@@ -19,19 +18,27 @@ type Sort = NonNullable<TenantListQuery['sort']>;
 export default function TenantsPage() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const [search, setSearch] = useState('');
+  const [search, setSearch, q] = useUrlText('q');
   const status = params.get('status') ?? '';
   const planKey = params.get('plan') ?? '';
   const sort = (params.get('sort') as Sort) || 'createdAt';
   const order = params.get('order') === 'asc' ? 'asc' : 'desc';
-  const setParam = (k: string, v: string) => {
-    if (v) params.set(k, v);
-    else params.delete(k);
-    setParams(params, { replace: true });
-  };
+  const update = (patch: Record<string, string>) =>
+    setParams(
+      (prev) => {
+        const n = new URLSearchParams(prev);
+        for (const [k, v] of Object.entries(patch)) {
+          if (v) n.set(k, v);
+          else n.delete(k);
+        }
+        n.delete('page');
+        return n;
+      },
+      { replace: true },
+    );
+  const setParam = (k: string, v: string) => update({ [k]: v });
   const plans = useAsync(() => platformApi.plans(), []);
-  const q = useDebounced(search.trim(), 300);
-  const list = usePaged((page) => platformApi.tenants({ search: q || undefined, status: status || undefined, planKey: planKey || undefined, sort, order, page }), [q, status, planKey, sort, order]);
+  const list = usePaged((page) => platformApi.tenants({ search: q || undefined, status: status || undefined, planKey: planKey || undefined, sort, order, page }), [q, status, planKey, sort, order], useUrlPage());
 
   return (
     <>
@@ -40,13 +47,13 @@ export default function TenantsPage() {
         icon={Building2}
         description={t('sa.tenants.description')}
         actions={
-          <Link to="/sa/tenants/new" className="inline-flex h-9 items-center gap-2 rounded-lg bg-brand-600 px-4 text-sm font-medium text-brand-contrast hover:bg-brand-700">
-            <Plus size={16} aria-hidden /> {t('sa.tenants.onboard')}
-          </Link>
+          <WriteButton variant="primary" icon={Plus} onClick={() => navigate('/sa/tenants/new')}>
+            {t('sa.tenants.onboard')}
+          </WriteButton>
         }
       />
       <Panel
-        title={list.data ? t('sa.tenants.count', { n: list.data.total }) : t('sa.tenants.title')}
+        title={list.data ? tn('sa.tenants.count', list.data.total) : t('sa.tenants.title')}
         bodyClassName="p-0"
         actions={
           <FilterBar>
@@ -59,9 +66,7 @@ export default function TenantsPage() {
               value={`${sort}:${order}`}
               onChange={(v) => {
                 const [s, o] = v.split(':');
-                params.set('sort', s);
-                params.set('order', o);
-                setParams(params, { replace: true });
+                update({ sort: s, order: o });
               }}
               options={[
                 { value: 'createdAt:desc', label: t('sa.tenants.sort.newest') },

@@ -7,11 +7,17 @@ import { LifeBuoy, ShieldOff } from 'lucide-react';
 import { t } from '@/i18n';
 import { fmtDateTime } from '@/lib/time';
 import { toast } from '@/store/toast';
-import { Badge, Button, DataTable, EmptyState, Field, NumberInput, Panel } from '@/components/ui';
+import { platformAuth } from '@/auth';
+import { Badge, Button, DataTable, EmptyState, Field, Input, NumberInput, Panel } from '@/components/ui';
 import { platformApi } from '../api';
 import { codeLabel } from '../errors';
 import type { SupportGrantRow } from '../schemas';
-import { ErrorState, LoadingState, Pager, ReasonDialog, usePaged } from '../ui';
+import { ErrorState, LoadingState, Pager, ReasonDialog, WriteButton, usePaged } from '../ui';
+
+/** The caller's own active grant on this organization (no second grant while it lasts). */
+export function ownActiveGrant(rows: SupportGrantRow[], userId: string | null | undefined, now = Date.now()): SupportGrantRow | null {
+  return rows.find((g) => grantState(g, now) === 'ACTIVE' && (!userId || g.platformUserId === userId)) ?? null;
+}
 
 export function grantState(g: Pick<SupportGrantRow, 'revokedAt' | 'expiresAt'>, now = Date.now()): 'REVOKED' | 'EXPIRED' | 'ACTIVE' {
   if (g.revokedAt) return 'REVOKED';
@@ -28,8 +34,11 @@ export function SupportPanel({ tenantId, onChanged }: { tenantId: string; onChan
   const grants = usePaged((page) => platformApi.supportGrants(tenantId, page), [tenantId, nonce]);
   const [granting, setGranting] = useState(false);
   const [minutes, setMinutes] = useState<number | null>(60);
+  const [ticketRef, setTicketRef] = useState('');
   const [revoking, setRevoking] = useState<SupportGrantRow | null>(null);
   const okMinutes = minutes !== null && minutes >= 15 && minutes <= 480;
+  const userId = platformAuth.use((s) => s.user?.id ?? null);
+  const active = grants.data ? ownActiveGrant(grants.data.rows, userId) : null;
 
   return (
     <>
@@ -38,9 +47,16 @@ export function SupportPanel({ tenantId, onChanged }: { tenantId: string; onChan
         description={t('sa.support.help')}
         bodyClassName="p-0"
         actions={
-          <Button size="sm" variant="primary" icon={LifeBuoy} onClick={() => setGranting(true)}>
+          <WriteButton
+            size="sm"
+            variant="primary"
+            icon={LifeBuoy}
+            onClick={() => setGranting(true)}
+            disabled={Boolean(active)}
+            title={active ? t('sa.support.activeAlready', { until: fmtDateTime(active.expiresAt) }) : undefined}
+          >
             {t('sa.support.grant')}
-          </Button>
+          </WriteButton>
         }
         footer={grants.data ? <Pager page={grants.page} pageSize={grants.data.pageSize} total={grants.data.total} hasMore={grants.data.hasMore} onPage={grants.setPage} className="p-0" /> : undefined}
       >
@@ -60,10 +76,11 @@ export function SupportPanel({ tenantId, onChanged }: { tenantId: string; onChan
         description={t('sa.support.grantBody')}
         confirmLabel={t('sa.support.grant')}
         minReason={10}
-        canConfirm={okMinutes}
+        missing={okMinutes ? [] : [t('sa.support.duration')]}
         onClose={() => setGranting(false)}
         onConfirm={async (reason) => {
-          const g = await platformApi.grantSupport(tenantId, { durationMinutes: minutes ?? 60, reason });
+          const g = await platformApi.grantSupport(tenantId, { durationMinutes: minutes ?? 60, reason, ticketRef: ticketRef.trim() || undefined });
+          setTicketRef('');
           toast.success(t('sa.support.granted', { until: fmtDateTime(g.expiresAt) }));
           setGranting(false);
           setNonce((n) => n + 1);
@@ -72,6 +89,9 @@ export function SupportPanel({ tenantId, onChanged }: { tenantId: string; onChan
       >
         <Field label={t('sa.support.duration')} required hint={t('sa.support.durationHint')} error={okMinutes ? null : t('v.duration')}>
           <NumberInput value={minutes} min={15} max={480} step={15} unit={t('p.minutes')} onChange={setMinutes} />
+        </Field>
+        <Field className="mt-3" label={t('sa.support.ticketRef')} hint={t('sa.support.ticketRefHint')}>
+          <Input value={ticketRef} maxLength={64} onChange={(e) => setTicketRef(e.target.value)} />
         </Field>
       </ReasonDialog>
       <RevokeDialog
@@ -89,7 +109,19 @@ export function SupportPanel({ tenantId, onChanged }: { tenantId: string; onChan
   );
 }
 
-export function GrantTable({ rows, onRevoke, showTenant }: { rows: SupportGrantRow[]; onRevoke?: (g: SupportGrantRow) => void; showTenant?: (g: SupportGrantRow) => string }) {
+/** `orgSide`: shown in the organization portal, where revoking is the org admin's right (not a platform write). */
+export function GrantTable({
+  rows,
+  onRevoke,
+  showTenant,
+  orgSide,
+}: {
+  rows: SupportGrantRow[];
+  onRevoke?: (g: SupportGrantRow) => void;
+  showTenant?: (g: SupportGrantRow) => string;
+  orgSide?: boolean;
+}) {
+  const RevokeButton = orgSide ? Button : WriteButton;
   return (
     <DataTable
       rows={rows}
@@ -112,9 +144,9 @@ export function GrantTable({ rows, onRevoke, showTenant }: { rows: SupportGrantR
                 sortable: false,
                 cell: (r: SupportGrantRow) =>
                   grantState(r) === 'ACTIVE' ? (
-                    <Button size="xs" variant="danger" icon={ShieldOff} onClick={() => onRevoke(r)}>
+                    <RevokeButton size="xs" variant="danger" icon={ShieldOff} onClick={() => onRevoke(r)} aria-label={t('sa.support.revokeFor', { name: r.platformUserName ?? r.platformUserId })}>
                       {t('sa.support.revoke')}
-                    </Button>
+                    </RevokeButton>
                   ) : null,
               },
             ]

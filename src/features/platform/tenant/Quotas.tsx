@@ -7,14 +7,23 @@ import { Plus, Save, Trash2 } from 'lucide-react';
 import { useAsync } from '@/auth/hooks';
 import { t } from '@/i18n';
 import { toast } from '@/store/toast';
-import { Badge, Button, Callout, EmptyState, IconButton, Input, Panel } from '@/components/ui';
+import { Badge, Callout, EmptyState, Input, Panel } from '@/components/ui';
 import { platformApi } from '../api';
 import { codeLabel } from '../errors';
 import { TREE_KEYS, type LevelQuotaInput, type LevelQuotaRow } from '../schemas';
-import { Async, ReasonDialog } from '../ui';
+import { Async, ReasonDialog, TEXT_TONE, WriteButton, WriteIconButton } from '../ui';
+import { cn } from '@/lib/utils';
 
 type Row = LevelQuotaInput & { usersAtLevel: number };
-const toRow = (q: LevelQuotaRow): Row => ({ treeKey: q.treeKey as Row['treeKey'], levelOrder: q.levelOrder, levelName: q.levelName, maxUsersInLevel: q.maxUsersInLevel, maxUsersPerNode: q.maxUsersPerNode, maxChildNodes: q.maxChildNodes, usersAtLevel: q.usersAtLevel });
+const toRow = (q: LevelQuotaRow): Row => ({
+  treeKey: q.treeKey as Row['treeKey'],
+  levelOrder: q.levelOrder,
+  levelName: q.levelName,
+  maxUsersInLevel: q.maxUsersInLevel,
+  maxUsersPerNode: q.maxUsersPerNode,
+  maxChildNodes: q.maxChildNodes,
+  usersAtLevel: q.usersAtLevel,
+});
 
 export function QuotasPanel({ tenantId, maxLevels }: { tenantId: string; maxLevels: number }) {
   const quotas = useAsync(() => platformApi.quotas(tenantId), [tenantId]);
@@ -25,7 +34,13 @@ function QuotaEditor({ tenantId, maxLevels, initial, onSaved }: { tenantId: stri
   const [rows, setRows] = useState<Row[]>(initial);
   const [saving, setSaving] = useState(false);
   const dirty = JSON.stringify(rows) !== JSON.stringify(initial);
-  const errors = rows.map((r) => (r.levelOrder > maxLevels ? t('sa.quota.tooDeep', { max: maxLevels }) : r.maxUsersInLevel !== null && r.maxUsersInLevel !== undefined && r.maxUsersInLevel < r.usersAtLevel ? t('sa.quota.belowUsage', { n: r.usersAtLevel }) : null));
+  const errors = rows.map((r) =>
+    r.levelOrder > maxLevels
+      ? t('sa.quota.tooDeep', { max: maxLevels })
+      : r.maxUsersInLevel !== null && r.maxUsersInLevel !== undefined && r.maxUsersInLevel < r.usersAtLevel
+        ? t('sa.quota.belowUsage', { n: r.usersAtLevel })
+        : null,
+  );
   const dupes = new Set(rows.map((r) => `${r.treeKey}:${r.levelOrder}`)).size !== rows.length;
   const valid = errors.every((e) => !e) && !dupes;
   const update = (i: number, patch: Partial<Row>) => setRows((x) => x.map((r, j) => (j === i ? { ...r, ...patch } : r)));
@@ -49,16 +64,19 @@ function QuotaEditor({ tenantId, maxLevels, initial, onSaved }: { tenantId: stri
     <div className="space-y-4">
       <Callout tone="info">{t('sa.quota.help', { max: maxLevels })}</Callout>
       {TREE_KEYS.map((tree) => {
-        const list = rows.map((r, i) => ({ r, i })).filter((x) => x.r.treeKey === tree).sort((a, b) => a.r.levelOrder - b.r.levelOrder);
+        const list = rows
+          .map((r, i) => ({ r, i }))
+          .filter((x) => x.r.treeKey === tree)
+          .sort((a, b) => a.r.levelOrder - b.r.levelOrder);
         return (
           <Panel
             key={tree}
             title={codeLabel('p.tree', tree)}
             bodyClassName="p-0"
             actions={
-              <Button size="xs" icon={Plus} onClick={() => add(tree)} disabled={list.length >= maxLevels}>
+              <WriteButton size="xs" icon={Plus} onClick={() => add(tree)} disabled={list.length >= maxLevels}>
                 {t('sa.quota.addLevel')}
-              </Button>
+              </WriteButton>
             }
           >
             {list.length === 0 ? (
@@ -69,12 +87,24 @@ function QuotaEditor({ tenantId, maxLevels, initial, onSaved }: { tenantId: stri
                   <caption className="sr-only">{codeLabel('p.tree', tree)}</caption>
                   <thead className="border-b border-line bg-slate-50 text-xs text-ink-3">
                     <tr>
-                      <th scope="col" className="px-3 py-2 font-medium">{t('sa.quota.level')}</th>
-                      <th scope="col" className="px-3 py-2 font-medium">{t('sa.quota.name')}</th>
-                      <th scope="col" className="px-3 py-2 font-medium">{t('sa.quota.inLevel')}</th>
-                      <th scope="col" className="px-3 py-2 font-medium">{t('sa.quota.perNode')}</th>
-                      <th scope="col" className="px-3 py-2 font-medium">{t('sa.quota.children')}</th>
-                      <th scope="col" className="px-3 py-2 font-medium">{t('sa.quota.users')}</th>
+                      <th scope="col" className="px-3 py-2 font-medium">
+                        {t('sa.quota.level')}
+                      </th>
+                      <th scope="col" className="px-3 py-2 font-medium">
+                        {t('sa.quota.name')}
+                      </th>
+                      <th scope="col" className="px-3 py-2 font-medium">
+                        {t('sa.quota.inLevel')}
+                      </th>
+                      <th scope="col" className="px-3 py-2 font-medium">
+                        {t('sa.quota.perNode')}
+                      </th>
+                      <th scope="col" className="px-3 py-2 font-medium">
+                        {t('sa.quota.children')}
+                      </th>
+                      <th scope="col" className="px-3 py-2 font-medium">
+                        {t('sa.quota.users')}
+                      </th>
                       <th scope="col" className="px-3 py-2">
                         <span className="sr-only">{t('p.col.actions')}</span>
                       </th>
@@ -84,25 +114,53 @@ function QuotaEditor({ tenantId, maxLevels, initial, onSaved }: { tenantId: stri
                     {list.map(({ r, i }) => (
                       <tr key={i} className="border-b border-line last:border-0 align-top">
                         <td className="w-24 px-3 py-2">
-                          <label className="sr-only" htmlFor={`q-${tree}-${i}-lvl`}>{t('sa.quota.level')}</label>
-                          <Input id={`q-${tree}-${i}-lvl`} type="number" min={1} max={50} value={r.levelOrder} onChange={(e) => update(i, { levelOrder: Number(e.target.value) || 1 })} inputSize="sm" />
+                          <label className="sr-only" htmlFor={`q-${tree}-${i}-lvl`}>
+                            {t('sa.quota.level')}
+                          </label>
+                          <Input
+                            id={`q-${tree}-${i}-lvl`}
+                            type="number"
+                            min={1}
+                            max={50}
+                            value={r.levelOrder}
+                            onChange={(e) => update(i, { levelOrder: Number(e.target.value) || 1 })}
+                            inputSize="sm"
+                          />
                         </td>
                         <td className="px-3 py-2">
-                          <label className="sr-only" htmlFor={`q-${tree}-${i}-name`}>{t('sa.quota.name')}</label>
+                          <label className="sr-only" htmlFor={`q-${tree}-${i}-name`}>
+                            {t('sa.quota.name')}
+                          </label>
                           <Input id={`q-${tree}-${i}-name`} value={r.levelName ?? ''} onChange={(e) => update(i, { levelName: e.target.value || null })} inputSize="sm" placeholder={t('p.optional')} />
                         </td>
                         {(['maxUsersInLevel', 'maxUsersPerNode', 'maxChildNodes'] as const).map((k) => (
                           <td key={k} className="w-32 px-3 py-2">
-                            <label className="sr-only" htmlFor={`q-${tree}-${i}-${k}`}>{t(`sa.quota.${k}`)}</label>
-                            <Input id={`q-${tree}-${i}-${k}`} type="number" min={0} value={r[k] ?? ''} placeholder={t('p.unlimited')} onChange={(e) => update(i, { [k]: e.target.value === '' ? null : Number(e.target.value) })} inputSize="sm" />
+                            <label className="sr-only" htmlFor={`q-${tree}-${i}-${k}`}>
+                              {t(`sa.quota.${k}`)}
+                            </label>
+                            <Input
+                              id={`q-${tree}-${i}-${k}`}
+                              type="number"
+                              min={0}
+                              value={r[k] ?? ''}
+                              placeholder={t('p.unlimited')}
+                              onChange={(e) => update(i, { [k]: e.target.value === '' ? null : Number(e.target.value) })}
+                              inputSize="sm"
+                            />
                           </td>
                         ))}
                         <td className="px-3 py-2">
                           <Badge tone="neutral">{r.usersAtLevel}</Badge>
-                          {errors[i] && <p className="mt-1 text-xs text-red-700">{errors[i]}</p>}
+                          {errors[i] && <p className={cn("mt-1 text-xs", TEXT_TONE.danger)}>{errors[i]}</p>}
                         </td>
                         <td className="px-3 py-2 text-right">
-                          <IconButton icon={Trash2} label={t('sa.quota.removeLevel', { n: r.levelOrder })} size="sm" onClick={() => setRows((x) => x.filter((_, j) => j !== i))} disabled={r.usersAtLevel > 0} />
+                          <WriteIconButton
+                            icon={Trash2}
+                            label={t('sa.quota.removeLevel', { n: r.levelOrder })}
+                            size="sm"
+                            onClick={() => setRows((x) => x.filter((_, j) => j !== i))}
+                            disabled={r.usersAtLevel > 0}
+                          />
                         </td>
                       </tr>
                     ))}
@@ -115,12 +173,12 @@ function QuotaEditor({ tenantId, maxLevels, initial, onSaved }: { tenantId: stri
       })}
       {dupes && <Callout tone="danger">{t('sa.quota.dupes')}</Callout>}
       <div className="flex justify-end gap-2">
-        <Button disabled={!dirty} onClick={() => setRows(initial)}>
+        <WriteButton disabled={!dirty} onClick={() => setRows(initial)}>
           {t('p.discard')}
-        </Button>
-        <Button variant="primary" icon={Save} disabled={!dirty || !valid} onClick={() => setSaving(true)}>
+        </WriteButton>
+        <WriteButton variant="primary" icon={Save} disabled={!dirty || !valid} onClick={() => setSaving(true)}>
           {t('sa.quota.save')}
-        </Button>
+        </WriteButton>
       </div>
       <ReasonDialog open={saving} title={t('sa.quota.save')} confirmLabel={t('p.save')} onClose={() => setSaving(false)} onConfirm={save} />
     </div>

@@ -40,6 +40,21 @@ export function t(key: MessageKey, vars?: Vars): string {
   return interpolate(msg, vars);
 }
 
+/**
+ * Plural-aware translation: uses `<key>.<category>` (Intl.PluralRules of the locale: `one`, `other`, …) when that
+ * message exists, else `<key>`. `{n}` is always available in the message.
+ */
+export function tn(key: MessageKey, n: number, vars?: Vars): string {
+  let cat = 'other';
+  try {
+    cat = new Intl.PluralRules(locale).select(n);
+  } catch {
+    cat = n === 1 ? 'one' : 'other';
+  }
+  const k = `${key}.${cat}`;
+  return t(hasMessage(k) ? k : key, { n, ...vars });
+}
+
 /** "1 min 05 s" / "45 s" style duration used by lockout and resend countdowns. */
 export function fmtSeconds(total: number): string {
   const s = Math.max(0, Math.ceil(total));

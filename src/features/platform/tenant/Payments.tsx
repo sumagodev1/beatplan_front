@@ -4,27 +4,44 @@ import { Plus, ReceiptText } from 'lucide-react';
 import { t, type MessageKey } from '@/i18n';
 import { fmtDate } from '@/lib/time';
 import { toast } from '@/store/toast';
-import { Button, Checkbox, DataTable, EmptyState, Field, Input, Panel, Select } from '@/components/ui';
+import { Checkbox, DataTable, EmptyState, Field, Input, Panel, Select } from '@/components/ui';
 import { platformApi } from '../api';
 import { codeLabel } from '../errors';
-import { PAYMENT_METHODS, paymentRecordSchema, zodFieldErrors, type TenantDetail } from '../schemas';
-import { ErrorState, LoadingState, Pager, ReasonDialog, money, usePaged } from '../ui';
+import { PAYMENT_METHODS, localToday, paymentRecordSchema, paymentRuleErrors, zodFieldErrors, type TenantDetail } from '../schemas';
+import { ErrorState, LoadingState, Pager, ReasonDialog, WriteButton, money, useAttemptKey, usePaged } from '../ui';
 
 type PaymentMethod = (typeof PAYMENT_METHODS)[number];
-
-
-const today = () => new Date().toISOString().slice(0, 10);
 
 export function PaymentsTab({ tenant }: { tenant: TenantDetail }) {
   const [nonce, setNonce] = useState(0);
   const payments = usePaged((page) => platformApi.payments(tenant.id, page), [tenant.id, nonce]);
   const [adding, setAdding] = useState(false);
-  const blank = { amount: '', currency: tenant.subscription?.currency ?? 'INR', paidOn: today(), method: 'BANK_TRANSFER' as PaymentMethod, reference: '', notes: '', markPaid: true };
+  const today = localToday();
+  const subCurrency = tenant.subscription?.currency ?? 'INR';
+  const blank = { amount: '', currency: subCurrency, paidOn: today, method: 'BANK_TRANSFER' as PaymentMethod, reference: '', notes: '', periodStart: '', periodEnd: '', markPaid: true };
   const [form, setForm] = useState(blank);
-  const body = (reason: string) => ({ ...form, reference: form.reference.trim() || undefined, notes: form.notes.trim() || undefined, reason });
-  // The reason is collected by the dialog; validate the rest here with a placeholder reason.
+  const attemptKey = useAttemptKey();
+  const body = (reason: string) => ({
+    ...form,
+    reference: form.reference.trim() || undefined,
+    notes: form.notes.trim() || undefined,
+    periodStart: form.periodStart || undefined,
+    periodEnd: form.periodEnd || undefined,
+    reason,
+  });
+  // The reason is collected by the dialog; validate the rest here with a placeholder reason. D5 rules on top.
   const parsed = paymentRecordSchema.safeParse(body('---'));
-  const errs = parsed.success ? {} : zodFieldErrors(parsed.error);
+  const errs: Record<string, string> = { ...(parsed.success ? {} : zodFieldErrors(parsed.error)), ...paymentRuleErrors(form, { currency: subCurrency, today }) };
+  delete errs.reason;
+  const errText = (k: string) => (errs[k] ? t(errs[k] as MessageKey, { currency: subCurrency }) : null);
+  const labels: Record<string, string> = {
+    amount: t('sa.pay.amount'),
+    currency: t('sa.pay.currency'),
+    paidOn: t('sa.pay.paidOn'),
+    periodEnd: t('sa.pay.periodEnd'),
+    periodStart: t('sa.pay.periodStart'),
+  };
+  const missing = Object.keys(errs).map((k) => labels[k] ?? k);
   const set = <K extends keyof typeof blank>(k: K, v: (typeof blank)[K]) => setForm((f) => ({ ...f, [k]: v }));
 
   return (
@@ -34,11 +51,15 @@ export function PaymentsTab({ tenant }: { tenant: TenantDetail }) {
         description={t('sa.pay.help')}
         bodyClassName="p-0"
         actions={
-          <Button size="sm" icon={Plus} onClick={() => setAdding(true)} disabled={!tenant.subscription}>
+          <WriteButton size="sm" icon={Plus} onClick={() => setAdding(true)} disabled={!tenant.subscription}>
             {t('sa.pay.record')}
-          </Button>
+          </WriteButton>
         }
-        footer={payments.data ? <Pager page={payments.page} pageSize={payments.data.pageSize} total={payments.data.total} hasMore={payments.data.hasMore} onPage={payments.setPage} className="p-0" /> : undefined}
+        footer={
+          payments.data ? (
+            <Pager page={payments.page} pageSize={payments.data.pageSize} total={payments.data.total} hasMore={payments.data.hasMore} onPage={payments.setPage} className="p-0" />
+          ) : undefined
+        }
       >
         {payments.error ? (
           <ErrorState error={payments.error} onRetry={payments.reload} />
@@ -67,13 +88,15 @@ export function PaymentsTab({ tenant }: { tenant: TenantDetail }) {
         open={adding}
         title={t('sa.pay.record')}
         confirmLabel={t('sa.pay.record')}
-        canConfirm={parsed.success}
+        missing={missing}
         onClose={() => {
           setAdding(false);
           setForm(blank);
         }}
         onConfirm={async (reason) => {
-          await platformApi.recordPayment(tenant.id, paymentRecordSchema.parse(body(reason)));
+          const b = paymentRecordSchema.parse(body(reason));
+          // D3: one key per attempt — a retry of the same submit reuses it, so a payment is never recorded twice.
+          await platformApi.recordPayment(tenant.id, b, attemptKey({ ...b, reason: undefined }));
           toast.success(t('sa.pay.recorded'));
           setAdding(false);
           setForm(blank);
@@ -81,20 +104,31 @@ export function PaymentsTab({ tenant }: { tenant: TenantDetail }) {
         }}
       >
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Field label={t('sa.pay.amount')} required error={form.amount !== '' && errs.amount ? t(errs.amount as MessageKey) : null}>
-            <Input type="number" min={0} step="0.01" value={form.amount} onChange={(e) => set('amount', e.target.value)} />
+          <Field label={t('sa.pay.amount')} required error={form.amount !== '' ? errText('amount') : null}>
+            <Input type="number" min={0.01} step="0.01" value={form.amount} onChange={(e) => set('amount', e.target.value)} />
           </Field>
-          <Field label={t('sa.pay.currency')} required>
+          <Field label={t('sa.pay.currency')} required hint={t('sa.pay.currencyHint', { currency: subCurrency })} error={errText('currency')}>
             <Input value={form.currency} maxLength={3} onChange={(e) => set('currency', e.target.value.toUpperCase())} />
           </Field>
-          <Field label={t('sa.pay.paidOn')} required error={errs.paidOn ? t(errs.paidOn as MessageKey) : null}>
-            <Input type="date" value={form.paidOn} onChange={(e) => set('paidOn', e.target.value)} />
+          <Field label={t('sa.pay.paidOn')} required error={errText('paidOn')}>
+            <Input type="date" value={form.paidOn} max={today} onChange={(e) => set('paidOn', e.target.value)} />
           </Field>
           <Field label={t('sa.pay.method')}>
-            <Select value={form.method} onChange={(v) => set('method', v as PaymentMethod)} options={PAYMENT_METHODS.map((m) => ({ value: m, label: codeLabel('p.method', m) }))} aria-label={t('sa.pay.method')} />
+            <Select
+              value={form.method}
+              onChange={(v) => set('method', v as PaymentMethod)}
+              options={PAYMENT_METHODS.map((m) => ({ value: m, label: codeLabel('p.method', m) }))}
+              aria-label={t('sa.pay.method')}
+            />
           </Field>
           <Field label={t('sa.pay.reference')}>
             <Input value={form.reference} maxLength={120} onChange={(e) => set('reference', e.target.value)} />
+          </Field>
+          <Field label={t('sa.pay.periodStart')}>
+            <Input type="date" value={form.periodStart} onChange={(e) => set('periodStart', e.target.value)} />
+          </Field>
+          <Field label={t('sa.pay.periodEnd')} error={errText('periodEnd')}>
+            <Input type="date" value={form.periodEnd} min={form.periodStart || undefined} onChange={(e) => set('periodEnd', e.target.value)} />
           </Field>
           <Field label={t('sa.pay.notes')} className="sm:col-span-2">
             <Input value={form.notes} maxLength={500} onChange={(e) => set('notes', e.target.value)} />

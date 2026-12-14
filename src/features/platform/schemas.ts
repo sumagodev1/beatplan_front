@@ -179,7 +179,18 @@ export const planRowSchema = z.object({
 });
 export type PlanRow = z.infer<typeof planRowSchema>;
 
-export const addonRowSchema = z.object({ id: str, key: str, name: str, description: nstr, featureKey: str, kind: featureKindSchema, limitIncrement: nint, prices: z.record(str, str), currency: str, isActive: z.boolean() });
+export const addonRowSchema = z.object({
+  id: str,
+  key: str,
+  name: str,
+  description: nstr,
+  featureKey: str,
+  kind: featureKindSchema,
+  limitIncrement: nint,
+  prices: z.record(str, str),
+  currency: str,
+  isActive: z.boolean(),
+});
 export type AddonRow = z.infer<typeof addonRowSchema>;
 
 export const tenantAddonRowSchema = z.object({ id: str, addonId: str, addonKey: str, name: str, featureKey: str, quantity: int, status: z.enum(['ACTIVE', 'REMOVED']), startDate: str, endDate: nstr });
@@ -210,13 +221,49 @@ export type OverridePreflight = z.infer<typeof overridePreflightSchema>;
 export const planChangeResponseSchema = z.object({ preflight: planPreflightSchema, subscription: subscriptionSummarySchema, applied: z.enum(['SCHEDULED', 'IMMEDIATE']) });
 export type PlanChangeResponse = z.infer<typeof planChangeResponseSchema>;
 
-export const subscriptionHistoryRowSchema = z.object({ id: str, subscriptionId: str, action: str, before: z.unknown().nullable(), after: z.unknown().nullable(), reason: nstr, effectiveDate: str, actorType: str, actorPlatformUserId: nstr, createdAt: str });
+export const subscriptionHistoryRowSchema = z.object({
+  id: str,
+  subscriptionId: str,
+  action: str,
+  before: z.unknown().nullable(),
+  after: z.unknown().nullable(),
+  reason: nstr,
+  effectiveDate: str,
+  actorType: str,
+  actorPlatformUserId: nstr,
+  createdAt: str,
+});
 export type SubscriptionHistoryRow = z.infer<typeof subscriptionHistoryRowSchema>;
 
-export const paymentRowSchema = z.object({ id: str, subscriptionId: str, amount: str, currency: str, paidOn: str, method: str, reference: nstr, notes: nstr, periodStart: nstr, periodEnd: nstr, gateway: str, recordedBy: nstr, createdAt: str });
+export const paymentRowSchema = z.object({
+  id: str,
+  subscriptionId: str,
+  amount: str,
+  currency: str,
+  paidOn: str,
+  method: str,
+  reference: nstr,
+  notes: nstr,
+  periodStart: nstr,
+  periodEnd: nstr,
+  gateway: str,
+  recordedBy: nstr,
+  createdAt: str,
+});
 export type PaymentRow = z.infer<typeof paymentRowSchema>;
 
-export const reminderRowSchema = z.object({ id: nstr, tenantId: str, tenantCode: str, tenantName: str, subscriptionId: str, periodEnd: str, daysBefore: int, dueOn: str, status: z.enum(['SCHEDULED', 'SENT', 'FAILED', 'SKIPPED']), sentAt: nstr });
+export const reminderRowSchema = z.object({
+  id: nstr,
+  tenantId: str,
+  tenantCode: str,
+  tenantName: str,
+  subscriptionId: str,
+  periodEnd: str,
+  daysBefore: int,
+  dueOn: str,
+  status: z.enum(['SCHEDULED', 'SENT', 'FAILED', 'SKIPPED']),
+  sentAt: nstr,
+});
 export type ReminderRow = z.infer<typeof reminderRowSchema>;
 
 export const jobRowSchema = z.object({
@@ -236,7 +283,16 @@ export type LevelQuotaRow = z.infer<typeof levelQuotaRowSchema>;
 export const usageNowSchema = z.object({ activeUsers: int, totalUsers: int, hierarchyDepthUsed: int, maxDevicesOfOneUser: int, storageGb: z.number() });
 export type UsageNow = z.infer<typeof usageNowSchema>;
 
-export const entitlementItemSchema = z.object({ key: str, kind: featureKindSchema, enabled: z.boolean(), limit: nint, used: nint, source: z.enum(['PLAN', 'ADDON', 'OVERRIDE', 'NONE']) });
+/** `labels` (D2): catalogue labels of the feature; optional until every backend serves them (fallback: catalogue / key). */
+export const entitlementItemSchema = z.object({
+  key: str,
+  kind: featureKindSchema,
+  enabled: z.boolean(),
+  limit: nint,
+  used: nint,
+  source: z.enum(['PLAN', 'ADDON', 'OVERRIDE', 'NONE']),
+  labels: languageLabelsSchema.optional(),
+});
 export type EntitlementItem = z.infer<typeof entitlementItemSchema>;
 export const overrideRowSchema = z.object({ featureKey: str, enabled: z.boolean().nullable(), limitValue: nint, unlimited: z.boolean(), reason: nstr, updatedAt: str });
 export type OverrideRow = z.infer<typeof overrideRowSchema>;
@@ -257,7 +313,18 @@ export type TenantEntitlements = z.infer<typeof tenantEntitlementsSchema>;
 
 export const overridesUpdateResponseSchema = z.object({ preflight: overridePreflightSchema, changedKeys: z.array(str), entitlements: tenantEntitlementsSchema });
 
-export const entitlementHistoryRowSchema = z.object({ id: str, featureKey: str, previous: z.unknown().nullable(), next: z.unknown().nullable(), source: str, reason: nstr, effectiveDate: str, actorType: str, actorPlatformUserId: nstr, createdAt: str });
+export const entitlementHistoryRowSchema = z.object({
+  id: str,
+  featureKey: str,
+  previous: z.unknown().nullable(),
+  next: z.unknown().nullable(),
+  source: str,
+  reason: nstr,
+  effectiveDate: str,
+  actorType: str,
+  actorPlatformUserId: nstr,
+  createdAt: str,
+});
 export type EntitlementHistoryRow = z.infer<typeof entitlementHistoryRowSchema>;
 
 export const usageDailyRowSchema = z.object({
@@ -295,6 +362,10 @@ export const adminUserRowSchema = z.object({
 });
 export type AdminUserRow = z.infer<typeof adminUserRowSchema>;
 
+/** D1: organization roles for the Add user form (GET /admin/roles). */
+export const orgRoleRowSchema = z.object({ key: str, name: str, channel: str });
+export type OrgRoleRow = z.infer<typeof orgRoleRowSchema>;
+
 /* ---------------- branding, domains, config versions ---------------- */
 export const contrastWarningSchema = z.object({ pair: str, ratio: z.number(), required: z.number() });
 export const brandingResponseSchema = z.object({ branding: brandingSchema, warnings: z.array(contrastWarningSchema), configVersion: int });
@@ -318,6 +389,13 @@ export const snapshotRowSchema = z.object({ configVersion: int, changeType: str,
 export type SnapshotRow = z.infer<typeof snapshotRowSchema>;
 export const snapshotDetailSchema = snapshotRowSchema.extend({ data: z.record(str, z.unknown()) });
 export type SnapshotDetail = z.infer<typeof snapshotDetailSchema>;
+/** D6: what a rollback would change (GET …/config-versions/:version/rollback-preview). */
+export const rollbackPreviewSchema = z.object({
+  changes: z.array(z.object({ area: str, key: str, from: z.unknown().optional(), to: z.unknown().optional() })),
+  securityChanges: z.boolean(),
+});
+export type RollbackPreview = z.infer<typeof rollbackPreviewSchema>;
+
 export const rollbackResponseSchema = z.object({
   restoredFromVersion: int,
   configVersion: int,
@@ -450,13 +528,22 @@ export const wizardSubscriptionSchema = z.object({
   startDate: z.string().optional(),
   trial: z.boolean(),
   trialDays: z.number().int().min(1).max(90).optional(),
-  quotas: z.object({ maxUsers: z.number().int().min(1, 'v.maxUsers').nullable().optional(), maxHierarchyLevels: z.number().int().min(1).max(50, 'v.levels').optional(), storageGb: z.number().int().min(1).nullable().optional() }),
+  quotas: z.object({
+    maxUsers: z.number().int().min(1, 'v.maxUsers').nullable().optional(),
+    maxHierarchyLevels: z.number().int().min(1).max(50, 'v.levels').optional(),
+    storageGb: z.number().int().min(1).nullable().optional(),
+  }),
   levelQuotas: z.array(levelQuotaInputSchema),
 });
 export const wizardBrandingSchema = z.object({
   primaryColor: z.string().regex(HEX_COLOR, 'v.hex'),
   secondaryColor: z.string().regex(HEX_COLOR, 'v.hex').nullable().optional(),
-  logoUrl: z.string().trim().regex(/^https:\/\/\S+$/, 'v.https').nullable().optional(),
+  logoUrl: z
+    .string()
+    .trim()
+    .regex(/^https:\/\/\S+$/, 'v.https')
+    .nullable()
+    .optional(),
   appName: z.string().trim().max(40, 'v.appName').nullable().optional(),
 });
 export const wizardAdminSchema = z.object({
@@ -496,7 +583,10 @@ export const supportGrantRequestSchema = z.object({
 export type SupportGrantRequest = z.infer<typeof supportGrantRequestSchema>;
 
 export const paymentRecordSchema = z.object({
-  amount: z.string().trim().regex(/^\d+(\.\d{1,2})?$/, 'v.amount'),
+  amount: z
+    .string()
+    .trim()
+    .regex(/^\d+(\.\d{1,2})?$/, 'v.amount'),
   currency: z.string(),
   paidOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'v.date'),
   method: z.enum(PAYMENT_METHODS),
@@ -508,6 +598,34 @@ export const paymentRecordSchema = z.object({
   reason: reasonSchema,
 });
 export type PaymentRecordRequest = z.infer<typeof paymentRecordSchema>;
+
+/**
+ * D5 payment rules the server enforces too: amount > 0, periodStart ≤ periodEnd, paidOn ≤ today, currency equal to
+ * the subscription currency. Returns field → i18n key (empty when valid).
+ */
+export function paymentRuleErrors(b: { amount: string; currency: string; paidOn: string; periodStart?: string; periodEnd?: string }, ctx: { currency: string; today: string }): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!/^\d+(\.\d{1,2})?$/.test(b.amount.trim())) out.amount = 'v.amount';
+  else if (Number(b.amount) <= 0) out.amount = 'v.amountPositive';
+  if (b.currency.trim().toUpperCase() !== ctx.currency.toUpperCase()) out.currency = 'v.currency';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(b.paidOn)) out.paidOn = 'v.date';
+  else if (b.paidOn > ctx.today) out.paidOn = 'v.notFuture';
+  if (b.periodStart && b.periodEnd && b.periodStart > b.periodEnd) out.periodEnd = 'v.periodOrder';
+  return out;
+}
+
+/** D4: a job's `asOf` must not be in the future (server 400 otherwise). Returns an i18n key or null. */
+export function jobAsOfError(asOf: string, today: string): string | null {
+  if (!asOf) return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(asOf)) return 'v.date';
+  return asOf > today ? 'v.notFuture' : null;
+}
+
+/** Calendar day of the browser (YYYY-MM-DD, local time). */
+export function localToday(now = new Date()): string {
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
+}
 
 /** Field errors keyed by dotted path from a zod error (messages are i18n keys under `p.`). */
 export function zodFieldErrors(error: z.ZodError): Record<string, string> {

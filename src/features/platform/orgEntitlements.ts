@@ -19,7 +19,9 @@ interface OrgEntitlementsState {
 
 export const useOrgEntitlements = create<OrgEntitlementsState>(() => ({ tenantKey: '', modules: null, data: null, error: null }));
 
-let inflight: Promise<void> | null = null;
+/** In-flight load per tenant: a tenant switch never reuses (or is overwritten by) another tenant's request. */
+const inflight = new Map<string, Promise<void>>();
+let latestTenant = '';
 
 /** Enabled module keys from an entitlement response (`modules`, which is empty when the subscription is inactive). */
 export function enabledModules(e: Pick<TenantEntitlements, 'modules'>): Set<string> {
@@ -27,15 +29,23 @@ export function enabledModules(e: Pick<TenantEntitlements, 'modules'>): Set<stri
 }
 
 export async function loadOrgEntitlements(tenantKey: string): Promise<void> {
-  if (inflight) return inflight;
-  inflight = orgAdminApi
+  latestTenant = tenantKey;
+  const running = inflight.get(tenantKey);
+  if (running) return running;
+  const p = orgAdminApi
     .entitlements()
-    .then((data) => useOrgEntitlements.setState({ tenantKey, data, modules: enabledModules(data), error: null }))
-    .catch((error: unknown) => useOrgEntitlements.setState({ tenantKey, data: null, modules: null, error }))
+    .then((data) => {
+      // Ignore a late answer for a tenant the user has left.
+      if (latestTenant === tenantKey) useOrgEntitlements.setState({ tenantKey, data, modules: enabledModules(data), error: null });
+    })
+    .catch((error: unknown) => {
+      if (latestTenant === tenantKey) useOrgEntitlements.setState({ tenantKey, data: null, modules: null, error });
+    })
     .finally(() => {
-      inflight = null;
+      inflight.delete(tenantKey);
     });
-  return inflight;
+  inflight.set(tenantKey, p);
+  return p;
 }
 
 /** Load once per tenant (and again whenever `refreshKey` changes, e.g. on entering the portal). */

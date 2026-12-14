@@ -2,22 +2,25 @@
  * Super Admin → Platform dashboard (J.2 SA-2, PHASE3_CONTRACT §4 GET /platform/dashboard): organizations by status,
  * subscriptions by plan, renewals in the next 30 days, overdue payments, yesterday's metered usage.
  */
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { Building2, CalendarClock, LayoutDashboard, Megaphone, ReceiptText, RefreshCw, Smartphone, Users } from 'lucide-react';
 import { useAsync } from '@/auth/hooks';
-import { t } from '@/i18n';
+import { t, tn } from '@/i18n';
 import { fmtDate, fmtDateTime } from '@/lib/time';
 import { BarChartX, ChartCard, DonutChart, SERIES, STATE_COLORS } from '@/components/charts';
 import { Badge, Button, DataTable, EmptyState, PageHeader, Panel, StatCard } from '@/components/ui';
 import { platformApi } from '@/features/platform/api';
-import { codeLabel } from '@/features/platform/errors';
-import { Async, PaymentBadge, SubStatusBadge } from '@/features/platform/ui';
+import { codeLabel, planName, rememberPlanNames } from '@/features/platform/errors';
+import { Async, PaymentBadge, SubStatusBadge, WriteButton } from '@/features/platform/ui';
 import { TENANT_STATUSES, type PlatformDashboard } from '@/features/platform/schemas';
 
 const STATUS_COLOR: Record<string, string> = { ACTIVE: STATE_COLORS.good, TRIAL: STATE_COLORS.info, SUSPENDED: STATE_COLORS.critical, EXPIRED: STATE_COLORS.warning, ARCHIVED: STATE_COLORS.neutral };
 
 export default function SaDashboardPage() {
   const dash = useAsync(() => platformApi.dashboard(), []);
+  const plans = useAsync(() => platformApi.plans(), []);
+  if (plans.data) rememberPlanNames(plans.data);
+  const navigate = useNavigate();
   return (
     <>
       <PageHeader
@@ -29,9 +32,9 @@ export default function SaDashboardPage() {
             <Button icon={RefreshCw} onClick={dash.reload} loading={dash.loading && Boolean(dash.data)}>
               {t('p.refresh')}
             </Button>
-            <Link to="/sa/tenants/new" className="inline-flex h-9 items-center rounded-lg bg-brand-600 px-4 text-sm font-medium text-brand-contrast hover:bg-brand-700">
+            <WriteButton variant="primary" onClick={() => navigate('/sa/tenants/new')}>
               {t('sa.tenants.onboard')}
-            </Link>
+            </WriteButton>
           </>
         }
       />
@@ -46,7 +49,7 @@ function DashboardBody({ d }: { d: PlatformDashboard }) {
   const donut = statuses.map((s) => ({ key: s, label: codeLabel('p.status', s), value: d.tenantsByStatus[s] ?? 0, color: STATUS_COLOR[s] ?? STATE_COLORS.neutral }));
   const plans = [...new Set(d.subscriptionsByPlan.map((r) => r.planKey))];
   const subStatuses = [...new Set(d.subscriptionsByPlan.map((r) => r.status))];
-  const byPlan = plans.map((p) => ({ plan: p, ...Object.fromEntries(subStatuses.map((s) => [s, d.subscriptionsByPlan.find((r) => r.planKey === p && r.status === s)?.count ?? 0])) }));
+  const byPlan = plans.map((p) => ({ plan: planName(p), ...Object.fromEntries(subStatuses.map((s) => [s, d.subscriptionsByPlan.find((r) => r.planKey === p && r.status === s)?.count ?? 0])) }));
   const builds = Object.entries(d.usage.deviceBuilds).flatMap(([platform, m]) => Object.entries(m).map(([build, n]) => ({ platform, build, n })));
 
   return (
@@ -59,7 +62,7 @@ function DashboardBody({ d }: { d: PlatformDashboard }) {
           <StatCard label={t('sa.dash.tenants')} value={total} icon={Building2} hint={t('sa.dash.active', { n: d.tenantsByStatus.ACTIVE ?? 0 })} />
           <StatCard label={t('sa.dash.billable')} value={d.usage.billableActiveUsers} icon={Users} hint={d.usage.date ? t('sa.dash.usageOn', { date: fmtDate(d.usage.date) }) : t('sa.dash.noUsage')} />
           <StatCard label={t('sa.dash.devices')} value={d.usage.activeDevices} icon={Smartphone} hint={t('sa.dash.activeDay', { n: d.usage.activeUsersDay })} />
-          <StatCard label={t('sa.dash.overdue')} value={d.paymentsOverdue} icon={ReceiptText} hint={t('sa.dash.maintenance', { n: d.openMaintenanceWindows })} />
+          <StatCard label={t('sa.dash.overdue')} value={d.paymentsOverdue} icon={ReceiptText} hint={tn('sa.dash.maintenance', d.openMaintenanceWindows)} />
         </div>
       </section>
 
@@ -94,7 +97,7 @@ function DashboardBody({ d }: { d: PlatformDashboard }) {
                 ),
                 sortValue: (r) => r.name,
               },
-              { key: 'plan', header: t('p.col.plan'), cell: (r) => r.planKey, hideBelow: 'md' },
+              { key: 'plan', header: t('p.col.plan'), cell: (r) => planName(r.planKey), hideBelow: 'md' },
               { key: 'status', header: t('p.col.status'), cell: (r) => <SubStatusBadge status={r.status} /> },
               { key: 'end', header: t('p.col.endDate'), cell: (r) => fmtDate(r.endDate), sortValue: (r) => r.endDate },
               { key: 'auto', header: t('p.col.autoRenew'), cell: (r) => (r.autoRenew ? <Badge tone="green">{t('p.yes')}</Badge> : <Badge>{t('p.no')}</Badge>), hideBelow: 'lg' },

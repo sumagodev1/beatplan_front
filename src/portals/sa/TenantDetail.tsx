@@ -3,13 +3,13 @@
  * quotas, usage, branding, domains, configuration versions (diff + rollback), support access and payments.
  * Each tab loads its own data (PHASE3_CONTRACT §2–§6); the selected tab is kept in the URL (`?tab=`).
  */
-import { useParams, useSearchParams } from 'react-router';
-import { Building2, CreditCard, FileClock, Gauge, Globe, History, LifeBuoy, Network, Palette, ReceiptText, ToggleRight } from 'lucide-react';
+import { useNavigate, useParams, useSearchParams } from 'react-router';
+import { ArrowLeft, Building2, CreditCard, SearchX, FileClock, Gauge, Globe, History, LifeBuoy, Network, Palette, ReceiptText, ToggleRight } from 'lucide-react';
 import { useAsync } from '@/auth/hooks';
 import { t } from '@/i18n';
-import { Badge, PageHeader, Tabs } from '@/components/ui';
+import { Badge, Button, EmptyState, PageHeader, Tabs } from '@/components/ui';
 import { platformApi } from '@/features/platform/api';
-import { rememberFeatureLabels } from '@/features/platform/errors';
+import { isNotFound, rememberFeatureLabels, rememberPlanNames } from '@/features/platform/errors';
 import { Async, TenantStatusBadge } from '@/features/platform/ui';
 import { OverviewTab, StatusTab } from '@/features/platform/tenant/Overview';
 import { SubscriptionTab } from '@/features/platform/tenant/Subscription';
@@ -38,6 +38,29 @@ export default function TenantDetailPage() {
   // Catalogue labels for module / limit names in every tab (preflight, add-ons, history).
   const catalogue = useAsync(() => platformApi.features(), []);
   if (catalogue.data) rememberFeatureLabels(catalogue.data);
+  const plans = useAsync(() => platformApi.plans(), []);
+  if (plans.data) rememberPlanNames(plans.data);
+  const navigate = useNavigate();
+  // W-M9: an unknown / removed organization gets its own state with a way back.
+  if (isNotFound(tenant.error)) {
+    return (
+      <>
+        <PageHeader title={t('p.notFound.title')} icon={Building2} breadcrumbs={[{ label: t('sa.tenants.title'), to: '/sa/tenants' }, { label: t('p.notFound.title') }]} />
+        <div data-testid="tenant-not-found">
+          <EmptyState
+            icon={SearchX}
+            title={t('p.notFound.title')}
+            description={t('p.notFound.body')}
+            action={
+              <Button variant="primary" icon={ArrowLeft} onClick={() => navigate('/sa/tenants')}>
+                {t('p.notFound.back')}
+              </Button>
+            }
+          />
+        </div>
+      </>
+    );
+  }
 
   return (
     <>

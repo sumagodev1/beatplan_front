@@ -95,7 +95,9 @@ export interface StepItem {
   description?: string;
 }
 
-export function Stepper({ steps, current, onStepClick, className }: { steps: StepItem[]; current: number; onStepClick?: (i: number) => void; className?: string }) {
+/** `reachable`: highest step index that may be opened by clicking (default: the current one — only going back). */
+export function Stepper({ steps, current, onStepClick, reachable, className }: { steps: StepItem[]; current: number; onStepClick?: (i: number) => void; reachable?: number; className?: string }) {
+  const maxStep = Math.max(current, reachable ?? current);
   return (
     <ol className={cn('flex flex-col gap-1', className)}>
       {steps.map((s, i) => {
@@ -105,9 +107,10 @@ export function Stepper({ steps, current, onStepClick, className }: { steps: Ste
           <li key={s.key}>
             <button
               type="button"
-              disabled={!onStepClick || i > current}
+              disabled={!onStepClick || i > maxStep}
+              aria-current={active ? 'step' : undefined}
               onClick={() => onStepClick?.(i)}
-              className={cn('flex w-full items-start gap-3 rounded-lg px-2.5 py-2 text-left', active && 'bg-mint', !active && onStepClick && i <= current && 'hover:bg-slate-50')}
+              className={cn('flex w-full items-start gap-3 rounded-lg px-2.5 py-2 text-left', active && 'bg-mint', !active && onStepClick && i <= maxStep && 'hover:bg-slate-50')}
             >
               <span
                 className={cn(
@@ -129,19 +132,33 @@ export function Stepper({ steps, current, onStepClick, className }: { steps: Ste
   );
 }
 
-/** Horizontal stepper for compact headers. */
-export function StepperBar({ steps, current }: { steps: string[]; current: number }) {
+/** Horizontal stepper for compact headers; with `onStepClick` the steps up to `reachable` are buttons. */
+export function StepperBar({ steps, current, onStepClick, reachable, label }: { steps: string[]; current: number; onStepClick?: (i: number) => void; reachable?: number; label?: string }) {
+  const maxStep = Math.max(current, reachable ?? current);
   return (
-    <ol className="flex items-center gap-2 overflow-x-auto" tabIndex={0}>
-      {steps.map((s, i) => (
-        <li key={s} className="flex shrink-0 items-center gap-2">
-          <span className={cn('flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-semibold', i < current ? 'bg-brand-600 text-white' : i === current ? 'ring-2 ring-brand-600 text-brand-700' : 'bg-slate-100 text-ink-3')}>
-            {i < current ? <Check size={11} /> : i + 1}
-          </span>
-          <span className={cn('text-xs font-medium', i === current ? 'text-ink' : 'text-ink-3')}>{s}</span>
-          {i < steps.length - 1 && <span className="h-px w-6 bg-line-strong" />}
-        </li>
-      ))}
+    <ol className="flex items-center gap-2 overflow-x-auto" tabIndex={0} aria-label={label}>
+      {steps.map((s, i) => {
+        const inner = (
+          <>
+            <span className={cn('flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-semibold', i < current ? 'bg-brand-600 text-white' : i === current ? 'ring-2 ring-brand-600 text-brand-700' : 'bg-slate-100 text-ink-3')}>
+              {i < current ? <Check size={11} aria-hidden /> : i + 1}
+            </span>
+            <span className={cn('text-xs font-medium', i === current ? 'text-ink' : 'text-ink-3')}>{s}</span>
+          </>
+        );
+        return (
+          <li key={s} className="flex shrink-0 items-center gap-2" aria-current={i === current ? 'step' : undefined}>
+            {onStepClick ? (
+              <button type="button" disabled={i > maxStep || i === current} onClick={() => onStepClick(i)} className="flex min-h-6 items-center gap-2 rounded-md px-1 py-0.5 hover:bg-slate-50 disabled:cursor-default disabled:hover:bg-transparent">
+                {inner}
+              </button>
+            ) : (
+              inner
+            )}
+            {i < steps.length - 1 && <span className="h-px w-6 bg-line-strong" aria-hidden />}
+          </li>
+        );
+      })}
     </ol>
   );
 }

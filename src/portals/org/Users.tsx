@@ -1,7 +1,8 @@
 /**
  * Organization → users & licences (Org Admin; GET/POST /admin/users). Creating a user is checked server-side against
  * the plan: USER_LIMIT_EXCEEDED, HIERARCHY_LIMIT_EXCEEDED and QUOTA_EXCEEDED are shown with an upgrade hint.
- * Role choices come from the role keys the organization already uses (no client-side role list).
+ * Role choices come from GET /admin/roles (names; falls back to the role keys in use while the endpoint is missing).
+ * At the licence limit the Add user action is disabled with an explanation.
  */
 import { useMemo, useRef, useState } from 'react';
 import { UserPlus, Users as UsersIcon } from 'lucide-react';
@@ -13,21 +14,39 @@ import { toast } from '@/store/toast';
 import { Badge, Button, Callout, DataTable, Dialog, EmptyState, Field, FilterBar, Input, MultiSelect, NumberInput, PageHeader, Panel, SearchInput, Select, StatusBadge } from '@/components/ui';
 import { usePerms } from '@/hooks';
 import { orgAdminApi } from '@/features/platform/api';
-import { codeLabel, platformErrorView } from '@/features/platform/errors';
+import { codeLabel, isMissingEndpoint, platformErrorView } from '@/features/platform/errors';
 import { TREE_KEYS, adminUserCreateSchema, zodFieldErrors, type AdminUserCreateRequest } from '@/features/platform/schemas';
-import { ErrorState, LoadingState, Pager, limitText, useDebounced, usePaged } from '@/features/platform/ui';
+import { ErrorState, LoadingState, Pager, limitText, usePaged, useUrlPage, useUrlText } from '@/features/platform/ui';
+
+export interface RoleChoice {
+  value: string;
+  label: string;
+}
+
+/** D1: role choices from GET /admin/roles; before the backend serves it (404), the role keys already in use. */
+export function roleChoices(roles: { key: string; name: string }[] | null, usedKeys: string[]): RoleChoice[] {
+  if (roles) return roles.map((r) => ({ value: r.key, label: r.name }));
+  return [...new Set(usedKeys)].sort().map((k) => ({ value: k, label: codeLabel('role', k) }));
+}
+
+/** True when every user licence is taken (unlimited = never). */
+export function atLicenceLimit(item: { limit: number | null; used: number | null } | undefined): boolean {
+  return Boolean(item && item.limit !== null && (item.used ?? 0) >= item.limit);
+}
 
 export default function OrgUsersPage() {
   const perms = usePerms();
-  const [search, setSearch] = useState('');
-  const q = useDebounced(search.trim(), 300);
+  const [search, setSearch, q] = useUrlText('q');
   const [nonce, setNonce] = useState(0);
-  const users = usePaged((page) => orgAdminApi.users({ search: q || undefined, page }), [q, nonce]);
+  const users = usePaged((page) => orgAdminApi.users({ search: q || undefined, page }), [q, nonce], useUrlPage());
   const ent = useAsync(() => orgAdminApi.entitlements(), [nonce]);
+  const roles = useAsync(() => orgAdminApi.roles().catch((e) => (isMissingEndpoint(e) ? null : Promise.reject(e))), []);
   const [creating, setCreating] = useState(false);
   const maxUsers = ent.data?.items.find((i) => i.key === 'max_users');
-  const roleKeys = useMemo(() => [...new Set((users.data?.rows ?? []).flatMap((u) => u.roleKeys))].sort(), [users.data]);
-  const canCreate = perms.has('employee.record.create') || perms.has('employee.record.view');
+  const full = atLicenceLimit(maxUsers);
+  const choices = useMemo(() => roleChoices(roles.data ?? null, (users.data?.rows ?? []).flatMap((u) => u.roleKeys)), [roles.data, users.data]);
+  // W-H2: creating needs the create permission (viewing is not enough).
+  const canCreate = perms.has('employee.record.create');
 
   return (
     <>
@@ -37,15 +56,18 @@ export default function OrgUsersPage() {
         description={t('org.users.description')}
         actions={
           canCreate ? (
-            <Button variant="primary" icon={UserPlus} onClick={() => setCreating(true)}>
-              {t('org.users.add')}
-            </Button>
+            <span title={full ? t('org.users.fullTip') : undefined} className="inline-flex">
+              <Button variant="primary" icon={UserPlus} onClick={() => setCreating(true)} disabled={full} aria-description={full ? t('org.users.fullTip') : undefined}>
+                {t('org.users.add')}
+              </Button>
+            </span>
           ) : undefined
         }
       />
       {maxUsers && (
-        <Callout tone={maxUsers.limit !== null && (maxUsers.used ?? 0) >= maxUsers.limit ? 'warning' : 'info'} className="mb-4">
+        <Callout tone={full ? 'warning' : 'info'} className="mb-4" title={full ? t('org.users.fullTitle') : undefined}>
           <span data-testid="licence-usage">{t('org.users.licences', { used: maxUsers.used ?? 0, limit: limitText(maxUsers.limit) })}</span>
+          {full && <span className="mt-1 block" data-testid="licence-full">{t('org.users.fullBody')}</span>}
         </Callout>
       )}
       <Panel bodyClassName="p-0" footer={users.data ? <Pager page={users.page} pageSize={users.data.pageSize} total={users.data.total} hasMore={users.data.hasMore} onPage={users.setPage} className="p-0" /> : undefined}>
@@ -78,7 +100,7 @@ export default function OrgUsersPage() {
       </Panel>
       {creating && (
         <CreateUserDialog
-          roleKeys={roleKeys}
+          roles={choices}
           maxLevels={ent.data?.items.find((i) => i.key === 'max_hierarchy_levels')?.limit ?? null}
           onClose={() => setCreating(false)}
           onCreated={() => {
@@ -91,7 +113,7 @@ export default function OrgUsersPage() {
   );
 }
 
-function CreateUserDialog({ roleKeys, maxLevels, onClose, onCreated }: { roleKeys: string[]; maxLevels: number | null; onClose: () => void; onCreated: () => void }) {
+function CreateUserDialog({ roles, maxLevels, onClose, onCreated }: { roles: RoleChoice[]; maxLevels: number | null; onClose: () => void; onCreated: () => void }) {
   const [f, setF] = useState({ employeeCode: '', name: '', mobile: '', email: '', roleKeys: [] as string[], treeKey: '' as '' | (typeof TREE_KEYS)[number], levelOrder: null as number | null });
   const [touched, setTouched] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -110,9 +132,15 @@ function CreateUserDialog({ roleKeys, maxLevels, onClose, onCreated }: { roleKey
   const show = (k: string) => (touched && errs[k] ? t(errs[k] as Parameters<typeof t>[0]) : null);
   const view = error ? platformErrorView(error) : null;
 
+  const formRef = useRef<HTMLDivElement>(null);
   const submit = async () => {
     setTouched(true);
-    if (!parsed.success || busy) return;
+    if (!parsed.success) {
+      // Focus the first invalid field once the errors render.
+      requestAnimationFrame(() => formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
+      return;
+    }
+    if (busy) return;
     const payload = JSON.stringify(body);
     if (!attempt.current || attempt.current.payload !== payload) attempt.current = { payload, key: newIdempotencyKey() };
     setBusy(true);
@@ -145,7 +173,7 @@ function CreateUserDialog({ roleKeys, maxLevels, onClose, onCreated }: { roleKey
         </>
       }
     >
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <div ref={formRef} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Field label={t('org.users.name')} required error={show('name')}>
           <Input value={f.name} onChange={(e) => setF((x) => ({ ...x, name: e.target.value }))} />
         </Field>
@@ -159,7 +187,7 @@ function CreateUserDialog({ roleKeys, maxLevels, onClose, onCreated }: { roleKey
           <Input type="email" value={f.email} onChange={(e) => setF((x) => ({ ...x, email: e.target.value }))} />
         </Field>
         <Field label={t('org.users.roles')} required error={show('roleKeys')} className="sm:col-span-2">
-          <MultiSelect value={f.roleKeys} onChange={(v) => setF((x) => ({ ...x, roleKeys: v }))} options={roleKeys.map((k) => ({ value: k, label: codeLabel('role', k) }))} placeholder={t('org.users.pickRoles')} />
+          <MultiSelect value={f.roleKeys} onChange={(v) => setF((x) => ({ ...x, roleKeys: v }))} options={roles} placeholder={t('org.users.pickRoles')} />
         </Field>
         <Field label={t('org.users.tree')} hint={t('p.optional')}>
           <Select value={f.treeKey} onChange={(v) => setF((x) => ({ ...x, treeKey: v as typeof f.treeKey }))} placeholder={t('org.users.noLevel')} options={TREE_KEYS.map((k) => ({ value: k, label: codeLabel('p.tree', k) }))} />

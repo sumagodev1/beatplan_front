@@ -2,14 +2,17 @@
  * Shared building blocks of the Phase 3 screens: loading / empty / error (with retry) / permission-denied states,
  * page-numbered lists, reason dialogs, preflight results and a before/after diff table.
  */
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { AlertTriangle, ChevronLeft, ChevronRight, Lock, RefreshCw, ShieldCheck } from 'lucide-react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useSearchParams } from 'react-router';
+import { AlertTriangle, CalendarX2, ChevronLeft, ChevronRight, Lock, RefreshCw, ShieldCheck } from 'lucide-react';
+import { newIdempotencyKey } from '@/api/http';
+import { isMockMode, platformAuth } from '@/auth';
 import { useAsync, type AsyncState } from '@/auth/hooks';
 import { t } from '@/i18n';
 import { cn } from '@/lib/utils';
-import { Badge, Button, Callout, Dialog, EmptyState, Field, Select, Spinner, StatusBadge, Textarea } from '@/components/ui';
+import { Badge, Button, Callout, Dialog, EmptyState, Field, IconButton, Select, Spinner, StatusBadge, Textarea, type ButtonProps, type IconButtonProps } from '@/components/ui';
 import { diffRows } from '@/features/org-admin/JsonDiff';
-import { codeLabel, featureName, isForbidden, platformErrorView } from './errors';
+import { codeLabel, featureName, isForbidden, isSubscriptionExpired, platformErrorView } from './errors';
 import type { OverridePreflight, PlanPreflight, TenantListRow } from './schemas';
 import { platformApi, type PageResult } from './api';
 
@@ -26,7 +29,20 @@ export function ForbiddenState({ compact }: { compact?: boolean }) {
   return <EmptyState icon={Lock} title={t('p.forbidden.title')} description={t('p.forbidden.body')} compact={compact} />;
 }
 
+/**
+ * D7: 403 SUBSCRIPTION_EXPIRED is its own state — the subscription is not active (not a permission problem).
+ * `audience` picks the hint: the organization contacts its provider; the platform team renews or extends.
+ */
+export function SubscriptionExpiredState({ compact, audience = 'org' }: { compact?: boolean; audience?: 'org' | 'platform' }) {
+  return (
+    <div data-testid="subscription-expired">
+      <EmptyState icon={CalendarX2} title={t('p.subExpired.title')} description={audience === 'org' ? t('p.subExpired.org') : t('p.subExpired.platform')} compact={compact} />
+    </div>
+  );
+}
+
 export function ErrorState({ error, onRetry, title, compact }: { error: unknown; onRetry?: () => void; title?: string; compact?: boolean }) {
+  if (isSubscriptionExpired(error)) return <SubscriptionExpiredState compact={compact} />;
   if (isForbidden(error)) return <ForbiddenState compact={compact} />;
   const v = platformErrorView(error);
   return (
@@ -49,7 +65,19 @@ export function ErrorState({ error, onRetry, title, compact }: { error: unknown;
 }
 
 /** Renders loading / error / empty / content for one async resource. */
-export function Async<T>({ state, children, isEmpty, empty, errorTitle }: { state: AsyncState<T>; children: (data: T) => ReactNode; isEmpty?: (data: T) => boolean; empty?: ReactNode; errorTitle?: string }) {
+export function Async<T>({
+  state,
+  children,
+  isEmpty,
+  empty,
+  errorTitle,
+}: {
+  state: AsyncState<T>;
+  children: (data: T) => ReactNode;
+  isEmpty?: (data: T) => boolean;
+  empty?: ReactNode;
+  errorTitle?: string;
+}) {
   if (state.error && !state.data) return <ErrorState error={state.error} onRetry={state.reload} title={errorTitle} />;
   if (state.data === undefined) return <LoadingState />;
   if (isEmpty?.(state.data)) return <>{empty ?? <EmptyState title={t('p.empty')} compact />}</>;
@@ -94,9 +122,63 @@ export interface PagedState<T> extends AsyncState<PageResult<T>> {
   setPage: (p: number) => void;
 }
 
-/** Loads one page; going back to page 1 whenever `deps` (the filters) change. */
-export function usePaged<T>(fetch: ((page: number) => Promise<PageResult<T>>) | null, deps: unknown[]): PagedState<T> {
-  const [page, setPage] = useState(1);
+/** Page number kept in the URL (`?page=`), so a reload or a shared link opens the same page (W-M4). */
+export function useUrlPage(key = 'page'): [number, (p: number) => void] {
+  const [params, setParams] = useSearchParams();
+  const page = Math.max(1, Number(params.get(key)) || 1);
+  const setPage = useCallback(
+    (p: number) =>
+      setParams(
+        (prev) => {
+          const n = new URLSearchParams(prev);
+          if (p > 1) n.set(key, String(p));
+          else n.delete(key);
+          return n;
+        },
+        { replace: true },
+      ),
+    [key, setParams],
+  );
+  return [page, setPage];
+}
+
+/**
+ * A text filter kept in the URL (W-M4): the input updates at once, the URL (and so the query) after `ms` of quiet.
+ * Returns `[text, setText, applied]` — `applied` is the committed (URL) value to query with.
+ */
+export function useUrlText(key: string, ms = 300): [string, (v: string) => void, string] {
+  const [params, setParams] = useSearchParams();
+  const applied = params.get(key) ?? '';
+  const [text, setText] = useState(applied);
+  const debounced = useDebounced(text.trim(), ms);
+  useEffect(() => {
+    if (debounced === applied) return;
+    setParams(
+      (prev) => {
+        const n = new URLSearchParams(prev);
+        if (debounced) n.set(key, debounced);
+        else n.delete(key);
+        return n;
+      },
+      { replace: true },
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [debounced]);
+  // The URL changed from outside (clear filters, back / forward): follow it.
+  useEffect(() => {
+    if (applied !== debounced) setText(applied);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [applied]);
+  return [text, setText, applied];
+}
+
+/**
+ * Loads one page; going back to page 1 whenever `deps` (the filters) change. Pass `pageState` (e.g. from
+ * `useUrlPage()`) to keep the page number outside (in the URL).
+ */
+export function usePaged<T>(fetch: ((page: number) => Promise<PageResult<T>>) | null, deps: unknown[], pageState?: [number, (p: number) => void]): PagedState<T> {
+  const local = useState(1);
+  const [page, setPage] = pageState ?? local;
   const key = JSON.stringify(deps);
   const prev = useRef(key);
   useEffect(() => {
@@ -141,26 +223,47 @@ export interface ReasonDialogProps {
   minReason?: number;
   reasonLabel?: string;
   children?: ReactNode;
-  /** Extra validation of the dialog's own fields; return false to keep the button disabled. */
+  /** Extra validation of the dialog's own fields; false = not ready (the click explains why instead of submitting). */
   canConfirm?: boolean;
+  /** Labels of the dialog's own fields that are missing or invalid — listed when the confirm button is pressed (W-M5). */
+  missing?: string[];
   onClose: () => void;
   /** Throw to show the error inside the dialog. */
   onConfirm: (reason: string) => Promise<void>;
 }
 
-export function ReasonDialog({ open, title, description, confirmLabel, tone = 'primary', minReason = 1, reasonLabel, children, canConfirm = true, onClose, onConfirm }: ReasonDialogProps) {
+/**
+ * Confirm dialog that collects the audit reason. The confirm button stays enabled: pressing it with missing or invalid
+ * fields lists them, marks the reason field and moves focus to the first problem instead of submitting.
+ */
+export function ReasonDialog({ open, title, description, confirmLabel, tone = 'primary', minReason = 1, reasonLabel, children, canConfirm = true, missing, onClose, onConfirm }: ReasonDialogProps) {
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const [checked, setChecked] = useState(false);
   const id = useId();
-  const ok = reason.trim().length >= minReason && reason.trim().length <= 500 && canConfirm;
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const reasonOk = reason.trim().length >= minReason && reason.trim().length <= 500;
+  const label = reasonLabel ?? t('p.reason');
+  const problems = [...(missing ?? []), ...(!canConfirm && !missing?.length ? [t('p.checkFields')] : []), ...(reasonOk ? [] : [label])];
   const submit = async () => {
-    if (!ok || busy) return;
+    if (busy) return;
+    if (problems.length > 0) {
+      setChecked(true);
+      // Focus the first invalid control (dialog fields first, then the reason).
+      requestAnimationFrame(() => {
+        const root = bodyRef.current;
+        const target = root?.querySelector<HTMLElement>('[aria-invalid="true"]') ?? (reasonOk ? null : root?.querySelector<HTMLElement>(`[id="${id}"]`));
+        target?.focus();
+      });
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
       await onConfirm(reason.trim());
       setReason('');
+      setChecked(false);
     } catch (e) {
       setError(e);
     } finally {
@@ -171,8 +274,10 @@ export function ReasonDialog({ open, title, description, confirmLabel, tone = 'p
     if (busy) return;
     setReason('');
     setError(null);
+    setChecked(false);
     onClose();
   };
+  const reasonError = checked && !reasonOk ? (minReason > 1 ? t('p.reasonMin', { n: minReason }) : t('v.reason')) : null;
   return (
     <Dialog
       open={open}
@@ -187,17 +292,24 @@ export function ReasonDialog({ open, title, description, confirmLabel, tone = 'p
           <Button variant="ghost" onClick={close} disabled={busy}>
             {t('common.cancel')}
           </Button>
-          <Button variant={tone === 'danger' ? 'danger' : 'primary'} disabled={!ok} loading={busy} onClick={() => void submit()}>
+          <Button variant={tone === 'danger' ? 'danger' : 'primary'} loading={busy} onClick={() => void submit()} data-testid="reason-confirm">
             {confirmLabel}
           </Button>
         </>
       }
     >
-      {children}
-      <Field className="mt-3" label={reasonLabel ?? t('p.reason')} required htmlFor={id} hint={minReason > 1 ? t('p.reasonMin', { n: minReason }) : t('confirm.reasonHint')}>
-        <Textarea id={id} value={reason} onChange={(e) => setReason(e.target.value)} rows={3} maxLength={500} aria-required="true" />
-      </Field>
-      <ActionError error={error} />
+      <div ref={bodyRef}>
+        {children}
+        <Field className="mt-3" label={label} required htmlFor={id} error={reasonError} hint={minReason > 1 ? t('p.reasonMin', { n: minReason }) : t('confirm.reasonHint')}>
+          <Textarea id={id} value={reason} onChange={(e) => setReason(e.target.value)} rows={3} maxLength={500} aria-required="true" aria-invalid={reasonError ? true : undefined} />
+        </Field>
+        {checked && problems.length > 0 && (
+          <Callout tone="danger" className="mt-3" title={t('p.missing.title')}>
+            <span data-testid="dialog-missing">{t('p.missing.body', { fields: problems.join(', ') })}</span>
+          </Callout>
+        )}
+        <ActionError error={error} />
+      </div>
     </Dialog>
   );
 }
@@ -223,7 +335,7 @@ export function PreflightView({ preflight }: { preflight: PlanPreflight | Overri
       {preflight.violations.length > 0 && (
         <ul className="space-y-1" aria-label={t('p.preflight.violations')}>
           {preflight.violations.map((v) => (
-            <li key={v.featureKey} className="flex items-start gap-2 text-red-800">
+            <li key={v.featureKey} className={cn('flex items-start gap-2', TEXT_TONE.danger)}>
               <AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden />
               <span>
                 {v.kind === 'MODULE'
@@ -235,9 +347,16 @@ export function PreflightView({ preflight }: { preflight: PlanPreflight | Overri
         </ul>
       )}
       {preflight.modulesLost.length > 0 && (
-        <p>
-          <span className="font-medium">{t('p.preflight.lost')}</span> {preflight.modulesLost.map(featureName).join(', ')}
-        </p>
+        <div data-testid="preflight-lost">
+          <p>
+            <span className="font-medium">{t('p.preflight.lost')}</span> {preflight.modulesLost.map(featureName).join(', ')}
+          </p>
+          <ul className="mt-1 list-disc pl-5 text-xs text-ink-2">
+            <li>{t('p.preflight.lostUsers')}</li>
+            <li>{t('p.preflight.lostMobile')}</li>
+            <li>{t('p.preflight.lostData')}</li>
+          </ul>
+        </div>
       )}
       {preflight.modulesGained.length > 0 && (
         <p>
@@ -287,8 +406,8 @@ export function DiffTable({ before, after, beforeLabel, afterLabel }: { before: 
           {rows.map((r) => (
             <tr key={r.key} className="border-b border-line last:border-0">
               <td className="px-2.5 py-1.5 align-top text-ink-2">{r.key}</td>
-              <td className="px-2.5 py-1.5 align-top break-all text-red-800">{r.before ?? '—'}</td>
-              <td className="px-2.5 py-1.5 align-top break-all text-emerald-800">{r.after ?? '—'}</td>
+              <td className={cn('px-2.5 py-1.5 align-top break-all', TEXT_TONE.danger)}>{r.before ?? '—'}</td>
+              <td className={cn('px-2.5 py-1.5 align-top break-all', TEXT_TONE.success)}>{r.after ?? '—'}</td>
             </tr>
           ))}
         </tbody>
@@ -319,6 +438,13 @@ export function TenantPicker({ value, onChange, className, allowAll }: { value: 
   );
 }
 
+/** Organization id → "Name (CODE)" for screens that only carry tenant ids (first 100, by name). */
+export function useTenantNames(): Map<string, string> {
+  const list = useAsync(() => platformApi.tenants({ pageSize: 100, sort: 'name', order: 'asc' }), []);
+  const rows = list.data?.rows;
+  return useMemo(() => new Map((rows ?? []).map((r) => [r.id, `${r.name} (${r.code})`])), [rows]);
+}
+
 /** Shows one key metric with a label (small, consistent). */
 export function Metric({ label, value, hint, testId }: { label: string; value: ReactNode; hint?: ReactNode; testId?: string }) {
   return (
@@ -343,4 +469,91 @@ export function money(amount: string | null | undefined, currency = 'INR'): stri
 /** `null` limits are unlimited. */
 export function limitText(v: number | null | undefined): string {
   return v === null || v === undefined ? t('p.unlimited') : String(v);
+}
+
+/* ---------------- tone tokens ---------------- */
+/** Text colour per semantic tone (use these instead of raw palette classes on the Phase 3 screens). */
+export const TEXT_TONE = { danger: 'text-red-700', success: 'text-emerald-800', warning: 'text-amber-800', muted: 'text-ink-3' } as const;
+
+/** Up to two initials from the first letters of the words ("Nova Consumer Products" → "NC"; "Acme" → "AC"). */
+export function initials(name: string | null | undefined, fallback = 'BP'): string {
+  const words = (name ?? '')
+    .trim()
+    .split(/[\s_-]+/)
+    .filter(Boolean);
+  if (words.length === 0) return fallback;
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return (words[0][0] + words[1][0]).toUpperCase();
+}
+
+/* ---------------- platform write access (W-M1) ---------------- */
+/** Changes need SUPER_ADMIN (PHASE3_CONTRACT §0); viewers and support see read-only screens. */
+export function canWritePlatform(roles: string[] | null | undefined, mock = isMockMode): boolean {
+  // No platform session: only the mock-mode sample persona view, which the mock treats as Super Admin.
+  if (!roles) return mock;
+  return roles.includes('SUPER_ADMIN');
+}
+
+export function useCanWritePlatform(): boolean {
+  const roles = platformAuth.use((s) => s.user?.roles ?? null);
+  return canWritePlatform(roles);
+}
+
+/** A Super Admin action button: disabled with an explanation for read-only platform roles. */
+export function WriteButton({ disabled, title, ...rest }: ButtonProps) {
+  const can = useCanWritePlatform();
+  if (can) return <Button disabled={disabled} title={title} {...rest} />;
+  return (
+    <span className="inline-flex" title={t('p.readOnly.tip')}>
+      <Button {...rest} disabled aria-description={t('p.readOnly.tip')} />
+    </span>
+  );
+}
+
+export function WriteIconButton({ disabled, ...rest }: IconButtonProps) {
+  const can = useCanWritePlatform();
+  if (can) return <IconButton disabled={disabled} {...rest} />;
+  return (
+    <span className="inline-flex" title={t('p.readOnly.tip')}>
+      <IconButton {...rest} disabled aria-description={t('p.readOnly.tip')} />
+    </span>
+  );
+}
+
+/** Shown once at the top of the Super Admin portal for read-only platform roles. */
+export function ReadOnlyNotice() {
+  const can = useCanWritePlatform();
+  if (can) return null;
+  return (
+    <Callout tone="neutral" icon={Lock} className="mb-4" title={t('p.readOnly.title')}>
+      <span data-testid="sa-read-only">{t('p.readOnly.body')}</span>
+    </Callout>
+  );
+}
+
+/* ---------------- idempotency (D3) ---------------- */
+/**
+ * One Idempotency-Key per user attempt: the same payload (a retry of the same submit, e.g. after a network error)
+ * reuses the key, so the server never applies it twice; a changed payload gets a new key.
+ */
+export function useAttemptKey() {
+  const ref = useRef<{ payload: string; key: string } | null>(null);
+  return useCallback((payload: unknown) => {
+    const p = JSON.stringify(payload);
+    if (!ref.current || ref.current.payload !== p) ref.current = { payload: p, key: newIdempotencyKey() };
+    return ref.current.key;
+  }, []);
+}
+
+/** IANA time zones offered in the wizard (the browser's list; a short fallback where it is not available). */
+export function timeZoneOptions(current: string): { value: string; label: string }[] {
+  let zones: string[] = [];
+  try {
+    zones = (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.('timeZone') ?? [];
+  } catch {
+    zones = [];
+  }
+  if (zones.length === 0) zones = ['Asia/Kolkata', 'Asia/Dubai', 'Asia/Singapore', 'Europe/London', 'America/New_York', 'UTC'];
+  if (current && !zones.includes(current)) zones = [current, ...zones];
+  return zones.map((z) => ({ value: z, label: z.replace(/_/g, ' ') }));
 }

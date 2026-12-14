@@ -2,17 +2,138 @@
  * Organization detail → configuration versions (PHASE3_CONTRACT §5): snapshot list, diff of a version against the
  * current one, and rollback (confirm + reason; recorded as a new version).
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { FileClock, History, RotateCcw } from 'lucide-react';
 import { useAsync } from '@/auth/hooks';
 import { t } from '@/i18n';
 import { fmtDateTime } from '@/lib/time';
 import { toast } from '@/store/toast';
-import { Badge, Button, Callout, DataTable, Drawer, EmptyState, Panel } from '@/components/ui';
+import { Badge, Callout, Checkbox, DataTable, Drawer, EmptyState, Panel, Spinner } from '@/components/ui';
+import { cn } from '@/lib/utils';
 import { platformApi } from '../api';
-import { codeLabel } from '../errors';
-import type { SnapshotRow } from '../schemas';
-import { Async, DiffTable, ErrorState, LoadingState, Pager, ReasonDialog, usePaged } from '../ui';
+import { codeLabel, isMissingEndpoint } from '../errors';
+import type { RollbackPreview, SnapshotRow } from '../schemas';
+import { ActionError, Async, DiffTable, ErrorState, LoadingState, Pager, ReasonDialog, TEXT_TONE, WriteButton, usePaged } from '../ui';
+
+const show = (v: unknown) => (v === undefined ? '—' : typeof v === 'string' ? v : JSON.stringify(v));
+
+/** D6: the changes a rollback makes, from GET …/rollback-preview (null = endpoint missing; fall back to the snapshot diff). */
+function RollbackPreviewView({ preview }: { preview: RollbackPreview }) {
+  if (preview.changes.length === 0) return <p className="text-[13px] text-ink-3">{t('sa.config.noChanges')}</p>;
+  return (
+    <div className="max-h-64 overflow-auto rounded-lg border border-line" data-testid="rollback-diff">
+      <table className="w-full text-xs">
+        <caption className="sr-only">{t('sa.config.previewTitle')}</caption>
+        <thead className="bg-mint text-left text-ink-3">
+          <tr>
+            <th scope="col" className="px-2.5 py-1.5 font-medium">
+              {t('sa.config.area')}
+            </th>
+            <th scope="col" className="px-2.5 py-1.5 font-medium">
+              {t('sa.config.key')}
+            </th>
+            <th scope="col" className="px-2.5 py-1.5 font-medium">
+              {t('p.from')}
+            </th>
+            <th scope="col" className="px-2.5 py-1.5 font-medium">
+              {t('p.to')}
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {preview.changes.map((c) => (
+            <tr key={`${c.area}.${c.key}`} className="border-t border-line">
+              <td className="px-2.5 py-1.5 align-top">{codeLabel('sa.config.areaName', c.area)}</td>
+              <td className="px-2.5 py-1.5 align-top font-mono break-all">{c.key}</td>
+              <td className={cn('px-2.5 py-1.5 align-top break-all', TEXT_TONE.danger)}>{show(c.from)}</td>
+              <td className={cn('px-2.5 py-1.5 align-top break-all', TEXT_TONE.success)}>{show(c.to)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function RollbackDialog({ tenantId, row, currentVersion, onClose, onDone }: { tenantId: string; row: SnapshotRow | null; currentVersion?: number; onClose: () => void; onDone: () => void }) {
+  const [preview, setPreview] = useState<RollbackPreview | null | 'missing'>(null);
+  const [previewError, setPreviewError] = useState<unknown>(null);
+  const [confirmSecurity, setConfirmSecurity] = useState(false);
+  const version = row?.configVersion;
+  useEffect(() => {
+    setPreview(null);
+    setPreviewError(null);
+    setConfirmSecurity(false);
+    if (version === undefined) return;
+    let live = true;
+    platformApi
+      .rollbackPreview(tenantId, version)
+      .then((p) => live && setPreview(p))
+      .catch((e) => {
+        if (!live) return;
+        if (isMissingEndpoint(e)) setPreview('missing');
+        else setPreviewError(e);
+      });
+    return () => {
+      live = false;
+    };
+  }, [tenantId, version]);
+  const security = preview !== null && preview !== 'missing' && preview.securityChanges;
+  const missing = [...(preview === null && !previewError ? [t('sa.config.previewPending')] : []), ...(security && !confirmSecurity ? [t('sa.config.confirmSecurity')] : [])];
+  return (
+    <ReasonDialog
+      open={Boolean(row)}
+      tone="danger"
+      title={row ? t('sa.config.rollbackTo', { v: row.configVersion }) : ''}
+      description={t('sa.config.rollbackBody')}
+      confirmLabel={t('sa.config.rollback')}
+      missing={missing}
+      onClose={onClose}
+      onConfirm={async (reason) => {
+        if (!row) return;
+        const r = await platformApi.rollback(tenantId, row.configVersion, reason, security ? confirmSecurity : undefined);
+        toast.success(t('sa.config.rolledBack', { from: r.restoredFromVersion, v: r.configVersion }), r.warnings.length ? r.warnings.join(' · ') : undefined);
+        onDone();
+      }}
+    >
+      <div className="space-y-3">
+        <Callout tone="warning">{t('sa.config.rollbackNote')}</Callout>
+        <h3 className="text-[13px] font-semibold">{t('sa.config.previewTitle')}</h3>
+        {previewError ? (
+          <ActionError error={previewError} />
+        ) : preview === null ? (
+          <Spinner label={t('common.loading')} />
+        ) : preview === 'missing' ? (
+          row && currentVersion !== undefined && <FallbackDiff tenantId={tenantId} version={row.configVersion} currentVersion={currentVersion} />
+        ) : (
+          <>
+            <RollbackPreviewView preview={preview} />
+            {preview.securityChanges && (
+              <div className="rounded-lg border border-red-200 p-3" data-testid="rollback-security">
+                <Checkbox checked={confirmSecurity} onChange={setConfirmSecurity} label={t('sa.config.confirmSecurity')} description={t('sa.config.confirmSecurityHint')} />
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </ReasonDialog>
+  );
+}
+
+/** Before the backend serves the preview: the snapshot diff (current → target). */
+function FallbackDiff({ tenantId, version, currentVersion }: { tenantId: string; version: number; currentVersion: number }) {
+  const target = useAsync(() => platformApi.configVersion(tenantId, version), [tenantId, version]);
+  const current = useAsync(() => platformApi.configVersion(tenantId, currentVersion), [tenantId, currentVersion]);
+  return (
+    <Async state={target}>
+      {(d) => (
+        <Async state={current}>
+          {(c) => <DiffTable before={c.data} after={d.data} beforeLabel={t('sa.config.currentCol', { v: c.configVersion })} afterLabel={t('sa.config.thisCol', { v: d.configVersion })} />}
+        </Async>
+      )}
+    </Async>
+  );
+}
 
 export function ConfigVersionsTab({ tenantId, onChanged }: { tenantId: string; onChanged: () => void }) {
   const [nonce, setNonce] = useState(0);
@@ -21,10 +142,7 @@ export function ConfigVersionsTab({ tenantId, onChanged }: { tenantId: string; o
   const [rollback, setRollback] = useState<SnapshotRow | null>(null);
   const current = versions.data?.rows.find((r) => r.current);
 
-  const doRollback = async (reason: string) => {
-    if (!rollback) return;
-    const r = await platformApi.rollback(tenantId, rollback.configVersion, reason);
-    toast.success(t('sa.config.rolledBack', { from: r.restoredFromVersion, v: r.configVersion }), r.warnings.length ? r.warnings.join(' · ') : undefined);
+  const afterRollback = () => {
     setRollback(null);
     setOpen(null);
     setNonce((n) => n + 1);
@@ -37,7 +155,11 @@ export function ConfigVersionsTab({ tenantId, onChanged }: { tenantId: string; o
         title={t('sa.config.title')}
         description={t('sa.config.help')}
         bodyClassName="p-0"
-        footer={versions.data ? <Pager page={versions.page} pageSize={versions.data.pageSize} total={versions.data.total} hasMore={versions.data.hasMore} onPage={versions.setPage} className="p-0" /> : undefined}
+        footer={
+          versions.data ? (
+            <Pager page={versions.page} pageSize={versions.data.pageSize} total={versions.data.total} hasMore={versions.data.hasMore} onPage={versions.setPage} className="p-0" />
+          ) : undefined
+        }
       >
         {versions.error ? (
           <ErrorState error={versions.error} onRetry={versions.reload} />
@@ -73,8 +195,9 @@ export function ConfigVersionsTab({ tenantId, onChanged }: { tenantId: string; o
                 sortable: false,
                 cell: (r) =>
                   r.current ? null : (
-                    <Button
+                    <WriteButton
                       size="xs"
+                      variant="danger"
                       icon={RotateCcw}
                       onClick={(e) => {
                         e.stopPropagation();
@@ -83,7 +206,7 @@ export function ConfigVersionsTab({ tenantId, onChanged }: { tenantId: string; o
                       aria-label={t('sa.config.rollbackTo', { v: r.configVersion })}
                     >
                       {t('sa.config.rollback')}
-                    </Button>
+                    </WriteButton>
                   ),
               },
             ]}
@@ -91,17 +214,7 @@ export function ConfigVersionsTab({ tenantId, onChanged }: { tenantId: string; o
         )}
       </Panel>
       {open && <VersionDrawer tenantId={tenantId} row={open} currentVersion={current?.configVersion} onClose={() => setOpen(null)} onRollback={() => setRollback(open)} />}
-      <ReasonDialog
-        open={Boolean(rollback)}
-        tone="danger"
-        title={rollback ? t('sa.config.rollbackTo', { v: rollback.configVersion }) : ''}
-        description={t('sa.config.rollbackBody')}
-        confirmLabel={t('sa.config.rollback')}
-        onClose={() => setRollback(null)}
-        onConfirm={doRollback}
-      >
-        <Callout tone="warning">{t('sa.config.rollbackNote')}</Callout>
-      </ReasonDialog>
+      <RollbackDialog tenantId={tenantId} row={rollback} currentVersion={current?.configVersion} onClose={() => setRollback(null)} onDone={afterRollback} />
     </>
   );
 }
@@ -118,9 +231,9 @@ function VersionDrawer({ tenantId, row, currentVersion, onClose, onRollback }: {
       description={`${codeLabel('p.changeType', row.changeType)} · ${fmtDateTime(row.createdAt)}`}
       footer={
         row.current ? undefined : (
-          <Button variant="danger" icon={RotateCcw} onClick={onRollback}>
+          <WriteButton variant="danger" icon={RotateCcw} onClick={onRollback}>
             {t('sa.config.rollbackTo', { v: row.configVersion })}
-          </Button>
+          </WriteButton>
         )
       }
     >

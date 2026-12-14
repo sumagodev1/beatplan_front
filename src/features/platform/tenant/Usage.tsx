@@ -36,7 +36,10 @@ export function UsageTab({ tenantId }: { tenantId: string }) {
             <ChartCard
               title={t('sa.usage.daily')}
               description={t('sa.usage.dailyHint')}
-              table={{ columns: [t('p.col.date'), t('sa.usage.activeDay'), t('sa.usage.billable'), t('sa.usage.sync')], rows: u.days.map((d) => [d.date, d.activeUsersDay, d.activeUsersPeriod, d.syncOperations]) }}
+              table={{
+                columns: [t('p.col.date'), t('sa.usage.activeDay'), t('sa.usage.billable'), t('sa.usage.sync')],
+                rows: u.days.map((d) => [d.date, d.activeUsersDay, d.activeUsersPeriod, d.syncOperations]),
+              }}
             >
               {u.days.length === 0 ? (
                 <EmptyState title={t('sa.usage.noDays')} description={t('sa.usage.noDaysBody')} compact />

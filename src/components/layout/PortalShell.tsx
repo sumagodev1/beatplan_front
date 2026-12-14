@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import {
-  ArrowLeftRight, Bell, Building2, Check, ChevronDown, ChevronsLeft, ChevronsRight, CircleUserRound, FlaskConical, LayoutGrid,
+  ArrowLeftRight, Bell, Building2, CalendarX2, Check, ChevronDown, ChevronsLeft, ChevronsRight, CircleUserRound, FlaskConical, LayoutGrid,
   LogOut, Lock, Menu as MenuIcon, RotateCcw, ShieldAlert, Smartphone, X,
 } from 'lucide-react';
 import type { Tenant } from '@/types';
@@ -16,14 +16,15 @@ import { mutateWs, useWorkspace } from '@/store/workspaces';
 import { confirm } from '@/store/toast';
 import { resetDemo } from '@/store/demo';
 import { isMockMode, platformAuth, signOutPlatform, signOutTenant, tenantAuth, tenantHome } from '@/auth';
-import { t } from '@/i18n';
+import { t, tn } from '@/i18n';
 import { PORTAL_BASE, PORTAL_LABEL, allPersonasOf, permissionView, personasOf, resolveLink, switchTenant, switchUser, useMe, usePerms, useTenant, useTerm } from '@/hooks';
-import { entityNavGroup, filterNav, navItemForPath, navLabel, PORTAL_ACCESS_PERM, PORTAL_NAV, type NavGroup } from '@/app/nav';
+import { entityNavGroup, filterNav, navGroupLabel, navItemForPath, navLabel, PORTAL_ACCESS_PERM, PORTAL_NAV, type NavGroup } from '@/app/nav';
 import { Avatar, Badge, Button, EmptyState, IconButton, Menu, Popover, StatusBadge } from '@/components/ui';
 import { useAsync } from '@/auth/hooks';
 import { platformApi } from '@/features/platform/api';
 import { moduleEnabled, useLoadOrgEntitlements, useOrgEntitlements } from '@/features/platform/orgEntitlements';
 import { Banners } from './Banners';
+import { ReadOnlyNotice } from '@/features/platform/ui';
 
 type WebPortal = Exclude<PortalKey, 'MOBILE'>;
 
@@ -70,7 +71,14 @@ export function PortalShell({ portal }: { portal: WebPortal }) {
         <Banners portal={portal} />
         <main className="min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto w-full max-w-[1480px] px-4 py-5 sm:px-6 lg:px-8">
-            {isSA ? <Outlet /> : <TenantGuard portal={portal}>{<Outlet />}</TenantGuard>}
+            {isSA ? (
+              <>
+                <ReadOnlyNotice />
+                <Outlet />
+              </>
+            ) : (
+              <TenantGuard portal={portal}>{<Outlet />}</TenantGuard>
+            )}
           </div>
         </main>
       </div>
@@ -131,6 +139,9 @@ function Sidebar({ portal, collapsed }: { portal: WebPortal; collapsed: boolean 
   const nav = useNav(portal);
   const badges = useBadges(portal);
   const isSA = portal === 'SUPER_ADMIN';
+  const location = useLocation();
+  // The most specific item wins (e.g. "Onboard organization" on /sa/tenants/new, not also "Organizations").
+  const activeKey = navItemForPath(nav, location.pathname)?.key;
   return (
     <>
       <div className={cn('flex h-16 shrink-0 items-center gap-2.5', collapsed ? 'justify-center px-2' : 'px-4')}>
@@ -147,7 +158,7 @@ function Sidebar({ portal, collapsed }: { portal: WebPortal; collapsed: boolean 
       <nav className="min-h-0 flex-1 overflow-y-auto px-2.5 py-2 [scrollbar-color:rgb(255_255_255/0.25)_transparent]" aria-label={`${PORTAL_LABEL[portal]} navigation`}>
         {nav.map((g) => (
           <div key={g.label} className="mb-3">
-            {!collapsed ? <div className="px-3 pb-1 text-[11px] font-semibold tracking-wide text-white/65 uppercase">{g.label}</div> : <div className="mx-2 mb-1 border-t border-white/15" />}
+            {!collapsed ? <div className="px-3 pb-1 text-[11px] font-semibold tracking-wide text-white/65 uppercase">{navGroupLabel(g)}</div> : <div className="mx-2 mb-1 border-t border-white/15" />}
             {g.items.map((it) => {
               const label = navLabel(it, term);
               const count = it.badge ? badges[it.badge] : 0;
@@ -155,16 +166,16 @@ function Sidebar({ portal, collapsed }: { portal: WebPortal; collapsed: boolean 
                 <NavLink
                   key={it.key}
                   to={it.to}
-                  end={it.end}
+                  end={it.end || (activeKey !== undefined && activeKey !== it.key)}
                   title={collapsed ? label : undefined}
-                  className={({ isActive }) =>
-                    cn(
+                  className={({ isActive }) => {
+                    return cn(
                       'group relative flex items-center gap-2.5 rounded-xl text-[13px] font-medium transition-colors',
                       isActive && 'active',
                       collapsed ? 'h-10 justify-center' : 'h-9 px-3',
                       isActive ? 'bg-mint-strong font-semibold text-hero' : 'text-white/85 hover:bg-white/10 hover:text-white',
-                    )
-                  }
+                    );
+                  }}
                 >
                   <it.icon size={16} className="shrink-0" aria-hidden />
                   {!collapsed && <span className="min-w-0 flex-1 truncate">{label}</span>}
@@ -472,9 +483,9 @@ function PlatformAlerts() {
     const out: { id: string; title: string; body: string; to: string; tone: 'red' | 'amber' | 'sky' }[] = [];
     const d = dash.data;
     if (!d) return out;
-    if (d.paymentsOverdue > 0) out.push({ id: 'overdue', title: t('shell.alerts.overdue', { n: d.paymentsOverdue }), body: t('shell.alerts.overdueBody'), to: '/sa/subscriptions', tone: 'red' });
+    if (d.paymentsOverdue > 0) out.push({ id: 'overdue', title: tn('shell.alerts.overdue', d.paymentsOverdue), body: t('shell.alerts.overdueBody'), to: '/sa/subscriptions', tone: 'red' });
     for (const e of d.expiringIn30Days.slice(0, 8)) out.push({ id: `exp_${e.tenantId}`, title: t('shell.alerts.expiring', { name: e.name, date: fmtDate(e.endDate) }), body: e.autoRenew ? t('shell.alerts.autoRenew') : t('shell.alerts.noAutoRenew'), to: `/sa/tenants/${e.tenantId}?tab=subscription`, tone: e.autoRenew ? 'sky' : 'amber' });
-    if (d.openMaintenanceWindows > 0) out.push({ id: 'mnt', title: t('shell.alerts.maintenance', { n: d.openMaintenanceWindows }), body: t('shell.alerts.maintenanceBody'), to: '/sa/banners', tone: 'amber' });
+    if (d.openMaintenanceWindows > 0) out.push({ id: 'mnt', title: tn('shell.alerts.maintenance', d.openMaintenanceWindows), body: t('shell.alerts.maintenanceBody'), to: '/sa/banners', tone: 'amber' });
     return out;
   }, [dash.data]);
   return (
@@ -580,10 +591,13 @@ function TenantGuard({ portal, children }: { portal: Exclude<WebPortal, 'SUPER_A
   const signedInUser = tenantAuth.use((s) => s.user);
   const ownHome = tenantHome(signedInUser);
   const modules = useOrgModules(portal);
+  const orgEnt = useOrgEntitlements();
+  const subscriptionInactive = portal === 'ORG' && orgEnt.tenantKey === tenant.id && orgEnt.data !== null && !orgEnt.data.subscriptionActive;
 
   if (tenant.status === 'ARCHIVED' && !support) {
     return (
       <EmptyState
+        heading="h1"
         icon={Lock}
         title={`${tenant.name} is archived`}
         description="Users of an archived tenant cannot sign in. Data is retained read-only for the retention period; Super Admin can view it through a support session."
@@ -597,6 +611,7 @@ function TenantGuard({ portal, children }: { portal: Exclude<WebPortal, 'SUPER_A
     if (!isMockMode) {
       return (
         <EmptyState
+          heading="h1"
           icon={ShieldAlert}
           title={t('shell.noPortal.title', { portal: PORTAL_LABEL[portal] })}
           description={t('shell.noPortal.body')}
@@ -611,6 +626,7 @@ function TenantGuard({ portal, children }: { portal: Exclude<WebPortal, 'SUPER_A
     // Mock mode only (sample data): the demo identity switch.
     return (
       <EmptyState
+        heading="h1"
         icon={ShieldAlert}
         title={t('shell.noPortal.title', { portal: PORTAL_LABEL[portal] })}
         description={t('shell.noPortal.mockBody', { roles: perms.roles.map((r) => r.name).join(', ') || '—' })}
@@ -633,16 +649,24 @@ function TenantGuard({ portal, children }: { portal: Exclude<WebPortal, 'SUPER_A
   const groups = portal === 'ORG' ? [...PORTAL_NAV.ORG, ...(entityNavGroup(ws.entities) ? [entityNavGroup(ws.entities)!] : [])] : PORTAL_NAV[portal];
   const item = navItemForPath(groups, location.pathname);
   if (item?.module && !moduleEnabled(modules, item.module)) {
+    // D7: every module is off because the subscription is not active — say that, not "module not enabled".
+    if (subscriptionInactive) {
+      return (
+        <div data-testid="subscription-expired">
+          <EmptyState heading="h1" icon={CalendarX2} title={t('p.subExpired.title')} description={t('p.subExpired.org')} action={<Button onClick={() => navigate(PORTAL_BASE[portal])}>{t('shell.goDashboard')}</Button>} />
+        </div>
+      );
+    }
     return (
       <div data-testid="module-not-enabled">
-        <h1 className="sr-only">{t('shell.noModule.title')}</h1>
-        <EmptyState icon={Lock} title={t('shell.noModule.title')} description={t('shell.noModule.body')} action={<Button onClick={() => navigate(PORTAL_BASE[portal])}>{t('shell.goDashboard')}</Button>} />
+        <EmptyState heading="h1" icon={Lock} title={t('shell.noModule.title')} description={t('shell.noModule.body')} action={<Button onClick={() => navigate(PORTAL_BASE[portal])}>{t('shell.goDashboard')}</Button>} />
       </div>
     );
   }
   if (item?.perm && !(Array.isArray(item.perm) ? perms.any(...item.perm) : perms.has(item.perm))) {
     return (
       <EmptyState
+        heading="h1"
         icon={Lock}
         title={t('shell.noPage.title')}
         description={t('shell.noPage.body')}

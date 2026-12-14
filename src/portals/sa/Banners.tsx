@@ -8,11 +8,11 @@ import { useAsync } from '@/auth/hooks';
 import { t } from '@/i18n';
 import { fmtDateTime } from '@/lib/time';
 import { toast } from '@/store/toast';
-import { Badge, Button, Callout, Checkbox, DataTable, EmptyState, Field, Input, PageHeader, Panel, Select, Switch, Textarea } from '@/components/ui';
+import { Badge, Callout, Checkbox, DataTable, EmptyState, Field, Input, PageHeader, Panel, Select, Switch, Textarea } from '@/components/ui';
 import { platformApi } from '@/features/platform/api';
-import { codeLabel } from '@/features/platform/errors';
+import { codeLabel, pickLabel } from '@/features/platform/errors';
 import { MAINTENANCE_PLATFORMS, type MaintenanceWindowRow } from '@/features/platform/schemas';
-import { Async, ErrorState, Pager, ReasonDialog, TenantPicker, usePaged } from '@/features/platform/ui';
+import { Async, ErrorState, Pager, ReasonDialog, TenantPicker, WriteButton, usePaged, useTenantNames } from '@/features/platform/ui';
 
 type MPlatform = (typeof MAINTENANCE_PLATFORMS)[number];
 const toLocalInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
@@ -23,6 +23,7 @@ export default function MaintenancePage() {
   const history = usePaged((page) => platformApi.maintenanceHistory(page), [nonce]);
   const [enabling, setEnabling] = useState(false);
   const [disabling, setDisabling] = useState<MaintenanceWindowRow | null>(null);
+  const names = useTenantNames();
   const changed = () => {
     windows.reload();
     setNonce((n) => n + 1);
@@ -34,9 +35,9 @@ export default function MaintenancePage() {
         icon={Construction}
         description={t('sa.mnt.description')}
         actions={
-          <Button variant="primary" icon={Plus} onClick={() => setEnabling(true)}>
+          <WriteButton variant="primary" icon={Plus} onClick={() => setEnabling(true)}>
             {t('sa.mnt.enable')}
-          </Button>
+          </WriteButton>
         }
       />
       <Panel title={t('sa.mnt.windows')} bodyClassName="p-0">
@@ -48,9 +49,9 @@ export default function MaintenancePage() {
               dense
               columns={[
                 { key: 'state', header: t('p.col.status'), cell: (r) => (r.active ? <Badge tone="red">{t('sa.mnt.active')}</Badge> : r.disabledAt ? <Badge tone="neutral">{t('sa.mnt.disabled')}</Badge> : <Badge tone="sky">{t('sa.mnt.scheduled')}</Badge>), sortable: false },
-                { key: 'scope', header: t('sa.mnt.scope'), cell: (r) => (r.scope === 'GLOBAL' ? t('sa.mnt.global') : t('sa.mnt.tenant', { id: r.tenantId ?? '' })), sortable: false },
+                { key: 'scope', header: t('sa.mnt.scope'), cell: (r) => (r.scope === 'GLOBAL' ? t('sa.mnt.global') : t('sa.mnt.tenant', { id: names.get(r.tenantId ?? '') ?? r.tenantId ?? '' })), sortable: false },
                 { key: 'platforms', header: t('sa.mnt.platforms'), cell: (r) => r.platforms.map((p) => codeLabel('p.platform', p)).join(', '), sortable: false, hideBelow: 'md' },
-                { key: 'msg', header: t('sa.mnt.message'), cell: (r) => r.message.en ?? '—', sortable: false },
+                { key: 'msg', header: t('sa.mnt.message'), cell: (r) => pickLabel(r.message, undefined, '—'), sortable: false },
                 { key: 'window', header: t('sa.mnt.window'), cell: (r) => `${fmtDateTime(r.startsAt)} – ${r.endsAt ? fmtDateTime(r.endsAt) : t('sa.mnt.open')}`, sortable: false, hideBelow: 'lg' },
                 { key: 'login', header: t('sa.mnt.allowLogin'), cell: (r) => (r.allowLogin ? t('p.yes') : t('p.no')), sortable: false, hideBelow: 'lg' },
                 {
@@ -59,9 +60,9 @@ export default function MaintenancePage() {
                   sortable: false,
                   cell: (r) =>
                     r.disabledAt ? null : (
-                      <Button size="xs" variant="danger" icon={PowerOff} onClick={() => setDisabling(r)}>
+                      <WriteButton size="xs" variant="danger" icon={PowerOff} onClick={() => setDisabling(r)} aria-label={t('sa.mnt.disableNamed', { message: pickLabel(r.message, undefined, r.id) })}>
                         {t('sa.mnt.disable')}
-                      </Button>
+                      </WriteButton>
                     ),
                 },
               ]}
@@ -81,7 +82,7 @@ export default function MaintenancePage() {
             emptyTitle={history.loading ? t('common.loading') : t('sa.mnt.noHistory')}
             columns={[
               { key: 'at', header: t('p.col.when'), cell: (r) => fmtDateTime(r.createdAt), sortable: false },
-              { key: 'action', header: t('p.col.action'), cell: (r) => r.action, sortable: false },
+              { key: 'action', header: t('p.col.action'), cell: (r) => codeLabel('p.auditAction', r.action.replace(/^platform\./, '')), sortable: false },
               { key: 'actor', header: t('p.col.actor'), cell: (r) => r.actorName ?? '—', sortable: false, hideBelow: 'md' },
               { key: 'reason', header: t('p.col.reason'), cell: (r) => r.reason ?? '—', sortable: false },
             ]}
@@ -93,7 +94,7 @@ export default function MaintenancePage() {
         open={Boolean(disabling)}
         tone="danger"
         title={t('sa.mnt.disable')}
-        description={disabling?.message.en}
+        description={disabling ? pickLabel(disabling.message) : undefined}
         confirmLabel={t('sa.mnt.disable')}
         onClose={() => setDisabling(null)}
         onConfirm={async (reason) => {
@@ -109,14 +110,20 @@ export default function MaintenancePage() {
 
 function EnableDialog({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
   const [f, setF] = useState({ scope: 'GLOBAL' as 'GLOBAL' | 'TENANT', tenantId: '', platforms: ['android', 'ios', 'web'] as MPlatform[], en: '', hi: '', mr: '', startsAt: toLocalInput(new Date()), endsAt: '', allowLogin: true });
-  const valid = f.en.trim().length >= 5 && f.platforms.length > 0 && Boolean(f.startsAt) && (f.scope === 'GLOBAL' || Boolean(f.tenantId)) && (!f.endsAt || f.endsAt > f.startsAt);
+  const missing = [
+    ...(f.en.trim().length >= 5 ? [] : [t('sa.mnt.messageEn')]),
+    ...(f.platforms.length > 0 ? [] : [t('sa.mnt.platforms')]),
+    ...(f.startsAt ? [] : [t('sa.mnt.starts')]),
+    ...(f.scope === 'GLOBAL' || f.tenantId ? [] : [t('p.col.org')]),
+    ...(!f.endsAt || f.endsAt > f.startsAt ? [] : [t('sa.mnt.ends')]),
+  ];
   return (
     <ReasonDialog
       open
       tone="danger"
       title={t('sa.mnt.enable')}
       confirmLabel={t('sa.mnt.enable')}
-      canConfirm={valid}
+      missing={missing}
       onClose={onClose}
       onConfirm={async (reason) => {
         await platformApi.enableMaintenance({

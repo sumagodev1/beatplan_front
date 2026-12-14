@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { EntityDef, Terminology } from '@/types';
 import type { PortalKey } from '@/store/session';
+import { hasMessage, t } from '@/i18n';
 
 export interface NavItem {
   key: string;
@@ -34,39 +35,40 @@ export interface NavGroup {
   items: NavItem[];
 }
 
+/** Super Admin menu: labels are i18n keys (resolved at render, so they follow the language). */
 export const SA_NAV: NavGroup[] = [
   {
-    label: 'Overview',
-    items: [{ key: 'sa-dash', label: 'Dashboard', to: '/sa', icon: LayoutDashboard, end: true }],
+    label: 'nav.sa.overview',
+    items: [{ key: 'sa-dash', label: () => t('nav.sa.dashboard'), to: '/sa', icon: LayoutDashboard, end: true }],
   },
   {
-    label: 'Tenants',
+    label: 'nav.sa.tenantsGroup',
     items: [
-      { key: 'sa-tenants', label: 'Organizations', to: '/sa/tenants', icon: Building2 },
-      { key: 'sa-onboard', label: 'Onboard tenant', to: '/sa/tenants/new', icon: Sparkles },
-      { key: 'sa-quotas', label: 'Hierarchy & quotas', to: '/sa/quotas', icon: Network },
-      { key: 'sa-subs', label: 'Subscriptions', to: '/sa/subscriptions', icon: Receipt },
-      { key: 'sa-plans', label: 'Plan catalogue', to: '/sa/plans', icon: Package },
+      { key: 'sa-tenants', label: () => t('nav.sa.tenants'), to: '/sa/tenants', icon: Building2 },
+      { key: 'sa-onboard', label: () => t('nav.sa.onboard'), to: '/sa/tenants/new', icon: Sparkles },
+      { key: 'sa-quotas', label: () => t('nav.sa.quotas'), to: '/sa/quotas', icon: Network },
+      { key: 'sa-subs', label: () => t('nav.sa.subscriptions'), to: '/sa/subscriptions', icon: Receipt },
+      { key: 'sa-plans', label: () => t('nav.sa.plans'), to: '/sa/plans', icon: Package },
     ],
   },
   {
-    label: 'Configuration',
+    label: 'nav.sa.configuration',
     items: [
-      { key: 'sa-blueprints', label: 'Blueprint Studio', to: '/sa/blueprints', icon: Layers },
-      { key: 'sa-branding', label: 'White-label branding', to: '/sa/branding', icon: Palette },
+      { key: 'sa-blueprints', label: () => t('nav.sa.blueprints'), to: '/sa/blueprints', icon: Layers },
+      { key: 'sa-branding', label: () => t('nav.sa.branding'), to: '/sa/branding', icon: Palette },
     ],
   },
   {
-    label: 'Operations',
+    label: 'nav.sa.operations',
     items: [
-      { key: 'sa-users', label: 'Global users', to: '/sa/users', icon: Users },
-      { key: 'sa-audit', label: 'Global audit logs', to: '/sa/audit', icon: ScrollText },
-      { key: 'sa-banners', label: 'Maintenance windows', to: '/sa/banners', icon: Megaphone },
-      { key: 'sa-jobs', label: 'Scheduled jobs', to: '/sa/jobs', icon: Timer },
-      { key: 'sa-versions', label: 'App versions', to: '/sa/app-versions', icon: Smartphone },
-      { key: 'sa-support', label: 'Support access', to: '/sa/support', icon: LifeBuoy },
-      { key: 'sa-settings', label: 'System settings', to: '/sa/settings', icon: Settings },
-      { key: 'sa-security', label: 'Security & sessions', to: '/sa/security', icon: ShieldCheck },
+      { key: 'sa-users', label: () => t('nav.sa.users'), to: '/sa/users', icon: Users },
+      { key: 'sa-audit', label: () => t('nav.sa.audit'), to: '/sa/audit', icon: ScrollText },
+      { key: 'sa-banners', label: () => t('nav.sa.banners'), to: '/sa/banners', icon: Megaphone },
+      { key: 'sa-jobs', label: () => t('nav.sa.jobs'), to: '/sa/jobs', icon: Timer },
+      { key: 'sa-versions', label: () => t('nav.sa.versions'), to: '/sa/app-versions', icon: Smartphone },
+      { key: 'sa-support', label: () => t('nav.sa.support'), to: '/sa/support', icon: LifeBuoy },
+      { key: 'sa-settings', label: () => t('nav.sa.settings'), to: '/sa/settings', icon: Settings },
+      { key: 'sa-security', label: () => t('nav.sa.security'), to: '/sa/security', icon: ShieldCheck },
     ],
   },
 ];
@@ -213,8 +215,13 @@ export const PORTAL_ACCESS_PERM: Record<Exclude<PortalKey, 'SUPER_ADMIN'>, strin
   MOBILE: 'portal.mobile.access',
 };
 
-export function navLabel(item: NavItem, t: Terminology): string {
-  return typeof item.label === 'function' ? item.label(t) : item.label;
+export function navLabel(item: NavItem, term: Terminology): string {
+  return typeof item.label === 'function' ? item.label(term) : item.label;
+}
+
+/** Group title: an i18n key when it is one, else the literal label. */
+export function navGroupLabel(g: NavGroup): string {
+  return hasMessage(g.label) ? t(g.label as Parameters<typeof t>[0]) : g.label;
 }
 
 /** Filter a nav tree by a permission predicate (used by the shell and the Permission "menu preview"). */

@@ -1,8 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { t } from '@/i18n';
 
 function useLockScroll(active: boolean) {
   useEffect(() => {
@@ -15,25 +16,75 @@ function useLockScroll(active: boolean) {
   }, [active]);
 }
 
-function useEscape(active: boolean, onClose: () => void) {
-  const ref = useRef(onClose);
-  ref.current = onClose;
-  useEffect(() => {
-    if (!active) return;
-    const h = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') ref.current();
-    };
-    document.addEventListener('keydown', h);
-    return () => document.removeEventListener('keydown', h);
-  }, [active]);
+const FOCUSABLE = 'a[href], area[href], button:not([disabled]), input:not([disabled]):not([type=hidden]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]), [contenteditable="true"]';
+
+function focusables(root: HTMLElement): HTMLElement[] {
+  return [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => !el.hasAttribute('inert') && el.getClientRects().length > 0);
 }
 
-function useAutoFocus(active: boolean, ref: React.RefObject<HTMLElement | null>) {
+/**
+ * Open modal overlays: only the top one handles Escape and traps Tab. The top is the highest layer (dialogs sit
+ * above drawers, like their z-index), then the most recently opened — so a dialog opened together with or after a
+ * drawer always wins, whatever order React runs their effects in.
+ */
+const modalStack: { node: HTMLElement; layer: number }[] = [];
+const topModal = () => modalStack.reduce<(typeof modalStack)[number] | undefined>((top, m) => (!top || m.layer >= top.layer ? m : top), undefined)?.node;
+
+/**
+ * Modal focus management (WCAG 2.4.3 / 2.1.2): on open, focus moves into the overlay (`[data-autofocus]`, else the
+ * first field for dialogs, else the overlay itself); Tab / Shift+Tab cycle inside it; Escape closes the top-most
+ * overlay only; on close, focus returns to the element that opened it.
+ */
+function useModalFocus(active: boolean, ref: React.RefObject<HTMLElement | null>, onClose: () => void, initial: 'field' | 'container', layer: number) {
+  const closeRef = useRef(onClose);
+  useLayoutEffect(() => {
+    closeRef.current = onClose;
+  });
   useEffect(() => {
-    if (!active || !ref.current) return;
-    const el = ref.current.querySelector<HTMLElement>('[data-autofocus], input:not([type=hidden]):not([disabled]), textarea, select, button:not([data-close])');
-    el?.focus({ preventScroll: true });
-  }, [active, ref]);
+    const node = ref.current;
+    if (!active || !node) return;
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    modalStack.push({ node, layer });
+    const target =
+      node.querySelector<HTMLElement>('[data-autofocus]') ??
+      (initial === 'field' ? node.querySelector<HTMLElement>('input:not([type=hidden]):not([disabled]), textarea:not([disabled]), select:not([disabled]), button:not([data-close]):not([disabled])') : null) ??
+      node;
+    target.focus({ preventScroll: true });
+    const onKey = (e: KeyboardEvent) => {
+      if (topModal() !== node) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeRef.current();
+        return;
+      }
+      if (e.key !== 'Tab') return;
+      const items = focusables(node);
+      if (items.length === 0) {
+        e.preventDefault();
+        node.focus({ preventScroll: true });
+        return;
+      }
+      const first = items[0];
+      const last = items[items.length - 1];
+      const current = document.activeElement;
+      const inside = current instanceof Node && node.contains(current);
+      if (e.shiftKey && (!inside || current === first || current === node)) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && (!inside || current === last)) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      const i = modalStack.findIndex((m) => m.node === node);
+      if (i >= 0) modalStack.splice(i, 1);
+      // Restore focus to the opener when it still exists (and nothing else took focus meanwhile).
+      if (opener?.isConnected && (document.activeElement === document.body || document.activeElement === null || node.contains(document.activeElement))) opener.focus({ preventScroll: true });
+    };
+  }, [active, ref, initial, layer]);
 }
 
 export interface DialogProps {
@@ -53,9 +104,9 @@ const DIALOG_W = { sm: 'max-w-md', md: 'max-w-lg', lg: 'max-w-2xl', xl: 'max-w-4
 
 export function Dialog({ open, onClose, title, description, children, footer, size = 'md', icon: Icon, tone = 'default', bodyClassName }: DialogProps) {
   const ref = useRef<HTMLDivElement>(null);
+  const titleId = useId();
   useLockScroll(open);
-  useEscape(open, onClose);
-  useAutoFocus(open, ref);
+  useModalFocus(open, ref, onClose, 'field', 70);
   if (!open) return null;
   return createPortal(
     <div className="fixed inset-0 z-[70] flex items-end justify-center p-0 sm:items-center sm:p-4">
@@ -64,19 +115,21 @@ export function Dialog({ open, onClose, title, description, children, footer, si
         ref={ref}
         role="dialog"
         aria-modal="true"
-        className={cn('relative flex max-h-[92vh] w-full animate-fade-in flex-col rounded-t-2xl bg-surface shadow-pop sm:rounded-xl', DIALOG_W[size])}
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        className={cn('relative flex max-h-[92vh] outline-none w-full animate-fade-in flex-col rounded-t-3xl bg-surface shadow-pop sm:rounded-3xl', DIALOG_W[size])}
       >
         <div className="flex items-start gap-3 border-b border-line px-5 py-4">
           {Icon && (
-            <span className={cn('mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg', tone === 'danger' ? 'bg-red-50 text-red-600' : 'bg-brand-50 text-brand-700')}>
+            <span className={cn('mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl', tone === 'danger' ? 'bg-red-50 text-red-600' : 'bg-mint text-brand-700')}>
               <Icon size={17} />
             </span>
           )}
           <div className="min-w-0 flex-1">
-            <h2 className="text-base leading-6 font-semibold">{title}</h2>
+            <h2 id={titleId} className="text-base leading-6 font-semibold">{title}</h2>
             {description && <p className="mt-0.5 text-[13px] text-ink-3">{description}</p>}
           </div>
-          <button data-close type="button" onClick={onClose} className="-mr-1 rounded-md p-1 text-ink-4 hover:bg-slate-100 hover:text-ink" aria-label="Close dialog">
+          <button data-close type="button" onClick={onClose} className="-mr-1 rounded-full p-1.5 text-ink-4 hover:bg-mint hover:text-ink" aria-label={t('common.closeDialog')}>
             <X size={18} />
           </button>
         </div>
@@ -103,20 +156,21 @@ const DRAWER_W = { sm: 'sm:max-w-sm', md: 'sm:max-w-lg', lg: 'sm:max-w-2xl', xl:
 
 export function Drawer({ open, onClose, title, description, children, footer, width = 'md', headerExtra }: DrawerProps) {
   const ref = useRef<HTMLDivElement>(null);
+  const titleId = useId();
   useLockScroll(open);
-  useEscape(open, onClose);
+  useModalFocus(open, ref, onClose, 'container', 60);
   if (!open) return null;
   return createPortal(
     <div className="fixed inset-0 z-[60] flex justify-end">
       <div className="absolute inset-0 bg-slate-900/30" onClick={onClose} aria-hidden />
-      <aside ref={ref} role="dialog" aria-modal="true" className={cn('relative flex h-full w-full min-w-0 animate-slide-in flex-col overflow-hidden bg-surface shadow-pop', DRAWER_W[width])}>
+      <aside ref={ref} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} className={cn('relative flex h-full outline-none w-full min-w-0 animate-slide-in flex-col overflow-hidden bg-surface shadow-pop', DRAWER_W[width])}>
         <div className="border-b border-line px-5 py-4">
           <div className="flex items-start gap-3">
             <div className="min-w-0 flex-1">
-              <h2 className="text-base leading-6 font-semibold">{title}</h2>
+              <h2 id={titleId} className="text-base leading-6 font-semibold">{title}</h2>
               {description && <div className="mt-0.5 text-[13px] text-ink-3">{description}</div>}
             </div>
-            <button type="button" onClick={onClose} className="-mr-1 rounded-md p-1 text-ink-4 hover:bg-slate-100 hover:text-ink" aria-label="Close panel">
+            <button type="button" onClick={onClose} className="-mr-1 rounded-full p-1.5 text-ink-4 hover:bg-mint hover:text-ink" aria-label={t('common.closePanel')}>
               <X size={18} />
             </button>
           </div>
@@ -179,7 +233,7 @@ export function Menu({ trigger, items, align = 'end', width = 220, header }: { t
       {open &&
         pos &&
         createPortal(
-          <div ref={panel} role="menu" style={{ top: pos.top, left: pos.left, width }} className="fixed z-[80] max-h-[400px] animate-fade-in overflow-y-auto rounded-lg border border-line bg-surface p-1 shadow-pop">
+          <div ref={panel} role="menu" style={{ top: pos.top, left: pos.left, width }} className="fixed z-[80] max-h-[400px] animate-fade-in overflow-y-auto rounded-xl border border-line bg-surface p-1.5 shadow-pop">
             {header && <div className="border-b border-line px-2.5 pt-1.5 pb-2">{header}</div>}
             {items.map((it, i) =>
               it.divider ? (
@@ -195,8 +249,8 @@ export function Menu({ trigger, items, align = 'end', width = 220, header }: { t
                     it.onClick?.();
                   }}
                   className={cn(
-                    'flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[13px] disabled:cursor-not-allowed disabled:opacity-50',
-                    it.danger ? 'text-red-600 hover:bg-red-50' : 'text-ink hover:bg-slate-50',
+                    'flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] disabled:cursor-not-allowed disabled:opacity-50',
+                    it.danger ? 'text-red-600 hover:bg-red-50' : 'text-ink hover:bg-mint',
                   )}
                 >
                   {it.icon && <it.icon size={15} className={it.danger ? 'text-red-500' : 'text-ink-3'} aria-hidden />}
@@ -249,7 +303,7 @@ export function Popover({ trigger, children, align = 'end', width = 320, open: c
       {open &&
         pos &&
         createPortal(
-          <div ref={panel} style={{ top: pos.top, left: pos.left, width: Math.min(width, window.innerWidth - 16) }} className="fixed z-[75] max-h-[75vh] animate-fade-in overflow-y-auto rounded-xl border border-line bg-surface shadow-pop">
+          <div ref={panel} style={{ top: pos.top, left: pos.left, width: Math.min(width, window.innerWidth - 16) }} className="fixed z-[75] max-h-[75vh] animate-fade-in overflow-y-auto rounded-2xl border border-line bg-surface shadow-pop">
             {typeof children === 'function' ? children(() => setOpen(false)) : children}
           </div>,
           document.body,

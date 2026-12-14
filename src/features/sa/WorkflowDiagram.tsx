@@ -33,14 +33,14 @@ export function WorkflowDiagram({ wf, highlight }: { wf: WorkflowDef; highlight?
   const byKey = new Map(states.map((s) => [s.key, s]));
   const pairs = new Set(wf.transitions.map((t) => `${t.from}>${t.to}`));
   return (
-    <div className="overflow-x-auto rounded-lg border border-line bg-white">
+    <div className="overflow-x-auto rounded-lg border border-line bg-white focus-visible:outline-2 focus-visible:outline-brand-500" tabIndex={0} role="region" aria-label={`${wf.name} state diagram`}>
       <svg width={maxX} height={maxY} viewBox={`0 0 ${maxX} ${maxY}`} role="img" aria-label={`${wf.name} state diagram`} className="block">
         <defs>
           <marker id={`arrow-${wf.id}`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
             <path d="M0,0 L10,5 L0,10 z" fill="#64748b" />
           </marker>
           <marker id={`arrow-hl-${wf.id}`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-            <path d="M0,0 L10,5 L0,10 z" fill="#2563eb" />
+            <path d="M0,0 L10,5 L0,10 z" fill="var(--brand)" />
           </marker>
         </defs>
         {wf.transitions.map((t) => {
@@ -48,7 +48,7 @@ export function WorkflowDiagram({ wf, highlight }: { wf: WorkflowDef; highlight?
           const b = byKey.get(t.to);
           if (!a || !b) return null;
           const hl = highlight === t.id;
-          const stroke = hl ? '#2563eb' : '#94a3b8';
+          const stroke = hl ? 'var(--brand)' : '#94a3b8';
           const marker = `url(#${hl ? 'arrow-hl-' : 'arrow-'}${wf.id})`;
           const ax = a.x + BOX_W / 2;
           const ay = a.y + BOX_H / 2;

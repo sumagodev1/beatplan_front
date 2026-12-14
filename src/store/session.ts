@@ -21,7 +21,10 @@ export interface SessionState {
   support: SupportContext | null;
   sidebarCollapsed: boolean;
   dismissedBanners: string[];
-  /** Simulated web login completed (org-code login flow). */
+  /**
+   * Sample-data persona access (mock mode only): the hub / persona switcher open portals without a
+   * server session. Real sign-in state lives in `src/auth` (platform and tenant realms).
+   */
   webSignedIn: boolean;
 }
 
@@ -32,7 +35,8 @@ const DEFAULTS: SessionState = {
   support: null,
   sidebarCollapsed: false,
   dismissedBanners: [],
-  webSignedIn: true,
+  // Mock mode keeps the pre-Phase-2 demo default (portals open); live mode needs a real session.
+  webSignedIn: String(import.meta.env.VITE_API_MODE ?? '').trim().toLowerCase() !== 'live',
 };
 
 export const useSession = create<SessionState>(() => ({ ...DEFAULTS, ...(loadJSON<Partial<SessionState>>('session') ?? {}) }));

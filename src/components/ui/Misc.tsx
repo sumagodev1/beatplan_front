@@ -6,7 +6,7 @@ import type { Tone } from '@/types';
 import { cn, hashString, initials } from '@/lib/utils';
 import { TONE_DOT } from '@/lib/status';
 
-const AVATAR_BG = ['bg-blue-100 text-blue-800', 'bg-emerald-100 text-emerald-800', 'bg-amber-100 text-amber-900', 'bg-violet-100 text-violet-800', 'bg-sky-100 text-sky-800', 'bg-rose-100 text-rose-800', 'bg-teal-100 text-teal-800', 'bg-slate-200 text-slate-800'];
+const AVATAR_BG = ['bg-brand-100 text-brand-800', 'bg-emerald-100 text-emerald-800', 'bg-amber-100 text-amber-900', 'bg-violet-100 text-violet-800', 'bg-sky-100 text-sky-800', 'bg-rose-100 text-rose-800', 'bg-teal-100 text-teal-800', 'bg-slate-200 text-slate-800'];
 
 export function Avatar({ name, size = 'md', className, ring }: { name: string; size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl'; className?: string; ring?: boolean }) {
   const dims = { xs: 'h-5 w-5 text-[9px]', sm: 'h-7 w-7 text-[11px]', md: 'h-8 w-8 text-xs', lg: 'h-10 w-10 text-sm', xl: 'h-14 w-14 text-lg' }[size];
@@ -61,13 +61,13 @@ export function PageHeader({ title, description, actions, breadcrumbs, badge, cl
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
         <div className="flex min-w-0 items-start gap-3">
           {Icon && (
-            <span className="mt-0.5 hidden h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-700 sm:flex">
-              <Icon size={18} aria-hidden />
+            <span className="mt-0.5 hidden h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-mint text-brand-700 ring-1 ring-mint-strong ring-inset sm:flex">
+              <Icon size={19} strokeWidth={1.9} aria-hidden />
             </span>
           )}
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-xl leading-7 font-semibold tracking-tight">{title}</h1>
+              <h1 className="text-[22px] leading-8 font-bold tracking-tight">{title}</h1>
               {badge}
             </div>
             {description && <p className="mt-0.5 max-w-3xl text-[13px] text-ink-3">{description}</p>}
@@ -107,7 +107,7 @@ export function Stepper({ steps, current, onStepClick, className }: { steps: Ste
               type="button"
               disabled={!onStepClick || i > current}
               onClick={() => onStepClick?.(i)}
-              className={cn('flex w-full items-start gap-3 rounded-lg px-2.5 py-2 text-left', active && 'bg-brand-50', !active && onStepClick && i <= current && 'hover:bg-slate-50')}
+              className={cn('flex w-full items-start gap-3 rounded-lg px-2.5 py-2 text-left', active && 'bg-mint', !active && onStepClick && i <= current && 'hover:bg-slate-50')}
             >
               <span
                 className={cn(
@@ -206,7 +206,7 @@ export function ListRow({ title, subtitle, left, right, onClick, active, classNa
     <Comp
       type={onClick ? 'button' : undefined}
       onClick={onClick}
-      className={cn('flex w-full items-center gap-3 px-4 py-2.5 text-left', onClick && 'hover:bg-slate-50', active && 'bg-brand-50/70 hover:bg-brand-50', className)}
+      className={cn('flex w-full items-center gap-3 px-4 py-2.5 text-left', onClick && 'hover:bg-mint/60', active && 'bg-mint hover:bg-mint', className)}
     >
       {left}
       <div className="min-w-0 flex-1">

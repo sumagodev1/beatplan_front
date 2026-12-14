@@ -155,7 +155,7 @@ export default function Customer360Page() {
 
       <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
         <StatCard label={`${term.visits} (90 days)`} value={last90.length} icon={CalendarCheck2} hint={`${visits.filter((v) => v.status === 'MISSED' && v.date >= addDays(today, -89)).length} missed`} onClick={() => setTab('visits')} />
-        <StatCard label={`Last ${term.visit.toLowerCase()}`} value={c.lastVisitAt ? relativeTime(c.lastVisitAt) : 'Never'} icon={Timer} hint={overdue ? <span className="font-medium text-amber-700">Overdue vs class norm</span> : c.lastVisitAt ? fmtDate(c.lastVisitAt) : undefined} />
+        <StatCard label={`Last ${term.visit.toLowerCase()}`} value={c.lastVisitAt ? relativeTime(c.lastVisitAt) : 'Never'} icon={Timer} hint={overdue ? <span className="font-medium text-amber-800">Overdue vs class norm</span> : c.lastVisitAt ? fmtDate(c.lastVisitAt) : undefined} />
         <StatCard label="Frequency vs norm" value={`${last30} / ${norm}`} icon={TrendingUp} hint={`last 30 days · class ${c.category} norm ${norm}/month`} />
         <StatCard label={`${term.order} value (90 days)`} value={fmtINR(orderValue)} icon={IndianRupee} hint={`${records.find((g) => g.entityKey === 'order')?.rows.length ?? 0} ${term.orders.toLowerCase()} on record`} />
         <StatCard label={`Open ${term.tasks.toLowerCase()}`} value={tasks.filter((t) => t.status !== 'CLOSED').length} icon={ClipboardList} onClick={() => setTab('tasks')} />

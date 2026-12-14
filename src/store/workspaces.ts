@@ -41,6 +41,12 @@ function loadSaved(tenantId: string): Workspace | null {
   const { __v: _v, __t: _t, ...ws } = saved;
   void _v;
   void _t;
+  // Device statuses before contract C1 (WIPE_PENDING / WIPED) become REVOKED + the wipe flag.
+  for (const d of (ws as Workspace).devices ?? []) {
+    const legacy = d.status as string;
+    if (legacy === 'WIPE_PENDING') Object.assign(d, { status: 'REVOKED', wipeRequested: true });
+    else if (legacy === 'WIPED') Object.assign(d, { status: 'REVOKED', wipeRequested: false, wipedAt: d.wipedAt ?? d.lastSeenAt });
+  }
   // Hand-built territories saved before map positions were guessed all sat on the root's point.
   if (tenantById(tenantId)?.workspaceProfile === 'EMPTY' && respreadInheritedCenters(ws as Workspace)) repaired.add(tenantId);
   return ws as Workspace;

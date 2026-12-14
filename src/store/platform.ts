@@ -9,6 +9,7 @@ import { planById } from '@/data/plans';
 import { seedPlatform, type DataMode, type PlatformData } from '@/data/seed/platform';
 import { nowISO } from '@/lib/time';
 import { uid } from '@/lib/utils';
+import { DEFAULT_BRAND, DEFAULT_BRAND_SECONDARY } from '@/lib/theme';
 import { toast } from './toast';
 import { clearAllDemoData, loadJSON, saveJSON, scheduleSave } from './persist';
 import { useSession } from './session';
@@ -135,7 +136,7 @@ export const NO_TENANT: Tenant = {
   limits: { ...planById('GROWTH').defaults },
   usage: { activeUsers: 0, storageGb: 0, apiCalls: 0, webhookCalls: 0 },
   configVersion: 0,
-  branding: { appName: 'Sumago Beatplan', logoText: 'SB', primary: '#2563eb', secondary: '#0ea5e9', loginTagline: '' },
+  branding: { appName: 'Sumago Beatplan', logoText: 'SB', primary: DEFAULT_BRAND, secondary: DEFAULT_BRAND_SECONDARY, loginTagline: '' },
   orgAdmin: { name: 'No organization', email: '', mobile: '', invitedAt: '', accepted: false },
   createdAt: '',
   updatedAt: '',

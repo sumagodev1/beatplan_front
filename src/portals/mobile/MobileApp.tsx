@@ -9,7 +9,8 @@ import type { LucideIcon } from 'lucide-react';
 import { BatteryMedium, ClipboardList, Home, Inbox, LayoutGrid, Menu, MonitorSmartphone, Route as RouteIcon, Signal, SlidersHorizontal, Store, Wifi, WifiOff, X } from 'lucide-react';
 import { pendingFor } from '@/lib/approvals';
 import { isTaskOverdue } from '@/lib/kpi';
-import { contrastRatio, cn } from '@/lib/utils';
+import { cn } from '@/lib/utils';
+import { brandVars } from '@/lib/theme';
 import { switchTenant, useTenant } from '@/hooks';
 import { usePlatform } from '@/store/platform';
 import { useSession } from '@/store/session';
@@ -64,8 +65,7 @@ function useViewportHeight(): number {
 
 function useBrandStyle(): CSSProperties {
   const tenant = useTenant();
-  const c = tenant.branding.primary || '#2563eb';
-  return { '--brand': c, '--brand-contrast': contrastRatio(c, '#ffffff') >= 3 ? '#ffffff' : '#101828' } as CSSProperties;
+  return brandVars(tenant.branding.primary) as CSSProperties;
 }
 
 /* ------------------------------------------------------------------ root */
@@ -215,19 +215,19 @@ function useSessionGuards(): boolean {
   const { tenantId, userId } = useMobile();
   const me = ws.employees.find((e) => e.id === userId);
   const devs = userId ? ws.devices.filter((d) => d.employeeId === userId) : [];
-  const revoked = devs.length > 0 && !devs.some((d) => d.status === 'ACTIVE') ? devs.find((d) => d.status === 'WIPE_PENDING' || d.status === 'REVOKED') : undefined;
+  const revoked = devs.length > 0 && !devs.some((d) => d.status === 'ACTIVE') ? devs.find((d) => d.status !== 'ACTIVE') : undefined;
   let reason: string | null = null;
   if (tenantId !== sessionTenant) reason = 'The demo switched to another organization. Sign in with its organization code.';
   else if (!me) reason = 'Your account was not found in this organization.';
   else if (me.status !== 'ACTIVE') reason = 'Your account has been deactivated by your administrator.';
   else if (tenant.status === 'SUSPENDED' || tenant.status === 'ARCHIVED') reason = `${tenant.name} is ${tenant.status.toLowerCase()} — the app is no longer available.`;
-  else if (revoked) reason = revoked.status === 'WIPE_PENDING' ? 'This device was remotely wiped by your administrator. Local data has been cleared.' : 'This device was revoked by your administrator.';
+  else if (revoked) reason = revoked.wipeRequested ? 'This device was remotely wiped by your administrator. Local data has been cleared.' : 'This device was revoked by your administrator.';
   useEffect(() => {
     if (!reason) return;
-    if (revoked?.status === 'WIPE_PENDING') mobile.set({ queue: [], conflicts: [] });
+    if (revoked?.wipeRequested) mobile.set({ queue: [], conflicts: [] });
     mobile.signOut();
     toast.warning('Signed out', reason);
-  }, [reason, revoked?.status]);
+  }, [reason, revoked?.wipeRequested]);
   return !reason;
 }
 

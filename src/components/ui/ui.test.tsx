@@ -6,6 +6,7 @@ import { Plus, Settings } from 'lucide-react';
 import { Button, IconButton } from './Button';
 import { DataTable, type Column } from './DataTable';
 import { Field, Input } from './Form';
+import { Dialog, Drawer } from './Overlay';
 
 describe('Button', () => {
   it('renders as a non-submitting button and fires onClick', async () => {
@@ -114,5 +115,89 @@ describe('Form Field', () => {
     await userEvent.type(input, 'Asha');
     await userEvent.click(screen.getByRole('button', { name: 'Submit' }));
     expect(screen.queryByText('Name is required')).not.toBeInTheDocument();
+  });
+});
+
+describe('accessibility: keyboard rows, field descriptions, modal focus', () => {
+  it('clickable DataTable rows are focusable and open with Enter or Space', async () => {
+    const onRowClick = vi.fn();
+    const rows = [{ id: 'a', name: 'Pixel 8' }, { id: 'b', name: 'Galaxy' }];
+    render(<DataTable rows={rows} columns={[{ key: 'name', header: 'Device' }]} rowKey={(r) => r.id} onRowClick={onRowClick} rowLabel={(r) => `Open ${r.name}`} />);
+    const row = screen.getByRole('row', { name: 'Open Pixel 8' });
+    expect(row).toHaveAttribute('tabindex', '0');
+    row.focus();
+    expect(row).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    expect(onRowClick).toHaveBeenLastCalledWith(rows[0]);
+    await userEvent.tab(); // next row is the next tab stop
+    expect(screen.getByRole('row', { name: 'Open Galaxy' })).toHaveFocus();
+    await userEvent.keyboard(' ');
+    expect(onRowClick).toHaveBeenLastCalledWith(rows[1]);
+  });
+
+  it('Field points its control at the error (or hint) with aria-describedby', () => {
+    const { rerender } = render(
+      <Field label="Reason" htmlFor="r" hint="Shown in the audit log">
+        <Input id="r" />
+      </Field>,
+    );
+    const input = screen.getByLabelText('Reason');
+    expect(input).toHaveAccessibleDescription('Shown in the audit log');
+    expect(input).not.toHaveAttribute('aria-invalid');
+    rerender(
+      <Field label="Reason" htmlFor="r" hint="Shown in the audit log" error="Enter a reason">
+        <Input id="r" />
+      </Field>,
+    );
+    expect(input).toHaveAccessibleDescription('Enter a reason');
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it('Dialog moves focus in, traps Tab, closes on Escape and restores focus to the opener', async () => {
+    function Host() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button onClick={() => setOpen(true)}>Open</button>
+          <Dialog open={open} onClose={() => setOpen(false)} title="Revoke?" footer={<button>Confirm</button>}>
+            <input aria-label="Reason" />
+          </Dialog>
+        </>
+      );
+    }
+    render(<Host />);
+    const opener = screen.getByRole('button', { name: 'Open' });
+    await userEvent.click(opener);
+    const dialog = screen.getByRole('dialog', { name: 'Revoke?' });
+    expect(screen.getByLabelText('Reason')).toHaveFocus();
+    // Tab cycles inside: Reason → Close? (header close button comes first in DOM) … never leaves the dialog.
+    for (let i = 0; i < 5; i++) {
+      await userEvent.tab();
+      expect(dialog.contains(document.activeElement)).toBe(true);
+    }
+    await userEvent.tab({ shift: true });
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(opener).toHaveFocus();
+  });
+
+  it('Escape closes only the top-most overlay (dialog over drawer)', async () => {
+    const closeDrawer = vi.fn();
+    function Host() {
+      const [dialog, setDialog] = useState(true);
+      return (
+        <Drawer open onClose={closeDrawer} title="Device">
+          <Dialog open={dialog} onClose={() => setDialog(false)} title="Confirm">
+            <button>OK</button>
+          </Dialog>
+        </Drawer>
+      );
+    }
+    render(<Host />);
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog', { name: 'Confirm' })).toBeNull();
+    expect(closeDrawer).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog', { name: 'Device' })).toHaveFocus();
   });
 });

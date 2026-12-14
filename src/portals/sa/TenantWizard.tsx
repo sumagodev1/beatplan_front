@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router';
 import { ArrowLeft, ArrowRight, Check, CheckCircle2, Mail, MessageSquareText, Sparkles } from 'lucide-react';
 import type { BillingCycle, Blueprint, Branding, HierarchyQuota, PlanTier, Tenant, TenantLimits, TreeKey } from '@/types';
 import { cn, initials, slugify } from '@/lib/utils';
+import { DEFAULT_BRAND, DEFAULT_BRAND_SECONDARY } from '@/lib/theme';
 import { addDays, addMonths, nowISO, todayISO } from '@/lib/time';
 import { fmtMoney, fmtNumber } from '@/lib/format';
 import { DynIcon } from '@/lib/icons';
@@ -81,7 +82,7 @@ export default function TenantWizardPage() {
   const [licences, setLicences] = useState<number | null>(25);
   const [addOns, setAddOns] = useState<string[]>([]);
   // branding
-  const [branding, setBranding] = useState<Branding>({ appName: '', logoText: '', primary: '#1d4ed8', secondary: '#0ea5e9', customDomain: '', emailFromName: '', smsSenderId: '', loginTagline: 'Plan. Visit. Grow.' });
+  const [branding, setBranding] = useState<Branding>({ appName: '', logoText: '', primary: DEFAULT_BRAND, secondary: DEFAULT_BRAND_SECONDARY, customDomain: '', emailFromName: '', smsSenderId: '', loginTagline: 'Plan. Visit. Grow.' });
   const [brandTouched, setBrandTouched] = useState(false);
   // limits
   const plan = plans.find((p) => p.id === planId) ?? plans[0];

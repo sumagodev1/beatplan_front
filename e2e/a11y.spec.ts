@@ -15,6 +15,17 @@ const KNOWN_RULES: string[] = [];
 const PAGES: { path: string; persona?: 'ORG' | 'MANAGER' | 'EMPLOYEE'; heading?: boolean }[] = [
   { path: '/' },
   { path: '/login' },
+  // Phase 2 auth pages and screens
+  { path: '/login/DEMO' },
+  { path: '/login/forgot' },
+  { path: '/sa/login' },
+  { path: '/sa/forgot-password' },
+  { path: '/sa/reset-password?token=x' },
+  { path: '/sa/security' },
+  { path: '/org/devices', persona: 'ORG' },
+  { path: '/me/profile', persona: 'EMPLOYEE' },
+  { path: '/org/profile', persona: 'ORG' },
+  { path: '/org/devices?tab=sessions', persona: 'ORG' },
   { path: '/sa' },
   { path: '/sa/tenants' },
   { path: '/org', persona: 'ORG' },

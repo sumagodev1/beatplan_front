@@ -66,16 +66,31 @@ export function saveJSON(key: string, value: unknown) {
   }
 }
 
+const pendingValues = new Map<string, () => unknown>();
+
 export function scheduleSave(key: string, getValue: () => unknown, delay = 450) {
   const t = timers.get(key);
   if (t) clearTimeout(t);
+  pendingValues.set(key, getValue);
   timers.set(
     key,
     setTimeout(() => {
       timers.delete(key);
+      pendingValues.delete(key);
       saveJSON(key, getValue());
     }, delay),
   );
+}
+
+/** Write every debounced save now (page hide / reload must not lose the last change). */
+export function flushSaves() {
+  for (const [key, getValue] of pendingValues) {
+    const t = timers.get(key);
+    if (t) clearTimeout(t);
+    timers.delete(key);
+    saveJSON(key, getValue());
+  }
+  pendingValues.clear();
 }
 
 export function removeKey(key: string) {
@@ -103,6 +118,7 @@ export function listKeys(prefix: string): string[] {
 export function clearAllDemoData() {
   for (const t of timers.values()) clearTimeout(t);
   timers.clear();
+  pendingValues.clear();
   try {
     const doomed: string[] = [];
     for (let i = 0; i < localStorage.length; i++) {

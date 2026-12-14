@@ -23,6 +23,7 @@ import { DeactivateDialog } from '@/features/org-admin/DeactivateDialog';
 import { acceptInvite, licenceInfo, reactivateEmployee } from '@/features/org-admin/employeeOps';
 import { fmtPolicyValue, inheritedPolicy, PolicyFieldInput } from '@/features/org-admin/PolicyFields';
 import { revokeDevice, versionState, wipeDevice } from '@/features/org-admin/deviceActions';
+import { t } from '@/i18n';
 
 type TabKey = 'profile' | 'access' | 'hierarchy' | 'policy' | 'devices' | 'activity' | 'history';
 
@@ -593,7 +594,12 @@ function DevicesTab({ ws, empId, actor, canRevoke, canWipe }: { ws: Workspace; e
             <CardHeader
               title={d.deviceName}
               description={`${d.model} · ${d.os === 'IOS' ? 'iOS' : 'Android'} ${d.osVersion.replace(/^(Android|iOS)\s*/i, '')}`}
-              actions={<StatusBadge status={d.status} />}
+              actions={
+                <span className="flex flex-wrap items-center gap-1">
+                  <StatusBadge status={d.status} />
+                  {d.wipeRequested && <Badge tone="amber">{t('devices.badge.wipe')}</Badge>}
+                </span>
+              }
             />
             <KeyValue
               cols={2}

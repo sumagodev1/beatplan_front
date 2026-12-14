@@ -1,19 +1,23 @@
 @import 'tailwindcss';
 
 /*
- * Sumago Beatplan design tokens.
+ * Sumago Beatplan design tokens — default theme "Deep teal" (shared with the mobile app).
  * --brand is the white-label primary colour. Tenant portals and the mobile prototype override it
- * at runtime (BrandScope) so every brand-* utility re-tints without a rebuild.
+ * at runtime (useBrandColor / brandVars in src/lib/theme.ts) so every brand-* and hero utility
+ * re-tints without a rebuild. --brand-deep is computed there so white text on it always passes AA.
  */
 :root {
-  --brand: #2563eb;
+  --brand: #0f5c57;
   --brand-contrast: #ffffff;
+  --brand-deep: #0a3c39;
+  --brand-mint: #ebf7f6;
+  --brand-mint-strong: #d8eeed;
 }
 
 @theme inline {
-  --color-brand-50: color-mix(in oklab, var(--brand) 6%, white);
-  --color-brand-100: color-mix(in oklab, var(--brand) 12%, white);
-  --color-brand-200: color-mix(in oklab, var(--brand) 24%, white);
+  --color-brand-50: color-mix(in oklab, var(--brand) 8%, white);
+  --color-brand-100: color-mix(in oklab, var(--brand) 15%, white);
+  --color-brand-200: color-mix(in oklab, var(--brand) 26%, white);
   --color-brand-300: color-mix(in oklab, var(--brand) 45%, white);
   --color-brand-400: color-mix(in oklab, var(--brand) 70%, white);
   --color-brand-500: color-mix(in oklab, var(--brand) 88%, white);
@@ -21,33 +25,61 @@
   --color-brand-700: color-mix(in oklab, var(--brand) 82%, black);
   --color-brand-800: color-mix(in oklab, var(--brand) 64%, black);
   --color-brand-contrast: var(--brand-contrast);
+  /* Hero / feature cards and the navigation rail (dark brand shade, white text). */
+  --color-hero: var(--brand-deep);
+  --color-hero-2: color-mix(in oklab, var(--brand-deep) 80%, var(--brand));
+  /* Mint tint: icon chips, stat tiles, secondary surfaces. */
+  --color-mint: var(--brand-mint);
+  --color-mint-strong: var(--brand-mint-strong);
 }
 
 @theme {
   --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
-  --color-canvas: #f5f7fa;
+  --color-canvas: #f2f6f6;
   --color-surface: #ffffff;
-  --color-line: #e3e8ef;
-  --color-line-strong: #cdd5df;
-  --color-ink: #101828;
-  --color-ink-2: #475467;
-  --color-ink-3: #667085;
-  --color-ink-4: #6b7585;
+  --color-line: #e2ebea;
+  --color-line-strong: #c8d6d4;
+  --color-ink: #0f1f1e;
+  --color-ink-2: #3d5250;
+  --color-ink-3: #526765;
+  /* ink-4 stays >= 4.5:1 on white, canvas, slate-50/100 and mint (not on mint-strong). */
+  --color-ink-4: #5a6e6c;
+
+  /* Neutral scale re-tinted cool teal-grey (same lightness steps as Tailwind slate, so contrast is unchanged). */
+  --color-slate-50: oklch(98.3% 0.004 190);
+  --color-slate-100: oklch(96.6% 0.007 190);
+  --color-slate-200: oklch(92.8% 0.012 190);
+  --color-slate-300: oklch(86.8% 0.018 190);
+  --color-slate-400: oklch(70.4% 0.028 192);
+  --color-slate-500: oklch(55.4% 0.032 192);
+  --color-slate-600: oklch(44.6% 0.03 192);
+  --color-slate-700: oklch(37.2% 0.03 192);
+  --color-slate-800: oklch(27.9% 0.028 192);
+  --color-slate-900: oklch(20.8% 0.025 192);
+  --color-slate-950: oklch(12.9% 0.022 192);
+
+  /* Softer, rounder geometry. */
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 1rem;
+  --radius-2xl: 1.25rem;
+  --radius-3xl: 1.5rem;
 
   /* Chart tokens (validated reference palette, dataviz skill) */
-  --color-series-1: #257de0;
+  --color-series-1: #127a72;
   --color-series-2: #f47230;
-  --color-series-3: #00b894;
+  --color-series-3: #257de0;
   --color-series-4: #f2a600;
   --color-series-5: #ee7fac;
   --color-series-6: #008a17;
   --color-series-7: #6a4ce2;
   --color-series-8: #ec4647;
 
-  --shadow-card: 0 1px 2px 0 rgb(16 24 40 / 0.04);
-  --shadow-pop: 0 12px 32px -8px rgb(16 24 40 / 0.18), 0 2px 6px -2px rgb(16 24 40 / 0.08);
+  --shadow-card: 0 1px 2px 0 rgb(15 31 30 / 0.03), 0 6px 20px -8px rgb(15 61 58 / 0.08);
+  --shadow-soft: 0 2px 4px -1px rgb(15 31 30 / 0.03), 0 14px 32px -12px rgb(15 61 58 / 0.14);
+  --shadow-pop: 0 16px 40px -10px rgb(10 60 57 / 0.22), 0 2px 8px -2px rgb(15 31 30 / 0.08);
 
   --animate-fade-in: fade-in 140ms ease-out;
   --animate-slide-in: slide-in 180ms ease-out;
@@ -87,13 +119,18 @@
     outline: 2px solid var(--brand);
     outline-offset: 2px;
   }
+  /* On dark (hero / navigation rail) surfaces the focus ring flips to white. */
+  .on-dark :focus-visible,
+  .on-dark:focus-visible {
+    outline-color: #ffffff;
+  }
   button:not(:disabled),
   [role='button']:not([aria-disabled='true']) {
     cursor: pointer;
   }
   * {
     scrollbar-width: thin;
-    scrollbar-color: #cdd5df transparent;
+    scrollbar-color: #c8d6d4 transparent;
   }
 }
 
@@ -102,16 +139,16 @@
     font-variant-numeric: tabular-nums;
   }
   .map-grid {
-    background-color: #eef2f6;
+    background-color: #eaf1f0;
   }
   .checker {
-    background-image: linear-gradient(45deg, #f1f4f8 25%, transparent 25%), linear-gradient(-45deg, #f1f4f8 25%, transparent 25%),
-      linear-gradient(45deg, transparent 75%, #f1f4f8 75%), linear-gradient(-45deg, transparent 75%, #f1f4f8 75%);
+    background-image: linear-gradient(45deg, #eef3f2 25%, transparent 25%), linear-gradient(-45deg, #eef3f2 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, #eef3f2 75%), linear-gradient(-45deg, transparent 75%, #eef3f2 75%);
     background-size: 16px 16px;
     background-position: 0 0, 0 8px, 8px -8px, -8px 0;
   }
   .dot-grid {
-    background-image: radial-gradient(#d5dce5 1px, transparent 1px);
+    background-image: radial-gradient(#cfdcda 1px, transparent 1px);
     background-size: 18px 18px;
   }
 }

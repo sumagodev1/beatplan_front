@@ -1,6 +1,6 @@
 /**
- * Stable API error codes (BUILD_GUIDE Part H.1). The backend is the source of truth; keep this list
- * in sync with the generated contract once `npm run gen:api` has an OpenAPI document to read.
+ * Stable API error codes (BUILD_GUIDE Part H.1). The backend is the source of truth
+ * (beatplan_back/src/contracts/error-codes.ts); src/auth/contract.test.ts fails when a server code is missing here.
  */
 export const ERROR_CODES = [
   'UNAUTHENTICATED',
@@ -28,6 +28,13 @@ export const ERROR_CODES = [
   'MAINTENANCE_BLOCKED',
   'DEVICE_NOT_ALLOWED',
   'DEVICE_REVOKED',
+  'INTERNAL_ERROR',
+  // Phase 2 (PHASE2_CONTRACT §1)
+  'INVALID_CREDENTIALS',
+  'ACCOUNT_INACTIVE',
+  'ACCOUNT_LOCKED',
+  'DEVICE_LIMIT_REACHED',
+  'PASSWORD_POLICY_FAILED',
 ] as const;
 
 export type KnownErrorCode = (typeof ERROR_CODES)[number];
@@ -44,10 +51,10 @@ export function isKnownErrorCode(code: string): code is KnownErrorCode {
 }
 
 /** Codes that mean "the session is gone": the UI should send the user to sign-in. */
-export const AUTH_ERROR_CODES: readonly ErrorCode[] = ['UNAUTHENTICATED', 'TOKEN_EXPIRED', 'DEVICE_REVOKED'];
+export const AUTH_ERROR_CODES: readonly ErrorCode[] = ['UNAUTHENTICATED', 'TOKEN_EXPIRED', 'DEVICE_REVOKED', 'CHANNEL_NOT_ALLOWED', 'ACCOUNT_INACTIVE'];
 
 /** Codes that are safe to retry automatically when the server does not say otherwise. */
-const DEFAULT_RETRYABLE: readonly ErrorCode[] = ['RATE_LIMITED', 'NETWORK_ERROR', 'TIMEOUT'];
+const DEFAULT_RETRYABLE: readonly ErrorCode[] = ['RATE_LIMITED', 'NETWORK_ERROR', 'TIMEOUT', 'INTERNAL_ERROR'];
 
 export interface ApiErrorInit {
   code: ErrorCode;
@@ -76,6 +83,13 @@ export class ApiError extends Error {
     this.requestId = init.requestId;
   }
 
+  /** Seconds to wait before retrying (RATE_LIMITED / ACCOUNT_LOCKED `details.retryAfterSeconds`). */
+  get retryAfterSeconds(): number | undefined {
+    const d = this.details as { retryAfterSeconds?: unknown } | undefined;
+    const n = d && typeof d === 'object' ? Number(d.retryAfterSeconds) : NaN;
+    return Number.isFinite(n) && n > 0 ? n : undefined;
+  }
+
   get isAuthError(): boolean {
     return AUTH_ERROR_CODES.includes(this.code);
   }
@@ -98,8 +112,10 @@ export function codeForStatus(status: number): ErrorCode {
   if (status === 403) return 'FORBIDDEN';
   if (status === 404) return 'NOT_FOUND';
   if (status === 409) return 'CONFLICT';
+  if (status === 423) return 'ACCOUNT_LOCKED';
   if (status === 426) return 'FORCE_UPDATE_REQUIRED';
   if (status === 429) return 'RATE_LIMITED';
   if (status === 503) return 'MAINTENANCE_BLOCKED';
+  if (status >= 500) return 'INTERNAL_ERROR';
   return 'UNKNOWN';
 }

@@ -112,7 +112,7 @@ export function LoginScreen() {
   const dev = userId ? deviceOf(w, userId) : undefined;
   const pol = userId ? resolvePolicy(w, userId).effective.device : null;
   const activeCount = userId ? w.devices.filter((d) => d.employeeId === userId && d.status === 'ACTIVE').length : 0;
-  const revoked = userId ? w.devices.find((d) => d.employeeId === userId && (d.status === 'WIPE_PENDING' || d.status === 'REVOKED')) : undefined;
+  const revoked = userId ? w.devices.find((d) => d.employeeId === userId && d.status !== 'ACTIVE') : undefined;
 
   const finish = (withBinding: boolean) => {
     if (!userId || !emp) return;
@@ -308,7 +308,7 @@ export function LoginScreen() {
               ) : (
                 <p className="text-[14px] text-ink-2">
                   {pol?.bindingRequired ? 'Your organization requires each user to use one registered phone.' : 'Register this phone for faster sign-in.'} This {DEVICE_MODELS[platformOs].model} will be bound to your account (max {pol?.maxDevicesPerUser ?? 1}).
-                  {revoked && <span className="mt-1 block text-amber-700">Your previous device ({revoked.model}) was {revoked.status === 'WIPE_PENDING' ? 'revoked with a remote wipe pending' : 'revoked'} by your administrator.</span>}
+                  {revoked && <span className="mt-1 block text-amber-700">Your previous device ({revoked.model}) was {revoked.wipeRequested ? 'revoked with a remote wipe pending' : 'revoked'} by your administrator.</span>}
                 </p>
               )}
             </div>

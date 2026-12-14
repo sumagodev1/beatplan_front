@@ -97,7 +97,7 @@ export default function Landing() {
     <div className="min-h-full bg-canvas">
       <header className="border-b border-line bg-surface">
         <div className="mx-auto flex h-14 max-w-6xl items-center gap-3 px-4 sm:px-6">
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#2563eb] text-[13px] font-bold text-white">SB</span>
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-600 text-[13px] font-bold text-brand-contrast">SB</span>
           <span className="truncate text-sm font-semibold">Sumago Beatplan</span>
           <span className="hidden sm:inline-flex">
             <Badge tone="neutral">UI prototype · PRD v2.0</Badge>
@@ -120,9 +120,9 @@ export default function Landing() {
         </section>
 
         {!hasOrg && (
-          <section className="mb-8 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-blue-200 bg-blue-50/60 p-4">
+          <section className="mb-8 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-mint-strong bg-mint p-4">
             <div className="flex gap-3">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-100 text-blue-700">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-mint-strong text-brand-700">
                 <Building2 size={18} />
               </span>
               <div>
@@ -173,7 +173,7 @@ export default function Landing() {
           {PORTALS.map((p) => (
             <article key={p.key} className="flex flex-col rounded-xl border border-line bg-surface p-4 shadow-card">
               <div className="flex items-center gap-2.5">
-                <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-blue-50 text-blue-700">
+                <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-mint text-brand-700">
                   <p.icon size={18} />
                 </span>
                 <div>

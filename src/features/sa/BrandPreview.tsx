@@ -1,13 +1,14 @@
 import { Bell, Check, ClipboardCheck, LayoutDashboard, MapPin, Route, Users, X } from 'lucide-react';
 import type { Branding } from '@/types';
 import { cn, contrastRatio, isValidHex } from '@/lib/utils';
+import { DEFAULT_BRAND, DEFAULT_BRAND_SECONDARY } from '@/lib/theme';
 
 function textOn(bg: string) {
-  return isValidHex(bg) && contrastRatio(bg, '#ffffff') >= 3 ? '#ffffff' : '#101828';
+  return isValidHex(bg) && contrastRatio(bg, '#ffffff') >= 3 ? '#ffffff' : '#0f1f1e';
 }
 
 function tint(hex: string, alpha: number) {
-  if (!isValidHex(hex)) return 'rgba(37,99,235,0.08)';
+  if (!isValidHex(hex)) return 'rgba(15,92,87,0.08)';
   const h = hex.replace('#', '');
   const full = h.length === 3 ? h.split('').map((c) => c + c).join('') : h;
   const [r, g, b] = [0, 2, 4].map((i) => parseInt(full.slice(i, i + 2), 16));
@@ -16,8 +17,8 @@ function tint(hex: string, alpha: number) {
 
 /** Side-by-side live preview of the white-label web portal and mobile login screen. */
 export function BrandPreview({ branding, tenantName, orgCode, compact }: { branding: Branding; tenantName: string; orgCode: string; compact?: boolean }) {
-  const p = isValidHex(branding.primary) ? branding.primary : '#2563eb';
-  const s = isValidHex(branding.secondary) ? branding.secondary : '#0ea5e9';
+  const p = isValidHex(branding.primary) ? branding.primary : DEFAULT_BRAND;
+  const s = isValidHex(branding.secondary) ? branding.secondary : DEFAULT_BRAND_SECONDARY;
   const on = textOn(p);
   return (
     <div className={cn('grid gap-4', compact ? 'grid-cols-1 sm:grid-cols-[1fr_180px]' : 'grid-cols-1 md:grid-cols-[1fr_200px]')}>

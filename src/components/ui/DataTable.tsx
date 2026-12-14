@@ -22,7 +22,10 @@ export interface DataTableProps<T> {
   rows: T[];
   columns: Column<T>[];
   rowKey: (row: T) => string;
+  /** Opens the row. Clickable rows are also keyboard rows: focusable, Enter / Space open them. */
   onRowClick?: (row: T) => void;
+  /** Accessible name of a clickable row (what Enter opens), e.g. "Open Pixel 8 — Asha". */
+  rowLabel?: (row: T) => string;
   selectable?: boolean;
   selected?: string[];
   onSelectedChange?: (ids: string[]) => void;
@@ -51,6 +54,7 @@ export function DataTable<T>({
   columns,
   rowKey,
   onRowClick,
+  rowLabel,
   selectable,
   selected = [],
   onSelectedChange,
@@ -107,7 +111,7 @@ export function DataTable<T>({
       <div className="overflow-x-auto">
         <table className="w-full border-collapse text-left text-[13px]">
           <thead className={cn(stickyHeader && 'sticky top-0 z-10')}>
-            <tr className="border-b border-line bg-slate-50/80">
+            <tr className="border-b border-line bg-mint/50">
               {selectable && (
                 <th className="w-10 px-3 py-2">
                   <input
@@ -132,7 +136,7 @@ export function DataTable<T>({
                     key={c.key}
                     style={{ width: c.width }}
                     className={cn(
-                      'px-3 py-2 text-xs font-medium whitespace-nowrap text-ink-3',
+                      'px-3 py-2.5 text-xs font-semibold whitespace-nowrap text-ink-3',
                       c.align === 'right' && 'text-right',
                       c.align === 'center' && 'text-center',
                       c.hideBelow && HIDE[c.hideBelow],
@@ -161,7 +165,24 @@ export function DataTable<T>({
                 <tr
                   key={id}
                   onClick={onRowClick ? () => onRowClick(row) : undefined}
-                  className={cn('border-b border-line last:border-b-0', onRowClick && 'cursor-pointer hover:bg-slate-50', isSel && 'bg-brand-50/60', rowClassName?.(row))}
+                  tabIndex={onRowClick ? 0 : undefined}
+                  aria-label={onRowClick ? rowLabel?.(row) : undefined}
+                  onKeyDown={
+                    onRowClick
+                      ? (e) => {
+                          // Only the row itself: Enter / Space inside a cell control keep their own meaning.
+                          if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
+                          e.preventDefault();
+                          onRowClick(row);
+                        }
+                      : undefined
+                  }
+                  className={cn(
+                    'border-b border-line last:border-b-0',
+                    onRowClick && 'cursor-pointer hover:bg-mint/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-500',
+                    isSel && 'bg-mint',
+                    rowClassName?.(row),
+                  )}
                 >
                   {selectable && (
                     <td className="w-10 px-3" onClick={(e) => e.stopPropagation()}>
@@ -204,13 +225,13 @@ export function DataTable<T>({
           </span>
           {pages > 1 && (
             <div className="flex items-center gap-1">
-              <button type="button" disabled={page === 0} onClick={() => setPage((p) => p - 1)} className="rounded-md p-1 hover:bg-slate-100 disabled:opacity-40" aria-label="Previous page">
+              <button type="button" disabled={page === 0} onClick={() => setPage((p) => p - 1)} className="rounded-lg p-1 hover:bg-mint disabled:opacity-40" aria-label="Previous page">
                 <ChevronLeft size={16} />
               </button>
               <span className="tabular px-1">
                 Page {page + 1} / {pages}
               </span>
-              <button type="button" disabled={page >= pages - 1} onClick={() => setPage((p) => p + 1)} className="rounded-md p-1 hover:bg-slate-100 disabled:opacity-40" aria-label="Next page">
+              <button type="button" disabled={page >= pages - 1} onClick={() => setPage((p) => p + 1)} className="rounded-lg p-1 hover:bg-mint disabled:opacity-40" aria-label="Next page">
                 <ChevronRight size={16} />
               </button>
             </div>

@@ -49,7 +49,12 @@ export interface Device {
   appVersion: string;
   boundAt: string;
   lastSeenAt: string;
-  status: 'ACTIVE' | 'REVOKED' | 'WIPE_PENDING' | 'WIPED';
+  /** Device status (PHASE2 contract C1): a wipe is a flag on a revoked device, never a status. */
+  status: 'ACTIVE' | 'REVOKED' | 'BLOCKED';
+  /** A wipe order is pending: the app deletes its data at the next contact. */
+  wipeRequested?: boolean;
+  /** When the (simulated) app confirmed the wipe. */
+  wipedAt?: string;
   isPrimary: boolean;
   mockLocationDetected: boolean;
   rooted: boolean;

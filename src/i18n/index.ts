@@ -1,0 +1,50 @@
+/**
+ * Minimal i18n for new screens (Phase 2+). Keys are flat dotted strings; `{name}` placeholders are
+ * interpolated. English is the only bundle today; Hindi/Marathi bundles plug in via `registerMessages`.
+ * Business nouns still go through tenant terminology (`useTerm`).
+ */
+import { en, type MessageKey } from './en';
+
+export type { MessageKey };
+export type Messages = Record<MessageKey, string>;
+export type Vars = Record<string, string | number>;
+
+const bundles: Record<string, Partial<Messages>> = { en };
+let locale = 'en';
+
+export function registerMessages(lang: string, messages: Partial<Messages>) {
+  bundles[lang] = { ...bundles[lang], ...messages };
+}
+
+export function setLocale(lang: string) {
+  locale = bundles[lang] ? lang : 'en';
+}
+
+export function getLocale() {
+  return locale;
+}
+
+export function interpolate(template: string, vars?: Vars): string {
+  if (!vars) return template;
+  return template.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m));
+}
+
+/** True when `key` is a known message (use before translating server-provided codes). */
+export function hasMessage(key: string): key is MessageKey {
+  return Object.prototype.hasOwnProperty.call(en, key);
+}
+
+/** Translate a message key (falls back to English, then to the key itself). */
+export function t(key: MessageKey, vars?: Vars): string {
+  const msg = bundles[locale]?.[key] ?? en[key] ?? key;
+  return interpolate(msg, vars);
+}
+
+/** "1 min 05 s" / "45 s" style duration used by lockout and resend countdowns. */
+export function fmtSeconds(total: number): string {
+  const s = Math.max(0, Math.ceil(total));
+  if (s < 60) return t('time.seconds', { s });
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return r ? t('time.minutesSeconds', { m, s: String(r).padStart(2, '0') }) : t('time.minutes', { m });
+}

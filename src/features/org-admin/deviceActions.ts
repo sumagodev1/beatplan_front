@@ -53,12 +53,13 @@ export async function wipeDevice(ws: Workspace, dev: Device, actor: string) {
     (d) => {
       const x = d.devices.find((y) => y.id === dev.id);
       if (!x) throw new Error('Device not found');
-      x.status = 'WIPE_PENDING';
+      x.status = 'REVOKED';
+      x.wipeRequested = true;
       x.isPrimary = false;
       const e = d.employees.find((y) => y.id === dev.employeeId);
       e?.history.unshift({ id: uid('hist'), at: nowISO(), field: 'DEVICE', from: dev.model, to: 'Remote wipe queued', by: actor });
     },
-    { audit: { module: 'Devices', action: 'device.wipe_requested', target: `${empName(ws, dev.employeeId)} — ${dev.model}`, before: { status: dev.status }, after: { status: 'WIPE_PENDING' }, reason } },
+    { audit: { module: 'Devices', action: 'device.wipe_requested', target: `${empName(ws, dev.employeeId)} — ${dev.model}`, before: { status: dev.status }, after: { status: 'REVOKED', wipeRequested: true }, reason } },
   );
   if (!ok) return;
   toast.info('Remote wipe queued (simulated)', 'The phone will confirm the wipe when it next checks in.');
@@ -67,12 +68,13 @@ export async function wipeDevice(ws: Workspace, dev: Device, actor: string) {
     const done = mutateWs(
       (d) => {
         const x = d.devices.find((y) => y.id === dev.id);
-        if (x && x.status === 'WIPE_PENDING') {
-          x.status = 'WIPED';
+        if (x && x.wipeRequested) {
+          x.wipeRequested = false;
+          x.wipedAt = nowISO();
           x.lastSeenAt = nowISO();
         }
       },
-      { quiet: true, actor: { id: 'system', name: 'Device agent (simulated)', type: 'SYSTEM', deviceId: dev.id }, audit: { module: 'Devices', action: 'device.wiped', target: `${empName(ws, dev.employeeId)} — ${dev.model}`, after: { status: 'WIPED' } } },
+      { quiet: true, actor: { id: 'system', name: 'Device agent (simulated)', type: 'SYSTEM', deviceId: dev.id }, audit: { module: 'Devices', action: 'device.wiped', target: `${empName(ws, dev.employeeId)} — ${dev.model}`, after: { wipedAt: 'now' } } },
     );
     if (done) toast.success('Device wiped (simulated)', `${dev.deviceName} confirmed the remote wipe.`);
   }, 5000);

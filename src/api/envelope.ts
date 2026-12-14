@@ -15,6 +15,10 @@ export const metaSchema = z
 export const paginationSchema = z.object({
   nextCursor: z.string().nullable(),
   hasMore: z.boolean(),
+  /** Page-numbered admin lists (PHASE2_CONTRACT §4) also send page, pageSize and total. */
+  page: z.number().int().optional(),
+  pageSize: z.number().int().optional(),
+  total: z.number().int().optional(),
 });
 
 export const errorBodySchema = z.object({

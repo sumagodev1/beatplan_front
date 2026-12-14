@@ -7,20 +7,21 @@ export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'subt
 export type ButtonSize = 'xs' | 'sm' | 'md' | 'lg';
 
 const VARIANT: Record<ButtonVariant, string> = {
-  primary: 'bg-brand-600 text-brand-contrast hover:bg-brand-700 shadow-card disabled:bg-brand-300',
-  secondary: 'bg-surface text-ink ring-1 ring-inset ring-line-strong hover:bg-slate-50 shadow-card disabled:text-ink-4',
-  ghost: 'text-ink-2 hover:bg-slate-100 hover:text-ink disabled:text-ink-4',
-  danger: 'bg-red-600 text-white hover:bg-red-700 shadow-card disabled:bg-red-300',
-  success: 'bg-emerald-600 text-white hover:bg-emerald-700 shadow-card disabled:bg-emerald-300',
-  subtle: 'bg-brand-50 text-brand-700 hover:bg-brand-100 disabled:text-brand-300',
+  primary: 'bg-brand-600 text-brand-contrast hover:bg-brand-700 shadow-xs disabled:bg-brand-300',
+  secondary: 'bg-surface text-ink ring-1 ring-inset ring-line-strong hover:bg-mint hover:ring-brand-200 shadow-xs disabled:text-ink-4',
+  ghost: 'text-ink-2 hover:bg-mint hover:text-ink disabled:text-ink-4',
+  danger: 'bg-red-600 text-white hover:bg-red-700 shadow-xs disabled:bg-red-300',
+  // emerald-700: white text needs 4.5:1 (emerald-600 is only 3.6:1).
+  success: 'bg-emerald-700 text-white hover:bg-emerald-800 shadow-xs disabled:bg-emerald-300',
+  subtle: 'bg-mint text-brand-700 hover:bg-mint-strong disabled:text-brand-300',
   link: 'text-brand-700 hover:underline underline-offset-2 px-0 h-auto disabled:text-ink-4',
 };
 
 const SIZE: Record<ButtonSize, string> = {
   xs: 'h-7 px-2 text-xs gap-1 rounded-md',
   sm: 'h-8 px-2.5 text-[13px] gap-1.5 rounded-md',
-  md: 'h-9 px-3.5 text-sm gap-2 rounded-lg',
-  lg: 'h-10 px-4 text-sm gap-2 rounded-lg',
+  md: 'h-9 px-4 text-sm gap-2 rounded-lg',
+  lg: 'h-11 px-5 text-sm gap-2 rounded-xl',
 };
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -83,8 +84,8 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(functio
       className={cn(
         'relative inline-flex shrink-0 items-center justify-center rounded-lg transition-colors disabled:cursor-not-allowed disabled:opacity-50',
         dims,
-        variant === 'ghost' && 'text-ink-3 hover:bg-slate-100 hover:text-ink',
-        variant === 'secondary' && 'bg-surface text-ink-2 ring-1 ring-inset ring-line-strong hover:bg-slate-50',
+        variant === 'ghost' && 'text-ink-3 hover:bg-mint hover:text-brand-700',
+        variant === 'secondary' && 'bg-surface text-ink-2 ring-1 ring-inset ring-line-strong hover:bg-mint hover:text-brand-700',
         variant === 'danger' && 'text-red-600 hover:bg-red-50',
         variant === 'primary' && 'bg-brand-600 text-brand-contrast hover:bg-brand-700',
         className,

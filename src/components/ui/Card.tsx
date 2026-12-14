@@ -4,7 +4,32 @@ import { ArrowDownRight, ArrowUpRight, Info } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 export function Card({ children, className, padded = true, as: As = 'section' }: { children: ReactNode; className?: string; padded?: boolean; as?: 'section' | 'div' | 'article' }) {
-  return <As className={cn('rounded-xl border border-line bg-surface shadow-card', padded && 'p-4', className)}>{children}</As>;
+  return <As className={cn('rounded-2xl border border-line/70 bg-surface shadow-card', padded && 'p-5', className)}>{children}</As>;
+}
+
+/** Dark brand feature card (white text) — hero summaries and promotional panels. */
+export function HeroCard({ children, className, as: As = 'section' }: { children: ReactNode; className?: string; as?: 'section' | 'div' | 'aside' }) {
+  return <As className={cn('on-dark relative overflow-hidden rounded-3xl bg-hero p-6 text-white shadow-soft', className)}>{children}</As>;
+}
+
+/** Rounded icon chip: teal line icon on a mint tile (or white-on-hero with tone="hero"). */
+export function IconChip({ icon: Icon, size = 'md', tone = 'mint', className }: { icon: LucideIcon; size?: 'sm' | 'md' | 'lg'; tone?: 'mint' | 'surface' | 'hero'; className?: string }) {
+  const dims = size === 'sm' ? 'h-8 w-8 rounded-lg' : size === 'lg' ? 'h-11 w-11 rounded-2xl' : 'h-9 w-9 rounded-xl';
+  return (
+    <span
+      className={cn(
+        'inline-flex shrink-0 items-center justify-center',
+        dims,
+        tone === 'mint' && 'bg-mint text-brand-700',
+        tone === 'surface' && 'bg-surface text-brand-700 shadow-card',
+        tone === 'hero' && 'bg-white/12 text-white',
+        className,
+      )}
+      aria-hidden
+    >
+      <Icon size={size === 'sm' ? 15 : size === 'lg' ? 20 : 17} strokeWidth={1.9} />
+    </span>
+  );
 }
 
 export function CardHeader({
@@ -23,7 +48,7 @@ export function CardHeader({
   return (
     <div className={cn('mb-3 flex flex-wrap items-start justify-between gap-x-3 gap-y-2', className)}>
       <div className="flex min-w-0 items-start gap-2">
-        {Icon && <Icon size={16} className="mt-0.5 shrink-0 text-ink-3" aria-hidden />}
+        {Icon && <IconChip icon={Icon} size="sm" className="-mt-0.5" />}
         <div className="min-w-0">
           <h3 className="text-[15px] leading-6 font-semibold">{title}</h3>
           {description && <p className="text-[13px] text-ink-3">{description}</p>}
@@ -53,9 +78,9 @@ export function Panel({
   footer?: ReactNode;
 }) {
   return (
-    <section className={cn('flex min-w-0 flex-col rounded-xl border border-line bg-surface shadow-card', className)}>
+    <section className={cn('flex min-w-0 flex-col overflow-hidden rounded-2xl border border-line/70 bg-surface shadow-card', className)}>
       {(title || actions) && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-3.5">
           <div className="min-w-0">
             {title && <h3 className="text-[15px] leading-6 font-semibold">{title}</h3>}
             {description && <p className="text-[13px] text-ink-3">{description}</p>}
@@ -64,7 +89,7 @@ export function Panel({
         </div>
       )}
       <div className={cn('min-w-0 flex-1', bodyClassName)}>{children}</div>
-      {footer && <div className="border-t border-line px-4 py-2.5">{footer}</div>}
+      {footer && <div className="border-t border-line px-5 py-2.5">{footer}</div>}
     </section>
   );
 }
@@ -87,14 +112,16 @@ export function StatCard({ label, value, icon: Icon, hint, delta, onClick, class
     <Comp
       type={onClick ? 'button' : undefined}
       onClick={onClick}
-      className={cn('flex min-w-0 flex-col rounded-xl border border-line bg-surface p-3.5 text-left shadow-card', onClick && 'transition-colors hover:border-brand-300', className)}
+      className={cn(
+        'flex min-w-0 flex-col rounded-2xl bg-mint p-4 text-left ring-1 ring-mint-strong ring-inset',
+        onClick && 'transition-[box-shadow,background-color] hover:bg-mint-strong/60 hover:shadow-soft',
+        className,
+      )}
     >
-      <div className="flex items-center justify-between gap-2">
-        <span className="truncate text-[13px] font-medium text-ink-3">{label}</span>
-        {Icon && <Icon size={16} className="shrink-0 text-ink-4" aria-hidden />}
-      </div>
-      <div className="mt-1.5 flex items-baseline gap-2">
-        <span className="tabular text-2xl leading-8 font-semibold tracking-tight">{value}</span>
+      {Icon && <IconChip icon={Icon} size="sm" tone="surface" className="mb-2.5" />}
+      <span className="min-w-0 truncate text-[13px] font-medium text-ink-2">{label}</span>
+      <div className="mt-1 flex items-baseline gap-2">
+        <span className="tabular text-2xl leading-8 font-bold tracking-tight text-ink">{value}</span>
         {delta && (
           <span className={cn('inline-flex items-center text-xs font-medium', (delta.good ?? delta.direction === 'up') ? 'text-emerald-700' : 'text-red-700')}>
             {delta.direction === 'up' ? <ArrowUpRight size={13} /> : <ArrowDownRight size={13} />}
@@ -102,7 +129,7 @@ export function StatCard({ label, value, icon: Icon, hint, delta, onClick, class
           </span>
         )}
       </div>
-      {hint && <div className="mt-0.5 truncate text-xs text-ink-3">{hint}</div>}
+      {hint && <div className="mt-0.5 truncate text-xs text-ink-2">{hint}</div>}
       {footer && <div className="mt-2">{footer}</div>}
     </Comp>
   );
@@ -125,7 +152,7 @@ export function InfoTip({ children }: { children: ReactNode }) {
   return (
     <span className="group relative inline-flex align-middle">
       <Info size={13} className="text-ink-4" aria-hidden />
-      <span role="tooltip" className="pointer-events-none absolute bottom-full left-1/2 z-50 mb-1.5 hidden w-60 -translate-x-1/2 rounded-md bg-slate-900 px-2.5 py-1.5 text-xs font-normal text-white shadow-pop group-hover:block">
+      <span role="tooltip" className="pointer-events-none absolute bottom-full left-1/2 z-50 mb-1.5 hidden w-60 -translate-x-1/2 rounded-lg bg-hero px-2.5 py-1.5 text-xs font-normal text-white shadow-pop group-hover:block">
         {children}
       </span>
     </span>

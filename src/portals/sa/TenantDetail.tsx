@@ -9,6 +9,7 @@ import { useAsync } from '@/auth/hooks';
 import { t } from '@/i18n';
 import { Badge, PageHeader, Tabs } from '@/components/ui';
 import { platformApi } from '@/features/platform/api';
+import { rememberFeatureLabels } from '@/features/platform/errors';
 import { Async, TenantStatusBadge } from '@/features/platform/ui';
 import { OverviewTab, StatusTab } from '@/features/platform/tenant/Overview';
 import { SubscriptionTab } from '@/features/platform/tenant/Subscription';
@@ -34,6 +35,9 @@ export default function TenantDetailPage() {
     setParams(params, { replace: true });
   };
   const tenant = useAsync(() => platformApi.tenant(tenantId), [tenantId]);
+  // Catalogue labels for module / limit names in every tab (preflight, add-ons, history).
+  const catalogue = useAsync(() => platformApi.features(), []);
+  if (catalogue.data) rememberFeatureLabels(catalogue.data);
 
   return (
     <>

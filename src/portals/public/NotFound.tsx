@@ -10,7 +10,7 @@ export default function NotFound() {
         title="Page not found"
         description="The address does not match any screen in the Beatplan portals."
         action={
-          <Link to="/" className="text-sm font-medium text-blue-700 hover:underline">
+          <Link to="/" className="text-sm font-medium text-brand-700 hover:underline">
             Back to portal home
           </Link>
         }

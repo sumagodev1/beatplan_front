@@ -40,7 +40,7 @@ export function WorkflowDiagram({ wf, highlight }: { wf: WorkflowDef; highlight?
             <path d="M0,0 L10,5 L0,10 z" fill="#64748b" />
           </marker>
           <marker id={`arrow-hl-${wf.id}`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-            <path d="M0,0 L10,5 L0,10 z" fill="#2563eb" />
+            <path d="M0,0 L10,5 L0,10 z" fill="var(--brand)" />
           </marker>
         </defs>
         {wf.transitions.map((t) => {
@@ -48,7 +48,7 @@ export function WorkflowDiagram({ wf, highlight }: { wf: WorkflowDef; highlight?
           const b = byKey.get(t.to);
           if (!a || !b) return null;
           const hl = highlight === t.id;
-          const stroke = hl ? '#2563eb' : '#94a3b8';
+          const stroke = hl ? 'var(--brand)' : '#94a3b8';
           const marker = `url(#${hl ? 'arrow-hl-' : 'arrow-'}${wf.id})`;
           const ax = a.x + BOX_W / 2;
           const ay = a.y + BOX_H / 2;

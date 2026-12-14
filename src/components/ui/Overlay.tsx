@@ -117,11 +117,11 @@ export function Dialog({ open, onClose, title, description, children, footer, si
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className={cn('relative flex max-h-[92vh] outline-none w-full animate-fade-in flex-col rounded-t-2xl bg-surface shadow-pop sm:rounded-xl', DIALOG_W[size])}
+        className={cn('relative flex max-h-[92vh] outline-none w-full animate-fade-in flex-col rounded-t-3xl bg-surface shadow-pop sm:rounded-3xl', DIALOG_W[size])}
       >
         <div className="flex items-start gap-3 border-b border-line px-5 py-4">
           {Icon && (
-            <span className={cn('mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg', tone === 'danger' ? 'bg-red-50 text-red-600' : 'bg-brand-50 text-brand-700')}>
+            <span className={cn('mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl', tone === 'danger' ? 'bg-red-50 text-red-600' : 'bg-mint text-brand-700')}>
               <Icon size={17} />
             </span>
           )}
@@ -129,7 +129,7 @@ export function Dialog({ open, onClose, title, description, children, footer, si
             <h2 id={titleId} className="text-base leading-6 font-semibold">{title}</h2>
             {description && <p className="mt-0.5 text-[13px] text-ink-3">{description}</p>}
           </div>
-          <button data-close type="button" onClick={onClose} className="-mr-1 rounded-md p-1 text-ink-4 hover:bg-slate-100 hover:text-ink" aria-label={t('common.closeDialog')}>
+          <button data-close type="button" onClick={onClose} className="-mr-1 rounded-full p-1.5 text-ink-4 hover:bg-mint hover:text-ink" aria-label={t('common.closeDialog')}>
             <X size={18} />
           </button>
         </div>
@@ -170,7 +170,7 @@ export function Drawer({ open, onClose, title, description, children, footer, wi
               <h2 id={titleId} className="text-base leading-6 font-semibold">{title}</h2>
               {description && <div className="mt-0.5 text-[13px] text-ink-3">{description}</div>}
             </div>
-            <button type="button" onClick={onClose} className="-mr-1 rounded-md p-1 text-ink-4 hover:bg-slate-100 hover:text-ink" aria-label={t('common.closePanel')}>
+            <button type="button" onClick={onClose} className="-mr-1 rounded-full p-1.5 text-ink-4 hover:bg-mint hover:text-ink" aria-label={t('common.closePanel')}>
               <X size={18} />
             </button>
           </div>
@@ -233,7 +233,7 @@ export function Menu({ trigger, items, align = 'end', width = 220, header }: { t
       {open &&
         pos &&
         createPortal(
-          <div ref={panel} role="menu" style={{ top: pos.top, left: pos.left, width }} className="fixed z-[80] max-h-[400px] animate-fade-in overflow-y-auto rounded-lg border border-line bg-surface p-1 shadow-pop">
+          <div ref={panel} role="menu" style={{ top: pos.top, left: pos.left, width }} className="fixed z-[80] max-h-[400px] animate-fade-in overflow-y-auto rounded-xl border border-line bg-surface p-1.5 shadow-pop">
             {header && <div className="border-b border-line px-2.5 pt-1.5 pb-2">{header}</div>}
             {items.map((it, i) =>
               it.divider ? (
@@ -249,8 +249,8 @@ export function Menu({ trigger, items, align = 'end', width = 220, header }: { t
                     it.onClick?.();
                   }}
                   className={cn(
-                    'flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[13px] disabled:cursor-not-allowed disabled:opacity-50',
-                    it.danger ? 'text-red-600 hover:bg-red-50' : 'text-ink hover:bg-slate-50',
+                    'flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] disabled:cursor-not-allowed disabled:opacity-50',
+                    it.danger ? 'text-red-600 hover:bg-red-50' : 'text-ink hover:bg-mint',
                   )}
                 >
                   {it.icon && <it.icon size={15} className={it.danger ? 'text-red-500' : 'text-ink-3'} aria-hidden />}
@@ -303,7 +303,7 @@ export function Popover({ trigger, children, align = 'end', width = 320, open: c
       {open &&
         pos &&
         createPortal(
-          <div ref={panel} style={{ top: pos.top, left: pos.left, width: Math.min(width, window.innerWidth - 16) }} className="fixed z-[75] max-h-[75vh] animate-fade-in overflow-y-auto rounded-xl border border-line bg-surface shadow-pop">
+          <div ref={panel} style={{ top: pos.top, left: pos.left, width: Math.min(width, window.innerWidth - 16) }} className="fixed z-[75] max-h-[75vh] animate-fade-in overflow-y-auto rounded-2xl border border-line bg-surface shadow-pop">
             {typeof children === 'function' ? children(() => setOpen(false)) : children}
           </div>,
           document.body,

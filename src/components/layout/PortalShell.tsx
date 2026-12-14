@@ -5,7 +5,8 @@ import {
   LogOut, Lock, Menu as MenuIcon, RotateCcw, ShieldAlert, Smartphone, X,
 } from 'lucide-react';
 import type { Tenant } from '@/types';
-import { cn, contrastRatio } from '@/lib/utils';
+import { cn } from '@/lib/utils';
+import { brandVars, DEFAULT_BRAND } from '@/lib/theme';
 import { relativeTime } from '@/lib/time';
 import { pendingFor } from '@/lib/approvals';
 import { isOrgAdmin } from '@/lib/rbac';
@@ -27,12 +28,9 @@ type WebPortal = Exclude<PortalKey, 'MOBILE'>;
 export function useBrandColor(color: string | undefined) {
   useEffect(() => {
     const root = document.documentElement;
-    const c = color && /^#[0-9a-f]{6}$/i.test(color) ? color : '#2563eb';
-    root.style.setProperty('--brand', c);
-    root.style.setProperty('--brand-contrast', contrastRatio(c, '#ffffff') >= 3 ? '#ffffff' : '#101828');
+    for (const [k, v] of Object.entries(brandVars(color))) root.style.setProperty(k, v);
     return () => {
-      root.style.setProperty('--brand', '#2563eb');
-      root.style.setProperty('--brand-contrast', '#ffffff');
+      for (const [k, v] of Object.entries(brandVars(DEFAULT_BRAND))) root.style.setProperty(k, v);
     };
   }, [color]);
 }
@@ -40,7 +38,7 @@ export function useBrandColor(color: string | undefined) {
 export function PortalShell({ portal }: { portal: WebPortal }) {
   const tenant = useTenant();
   const isSA = portal === 'SUPER_ADMIN';
-  useBrandColor(isSA ? '#2563eb' : tenant.branding.primary);
+  useBrandColor(isSA ? DEFAULT_BRAND : tenant.branding.primary);
   const collapsed = useSession((s) => s.sidebarCollapsed);
   const [mobileOpen, setMobileOpen] = useState(false);
   const location = useLocation();
@@ -49,15 +47,15 @@ export function PortalShell({ portal }: { portal: WebPortal }) {
   return (
     <div className="flex h-full min-h-0">
       {/* desktop sidebar */}
-      <aside className={cn('hidden shrink-0 border-r border-line bg-surface transition-[width] duration-150 lg:flex lg:flex-col', collapsed ? 'w-[64px]' : 'w-[248px]')}>
+      <aside className={cn('on-dark hidden shrink-0 bg-hero text-white transition-[width] duration-150 lg:flex lg:flex-col', collapsed ? 'w-[68px]' : 'w-[252px]')}>
         <Sidebar portal={portal} collapsed={collapsed} />
       </aside>
       {/* mobile drawer */}
       {mobileOpen && (
         <div className="fixed inset-0 z-50 lg:hidden">
           <div className="absolute inset-0 bg-slate-900/40" onClick={() => setMobileOpen(false)} />
-          <aside className="relative flex h-full w-[272px] animate-slide-in flex-col bg-surface shadow-pop">
-            <button type="button" onClick={() => setMobileOpen(false)} className="absolute top-3 right-3 rounded-md p-1 text-ink-3 hover:bg-slate-100" aria-label="Close menu">
+          <aside className="on-dark relative flex h-full w-[272px] animate-slide-in flex-col bg-hero text-white shadow-pop">
+            <button type="button" onClick={() => setMobileOpen(false)} className="absolute top-3.5 right-3 rounded-md p-1 text-white/80 hover:bg-white/10 hover:text-white" aria-label="Close menu">
               <X size={18} />
             </button>
             <Sidebar portal={portal} collapsed={false} />
@@ -119,21 +117,21 @@ function Sidebar({ portal, collapsed }: { portal: WebPortal; collapsed: boolean 
   const isSA = portal === 'SUPER_ADMIN';
   return (
     <>
-      <div className={cn('flex h-14 shrink-0 items-center gap-2.5 border-b border-line', collapsed ? 'justify-center px-2' : 'px-4')}>
-        <Link to={PORTAL_BASE[portal]} className="flex min-w-0 items-center gap-2.5">
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-600 text-[13px] font-bold text-brand-contrast">{isSA ? 'SB' : tenant.branding.logoText}</span>
+      <div className={cn('flex h-16 shrink-0 items-center gap-2.5', collapsed ? 'justify-center px-2' : 'px-4')}>
+        <Link to={PORTAL_BASE[portal]} className="flex min-w-0 items-center gap-2.5 rounded-lg">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-mint-strong text-[13px] font-bold text-hero">{isSA ? 'SB' : tenant.branding.logoText}</span>
           {!collapsed && (
             <span className="min-w-0">
-              <span className="block truncate text-sm leading-5 font-semibold">{isSA ? 'Sumago Beatplan' : tenant.branding.appName}</span>
-              <span className="block truncate text-[11px] leading-4 text-ink-3">{isSA ? 'Platform console' : PORTAL_LABEL[portal]}</span>
+              <span className="block truncate text-sm leading-5 font-semibold text-white">{isSA ? 'Sumago Beatplan' : tenant.branding.appName}</span>
+              <span className="block truncate text-[11px] leading-4 text-white/70">{isSA ? 'Platform console' : PORTAL_LABEL[portal]}</span>
             </span>
           )}
         </Link>
       </div>
-      <nav className="min-h-0 flex-1 overflow-y-auto px-2 py-3" aria-label={`${PORTAL_LABEL[portal]} navigation`}>
+      <nav className="min-h-0 flex-1 overflow-y-auto px-2.5 py-2 [scrollbar-color:rgb(255_255_255/0.25)_transparent]" aria-label={`${PORTAL_LABEL[portal]} navigation`}>
         {nav.map((g) => (
           <div key={g.label} className="mb-3">
-            {!collapsed ? <div className="px-2.5 pb-1 text-[11px] font-semibold tracking-wide text-ink-4 uppercase">{g.label}</div> : <div className="mx-2 mb-1 border-t border-line" />}
+            {!collapsed ? <div className="px-3 pb-1 text-[11px] font-semibold tracking-wide text-white/65 uppercase">{g.label}</div> : <div className="mx-2 mb-1 border-t border-white/15" />}
             {g.items.map((it) => {
               const label = navLabel(it, term);
               const count = it.badge ? badges[it.badge] : 0;
@@ -145,9 +143,9 @@ function Sidebar({ portal, collapsed }: { portal: WebPortal; collapsed: boolean 
                   title={collapsed ? label : undefined}
                   className={({ isActive }) =>
                     cn(
-                      'group relative flex items-center gap-2.5 rounded-lg text-[13px] font-medium transition-colors',
-                      collapsed ? 'h-9 justify-center' : 'h-8 px-2.5',
-                      isActive ? 'bg-brand-50 text-brand-700' : 'text-ink-2 hover:bg-slate-100 hover:text-ink',
+                      'group relative flex items-center gap-2.5 rounded-xl text-[13px] font-medium transition-colors',
+                      collapsed ? 'h-10 justify-center' : 'h-9 px-3',
+                      isActive ? 'bg-mint-strong font-semibold text-hero' : 'text-white/85 hover:bg-white/10 hover:text-white',
                     )
                   }
                 >
@@ -155,9 +153,9 @@ function Sidebar({ portal, collapsed }: { portal: WebPortal; collapsed: boolean 
                   {!collapsed && <span className="min-w-0 flex-1 truncate">{label}</span>}
                   {count > 0 &&
                     (collapsed ? (
-                      <span className="absolute top-1 right-1.5 h-2 w-2 rounded-full bg-red-500" />
+                      <span className="absolute top-1 right-1.5 h-2 w-2 rounded-full bg-red-400 ring-2 ring-hero" />
                     ) : (
-                      <span className="rounded-full bg-slate-100 px-1.5 text-[11px] leading-4 font-semibold text-ink-2 tabular group-[.active]:bg-brand-100">{count > 99 ? '99+' : count}</span>
+                      <span className="rounded-full bg-white/15 px-1.5 text-[11px] leading-4 font-semibold text-white tabular group-[.active]:bg-hero group-[.active]:text-white">{count > 99 ? '99+' : count}</span>
                     ))}
                 </NavLink>
               );
@@ -165,10 +163,10 @@ function Sidebar({ portal, collapsed }: { portal: WebPortal; collapsed: boolean 
           </div>
         ))}
       </nav>
-      <div className={cn('shrink-0 border-t border-line p-2', collapsed && 'flex flex-col items-center')}>
+      <div className={cn('shrink-0 border-t border-white/10 p-2.5', collapsed && 'flex flex-col items-center')}>
         {!collapsed && (
-          <div className="mb-2 rounded-lg bg-slate-50 px-2.5 py-2 text-[11px] leading-4 text-ink-3">
-            <span className="inline-flex items-center gap-1 font-medium text-ink-2">
+          <div className="mb-2 rounded-xl bg-white/[0.08] px-3 py-2 text-[11px] leading-4 text-white/75">
+            <span className="inline-flex items-center gap-1 font-medium text-white">
               <FlaskConical size={11} /> Frontend demo
             </span>
             <span className="block">Data is mock and stored in this browser.</span>
@@ -177,7 +175,7 @@ function Sidebar({ portal, collapsed }: { portal: WebPortal; collapsed: boolean 
         <button
           type="button"
           onClick={() => useSession.setState((s) => ({ sidebarCollapsed: !s.sidebarCollapsed }))}
-          className={cn('hidden items-center gap-2 rounded-lg text-[13px] text-ink-3 hover:bg-slate-100 hover:text-ink lg:flex', collapsed ? 'h-9 w-9 justify-center' : 'h-8 w-full px-2.5')}
+          className={cn('hidden items-center gap-2 rounded-xl text-[13px] text-white/80 hover:bg-white/10 hover:text-white lg:flex', collapsed ? 'h-9 w-9 justify-center' : 'h-9 w-full px-3')}
           aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
         >
           {collapsed ? <ChevronsRight size={16} /> : <ChevronsLeft size={16} />}
@@ -191,7 +189,7 @@ function Sidebar({ portal, collapsed }: { portal: WebPortal; collapsed: boolean 
 function Topbar({ portal, onMenu }: { portal: WebPortal; onMenu: () => void }) {
   const isSA = portal === 'SUPER_ADMIN';
   return (
-    <header className="flex h-14 shrink-0 items-center gap-2 border-b border-line bg-surface px-3 sm:px-4">
+    <header className="flex h-16 shrink-0 items-center gap-2 border-b border-line bg-surface/90 px-3 backdrop-blur sm:px-5">
       <IconButton icon={MenuIcon} label="Open menu" onClick={onMenu} className="lg:hidden" />
       <div className="min-w-0 flex-1 overflow-hidden">{isSA ? <PlatformContext /> : <TenantSwitcher />}</div>
       <div className="flex shrink-0 items-center gap-0.5 sm:gap-1.5">

@@ -9,7 +9,8 @@ import type { LucideIcon } from 'lucide-react';
 import { BatteryMedium, ClipboardList, Home, Inbox, LayoutGrid, Menu, MonitorSmartphone, Route as RouteIcon, Signal, SlidersHorizontal, Store, Wifi, WifiOff, X } from 'lucide-react';
 import { pendingFor } from '@/lib/approvals';
 import { isTaskOverdue } from '@/lib/kpi';
-import { contrastRatio, cn } from '@/lib/utils';
+import { cn } from '@/lib/utils';
+import { brandVars } from '@/lib/theme';
 import { switchTenant, useTenant } from '@/hooks';
 import { usePlatform } from '@/store/platform';
 import { useSession } from '@/store/session';
@@ -64,8 +65,7 @@ function useViewportHeight(): number {
 
 function useBrandStyle(): CSSProperties {
   const tenant = useTenant();
-  const c = tenant.branding.primary || '#2563eb';
-  return { '--brand': c, '--brand-contrast': contrastRatio(c, '#ffffff') >= 3 ? '#ffffff' : '#101828' } as CSSProperties;
+  return brandVars(tenant.branding.primary) as CSSProperties;
 }
 
 /* ------------------------------------------------------------------ root */

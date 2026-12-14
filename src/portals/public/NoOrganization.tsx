@@ -7,7 +7,7 @@ export default function NoOrganization() {
   return (
     <div className="flex min-h-full items-center justify-center bg-canvas px-4 py-10">
       <div className="w-full max-w-lg rounded-xl border border-line bg-surface p-6 text-center shadow-card">
-        <span className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-blue-50 text-blue-700">
+        <span className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-mint text-brand-700">
           <Building2 size={22} />
         </span>
         <h1 className="mt-3 text-lg font-semibold">No organization yet</h1>

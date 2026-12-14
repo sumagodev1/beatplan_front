@@ -12,8 +12,8 @@ import { t } from '@/i18n';
 export function EmptyState({ icon: Icon = Inbox, title, description, action, compact, className }: { icon?: LucideIcon; title: string; description?: ReactNode; action?: ReactNode; compact?: boolean; className?: string }) {
   return (
     <div className={cn('flex flex-col items-center justify-center text-center', compact ? 'py-8' : 'py-14', className)}>
-      <span className="mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 text-ink-3">
-        <Icon size={19} aria-hidden />
+      <span className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-mint text-brand-700 ring-1 ring-mint-strong ring-inset">
+        <Icon size={21} strokeWidth={1.8} aria-hidden />
       </span>
       <p className="text-sm font-medium text-ink">{title}</p>
       {description && <p className="mt-1 max-w-sm text-[13px] text-ink-3">{description}</p>}
@@ -27,14 +27,14 @@ const CALLOUT: Record<'info' | 'warning' | 'danger' | 'success' | 'neutral', { c
   warning: { cls: 'border-amber-200 bg-amber-50 text-amber-900', icon: AlertTriangle },
   danger: { cls: 'border-red-200 bg-red-50 text-red-900', icon: XCircle },
   success: { cls: 'border-emerald-200 bg-emerald-50 text-emerald-900', icon: CheckCircle2 },
-  neutral: { cls: 'border-line bg-slate-50 text-ink-2', icon: Info },
+  neutral: { cls: 'border-mint-strong bg-mint text-ink-2', icon: Info },
 };
 
 export function Callout({ tone = 'info', title, children, icon, action, className, onDismiss }: { tone?: keyof typeof CALLOUT; title?: ReactNode; children?: ReactNode; icon?: LucideIcon; action?: ReactNode; className?: string; onDismiss?: () => void }) {
   const meta = CALLOUT[tone];
   const Icon = icon ?? meta.icon;
   return (
-    <div className={cn('flex items-start gap-2.5 rounded-lg border px-3 py-2.5 text-[13px]', meta.cls, className)} role={tone === 'danger' || tone === 'warning' ? 'alert' : undefined}>
+    <div className={cn('flex items-start gap-2.5 rounded-xl border px-3.5 py-3 text-[13px]', meta.cls, className)} role={tone === 'danger' || tone === 'warning' ? 'alert' : undefined}>
       <Icon size={16} className="mt-0.5 shrink-0" aria-hidden />
       <div className="min-w-0 flex-1">
         {title && <div className="font-medium">{title}</div>}
@@ -93,7 +93,7 @@ export function Spinner({ className, label = 'Loading' }: { className?: string; 
 
 /* ---------------- Toaster & confirm host (mounted once at the app root) ---------------- */
 const TOAST_ICON = { success: CheckCircle2, error: XCircle, info: Info, warning: AlertTriangle };
-const TOAST_CLS = { success: 'text-emerald-600', error: 'text-red-600', info: 'text-sky-600', warning: 'text-amber-600' };
+const TOAST_CLS = { success: 'text-emerald-600', error: 'text-red-600', info: 'text-brand-600', warning: 'text-amber-600' };
 
 export function Toaster() {
   const { items, dismiss } = useToasts();
@@ -102,7 +102,7 @@ export function Toaster() {
       {items.map((t) => {
         const Icon = TOAST_ICON[t.tone];
         return (
-          <div key={t.id} className="pointer-events-auto flex animate-fade-in items-start gap-2.5 rounded-lg border border-line bg-surface px-3.5 py-3 shadow-pop">
+          <div key={t.id} className="pointer-events-auto flex animate-fade-in items-start gap-2.5 rounded-2xl border border-line bg-surface px-4 py-3 shadow-pop">
             <Icon size={17} className={cn('mt-0.5 shrink-0', TOAST_CLS[t.tone])} aria-hidden />
             <div className="min-w-0 flex-1">
               <div className="text-[13px] font-medium text-ink">{t.title}</div>

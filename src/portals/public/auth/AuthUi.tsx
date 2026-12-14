@@ -1,8 +1,8 @@
 /** Shared building blocks of the sign-in, forgot-password and reset pages. */
 import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { ArrowLeft, Eye, EyeOff } from 'lucide-react';
-import { Badge, Callout, Field, Input } from '@/components/ui';
+import { ArrowLeft, CalendarCheck, Eye, EyeOff, MapPinned, Route, ShieldCheck } from 'lucide-react';
+import { Badge, Callout, Field, IconChip, Input } from '@/components/ui';
 import { fmtSeconds, t, type MessageKey } from '@/i18n';
 import { authErrorView, isMockMode, type AuthErrorView, type SignOutReason } from '@/auth';
 import { useCountdown } from '@/auth/hooks';
@@ -12,31 +12,71 @@ export function AuthLayout({ title, subtitle, children, footer, logo = 'SB', bra
     document.title = `${title} · ${t('auth.brand')}`;
   }, [title]);
   return (
-    <div className="flex min-h-full items-center justify-center bg-canvas p-4">
-      <main className="w-full max-w-[420px]">
-        <div className="mb-5 flex items-center justify-center gap-2.5">
-          <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-brand-600 text-sm font-bold text-brand-contrast" aria-hidden>
-            {logo}
-          </span>
-          <div className="text-[15px] leading-5 font-semibold">{brand ?? t('auth.brand')}</div>
-        </div>
-        <div className="rounded-xl border border-line bg-surface p-5 shadow-card">
-          <div className="mb-4 flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <h1 className="text-[17px] leading-6 font-semibold">{title}</h1>
-              {subtitle && <p className="mt-0.5 text-[13px] text-ink-3">{subtitle}</p>}
-            </div>
-            {isMockMode && (
-              <span title={t('auth.mockBadgeTitle')}>
-                <Badge tone="amber">{t('auth.mockBadge')}</Badge>
-              </span>
-            )}
+    <div className="flex min-h-full bg-canvas">
+      <AuthHero logo={logo} brand={brand} />
+      <div className="flex min-w-0 flex-1 items-center justify-center p-4 sm:p-8">
+        <main className="w-full max-w-[420px]">
+          <div className="mb-6 flex items-center justify-center gap-2.5 lg:hidden">
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-600 text-sm font-bold text-brand-contrast" aria-hidden>
+              {logo}
+            </span>
+            <div className="text-[15px] leading-5 font-semibold">{brand ?? t('auth.brand')}</div>
           </div>
-          {children}
-        </div>
-        {footer && <div className="mt-4 space-y-1.5 text-center text-xs text-ink-3">{footer}</div>}
-      </main>
+          <div className="rounded-3xl border border-line/70 bg-surface p-6 shadow-soft sm:p-7">
+            <div className="mb-5 flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <h1 className="text-xl leading-7 font-bold tracking-tight">{title}</h1>
+                {subtitle && <p className="mt-1 text-[13px] text-ink-3">{subtitle}</p>}
+              </div>
+              {isMockMode && (
+                <span title={t('auth.mockBadgeTitle')}>
+                  <Badge tone="amber">{t('auth.mockBadge')}</Badge>
+                </span>
+              )}
+            </div>
+            {children}
+          </div>
+          {footer && <div className="mt-5 space-y-1.5 text-center text-xs text-ink-3">{footer}</div>}
+        </main>
+      </div>
     </div>
+  );
+}
+
+/** Brand side panel of the auth pages (desktop): dark brand surface with white text. */
+function AuthHero({ logo, brand }: { logo: string; brand?: string }) {
+  const features = [
+    { icon: Route, text: t('auth.hero.f1') },
+    { icon: MapPinned, text: t('auth.hero.f2') },
+    { icon: CalendarCheck, text: t('auth.hero.f3') },
+  ];
+  return (
+    <aside className="on-dark relative hidden w-[44%] max-w-[600px] shrink-0 flex-col justify-between overflow-hidden bg-hero p-10 text-white lg:flex" aria-label={brand ?? t('auth.brand')}>
+      {/* decorative soft rings */}
+      <span className="pointer-events-none absolute -top-24 -right-24 h-80 w-80 rounded-full bg-white/[0.06]" aria-hidden />
+      <span className="pointer-events-none absolute -bottom-32 -left-20 h-96 w-96 rounded-full bg-white/[0.05]" aria-hidden />
+      <div className="relative flex items-center gap-3">
+        <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-mint-strong text-sm font-bold text-hero" aria-hidden>
+          {logo}
+        </span>
+        <span className="text-base font-semibold">{brand ?? t('auth.brand')}</span>
+      </div>
+      <div className="relative max-w-md">
+        <p className="text-[32px] leading-10 font-bold tracking-tight">{t('auth.hero.title')}</p>
+        <p className="mt-3 text-[15px] leading-6 text-white/80">{t('auth.hero.body')}</p>
+        <ul className="mt-8 space-y-3">
+          {features.map((f) => (
+            <li key={f.text} className="flex items-center gap-3 rounded-2xl bg-white/[0.07] px-3.5 py-3 text-sm">
+              <IconChip icon={f.icon} size="sm" tone="surface" />
+              <span>{f.text}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <p className="relative inline-flex items-center gap-2 text-xs text-white/75">
+        <ShieldCheck size={14} aria-hidden /> {t('auth.hero.secure')}
+      </p>
+    </aside>
   );
 }
 
@@ -163,7 +203,7 @@ export function TextField({
 export function DevCredentials({ items }: { items: [string, string][] }) {
   if (!isMockMode) return null;
   return (
-    <details className="mt-4 rounded-lg border border-dashed border-line-strong px-3 py-2 text-xs text-ink-3">
+    <details className="mt-4 rounded-xl border border-dashed border-line-strong bg-mint/40 px-3 py-2 text-xs text-ink-3">
       <summary className="cursor-pointer font-medium text-ink-2">{t('auth.devCredentials')}</summary>
       <dl className="mt-1.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5">
         {items.map(([k, v]) => (

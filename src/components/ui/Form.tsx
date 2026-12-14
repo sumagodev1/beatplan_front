@@ -3,7 +3,7 @@ import { Check, ChevronDown, Search, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 const control =
-  'w-full rounded-lg border border-line-strong bg-surface px-3 text-sm text-ink placeholder:text-ink-4 shadow-card transition-colors focus:border-brand-500 focus:ring-2 focus:ring-brand-100 focus:outline-none disabled:bg-slate-50 disabled:text-ink-3';
+  'w-full rounded-lg border border-line-strong bg-surface px-3 text-sm text-ink placeholder:text-ink-4 shadow-xs transition-colors hover:border-brand-300 focus:border-brand-500 focus:ring-3 focus:ring-brand-100 focus:outline-none disabled:bg-slate-50 disabled:text-ink-3';
 
 /** Set by <Field>: the control inside it points `aria-describedby` at the field's error / hint and marks itself invalid. */
 const FieldContext = createContext<{ describedBy?: string; invalid: boolean } | null>(null);
@@ -179,17 +179,17 @@ export function Field({ label, hint, error, required, children, className, htmlF
 export function SearchInput({ value, onChange, placeholder = 'Search…', className, autoFocus }: { value: string; onChange: (v: string) => void; placeholder?: string; className?: string; autoFocus?: boolean }) {
   return (
     <div className={cn('relative min-w-0', className)}>
-      <Search size={15} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-ink-4" aria-hidden />
+      <Search size={15} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-ink-4" aria-hidden />
       <input
         value={value}
         autoFocus={autoFocus}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
         aria-label={placeholder}
-        className={cn(control, 'h-9 pr-8 pl-8')}
+        className={cn(control, 'h-9 rounded-full pr-8 pl-9')}
       />
       {value && (
-        <button type="button" onClick={() => onChange('')} className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-0.5 text-ink-4 hover:text-ink" aria-label="Clear search">
+        <button type="button" onClick={() => onChange('')} className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded-full p-0.5 text-ink-4 hover:text-ink" aria-label="Clear search">
           <X size={14} />
         </button>
       )}
@@ -225,7 +225,7 @@ export function MultiSelect({ options, value, onChange, placeholder = 'Select…
       >
         {selected.length === 0 && <span className="text-ink-4">{placeholder}</span>}
         {selected.slice(0, maxChips).map((o) => (
-          <span key={o.value} className="inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 text-xs text-ink-2">
+          <span key={o.value} className="inline-flex items-center gap-1 rounded-md bg-mint px-1.5 py-0.5 text-xs text-ink-2">
             {o.label}
             <span
               role="button"
@@ -244,7 +244,7 @@ export function MultiSelect({ options, value, onChange, placeholder = 'Select…
         <ChevronDown size={15} className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-ink-4" aria-hidden />
       </button>
       {open && (
-        <div id={id} role="listbox" className="absolute z-40 mt-1 w-full min-w-56 animate-fade-in rounded-lg border border-line bg-surface p-1 shadow-pop">
+        <div id={id} role="listbox" className="absolute z-40 mt-1 w-full min-w-56 animate-fade-in rounded-xl border border-line bg-surface p-1 shadow-pop">
           {options.length > 7 && (
             <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter…" className="mb-1 h-8 w-full rounded-md border border-line px-2 text-[13px] focus:outline-none" />
           )}
@@ -256,7 +256,7 @@ export function MultiSelect({ options, value, onChange, placeholder = 'Select…
                 role="option"
                 aria-selected={value.includes(o.value)}
                 onClick={() => toggle(o.value)}
-                className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] hover:bg-slate-50"
+                className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] hover:bg-mint"
               >
                 <span className={cn('flex h-4 w-4 items-center justify-center rounded border', value.includes(o.value) ? 'border-brand-600 bg-brand-600 text-white' : 'border-line-strong')}>
                   {value.includes(o.value) && <Check size={11} />}

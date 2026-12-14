@@ -40,7 +40,7 @@ export function TaskStats({ tasks, onOverdue }: { tasks: Task[]; onOverdue?: () 
       <StatCard label="Open / accepted" value={open} icon={Inbox} />
       <StatCard label="In progress" value={progress} icon={Loader} hint={`${returned} returned for rework`} />
       <StatCard label="Awaiting review" value={submitted} icon={Send} />
-      <StatCard label="Overdue" value={<span className={overdue ? 'text-red-600' : ''}>{overdue}</span>} icon={AlertTriangle} onClick={onOverdue} hint={onOverdue ? 'Show overdue' : undefined} />
+      <StatCard label="Overdue" value={<span className={overdue ? 'text-red-700' : ''}>{overdue}</span>} icon={AlertTriangle} onClick={onOverdue} hint={onOverdue ? 'Show overdue' : undefined} />
       <StatCard label="Closed this week" value={closedWeek} icon={CheckCircle2} />
       <StatCard label="Completion" value={tasks.length ? `${Math.round((closed / tasks.length) * 100)}%` : '—'} hint={`${closed} of ${tasks.length} closed`} />
     </div>

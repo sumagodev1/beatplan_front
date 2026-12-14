@@ -21,6 +21,12 @@ export const en = {
 
   'auth.brand': 'Sumago Beatplan',
   'auth.tagline': 'Sign in to your workspace',
+  'auth.hero.title': 'Plan every beat. Track every visit.',
+  'auth.hero.body': 'One workspace for attendance, beat plans, visits, approvals and live field insight.',
+  'auth.hero.f1': 'Beat plans and visits that never lose pending work',
+  'auth.hero.f2': 'Live tracking and attendance you can trust',
+  'auth.hero.f3': 'Approvals, expenses and reports in one place',
+  'auth.hero.secure': 'Tenant-isolated and audit-logged',
   'auth.mockBadge': 'Mock API',
   'auth.mockBadgeTitle': 'VITE_API_MODE=mock — requests are answered by the in-browser mock of the Phase 2 contract.',
   'auth.devCredentials': 'Development credentials',

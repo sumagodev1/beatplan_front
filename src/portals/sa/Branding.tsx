@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router';
 import { CheckCircle2, Globe, Loader2, Palette, RotateCcw, Save, XCircle } from 'lucide-react';
 import type { Branding, Tenant } from '@/types';
 import { cn } from '@/lib/utils';
+import { DEFAULT_BRAND } from '@/lib/theme';
 import { fmtDateTime } from '@/lib/time';
 import { MODULE_LABEL } from '@/data/plans';
 import { mutatePlatform, usePlatform } from '@/store/platform';
@@ -12,7 +13,7 @@ import { BrandPreview, ContrastCheck, brandIssues } from '@/features/sa/BrandPre
 import { TenantLogo } from '@/features/sa/shared';
 
 const CNAME_TARGET = 'tenants.beatplan.sumago.example';
-const PRESETS = ['#1d4ed8', '#0f766e', '#7c3aed', '#be123c', '#b45309', '#334155', '#047857', '#1e40af'];
+const PRESETS = [DEFAULT_BRAND, '#1d4ed8', '#0f766e', '#7c3aed', '#be123c', '#b45309', '#334155', '#047857', '#1e40af'];
 
 type DnsState = { status: 'idle' | 'checking' | 'verified' | 'failed'; checkedAt?: string; message?: string };
 

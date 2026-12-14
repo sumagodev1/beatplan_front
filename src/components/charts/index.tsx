@@ -8,12 +8,12 @@ import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Line, LineChart, P
 import { BarChart3, Table2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
-export const SERIES = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'];
+export const SERIES = ['#127a72', '#f47230', '#257de0', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'];
 /** Reserved state colours (always shipped with a label). */
 export const STATE_COLORS = { good: '#059669', warning: '#d97706', serious: '#ea580c', critical: '#dc2626', neutral: '#94a3b8', info: '#0284c7' };
 
-const AXIS = { fontSize: 11, fill: '#667085' };
-const GRID = '#eef2f6';
+const AXIS = { fontSize: 11, fill: '#5a6e6c' };
+const GRID = '#e8efee';
 
 export interface SeriesDef {
   key: string;
@@ -53,7 +53,7 @@ interface TooltipPayloadItem {
 function TooltipCard({ active, payload, label, format = id, labelFormat }: { active?: boolean; payload?: TooltipPayloadItem[]; label?: string | number; format?: Fmt; labelFormat?: (l: string) => string }) {
   if (!active || !payload || payload.length === 0) return null;
   return (
-    <div className="rounded-lg border border-line bg-surface px-3 py-2 text-xs shadow-pop">
+    <div className="rounded-xl border border-line bg-surface px-3 py-2 text-xs shadow-pop">
       {label !== undefined && <div className="mb-1 font-medium text-ink">{labelFormat ? labelFormat(String(label)) : label}</div>}
       <div className="space-y-0.5">
         {payload.map((p, i) => (
@@ -91,9 +91,9 @@ export function LineChartX({ data, xKey, series, height = 220, yFormat = id, xFo
         <ResponsiveContainer width="100%" height="100%">
           <Chart data={data} margin={{ top: 6, right: 8, bottom: 0, left: -8 }}>
             <CartesianGrid vertical={false} stroke={GRID} />
-            <XAxis dataKey={xKey} tick={AXIS} tickLine={false} axisLine={{ stroke: '#e3e8ef' }} tickFormatter={xFormat} minTickGap={16} />
+            <XAxis dataKey={xKey} tick={AXIS} tickLine={false} axisLine={{ stroke: '#e2ebea' }} tickFormatter={xFormat} minTickGap={16} />
             <YAxis tick={AXIS} tickLine={false} axisLine={false} tickFormatter={yFormat} width={yFormat === id ? 44 : 58} domain={yDomain} />
-            <Tooltip content={<TooltipCard format={yFormat} labelFormat={xFormat} />} cursor={{ stroke: '#98a2b3', strokeDasharray: '3 3' }} />
+            <Tooltip content={<TooltipCard format={yFormat} labelFormat={xFormat} />} cursor={{ stroke: '#93a8a5', strokeDasharray: '3 3' }} />
             {series.map((s, i) =>
               area ? (
                 <Area key={s.key} type="monotone" dataKey={s.key} name={s.label} stroke={colorOf(s, i)} strokeWidth={2} fill={colorOf(s, i)} fillOpacity={0.08} dot={false} isAnimationActive={false} activeDot={{ r: 4, strokeWidth: 2, stroke: '#fff' }} />
@@ -124,7 +124,7 @@ export function BarChartX({ data, xKey, series, height = 220, yFormat = id, xFor
               </>
             ) : (
               <>
-                <XAxis dataKey={xKey} tick={AXIS} tickLine={false} axisLine={{ stroke: '#e3e8ef' }} tickFormatter={xFormat} minTickGap={8} />
+                <XAxis dataKey={xKey} tick={AXIS} tickLine={false} axisLine={{ stroke: '#e2ebea' }} tickFormatter={xFormat} minTickGap={8} />
                 <YAxis tick={AXIS} tickLine={false} axisLine={false} tickFormatter={yFormat} width={yFormat === id ? 44 : 58} />
               </>
             )}
@@ -158,8 +158,8 @@ export function DonutChart({ data, height = 180, centerLabel, centerValue, forma
       <div className="relative shrink-0" style={{ height, width: height }}>
         <ResponsiveContainer width="100%" height="100%">
           <PieChart>
-            <Pie data={nonZero.length ? nonZero : [{ key: 'none', label: 'No data', value: 1, color: '#e3e8ef' }]} dataKey="value" nameKey="label" innerRadius="68%" outerRadius="96%" paddingAngle={nonZero.length > 1 ? 1.5 : 0} stroke="#fff" strokeWidth={2} isAnimationActive={false}>
-              {(nonZero.length ? nonZero : [{ key: 'none', color: '#e3e8ef' }]).map((d) => (
+            <Pie data={nonZero.length ? nonZero : [{ key: 'none', label: 'No data', value: 1, color: '#e2ebea' }]} dataKey="value" nameKey="label" innerRadius="68%" outerRadius="96%" paddingAngle={nonZero.length > 1 ? 1.5 : 0} stroke="#fff" strokeWidth={2} isAnimationActive={false}>
+              {(nonZero.length ? nonZero : [{ key: 'none', color: '#e2ebea' }]).map((d) => (
                 <Cell key={d.key} fill={d.color} />
               ))}
             </Pie>
@@ -238,7 +238,7 @@ export function ChartCard({
 }) {
   const [view, setView] = useState<'chart' | 'table'>('chart');
   return (
-    <section className={cn('min-w-0 rounded-xl border border-line bg-surface p-4 shadow-card', className)}>
+    <section className={cn('min-w-0 rounded-2xl border border-line/70 bg-surface p-5 shadow-card', className)}>
       <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <h3 className="text-[15px] leading-6 font-semibold">{title}</h3>
@@ -247,7 +247,7 @@ export function ChartCard({
         <div className="flex items-center gap-2">
           {actions}
           {table && (
-            <div className="inline-flex rounded-md bg-slate-100 p-0.5">
+            <div className="inline-flex rounded-lg bg-mint p-0.5">
               <button type="button" aria-label="Chart view" title="Chart view" onClick={() => setView('chart')} className={cn('rounded p-1', view === 'chart' ? 'bg-surface text-ink shadow-card' : 'text-ink-3')}>
                 <BarChart3 size={14} />
               </button>

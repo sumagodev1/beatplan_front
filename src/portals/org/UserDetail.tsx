@@ -10,7 +10,6 @@ import { KeyRound, Power, ShieldCheck, SlidersHorizontal, UserRound } from 'luci
 import { t } from '@/i18n';
 import { useAsync } from '@/auth/hooks';
 import { usePerms } from '@/hooks';
-import { useServerAuthz } from '@/store/serverMe';
 import { toast } from '@/store/toast';
 import { Button, PageHeader, StatusBadge, Tabs } from '@/components/ui';
 import { ErrorState, LoadingState, ReasonDialog } from '@/features/platform/ui';
@@ -18,7 +17,9 @@ import { REASON_MIN, type AdminUserDetail } from '@/features/rbac/schemas';
 import { isNotFound } from '@/features/platform/errors';
 import { rbacApi } from '@/features/rbac/api';
 import { DeniedState, RoleStatusBadge } from '@/features/rbac/ui';
-import { EffectivePolicyView, UserAccessPanel, UserNotFound, UserPolicyPanel } from '@/features/rbac/UserAccess';
+import { EffectivePolicyView, UserAccessPanel, UserNotFound, UserPolicyPanel, grantBlockText } from '@/features/rbac/UserAccess';
+import { useActor } from '@/features/rbac/hooks';
+import { userManageBlock } from '@/features/rbac/grants';
 
 const TABS = ['access', 'policy', 'effective'] as const;
 type Tab = (typeof TABS)[number];
@@ -78,18 +79,30 @@ export default function UserDetailPage() {
   );
 }
 
-/** Deactivate needs employee.record.edit + employee.record.deactivate; reactivate needs employee.record.edit. */
+/**
+ * Status change (PATCH /admin/users/:id): any change needs employee.record.edit + employee.record.deactivate, only
+ * ACTIVE ↔ INACTIVE (EXITED / LOCKED / SUSPENDED have their own flows), never deactivating oneself, and — without
+ * role.record.manage — only people within the caller's permissions and scope. Nothing the server always refuses is
+ * offered; a blocked action shows its reason as visible text (keyboard and screen-reader users get it too).
+ */
 function StatusAction({ user: u, onOpen }: { user: AdminUserDetail; onOpen: () => void }) {
   const perms = usePerms();
-  const me = useServerAuthz((s) => s.authz?.userId);
-  if (!perms.has('employee.record.edit')) return null;
+  const actor = useActor();
+  if (!perms.has('employee.record.edit') || !perms.has('employee.record.deactivate')) return null;
+  if (u.status !== 'ACTIVE' && u.status !== 'INACTIVE') return null;
   const active = u.status === 'ACTIVE';
-  const blocked = active ? (u.id === me ? t('rbac.user.status.self') : !perms.has('employee.record.deactivate') ? t('rbac.user.status.needsPermission') : null) : null;
+  const manage = userManageBlock(actor, u);
+  const blocked = active && u.id === actor.userId ? t('rbac.user.status.self') : manage ? grantBlockText(manage, 'user') : null;
   return (
-    <span title={blocked ?? undefined} className="inline-flex">
-      <Button icon={Power} variant={active ? 'ghost' : 'primary'} disabled={Boolean(blocked)} onClick={onOpen} data-testid="user-status-action" aria-description={blocked ?? undefined}>
+    <span className="inline-flex flex-col items-end gap-1">
+      <Button icon={Power} variant={active ? 'ghost' : 'primary'} disabled={Boolean(blocked)} onClick={onOpen} data-testid="user-status-action" aria-describedby={blocked ? 'user-status-blocked' : undefined}>
         {active ? t('rbac.user.status.deactivate') : t('rbac.user.status.reactivate')}
       </Button>
+      {blocked && (
+        <span id="user-status-blocked" className="max-w-xs text-right text-xs text-ink-3" data-testid="user-status-blocked">
+          {blocked}
+        </span>
+      )}
     </span>
   );
 }

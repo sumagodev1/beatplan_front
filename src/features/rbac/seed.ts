@@ -62,17 +62,13 @@ export const SEED_TEMPLATES: SeedTemplate[] = SERVER_SEED.templates.map((t) => (
 /** Templates every organization starts with as system roles (ORG_ADMIN WEB, MANAGER BOTH, FIELD_EMPLOYEE MOBILE). */
 export const SYSTEM_ROLE_TEMPLATE_KEYS: string[] = SERVER_SEED.systemRoleTemplateKeys;
 
-/* ---------------- navigation (navigation_items) ---------------- */
+/* ---------------- navigation (navigation_surfaces, navigation_items) ---------------- */
 export type NavSurface = ServerSeed['navigation'][number]['surface'];
-export const NAV_SURFACES: NavSurface[] = ['WEB_ORG', 'WEB_MANAGER', 'WEB_EMPLOYEE', 'MOBILE_TAB', 'MOBILE_DRAWER'];
-/** The portal key a surface needs before any of its items is shown (§8 as built). */
-export const SURFACE_PORTAL_KEY: Record<NavSurface, string> = {
-  WEB_ORG: 'portal.org.access',
-  WEB_MANAGER: 'portal.manager.access',
-  WEB_EMPLOYEE: 'portal.employee.access',
-  MOBILE_TAB: 'portal.mobile.access',
-  MOBILE_DRAWER: 'portal.mobile.access',
-};
+export const NAV_SURFACES: NavSurface[] = SERVER_SEED.surfaces.map((x) => x.key);
+/** The portal key a surface needs before any of its items is shown (navigation_surfaces.access_permission_key). */
+export const SURFACE_PORTAL_KEY = Object.fromEntries(SERVER_SEED.surfaces.map((x) => [x.key, x.accessPermissionKey])) as Record<NavSurface, string>;
+/** permission_gates: gate key → any-of permission set. */
+export const SEED_GATES: Readonly<Record<string, readonly string[]>> = SERVER_SEED.gates;
 
 export type SeedNavItem = ServerSeed['navigation'][number];
 

@@ -1,23 +1,74 @@
-/** Data hooks of the Phase 4 screens. */
+/**
+ * Data hooks of the Phase 4 screens. The catalogue, the role list, the access matrix and the organization policy (with
+ * the field definitions) are shared by every panel through one cache keyed by the caller's `authzVersion` and a local
+ * epoch that every write bumps, so a page with several panels loads each of them once.
+ */
 import { useMemo } from 'react';
-import { useAsync } from '@/auth/hooks';
+import { create } from 'zustand';
+import { useAsync, type AsyncState } from '@/auth/hooks';
 import { tenantAuth } from '@/auth';
+import { useServerAuthz } from '@/store/serverMe';
+import { useSession } from '@/store/session';
+import { usePerms } from '@/hooks';
 import { rbacApi } from './api';
 import { rememberCatalogue } from './ui';
 import type { Catalogue, CatalogueItem } from './schemas';
 import { P4_POLICY_FIELDS, toFieldMeta, type P4PolicyField } from './policy';
+import { ROLE_MANAGE, type Actor } from './grants';
 
-export function useCatalogue(enabled = true) {
+/* ---------------- shared cache ---------------- */
+const cache = new Map<string, Promise<unknown>>();
+const useEpoch = create<{ epoch: number }>(() => ({ epoch: 0 }));
+
+/** Forget every cached RBAC read (after a role / user / policy write). */
+export function invalidateRbacCache() {
+  cache.clear();
+  useEpoch.setState((s) => ({ epoch: s.epoch + 1 }));
+}
+
+function useCached<T>(key: string, loader: () => Promise<T>, enabled = true): AsyncState<T> {
+  const authzVersion = useServerAuthz((s) => s.authz?.authzVersion ?? 0);
+  const tenantId = useSession((s) => s.tenantId);
+  const userId = useSession((s) => s.userId);
+  const epoch = useEpoch((s) => s.epoch);
+  const k = `${key}|${tenantId}|${userId}|${authzVersion}|${epoch}`;
   return useAsync(
     enabled
-      ? () =>
-          rbacApi.catalogue().then((c) => {
-            rememberCatalogue(c);
-            return c;
-          })
+      ? () => {
+          if (!cache.has(k)) {
+            const p = loader();
+            cache.set(k, p);
+            p.catch(() => cache.delete(k));
+          }
+          return cache.get(k) as Promise<T>;
+        }
       : null,
-    [enabled],
+    [k, enabled],
   );
+}
+
+export function useCatalogue(enabled = true) {
+  return useCached(
+    'catalogue',
+    () =>
+      rbacApi.catalogue().then((c) => {
+        rememberCatalogue(c);
+        return c;
+      }),
+    enabled,
+  );
+}
+
+export function useRoles(enabled = true) {
+  return useCached('roles', () => rbacApi.roles(), enabled);
+}
+
+export function useRoleMatrix(enabled = true) {
+  return useCached('matrix', () => rbacApi.matrix(), enabled);
+}
+
+export function useOrgPolicy(enabled = true) {
+  return useCached('orgPolicy', () => rbacApi.orgPolicy(), enabled);
 }
 
 /** Catalogue items by key. */
@@ -30,6 +81,7 @@ export function useCatalogueMap(c: Catalogue | undefined): Map<string, Catalogue
  * load it again so menus and buttons follow at once (best effort; the mock persona view needs nothing).
  */
 export function refreshMyAuthorization() {
+  invalidateRbacCache();
   void tenantAuth.reloadMe();
 }
 
@@ -38,6 +90,24 @@ export function refreshMyAuthorization() {
  * or when the caller cannot read the organization policy.
  */
 export function usePolicyFields(enabled = true): P4PolicyField[] {
-  const s = useAsync(enabled ? () => rbacApi.orgPolicy().then((d) => d.fields.map(toFieldMeta)) : null, [enabled]);
-  return s.data ?? P4_POLICY_FIELDS;
+  const s = useOrgPolicy(enabled);
+  return useMemo(() => s.data?.fields.map(toFieldMeta) ?? P4_POLICY_FIELDS, [s.data]);
+}
+
+/** Role key → name (for policy sources). */
+export function useRoleNames(): Map<string, string> {
+  const roles = useRoles();
+  return useMemo(() => new Map((roles.data ?? []).map((r) => [r.key, r.name])), [roles.data]);
+}
+
+/** The signed-in user as the grant rules see them (the sample persona view's Org Admin manages roles). */
+export function useActor(): Actor {
+  const perms = usePerms();
+  const server = useServerAuthz((s) => s.authz);
+  const sessionUser = useSession((s) => s.userId);
+  return useMemo(() => {
+    const permissions = new Set(perms.perms);
+    if (perms.isOrgAdmin) permissions.add(ROLE_MANAGE);
+    return { userId: server?.userId ?? sessionUser, permissions, dataScope: perms.scope };
+  }, [perms, server, sessionUser]);
 }

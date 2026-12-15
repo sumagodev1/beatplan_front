@@ -20,9 +20,11 @@ export interface P4PolicyField extends PolicyFieldMeta {
   section: PolicyFieldMeta['section'];
   default: boolean | number | string;
   integer: boolean;
+  /** Server labels per language (platform data). */
+  labels: { en?: string; hi?: string; mr?: string };
 }
 
-type FieldDef = Pick<PolicyField, 'path' | 'section' | 'kind' | 'options' | 'min' | 'max' | 'integer' | 'unit' | 'default'> & { labels: { en?: string } };
+type FieldDef = Pick<PolicyField, 'path' | 'section' | 'kind' | 'options' | 'min' | 'max' | 'integer' | 'unit' | 'default'> & { labels: { en?: string; hi?: string; mr?: string } };
 
 export function toFieldMeta(f: FieldDef): P4PolicyField {
   return {
@@ -36,6 +38,7 @@ export function toFieldMeta(f: FieldDef): P4PolicyField {
     ...(f.max !== null ? { max: f.max } : {}),
     default: f.default,
     integer: f.integer,
+    labels: f.labels,
   };
 }
 
@@ -152,4 +155,25 @@ export function validatePolicy(p: unknown, fields: readonly P4PolicyField[] = P4
 /** The role key of a `ROLE:<key>` source. */
 export function sourceRoleKey(source: string): string | null {
   return source.startsWith('ROLE:') ? source.slice(5) : null;
+}
+
+/* ---------------- draft as a patch (rebases over a reloaded document) ---------------- */
+/** A policy edit: path → new value, or `UNSET` (inherit / back to the default). */
+export const UNSET = Symbol('unset');
+export type PolicyPatch = Readonly<Record<string, unknown>>;
+
+/** The document the editor shows: the loaded (flat) values with the patch applied. */
+export function applyPolicyPatch(saved: Record<string, unknown>, patch: PolicyPatch): Record<string, unknown> {
+  const out = { ...saved };
+  for (const [path, v] of Object.entries(patch)) {
+    if (v === UNSET) delete out[path];
+    else out[path] = v;
+  }
+  return out;
+}
+
+/** Paths whose value differs between the loaded document and the edited one. */
+export function changedPaths(saved: Record<string, unknown>, current: Record<string, unknown>): string[] {
+  const keys = new Set([...Object.keys(saved), ...Object.keys(current)]);
+  return [...keys].filter((k) => JSON.stringify(saved[k]) !== JSON.stringify(current[k]));
 }

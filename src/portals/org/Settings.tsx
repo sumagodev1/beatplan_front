@@ -2,6 +2,7 @@ import { useSearchParams } from 'react-router';
 import { BookA, Building2, CalendarDays, CreditCard, Globe2, MapPin, Settings2, ShieldCheck, SlidersHorizontal } from 'lucide-react';
 import { useMe, usePerms, useTenant, useWorkspace, useWriteBlock } from '@/hooks';
 import { PageHeader, Tabs } from '@/components/ui';
+import { t } from '@/i18n';
 import { saveBlock } from '@/features/org-admin/settings/common';
 import { LocalizationTab, ProfileTab } from '@/features/org-admin/settings/ProfileTabs';
 import { TerminologyTab } from '@/features/org-admin/settings/TerminologyTab';
@@ -22,9 +23,9 @@ export default function SettingsPage() {
   const [params, setParams] = useSearchParams();
   const raw = params.get('tab') as TabKey | null;
   const tab: TabKey = raw && TAB_KEYS.includes(raw) ? raw : 'profile';
-  const setTab = (t: TabKey) => {
+  const setTab = (k: TabKey) => {
     const next = new URLSearchParams(params);
-    next.set('tab', t);
+    next.set('tab', k);
     next.delete('user');
     setParams(next, { replace: true });
   };
@@ -39,23 +40,23 @@ export default function SettingsPage() {
   return (
     <>
       <PageHeader
-        title="Organization settings"
+        title={t('org.settings.title')}
         icon={Settings2}
-        description="Company profile, regional defaults, vocabulary, policy defaults, work calendar and office geofences — all within the limits of your Sumago plan."
+        description={t('org.settings.description')}
       />
       <Tabs<TabKey>
         className="mb-4"
         value={tab}
         onChange={setTab}
         items={[
-          { key: 'profile', label: 'Profile', icon: Building2 },
-          { key: 'localization', label: 'Localization', icon: Globe2 },
-          { key: 'terminology', label: 'Terminology', icon: BookA },
-          { key: 'policies', label: 'Policies', icon: SlidersHorizontal },
-          { key: 'effective', label: 'Effective policy', icon: ShieldCheck },
-          { key: 'calendar', label: 'Calendar', icon: CalendarDays, count: ws.shifts.length },
-          { key: 'offices', label: 'Offices', icon: MapPin, count: ws.officeLocations.length },
-          { key: 'plan', label: 'Plan & limits', icon: CreditCard },
+          { key: 'profile', label: t('org.settings.tab.profile'), icon: Building2 },
+          { key: 'localization', label: t('org.settings.tab.localization'), icon: Globe2 },
+          { key: 'terminology', label: t('org.settings.tab.terminology'), icon: BookA },
+          { key: 'policies', label: t('org.settings.tab.policies'), icon: SlidersHorizontal },
+          { key: 'effective', label: t('rbac.effective.title'), icon: ShieldCheck },
+          { key: 'calendar', label: t('org.settings.tab.calendar'), icon: CalendarDays, count: ws.shifts.length },
+          { key: 'offices', label: t('org.settings.tab.offices'), icon: MapPin, count: ws.officeLocations.length },
+          { key: 'plan', label: t('org.settings.tab.plan'), icon: CreditCard },
         ]}
       />
       {tab === 'profile' && <ProfileTab key={k} ws={ws} tenant={tenant} block={profileBlock} />}

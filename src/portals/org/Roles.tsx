@@ -69,7 +69,7 @@ export default function RolesPage() {
       ),
     },
     { key: 'status', header: t('p.col.status'), sortValue: (r) => r.status, cell: (r) => <RoleStatusBadge status={r.status} /> },
-    { key: 'scope', header: t('rbac.col.scope'), sortValue: (r) => r.dataScope, cell: (r) => <ScopeBadge scope={r.dataScope} />, hideBelow: 'md' },
+    { key: 'scope', header: t('rbac.col.scope'), sortValue: (r) => r.dataScope, cell: (r) => <ScopeBadge scope={r.dataScope} />, hideBelow: 'lg' },
     {
       key: 'channel',
       header: t('rbac.col.channel'),
@@ -137,7 +137,7 @@ export default function RolesPage() {
       )}
       {roles.data && (
         <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <StatCard label={t('rbac.stat.active')} value={`${roles.data.filter((r) => r.status === 'ACTIVE' || r.status === 'RECONFIRMATION_REQUIRED').length} / ${roles.data.length}`} icon={ShieldCheck} />
+          <StatCard label={t('rbac.stat.active')} hint={t('rbac.stat.activeHint')} value={`${roles.data.filter((r) => r.status === 'ACTIVE' || r.status === 'RECONFIRMATION_REQUIRED').length} / ${roles.data.length}`} icon={ShieldCheck} />
           <StatCard label={t('rbac.stat.awaiting')} value={awaiting.length} icon={AlertTriangle} />
           <StatCard label={t('rbac.stat.custom')} value={roles.data.filter((r) => !r.isSystem).length} icon={Layers3} />
           <StatCard label={t('rbac.stat.assigned')} value={roles.data.reduce((n, r) => n + r.userCount, 0)} icon={Users} hint={t('rbac.stat.assignedHint')} />
@@ -183,6 +183,7 @@ export function CreateRoleDialog({ existing, onClose, onCreated }: { existing: R
   const [mode, setMode] = useState<'blank' | 'template'>('template');
   const templates = useAsync(() => rbacApi.templates(), []);
   const [templateKey, setTemplateKey] = useState('');
+  const [templateTouched, setTemplateTouched] = useState(false);
   const [name, setName] = useState('');
   const [key, setKey] = useState('');
   const [keyTouched, setKeyTouched] = useState(false);
@@ -231,10 +232,14 @@ export function CreateRoleDialog({ existing, onClose, onCreated }: { existing: R
             <Select
               id="role-template"
               value={templateKey}
-              onChange={setTemplateKey}
+              onChange={(v) => {
+                setTemplateKey(v);
+                setTemplateTouched(true);
+              }}
+              onBlur={() => setTemplateTouched(true)}
               placeholder={templates.data ? t('rbac.create.pickTemplate') : t('common.loading')}
               options={(templates.data ?? []).map((x) => ({ value: x.key, label: pickLabel(x.labels, undefined, x.key) }))}
-              invalid={missing.includes(t('rbac.create.template'))}
+              invalid={templateTouched && missing.includes(t('rbac.create.template'))}
             />
           )}
         </Field>

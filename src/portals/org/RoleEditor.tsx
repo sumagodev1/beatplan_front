@@ -19,8 +19,9 @@ import { Badge, Button, Callout, Checkbox, EmptyState, Field, Input, NumberInput
 import { ErrorState, LoadingState, Pager, ReasonDialog } from '@/features/platform/ui';
 import { isApiError, isNotFound, pickLabel } from '@/features/platform/errors';
 import { rbacApi } from '@/features/rbac/api';
-import { channelDelta, channelOf, DATA_SCOPES, needsConfirmation, roleGrants, type DataScope, type RoleChannel } from '@/features/rbac/channel';
-import { useCatalogue, useCatalogueMap, refreshMyAuthorization } from '@/features/rbac/hooks';
+import { channelDelta, channelOf, DATA_SCOPES, grantedChannel, needsConfirmation, roleGrants, type DataScope, type LoginChannel, type RoleChannel } from '@/features/rbac/channel';
+import { saveableKeys, saveChannelEffect } from '@/features/rbac/roleEdit';
+import { useCatalogue, useCatalogueMap, useOrgPolicy, useRoles, refreshMyAuthorization } from '@/features/rbac/hooks';
 import { REASON_MIN, type Catalogue, type RoleDetail, type RoleRow } from '@/features/rbac/schemas';
 import { ChannelBadge, DeniedState, ReadOnlyHint, RoleStatusBadge, ScopeBadge, channelLabel, permissionName, roleStatusLabel, scopeHint, scopeLabel } from '@/features/rbac/ui';
 import { PolicyEditor } from '@/features/rbac/PolicyEditor';
@@ -41,7 +42,9 @@ export default function RoleEditorPage() {
   const role = useAsync(() => rbacApi.role(roleId), [roleId]);
   const catalogue = useCatalogue();
   const [dialog, setDialog] = useState<null | 'confirm' | 'clone' | 'deactivate' | 'activate' | 'delete'>(null);
-  const r = role.data;
+  // The write answer is the new detail: show it at once, refresh in the background.
+  const [fresh, setFresh] = useState<RoleDetail | null>(null);
+  const r = fresh && fresh.id === roleId && (!role.data || fresh.version >= role.data.version) ? fresh : role.data;
 
   if (role.error && !r) {
     if (isNotFound(role.error)) return <EmptyState heading="h1" icon={ShieldCheck} title={t('rbac.editor.notFound')} action={<Button onClick={() => navigate('/org/roles')}>{t('rbac.backToRoles')}</Button>} />;
@@ -55,12 +58,26 @@ export default function RoleEditorPage() {
     next.set('tab', k);
     setParams(next, { replace: true });
   };
-  const after = (fresh: RoleDetail) => {
+  const after = (res: RoleDetail) => {
+    setFresh(res);
     role.reload();
     refreshMyAuthorization();
-    void fresh;
   };
-  const canDelete = !r.isSystem && r.userCount === 0 && r.confirmedChannel === null;
+  /** A dialog's write: on 409 (someone else changed the role) show the current role, then the error. */
+  const staleAware =
+    <T,>(fn: () => Promise<T>) =>
+    async () => {
+      try {
+        return await fn();
+      } catch (e) {
+        if (isApiError(e, 'CONFLICT') || isApiError(e, 'INVALID_TRANSITION')) {
+          setFresh(null);
+          role.reload();
+        }
+        throw e;
+      }
+    };
+  const deleteBlock = r.isSystem ? t('rbac.delete.blockSystem') : r.userCount > 0 ? tn('rbac.delete.blockInUse', r.userCount) : r.confirmedChannel !== null ? t('rbac.delete.blockWasActive') : null;
 
   return (
     <>
@@ -91,17 +108,24 @@ export default function RoleEditorPage() {
                   {t('rbac.activate')}
                 </Button>
               ) : (
-                !r.isSystem && (
-                  <Button icon={Power} variant="danger" onClick={() => setDialog('deactivate')}>
+                // Only a role that grants something can be deactivated (DRAFT / PENDING grant nothing: delete instead).
+                !r.isSystem &&
+                roleGrants(r.status) && (
+                  <Button icon={Power} variant="secondary" className="text-red-700 ring-red-300 hover:bg-red-50 hover:text-red-800" onClick={() => setDialog('deactivate')}>
                     {t('rbac.deactivate')}
                   </Button>
                 )
               )}
-              {canDelete && (
-                <Button icon={Trash2} variant="ghost" onClick={() => setDialog('delete')}>
+              <span className="inline-flex flex-col items-end">
+                <Button icon={Trash2} variant="ghost" disabled={Boolean(deleteBlock)} aria-describedby={deleteBlock ? 'role-delete-why' : undefined} onClick={() => setDialog('delete')}>
                   {t('rbac.delete')}
                 </Button>
-              )}
+                {deleteBlock && (
+                  <span id="role-delete-why" className="max-w-[220px] text-right text-[11px] text-ink-3" data-testid="role-delete-why">
+                    {deleteBlock}
+                  </span>
+                )}
+              </span>
             </>
           )
         }
@@ -131,7 +155,7 @@ export default function RoleEditorPage() {
       {tab === 'policy' && <RolePolicy role={r} canEdit={canPolicy} />}
       {tab === 'history' && <RoleHistory roleId={r.id} version={r.version} />}
 
-      {dialog === 'confirm' && <ConfirmChannelDialog role={r} onClose={() => setDialog(null)} onDone={after} onStale={() => role.reload()} />}
+      {dialog === 'confirm' && <ConfirmChannelDialog role={r} onClose={() => setDialog(null)} onDone={after} onStale={() => (setFresh(null), role.reload())} />}
       {dialog === 'clone' && (
         <CloneDialog
           role={r}
@@ -142,7 +166,7 @@ export default function RoleEditorPage() {
           }}
         />
       )}
-      {dialog === 'deactivate' && <DeactivateDialog role={r} onClose={() => setDialog(null)} onDone={after} />}
+      {dialog === 'deactivate' && <DeactivateDialog role={r} onClose={() => setDialog(null)} onDone={after} onStale={() => (setFresh(null), role.reload())} />}
       {dialog === 'activate' && (
         <ReasonDialog
           open
@@ -152,7 +176,7 @@ export default function RoleEditorPage() {
           minReason={REASON_MIN}
           onClose={() => setDialog(null)}
           onConfirm={async (reason) => {
-            const res = await rbacApi.activateRole(r.id, { reason, version: r.version });
+            const res = await staleAware(() => rbacApi.activateRole(r.id, { reason, version: r.version }))();
             setDialog(null);
             toast.success(t('rbac.activate.done', { name: r.name }), roleStatusLabel(res.status));
             after(res);
@@ -169,7 +193,7 @@ export default function RoleEditorPage() {
           minReason={REASON_MIN}
           onClose={() => setDialog(null)}
           onConfirm={async (reason) => {
-            await rbacApi.deleteRole(r.id, { reason, version: r.version });
+            await staleAware(() => rbacApi.deleteRole(r.id, { reason, version: r.version }))();
             toast.success(t('rbac.delete.done', { name: r.name }));
             navigate('/org/roles');
           }}
@@ -191,13 +215,19 @@ function StatusBanner({ role: r, canManage, onConfirm }: { role: RoleDetail; can
     case 'RECONFIRMATION_REQUIRED':
       return (
         <Callout tone="warning" className="mb-4" title={t('rbac.banner.reconfirm.title')} action={action}>
-          <span data-testid="banner-reconfirm">{t('rbac.banner.reconfirm.body', { from: channelLabel(r.confirmedChannel), to: channelLabel(r.calculatedChannel) })}</span>
+          <span data-testid="banner-reconfirm">
+            {t('rbac.banner.reconfirm.body', { from: channelLabel(r.confirmedChannel), to: channelLabel(r.calculatedChannel), granted: channelLabel(grantedChannel(r.confirmedChannel, r.calculatedChannel)) })}{' '}
+            {r.confirmedChannel !== null && channelDelta(r.confirmedChannel, r.calculatedChannel).added.length > 0 && <>{t('rbac.banner.reconfirm.opens', { channel: channelDelta(r.confirmedChannel, r.calculatedChannel).added.map(channelLabel).join(', ') })} </>}
+            {canManage ? t('rbac.banner.reconfirm.you') : t('rbac.banner.reconfirm.viewer')}
+          </span>
         </Callout>
       );
     case 'PENDING_CHANNEL_CONFIRMATION':
       return (
         <Callout tone="info" className="mb-4" title={t('rbac.banner.pending.title')} action={action}>
-          <span data-testid="banner-pending">{t('rbac.banner.pending.body', { channel: channelLabel(r.calculatedChannel) })}</span>
+          <span data-testid="banner-pending">
+            {t('rbac.banner.pending.body', { channel: channelLabel(r.calculatedChannel) })} {!canManage && t('rbac.banner.reconfirm.viewer')}
+          </span>
         </Callout>
       );
     case 'DRAFT':
@@ -268,7 +298,11 @@ function PermissionMatrix({ role: r, catalogue, canManage, onSaved }: { role: Ro
   const removed = [...original].filter((k) => !selected.has(k));
   const dirty = added.length + removed.length > 0;
   const live: RoleChannel = channelOf([...selected].map((k) => byKey.get(k)).filter((p): p is NonNullable<typeof p> => Boolean(p)));
-  const willReconfirm = dirty && r.confirmedChannel !== null && live !== r.confirmedChannel && roleGrants(r.status);
+  // Keys of modules the plan no longer has (or that left the catalogue) are not sent: the server refuses them.
+  const { send, dropped } = saveableKeys(selected, byKey);
+  const effect = roleGrants(r.status) ? saveChannelEffect(r, live) : { removed: [], pending: [] };
+  const losesChannel = dirty && effect.removed.length > 0;
+  const willReconfirm = dirty && effect.pending.length > 0;
   // An ACTIVE (or reconfirm-pending) role needs at least one permission: the server answers 400 — deactivate instead.
   const emptiesActive = dirty && selected.size === 0 && roleGrants(r.status);
   const toggle = (k: string, on: boolean) =>
@@ -373,18 +407,14 @@ function PermissionMatrix({ role: r, catalogue, canManage, onSaved }: { role: Ro
             <div className="tabular text-ink-2" data-testid="perm-diff">
               {t('rbac.matrix.diff', { n: selected.size, added: added.length, removed: removed.length })}
             </div>
-            {willReconfirm && (
-              <Callout tone="warning" title={t('rbac.matrix.willReconfirm.title')}>
-                {t('rbac.matrix.willReconfirm.body', { from: channelLabel(r.confirmedChannel), to: channelLabel(live) })}
-              </Callout>
-            )}
+            <SaveConsequences role={r} removed={losesChannel ? effect.removed : []} pending={willReconfirm ? effect.pending : []} dropped={dirty ? dropped : []} />
             {emptiesActive && (
               <Callout tone="warning" title={t('rbac.matrix.empty.title')}>
                 <span data-testid="perm-empty-active">{t('rbac.matrix.empty.body')}</span>
               </Callout>
             )}
             {canManage && (
-              <div className="flex flex-wrap gap-2">
+              <div className="hidden flex-wrap gap-2 xl:flex">
                 <Button variant="primary" icon={Save} disabled={!dirty || emptiesActive} onClick={() => setSaving(true)}>
                   {t('rbac.matrix.save')}
                 </Button>
@@ -398,23 +428,79 @@ function PermissionMatrix({ role: r, catalogue, canManage, onSaved }: { role: Ro
           </div>
         </Panel>
       </aside>
+      {/* Below xl the summary sits under a long matrix: a sticky action bar keeps the change and Save in view. */}
+      {canManage && (
+        <div className="sticky bottom-0 z-10 -mx-1 flex flex-wrap items-center gap-2 rounded-t-xl border border-line bg-surface/95 px-3 py-2.5 shadow-pop backdrop-blur xl:hidden" data-testid="perm-savebar">
+          <ChannelBadge channel={live} />
+          <span className="tabular text-[13px] text-ink-2">{t('rbac.matrix.diffShort', { added: added.length, removed: removed.length })}</span>
+          {losesChannel && (
+            <span className="flex items-center gap-1 text-xs font-medium text-red-800">
+              <AlertTriangle size={12} aria-hidden /> {t('rbac.matrix.losesShort', { channel: effect.removed.map(channelLabel).join(', ') })}
+            </span>
+          )}
+          <span className="ml-auto flex gap-2">
+            {dirty && (
+              <Button size="sm" variant="ghost" onClick={() => setSelected(new Set(r.permissionKeys))}>
+                {t('rbac.discard')}
+              </Button>
+            )}
+            <Button size="sm" variant="primary" icon={Save} disabled={!dirty || emptiesActive} onClick={() => setSaving(true)}>
+              {t('rbac.matrix.save')}
+            </Button>
+          </span>
+        </div>
+      )}
       <ReasonDialog
         open={saving}
+        tone={losesChannel ? 'danger' : undefined}
         title={t('rbac.matrix.saveTitle', { name: r.name })}
-        description={willReconfirm ? t('rbac.matrix.willReconfirm.body', { from: channelLabel(r.confirmedChannel), to: channelLabel(live) }) : t('rbac.matrix.saveBody')}
+        description={t('rbac.matrix.saveBody')}
         confirmLabel={t('rbac.matrix.save')}
         minReason={REASON_MIN}
         onClose={() => setSaving(false)}
         onConfirm={async (reason) => {
-          const res = await rbacApi.updateRole(r.id, { permissionKeys: [...selected], reason, version: r.version });
+          const res = await rbacApi.updateRole(r.id, { permissionKeys: send, reason, version: r.version });
           setSaving(false);
-          toast.success(t('rbac.matrix.saved'), res.status === 'RECONFIRMATION_REQUIRED' ? t('rbac.matrix.savedReconfirm') : roleStatusLabel(res.status));
+          const revoked = res.revokedSessions ? ` ${tn('rbac.confirm.revoked', res.revokedSessions)}` : '';
+          toast.success(t('rbac.matrix.saved'), `${res.status === 'RECONFIRMATION_REQUIRED' ? t('rbac.matrix.savedReconfirm') : roleStatusLabel(res.status)}${revoked}`);
           onSaved(res);
         }}
       >
+        <SaveConsequences role={r} removed={losesChannel ? effect.removed : []} pending={willReconfirm ? effect.pending : []} dropped={dropped} />
         <DiffList title={t('rbac.matrix.added')} keys={added} />
-        <DiffList title={t('rbac.matrix.removed')} keys={removed} />
+        <DiffList title={t('rbac.matrix.removed')} keys={removed.filter((k) => !dropped.includes(k))} />
       </ReasonDialog>
+    </div>
+  );
+}
+
+/** What saving does to sign-in (H3) and which keys the server would refuse (left out of the save). */
+function SaveConsequences({ role: r, removed, pending, dropped }: { role: RoleDetail; removed: LoginChannel[]; pending: LoginChannel[]; dropped: string[] }) {
+  if (!removed.length && !pending.length && !dropped.length) return null;
+  return (
+    <div className="mb-2 space-y-2">
+      {removed.map((c) => (
+        <Callout key={c} tone="danger" title={t('rbac.matrix.loses.title', { channel: channelLabel(c) })}>
+          <span data-testid="perm-loses-channel" data-channel={c}>
+            {r.userCount === 0 ? t('rbac.matrix.loses.nobody', { channel: channelLabel(c) }) : tn('rbac.matrix.loses', r.userCount, { channel: channelLabel(c) })}
+          </span>
+        </Callout>
+      ))}
+      {pending.length > 0 && (
+        <Callout tone="warning" title={t('rbac.matrix.willReconfirm.title')}>
+          <span data-testid="perm-will-reconfirm">{t('rbac.matrix.willReconfirm.body', { channel: pending.map(channelLabel).join(', ') })}</span>
+        </Callout>
+      )}
+      {dropped.length > 0 && (
+        <Callout tone="neutral" title={t('rbac.matrix.dropped.title')}>
+          <span data-testid="perm-dropped">{t('rbac.matrix.dropped.body')}</span>
+          <ul className="mt-1 list-disc pl-5">
+            {dropped.map((k) => (
+              <li key={k}>{permissionName(k)}</li>
+            ))}
+          </ul>
+        </Callout>
+      )}
     </div>
   );
 }
@@ -524,10 +610,11 @@ export function ConfirmChannelDialog({ role: r, onClose, onDone, onStale }: { ro
         </div>
         <ul className="mt-2 list-disc space-y-1 pl-5 text-ink-2">
           {r.status === 'PENDING_CHANNEL_CONFIRMATION' && <li>{t('rbac.confirm.activates')}</li>}
-          {delta.added.map((c) => (
+          {r.userCount === 0 && (delta.added.length > 0 || delta.removed.length > 0) && <li data-testid="confirm-nobody">{t('rbac.confirm.nobody')}</li>}
+          {r.userCount > 0 && delta.added.map((c) => (
             <li key={`a${c}`}>{tn('rbac.confirm.adds', r.userCount, { channel: channelLabel(c) })}</li>
           ))}
-          {delta.removed.map((c) => (
+          {r.userCount > 0 && delta.removed.map((c) => (
             <li key={`r${c}`} className="text-red-800" data-testid="confirm-signout">
               <AlertTriangle size={12} className="mr-1 inline" aria-hidden />
               {tn('rbac.confirm.removes', r.userCount, { channel: channelLabel(c) })}
@@ -543,8 +630,10 @@ export function ConfirmChannelDialog({ role: r, onClose, onDone, onStale }: { ro
 
 /* ---------------- clone / deactivate ---------------- */
 function CloneDialog({ role: r, onClose, onDone }: { role: RoleDetail; onClose: () => void; onDone: (id: string) => void }) {
+  const roles = useRoles();
   const [name, setName] = useState(t('rbac.clone.defaultName', { name: r.name }));
   const [key, setKey] = useState(suggestKey(`${r.key}_COPY`));
+  const keyTaken = (roles.data ?? []).some((x) => x.key === key);
   return (
     <ReasonDialog
       open
@@ -552,7 +641,7 @@ function CloneDialog({ role: r, onClose, onDone }: { role: RoleDetail; onClose: 
       description={t('rbac.clone.body')}
       confirmLabel={t('rbac.clone')}
       minReason={REASON_MIN}
-      missing={[...(name.trim().length < 2 ? [t('rbac.create.name')] : []), ...(!/^[A-Z][A-Z0-9_]{1,39}$/.test(key) ? [t('rbac.create.key')] : [])]}
+      missing={[...(name.trim().length < 2 ? [t('rbac.create.name')] : []), ...(!/^[A-Z][A-Z0-9_]{1,39}$/.test(key) || keyTaken ? [t('rbac.create.key')] : [])]}
       onClose={onClose}
       onConfirm={async (reason) => {
         const res = await rbacApi.cloneRole(r.id, { key, name: name.trim(), reason });
@@ -563,17 +652,18 @@ function CloneDialog({ role: r, onClose, onDone }: { role: RoleDetail; onClose: 
       <Field label={t('rbac.create.name')} required htmlFor="clone-name">
         <Input id="clone-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} />
       </Field>
-      <Field className="mt-3" label={t('rbac.create.key')} required htmlFor="clone-key" hint={t('rbac.create.keyHint')}>
+      <Field className="mt-3" label={t('rbac.create.key')} required htmlFor="clone-key" hint={t('rbac.create.keyHint')} error={keyTaken ? t('rbac.create.keyTaken') : null}>
         <Input id="clone-key" className="font-mono" value={key} onChange={(e) => setKey(e.target.value.toUpperCase())} maxLength={40} />
       </Field>
     </ReasonDialog>
   );
 }
 
-function DeactivateDialog({ role: r, onClose, onDone }: { role: RoleDetail; onClose: () => void; onDone: (r: RoleDetail) => void }) {
-  const roles = useAsync(() => rbacApi.roles(), []);
+function DeactivateDialog({ role: r, onClose, onDone, onStale }: { role: RoleDetail; onClose: () => void; onDone: (r: RoleDetail) => void; onStale: () => void }) {
+  const roles = useRoles();
   const targets = (roles.data ?? []).filter((x) => x.id !== r.id && roleGrants(x.status));
   const [target, setTarget] = useState('');
+  const [touched, setTouched] = useState(false);
   const inUse = r.userCount > 0;
   useEffect(() => {
     if (!inUse) setTarget('');
@@ -589,7 +679,13 @@ function DeactivateDialog({ role: r, onClose, onDone }: { role: RoleDetail; onCl
       missing={inUse && !target ? [t('rbac.deactivate.reassign')] : []}
       onClose={onClose}
       onConfirm={async (reason) => {
-        const res = await rbacApi.deactivateRole(r.id, { reason, version: r.version, ...(target ? { reassignToRoleId: target } : {}) });
+        let res: RoleDetail & { revokedSessions?: number };
+        try {
+          res = await rbacApi.deactivateRole(r.id, { reason, version: r.version, ...(target ? { reassignToRoleId: target } : {}) });
+        } catch (e) {
+          if (isApiError(e, 'CONFLICT') || isApiError(e, 'INVALID_TRANSITION')) onStale();
+          throw e;
+        }
         onClose();
         toast.success(t('rbac.deactivate.done', { name: r.name }), tn('rbac.confirm.revoked', res.revokedSessions ?? 0));
         onDone(res);
@@ -600,10 +696,14 @@ function DeactivateDialog({ role: r, onClose, onDone }: { role: RoleDetail; onCl
           <Select
             id="reassign-to"
             value={target}
-            onChange={setTarget}
+            onChange={(v) => {
+              setTarget(v);
+              setTouched(true);
+            }}
+            onBlur={() => setTouched(true)}
             placeholder={roles.data ? t('rbac.deactivate.pick') : t('common.loading')}
             options={targets.map((x) => ({ value: x.id, label: `${x.name} · ${channelLabel(x.confirmedChannel)}` }))}
-            invalid={!target}
+            invalid={touched && !target}
           />
         </Field>
       )}
@@ -613,7 +713,7 @@ function DeactivateDialog({ role: r, onClose, onDone }: { role: RoleDetail; onCl
 
 /* ---------------- policy overrides ---------------- */
 function RolePolicy({ role: r, canEdit }: { role: RoleDetail; canEdit: boolean }) {
-  const org = useAsync(() => rbacApi.orgPolicy(), []);
+  const org = useOrgPolicy();
   const orgFlat = useMemo(() => flattenPolicy(org.data?.effective), [org.data]);
   return (
     <Panel title={t('rbac.tab.policy')} description={t('rbac.policy.roleIntro', { priority: r.policyPriority ?? 0 })}>
@@ -621,6 +721,7 @@ function RolePolicy({ role: r, canEdit }: { role: RoleDetail; canEdit: boolean }
         {!canEdit && <ReadOnlyHint permission="org.policy.manage" />}
         <PolicyEditor
           mode="override"
+          subject="role"
           testId="role-policy"
           deps={[r.id]}
           canEdit={canEdit}

@@ -12,6 +12,7 @@ import {
 import type { EntityDef, Terminology } from '@/types';
 import type { PortalKey } from '@/store/session';
 import { hasMessage, t } from '@/i18n';
+import { portalAccessKey } from '@/features/rbac/surfaces';
 
 export interface NavItem {
   key: string;
@@ -209,11 +210,12 @@ export const PORTAL_NAV: Record<Exclude<PortalKey, 'MOBILE'>, NavGroup[]> = {
   EMPLOYEE: EMP_NAV,
 };
 
+/** The permission each portal needs: the access key of its navigation surface (platform data). */
 export const PORTAL_ACCESS_PERM: Record<Exclude<PortalKey, 'SUPER_ADMIN'>, string> = {
-  ORG: 'portal.org.access',
-  MANAGER: 'portal.manager.access',
-  EMPLOYEE: 'portal.employee.access',
-  MOBILE: 'portal.mobile.access',
+  ORG: portalAccessKey('ORG'),
+  MANAGER: portalAccessKey('MANAGER'),
+  EMPLOYEE: portalAccessKey('EMPLOYEE'),
+  MOBILE: portalAccessKey('MOBILE'),
 };
 
 export function navLabel(item: NavItem, term: Terminology): string {

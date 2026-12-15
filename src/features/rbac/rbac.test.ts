@@ -68,7 +68,7 @@ describe('channelOf mirrors the contract table (§2)', () => {
     expect(seedChannel('role.record.manage')).toBe('WEB');
     const byKey = new Map(SEED_PERMISSIONS.map((x) => [x.key, x]));
     const calc = (key: string) => channelOf(SEED_TEMPLATES.find((t) => t.key === key)!.permissionKeys.map((k) => ({ channel: byKey.get(k)!.channel, selectable: true })));
-    expect(calc('ORG_ADMIN')).toBe('WEB');
+    expect(calc('ORG_ADMIN')).toBe('BOTH');
     expect(calc('FIELD_EMPLOYEE')).toBe('MOBILE');
     expect(calc('MANAGER')).toBe('BOTH');
   });
@@ -260,13 +260,13 @@ describe('RBAC mock — role state machine (§3)', () => {
 });
 
 describe('RBAC mock — system roles of an organization (§11 demo roles)', () => {
-  it('every organization has ORG_ADMIN (Web), MANAGER (Web + Mobile) and FIELD_EMPLOYEE (Mobile only) with the server keys', async () => {
+  it('every organization has ORG_ADMIN (Web + Mobile), MANAGER (Web + Mobile) and FIELD_EMPLOYEE (Mobile only) with the server keys', async () => {
     const saved = caller;
     caller = { tenantId: 'ten_shakti', userId: 'usr_ten_shakti_1' };
     try {
       const roles = (await api.get<(Role & { isSystem: boolean })[]>('/admin/roles')).data;
       const by = Object.fromEntries(roles.map((r) => [r.key, r]));
-      expect(by.ORG_ADMIN).toMatchObject({ isSystem: true, status: 'ACTIVE', confirmedChannel: 'WEB' });
+      expect(by.ORG_ADMIN).toMatchObject({ isSystem: true, status: 'ACTIVE', confirmedChannel: 'BOTH' });
       expect(by.MANAGER).toMatchObject({ isSystem: true, status: 'ACTIVE', confirmedChannel: 'BOTH' });
       expect(by.FIELD_EMPLOYEE).toMatchObject({ isSystem: true, status: 'ACTIVE', confirmedChannel: 'MOBILE' });
       const field = (await api.get<Role>(`/admin/roles/${by.FIELD_EMPLOYEE.id}`)).data;

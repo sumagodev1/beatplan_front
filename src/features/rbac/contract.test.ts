@@ -12,7 +12,9 @@ import { describe, expect, it } from 'vitest';
 import type { z } from 'zod';
 import * as S from './schemas';
 import { tenantMeSchema } from '@/auth/schemas';
-import { SEED_NAV_KEYS_FOR_TEST, SEED_PERMISSIONS, SEED_POLICY_FIELDS, SEED_TEMPLATES } from './seed';
+import { SEED_GATES, SEED_NAV_KEYS_FOR_TEST, SEED_PERMISSIONS, SEED_POLICY_FIELDS, SEED_TEMPLATES } from './seed';
+import { SERVER_SEED } from '@/api/generated/rbac-seed';
+import { saveableKeys, saveChannelEffect } from './roleEdit';
 
 const OPENAPI = resolve(__dirname, '../../../../beatplan_back/docs/openapi.json');
 const available = existsSync(OPENAPI);
@@ -91,8 +93,11 @@ const PAIRS: [string, z.ZodType][] = [
   ['MeResponse', tenantMeSchema],
 ];
 
-/** Fields the web reads that the server does not declare (none: the backend has shipped all of Phase 4). */
-const PENDING: Record<string, string[]> = {};
+/**
+ * Fields the web reads (optionally) that the server does not declare yet: `overrideCount` on role rows saves the
+ * Policies tab one request per role (code review M9; GAPS) — until it ships the web reads each role's overrides.
+ */
+const PENDING: Record<string, string[]> = { AdminRoleRow: ['overrideCount'], AdminRoleDetail: ['overrideCount'], RoleWriteResponse: ['overrideCount'] };
 
 const shapeKeys = (schema: z.ZodType): string[] => {
   const inner = (schema as unknown as { _def?: { getter?: () => z.ZodType } })._def?.getter?.() ?? schema;
@@ -104,7 +109,8 @@ const missing = PAIRS.filter(([n]) => !all[n]).map(([n]) => n);
 describe.skipIf(!available)('Phase 4 web ↔ backend contract (docs/openapi.json)', () => {
   it('declares every Phase 4 component the web reads', () => {
     expect(missing).toEqual([]);
-    expect(Object.keys(PENDING)).toEqual([]);
+    // Only the known, optional pending fields (see PENDING): anything else must be on the server.
+    expect(Object.keys(PENDING).sort()).toEqual(['AdminRoleDetail', 'AdminRoleRow', 'RoleWriteResponse']);
   });
   it.each(present)('%s: the web schema declares exactly the server fields', (name, schema) => {
     const server = Object.keys(deref(all[name]).properties ?? {}).sort();
@@ -210,11 +216,49 @@ describe('Phase 4 seed (backend platform data)', () => {
   it('lists 8 tenant templates (Super Admin / Partner Admin are platform-only); Field Employee is Mobile only', () => {
     expect(SEED_TEMPLATES.filter((t) => !t.platformOnly)).toHaveLength(8);
     const calc = Object.fromEntries(SEED_TEMPLATES.map((t) => [t.key, t.calculatedChannel]));
-    expect(calc).toMatchObject({ FIELD_EMPLOYEE: 'MOBILE', MANAGER: 'BOTH', ORG_ADMIN: 'WEB' });
+    expect(calc).toMatchObject({ FIELD_EMPLOYEE: 'MOBILE', MANAGER: 'BOTH', ORG_ADMIN: 'BOTH' });
   });
   it('has the 37 policy fields of seven sections and 72 navigation items', () => {
     expect(SEED_POLICY_FIELDS).toHaveLength(37);
     expect([...new Set(SEED_POLICY_FIELDS.map((f) => f.section))]).toEqual([...S.POLICY_SECTION_KEYS]);
     expect(SEED_NAV_KEYS_FOR_TEST()).toHaveLength(72);
+  });
+});
+
+/** Code review H5: the generated seed carries the gates (any-of sets), and gated mobile items resolve to them. */
+describe('Phase 4 seed — gates and limits (authz-seed.json)', () => {
+  it('gated navigation items take the any-of set of their gate (never an empty set)', () => {
+    const gated = SERVER_SEED.navigation.filter((n) => n.gateKey);
+    expect(gated.map((n) => n.key)).toEqual(expect.arrayContaining(['today', 'outlets', 'attendance']));
+    for (const n of gated) {
+      expect(SEED_GATES[n.gateKey!]).toBeDefined();
+      expect(n.permissionKeys).toEqual(SEED_GATES[n.gateKey!]);
+      expect(n.permissionKeys.length).toBeGreaterThan(0);
+    }
+  });
+  it('every gate key exists in the catalogue', () => {
+    const keys = new Set(SEED_PERMISSIONS.map((p) => p.key));
+    for (const set of Object.values(SEED_GATES)) for (const k of set) expect(keys.has(k)).toBe(true);
+  });
+  it('device limit is the server one (max 20)', () => {
+    expect(SEED_POLICY_FIELDS.find((f) => f.path === 'device.maxDevicesPerUser')?.max).toBe(20);
+  });
+});
+
+/** Code review H1 / H3: what a role save sends and what it does to sign-in. */
+describe('role editor rules', () => {
+  const cat = new Map([
+    ['a.b.c', { selectable: true }],
+    ['x.y.z', { selectable: false }],
+  ]);
+  it('sends only selectable keys and lists the dropped ones', () => {
+    expect(saveableKeys(['x.y.z', 'a.b.c', 'gone.key.now'], cat)).toEqual({ send: ['a.b.c'], dropped: ['gone.key.now', 'x.y.z'] });
+  });
+  it('a narrowing removes the channel at once; a widening waits for confirmation', () => {
+    expect(saveChannelEffect({ confirmedChannel: 'BOTH', calculatedChannel: 'BOTH' }, 'WEB')).toEqual({ removed: ['MOBILE'], pending: [] });
+    expect(saveChannelEffect({ confirmedChannel: 'WEB', calculatedChannel: 'WEB' }, 'BOTH')).toEqual({ removed: [], pending: ['MOBILE'] });
+    // Existing ORG_ADMIN after fix round 2: confirmed WEB, calculated BOTH — saving the same keys changes nothing now.
+    expect(saveChannelEffect({ confirmedChannel: 'WEB', calculatedChannel: 'BOTH' }, 'BOTH')).toEqual({ removed: [], pending: ['MOBILE'] });
+    expect(saveChannelEffect({ confirmedChannel: 'WEB', calculatedChannel: 'BOTH' }, 'MOBILE')).toEqual({ removed: ['WEB'], pending: ['MOBILE'] });
   });
 });

@@ -15,6 +15,7 @@ import { installMockAuth, MOCK_DEV, type MockAuth } from './mock/mockAuth';
 import { claimTab } from './tabClaim';
 import { installPlatformMock } from '@/features/platform/mock';
 import { installRbacMock } from '@/features/rbac/mock';
+import { WEB_PORTAL_ACCESS } from '@/features/rbac/surfaces';
 import type { PortalKey } from '@/store/session';
 
 export * from './realm';
@@ -138,14 +139,10 @@ export type TenantPortal = Exclude<PortalKey, 'SUPER_ADMIN' | 'MOBILE'>;
 
 /**
  * Which web portals a signed-in tenant user may open. Phase 4: from the portal permissions of `/auth/me`
- * (`PORTAL_PERMISSIONS`, in landing priority order). A Phase 3 backend sends no permissions: then the role keys decide
+ * (`PORTAL_PERMISSIONS` = the access keys of the navigation surfaces, platform data; in landing priority order). A Phase 3 backend sends no permissions: then the role keys decide
  * (`ROLE_PORTALS`). Unknown role keys open nothing.
  */
-export const PORTAL_PERMISSIONS: readonly { permission: string; portal: TenantPortal }[] = [
-  { permission: 'portal.org.access', portal: 'ORG' },
-  { permission: 'portal.manager.access', portal: 'MANAGER' },
-  { permission: 'portal.employee.access', portal: 'EMPLOYEE' },
-];
+export const PORTAL_PERMISSIONS = WEB_PORTAL_ACCESS;
 
 export const ROLE_PORTALS: readonly { role: string; portals: TenantPortal[] }[] = [
   { role: 'ORG_ADMIN', portals: ['ORG'] },

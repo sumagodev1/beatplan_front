@@ -7,7 +7,7 @@
  * templates, navigation and policy fields are the backend seed (src/api/generated/rbac-seed.ts, `npm run gen:api`).
  *
  * State per organization is kept in localStorage (`mockRbac`). Every organization has the server's three system roles
- * (ORG_ADMIN — Web, MANAGER — Web + Mobile, FIELD_EMPLOYEE — Mobile only; keys of the backend role templates). A
+ * (ORG_ADMIN — Web + Mobile since fix round 2 (66 keys), MANAGER — Web + Mobile, FIELD_EMPLOYEE — Mobile only; keys of the backend role templates). A
  * sample organization (sample workspace) is seeded lazily from its workspace: its system "Org Admin" role becomes
  * ORG_ADMIN with the template's keys, its custom roles keep their permissions (mock migration rule, DECISIONS: each is
  * confirmed on the channel it had before Phase 4 — org portal ⇒ WEB, manager portal ⇒ WEB + MOBILE, otherwise MOBILE —
@@ -250,7 +250,7 @@ function seedTenant(tenantId: string): TState {
   if (ws) {
     ws.roles.forEach((r, i) => {
       if (r.isSystem) {
-        // The sample's system role is the server's ORG_ADMIN (Web only, template keys); the name stays for the sample.
+        // The sample's system role is the server's ORG_ADMIN (template keys); the name stays for the sample.
         t.roles.push({ ...systemRole(tenantId, 'ORG_ADMIN', r.id, r.name), policy: onlySections(r.policyOverride), policyVersion: Object.keys(onlySections(r.policyOverride)).length ? 1 : 0, createdAt: r.createdAt });
         return;
       }
@@ -1072,7 +1072,7 @@ export function installRbacMock(server: MockServer, auth: RbacMockAuth, options:
       const modules = mockEnabledModules(c.tenantId);
       const items = seedNavigation().filter((i) => i.surface === surface);
       const visible = (i: SeedNavItem) => (!i.permissionKeys.length || i.permissionKeys.some((k) => perms.has(k))) && (!i.moduleKey || modules === null || modules.has(i.moduleKey));
-      type Node = Omit<SeedNavItem, 'surface' | 'parentKey'> & { children: Node[] };
+      type Node = Omit<SeedNavItem, 'surface' | 'parentKey' | 'gateKey'> & { children: Node[] };
       const node = (i: SeedNavItem): Node => ({
         key: i.key,
         labels: i.labels,

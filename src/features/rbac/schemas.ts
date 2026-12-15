@@ -61,6 +61,8 @@ export const roleRowSchema = z.object({
   policyPriority: z.number().default(0),
   permissionCount: z.number(),
   userCount: z.number(),
+  /** Number of policy paths the role overrides (when the server sends it; saves one request per role). */
+  overrideCount: z.number().optional(),
   version: z.number(),
   updatedAt: z.string(),
 });

@@ -2615,6 +2615,9 @@ export interface components {
             }[];
             authzVersion: number;
             mustAcceptLocationDisclosure: boolean;
+            locationDisclosure: {
+                currentVersion: string | null;
+            };
             navigation: components["schemas"]["MobileNavigation"];
             policy: {
                 [key: string]: {

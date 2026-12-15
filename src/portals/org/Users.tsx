@@ -20,6 +20,8 @@ import { codeLabel, isMissingEndpoint, platformErrorView } from '@/features/plat
 import { TREE_KEYS, adminUserCreateSchema, zodFieldErrors, type AdminUserCreateRequest } from '@/features/platform/schemas';
 import { ErrorState, ExportButton, LoadingState, Pager, limitText, usePaged, useUrlPage, useUrlText } from '@/features/platform/ui';
 import { rbacApi } from '@/features/rbac/api';
+import { useActor, useRoleMatrix, useRoles } from '@/features/rbac/hooks';
+import { roleGrantBlock } from '@/features/rbac/grants';
 
 export interface RoleChoice {
   value: string;
@@ -65,7 +67,21 @@ export default function OrgUsersPage() {
   const [creating, setCreating] = useState(false);
   const maxUsers = ent.data?.items.find((i) => i.key === 'max_users');
   const full = atLicenceLimit(maxUsers);
-  const choices = useMemo(() => roleChoices(roles.data ?? null, (users.data?.rows ?? []).flatMap((u) => u.roleKeys)), [roles.data, users.data]);
+  // Phase 4 review: without role.record.manage only roles within the caller's permissions and data scope can be given
+  // (403 otherwise) — those are not offered.
+  const actor = useActor();
+  const canSeeRoles = perms.has('role.record.view');
+  const matrix = useRoleMatrix(canSeeRoles);
+  const rbacRoles = useRoles(canSeeRoles);
+  const choices = useMemo(() => {
+    const all = roleChoices(roles.data ?? null, (users.data?.rows ?? []).flatMap((u) => u.roleKeys));
+    if (!matrix.data || !rbacRoles.data) return all;
+    return all.filter((c) => {
+      const row = rbacRoles.data!.find((r) => r.key === c.value);
+      const keys = matrix.data!.roles.find((r) => r.key === c.value)?.permissionKeys ?? [];
+      return !row || !roleGrantBlock(actor, { permissionKeys: keys, dataScope: row.dataScope });
+    });
+  }, [roles.data, users.data, matrix.data, rbacRoles.data, actor]);
   // W-H2: creating needs the create permission (viewing is not enough).
   const canCreate = perms.has('employee.record.create');
   const canExport = perms.has('employee.record.view') && perms.has('report.export.run');

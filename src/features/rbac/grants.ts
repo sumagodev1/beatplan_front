@@ -35,10 +35,10 @@ export function roleGrantBlock(actor: Actor, role: { permissionKeys: readonly st
 }
 
 /** Why `actor` cannot change the user `target` (`roles`: a role change, refused on oneself). */
-export function userManageBlock(actor: Actor, target: { id: string; permissions: readonly string[]; dataScope: string }, opts: { roles?: boolean } = {}): GrantBlock | null {
+export function userManageBlock(actor: Actor, target: { id: string; permissions?: readonly string[]; dataScope: string }, opts: { roles?: boolean } = {}): GrantBlock | null {
   if (managesRoles(actor)) return null;
   if (target.id === actor.userId) return opts.roles ? { reason: 'OWN_ROLES' } : null;
-  const lacking = [...target.permissions].sort().find((k) => !holds(actor, k));
+  const lacking = [...(target.permissions ?? [])].sort().find((k) => !holds(actor, k));
   if (lacking) return { reason: 'PERMISSION', permission: lacking };
   if (scopeBroader(target.dataScope, actor.dataScope)) return { reason: 'SCOPE_ESCALATION', dataScope: target.dataScope };
   return null;

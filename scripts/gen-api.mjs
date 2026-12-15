@@ -4,18 +4,27 @@
  *   npm run gen:api
  * Source: ../beatplan_back/docs/openapi.json (override with OPENAPI_SPEC=path)
  * Output: src/api/generated/schema.d.ts
- * Also writes src/api/generated/rbac-seed.ts — the backend's Phase 4 platform seed (permission catalogue, role
- * templates, navigation items, policy field definitions) so the in-browser mock answers with the server's data.
+ * Also writes src/api/generated/rbac-seed.ts from ../beatplan_back/docs/authz-seed.json (override with AUTHZ_SEED=path) —
+ * the backend's platform authorization data (permission catalogue, gates, surfaces, role templates, navigation items,
+ * policy field definitions, role status transitions) so the app and the in-browser mock use the server's data.
  * Exits 0 with a clear message while the backend has not published the spec yet.
+ *
+ *   node scripts/gen-api.mjs --check   (npm run gen:api:check; also run by the unit tests)
+ * Generates into a temporary folder and fails when the committed files differ (drift between the backend contract and
+ * the committed client code: run `npm run gen:api` and commit).
  */
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const spec = resolve(root, process.env.OPENAPI_SPEC ?? '../beatplan_back/docs/openapi.json');
-const out = resolve(root, 'src/api/generated/schema.d.ts');
+const check = process.argv.includes('--check');
+const committedDir = resolve(root, 'src/api/generated');
+const genDir = check ? mkdtempSync(resolve(tmpdir(), 'gen-api-')) : committedDir;
+const out = resolve(genDir, 'schema.d.ts');
 
 if (!existsSync(spec)) {
   console.log(`[gen:api] OpenAPI spec not found at ${spec}`);
@@ -32,24 +41,56 @@ if (res.status !== 0) {
 }
 console.log(`[gen:api] Wrote ${out}`);
 
-/* Phase 4 platform seed (beatplan_back/prisma/seed-rbac.ts + seed-policy.ts) → src/api/generated/rbac-seed.ts */
-const backend = resolve(root, process.env.BACKEND_DIR ?? '../beatplan_back');
-const tsx = resolve(backend, 'node_modules/.bin/tsx');
-const seedOut = resolve(root, 'src/api/generated/rbac-seed.ts');
-if (!existsSync(tsx) || !existsSync(resolve(backend, 'prisma/seed-rbac.ts'))) {
-  console.log(`[gen:api] Backend seed not found under ${backend}; kept ${seedOut}`);
+/*
+ * Phase 4 platform authorization seed: beatplan_back/docs/authz-seed.json (published by the backend's `npm run openapi`
+ * next to openapi.json; shape in PHASE4_CONTRACT §11) → src/api/generated/rbac-seed.ts. Gated navigation items get
+ * their gate's any-of set as `permissionKeys` (like GET /me/navigation answers).
+ */
+const seedJson = resolve(root, process.env.AUTHZ_SEED ?? '../beatplan_back/docs/authz-seed.json');
+const seedOut = resolve(genDir, 'rbac-seed.ts');
+if (!existsSync(seedJson)) {
+  console.log(`[gen:api] ${seedJson} not found; kept ${seedOut}`);
 } else {
-  const dump = spawnSync(tsx, [resolve(root, 'scripts/dump-rbac-seed.ts')], { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, shell: process.platform === 'win32' });
-  if (dump.status !== 0) {
-    console.error(dump.stderr);
-    console.error('[gen:api] dumping the backend RBAC seed failed');
-    process.exit(dump.status ?? 1);
+  const d = JSON.parse(readFileSync(seedJson, 'utf8'));
+  const gates = d.gates ?? {};
+  const unknownGate = (d.navigation ?? []).find((n) => n.gateKey && !gates[n.gateKey]);
+  if (unknownGate) {
+    console.error(`[gen:api] navigation item ${unknownGate.surface}:${unknownGate.key} names unknown gate ${unknownGate.gateKey}`);
+    process.exit(1);
   }
+  const out = {
+    version: d.version ?? 1,
+    catalogueVersion: d.catalogueVersion ?? d.version ?? 1,
+    groups: d.groups.map((g) => ({ key: g.key, labels: g.labels, sortOrder: g.sortOrder })),
+    permissions: (d.catalogue ?? d.permissions).map((p, i) => ({ key: p.key, groupKey: p.groupKey, moduleKey: p.moduleKey ?? null, labels: p.labels, channel: p.channel, sensitive: Boolean(p.sensitive), sortOrder: p.sortOrder ?? (i + 1) * 10 })),
+    templates: [...(d.roleTemplates ?? d.templates)]
+      .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || a.key.localeCompare(b.key))
+      .map((t) => ({ key: t.key, labels: t.labels, descriptionLabels: t.descriptionLabels ?? {}, dataScope: t.dataScope, permissionKeys: t.permissionKeys, platformOnly: Boolean(t.platformOnly) })),
+    systemRoleTemplateKeys: (d.systemRoles ?? []).map((r) => r.key ?? r.templateKey),
+    gates,
+    surfaces: [...(d.surfaces ?? [])].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0)).map((s) => ({ key: s.key, accessPermissionKey: s.accessPermissionKey, maxItems: s.maxItems ?? null, overflowSurface: s.overflowSurface ?? null })),
+    navigation: d.navigation.map((n) => ({ key: n.key, surface: n.surface, parentKey: n.parentKey ?? null, labels: n.labels, icon: n.icon ?? null, route: n.route ?? null, order: n.order, permissionKeys: n.gateKey ? [...gates[n.gateKey]] : (n.permissionKeys ?? []), gateKey: n.gateKey ?? null, moduleKey: n.moduleKey ?? null })),
+    policyFields: d.policyFields.map((f) => ({ path: f.path, section: f.section ?? f.path.split('.')[0], kind: f.kind ?? f.type, options: f.options ?? [], min: f.min ?? null, max: f.max ?? null, integer: Boolean(f.integer), unit: f.unit ?? null, default: f.default, labels: f.labels })),
+    roleStatusTransitions: (d.roleStatusTransitions ?? []).map((x) => ({ from: x.from, to: x.to, action: x.action, labels: x.labels ?? { en: x.action } })),
+  };
   const header = `/* eslint-disable */
-// GENERATED by \`npm run gen:api\` from beatplan_back/prisma/seed-rbac.ts and seed-policy.ts — do not edit.
+// GENERATED by \`npm run gen:api\` from beatplan_back/docs/authz-seed.json — do not edit.
 import type { ServerSeed } from '@/features/rbac/seedTypes';
 
 export const SERVER_SEED: ServerSeed = `;
-  writeFileSync(seedOut, `${header}${dump.stdout.trim()};\n`);
+  writeFileSync(seedOut, `${header}${JSON.stringify(out, null, 2)};\n`);
   console.log(`[gen:api] Wrote ${seedOut}`);
+}
+
+if (check) {
+  const drift = ['schema.d.ts', 'rbac-seed.ts'].filter((f) => {
+    const fresh = resolve(genDir, f);
+    if (!existsSync(fresh)) return false;
+    return readFileSync(fresh, 'utf8') !== readFileSync(resolve(committedDir, f), 'utf8');
+  });
+  if (drift.length) {
+    console.error(`[gen:api] DRIFT: ${drift.join(', ')} differ from the backend contract — run \`npm run gen:api\` and commit.`);
+    process.exit(1);
+  }
+  console.log('[gen:api] generated code matches the backend contract');
 }

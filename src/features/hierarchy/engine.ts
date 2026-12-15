@@ -16,7 +16,12 @@ export function addDays(iso: string, days: number): string {
   const [y, m, d] = iso.split('-').map(Number);
   return todayIso(new Date(y, m - 1, d + days));
 }
-export const isIsoDate = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
+/** A real calendar day `YYYY-MM-DD` (`2026-02-31` is refused, as the server does). */
+export const isIsoDate = (v: unknown): v is string => {
+  if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  const d = new Date(`${v}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+};
 
 /** An effective-dated row is valid on `date` when from ≤ date ≤ to (to null = open). A row with to < from never applied. */
 export function validOn(row: { effectiveFrom: string; effectiveTo: string | null }, date: string): boolean {
@@ -196,13 +201,13 @@ function groupingIssues(grouping: InsertGrouping[] | undefined, ctx: Restructure
     newCodes.add(code.toUpperCase());
     if (!g.childNodeIds?.length) out.push({ path: `grouping.${i}.childNodeIds`, message: 'EMPTY_GROUP' });
     const parents = new Set<string | null>();
-    for (const id of g.childNodeIds ?? []) {
+    (g.childNodeIds ?? []).forEach((id, j) => {
       const n = candidates.get(id);
-      if (!n) out.push({ path: `grouping.${i}.childNodeIds`, message: 'NOT_A_CHILD' });
+      if (!n) out.push({ path: `grouping.${i}.childNodeIds.${j}`, message: 'NOT_A_CHILD' });
       else parents.add(n.parentId);
-      if (placed.has(id)) out.push({ path: `grouping.${i}.childNodeIds`, message: 'PLACED_TWICE' });
+      if (placed.has(id)) out.push({ path: `grouping.${i}.childNodeIds.${j}`, message: 'DUPLICATE_CHILD' });
       placed.set(id, i);
-    }
+    });
     if (parents.size > 1) out.push({ path: `grouping.${i}.childNodeIds`, message: 'MIXED_PARENTS' });
   });
   const missing = [...candidates.keys()].filter((id) => !placed.has(id));
@@ -278,7 +283,7 @@ function reassignIssues(list: { userId: string; toNodeId: string }[] | undefined
   const seen = new Set<string>();
   list.forEach((r, i) => {
     if (!r?.userId) out.push({ path: `${path}.${i}.userId`, message: 'Required' });
-    else if (seen.has(r.userId)) out.push({ path: `${path}.${i}.userId`, message: 'LISTED_TWICE' });
+    else if (seen.has(r.userId)) out.push({ path: `${path}.${i}.userId`, message: 'DUPLICATE_USER' });
     seen.add(r?.userId);
     if (!r?.toNodeId) out.push({ path: `${path}.${i}.toNodeId`, message: 'Required' });
     else if (inactive.has(r.toNodeId)) out.push({ path: `${path}.${i}.toNodeId`, message: 'Unknown or inactive node' });

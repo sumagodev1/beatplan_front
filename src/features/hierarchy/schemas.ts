@@ -93,12 +93,12 @@ export const nodeSchema = z.object({
   parentId: nstr,
   code: z.string(),
   name: z.string(),
-  labels: labelsSchema.nullish().transform((v) => v ?? { en: '' }),
+  labels: labelsSchema,
   status: nodeStatusSchema,
   childCount: z.number().int(),
   assignmentCount: z.number().int(),
   version: z.number().int(),
-  metadata: z.record(z.string(), z.unknown()).nullish().transform((v) => v ?? {}),
+  metadata: z.record(z.string(), z.unknown()),
   hasBoundary: z.boolean(),
   /** Descendant / ancestor traversal: distance from the start node. */
   depth: z.number().int().optional(),
@@ -187,9 +187,9 @@ export const quotaViolationSchema = z.object({
   treeKey: z.string(),
   levelKey: nstr,
   nodeId: nstr,
-  /** Backend fix pass: stable level id and the day the violation exists on (optional until regenerated). */
-  levelId: nstr.optional(),
-  day: z.string().optional(),
+  /** Stable level id (`levelKey` stays for display) and the day the limit would be broken (today, the write's start day or a later planned start day). */
+  levelId: nstr,
+  day: z.string(),
 });
 export type QuotaViolation = z.infer<typeof quotaViolationSchema>;
 
@@ -254,7 +254,7 @@ export const historyRowSchema = z.object({
   action: z.string(),
   entityId: nstr,
   /** Structured parameters (ids, codes, names, dates) — the text is built with i18n by `action`; `summary` is the English fallback. */
-  params: z.record(z.string(), z.unknown()).optional().default({}),
+  params: z.record(z.string(), z.unknown()),
   summary: z.string(),
   reason: nstr,
   actorUserId: nstr,

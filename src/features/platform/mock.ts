@@ -199,6 +199,19 @@ export function mockEnabledModules(tenantId: string): Set<string> | null {
 export function mockLevelQuotas(tenantId: string): Omit<LevelQuotaRow, 'usersAtLevel'>[] {
   return state.quotas[tenantId] ?? [];
 }
+/**
+ * Phase 5 review fix: quota rows (keyed by level position) follow their level when a restructure inserts or removes a
+ * level — rows at / below an inserted position move down one; the row of a removed level is deleted, the rows below
+ * move up. Super Admin positions therefore change after a restructure.
+ */
+export function mockShiftLevelQuotas(tenantId: string, treeKey: string, position: number, op: 'insert' | 'remove') {
+  const rows = state.quotas[tenantId];
+  if (!rows) return;
+  state.quotas[tenantId] = rows
+    .filter((q) => !(op === 'remove' && q.treeKey === treeKey && q.levelOrder === position))
+    .map((q) => (q.treeKey !== treeKey ? q : op === 'insert' ? (q.levelOrder >= position ? { ...q, levelOrder: q.levelOrder + 1 } : q) : q.levelOrder > position ? { ...q, levelOrder: q.levelOrder - 1 } : q));
+  save();
+}
 /** Phase 5: `placement` on POST /admin/users, handled by the hierarchy mock (installed after this one). */
 export interface MockPlacement {
   nodeId: string;

@@ -16,13 +16,13 @@
  * agree. Another organization starts with a one-level "Team" reporting tree and an empty territory tree, everyone
  * unplaced (the contract's migration default).
  */
-import { ApiError, mockPage, type MockRequest, type MockServer } from '@/api';
+import { ApiError, mockCursorPage, mockPage, type MockRequest, type MockServer } from '@/api';
 import { loadJSON, saveJSON } from '@/store/persist';
 import { usePlatform } from '@/store/platform';
 import { ensureWorkspace, mutateWs } from '@/store/workspaces';
 import { uuid } from '@/lib/utils';
 import type { Workspace } from '@/types';
-import { setMockPlacementHook, mockLevelQuotas, mockMaxHierarchyLevels, mockTenantUsers } from '@/features/platform/mock';
+import { setMockPlacementHook, mockLevelQuotas, mockMaxHierarchyLevels, mockShiftLevelQuotas, mockTenantUsers } from '@/features/platform/mock';
 import { authzOf, mockBumpAuthz, mockLiveRoles, mockRolesOf, mockSyncReportsTo, setMockHierarchyHooks } from '@/features/rbac/mock';
 import { SEED_PERMISSIONS } from '@/features/rbac/seed';
 import {
@@ -85,6 +85,8 @@ interface MNode {
   hasBoundary: boolean;
   version: number;
   deleted: boolean;
+  /** Day the node was created (its first history row); placements never start before it (BEFORE_NODE_EXISTED). */
+  createdOn?: string;
 }
 interface MAssign {
   id: string;
@@ -149,6 +151,8 @@ interface MockState {
 }
 interface Preview {
   tenantId: string;
+  /** Previews are bound to the actor too: another admin's token → 409 STALE_PREVIEW. */
+  actorUserId: string;
   treeKey: string;
   treeVersion: number;
   body: string;
@@ -440,39 +444,85 @@ function quotaOf(tenantId: string, treeKey: string, position: number) {
   return mockLevelQuotas(tenantId).find((q) => q.treeKey === treeKey && q.levelOrder === position);
 }
 
-/** Every quota the tree breaks today (used before / after a write: only new or worse ones block it). */
-function violations(tenantId: string, t: TState, treeKey: string): QuotaViolation[] {
+/** People who count for quotas: ACTIVE only (INACTIVE people do not count; reactivating them is checked). */
+const countingUsers = (tenantId: string, extra?: string) => new Set([...mockTenantUsers(tenantId).filter((u) => u.status === 'ACTIVE').map((u) => u.id), ...(extra ? [extra] : [])]);
+/** Days a quota can change on: today and every later start day of the tree's assignments (people only add on their start day). */
+function quotaDays(t: Pick<TState, 'assignments'>, treeKey: string, extra: string[] = []): string[] {
   const d = today();
+  return [...new Set([d, ...extra.filter((x) => x >= d), ...t.assignments.filter((a) => a.treeKey === treeKey && a.effectiveFrom > d).map((a) => a.effectiveFrom)])].sort();
+}
+/** Quota rows follow their level when a restructure inserts / removes one (rows are keyed by level position). */
+export interface QuotaShift {
+  position: number;
+  op: 'insert' | 'remove';
+}
+/** The quota row position (before the shift) that applies to `position` after it (0 = none: the inserted level). */
+function shiftedFrom(position: number, shift?: QuotaShift): number {
+  if (!shift) return position;
+  if (shift.op === 'insert') return position < shift.position ? position : position === shift.position ? 0 : position - 1;
+  return position < shift.position ? position : position + 1;
+}
+/** Every quota the tree breaks on `day` (assignments valid that day against today's structure). */
+function violations(tenantId: string, t: Pick<TState, 'levels' | 'nodes' | 'assignments'>, treeKey: string, day = today(), counting = countingUsers(tenantId), shift?: QuotaShift): QuotaViolation[] {
+  const d = day;
   const levels = activeLevels(t.levels, treeKey);
-  const nodes = liveNodes(t, treeKey).filter((n) => n.status === 'ACTIVE');
+  const nodes = t.nodes.filter((n) => n.treeKey === treeKey && !n.deleted && n.status === 'ACTIVE');
   const kids = childIndex(nodes);
-  const valid = t.assignments.filter((a) => a.treeKey === treeKey && validOn(a, d));
+  const valid = t.assignments.filter((a) => a.treeKey === treeKey && validOn(a, d) && counting.has(a.userId));
   const usersAt = new Map<string, Set<string>>();
   for (const a of valid) usersAt.set(a.nodeId, (usersAt.get(a.nodeId) ?? new Set()).add(a.userId));
   const out: QuotaViolation[] = [];
   levels.forEach((l, i) => {
-    const q = quotaOf(tenantId, treeKey, i + 1);
+    const q = quotaOf(tenantId, treeKey, shiftedFrom(i + 1, shift));
     const atLevel = nodes.filter((n) => n.levelId === l.id);
     const inLevel = new Set(atLevel.flatMap((n) => [...(usersAt.get(n.id) ?? [])]));
-    if (q?.maxUsersInLevel != null && inLevel.size > q.maxUsersInLevel) out.push({ quota: 'maxUsersInLevel', limit: q.maxUsersInLevel, current: inLevel.size, treeKey, levelKey: l.key, nodeId: null });
+    const v = (quota: string, limit: number, current: number, nodeId: string | null): QuotaViolation => ({ quota, limit, current, treeKey, levelId: l.id, levelKey: l.key, nodeId, day: d });
+    if (q?.maxUsersInLevel != null && inLevel.size > q.maxUsersInLevel) out.push(v('maxUsersInLevel', q.maxUsersInLevel, inLevel.size, null));
     const drl = l.settings.directReportLimit ?? null;
     for (const n of atLevel) {
       const users = usersAt.get(n.id)?.size ?? 0;
-      if (q?.maxUsersPerNode != null && users > q.maxUsersPerNode) out.push({ quota: 'maxUsersPerNode', limit: q.maxUsersPerNode, current: users, treeKey, levelKey: l.key, nodeId: n.id });
+      if (q?.maxUsersPerNode != null && users > q.maxUsersPerNode) out.push(v('maxUsersPerNode', q.maxUsersPerNode, users, n.id));
       const children = kids.get(n.id) ?? [];
-      if (q?.maxChildNodes != null && children.length > q.maxChildNodes) out.push({ quota: 'maxChildNodes', limit: q.maxChildNodes, current: children.length, treeKey, levelKey: l.key, nodeId: n.id });
+      if (q?.maxChildNodes != null && children.length > q.maxChildNodes) out.push(v('maxChildNodes', q.maxChildNodes, children.length, n.id));
       if (drl !== null) {
         const direct = new Set(children.flatMap((c) => [...(usersAt.get(c.id) ?? [])]));
-        if (direct.size > drl) out.push({ quota: 'directReportLimit', limit: drl, current: direct.size, treeKey, levelKey: l.key, nodeId: n.id });
+        if (direct.size > drl) out.push(v('directReportLimit', drl, direct.size, n.id));
       }
     }
   });
   return out;
 }
+/** Stable identity of a violation: quota + level id + node + day (never the level position). */
+const dayKey = (v: QuotaViolation) => `${violationKey(v)}|${v.levelId ?? ''}|${v.day}`;
 /** Violations in `after` that are new or worse than in `before`. */
 function newViolations(before: QuotaViolation[], after: QuotaViolation[]): QuotaViolation[] {
-  const was = new Map(before.map((v) => [violationKey(v), v.current]));
-  return after.filter((v) => !was.has(violationKey(v)) || v.current > was.get(violationKey(v))!);
+  const was = new Map(before.map((v) => [dayKey(v), v.current]));
+  return after.filter((v) => !was.has(dayKey(v)) || v.current > was.get(dayKey(v))!);
+}
+/** Violations on every quota day of either state. */
+function violationsOn(tenantId: string, t: Pick<TState, 'levels' | 'nodes' | 'assignments'>, treeKey: string, days: string[], counting?: Set<string>, shift?: QuotaShift): QuotaViolation[] {
+  const c = counting ?? countingUsers(tenantId);
+  return days.flatMap((d) => violations(tenantId, t, treeKey, d, c, shift));
+}
+/** Overlapping primary row pairs of one person in one tree (`a|b` ids). */
+function overlaps(t: Pick<TState, 'assignments'>, treeKey: string): Set<string> {
+  const out = new Set<string>();
+  const rows = t.assignments.filter((a) => a.treeKey === treeKey && a.isPrimary && (a.effectiveTo === null || a.effectiveTo >= a.effectiveFrom));
+  const byUser = new Map<string, MAssign[]>();
+  for (const a of rows) byUser.set(a.userId, [...(byUser.get(a.userId) ?? []), a]);
+  for (const list of byUser.values()) {
+    list.sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom));
+    for (let i = 1; i < list.length; i++) {
+      const prev = list[i - 1];
+      if (prev.effectiveTo === null || prev.effectiveTo >= list[i].effectiveFrom) out.add(`${prev.id}|${list[i].id}`);
+    }
+  }
+  return out;
+}
+/** A write that leaves two overlapping primary rows (the exclusion constraint) → 409 OVERLAPPING_ASSIGNMENT. */
+function assertNoNewOverlap(before: Pick<TState, 'assignments'>, after: Pick<TState, 'assignments'>, treeKey: string) {
+  const was = overlaps(before, treeKey);
+  if ([...overlaps(after, treeKey)].some((k) => !was.has(k))) throw err('CONFLICT', 'These dates overlap another assignment of this person', 409, { reason: 'OVERLAPPING_ASSIGNMENT' });
 }
 const quotaError = (v: QuotaViolation, all: QuotaViolation[] = [v]) =>
   err('QUOTA_EXCEEDED', 'This change would exceed a hierarchy quota', 409, { ...v, upgradeHint: true, violations: all });
@@ -484,18 +534,36 @@ function assertMaxLevels(tenantId: string, levelCount: number, treeKey: string) 
 
 type Cloned = Pick<TState, 'levels' | 'nodes' | 'assignments' | 'closure'>;
 const cloneOf = (t: TState): Cloned => structuredClone({ levels: t.levels, nodes: t.nodes, assignments: t.assignments, closure: t.closure });
-/** Runs `change` and undoes it when it breaks a quota that was not broken (or less broken) before. */
-function guarded<T>(tenantId: string, t: TState, treeKey: string, change: () => T): T {
-  const before = violations(tenantId, t, treeKey);
+/**
+ * Runs `change` and undoes it when it breaks a quota that was not broken (or less broken) before — on today, on the
+ * write's start days and on every later start day already planned in the tree — or leaves two overlapping rows.
+ */
+function guarded<T>(tenantId: string, t: TState, treeKey: string, change: () => T, startDays: string[] = []): T {
   const backup = cloneOf(t);
   try {
     const out = change();
-    const worse = newViolations(before, violations(tenantId, t, treeKey));
+    assertNoNewOverlap(backup, t, treeKey);
+    const days = [...new Set([...quotaDays(backup, treeKey, startDays), ...quotaDays(t, treeKey, startDays)])].sort();
+    const worse = newViolations(violationsOn(tenantId, backup, treeKey, days), violationsOn(tenantId, t, treeKey, days));
     if (worse.length) throw quotaError(worse[0], worse);
     return out;
   } catch (e) {
     Object.assign(t, backup);
     throw e;
+  }
+}
+
+/** Reactivating a person counts their current and future placements again: refused when that breaks a quota. */
+function assertReactivation(tenantId: string, userId: string) {
+  const t = state.tenants[tenantId];
+  if (!t) return;
+  const without = countingUsers(tenantId);
+  without.delete(userId);
+  const withUser = new Set([...without, userId]);
+  for (const tr of t.trees) {
+    const days = quotaDays(t, tr.key);
+    const worse = newViolations(violationsOn(tenantId, t, tr.key, days, without), violationsOn(tenantId, t, tr.key, days, withUser));
+    if (worse.length) throw quotaError(worse[0], worse);
   }
 }
 
@@ -508,6 +576,8 @@ interface OpResult {
   opened: MAssign[];
   changes: DiffChange[];
   warnings: { code: string; message: string; params?: Record<string, unknown> }[];
+  /** How the quota rows move (insert / remove of a level). */
+  shift?: QuotaShift;
 }
 
 function ctxOf(t: TState, treeKey: string): RestructureCtx {
@@ -536,19 +606,27 @@ function runOperation(tenantId: string, t: TState, treeKey: string, b: Restructu
   const d = today();
   const levels = activeLevels(t.levels, treeKey);
   const reassignTo = (list: { userId: string; toNodeId: string }[] | undefined) => new Map((list ?? []).map((x) => [x.userId, x.toNodeId]));
-  /** People on removed nodes: an explicit target, else the parent node (refused when explicit targets are required). */
-  const requireTargets = (ids: string[], users: Map<string, string>, all: boolean) => {
+  /** The server's coded refusal: `message` and `reason` carry the code, extras next to them. */
+  const refuse = (message: string, path: string, reason: string, extra: Record<string, unknown> = {}) => err('VALIDATION_FAILED', message, 400, [{ path, message: reason, reason, ...extra }]);
+  /** The parent of a removed node takes its people only when it is ACTIVE (else an explicit target is required). */
+  const activeParent = (n: MNode) => (n.parentId && t.nodes.find((x) => x.id === n.parentId && !x.deleted)?.status === 'ACTIVE' ? n.parentId : null);
+  /** People on removed nodes: an explicit target, else the active parent node (refused when explicit targets are required). */
+  const requireTargets = (ids: string[], list: { userId: string; toNodeId: string }[] | undefined, prefix: string, all: boolean) => {
     const removed = new Set(ids);
-    for (const to of users.values()) {
-      const n = t.nodes.find((x) => x.id === to && !x.deleted);
-      if (!n || n.treeKey !== treeKey || n.status !== 'ACTIVE' || removed.has(to)) throw err('VALIDATION_FAILED', 'Reassignment target must be an active node that stays', 400, [{ path: 'reassign', message: 'invalid target' }]);
-    }
-    const missing = t.assignments.filter(
-      (a) => removed.has(a.nodeId) && (a.effectiveTo === null || a.effectiveTo >= d) && (a.effectiveTo === null || a.effectiveTo >= a.effectiveFrom) && !users.has(a.userId) && (all || !t.nodes.find((n) => n.id === a.nodeId)?.parentId),
-    );
+    const users = reassignTo(list);
+    const bad = (list ?? []).findIndex((r) => {
+      const n = t.nodes.find((x) => x.id === r.toNodeId && !x.deleted);
+      return !n || n.treeKey !== treeKey || n.status !== 'ACTIVE' || removed.has(r.toNodeId);
+    });
+    if (bad >= 0) throw refuse('Reassignment target must be an active node that stays', `${prefix}.${bad}.toNodeId`, 'INVALID_TARGET');
+    const rows = t.assignments.filter((a) => removed.has(a.nodeId) && (a.effectiveTo === null || a.effectiveTo >= d) && (a.effectiveTo === null || a.effectiveTo >= a.effectiveFrom));
+    const onLevel = new Set(rows.map((a) => a.userId));
+    const stray = (list ?? []).findIndex((r) => !onLevel.has(r.userId));
+    if (stray >= 0) throw refuse('This person is not on the level being removed', `${prefix}.${stray}.userId`, 'NOT_ON_LEVEL');
+    const missing = rows.filter((a) => !users.has(a.userId) && (all || !activeParent(t.nodes.find((n) => n.id === a.nodeId)!)));
     if (missing.length) {
       const userIds = [...new Set(missing.map((m) => m.userId))];
-      throw err('VALIDATION_FAILED', 'Choose a new node for every person on the removed level', 400, [{ path: 'reassign.users', reason: 'REASSIGNMENT_REQUIRED', message: `REASSIGNMENT_REQUIRED: ${userIds.length} people`, userIds: userIds.slice(0, 100) }]);
+      throw refuse('Choose a new node for every person on the removed level', prefix, 'REASSIGNMENT_REQUIRED', { count: userIds.length, userIds: userIds.slice(0, 100) });
     }
   };
   const reparentChildren = (at: MNode[]) => {
@@ -589,8 +667,13 @@ function runOperation(tenantId: string, t: TState, treeKey: string, b: Restructu
       const below = levels[i + 1];
       if (below.levelOrder - above.levelOrder < 2) levels.forEach((l, j) => (l.levelOrder = (j + 1) * 10 + (j > i ? 10 : 0)));
       const l: MLevel = { id: uuid(), treeKey, key: b.level.key, levelOrder: Math.floor((above.levelOrder + below.levelOrder) / 2), labels: b.level.labels, active: true, settings: b.level.settings ?? {}, version: 1 };
+      r.shift = { position: i + 2, op: 'insert' };
       t.levels.push(l);
       r.changes.push({ type: 'LEVEL_ADDED', id: l.id, name: l.labels.en, from: above.labels.en, to: below.labels.en });
+      // Skip-level children of the upper level (not on the level below) keep their parent: say so.
+      const aboveIds = new Set(liveNodes(t, treeKey).filter((n) => n.levelId === above.id).map((n) => n.id));
+      const skip = liveNodes(t, treeKey).filter((n) => n.parentId && aboveIds.has(n.parentId) && n.levelId !== below.id).length;
+      if (skip) r.warnings.push({ code: 'SKIP_LEVEL_CHILDREN_UNCHANGED', message: 'Skip-level children of the upper level keep their parent', params: { count: skip } });
       for (const g of b.grouping) {
         const parentId = t.nodes.find((n) => n.id === g.childNodeIds[0])!.parentId;
         const n: MNode = { id: uuid(), treeKey, levelId: l.id, parentId, code: g.newNode.code.trim(), name: g.newNode.name.trim(), status: 'ACTIVE', metadata: {}, hasBoundary: false, version: 1, deleted: false };
@@ -612,15 +695,17 @@ function runOperation(tenantId: string, t: TState, treeKey: string, b: Restructu
     case 'COLLAPSE_MIDDLE_LEVEL': {
       const l = levels.find((x) => x.id === b.levelId)!;
       const at = liveNodes(t, treeKey).filter((n) => n.levelId === l.id);
+      r.shift = { position: levels.indexOf(l) + 1, op: 'remove' };
       requireTargets(
         at.map((n) => n.id),
-        reassignTo(b.reassign),
+        b.reassign,
+        'reassign',
         false,
       );
       reparentChildren(at);
       removeNodes(
         at.map((n) => n.id),
-        (n) => n.parentId,
+        activeParent,
         reassignTo(b.reassign),
       );
       l.active = false;
@@ -631,19 +716,21 @@ function runOperation(tenantId: string, t: TState, treeKey: string, b: Restructu
     case 'REMOVE_LEVEL': {
       const l = levels.find((x) => x.id === b.levelId)!;
       const at = liveNodes(t, treeKey).filter((n) => n.levelId === l.id);
+      r.shift = { position: levels.indexOf(l) + 1, op: 'remove' };
       const isBottom = levels[levels.length - 1].id === l.id;
       const users = reassignTo(b.reassign.users);
       // §11: a non-bottom level with people needs an explicit target per person; children move up (top → roots).
       requireTargets(
         at.map((n) => n.id),
-        users,
+        b.reassign.users,
+        'reassign.users',
         !isBottom,
       );
       r.warnings.push({ code: 'CUSTOMERS_BY_NODE_PHASE7', message: 'Customers are linked to territory nodes from Phase 7; the rule is recorded for them', params: { customers: b.reassign.customers } });
       reparentChildren(at);
       removeNodes(
         at.map((n) => n.id),
-        (n) => n.parentId,
+        activeParent,
         users,
       );
       l.active = false;
@@ -691,7 +778,10 @@ function impactOf(tenantId: string, before: TState, after: TState, treeKey: stri
     usersAffected: users.size,
     usersLosingScope: usersLosingScope(tenantId, before, after),
     pendingApprovalsEscalated: 0,
-    quotaViolations: newViolations(violations(tenantId, before, treeKey), violations(tenantId, after, treeKey)),
+    quotaViolations: (() => {
+      const days = [...new Set([...quotaDays(before, treeKey), ...quotaDays(after, treeKey)])].sort();
+      return newViolations(violationsOn(tenantId, before, treeKey, days), violationsOn(tenantId, after, treeKey, days, undefined, r.shift));
+    })(),
     warnings: r.warnings,
   };
 }
@@ -705,6 +795,42 @@ function canonical(b: Record<string, unknown>): string {
   const sorted = (v: unknown): unknown =>
     Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted((v as Record<string, unknown>)[k])])) : v;
   return JSON.stringify(sorted(rest));
+}
+
+/** History params of a restructure (ids, keys and counts of the request, never the reason). */
+function restructureParams(b: RestructureBody): Record<string, unknown> {
+  switch (b.operation) {
+    case 'ADD_BOTTOM_LEVEL':
+      return { levelKey: b.level.key, labels: b.level.labels };
+    case 'INSERT_MIDDLE_LEVEL':
+      return { levelKey: b.level.key, labels: b.level.labels, aboveLevelId: b.aboveLevelId, groups: b.grouping.length };
+    case 'COLLAPSE_MIDDLE_LEVEL':
+      return { levelId: b.levelId, reassigned: b.reassign?.length ?? 0 };
+    case 'REMOVE_LEVEL':
+      return { levelId: b.levelId, reassigned: b.reassign.users?.length ?? 0, customers: b.reassign.customers };
+  }
+}
+
+/* ---------------- keyset cursor of the traversal answers (opaque: base64url JSON [depth, name, id]) ---------------- */
+interface TraversalCursor {
+  depth: number;
+  name: string;
+  id: string;
+}
+const b64url = (s: string) => btoa(String.fromCharCode(...new TextEncoder().encode(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64url = (s: string) => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (ch) => ch.charCodeAt(0)));
+function encodeCursor(c: TraversalCursor): string {
+  return b64url(JSON.stringify([c.depth, c.name, c.id]));
+}
+function decodeCursor(raw: string | null): TraversalCursor | null {
+  if (!raw) return null;
+  try {
+    const v: unknown = JSON.parse(unb64url(raw));
+    if (Array.isArray(v) && v.length === 3 && Number.isInteger(v[0]) && typeof v[1] === 'string' && typeof v[2] === 'string') return { depth: v[0] as number, name: v[1], id: v[2] };
+  } catch {
+    // fall through
+  }
+  throw err('VALIDATION_FAILED', 'Invalid cursor', 400, [{ path: 'cursor', message: 'invalid' }]);
 }
 
 /* ---------------- mirror into the sample workspace ---------------- */
@@ -763,7 +889,7 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
   persist = options.persist ?? true;
   state = (persist && loadJSON<MockState>(KEY)) || { tenants: {} };
   previews.clear();
-  setMockHierarchyHooks({ subtree: subtreeUsers });
+  setMockHierarchyHooks({ subtree: subtreeUsers, reactivate: assertReactivation });
   // §11: POST /admin/users { placement } places the new person in the same "transaction" (rolled back on refusal).
   setMockPlacementHook((req, _tenantId, userId, placement) => {
     const c = need(req, 'hierarchy.assignment.manage');
@@ -771,11 +897,12 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
     if (n.treeKey !== 'ORG_REPORTING') throw invalid('placement.nodeId', 'other tree');
     const from = str(placement.effectiveFrom) || today();
     checkDate(c, from, 'placement.effectiveFrom');
+    checkNodeExisted(n, from, 'placement.effectiveFrom');
+    assertNoEscalation(c, n, userId);
     const roleId = roleIn(c, placement.roleId);
-    const a: MAssign = { id: uuid(), treeKey: n.treeKey, nodeId: n.id, userId, roleId, isPrimary: true, effectiveFrom: from > today() ? today() : from, effectiveTo: null, version: 1 };
-    guarded(c.tenantId, c.t, n.treeKey, () => void c.t.assignments.push(a));
-    a.effectiveFrom = from;
-    commit(c, n.treeKey, { action: 'assignment.created', entityId: a.id, summary: `${userName(c.tenantId, userId).name} placed on ${n.name} from ${from}`, reason: null, structural: false, users: [userId] });
+    const a: MAssign = { id: uuid(), treeKey: n.treeKey, nodeId: n.id, userId, roleId, isPrimary: true, effectiveFrom: from, effectiveTo: null, version: 1 };
+    guarded(c.tenantId, c.t, n.treeKey, () => void c.t.assignments.push(a), [from]);
+    commit(c, n.treeKey, { action: 'assignment.created', entityId: a.id, params: assignParams(c, a, n), summary: `${userName(c.tenantId, userId).name} placed on ${n.code} from ${from}`, reason: null, structural: false, users: [userId] });
   });
 
   const PERM = new Map(SEED_PERMISSIONS.map((p) => [p.key, p]));
@@ -809,6 +936,42 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
     if (typeof b.version !== 'number' || !Number.isInteger(b.version) || b.version < 1) throw invalid('version', 'Required');
     return b.version;
   };
+  /** Placements never start before the node existed (its first history row). */
+  const checkNodeExisted = (n: MNode, from: string, path = 'effectiveFrom') => {
+    if (n.createdOn && from < n.createdOn) throw err('VALIDATION_FAILED', 'The node did not exist on this date', 400, [{ path, message: `must be on or after ${n.createdOn}`, reason: 'BEFORE_NODE_EXISTED' }]);
+  };
+  /**
+   * No placement may widen anyone's reach beyond the actor's: without ORG scope for hierarchy.assignment.manage the
+   * actor never places themself, and the assignee's reach from the actor's node (distance + their depth) must stay
+   * within the actor's depth limit for each subtree-scoped permission → 403 SCOPE_ESCALATION.
+   */
+  const assertNoEscalation = (c: Caller, n: MNode, userId: string) => {
+    const key = 'hierarchy.assignment.manage';
+    if (orgScopeOf(c, key) === 'ORG') return;
+    if (userId === c.userId) throw err('FORBIDDEN', 'You cannot place yourself; ask someone with organization-wide scope', 403, { reason: 'SCOPE_ESCALATION', permission: key, scopedPermission: key });
+    const subtree = n.treeKey === 'ORG_REPORTING' ? 'REPORTING_SUBTREE' : n.treeKey === 'TERRITORY' ? 'TERRITORY_SUBTREE' : null;
+    if (!subtree) return;
+    const d = today();
+    const mine = new Set(c.t.assignments.filter((a) => a.userId === c.userId && a.treeKey === n.treeKey && validOn(a, d)).map((a) => a.nodeId));
+    const dists = c.t.closure.filter((r) => mine.has(r.ancestorId) && r.descendantId === n.id).map((r) => r.depth);
+    const dist = dists.length ? Math.min(...dists) : Number.POSITIVE_INFINITY;
+    type Grant = { dataScope: string; maxDepth?: number | null };
+    const target = (authzOf(c.tenantId, userId) as { scopesByPermission?: Record<string, Grant> }).scopesByPermission ?? {};
+    const mineG = (c.az as { scopesByPermission?: Record<string, Grant> }).scopesByPermission ?? {};
+    for (const [k, eg] of Object.entries(target).sort(([x], [y]) => x.localeCompare(y))) {
+      if (eg.dataScope !== subtree) continue;
+      const ag = mineG[k];
+      if (!ag || ag.dataScope !== subtree || ag.maxDepth == null) continue;
+      if (dist + (eg.maxDepth ?? Number.POSITIVE_INFINITY) > ag.maxDepth)
+        throw err('FORBIDDEN', 'This placement would let the person see further than you can', 403, { reason: 'SCOPE_ESCALATION', permission: key, scopedPermission: k, dataScope: eg.dataScope, scopeMaxDepth: eg.maxDepth ?? null });
+    }
+  };
+  /** The person already has a row on this node valid on / after `from` → 409 ALREADY_ON_NODE. */
+  const assertNotOnNode = (c: Caller, userId: string, nodeId: string, from: string) => {
+    const clash = c.t.assignments.find((a) => a.userId === userId && a.nodeId === nodeId && (a.effectiveTo === null || a.effectiveTo >= from) && (a.effectiveTo === null || a.effectiveTo >= a.effectiveFrom));
+    if (clash) throw err('CONFLICT', 'The person already sits on this node', 409, { reason: 'ALREADY_ON_NODE', assignmentId: clash.id });
+  };
+  const assignParams = (c: Caller, a: MAssign, n: MNode) => ({ assignmentId: a.id, userId: a.userId, userName: userName(c.tenantId, a.userId).name, nodeId: n.id, nodeCode: n.code, nodeName: n.name, isPrimary: a.isPrimary, effectiveFrom: a.effectiveFrom });
   const conflict = (current: number) => err('CONFLICT', 'Someone else changed this in the meantime. Reload and try again.', 409, { reason: 'VERSION_CONFLICT', currentVersion: current });
   const asOfOf = (req: MockRequest): string | null => {
     const v = req.query.get('asOf');
@@ -841,8 +1004,13 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
     return { ...nodeDto(c.t, n, v, childIndex(v.nodes)), breadcrumb: breadcrumb(v, n.id), levelLabels: levelLabelsOf(v, n.levelId) };
   };
   const tree = (c: Caller, key: string) => treeOr404(c.t, key);
+  /** Level counts (nodes, people) of what the caller may see. */
+  const scopedLevelDto = (c: Caller, l: MLevel) => {
+    const vis = visibleNodes(c, l.treeKey);
+    return levelDto(c.t, l, c.t.levels, liveNodes(c.t, l.treeKey).filter((n) => vis === 'ALL' || vis.has(n.id)));
+  };
   /** Bookkeeping of every write: tree version, snapshot (structure), history, authz/scope versions, derived lines, mirror. */
-  const commit = (c: Caller, treeKey: string, h: { action: string; entityId: string | null; summary: string; reason: string | null; structural: boolean; opId?: string; users?: string[] }) => {
+  const commit = (c: Caller, treeKey: string, h: { action: string; entityId: string | null; params?: Record<string, unknown>; summary: string; reason: string | null; structural: boolean; opId?: string; users?: string[] }) => {
     const tr = tree(c, treeKey);
     tr.version++;
     if (h.structural) {
@@ -860,7 +1028,7 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
       treeVersion: tr.version,
       action: h.action,
       entityId: h.entityId,
-      params: {},
+      params: h.params ?? {},
       summary: h.summary,
       reason: h.reason,
       actorUserId: c.userId,
@@ -942,7 +1110,11 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
       const c = need(req, 'hierarchy.node.view');
       return [...c.t.trees]
         .sort((a, b) => a.sort - b.sort)
-        .map((tr) => ({ ...tr, maxLevels: mockMaxHierarchyLevels(c.tenantId), levelCount: activeLevels(c.t.levels, tr.key).length, nodeCount: liveNodes(c.t, tr.key).length }));
+        .map((tr) => {
+          // Counts are scoped: only what the caller may see.
+          const vis = visibleNodes(c, tr.key);
+          return { ...tr, maxLevels: mockMaxHierarchyLevels(c.tenantId), levelCount: activeLevels(c.t.levels, tr.key).length, nodeCount: liveNodes(c.t, tr.key).filter((n) => vis === 'ALL' || vis.has(n.id)).length };
+        });
     })
     .on('GET', '/admin/hierarchy/trees/:tree/levels', (req) => {
       const c = need(req, 'hierarchy.node.view');
@@ -950,7 +1122,7 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
       return c.t.levels
         .filter((l) => l.treeKey === req.params.tree)
         .sort((a, b) => Number(b.active) - Number(a.active) || a.levelOrder - b.levelOrder)
-        .map((l) => levelDto(c.t, l));
+        .map((l) => scopedLevelDto(c, l));
     })
     .on('POST', '/admin/hierarchy/trees/:tree/levels', (req) => {
       const c = need(req, 'hierarchy.level.manage');
@@ -968,7 +1140,7 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
       assertMaxLevels(c.tenantId, live.length + 1, req.params.tree);
       const l: MLevel = { id: uuid(), treeKey: req.params.tree, key, levelOrder: (live[live.length - 1]?.levelOrder ?? 0) + 10, labels, active: true, settings: (b.settings as LevelSettings) ?? {}, version: 1 };
       c.t.levels.push(l);
-      commit(c, l.treeKey, { action: 'level.created', entityId: l.id, summary: `Level ${labels.en} created`, reason, structural: true });
+      commit(c, l.treeKey, { action: 'level.created', entityId: l.id, params: { levelId: l.id, levelKey: key, labels }, summary: `Level ${labels.en} created`, reason, structural: true });
       return levelDto(c.t, l);
     })
     .on('PATCH', '/admin/hierarchy/trees/:tree/levels/:id', (req) => {
@@ -993,7 +1165,7 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
         const pos = positionOf(c.t.levels, l);
         const below = quotaOf(c.tenantId, l.treeKey, pos + 1);
         if (drl != null && below?.maxUsersInLevel != null && drl > below.maxUsersInLevel)
-          throw err('QUOTA_EXCEEDED', 'The direct report limit is above the quota of the level below', 409, { quota: 'directReportLimit', limit: below.maxUsersInLevel, current: drl, treeKey: l.treeKey, levelKey: null, nodeId: null, upgradeHint: true });
+          throw err('QUOTA_EXCEEDED', 'The direct report limit is above the quota of the level below', 409, { quota: 'directReportLimit', limit: below.maxUsersInLevel, current: drl, treeKey: l.treeKey, levelId: l.id, levelKey: l.key, nodeId: null, day: today(), upgradeHint: true });
       }
       // §1: labels apply at once; settings are saved as a draft with a quota preview; publish makes the draft live.
       let draft: LevelSettings | null = b.settings !== undefined ? (b.settings as LevelSettings) : null;
@@ -1025,7 +1197,7 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
         l.version++;
       });
       const action = published ? 'level.settings_published' : draft ? 'level.settings_drafted' : 'level.updated';
-      commit(c, l.treeKey, { action, entityId: l.id, summary: `Level ${l.labels.en} ${published ? 'settings published' : draft ? 'settings drafted' : 'updated'}`, reason, structural: published || b.labels !== undefined });
+      commit(c, l.treeKey, { action, entityId: l.id, params: { levelId: l.id, levelKey: l.key, labels: l.labels }, summary: `Level ${l.labels.en} ${published ? 'settings published' : draft ? 'settings drafted' : 'updated'}`, reason, structural: published || b.labels !== undefined });
       return { ...levelDto(c.t, l), preview };
     })
 
@@ -1102,25 +1274,41 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
       const depthQ = req.query.get('depth');
       const maxDepth = depthQ ? Number(depthQ) : null;
       if (maxDepth !== null && (!Number.isInteger(maxDepth) || maxDepth < 1)) throw invalid('depth', 'Must be a whole number from 1');
+      const limit = req.query.get('limit') ? Number(req.query.get('limit')) : FULL_LIMIT;
+      if (!Number.isInteger(limit) || limit < 1 || limit > FULL_LIMIT_MAX) throw invalid('limit', `Must be 1–${FULL_LIMIT_MAX}`);
+      const cursor = decodeCursor(req.query.get('cursor'));
       const kids = childIndex(v.nodes);
       const byId = new Map(v.nodes.map((n) => [n.id, n]));
-      return v.closure
-        .filter((r) => r.ancestorId === req.params.id && r.depth > 0 && (maxDepth === null || r.depth <= maxDepth))
+      // Only nodes inside the caller's scope (live and as of a date), keyset-ordered by (depth, name, id).
+      const vis = visibleNodes(c, treeKey);
+      const cmp = (a: { depth: number; name: string; id: string }, b: { depth: number; name: string; id: string }) => a.depth - b.depth || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+      const rows = v.closure
+        .filter((r) => r.ancestorId === req.params.id && r.depth > 0 && (maxDepth === null || r.depth <= maxDepth) && (vis === 'ALL' || vis.has(r.descendantId)))
         .map((r) => ({ n: byId.get(r.descendantId)!, depth: r.depth }))
         .filter((x) => x.n)
-        .sort((a, b) => a.depth - b.depth || Number(b.n.status === 'ACTIVE') - Number(a.n.status === 'ACTIVE') || a.n.name.localeCompare(b.n.name))
-        .map((x) => nodeDto(c.t, x.n, v, kids, x.depth));
+        .map((x) => ({ ...x, key: { depth: x.depth, name: x.n.name, id: x.n.id } }))
+        .sort((a, b) => cmp(a.key, b.key))
+        .filter((x) => !cursor || cmp(x.key, cursor) > 0);
+      const page = rows.slice(0, limit);
+      const last = page[page.length - 1];
+      return mockCursorPage(
+        page.map((x) => nodeDto(c.t, x.n, v, kids, x.depth)),
+        rows.length > limit && last ? encodeCursor(last.key) : null,
+      );
     })
     .on('GET', '/admin/hierarchy/nodes/:id/ancestors', (req) => {
       const c = need(req, 'hierarchy.node.view');
       const asOf = asOfOf(req);
       const live = c.t.nodes.find((x) => x.id === req.params.id);
       if (!live) throw err('NOT_FOUND', 'Node not found', 404);
+      if (!asOf) nodeOr404(c, req.params.id);
       const v = viewOf(c.t, live.treeKey, asOf);
       const kids = childIndex(v.nodes);
       const byId = new Map(v.nodes.map((n) => [n.id, n]));
+      // Only ancestors inside the caller's scope (higher names: the breadcrumb of GET /nodes/:id).
+      const vis = visibleNodes(c, live.treeKey);
       return v.closure
-        .filter((r) => r.descendantId === req.params.id && r.depth > 0)
+        .filter((r) => r.descendantId === req.params.id && r.depth > 0 && (vis === 'ALL' || vis.has(r.ancestorId)))
         .sort((a, b) => b.depth - a.depth)
         .map((r) => (byId.get(r.ancestorId) ? nodeDto(c.t, byId.get(r.ancestorId)!, v, kids, r.depth) : null))
         .filter(Boolean);
@@ -1149,8 +1337,9 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
       const parentId = b.parentId === null || b.parentId === undefined || b.parentId === '' ? null : str(b.parentId);
       let level = levels[0];
       if (parentId) {
+        // Unknown, in another tree or out of scope → 404 (as the server).
         const parent = nodeOr404(c, parentId, { live: true, path: 'parentId' });
-        if (parent.treeKey !== treeKey) throw invalid('parentId', 'The parent is in another tree');
+        if (parent.treeKey !== treeKey) throw err('NOT_FOUND', 'Parent node not found', 404);
         const i = levels.findIndex((l) => l.id === parent.levelId);
         level = levels[i + 1];
         if (!level) throw err('CONFLICT', 'There is no level below the parent; add a level first', 409, { reason: 'NO_LEVEL_BELOW' });
@@ -1168,12 +1357,20 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
       }
       const name = nameIn(b.name, 'name');
       const code = codeIn(c, treeKey, b.code);
-      const n: MNode = { id: uuid(), treeKey, levelId: level.id, parentId, code, name, status: 'ACTIVE', metadata: {}, hasBoundary: false, version: 1, deleted: false };
+      const n: MNode = { id: uuid(), treeKey, levelId: level.id, parentId, code, name, status: 'ACTIVE', metadata: {}, hasBoundary: false, version: 1, deleted: false, createdOn: today() };
       guarded(c.tenantId, c.t, treeKey, () => {
         c.t.nodes.push(n);
         c.t.closure = [...c.t.closure, ...closureForNewNode(c.t.closure, n.id, parentId)];
       });
-      commit(c, treeKey, { action: 'node.created', entityId: n.id, summary: `${name} (${code}) added`, reason, structural: true });
+      const parentNode = parentId ? c.t.nodes.find((x) => x.id === parentId) : undefined;
+      commit(c, treeKey, {
+        action: 'node.created',
+        entityId: n.id,
+        params: { nodeId: n.id, code, name, levelId: level.id, parentId, parentCode: parentNode?.code ?? null },
+        summary: `Node ${code} ${name} created${parentNode ? ` under ${parentNode.code}` : ' at the top'}`,
+        reason,
+        structural: true,
+      });
       return detail(c, n);
     })
     .on('PATCH', '/admin/hierarchy/nodes/:id', (req) => {
@@ -1203,7 +1400,7 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
         n.version++;
       });
       const what = status === 'INACTIVE' ? 'node.deactivated' : status === 'ACTIVE' ? 'node.reactivated' : 'node.updated';
-      commit(c, n.treeKey, { action: what, entityId: n.id, summary: `${n.name} ${what === 'node.updated' ? 'updated' : what === 'node.deactivated' ? 'deactivated' : 'reactivated'}`, reason, structural: true });
+      commit(c, n.treeKey, { action: what, entityId: n.id, params: { nodeId: n.id, code: n.code, name: n.name, status: n.status }, summary: `${n.name} ${what === 'node.updated' ? 'updated' : what === 'node.deactivated' ? 'deactivated' : 'reactivated'}`, reason, structural: true });
       return detail(c, n);
     })
     .on('POST', '/admin/hierarchy/nodes/:id/move', (req) => {
@@ -1213,7 +1410,7 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
       const n = nodeOr404(c, req.params.id);
       if (versionOf(b) !== n.version) throw conflict(n.version);
       const to = nodeOr404(c, str(b.newParentId), { live: true, path: 'newParentId' });
-      if (to.treeKey !== n.treeKey) throw invalid('newParentId', 'unknown node');
+      if (to.treeKey !== n.treeKey) throw err('NOT_FOUND', 'Parent node not found', 404);
       if (to.id === n.parentId) throw invalid('newParentId', 'same parent');
       if (c.t.closure.some((r) => r.ancestorId === n.id && r.descendantId === to.id))
         throw err('VALIDATION_FAILED', 'A node cannot move below itself', 400, [{ path: 'newParentId', message: 'CYCLE', reason: 'CYCLE' }]);
@@ -1227,7 +1424,7 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
         n.version++;
       });
       const users = c.t.assignments.filter((a) => validOn(a, today()) && c.t.closure.some((r) => r.ancestorId === n.id && r.descendantId === a.nodeId)).map((a) => a.userId);
-      commit(c, n.treeKey, { action: 'node.moved', entityId: n.id, summary: `${n.name} moved from ${from?.name ?? '—'} to ${to.name}`, reason, structural: true, users });
+      commit(c, n.treeKey, { action: 'node.moved', entityId: n.id, params: { nodeId: n.id, code: n.code, name: n.name, fromParentId: from?.id ?? null, toParentId: to.id, toParentCode: to.code }, summary: `${n.name} moved from ${from?.name ?? '—'} to ${to.name}`, reason, structural: true, users });
       return detail(c, n);
     })
     .on('DELETE', '/admin/hierarchy/nodes/:id', (req) => {
@@ -1242,7 +1439,7 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
       n.deleted = true;
       n.version++;
       c.t.closure = dropFromClosure(c.t.closure, new Set([n.id]));
-      commit(c, n.treeKey, { action: 'node.deleted', entityId: n.id, summary: `${n.name} deleted`, reason, structural: true });
+      commit(c, n.treeKey, { action: 'node.deleted', entityId: n.id, params: { nodeId: n.id, code: n.code, name: n.name, parentId: n.parentId }, summary: `${n.name} deleted`, reason, structural: true });
       return { id: n.id, deleted: true };
     })
 
@@ -1253,22 +1450,21 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
       const reason = reasonOf(b);
       const n = nodeOr404(c, str(b.nodeId), { live: true });
       const u = userIn(c, str(b.userId));
-      // Placing yourself (or above your own reach) would widen your own scope: only organization-wide callers may.
-      if (u.id === c.userId && orgScopeOf(c, 'hierarchy.assignment.manage') !== 'ORG')
-        throw err('FORBIDDEN', 'You cannot place yourself', 403, { reason: 'SCOPE_ESCALATION', dataScope: orgScopeOf(c, 'hierarchy.assignment.manage') });
+      // Placing yourself (or someone beyond your own reach) would widen a scope: SCOPE_ESCALATION.
+      assertNoEscalation(c, n, u.id);
       const isPrimary = b.isPrimary !== false;
       const from = str(b.effectiveFrom) || today();
       checkDate(c, from, 'effectiveFrom', u.id, n.treeKey);
+      checkNodeExisted(n, from);
       const roleId = roleIn(c, b.roleId);
       const open = (a: MAssign) => a.effectiveTo === null || a.effectiveTo >= from;
       if (isPrimary && c.t.assignments.some((a) => a.userId === u.id && a.treeKey === n.treeKey && a.isPrimary && open(a)))
         throw err('CONFLICT', 'The person is already placed in this tree; use transfer', 409, { reason: 'ALREADY_PLACED' });
-      if (c.t.assignments.some((a) => a.userId === u.id && a.nodeId === n.id && open(a))) throw err('CONFLICT', 'The person already sits on this node', 409, { reason: 'ALREADY_ON_NODE' });
-      // Quotas are checked as if the row counted today (a future row is checked now, like the server's check on write).
-      const a: MAssign = { id: uuid(), treeKey: n.treeKey, nodeId: n.id, userId: u.id, roleId, isPrimary, effectiveFrom: from > today() ? today() : from, effectiveTo: null, version: 1 };
-      guarded(c.tenantId, c.t, n.treeKey, () => void c.t.assignments.push(a));
-      a.effectiveFrom = from;
-      commit(c, n.treeKey, { action: 'assignment.created', entityId: a.id, summary: `${u.name} placed on ${n.name} from ${from}`, reason, structural: false, users: [u.id] });
+      assertNotOnNode(c, u.id, n.id, from);
+      // Quotas are checked on today, on the start day and on every later start day already planned in the tree.
+      const a: MAssign = { id: uuid(), treeKey: n.treeKey, nodeId: n.id, userId: u.id, roleId, isPrimary, effectiveFrom: from, effectiveTo: null, version: 1 };
+      guarded(c.tenantId, c.t, n.treeKey, () => void c.t.assignments.push(a), [from]);
+      commit(c, n.treeKey, { action: 'assignment.created', entityId: a.id, params: assignParams(c, a, n), summary: `${u.name} placed on ${n.code} from ${from}${isPrimary ? '' : ' (secondary)'}`, reason, structural: false, users: [u.id] });
       return assignmentDto(c.tenantId, c.t, a);
     })
     .on('POST', '/admin/hierarchy/assignments/:id/end', (req) => {
@@ -1285,7 +1481,8 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
       if (to < addDays(a.effectiveFrom, -1)) throw invalid('effectiveTo', `must be on or after ${addDays(a.effectiveFrom, -1)}`);
       a.effectiveTo = to;
       a.version++;
-      commit(c, a.treeKey, { action: 'assignment.ended', entityId: a.id, summary: `${userName(c.tenantId, a.userId).name} leaves ${c.t.nodes.find((n) => n.id === a.nodeId)?.name ?? '—'} after ${to}`, reason, structural: false, users: [a.userId] });
+      const endNode = c.t.nodes.find((n) => n.id === a.nodeId);
+      commit(c, a.treeKey, { action: 'assignment.ended', entityId: a.id, params: { assignmentId: a.id, userId: a.userId, userName: userName(c.tenantId, a.userId).name, nodeId: a.nodeId, nodeCode: endNode?.code ?? null, nodeName: endNode?.name ?? null, effectiveTo: to }, summary: `${userName(c.tenantId, a.userId).name} leaves ${c.t.nodes.find((n) => n.id === a.nodeId)?.name ?? '—'} after ${to}`, reason, structural: false, users: [a.userId] });
       return assignmentDto(c.tenantId, c.t, a);
     })
     .on('POST', '/admin/hierarchy/users/:id/transfer', (req) => {
@@ -1299,32 +1496,48 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
       if (to.treeKey !== treeKey) throw invalid('toNodeId', 'other tree');
       const from = str(b.effectiveFrom) || today();
       checkDate(c, from, 'effectiveFrom', u.id, treeKey);
+      checkNodeExisted(to, from);
+      assertNoEscalation(c, to, u.id);
       const roleIdIn = b.roleId === undefined ? undefined : roleIn(c, b.roleId);
       // A dated change already planned (a future primary row, or the open one ending later) → refused.
       const mine = c.t.assignments.filter((a) => a.userId === u.id && a.treeKey === treeKey && a.isPrimary && (a.effectiveTo === null || a.effectiveTo >= a.effectiveFrom));
       if (mine.some((a) => a.effectiveFrom > today() || (a.effectiveTo !== null && a.effectiveTo >= today())))
         throw err('CONFLICT', 'A dated change for this person is already planned', 409, { reason: 'PENDING_DATED_CHANGE' });
       const current = mine.find((a) => a.effectiveTo === null);
-      if (current && current.nodeId === to.id) throw invalid('toNodeId', 'same node');
+      assertNotOnNode(c, u.id, to.id, from);
       if (current && from < current.effectiveFrom) throw invalid('effectiveFrom', `must be on or after ${current.effectiveFrom}`);
       const opened: MAssign = { id: uuid(), treeKey, nodeId: to.id, userId: u.id, roleId: roleIdIn === undefined ? (current?.roleId ?? null) : roleIdIn, isPrimary: true, effectiveFrom: from, effectiveTo: null, version: 1 };
       let closedId: string | null = null;
-      guarded(c.tenantId, c.t, treeKey, () => {
-        if (current) {
-          current.effectiveTo = addDays(from, -1);
-          current.version++;
-          closedId = current.id;
-        }
-        // Quota check as of the switch: count the new row from today when it starts later.
-        c.t.assignments.push({ ...opened, effectiveFrom: from > today() ? today() : from });
-        if (current && from > today()) current.effectiveTo = addDays(today(), -1);
-      });
-      // Restore the real dates after the quota check.
-      Object.assign(c.t.assignments.find((a) => a.id === opened.id)!, { effectiveFrom: from });
-      if (current) current.effectiveTo = addDays(from, -1);
+      guarded(
+        c.tenantId,
+        c.t,
+        treeKey,
+        () => {
+          if (current) {
+            current.effectiveTo = addDays(from, -1);
+            current.version++;
+            closedId = current.id;
+          }
+          c.t.assignments.push(opened);
+        },
+        [from],
+      );
+      const fromNode = current ? c.t.nodes.find((n) => n.id === current.nodeId) : undefined;
       commit(c, treeKey, {
         action: 'assignment.transferred',
         entityId: opened.id,
+        params: {
+          assignmentId: opened.id,
+          closedAssignmentId: current?.id ?? null,
+          userId: u.id,
+          userName: u.name,
+          fromNodeId: current?.nodeId ?? null,
+          fromNodeCode: fromNode?.code ?? null,
+          toNodeId: to.id,
+          toNodeCode: to.code,
+          toNodeName: to.name,
+          effectiveFrom: from,
+        },
         summary: `${u.name} moves${current ? ` from ${c.t.nodes.find((n) => n.id === current.nodeId)?.name ?? '—'}` : ''} to ${to.name} from ${from}`,
         reason,
         structural: false,
@@ -1364,8 +1577,11 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
           .sort((a, b) => a.sort - b.sort)
           .map((tr) => {
             const levels = activeLevels(c.t.levels, tr.key);
-            const nodes = liveNodes(c.t, tr.key).filter((n) => n.status === 'ACTIVE');
-            const kids = childIndex(nodes);
+            const all = liveNodes(c.t, tr.key).filter((n) => n.status === 'ACTIVE');
+            const kids = childIndex(all);
+            // Counts are scoped (busiest / widest included): only what the caller may see.
+            const vis = visibleNodes(c, tr.key);
+            const nodes = all.filter((n) => vis === 'ALL' || vis.has(n.id));
             return {
               treeKey: tr.key,
               maxLevels: mockMaxHierarchyLevels(c.tenantId),
@@ -1406,7 +1622,7 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
       const rb = restructureBody(c, tr.key, b, false);
       const { before, after, r, impact } = simulate(c, tr.key, rb);
       const token = uuid();
-      previews.set(token, { tenantId: c.tenantId, treeKey: tr.key, treeVersion: tr.version, body: canonical(b), expiresAt: Date.now() + PREVIEW_TTL_MS });
+      previews.set(token, { tenantId: c.tenantId, actorUserId: c.userId, treeKey: tr.key, treeVersion: tr.version, body: canonical(b), expiresAt: Date.now() + PREVIEW_TTL_MS });
       return {
         previewToken: token,
         expiresAt: new Date(Date.now() + PREVIEW_TTL_MS).toISOString(),
@@ -1422,9 +1638,9 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
       const reason = reasonOf(b);
       orgScope(c, 'hierarchy.restructure.execute');
       const token = str(b.previewToken);
-      if (!token) throw invalid('previewToken', 'required');
+      if (!token) throw err('VALIDATION_FAILED', 'Preview first: apply needs the preview token', 400, [{ path: 'previewToken', message: 'required', reason: 'PREVIEW_REQUIRED' }]);
       const p = previews.get(token);
-      if (!p || p.tenantId !== c.tenantId || p.treeKey !== tr.key || p.expiresAt < Date.now() || p.treeVersion !== tr.version || p.body !== canonical(b))
+      if (!p || p.tenantId !== c.tenantId || p.actorUserId !== c.userId || p.treeKey !== tr.key || p.expiresAt < Date.now() || p.treeVersion !== tr.version || p.body !== canonical(b))
         throw err('CONFLICT', 'The tree changed or the preview expired; preview again', 409, { reason: 'STALE_PREVIEW', treeVersion: tr.version });
       const rb = restructureBody(c, tr.key, b, true);
       const { impact } = simulate(c, tr.key, rb);
@@ -1432,6 +1648,8 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
       const started = Date.now();
       const r = runOperation(c.tenantId, c.t, tr.key, rb);
       previews.delete(token);
+      // Quota rows follow their level (insert / remove), so Super Admin positions change.
+      if (r.shift) mockShiftLevelQuotas(c.tenantId, tr.key, r.shift.position, r.shift.op);
       const op: MOperation = {
         id: uuid(),
         treeKey: tr.key,
@@ -1448,11 +1666,22 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
       };
       c.t.operations.unshift(op);
       const users = [...new Set([...r.closed, ...r.opened].map((a) => a.userId))];
-      commit(c, tr.key, { action: `restructure.${rb.operation.toLowerCase()}`, entityId: op.id, summary: `Restructure: ${rb.operation.replace(/_/g, ' ').toLowerCase()}`, reason, structural: true, opId: op.id, users });
+      commit(c, tr.key, {
+        action: 'restructured',
+        entityId: op.id,
+        params: { ...restructureParams(rb), operation: rb.operation, restructureOperationId: op.id },
+        summary: `Restructure: ${rb.operation.replace(/_/g, ' ').toLowerCase()}`,
+        reason,
+        structural: true,
+        opId: op.id,
+        users,
+      });
       return { ...op, durationMs: op.durationMs ?? null };
     })
     .on('GET', '/admin/hierarchy/restructure-operations/:id', (req) => {
       const c = need(req, 'hierarchy.node.view');
+      // Organization-wide viewers only: anyone else gets 404, as for any record outside their scope.
+      if (visibleNodes(c, 'ORG_REPORTING') !== 'ALL') throw err('NOT_FOUND', 'Restructure operation not found', 404);
       const op = c.t.operations.find((o) => o.id === req.params.id);
       if (!op) throw err('NOT_FOUND', 'Operation not found', 404);
       return { ...op, params: op.params ?? {}, durationMs: op.durationMs ?? null };
@@ -1461,8 +1690,19 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
       const c = need(req, 'hierarchy.node.view');
       tree(c, req.params.tree);
       const { page, pageSize } = pageOf(req);
+      // Callers without ORG scope see only rows about nodes / assignments in their scope (tree-wide actions: ORG only).
+      const vis = visibleNodes(c, req.params.tree);
+      const inScope = (h: MHistory) => {
+        if (vis === 'ALL') return true;
+        if (h.action.startsWith('node.')) return Boolean(h.entityId && vis.has(h.entityId));
+        if (h.action.startsWith('assignment.')) {
+          const a = c.t.assignments.find((x) => x.id === h.entityId);
+          return Boolean(a && vis.has(a.nodeId));
+        }
+        return false;
+      };
       return mockPage(
-        c.t.history.filter((h) => h.treeKey === req.params.tree).map((h) => ({ ...h, actorUserId: h.actorUserId ?? null })),
+        c.t.history.filter((h) => h.treeKey === req.params.tree && inScope(h)).map((h) => ({ ...h, params: h.params ?? {}, actorUserId: h.actorUserId ?? null })),
         page,
         pageSize,
       );

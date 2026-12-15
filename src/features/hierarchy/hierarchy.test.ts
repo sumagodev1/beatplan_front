@@ -14,6 +14,7 @@ import { getWs } from '@/store/workspaces';
 import { installRbacMock, mockRbacState } from '@/features/rbac/mock';
 import { installPlatformMock, mockPlatformState } from '@/features/platform/mock';
 import { BACKDATE_PERMISSION, installHierarchyMock, mockHierarchyState } from './mock';
+import { historyText } from './panels';
 import {
   addDays,
   assignmentState,
@@ -163,7 +164,7 @@ describe('restructure parameter validation', () => {
     expect(paths(validateRestructure({ ...ok, grouping: [{ newNode: { code: 'R1', name: 'North' }, childNodeIds: ['a1'] }] }, ctx))).toEqual(['grouping:MISSING_CHILDREN']);
     expect(paths(validateRestructure({ ...ok, grouping: [{ newNode: { code: 'A1', name: 'N' }, childNodeIds: ['a1', 'a2', 'a2'] }] }, ctx))).toEqual([
       'grouping.0.newNode.code:DUPLICATE_CODE',
-      'grouping.0.childNodeIds:PLACED_TWICE',
+      'grouping.0.childNodeIds.2:DUPLICATE_CHILD',
     ]);
     expect(paths(validateRestructure({ ...ok, aboveLevelId: 'L3' }, ctx))).toEqual(['aboveLevelId:BOTTOM_LEVEL']);
   });
@@ -473,5 +474,137 @@ describe('level settings', () => {
     expect(draft.preview?.violations[0]).toMatchObject({ quota: 'directReportLimit', limit: 1 });
     const e = await fail(api.patch(`${H}/trees/ORG_REPORTING/levels/${l.id}`, { publish: true, reason: R, version: draft.version }));
     expect(e).toMatchObject({ code: 'QUOTA_EXCEEDED', details: { quota: 'directReportLimit', limit: 1 } });
+  });
+});
+
+describe('review-fix contract (PHASE5_CONTRACT §11.1)', () => {
+  const preview = (body: object) => postAs(`${H}/trees/ORG_REPORTING/restructure/preview`, body, previewSchema);
+  const apply = (body: object) => postAs(`${H}/trees/ORG_REPORTING/restructure/apply`, body, restructureOperationSchema);
+
+  it('POST /nodes needs a reason; unknown / other-tree parents are 404; dates must be real calendar days', async () => {
+    const root = (await top())[0];
+    expect(await fail(api.post(`${H}/nodes`, { treeKey: 'ORG_REPORTING', parentId: root.id, code: 'UT-NR', name: 'No reason' }))).toMatchObject({ code: 'VALIDATION_FAILED', details: [{ path: 'reason' }] });
+    expect(await fail(api.post(`${H}/nodes`, { treeKey: 'ORG_REPORTING', parentId: '7f1c2c50-6f0b-4d3e-9a39-2f0b6f0a1c11', code: 'UT-NP', name: 'x', reason: R }))).toMatchObject({ code: 'NOT_FOUND', status: 404 });
+    expect(await fail(api.post(`${H}/nodes`, { treeKey: 'TERRITORY', parentId: root.id, code: 'UT-OT', name: 'x', reason: R }))).toMatchObject({ code: 'NOT_FOUND', status: 404 });
+    expect(await fail(api.get(`${H}/nodes/${root.id}/assignments`, { query: { asOf: '2026-02-31' } }))).toMatchObject({ code: 'VALIDATION_FAILED', details: [{ path: 'asOf' }] });
+  });
+
+  it('descendants are keyset-paged: following nextCursor returns the whole ordered list once; a bad cursor is 400', async () => {
+    const root = (await top())[0];
+    const all = await api.get(`${H}/nodes/${root.id}/descendants`);
+    expect(all.pagination).toMatchObject({ hasMore: false, nextCursor: null });
+    const ids = (all.data as HNode[]).map((n) => n.id);
+    expect(ids.length).toBeGreaterThan(2);
+    const paged: string[] = [];
+    let cursor: string | null = null;
+    do {
+      const page: { items: HNode[]; nextCursor: string | null } = await api.getPage<HNode>(`${H}/nodes/${root.id}/descendants`, { cursor, limit: 2 });
+      paged.push(...page.items.map((n) => n.id));
+      cursor = page.nextCursor;
+    } while (cursor);
+    expect(paged).toEqual(ids);
+    const depths = (all.data as HNode[]).map((n) => n.depth!);
+    expect([...depths].sort((a, b) => a - b)).toEqual(depths);
+    expect(await fail(api.get(`${H}/nodes/${root.id}/descendants`, { query: { cursor: 'nonsense' } }))).toMatchObject({ code: 'VALIDATION_FAILED', details: [{ path: 'cursor' }] });
+    expect(await fail(api.get(`${H}/nodes/${root.id}/descendants`, { query: { limit: '5001' } }))).toMatchObject({ details: [{ path: 'limit' }] });
+  });
+
+  it('history rows carry action + params (rendered with i18n); a restructure is `restructured` with params.operation', async () => {
+    const root = (await top())[0];
+    await postAs(`${H}/nodes`, { treeKey: 'ORG_REPORTING', parentId: root.id, code: 'UT-H', name: 'History node', reason: R }, nodeDetailSchema);
+    const body = { operation: 'ADD_BOTTOM_LEVEL', level: { key: 'UT_HIST', labels: { en: 'Kiosk' } }, reason: R };
+    const p = await preview(body);
+    await apply({ ...body, previewToken: p.previewToken });
+    const [rs, created] = await getAs(`${H}/trees/ORG_REPORTING/history`, z.array(historyRowSchema));
+    expect(created).toMatchObject({ action: 'node.created', params: { code: 'UT-H', name: 'History node', parentId: root.id } });
+    expect(historyText(created)).toBe('Node added · History node');
+    expect(rs).toMatchObject({ action: 'restructured', params: { operation: 'ADD_BOTTOM_LEVEL', levelKey: 'UT_HIST' } });
+    expect(historyText(rs)).toBe('Restructure: level added at the bottom · Kiosk');
+    expect(historyText({ action: 'something.new', params: {}, summary: 'English fallback' })).toBe('English fallback');
+  });
+
+  it('future-dated restructures are refused; previews are bound to the actor; apply without a token says PREVIEW_REQUIRED', async () => {
+    const body = { operation: 'ADD_BOTTOM_LEVEL', level: { key: 'UT_FUT', labels: { en: 'Future' } }, reason: R };
+    const e = await fail(api.post(`${H}/trees/ORG_REPORTING/restructure/preview`, { ...body, effectiveFrom: addDays(todayIso(), 2) }));
+    expect(e).toMatchObject({ code: 'VALIDATION_FAILED', details: [{ path: 'effectiveFrom', reason: 'FUTURE_RESTRUCTURE_NOT_SUPPORTED' }] });
+    expect(platformErrorView(e).message).toMatch(/today/);
+    expect(await fail(api.post(`${H}/trees/ORG_REPORTING/restructure/apply`, body))).toMatchObject({ details: [{ path: 'previewToken', reason: 'PREVIEW_REQUIRED' }] });
+    const p = await preview(body);
+    const me = caller.userId;
+    const other = getWs('ten_nova').employees.find((x) => x.id !== me && x.roleIds.includes('role_org_admin'));
+    if (other) {
+      caller = { ...caller, userId: other.id };
+      try {
+        expect(await fail(apply({ ...body, previewToken: p.previewToken }))).toMatchObject({ code: 'CONFLICT', details: { reason: 'STALE_PREVIEW' } });
+      } finally {
+        caller = { ...caller, userId: me };
+      }
+    }
+    await apply({ ...body, previewToken: p.previewToken });
+  });
+
+  it('a placement never starts before its node existed (BEFORE_NODE_EXISTED); transfer to the same node is ALREADY_ON_NODE', async () => {
+    const root = (await top())[0];
+    const fresh = await postAs(`${H}/nodes`, { treeKey: 'ORG_REPORTING', parentId: root.id, code: 'UT-NEW', name: 'Brand new', reason: R }, nodeDetailSchema);
+    const unplaced = (await api.get(`${H}/unplaced`, { query: { pageSize: 50 } })).data as { userId: string; status: string }[];
+    const u = unplaced.find((x) => x.status === 'ACTIVE' && x.userId !== caller.userId);
+    expect(u).toBeTruthy();
+    if (!u) return;
+    const e = await fail(api.post(`${H}/users/${u.userId}/transfer`, { treeKey: 'ORG_REPORTING', toNodeId: fresh.id, effectiveFrom: addDays(todayIso(), -2), reason: R }));
+    expect(e).toMatchObject({ code: 'VALIDATION_FAILED', details: [{ path: 'effectiveFrom', reason: 'BEFORE_NODE_EXISTED' }] });
+    await postAs(`${H}/users/${u.userId}/transfer`, { treeKey: 'ORG_REPORTING', toNodeId: fresh.id, effectiveFrom: todayIso(), reason: R }, transferResultSchema);
+    expect(await fail(api.post(`${H}/users/${u.userId}/transfer`, { treeKey: 'ORG_REPORTING', toNodeId: fresh.id, reason: R }))).toMatchObject({ code: 'CONFLICT', details: { reason: 'ALREADY_ON_NODE' } });
+    // placing yourself without ORG scope is SCOPE_ESCALATION (the Org Admin has ORG scope: allowed past that check)
+    const self = await fail(api.post(`${H}/assignments`, { nodeId: fresh.id, userId: u.userId, isPrimary: true, reason: R }));
+    expect(self).toMatchObject({ code: 'CONFLICT' });
+  });
+
+  it('quota violations name levelId and day; a later planned start is checked on its own day; reactivation is refused when it breaks a quota', async () => {
+    const plat = mockPlatformState();
+    const saved = plat.quotas['ten_nova'];
+    try {
+      const root = (await top())[0];
+      const node = await postAs(`${H}/nodes`, { treeKey: 'ORG_REPORTING', parentId: root.id, code: 'UT-Q', name: 'Quota node', reason: R }, nodeDetailSchema);
+      const position = levels.findIndex((l) => l.id === node.levelId) + 1;
+      plat.quotas['ten_nova'] = [{ treeKey: 'ORG_REPORTING', levelOrder: position, levelName: null, maxUsersInLevel: null, maxUsersPerNode: 1, maxChildNodes: null }];
+      const unplaced = ((await api.get(`${H}/unplaced`, { query: { pageSize: 50 } })).data as { userId: string; status: string }[]).filter((x) => x.status === 'ACTIVE' && x.userId !== caller.userId);
+      expect(unplaced.length).toBeGreaterThanOrEqual(2);
+      const [a, b] = unplaced;
+      const later = addDays(todayIso(), 5);
+      await postAs(`${H}/users/${a.userId}/transfer`, { treeKey: 'ORG_REPORTING', toNodeId: node.id, effectiveFrom: later, reason: R }, transferResultSchema);
+      // b today is fine on today, but on `later` the node would hold two people
+      const e = await fail(api.post(`${H}/users/${b.userId}/transfer`, { treeKey: 'ORG_REPORTING', toNodeId: node.id, reason: R }));
+      expect(e).toMatchObject({ code: 'QUOTA_EXCEEDED', details: { quota: 'maxUsersPerNode', levelId: node.levelId, nodeId: node.id, day: later } });
+      expect(platformErrorView(e).message).toMatch(/planned position/);
+      // a deactivated holder does not count; reactivating them is refused while someone else fills the place
+      const detail = (await api.get(`/admin/users/${a.userId}`)).data as { version: number };
+      const off = (await api.patch(`/admin/users/${a.userId}`, { status: 'INACTIVE', reason: R, version: detail.version })).data as { version: number };
+      await postAs(`${H}/users/${b.userId}/transfer`, { treeKey: 'ORG_REPORTING', toNodeId: node.id, effectiveFrom: later, reason: R }, transferResultSchema);
+      const re = await fail(api.patch(`/admin/users/${a.userId}`, { status: 'ACTIVE', reason: R, version: off.version }));
+      expect(re).toMatchObject({ code: 'QUOTA_EXCEEDED', status: 409, details: { quota: 'maxUsersPerNode', nodeId: node.id } });
+    } finally {
+      plat.quotas['ten_nova'] = saved;
+    }
+  });
+
+  it('quota rows follow their level when a restructure inserts or removes a level', async () => {
+    const plat = mockPlatformState();
+    const saved = plat.quotas['ten_nova'];
+    const row = (levelOrder: number, name: string) => ({ treeKey: 'ORG_REPORTING', levelOrder, levelName: name, maxUsersInLevel: null, maxUsersPerNode: null, maxChildNodes: null });
+    try {
+      plat.quotas['ten_nova'] = levels.map((l, i) => row(i + 1, l.key));
+      const areas = (await getAs(`${H}/trees/ORG_REPORTING/nodes`, z.array(nodeSchema), { levelId: levels[1].id })).filter((n) => n.status === 'ACTIVE');
+      const grouping = Object.values(areas.reduce<Record<string, HNode[]>>((m, a) => ({ ...m, [a.parentId!]: [...(m[a.parentId!] ?? []), a] }), {})).map((list, i) => ({
+        newNode: { code: `UT-QR${i}`, name: `Group ${i}` },
+        childNodeIds: list.map((x) => x.id),
+      }));
+      const body = { operation: 'INSERT_MIDDLE_LEVEL', aboveLevelId: levels[0].id, level: { key: 'UT_QREG', labels: { en: 'QRegion' } }, grouping, reason: R };
+      const p = await preview(body);
+      await apply({ ...body, previewToken: p.previewToken });
+      const rows = plat.quotas['ten_nova'].map((q) => [q.levelOrder, q.levelName]);
+      expect(rows).toEqual([[1, levels[0].key], ...levels.slice(1).map((l, i) => [i + 3, l.key])]);
+    } finally {
+      plat.quotas['ten_nova'] = saved;
+    }
   });
 });

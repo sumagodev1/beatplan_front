@@ -32,6 +32,11 @@ export function mockPage<T>(all: T[], page: number, pageSize: number): PagedResu
   return { [PAGED]: true, items, pagination: { page, pageSize, total: all.length, hasMore, nextCursor: hasMore ? String(page + 1) : null } };
 }
 
+/** Return a keyset page from a mock handler: `data` is the items, the envelope carries `pagination { nextCursor, hasMore }`. */
+export function mockCursorPage<T>(items: T[], nextCursor: string | null): PagedResult {
+  return { [PAGED]: true, items, pagination: { nextCursor, hasMore: nextCursor !== null } };
+}
+
 const isPaged = (v: unknown): v is PagedResult => typeof v === 'object' && v !== null && PAGED in v;
 
 interface Route {

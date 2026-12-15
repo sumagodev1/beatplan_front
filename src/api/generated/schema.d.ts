@@ -409,7 +409,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Tree version log, newest first (paged) */
+        /** Tree version log, newest first (paged): action + params (i18n) + English summary. Non-organization-wide viewers see only rows about nodes / assignments in their scope */
         get: operations["HierarchyController_history"];
         put?: never;
         post?: never;
@@ -477,7 +477,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** One applied restructure (params, impact, actor, reason, duration) */
+        /** One restructure (APPLIED or FAILED; params, impact, actor, reason, duration). Organization-wide viewers only (404 otherwise) */
         get: operations["HierarchyController_operation"];
         put?: never;
         post?: never;
@@ -547,7 +547,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Traversal down (depth = max distance; asOf = structure on that date) */
+        /** Traversal down (depth = max distance; asOf = structure on that date), only nodes in the caller scope; keyset-paged: limit (default 2000, max 5000), cursor = pagination.nextCursor */
         get: operations["HierarchyController_descendants"];
         put?: never;
         post?: never;
@@ -564,7 +564,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Traversal up, root first (asOf = structure on that date) */
+        /** Traversal up, root first (asOf = structure on that date); only ancestors inside the caller scope (names of the others: breadcrumb of GET /nodes/:id) */
         get: operations["HierarchyController_ancestors"];
         put?: never;
         post?: never;
@@ -1048,7 +1048,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Edit a user: name, e-mail, status (INACTIVE needs employee.record.deactivate, revokes sessions), manager (reportsToUserId — interim scope source; cycle → 400 details.reason CYCLE). version → 409 VERSION_CONFLICT; out of scope → 404 */
+        /** Edit a user: name, e-mail, status (INACTIVE needs employee.record.deactivate, revokes sessions; reactivation → 409 QUOTA_EXCEEDED when the person's placements would break a hierarchy quota). reportsToUserId is derived from the hierarchy tree: sending it → 400 READ_ONLY_FIELD (use POST /admin/hierarchy/users/:id/transfer). version → 409 VERSION_CONFLICT; out of scope → 404 */
         patch: operations["AdminController_updateUser"];
         trace?: never;
     };
@@ -2742,8 +2742,10 @@ export interface components {
             limit: number;
             current: number;
             treeKey: string;
+            levelId: string | null;
             levelKey: string | null;
             nodeId: string | null;
+            day: string;
         };
         HierarchyLevelSettingsPreview: {
             violations: components["schemas"]["HierarchyQuotaViolation"][];
@@ -2841,7 +2843,7 @@ export interface components {
             metadata?: {
                 [key: string]: unknown;
             };
-            reason?: string;
+            reason: string;
         };
         HierarchyNodeUpdateRequest: {
             code?: string;
@@ -3116,6 +3118,9 @@ export interface components {
             treeVersion: number;
             action: string;
             entityId: string | null;
+            params: {
+                [key: string]: unknown;
+            };
             summary: string;
             reason: string | null;
             /** Format: uuid */
@@ -3812,6 +3817,24 @@ export interface components {
                 levelOrder: number;
                 name: string;
             }[];
+            /** @default [] */
+            hierarchyTrees: {
+                key: string;
+                /** @default 0 */
+                sortOrder: number;
+                /** @default {} */
+                labels: {
+                    [key: string]: string;
+                };
+                /** @default {} */
+                settings: {
+                    [key: string]: unknown;
+                };
+            }[];
+            /** @default {} */
+            hierarchyLevelFallbackLabels: {
+                [key: string]: string;
+            };
         };
         TemplateRow: {
             /** Format: uuid */
@@ -7008,6 +7031,8 @@ export interface operations {
     HierarchyController_descendants: {
         parameters: {
             query?: {
+                cursor?: unknown;
+                limit?: unknown;
                 asOf?: unknown;
                 depth?: unknown;
             };
@@ -7029,6 +7054,7 @@ export interface operations {
                         success: true;
                         data: components["schemas"]["HierarchyNodeList"];
                         meta: components["schemas"]["ResponseMeta"];
+                        pagination?: components["schemas"]["Pagination"];
                     };
                 };
             };

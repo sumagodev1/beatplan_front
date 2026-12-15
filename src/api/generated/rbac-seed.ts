@@ -2046,6 +2046,7 @@ export const SERVER_SEED: ServerSeed = {
       "route": "/org/territories",
       "order": 20,
       "permissionKeys": [
+        "hierarchy.node.view",
         "territory.node.view"
       ],
       "gateKey": null,

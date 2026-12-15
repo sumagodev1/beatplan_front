@@ -111,16 +111,17 @@ describe.skipIf(!available)('Phase 5 web ↔ backend contract (docs/openapi.json
   it('declares every Phase 5 component the web reads', () => {
     expect(missing).toEqual([]);
   });
-  /**
-   * Optional fields the web already accepts ahead of the backend's Phase 5 review-fix pass (announced shape changes).
-   * Each entry drops out once the regenerated OpenAPI declares it — the test then fails until it is removed here.
-   */
-  const AHEAD: Record<string, string[]> = { HierarchyQuotaViolation: ['day', 'levelId'], HierarchyHistoryRow: ['params'] };
   it.each(present)('%s: the web schema declares exactly the server fields', (name, schema) => {
-    const server = Object.keys(deref(all[name]).properties ?? {});
-    const ahead = (AHEAD[name] ?? []).filter((k) => !server.includes(k));
-    expect(ahead, `${name}: drop ${String(AHEAD[name])} from AHEAD — the server declares them now`).toEqual(AHEAD[name] ?? []);
-    expect(shapeKeys(schema)).toEqual([...server, ...ahead].sort());
+    expect(shapeKeys(schema)).toEqual(Object.keys(deref(all[name]).properties ?? {}).sort());
+  });
+  it.each(present)('%s: every non-nullable field the server requires is required by the web too', (name, schema) => {
+    const s = deref(all[name]);
+    // Nullable fields are read leniently on purpose (missing → null); the rest must not silently default.
+    const required = (s.required ?? []).filter((k) => !deref(s.properties?.[k] ?? {}).nullable);
+    const inner = (schema as unknown as { _def?: { getter?: () => z.ZodType } })._def?.getter?.() ?? schema;
+    const shape = (inner as unknown as { shape?: Record<string, z.ZodType> }).shape ?? {};
+    const optional = required.filter((k) => shape[k]?.safeParse(undefined).success);
+    expect(optional, `${name}: the web treats these server-required fields as optional`).toEqual([]);
   });
   it.each(present)('%s: a server sample (nullable fields filled) parses', (name, schema) => {
     const r = schema.safeParse(sample(all[name], false));
@@ -178,7 +179,7 @@ describe.skipIf(!available)('Phase 5 web ↔ backend contract (docs/openapi.json
       ['/trees/{tree}/nodes', ['parentId', 'root', 'levelId', 'search', 'status', 'page', 'pageSize']],
       ['/trees/{tree}/full', ['asOf', 'levelId', 'cursor', 'limit']],
       ['/trees/{tree}/history', ['page', 'pageSize']],
-      ['/nodes/{id}/descendants', ['depth', 'asOf']],
+      ['/nodes/{id}/descendants', ['depth', 'asOf', 'limit', 'cursor']],
       ['/nodes/{id}/ancestors', ['asOf']],
       ['/nodes/{id}/assignments', ['asOf']],
       ['/users/{id}/assignments', ['treeKey']],
@@ -207,6 +208,14 @@ describe.skipIf(!available)('Phase 5 web ↔ backend contract (docs/openapi.json
     expect(Object.keys(variants.COLLAPSE_MIDDLE_LEVEL.properties!)).toEqual(expect.arrayContaining(['levelId', 'reason']));
     expect(Object.keys(deref(variants.REMOVE_LEVEL.properties!.reassign).properties!)).toEqual(expect.arrayContaining(['users', 'customers', 'openItems']));
     for (const v of Object.values(variants)) expect(v.required).toContain('reason');
+  });
+
+  it('review-fix contract: node create needs a reason, descendants are keyset-paged', () => {
+    expect(deref(all.HierarchyNodeCreateRequest).required).toContain('reason');
+    const ok = (doc.paths['/api/v1/admin/hierarchy/nodes/{id}/descendants'].get as unknown as { responses: Record<string, { content: Record<string, { schema: OA }> }> }).responses['200'];
+    const env = deref(ok.content['application/json'].schema);
+    expect(Object.keys(env.properties ?? {})).toEqual(expect.arrayContaining(['data', 'pagination']));
+    expect(deref(env.properties!.data).type).toBe('array');
   });
 
   it('the back-dating permission the screens and the mock use is in the server catalogue', () => {

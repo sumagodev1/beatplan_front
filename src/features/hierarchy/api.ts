@@ -4,6 +4,7 @@
  */
 import { z, type ZodType } from 'zod';
 import type { QueryValue } from '@/api';
+import type { Page } from '@/api/envelope';
 import { tenantAuth } from '@/auth';
 import { toPage, type PageResult } from '@/features/platform/api';
 import {
@@ -52,6 +53,9 @@ async function paged<T>(path: string, row: ZodType<T>, query: object, page: numb
 
 /** Children are loaded this many at a time (lazy expansion; "show more" for wide nodes). */
 export const CHILD_PAGE = 100;
+/** "Open all below": nodes per descendants page, and at most this many in all. */
+export const DESCENDANTS_PAGE = 500;
+export const DESCENDANTS_CAP = 2000;
 
 const tree = (k: string) => `${BASE}/trees/${enc(k)}`;
 const node = (id: string) => `${BASE}/nodes/${enc(id)}`;
@@ -83,9 +87,26 @@ export const hierarchyApi = {
     tc()
       .delete(node(id), { body, schema: nodeDeletedSchema })
       .then((x) => x.data),
-  /** Keyset-paged (limit + cursor, `pagination.nextCursor`) per the backend review-fix pass. */
-  descendants: (id: string, q: { depth?: number; asOf?: string; limit?: number; cursor?: string } = {}) => get(`${node(id)}/descendants`, z.array(nodeSchema), q),
-  /** Breadcrumb fields only (root first). */
+  /**
+   * One keyset page of the nodes below (in the caller's scope), ordered by (depth, name, id): `limit` (server default
+   * 2000, max 5000) and `cursor` = the previous page's `nextCursor`.
+   */
+  descendants: (id: string, q: { depth?: number; asOf?: string; limit?: number; cursor?: string | null } = {}): Promise<Page<HNode>> => {
+    const { cursor, limit, ...rest } = q;
+    return tc().getPage(`${node(id)}/descendants`, { schema: z.array(nodeSchema), query: clean(rest), cursor, limit });
+  },
+  /** Every node below, following `nextCursor` until `cap` nodes are loaded (`truncated` = there were more). */
+  async descendantsUpTo(id: string, q: { depth?: number; asOf?: string } = {}, cap = DESCENDANTS_CAP, pageSize = DESCENDANTS_PAGE): Promise<{ nodes: HNode[]; truncated: boolean }> {
+    const nodes: HNode[] = [];
+    let cursor: string | null = null;
+    do {
+      const page: Page<HNode> = await hierarchyApi.descendants(id, { ...q, cursor, limit: Math.min(pageSize, cap - nodes.length) });
+      nodes.push(...page.items);
+      cursor = page.hasMore ? page.nextCursor : null;
+    } while (cursor && nodes.length < cap);
+    return { nodes, truncated: Boolean(cursor) };
+  },
+  /** In-scope ancestors only (root of the caller's view first); higher names come from the node's `breadcrumb`. */
   ancestors: (id: string, q: { asOf?: string } = {}) => get(`${node(id)}/ancestors`, z.array(ancestorSchema), q),
   full: (treeKey: string, q: { asOf?: string; levelId?: string; cursor?: string; limit?: number } = {}) => get(`${tree(treeKey)}/full`, fullTreeSchema, q),
 

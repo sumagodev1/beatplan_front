@@ -464,8 +464,11 @@ export type MockSubtreeProvider = (tenantId: string, actorId: string, scope: 'RE
 let subtreeProvider: MockSubtreeProvider | null = null;
 /** §3: once the tree exists `reportsToUserId` is derived from primary assignments and no longer writable. */
 let reportsToDerived = false;
-export function setMockHierarchyHooks(hooks: { subtree: MockSubtreeProvider } | null) {
+/** Phase 5 review fix: reactivation is refused (409 QUOTA_EXCEEDED) when the person's placements would break a quota. */
+let reactivationCheck: ((tenantId: string, userId: string) => void) | null = null;
+export function setMockHierarchyHooks(hooks: { subtree: MockSubtreeProvider; reactivate?: (tenantId: string, userId: string) => void } | null) {
   subtreeProvider = hooks?.subtree ?? null;
+  reactivationCheck = hooks?.reactivate ?? null;
   reportsToDerived = Boolean(hooks);
 }
 /** Phase 5: keep the derived reporting line in sync with the tree (the hierarchy mock calls this after each write). */
@@ -1330,7 +1333,10 @@ export function installRbacMock(server: MockServer, auth: RbacMockAuth, options:
         }
       }
       const reactivating = status === 'ACTIVE' && current !== 'ACTIVE';
-      if (reactivating) mockAssertUserLimit(c.tenantId);
+      if (reactivating) {
+        mockAssertUserLimit(c.tenantId);
+        reactivationCheck?.(c.tenantId, req.params.id);
+      }
       const treeChanged = to !== undefined && (to || null) !== u.reportsToUserId;
       const statusChanged = status !== undefined && status !== current;
       if (statusChanged && status === 'INACTIVE') keepRoleManagers(c.tenantId, c.userId, () => undefined, { deactivates: req.params.id });

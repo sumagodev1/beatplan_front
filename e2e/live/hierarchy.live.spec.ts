@@ -101,7 +101,11 @@ test('assignments and Position in tree answer', async () => {
   await visit('/org/hierarchy/assignments');
   await expect(page.getByTestId('error-state')).toHaveCount(0);
   await visit('/org/users');
-  await page.getByRole('row').nth(1).getByRole('link').first().click();
+  await page.getByRole('row', { name: /Rahul Patil/ }).first().click();
+  await expect(page).toHaveURL(/\/org\/users\/[^/?]+/);
   await page.getByRole('tab', { name: /Position in tree/ }).click();
-  await expect(page.getByTestId('position-ORG_REPORTING')).toBeVisible();
+  // DEMO: Rahul Patil sits on Nashik Team 1 (reporting) and Nashik City (territory).
+  await expect(page.getByTestId('position-ORG_REPORTING')).toContainText('Nashik Team 1');
+  await expect(page.getByTestId('position-TERRITORY')).toContainText('Nashik City');
+  await expect(page.getByTestId('assignment-history-row').first()).toBeVisible();
 });

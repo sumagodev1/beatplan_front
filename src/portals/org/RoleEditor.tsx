@@ -7,7 +7,7 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
-import { AlertTriangle, ArrowRight, CheckCircle2, Copy, History, KeyRound, Power, RotateCcw, Save, ShieldCheck, SlidersHorizontal, Trash2, UserCog } from 'lucide-react';
+import { AlertTriangle, ArrowRight, CheckCircle2, Copy, History, KeyRound, Power, RotateCcw, Save, ShieldCheck, SlidersHorizontal, Trash2, UserCog, Users } from 'lucide-react';
 import { hasMessage, t, tn } from '@/i18n';
 import { humanize } from '@/lib/format';
 import { fmtDateTime } from '@/lib/time';
@@ -15,21 +15,33 @@ import { cn } from '@/lib/utils';
 import { usePerms } from '@/hooks';
 import { useAsync } from '@/auth/hooks';
 import { toast } from '@/store/toast';
-import { Badge, Button, Callout, Checkbox, EmptyState, Field, Input, NumberInput, PageHeader, Panel, Radio, SearchInput, Select, Tabs, Textarea } from '@/components/ui';
+import { Badge, Button, Callout, Checkbox, EmptyState, Field, Input, NumberInput, PageHeader, Panel, Radio, SearchInput, Select, StatusBadge, Tabs, Textarea } from '@/components/ui';
 import { ErrorState, LoadingState, Pager, ReasonDialog } from '@/features/platform/ui';
 import { isApiError, isNotFound, pickLabel } from '@/features/platform/errors';
 import { rbacApi } from '@/features/rbac/api';
-import { channelDelta, channelOf, DATA_SCOPES, grantedChannel, needsConfirmation, roleGrants, type DataScope, type LoginChannel, type RoleChannel } from '@/features/rbac/channel';
+import {
+  channelDelta,
+  channelOf,
+  DATA_SCOPES,
+  grantedChannel,
+  isSubtreeScope,
+  needsConfirmation,
+  roleGrants,
+  SCOPE_DEPTH_MAX,
+  type DataScope,
+  type LoginChannel,
+  type RoleChannel,
+} from '@/features/rbac/channel';
 import { saveableKeys, saveChannelEffect } from '@/features/rbac/roleEdit';
 import { SensitiveConfirm, sensitiveAdded } from '@/features/rbac/SensitiveConfirm';
-import { useCatalogue, useCatalogueMap, useOrgPolicy, useRoles, refreshMyAuthorization } from '@/features/rbac/hooks';
+import { useCatalogue, useCatalogueMap, useOrgPolicy, useOverrideLayer, useRoles, refreshMyAuthorization } from '@/features/rbac/hooks';
 import { REASON_MIN, type Catalogue, type RoleDetail, type RoleRow } from '@/features/rbac/schemas';
-import { ChannelBadge, DeniedState, ReadOnlyHint, RoleStatusBadge, ScopeBadge, channelLabel, permissionName, roleStatusLabel, scopeHint, scopeLabel } from '@/features/rbac/ui';
-import { PolicyEditor } from '@/features/rbac/PolicyEditor';
+import { ChannelBadge, DeniedState, ReadOnlyHint, RoleStatusBadge, ScopeBadge, channelLabel, permissionName, roleStatusLabel, scopeHint, scopeLabel, scopeText } from '@/features/rbac/ui';
+import { LayerOffNotice, PolicyEditor } from '@/features/rbac/PolicyEditor';
 import { flattenPolicy } from '@/features/rbac/policy';
 import { suggestKey } from './Roles';
 
-const TABS = ['permissions', 'details', 'policy', 'history'] as const;
+const TABS = ['permissions', 'details', 'holders', 'policy', 'history'] as const;
 type Tab = (typeof TABS)[number];
 
 export default function RoleEditorPage() {
@@ -48,7 +60,8 @@ export default function RoleEditorPage() {
   const r = fresh && fresh.id === roleId && (!role.data || fresh.version >= role.data.version) ? fresh : role.data;
 
   if (role.error && !r) {
-    if (isNotFound(role.error)) return <EmptyState heading="h1" icon={ShieldCheck} title={t('rbac.editor.notFound')} action={<Button onClick={() => navigate('/org/roles')}>{t('rbac.backToRoles')}</Button>} />;
+    if (isNotFound(role.error))
+      return <EmptyState heading="h1" icon={ShieldCheck} title={t('rbac.editor.notFound')} action={<Button onClick={() => navigate('/org/roles')}>{t('rbac.backToRoles')}</Button>} />;
     if ((role.error as { status?: number }).status === 403) return <DeniedState error={role.error} />;
     return <ErrorState error={role.error} onRetry={role.reload} />;
   }
@@ -140,6 +153,7 @@ export default function RoleEditorPage() {
         items={[
           { key: 'permissions', label: t('rbac.tab.permissions'), icon: KeyRound, count: r.permissionKeys.length },
           { key: 'details', label: t('rbac.tab.details'), icon: UserCog },
+          { key: 'holders', label: t('rbac.tab.holders'), icon: Users, count: r.userCount },
           { key: 'policy', label: t('rbac.tab.policy'), icon: SlidersHorizontal },
           { key: 'history', label: t('rbac.tab.history'), icon: History },
         ]}
@@ -153,6 +167,7 @@ export default function RoleEditorPage() {
           <PermissionMatrix key={`${r.id}:${r.version}`} role={r} catalogue={catalogue.data} canManage={canManage} onSaved={after} />
         ))}
       {tab === 'details' && <DetailsForm key={`${r.id}:${r.version}`} role={r} canManage={canManage} onSaved={after} />}
+      {tab === 'holders' && <RoleHolders role={r} />}
       {tab === 'policy' && <RolePolicy role={r} canEdit={canPolicy} />}
       {tab === 'history' && <RoleHistory roleId={r.id} version={r.version} />}
 
@@ -217,8 +232,14 @@ function StatusBanner({ role: r, canManage, onConfirm }: { role: RoleDetail; can
       return (
         <Callout tone="warning" className="mb-4" title={t('rbac.banner.reconfirm.title')} action={action}>
           <span data-testid="banner-reconfirm">
-            {t('rbac.banner.reconfirm.body', { from: channelLabel(r.confirmedChannel), to: channelLabel(r.calculatedChannel), granted: channelLabel(grantedChannel(r.confirmedChannel, r.calculatedChannel)) })}{' '}
-            {r.confirmedChannel !== null && channelDelta(r.confirmedChannel, r.calculatedChannel).added.length > 0 && <>{t('rbac.banner.reconfirm.opens', { channel: channelDelta(r.confirmedChannel, r.calculatedChannel).added.map(channelLabel).join(', ') })} </>}
+            {t('rbac.banner.reconfirm.body', {
+              from: channelLabel(r.confirmedChannel),
+              to: channelLabel(r.calculatedChannel),
+              granted: channelLabel(grantedChannel(r.confirmedChannel, r.calculatedChannel)),
+            })}{' '}
+            {r.confirmedChannel !== null && channelDelta(r.confirmedChannel, r.calculatedChannel).added.length > 0 && (
+              <>{t('rbac.banner.reconfirm.opens', { channel: channelDelta(r.confirmedChannel, r.calculatedChannel).added.map(channelLabel).join(', ') })} </>
+            )}
             {canManage ? t('rbac.banner.reconfirm.you') : t('rbac.banner.reconfirm.viewer')}
           </span>
         </Callout>
@@ -250,7 +271,16 @@ function StatusBanner({ role: r, canManage, onConfirm }: { role: RoleDetail; can
 
 function ChannelSummary({ role: r }: { role: RoleDetail }) {
   // confirmedBy is a user id (null for the seeded system roles); resolve the name when the viewer may see the user.
-  const who = useAsync(r.confirmedBy ? () => rbacApi.user(r.confirmedBy!).then((u) => u.name).catch(() => null) : null, [r.confirmedBy]);
+  const who = useAsync(
+    r.confirmedBy
+      ? () =>
+          rbacApi
+            .user(r.confirmedBy!)
+            .then((u) => u.name)
+            .catch(() => null)
+      : null,
+    [r.confirmedBy],
+  );
   const confirmer = who.data ?? null;
   return (
     <div className="mb-4 grid gap-3 sm:grid-cols-3">
@@ -270,7 +300,11 @@ function ChannelSummary({ role: r }: { role: RoleDetail }) {
             <ChannelBadge channel={r.confirmedChannel} testId="confirmed-channel" />
           </div>
           <p className="mt-1 text-xs text-ink-3" data-testid="confirmed-at">
-            {r.confirmedAt ? (confirmer ? t('rbac.confirmedBy', { at: fmtDateTime(r.confirmedAt), by: confirmer }) : t('rbac.confirmedAt', { at: fmtDateTime(r.confirmedAt) })) : t('rbac.neverConfirmed')}
+            {r.confirmedAt
+              ? confirmer
+                ? t('rbac.confirmedBy', { at: fmtDateTime(r.confirmedAt), by: confirmer })
+                : t('rbac.confirmedAt', { at: fmtDateTime(r.confirmedAt) })
+              : t('rbac.neverConfirmed')}
           </p>
         </div>
       </Panel>
@@ -278,7 +312,7 @@ function ChannelSummary({ role: r }: { role: RoleDetail }) {
         <div className="px-4 py-3">
           <div className="text-[11px] font-semibold tracking-wide text-ink-3 uppercase">{t('rbac.col.scope')}</div>
           <div className="mt-1">
-            <ScopeBadge scope={r.dataScope} />
+            <ScopeBadge scope={r.dataScope} depth={r.scopeMaxDepth} testId="role-scope" />
           </div>
           <p className="mt-1 text-xs text-ink-3">{tn('rbac.heldBy', r.userCount)}</p>
         </div>
@@ -302,7 +336,10 @@ function PermissionMatrix({ role: r, catalogue, canManage, onSaved }: { role: Ro
   const live: RoleChannel = channelOf([...selected].map((k) => byKey.get(k)).filter((p): p is NonNullable<typeof p> => Boolean(p)));
   // Keys of modules the plan no longer has (or that left the catalogue) are not sent: the server refuses them.
   const { send, dropped } = saveableKeys(selected, byKey);
-  const sensitiveKeys = sensitiveAdded(added.filter((k) => send.includes(k)), (k) => Boolean(byKey.get(k)?.sensitive));
+  const sensitiveKeys = sensitiveAdded(
+    added.filter((k) => send.includes(k)),
+    (k) => Boolean(byKey.get(k)?.sensitive),
+  );
   const effect = roleGrants(r.status) ? saveChannelEffect(r, live) : { removed: [], pending: [] };
   const losesChannel = dirty && effect.removed.length > 0;
   const willReconfirm = dirty && effect.pending.length > 0;
@@ -348,17 +385,21 @@ function PermissionMatrix({ role: r, catalogue, canManage, onSaved }: { role: Ro
                     checked={all}
                     indeterminate={some && !all}
                     disabled={!canManage || selectable.length === 0}
-                    onChange={(on) => setSelected((s) => {
-                      const n = new Set(s);
-                      for (const p of selectable) {
-                        if (on) n.add(p.key);
-                        else n.delete(p.key);
-                      }
-                      return n;
-                    })}
+                    onChange={(on) =>
+                      setSelected((s) => {
+                        const n = new Set(s);
+                        for (const p of selectable) {
+                          if (on) n.add(p.key);
+                          else n.delete(p.key);
+                        }
+                        return n;
+                      })
+                    }
                     label={<span className="font-semibold">{groupLabel}</span>}
                   />
-                  <span className="text-xs text-ink-3 tabular">{g.permissions.filter((p) => selected.has(p.key)).length} / {g.permissions.length}</span>
+                  <span className="text-xs text-ink-3 tabular">
+                    {g.permissions.filter((p) => selected.has(p.key)).length} / {g.permissions.length}
+                  </span>
                 </div>
                 <ul className="divide-y divide-line/70">
                   {g.permissions.map((p) => {
@@ -380,7 +421,11 @@ function PermissionMatrix({ role: r, catalogue, canManage, onSaved }: { role: Ro
                           description={
                             <span>
                               <span className="font-mono">{p.key}</span>
-                              {!p.selectable && <span className="ml-1.5 text-amber-800" data-testid="perm-unavailable">· {t('rbac.matrix.moduleOff')}</span>}
+                              {!p.selectable && (
+                                <span className="ml-1.5 text-amber-800" data-testid="perm-unavailable">
+                                  · {t('rbac.matrix.moduleOff')}
+                                </span>
+                              )}
                             </span>
                           }
                         />
@@ -433,7 +478,10 @@ function PermissionMatrix({ role: r, catalogue, canManage, onSaved }: { role: Ro
       </aside>
       {/* Below xl the summary sits under a long matrix: a sticky action bar keeps the change and Save in view. */}
       {canManage && (
-        <div className="sticky bottom-0 z-10 -mx-1 flex flex-wrap items-center gap-2 rounded-t-xl border border-line bg-surface/95 px-3 py-2.5 shadow-pop backdrop-blur xl:hidden" data-testid="perm-savebar">
+        <div
+          className="sticky bottom-0 z-10 -mx-1 flex flex-wrap items-center gap-2 rounded-t-xl border border-line bg-surface/95 px-3 py-2.5 shadow-pop backdrop-blur xl:hidden"
+          data-testid="perm-savebar"
+        >
           <ChannelBadge channel={live} />
           <span className="tabular text-[13px] text-ink-2">{t('rbac.matrix.diffShort', { added: added.length, removed: removed.length })}</span>
           {losesChannel && (
@@ -533,10 +581,18 @@ function DetailsForm({ role: r, canManage, onSaved }: { role: RoleDetail; canMan
   const [name, setName] = useState(r.name);
   const [description, setDescription] = useState(r.description ?? '');
   const [scope, setScope] = useState<DataScope>(r.dataScope);
+  const [limited, setLimited] = useState(r.scopeMaxDepth != null);
+  const [depth, setDepth] = useState<number | null>(r.scopeMaxDepth ?? 1);
   const [priority, setPriority] = useState<number | null>(r.policyPriority);
   const [saving, setSaving] = useState(false);
   const priorityOk = priority !== null && Number.isInteger(priority) && priority >= -1000 && priority <= 1000;
-  const dirty = name.trim() !== r.name || description.trim() !== (r.description ?? '') || scope !== r.dataScope || priority !== r.policyPriority;
+  // CR-002: a depth only with a subtree scope; 1…SCOPE_DEPTH_MAX (inline error, never clamped).
+  const subtree = isSubtreeScope(scope);
+  const nextDepth = subtree && limited ? depth : null;
+  const depthOk = !subtree || !limited || (depth !== null && Number.isInteger(depth) && depth >= 1 && depth <= SCOPE_DEPTH_MAX);
+  const depthChanged = nextDepth !== (r.scopeMaxDepth ?? null);
+  const dirty = name.trim() !== r.name || description.trim() !== (r.description ?? '') || scope !== r.dataScope || depthChanged || priority !== r.policyPriority;
+  const reachChanged = scope !== r.dataScope || depthChanged;
   return (
     <Panel title={t('rbac.tab.details')}>
       <div className="max-w-2xl px-5 py-4">
@@ -556,12 +612,31 @@ function DetailsForm({ role: r, canManage, onSaved }: { role: RoleDetail; canMan
             ))}
           </div>
         </fieldset>
+        {subtree && (
+          <fieldset className="mt-3 rounded-md border border-line px-3 py-2.5" data-testid="role-depth">
+            <legend className="px-1 text-[13px] font-medium">{t('rbac.depth.label')}</legend>
+            <div className="flex flex-col gap-2">
+              <Radio name="role-depth" checked={!limited} onChange={() => setLimited(false)} disabled={!canManage} label={t('rbac.depth.all')} />
+              <Radio name="role-depth" checked={limited} onChange={() => setLimited(true)} disabled={!canManage} label={t('rbac.depth.limit')} />
+            </div>
+            {limited && (
+              <Field
+                className="mt-2 max-w-[200px]"
+                label={t('rbac.depth.levels')}
+                hint={t('rbac.depth.hint', { max: SCOPE_DEPTH_MAX })}
+                error={depthOk ? null : t('rbac.depth.range', { max: SCOPE_DEPTH_MAX })}
+              >
+                <NumberInput aria-label={t('rbac.depth.levels')} value={depth} onChange={setDepth} min={1} max={SCOPE_DEPTH_MAX} disabled={!canManage} />
+              </Field>
+            )}
+          </fieldset>
+        )}
         <Field className="mt-4 max-w-xs" label={t('rbac.details.priority')} hint={t('rbac.details.priorityHint')} error={priorityOk ? null : t('rbac.details.priorityRange')}>
           <NumberInput aria-label={t('rbac.details.priority')} value={priority} onChange={setPriority} min={-1000} max={1000} disabled={!canManage} />
         </Field>
         {canManage && (
           <div className="mt-4 flex gap-2">
-            <Button variant="primary" icon={Save} disabled={!dirty || name.trim().length < 2 || !priorityOk} onClick={() => setSaving(true)}>
+            <Button variant="primary" icon={Save} disabled={!dirty || name.trim().length < 2 || !priorityOk || !depthOk} onClick={() => setSaving(true)}>
               {t('rbac.details.save')}
             </Button>
           </div>
@@ -570,12 +645,21 @@ function DetailsForm({ role: r, canManage, onSaved }: { role: RoleDetail; canMan
       <ReasonDialog
         open={saving}
         title={t('rbac.details.saveTitle')}
-        description={scope !== r.dataScope ? t('rbac.details.scopeChange', { from: scopeLabel(r.dataScope), to: scopeLabel(scope) }) : undefined}
+        description={reachChanged ? t('rbac.details.depthChange', { from: scopeText(r.dataScope, r.scopeMaxDepth), to: scopeText(scope, nextDepth) }) : undefined}
         confirmLabel={t('rbac.details.save')}
         minReason={REASON_MIN}
         onClose={() => setSaving(false)}
         onConfirm={async (reason) => {
-          const res = await rbacApi.updateRole(r.id, { name: name.trim(), description: description.trim(), dataScope: scope, ...(priority !== r.policyPriority && priority !== null ? { policyPriority: priority } : {}), reason, version: r.version });
+          const res = await rbacApi.updateRole(r.id, {
+            name: name.trim(),
+            description: description.trim(),
+            dataScope: scope,
+            // Sent with a subtree scope (null = every level); other scopes carry no depth (the server clears it).
+            ...(subtree ? { scopeMaxDepth: nextDepth } : {}),
+            ...(priority !== r.policyPriority && priority !== null ? { policyPriority: priority } : {}),
+            reason,
+            version: r.version,
+          });
           setSaving(false);
           toast.success(t('rbac.details.saved'));
           onSaved(res);
@@ -620,15 +704,14 @@ export function ConfirmChannelDialog({ role: r, onClose, onDone, onStale }: { ro
         <ul className="mt-2 list-disc space-y-1 pl-5 text-ink-2">
           {r.status === 'PENDING_CHANNEL_CONFIRMATION' && <li>{t('rbac.confirm.activates')}</li>}
           {r.userCount === 0 && (delta.added.length > 0 || delta.removed.length > 0) && <li data-testid="confirm-nobody">{t('rbac.confirm.nobody')}</li>}
-          {r.userCount > 0 && delta.added.map((c) => (
-            <li key={`a${c}`}>{tn('rbac.confirm.adds', r.userCount, { channel: channelLabel(c) })}</li>
-          ))}
-          {r.userCount > 0 && delta.removed.map((c) => (
-            <li key={`r${c}`} className="text-red-800" data-testid="confirm-signout">
-              <AlertTriangle size={12} className="mr-1 inline" aria-hidden />
-              {tn('rbac.confirm.removes', r.userCount, { channel: channelLabel(c) })}
-            </li>
-          ))}
+          {r.userCount > 0 && delta.added.map((c) => <li key={`a${c}`}>{tn('rbac.confirm.adds', r.userCount, { channel: channelLabel(c) })}</li>)}
+          {r.userCount > 0 &&
+            delta.removed.map((c) => (
+              <li key={`r${c}`} className="text-red-800" data-testid="confirm-signout">
+                <AlertTriangle size={12} className="mr-1 inline" aria-hidden />
+                {tn('rbac.confirm.removes', r.userCount, { channel: channelLabel(c) })}
+              </li>
+            ))}
           {delta.added.length === 0 && delta.removed.length === 0 && <li>{t('rbac.confirm.same')}</li>}
           <li>{t('rbac.confirm.cannotEdit')}</li>
         </ul>
@@ -724,21 +807,88 @@ function DeactivateDialog({ role: r, onClose, onDone, onStale }: { role: RoleDet
 function RolePolicy({ role: r, canEdit }: { role: RoleDetail; canEdit: boolean }) {
   const org = useOrgPolicy();
   const orgFlat = useMemo(() => flattenPolicy(org.data?.effective), [org.data]);
+  const layerOn = useOverrideLayer('ROLE');
   return (
     <Panel title={t('rbac.tab.policy')} description={t('rbac.policy.roleIntro', { priority: r.policyPriority ?? 0 })}>
       <div className="px-5 py-2">
         {!canEdit && <ReadOnlyHint permission="org.policy.manage" />}
-        <PolicyEditor
-          mode="override"
-          subject="role"
-          testId="role-policy"
-          deps={[r.id]}
-          canEdit={canEdit}
-          load={() => rbacApi.rolePolicy(r.id)}
-          save={(b) => rbacApi.putRolePolicy(r.id, b)}
-          inherited={(path) => (org.data ? { value: orgFlat[path], source: org.data.sources[path] ?? 'DEFAULT' } : undefined)}
-        />
+        {layerOn === false ? (
+          <LayerOffNotice layer="ROLE" canEdit={canEdit} load={() => rbacApi.rolePolicy(r.id)} save={(b) => rbacApi.putRolePolicy(r.id, b)} />
+        ) : (
+          <PolicyEditor
+            mode="override"
+            subject="role"
+            testId="role-policy"
+            deps={[r.id]}
+            canEdit={canEdit}
+            load={() => rbacApi.rolePolicy(r.id)}
+            save={(b) => rbacApi.putRolePolicy(r.id, b)}
+            inherited={(path) => (org.data ? { value: orgFlat[path], source: org.data.sources[path] ?? 'DEFAULT' } : undefined)}
+          />
+        )}
       </div>
+    </Panel>
+  );
+}
+
+/* ---------------- holders (GET /admin/users?roleId=) ---------------- */
+function RoleHolders({ role: r }: { role: RoleDetail }) {
+  const perms = usePerms();
+  const navigate = useNavigate();
+  const canView = perms.has('employee.record.view');
+  const [search, setSearch] = useState('');
+  const [q, setQ] = useState('');
+  useEffect(() => {
+    const id = setTimeout(() => setQ(search.trim()), 300);
+    return () => clearTimeout(id);
+  }, [search]);
+  const [page, setPage] = useState(1);
+  useEffect(() => setPage(1), [q]);
+  const list = useAsync(canView ? () => rbacApi.roleHolders(r.id, { search: q || undefined, page }) : null, [r.id, r.version, q, page, canView]);
+  if (!canView) return <Callout tone="info">{t('rbac.holders.denied', { name: permissionName('employee.record.view') })}</Callout>;
+  if (list.error && !list.data) return <ErrorState error={list.error} onRetry={list.reload} />;
+  return (
+    <Panel
+      title={t('rbac.holders.title')}
+      description={t('rbac.holders.hint')}
+      actions={<SearchInput value={search} onChange={setSearch} placeholder={t('rbac.holders.search')} className="w-full sm:w-64" />}
+      footer={
+        list.data && list.data.total > list.data.pageSize ? (
+          <Pager page={list.data.page} pageSize={list.data.pageSize} total={list.data.total} hasMore={list.data.hasMore} onPage={setPage} className="p-0" />
+        ) : undefined
+      }
+    >
+      {!list.data ? (
+        <LoadingState />
+      ) : !list.data.rows.length ? (
+        <EmptyState icon={Users} title={t('rbac.holders.none')} compact />
+      ) : (
+        <ul className="divide-y divide-line" data-testid="role-holders">
+          {list.data.rows.map((u) => (
+            <li key={u.id}>
+              <button
+                type="button"
+                className="flex w-full items-center gap-3 px-5 py-2.5 text-left text-[13px] hover:bg-surface-2 focus-visible:bg-surface-2"
+                onClick={() => navigate(`/org/users/${u.id}`)}
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium text-ink">{u.name}</span>
+                  <span className="block truncate text-xs text-ink-3">
+                    <span className="font-mono">{u.employeeCode}</span> · {u.mobile}
+                  </span>
+                </span>
+                {u.status !== 'ACTIVE' && <StatusBadge status={u.status} />}
+                <ArrowRight className="size-4 shrink-0 text-ink-4" aria-hidden />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {list.data && !q && list.data.total < r.userCount && (
+        <p className="border-t border-line px-5 py-2 text-xs text-ink-3" data-testid="holders-scope">
+          {tn('rbac.holders.outOfScope', r.userCount)}
+        </p>
+      )}
     </Panel>
   );
 }

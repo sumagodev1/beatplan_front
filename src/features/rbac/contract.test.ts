@@ -90,6 +90,7 @@ const PAIRS: [string, z.ZodType][] = [
   ['EffectivePolicyResponse', S.effectivePolicySchema],
   ['PolicyFieldView', S.policyFieldSchema],
   ['NavigationItem', S.navNodeSchema],
+  ['AdminAuditRow', S.auditRowSchema],
   ['MeResponse', tenantMeSchema],
 ];
 
@@ -167,17 +168,28 @@ describe.skipIf(!available)('Phase 4 web ↔ backend contract (docs/openapi.json
       ['get', '/admin/policies'],
       ['put', '/admin/policies'],
       ['get', '/me/navigation'],
+      ['get', '/admin/audit-logs'],
+      ['get', '/admin/audit-logs/export.csv'],
     ];
     for (const [m, path] of calls) expect(paths[`/api/v1${path}`]?.[m], `${m.toUpperCase()} ${path}`).toBeTruthy();
+  });
+
+  it('query parameters the web sends exist on the server (role holders, audit filters)', () => {
+    const paths = doc.paths as Record<string, { get?: { parameters?: { name: string }[] } }>;
+    const params = (path: string) => (paths[`/api/v1${path}`]?.get?.parameters ?? []).map((x) => x.name);
+    for (const k of ['roleId', 'status', 'search', 'page', 'pageSize']) expect(params('/admin/users'), `users.${k}`).toContain(k);
+    for (const k of ['action', 'entity', 'entityId', 'actorUserId', 'from', 'to', 'page', 'pageSize']) expect(params('/admin/audit-logs'), `audit.${k}`).toContain(k);
+    // The CSV export parses the same AdminAuditQuery in its handler (admin.controller auditLogExport); its OpenAPI
+    // operation lists no parameters (GAPS), so only the list endpoint is checked here.
   });
 
   it('request bodies the web builds carry only server fields', () => {
     const req = (n: string) => Object.keys(deref(all[n] ?? {}).properties ?? {});
     const checks: [string, string[]][] = [
-      ['RoleCreateRequest', ['key', 'name', 'description', 'dataScope', 'permissionKeys', 'policyPriority', 'reason']],
+      ['RoleCreateRequest', ['key', 'name', 'description', 'dataScope', 'scopeMaxDepth', 'permissionKeys', 'policyPriority', 'reason']],
       ['RoleFromTemplateRequest', ['templateKey', 'key', 'name', 'reason']],
       ['RoleCloneRequest', ['key', 'name', 'reason']],
-      ['RoleUpdateRequest', ['name', 'description', 'dataScope', 'permissionKeys', 'policyPriority', 'reason', 'version']],
+      ['RoleUpdateRequest', ['name', 'description', 'dataScope', 'scopeMaxDepth', 'permissionKeys', 'policyPriority', 'reason', 'version']],
       ['RoleConfirmChannelRequest', ['channel', 'reason', 'version']],
       ['RoleDeactivateRequest', ['reason', 'version', 'reassignToRoleId']],
       ['RoleVersionedReasonRequest', ['reason', 'version']],
@@ -267,7 +279,8 @@ describe('role editor rules', () => {
  * exactly the server's enums, so a new server value is caught here, not as a parse failure in production.
  */
 describe.skipIf(!available)('Phase 4 enums match the server', () => {
-  const comps = (JSON.parse(readFileSync(OPENAPI, 'utf8')) as { components: { schemas: Record<string, { properties: Record<string, { enum?: string[]; items?: { enum?: string[] } }> }> } }).components.schemas;
+  const comps = (JSON.parse(readFileSync(OPENAPI, 'utf8')) as { components: { schemas: Record<string, { properties: Record<string, { enum?: string[]; items?: { enum?: string[] } }> }> } }).components
+    .schemas;
   const en = (c: string, p: string) => [...(comps[c].properties[p].enum ?? comps[c].properties[p].items?.enum ?? [])].sort();
   it.each([
     ['AdminRoleRow', 'status', S.roleStatusSchema.options],

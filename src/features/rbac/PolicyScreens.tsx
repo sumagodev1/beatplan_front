@@ -13,12 +13,10 @@ import { orgAdminApi } from '@/features/platform/api';
 import { rbacApi } from './api';
 import { roleGrants } from './channel';
 import { PolicyEditor } from './PolicyEditor';
-import { flattenPolicy } from './policy';
 import { ReadOnlyHint } from './ui';
 import { EffectivePolicyView } from './UserAccess';
-import { invalidateRbacCache, useRoleNames, useRoles } from './hooks';
+import { invalidateRbacCache, useOverrideLayer, useRoleNames, useRoles } from './hooks';
 import { UserPicker } from './UserPicker';
-import type { RoleRow } from './schemas';
 
 export function OrgPoliciesTab() {
   const perms = usePerms();
@@ -55,35 +53,21 @@ export function OrgPoliciesTab() {
   );
 }
 
-/** At most this many override reads at a time while the server does not send `overrideCount` on role rows. */
-const PARALLEL = 4;
-
-async function overrideCounts(roles: RoleRow[]): Promise<number[]> {
-  if (roles.every((r) => typeof r.overrideCount === 'number')) return roles.map((r) => r.overrideCount!);
-  const out: number[] = new Array(roles.length).fill(0);
-  let next = 0;
-  const worker = async () => {
-    while (next < roles.length) {
-      const i = next++;
-      const r = roles[i];
-      out[i] = typeof r.overrideCount === 'number' ? r.overrideCount : Object.keys(flattenPolicy((await rbacApi.rolePolicy(r.id).catch(() => null))?.policy)).length;
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(PARALLEL, roles.length) }, worker));
-  return out;
-}
-
+/** Roles that override organization values: `overrideCount` on the role rows (one request, audit close-out). */
 function RoleOverridesList() {
   const roles = useRoles();
-  const granting = (roles.data ?? []).filter((r) => roleGrants(r.status));
-  const counts = useAsync(roles.data ? () => overrideCounts(granting) : null, [roles.data]);
-  const error = roles.error ?? counts.error;
-  const list = counts.data ? granting.map((role, i) => ({ role, count: counts.data![i] ?? 0 })).filter((x) => x.count > 0) : null;
+  const enabled = useOverrideLayer('ROLE');
+  const list = roles.data ? roles.data.filter((r) => roleGrants(r.status) && (r.overrideCount ?? 0) > 0).map((role) => ({ role, count: role.overrideCount ?? 0 })) : null;
   return (
     <Panel title={t('rbac.policy.roleOverrides')} description={t('rbac.policy.roleOverridesHint')} className="xl:self-start">
       <div className="px-2 py-2" data-testid="role-overrides">
-        {error && !list ? (
-          <ErrorState error={error} onRetry={roles.error ? roles.reload : counts.reload} compact />
+        {enabled === false && (
+          <p className="mx-2 mb-2 rounded-md bg-amber-50 px-2 py-1.5 text-xs text-amber-900" data-testid="role-layer-off">
+            {t('rbac.policy.layerOff.ROLE')}
+          </p>
+        )}
+        {roles.error && !list ? (
+          <ErrorState error={roles.error} onRetry={roles.reload} compact />
         ) : !list ? (
           <LoadingState />
         ) : list.length === 0 ? (

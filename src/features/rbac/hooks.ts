@@ -13,7 +13,7 @@ import { usePerms } from '@/hooks';
 import { rbacApi } from './api';
 import { rememberCatalogue } from './ui';
 import type { Catalogue, CatalogueItem } from './schemas';
-import { P4_POLICY_FIELDS, toFieldMeta, type P4PolicyField } from './policy';
+import { P4_POLICY_FIELDS, layerEnabled, toFieldMeta, type OverrideLayer, type P4PolicyField } from './policy';
 import { ROLE_MANAGE, type Actor } from './grants';
 
 /* ---------------- shared cache ---------------- */
@@ -92,6 +92,15 @@ export function refreshMyAuthorization() {
 export function usePolicyFields(enabled = true): P4PolicyField[] {
   const s = useOrgPolicy(enabled);
   return useMemo(() => s.data?.fields.map(toFieldMeta) ?? P4_POLICY_FIELDS, [s.data]);
+}
+
+/**
+ * Whether the organization allows role / employee policy overrides (Settings → Policies, `overrides.*LayerEnabled`).
+ * `null` while unknown (loading or no read access): the editors stay as they are and the server decides.
+ */
+export function useOverrideLayer(layer: OverrideLayer): boolean | null {
+  const s = useOrgPolicy();
+  return useMemo(() => (s.data ? layerEnabled(s.data.policy, layer, s.data.fields.map(toFieldMeta)) : null), [s.data, layer]);
 }
 
 /** Role key → name (for policy sources). */

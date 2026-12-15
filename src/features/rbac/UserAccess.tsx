@@ -23,10 +23,10 @@ import { broadestScope, grantedChannel, roleGrants, scopeBroader, unionChannels,
 import { roleGrantBlock, userManageBlock, type GrantBlock } from './grants';
 import { useCatalogueMap } from './hooks';
 import { SensitiveConfirm, sensitiveAdded } from './SensitiveConfirm';
-import { useActor, useCatalogue, useOrgPolicy, usePolicyFields, useRoleMatrix, useRoleNames, useRoles, refreshMyAuthorization, invalidateRbacCache } from './hooks';
+import { useActor, useCatalogue, useOrgPolicy, useOverrideLayer, usePolicyFields, useRoleMatrix, useRoleNames, useRoles, refreshMyAuthorization, invalidateRbacCache } from './hooks';
 import { REASON_MIN, type AdminUserDetail, type EffectivePolicy } from './schemas';
-import { ChannelBadge, ChannelsBadge, DeniedState, ReadOnlyHint, RoleStatusBadge, ScopeBadge, channelLabel, permissionName, scopeHint, scopeLabel } from './ui';
-import { PolicyEditor } from './PolicyEditor';
+import { ChannelBadge, ChannelsBadge, DeniedState, ReadOnlyHint, RoleStatusBadge, ScopeBadge, channelLabel, permissionName, scopeHint, scopeLabel, scopeText } from './ui';
+import { LayerOffNotice, PolicyEditor } from './PolicyEditor';
 import { PolicySourceBadge } from './PolicySource';
 import { defaultPolicy, flattenPolicy, mergePolicy, sectionsOf } from './policy';
 import { usePolicyText } from './policyText';
@@ -42,7 +42,12 @@ function stateOf(e: unknown) {
 /** Why the caller cannot do something to this person / role, in words. */
 export function grantBlockText(b: GrantBlock, target: 'role' | 'user'): string {
   if (b.reason === 'OWN_ROLES') return t('rbac.user.block.ownRoles');
-  if (b.reason === 'SCOPE_ESCALATION') return t(target === 'role' ? 'rbac.user.block.roleScope' : 'rbac.user.block.userScope', { scope: scopeLabel(b.dataScope) });
+  if (b.reason === 'SCOPE_ESCALATION') {
+    const scope = scopeText(b.dataScope, b.scopeMaxDepth);
+    // CR-006: name the permission whose scope is broader than the caller's own scope for it.
+    if (b.scopedPermission) return t(target === 'role' ? 'rbac.user.block.roleScopePerm' : 'rbac.user.block.userScopePerm', { scope, name: permissionName(b.scopedPermission) });
+    return t(target === 'role' ? 'rbac.user.block.roleScope' : 'rbac.user.block.userScope', { scope });
+  }
   return t(target === 'role' ? 'rbac.user.block.rolePermission' : 'rbac.user.block.userPermission', { name: permissionName(b.permission) });
 }
 
@@ -118,14 +123,25 @@ function RolesEditor({
   const preview = useMemo(() => {
     const chosen = (roles ?? []).filter((r) => selected.includes(r.id) && roleGrants(r.status));
     const keys = new Set(chosen.flatMap((r) => matrix?.roles.find((m) => m.id === r.id)?.permissionKeys ?? []));
-    return { channels: unionChannels(chosen.map((r) => grantedChannel(r.confirmedChannel, r.calculatedChannel))), scope: broadestScope(chosen.map((r) => r.dataScope)), permissions: keys.size, keys, roles: chosen.length };
+    return {
+      channels: unionChannels(chosen.map((r) => grantedChannel(r.confirmedChannel, r.calculatedChannel))),
+      scope: broadestScope(chosen.map((r) => r.dataScope)),
+      permissions: keys.size,
+      keys,
+      roles: chosen.length,
+    };
   }, [roles, matrix, selected]);
   const lost: LoginChannel[] = u.channels.filter((c) => !preview.channels.includes(c));
   const narrows = scopeBroader(u.dataScope, preview.scope);
   const danger = dirty && (lost.length > 0 || narrows);
   // Audit P4-S3: sensitive permissions the new roles add to this person.
   const held = new Set(u.permissions ?? []);
-  const sensitiveKeys = dirty ? sensitiveAdded([...preview.keys].filter((k) => !held.has(k)), (k) => Boolean(catalogueMap.get(k)?.sensitive)) : [];
+  const sensitiveKeys = dirty
+    ? sensitiveAdded(
+        [...preview.keys].filter((k) => !held.has(k)),
+        (k) => Boolean(catalogueMap.get(k)?.sensitive),
+      )
+    : [];
 
   return (
     <Panel title={t('rbac.user.roles')} description={t('rbac.user.rolesHint')}>
@@ -149,7 +165,7 @@ function RolesEditor({
                 const grants = roleGrants(r.status);
                 const on = selected.includes(r.id);
                 // A role the caller may not give stays as it is (it can still be removed when the person holds it).
-                const why = matrix ? roleGrantBlock(actor, { permissionKeys: keysOf(r.id), dataScope: r.dataScope }) : null;
+                const why = matrix ? roleGrantBlock(actor, { permissionKeys: keysOf(r.id), dataScope: r.dataScope, scopeMaxDepth: r.scopeMaxDepth }) : null;
                 return (
                   <li key={r.id} className="flex flex-wrap items-center gap-2 px-3 py-2" data-testid={`user-role-${r.key}`}>
                     <Checkbox
@@ -172,7 +188,8 @@ function RolesEditor({
         {dirty && (
           <Callout tone={danger ? 'danger' : 'info'} className="mt-3" title={t('rbac.user.preview')}>
             <span className="flex flex-wrap items-center gap-2" data-testid="user-preview">
-              {tn('rbac.user.previewRoles', preview.roles)} · <ChannelsBadge channels={preview.channels} testId="preview-channels" /> · <ScopeBadge scope={preview.scope} testId="preview-scope" /> · {tn('rbac.user.previewPerms', preview.permissions)}
+              {tn('rbac.user.previewRoles', preview.roles)} · <ChannelsBadge channels={preview.channels} testId="preview-channels" /> · <ScopeBadge scope={preview.scope} testId="preview-scope" /> ·{' '}
+              {tn('rbac.user.previewPerms', preview.permissions)}
             </span>
             <LossList name={u.name} lost={lost} narrows={narrows ? { from: u.dataScope, to: preview.scope } : null} />
           </Callout>
@@ -239,8 +256,15 @@ function LossList({ name, lost, narrows }: { name: string; lost: LoginChannel[];
 
 function PermissionList({ keys, catalogue }: { keys: string[]; catalogue: Awaited<ReturnType<typeof rbacApi.catalogue>> | undefined }) {
   const set = new Set(keys);
-  if (!keys.length) return <p className="text-ink-3" data-testid="user-permissions">{t('rbac.user.noPermissions')}</p>;
-  const groups = catalogue ? catalogue.groups.map((g) => ({ label: pickLabel(g.labels, undefined, g.key), keys: g.permissions.filter((p) => set.has(p.key)).map((p) => p.key) })).filter((g) => g.keys.length) : [{ label: t('rbac.tab.permissions'), keys }];
+  if (!keys.length)
+    return (
+      <p className="text-ink-3" data-testid="user-permissions">
+        {t('rbac.user.noPermissions')}
+      </p>
+    );
+  const groups = catalogue
+    ? catalogue.groups.map((g) => ({ label: pickLabel(g.labels, undefined, g.key), keys: g.permissions.filter((p) => set.has(p.key)).map((p) => p.key) })).filter((g) => g.keys.length)
+    : [{ label: t('rbac.tab.permissions'), keys }];
   return (
     <details className="rounded-xl border border-line px-3 py-2" data-testid="user-permissions" data-count={keys.length}>
       <summary className="cursor-pointer font-medium">{tn('rbac.user.permissionCount', keys.length)}</summary>
@@ -313,15 +337,31 @@ function useBelowUserPolicy(userId: string) {
   const roles = useRoles();
   const user = useAsync(() => rbacApi.user(userId), [userId]);
   const granting = useMemo(() => (user.data?.roles ?? []).filter((r) => roleGrants(r.status)), [user.data]);
-  const overrides = useAsync(granting.length ? () => Promise.all(granting.map((r) => rbacApi.rolePolicy(r.id).then((d) => d.policy).catch(() => ({})))) : null, [granting.map((r) => r.id).join()]);
+  const overrides = useAsync(
+    granting.length
+      ? () =>
+          Promise.all(
+            granting.map((r) =>
+              rbacApi
+                .rolePolicy(r.id)
+                .then((d) => d.policy)
+                .catch(() => ({})),
+            ),
+          )
+      : null,
+    [granting.map((r) => r.id).join()],
+  );
   return useMemo(() => {
     if (!org.data || !roles.data || !user.data || (granting.length && !overrides.data)) return null;
-    const merged = mergePolicy({
-      defaults: defaultPolicy(fields),
-      org: org.data.policy,
-      roles: granting.map((r, i) => ({ key: r.key, policyPriority: roles.data!.find((x) => x.id === r.id)?.policyPriority ?? 0, policy: overrides.data?.[i] ?? {} })),
-      user: null,
-    });
+    const merged = mergePolicy(
+      {
+        defaults: defaultPolicy(fields),
+        org: org.data.policy,
+        roles: granting.map((r, i) => ({ key: r.key, policyPriority: roles.data!.find((x) => x.id === r.id)?.policyPriority ?? 0, policy: overrides.data?.[i] ?? {} })),
+        user: null,
+      },
+      fields,
+    );
     return { values: flattenPolicy(merged.effective), sources: merged.sources as Record<string, string> };
   }, [fields, org.data, roles.data, user.data, granting, overrides.data]);
 }
@@ -335,6 +375,7 @@ export function UserPolicyPanel({ userId }: { userId: string }) {
   const below = useBelowUserPolicy(userId);
   const roleNames = useRoleNames();
   const [nonce, setNonce] = useState(0);
+  const layerOn = useOverrideLayer('USER');
   return (
     <div className="grid gap-4 xl:grid-cols-2">
       <Panel title={t('rbac.user.overrides')} description={t('rbac.user.overridesHint')}>
@@ -346,29 +387,33 @@ export function UserPolicyPanel({ userId }: { userId: string }) {
           ) : (
             !canEdit && <ReadOnlyHint permission="org.policy.manage" />
           )}
-          <PolicyEditor
-            mode="override"
-            subject="person"
-            testId="user-policy"
-            deps={[userId, nonce]}
-            canEdit={canEdit}
-            roleNames={roleNames}
-            load={() => rbacApi.userPolicy(userId)}
-            save={async (b) => {
-              const res = await rbacApi.putUserPolicy(userId, b);
-              eff.reload();
-              setNonce((n) => n + 1);
-              return res;
-            }}
-            inherited={(path) => {
-              // The person's own override: what applies without it (organization / roles), not the platform default.
-              if (below) return { value: below.values[path], source: below.sources[path] ?? 'DEFAULT' };
-              if (!eff.data) return undefined;
-              const src = eff.data.sources[path];
-              if (!src || src === 'USER') return undefined;
-              return { value: flattenPolicy(eff.data.effective)[path], source: src };
-            }}
-          />
+          {layerOn === false ? (
+            <LayerOffNotice layer="USER" canEdit={canEdit} load={() => rbacApi.userPolicy(userId)} save={(b) => rbacApi.putUserPolicy(userId, b)} onCleared={() => eff.reload()} />
+          ) : (
+            <PolicyEditor
+              mode="override"
+              subject="person"
+              testId="user-policy"
+              deps={[userId, nonce]}
+              canEdit={canEdit}
+              roleNames={roleNames}
+              load={() => rbacApi.userPolicy(userId)}
+              save={async (b) => {
+                const res = await rbacApi.putUserPolicy(userId, b);
+                eff.reload();
+                setNonce((n) => n + 1);
+                return res;
+              }}
+              inherited={(path) => {
+                // The person's own override: what applies without it (organization / roles), not the platform default.
+                if (below) return { value: below.values[path], source: below.sources[path] ?? 'DEFAULT' };
+                if (!eff.data) return undefined;
+                const src = eff.data.sources[path];
+                if (!src || src === 'USER') return undefined;
+                return { value: flattenPolicy(eff.data.effective)[path], source: src };
+              }}
+            />
+          )}
         </div>
       </Panel>
       <EffectivePolicyView userId={userId} state={eff} roleNames={roleNames} />
@@ -411,5 +456,17 @@ export function EffectivePolicyView({ userId, state, roleNames }: { userId: stri
 
 /* ---------------- user detail page header helper ---------------- */
 export function UserNotFound() {
-  return <EmptyState heading="h1" icon={UserRound} title={t('rbac.user.notFound')} description={t('rbac.user.notFoundBody')} action={<Link to="/org/users" className="text-[13px] font-medium text-brand-700 hover:underline">{t('rbac.user.backToUsers')}</Link>} />;
+  return (
+    <EmptyState
+      heading="h1"
+      icon={UserRound}
+      title={t('rbac.user.notFound')}
+      description={t('rbac.user.notFoundBody')}
+      action={
+        <Link to="/org/users" className="text-[13px] font-medium text-brand-700 hover:underline">
+          {t('rbac.user.backToUsers')}
+        </Link>
+      }
+    />
+  );
 }

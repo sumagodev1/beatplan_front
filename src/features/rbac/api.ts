@@ -7,9 +7,10 @@
 import { z, type ZodType } from 'zod';
 import type { DownloadResult, QueryValue } from '@/api';
 import { tenantAuth } from '@/auth';
-import { DEFAULT_PAGE_SIZE, toPage, type PageResult } from '@/features/platform/api';
+import { DEFAULT_PAGE_SIZE, orgAdminApi, toPage, type PageResult } from '@/features/platform/api';
 import {
   adminUserDetailSchema,
+  auditRowSchema,
   catalogueSchema,
   effectivePolicySchema,
   navigationSchema,
@@ -24,6 +25,8 @@ import {
   roleWriteResponseSchema,
   userRolesResponseSchema,
   type AdminUserUpdateRequest,
+  type AuditQuery,
+  type AuditRow,
   type PartialPolicy,
   type RoleCreateRequest,
   type RoleHistoryRow,
@@ -31,6 +34,8 @@ import {
 import type { DataScope, RoleChannel } from './channel';
 
 const enc = encodeURIComponent;
+/** Query without empty values. */
+const clean = (q: object) => Object.fromEntries(Object.entries(q).filter(([, v]) => v !== undefined && v !== '')) as Record<string, QueryValue>;
 const tc = () => tenantAuth.client;
 
 async function get<T>(path: string, schema: ZodType<T>, query?: Record<string, QueryValue>): Promise<T> {
@@ -50,6 +55,8 @@ export interface RoleUpdateRequest {
   name?: string;
   description?: string;
   dataScope?: DataScope;
+  /** CR-002: 1…20 or null (whole subtree), only with a subtree scope; a scope change without it clears it. */
+  scopeMaxDepth?: number | null;
   permissionKeys?: string[];
   policyPriority?: number;
   reason: string;
@@ -79,7 +86,10 @@ export const rbacApi = {
   confirmChannel: (id: string, body: { channel: RoleChannel; reason: string; version: number }) => post(`${r(id)}/confirm-channel`, body, roleWriteResponseSchema),
   deactivateRole: (id: string, body: { reason: string; version: number; reassignToRoleId?: string }) => post(`${r(id)}/deactivate`, body, roleWriteResponseSchema),
   activateRole: (id: string, body: { reason: string; version: number }) => post(`${r(id)}/activate`, body, roleWriteResponseSchema),
-  deleteRole: (id: string, body: { reason: string; version: number }) => tc().delete(r(id), { body, schema: roleDeleteResponseSchema }).then((x) => x.data),
+  deleteRole: (id: string, body: { reason: string; version: number }) =>
+    tc()
+      .delete(r(id), { body, schema: roleDeleteResponseSchema })
+      .then((x) => x.data),
   templates: () => get('/admin/role-templates', z.array(roleTemplateSchema)),
   matrix: () => get('/admin/roles/matrix', roleMatrixSchema),
 
@@ -89,11 +99,22 @@ export const rbacApi = {
   updateUser: (id: string, body: AdminUserUpdateRequest) => patch(u(id), body, adminUserDetailSchema),
   setReportsTo: (id: string, body: { reportsToUserId: string | null; reason: string; version: number }) => patch(u(id), body, adminUserDetailSchema),
   setUserStatus: (id: string, body: { status: 'ACTIVE' | 'INACTIVE'; reason: string; version: number }) => patch(u(id), body, adminUserDetailSchema),
+  /** Audit close-out: the holders of a role (scoped like the list). */
+  roleHolders: (roleId: string, q: { search?: string; page?: number } = {}) => orgAdminApi.users({ roleId, ...q }),
   /** CSV of the users in the caller's scope (employee.record.view + report.export.run; audited `user.exported`). */
   exportUsers: async (q: { search?: string; status?: string } = {}): Promise<DownloadResult> => {
     const query = Object.fromEntries(Object.entries(q).filter(([, v]) => v)) as Record<string, QueryValue>;
     return (await tc().get<DownloadResult>('/admin/users/export.csv', { query, responseType: 'blob', headers: { Accept: 'text/csv, application/json' } })).data;
   },
+
+  /* audit close-out: the organization's audit trail (audit.log.view; export also audit.log.export) */
+  auditLogs: async (q: AuditQuery & { page?: number }): Promise<PageResult<AuditRow>> => {
+    const page = q.page ?? 1;
+    const res = await tc().get('/admin/audit-logs', { schema: z.array(auditRowSchema), query: { ...clean(q), page, pageSize: DEFAULT_PAGE_SIZE } });
+    return toPage(res.data, res.pagination, page, DEFAULT_PAGE_SIZE);
+  },
+  exportAuditLogs: async (q: AuditQuery): Promise<DownloadResult> =>
+    (await tc().get<DownloadResult>('/admin/audit-logs/export.csv', { query: clean(q), responseType: 'blob', headers: { Accept: 'text/csv, application/json' } })).data,
 
   /* §6 policies */
   orgPolicy: () => get('/admin/policies', orgPolicySchema),

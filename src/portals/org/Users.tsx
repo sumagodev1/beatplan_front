@@ -74,12 +74,15 @@ export default function OrgUsersPage() {
   const matrix = useRoleMatrix(canSeeRoles);
   const rbacRoles = useRoles(canSeeRoles);
   const choices = useMemo(() => {
-    const all = roleChoices(roles.data ?? null, (users.data?.rows ?? []).flatMap((u) => u.roleKeys));
+    const all = roleChoices(
+      roles.data ?? null,
+      (users.data?.rows ?? []).flatMap((u) => u.roleKeys),
+    );
     if (!matrix.data || !rbacRoles.data) return all;
     return all.filter((c) => {
       const row = rbacRoles.data!.find((r) => r.key === c.value);
       const keys = matrix.data!.roles.find((r) => r.key === c.value)?.permissionKeys ?? [];
-      return !row || !roleGrantBlock(actor, { permissionKeys: keys, dataScope: row.dataScope });
+      return !row || !roleGrantBlock(actor, { permissionKeys: keys, dataScope: row.dataScope, scopeMaxDepth: row.scopeMaxDepth });
     });
   }, [roles.data, users.data, matrix.data, rbacRoles.data, actor]);
   // W-H2: creating needs the create permission (viewing is not enough).
@@ -95,7 +98,9 @@ export default function OrgUsersPage() {
         actions={
           canCreate || canExport ? (
             <>
-              {canExport && <ExportButton testId="users-export" fileName="users.csv" label={t('rbac.users.export')} onExport={() => rbacApi.exportUsers({ search: q || undefined, status: status || undefined })} />}
+              {canExport && (
+                <ExportButton testId="users-export" fileName="users.csv" label={t('rbac.users.export')} onExport={() => rbacApi.exportUsers({ search: q || undefined, status: status || undefined })} />
+              )}
               {canCreate && (
                 <span title={full ? t('org.users.fullTip') : undefined} className="inline-flex">
                   <Button variant="primary" icon={UserPlus} onClick={() => setCreating(true)} disabled={full} aria-description={full ? t('org.users.fullTip') : undefined}>
@@ -110,10 +115,17 @@ export default function OrgUsersPage() {
       {maxUsers && (
         <Callout tone={full ? 'warning' : 'info'} className="mb-4" title={full ? t('org.users.fullTitle') : undefined}>
           <span data-testid="licence-usage">{t('org.users.licences', { used: maxUsers.used ?? 0, limit: limitText(maxUsers.limit) })}</span>
-          {full && <span className="mt-1 block" data-testid="licence-full">{t('org.users.fullBody')}</span>}
+          {full && (
+            <span className="mt-1 block" data-testid="licence-full">
+              {t('org.users.fullBody')}
+            </span>
+          )}
         </Callout>
       )}
-      <Panel bodyClassName="p-0" footer={users.data ? <Pager page={users.page} pageSize={users.data.pageSize} total={users.data.total} hasMore={users.data.hasMore} onPage={users.setPage} className="p-0" /> : undefined}>
+      <Panel
+        bodyClassName="p-0"
+        footer={users.data ? <Pager page={users.page} pageSize={users.data.pageSize} total={users.data.total} hasMore={users.data.hasMore} onPage={users.setPage} className="p-0" /> : undefined}
+      >
         <FilterBar className="border-b border-line px-4 py-3">
           <SearchInput value={search} onChange={setSearch} placeholder={t('org.users.search')} className="w-72" />
           <Select
@@ -147,7 +159,17 @@ export default function OrgUsersPage() {
               { key: 'name', header: t('org.users.name'), cell: (r) => <span className="font-medium">{r.name}</span>, sortValue: (r) => r.name },
               { key: 'code', header: t('org.users.code'), cell: (r) => <span className="font-mono text-xs">{r.employeeCode}</span>, sortValue: (r) => r.employeeCode },
               { key: 'mobile', header: t('org.users.mobile'), cell: (r) => r.mobile, hideBelow: 'md' },
-              { key: 'roles', header: t('org.users.roles'), cell: (r) => r.roleKeys.map((k) => <Badge key={k} tone="neutral" className="mr-1">{codeLabel('role', k)}</Badge>), sortable: false },
+              {
+                key: 'roles',
+                header: t('org.users.roles'),
+                cell: (r) =>
+                  r.roleKeys.map((k) => (
+                    <Badge key={k} tone="neutral" className="mr-1">
+                      {codeLabel('role', k)}
+                    </Badge>
+                  )),
+                sortable: false,
+              },
               { key: 'level', header: t('org.users.level'), cell: (r) => (r.level ? `${codeLabel('p.tree', r.level.treeKey)} · ${r.level.levelOrder}` : '—'), sortable: false, hideBelow: 'lg' },
               { key: 'status', header: t('p.col.status'), cell: (r) => <StatusBadge status={r.status} /> },
               { key: 'login', header: t('org.users.lastLogin'), cell: (r) => fmtDateTime(r.lastLoginAt), hideBelow: 'lg' },
@@ -247,7 +269,12 @@ function CreateUserDialog({ roles, maxLevels, onClose, onCreated }: { roles: Rol
           <MultiSelect value={f.roleKeys} onChange={(v) => setF((x) => ({ ...x, roleKeys: v }))} options={roles} placeholder={t('org.users.pickRoles')} />
         </Field>
         <Field label={t('org.users.tree')} hint={t('p.optional')}>
-          <Select value={f.treeKey} onChange={(v) => setF((x) => ({ ...x, treeKey: v as typeof f.treeKey }))} placeholder={t('org.users.noLevel')} options={TREE_KEYS.map((k) => ({ value: k, label: codeLabel('p.tree', k) }))} />
+          <Select
+            value={f.treeKey}
+            onChange={(v) => setF((x) => ({ ...x, treeKey: v as typeof f.treeKey }))}
+            placeholder={t('org.users.noLevel')}
+            options={TREE_KEYS.map((k) => ({ value: k, label: codeLabel('p.tree', k) }))}
+          />
         </Field>
         <Field label={t('org.users.level')} hint={maxLevels !== null ? t('org.users.levelHint', { max: maxLevels }) : undefined}>
           <NumberInput value={f.levelOrder} min={1} max={50} disabled={!f.treeKey} onChange={(v) => setF((x) => ({ ...x, levelOrder: v }))} />

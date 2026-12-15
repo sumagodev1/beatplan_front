@@ -28,9 +28,40 @@ import { setMockAuthzProvider, type MockAuthz } from '@/auth/mock/mockAuth';
 import { EXPORT_MAX_ROWS } from '@/features/platform/schemas';
 import { mockAssertUserLimit, mockEnabledModules, mockTenantUsers, mockUpdateTenantUser, setMockRoleGrantCheck, setMockRoleKeyCheck, toCsv } from '@/features/platform/mock';
 import { ROLE_COLORS } from './shared';
-import { OWN_GRANT, SCOPE_DEPTH_MAX, broadestGrant, compareGrants, grantOf, isSubtreeScope, roleGrants, channelOf, grantedChannel, scopesOf, unionChannels, type DataScope, type LoginChannel, type PermissionChannel, type RoleChannel, type RoleStatus, type ScopeGrant } from './channel';
+import {
+  OWN_GRANT,
+  SCOPE_DEPTH_MAX,
+  broadestGrant,
+  compareGrants,
+  grantOf,
+  isSubtreeScope,
+  roleGrants,
+  channelOf,
+  grantedChannel,
+  scopesOf,
+  unionChannels,
+  type DataScope,
+  type LoginChannel,
+  type PermissionChannel,
+  type RoleChannel,
+  type RoleStatus,
+  type ScopeGrant,
+} from './channel';
 import { defaultPolicy, flattenPolicy, layerEnabled, mergePolicy, P4_POLICY_FIELDS, sectionsOf, unflattenPolicy, validatePolicy, type OverrideLayer } from './policy';
-import { CATALOGUE_VERSION, NAV_SURFACES, PLATFORM_PERMISSION_KEYS, SEED_GROUPS, SEED_PERMISSIONS, SEED_POLICY_FIELDS, SEED_TEMPLATES, SURFACE_PORTAL_KEY, SYSTEM_ROLE_TEMPLATE_KEYS, seedNavigation, type NavSurface, type SeedNavItem } from './seed';
+import {
+  CATALOGUE_VERSION,
+  NAV_SURFACES,
+  PLATFORM_PERMISSION_KEYS,
+  SEED_GROUPS,
+  SEED_PERMISSIONS,
+  SEED_POLICY_FIELDS,
+  SEED_TEMPLATES,
+  SURFACE_PORTAL_KEY,
+  SYSTEM_ROLE_TEMPLATE_KEYS,
+  seedNavigation,
+  type NavSurface,
+  type SeedNavItem,
+} from './seed';
 import type { PartialPolicy } from './schemas';
 import { ROLE_MANAGE, roleGrantBlock, userManageBlock, type GrantBlock } from './grants';
 
@@ -277,7 +308,12 @@ function seedTenant(tenantId: string): TState {
     ws.roles.forEach((r, i) => {
       if (r.isSystem) {
         // The sample's system role is the server's ORG_ADMIN (template keys); the name stays for the sample.
-        t.roles.push({ ...systemRole(tenantId, 'ORG_ADMIN', r.id, r.name), policy: onlySections(r.policyOverride), policyVersion: Object.keys(onlySections(r.policyOverride)).length ? 1 : 0, createdAt: r.createdAt });
+        t.roles.push({
+          ...systemRole(tenantId, 'ORG_ADMIN', r.id, r.name),
+          policy: onlySections(r.policyOverride),
+          policyVersion: Object.keys(onlySections(r.policyOverride)).length ? 1 : 0,
+          createdAt: r.createdAt,
+        });
         return;
       }
       const permissionKeys = [...new Set(r.permissions.filter((k) => PERMISSION_BY_KEY.has(k) && PERMISSION_BY_KEY.get(k)!.channel !== 'PLATFORM'))].sort();
@@ -363,7 +399,13 @@ function userOf(tenantId: string, userId: string): MUser | null {
   }
   const row = mockTenantUsers(tenantId).find((u) => u.id === userId);
   if (!row) return null;
-  t.users[userId] = { roleIds: row.roleKeys.map((k) => t.roles.find((r) => r.key === k && !r.deleted)?.id).filter((x): x is string => Boolean(x)), version: 1, reportsToUserId: null, policy: {}, policyVersion: 0 };
+  t.users[userId] = {
+    roleIds: row.roleKeys.map((k) => t.roles.find((r) => r.key === k && !r.deleted)?.id).filter((x): x is string => Boolean(x)),
+    version: 1,
+    reportsToUserId: null,
+    policy: {},
+    policyVersion: 0,
+  };
   save();
   return t.users[userId];
 }
@@ -393,7 +435,11 @@ export function authzOf(tenantId: string, userId: string): MockAuthz & { scopesB
     dataScope: (broadestGrant(roles.map((r) => grantOf(r.dataScope, depthOf(r)))) ?? OWN_GRANT).dataScope,
     roles: roles.map((r) => ({ key: r.key, name: r.name, dataScope: r.dataScope, scopeMaxDepth: depthOf(r) })),
     authzVersion: t.authzVersion,
-    scopesByPermission: Object.fromEntries(Object.keys(scopes).sort().map((k) => [k, { dataScope: scopes[k].dataScope, maxDepth: scopes[k].maxDepth }])),
+    scopesByPermission: Object.fromEntries(
+      Object.keys(scopes)
+        .sort()
+        .map((k) => [k, { dataScope: scopes[k].dataScope, maxDepth: scopes[k].maxDepth }]),
+    ),
   };
 }
 
@@ -458,14 +504,22 @@ function keepRoleManagers<T>(tenantId: string, actorId: string, change: () => T,
   const reason = before.actorHolds && !after.actorHolds ? 'SELF_LOCKOUT' : before.total > 0 && after.total === 0 ? 'LAST_ROLE_MANAGER' : null;
   if (reason) {
     state.tenants[tenantId] = JSON.parse(snapshot) as TState;
-    throw err('CONFLICT', reason === 'SELF_LOCKOUT' ? 'This change would remove your own access to manage roles' : 'This change would leave the organization without anyone who can manage roles', 409, { reason, permission: ROLE_MANAGE });
+    throw err(
+      'CONFLICT',
+      reason === 'SELF_LOCKOUT' ? 'This change would remove your own access to manage roles' : 'This change would leave the organization without anyone who can manage roles',
+      409,
+      { reason, permission: ROLE_MANAGE },
+    );
   }
   return out;
 }
 
 /** 403 of a grant / manage rule, with the server's details. */
 function grantError(b: GrantBlock, target: 'role' | 'user'): ApiError {
-  if (b.reason === 'PERMISSION') return err('FORBIDDEN', target === 'role' ? 'You cannot give a role with permissions you do not have' : 'You cannot change a user who has permissions you do not have', 403, { permission: b.permission });
+  if (b.reason === 'PERMISSION')
+    return err('FORBIDDEN', target === 'role' ? 'You cannot give a role with permissions you do not have' : 'You cannot change a user who has permissions you do not have', 403, {
+      permission: b.permission,
+    });
   if (b.reason === 'OWN_ROLES') return err('FORBIDDEN', 'You cannot change your own roles', 403, { reason: 'OWN_ROLES', permission: ROLE_MANAGE });
   return err('FORBIDDEN', target === 'role' ? 'You cannot give a role that sees more than you do' : 'You cannot change a user who sees more than you do', 403, {
     reason: 'SCOPE_ESCALATION',
@@ -499,7 +553,14 @@ function mirror(tenantId: string) {
           policyOverride: r.policy as WsRole['policyOverride'],
         };
         if (i >= 0) Object.assign(d.roles[i], next);
-        else d.roles.push({ id: r.id, isSystem: r.isSystem, color: ROLE_COLORS[d.roles.length % ROLE_COLORS.length], createdAt: r.createdAt, ...(next as Omit<WsRole, 'id' | 'isSystem' | 'color' | 'createdAt'>) });
+        else
+          d.roles.push({
+            id: r.id,
+            isSystem: r.isSystem,
+            color: ROLE_COLORS[d.roles.length % ROLE_COLORS.length],
+            createdAt: r.createdAt,
+            ...(next as Omit<WsRole, 'id' | 'isSystem' | 'color' | 'createdAt'>),
+          });
       }
       for (const [id, u] of Object.entries(t.users)) {
         const e = d.employees.find((x) => x.id === id);
@@ -652,7 +713,8 @@ export function installRbacMock(server: MockServer, auth: RbacMockAuth, options:
     if (typeof b.version !== 'number' || !Number.isInteger(b.version) || b.version < min) throw invalid('version', 'Required');
     return b.version;
   };
-  const conflict = (current: number, message = 'Someone else changed this in the meantime. Reload and try again.') => err('CONFLICT', message, 409, { reason: 'VERSION_CONFLICT', currentVersion: current });
+  const conflict = (current: number, message = 'Someone else changed this in the meantime. Reload and try again.') =>
+    err('CONFLICT', message, 409, { reason: 'VERSION_CONFLICT', currentVersion: current });
   const checkVersion = (b: Record<string, unknown>, current: number, min = 1) => {
     if (versionOf(b, min) !== current) throw conflict(current);
   };
@@ -686,7 +748,20 @@ export function installRbacMock(server: MockServer, auth: RbacMockAuth, options:
   };
   /** Appends a tenant audit row (server AuditService.record; newest first, the mock keeps 500). */
   const audit = (t: TState, row: Pick<MAudit, 'action' | 'entity'> & Partial<MAudit>) => {
-    (t.audit ??= []).unshift({ id: uuid(), entityId: null, actorUserId: null, actorName: null, channel: 'WEB', reason: null, ip: '127.0.0.1', before: null, after: null, metadata: null, createdAt: nowIso(), ...row });
+    (t.audit ??= []).unshift({
+      id: uuid(),
+      entityId: null,
+      actorUserId: null,
+      actorName: null,
+      channel: 'WEB',
+      reason: null,
+      ip: '127.0.0.1',
+      before: null,
+      after: null,
+      metadata: null,
+      createdAt: nowIso(),
+      ...row,
+    });
     if (t.audit.length > 500) t.audit.length = 500;
   };
   const record = (t: TState, r: MRole, action: string, reason: string | null, actor: { id: string; name: string | null }) => {
@@ -736,7 +811,8 @@ export function installRbacMock(server: MockServer, auth: RbacMockAuth, options:
   };
   /** 409 OVERRIDE_LAYER_DISABLED for a non-empty override on a layer the organization switched off (`{}` clears). */
   const assertLayer = (t: TState, layer: OverrideLayer, policy: PartialPolicy) => {
-    if (Object.keys(flattenPolicy(policy)).length && !layerEnabled(t.orgPolicy, layer)) throw err('CONFLICT', 'This organization does not allow this kind of policy override', 409, { reason: 'OVERRIDE_LAYER_DISABLED', layer });
+    if (Object.keys(flattenPolicy(policy)).length && !layerEnabled(t.orgPolicy, layer))
+      throw err('CONFLICT', 'This organization does not allow this kind of policy override', 409, { reason: 'OVERRIDE_LAYER_DISABLED', layer });
   };
   const scopedUser = (c: { tenantId: string; userId: string }, id: string, permission: string | readonly string[] = 'employee.record.view') => {
     const vis = visibleUserIds(c.tenantId, c.userId, permission);
@@ -746,7 +822,12 @@ export function installRbacMock(server: MockServer, auth: RbacMockAuth, options:
   const effectiveFor = (tenantId: string, userId: string) => {
     const t = tenant(tenantId);
     const u = userOf(tenantId, userId)!;
-    return mergePolicy({ defaults: defaultPolicy(), org: t.orgPolicy, roles: grantingRoles(tenantId, userId).map((r) => ({ key: r.key, policyPriority: r.policyPriority, policy: r.policy })), user: u.policy });
+    return mergePolicy({
+      defaults: defaultPolicy(),
+      org: t.orgPolicy,
+      roles: grantingRoles(tenantId, userId).map((r) => ({ key: r.key, policyPriority: r.policyPriority, policy: r.policy })),
+      user: u.policy,
+    });
   };
   const orgPolicyDto = (t: TState) => {
     const { effective, sources } = mergePolicy({ defaults: defaultPolicy(), org: t.orgPolicy, roles: [], user: null });
@@ -758,7 +839,8 @@ export function installRbacMock(server: MockServer, auth: RbacMockAuth, options:
     const st = req.query.get('status');
     // Audit close-out: `roleId` lists the holders of a role (scoped as the list).
     const roleId = (req.query.get('roleId') ?? '').trim();
-    if (roleId && !/^[0-9a-f-]{8,}$/i.test(roleId)) throw invalid('roleId', 'Invalid UUID');
+    // The server takes a UUID; sample ids are not UUIDs, so the mock accepts any id-shaped value.
+    if (roleId && !/^[\w-]{1,64}$/.test(roleId)) throw invalid('roleId', 'Invalid UUID');
     return mockTenantUsers(c.tenantId)
       .filter((u) => (vis === 'ALL' || vis.has(u.id)) && (!st || u.status === st) && (!q || [u.name, u.employeeCode, u.mobile, u.email ?? ''].some((v) => v.toLowerCase().includes(q))))
       .filter((u) => !roleId || Boolean(userOf(c.tenantId, u.id)?.roleIds.includes(roleId)))
@@ -781,7 +863,7 @@ export function installRbacMock(server: MockServer, auth: RbacMockAuth, options:
       return v ? Date.parse(v) : null;
     };
     const actorUserId = get('actorUserId');
-    if (actorUserId && !/^[0-9a-f-]{8,}$/i.test(actorUserId)) throw invalid('actorUserId', 'Invalid UUID');
+    if (actorUserId && !/^[\w-]{1,64}$/.test(actorUserId)) throw invalid('actorUserId', 'Invalid UUID');
     const [action, entity, entityId, from, to] = [get('action'), get('entity'), get('entityId'), iso('from'), iso('to')];
     const vis = visibleUserIds(c.tenantId, c.userId, keys);
     return (c.t.audit ?? []).filter((a) => {
@@ -840,7 +922,14 @@ export function installRbacMock(server: MockServer, auth: RbacMockAuth, options:
       const name = b.name !== undefined ? nameOf(b.name) : tpl.labels.en || tpl.key;
       // Permissions of modules the organization does not have are left out (they cannot be selected, F.6).
       const keys = [...new Set(tpl.permissionKeys.filter(selectableIn(c.tenantId)))].sort();
-      const r = newRole(c.tenantId, { key, name, dataScope: tpl.dataScope as DataScope, scopeMaxDepth: grantOf(tpl.dataScope, tpl.scopeMaxDepth).maxDepth, permissionKeys: keys, templateKey: tpl.key });
+      const r = newRole(c.tenantId, {
+        key,
+        name,
+        dataScope: tpl.dataScope as DataScope,
+        scopeMaxDepth: grantOf(tpl.dataScope, tpl.scopeMaxDepth).maxDepth,
+        permissionKeys: keys,
+        templateKey: tpl.key,
+      });
       c.t.roles.push(r);
       record(c.t, r, 'created_from_template', reason, c.actor);
       commit(c.tenantId, []);
@@ -867,7 +956,9 @@ export function installRbacMock(server: MockServer, auth: RbacMockAuth, options:
       const page = Math.max(1, Number(req.query.get('page')) || 1);
       const pageSize = pageSizeOf(req);
       return mockPage(
-        c.t.history.filter((h) => h.roleId === req.params.id).map((h) => ({ id: h.id, version: h.version, action: h.action, snapshot: h.snapshot, actorUserId: h.actorUserId, actorName: h.actorName, reason: h.reason, createdAt: h.createdAt })),
+        c.t.history
+          .filter((h) => h.roleId === req.params.id)
+          .map((h) => ({ id: h.id, version: h.version, action: h.action, snapshot: h.snapshot, actorUserId: h.actorUserId, actorName: h.actorName, reason: h.reason, createdAt: h.createdAt })),
         page,
         pageSize,
       );
@@ -900,7 +991,16 @@ export function installRbacMock(server: MockServer, auth: RbacMockAuth, options:
       const key = newKey(c.t, b.key);
       const name = nameOf(b.name);
       const keys = [...new Set(src.permissionKeys.filter(selectableIn(c.tenantId)))].sort();
-      const r = newRole(c.tenantId, { key, name, description: src.description, dataScope: src.dataScope, scopeMaxDepth: depthOf(src), permissionKeys: keys, policyPriority: src.policyPriority, templateKey: src.templateKey });
+      const r = newRole(c.tenantId, {
+        key,
+        name,
+        description: src.description,
+        dataScope: src.dataScope,
+        scopeMaxDepth: depthOf(src),
+        permissionKeys: keys,
+        policyPriority: src.policyPriority,
+        templateKey: src.templateKey,
+      });
       c.t.roles.push(r);
       record(c.t, r, 'cloned', reason, c.actor);
       commit(c.tenantId, []);
@@ -913,10 +1013,12 @@ export function installRbacMock(server: MockServer, auth: RbacMockAuth, options:
       const reason = reasonOf(b);
       checkVersion(b, r.version);
       if (r.status === 'ACTIVE') throw err('INVALID_TRANSITION', 'The channel of this role is already confirmed', 409, { from: r.status });
-      if (r.status !== 'PENDING_CHANNEL_CONFIRMATION' && r.status !== 'RECONFIRMATION_REQUIRED') throw err('INVALID_TRANSITION', `A ${r.status} role cannot confirm channel`, 409, { from: r.status, to: 'ACTIVE', action: 'confirm_channel' });
+      if (r.status !== 'PENDING_CHANNEL_CONFIRMATION' && r.status !== 'RECONFIRMATION_REQUIRED')
+        throw err('INVALID_TRANSITION', `A ${r.status} role cannot confirm channel`, 409, { from: r.status, to: 'ACTIVE', action: 'confirm_channel' });
       // Recalculated now: a module switched off since the last edit may have changed the channel.
       const calc = calcChannel(c.tenantId, r.permissionKeys);
-      if (calc === 'NONE' || calc !== str(b.channel)) throw err('CONFLICT', 'The calculated channel has changed; review it before confirming', 409, { reason: 'CHANNEL_CHANGED', calculatedChannel: calc });
+      if (calc === 'NONE' || calc !== str(b.channel))
+        throw err('CONFLICT', 'The calculated channel has changed; review it before confirming', 409, { reason: 'CHANNEL_CHANGED', calculatedChannel: calc });
       r.calculatedChannel = calc;
       r.confirmedChannel = calc;
       r.confirmedAt = nowIso();
@@ -1044,7 +1146,15 @@ export function installRbacMock(server: MockServer, auth: RbacMockAuth, options:
       const c = need(req, 'employee.record.view', 'report.export.run');
       const cols = ['id', 'employeeCode', 'name', 'mobile', 'email', 'status', 'roleKeys', 'lastLoginAt', 'createdAt'] as const;
       const rows = scopedRows(c, req, ['employee.record.view', 'report.export.run']).map((u) => ({ ...u, roleKeys: u.roleKeys.join(' ') }));
-      audit(c.t, { action: 'user.exported', entity: 'export', entityId: 'users', actorUserId: c.userId, actorName: c.actor.name, reason: 'CSV export of users', metadata: { sensitive: true, rows: rows.length } });
+      audit(c.t, {
+        action: 'user.exported',
+        entity: 'export',
+        entityId: 'users',
+        actorUserId: c.userId,
+        actorName: c.actor.name,
+        reason: 'CSV export of users',
+        metadata: { sensitive: true, rows: rows.length },
+      });
       save();
       return new Response(`\uFEFF${toCsv(cols, rows as unknown as Record<string, unknown>[])}`, {
         status: 200,
@@ -1108,7 +1218,17 @@ export function installRbacMock(server: MockServer, auth: RbacMockAuth, options:
       keepRoleManagers(c.tenantId, c.userId, () => {
         userOf(c.tenantId, req.params.id)!.roleIds = ids;
       });
-      audit(tenant(c.tenantId), { action: 'user.roles_changed', entity: 'user', entityId: req.params.id, actorUserId: c.userId, actorName: c.actor.name, reason: str(b.reason), before: { roleKeys: beforeKeys }, after: { roleKeys: chosen.map((r) => r.key).sort() }, metadata: { sensitive: true } });
+      audit(tenant(c.tenantId), {
+        action: 'user.roles_changed',
+        entity: 'user',
+        entityId: req.params.id,
+        actorUserId: c.userId,
+        actorName: c.actor.name,
+        reason: str(b.reason),
+        before: { roleKeys: beforeKeys },
+        after: { roleKeys: chosen.map((r) => r.key).sort() },
+        metadata: { sensitive: true },
+      });
       const revokedSessions = commit(c.tenantId, [req.params.id]);
       return { ...userDetail(c.tenantId, req.params.id), revokedSessions };
     })
@@ -1125,7 +1245,8 @@ export function installRbacMock(server: MockServer, auth: RbacMockAuth, options:
       if (status !== undefined && status !== 'ACTIVE' && status !== 'INACTIVE') throw invalid('status', 'must be ACTIVE or INACTIVE');
       if (b.name !== undefined && (!str(b.name) || str(b.name).length > 200)) throw invalid('name', 'Required (1–200 characters)');
       // Any status change (deactivate AND reactivate) needs employee.record.deactivate.
-      if (status !== undefined && !c.az.permissions.includes('employee.record.deactivate')) throw err('FORBIDDEN', 'You do not have access to this function', 403, { permission: 'employee.record.deactivate' });
+      if (status !== undefined && !c.az.permissions.includes('employee.record.deactivate'))
+        throw err('FORBIDDEN', 'You do not have access to this function', 403, { permission: 'employee.record.deactivate' });
       const u = scopedUser(c, req.params.id, 'employee.record.edit');
       if (b.version !== undefined && versionOf(b) !== u.version) throw conflict(u.version, 'The user was changed by someone else. Reload and try again.');
       const mb = userManageBlock({ userId: c.userId, ...c.az }, { id: req.params.id, ...authzOf(c.tenantId, req.params.id) });
@@ -1134,7 +1255,8 @@ export function installRbacMock(server: MockServer, auth: RbacMockAuth, options:
       const current = row?.status ?? 'ACTIVE';
       if (status === 'INACTIVE' && req.params.id === c.userId) throw err('CONFLICT', 'You cannot deactivate yourself', 409, { reason: 'SELF_LOCKOUT' });
       // Only INACTIVE ↔ ACTIVE here; EXITED / LOCKED / SUSPENDED have their own flows.
-      if (status !== undefined && status !== current && !['ACTIVE', 'INACTIVE'].includes(current)) throw err('INVALID_TRANSITION', `A ${current} user cannot be set to ${String(status)} here`, 409, { from: current, to: status });
+      if (status !== undefined && status !== current && !['ACTIVE', 'INACTIVE'].includes(current))
+        throw err('INVALID_TRANSITION', `A ${current} user cannot be set to ${String(status)} here`, 409, { from: current, to: status });
       let to: string | null | undefined;
       if ('reportsToUserId' in b) {
         to = b.reportsToUserId === null ? null : str(b.reportsToUserId);
@@ -1168,7 +1290,15 @@ export function installRbacMock(server: MockServer, auth: RbacMockAuth, options:
       if (Object.keys(patch).length) mockUpdateTenantUser(c.tenantId, req.params.id, patch);
       u.version++;
       if (treeChanged || statusChanged) tenant(c.tenantId).authzVersion++;
-      audit(tenant(c.tenantId), { action: statusChanged ? `user.${status === 'INACTIVE' ? 'deactivated' : 'reactivated'}` : 'user.updated', entity: 'user', entityId: req.params.id, actorUserId: c.userId, actorName: c.actor.name, reason: str(b.reason), after: { ...patch, ...(to !== undefined ? { reportsToUserId: to || null } : {}) } });
+      audit(tenant(c.tenantId), {
+        action: statusChanged ? `user.${status === 'INACTIVE' ? 'deactivated' : 'reactivated'}` : 'user.updated',
+        entity: 'user',
+        entityId: req.params.id,
+        actorUserId: c.userId,
+        actorName: c.actor.name,
+        reason: str(b.reason),
+        after: { ...patch, ...(to !== undefined ? { reportsToUserId: to || null } : {}) },
+      });
       // Deactivation signs the user out everywhere.
       if (statusChanged && status === 'INACTIVE') auth.revokeTenantSessions?.(c.tenantId, req.params.id, []);
       save();
@@ -1206,7 +1336,15 @@ export function installRbacMock(server: MockServer, auth: RbacMockAuth, options:
       const rows = auditRows(c, req, ['audit.log.view', 'audit.log.export']);
       if (rows.length > EXPORT_MAX_ROWS) throw err('VALIDATION_FAILED', 'Too many rows', 400, { reason: 'TOO_MANY_ROWS', total: rows.length, max: EXPORT_MAX_ROWS });
       const q = Object.fromEntries(['action', 'entity', 'entityId', 'actorUserId', 'from', 'to'].map((k) => [k, req.query.get(k) ?? undefined]));
-      audit(c.t, { action: 'audit.exported', entity: 'export', entityId: 'audit_logs', actorUserId: c.userId, actorName: c.actor.name, reason: 'CSV export of the audit trail', metadata: { sensitive: true, rows: rows.length, filters: q } });
+      audit(c.t, {
+        action: 'audit.exported',
+        entity: 'export',
+        entityId: 'audit_logs',
+        actorUserId: c.userId,
+        actorName: c.actor.name,
+        reason: 'CSV export of the audit trail',
+        metadata: { sensitive: true, rows: rows.length, filters: q },
+      });
       save();
       const json = (v: unknown) => (v === null || v === undefined ? '' : JSON.stringify(v));
       const cols = ['createdAt', 'action', 'entity', 'entityId', 'actorUserId', 'actorName', 'channel', 'reason', 'ip', 'before', 'after', 'metadata'] as const;

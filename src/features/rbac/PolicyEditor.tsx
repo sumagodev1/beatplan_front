@@ -6,7 +6,8 @@
  *
  * The draft is a patch (path → value / UNSET) over the loaded document, so a reload after 409 VERSION_CONFLICT rebases
  * the user's own edits on the other admin's version instead of sending stale values back. Values are validated inline
- * with the server's rules (no clamping); Save waits until every value is valid.
+ * with the server's rules (no clamping); Save waits until every value is valid. Organization-only fields
+ * (`orgOnly`, e.g. the override-layer switches) are shown at the organization level only.
  */
 import { useMemo, useState } from 'react';
 import { RotateCcw, Save } from 'lucide-react';
@@ -16,7 +17,7 @@ import { toast } from '@/store/toast';
 import { Button, Callout, Checkbox } from '@/components/ui';
 import { ErrorState, LoadingState, ReasonDialog } from '@/features/platform/ui';
 import { isApiError } from '@/features/platform/errors';
-import { applyPolicyPatch, changedPaths, defaultPolicy, flattenPolicy, sectionsOf, toFieldMeta, unflattenPolicy, UNSET, type P4PolicyField, type PolicyPatch } from './policy';
+import { applyPolicyPatch, changedPaths, defaultPolicy, flattenPolicy, sectionsOf, toFieldMeta, unflattenPolicy, UNSET, type OverrideLayer, type P4PolicyField, type PolicyPatch } from './policy';
 import { REASON_MIN, type PolicyDoc, type PolicyField } from './schemas';
 import { PolicySourceBadge } from './PolicySource';
 import { PolicyInput } from './PolicyInput';
@@ -59,17 +60,22 @@ export function PolicyEditor({
   const text = usePolicyText();
   const loadedFields = doc.data?.fields;
   const shared = usePolicyFields(mode !== 'org');
-  const fields: P4PolicyField[] = useMemo(() => (loadedFields ? loadedFields.map(toFieldMeta) : shared), [loadedFields, shared]);
+  // Organization-only fields (the override-layer switches) are never part of a role / employee override.
+  const fields: P4PolicyField[] = useMemo(() => {
+    const all = loadedFields ? loadedFields.map(toFieldMeta) : shared;
+    return mode === 'override' ? all.filter((f) => !f.orgOnly) : all;
+  }, [loadedFields, shared, mode]);
   const saved = useMemo(() => flattenPolicy(doc.data?.policy), [doc.data]);
   const current = useMemo(() => applyPolicyPatch(saved, patch), [saved, patch]);
   const defaults = useMemo(() => flattenPolicy(defaultPolicy(fields)), [fields]);
   const changed = useMemo(() => changedPaths(saved, current), [saved, current]);
   const errors = useMemo(() => {
     const out: Record<string, string> = {};
-    for (const f of fields) if (f.path in current) {
-      const e = policyValueError(f, current[f.path]);
-      if (e) out[f.path] = e;
-    }
+    for (const f of fields)
+      if (f.path in current) {
+        const e = policyValueError(f, current[f.path]);
+        if (e) out[f.path] = e;
+      }
     return out;
   }, [fields, current]);
   const invalidCount = Object.keys(errors).length;
@@ -122,7 +128,16 @@ export function PolicyEditor({
                         />
                       )}
                       {(mode === 'org' || isSet) && (
-                        <PolicyInput meta={f} value={isSet ? current[f.path] : defaults[f.path]} onChange={(v) => set(f.path, v)} disabled={!canEdit} ariaLabel={label} error={error} errorId={errorId} optionLabel={text.option} />
+                        <PolicyInput
+                          meta={f}
+                          value={isSet ? current[f.path] : defaults[f.path]}
+                          onChange={(v) => set(f.path, v)}
+                          disabled={!canEdit}
+                          ariaLabel={label}
+                          error={error}
+                          errorId={errorId}
+                          optionLabel={text.option}
+                        />
                       )}
                       {mode === 'org' && (
                         <span className="flex w-[200px] items-center justify-end gap-1.5">
@@ -191,12 +206,64 @@ export function PolicyEditor({
             const f = fields.find((x) => x.path === p);
             return (
               <li key={p}>
-                {f ? text.field(f) : p}: {text.value(f, saved[p] ?? fallback(p).value)} → {p in current ? text.value(f, current[p]) : mode === 'org' ? t('rbac.policy.default') : t('rbac.policy.inherit')}
+                {f ? text.field(f) : p}: {text.value(f, saved[p] ?? fallback(p).value)} →{' '}
+                {p in current ? text.value(f, current[p]) : mode === 'org' ? t('rbac.policy.default') : t('rbac.policy.inherit')}
               </li>
             );
           })}
         </ul>
       </ReasonDialog>
     </div>
+  );
+}
+
+/**
+ * Shown instead of a role / employee override editor when the organization switched that layer off (Settings →
+ * Policies): stored overrides are kept but ignored; a policy manager may still clear them (`{}` is always allowed).
+ */
+export function LayerOffNotice({
+  layer,
+  load,
+  save,
+  canEdit,
+  onCleared,
+}: {
+  layer: OverrideLayer;
+  load: () => Promise<PolicyDoc>;
+  save: (body: { policy: Record<string, never>; reason: string; version: number }) => Promise<unknown>;
+  canEdit: boolean;
+  onCleared?: () => void;
+}) {
+  const doc = useAsync(load, [layer]);
+  const [clearing, setClearing] = useState(false);
+  const stored = Object.keys(flattenPolicy(doc.data?.policy)).length;
+  return (
+    <Callout tone="warning" className="my-2" title={t(`rbac.policy.layerOff.${layer}.title`)}>
+      <span data-testid={`layer-off-${layer}`}>
+        {t(`rbac.policy.layerOff.${layer}`)} {stored > 0 && tn('rbac.policy.layerOff.stored', stored)}
+      </span>
+      {canEdit && stored > 0 && (
+        <div className="mt-2">
+          <Button size="sm" icon={RotateCcw} onClick={() => setClearing(true)}>
+            {t('rbac.policy.layerOff.clear')}
+          </Button>
+        </div>
+      )}
+      <ReasonDialog
+        open={clearing}
+        title={t('rbac.policy.layerOff.clear')}
+        description={tn('rbac.policy.layerOff.clearBody', stored)}
+        confirmLabel={t('rbac.policy.layerOff.clear')}
+        minReason={REASON_MIN}
+        onClose={() => setClearing(false)}
+        onConfirm={async (reason) => {
+          await save({ policy: {}, reason, version: doc.data?.version ?? 0 });
+          setClearing(false);
+          doc.reload();
+          onCleared?.();
+          toast.success(t('rbac.policy.saved'));
+        }}
+      />
+    </Callout>
   );
 }

@@ -81,7 +81,7 @@ export const ORG_ROUTES: ScreenRoute[] = [
   { path: 'notifications', title: 'Notifications & alerts', Component: lazy(() => import('@/portals/org/Notifications')), navKey: 'org-notifications' },
   { path: 'integrations', title: 'Webhooks & API', Component: lazy(() => import('@/portals/org/Integrations')), navKey: 'org-integrations' },
   { path: 'devices', title: 'Devices', Component: lazy(() => import('@/portals/org/Devices')), navKey: 'org-devices', live: true },
-  { path: 'audit', title: 'Audit logs', Component: lazy(() => import('@/portals/org/Audit')), navKey: 'org-audit' },
+  { path: 'audit', title: 'Audit logs', Component: lazy(() => import('@/portals/org/Audit')), navKey: 'org-audit', live: true },
   { path: 'config-history', title: 'Configuration history', Component: lazy(() => import('@/portals/org/ConfigHistory')), navKey: 'org-config' },
   { path: 'profile', title: 'My profile', Component: lazy(() => import('@/portals/employee/Profile')), open: true, live: true },
 ];

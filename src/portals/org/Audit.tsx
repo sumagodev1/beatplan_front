@@ -1,170 +1,163 @@
-import { useMemo, useState } from 'react';
+/**
+ * Organization → Audit log (PHASE4_CONTRACT "Phase 4 audit close-out"): the organization's audit trail from
+ * GET /admin/audit-logs — newest first, paged on the server, data-scoped by the server (a narrower scope of
+ * `audit.log.view` sees rows by or about the people in it). Filters (action prefix, entity, who, date range) live in
+ * the URL. The CSV export needs `audit.log.export` as well (sensitive; the export is itself audited).
+ */
+import { useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { Download, Lock, ScrollText } from 'lucide-react';
-import type { AuditEntry } from '@/types';
-import { useTenant, useWorkspace } from '@/hooks';
-import { mutateWs } from '@/store/workspaces';
-import { usePlatform } from '@/store/platform';
-import { addDays, fmtDateTime, localDateOf, relativeTime, todayISO } from '@/lib/time';
-import { downloadText, toCsv, uniq } from '@/lib/utils';
-import { Badge, Button, Callout, DataTable, Drawer, FilterBar, Input, KeyValue, PageHeader, Panel, SearchInput, Select, type Column } from '@/components/ui';
-import { PersonCell } from '@/components/domain/Common';
-import { JsonDiff, diffRows } from '@/features/org-admin/JsonDiff';
+import { ScrollText } from 'lucide-react';
+import { t } from '@/i18n';
+import { fmtDateTime, addDays } from '@/lib/time';
+import { usePerms } from '@/hooks';
+import { useAsync } from '@/auth/hooks';
+import { Button, Callout, DataTable, Drawer, EmptyState, Field, FilterBar, Input, KeyValue, PageHeader, Panel } from '@/components/ui';
+import { codeLabel } from '@/features/platform/errors';
+import { DiffTable, ErrorState, ExportButton, LoadingState, Pager, usePaged, useUrlPage, useUrlText } from '@/features/platform/ui';
+import { rbacApi } from '@/features/rbac/api';
+import { UserPicker } from '@/features/rbac/UserPicker';
+import type { AuditQuery, AuditRow } from '@/features/rbac/schemas';
 
-const ACTOR_TONE = { PLATFORM: 'violet', TENANT_USER: 'blue', SYSTEM: 'neutral', API_KEY: 'teal' } as const;
-const ACTOR_LABEL = { PLATFORM: 'Sumago platform', TENANT_USER: 'User', SYSTEM: 'System', API_KEY: 'API key' } as const;
+/** Human label of a tenant audit action ("user.roles_changed" → "Roles changed"); the code stays as a tooltip. */
+export function orgAuditActionLabel(action: string): string {
+  return codeLabel('org.auditAction', action);
+}
 
-export default function AuditPage() {
-  const ws = useWorkspace();
-  const tenant = useTenant();
-  const retentionYears = usePlatform((s) => s.settings.retention.auditLogYears);
+/** Calendar days of the filter → the server's ISO date-times (local midnight; `to` is exclusive → the next day). */
+export function auditRange(from: string, to: string): Pick<AuditQuery, 'from' | 'to'> {
+  const at = (d: string) => new Date(`${d}T00:00:00`).toISOString();
+  return { ...(from ? { from: at(from) } : {}), ...(to ? { to: at(addDays(to, 1)) } : {}) };
+}
+
+export default function OrgAuditPage() {
+  const perms = usePerms();
+  const canExport = perms.has('audit.log.export');
   const [params, setParams] = useSearchParams();
-  const [q, setQ] = useState('');
-  const [actor, setActor] = useState('');
-  const [module, setModule] = useState('');
-  const [action, setAction] = useState('');
-  const [from, setFrom] = useState(addDays(todayISO(), -30));
-  const [to, setTo] = useState(todayISO());
-
-  const modules = useMemo(() => uniq(ws.audit.map((a) => a.module)).sort(), [ws.audit]);
-  const actions = useMemo(() => uniq(ws.audit.filter((a) => !module || a.module === module).map((a) => a.action)).sort(), [ws.audit, module]);
-  const actors = useMemo(() => {
-    const m = new Map<string, string>();
-    for (const a of ws.audit) m.set(a.actorId, a.actorName);
-    return Array.from(m.entries()).map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label));
-  }, [ws.audit]);
-
-  const rows = useMemo(() => {
-    const needle = q.trim().toLowerCase();
-    return ws.audit.filter((a) => {
-      const day = localDateOf(a.at);
-      if (from && day < from) return false;
-      if (to && day > to) return false;
-      if (actor && a.actorId !== actor) return false;
-      if (module && a.module !== module) return false;
-      if (action && a.action !== action) return false;
-      if (needle && ![a.target, a.action, a.actorName, a.module, a.reason ?? '', a.deviceId, a.ip].some((s) => s.toLowerCase().includes(needle))) return false;
-      return true;
-    });
-  }, [ws.audit, q, actor, module, action, from, to]);
-
-  const openId = params.get('id');
-  const current = openId ? ws.audit.find((a) => a.id === openId) : undefined;
-  const open = (id: string | null) => {
-    if (id) params.set('id', id);
-    else params.delete('id');
-    setParams(params, { replace: true });
-  };
-
-  const exportCsv = () => {
-    const csv = toCsv(
-      rows.map((a) => ({ at: a.at, actor: a.actorName, actorType: a.actorType, action: a.action, module: a.module, target: a.target, device: a.deviceId, ip: a.ip, reason: a.reason ?? '', before: a.before === undefined ? '' : JSON.stringify(a.before), after: a.after === undefined ? '' : JSON.stringify(a.after) })),
+  const get = (k: string) => params.get(k) ?? '';
+  const set = (k: string, v: string) =>
+    setParams(
+      (prev) => {
+        const n = new URLSearchParams(prev);
+        if (v) n.set(k, v);
+        else n.delete(k);
+        n.delete('page');
+        return n;
+      },
+      { replace: true },
     );
-    downloadText(`audit_${tenant.code}_${from}_${to}.csv`, csv, 'text/csv');
-    // Exporting the audit trail is itself an audited action.
-    mutateWs(() => undefined, { audit: { module: 'Audit', action: 'audit.exported', target: `${rows.length} entries (${from} → ${to})` }, quiet: true });
+  const [action, setAction, a] = useUrlText('action');
+  const [entity, setEntity, e] = useUrlText('entity');
+  const actorId = get('actor');
+  const from = get('from');
+  const to = get('to');
+  const bad = Boolean(from && to && from > to);
+  const filters: AuditQuery = { action: a || undefined, entity: e || undefined, actorUserId: actorId || undefined, ...auditRange(from, to) };
+  const rows = usePaged(bad ? null : (page) => rbacApi.auditLogs({ ...filters, page }), [a, e, actorId, from, to], useUrlPage());
+  // The picked person's name (the URL keeps only the id).
+  const actor = useAsync(actorId ? () => rbacApi.user(actorId).catch(() => null) : null, [actorId]);
+  const [open, setOpen] = useState<AuditRow | null>(null);
+  const clear = () => {
+    setAction('');
+    setEntity('');
+    setParams({}, { replace: true });
   };
-
-  const columns: Column<AuditEntry>[] = [
-    { key: 'at', header: 'When', cell: (a) => <span className="whitespace-nowrap text-ink-2" title={a.at}>{fmtDateTime(a.at)}</span>, sortValue: (a) => a.at, width: '150px' },
-    { key: 'actor', header: 'Actor', cell: (a) => <PersonCell name={a.actorName} sub={<Badge tone={ACTOR_TONE[a.actorType]}>{ACTOR_LABEL[a.actorType]}</Badge>} />, sortValue: (a) => a.actorName },
-    { key: 'action', header: 'Action', cell: (a) => <span className="font-mono text-xs text-ink">{a.action}</span>, sortValue: (a) => a.action },
-    { key: 'module', header: 'Module', cell: (a) => <Badge>{a.module}</Badge>, hideBelow: 'md', sortValue: (a) => a.module },
-    { key: 'target', header: 'Target', cell: (a) => <span className="line-clamp-2 max-w-[260px] text-[13px]">{a.target}</span>, sortValue: (a) => a.target },
-    { key: 'changes', header: 'Changes', sortable: false, hideBelow: 'lg', cell: (a) => { const n = diffRows(a.before, a.after).filter((r) => r.kind !== 'same').length; return n ? <span className="text-xs text-ink-2">{n} field{n === 1 ? '' : 's'}</span> : <span className="text-ink-4">—</span>; } },
-    { key: 'device', header: 'Device · IP', cell: (a) => <span className="text-xs text-ink-3"><span className="font-mono">{a.deviceId}</span><br />{a.ip}</span>, hideBelow: 'xl', sortValue: (a) => a.deviceId },
-  ];
-
-  const filtersActive = Boolean(q || actor || module || action);
 
   return (
     <>
-      <PageHeader
-        title="Audit logs"
-        icon={ScrollText}
-        description="Immutable record of who did what, when, from which device — with before/after values."
-        actions={
-          <Button icon={Download} onClick={exportCsv} disabled={rows.length === 0}>
-            Export CSV
-          </Button>
-        }
-      />
-      <Callout tone="neutral" icon={Lock} className="mb-4" title="Append-only">
-        Entries cannot be edited or deleted by anyone, including Org Admins and Sumago staff. Exports and support-access sessions are themselves logged. Retention: {retentionYears} years (platform setting).
-      </Callout>
+      <PageHeader title={t('org.audit.title')} icon={ScrollText} description={t('org.audit.description')} />
       <Panel
-        title={
-          <span className="flex items-center gap-2">
-            {rows.length} entr{rows.length === 1 ? 'y' : 'ies'}
-            {filtersActive && (
-              <button
-                type="button"
-                className="text-xs font-normal text-brand-700 hover:underline"
-                onClick={() => {
-                  setQ('');
-                  setActor('');
-                  setModule('');
-                  setAction('');
-                }}
-              >
-                Clear filters
-              </button>
-            )}
-          </span>
-        }
-        actions={
-          <FilterBar>
-            <SearchInput value={q} onChange={setQ} placeholder="Target, action, device, IP…" className="w-full sm:w-56" />
-            <Select selectSize="sm" value={actor} onChange={setActor} placeholder="Any actor" options={actors} className="w-40" />
-            <Select
-              selectSize="sm"
-              value={module}
-              onChange={(m) => {
-                setModule(m);
-                setAction('');
-              }}
-              placeholder="Any module"
-              options={modules}
-              className="w-36"
-            />
-            <Select selectSize="sm" value={action} onChange={setAction} placeholder="Any action" options={actions} className="w-44" />
-            <div className="flex items-center gap-1">
-              <Input inputSize="sm" type="date" value={from} onChange={(e) => setFrom(e.target.value)} aria-label="From date" className="w-36" />
-              <span className="text-ink-4">–</span>
-              <Input inputSize="sm" type="date" value={to} onChange={(e) => setTo(e.target.value)} aria-label="To date" className="w-36" />
-            </div>
-          </FilterBar>
-        }
+        bodyClassName="p-0"
+        footer={rows.data ? <Pager page={rows.page} pageSize={rows.data.pageSize} total={rows.data.total} hasMore={rows.data.hasMore} onPage={rows.setPage} className="p-0" /> : undefined}
       >
-        <DataTable rows={rows} columns={columns} rowKey={(a) => a.id} onRowClick={(a) => open(a.id)} initialSort={{ key: 'at', dir: 'desc' }} pageSize={20} emptyTitle="No audit entries in this range" emptyDescription="Widen the date range or clear filters." />
-      </Panel>
-
-      <Drawer open={Boolean(current)} onClose={() => open(null)} width="lg" title={current ? <span className="font-mono text-[15px]">{current.action}</span> : ''} description={current ? `${current.module} · ${fmtDateTime(current.at)} (${relativeTime(current.at)})` : undefined}>
-        {current && (
-          <div className="space-y-5">
-            <KeyValue
-              cols={2}
-              items={[
-                { label: 'Actor', value: `${current.actorName} (${ACTOR_LABEL[current.actorType]})` },
-                { label: 'Actor id', value: <span className="font-mono text-xs">{current.actorId}</span> },
-                { label: 'Target', value: current.target, full: true },
-                { label: 'Device', value: <span className="font-mono text-xs">{current.deviceId}</span> },
-                { label: 'IP address', value: <span className="font-mono text-xs">{current.ip}</span> },
-                { label: 'Timestamp (UTC)', value: <span className="font-mono text-xs">{current.at}</span> },
-                { label: 'Entry id', value: <span className="font-mono text-xs">{current.id}</span> },
-                ...(current.reason ? [{ label: 'Reason', value: current.reason, full: true }] : []),
+        <FilterBar
+          className="border-b border-line px-4 py-3"
+          right={
+            <span className="flex items-center gap-2">
+              <Button size="sm" variant="ghost" onClick={clear}>
+                {t('p.clearFilters')}
+              </Button>
+              {canExport && !bad && <ExportButton testId="org-audit-export" fileName={`audit-${from || 'all'}.csv`} onExport={() => rbacApi.exportAuditLogs(filters)} />}
+            </span>
+          }
+        >
+          <Field label={t('sa.audit.action')}>
+            <Input inputSize="sm" value={action} placeholder="role." data-testid="org-audit-action" onChange={(ev) => setAction(ev.target.value)} />
+          </Field>
+          <Field label={t('sa.audit.entity')}>
+            <Input inputSize="sm" value={entity} placeholder="user" onChange={(ev) => setEntity(ev.target.value)} />
+          </Field>
+          <Field label={t('org.audit.actor')} htmlFor="org-audit-actor" className="min-w-[220px]">
+            <UserPicker
+              id="org-audit-actor"
+              value={actorId ? { id: actorId, name: actor.data?.name ?? '…', employeeCode: actor.data?.employeeCode ?? '' } : null}
+              onChange={(u) => set('actor', u?.id ?? '')}
+              clearable
+              clearLabel={t('org.audit.anyone')}
+              placeholder={t('org.audit.anyone')}
+            />
+          </Field>
+          <Field label={t('p.from')}>
+            <Input type="date" inputSize="sm" value={from} max={to || undefined} onChange={(ev) => set('from', ev.target.value)} />
+          </Field>
+          <Field label={t('p.to')} error={bad ? t('v.dateOrder') : null}>
+            <Input type="date" inputSize="sm" value={to} min={from || undefined} onChange={(ev) => set('to', ev.target.value)} />
+          </Field>
+        </FilterBar>
+        {bad ? (
+          <Callout tone="warning" className="m-4">
+            {t('v.dateOrder')}
+          </Callout>
+        ) : rows.error && !rows.data ? (
+          <ErrorState error={rows.error} onRetry={rows.reload} />
+        ) : !rows.data ? (
+          <LoadingState />
+        ) : rows.data.rows.length === 0 ? (
+          <EmptyState icon={ScrollText} title={t('sa.audit.none')} compact />
+        ) : (
+          <div data-testid="org-audit">
+            <DataTable
+              rows={rows.data.rows}
+              rowKey={(r) => r.id}
+              dense
+              pageSize={100}
+              onRowClick={setOpen}
+              rowLabel={(r) => t('sa.audit.open', { action: orgAuditActionLabel(r.action) })}
+              columns={[
+                { key: 'at', header: t('p.col.when'), cell: (r) => <span className="whitespace-nowrap">{fmtDateTime(r.createdAt)}</span>, sortable: false },
+                {
+                  key: 'action',
+                  header: t('org.audit.col.action'),
+                  cell: (r) => (
+                    <span title={r.action} data-testid="org-audit-row-action" data-action={r.action}>
+                      {orgAuditActionLabel(r.action)}
+                    </span>
+                  ),
+                  sortable: false,
+                },
+                { key: 'entity', header: t('sa.audit.entity'), cell: (r) => codeLabel('org.entity', r.entity), sortable: false, hideBelow: 'md' },
+                { key: 'actor', header: t('p.col.actor'), cell: (r) => r.actorName ?? (r.actorUserId ? t('rbac.history.unknownActor') : t('sa.audit.system')), sortable: false },
+                { key: 'reason', header: t('p.col.reason'), cell: (r) => <span className="line-clamp-2 max-w-[280px]">{r.reason ?? '—'}</span>, sortable: false, hideBelow: 'lg' },
               ]}
             />
-            <div>
-              <h4 className="mb-2 text-[13px] font-semibold">Before / after</h4>
-              <JsonDiff before={current.before} after={current.after} />
-            </div>
-            <p className="flex items-center gap-1.5 text-xs text-ink-3">
-              <Lock size={12} /> Read-only — this record cannot be modified.
-            </p>
           </div>
         )}
-      </Drawer>
+      </Panel>
+      {open && (
+        <Drawer open onClose={() => setOpen(null)} width="lg" title={orgAuditActionLabel(open.action)} description={`${open.action} · ${fmtDateTime(open.createdAt)}`}>
+          <KeyValue
+            items={[
+              { label: t('p.col.actor'), value: open.actorName ?? (open.actorUserId ? t('rbac.history.unknownActor') : t('sa.audit.system')) },
+              { label: t('sa.audit.entity'), value: `${codeLabel('org.entity', open.entity)}${open.entityId ? ` · ${open.entityId}` : ''}` },
+              { label: t('org.audit.channel'), value: open.channel ?? '—' },
+              { label: t('sa.audit.ip'), value: open.ip ?? '—' },
+              { label: t('p.col.reason'), value: open.reason ?? '—', full: true },
+            ]}
+          />
+          <h3 className="mt-4 mb-2 text-[13px] font-semibold">{t('sa.audit.changes')}</h3>
+          <DiffTable before={open.before} after={open.after} beforeLabel={t('sa.audit.before')} afterLabel={t('sa.audit.after')} />
+          {open.metadata !== null && open.metadata !== undefined && <pre className="mt-3 overflow-x-auto rounded-lg bg-slate-50 p-3 text-xs">{JSON.stringify(open.metadata, null, 2)}</pre>}
+        </Drawer>
+      )}
     </>
   );
 }

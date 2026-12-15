@@ -69,7 +69,7 @@ export default function RolesPage() {
       ),
     },
     { key: 'status', header: t('p.col.status'), sortValue: (r) => r.status, cell: (r) => <RoleStatusBadge status={r.status} /> },
-    { key: 'scope', header: t('rbac.col.scope'), sortValue: (r) => r.dataScope, cell: (r) => <ScopeBadge scope={r.dataScope} />, hideBelow: 'lg' },
+    { key: 'scope', header: t('rbac.col.scope'), sortValue: (r) => r.dataScope, cell: (r) => <ScopeBadge scope={r.dataScope} depth={r.scopeMaxDepth} />, hideBelow: 'lg' },
     {
       key: 'channel',
       header: t('rbac.col.channel'),
@@ -137,7 +137,12 @@ export default function RolesPage() {
       )}
       {roles.data && (
         <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <StatCard label={t('rbac.stat.active')} hint={t('rbac.stat.activeHint')} value={`${roles.data.filter((r) => r.status === 'ACTIVE' || r.status === 'RECONFIRMATION_REQUIRED').length} / ${roles.data.length}`} icon={ShieldCheck} />
+          <StatCard
+            label={t('rbac.stat.active')}
+            hint={t('rbac.stat.activeHint')}
+            value={`${roles.data.filter((r) => r.status === 'ACTIVE' || r.status === 'RECONFIRMATION_REQUIRED').length} / ${roles.data.length}`}
+            icon={ShieldCheck}
+          />
           <StatCard label={t('rbac.stat.awaiting')} value={awaiting.length} icon={AlertTriangle} />
           <StatCard label={t('rbac.stat.custom')} value={roles.data.filter((r) => !r.isSystem).length} icon={Layers3} />
           <StatCard label={t('rbac.stat.assigned')} value={roles.data.reduce((n, r) => n + r.userCount, 0)} icon={Users} hint={t('rbac.stat.assignedHint')} />
@@ -248,7 +253,8 @@ export function CreateRoleDialog({ existing, onClose, onCreated }: { existing: R
         <div className="mt-2 rounded-xl border border-line bg-slate-50 px-3 py-2 text-[13px]" data-testid="template-summary">
           <p className="text-ink-2">{pickLabel(tpl.descriptionLabels, undefined, '')}</p>
           <p className="mt-1 flex flex-wrap items-center gap-1.5 text-ink-3">
-            {t('rbac.create.templateHas', { n: tpl.permissionKeys.length })} · <ScopeBadge scope={tpl.dataScope as DataScope} /> · {t('rbac.calculated')} <ChannelBadge channel={tpl.calculatedChannel} />
+            {t('rbac.create.templateHas', { n: tpl.permissionKeys.length })} · <ScopeBadge scope={tpl.dataScope as DataScope} depth={tpl.scopeMaxDepth} /> · {t('rbac.calculated')}{' '}
+            <ChannelBadge channel={tpl.calculatedChannel} />
           </p>
         </div>
       )}

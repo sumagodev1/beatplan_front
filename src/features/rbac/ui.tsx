@@ -5,7 +5,7 @@
 import type { ReactNode } from 'react';
 import { Lock, Monitor, MonitorSmartphone, Smartphone, Ban } from 'lucide-react';
 import { ApiError } from '@/api';
-import { t, type MessageKey } from '@/i18n';
+import { t, tn, type MessageKey } from '@/i18n';
 import { Badge, EmptyState } from '@/components/ui';
 import type { Tone } from '@/types';
 import { pickLabel, seedPermissionName, setPermissionNamer } from '@/features/platform/errors';
@@ -87,10 +87,15 @@ export function scopeHint(s: DataScope): string {
   return t(`rbac.scope.${s}.hint` as MessageKey);
 }
 
-export function ScopeBadge({ scope, testId }: { scope: DataScope; testId?: string }) {
+/** A scope with its depth limit (CR-002): "Reporting team, direct reports only". */
+export function scopeText(scope: DataScope | string, depth?: number | null): string {
+  return typeof depth === 'number' && depth >= 1 ? tn('rbac.scope.depth', depth, { scope: scopeLabel(scope) }) : scopeLabel(scope);
+}
+
+export function ScopeBadge({ scope, depth, testId }: { scope: DataScope; depth?: number | null; testId?: string }) {
   return (
     <Badge tone={SCOPE_TONE[scope]}>
-      <span data-testid={testId}>{scopeLabel(scope)}</span>
+      <span data-testid={testId}>{scopeText(scope, depth)}</span>
     </Badge>
   );
 }
@@ -106,8 +111,7 @@ function detailPermission(e: unknown): string | null {
 export function deniedText(e: unknown): { title: string; body: string } {
   const permission = detailPermission(e);
   const name = permission ? permissionName(permission) : null;
-  if (e instanceof ApiError && e.code === 'CHANNEL_NOT_ALLOWED')
-    return { title: t('rbac.denied.channel.title'), body: name ? t('rbac.denied.channel.perm', { name }) : t('rbac.denied.channel.body') };
+  if (e instanceof ApiError && e.code === 'CHANNEL_NOT_ALLOWED') return { title: t('rbac.denied.channel.title'), body: name ? t('rbac.denied.channel.perm', { name }) : t('rbac.denied.channel.body') };
   return { title: t('rbac.denied.title'), body: name ? t('rbac.denied.perm', { name }) : t('rbac.denied.body') };
 }
 

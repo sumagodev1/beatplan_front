@@ -10,7 +10,14 @@ const optLabel = z
   .nullish()
   .transform((v) => v ?? undefined);
 /** LanguageLabels: every language is optional on the server; `en` falls back to ''. */
-const labels = z.object({ en: z.string().nullish().transform((v) => v ?? ''), hi: optLabel, mr: optLabel });
+const labels = z.object({
+  en: z
+    .string()
+    .nullish()
+    .transform((v) => v ?? ''),
+  hi: optLabel,
+  mr: optLabel,
+});
 export type Labels = { en: string; hi?: string; mr?: string };
 /** Optional labels (descriptions): the server sends `{}` when there are none → null. */
 const optLabels = labels.nullish().transform((v) => (v && (v.en || v.hi || v.mr) ? v : null));
@@ -207,6 +214,33 @@ export type PolicyDoc = z.infer<typeof policyOverrideSchema>;
 
 export const effectivePolicySchema = z.object({ effective: partialPolicySchema, sources: sourcesSchema });
 export type EffectivePolicy = z.infer<typeof effectivePolicySchema>;
+
+/* audit close-out: tenant audit trail (GET /admin/audit-logs) */
+export const auditRowSchema = z.object({
+  id: z.string(),
+  action: z.string(),
+  entity: z.string(),
+  entityId: z.string().nullable(),
+  actorUserId: z.string().nullable(),
+  actorName: z.string().nullable(),
+  channel: z.string().nullable(),
+  reason: z.string().nullable(),
+  ip: z.string().nullable(),
+  before: z.unknown().nullable(),
+  after: z.unknown().nullable(),
+  metadata: z.unknown().nullable(),
+  createdAt: z.string(),
+});
+export type AuditRow = z.infer<typeof auditRowSchema>;
+/** Filters of GET /admin/audit-logs (`action` = prefix; `from` inclusive / `to` exclusive ISO date-times). */
+export interface AuditQuery {
+  action?: string;
+  entity?: string;
+  entityId?: string;
+  actorUserId?: string;
+  from?: string;
+  to?: string;
+}
 
 /* §8 me + navigation */
 export const meAuthzSchema = z.object({

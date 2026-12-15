@@ -2,7 +2,7 @@
 
 Frontend implementation of **Sumago Beatplan PRD v2.0**: a metadata-driven, multi-tenant workforce and field-force management platform. Each company configures its own industry blueprint, hierarchy, roles, permissions, entities, forms, workflows and approval rules without a separate custom application.
 
-> **Status (end of Phase 3, 2026-12-14, tag `phase-03`).** In `live` mode the whole **Super Admin console** (`/sa/*`) runs on the real `beatplan_back` API, together with sign-in, sessions and, in the organization portal, **Devices**, **Sessions**, **Profile**, **Subscription** and **Users**. The other organization, manager and employee screens still run on a local sample workspace saved in the browser's `localStorage`; they move to the real API area by area in Phases 4–7 (see `../docs/GAPS.md`, "Web org portal in live mode"). GPS, maps, push, payments and third-party integrations are simulated and labelled **Simulated** in the UI.
+> **Status (Phase 4 done on branch `phase-04-rbac`, pending merge, 2026-12-16).** In `live` mode the whole **Super Admin console** (`/sa/*`) and the organization portal's **people and access** screens run on the real `beatplan_back` API: users, user detail and access, roles, role editor, access matrix, policies, effective policy, audit log, subscription, devices, sessions and profile. The organization / manager / employee shell starts from the server (identity, permissions, branding, modules and menu); in live mode it never loads or stores sample data, and screens not yet on the API show a neutral "This area is being connected" state. They move to the real API area by area in Phases 5–7 (see `../docs/GAPS.md`). In `mock` mode (default) every screen still runs on the local sample workspace saved in `localStorage`. GPS, maps, push, payments and third-party integrations are simulated and labelled **Simulated** in the UI.
 
 ## Requirements
 
@@ -36,7 +36,7 @@ npm run format           # Prettier (config in .prettierrc.json; existing files 
 
 The E2E run starts its own Vite dev server on port 5179. It loads the sample data once, then opens every route in `src/app/screens.ts`. Review screenshots go to `test-results/ui-review/<project>/` and accessibility findings go to `test-results/a11y/`. Known accessibility issues are listed in [docs/A11Y_REPORT.md](docs/A11Y_REPORT.md).
 
-API layer: `src/api/` is the typed HTTP client for the backend. The sign-in, session and device screens use it; the other portal screens do not yet. Copy `.env.example` to `.env.local` to configure it:
+API layer: `src/api/` is the typed HTTP client for the backend. The Super Admin console, sign-in, sessions and the organization portal's people-and-access screens use it in live mode; the other portal screens follow in Phases 5–7. Copy `.env.example` to `.env.local` to configure it:
 
 - `VITE_API_MODE=mock` (default) uses an in-browser mock server; `live` calls `VITE_API_BASE_URL`.
 - It implements the standard envelope (`{success,data,meta}` and `{success:false,error}`) and the stable error codes.
@@ -46,11 +46,30 @@ API layer: `src/api/` is the typed HTTP client for the backend. The sign-in, ses
 
 Environment variables (`.env.example`): `VITE_API_MODE` (`mock` | `live`), `VITE_API_BASE_URL` (default `http://localhost:3000/api/v1`), `VITE_API_TIMEOUT_MS`, `VITE_API_MAX_RETRIES`. Optional `VITE_PROXY_TARGET` (for example `http://localhost:3000`) makes the Vite dev server forward `/api` to that backend, so live mode can use `VITE_API_BASE_URL=/api/v1` without CORS set-up.
 
-Playwright variables (all optional): `E2E_PORT` (mock dev server, default 5179); for the opt-in `live` project `E2E_LIVE=1`, `E2E_API_URL` (backend, default `http://localhost:3000`), `E2E_SA_EMAIL` / `E2E_SA_PASSWORD` (a Super Admin account on that backend), `E2E_LIVE_PORT` (default 5182); `E2E_ORG_IDENTIFIER` / `E2E_ORG_PASSWORD` / `E2E_ORG_CODE` (an Org Admin, for the read-only Phase 4 organization smoke `e2e/live/org.live.spec.ts`). Without `E2E_LIVE=1` the live tests are skipped.
+`npm run gen:api` also writes `src/api/generated/rbac-seed.ts` from `../beatplan_back/docs/authz-seed.json` (permission catalogue, role templates, menus, policy fields), so the mock answers with the server's keys and channels. Optional `VITE_CACHE_DIR` gives a second dev server its own Vite cache.
+
+Playwright variables (all optional): `E2E_PORT` (mock dev server, default 5179); for the opt-in `live` project `E2E_LIVE=1`, `E2E_API_URL` (backend, default `http://localhost:3000`), `E2E_SA_EMAIL` / `E2E_SA_PASSWORD` (a Super Admin account on that backend), `E2E_LIVE_PORT` (default 5182); `E2E_ORG_IDENTIFIER` / `E2E_ORG_PASSWORD` / `E2E_ORG_CODE` (an Org Admin, for the Phase 4 organization checks `e2e/live/org.live.spec.ts`). Without `E2E_LIVE=1` the live tests are skipped.
 
 After a backend contract change run `npm run gen:api`; the generated types in `src/api/generated/schema.d.ts` are committed, and the contract tests (`src/auth/contract.test.ts`, `src/features/platform/contract.test.ts`) check the hand-written schemas against `../beatplan_back/docs/openapi.json`.
 
-Test status at the end of Phase 3 (2026-12-14): typecheck and lint clean (0 errors), 544 Vitest tests, 449 Playwright tests (including axe accessibility checks; plus 3 opt-in live tests) pass; live smoke against the real backend 3/3.
+Test status at the end of Phase 4 (2026-12-16): 741 Vitest tests and 479 Playwright tests pass (including axe accessibility checks; 11 opt-in live tests are skipped in the normal run); the live organization spec `e2e/live/org.live.spec.ts` passes 8/8 against the real backend. (End of Phase 3: 544 Vitest, 449 Playwright, live smoke 3/3.)
+
+Example live run of the organization checks (credentials only from the environment, never the repo):
+
+```bash
+E2E_LIVE=1 E2E_API_URL=http://localhost:3000 E2E_ORG_CODE=DEMO E2E_ORG_IDENTIFIER=admin@demo.local \
+  E2E_ORG_PASSWORD='<password>' npx playwright test --project=live e2e/live/org.live.spec.ts
+```
+
+## Roles, permissions and access (Phase 4)
+
+- **Roles** (`/org/roles`): create from one of the server's templates, clone, edit permissions in a grouped matrix (each permission shows Web / Mobile / Both and a "Sensitive" badge), choose the data scope and, for team scopes, the depth (for example "direct reports only"). The editor shows the **calculated channel** (Web, Mobile or both) and the Org Admin confirms it in a dialog that explains the consequences; until then the role grants nothing. Also: deactivate (move holders to another role), delete when never used, version history and the list of people holding the role.
+- **Sensitive permissions**: saving a role or a person's roles that adds sensitive permissions lists them and needs an explicit tick besides the reason.
+- **Access matrix** (`/org/permissions`): every role against every permission.
+- **People** (`/org/users`, user detail): give several roles (union of permissions and channels), see the scope each permission gives (`scopesByPermission`), reports-to manager, deactivate / reactivate, export. The screens explain refusals from the server (no escalation beyond your own permissions or scope, never removing the last role manager).
+- **Policies** (`/org/settings` → Policies and Effective policy tabs): seven sections built from the server's policy fields, organization values, role and employee overrides (with the switches that turn those layers off) and the **Effective policy** viewer showing where each value comes from.
+- **Audit log** (`/org/audit`): filters and CSV export (export needs its own permission).
+- **Menus and pages come from the server**: the portals a person can open come only from `/auth/me` permissions (no role-name mapping); in live mode the sidebar comes only from `GET /me/navigation`; a direct link to a page the person may not use shows the permission-denied state. `/auth/me` is read again on window focus, every 60 s while the tab is visible and after a 403, so another admin's change shows up without signing out.
 
 ## Super Admin console (Phase 3)
 
@@ -105,7 +124,7 @@ Two buttons on the hub page (and in every portal's account menu) switch between 
 ```
 src/
   types/            domain model (platform, config metadata, operations, system)
-  api/              typed HTTP client (envelope, ApiError, idempotency, refresh, retry, mock server) — used by sign-in, sessions and devices
+  api/              typed HTTP client (envelope, ApiError, idempotency, refresh, retry, mock server); generated/ = OpenAPI types + rbac-seed.ts
   test/             Vitest setup and fixtures built from the real seed generators
   lib/              engines: hierarchy (closure table, back-traversal, quotas, restructure ops),
                     rbac (permission union, data scopes), approvals (JSONLogic rules, levels,
@@ -119,7 +138,8 @@ src/
   components/domain SimulatedMap, DynamicForm (photo, signature, geo, QR…), approval route
   components/layout portal shell (sidebar, top bar, banners, guards)
   app/              navigation config (permission-gated, terminology-aware) and route table
-  features/         feature components shared between portals
+  auth/             realms, guards, authorization refresh (authzWatch), in-browser mock backend
+  features/         feature components shared between portals (rbac/: role editor parts, user access, sensitive confirmation, policy screens)
   portals/          sa · org · manager · employee · mobile · public screens
 ```
 
@@ -128,7 +148,7 @@ Key rules:
 - **One write path.** Every change goes through `mutateWs()` (tenant workspace) or `mutatePlatform()`. These block writes for suspended, expired or archived tenants and during read-only support sessions. They also append immutable audit entries, and they bump the config version with a snapshot for metadata changes, which drives diff and rollback.
 - **Engines throw, the UI explains.** Engine rules such as quota exceeded, invalid move or missing comment throw errors. The change is rolled back and the error is shown as a toast.
 - **Terminology everywhere.** Labels come from tenant terminology. For example, FMCG says *Outlet / Route plan* and Pharma says *Doctor / Call*.
-- **Menus are permission-driven.** `src/app/nav.ts` declares the permission behind each menu item. The same function filters the live sidebar and the permission "menu preview".
+- **Menus are permission-driven.** In live mode the sidebar comes from the server (`GET /me/navigation`). In mock mode `src/app/nav.ts` declares the permission behind each menu item, and the same function filters the sidebar and the permission "menu preview".
 
 See [docs/SCREEN_CHECKLIST.md](docs/SCREEN_CHECKLIST.md) for the PRD-to-screen mapping.
 

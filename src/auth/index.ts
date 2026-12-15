@@ -5,14 +5,19 @@
 import { apiConfig, mockServer } from '@/api';
 import { usePlatform } from '@/store/platform';
 import { useSession } from '@/store/session';
+import { useServerAuthz } from '@/store/serverMe';
 import { switchTenant } from '@/hooks';
 import { getWs } from '@/store/workspaces';
 import { saveJSON } from '@/store/persist';
 import { createAuthRealm, type KeyValueStorage, type SignOutReason } from './realm';
-import { platformUserSchema, tenantMeSchema, type PlatformUser, type TenantMe } from './schemas';
+import { discoverResponseSchema, platformUserSchema, tenantMeSchema, type PlatformUser, type TenantMe } from './schemas';
+import { clearLiveSession, liveTenantOf, setLiveBranding, setLiveSession, useLiveTenant } from '@/store/liveTenant';
 import { installMockAuth, MOCK_DEV, type MockAuth } from './mock/mockAuth';
 import { claimTab } from './tabClaim';
+import { createAuthzWatch } from './authzWatch';
 import { installPlatformMock } from '@/features/platform/mock';
+import { installRbacMock } from '@/features/rbac/mock';
+import { WEB_PORTAL_ACCESS } from '@/features/rbac/surfaces';
 import type { PortalKey } from '@/store/session';
 
 export * from './realm';
@@ -24,8 +29,15 @@ export const isMockMode = apiConfig.mode === 'mock';
 
 /** In mock mode: the mock auth backend (dev outbox, reset). */
 export const mockAuth: MockAuth | null = isMockMode ? installMockAuth(mockServer) : null;
-/** In mock mode: the Phase 3 platform / subscription / entitlement mock (same in-browser server). */
-if (mockAuth) installPlatformMock(mockServer, mockAuth);
+/**
+ * In mock mode: the Phase 4 RBAC mock (roles, permissions, scopes, policies, navigation) and the Phase 3 platform /
+ * subscription / entitlement mock on the same in-browser server. The RBAC mock is installed first: its `/admin/roles`
+ * and `/admin/users` handlers (roles, scope) answer before the Phase 3 ones.
+ */
+if (mockAuth) {
+  installRbacMock(mockServer, mockAuth);
+  installPlatformMock(mockServer, mockAuth);
+}
 
 const memory = new Map<string, string>();
 const tabStorage: KeyValueStorage =
@@ -37,6 +49,13 @@ const transport = isMockMode ? mockServer.fetch : undefined;
 
 /** Point the sample-data portals at the signed-in organization user, when it exists locally (mock mode). */
 export function syncLocalTenantSession(me: TenantMe) {
+  if (!isMockMode) {
+    // Live mode: the shell starts from the server identity, never from browser sample data.
+    setLiveSession(liveTenantOf(me.tenant), { id: me.user.id, name: me.user.name, mobile: me.user.mobile, email: me.user.email, employeeCode: me.user.employeeCode, roles: me.roles });
+    useSession.setState({ tenantId: me.tenant.id, userId: me.user.id });
+    void loadLiveBranding(me.tenant.orgCode);
+    return;
+  }
   const tenants = usePlatform.getState().tenants;
   const t = tenants.find((x) => x.id === me.tenant.id) ?? tenants.find((x) => x.code.toUpperCase() === me.tenant.orgCode.toUpperCase());
   if (!t) return;
@@ -67,10 +86,23 @@ export function acceptTenantUser(me: TenantMe): SignOutReason | null {
   return me.channels.includes('WEB') ? null : 'CHANNEL_NOT_ALLOWED';
 }
 
+/** Branding (name, colours) of the live organization from `/auth/discover`; the defaults stay when it fails. */
+async function loadLiveBranding(orgCode: string) {
+  try {
+    const res = await tenantAuth.anon.post('/auth/discover', { orgCode }, { schema: discoverResponseSchema, idempotencyKey: false });
+    setLiveBranding(res.data.branding ?? {}, res.data.country);
+  } catch {
+    /* default branding */
+  }
+}
+
+/** Audit P4-S10: `/auth/me` again on focus, every 60 s while visible and after a 403 (src/auth/authzWatch). */
+export const authzWatch = createAuthzWatch(() => tenantAuth.reloadMe());
+
 export const tenantAuth = createAuthRealm<TenantMe>({
   kind: 'tenant',
   baseUrl: apiConfig.baseUrl,
-  fetch: transport,
+  fetch: authzWatch.wrapFetch(transport),
   timeoutMs: apiConfig.timeoutMs,
   maxRetries: apiConfig.maxRetries,
   storage: tabStorage,
@@ -78,6 +110,15 @@ export const tenantAuth = createAuthRealm<TenantMe>({
   meSchema: tenantMeSchema,
   accept: acceptTenantUser,
   onSignedIn: syncLocalTenantSession,
+});
+
+/** Phase 4: mirror the server's effective authorization for the permission hooks (src/store/serverMe). */
+tenantAuth.store.subscribe((s) => {
+  if (!isMockMode && s.status === 'anonymous' && useLiveTenant.getState().tenant) clearLiveSession();
+  const u = s.status === 'authenticated' ? s.user : null;
+  const next = u?.permissions ? { userId: u.user.id, permissions: u.permissions, dataScope: u.dataScope, scopes: u.scopesByPermission, channels: u.channels, authzVersion: u.authzVersion } : null;
+  const cur = useServerAuthz.getState().authz;
+  if (JSON.stringify(cur) !== JSON.stringify(next)) useServerAuthz.setState({ authz: next });
 });
 
 /**
@@ -120,24 +161,18 @@ export async function signOutPlatform() {
 export type TenantPortal = Exclude<PortalKey, 'SUPER_ADMIN' | 'MOBILE'>;
 
 /**
- * Which web portals a signed-in tenant user may open, from the role keys of `/auth/me`. One data map (in
- * priority order: the first portal of the highest role is the landing page); Phase 4 replaces it with the
- * permission → portal calculation. Unknown role keys open nothing.
+ * Which web portals a signed-in tenant user may open: only the portal permissions of `/auth/me` (`PORTAL_PERMISSIONS` =
+ * the access keys of the navigation surfaces, platform data; in landing priority order). No role-name mapping
+ * (audit P4-S9): a session without permissions opens nothing.
  */
-export const ROLE_PORTALS: readonly { role: string; portals: TenantPortal[] }[] = [
-  { role: 'ORG_ADMIN', portals: ['ORG'] },
-  { role: 'MANAGER', portals: ['MANAGER', 'EMPLOYEE'] },
-  { role: 'FIELD_EMPLOYEE', portals: ['EMPLOYEE'] },
-];
+export const PORTAL_PERMISSIONS = WEB_PORTAL_ACCESS;
 
 export const TENANT_PORTAL_PATH: Record<TenantPortal, string> = { ORG: '/org', MANAGER: '/mgr', EMPLOYEE: '/me' };
 
 /** Portals the user may open, in landing priority order. */
 export function tenantPortals(me: TenantMe | null): TenantPortal[] {
-  const keys = new Set(me?.roles.map((r) => r.key) ?? []);
-  const out: TenantPortal[] = [];
-  for (const r of ROLE_PORTALS) if (keys.has(r.role)) for (const p of r.portals) if (!out.includes(p)) out.push(p);
-  return out;
+  const perms = new Set(me?.permissions ?? []);
+  return PORTAL_PERMISSIONS.filter((p) => perms.has(p.permission)).map((p) => p.portal);
 }
 
 export function canOpenPortal(me: TenantMe | null, portal: TenantPortal): boolean {

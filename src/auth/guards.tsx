@@ -1,7 +1,7 @@
 /**
  * Route guards (PHASE2_CONTRACT §5): `/sa/*` needs a platform session; `/org`, `/mgr`, `/me` need a
  * tenant session with the WEB channel, and the portal must be one the signed-in user's roles open
- * (ROLE_PORTALS in ./index — a manager never gets the organization portal). In mock mode the sample-data
+ * (the portal permissions of `/auth/me` — a manager never gets the organization portal). In mock mode the sample-data
  * persona flow (hub, persona switcher, `webSignedIn`) still opens the portals when there is no server session.
  */
 import type { ReactNode } from 'react';

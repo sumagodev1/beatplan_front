@@ -12,6 +12,7 @@ import {
 import type { EntityDef, Terminology } from '@/types';
 import type { PortalKey } from '@/store/session';
 import { hasMessage, t } from '@/i18n';
+import { portalAccessKey } from '@/features/rbac/surfaces';
 
 export interface NavItem {
   key: string;
@@ -110,7 +111,7 @@ export const ORG_NAV: NavGroup[] = [
       { key: 'org-assign', label: 'Node assignments', to: '/org/hierarchy/assignments', icon: UserCog, perm: ['hierarchy.assignment.manage', 'hierarchy.node.view'] },
       { key: 'org-restructure', label: 'Restructuring', to: '/org/hierarchy/restructure', icon: GitFork, perm: 'hierarchy.restructure.execute' },
       { key: 'org-roles', label: 'Roles', to: '/org/roles', icon: ShieldCheck, perm: 'role.record.view' },
-      { key: 'org-perms', label: 'Permissions', to: '/org/permissions', icon: KeyRound, perm: 'role.record.view' },
+      { key: 'org-perms', label: 'Access matrix', to: '/org/permissions', icon: KeyRound, perm: 'role.record.view' },
       { key: 'org-devices', label: 'Devices', to: '/org/devices', icon: Cpu, perm: 'device.record.view' },
     ],
   },
@@ -158,25 +159,25 @@ export const MGR_NAV: NavGroup[] = [
     label: 'My team',
     items: [
       { key: 'mgr-dash', label: 'Dashboard', to: '/mgr', icon: LayoutDashboard, end: true, perm: ['dashboard.team.view', 'portal.manager.access'] },
-      { key: 'mgr-team', label: 'Team live status', to: '/mgr/team', icon: Activity, perm: 'gps.live.view' },
-      { key: 'mgr-location', label: 'Team location', to: '/mgr/location', icon: MapPin, perm: ['gps.live.view', 'gps.timeline.view'] },
-      { key: 'mgr-attendance', label: 'Attendance', to: '/mgr/attendance', icon: CalendarCheck, perm: 'att.record.view' },
+      { key: 'mgr-team', label: 'Team live status', to: '/mgr/team', icon: Activity, perm: 'gps.live.view', module: 'gps_tracking' },
+      { key: 'mgr-location', label: 'Team location', to: '/mgr/location', icon: MapPin, perm: ['gps.live.view', 'gps.timeline.view'], module: 'gps_tracking' },
+      { key: 'mgr-attendance', label: 'Attendance', to: '/mgr/attendance', icon: CalendarCheck, perm: 'att.record.view', module: 'attendance' },
     ],
   },
   {
     label: 'Work',
     items: [
-      { key: 'mgr-approvals', label: 'Approvals inbox', to: '/mgr/approvals', icon: Inbox, perm: ['approval.inbox.view', 'approval.request.act'], badge: 'approvals' },
-      { key: 'mgr-beat', label: (t) => `${t.beatPlan} approval`, to: '/mgr/beat-plans', icon: Route, perm: ['bpl.plan.approve', 'bpl.plan.view'] },
-      { key: 'mgr-visits', label: (t) => `${t.visit} monitoring`, to: '/mgr/visits', icon: ClipboardCheck, perm: 'visit.record.view' },
-      { key: 'mgr-tasks', label: (t) => `${t.task} assignment`, to: '/mgr/tasks', icon: ListTodo, perm: ['task.record.create', 'task.record.view'] },
+      { key: 'mgr-approvals', label: 'Approvals inbox', to: '/mgr/approvals', icon: Inbox, perm: ['approval.inbox.view', 'approval.request.act'], badge: 'approvals', module: 'approvals' },
+      { key: 'mgr-beat', label: (t) => `${t.beatPlan} approval`, to: '/mgr/beat-plans', icon: Route, perm: ['bpl.plan.approve', 'bpl.plan.view'], module: 'beat_planning' },
+      { key: 'mgr-visits', label: (t) => `${t.visit} monitoring`, to: '/mgr/visits', icon: ClipboardCheck, perm: 'visit.record.view', module: 'visits' },
+      { key: 'mgr-tasks', label: (t) => `${t.task} assignment`, to: '/mgr/tasks', icon: ListTodo, perm: ['task.record.create', 'task.record.view'], module: 'tasks' },
     ],
   },
   {
     label: 'Performance',
     items: [
       { key: 'mgr-perf', label: 'Employee performance', to: '/mgr/performance', icon: TrendingUp, perm: ['dashboard.team.view', 'report.standard.view'] },
-      { key: 'mgr-reports', label: 'Team reports', to: '/mgr/reports', icon: FileBarChart, perm: 'report.standard.view' },
+      { key: 'mgr-reports', label: 'Team reports', to: '/mgr/reports', icon: FileBarChart, perm: 'report.standard.view', module: 'reports' },
     ],
   },
 ];
@@ -186,17 +187,17 @@ export const EMP_NAV: NavGroup[] = [
     label: 'My work',
     items: [
       { key: 'me-dash', label: 'My dashboard', to: '/me', icon: LayoutDashboard, end: true },
-      { key: 'me-beat', label: (t) => `My ${t.beatPlan.toLowerCase()}`, to: '/me/beat-plan', icon: Route, perm: 'bpl.plan.view' },
-      { key: 'me-visits', label: (t) => `My ${t.visits.toLowerCase()}`, to: '/me/visits', icon: ClipboardCheck, perm: 'visit.record.view' },
-      { key: 'me-tasks', label: (t) => `My ${t.tasks.toLowerCase()}`, to: '/me/tasks', icon: ListTodo, perm: 'task.record.view', badge: 'tasks' },
+      { key: 'me-beat', label: (t) => `My ${t.beatPlan.toLowerCase()}`, to: '/me/beat-plan', icon: Route, perm: 'bpl.plan.view', module: 'beat_planning' },
+      { key: 'me-visits', label: (t) => `My ${t.visits.toLowerCase()}`, to: '/me/visits', icon: ClipboardCheck, perm: 'visit.record.view', module: 'visits' },
+      { key: 'me-tasks', label: (t) => `My ${t.tasks.toLowerCase()}`, to: '/me/tasks', icon: ListTodo, perm: 'task.record.view', badge: 'tasks', module: 'tasks' },
     ],
   },
   {
     label: 'Me',
     items: [
-      { key: 'me-attendance', label: 'My attendance', to: '/me/attendance', icon: CalendarCheck, perm: 'att.record.view' },
-      { key: 'me-leave', label: 'Leave', to: '/me/leave', icon: CalendarDays, perm: 'leave.request.create' },
-      { key: 'me-expenses', label: 'My expenses', to: '/me/expenses', icon: Receipt, perm: 'exp.claim.submit' },
+      { key: 'me-attendance', label: 'My attendance', to: '/me/attendance', icon: CalendarCheck, perm: 'att.record.view', module: 'attendance' },
+      { key: 'me-leave', label: 'Leave', to: '/me/leave', icon: CalendarDays, perm: 'leave.request.create', module: 'attendance' },
+      { key: 'me-expenses', label: 'My expenses', to: '/me/expenses', icon: Receipt, perm: 'exp.claim.submit', module: 'expenses' },
       { key: 'me-profile', label: 'My profile', to: '/me/profile', icon: UserRound },
     ],
   },
@@ -209,11 +210,12 @@ export const PORTAL_NAV: Record<Exclude<PortalKey, 'MOBILE'>, NavGroup[]> = {
   EMPLOYEE: EMP_NAV,
 };
 
+/** The permission each portal needs: the access key of its navigation surface (platform data). */
 export const PORTAL_ACCESS_PERM: Record<Exclude<PortalKey, 'SUPER_ADMIN'>, string> = {
-  ORG: 'portal.org.access',
-  MANAGER: 'portal.manager.access',
-  EMPLOYEE: 'portal.employee.access',
-  MOBILE: 'portal.mobile.access',
+  ORG: portalAccessKey('ORG'),
+  MANAGER: portalAccessKey('MANAGER'),
+  EMPLOYEE: portalAccessKey('EMPLOYEE'),
+  MOBILE: portalAccessKey('MOBILE'),
 };
 
 export function navLabel(item: NavItem, term: Terminology): string {

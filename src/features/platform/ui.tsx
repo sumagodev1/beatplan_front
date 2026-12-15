@@ -26,8 +26,16 @@ export function LoadingState({ label }: { label?: string }) {
   );
 }
 
-export function ForbiddenState({ compact }: { compact?: boolean }) {
-  return <EmptyState icon={Lock} title={t('p.forbidden.title')} description={t('p.forbidden.body')} compact={compact} />;
+/** 403: says which permission is missing (Phase 4 `details.permission`) or that the action belongs to the other channel. */
+export function ForbiddenState({ compact, error }: { compact?: boolean; error?: unknown }) {
+  const d = (error as { details?: { permission?: unknown } } | undefined)?.details;
+  const specific = error !== undefined && (typeof d?.permission === 'string' || (error as { code?: string }).code === 'CHANNEL_NOT_ALLOWED');
+  const v = specific ? platformErrorView(error) : null;
+  return (
+    <div data-testid="forbidden-state" data-code={(error as { code?: string } | undefined)?.code ?? 'FORBIDDEN'}>
+      <EmptyState icon={Lock} title={v?.title ?? t('p.forbidden.title')} description={v?.message ?? t('p.forbidden.body')} compact={compact} />
+    </div>
+  );
 }
 
 /**
@@ -57,7 +65,7 @@ export function PendingBackendState({ compact }: { compact?: boolean }) {
 export function ErrorState({ error, onRetry, title, compact, missingAsPending }: { error: unknown; onRetry?: () => void; title?: string; compact?: boolean; missingAsPending?: boolean }) {
   if (missingAsPending && isMissingEndpoint(error)) return <PendingBackendState compact={compact} />;
   if (isSubscriptionExpired(error)) return <SubscriptionExpiredState compact={compact} />;
-  if (isForbidden(error)) return <ForbiddenState compact={compact} />;
+  if (isForbidden(error)) return <ForbiddenState compact={compact} error={error} />;
   const v = platformErrorView(error);
   return (
     <div className={compact ? '' : 'p-4'} data-testid="error-state" data-code={v.code}>

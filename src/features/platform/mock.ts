@@ -161,6 +161,40 @@ const ORG_ROLES: { key: string; name: string; channel: string }[] = [
   { key: 'FIELD_EMPLOYEE', name: 'Field employee', channel: 'MOBILE' },
 ];
 const ROLE_KEYS = ORG_ROLES.map((r) => r.key);
+/** Phase 4: the RBAC mock validates `roleKeys` of POST /admin/users against the organization's ACTIVE roles. */
+let roleKeyCheck: ((tenantId: string, key: string) => boolean) | null = null;
+export function setMockRoleKeyCheck(fn: ((tenantId: string, key: string) => boolean) | null) {
+  roleKeyCheck = fn;
+}
+/** Phase 4: grant rules of POST /admin/users (the RBAC mock throws 403 FORBIDDEN like the server). */
+let roleGrantCheck: ((req: MockRequest, tenantId: string, roleKeys: string[]) => void) | null = null;
+export function setMockRoleGrantCheck(fn: ((req: MockRequest, tenantId: string, roleKeys: string[]) => void) | null) {
+  roleGrantCheck = fn;
+}
+/** Phase 4: the users of an organization as the Phase 3 mock keeps them (the RBAC mock adds roles and scope). */
+export function mockTenantUsers(tenantId: string): AdminUserRow[] {
+  return usersOf(tenantId);
+}
+/** Phase 4 (PATCH /admin/users/:id): change a user's profile / status in the Phase 3 user store. */
+export function mockUpdateTenantUser(tenantId: string, userId: string, patch: Partial<Pick<AdminUserRow, 'name' | 'email' | 'status'>>): AdminUserRow | null {
+  const row = usersOf(tenantId).find((u) => u.id === userId);
+  if (!row) return null;
+  Object.assign(row, patch);
+  save();
+  return row;
+}
+/** Phase 4: the plan's user limit check on reactivation (409 USER_LIMIT_EXCEEDED like POST /admin/users). */
+export function mockAssertUserLimit(tenantId: string) {
+  const limit = resolve(tenantId).get('max_users')?.limit ?? null;
+  const used = usersOf(tenantId).filter((u) => u.status === 'ACTIVE').length;
+  if (limit !== null && used >= limit) throw new ApiError({ code: 'USER_LIMIT_EXCEEDED', message: 'User limit reached', status: 409, details: { key: 'max_users', limit, used, requested: 1, upgradeHint: true } });
+}
+/** Phase 4: enabled modules of an organization (null = unknown organization → nothing hidden). */
+export function mockEnabledModules(tenantId: string): Set<string> | null {
+  syncSampleTenants();
+  if (!state.tenants.some((x) => x.id === tenantId)) return null;
+  return new Set(entitlementsOf(tenantId).modules);
+}
 /** Snapshot areas / policy keys whose rollback changes security (D6: needs `confirmSecurityChanges`). */
 const SECURITY_AREAS = ['roles', 'permissions'];
 const SECURITY_POLICY = /^(auth|security|session|password)/;
@@ -847,7 +881,12 @@ function needReason(b: Body, min = 1) {
   if (r.length < min || r.length > 500) throw err('VALIDATION_FAILED', 'Validation failed', 400, [{ path: 'reason', message: min > 1 ? `At least ${min} characters` : 'Required' }]);
   return r;
 }
-const pageOf = (req: MockRequest) => ({ page: Math.max(1, Number(req.query.get('page') ?? 1) || 1), pageSize: Math.min(100, Math.max(1, Number(req.query.get('pageSize') ?? 20) || 20)) });
+/** Like the server's PageQuery: pageSize above 100 is a 400 (the web must not rely on a silent clamp). */
+const pageOf = (req: MockRequest) => {
+  const size = Number(req.query.get('pageSize') ?? 20) || 20;
+  if (size > 100) throw err('VALIDATION_FAILED', 'Request validation failed', 400, [{ path: 'pageSize', message: 'Too big: expected number to be <=100' }]);
+  return { page: Math.max(1, Number(req.query.get('page') ?? 1) || 1), pageSize: Math.max(1, size) };
+};
 const paged = <T>(req: MockRequest, rows: T[]) => {
   const { page, pageSize } = pageOf(req);
   return mockPage(rows, page, pageSize);
@@ -1932,7 +1971,7 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
       tn.updatedAt = nowIso();
       snapshot(tn, 'rollback', reason);
       audit('platform.config.rolled_back', 'tenant', tn.id, tn.id, reason, null, { restoredFromVersion: v, configVersion: tn.configVersion });
-      return done({ restoredFromVersion: v, configVersion: tn.configVersion, restored: { terminology: 4, masterLists: 2, masterValues: 7, workflows: 1, roles: 3 }, warnings: [] });
+      return done({ restoredFromVersion: v, configVersion: tn.configVersion, restored: { terminology: 4, masterLists: 2, masterValues: 7, workflows: 1, roles: 3, policyOverrides: 0 }, revokedSessions: 0, warnings: [] });
     })
 
     /* ---------- support access ---------- */
@@ -2162,7 +2201,7 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
         const b = body(req) as { employeeCode?: string; name?: string; mobile?: string; email?: string; roleKeys?: string[]; level?: { treeKey: string; levelOrder: number } };
         if (!s(b.employeeCode) || !s(b.name) || !/^[6-9]\d{9}$/.test(s(b.mobile))) throw invalid('mobile', 'Employee code, name and a 10-digit mobile are required');
         const roles = b.roleKeys ?? [];
-        const unknownRole = roles.find((r) => !ROLE_KEYS.includes(r));
+        const unknownRole = roles.find((r) => !(roleKeyCheck ? roleKeyCheck(tid, r) : ROLE_KEYS.includes(r)));
         if (!roles.length || unknownRole) throw invalid('roleKeys', `Unknown role ${unknownRole ?? ''}`.trim());
         const users = usersOf(tid);
         const limit = resolve(tid).get('max_users')?.limit ?? null;
@@ -2176,6 +2215,7 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
           if (q?.maxUsersInLevel !== null && q?.maxUsersInLevel !== undefined && atLevel >= q.maxUsersInLevel)
             throw err('QUOTA_EXCEEDED', 'Level quota reached', 409, { treeKey: q.treeKey, levelOrder: q.levelOrder, limit: q.maxUsersInLevel, used: atLevel });
         }
+        roleGrantCheck?.(req, tid, roles);
         if (users.some((u) => u.mobile === s(b.mobile) || u.employeeCode.toUpperCase() === s(b.employeeCode).toUpperCase())) throw err('DUPLICATE', 'Mobile or employee code already used', 409);
         const row: AdminUserRow = {
           id: uuid(),

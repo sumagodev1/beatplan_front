@@ -15,16 +15,20 @@ import { usePlatform } from '@/store/platform';
 import { mutateWs, useWorkspace } from '@/store/workspaces';
 import { confirm } from '@/store/toast';
 import { resetDemo } from '@/store/demo';
-import { isMockMode, platformAuth, signOutPlatform, signOutTenant, tenantAuth, tenantHome } from '@/auth';
+import { authzWatch, isMockMode, platformAuth, signOutPlatform, signOutTenant, tenantAuth, tenantHome } from '@/auth';
 import { t, tn } from '@/i18n';
 import { apiConfig } from '@/api';
 import { PORTAL_BASE, PORTAL_LABEL, allPersonasOf, permissionView, personasOf, resolveLink, switchTenant, switchUser, useMe, usePerms, useTenant, useTerm } from '@/hooks';
 import { entityNavGroup, filterNav, navGroupLabel, navItemForPath, navLabel, PORTAL_ACCESS_PERM, PORTAL_NAV, type NavGroup } from '@/app/nav';
+import { isLivePath, routeGate } from '@/app/routeGate';
 import { Avatar, Badge, Button, EmptyState, IconButton, Menu, Popover, StatusBadge } from '@/components/ui';
 import { useAsync } from '@/auth/hooks';
 import { platformApi } from '@/features/platform/api';
 import { moduleEnabled, useLoadOrgEntitlements, useOrgEntitlements } from '@/features/platform/orgEntitlements';
 import { Banners } from './Banners';
+import { rbacApi } from '@/features/rbac/api';
+import { serverNavToGroups, SURFACE_OF } from '@/features/rbac/navigation';
+import { useServerAuthz } from '@/store/serverMe';
 import { ReadOnlyNotice } from '@/features/platform/ui';
 
 type WebPortal = Exclude<PortalKey, 'MOBILE'>;
@@ -41,6 +45,9 @@ export function useBrandColor(color: string | undefined) {
 }
 
 export function PortalShell({ portal }: { portal: WebPortal }) {
+  const tenantSession = tenantAuth.use((st) => st.status === 'authenticated');
+  // Follow authorization changes made by someone else (audit P4-S10).
+  useEffect(() => (portal !== 'SUPER_ADMIN' && tenantSession ? authzWatch.start() : undefined), [portal, tenantSession]);
   const tenant = useTenant();
   const isSA = portal === 'SUPER_ADMIN';
   useBrandColor(isSA ? DEFAULT_BRAND : tenant.branding.primary);
@@ -63,14 +70,14 @@ export function PortalShell({ portal }: { portal: WebPortal }) {
             <button type="button" onClick={() => setMobileOpen(false)} className="absolute top-3.5 right-3 rounded-md p-1 text-white/80 hover:bg-white/10 hover:text-white" aria-label="Close menu">
               <X size={18} />
             </button>
-            <Sidebar portal={portal} collapsed={false} />
+            <Sidebar portal={portal} collapsed={false} drawer />
           </aside>
         </div>
       )}
       <div className="flex min-w-0 flex-1 flex-col">
         <Topbar portal={portal} onMenu={() => setMobileOpen(true)} />
         <Banners portal={portal} />
-        <main className="min-h-0 flex-1 overflow-y-auto">
+        <main className="min-h-0 min-w-0 flex-1 overflow-x-clip overflow-y-auto">
           <div className="mx-auto w-full max-w-[1480px] px-4 py-5 sm:px-6 lg:px-8">
             {isSA ? (
               <>
@@ -99,31 +106,56 @@ function useOrgModules(portal: WebPortal): Set<string> | null {
   return isOrg && state.tenantKey === tenantId ? state.modules : null;
 }
 
-function useNav(portal: WebPortal): NavGroup[] {
+const lastServerNav = new Map<string, Awaited<ReturnType<typeof rbacApi.navigation>>>();
+
+function useNav(portal: WebPortal): { groups: NavGroup[] | null; error: unknown; reload: () => void } {
   const perms = usePerms();
   const ws = useWorkspace();
   const modules = useOrgModules(portal);
-  return useMemo(() => {
+  const tenantId = useSession((s) => s.tenantId);
+  const userId = useSession((s) => s.userId);
+  const authzVersion = useServerAuthz((s) => s.authz?.authzVersion);
+  // Phase 4: the server menu (filtered by permissions + modules); the built-in menu while it loads or when unavailable.
+  const server = useAsync(
+    portal === 'SUPER_ADMIN' ? null : () => rbacApi.navigation(SURFACE_OF[portal]),
+    [portal, tenantId, userId, authzVersion, ws.roles],
+  );
+  // UI review low 12: while a new menu loads after an authorization change, keep the last server menu of this person.
+  const who = `${portal}|${tenantId}|${userId}`;
+  if (server.data && !server.error) lastServerNav.set(who, server.data);
+  const serverData = server.data ?? (server.error ? undefined : lastServerNav.get(who));
+  const groups = useMemo(() => {
     if (portal === 'SUPER_ADMIN') return PORTAL_NAV.SUPER_ADMIN;
     // No portal access → no menu (the guard shows the "No access" screen instead).
     if (!perms.has(PORTAL_ACCESS_PERM[portal])) return [];
-    let groups = PORTAL_NAV[portal];
+    // Code review L2: the server menu is already filtered by the caller's permissions, gates and modules — shown as is.
+    // Until it first answers the sidebar shows a skeleton (null); the built-in menu only when the server cannot answer.
+    if (!serverData && !server.error) return null;
+    if (!isMockMode) {
+      // Live mode (audit P4-S9): the menu comes only from GET /me/navigation, without screens still on sample data.
+      if (!serverData) return [];
+      return serverNavToGroups(serverData, PORTAL_NAV[portal])
+        .map((g) => ({ ...g, items: g.items.filter((i) => isLivePath(i.to)) }))
+        .filter((g) => g.items.length > 0);
+    }
+    const fromServer = Boolean(serverData && !server.error);
+    let groups = fromServer ? serverNavToGroups(serverData!, PORTAL_NAV[portal]) : PORTAL_NAV[portal];
     if (portal === 'ORG') {
       const rec = entityNavGroup(ws.entities);
-      if (rec) {
-        const idx = groups.findIndex((g) => g.label === 'Customers & territory');
-        groups = [...groups.slice(0, idx + 1), rec, ...groups.slice(idx + 1)];
-      }
+      // Configurable records come right after the overview group.
+      if (rec) groups = [...groups.slice(0, 1), filterNav([rec], perms.has)[0], ...groups.slice(1)].filter(Boolean) as NavGroup[];
     }
-    return filterNav(groups, perms.has, (m) => moduleEnabled(modules, m));
-  }, [portal, perms, ws.entities, modules]);
+    return fromServer ? groups.filter((g) => g.items.length > 0) : filterNav(groups, perms.has, (m) => moduleEnabled(modules, m));
+  }, [portal, perms, ws.entities, modules, serverData, server.error]);
+  return { groups, error: !isMockMode && !serverData ? server.error : null, reload: server.reload };
 }
 
 function useBadges(portal: WebPortal) {
   const ws = useWorkspace();
   const userId = useSession((s) => s.userId);
   return useMemo(() => {
-    if (portal === 'SUPER_ADMIN') return {} as Record<string, number>;
+    // Live mode: counts come from the API in later phases — never from sample records.
+    if (portal === 'SUPER_ADMIN' || !isMockMode) return {} as Record<string, number>;
     const admin = isOrgAdmin(ws, userId);
     return {
       approvals: admin && portal === 'ORG' ? ws.approvals.filter((a) => a.status === 'PENDING').length : pendingFor(ws, userId).length,
@@ -134,15 +166,15 @@ function useBadges(portal: WebPortal) {
   }, [portal, ws.approvals, ws.notifications, ws.customers, ws.tasks, ws.roles, userId]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
-function Sidebar({ portal, collapsed }: { portal: WebPortal; collapsed: boolean }) {
+function Sidebar({ portal, collapsed, drawer }: { portal: WebPortal; collapsed: boolean; drawer?: boolean }) {
   const tenant = useTenant();
   const term = useTerm();
-  const nav = useNav(portal);
+  const { groups: nav, error: navError, reload: reloadNav } = useNav(portal);
   const badges = useBadges(portal);
   const isSA = portal === 'SUPER_ADMIN';
   const location = useLocation();
   // The most specific item wins (e.g. "Onboard organization" on /sa/tenants/new, not also "Organizations").
-  const activeKey = navItemForPath(nav, location.pathname)?.key;
+  const activeKey = navItemForPath(nav ?? [], location.pathname)?.key;
   return (
     <>
       <div className={cn('flex h-16 shrink-0 items-center gap-2.5', collapsed ? 'justify-center px-2' : 'px-4')}>
@@ -156,8 +188,24 @@ function Sidebar({ portal, collapsed }: { portal: WebPortal; collapsed: boolean 
           )}
         </Link>
       </div>
-      <nav className="min-h-0 flex-1 overflow-y-auto px-2.5 py-2 [scrollbar-color:rgb(255_255_255/0.25)_transparent]" aria-label={`${PORTAL_LABEL[portal]} navigation`}>
-        {nav.map((g) => (
+      <nav className="min-h-0 flex-1 overflow-y-auto px-2.5 py-2 [scrollbar-color:rgb(255_255_255/0.25)_transparent]" aria-label={drawer ? t('shell.nav.drawer', { portal: PORTAL_LABEL[portal] }) : t('shell.nav.main', { portal: PORTAL_LABEL[portal] })} aria-busy={nav === null || undefined}>
+        {nav === null && (
+          <div className="space-y-2 px-1 py-1" data-testid="nav-loading">
+            <span className="sr-only">{t('common.loading')}</span>
+            {Array.from({ length: 7 }, (_, i) => (
+              <div key={i} className={cn('h-8 animate-pulse rounded-xl bg-white/10', collapsed ? 'mx-auto w-8' : i % 3 === 0 ? 'w-2/3' : 'w-full')} aria-hidden />
+            ))}
+          </div>
+        )}
+        {Boolean(navError) && !collapsed && (
+          <div className="px-3 py-2 text-[13px] text-white/85" data-testid="nav-error" role="alert">
+            <p>{t('shell.nav.error')}</p>
+            <button type="button" onClick={reloadNav} className="mt-1.5 rounded-md px-2 py-1 font-medium text-white underline hover:bg-white/10">
+              {t('shell.nav.retry')}
+            </button>
+          </div>
+        )}
+        {(nav ?? []).map((g) => (
           <div key={g.label} className="mb-3">
             {!collapsed ? <div className="px-3 pb-1 text-[11px] font-semibold tracking-wide text-white/65 uppercase">{navGroupLabel(g)}</div> : <div className="mx-2 mb-1 border-t border-white/15" />}
             {g.items.map((it) => {
@@ -220,7 +268,7 @@ function Topbar({ portal, onMenu }: { portal: WebPortal; onMenu: () => void }) {
   return (
     <header className="flex h-16 shrink-0 items-center gap-2 border-b border-line bg-surface/90 px-3 backdrop-blur sm:px-5">
       <IconButton icon={MenuIcon} label="Open menu" onClick={onMenu} className="lg:hidden" />
-      <div className="min-w-0 flex-1 overflow-hidden">{isSA ? <PlatformContext /> : <TenantSwitcher />}</div>
+      <div className="min-w-0 flex-1 overflow-hidden">{isSA ? <PlatformContext /> : isMockMode ? <TenantSwitcher /> : <LiveOrgContext />}</div>
       <div className="flex shrink-0 items-center gap-0.5 sm:gap-1.5">
         <PortalSwitcher portal={portal} />
         {!isSA && isMockMode && <PersonaSwitcher portal={portal} />}
@@ -236,6 +284,21 @@ function PlatformContext() {
     <div className="flex min-w-0 items-center gap-2">
       <Badge tone="blue">Super Admin</Badge>
       <span className="hidden truncate text-[13px] text-ink-3 sm:inline">Sumago platform management</span>
+    </div>
+  );
+}
+
+/** Live mode: the signed-in organization (from the server); there is nothing to switch to. */
+function LiveOrgContext() {
+  const tenant = useTenant();
+  return (
+    <div className="flex min-w-0 items-center gap-2 px-1.5 sm:px-2" data-testid="live-org">
+      <Building2 size={16} className="shrink-0 text-ink-3" aria-hidden />
+      <span className="min-w-0">
+        <span className="block truncate text-[13px] leading-4 font-semibold">{tenant.name}</span>
+        <span className="block truncate text-[11px] leading-4 text-ink-3">{t('shell.orgCode', { code: tenant.code })}</span>
+      </span>
+      <StatusBadge status={tenant.status} className="hidden md:inline-flex" />
     </div>
   );
 }
@@ -524,9 +587,10 @@ function PlatformAlerts() {
   );
 }
 
-/** Sample-data tools (load / clear / prototype): mock mode, or org portals that still read sample data. */
+/** Sample-data tools (load / clear / prototype): mock mode only — never in live mode, on any portal. */
 export function showDemoTools(isSA: boolean, mock: boolean): boolean {
-  return mock || !isSA;
+  void isSA;
+  return mock;
 }
 
 function UserMenu({ portal }: { portal: WebPortal }) {
@@ -591,6 +655,7 @@ function UserMenu({ portal }: { portal: WebPortal }) {
 }
 
 /* ---------------- guards ---------------- */
+
 function TenantGuard({ portal, children }: { portal: Exclude<WebPortal, 'SUPER_ADMIN'>; children: ReactNode }) {
   const perms = usePerms();
   const location = useLocation();
@@ -658,7 +723,17 @@ function TenantGuard({ portal, children }: { portal: Exclude<WebPortal, 'SUPER_A
   }
 
   const groups = portal === 'ORG' ? [...PORTAL_NAV.ORG, ...(entityNavGroup(ws.entities) ? [entityNavGroup(ws.entities)!] : [])] : PORTAL_NAV[portal];
-  const item = navItemForPath(groups, location.pathname);
+  const gate = routeGate(portal, groups, location.pathname);
+  const item = gate.item;
+  // UI review H1: the first page this person may open (the dashboard may itself be the refused page).
+  const firstAllowed = filterNav(groups, (p) => perms.has(p), (m) => moduleEnabled(modules, m))[0]?.items[0]?.to ?? ownHome;
+  if (gate.closed) {
+    return (
+      <div data-testid="page-denied">
+        <EmptyState heading="h1" icon={Lock} title={t('shell.noPage.title')} description={t('shell.noPage.body')} action={<Button onClick={() => navigate(firstAllowed)}>{t('shell.goHome')}</Button>} />
+      </div>
+    );
+  }
   if (item?.module && !moduleEnabled(modules, item.module)) {
     // D7: every module is off because the subscription is not active — say that, not "module not enabled".
     if (subscriptionInactive) {
@@ -676,13 +751,9 @@ function TenantGuard({ portal, children }: { portal: Exclude<WebPortal, 'SUPER_A
   }
   if (item?.perm && !(Array.isArray(item.perm) ? perms.any(...item.perm) : perms.has(item.perm))) {
     return (
-      <EmptyState
-        heading="h1"
-        icon={Lock}
-        title={t('shell.noPage.title')}
-        description={t('shell.noPage.body')}
-        action={<Button onClick={() => navigate(PORTAL_BASE[portal])}>{t('shell.goDashboard')}</Button>}
-      />
+      <div data-testid="page-denied">
+        <EmptyState heading="h1" icon={Lock} title={t('shell.noPage.title')} description={t('shell.noPage.body')} action={<Button onClick={() => navigate(firstAllowed)}>{t('shell.goHome')}</Button>} />
+      </div>
     );
   }
   return <>{children}</>;

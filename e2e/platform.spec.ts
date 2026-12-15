@@ -200,6 +200,7 @@ test.describe('Phase 3 platform flows', () => {
   });
 
   test('Add user offers the organization roles by name and validates on submit', async ({ page }) => {
+    // Phase 4: the choices are the organization's own granting roles (GET /admin/roles), not a fixed list.
     await actAs(page, 'ORG');
     await page.goto('/org/users');
     await expectScreenReady(page);
@@ -208,8 +209,8 @@ test.describe('Phase 3 platform flows', () => {
     await dialog.getByRole('button', { name: 'Create user' }).click();
     await expect(dialog.getByLabel(/^Name/)).toBeFocused();
     await dialog.getByRole('button', { name: 'Choose roles' }).click();
-    await expect(dialog.getByRole('option', { name: 'Field employee' })).toBeVisible();
-    await expect(dialog.getByRole('option', { name: 'Organization admin' })).toBeVisible();
+    await expect(dialog.getByRole('option', { name: 'Sales Executive' })).toBeVisible();
+    await expect(dialog.getByRole('option', { name: 'Org Admin' })).toBeVisible();
   });
 
   test('org users search and page are kept in the URL', async ({ page }) => {

@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 import { useMemo } from 'react';
 import { useNavigate } from 'react-router';
 import { AlertTriangle, Info, LifeBuoy, Lock, OctagonAlert, X } from 'lucide-react';
@@ -9,11 +10,12 @@ import { useTenant } from '@/hooks';
 import { isMockMode } from '@/auth';
 
 /**
- * The browser sample store feeds banners only in mock mode or in org portals that still run on sample data.
- * The Super Admin console in live mode never reads it (its maintenance windows come from the API).
+ * The browser sample store feeds banners only in mock mode. In live mode no portal reads it (the Super Admin console's
+ * maintenance windows come from the API; the tenant shell starts from the server).
  */
 export function readsSampleBanners(isSA: boolean, mock: boolean): boolean {
-  return mock || !isSA;
+  void isSA;
+  return mock;
 }
 
 /** Platform maintenance banners, read-only support session and tenant lifecycle notices. */
@@ -39,7 +41,7 @@ export function Banners({ portal }: { portal: Exclude<PortalKey, 'MOBILE'> }) {
   const trialDays = tenant.status === 'TRIAL' && tenant.trialEndsAt ? daysBetween(todayISO(), tenant.trialEndsAt) : null;
 
   return (
-    <div className="shrink-0">
+    <aside className="shrink-0" aria-label={t('shell.banners')}>
       {active.map((b) => {
         const Icon = b.severity === 'CRITICAL' ? OctagonAlert : b.severity === 'WARNING' ? AlertTriangle : Info;
         return (
@@ -97,6 +99,6 @@ export function Banners({ portal }: { portal: Exclude<PortalKey, 'MOBILE'> }) {
           <span>Trial · {trialDays >= 0 ? `${trialDays} day${trialDays === 1 ? '' : 's'} left` : 'ended'} on the {tenant.planId.toLowerCase()} plan.</span>
         </div>
       )}
-    </div>
+    </aside>
   );
 }

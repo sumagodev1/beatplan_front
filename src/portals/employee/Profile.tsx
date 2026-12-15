@@ -8,7 +8,8 @@ import { useEffect, useId, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { AlertTriangle, BellOff, Check, ChevronDown, KeyRound, LogOut, MapPinned, Network, Save, ShieldCheck, Smartphone, UserRound } from 'lucide-react';
 import { ApiError } from '@/api';
-import { PERMISSION_GROUPS } from '@/data/permissions';
+import { SEED_GROUPS, SEED_PERMISSIONS } from '@/features/rbac/seed';
+import { pickLabel } from '@/features/platform/errors';
 import { SCOPE_META } from '@/lib/rbac';
 import { managerChain, pathOf, primaryNodeOf } from '@/lib/hierarchy';
 import { fmtDate, relativeTime } from '@/lib/time';
@@ -49,7 +50,15 @@ export default function ProfilePage() {
 
   const can = useMemo(
     () =>
-      PERMISSION_GROUPS.map((g) => ({ ...g, allowed: g.perms.filter((p) => perms.has(p.key)) }))
+      // Groups and names from the backend's generated catalogue (code review M8), in the person's language.
+      [...SEED_GROUPS]
+        .sort((a, b) => a.sortOrder - b.sortOrder)
+        .map((g) => ({
+          key: g.key,
+          label: pickLabel(g.labels, undefined, g.key),
+          total: SEED_PERMISSIONS.filter((p) => p.groupKey === g.key && p.channel !== 'PLATFORM').length,
+          allowed: SEED_PERMISSIONS.filter((p) => p.groupKey === g.key && perms.has(p.key)).map((p) => ({ key: p.key, label: pickLabel(p.labels, undefined, p.key), sensitive: p.sensitive })),
+        }))
         .filter((g) => g.allowed.length > 0),
     [perms],
   );
@@ -133,7 +142,7 @@ export default function ProfilePage() {
                         <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-[13px] hover:bg-slate-50">
                           <span className="min-w-0 flex-1 font-medium">{g.label}</span>
                           <span className="tabular text-xs text-ink-3">
-                            {g.allowed.length}/{g.perms.length}
+                            {g.allowed.length}/{g.total}
                           </span>
                           <ChevronDown size={14} className="text-ink-4 transition-transform group-open:rotate-180" />
                         </summary>

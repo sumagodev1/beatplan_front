@@ -74,7 +74,25 @@ export const Select = forwardRef<
   );
 });
 
-export function Checkbox({ checked, onChange, label, description, disabled, className, indeterminate }: { checked: boolean; onChange: (v: boolean) => void; label?: ReactNode; description?: ReactNode; disabled?: boolean; className?: string; indeterminate?: boolean }) {
+export function Checkbox({
+  checked,
+  onChange,
+  label,
+  description,
+  disabled,
+  className,
+  indeterminate,
+  'aria-label': ariaLabel,
+}: {
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  label?: ReactNode;
+  description?: ReactNode;
+  disabled?: boolean;
+  className?: string;
+  indeterminate?: boolean;
+  'aria-label'?: string;
+}) {
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (ref.current) ref.current.indeterminate = Boolean(indeterminate && !checked);
@@ -86,6 +104,7 @@ export function Checkbox({ checked, onChange, label, description, disabled, clas
         type="checkbox"
         checked={checked}
         disabled={disabled}
+        aria-label={ariaLabel}
         onChange={(e) => onChange(e.target.checked)}
         className="mt-0.5 h-4 w-4 shrink-0 rounded border-line-strong accent-[var(--brand)]"
       />
@@ -111,13 +130,14 @@ export function Radio({ checked, onChange, label, description, name, disabled }:
   );
 }
 
-export function Switch({ checked, onChange, label, description, disabled, size = 'md' }: { checked: boolean; onChange: (v: boolean) => void; label?: ReactNode; description?: ReactNode; disabled?: boolean; size?: 'sm' | 'md' }) {
+export function Switch({ checked, onChange, label, description, disabled, size = 'md', 'aria-label': ariaLabel }: { checked: boolean; onChange: (v: boolean) => void; label?: ReactNode; description?: ReactNode; disabled?: boolean; size?: 'sm' | 'md'; 'aria-label'?: string }) {
   const labelId = useId();
   const btn = (
     <button
       type="button"
       role="switch"
       aria-checked={checked}
+      aria-label={label ? undefined : ariaLabel}
       aria-labelledby={label ? labelId : undefined}
       disabled={disabled}
       onClick={() => onChange(!checked)}
@@ -289,7 +309,31 @@ export function ColorInput({ value, onChange }: { value: string; onChange: (v: s
 }
 
 /** Small numeric stepper input with unit suffix. */
-export function NumberInput({ value, onChange, min, max, step = 1, unit, className, disabled, 'aria-label': ariaLabel }: { value: number | null; onChange: (v: number | null) => void; min?: number; max?: number; step?: number; unit?: string; className?: string; disabled?: boolean; 'aria-label'?: string }) {
+export function NumberInput({
+  value,
+  onChange,
+  min,
+  max,
+  step = 1,
+  unit,
+  className,
+  disabled,
+  invalid,
+  'aria-label': ariaLabel,
+  'aria-describedby': describedBy,
+}: {
+  value: number | null;
+  onChange: (v: number | null) => void;
+  min?: number;
+  max?: number;
+  step?: number;
+  unit?: string;
+  className?: string;
+  disabled?: boolean;
+  invalid?: boolean;
+  'aria-label'?: string;
+  'aria-describedby'?: string;
+}) {
   return (
     <div className={cn('relative', className)}>
       <Input
@@ -299,7 +343,9 @@ export function NumberInput({ value, onChange, min, max, step = 1, unit, classNa
         max={max}
         step={step}
         disabled={disabled}
+        invalid={invalid}
         aria-label={ariaLabel}
+        aria-describedby={describedBy}
         onChange={(e) => onChange(e.target.value === '' ? null : Number(e.target.value))}
         className={cn('tabular', unit && 'pr-12')}
       />

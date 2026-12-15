@@ -2,6 +2,7 @@
  * Stable error code → message mapping for the Phase 3 screens (PHASE3_CONTRACT §1). Screens switch on `code` and
  * `details.reason`, never on the server's message text. Codes not listed here fall back to the auth mapping.
  */
+import { SEED_PERMISSIONS } from '@/features/rbac/seed';
 import { ApiError } from '@/api';
 import { authErrorView } from '@/auth';
 import { getLocale, hasMessage, t, type MessageKey } from '@/i18n';
@@ -75,7 +76,26 @@ export function preflightOf(e: unknown): PlanPreflight | OverridePreflight | und
   return partial.success ? partial.data : undefined;
 }
 
-function validationFields(details: unknown): Record<string, string> | undefined {
+/**
+ * Server field messages that are stable codes (not prose) → i18n key. Matched on the message text the server uses as
+ * a code: `'unknown user'`, `'inactive user'` (reportsToUserId), `'CYCLE'`, `'MODULE_NOT_ENABLED: <key>'`,
+ * `'unknown or not assignable: <key>'` (permissionKeys.N), `'empty'` (permissionKeys of an active role).
+ */
+const FIELD_CODES: { test: (m: string) => boolean; key: string }[] = [
+  { test: (m) => m === 'unknown user', key: 'err.field.unknownUser' },
+  { test: (m) => m === 'inactive user', key: 'err.field.inactiveUser' },
+  { test: (m) => m === 'CYCLE', key: 'err.VALIDATION_FAILED.CYCLE' },
+  { test: (m) => m.startsWith('MODULE_NOT_ENABLED'), key: 'err.VALIDATION_FAILED.MODULE_NOT_ENABLED' },
+  { test: (m) => m.startsWith('unknown or not assignable'), key: 'err.VALIDATION_FAILED.UNKNOWN_PERMISSION' },
+  { test: (m) => m === 'empty', key: 'err.VALIDATION_FAILED.EMPTY_ACTIVE_ROLE' },
+];
+export function fieldMessage(message: string): string {
+  const hit = FIELD_CODES.find((c) => c.test(message));
+  return hit && hasMessage(hit.key) ? t(hit.key) : message;
+}
+
+/** Raw field issues `[{ path, message }]` of a VALIDATION_FAILED (first issue per path). */
+function rawFields(details: unknown): Record<string, string> | undefined {
   if (!Array.isArray(details)) return undefined;
   const out: Record<string, string> = {};
   for (const d of details) {
@@ -87,6 +107,11 @@ function validationFields(details: unknown): Record<string, string> | undefined 
   return Object.keys(out).length ? out : undefined;
 }
 
+function validationFields(details: unknown): Record<string, string> | undefined {
+  const raw = rawFields(details);
+  return raw ? Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, fieldMessage(v)])) : undefined;
+}
+
 /** `details.reason` of an error, whether details is an object or a list of field issues. */
 export function detailReason(details: unknown): string | undefined {
   if (Array.isArray(details)) return details.map((x) => (x && typeof x === 'object' ? (x as Details).reason : undefined)).find((r) => typeof r === 'string') as string | undefined;
@@ -95,6 +120,20 @@ export function detailReason(details: unknown): string | undefined {
     return typeof r === 'string' ? r : undefined;
   }
   return undefined;
+}
+
+/**
+ * Phase 4: display name of a permission key (the RBAC module registers one that reads the loaded catalogue);
+ * FORBIDDEN / CHANNEL_NOT_ALLOWED with `details.permission` name the missing permission.
+ */
+const SEED_LABELS = new Map(SEED_PERMISSIONS.map((p) => [p.key, p.labels]));
+/** Name of a permission from the backend's generated catalogue (code review M8: no local permission list). */
+export function seedPermissionName(key: string): string {
+  return pickLabel(SEED_LABELS.get(key), undefined, key);
+}
+let permissionNamer: (key: string) => string = (k) => seedPermissionName(k);
+export function setPermissionNamer(fn: (key: string) => string) {
+  permissionNamer = fn;
 }
 
 export function platformErrorView(e: unknown): PlatformErrorView {
@@ -127,10 +166,15 @@ export function platformErrorView(e: unknown): PlatformErrorView {
     case 'INVALID_TRANSITION': {
       // E1: LAST_SUPER_ADMIN / SELF; Phase 3: NO_CURRENT_SUBSCRIPTION — each explained when known.
       const reason = String(d.reason ?? '');
-      return { code: e.code, title: title(e.code), message: hasMessage(`err.INVALID_TRANSITION.${reason}`) ? t(key(`err.INVALID_TRANSITION.${reason}`)) : t('err.INVALID_TRANSITION') };
+      if (hasMessage(`err.INVALID_TRANSITION.${reason}`)) return { code: e.code, title: title(e.code), message: t(key(`err.INVALID_TRANSITION.${reason}`)) };
+      // PATCH /admin/users/:id status: only ACTIVE ↔ INACTIVE (EXITED / LOCKED / SUSPENDED have their own flows).
+      if (!reason && !d.action && typeof d.from === 'string' && (d.to === 'ACTIVE' || d.to === 'INACTIVE') && hasMessage(`rbac.userStatus.${d.from}`))
+        return { code: e.code, title: title(e.code), message: t('err.INVALID_TRANSITION.USER_STATUS', { from: t(key(`rbac.userStatus.${d.from}`)), to: t(key(`rbac.userStatus.${d.to}`)) }) };
+      return { code: e.code, title: title(e.code), message: t('err.INVALID_TRANSITION') };
     }
     case 'CONFLICT': {
       const reason = String(d.reason ?? '');
+      if (reason === 'OVERRIDE_LAYER_DISABLED') return { code: e.code, title: title(e.code), message: t(d.layer === 'USER' ? 'err.CONFLICT.OVERRIDE_LAYER_DISABLED.USER' : 'err.CONFLICT.OVERRIDE_LAYER_DISABLED.ROLE') };
       return { code: e.code, title: title(e.code), message: hasMessage(`err.CONFLICT.${reason}`) ? t(key(`err.CONFLICT.${reason}`)) : t('err.CONFLICT') };
     }
     case 'DUPLICATE':
@@ -138,11 +182,35 @@ export function platformErrorView(e: unknown): PlatformErrorView {
     case 'NOT_FOUND':
       return { code: e.code, title: title(e.code), message: t('err.NOT_FOUND') };
     case 'FORBIDDEN':
-      return { code: e.code, title: title(e.code), message: d.reason === 'SUPPORT_ACCESS_REQUIRED' ? t('err.FORBIDDEN.SUPPORT_ACCESS_REQUIRED') : t('err.FORBIDDEN') };
+      // The reason wins over `permission`: SCOPE_ESCALATION / OWN_ROLES / SELF_OVERRIDE refuse because of the target,
+      // not because the caller lacks the named permission.
+      if (d.reason === 'SCOPE_ESCALATION') {
+        const base = hasMessage(`rbac.scope.${String(d.dataScope)}`) ? t(key(`rbac.scope.${String(d.dataScope)}`)) : String(d.dataScope ?? '—');
+        // CR-002 / CR-006: the depth limit and the permission whose scope is too broad, when the server names them.
+        const scope = typeof d.scopeMaxDepth === 'number' ? t('rbac.scope.depth', { scope: base, n: d.scopeMaxDepth }) : base;
+        if (typeof d.scopedPermission === 'string') return { code: e.code, title: title(e.code), message: t('err.FORBIDDEN.SCOPE_ESCALATION.perm', { scope, permission: permissionNamer(d.scopedPermission) }) };
+        return { code: e.code, title: title(e.code), message: t('err.FORBIDDEN.SCOPE_ESCALATION', { scope }) };
+      }
+      if (typeof d.reason === 'string' && hasMessage(`err.FORBIDDEN.${d.reason}`)) return { code: e.code, title: title(e.code), message: t(key(`err.FORBIDDEN.${d.reason}`)) };
+      if (typeof d.permission === 'string') return { code: e.code, title: title(e.code), message: t('err.FORBIDDEN.permission', { name: permissionNamer(d.permission) }) };
+      return { code: e.code, title: title(e.code), message: t('err.FORBIDDEN') };
+    case 'CHANNEL_NOT_ALLOWED':
+      if (typeof d.permission === 'string') return { code: e.code, title: t('rbac.denied.channel.title'), message: t('rbac.denied.channel.perm', { name: permissionNamer(d.permission) }) };
+      return { code: e.code, title: t('rbac.denied.channel.title'), message: t('rbac.denied.channel.body') };
     case 'VALIDATION_FAILED':
       // E8: an export above the row cap is refused with `details.reason: TOO_MANY_ROWS`.
       if (detailReason(e.details) === 'TOO_MANY_ROWS') return { code: e.code, title: t('err.TOO_MANY_ROWS.title'), message: t('err.TOO_MANY_ROWS', { max: EXPORT_MAX_ROWS.toLocaleString('en-IN') }) };
-      return { code: e.code, title: title(e.code), message: t('err.VALIDATION_FAILED'), fields: validationFields(e.details) };
+      {
+        // Phase 4: `details.reason` (CYCLE …) or a known field rule (an active role emptied of permissions).
+        const reason = detailReason(e.details) ?? '';
+        const fields = validationFields(e.details);
+        if (reason && hasMessage(`err.VALIDATION_FAILED.${reason}`)) return { code: e.code, title: title(e.code), message: t(key(`err.VALIDATION_FAILED.${reason}`)), fields };
+        // A single coded field issue explains the whole error (reportsTo unknown / inactive, module not in the plan …).
+        const raw = rawFields(e.details);
+        const coded = raw && Object.values(raw).map(fieldMessage).find((m, i) => m !== Object.values(raw)[i]);
+        if (coded) return { code: e.code, title: title(e.code), message: coded, fields };
+        return { code: e.code, title: title(e.code), message: t('err.VALIDATION_FAILED'), fields };
+      }
     default: {
       const v = authErrorView(e);
       return { code: v.code, title: v.title, message: v.message };

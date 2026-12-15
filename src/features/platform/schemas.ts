@@ -325,7 +325,7 @@ export const entitlementItemSchema = z.object({
   labels: languageLabelsSchema.optional(),
 });
 export type EntitlementItem = z.infer<typeof entitlementItemSchema>;
-export const overrideRowSchema = z.object({ featureKey: str, enabled: z.boolean().nullable(), limitValue: nint, unlimited: z.boolean(), reason: nstr, updatedAt: str });
+export const overrideRowSchema = z.object({ featureKey: str, enabled: z.boolean().nullable(), limitValue: nint, unlimited: z.boolean(), reason: nstr.optional(), updatedAt: str }); // reason: not declared required by the server (OverrideRow)
 export type OverrideRow = z.infer<typeof overrideRowSchema>;
 
 export const tenantEntitlementsSchema = z.object({
@@ -396,7 +396,7 @@ export const adminUserRowSchema = z.object({
 export type AdminUserRow = z.infer<typeof adminUserRowSchema>;
 
 /** D1: organization roles for the Add user form (GET /admin/roles). */
-export const orgRoleRowSchema = z.object({ key: str, name: str, channel: str });
+export const orgRoleRowSchema = z.object({ key: str, name: str, channel: str, status: str.optional() });
 export type OrgRoleRow = z.infer<typeof orgRoleRowSchema>;
 
 /* ---------------- branding, domains, config versions ---------------- */
@@ -432,7 +432,9 @@ export type RollbackPreview = z.infer<typeof rollbackPreviewSchema>;
 export const rollbackResponseSchema = z.object({
   restoredFromVersion: int,
   configVersion: int,
-  restored: z.object({ terminology: int, masterLists: int, masterValues: int, workflows: int, roles: int }),
+  restored: z.object({ terminology: int, masterLists: int, masterValues: int, workflows: int, roles: int, policyOverrides: int }),
+  /** Sessions revoked because a restored role removed their channel (Phase 4 review L-4 / M12). */
+  revokedSessions: int,
   warnings: z.array(str),
 });
 export type RollbackResponse = z.infer<typeof rollbackResponseSchema>;

@@ -85,7 +85,7 @@ export interface PageResult<T> {
 
 type Query = Record<string, QueryValue>;
 
-function toPage<T>(rows: T[], p: Pagination | undefined, page: number, pageSize: number): PageResult<T> {
+export function toPage<T>(rows: T[], p: Pagination | undefined, page: number, pageSize: number): PageResult<T> {
   return { rows, page: p?.page ?? page, pageSize: p?.pageSize ?? pageSize, total: p?.total ?? rows.length, hasMore: p?.hasMore ?? rows.length >= pageSize };
 }
 
@@ -284,8 +284,7 @@ export const platformApi = {
 
   /* E3 platform system settings */
   settings: () => get('/platform/settings', platformSettingsSchema),
-  updateSetting: <K extends SettingKey>(key: K, value: SettingValues[K], reason: string, version: number) =>
-    patch('/platform/settings', { key, value, reason, version }, platformSettingsSchema),
+  updateSetting: <K extends SettingKey>(key: K, value: SettingValues[K], reason: string, version: number) => patch('/platform/settings', { key, value, reason, version }, platformSettingsSchema),
   settingsHistory: (q: { key?: string; page?: number } = {}) => list('/platform/settings/history', settingsHistoryRowSchema, compact(q) as Query),
 
   /* E5 organization detail views (masked PII as served; each read is audited) */
@@ -403,7 +402,7 @@ export const orgAdminApi = {
     tc()
       .get('/admin/entitlements', { schema: tenantEntitlementsSchema })
       .then((r) => r.data),
-  users: async (q: { search?: string; status?: string; page?: number; pageSize?: number } = {}): Promise<PageResult<z.infer<typeof adminUserRowSchema>>> => {
+  users: async (q: { search?: string; status?: string; roleId?: string; page?: number; pageSize?: number } = {}): Promise<PageResult<z.infer<typeof adminUserRowSchema>>> => {
     const page = q.page ?? 1;
     const pageSize = q.pageSize ?? DEFAULT_PAGE_SIZE;
     const res = await tc().get('/admin/users', { schema: z.array(adminUserRowSchema), query: { ...q, page, pageSize } });

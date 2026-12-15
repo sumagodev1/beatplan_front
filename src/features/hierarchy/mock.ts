@@ -643,7 +643,12 @@ function runOperation(tenantId: string, t: TState, treeKey: string, b: Restructu
     const missing = rows.filter((a) => !users.has(a.userId) && (all || !activeParent(t.nodes.find((n) => n.id === a.nodeId)!)));
     if (missing.length) {
       const userIds = [...new Set(missing.map((m) => m.userId))];
-      throw refuse('Choose a new node for every person on the removed level', prefix, 'REASSIGNMENT_REQUIRED', { count: userIds.length, userIds: userIds.slice(0, 100) });
+      throw refuse('Choose a new node for every person on the removed level', prefix, 'REASSIGNMENT_REQUIRED', {
+        count: userIds.length,
+        userIds: userIds.slice(0, 100),
+        // Names of the same first 100 people (server: client review M8).
+        names: userIds.slice(0, 100).map((id) => ({ userId: id, name: userName(tenantId, id).name ?? '' })),
+      });
     }
   };
   const reparentChildren = (at: MNode[]) => {
@@ -1135,15 +1140,16 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
     save();
     mirror(c.tenantId);
   };
-  const nameIn = (v: unknown, path: string, max = 120) => {
+  // Review L2: the server's limits (node name 1–200, code 1–64 after trimming).
+  const nameIn = (v: unknown, path: string, max = 200) => {
     const s = str(v);
     if (!s || s.length > max) throw invalid(path, `Required (1–${max} characters)`);
     return s;
   };
   const codeIn = (c: Caller, treeKey: string, v: unknown, exceptId?: string) => {
-    const code = str(v).toUpperCase();
-    if (!/^[A-Z0-9][A-Z0-9_-]{0,39}$/.test(code)) throw invalid('code', 'Use 1–40 letters, digits, - or _');
-    if (liveNodes(c.t, treeKey).some((n) => n.code.toUpperCase() === code && n.id !== exceptId)) throw err('DUPLICATE', 'A node with this code already exists in this tree', 409, { field: 'code' });
+    const code = str(v);
+    if (!code || code.length > 64) throw invalid('code', 'Required (1–64 characters)');
+    if (liveNodes(c.t, treeKey).some((n) => n.code.toLowerCase() === code.toLowerCase() && n.id !== exceptId)) throw err('DUPLICATE', 'A node with this code already exists in this tree', 409, { field: 'code' });
     return code;
   };
   /** §3 back-dating: before today only with the sensitive permission, and never before an existing closed row's end. */

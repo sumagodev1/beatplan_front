@@ -526,7 +526,9 @@ test.describe('Phase 5 restructure wizard', () => {
     await page.getByTestId('rs-preview').click();
     const targets = page.getByTestId('rs-target');
     await expect(targets.first()).toBeVisible();
-    for (let i = 0; i < (await targets.count()); i++) await targets.nth(i).getByTestId('node-picker').locator('label').first().click();
+    // one choice for everybody (review M8: a shared list), then every person has a node
+    await page.getByTestId('rs-target-all').selectOption({ index: 1 });
+    for (let i = 0; i < (await targets.count()); i++) await expect(targets.nth(i).locator('select')).not.toHaveValue('');
     await previewApplyResult(page);
   });
 

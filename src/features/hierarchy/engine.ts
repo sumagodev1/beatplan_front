@@ -155,7 +155,8 @@ export interface RestructureCtx {
   nodes: readonly NodeLite[];
 }
 
-export const LEVEL_KEY_RE = /^[A-Z][A-Z0-9_]{1,39}$/;
+/** Same as the server LevelKey (1–64, review L2). */
+export const LEVEL_KEY_RE = /^[A-Z][A-Z0-9_]{0,63}$/;
 /** Level key from a label: "Area manager" → "AREA_MANAGER". */
 export function keyFromLabel(label: string): string {
   const k = label
@@ -163,8 +164,8 @@ export function keyFromLabel(label: string): string {
     .replace(/[^A-Za-z0-9]+/g, '_')
     .replace(/^_+|_+$/g, '')
     .toUpperCase()
-    .slice(0, 40);
-  return /^[A-Z]/.test(k) ? k : k ? `L_${k}`.slice(0, 40) : '';
+    .slice(0, 64);
+  return /^[A-Z]/.test(k) ? k : k ? `L_${k}`.slice(0, 64) : '';
 }
 
 function levelIssues(level: { key?: string; labels?: Partial<Labels> } | undefined, ctx: RestructureCtx): Issue[] {

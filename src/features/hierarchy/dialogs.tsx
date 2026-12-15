@@ -120,7 +120,7 @@ export function AddNodeDialog({ treeKey, parent, levels, onClose, onDone }: { tr
       ) : (
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label={t('h.node.name')} required htmlFor="node-name">
-            <Input id="node-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={120} aria-invalid={missing.includes(t('h.node.name')) && name !== '' ? true : undefined} />
+            <Input id="node-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={200} aria-invalid={missing.includes(t('h.node.name')) && name !== '' ? true : undefined} />
           </Field>
           <Field label={t('h.node.code')} required htmlFor="node-code" hint={t('h.node.codeHint')}>
             <Input
@@ -130,7 +130,7 @@ export function AddNodeDialog({ treeKey, parent, levels, onClose, onDone }: { tr
                 setCodeTouched(true);
                 setCode(e.target.value.toUpperCase());
               }}
-              maxLength={40}
+              maxLength={64}
             />
           </Field>
           {parent && parentQuota?.maxChildNodes != null && (
@@ -166,10 +166,10 @@ export function EditNodeDialog({ node, onClose, onDone }: { node: NodeDetail; on
     >
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label={t('h.node.name')} required htmlFor="edit-name">
-          <Input id="edit-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={120} />
+          <Input id="edit-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={200} />
         </Field>
         <Field label={t('h.node.code')} required htmlFor="edit-code">
-          <Input id="edit-code" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} maxLength={40} />
+          <Input id="edit-code" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} maxLength={64} />
         </Field>
       </div>
     </ReasonDialog>

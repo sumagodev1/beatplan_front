@@ -450,6 +450,10 @@ describe('hierarchy mock: restructure preview → apply', () => {
     expect(e).toMatchObject({ code: 'VALIDATION_FAILED', details: [{ path: 'reassign.users' }] });
     const userIds = (e.details as { userIds: string[] }[])[0].userIds;
     expect(userIds.length).toBeGreaterThan(0);
+    // names of the same people (review M8), in the same order
+    const names = (e.details as { names: { userId: string; name: string }[] }[])[0].names;
+    expect(names.map((n) => n.userId)).toEqual(userIds);
+    expect(names.every((n) => n.name.length > 0)).toBe(true);
     const root = (await top())[0];
     const body = { ...base, reassign: { ...base.reassign, users: userIds.map((userId) => ({ userId, toNodeId: root.id })) } };
     const p = await preview(body);

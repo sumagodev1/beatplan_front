@@ -14,7 +14,7 @@ export * from './envelope';
 export * from './validation';
 export * from './http';
 export * from './config';
-export { createMockServer, mockPage, type MockServer, type MockHandler, type MockRequest } from './mock';
+export { createMockServer, mockPage, mockCursorPage, type MockServer, type MockHandler, type MockRequest } from './mock';
 
 export const apiConfig = readApiConfig();
 

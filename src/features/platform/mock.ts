@@ -195,6 +195,39 @@ export function mockEnabledModules(tenantId: string): Set<string> | null {
   if (!state.tenants.some((x) => x.id === tenantId)) return null;
   return new Set(entitlementsOf(tenantId).modules);
 }
+/** Phase 5: the organization's hierarchy quotas per tree and level position (tenant_hierarchy_quotas, set by the Super Admin). */
+export function mockLevelQuotas(tenantId: string): Omit<LevelQuotaRow, 'usersAtLevel'>[] {
+  return state.quotas[tenantId] ?? [];
+}
+/**
+ * Phase 5 review fix: quota rows (keyed by level position) follow their level when a restructure inserts or removes a
+ * level — rows at / below an inserted position move down one; the row of a removed level is deleted, the rows below
+ * move up. Super Admin positions therefore change after a restructure.
+ */
+export function mockShiftLevelQuotas(tenantId: string, treeKey: string, position: number, op: 'insert' | 'remove') {
+  const rows = state.quotas[tenantId];
+  if (!rows) return;
+  state.quotas[tenantId] = rows
+    .filter((q) => !(op === 'remove' && q.treeKey === treeKey && q.levelOrder === position))
+    .map((q) => (q.treeKey !== treeKey ? q : op === 'insert' ? (q.levelOrder >= position ? { ...q, levelOrder: q.levelOrder + 1 } : q) : q.levelOrder > position ? { ...q, levelOrder: q.levelOrder - 1 } : q));
+  save();
+}
+/** Phase 5: `placement` on POST /admin/users, handled by the hierarchy mock (installed after this one). */
+export interface MockPlacement {
+  nodeId: string;
+  roleId?: string | null;
+  effectiveFrom?: string;
+}
+let placementHook: ((req: MockRequest, tenantId: string, userId: string, placement: MockPlacement) => void) | null = null;
+export function setMockPlacementHook(hook: typeof placementHook) {
+  placementHook = hook;
+}
+/** Phase 5: entitlement `max_hierarchy_levels` (levels per tree; null = unlimited). */
+export function mockMaxHierarchyLevels(tenantId: string): number | null {
+  syncSampleTenants();
+  if (!state.tenants.some((x) => x.id === tenantId)) return null;
+  return maxLevels(tenantId);
+}
 /** Snapshot areas / policy keys whose rollback changes security (D6: needs `confirmSecurityChanges`). */
 const SECURITY_AREAS = ['roles', 'permissions'];
 const SECURITY_POLICY = /^(auth|security|session|password)/;
@@ -942,6 +975,7 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
   persist = options.persist ?? true;
   const saved = persist ? loadJSON<MockPlatformState>(KEY) : null;
   state = saved ? { ...emptyState(), ...saved } : emptyState();
+  placementHook = null;
 
   /** Read routes: any platform role. */
   const read = (req: MockRequest) => {
@@ -2198,7 +2232,9 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
     .on('POST', '/admin/users', (req) =>
       idem(req, () => {
         const tid = adminTenant(req);
-        const b = body(req) as { employeeCode?: string; name?: string; mobile?: string; email?: string; roleKeys?: string[]; level?: { treeKey: string; levelOrder: number } };
+        const b = body(req) as { employeeCode?: string; name?: string; mobile?: string; email?: string; roleKeys?: string[]; level?: { treeKey: string; levelOrder: number }; placement?: MockPlacement };
+        // Phase 5 (§11): once the tree exists people are placed on a node (`placement`), not given a level number.
+        if (b.level && placementHook) throw err('VALIDATION_FAILED', 'Invalid request', 400, [{ path: 'level', reason: 'USE_HIERARCHY', message: 'use placement { nodeId } (the hierarchy tree)' }]);
         if (!s(b.employeeCode) || !s(b.name) || !/^[6-9]\d{9}$/.test(s(b.mobile))) throw invalid('mobile', 'Employee code, name and a 10-digit mobile are required');
         const roles = b.roleKeys ?? [];
         const unknownRole = roles.find((r) => !(roleKeyCheck ? roleKeyCheck(tid, r) : ROLE_KEYS.includes(r)));
@@ -2230,6 +2266,15 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
           createdAt: nowIso(),
         };
         users.unshift(row);
+        if (b.placement && placementHook) {
+          try {
+            placementHook(req, tid, row.id, b.placement);
+          } catch (e) {
+            // A refused placement rolls the new user back (one transaction on the server).
+            users.splice(users.indexOf(row), 1);
+            throw e;
+          }
+        }
         return done(row);
       }),
     )

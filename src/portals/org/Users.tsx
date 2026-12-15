@@ -13,11 +13,15 @@ import { useAsync } from '@/auth/hooks';
 import { t } from '@/i18n';
 import { fmtDateTime } from '@/lib/time';
 import { toast } from '@/store/toast';
-import { Badge, Button, Callout, DataTable, Dialog, EmptyState, Field, FilterBar, Input, MultiSelect, NumberInput, PageHeader, Panel, SearchInput, Select, StatusBadge } from '@/components/ui';
+import { Badge, Button, Callout, DataTable, Dialog, EmptyState, Field, FilterBar, Input, MultiSelect, PageHeader, Panel, SearchInput, Select, StatusBadge } from '@/components/ui';
 import { usePerms } from '@/hooks';
 import { orgAdminApi } from '@/features/platform/api';
 import { codeLabel, isMissingEndpoint, platformErrorView } from '@/features/platform/errors';
-import { TREE_KEYS, adminUserCreateSchema, zodFieldErrors, type AdminUserCreateRequest } from '@/features/platform/schemas';
+import { NodePicker, useMinDate } from '@/features/hierarchy/dialogs';
+import { activeLevelsOf, useHierarchyPerms, useLevels } from '@/features/hierarchy/hooks';
+import { todayIso } from '@/features/hierarchy/engine';
+import { REPORTING_TREE, type HNode } from '@/features/hierarchy/schemas';
+import { adminUserCreateSchema, zodFieldErrors, type AdminUserCreateRequest } from '@/features/platform/schemas';
 import { ErrorState, ExportButton, LoadingState, Pager, limitText, usePaged, useUrlPage, useUrlText } from '@/features/platform/ui';
 import { rbacApi } from '@/features/rbac/api';
 import { useActor, useRoleMatrix, useRoles } from '@/features/rbac/hooks';
@@ -180,7 +184,6 @@ export default function OrgUsersPage() {
       {creating && (
         <CreateUserDialog
           roles={choices}
-          maxLevels={ent.data?.items.find((i) => i.key === 'max_hierarchy_levels')?.limit ?? null}
           onClose={() => setCreating(false)}
           onCreated={() => {
             setCreating(false);
@@ -192,8 +195,14 @@ export default function OrgUsersPage() {
   );
 }
 
-function CreateUserDialog({ roles, maxLevels, onClose, onCreated }: { roles: RoleChoice[]; maxLevels: number | null; onClose: () => void; onCreated: () => void }) {
-  const [f, setF] = useState({ employeeCode: '', name: '', mobile: '', email: '', roleKeys: [] as string[], treeKey: '' as '' | (typeof TREE_KEYS)[number], levelOrder: null as number | null });
+function CreateUserDialog({ roles, onClose, onCreated }: { roles: RoleChoice[]; onClose: () => void; onCreated: () => void }) {
+  // Review L4: without back-dating a placement starts today at the earliest.
+  const minFrom = useMinDate();
+  const [f, setF] = useState({ employeeCode: '', name: '', mobile: '', email: '', roleKeys: [] as string[], node: null as HNode | null, from: todayIso() });
+  // Phase 5 (§11): a new person is placed on a node of the reporting tree (optional; needs hierarchy.assignment.manage).
+  const hperms = useHierarchyPerms();
+  const levels = useLevels(hperms.assign ? REPORTING_TREE : null);
+  const levelMap = useMemo(() => new Map(activeLevelsOf(levels.data).map((l) => [l.id, l])), [levels.data]);
   const [touched, setTouched] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -204,7 +213,7 @@ function CreateUserDialog({ roles, maxLevels, onClose, onCreated }: { roles: Rol
     mobile: f.mobile.trim(),
     email: f.email.trim() || undefined,
     roleKeys: f.roleKeys,
-    level: f.treeKey && f.levelOrder ? { treeKey: f.treeKey, levelOrder: f.levelOrder } : undefined,
+    placement: f.node ? { nodeId: f.node.id, effectiveFrom: f.from && f.from !== todayIso() ? f.from : undefined } : undefined,
   };
   const parsed = adminUserCreateSchema.safeParse(body);
   const errs = parsed.success ? {} : zodFieldErrors(parsed.error);
@@ -268,17 +277,25 @@ function CreateUserDialog({ roles, maxLevels, onClose, onCreated }: { roles: Rol
         <Field label={t('org.users.roles')} required error={show('roleKeys')} className="sm:col-span-2">
           <MultiSelect value={f.roleKeys} onChange={(v) => setF((x) => ({ ...x, roleKeys: v }))} options={roles} placeholder={t('org.users.pickRoles')} />
         </Field>
-        <Field label={t('org.users.tree')} hint={t('p.optional')}>
-          <Select
-            value={f.treeKey}
-            onChange={(v) => setF((x) => ({ ...x, treeKey: v as typeof f.treeKey }))}
-            placeholder={t('org.users.noLevel')}
-            options={TREE_KEYS.map((k) => ({ value: k, label: codeLabel('p.tree', k) }))}
-          />
-        </Field>
-        <Field label={t('org.users.level')} hint={maxLevels !== null ? t('org.users.levelHint', { max: maxLevels }) : undefined}>
-          <NumberInput value={f.levelOrder} min={1} max={50} disabled={!f.treeKey} onChange={(v) => setF((x) => ({ ...x, levelOrder: v }))} />
-        </Field>
+        {hperms.assign && levels.data && (
+          <div className="space-y-2 sm:col-span-2" data-testid="create-placement">
+            <NodePicker
+              treeKey={REPORTING_TREE}
+              value={f.node}
+              onChange={(n) => setF((x) => ({ ...x, node: n }))}
+              label={t('h.create.placement')}
+              hint={t('h.create.placementHint')}
+              noneLabel={t('h.create.noPlacement')}
+              onClear={() => setF((x) => ({ ...x, node: null }))}
+              levels={levelMap}
+            />
+            {f.node && (
+              <Field label={t('h.asg.from.label')} htmlFor="create-from" hint={t('h.asg.backdateHint')} className="max-w-xs">
+                <Input id="create-from" type="date" value={f.from} min={minFrom} onChange={(e) => setF((x) => ({ ...x, from: e.target.value }))} />
+              </Field>
+            )}
+          </div>
+        )}
       </div>
       {view && (
         <Callout tone="danger" className="mt-3" title={view.title}>

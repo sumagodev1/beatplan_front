@@ -131,6 +131,12 @@ let authzProvider: MockAuthzProvider | null = null;
 export function setMockAuthzProvider(p: MockAuthzProvider | null) {
   authzProvider = p;
 }
+/** Phase 5 `/auth/me` → hierarchy (the primary positions), from the hierarchy mock when it is installed. */
+export type MockMeHierarchy = (tenantId: string, userId: string) => unknown;
+let meHierarchy: MockMeHierarchy | null = null;
+export function setMockMeHierarchy(p: MockMeHierarchy | null) {
+  meHierarchy = p;
+}
 
 interface AdminSessionDto {
   id: string;
@@ -561,6 +567,7 @@ export function installMockAuth(server: MockServer, options: MockAuthOptions = {
         roles: roleKeysOf(ws, e),
         // Phase 4 (§8): effective permissions, scope and the authorization version.
         ...(authzProvider ? (({ permissions, dataScope, authzVersion, scopesByPermission }) => ({ permissions, dataScope, authzVersion, ...(scopesByPermission ? { scopesByPermission } : {}) }))(authzProvider.authz(t.id, e.id)) : {}),
+        ...(meHierarchy ? { hierarchy: meHierarchy(t.id, e.id) } : {}),
       };
     })
     .on('GET', '/auth/sessions', (req) => {

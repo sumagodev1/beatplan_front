@@ -1,8 +1,8 @@
 /**
  * User detail → access (J.2 #10, PHASE4_CONTRACT §4–§6): several roles per user (only ACTIVE or
  * RECONFIRMATION_REQUIRED roles can be given), the resulting permissions / login channels / data scope (the union of
- * the granting roles, previewed live before saving, with what the person loses), the reports-to line used by the scope
- * engine, the user's policy overrides and the Effective Policy Viewer with the source of every value.
+ * the granting roles, previewed live before saving, with what the person loses), the reports-to line (derived from the
+ * reporting tree since Phase 5), the user's policy overrides and the Effective Policy Viewer with the source of every value.
  *
  * What the server always refuses is not offered: without `role.record.manage` one's own roles, roles beyond the
  * caller's permissions or scope, and people beyond them are read-only (with the reason); nobody edits their own policy
@@ -15,7 +15,7 @@ import { t, tn } from '@/i18n';
 import { useAsync, type AsyncState } from '@/auth/hooks';
 import { usePerms } from '@/hooks';
 import { toast } from '@/store/toast';
-import { Badge, Button, Callout, Checkbox, EmptyState, Field, Panel } from '@/components/ui';
+import { Badge, Button, Callout, Checkbox, EmptyState, Panel } from '@/components/ui';
 import { ErrorState, LoadingState, ReasonDialog } from '@/features/platform/ui';
 import { pickLabel } from '@/features/platform/errors';
 import { rbacApi } from './api';
@@ -23,14 +23,13 @@ import { broadestScope, grantedChannel, roleGrants, scopeBroader, unionChannels,
 import { roleGrantBlock, userManageBlock, type GrantBlock } from './grants';
 import { useCatalogueMap } from './hooks';
 import { SensitiveConfirm, sensitiveAdded } from './SensitiveConfirm';
-import { useActor, useCatalogue, useOrgPolicy, useOverrideLayer, usePolicyFields, useRoleMatrix, useRoleNames, useRoles, refreshMyAuthorization, invalidateRbacCache } from './hooks';
+import { useActor, useCatalogue, useOrgPolicy, useOverrideLayer, usePolicyFields, useRoleMatrix, useRoleNames, useRoles, refreshMyAuthorization } from './hooks';
 import { REASON_MIN, type AdminUserDetail, type EffectivePolicy } from './schemas';
 import { ChannelBadge, ChannelsBadge, DeniedState, ReadOnlyHint, RoleStatusBadge, ScopeBadge, channelLabel, permissionName, scopeHint, scopeLabel, scopeText } from './ui';
 import { LayerOffNotice, PolicyEditor } from './PolicyEditor';
 import { PolicySourceBadge } from './PolicySource';
 import { defaultPolicy, flattenPolicy, mergePolicy, sectionsOf } from './policy';
 import { usePolicyText } from './policyText';
-import { UserPicker, type PickedUser } from './UserPicker';
 
 export { useRoleNames } from './hooks';
 
@@ -65,7 +64,6 @@ export function UserAccessPanel({ userId }: { userId: string }) {
   const u = user.data;
   const canEditRoles = perms.has('employee.record.edit') && perms.has('role.record.view');
   const rolesBlock = canEditRoles ? userManageBlock(actor, u, { roles: true }) : null;
-  const userBlock = perms.has('employee.record.edit') ? userManageBlock(actor, u) : null;
   const saved = () => {
     user.reload();
     refreshMyAuthorization();
@@ -88,7 +86,7 @@ export function UserAccessPanel({ userId }: { userId: string }) {
             <PermissionList keys={u.permissions ?? []} catalogue={catalogue.data} />
           </div>
         </Panel>
-        <ReportsTo key={`${u.id}:${u.version}:rt`} user={u} canEdit={perms.has('employee.record.edit') && !userBlock} block={userBlock} onSaved={user.reload} />
+        <ReportsTo user={u} />
       </div>
     </div>
   );
@@ -169,16 +167,19 @@ function RolesEditor({
                 return (
                   <li key={r.id} className="flex flex-wrap items-center gap-2 px-3 py-2" data-testid={`user-role-${r.key}`}>
                     <Checkbox
-                      className="min-w-0 flex-1"
+                      className="min-w-[12rem] flex-1 break-words"
                       checked={on}
                       disabled={!canEdit || (!on && (!grants || Boolean(why)))}
                       onChange={(v) => setSelected((s) => (v ? [...s, r.id] : s.filter((x) => x !== r.id)))}
                       label={r.name}
                       description={!grants ? t('rbac.user.grantsNothing') : canEdit && why && !on ? <span data-testid="role-blocked">{grantBlockText(why, 'role')}</span> : undefined}
                     />
-                    <RoleStatusBadge status={r.status} />
-                    <ChannelBadge channel={r.confirmedChannel} />
-                    <ScopeBadge scope={r.dataScope} />
+                    {/* UI review L14: the badges wrap below a long role name instead of overlapping it. */}
+                    <span className="flex shrink-0 flex-wrap items-center gap-2">
+                      <RoleStatusBadge status={r.status} />
+                      <ChannelBadge channel={r.confirmedChannel} />
+                      <ScopeBadge scope={r.dataScope} />
+                    </span>
                   </li>
                 );
               })}
@@ -286,42 +287,19 @@ function PermissionList({ keys, catalogue }: { keys: string[]; catalogue: Awaite
   );
 }
 
-function ReportsTo({ user: u, canEdit, block, onSaved }: { user: AdminUserDetail; canEdit: boolean; block: GrantBlock | null; onSaved: () => void }) {
-  const initial: PickedUser | null = u.reportsTo ? { id: u.reportsTo.id, name: u.reportsTo.name } : null;
-  const [value, setValue] = useState<PickedUser | null>(initial);
-  const [saving, setSaving] = useState(false);
-  const dirty = (value?.id ?? null) !== (u.reportsToUserId ?? null);
+/**
+ * PHASE5_CONTRACT §3: the reporting line is derived from the person's primary position in the reporting tree (read
+ * only here); it changes through "Position in tree" (transfer with an effective date).
+ */
+function ReportsTo({ user: u }: { user: AdminUserDetail }) {
   return (
-    <Panel title={t('rbac.user.reportsTo')} description={t('rbac.user.reportsToHint')}>
-      <div className="flex flex-wrap items-end gap-2 px-5 py-4">
-        {block && (
-          <p className="w-full text-[13px] text-ink-3" data-testid="reports-to-blocked">
-            {grantBlockText(block, 'user')}
-          </p>
-        )}
-        <Field label={t('rbac.user.manager')} htmlFor="reports-to" hint={t('rbac.user.managerHint')} className="min-w-[240px] flex-1">
-          <UserPicker id="reports-to" value={value} onChange={setValue} exclude={[u.id]} disabled={!canEdit} clearable clearLabel={t('rbac.user.noManager')} />
-        </Field>
-        {canEdit && (
-          <Button variant="primary" icon={Save} disabled={!dirty} onClick={() => setSaving(true)}>
-            {t('rbac.user.saveManager')}
-          </Button>
-        )}
+    <Panel title={t('rbac.user.reportsTo')} description={t('h.user.reportsToDerived')}>
+      <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-4 text-[13px]" data-testid="reports-to">
+        <span>{u.reportsTo ? <span className="font-medium">{u.reportsTo.name}</span> : <span className="text-ink-3">{t('rbac.user.noManager')}</span>}</span>
+        <Link to="?tab=position" className="font-medium text-brand-700 hover:underline">
+          {t('h.user.openPosition')}
+        </Link>
       </div>
-      <ReasonDialog
-        open={saving}
-        title={t('rbac.user.saveManagerTitle', { name: u.name })}
-        confirmLabel={t('rbac.user.saveManager')}
-        minReason={REASON_MIN}
-        onClose={() => setSaving(false)}
-        onConfirm={async (reason) => {
-          await rbacApi.setReportsTo(u.id, { reportsToUserId: value?.id ?? null, reason, version: u.version });
-          setSaving(false);
-          invalidateRbacCache();
-          toast.success(t('rbac.user.managerSaved'));
-          onSaved();
-        }}
-      />
     </Panel>
   );
 }

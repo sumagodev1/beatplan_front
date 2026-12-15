@@ -7,6 +7,7 @@
  */
 // @vitest-environment node
 import { existsSync, readFileSync } from 'node:fs';
+import { requireSpecInCi } from '@/test/contractSpec';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { z } from 'zod';
@@ -18,7 +19,7 @@ import { saveableKeys, saveChannelEffect } from './roleEdit';
 
 const OPENAPI = resolve(__dirname, '../../../../beatplan_back/docs/openapi.json');
 const available = existsSync(OPENAPI);
-if (!available) console.warn(`[contract] SKIPPED: ${OPENAPI} not found (backend checkout missing)`);
+requireSpecInCi(available, OPENAPI, 'Phase 4 contract');
 
 interface OA {
   $ref?: string;
@@ -201,8 +202,8 @@ describe.skipIf(!available)('Phase 4 web ↔ backend contract (docs/openapi.json
       expect(all[name], name).toBeTruthy();
       for (const k of keys) expect(req(name), `${name}.${k}`).toContain(k);
     }
-    // PATCH /admin/users/:id: version is optional (checked when sent).
-    expect(deref(all.AdminUserUpdateRequest).required ?? []).toEqual(['reason']);
+    // PATCH /admin/users/:id: the web always sends `version` (required by the server from the Phase 5 review on).
+    expect([...(deref(all.AdminUserUpdateRequest).required ?? [])].sort()).toEqual(['reason', 'version']);
   });
 
   it('the role key rule of the web is not looser than the server', () => {

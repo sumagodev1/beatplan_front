@@ -70,7 +70,9 @@ function QuotaEditor({ tenantId, maxLevels, initial, onSaved }: { tenantId: stri
 
   return (
     <div className="space-y-4">
-      <Callout tone="info">{t('sa.quota.help', { max: maxLevels })}</Callout>
+      <Callout tone="info">
+        {t('sa.quota.help', { max: maxLevels })} <span data-testid="quota-shift-hint">{t('sa.quota.shifted')}</span>
+      </Callout>
       {TREE_KEYS.map((tree) => {
         const list = rows
           .map((r, i) => ({ r, i }))

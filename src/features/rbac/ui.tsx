@@ -111,6 +111,8 @@ function detailPermission(e: unknown): string | null {
 export function deniedText(e: unknown): { title: string; body: string } {
   const permission = detailPermission(e);
   const name = permission ? permissionName(permission) : null;
+  // Phase 5: the permission is held, but with a scope narrower than the whole organization.
+  if ((e as { details?: { reason?: string } } | null)?.details?.reason === 'SCOPE_TOO_NARROW') return { title: t('rbac.denied.title'), body: t('err.FORBIDDEN.SCOPE_TOO_NARROW') };
   if (e instanceof ApiError && e.code === 'CHANNEL_NOT_ALLOWED') return { title: t('rbac.denied.channel.title'), body: name ? t('rbac.denied.channel.perm', { name }) : t('rbac.denied.channel.body') };
   return { title: t('rbac.denied.title'), body: name ? t('rbac.denied.perm', { name }) : t('rbac.denied.body') };
 }

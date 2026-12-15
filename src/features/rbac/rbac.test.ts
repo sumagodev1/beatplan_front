@@ -302,7 +302,8 @@ describe('RBAC mock — users (§4, §5)', () => {
   });
 
   it('PATCH status: self-deactivation is refused (SELF_LOCKOUT); deactivate and reactivate another user', async () => {
-    const self = await fail(api.patch(`/admin/users/${caller.userId}`, { status: 'INACTIVE', reason: 'unit test' }));
+    const mine = (await api.get<{ version: number }>(`/admin/users/${caller.userId}`)).data;
+    const self = await fail(api.patch(`/admin/users/${caller.userId}`, { status: 'INACTIVE', reason: 'unit test', version: mine.version }));
     expect(self).toMatchObject({ code: 'CONFLICT', details: { reason: 'SELF_LOCKOUT' } });
     const ws = getWs('ten_nova');
     const other = ws.employees.find((e) => e.id !== caller.userId && e.status === 'ACTIVE')!;
@@ -311,7 +312,7 @@ describe('RBAC mock — users (§4, §5)', () => {
     expect(off.status).toBe('INACTIVE');
     const stale = await fail(api.patch(`/admin/users/${other.id}`, { status: 'ACTIVE', reason: 'unit test', version: u.version }));
     expect(stale).toMatchObject({ code: 'CONFLICT', details: { reason: 'VERSION_CONFLICT' } });
-    const on = (await api.patch<{ status: string }>(`/admin/users/${other.id}`, { status: 'ACTIVE', reason: 'unit test' })).data;
+    const on = (await api.patch<{ status: string }>(`/admin/users/${other.id}`, { status: 'ACTIVE', reason: 'unit test', version: off.version })).data;
     expect(on.status).toBe('ACTIVE');
   });
 
@@ -476,7 +477,8 @@ describe('RBAC mock — reviewed server rules', () => {
     const roles = await as(lead, async () => fail(setRoles(outsider, ['UNIT_MEMBER'])));
     expect(roles.code).toBe('FORBIDDEN');
     expect((roles.details as { permission?: string }).permission).toBeTruthy();
-    const patch = await as(lead, async () => fail(api.patch(`/admin/users/${outsider}`, { name: 'Renamed', reason: 'unit test' })));
+    const ov = (await user(outsider)).version;
+    const patch = await as(lead, async () => fail(api.patch(`/admin/users/${outsider}`, { name: 'Renamed', reason: 'unit test', version: ov })));
     expect(patch.code).toBe('FORBIDDEN');
     // Allowed: a target within the caller's permissions and scope, a role within them.
     await as(lead, async () => setRoles(member, ['UNIT_MEMBER']));
@@ -493,14 +495,15 @@ describe('RBAC mock — reviewed server rules', () => {
   });
 
   it('any status change needs employee.record.deactivate (reactivation too)', async () => {
-    const e = await as(lead, async () => fail(api.patch(`/admin/users/${member}`, { status: 'ACTIVE', reason: 'unit test' })));
+    const mv = (await user(member)).version;
+    const e = await as(lead, async () => fail(api.patch(`/admin/users/${member}`, { status: 'ACTIVE', reason: 'unit test', version: mv })));
     expect(e).toMatchObject({ code: 'FORBIDDEN', details: { permission: 'employee.record.deactivate' } });
   });
 
   it('INVALID_TRANSITION: an EXITED user cannot be reactivated here', async () => {
     mockUpdateTenantUser('ten_nova', member, { status: 'EXITED' as never });
     try {
-      const e = await fail(api.patch(`/admin/users/${member}`, { status: 'ACTIVE', reason: 'unit test' }));
+      const e = await fail(api.patch(`/admin/users/${member}`, { status: 'ACTIVE', reason: 'unit test', version: (await user(member)).version }));
       expect(e).toMatchObject({ code: 'INVALID_TRANSITION', status: 409, details: { from: 'EXITED', to: 'ACTIVE' } });
       expect(platformErrorView(e).message).toBe('A person who is exited cannot be set to active here.');
     } finally {
@@ -512,7 +515,7 @@ describe('RBAC mock — reviewed server rules', () => {
     const inactive = mockTenantUsers('ten_nova').find((u) => u.status === 'ACTIVE' && ![caller.userId, lead, member, outsider].includes(u.id))!;
     mockUpdateTenantUser('ten_nova', inactive.id, { status: 'INACTIVE' });
     try {
-      const e = await fail(api.patch(`/admin/users/${member}`, { reportsToUserId: inactive.id, reason: 'unit test' }));
+      const e = await fail(api.patch(`/admin/users/${member}`, { reportsToUserId: inactive.id, reason: 'unit test', version: (await user(member)).version }));
       expect(e).toMatchObject({ code: 'VALIDATION_FAILED', details: [{ path: 'reportsToUserId', message: 'inactive user' }] });
       expect(platformErrorView(e).message).toMatch(/not active/);
       expect(platformErrorView(e).fields?.reportsToUserId).toMatch(/not active/);
@@ -520,7 +523,8 @@ describe('RBAC mock — reviewed server rules', () => {
       mockUpdateTenantUser('ten_nova', inactive.id, { status: 'ACTIVE' });
     }
     // The lead sees only their reporting team: anybody else is "unknown".
-    const out = await as(lead, async () => fail(api.patch(`/admin/users/${member}`, { reportsToUserId: inactive.id, reason: 'unit test' })));
+    const mv2 = (await user(member)).version;
+    const out = await as(lead, async () => fail(api.patch(`/admin/users/${member}`, { reportsToUserId: inactive.id, reason: 'unit test', version: mv2 })));
     expect(out).toMatchObject({ code: 'VALIDATION_FAILED', details: [{ path: 'reportsToUserId', message: 'unknown user' }] });
     expect(platformErrorView(out).message).toMatch(/outside your data scope/);
   });

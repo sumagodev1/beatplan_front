@@ -159,7 +159,7 @@ export const adminUserDetailSchema = z.object({
   locationDisclosureAcceptedAt: z.string().nullish(),
   /** Send it to PUT …/roles and PATCH (optimistic lock). */
   version: z.number(),
-  /** §5 reporting line (PATCH /admin/users/:id { reportsToUserId }) — the interim data-scope source. */
+  /** §5 reporting line: read-only, derived from the person's primary position in the reporting tree (PHASE5_CONTRACT §3); moved with POST /admin/hierarchy/users/:id/transfer. */
   reportsToUserId: z.string().nullish(),
   reportsTo: z.object({ id: z.string(), name: z.string() }).nullish(),
 });
@@ -290,12 +290,11 @@ export const roleCreateSchema = z.object({
 });
 export type RoleCreateRequest = z.infer<typeof roleCreateSchema>;
 
-/** PATCH /admin/users/:id (§5): profile, status and the reporting line; `version` is checked when sent. */
+/** PATCH /admin/users/:id (§5): profile and status; `version` (optimistic lock) is always sent. The reporting line is derived from the tree. */
 export interface AdminUserUpdateRequest {
   name?: string;
   email?: string | null;
   status?: 'ACTIVE' | 'INACTIVE';
-  reportsToUserId?: string | null;
   reason: string;
-  version?: number;
+  version: number;
 }

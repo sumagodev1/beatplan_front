@@ -1,27 +1,29 @@
 /**
  * Organization → user detail (J.2 #10, PHASE4_CONTRACT §4–§5) on the API: roles (several per user), resulting
- * permissions / login channels / data scope, reports-to, status (deactivate / reactivate via PATCH /admin/users/:id),
+ * permissions / login channels / data scope, reports-to (derived) and the position in the hierarchy tree (Phase 5),
+ * status (deactivate / reactivate via PATCH /admin/users/:id),
  * policy overrides and the effective policy with sources.
  * Users outside the viewer's data scope answer 404 (no existence leak) and show "not found".
  */
 import { useState } from 'react';
 import { useParams, useSearchParams } from 'react-router';
-import { KeyRound, Power, ShieldCheck, SlidersHorizontal, UserRound } from 'lucide-react';
+import { KeyRound, Network, Power, ShieldCheck, SlidersHorizontal, UserRound } from 'lucide-react';
 import { t } from '@/i18n';
 import { useAsync } from '@/auth/hooks';
 import { usePerms } from '@/hooks';
 import { toast } from '@/store/toast';
-import { Button, PageHeader, StatusBadge, Tabs } from '@/components/ui';
+import { Button, Callout, PageHeader, StatusBadge, Tabs } from '@/components/ui';
 import { ErrorState, LoadingState, ReasonDialog } from '@/features/platform/ui';
 import { REASON_MIN, type AdminUserDetail } from '@/features/rbac/schemas';
-import { isNotFound } from '@/features/platform/errors';
+import { isApiError, isNotFound } from '@/features/platform/errors';
 import { rbacApi } from '@/features/rbac/api';
 import { DeniedState, RoleStatusBadge } from '@/features/rbac/ui';
 import { EffectivePolicyView, UserAccessPanel, UserNotFound, UserPolicyPanel, grantBlockText } from '@/features/rbac/UserAccess';
 import { useActor } from '@/features/rbac/hooks';
 import { userManageBlock } from '@/features/rbac/grants';
+import { PositionInTree } from '@/features/hierarchy/PositionInTree';
 
-const TABS = ['access', 'policy', 'effective'] as const;
+const TABS = ['access', 'position', 'policy', 'effective'] as const;
 type Tab = (typeof TABS)[number];
 
 export default function UserDetailPage() {
@@ -67,11 +69,13 @@ export default function UserDetailPage() {
         }}
         items={[
           { key: 'access', label: t('rbac.user.tab.access'), icon: KeyRound },
+          { key: 'position', label: t('h.user.tab'), icon: Network },
           { key: 'policy', label: t('rbac.user.tab.policy'), icon: SlidersHorizontal },
           { key: 'effective', label: t('rbac.effective.title'), icon: ShieldCheck },
         ]}
       />
       {tab === 'access' && <UserAccessPanel userId={u.id} />}
+      {tab === 'position' && <PositionInTree userId={u.id} userName={u.name} dataScope={u.dataScope} onChanged={user.reload} />}
       {tab === 'policy' && <UserPolicyPanel userId={u.id} />}
       {tab === 'effective' && <EffectivePolicyView userId={u.id} />}
       {statusDialog && <StatusDialog user={u} onClose={() => setStatusDialog(false)} onDone={user.reload} />}
@@ -109,6 +113,7 @@ function StatusAction({ user: u, onOpen }: { user: AdminUserDetail; onOpen: () =
 
 function StatusDialog({ user: u, onClose, onDone }: { user: AdminUserDetail; onClose: () => void; onDone: () => void }) {
   const deactivate = u.status === 'ACTIVE';
+  const [quotaRefused, setQuotaRefused] = useState(false);
   return (
     <ReasonDialog
       open
@@ -119,11 +124,23 @@ function StatusDialog({ user: u, onClose, onDone }: { user: AdminUserDetail; onC
       minReason={REASON_MIN}
       onClose={onClose}
       onConfirm={async (reason) => {
-        await rbacApi.setUserStatus(u.id, { status: deactivate ? 'INACTIVE' : 'ACTIVE', reason, version: u.version });
+        try {
+          await rbacApi.setUserStatus(u.id, { status: deactivate ? 'INACTIVE' : 'ACTIVE', reason, version: u.version });
+        } catch (e) {
+          // Reactivation counts the person's current and planned positions again: a hierarchy quota may refuse it.
+          setQuotaRefused(!deactivate && isApiError(e, 'QUOTA_EXCEEDED'));
+          throw e;
+        }
         onClose();
         toast.success(t(deactivate ? 'rbac.user.status.deactivated' : 'rbac.user.status.reactivated', { name: u.name }));
         onDone();
       }}
-    />
+    >
+      {quotaRefused && (
+        <Callout tone="info" data-testid="reactivate-quota-hint">
+          {t('h.user.reactivateQuota', { name: u.name })}
+        </Callout>
+      )}
+    </ReasonDialog>
   );
 }

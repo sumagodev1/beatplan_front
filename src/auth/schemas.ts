@@ -122,6 +122,15 @@ export const platformUserSchema = z.object({ id: z.string(), name: z.string(), e
 export type PlatformUser = z.infer<typeof platformUserSchema>;
 export const platformLoginResponseSchema = tokenResponseSchema.extend({ user: platformUserSchema });
 
+const posLabels = z.object({ en: z.string().nullish(), hi: z.string().nullish(), mr: z.string().nullish() });
+/** A primary position in a hierarchy tree with its path from the top (`/auth/me` → hierarchy). */
+export const hierarchyPositionSchema = z.object({
+  nodeId: z.string(),
+  nodeName: z.string(),
+  nodeCode: z.string(),
+  levelLabel: posLabels,
+  breadcrumb: z.array(z.object({ id: z.string(), name: z.string(), levelLabel: posLabels })),
+});
 export const tenantMeSchema = z.object({
   user: z.object({
     id: z.string(),
@@ -140,6 +149,8 @@ export const tenantMeSchema = z.object({
   authzVersion: z.number().optional(),
   /** Audit close-out (CR-006): the scope of each effective permission. */
   scopesByPermission: z.record(z.string(), z.object({ dataScope: z.string(), maxDepth: z.number().nullable() })).optional(),
+  /** Phase 5 (PHASE5_CONTRACT §8): the caller's primary positions (read by the mobile header; optional on the web). */
+  hierarchy: z.object({ reporting: hierarchyPositionSchema.nullable(), territory: hierarchyPositionSchema.nullable() }).nullish(),
 });
 export type TenantMe = z.infer<typeof tenantMeSchema>;
 

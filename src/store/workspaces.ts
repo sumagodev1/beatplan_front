@@ -3,6 +3,7 @@
  * Every org / manager / employee / mobile screen reads the *current* tenant's workspace and writes
  * through mutateWs(), which enforces read-only states, records config versions and audit entries.
  */
+import { setOrgTimeZone } from '@/lib/time';
 import { create } from 'zustand';
 import { produce, type Draft } from 'immer';
 import type { AuditEntry, ConfigArea, Workspace } from '@/types';
@@ -130,8 +131,10 @@ export function useWorkspace(tenantId?: string): Workspace {
   const ws = useWorkspaces((s) => s.byTenant[id]);
   const live = useLiveTenant((s) => (isLiveMode() && s.tenant?.id === id ? s.tenant : null));
   useLiveTenant((s) => s.user);
-  if (isLiveMode()) return live ? liveWorkspace(live) : getWs(id);
-  return ws ?? getWs(id);
+  const out = isLiveMode() ? (live ? liveWorkspace(live) : getWs(id)) : (ws ?? getWs(id));
+  // Review M3: "today" of effective dates and quotas is the organization's calendar day (idempotent module setting).
+  setOrgTimeZone(out.localization?.timezone);
+  return out;
 }
 
 /** Why writes to this tenant are blocked right now (null = writable). */

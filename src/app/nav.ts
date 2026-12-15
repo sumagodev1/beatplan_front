@@ -27,6 +27,11 @@ export interface NavItem {
    * the module enabled the item is hidden and the route shows "module not enabled" (the API enforces it as well).
    */
   module?: string;
+  /**
+   * Shown only when the caller holds this permission with organization-wide scope (whole-tree actions such as a
+   * restructure; narrower holders would only reach a denied page — the route keeps that page for deep links).
+   */
+  orgScope?: string;
   /** Badge counter key resolved by the shell. */
   badge?: 'approvals' | 'notifications' | 'pendingCustomers' | 'tasks';
 }
@@ -99,7 +104,8 @@ export const ORG_NAV: NavGroup[] = [
     label: 'Customers & territory',
     items: [
       { key: 'org-customers', label: (t) => t.customers, to: '/org/customers', icon: Store, perm: 'customer.record.view', badge: 'pendingCustomers', module: 'customers' },
-      { key: 'org-territories', label: (t) => t.territories, to: '/org/territories', icon: Waypoints, perm: 'territory.node.view', end: true },
+      // Either permission opens it (PHASE5_CONTRACT §11.1 navigation seed: hierarchy.node.view OR territory.node.view).
+      { key: 'org-territories', label: (t) => t.territories, to: '/org/territories', icon: Waypoints, perm: ['hierarchy.node.view', 'territory.node.view'], end: true },
       { key: 'org-territory-map', label: (t) => `${t.territory} map`, to: '/org/territories/map', icon: Map, perm: 'territory.node.view' },
     ],
   },
@@ -107,9 +113,9 @@ export const ORG_NAV: NavGroup[] = [
     label: 'People & hierarchy',
     items: [
       { key: 'org-employees', label: (t) => t.employees, to: '/org/employees', icon: Users, perm: 'employee.record.view' },
-      { key: 'org-hierarchy', label: 'Hierarchy builder', to: '/org/hierarchy', icon: Network, perm: 'hierarchy.node.view', end: true },
-      { key: 'org-assign', label: 'Node assignments', to: '/org/hierarchy/assignments', icon: UserCog, perm: ['hierarchy.assignment.manage', 'hierarchy.node.view'] },
-      { key: 'org-restructure', label: 'Restructuring', to: '/org/hierarchy/restructure', icon: GitFork, perm: 'hierarchy.restructure.execute' },
+      { key: 'org-hierarchy', label: () => t('nav.org.hierarchy'), to: '/org/hierarchy', icon: Network, perm: 'hierarchy.node.view', end: true },
+      { key: 'org-assign', label: () => t('nav.org.assign'), to: '/org/hierarchy/assignments', icon: UserCog, perm: ['hierarchy.assignment.manage', 'hierarchy.node.view'] },
+      { key: 'org-restructure', label: () => t('nav.org.restructure'), to: '/org/hierarchy/restructure', icon: GitFork, perm: 'hierarchy.restructure.execute', orgScope: 'hierarchy.restructure.execute' },
       { key: 'org-roles', label: 'Roles', to: '/org/roles', icon: ShieldCheck, perm: 'role.record.view' },
       { key: 'org-perms', label: 'Access matrix', to: '/org/permissions', icon: KeyRound, perm: 'role.record.view' },
       { key: 'org-devices', label: 'Devices', to: '/org/devices', icon: Cpu, perm: 'device.record.view' },

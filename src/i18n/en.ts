@@ -2,6 +2,7 @@
 import { enPlatform } from './en.platform';
 import { enCloseout } from './en.closeout';
 import { enRbac } from './en.rbac';
+import { enHierarchy } from './en.hierarchy';
 
 const base = {
   'time.seconds': '{s} s',
@@ -336,7 +337,7 @@ const base = {
   'profile.hierarchy.chain': 'Reporting chain',
   'profile.hierarchy.noManager': 'No manager above you — requests route to the organization admin.',
   'profile.hierarchy.territories': '{territory} assignments',
-  'profile.hierarchy.noTerritory': 'No {territory} assigned.',
+  'profile.hierarchy.noTerritory': '{territory}: none assigned.',
   'profile.leave.title': 'Leave balances',
   'profile.leave.description': 'Days available this year',
   'profile.leave.none': 'No leave balances',
@@ -376,6 +377,6 @@ const base = {
 } as const;
 
 /** Phase 3 (Super Admin, subscriptions, entitlements) messages live in en.platform.ts. */
-export const en = { ...base, ...enPlatform, ...enCloseout, ...enRbac } as const;
+export const en = { ...base, ...enPlatform, ...enCloseout, ...enRbac, ...enHierarchy } as const;
 
 export type MessageKey = keyof typeof en;

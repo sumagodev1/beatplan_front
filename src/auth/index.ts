@@ -37,6 +37,10 @@ export const mockAuth: MockAuth | null = isMockMode ? installMockAuth(mockServer
 if (mockAuth) {
   installRbacMock(mockServer, mockAuth);
   installPlatformMock(mockServer, mockAuth);
+  // Phase 5: the hierarchy tree (also makes the RBAC mock's subtree scopes and reporting line follow the tree).
+  // Review L8: loaded on demand, so live builds never load it; requests wait until its routes are installed.
+  const auth = mockAuth;
+  mockServer.gate(import('@/features/hierarchy/mock').then((m) => m.installHierarchyMock(mockServer, auth)));
 }
 
 const memory = new Map<string, string>();

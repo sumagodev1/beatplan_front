@@ -27,6 +27,7 @@ import { platformApi } from '@/features/platform/api';
 import { moduleEnabled, useLoadOrgEntitlements, useOrgEntitlements } from '@/features/platform/orgEntitlements';
 import { Banners } from './Banners';
 import { rbacApi } from '@/features/rbac/api';
+import { useActor } from '@/features/rbac/hooks';
 import { serverNavToGroups, SURFACE_OF } from '@/features/rbac/navigation';
 import { useServerAuthz } from '@/store/serverMe';
 import { ReadOnlyNotice } from '@/features/platform/ui';
@@ -124,8 +125,13 @@ function useNav(portal: WebPortal): { groups: NavGroup[] | null; error: unknown;
   const who = `${portal}|${tenantId}|${userId}`;
   if (server.data && !server.error) lastServerNav.set(who, server.data);
   const serverData = server.data ?? (server.error ? undefined : lastServerNav.get(who));
+  const actor = useActor();
   const groups = useMemo(() => {
     if (portal === 'SUPER_ADMIN') return PORTAL_NAV.SUPER_ADMIN;
+    // UI review L13: whole-tree items (orgScope) only for organization-wide holders of that permission.
+    const orgOk = (key: string) => (actor.scopes?.[key]?.dataScope ?? actor.dataScope) === 'ORG';
+    const narrow = (list: NavGroup[] | null) => list && list.map((g) => ({ ...g, items: g.items.filter((i) => !i.orgScope || orgOk(i.orgScope)) })).filter((g) => g.items.length > 0);
+    const buildGroups = (): NavGroup[] | null => {
     // No portal access → no menu (the guard shows the "No access" screen instead).
     if (!perms.has(PORTAL_ACCESS_PERM[portal])) return [];
     // Code review L2: the server menu is already filtered by the caller's permissions, gates and modules — shown as is.
@@ -146,7 +152,9 @@ function useNav(portal: WebPortal): { groups: NavGroup[] | null; error: unknown;
       if (rec) groups = [...groups.slice(0, 1), filterNav([rec], perms.has)[0], ...groups.slice(1)].filter(Boolean) as NavGroup[];
     }
     return fromServer ? groups.filter((g) => g.items.length > 0) : filterNav(groups, perms.has, (m) => moduleEnabled(modules, m));
-  }, [portal, perms, ws.entities, modules, serverData, server.error]);
+    };
+    return narrow(buildGroups());
+  }, [portal, perms, ws.entities, modules, serverData, server.error, actor]);
   return { groups, error: !isMockMode && !serverData ? server.error : null, reload: server.reload };
 }
 

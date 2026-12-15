@@ -427,6 +427,7 @@ export const enPlatform = {
   'sa.ent.sourceCol': 'Source',
 
   'sa.quota.help': 'Limit users per hierarchy level (up to {max} levels). Leave a value empty for no limit.',
+  'sa.quota.shifted': 'Rows are kept by level position and follow their level: when the organization inserts or removes a level, the positions below move with it (the row of a removed level is deleted). Check the names after a restructure.',
   'sa.quota.addLevel': 'Add level',
   'sa.quota.none': 'No level quotas',
   'sa.quota.tree': 'Hierarchy',

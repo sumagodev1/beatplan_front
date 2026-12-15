@@ -5,7 +5,7 @@
 import { SEED_PERMISSIONS } from '@/features/rbac/seed';
 import { ApiError } from '@/api';
 import { authErrorView } from '@/auth';
-import { fmtDate } from '@/lib/time';
+import { fmtDate, orgDayOf } from '@/lib/time';
 import { getLocale, hasMessage, t, type MessageKey } from '@/i18n';
 import { EXPORT_MAX_ROWS, planPreflightSchema, overridePreflightSchema, type LanguageLabels, type OverridePreflight, type PlanPreflight } from './schemas';
 
@@ -46,11 +46,8 @@ export const PHASE3_ERROR_CODES = [
 ] as const;
 
 type Details = Record<string, unknown>;
-/** Today as YYYY-MM-DD in local time. */
-const localToday = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-};
+/** Today as YYYY-MM-DD in the organization's time zone (review M3). */
+const localToday = () => orgDayOf();
 const num = (v: unknown) => (typeof v === 'number' ? v : typeof v === 'string' && v !== '' ? Number(v) : undefined);
 const label = (v: unknown) => (v === null ? t('p.unlimited') : v === undefined ? '—' : String(v));
 

@@ -13,7 +13,7 @@ import { ReasonDialog, useDebounced } from '@/features/platform/ui';
 import { UserPicker, type PickedUser } from '@/features/rbac/UserPicker';
 import { useRoles } from '@/features/rbac/hooks';
 import { hierarchyApi } from './api';
-import { addDays, keyFromLabel, quotaTone, todayIso } from './engine';
+import { addDays, BACKDATE_PERMISSION, keyFromLabel, quotaTone, todayIso } from './engine';
 import { levelName, treeName, useQuotaUsage, useTrees } from './hooks';
 import { LevelChip, QuotaLine } from './ui';
 import { REASON_MIN, type Assignment, type HNode, type Level, type NodeDetail } from './schemas';
@@ -284,12 +284,13 @@ export function MoveNodeDialog({
 }
 
 /* ---------------- assignments ---------------- */
+/** Review M3: the default start (today) is left to the server, which counts it in the organization's time zone. */
+const fromUnlessToday = (from: string) => (from && from !== todayIso() ? { effectiveFrom: from } : {});
 /** UI review L10: without the back-dating permission the date fields start at today (the server refuses earlier). */
-function useMinDate(): string | undefined {
+export function useMinDate(): string | undefined {
   const p = usePerms();
   return p.has(BACKDATE_PERMISSION) ? undefined : todayIso();
 }
-const BACKDATE_PERMISSION = 'org.hierarchy.backdate';
 
 function RoleSelect({ value, onChange, id }: { value: string; onChange: (v: string) => void; id: string }) {
   const roles = useRoles();
@@ -328,7 +329,7 @@ export function AssignDialog({ node, onClose, onDone }: { node: NodeDetail; onCl
       missing={missing}
       onClose={onClose}
       onConfirm={async (reason) => {
-        const a = await hierarchyApi.assign({ nodeId: node.id, userId: user!.id, roleId: roleId || null, isPrimary: primary, effectiveFrom: from, reason });
+        const a = await hierarchyApi.assign({ nodeId: node.id, userId: user!.id, roleId: roleId || null, isPrimary: primary, ...fromUnlessToday(from), reason });
         toast.success(t('h.asg.added', { name: a.userName, node: node.name }));
         onDone(a);
       }}
@@ -351,6 +352,9 @@ export function AssignDialog({ node, onClose, onDone }: { node: NodeDetail; onCl
 
 export function EndAssignmentDialog({ row, onClose, onDone }: { row: Assignment; onClose: () => void; onDone: (a: Assignment) => void }) {
   const [to, setTo] = useState(todayIso());
+  // Review L4: without back-dating the last day is yesterday at the earliest (the server refuses earlier).
+  const minDay = useMinDate();
+  const endMin = [addDays(row.effectiveFrom, -1), ...(minDay ? [addDays(minDay, -1)] : [])].sort().pop();
   return (
     <ReasonDialog
       open
@@ -367,7 +371,7 @@ export function EndAssignmentDialog({ row, onClose, onDone }: { row: Assignment;
         onDone(a);
       }}
     >
-      <DateField id="asg-to" label={t('h.asg.to.label')} value={to} onChange={setTo} min={addDays(row.effectiveFrom, -1)} hint={t('h.asg.toHint')} />
+      <DateField id="asg-to" label={t('h.asg.to.label')} value={to} onChange={setTo} min={endMin} hint={t('h.asg.toHint')} />
     </ReasonDialog>
   );
 }
@@ -413,7 +417,7 @@ export function TransferDialog({
       missing={missing}
       onClose={onClose}
       onConfirm={async (reason) => {
-        await hierarchyApi.transfer(userId, { treeKey, toNodeId: target!.id, effectiveFrom: from, ...(keepRole && !place ? {} : { roleId: roleId || null }), reason });
+        await hierarchyApi.transfer(userId, { treeKey, toNodeId: target!.id, ...fromUnlessToday(from), ...(keepRole && !place ? {} : { roleId: roleId || null }), reason });
         toast.success(t(place ? 'h.place.done' : 'h.transfer.done', { name: userName, to: target!.name }));
         onDone();
       }}

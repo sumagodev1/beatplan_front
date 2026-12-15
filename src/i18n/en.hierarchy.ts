@@ -328,6 +328,8 @@ export const enHierarchy = {
   'h.history.none': 'No changes yet',
   'h.history.system': 'System',
   'h.history.version': 'version {n}',
+  'h.history.viewBefore': 'Before this change',
+  'h.history.viewBeforeAria': 'View the tree as of {date}, before this change',
   'h.history.viewAsOf': 'View as of',
   'h.history.viewAsOfAria': 'View the tree as of {date}',
 

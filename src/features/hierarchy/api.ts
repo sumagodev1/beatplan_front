@@ -114,9 +114,9 @@ export const hierarchyApi = {
   full: (treeKey: string, q: { asOf?: string; levelId?: string; cursor?: string; limit?: number } = {}) => get(`${tree(treeKey)}/full`, fullTreeSchema, q),
 
   nodeAssignments: (id: string, q: { asOf?: string } = {}) => get(`${node(id)}/assignments`, z.array(assignmentSchema), q),
-  assign: (body: { nodeId: string; userId: string; roleId?: string | null; isPrimary: boolean; effectiveFrom: string; reason: string }) => post(`${BASE}/assignments`, body, assignmentSchema),
+  assign: (body: { nodeId: string; userId: string; roleId?: string | null; isPrimary: boolean; effectiveFrom?: string; reason: string }) => post(`${BASE}/assignments`, body, assignmentSchema),
   endAssignment: (id: string, body: { effectiveTo: string; reason: string; version: number }) => post(`${BASE}/assignments/${enc(id)}/end`, body, assignmentSchema),
-  transfer: (userId: string, body: { treeKey: string; toNodeId: string; effectiveFrom: string; roleId?: string | null; reason: string }) =>
+  transfer: (userId: string, body: { treeKey: string; toNodeId: string; effectiveFrom?: string; roleId?: string | null; reason: string }) =>
     post(`${BASE}/users/${enc(userId)}/transfer`, body, transferResultSchema),
   userAssignments: (userId: string, q: { treeKey?: string } = {}) => get(`${BASE}/users/${enc(userId)}/assignments`, z.array(assignmentSchema), q),
   unplaced: (q: { search?: string } = {}, page = 1, pageSize = 20): Promise<PageResult<UnplacedUser>> => paged(`${BASE}/unplaced`, unplacedSchema, q, page, pageSize),
@@ -124,7 +124,6 @@ export const hierarchyApi = {
   quotaUsage: () => get(`${BASE}/quotas/usage`, quotaUsageSchema),
   preview: (treeKey: string, body: RestructureBody) => post(`${tree(treeKey)}/restructure/preview`, body, previewSchema),
   apply: (treeKey: string, body: RestructureBody & { previewToken: string }) => post(`${tree(treeKey)}/restructure/apply`, body, restructureOperationSchema),
-  operation: (id: string) => get(`${BASE}/restructure-operations/${enc(id)}`, restructureOperationSchema),
   history: (treeKey: string, page = 1, pageSize = 20): Promise<PageResult<HistoryRow>> => paged(`${tree(treeKey)}/history`, historyRowSchema, {}, page, pageSize),
   integrityCheck: (treeKey: string, body: { repair?: boolean; reason?: string } = {}) => post(`${tree(treeKey)}/integrity-check`, body, integritySchema),
 };

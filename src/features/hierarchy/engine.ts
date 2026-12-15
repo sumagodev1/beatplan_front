@@ -3,18 +3,22 @@
  * effective dates, restructure parameter validation (shared by the wizard and the in-browser mock, which answers 400
  * with the same paths) and quota display. Unit-tested in ./hierarchy.test.ts.
  */
+import { orgDayOf } from '@/lib/time';
 import type { InsertGrouping, Labels, LevelUsage, QuotaViolation, RestructureBody, RestructureOp } from './schemas';
 
-/* ---------------- dates (YYYY-MM-DD, local calendar) ---------------- */
+/** Permission that allows effective dates before today (shared by the screens and the mock, review L7). */
+export const BACKDATE_PERMISSION = 'org.hierarchy.backdate';
+
+/* ---------------- dates (YYYY-MM-DD) ---------------- */
+/** Today in the organization's time zone (review M3: the server's "today", not the browser's). */
 export function todayIso(now = new Date()): string {
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
+  return orgDayOf(now);
 }
+/** Calendar arithmetic on a YYYY-MM-DD day (time-zone free). */
 export function addDays(iso: string, days: number): string {
   const [y, m, d] = iso.split('-').map(Number);
-  return todayIso(new Date(y, m - 1, d + days));
+  const x = new Date(Date.UTC(y, m - 1, d + days));
+  return x.toISOString().slice(0, 10);
 }
 /** A real calendar day `YYYY-MM-DD` (`2026-02-31` is refused, as the server does). */
 export const isIsoDate = (v: unknown): v is string => {
@@ -124,11 +128,6 @@ export function checkClosure(closure: readonly ClosureRow[], nodes: readonly Par
   // A closure that lists the same pair twice is also broken.
   extraRows += closure.length - have.size;
   return { ok: !missingRows && !extraRows && !wrongDepth && !orphans, missingRows, extraRows, wrongDepth, orphans };
-}
-
-/** Descendant ids of `nodeId` within `maxDepth` (null = whole subtree), self included. */
-export function subtreeIds(closure: readonly ClosureRow[], nodeId: string, maxDepth: number | null = null): Set<string> {
-  return new Set(closure.filter((r) => r.ancestorId === nodeId && (maxDepth === null || r.depth <= maxDepth)).map((r) => r.descendantId));
 }
 
 /* ---------------- restructure parameters ---------------- */

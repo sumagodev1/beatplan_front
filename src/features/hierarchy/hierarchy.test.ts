@@ -15,6 +15,7 @@ import { installRbacMock, mockRbacState } from '@/features/rbac/mock';
 import { installPlatformMock, mockPlatformState } from '@/features/platform/mock';
 import { BACKDATE_PERMISSION, installHierarchyMock, mockHierarchyState } from './mock';
 import { historyText } from './panels';
+import { orgDayOf } from '@/lib/time';
 import {
   addDays,
   assignmentState,
@@ -125,6 +126,13 @@ describe('closure table', () => {
 });
 
 describe('dates', () => {
+  it('review M3: today is the organization\'s calendar day, not the browser\'s', () => {
+    const late = new Date('2026-12-15T20:00:00Z');
+    expect(orgDayOf(late, 'Asia/Kolkata')).toBe('2026-12-16');
+    expect(orgDayOf(late, 'America/New_York')).toBe('2026-12-15');
+    expect(addDays('2026-12-31', 1)).toBe('2027-01-01');
+    expect(addDays('2026-03-01', -1)).toBe('2026-02-28');
+  });
   it('validOn / assignmentState follow effective dates; a row ending before it starts never applied', () => {
     const t = '2026-12-15';
     expect(validOn({ effectiveFrom: '2026-12-01', effectiveTo: null }, t)).toBe(true);

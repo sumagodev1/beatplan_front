@@ -29,6 +29,7 @@ import { SERVER_SEED } from '@/api/generated/rbac-seed';
 import { setMockMeHierarchy } from '@/auth/mock/mockAuth';
 import {
   addDays,
+  BACKDATE_PERMISSION,
   buildClosure,
   checkClosure,
   closureForNewNode,
@@ -47,7 +48,7 @@ import {
 import type { DiffChange, Impact, Labels, LevelSettings, QuotaViolation, RestructureBody, RestructureOp } from './schemas';
 
 const KEY = 'mockHierarchy';
-export const BACKDATE_PERMISSION = 'org.hierarchy.backdate';
+export { BACKDATE_PERMISSION };
 const PREVIEW_TTL_MS = 15 * 60 * 1000;
 const SNAPSHOT_KEEP = 40;
 /** GET /full: `limit` default and maximum (§11 keyset pages). */

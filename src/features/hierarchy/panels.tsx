@@ -8,7 +8,7 @@ import { useId, useMemo, useRef, useState } from 'react';
 import { CalendarClock, Eye, History, Layers, Pencil, Power, Trash2, UserPlus, UserX } from 'lucide-react';
 import { hasMessage, t, tn, type MessageKey } from '@/i18n';
 import { usePerms } from '@/hooks';
-import { fmtDateTime } from '@/lib/time';
+import { fmtDateTime, orgDayOf } from '@/lib/time';
 import { toast } from '@/store/toast';
 import { useAsync } from '@/auth/hooks';
 import { Badge, Button, Callout, Card, Checkbox, Dialog, EmptyState, Field, Input, NumberInput, SearchInput, Select, Textarea } from '@/components/ui';
@@ -16,7 +16,7 @@ import { ActionError, Async, DiffTable, Pager, ReasonDialog, useDebounced, usePa
 import { rbacApi } from '@/features/rbac/api';
 import { pickLabel } from '@/features/platform/errors';
 import { hierarchyApi } from './api';
-import { levelLimits } from './engine';
+import { addDays, levelLimits } from './engine';
 import { activeLevelsOf, invalidateHierarchy, labelOf, levelName, treeName, useHierarchyPerms, useLevels, useQuotaUsage, useTrees } from './hooks';
 import { TransferDialog } from './dialogs';
 import { LevelChip, QuotaLine } from './ui';
@@ -161,9 +161,15 @@ export function HistoryPanel({ treeKey, onViewAsOf }: { treeKey: string; onViewA
                     </div>
                     {h.reason && <div className="text-[12px] text-ink-2">“{h.reason}”</div>}
                   </div>
-                  <Button size="xs" variant="ghost" icon={Eye} onClick={() => onViewAsOf(h.createdAt.slice(0, 10))} aria-label={t('h.history.viewAsOfAria', { date: h.createdAt.slice(0, 10) })}>
-                    {t('h.history.viewAsOf')}
-                  </Button>
+                  {/* Review M6: the organization's calendar day of the change; "before" = the tree on the day before it. */}
+                  <span className="flex gap-1">
+                    <Button size="xs" variant="ghost" icon={Eye} onClick={() => onViewAsOf(addDays(orgDayOf(new Date(h.createdAt)), -1))} aria-label={t('h.history.viewBeforeAria', { date: addDays(orgDayOf(new Date(h.createdAt)), -1) })} data-testid="history-before">
+                      {t('h.history.viewBefore')}
+                    </Button>
+                    <Button size="xs" variant="ghost" icon={Eye} onClick={() => onViewAsOf(orgDayOf(new Date(h.createdAt)))} aria-label={t('h.history.viewAsOfAria', { date: orgDayOf(new Date(h.createdAt)) })}>
+                      {t('h.history.viewAsOf')}
+                    </Button>
+                  </span>
                 </li>
               ))}
             </ol>

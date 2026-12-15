@@ -189,3 +189,26 @@ export function fmtDuration(minutes?: number | null): string {
   if (h === 0) return `${m}m`;
   return m === 0 ? `${h}h` : `${h}h ${m}m`;
 }
+
+/* ---------------- organization calendar day (review M3) ---------------- */
+let orgTimeZone: string | null = null;
+/** The organization's IANA time zone (workspace localization); `null` = the browser's. */
+export function setOrgTimeZone(tz: string | null | undefined) {
+  orgTimeZone = tz && isTimeZone(tz) ? tz : null;
+}
+export const getOrgTimeZone = () => orgTimeZone;
+function isTimeZone(tz: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en-CA', { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}
+/** YYYY-MM-DD of `now` in the organization's time zone (the server's "today" for effective dates and quotas). */
+export function orgDayOf(now: Date = new Date(), tz: string | null = orgTimeZone): string {
+  if (!tz) return toISODate(now);
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(now);
+  const v = (k: string) => parts.find((p) => p.type === k)?.value ?? '';
+  return `${v('year')}-${v('month')}-${v('day')}`;
+}

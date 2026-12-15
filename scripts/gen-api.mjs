@@ -65,12 +65,13 @@ if (!existsSync(seedJson)) {
     permissions: (d.catalogue ?? d.permissions).map((p, i) => ({ key: p.key, groupKey: p.groupKey, moduleKey: p.moduleKey ?? null, labels: p.labels, channel: p.channel, sensitive: Boolean(p.sensitive), sortOrder: p.sortOrder ?? (i + 1) * 10 })),
     templates: [...(d.roleTemplates ?? d.templates)]
       .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || a.key.localeCompare(b.key))
-      .map((t) => ({ key: t.key, labels: t.labels, descriptionLabels: t.descriptionLabels ?? {}, dataScope: t.dataScope, permissionKeys: t.permissionKeys, platformOnly: Boolean(t.platformOnly) })),
+      .map((t) => ({ key: t.key, labels: t.labels, descriptionLabels: t.descriptionLabels ?? {}, dataScope: t.dataScope, scopeMaxDepth: t.scopeMaxDepth ?? null, permissionKeys: t.permissionKeys, platformOnly: Boolean(t.platformOnly) })),
     systemRoleTemplateKeys: (d.systemRoles ?? []).map((r) => r.key ?? r.templateKey),
     gates,
     surfaces: [...(d.surfaces ?? [])].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0)).map((s) => ({ key: s.key, accessPermissionKey: s.accessPermissionKey, maxItems: s.maxItems ?? null, overflowSurface: s.overflowSurface ?? null })),
     navigation: d.navigation.map((n) => ({ key: n.key, surface: n.surface, parentKey: n.parentKey ?? null, labels: n.labels, icon: n.icon ?? null, route: n.route ?? null, order: n.order, permissionKeys: n.gateKey ? [...gates[n.gateKey]] : (n.permissionKeys ?? []), gateKey: n.gateKey ?? null, moduleKey: n.moduleKey ?? null })),
-    policyFields: d.policyFields.map((f) => ({ path: f.path, section: f.section ?? f.path.split('.')[0], kind: f.kind ?? f.type, options: f.options ?? [], min: f.min ?? null, max: f.max ?? null, integer: Boolean(f.integer), unit: f.unit ?? null, default: f.default, labels: f.labels })),
+    policyFields: d.policyFields.map((f) => ({ path: f.path, section: f.section ?? f.path.split('.')[0], kind: f.kind ?? f.type, options: f.options ?? [], min: f.min ?? null, max: f.max ?? null, integer: Boolean(f.integer), unit: f.unit ?? null, default: f.default, orgOnly: Boolean(f.orgOnly), labels: f.labels })),
+    demoRoles: (d.demoRoles ?? []).map((r) => ({ key: r.key, name: r.name, dataScope: r.dataScope, scopeMaxDepth: r.scopeMaxDepth ?? null, permissionKeys: r.permissionKeys, calculatedChannel: r.calculatedChannel })),
     roleStatusTransitions: (d.roleStatusTransitions ?? []).map((x) => ({ from: x.from, to: x.to, action: x.action, labels: x.labels ?? { en: x.action } })),
   };
   const header = `/* eslint-disable */

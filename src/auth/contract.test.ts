@@ -36,10 +36,11 @@ const samples = {
     user: { id: uuid, name: 'N', mobile: '9876543211', email: null, employeeCode: 'E1', profileConfirmedAt: null },
     tenant: { id: uuid, name: 'T', orgCode: 'DEMO', status: 'ACTIVE' },
     channels: ['WEB'],
-    roles: [{ key: 'ORG_ADMIN', name: 'Organization Admin' }],
+    roles: [{ key: 'ORG_ADMIN', name: 'Organization Admin', dataScope: 'ORG', scopeMaxDepth: null }],
     permissions: ['role.record.view'],
     dataScope: 'ORG',
     authzVersion: 1,
+    scopesByPermission: { 'role.record.view': { dataScope: 'ORG', maxDepth: null } },
   },
   SessionInfo: {
     id: uuid,

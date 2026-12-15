@@ -15,7 +15,7 @@ export interface ServerSeed {
   catalogueVersion: number;
   groups: { key: string; labels: SeedLabels; sortOrder: number }[];
   permissions: { key: string; groupKey: string; moduleKey: string | null; labels: SeedLabels; channel: 'WEB' | 'MOBILE' | 'BOTH' | 'PLATFORM'; sensitive: boolean; sortOrder: number }[];
-  templates: { key: string; labels: SeedLabels; descriptionLabels: SeedLabels; dataScope: string; permissionKeys: string[]; platformOnly: boolean }[];
+  templates: { key: string; labels: SeedLabels; descriptionLabels: SeedLabels; dataScope: string; scopeMaxDepth: number | null; permissionKeys: string[]; platformOnly: boolean }[];
   systemRoleTemplateKeys: string[];
   /** permission_gates: gate key → any-of permission set. */
   gates: Record<string, string[]>;
@@ -44,7 +44,11 @@ export interface ServerSeed {
     integer: boolean;
     unit: string | null;
     default: boolean | number | string;
+    /** Organization-level only: never in a role / employee override. */
+    orgOnly: boolean;
     labels: SeedLabels;
   }[];
+  /** A2.4 example roles (seeded in the demo organization). */
+  demoRoles: { key: string; name: string; dataScope: string; scopeMaxDepth: number | null; permissionKeys: string[]; calculatedChannel: string }[];
   roleStatusTransitions: { from: string; to: string; action: string; labels: SeedLabels }[];
 }

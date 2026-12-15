@@ -40,6 +40,10 @@ export const catalogueSchema = z.object({
 });
 export type Catalogue = z.infer<typeof catalogueSchema>;
 
+/** CR-006: per permission, the broadest scope among the granting roles that hold it (and its depth limit). */
+export const scopesByPermissionSchema = z.record(z.string(), z.object({ dataScope: dataScopeSchema, maxDepth: z.number().nullable() }));
+export type ScopesByPermission = z.infer<typeof scopesByPermissionSchema>;
+
 /* §3 roles */
 export const roleRowSchema = z.object({
   id: z.string(),
@@ -61,8 +65,10 @@ export const roleRowSchema = z.object({
   policyPriority: z.number().default(0),
   permissionCount: z.number(),
   userCount: z.number(),
-  /** Number of policy paths the role overrides (when the server sends it; saves one request per role). */
+  /** Number of policy paths the role overrides (0 = none). */
   overrideCount: z.number().optional(),
+  /** Audit close-out (CR-002): depth limit of a subtree scope (1 = direct reports); null = whole subtree. */
+  scopeMaxDepth: z.number().nullish(),
   version: z.number(),
   updatedAt: z.string(),
 });
@@ -110,6 +116,7 @@ export const roleTemplateSchema = z.object({
   labels,
   descriptionLabels: optLabels,
   dataScope: z.string(),
+  scopeMaxDepth: z.number().nullish(),
   permissionKeys: z.array(z.string()),
   calculatedChannel: roleChannelSchema,
 });
@@ -140,6 +147,8 @@ export const adminUserDetailSchema = z.object({
   channels: z.array(loginChannelSchema),
   dataScope: dataScopeSchema,
   permissions: z.array(z.string()).optional(),
+  /** Audit close-out (CR-006): the scope that applies to each effective permission. */
+  scopesByPermission: z.lazy(() => scopesByPermissionSchema).optional(),
   locationDisclosureAcceptedAt: z.string().nullish(),
   /** Send it to PUT …/roles and PATCH (optimistic lock). */
   version: z.number(),
@@ -157,7 +166,7 @@ export type UserRolesResponse = z.infer<typeof userRolesResponseSchema>;
 
 /* §6 policies (field definitions are platform data: GET /admin/policies → fields) */
 /** Fallback order of the sections; the screens follow the server's `fields` (a new section is seed data). */
-export const POLICY_SECTION_KEYS = ['gps', 'attendance', 'visit', 'beat', 'device', 'customer', 'notification'] as const;
+export const POLICY_SECTION_KEYS = ['gps', 'attendance', 'visit', 'beat', 'device', 'customer', 'notification', 'overrides'] as const;
 export type PolicySection = string;
 
 const policyValueSchema = z.union([z.boolean(), z.number(), z.string()]);

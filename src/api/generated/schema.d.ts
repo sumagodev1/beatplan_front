@@ -794,6 +794,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/audit-logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Audit trail of the organization (newest first, paged; action = prefix; from inclusive / to exclusive). Data scope of audit.log.view: ORG = every row; narrower = rows whose actor or subject user is in scope */
+        get: operations["AdminController_auditLogList"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/audit-logs/export.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** CSV export of the audit trail (same filters and scope; needs audit.log.export too; > EXPORT_MAX_ROWS → 400 TOO_MANY_ROWS); audited audit.exported */
+        get: operations["AdminController_auditLogExport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/platform/features": {
         parameters: {
             query?: never;
@@ -2244,6 +2278,253 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        LanguageLabels: {
+            en?: string;
+            hi?: string;
+            mr?: string;
+        };
+        ResponseMeta: {
+            requestId: string;
+            timestamp: string;
+        };
+        Pagination: {
+            nextCursor: string | null;
+            hasMore: boolean;
+            page?: number;
+            pageSize?: number;
+            total?: number;
+        };
+        ErrorBody: {
+            /** @enum {string} */
+            code: "UNAUTHENTICATED" | "TOKEN_EXPIRED" | "FORBIDDEN" | "CHANNEL_NOT_ALLOWED" | "SCOPE_VIOLATION" | "TENANT_SUSPENDED" | "SUBSCRIPTION_EXPIRED" | "ENTITLEMENT_NOT_AVAILABLE" | "MODULE_NOT_ENABLED" | "FEATURE_NOT_INCLUDED" | "USER_LIMIT_EXCEEDED" | "HIERARCHY_LIMIT_EXCEEDED" | "QUOTA_EXCEEDED" | "STORAGE_LIMIT_EXCEEDED" | "VALIDATION_FAILED" | "INVALID_TRANSITION" | "EVIDENCE_REQUIRED" | "CONFLICT" | "DUPLICATE" | "NOT_FOUND" | "RATE_LIMITED" | "FORCE_UPDATE_REQUIRED" | "MAINTENANCE_BLOCKED" | "DEVICE_NOT_ALLOWED" | "DEVICE_REVOKED" | "INTERNAL_ERROR" | "INVALID_CREDENTIALS" | "ACCOUNT_INACTIVE" | "ACCOUNT_LOCKED" | "DEVICE_LIMIT_REACHED" | "PASSWORD_POLICY_FAILED";
+            message: string;
+            details?: unknown;
+            retryable: boolean;
+        };
+        ErrorEnvelope: {
+            /** @enum {boolean} */
+            success: false;
+            error: components["schemas"]["ErrorBody"];
+            meta: {
+                requestId: string;
+            };
+        };
+        ScopesByPermission: {
+            [key: string]: {
+                /** @enum {string} */
+                dataScope: "OWN" | "REPORTING_SUBTREE" | "TERRITORY_SUBTREE" | "ORG";
+                maxDepth: number | null;
+            };
+        };
+        AdminRoleRow: {
+            /** Format: uuid */
+            id: string;
+            key: string;
+            name: string;
+            description: string | null;
+            /** @enum {string} */
+            status: "DRAFT" | "PENDING_CHANNEL_CONFIRMATION" | "ACTIVE" | "RECONFIRMATION_REQUIRED" | "INACTIVE";
+            /** @enum {string} */
+            dataScope: "OWN" | "REPORTING_SUBTREE" | "TERRITORY_SUBTREE" | "ORG";
+            scopeMaxDepth: number | null;
+            /** @enum {string} */
+            calculatedChannel: "WEB" | "MOBILE" | "BOTH" | "NONE";
+            /** @enum {string|null} */
+            confirmedChannel: "WEB" | "MOBILE" | "BOTH" | null;
+            /** @enum {string} */
+            channel: "WEB" | "MOBILE" | "BOTH" | "NONE";
+            confirmedAt: string | null;
+            /** Format: uuid */
+            confirmedBy: string | null;
+            isSystem: boolean;
+            templateKey: string | null;
+            policyPriority: number;
+            permissionCount: number;
+            userCount: number;
+            overrideCount: number;
+            version: number;
+            updatedAt: string;
+        };
+        AdminRoleList: components["schemas"]["AdminRoleRow"][];
+        AdminRoleDetail: {
+            /** Format: uuid */
+            id: string;
+            key: string;
+            name: string;
+            description: string | null;
+            /** @enum {string} */
+            status: "DRAFT" | "PENDING_CHANNEL_CONFIRMATION" | "ACTIVE" | "RECONFIRMATION_REQUIRED" | "INACTIVE";
+            /** @enum {string} */
+            dataScope: "OWN" | "REPORTING_SUBTREE" | "TERRITORY_SUBTREE" | "ORG";
+            scopeMaxDepth: number | null;
+            /** @enum {string} */
+            calculatedChannel: "WEB" | "MOBILE" | "BOTH" | "NONE";
+            /** @enum {string|null} */
+            confirmedChannel: "WEB" | "MOBILE" | "BOTH" | null;
+            /** @enum {string} */
+            channel: "WEB" | "MOBILE" | "BOTH" | "NONE";
+            confirmedAt: string | null;
+            /** Format: uuid */
+            confirmedBy: string | null;
+            isSystem: boolean;
+            templateKey: string | null;
+            policyPriority: number;
+            permissionCount: number;
+            userCount: number;
+            overrideCount: number;
+            version: number;
+            updatedAt: string;
+            permissionKeys: string[];
+            policyOverrides: {
+                [key: string]: unknown;
+            };
+        };
+        RoleWriteResponse: {
+            /** Format: uuid */
+            id: string;
+            key: string;
+            name: string;
+            description: string | null;
+            /** @enum {string} */
+            status: "DRAFT" | "PENDING_CHANNEL_CONFIRMATION" | "ACTIVE" | "RECONFIRMATION_REQUIRED" | "INACTIVE";
+            /** @enum {string} */
+            dataScope: "OWN" | "REPORTING_SUBTREE" | "TERRITORY_SUBTREE" | "ORG";
+            scopeMaxDepth: number | null;
+            /** @enum {string} */
+            calculatedChannel: "WEB" | "MOBILE" | "BOTH" | "NONE";
+            /** @enum {string|null} */
+            confirmedChannel: "WEB" | "MOBILE" | "BOTH" | null;
+            /** @enum {string} */
+            channel: "WEB" | "MOBILE" | "BOTH" | "NONE";
+            confirmedAt: string | null;
+            /** Format: uuid */
+            confirmedBy: string | null;
+            isSystem: boolean;
+            templateKey: string | null;
+            policyPriority: number;
+            permissionCount: number;
+            userCount: number;
+            overrideCount: number;
+            version: number;
+            updatedAt: string;
+            permissionKeys: string[];
+            policyOverrides: {
+                [key: string]: unknown;
+            };
+            revokedSessions: number;
+        };
+        RoleCreateRequest: {
+            key: string;
+            name: string;
+            description?: string;
+            /** @enum {string} */
+            dataScope: "OWN" | "REPORTING_SUBTREE" | "TERRITORY_SUBTREE" | "ORG";
+            scopeMaxDepth?: number | null;
+            permissionKeys: string[];
+            policyPriority?: number;
+            reason: string;
+        };
+        RoleFromTemplateRequest: {
+            templateKey: string;
+            key?: string;
+            name?: string;
+            reason: string;
+        };
+        RoleCloneRequest: {
+            key: string;
+            name: string;
+            reason: string;
+        };
+        RoleUpdateRequest: {
+            name?: string;
+            description?: string | null;
+            /** @enum {string} */
+            dataScope?: "OWN" | "REPORTING_SUBTREE" | "TERRITORY_SUBTREE" | "ORG";
+            scopeMaxDepth?: number | null;
+            permissionKeys?: string[];
+            policyPriority?: number;
+            reason: string;
+            version: number;
+        };
+        RoleConfirmChannelRequest: {
+            /** @enum {string} */
+            channel: "WEB" | "MOBILE" | "BOTH";
+            reason: string;
+            version: number;
+        };
+        RoleDeactivateRequest: {
+            reason: string;
+            version: number;
+            /** Format: uuid */
+            reassignToRoleId?: string;
+        };
+        RoleVersionedReasonRequest: {
+            reason: string;
+            version: number;
+        };
+        RoleHistoryRow: {
+            /** Format: uuid */
+            id: string;
+            version: number;
+            action: string;
+            snapshot: {
+                [key: string]: unknown;
+            };
+            /** Format: uuid */
+            actorUserId: string | null;
+            actorName: string | null;
+            reason: string | null;
+            createdAt: string;
+        };
+        RoleHistoryList: components["schemas"]["RoleHistoryRow"][];
+        RoleTemplateRow: {
+            key: string;
+            labels: components["schemas"]["LanguageLabels"];
+            descriptionLabels: components["schemas"]["LanguageLabels"];
+            dataScope: string;
+            scopeMaxDepth: number | null;
+            permissionKeys: string[];
+            /** @enum {string} */
+            calculatedChannel: "WEB" | "MOBILE" | "BOTH" | "NONE";
+        };
+        RoleTemplateList: components["schemas"]["RoleTemplateRow"][];
+        RoleMatrix: {
+            permissions: string[];
+            roles: {
+                /** Format: uuid */
+                id: string;
+                key: string;
+                name: string;
+                /** @enum {string} */
+                status: "DRAFT" | "PENDING_CHANNEL_CONFIRMATION" | "ACTIVE" | "RECONFIRMATION_REQUIRED" | "INACTIVE";
+                permissionKeys: string[];
+            }[];
+        };
+        RoleDeleteResponse: {
+            /** @enum {boolean} */
+            deleted: true;
+            /** Format: uuid */
+            id: string;
+            revokedSessions: number;
+        };
+        AdminAuditRow: {
+            /** Format: uuid */
+            id: string;
+            action: string;
+            entity: string;
+            entityId: string | null;
+            /** Format: uuid */
+            actorUserId: string | null;
+            actorName: string | null;
+            channel: string | null;
+            reason: string | null;
+            ip: string | null;
+            before: unknown;
+            after: unknown;
+            metadata: unknown;
+            createdAt: string;
+        };
+        AdminAuditList: components["schemas"]["AdminAuditRow"][];
         UnauthenticatedDetails: {
             /** @enum {string} */
             reason: "REFRESH_TOKEN_REUSE" | "SESSION_REVOKED" | "SESSION_EXPIRED" | "TOKEN_INVALID";
@@ -2366,10 +2647,14 @@ export interface components {
             roles: {
                 key: string;
                 name: string;
+                /** @enum {string} */
+                dataScope: "OWN" | "REPORTING_SUBTREE" | "TERRITORY_SUBTREE" | "ORG";
+                scopeMaxDepth: number | null;
             }[];
             permissions: string[];
             /** @enum {string} */
             dataScope: "OWN" | "REPORTING_SUBTREE" | "TERRITORY_SUBTREE" | "ORG";
+            scopesByPermission: components["schemas"]["ScopesByPermission"];
             authzVersion: number;
         };
         SessionInfo: {
@@ -2491,37 +2776,6 @@ export interface components {
             userAgent: string | null;
         };
         AdminSessionList: components["schemas"]["AdminSession"][];
-        LanguageLabels: {
-            en?: string;
-            hi?: string;
-            mr?: string;
-        };
-        ResponseMeta: {
-            requestId: string;
-            timestamp: string;
-        };
-        Pagination: {
-            nextCursor: string | null;
-            hasMore: boolean;
-            page?: number;
-            pageSize?: number;
-            total?: number;
-        };
-        ErrorBody: {
-            /** @enum {string} */
-            code: "UNAUTHENTICATED" | "TOKEN_EXPIRED" | "FORBIDDEN" | "CHANNEL_NOT_ALLOWED" | "SCOPE_VIOLATION" | "TENANT_SUSPENDED" | "SUBSCRIPTION_EXPIRED" | "ENTITLEMENT_NOT_AVAILABLE" | "MODULE_NOT_ENABLED" | "FEATURE_NOT_INCLUDED" | "USER_LIMIT_EXCEEDED" | "HIERARCHY_LIMIT_EXCEEDED" | "QUOTA_EXCEEDED" | "STORAGE_LIMIT_EXCEEDED" | "VALIDATION_FAILED" | "INVALID_TRANSITION" | "EVIDENCE_REQUIRED" | "CONFLICT" | "DUPLICATE" | "NOT_FOUND" | "RATE_LIMITED" | "FORCE_UPDATE_REQUIRED" | "MAINTENANCE_BLOCKED" | "DEVICE_NOT_ALLOWED" | "DEVICE_REVOKED" | "INTERNAL_ERROR" | "INVALID_CREDENTIALS" | "ACCOUNT_INACTIVE" | "ACCOUNT_LOCKED" | "DEVICE_LIMIT_REACHED" | "PASSWORD_POLICY_FAILED";
-            message: string;
-            details?: unknown;
-            retryable: boolean;
-        };
-        ErrorEnvelope: {
-            /** @enum {boolean} */
-            success: false;
-            error: components["schemas"]["ErrorBody"];
-            meta: {
-                requestId: string;
-            };
-        };
         PermissionItem: {
             key: string;
             labels: components["schemas"]["LanguageLabels"];
@@ -2609,6 +2863,7 @@ export interface components {
             channels: ("WEB" | "MOBILE")[];
             /** @enum {string} */
             dataScope: "OWN" | "REPORTING_SUBTREE" | "TERRITORY_SUBTREE" | "ORG";
+            scopesByPermission: components["schemas"]["ScopesByPermission"];
             roles: {
                 key: string;
                 name: string;
@@ -3582,6 +3837,7 @@ export interface components {
             channels: ("WEB" | "MOBILE")[];
             /** @enum {string} */
             dataScope: "OWN" | "REPORTING_SUBTREE" | "TERRITORY_SUBTREE" | "ORG";
+            scopesByPermission: components["schemas"]["ScopesByPermission"];
             permissions: string[];
             locationDisclosureAcceptedAt: string | null;
             /** Format: uuid */
@@ -3636,6 +3892,7 @@ export interface components {
             channels: ("WEB" | "MOBILE")[];
             /** @enum {string} */
             dataScope: "OWN" | "REPORTING_SUBTREE" | "TERRITORY_SUBTREE" | "ORG";
+            scopesByPermission: components["schemas"]["ScopesByPermission"];
             permissions: string[];
             locationDisclosureAcceptedAt: string | null;
             /** Format: uuid */
@@ -4337,188 +4594,6 @@ export interface components {
             createdAt: string;
         };
         SecurityEventList: components["schemas"]["SecurityEventRow"][];
-        AdminRoleRow: {
-            /** Format: uuid */
-            id: string;
-            key: string;
-            name: string;
-            description: string | null;
-            /** @enum {string} */
-            status: "DRAFT" | "PENDING_CHANNEL_CONFIRMATION" | "ACTIVE" | "RECONFIRMATION_REQUIRED" | "INACTIVE";
-            /** @enum {string} */
-            dataScope: "OWN" | "REPORTING_SUBTREE" | "TERRITORY_SUBTREE" | "ORG";
-            /** @enum {string} */
-            calculatedChannel: "WEB" | "MOBILE" | "BOTH" | "NONE";
-            /** @enum {string|null} */
-            confirmedChannel: "WEB" | "MOBILE" | "BOTH" | null;
-            /** @enum {string} */
-            channel: "WEB" | "MOBILE" | "BOTH" | "NONE";
-            confirmedAt: string | null;
-            /** Format: uuid */
-            confirmedBy: string | null;
-            isSystem: boolean;
-            templateKey: string | null;
-            policyPriority: number;
-            permissionCount: number;
-            userCount: number;
-            version: number;
-            updatedAt: string;
-        };
-        AdminRoleList: components["schemas"]["AdminRoleRow"][];
-        AdminRoleDetail: {
-            /** Format: uuid */
-            id: string;
-            key: string;
-            name: string;
-            description: string | null;
-            /** @enum {string} */
-            status: "DRAFT" | "PENDING_CHANNEL_CONFIRMATION" | "ACTIVE" | "RECONFIRMATION_REQUIRED" | "INACTIVE";
-            /** @enum {string} */
-            dataScope: "OWN" | "REPORTING_SUBTREE" | "TERRITORY_SUBTREE" | "ORG";
-            /** @enum {string} */
-            calculatedChannel: "WEB" | "MOBILE" | "BOTH" | "NONE";
-            /** @enum {string|null} */
-            confirmedChannel: "WEB" | "MOBILE" | "BOTH" | null;
-            /** @enum {string} */
-            channel: "WEB" | "MOBILE" | "BOTH" | "NONE";
-            confirmedAt: string | null;
-            /** Format: uuid */
-            confirmedBy: string | null;
-            isSystem: boolean;
-            templateKey: string | null;
-            policyPriority: number;
-            permissionCount: number;
-            userCount: number;
-            version: number;
-            updatedAt: string;
-            permissionKeys: string[];
-            policyOverrides: {
-                [key: string]: unknown;
-            };
-        };
-        RoleWriteResponse: {
-            /** Format: uuid */
-            id: string;
-            key: string;
-            name: string;
-            description: string | null;
-            /** @enum {string} */
-            status: "DRAFT" | "PENDING_CHANNEL_CONFIRMATION" | "ACTIVE" | "RECONFIRMATION_REQUIRED" | "INACTIVE";
-            /** @enum {string} */
-            dataScope: "OWN" | "REPORTING_SUBTREE" | "TERRITORY_SUBTREE" | "ORG";
-            /** @enum {string} */
-            calculatedChannel: "WEB" | "MOBILE" | "BOTH" | "NONE";
-            /** @enum {string|null} */
-            confirmedChannel: "WEB" | "MOBILE" | "BOTH" | null;
-            /** @enum {string} */
-            channel: "WEB" | "MOBILE" | "BOTH" | "NONE";
-            confirmedAt: string | null;
-            /** Format: uuid */
-            confirmedBy: string | null;
-            isSystem: boolean;
-            templateKey: string | null;
-            policyPriority: number;
-            permissionCount: number;
-            userCount: number;
-            version: number;
-            updatedAt: string;
-            permissionKeys: string[];
-            policyOverrides: {
-                [key: string]: unknown;
-            };
-            revokedSessions: number;
-        };
-        RoleCreateRequest: {
-            key: string;
-            name: string;
-            description?: string;
-            /** @enum {string} */
-            dataScope: "OWN" | "REPORTING_SUBTREE" | "TERRITORY_SUBTREE" | "ORG";
-            permissionKeys: string[];
-            policyPriority?: number;
-            reason: string;
-        };
-        RoleFromTemplateRequest: {
-            templateKey: string;
-            key?: string;
-            name?: string;
-            reason: string;
-        };
-        RoleCloneRequest: {
-            key: string;
-            name: string;
-            reason: string;
-        };
-        RoleUpdateRequest: {
-            name?: string;
-            description?: string | null;
-            /** @enum {string} */
-            dataScope?: "OWN" | "REPORTING_SUBTREE" | "TERRITORY_SUBTREE" | "ORG";
-            permissionKeys?: string[];
-            policyPriority?: number;
-            reason: string;
-            version: number;
-        };
-        RoleConfirmChannelRequest: {
-            /** @enum {string} */
-            channel: "WEB" | "MOBILE" | "BOTH";
-            reason: string;
-            version: number;
-        };
-        RoleDeactivateRequest: {
-            reason: string;
-            version: number;
-            /** Format: uuid */
-            reassignToRoleId?: string;
-        };
-        RoleVersionedReasonRequest: {
-            reason: string;
-            version: number;
-        };
-        RoleHistoryRow: {
-            /** Format: uuid */
-            id: string;
-            version: number;
-            action: string;
-            snapshot: {
-                [key: string]: unknown;
-            };
-            /** Format: uuid */
-            actorUserId: string | null;
-            actorName: string | null;
-            reason: string | null;
-            createdAt: string;
-        };
-        RoleHistoryList: components["schemas"]["RoleHistoryRow"][];
-        RoleTemplateRow: {
-            key: string;
-            labels: components["schemas"]["LanguageLabels"];
-            descriptionLabels: components["schemas"]["LanguageLabels"];
-            dataScope: string;
-            permissionKeys: string[];
-            /** @enum {string} */
-            calculatedChannel: "WEB" | "MOBILE" | "BOTH" | "NONE";
-        };
-        RoleTemplateList: components["schemas"]["RoleTemplateRow"][];
-        RoleMatrix: {
-            permissions: string[];
-            roles: {
-                /** Format: uuid */
-                id: string;
-                key: string;
-                name: string;
-                /** @enum {string} */
-                status: "DRAFT" | "PENDING_CHANNEL_CONFIRMATION" | "ACTIVE" | "RECONFIRMATION_REQUIRED" | "INACTIVE";
-                permissionKeys: string[];
-            }[];
-        };
-        RoleDeleteResponse: {
-            /** @enum {boolean} */
-            deleted: true;
-            /** Format: uuid */
-            id: string;
-            revokedSessions: number;
-        };
         PolicyDocument: {
             [key: string]: {
                 [key: string]: boolean | number | string;
@@ -6111,6 +6186,8 @@ export interface operations {
             query?: {
                 pageSize?: unknown;
                 page?: unknown;
+                /** @description Holders of this role only */
+                roleId?: unknown;
                 status?: unknown;
                 search?: unknown;
             };
@@ -6185,6 +6262,7 @@ export interface operations {
     AdminController_exportUsers: {
         parameters: {
             query?: {
+                roleId?: unknown;
                 status?: unknown;
                 search?: unknown;
             };
@@ -6542,6 +6620,66 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
+            };
+        };
+    };
+    AdminController_auditLogList: {
+        parameters: {
+            query?: {
+                pageSize?: unknown;
+                page?: unknown;
+                to?: unknown;
+                from?: unknown;
+                actorUserId?: unknown;
+                entityId?: unknown;
+                entity?: unknown;
+                action?: unknown;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["AdminAuditList"];
+                        meta: components["schemas"]["ResponseMeta"];
+                        pagination?: components["schemas"]["Pagination"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    AdminController_auditLogExport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

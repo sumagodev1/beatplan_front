@@ -94,10 +94,10 @@ const PAIRS: [string, z.ZodType][] = [
 ];
 
 /**
- * Fields the web reads (optionally) that the server does not declare yet: `overrideCount` on role rows saves the
- * Policies tab one request per role (code review M9; GAPS) — until it ships the web reads each role's overrides.
+ * Fields the web reads (optionally) that the server does not declare yet (none: `overrideCount` shipped in the audit
+ * close-out).
  */
-const PENDING: Record<string, string[]> = { AdminRoleRow: ['overrideCount'], AdminRoleDetail: ['overrideCount'], RoleWriteResponse: ['overrideCount'] };
+const PENDING: Record<string, string[]> = {};
 
 const shapeKeys = (schema: z.ZodType): string[] => {
   const inner = (schema as unknown as { _def?: { getter?: () => z.ZodType } })._def?.getter?.() ?? schema;
@@ -109,8 +109,7 @@ const missing = PAIRS.filter(([n]) => !all[n]).map(([n]) => n);
 describe.skipIf(!available)('Phase 4 web ↔ backend contract (docs/openapi.json)', () => {
   it('declares every Phase 4 component the web reads', () => {
     expect(missing).toEqual([]);
-    // Only the known, optional pending fields (see PENDING): anything else must be on the server.
-    expect(Object.keys(PENDING).sort()).toEqual(['AdminRoleDetail', 'AdminRoleRow', 'RoleWriteResponse']);
+    expect(Object.keys(PENDING)).toEqual([]);
   });
   it.each(present)('%s: the web schema declares exactly the server fields', (name, schema) => {
     const server = Object.keys(deref(all[name]).properties ?? {}).sort();
@@ -218,8 +217,8 @@ describe('Phase 4 seed (backend platform data)', () => {
     const calc = Object.fromEntries(SEED_TEMPLATES.map((t) => [t.key, t.calculatedChannel]));
     expect(calc).toMatchObject({ FIELD_EMPLOYEE: 'MOBILE', MANAGER: 'BOTH', ORG_ADMIN: 'BOTH' });
   });
-  it('has the 37 policy fields of seven sections and 72 navigation items', () => {
-    expect(SEED_POLICY_FIELDS).toHaveLength(37);
+  it('has the 43 policy fields of eight sections (tracking window, override layers) and 72 navigation items', () => {
+    expect(SEED_POLICY_FIELDS).toHaveLength(43);
     expect([...new Set(SEED_POLICY_FIELDS.map((f) => f.section))]).toEqual([...S.POLICY_SECTION_KEYS]);
     expect(SEED_NAV_KEYS_FOR_TEST()).toHaveLength(72);
   });

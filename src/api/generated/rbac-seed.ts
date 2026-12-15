@@ -1313,6 +1313,19 @@ export const SERVER_SEED: ServerSeed = {
       "channel": "PLATFORM",
       "sensitive": false,
       "sortOrder": 880
+    },
+    {
+      "key": "audit.log.export",
+      "groupKey": "audit",
+      "moduleKey": null,
+      "labels": {
+        "en": "Export the audit trail",
+        "hi": "ऑडिट ट्रेल निर्यात करें",
+        "mr": "लेखापरीक्षण नोंदी निर्यात करणे"
+      },
+      "channel": "WEB",
+      "sensitive": true,
+      "sortOrder": 890
     }
   ],
   "templates": [
@@ -1329,6 +1342,7 @@ export const SERVER_SEED: ServerSeed = {
         "mr": "सुमागो प्लॅटफॉर्म मालक: संस्था, प्लॅन, रिलीज, सहाय्य."
       },
       "dataScope": "PLATFORM",
+      "scopeMaxDepth": null,
       "permissionKeys": [
         "platform.tenant.view",
         "platform.tenant.manage",
@@ -1355,6 +1369,7 @@ export const SERVER_SEED: ServerSeed = {
         "mr": "नेमून दिलेल्या संस्था सांभाळणारा भागीदार."
       },
       "dataScope": "PARTNER",
+      "scopeMaxDepth": null,
       "permissionKeys": [
         "portal.org.access",
         "org.profile.view",
@@ -1376,6 +1391,7 @@ export const SERVER_SEED: ServerSeed = {
         "mr": "संस्था सेट करतो: कर्मचारी, भूमिका, धोरणे, उपकरणे."
       },
       "dataScope": "ORG",
+      "scopeMaxDepth": null,
       "permissionKeys": [
         "portal.org.access",
         "org.profile.view",
@@ -1442,7 +1458,8 @@ export const SERVER_SEED: ServerSeed = {
         "notify.channel.manage",
         "integration.webhook.manage",
         "integration.apikey.manage",
-        "audit.log.view"
+        "audit.log.view",
+        "audit.log.export"
       ],
       "platformOnly": false
     },
@@ -1459,6 +1476,7 @@ export const SERVER_SEED: ServerSeed = {
         "mr": "संपूर्ण संस्थेची कामगिरी आणि अहवाल पाहतो."
       },
       "dataScope": "ORG",
+      "scopeMaxDepth": null,
       "permissionKeys": [
         "portal.manager.access",
         "dashboard.team.view",
@@ -1490,7 +1508,8 @@ export const SERVER_SEED: ServerSeed = {
         "report.standard.view",
         "report.builder.use",
         "report.export.run",
-        "customer.record.export"
+        "customer.record.export",
+        "portal.mobile.access"
       ],
       "platformOnly": false
     },
@@ -1507,6 +1526,7 @@ export const SERVER_SEED: ServerSeed = {
         "mr": "विभागातील व्यवस्थापक आणि टीम सांभाळतो."
       },
       "dataScope": "TERRITORY_SUBTREE",
+      "scopeMaxDepth": null,
       "permissionKeys": [
         "portal.manager.access",
         "dashboard.team.view",
@@ -1551,6 +1571,7 @@ export const SERVER_SEED: ServerSeed = {
         "mr": "टीमच्या कामाचे नियोजन व मंजुरी; फील्डमध्येही काम करू शकतो."
       },
       "dataScope": "REPORTING_SUBTREE",
+      "scopeMaxDepth": null,
       "permissionKeys": [
         "portal.manager.access",
         "dashboard.team.view",
@@ -1601,6 +1622,7 @@ export const SERVER_SEED: ServerSeed = {
         "mr": "छोटी टीम पाहणारा फील्ड कर्मचारी."
       },
       "dataScope": "REPORTING_SUBTREE",
+      "scopeMaxDepth": 1,
       "permissionKeys": [
         "portal.mobile.access",
         "att.record.mark",
@@ -1609,6 +1631,7 @@ export const SERVER_SEED: ServerSeed = {
         "customer.field.create",
         "task.record.execute",
         "exp.claim.submit",
+        "portal.manager.access",
         "dashboard.team.view",
         "visit.record.view",
         "att.record.view",
@@ -1629,6 +1652,7 @@ export const SERVER_SEED: ServerSeed = {
         "mr": "फक्त मोबाइल ॲपवरून फील्डमध्ये काम करतो."
       },
       "dataScope": "OWN",
+      "scopeMaxDepth": null,
       "permissionKeys": [
         "portal.mobile.access",
         "att.record.mark",
@@ -1653,6 +1677,7 @@ export const SERVER_SEED: ServerSeed = {
         "mr": "डीलर किंवा वितरक, स्वतःच्या ऑर्डर व ग्राहकांपर्यंत प्रवेश."
       },
       "dataScope": "OWN",
+      "scopeMaxDepth": null,
       "permissionKeys": [
         "portal.employee.access",
         "portal.mobile.access",
@@ -1676,6 +1701,7 @@ export const SERVER_SEED: ServerSeed = {
         "mr": "नोंदी व ऑडिट लॉग फक्त वाचण्यासाठी."
       },
       "dataScope": "ORG",
+      "scopeMaxDepth": null,
       "permissionKeys": [
         "portal.org.access",
         "org.profile.view",
@@ -3051,6 +3077,7 @@ export const SERVER_SEED: ServerSeed = {
       "integer": false,
       "unit": null,
       "default": "PERIODIC",
+      "orgOnly": false,
       "labels": {
         "en": "Tracking mode"
       }
@@ -3065,6 +3092,7 @@ export const SERVER_SEED: ServerSeed = {
       "integer": true,
       "unit": "min",
       "default": 15,
+      "orgOnly": false,
       "labels": {
         "en": "Periodic interval"
       }
@@ -3079,6 +3107,7 @@ export const SERVER_SEED: ServerSeed = {
       "integer": true,
       "unit": "sec",
       "default": 60,
+      "orgOnly": false,
       "labels": {
         "en": "Live interval"
       }
@@ -3093,6 +3122,7 @@ export const SERVER_SEED: ServerSeed = {
       "integer": false,
       "unit": null,
       "default": true,
+      "orgOnly": false,
       "labels": {
         "en": "Track only inside work window"
       }
@@ -3110,6 +3140,7 @@ export const SERVER_SEED: ServerSeed = {
       "integer": false,
       "unit": null,
       "default": "FLAG",
+      "orgOnly": false,
       "labels": {
         "en": "Mock location detected"
       }
@@ -3124,6 +3155,7 @@ export const SERVER_SEED: ServerSeed = {
       "integer": false,
       "unit": null,
       "default": true,
+      "orgOnly": false,
       "labels": {
         "en": "Selfie at check-in"
       }
@@ -3138,6 +3170,7 @@ export const SERVER_SEED: ServerSeed = {
       "integer": false,
       "unit": null,
       "default": true,
+      "orgOnly": false,
       "labels": {
         "en": "Geofence check"
       }
@@ -3155,6 +3188,7 @@ export const SERVER_SEED: ServerSeed = {
       "integer": false,
       "unit": null,
       "default": "FIRST_CUSTOMER",
+      "orgOnly": false,
       "labels": {
         "en": "Geofence anchor"
       }
@@ -3169,6 +3203,7 @@ export const SERVER_SEED: ServerSeed = {
       "integer": true,
       "unit": "m",
       "default": 300,
+      "orgOnly": false,
       "labels": {
         "en": "Geofence radius"
       }
@@ -3183,6 +3218,7 @@ export const SERVER_SEED: ServerSeed = {
       "integer": false,
       "unit": null,
       "default": false,
+      "orgOnly": false,
       "labels": {
         "en": "Offline attendance"
       }
@@ -3197,6 +3233,7 @@ export const SERVER_SEED: ServerSeed = {
       "integer": false,
       "unit": null,
       "default": "22:00",
+      "orgOnly": false,
       "labels": {
         "en": "Auto check-out at"
       }
@@ -3211,6 +3248,7 @@ export const SERVER_SEED: ServerSeed = {
       "integer": true,
       "unit": "min",
       "default": 15,
+      "orgOnly": false,
       "labels": {
         "en": "Late grace"
       }
@@ -3225,6 +3263,7 @@ export const SERVER_SEED: ServerSeed = {
       "integer": false,
       "unit": "h",
       "default": 4,
+      "orgOnly": false,
       "labels": {
         "en": "Half-day below"
       }
@@ -3239,6 +3278,7 @@ export const SERVER_SEED: ServerSeed = {
       "integer": false,
       "unit": "h",
       "default": 8,
+      "orgOnly": false,
       "labels": {
         "en": "Full day from"
       }
@@ -3253,6 +3293,7 @@ export const SERVER_SEED: ServerSeed = {
       "integer": true,
       "unit": "days",
       "default": 7,
+      "orgOnly": false,
       "labels": {
         "en": "Correction window"
       }
@@ -3267,6 +3308,7 @@ export const SERVER_SEED: ServerSeed = {
       "integer": true,
       "unit": "m",
       "default": 200,
+      "orgOnly": false,
       "labels": {
         "en": "Check-in radius"
       }
@@ -3284,6 +3326,7 @@ export const SERVER_SEED: ServerSeed = {
       "integer": false,
       "unit": null,
       "default": "FLAG",
+      "orgOnly": false,
       "labels": {
         "en": "Out of radius"
       }
@@ -3298,6 +3341,7 @@ export const SERVER_SEED: ServerSeed = {
       "integer": false,
       "unit": null,
       "default": true,
+      "orgOnly": false,
       "labels": {
         "en": "Allow unplanned visits"
       }
@@ -3312,6 +3356,7 @@ export const SERVER_SEED: ServerSeed = {
       "integer": false,
       "unit": null,
       "default": false,
+      "orgOnly": false,
       "labels": {
         "en": "Unplanned visits need approval"
       }
@@ -3326,6 +3371,7 @@ export const SERVER_SEED: ServerSeed = {
       "integer": true,
       "unit": "min",
       "default": 5,
+      "orgOnly": false,
       "labels": {
         "en": "Minimum duration"
       }
@@ -3340,6 +3386,7 @@ export const SERVER_SEED: ServerSeed = {
       "integer": false,
       "unit": null,
       "default": true,
+      "orgOnly": false,
       "labels": {
         "en": "Photo required"
       }
@@ -3354,6 +3401,7 @@ export const SERVER_SEED: ServerSeed = {
       "integer": false,
       "unit": null,
       "default": false,
+      "orgOnly": false,
       "labels": {
         "en": "Customer signature required"
       }
@@ -3368,6 +3416,7 @@ export const SERVER_SEED: ServerSeed = {
       "integer": false,
       "unit": null,
       "default": false,
+      "orgOnly": false,
       "labels": {
         "en": "Customer OTP confirmation (future)"
       }
@@ -3382,6 +3431,7 @@ export const SERVER_SEED: ServerSeed = {
       "integer": false,
       "unit": null,
       "default": true,
+      "orgOnly": false,
       "labels": {
         "en": "Plans need approval"
       }
@@ -3396,6 +3446,7 @@ export const SERVER_SEED: ServerSeed = {
       "integer": false,
       "unit": null,
       "default": "18:00",
+      "orgOnly": false,
       "labels": {
         "en": "Lock time"
       }
@@ -3410,6 +3461,7 @@ export const SERVER_SEED: ServerSeed = {
       "integer": true,
       "unit": "days",
       "default": 1,
+      "orgOnly": false,
       "labels": {
         "en": "Lock days before start"
       }
@@ -3424,6 +3476,7 @@ export const SERVER_SEED: ServerSeed = {
       "integer": false,
       "unit": null,
       "default": true,
+      "orgOnly": false,
       "labels": {
         "en": "Allow ad-hoc stops"
       }
@@ -3438,6 +3491,7 @@ export const SERVER_SEED: ServerSeed = {
       "integer": true,
       "unit": null,
       "default": 12,
+      "orgOnly": false,
       "labels": {
         "en": "Max stops per day"
       }
@@ -3452,6 +3506,7 @@ export const SERVER_SEED: ServerSeed = {
       "integer": true,
       "unit": null,
       "default": 1,
+      "orgOnly": false,
       "labels": {
         "en": "Devices per user"
       }
@@ -3466,6 +3521,7 @@ export const SERVER_SEED: ServerSeed = {
       "integer": false,
       "unit": null,
       "default": true,
+      "orgOnly": false,
       "labels": {
         "en": "Device binding"
       }
@@ -3480,6 +3536,7 @@ export const SERVER_SEED: ServerSeed = {
       "integer": false,
       "unit": null,
       "default": true,
+      "orgOnly": false,
       "labels": {
         "en": "Biometric unlock"
       }
@@ -3494,6 +3551,7 @@ export const SERVER_SEED: ServerSeed = {
       "integer": false,
       "unit": null,
       "default": true,
+      "orgOnly": false,
       "labels": {
         "en": "Mobile onboarding needs verification"
       }
@@ -3508,6 +3566,7 @@ export const SERVER_SEED: ServerSeed = {
       "integer": true,
       "unit": "m",
       "default": 200,
+      "orgOnly": false,
       "labels": {
         "en": "Duplicate check radius"
       }
@@ -3522,6 +3581,7 @@ export const SERVER_SEED: ServerSeed = {
       "integer": false,
       "unit": null,
       "default": true,
+      "orgOnly": false,
       "labels": {
         "en": "Fuzzy name matching"
       }
@@ -3536,6 +3596,7 @@ export const SERVER_SEED: ServerSeed = {
       "integer": false,
       "unit": null,
       "default": "21:00",
+      "orgOnly": false,
       "labels": {
         "en": "Quiet hours from"
       }
@@ -3550,6 +3611,7 @@ export const SERVER_SEED: ServerSeed = {
       "integer": false,
       "unit": null,
       "default": "07:00",
+      "orgOnly": false,
       "labels": {
         "en": "Quiet hours to"
       }
@@ -3564,9 +3626,256 @@ export const SERVER_SEED: ServerSeed = {
       "integer": false,
       "unit": null,
       "default": true,
+      "orgOnly": false,
       "labels": {
         "en": "Daily digest email"
       }
+    },
+    {
+      "path": "gps.trackingDays",
+      "section": "gps",
+      "kind": "select",
+      "options": [
+        "WORK_DAYS",
+        "ALL_DAYS",
+        "MON_FRI",
+        "MON_SAT"
+      ],
+      "min": null,
+      "max": null,
+      "integer": false,
+      "unit": null,
+      "default": "WORK_DAYS",
+      "orgOnly": false,
+      "labels": {
+        "en": "Tracking days"
+      }
+    },
+    {
+      "path": "gps.trackingStart",
+      "section": "gps",
+      "kind": "time",
+      "options": [],
+      "min": null,
+      "max": null,
+      "integer": false,
+      "unit": null,
+      "default": "09:00",
+      "orgOnly": false,
+      "labels": {
+        "en": "Tracking from"
+      }
+    },
+    {
+      "path": "gps.trackingEnd",
+      "section": "gps",
+      "kind": "time",
+      "options": [],
+      "min": null,
+      "max": null,
+      "integer": false,
+      "unit": null,
+      "default": "19:00",
+      "orgOnly": false,
+      "labels": {
+        "en": "Tracking to"
+      }
+    },
+    {
+      "path": "gps.accuracyThresholdM",
+      "section": "gps",
+      "kind": "number",
+      "options": [],
+      "min": 5,
+      "max": 500,
+      "integer": true,
+      "unit": "m",
+      "default": 50,
+      "orgOnly": false,
+      "labels": {
+        "en": "Accuracy threshold (points less accurate are flagged)"
+      }
+    },
+    {
+      "path": "overrides.roleLayerEnabled",
+      "section": "overrides",
+      "kind": "bool",
+      "options": [],
+      "min": null,
+      "max": null,
+      "integer": false,
+      "unit": null,
+      "default": true,
+      "orgOnly": true,
+      "labels": {
+        "en": "Allow role policy overrides"
+      }
+    },
+    {
+      "path": "overrides.employeeLayerEnabled",
+      "section": "overrides",
+      "kind": "bool",
+      "options": [],
+      "min": null,
+      "max": null,
+      "integer": false,
+      "unit": null,
+      "default": true,
+      "orgOnly": true,
+      "labels": {
+        "en": "Allow employee policy overrides"
+      }
+    }
+  ],
+  "demoRoles": [
+    {
+      "key": "NATIONAL_HEAD",
+      "name": "National Head",
+      "dataScope": "ORG",
+      "scopeMaxDepth": null,
+      "permissionKeys": [
+        "portal.manager.access",
+        "portal.mobile.access",
+        "dashboard.org.view",
+        "dashboard.team.view",
+        "employee.record.view",
+        "bpl.plan.view",
+        "bpl.plan.approve",
+        "report.standard.view",
+        "report.export.run",
+        "approval.inbox.view",
+        "approval.request.act",
+        "notify.center.view"
+      ],
+      "calculatedChannel": "BOTH"
+    },
+    {
+      "key": "ZONAL_HEAD",
+      "name": "Zonal Head",
+      "dataScope": "TERRITORY_SUBTREE",
+      "scopeMaxDepth": null,
+      "permissionKeys": [
+        "portal.manager.access",
+        "portal.mobile.access",
+        "dashboard.org.view",
+        "dashboard.team.view",
+        "employee.record.view",
+        "bpl.plan.view",
+        "bpl.plan.approve",
+        "report.standard.view",
+        "report.export.run",
+        "approval.inbox.view",
+        "approval.request.act",
+        "notify.center.view"
+      ],
+      "calculatedChannel": "BOTH"
+    },
+    {
+      "key": "CLUSTER_MANAGER",
+      "name": "Cluster Manager",
+      "dataScope": "REPORTING_SUBTREE",
+      "scopeMaxDepth": null,
+      "permissionKeys": [
+        "portal.manager.access",
+        "portal.mobile.access",
+        "dashboard.team.view",
+        "employee.record.view",
+        "bpl.plan.view",
+        "bpl.plan.create",
+        "bpl.plan.approve",
+        "bpl.plan.reassign",
+        "gps.live.view",
+        "gps.timeline.view",
+        "report.standard.view",
+        "approval.inbox.view",
+        "approval.request.act",
+        "notify.center.view"
+      ],
+      "calculatedChannel": "BOTH"
+    },
+    {
+      "key": "SENIOR_SALES_EXECUTIVE",
+      "name": "Senior Sales Executive",
+      "dataScope": "OWN",
+      "scopeMaxDepth": null,
+      "permissionKeys": [
+        "portal.mobile.access",
+        "att.record.mark",
+        "visit.record.create",
+        "visit.unplanned.create",
+        "customer.field.create",
+        "task.record.execute",
+        "exp.claim.submit",
+        "visit.joint.create"
+      ],
+      "calculatedChannel": "MOBILE"
+    },
+    {
+      "key": "SALES_EXECUTIVE",
+      "name": "Sales Executive",
+      "dataScope": "OWN",
+      "scopeMaxDepth": null,
+      "permissionKeys": [
+        "portal.mobile.access",
+        "att.record.mark",
+        "visit.record.create",
+        "visit.unplanned.create",
+        "customer.field.create",
+        "task.record.execute",
+        "exp.claim.submit"
+      ],
+      "calculatedChannel": "MOBILE"
+    },
+    {
+      "key": "MERCHANDISER",
+      "name": "Merchandiser",
+      "dataScope": "OWN",
+      "scopeMaxDepth": null,
+      "permissionKeys": [
+        "portal.mobile.access",
+        "att.record.mark",
+        "visit.record.create",
+        "task.record.execute"
+      ],
+      "calculatedChannel": "MOBILE"
+    },
+    {
+      "key": "MIS_ANALYST",
+      "name": "MIS Analyst",
+      "dataScope": "ORG",
+      "scopeMaxDepth": null,
+      "permissionKeys": [
+        "portal.org.access",
+        "portal.mobile.access",
+        "dashboard.org.view",
+        "report.standard.view",
+        "report.builder.use",
+        "report.export.run",
+        "notify.center.view"
+      ],
+      "calculatedChannel": "BOTH"
+    },
+    {
+      "key": "HR_ADMIN",
+      "name": "HR Administrator",
+      "dataScope": "ORG",
+      "scopeMaxDepth": null,
+      "permissionKeys": [
+        "portal.org.access",
+        "portal.mobile.access",
+        "employee.record.view",
+        "employee.record.create",
+        "employee.record.edit",
+        "employee.record.deactivate",
+        "employee.record.import",
+        "att.record.view",
+        "att.correction.approve",
+        "leave.request.approve",
+        "approval.inbox.view",
+        "approval.request.act",
+        "notify.center.view"
+      ],
+      "calculatedChannel": "BOTH"
     }
   ],
   "roleStatusTransitions": [

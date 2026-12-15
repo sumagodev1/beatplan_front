@@ -4616,6 +4616,7 @@ export interface components {
             max: number | null;
             integer: boolean;
             unit: string | null;
+            orgOnly: boolean;
             default: boolean | number | string;
             labels: components["schemas"]["LanguageLabels"];
         };
@@ -6668,7 +6669,14 @@ export interface operations {
     };
     AdminController_auditLogExport: {
         parameters: {
-            query?: never;
+            query?: {
+                to?: unknown;
+                from?: unknown;
+                actorUserId?: unknown;
+                entityId?: unknown;
+                entity?: unknown;
+                action?: unknown;
+            };
             header?: never;
             path?: never;
             cookie?: never;

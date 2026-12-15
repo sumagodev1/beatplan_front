@@ -22,7 +22,7 @@ import { useLazyTree, AS_OF_CAP } from './useLazyTree';
 import { TreeOutline } from './TreeOutline';
 import { NodeDrawer, type NodeChange } from './NodeDrawer';
 import { AddNodeDialog, MoveNodeDialog } from './dialogs';
-import { HistoryPanel, LevelsPanel, QuotaPanel, UnplacedPanel } from './panels';
+import { HistoryPanel, IntegrityPanel, LevelsPanel, QuotaPanel, UnplacedPanel } from './panels';
 import { Crumbs, LevelChip, dateText } from './ui';
 import { REPORTING_TREE, type HNode, type Level, type NodeDetail } from './schemas';
 import { cn } from '@/lib/utils';
@@ -104,7 +104,10 @@ export function HierarchyWorkspace({ fixedTree, title, description, icon = Netwo
       ) : tab === 'unplaced' ? (
         <UnplacedPanel />
       ) : (
-        <HistoryPanel treeKey={tree.key} onViewAsOf={(d) => set({ tab: null, asOf: d < todayIso() ? d : null, node: null })} />
+        <>
+          <HistoryPanel treeKey={tree.key} onViewAsOf={(d) => set({ tab: null, asOf: d < todayIso() ? d : null, node: null })} />
+          {perms.restructure && <IntegrityPanel treeKey={tree.key} />}
+        </>
       )}
     </>
   );

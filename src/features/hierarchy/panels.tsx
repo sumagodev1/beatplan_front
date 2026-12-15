@@ -5,7 +5,7 @@
  * and level activation.
  */
 import { useId, useMemo, useRef, useState } from 'react';
-import { CalendarClock, Eye, History, Layers, Pencil, Power, Trash2, UserPlus, UserX } from 'lucide-react';
+import { CalendarClock, Eye, History, Layers, Pencil, Power, ShieldCheck, Trash2, UserPlus, UserX } from 'lucide-react';
 import { hasMessage, t, tn, type MessageKey } from '@/i18n';
 import { usePerms } from '@/hooks';
 import { fmtDateTime, orgDayOf } from '@/lib/time';
@@ -20,7 +20,7 @@ import { addDays, levelLimits } from './engine';
 import { activeLevelsOf, invalidateHierarchy, labelOf, levelName, treeName, useHierarchyPerms, useLevels, useQuotaUsage, useTrees } from './hooks';
 import { TransferDialog } from './dialogs';
 import { LevelChip, QuotaLine } from './ui';
-import { LEVEL_VISIBILITY, REASON_MIN, REPORTING_TREE, type HistoryRow, type Level, type LevelSettings, type LevelUpdateResponse, type UnplacedUser } from './schemas';
+import { LEVEL_VISIBILITY, REASON_MIN, REPORTING_TREE, type HistoryRow, type IntegrityReport, type Level, type LevelSettings, type LevelUpdateResponse, type UnplacedUser } from './schemas';
 
 /* ---------------- quota usage ---------------- */
 export function QuotaPanel({ treeKey }: { treeKey?: string }) {
@@ -140,6 +140,70 @@ export function UnplacedPanel() {
 }
 
 /* ---------------- history + view as of ---------------- */
+/**
+ * Review L3: the support integrity check of a tree (closure rows, orphans) for whoever may restructure it with the
+ * organization-wide scope; a broken closure can be rebuilt (with a reason).
+ */
+export function IntegrityPanel({ treeKey }: { treeKey: string }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const [report, setReport] = useState<IntegrityReport | null>(null);
+  const [repair, setRepair] = useState(false);
+  const run = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      setReport(await hierarchyApi.integrityCheck(treeKey));
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Card className="mt-4">
+      <div className="flex flex-wrap items-start justify-between gap-2" data-testid="integrity-panel">
+        <div>
+          <h2 className="text-[15px] font-semibold">{t('h.integrity.title')}</h2>
+          <p className="text-[12px] text-ink-3">{t('h.integrity.hint')}</p>
+        </div>
+        <Button size="sm" variant="ghost" icon={ShieldCheck} onClick={run} loading={busy} data-testid="integrity-run">
+          {t('h.integrity.run')}
+        </Button>
+      </div>
+      {error ? <ActionError error={error} /> : null}
+      {report && (
+        <div className="mt-3" data-testid="integrity-report" data-ok={report.ok}>
+          <Callout tone={report.ok ? 'success' : 'danger'} title={report.repaired ? t('h.integrity.repaired') : report.ok ? t('h.integrity.ok') : t('h.integrity.broken')}>
+            {t('h.integrity.counts', { nodes: report.nodes, rows: report.closureRows, missing: report.missingRows, extra: report.extraRows, depth: report.wrongDepth, orphans: report.orphans })}
+          </Callout>
+          {!report.ok && !report.repaired && (
+            <Button size="sm" className="mt-2" variant="danger" onClick={() => setRepair(true)} data-testid="integrity-repair">
+              {t('h.integrity.repair')}
+            </Button>
+          )}
+        </div>
+      )}
+      {repair && (
+        <ReasonDialog
+          open
+          tone="danger"
+          title={t('h.integrity.repairTitle')}
+          description={t('h.integrity.repairBody')}
+          confirmLabel={t('h.integrity.repair')}
+          minReason={REASON_MIN}
+          onClose={() => setRepair(false)}
+          onConfirm={async (reason) => {
+            setReport(await hierarchyApi.integrityCheck(treeKey, { repair: true, reason }));
+            setRepair(false);
+            void invalidateHierarchy();
+          }}
+        />
+      )}
+    </Card>
+  );
+}
+
 export function HistoryPanel({ treeKey, onViewAsOf }: { treeKey: string; onViewAsOf: (date: string) => void }) {
   const list = usePaged((page) => hierarchyApi.history(treeKey, page), [treeKey]);
   return (

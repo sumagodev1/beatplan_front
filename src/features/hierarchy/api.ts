@@ -85,7 +85,7 @@ export const hierarchyApi = {
   createNode: (body: { treeKey: string; parentId: string | null; levelId?: string; code: string; name: string; reason: string }) => post(`${BASE}/nodes`, body, nodeDetailSchema),
   updateNode: (id: string, body: { name?: string; code?: string; status?: 'ACTIVE' | 'INACTIVE'; metadata?: Record<string, unknown>; reason: string; version: number }) =>
     patch(node(id), body, nodeDetailSchema),
-  moveNode: (id: string, body: { newParentId: string; reason: string; version: number }) => post(`${node(id)}/move`, body, nodeDetailSchema),
+  moveNode: (id: string, body: { newParentId: string | null; reason: string; version: number }) => post(`${node(id)}/move`, body, nodeDetailSchema),
   deleteNode: (id: string, body: { reason: string; version: number }) =>
     tc()
       .delete(node(id), { body, schema: nodeDeletedSchema })

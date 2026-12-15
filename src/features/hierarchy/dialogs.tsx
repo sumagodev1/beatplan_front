@@ -225,6 +225,23 @@ export function MoveNodeDialog({
   // UI review M11: when the current parent is the only active node on its level there is nowhere to move to.
   const others = useAsync(parentLevel && !initialTarget ? () => hierarchyApi.nodes(node.treeKey, { levelId: parentLevel.id, status: 'ACTIVE' }, 1, 2) : null, [node.treeKey, parentLevel?.id]);
   const onlyParent = !initialTarget && Boolean(others.data && others.data.rows.filter((n) => n.id !== node.parentId).length === 0 && others.data.total <= 1);
+  // Review L3: a node of the top level that still has a parent can become a root (organization-wide scope only).
+  if (!parentLevel && node.parentId)
+    return (
+      <ReasonDialog
+        open
+        title={t('h.move.title', { name: node.name })}
+        description={t('h.move.toTopBody', { name: node.name })}
+        confirmLabel={t('h.move.toTop')}
+        minReason={REASON_MIN}
+        onClose={onClose}
+        onConfirm={async (reason) => {
+          const n = await hierarchyApi.moveNode(node.id, { newParentId: null, reason, version: node.version });
+          toast.success(t('h.move.toTopDone', { name: n.name }));
+          onDone(n, node.parentId);
+        }}
+      />
+    );
   if (onlyParent)
     return (
       <Dialog
@@ -280,6 +297,26 @@ export function MoveNodeDialog({
         </>
       )}
     </ReasonDialog>
+  );
+}
+
+/** Review L3: delete an empty leaf (no node below, nobody current or planned on it); history is kept. */
+export function DeleteNodeDialog({ node, onClose, onDone }: { node: NodeDetail; onClose: () => void; onDone: () => void }) {
+  return (
+    <ReasonDialog
+      open
+      tone="danger"
+      title={t('h.delete.title', { name: node.name })}
+      description={t('h.delete.body')}
+      confirmLabel={t('h.delete.confirm')}
+      minReason={REASON_MIN}
+      onClose={onClose}
+      onConfirm={async (reason) => {
+        await hierarchyApi.deleteNode(node.id, { reason, version: node.version });
+        toast.success(t('h.delete.done', { name: node.name }));
+        onDone();
+      }}
+    />
   );
 }
 

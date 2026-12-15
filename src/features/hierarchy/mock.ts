@@ -872,7 +872,8 @@ function mirror(tenantId: string) {
       const prevNodes = new Map(dws.nodes.map((n) => [n.id, n]));
       const prevLevels = new Map(dws.levels.map((l) => [l.id, l]));
       dws.levels = t.levels.map((l) => ({ id: l.id, treeKey: l.treeKey as 'ORG_REPORTING' | 'TERRITORY', levelOrder: l.levelOrder, levelName: l.labels.en, isActive: l.active, createdAt: prevLevels.get(l.id)?.createdAt ?? nowIso() }));
-      dws.nodes = t.nodes.map((n) => {
+      // A deleted node leaves the workspace (it would come back as an inactive node when the tree is seeded again).
+      dws.nodes = t.nodes.filter((n) => !n.deleted).map((n) => {
         const p = prevNodes.get(n.id);
         return {
           id: n.id,
@@ -1538,9 +1539,22 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
       const reason = reasonOf(b);
       const n = nodeOr404(c, req.params.id, { action: 'manage' });
       if (versionOf(b) !== n.version) throw conflict(n.version);
+      if ((b.newParentId ?? null) === n.parentId) throw err('VALIDATION_FAILED', 'The node already sits there', 400, [{ path: 'newParentId', message: 'same parent', reason: 'SAME_PARENT' }]);
+      if (b.newParentId === null) {
+        // To the top (server): organization-wide scope, and only a node of the top level can be a root.
+        if (orgScopeOf(c, 'hierarchy.node.manage') !== 'ORG') throw err('FORBIDDEN', 'Making a top-level node needs organization-wide scope', 403, { reason: 'SCOPE_TOO_NARROW', permission: 'hierarchy.node.manage' });
+        if (activeLevels(c.t.levels, n.treeKey)[0]?.id !== n.levelId) throw err('INVALID_TRANSITION', 'Only nodes of the top level can be roots', 409, { reason: 'LEVEL_MISMATCH' });
+        const was = c.t.nodes.find((x) => x.id === n.parentId);
+        guarded(c.tenantId, c.t, n.treeKey, () => {
+          c.t.closure = moveSubtree(c.t.closure, n.id, null);
+          n.parentId = null;
+          n.version++;
+        });
+        commit(c, n.treeKey, { action: 'node.moved', entityId: n.id, params: { nodeId: n.id, code: n.code, name: n.name, fromParentId: was?.id ?? null, toParentId: null, toParentCode: null }, summary: `${n.name} moved to the top`, reason, structural: true });
+        return detail(c, n);
+      }
       const to = nodeOr404(c, str(b.newParentId), { live: true, path: 'newParentId', action: 'manage' });
       if (to.treeKey !== n.treeKey) throw err('NOT_FOUND', 'Parent node not found', 404);
-      if (to.id === n.parentId) throw invalid('newParentId', 'same parent');
       if (c.t.closure.some((r) => r.ancestorId === n.id && r.descendantId === to.id))
         throw err('VALIDATION_FAILED', 'A node cannot move below itself', 400, [{ path: 'newParentId', message: 'CYCLE', reason: 'CYCLE' }]);
       const levels = activeLevels(c.t.levels, n.treeKey);
@@ -1562,9 +1576,11 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
       const reason = reasonOf(b);
       const n = nodeOr404(c, req.params.id, { action: 'manage' });
       if (versionOf(b) !== n.version) throw conflict(n.version);
-      const kids = liveNodes(c.t, n.treeKey).some((x) => x.parentId === n.id);
-      const ever = c.t.assignments.some((a) => a.nodeId === n.id);
-      if (kids || ever) throw err('CONFLICT', 'Only an empty leaf node can be deleted; deactivate it instead', 409, { reason: 'NODE_NOT_EMPTY' });
+      // As the server: no live child (any status) and nobody current or planned on it; past people stay in history.
+      const d = today();
+      const kids = liveNodes(c.t, n.treeKey).filter((x) => x.parentId === n.id).length;
+      const people = c.t.assignments.filter((a) => a.nodeId === n.id && (a.effectiveTo === null || a.effectiveTo >= d) && (a.effectiveTo === null || a.effectiveTo >= a.effectiveFrom)).length;
+      if (kids || people) throw err('CONFLICT', 'Only an empty leaf node can be deleted', 409, { reason: 'NODE_NOT_EMPTY', children: kids, assignments: people });
       n.deleted = true;
       n.version++;
       c.t.closure = dropFromClosure(c.t.closure, new Set([n.id]));
@@ -1852,6 +1868,12 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
       const ids = new Set(nodes.map((n) => n.id));
       const rows = c.t.closure.filter((r) => ids.has(r.descendantId));
       const rep = checkClosure(rows, nodes);
-      return { treeKey: req.params.tree, ok: rep.ok, nodes: nodes.length, closureRows: rows.length, missingRows: rep.missingRows, extraRows: rep.extraRows, wrongDepth: rep.wrongDepth, orphans: rep.orphans, repaired: ib.repair === true && !rep.ok };
+      const repaired = ib.repair === true && !rep.ok;
+      if (repaired) {
+        // As the server: the tree's closure is rebuilt from the parent links (nodes and people unchanged).
+        c.t.closure = [...c.t.closure.filter((r) => !ids.has(r.descendantId)), ...buildClosure(nodes)];
+        commit(c, req.params.tree, { action: 'closure.rebuilt', entityId: req.params.tree, params: {}, summary: 'Closure rebuilt', reason: str(ib.reason), structural: false });
+      }
+      return { treeKey: req.params.tree, ok: rep.ok, nodes: nodes.length, closureRows: rows.length, missingRows: rep.missingRows, extraRows: rep.extraRows, wrongDepth: rep.wrongDepth, orphans: rep.orphans, repaired };
     });
 }

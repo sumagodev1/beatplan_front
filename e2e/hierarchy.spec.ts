@@ -599,3 +599,34 @@ test.describe('Phase 5 scoped manager on Territories (review M12)', () => {
     expect(errors()).toEqual([]);
   });
 });
+
+test.describe('Phase 5 node delete and tree integrity (review L3)', () => {
+  test('an empty leaf is deleted with a reason; the integrity check reports a consistent tree', async ({ page }) => {
+    const errors = trackErrors(page);
+    await actAs(page, 'ORG');
+    await open(page, '/org/hierarchy');
+    const s = await shape(page);
+    const leaf = await page.evaluate(
+      async ({ parentId, reason }) =>
+        (await (window as unknown as { __bp: { tenantApi(m: string, p: string, b?: unknown): Promise<unknown> } }).__bp.tenantApi('POST', '/admin/hierarchy/nodes', { treeKey: 'ORG_REPORTING', parentId, code: 'E2E-DEL', name: 'E2E delete me', reason })) as { id: string },
+      { parentId: s.root.id, reason: REASON },
+    );
+    await open(page, `/org/hierarchy?node=${leaf.id}`);
+    const drawer = drawerOf(page, 'E2E delete me');
+    await drawer.getByTestId('node-delete').click();
+    await confirmWithReason(page.getByRole('dialog', { name: /Delete E2E delete me/ }), 'Delete node');
+    await expect(page.getByText('E2E delete me deleted.')).toBeVisible();
+    await expect(rows(page).filter({ hasText: 'E2E delete me' })).toHaveCount(0);
+    // a node with people offers no delete
+    await open(page, `/org/hierarchy?node=${s.l2[0].id}`);
+    await expect(page.getByTestId('node-drawer')).toHaveAttribute('data-node-id', s.l2[0].id);
+    await expect(page.getByTestId('node-delete')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+
+    await open(page, '/org/hierarchy?tab=history');
+    await page.getByTestId('integrity-run').click();
+    await expect(page.getByTestId('integrity-report')).toHaveAttribute('data-ok', 'true');
+    await expect(page.getByTestId('integrity-report')).toContainText('The tree is consistent.');
+    expect(errors()).toEqual([]);
+  });
+});

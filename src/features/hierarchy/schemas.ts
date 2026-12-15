@@ -291,6 +291,7 @@ export const integritySchema = z.object({
   orphans: z.number().int(),
   repaired: z.boolean(),
 });
+export type IntegrityReport = z.infer<typeof integritySchema>;
 export const nodeDeletedSchema = z.object({ deleted: z.literal(true), id: z.string() });
 
 /* request bodies */

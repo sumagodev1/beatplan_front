@@ -296,6 +296,30 @@ describe('hierarchy mock: trees, nodes, closure', () => {
     expect(await fail(api.post(`${H}/nodes`, { treeKey: 'ORG_REPORTING', parentId: root.id, code: 'UT-3', name: 'x' }))).toMatchObject({ code: 'VALIDATION_FAILED' });
   });
 
+  it('review L3: delete an empty leaf only; same parent and a non-top node to the top refused; integrity repair rebuilds', async () => {
+    const root = (await top())[0];
+    const leaf = await postAs(`${H}/nodes`, { treeKey: 'ORG_REPORTING', parentId: root.id, code: 'UT-DEL', name: 'Delete me', reason: R }, nodeDetailSchema);
+    const area = (await kids(root.id)).find((n) => n.assignmentCount + n.childCount > 0)!;
+    const busy = await getAs(`${H}/nodes/${area.id}`, nodeDetailSchema);
+    expect(await fail(api.delete(`${H}/nodes/${busy.id}`, { body: { reason: R, version: busy.version } }))).toMatchObject({ code: 'CONFLICT', details: { reason: 'NODE_NOT_EMPTY' } });
+    expect((await api.delete(`${H}/nodes/${leaf.id}`, { body: { reason: R, version: leaf.version } })).data).toEqual({ id: leaf.id, deleted: true });
+    expect(await fail(api.get(`${H}/nodes/${leaf.id}`))).toMatchObject({ code: 'NOT_FOUND' });
+    // move: the same parent (SAME_PARENT), the top for a node below the top level (LEVEL_MISMATCH)
+    expect(await fail(api.post(`${H}/nodes/${busy.id}/move`, { newParentId: root.id, reason: R, version: busy.version }))).toMatchObject({ code: 'VALIDATION_FAILED', details: [{ reason: 'SAME_PARENT' }] });
+    expect(await fail(api.post(`${H}/nodes/${busy.id}/move`, { newParentId: null, reason: R, version: busy.version }))).toMatchObject({ code: 'INVALID_TRANSITION', details: { reason: 'LEVEL_MISMATCH' } });
+    // a broken closure is found and rebuilt
+    const st = mockHierarchyState().tenants[caller.tenantId];
+    const saved = st.closure;
+    const before = st.closure.length;
+    st.closure = st.closure.filter((r) => !(r.descendantId === busy.id && r.depth === 1));
+    expect((await api.post(`${H}/trees/ORG_REPORTING/integrity-check`, {})).data).toMatchObject({ ok: false, missingRows: 1, repaired: false });
+    expect(await fail(api.post(`${H}/trees/ORG_REPORTING/integrity-check`, { repair: true }))).toMatchObject({ code: 'VALIDATION_FAILED' });
+    expect((await api.post(`${H}/trees/ORG_REPORTING/integrity-check`, { repair: true, reason: R })).data).toMatchObject({ ok: false, repaired: true });
+    expect(st.closure.length).toBe(before);
+    expect((await api.post(`${H}/trees/ORG_REPORTING/integrity-check`, {})).data).toMatchObject({ ok: true });
+    st.closure = saved; // same rows, original order (the mock lists children in closure order)
+  });
+
   it('move: same-level parent only, never below itself, version checked, closure stays intact', async () => {
     const roots = await top();
     const areas = await kids(roots[0].id);

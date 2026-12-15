@@ -4,7 +4,7 @@
  * permissions allow — edit, add a child, move, (de)activate, place a person, end or transfer an assignment.
  */
 import { useState } from 'react';
-import { ArrowRightLeft, CalendarX2, MoveRight, Pencil, Plus, Power, UserPlus, Users } from 'lucide-react';
+import { ArrowRightLeft, CalendarX2, MoveRight, Pencil, Plus, Power, Trash2, UserPlus, Users } from 'lucide-react';
 import { t } from '@/i18n';
 import { useAsync } from '@/auth/hooks';
 import { Badge, Button, Drawer, EmptyState, KeyValue } from '@/components/ui';
@@ -12,12 +12,12 @@ import { ErrorState, LoadingState } from '@/features/platform/ui';
 import { isNotFound } from '@/features/platform/errors';
 import { hierarchyApi } from './api';
 import { levelName, useHierarchyPerms, type HierarchyPerms } from './hooks';
-import { AddNodeDialog, AssignDialog, EditNodeDialog, EndAssignmentDialog, MoveNodeDialog, NodeStatusDialog, TransferDialog } from './dialogs';
+import { AddNodeDialog, AssignDialog, DeleteNodeDialog, EditNodeDialog, EndAssignmentDialog, MoveNodeDialog, NodeStatusDialog, TransferDialog } from './dialogs';
 import { AssignmentStateBadge, Crumbs, DateRange, LevelChip, NodeStatusBadge, dateText } from './ui';
 import type { Assignment, Level, NodeDetail } from './schemas';
 
 type PosLevel = Level & { position: number };
-type Dialog = { kind: 'edit' | 'add' | 'move' | 'status' | 'assign' } | { kind: 'end' | 'transfer'; row: Assignment };
+type Dialog = { kind: 'edit' | 'add' | 'move' | 'status' | 'assign' | 'delete' } | { kind: 'end' | 'transfer'; row: Assignment };
 
 export interface NodeChange {
   /** Parents whose children lists changed (null = the top). */
@@ -111,6 +111,12 @@ export function NodeDrawer({
               {n.status === 'ACTIVE' ? t('h.status.deactivate') : t('h.status.reactivate')}
             </Button>
             {n.status === 'ACTIVE' && n.assignmentCount > 0 && <span className="sr-only">{t('h.status.inUse', { people: n.assignmentCount })}</span>}
+            {/* Review L3: an empty leaf can be deleted (the server also refuses planned people: NODE_NOT_EMPTY). */}
+            {n.childCount === 0 && n.assignmentCount === 0 && (
+              <Button size="sm" variant="ghost" icon={Trash2} onClick={() => setDialog({ kind: 'delete' })} data-testid="node-delete">
+                {t('h.delete.action')}
+              </Button>
+            )}
             {!isBottom && n.status === 'ACTIVE' && (
               <Button size="sm" icon={Plus} onClick={() => setDialog({ kind: 'add' })}>
                 {t('h.drawer.addChild')}
@@ -182,6 +188,17 @@ export function NodeDrawer({
               x.breadcrumb.map((c) => c.id),
               x.id,
             );
+          }}
+        />
+      )}
+      {n && dialog?.kind === 'delete' && (
+        <DeleteNodeDialog
+          node={n}
+          onClose={() => setDialog(null)}
+          onDone={() => {
+            setDialog(null);
+            onChanged({ parents: [n.parentId] });
+            onClose();
           }}
         />
       )}

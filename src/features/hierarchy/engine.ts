@@ -312,7 +312,8 @@ export function levelLimits(l: LevelUsage): [kind: 'maxUsersInLevel' | 'maxUsers
   if (l.maxUsersInLevel !== null) out.push(['maxUsersInLevel', l.users, l.maxUsersInLevel]);
   if (l.maxUsersPerNode !== null) out.push(['maxUsersPerNode', l.busiestNode?.users ?? 0, l.maxUsersPerNode]);
   if (l.maxChildNodes !== null) out.push(['maxChildNodes', l.widestNode?.children ?? 0, l.maxChildNodes]);
-  if (l.directReportLimit !== null) out.push(['directReportLimit', l.busiestNode?.users ?? 0, l.directReportLimit]);
+  // Review M7: the direct-report meter needs the server's mostDirectReports (busiestNode counts people ON a node).
+  if (l.directReportLimit !== null && l.mostDirectReports) out.push(['directReportLimit', l.mostDirectReports.count, l.directReportLimit]);
   return out;
 }
 /** A stable key per violation (to compare a preview's violations with the tree's current ones). */
@@ -354,4 +355,49 @@ export function layoutTree(visible: readonly LayoutInput[]): Map<string, { x: nu
     }
   }
   return out;
+}
+
+/* ---------------- drag-and-drop move (builder) ---------------- */
+/**
+ * Why a drop of `dragged` on `target` cannot become a move (null = it can: the Move dialog opens prefilled). The same
+ * rules the server applies to POST /nodes/:id/move (level rule with `allowSkipLevels`, no cycle, not the same parent,
+ * an active parent, the manage permission); the server stays the judge.
+ */
+export type DropRefusal = 'noPermission' | 'self' | 'topLevel' | 'descendant' | 'sameParent' | 'wrongLevel' | 'inactiveTarget';
+export function dropRefusal(p: {
+  dragged: { id: string; parentId: string | null; levelId: string };
+  target: { id: string; levelId: string; status: string };
+  /** The loaded nodes (child → parent links), to find whether the target sits below the dragged node. */
+  parentOf: (id: string) => string | null | undefined;
+  /** Active levels with their 1-based position and settings. */
+  levels: ReadonlyMap<string, { position: number; settings: { allowSkipLevels?: boolean } }>;
+  canManage: boolean;
+}): DropRefusal | null {
+  const { dragged, target, levels } = p;
+  if (!p.canManage) return 'noPermission';
+  if (dragged.id === target.id) return 'self';
+  if (!dragged.parentId) return 'topLevel';
+  const seen = new Set<string>();
+  for (let cur: string | null | undefined = target.id; cur && !seen.has(cur); cur = p.parentOf(cur)) {
+    if (cur === dragged.id) return 'descendant';
+    seen.add(cur);
+  }
+  if (dragged.parentId === target.id) return 'sameParent';
+  const own = levels.get(dragged.levelId);
+  const above = levels.get(target.levelId);
+  if (!own || !above) return 'wrongLevel';
+  const ok = above.position === own.position - 1 || (Boolean(own.settings.allowSkipLevels) && above.position < own.position);
+  if (!ok) return 'wrongLevel';
+  if (target.status !== 'ACTIVE') return 'inactiveTarget';
+  return null;
+}
+
+/* ---------------- position path (/auth/me → hierarchy) ---------------- */
+/**
+ * Names from the top to the node of a primary position. The server's breadcrumb already ends with the node itself
+ * (inclusive); the node is appended only when it does not (review H1 — same rule as the mobile app).
+ */
+export function positionPath(p: { nodeId: string; nodeName: string; breadcrumb: readonly { id: string; name: string }[] }): string[] {
+  const names = p.breadcrumb.map((c) => c.name);
+  return p.breadcrumb[p.breadcrumb.length - 1]?.id === p.nodeId ? names : [...names, p.nodeName];
 }

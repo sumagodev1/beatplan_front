@@ -22,6 +22,7 @@ import {
   checkClosure,
   closureForNewNode,
   dropFromClosure,
+  dropRefusal,
   keyFromLabel,
   layoutTree,
   moveSubtree,
@@ -474,6 +475,77 @@ describe('level settings', () => {
     expect(draft.preview?.violations[0]).toMatchObject({ quota: 'directReportLimit', limit: 1 });
     const e = await fail(api.patch(`${H}/trees/ORG_REPORTING/levels/${l.id}`, { publish: true, reason: R, version: draft.version }));
     expect(e).toMatchObject({ code: 'QUOTA_EXCEEDED', details: { quota: 'directReportLimit', limit: 1 } });
+  });
+
+  it('every HierarchyLevelSettings field drafts with a preview, discardDraft drops it; unknown keys and bad values → 400', async () => {
+    const url = (id: string) => `${H}/trees/ORG_REPORTING/levels/${id}`;
+    const l = (await getAs(`${H}/trees/ORG_REPORTING/levels`, z.array(levelSchema))).find((x) => x.active && x.id === levels[1].id)!;
+    const settings = { visibility: 'SUBTREE', defaultRoleTemplateKeys: ['AREA_MANAGER'], effectiveFrom: addDays(todayIso(), 3), allowSkipLevels: true, planningResponsibility: true };
+    const d = await patchAs(url(l.id), { settings, reason: R, version: l.version }, levelUpdateResponseSchema);
+    expect(d.draftSettings).toMatchObject(settings);
+    expect(d.settings).toEqual(l.settings);
+    expect(d.preview).toMatchObject({ violations: [], nodesAffected: l.nodeCount, usersAffected: l.userCount });
+    // GET shows the waiting draft; discarding it leaves the live settings untouched.
+    const again = (await getAs(`${H}/trees/ORG_REPORTING/levels`, z.array(levelSchema))).find((x) => x.id === l.id)!;
+    expect(again.draftSettings).toMatchObject(settings);
+    const gone = await patchAs(url(l.id), { discardDraft: true, reason: R, version: d.version }, levelUpdateResponseSchema);
+    expect(gone).toMatchObject({ draftSettings: null, preview: null, settings: l.settings });
+    expect(await fail(api.patch(url(l.id), { publish: true, reason: R, version: gone.version }))).toMatchObject({ code: 'VALIDATION_FAILED', details: [{ path: 'publish' }] });
+    for (const bad of [{ typo: true }, { effectiveFrom: '2026-02-31' }, { visibility: 'x'.repeat(65) }, { defaultRoleTemplateKeys: [''] }, { allowSkipLevels: 'yes' }])
+      expect(await fail(api.patch(url(l.id), { settings: bad, reason: R, version: gone.version })), JSON.stringify(bad)).toMatchObject({ code: 'VALIDATION_FAILED' });
+    // labels merge (a partial update keeps the other languages)
+    const renamed = await patchAs(url(l.id), { labels: { en: 'Renamed' }, reason: R, version: gone.version }, levelUpdateResponseSchema);
+    expect(renamed.labels.en).toBe('Renamed');
+  });
+
+  it('active: a level with nodes → 409 LEVEL_IN_USE (explained); an empty level deactivates and activates again', async () => {
+    const url = (id: string) => `${H}/trees/ORG_REPORTING/levels/${id}`;
+    const busy = levels[0];
+    const e = await fail(api.patch(url(busy.id), { active: false, reason: R, version: (await getAs(`${H}/trees/ORG_REPORTING/levels`, z.array(levelSchema))).find((x) => x.id === busy.id)!.version }));
+    expect(e).toMatchObject({ code: 'CONFLICT', status: 409, details: { reason: 'LEVEL_IN_USE' } });
+    expect(platformErrorView(e).message).toMatch(/Nodes still sit on this level/);
+    const added = await postAs(`${H}/trees/ORG_REPORTING/levels`, { key: 'UT_EMPTY', labels: { en: 'Empty level' }, reason: R }, levelSchema);
+    const off = await patchAs(url(added.id), { active: false, reason: R, version: added.version }, levelUpdateResponseSchema);
+    expect(off).toMatchObject({ active: false, position: 0 });
+    const list = await getAs(`${H}/trees/ORG_REPORTING/levels`, z.array(levelSchema));
+    expect(list.find((x) => x.id === added.id)?.active).toBe(false);
+    const on = await patchAs(url(added.id), { active: true, reason: R, version: off.version }, levelUpdateResponseSchema);
+    expect(on.active).toBe(true);
+    expect(await fail(api.patch(url(added.id), { active: 'no', reason: R, version: on.version }))).toMatchObject({ code: 'VALIDATION_FAILED' });
+  });
+});
+
+describe('drag-and-drop move rule', () => {
+  const levelsMap = new Map([
+    ['L1', { position: 1, settings: {} }],
+    ['L2', { position: 2, settings: {} }],
+    ['L3', { position: 3, settings: {} }],
+    ['L4', { position: 4, settings: { allowSkipLevels: true } }],
+  ]);
+  const nodes: Record<string, { id: string; parentId: string | null; levelId: string; status: string }> = {
+    r: { id: 'r', parentId: null, levelId: 'L1', status: 'ACTIVE' },
+    a: { id: 'a', parentId: 'r', levelId: 'L2', status: 'ACTIVE' },
+    b: { id: 'b', parentId: 'r', levelId: 'L2', status: 'ACTIVE' },
+    off: { id: 'off', parentId: 'r', levelId: 'L2', status: 'INACTIVE' },
+    a1: { id: 'a1', parentId: 'a', levelId: 'L3', status: 'ACTIVE' },
+    b1: { id: 'b1', parentId: 'b', levelId: 'L3', status: 'ACTIVE' },
+    x: { id: 'x', parentId: 'a1', levelId: 'L4', status: 'ACTIVE' },
+  };
+  const check = (d: string, t: string, canManage = true) => dropRefusal({ dragged: nodes[d], target: nodes[t], parentOf: (id) => nodes[id]?.parentId, levels: levelsMap, canManage });
+  it('valid drops and each refusal', () => {
+    expect(check('a1', 'b')).toBeNull();
+    expect(check('a1', 'b', false)).toBe('noPermission');
+    expect(check('a1', 'a1')).toBe('self');
+    expect(check('r', 'a')).toBe('topLevel');
+    expect(check('a', 'a1')).toBe('descendant');
+    expect(check('a', 'x')).toBe('descendant');
+    expect(check('a1', 'a')).toBe('sameParent');
+    expect(check('a1', 'r')).toBe('wrongLevel');
+    expect(check('b1', 'a1')).toBe('wrongLevel');
+    expect(check('a1', 'off')).toBe('inactiveTarget');
+    // allowSkipLevels on the dragged node's level: any level above is accepted
+    expect(check('x', 'b1')).toBeNull();
+    expect(check('x', 'b')).toBeNull();
   });
 });
 

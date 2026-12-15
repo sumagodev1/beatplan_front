@@ -2734,6 +2734,7 @@ export interface components {
             settings?: components["schemas"]["HierarchyLevelSettings"];
             publish?: boolean;
             discardDraft?: boolean;
+            active?: boolean;
             reason: string;
             version: number;
         };
@@ -2950,6 +2951,12 @@ export interface components {
                 id: string;
                 name: string;
                 children: number;
+            } | null;
+            mostDirectReports: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                count: number;
             } | null;
         };
         HierarchyQuotaUsage: {
@@ -4746,7 +4753,7 @@ export interface components {
             /** Format: uuid */
             reportsToUserId?: string | null;
             reason: string;
-            version?: number;
+            version: number;
         };
         AdminUserRolesRequest: {
             roleIds: string[];

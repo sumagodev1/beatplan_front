@@ -197,10 +197,24 @@ export function NodeStatusDialog({ node, onClose, onDone }: { node: NodeDetail; 
 }
 
 /* ---------------- move (with the quota effects) ---------------- */
-export function MoveNodeDialog({ node, levels, onClose, onDone }: { node: NodeDetail; levels: Map<string, PosLevel>; onClose: () => void; onDone: (n: NodeDetail, oldParentId: string | null) => void }) {
+export function MoveNodeDialog({
+  node,
+  levels,
+  initialTarget = null,
+  onClose,
+  onDone,
+}: {
+  node: NodeDetail;
+  levels: Map<string, PosLevel>;
+  /** Drag-and-drop: the node it was dropped on (the dialog opens with it chosen; it can still be changed). */
+  initialTarget?: HNode | null;
+  onClose: () => void;
+  onDone: (n: NodeDetail, oldParentId: string | null) => void;
+}) {
   const ordered = useMemo(() => [...levels.values()].sort((a, b) => a.position - b.position), [levels]);
-  const parentLevel = ordered[ordered.findIndex((l) => l.id === node.levelId) - 1];
-  const [target, setTarget] = useState<HNode | null>(null);
+  // A drop on a node more than one level up (the level allows skipping levels) offers that level's nodes.
+  const parentLevel = (initialTarget && levels.get(initialTarget.levelId)) || ordered[ordered.findIndex((l) => l.id === node.levelId) - 1];
+  const [target, setTarget] = useState<HNode | null>(initialTarget);
   const quota = useLevelQuota(node.treeKey, parentLevel?.id);
   // Direct reports of the new parent today = people on its children (one page; the server re-checks exactly).
   const siblings = useAsync(target ? () => hierarchyApi.nodes(node.treeKey, { parentId: target.id }, 1, 100) : null, [target?.id]);
@@ -209,8 +223,8 @@ export function MoveNodeDialog({ node, levels, onClose, onDone }: { node: NodeDe
   const directAfter = direct + node.assignmentCount;
   const over = Boolean(target && ((quota?.maxChildNodes != null && childAfter > quota.maxChildNodes) || (quota?.directReportLimit != null && directAfter > quota.directReportLimit)));
   // UI review M11: when the current parent is the only active node on its level there is nowhere to move to.
-  const others = useAsync(parentLevel ? () => hierarchyApi.nodes(node.treeKey, { levelId: parentLevel.id, status: 'ACTIVE' }, 1, 2) : null, [node.treeKey, parentLevel?.id]);
-  const onlyParent = Boolean(others.data && others.data.rows.filter((n) => n.id !== node.parentId).length === 0 && others.data.total <= 1);
+  const others = useAsync(parentLevel && !initialTarget ? () => hierarchyApi.nodes(node.treeKey, { levelId: parentLevel.id, status: 'ACTIVE' }, 1, 2) : null, [node.treeKey, parentLevel?.id]);
+  const onlyParent = !initialTarget && Boolean(others.data && others.data.rows.filter((n) => n.id !== node.parentId).length === 0 && others.data.total <= 1);
   if (onlyParent)
     return (
       <Dialog
@@ -249,6 +263,11 @@ export function MoveNodeDialog({ node, levels, onClose, onDone }: { node: NodeDe
       ) : (
         <>
           <NodePicker treeKey={node.treeKey} levelId={parentLevel.id} value={target} onChange={setTarget} exclude={node.parentId ? [node.parentId] : []} label={t('h.move.target')} levels={levels} />
+          {target && (
+            <p className="mt-2 text-[13px]" data-testid="move-target" data-node-id={target.id}>
+              {t('h.move.chosen', { name: target.name })}
+            </p>
+          )}
           {target && (
             <section className="mt-3 space-y-2 rounded-lg border border-line bg-slate-50 p-3" aria-label={t('h.move.effects')} data-testid="move-effects" data-over={over}>
               <h3 className="text-[13px] font-semibold">{t('h.move.effects')}</h3>

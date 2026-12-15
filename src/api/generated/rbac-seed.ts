@@ -1766,6 +1766,14 @@ export const SERVER_SEED: ServerSeed = {
     ],
     "mobile.attendance.mark": [
       "att.record.mark"
+    ],
+    "hierarchy.tree.TERRITORY.view": [
+      "hierarchy.node.view",
+      "territory.node.view"
+    ],
+    "hierarchy.tree.TERRITORY.manage": [
+      "hierarchy.node.manage",
+      "territory.node.manage"
     ]
   },
   "surfaces": [

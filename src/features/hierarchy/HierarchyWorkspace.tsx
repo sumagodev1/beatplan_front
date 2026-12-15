@@ -16,15 +16,15 @@ import { DeniedState } from '@/features/rbac/ui';
 import { DESCENDANTS_CAP, hierarchyApi } from './api';
 import { toast } from '@/store/toast';
 import { errorMessage } from '@/features/platform/errors';
-import { addDays, todayIso } from './engine';
+import { addDays, dropRefusal, todayIso } from './engine';
 import { activeLevelsOf, invalidateHierarchy, levelName, treeName, useHierarchyPerms, useLevels, useTrees } from './hooks';
 import { useLazyTree, AS_OF_CAP } from './useLazyTree';
 import { TreeOutline } from './TreeOutline';
 import { NodeDrawer, type NodeChange } from './NodeDrawer';
-import { AddNodeDialog } from './dialogs';
+import { AddNodeDialog, MoveNodeDialog } from './dialogs';
 import { HistoryPanel, LevelsPanel, QuotaPanel, UnplacedPanel } from './panels';
 import { Crumbs, LevelChip, dateText } from './ui';
-import type { HNode, Level } from './schemas';
+import type { HNode, Level, NodeDetail } from './schemas';
 import { cn } from '@/lib/utils';
 
 const TreeChart = lazy(() => import('./TreeChart'));
@@ -117,6 +117,37 @@ function TreeTab({ treeKey, treeLabel, view, asOf, selected, set }: { treeKey: s
   const levelList = useMemo(() => activeLevelsOf(asOf ? (lazyTree.historicLevels ?? undefined) : levelsNow.data), [asOf, lazyTree.historicLevels, levelsNow.data]);
   const levels = useMemo(() => new Map(levelList.map((l) => [l.id, l])), [levelList]);
   const [addTop, setAddTop] = useState(false);
+  // Drag-and-drop move (today's tree, manage permission): a valid drop opens the Move dialog prefilled; a refused one
+  // is explained here (role=status) — the card or row has already snapped back.
+  const canDrag = perms.manageNode && !asOf;
+  const [dropMove, setDropMove] = useState<{ nodeId: string; target: HNode } | null>(null);
+  const [dropMsg, setDropMsg] = useState<string | null>(null);
+  const [drawerEpoch, setDrawerEpoch] = useState(0);
+  const { nodes: loaded } = lazyTree;
+  const checkDrop = useCallback(
+    (draggedId: string, targetId: string): string | null => {
+      const dragged = loaded.get(draggedId);
+      const target = loaded.get(targetId);
+      if (!dragged || !target) return null;
+      const why = dropRefusal({ dragged, target, parentOf: (id) => loaded.get(id)?.parentId, levels, canManage: perms.manageNode });
+      if (!why) return null;
+      const own = levels.get(dragged.levelId);
+      const ordered = [...levels.values()].sort((a, b) => a.position - b.position);
+      const above = own ? ordered[own.position - 2] : undefined;
+      return t(`h.drop.${why}`, { name: dragged.name, target: target.name, level: levelName(above) });
+    },
+    [loaded, levels, perms.manageNode],
+  );
+  const onDropMove = useCallback(
+    (draggedId: string, targetId: string) => {
+      const target = loaded.get(targetId);
+      if (!target) return;
+      setDropMsg(null);
+      setDropMove({ nodeId: draggedId, target });
+    },
+    [loaded],
+  );
+  const onDropRefused = useCallback((m: string) => setDropMsg(m), []);
   const [dateDraft, setDateDraft] = useState(asOf ?? '');
   const { reveal } = lazyTree;
 
@@ -249,6 +280,20 @@ function TreeTab({ treeKey, treeLabel, view, asOf, selected, set }: { treeKey: s
           trailing={selectedNode && <LevelChip position={levels.get(selectedNode.levelId)?.position ?? 0} name={levelName(levels.get(selectedNode.levelId))} />}
         />
       )}
+      {dropMsg && (
+        <Callout
+          tone="warning"
+          action={
+            <Button size="xs" variant="ghost" icon={X} onClick={() => setDropMsg(null)} aria-label={t('common.close')}>
+              {t('common.close')}
+            </Button>
+          }
+        >
+          <span role="status" data-testid="drop-refused">
+            {dropMsg}
+          </span>
+        </Callout>
+      )}
       {lazyTree.topState.error ? (
         <ErrorState error={lazyTree.topState.error} onRetry={lazyTree.reloadAll} missingAsPending />
       ) : lazyTree.topState.loading ? (
@@ -268,7 +313,18 @@ function TreeTab({ treeKey, treeLabel, view, asOf, selected, set }: { treeKey: s
         />
       ) : view === 'chart' ? (
         <Suspense fallback={<LoadingState />}>
-          <TreeChart rows={lazyTree.rows} levels={levels} selectedId={selected} onSelect={select} onToggle={lazyTree.toggle} label={t('h.chart.label', { tree: treeLabel })} />
+          <TreeChart
+            rows={lazyTree.rows}
+            levels={levels}
+            selectedId={selected}
+            onSelect={select}
+            onToggle={lazyTree.toggle}
+            label={t('h.chart.label', { tree: treeLabel })}
+            canDrag={canDrag}
+            checkDrop={checkDrop}
+            onDropMove={onDropMove}
+            onDropRefused={onDropRefused}
+          />
         </Suspense>
       ) : (
         <TreeOutline
@@ -281,11 +337,19 @@ function TreeTab({ treeKey, treeLabel, view, asOf, selected, set }: { treeKey: s
           onCollapse={lazyTree.collapse}
           onLoadMore={(k) => void lazyTree.loadMore(k)}
           label={t('h.tree.label', { tree: treeLabel })}
+          canDrag={canDrag}
+          checkDrop={checkDrop}
+          onDropMove={onDropMove}
+          onDropRefused={onDropRefused}
         />
       )}
-      <p className="text-[12px] text-ink-3">{t(view === 'chart' ? 'h.chart.help' : 'h.tree.help')}</p>
+      <p className="text-[12px] text-ink-3">
+        {t(view === 'chart' ? 'h.chart.help' : 'h.tree.help')}
+        {canDrag && ` ${t('h.drop.help')}`}
+      </p>
       {selected && (
         <NodeDrawer
+          key={drawerEpoch}
           nodeId={selected}
           name={selectedNode?.name}
           levels={levels}
@@ -293,6 +357,20 @@ function TreeTab({ treeKey, treeLabel, view, asOf, selected, set }: { treeKey: s
           onClose={() => select(null)}
           onChanged={onChanged}
           onNavigate={(ancestors, id) => void goTo(ancestors, id)}
+        />
+      )}
+      {dropMove && (
+        <DropMoveDialog
+          nodeId={dropMove.nodeId}
+          target={dropMove.target}
+          levels={levels}
+          onClose={() => setDropMove(null)}
+          onDone={(n, oldParentId) => {
+            setDropMove(null);
+            onChanged({ parents: [oldParentId, n.parentId] });
+            setDrawerEpoch((x) => x + 1);
+            select(n.id);
+          }}
         />
       )}
       {addTop && (
@@ -310,6 +388,18 @@ function TreeTab({ treeKey, treeLabel, view, asOf, selected, set }: { treeKey: s
       )}
     </div>
   );
+}
+
+/** The Move dialog for a drop: loads the dragged node (version, breadcrumb), then opens prefilled with the target. */
+function DropMoveDialog({ nodeId, target, levels, onClose, onDone }: { nodeId: string; target: HNode; levels: Map<string, Level & { position: number }>; onClose: () => void; onDone: (n: NodeDetail, oldParentId: string | null) => void }) {
+  const detail = useAsync(() => hierarchyApi.node(nodeId), [nodeId]);
+  useEffect(() => {
+    if (!detail.error) return;
+    toast.error(errorMessage(detail.error));
+    onClose();
+  }, [detail.error, onClose]);
+  if (!detail.data) return null;
+  return <MoveNodeDialog node={detail.data} levels={levels} initialTarget={target} onClose={onClose} onDone={onDone} />;
 }
 
 /**

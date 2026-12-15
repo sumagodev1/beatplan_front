@@ -25,6 +25,7 @@ import type { Workspace } from '@/types';
 import { setMockPlacementHook, mockLevelQuotas, mockMaxHierarchyLevels, mockShiftLevelQuotas, mockTenantUsers } from '@/features/platform/mock';
 import { authzOf, mockBumpAuthz, mockLiveRoles, mockRolesOf, mockSyncReportsTo, setMockHierarchyHooks } from '@/features/rbac/mock';
 import { SEED_PERMISSIONS } from '@/features/rbac/seed';
+import { setMockMeHierarchy } from '@/auth/mock/mockAuth';
 import {
   addDays,
   buildClosure,
@@ -72,6 +73,8 @@ interface MLevel {
   /** Saved, unpublished settings (§1 draft → preview → publish). */
   draftSettings?: LevelSettings | null;
   version: number;
+  /** Removed by a restructure (server `removed_at`): kept for the as-of view, gone from GET /levels and PATCH. */
+  removed?: boolean;
 }
 interface MNode {
   id: string;
@@ -219,7 +222,7 @@ function seedTenant(tenantId: string): TState {
       let key = keyFromLabel(l.levelName) || 'LEVEL';
       while (keys.has(`${l.treeKey}:${key}`)) key = `${key}_2`.slice(0, 40);
       keys.add(`${l.treeKey}:${key}`);
-      t.levels.push({ id: l.id, treeKey: l.treeKey, key, levelOrder: l.levelOrder, labels: { en: l.levelName }, active: l.isActive, settings: {}, version: 1 });
+      t.levels.push({ id: l.id, treeKey: l.treeKey, key, levelOrder: l.levelOrder, labels: { en: l.levelName }, active: l.isActive, settings: {}, version: 1, ...(l.isActive ? {} : { removed: true }) });
     }
     for (const n of ws.nodes)
       t.nodes.push({
@@ -527,6 +530,9 @@ function assertNoNewOverlap(before: Pick<TState, 'assignments'>, after: Pick<TSt
 const quotaError = (v: QuotaViolation, all: QuotaViolation[] = [v]) =>
   err('QUOTA_EXCEEDED', 'This change would exceed a hierarchy quota', 409, { ...v, upgradeHint: true, violations: all });
 
+/** Keys of HierarchyLevelSettings (the server refuses any other). */
+const LEVEL_SETTING_KEYS = new Set(['planningResponsibility', 'approvalResponsibility', 'targetResponsibility', 'visibility', 'territoryScope', 'customerScope', 'directReportLimit', 'defaultRoleTemplateKeys', 'effectiveFrom', 'allowSkipLevels']);
+
 function assertMaxLevels(tenantId: string, levelCount: number, treeKey: string) {
   const limit = mockMaxHierarchyLevels(tenantId);
   if (limit !== null && levelCount > limit) throw err('HIERARCHY_LIMIT_EXCEEDED', 'The plan allows fewer hierarchy levels', 409, { limit, current: levelCount, treeKey, upgradeHint: true });
@@ -709,6 +715,7 @@ function runOperation(tenantId: string, t: TState, treeKey: string, b: Restructu
         reassignTo(b.reassign),
       );
       l.active = false;
+      l.removed = true;
       l.version++;
       r.changes.push({ type: 'LEVEL_REMOVED', id: l.id, name: l.labels.en, from: null, to: null });
       break;
@@ -734,6 +741,7 @@ function runOperation(tenantId: string, t: TState, treeKey: string, b: Restructu
         users,
       );
       l.active = false;
+      l.removed = true;
       l.version++;
       r.changes.push({ type: 'LEVEL_REMOVED', id: l.id, name: l.labels.en, from: null, to: null });
       break;
@@ -885,11 +893,35 @@ function mirror(tenantId: string) {
 }
 
 /* ---------------- install ---------------- */
+/**
+ * `/auth/me` → hierarchy as the server builds it (HierarchyService.summary): the latest primary position valid today
+ * per tree, breadcrumb from the top down to the node itself (inclusive).
+ */
+function meHierarchy(tenantId: string, userId: string) {
+  const t = tenant(tenantId);
+  const d = today();
+  const pos = (treeKey: string) => {
+    const a = t.assignments.filter((x) => x.treeKey === treeKey && x.userId === userId && x.isPrimary && validOn(x, d)).sort((x, y) => y.effectiveFrom.localeCompare(x.effectiveFrom))[0];
+    const n = a && t.nodes.find((x) => x.id === a.nodeId && !x.deleted);
+    if (!n) return null;
+    const labelsOfLevel = (id: string) => t.levels.find((l) => l.id === id)?.labels ?? { en: '' };
+    const crumbs = t.closure
+      .filter((r) => r.descendantId === n.id)
+      .sort((x, y) => y.depth - x.depth)
+      .map((r) => t.nodes.find((x) => x.id === r.ancestorId))
+      .filter((x): x is MNode => Boolean(x))
+      .map((x) => ({ id: x.id, name: x.name, levelLabel: labelsOfLevel(x.levelId) }));
+    return { nodeId: n.id, nodeName: n.name, nodeCode: n.code, levelLabel: labelsOfLevel(n.levelId), breadcrumb: crumbs };
+  };
+  return { reporting: pos('ORG_REPORTING'), territory: pos('TERRITORY') };
+}
+
 export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth, options: { persist?: boolean } = {}) {
   persist = options.persist ?? true;
   state = (persist && loadJSON<MockState>(KEY)) || { tenants: {} };
   previews.clear();
   setMockHierarchyHooks({ subtree: subtreeUsers, reactivate: assertReactivation });
+  setMockMeHierarchy(meHierarchy);
   // §11: POST /admin/users { placement } places the new person in the same "transaction" (rolled back on refusal).
   setMockPlacementHook((req, _tenantId, userId, placement) => {
     const c = need(req, 'hierarchy.assignment.manage');
@@ -1120,8 +1152,8 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
       const c = need(req, 'hierarchy.node.view');
       tree(c, req.params.tree);
       return c.t.levels
-        .filter((l) => l.treeKey === req.params.tree)
-        .sort((a, b) => Number(b.active) - Number(a.active) || a.levelOrder - b.levelOrder)
+        .filter((l) => l.treeKey === req.params.tree && !l.removed)
+        .sort((a, b) => a.levelOrder - b.levelOrder)
         .map((l) => scopedLevelDto(c, l));
     })
     .on('POST', '/admin/hierarchy/trees/:tree/levels', (req) => {
@@ -1149,16 +1181,26 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
       orgScope(c, 'hierarchy.level.manage');
       const b = body(req);
       const reason = reasonOf(b);
-      const l = c.t.levels.find((x) => x.id === req.params.id && x.treeKey === req.params.tree);
+      const l = c.t.levels.find((x) => x.id === req.params.id && x.treeKey === req.params.tree && !x.removed);
       if (!l) throw err('NOT_FOUND', 'Level not found', 404);
       if (versionOf(b) !== l.version) throw conflict(l.version);
       if (b.labels !== undefined) {
         const lb = b.labels as Labels;
         nameIn(lb?.en, 'labels.en', 80);
       }
+      if (b.active !== undefined && typeof b.active !== 'boolean') throw invalid('active', 'Must be true or false');
       if (b.settings !== undefined) {
         const s = b.settings as LevelSettings;
-        if (!s || typeof s !== 'object') throw invalid('settings', 'Must be an object');
+        if (!s || typeof s !== 'object' || Array.isArray(s)) throw invalid('settings', 'Must be an object');
+        // HierarchyLevelSettings is strict on the server: an unknown key is refused, never silently ignored.
+        for (const k of Object.keys(s)) if (!LEVEL_SETTING_KEYS.has(k)) throw invalid(`settings.${k}`, 'Unrecognized key');
+        for (const k of ['planningResponsibility', 'approvalResponsibility', 'targetResponsibility', 'territoryScope', 'customerScope', 'allowSkipLevels'] as const)
+          if (s[k] !== undefined && typeof s[k] !== 'boolean') throw invalid(`settings.${k}`, 'Must be true or false');
+        if (s.visibility !== undefined && (typeof s.visibility !== 'string' || s.visibility.length > 64)) throw invalid('settings.visibility', 'At most 64 characters');
+        if (s.effectiveFrom !== undefined && s.effectiveFrom !== null && !isIsoDate(s.effectiveFrom)) throw invalid('settings.effectiveFrom', 'not a calendar date');
+        const tk = s.defaultRoleTemplateKeys;
+        if (tk !== undefined && (!Array.isArray(tk) || tk.length > 50 || tk.some((x) => typeof x !== 'string' || !x.length || x.length > 64)))
+          throw invalid('settings.defaultRoleTemplateKeys', 'Up to 50 keys of 1–64 characters');
         const drl = s.directReportLimit;
         if (drl !== undefined && drl !== null && (!Number.isInteger(drl) || drl < 1 || drl > 100000)) throw invalid('settings.directReportLimit', 'Must be a whole number from 1 to 100000');
         // directReportLimit ≤ the next level's maxUsersInLevel quota (when set, §11).
@@ -1187,8 +1229,18 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
         preview = { violations: newViolations(before, after), nodesAffected: dto.nodeCount, usersAffected: dto.userCount };
       }
       const published = b.publish === true;
+      // `active`: a level with live nodes cannot be deactivated (409 LEVEL_IN_USE); reactivation counts against the
+      // plan's level limit.
+      const toggled = typeof b.active === 'boolean' && b.active !== l.active;
+      if (toggled && b.active === false) {
+        const nodes = liveNodes(c.t, l.treeKey).filter((n) => n.levelId === l.id).length;
+        if (nodes > 0)
+          throw err('CONFLICT', 'Only a level without nodes can be deactivated; use COLLAPSE_MIDDLE_LEVEL or REMOVE_LEVEL to take it out', 409, { reason: 'LEVEL_IN_USE', nodes, operations: ['COLLAPSE_MIDDLE_LEVEL', 'REMOVE_LEVEL'] });
+      }
+      if (toggled && b.active === true) assertMaxLevels(c.tenantId, c.t.levels.filter((x) => x.treeKey === l.treeKey && x.active).length + 1, l.treeKey);
       guarded(c.tenantId, c.t, l.treeKey, () => {
-        if (b.labels !== undefined) l.labels = b.labels as Labels;
+        if (b.labels !== undefined) l.labels = { ...l.labels, ...(b.labels as Labels) };
+        if (toggled) l.active = b.active as boolean;
         if (b.discardDraft === true) l.draftSettings = null;
         if (published) {
           l.settings = draft!;
@@ -1196,8 +1248,8 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
         } else if (draft) l.draftSettings = draft;
         l.version++;
       });
-      const action = published ? 'level.settings_published' : draft ? 'level.settings_drafted' : 'level.updated';
-      commit(c, l.treeKey, { action, entityId: l.id, params: { levelId: l.id, levelKey: l.key, labels: l.labels }, summary: `Level ${l.labels.en} ${published ? 'settings published' : draft ? 'settings drafted' : 'updated'}`, reason, structural: published || b.labels !== undefined });
+      const action = published ? 'level.settings_published' : draft ? 'level.settings_drafted' : toggled ? (l.active ? 'level.reactivated' : 'level.deactivated') : 'level.updated';
+      commit(c, l.treeKey, { action, entityId: l.id, params: { levelId: l.id, levelKey: l.key, labels: l.labels }, summary: `Level ${l.labels.en} ${published ? 'settings published' : draft ? 'settings drafted' : 'updated'}`, reason, structural: published || b.labels !== undefined || toggled });
       return { ...levelDto(c.t, l), preview };
     })
 
@@ -1333,7 +1385,8 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
       const reason = reasonOf(b);
       const treeKey = str(b.treeKey);
       tree(c, treeKey);
-      const levels = activeLevels(c.t.levels, treeKey);
+      // The server walks the live (not removed) levels: the level below an inactive one is that inactive level (409 LEVEL_INACTIVE).
+      const levels = c.t.levels.filter((l) => l.treeKey === treeKey && !l.removed).sort((x, y) => x.levelOrder - y.levelOrder);
       const parentId = b.parentId === null || b.parentId === undefined || b.parentId === '' ? null : str(b.parentId);
       let level = levels[0];
       if (parentId) {
@@ -1355,6 +1408,7 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
         if (!want.settings.allowSkipLevels || (parentId === null) !== (levels[0].id === want.id)) throw err('INVALID_TRANSITION', 'A node must sit on the level directly below its parent', 409, { reason: 'LEVEL_MISMATCH' });
         level = want;
       }
+      if (!level.active) throw err('CONFLICT', 'The level is inactive', 409, { reason: 'LEVEL_INACTIVE', levelId: level.id });
       const name = nameIn(b.name, 'name');
       const code = codeIn(c, treeKey, b.code);
       const n: MNode = { id: uuid(), treeKey, levelId: level.id, parentId, code, name, status: 'ACTIVE', metadata: {}, hasBoundary: false, version: 1, deleted: false, createdOn: today() };
@@ -1592,6 +1646,9 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
                 const per = at.map((n) => ({ n, users: usersOnNode(c.t, n.id, d).size, children: kids.get(n.id)?.length ?? 0 }));
                 const busiest = [...per].sort((a, b) => b.users - a.users)[0];
                 const widest = [...per].sort((a, b) => b.children - a.children)[0];
+                // directReportLimit is measured on the people directly below a node (on its child nodes).
+                const direct = at.map((n) => ({ n, count: new Set((kids.get(n.id) ?? []).flatMap((k) => [...usersOnNode(c.t, k.id, d)])).size }));
+                const most = [...direct].sort((a, b) => b.count - a.count || a.n.id.localeCompare(b.n.id))[0];
                 return {
                   levelId: l.id,
                   levelKey: l.key,
@@ -1605,6 +1662,7 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
                   directReportLimit: l.settings.directReportLimit ?? null,
                   busiestNode: busiest ? { id: busiest.n.id, name: busiest.n.name, users: busiest.users } : null,
                   widestNode: widest ? { id: widest.n.id, name: widest.n.name, children: widest.children } : null,
+                  mostDirectReports: most ? { id: most.n.id, name: most.n.name, count: most.count } : null,
                 };
               }),
             };

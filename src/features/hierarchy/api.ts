@@ -72,8 +72,11 @@ export interface NodeQuery {
 export const hierarchyApi = {
   trees: () => get(`${BASE}/trees`, z.array(treeSchema)),
   levels: (treeKey: string) => get(`${tree(treeKey)}/levels`, z.array(levelSchema)),
-  /** Labels apply at once; settings are drafted (with a quota preview) and go live with `publish: true`. */
-  updateLevel: (treeKey: string, id: string, body: { labels?: Labels; settings?: LevelSettings; publish?: boolean; discardDraft?: boolean; reason: string; version: number }) =>
+  /**
+   * Labels apply at once; settings are saved as a draft (the answer carries the quota preview) and go live with
+   * `publish: true`; `discardDraft` drops the draft; `active` (de)activates the level (409 LEVEL_IN_USE with live nodes).
+   */
+  updateLevel: (treeKey: string, id: string, body: { labels?: Labels; settings?: LevelSettings; publish?: boolean; discardDraft?: boolean; active?: boolean; reason: string; version: number }) =>
     patch(`${tree(treeKey)}/levels/${enc(id)}`, body, levelUpdateResponseSchema),
 
   nodes: (treeKey: string, q: NodeQuery, page = 1, pageSize = CHILD_PAGE): Promise<PageResult<HNode>> =>

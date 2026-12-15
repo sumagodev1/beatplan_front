@@ -97,7 +97,6 @@ export const rbacApi = {
   user: (id: string) => get(u(id), adminUserDetailSchema),
   setUserRoles: (id: string, body: { roleIds: string[]; reason: string; version: number }) => put(`${u(id)}/roles`, body, userRolesResponseSchema),
   updateUser: (id: string, body: AdminUserUpdateRequest) => patch(u(id), body, adminUserDetailSchema),
-  setReportsTo: (id: string, body: { reportsToUserId: string | null; reason: string; version: number }) => patch(u(id), body, adminUserDetailSchema),
   setUserStatus: (id: string, body: { status: 'ACTIVE' | 'INACTIVE'; reason: string; version: number }) => patch(u(id), body, adminUserDetailSchema),
   /** Audit close-out: the holders of a role (scoped like the list). */
   roleHolders: (roleId: string, q: { search?: string; page?: number } = {}) => orgAdminApi.users({ roleId, ...q }),

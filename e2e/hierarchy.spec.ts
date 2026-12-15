@@ -271,6 +271,162 @@ test.describe('Phase 5 hierarchy builder', () => {
   });
 });
 
+/** Drags one chart card onto another with the mouse (React Flow drag; threshold 4px). */
+async function dragCard(page: Page, from: Locator, to: Locator) {
+  const a = (await from.boundingBox())!;
+  const b = (await to.boundingBox())!;
+  await page.mouse.move(a.x + a.width / 2, a.y + 8);
+  await page.mouse.down();
+  await page.mouse.move(a.x + a.width / 2 + 10, a.y + 18, { steps: 4 });
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 12 });
+  await page.mouse.up();
+}
+const card = (page: Page, id: string) => page.getByTestId('tree-chart').locator(`[data-testid="chart-node"][data-node-id="${id}"]`);
+
+test.describe('Phase 5 drag-and-drop move', () => {
+  test.beforeEach(async ({ page }) => {
+    await actAs(page, 'ORG');
+  });
+
+  test('chart: dropping a node on a new parent opens the Move dialog prefilled; confirming moves it', async ({ page }) => {
+    const errors = trackErrors(page);
+    await open(page, '/org/hierarchy');
+    const s = await shape(page);
+    test.skip(s.l2.length < 2 || !s.l3.length, 'needs two level-2 nodes and a level-3 node');
+    await expandRow(page, rowByName(page, s.root.name));
+    await expandRow(page, rowByName(page, s.l2[0].name));
+    await page.getByRole('radio', { name: 'Chart' }).or(page.getByRole('button', { name: 'Chart', exact: true })).first().click();
+    await expect(card(page, s.l3[0].id)).toBeVisible();
+    await expect(page.getByText(/drag a node onto its new parent/)).toBeVisible();
+    await dragCard(page, card(page, s.l3[0].id), card(page, s.l2[1].id));
+    const move = page.getByRole('dialog', { name: `Move ${s.l3[0].name}` });
+    await expect(move).toBeVisible();
+    await expect(move.getByTestId('move-target')).toHaveAttribute('data-node-id', s.l2[1].id);
+    await expect(move.getByTestId('move-effects')).toBeVisible();
+    await confirmWithReason(move, 'Move');
+    await expect(move).toBeHidden();
+    const parent = await page.evaluate(async (id) => {
+      const api = (window as unknown as { __bp: { tenantApi(m: 'GET', p: string): Promise<unknown> } }).__bp.tenantApi;
+      return ((await api('GET', `/admin/hierarchy/nodes/${id}`)) as { parentId: string }).parentId;
+    }, s.l3[0].id);
+    expect(parent).toBe(s.l2[1].id);
+    expect(errors()).toEqual([]);
+  });
+
+  test('chart: an invalid drop snaps back with the reason; outline: a drop on the wrong level is explained, a valid one opens the dialog', async ({ page }) => {
+    await open(page, '/org/hierarchy');
+    const s = await shape(page);
+    test.skip(s.l2.length < 2 || !s.l3.length, 'needs two level-2 nodes and a level-3 node');
+    await expandRow(page, rowByName(page, s.root.name));
+    await expandRow(page, rowByName(page, s.l2[0].name));
+    await page.getByRole('radio', { name: 'Chart' }).or(page.getByRole('button', { name: 'Chart', exact: true })).first().click();
+    const parentCard = card(page, s.l2[0].id);
+    await expect(parentCard).toBeVisible();
+    const rel = async () => {
+      const c = (await parentCard.boundingBox())!;
+      const box = (await page.getByTestId('tree-chart').boundingBox())!;
+      return { x: c.x - box.x, y: c.y - box.y };
+    };
+    const before = await rel();
+    // a node onto its own child: refused, nothing opens, the card is back in its place
+    await dragCard(page, parentCard, card(page, s.l3[0].id));
+    await expect(page.getByTestId('drop-refused')).toContainText(`${s.l2[0].name} cannot move below ${s.l3[0].name}`);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    const after = await rel();
+    expect(Math.abs(after.x - before.x)).toBeLessThan(2);
+    expect(Math.abs(after.y - before.y)).toBeLessThan(2);
+
+    // outline (native drag and drop)
+    await page.getByRole('radio', { name: 'Outline' }).or(page.getByRole('button', { name: 'Outline', exact: true })).first().click();
+    const leaf = rowByName(page, s.l3[0].name);
+    await leaf.dragTo(rowByName(page, s.root.name));
+    await expect(page.getByTestId('drop-refused')).toContainText(`${s.l3[0].name} can only move below`);
+    await leaf.dragTo(rowByName(page, s.l2[0].name));
+    await expect(page.getByTestId('drop-refused')).toContainText('already directly below');
+    await leaf.dragTo(rowByName(page, s.l2[1].name));
+    const move = page.getByRole('dialog', { name: `Move ${s.l3[0].name}` });
+    await expect(move.getByTestId('move-target')).toHaveAttribute('data-node-id', s.l2[1].id);
+    await move.getByRole('button', { name: 'Cancel' }).click();
+    await expect(move).toBeHidden();
+  });
+});
+
+test.describe('Phase 5 level settings (draft → preview → publish)', () => {
+  test.beforeEach(async ({ page }) => {
+    await actAs(page, 'ORG');
+  });
+
+  test('save a draft with every setting, see the preview, reopen it, publish; a second draft is discarded', async ({ page }) => {
+    const errors = trackErrors(page);
+    await open(page, '/org/hierarchy?tab=levels');
+    const row = page.getByTestId('level-row').nth(1);
+    const name = (await row.locator('span').first().innerText()).trim();
+    await row.getByRole('button', { name: /^Settings of the/ }).click();
+    const dlg = page.getByRole('dialog', { name: /^Level settings:/ });
+    await expect(dlg.getByTestId('level-edit')).toBeVisible();
+    await dlg.getByLabel('Visibility').selectOption('SUBTREE');
+    await dlg.getByLabel('Settings apply from').fill('2030-01-01');
+    await dlg.getByText('May skip levels', { exact: true }).click();
+    const templates = dlg.getByTestId('level-templates');
+    await expect(templates.getByRole('checkbox').first()).toBeVisible();
+    await templates.getByRole('checkbox').first().check();
+    await expect(dlg.getByTestId('level-diff')).toBeVisible();
+    await dlg.getByLabel(/^Reason/).fill(REASON);
+    await dlg.getByTestId('level-save-draft').click();
+    await expect(dlg.getByTestId('level-review')).toBeVisible();
+    await expect(dlg.getByTestId('level-impact')).toBeVisible();
+    await expect(dlg.getByTestId('level-no-violations')).toBeVisible();
+    // close and reopen: the waiting draft opens on step 2
+    await dlg.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(dlg).toBeHidden();
+    await expect(page.getByTestId('level-row').nth(1).getByTestId('level-draft-badge')).toBeVisible();
+    await page.getByTestId('level-row').nth(1).getByRole('button', { name: /^Settings of the/ }).click();
+    await expect(dlg.getByTestId('level-draft-waiting')).toBeVisible();
+    await dlg.getByLabel(/^Reason/).fill(REASON);
+    await dlg.getByTestId('level-publish').click();
+    await expect(dlg).toBeHidden();
+    const lvl = page.getByTestId('level-row').nth(1);
+    await expect(lvl.getByTestId('level-draft-badge')).toHaveCount(0);
+    await expect(lvl).toContainText('May skip levels');
+
+    // a second draft (direct-report limit), then discard it
+    await lvl.getByRole('button', { name: /^Settings of the/ }).click();
+    await dlg.getByLabel('Direct-report limit').fill('7');
+    await dlg.getByLabel(/^Reason/).fill(REASON);
+    await dlg.getByTestId('level-save-draft').click();
+    await expect(dlg.getByTestId('level-review')).toBeVisible();
+    await dlg.getByTestId('level-discard').click();
+    await expect(dlg).toBeHidden();
+    await expect(page.getByTestId('level-row').nth(1).getByTestId('level-draft-badge')).toHaveCount(0);
+    await expect(page.getByTestId('level-row').nth(1)).not.toContainText('Max 7 direct reports');
+    expect(name.length).toBeGreaterThan(0);
+    expect(errors()).toEqual([]);
+  });
+
+  test('a level with nodes cannot be deactivated (says why); an empty level is deactivated and activated again', async ({ page }) => {
+    await open(page, '/org/hierarchy?tab=levels');
+    await expect(page.getByTestId('level-row').first().getByTestId('level-deactivate')).toBeDisabled();
+    await page.evaluate(async () => {
+      const api = (window as unknown as { __bp: { tenantApi(m: 'POST', p: string, b: unknown): Promise<unknown> } }).__bp.tenantApi;
+      await api('POST', '/admin/hierarchy/trees/ORG_REPORTING/levels', { key: 'E2E_EMPTY', labels: { en: 'E2E Empty' }, reason: 'e2e level' });
+    });
+    await page.reload();
+    await expectScreenReady(page);
+    const empty = page.locator('[data-testid="level-row"][data-level-key="E2E_EMPTY"]');
+    await empty.getByTestId('level-deactivate').click();
+    const off = page.getByRole('dialog', { name: 'Deactivate the E2E Empty level' });
+    await confirmWithReason(off, 'Deactivate');
+    await expect(off).toBeHidden();
+    const retired = page.locator('[data-testid="retired-level-row"][data-level-key="E2E_EMPTY"]');
+    await expect(retired).toBeVisible();
+    await retired.getByTestId('level-activate').click();
+    const on = page.getByRole('dialog', { name: 'Activate the E2E Empty level' });
+    await confirmWithReason(on, 'Activate');
+    await expect(on).toBeHidden();
+    await expect(empty).toBeVisible();
+  });
+});
+
 test.describe('Phase 5 restructure wizard', () => {
   test.beforeEach(async ({ page }) => {
     await actAs(page, 'ORG');

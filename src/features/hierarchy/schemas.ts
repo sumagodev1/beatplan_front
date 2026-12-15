@@ -77,6 +77,12 @@ export const levelSchema = z.object({
   userCount: z.number().int(),
 });
 export type Level = z.infer<typeof levelSchema>;
+/**
+ * Choices of the `visibility` level setting. The server keeps it as free text owned by the web (HierarchyLevelSettings,
+ * max 64): these are the values this client offers (labels in i18n `h.levels.visibility.*`); a value it does not know is
+ * kept and shown as is.
+ */
+export const LEVEL_VISIBILITY = ['SUBTREE', 'LEVEL', 'ORG'] as const;
 /** PATCH level: the level plus, for drafted settings, the quota preview of what they would cause. */
 export const levelUpdateResponseSchema = levelSchema.extend({
   preview: z
@@ -84,6 +90,7 @@ export const levelUpdateResponseSchema = levelSchema.extend({
     .nullish()
     .transform((v) => v ?? null),
 });
+export type LevelUpdateResponse = z.infer<typeof levelUpdateResponseSchema>;
 
 /* §2 nodes */
 export const nodeSchema = z.object({
@@ -173,6 +180,8 @@ export const levelUsageSchema = z.object({
   directReportLimit: nint,
   busiestNode: z.object({ id: z.string(), name: z.string(), users: z.number().int() }).nullish().transform((v) => v ?? null),
   widestNode: z.object({ id: z.string(), name: z.string(), children: z.number().int() }).nullish().transform((v) => v ?? null),
+  /** Node of this level with the most direct reports (primary people on its child nodes): the directReportLimit meter. */
+  mostDirectReports: z.object({ id: z.string(), name: z.string(), count: z.number().int() }).nullish().transform((v) => v ?? null),
 });
 export type LevelUsage = z.infer<typeof levelUsageSchema>;
 export const quotaUsageSchema = z.object({

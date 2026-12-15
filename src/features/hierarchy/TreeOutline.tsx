@@ -3,6 +3,8 @@
  * ↑/↓ move, → opens a node or moves to its first child, ← closes it or moves to its parent, Home/End jump, Enter or
  * Space opens the node's details, `*` is not offered (a 50k-node tree must never expand everything at once).
  * Only the rows in view (plus an overscan) are rendered, so a node with thousands of loaded children stays fast.
+ * With the manage permission a row can be dragged onto another row (native drag and drop): a valid drop opens the
+ * Move dialog prefilled with that parent, an invalid one is explained; the keyboard path is the drawer's Move.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { AlertTriangle, ChevronDown, ChevronRight, Loader2, MoreHorizontal, Users } from 'lucide-react';
@@ -30,6 +32,10 @@ export function TreeOutline({
   onLoadMore,
   label,
   height = 560,
+  canDrag = false,
+  checkDrop,
+  onDropMove,
+  onDropRefused,
 }: {
   rows: TreeRow[];
   levels: Map<string, Level & { position: number }>;
@@ -41,7 +47,13 @@ export function TreeOutline({
   onLoadMore: (parentKey: string) => void;
   label: string;
   height?: number;
+  canDrag?: boolean;
+  checkDrop?: (draggedId: string, targetId: string) => string | null;
+  onDropMove?: (draggedId: string, targetId: string) => void;
+  onDropRefused?: (message: string) => void;
 }) {
+  const dragged = useRef<string | null>(null);
+  const [over, setOver] = useState<{ id: string; ok: boolean } | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const [focusKey, setFocusKey] = useState<string | null>(null);
@@ -165,10 +177,55 @@ export function TreeOutline({
                   setFocusKey(key);
                   onSelect(r.node.id);
                 }}
+                draggable={canDrag || undefined}
+                data-drop={over?.id === r.node.id ? (over.ok ? 'ok' : 'bad') : undefined}
+                onDragStart={
+                  canDrag
+                    ? (e) => {
+                        dragged.current = r.node.id;
+                        e.dataTransfer.effectAllowed = 'move';
+                        e.dataTransfer.setData('text/plain', r.node.id);
+                      }
+                    : undefined
+                }
+                onDragEnd={
+                  canDrag
+                    ? () => {
+                        dragged.current = null;
+                        setOver(null);
+                      }
+                    : undefined
+                }
+                onDragOver={
+                  canDrag
+                    ? (e) => {
+                        const from = dragged.current;
+                        if (!from) return;
+                        // Every row accepts the drop so a refused one can be explained on release.
+                        e.preventDefault();
+                        if (over?.id !== r.node.id) setOver({ id: r.node.id, ok: !checkDrop?.(from, r.node.id) });
+                      }
+                    : undefined
+                }
+                onDrop={
+                  canDrag
+                    ? (e) => {
+                        const from = dragged.current;
+                        dragged.current = null;
+                        setOver(null);
+                        if (!from) return;
+                        e.preventDefault();
+                        const why = checkDrop?.(from, r.node.id) ?? null;
+                        if (why) onDropRefused?.(why);
+                        else onDropMove?.(from, r.node.id);
+                      }
+                    : undefined
+                }
                 className={cn(
                   'flex cursor-pointer items-center gap-2 pr-3 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-inset',
                   selected ? 'bg-brand-50' : 'hover:bg-slate-50',
                   r.node.status !== 'ACTIVE' && 'text-ink-3',
+                  over?.id === r.node.id && (over.ok ? 'bg-mint ring-2 ring-brand-500 ring-inset' : 'bg-red-50 ring-2 ring-red-400 ring-inset'),
                 )}
               >
                 <span

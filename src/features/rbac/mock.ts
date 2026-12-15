@@ -1291,6 +1291,8 @@ export function installRbacMock(server: MockServer, auth: RbacMockAuth, options:
       const c = need(req, 'employee.record.edit');
       const b = body(req);
       reasonOf(b);
+      // AdminUserUpdateRequest: `version` (optimistic lock) is required.
+      if (typeof b.version !== 'number' || !Number.isInteger(b.version) || b.version < 1) throw invalid('version', 'Required');
       const status = b.status;
       if (status !== undefined && status !== 'ACTIVE' && status !== 'INACTIVE') throw invalid('status', 'must be ACTIVE or INACTIVE');
       if (b.name !== undefined && (!str(b.name) || str(b.name).length > 200)) throw invalid('name', 'Required (1–200 characters)');
@@ -1298,7 +1300,7 @@ export function installRbacMock(server: MockServer, auth: RbacMockAuth, options:
       if (status !== undefined && !c.az.permissions.includes('employee.record.deactivate'))
         throw err('FORBIDDEN', 'You do not have access to this function', 403, { permission: 'employee.record.deactivate' });
       const u = scopedUser(c, req.params.id, 'employee.record.edit');
-      if (b.version !== undefined && versionOf(b) !== u.version) throw conflict(u.version, 'The user was changed by someone else. Reload and try again.');
+      if (versionOf(b) !== u.version) throw conflict(u.version, 'The user was changed by someone else. Reload and try again.');
       const mb = userManageBlock({ userId: c.userId, ...c.az }, { id: req.params.id, ...authzOf(c.tenantId, req.params.id) });
       if (mb) throw grantError(mb, 'user');
       const row = mockTenantUsers(c.tenantId).find((x) => x.id === req.params.id);

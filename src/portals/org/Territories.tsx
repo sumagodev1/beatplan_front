@@ -15,7 +15,7 @@ export default function TerritoriesPage() {
       fixedTree="TERRITORY"
       icon={MapPin}
       title={term.territories}
-      description={t('h.territories.subtitle', { territories: term.territories.toLowerCase() })}
+      description={t('h.territories.subtitle', { territories: term.territories })}
       actions={
         <Link to="/org/territories/map" className="inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-[13px] font-medium text-brand-700 ring-1 ring-line hover:bg-mint">
           <MapIcon size={15} aria-hidden /> {t('h.territories.map', { territory: term.territory })}

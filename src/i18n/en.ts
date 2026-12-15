@@ -337,7 +337,7 @@ const base = {
   'profile.hierarchy.chain': 'Reporting chain',
   'profile.hierarchy.noManager': 'No manager above you — requests route to the organization admin.',
   'profile.hierarchy.territories': '{territory} assignments',
-  'profile.hierarchy.noTerritory': 'No {territory} assigned.',
+  'profile.hierarchy.noTerritory': '{territory}: none assigned.',
   'profile.leave.title': 'Leave balances',
   'profile.leave.description': 'Days available this year',
   'profile.leave.none': 'No leave balances',

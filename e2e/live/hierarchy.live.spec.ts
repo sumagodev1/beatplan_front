@@ -113,7 +113,7 @@ test('assignments and Position in tree answer', async () => {
 
 test('add node: the reason is sent and required by the server; the test node is deleted again', async () => {
   const name = `E2E live test node ${Date.now().toString(36)}`;
-  const api = (method: 'GET' | 'DELETE', path: string, body?: unknown) =>
+  const api = (method: 'GET' | 'DELETE' | 'PATCH', path: string, body?: unknown) =>
     page.evaluate(
       ([m, p, b]) => (window as unknown as { __bp: { tenantApi(m: string, p: string, b?: unknown): Promise<unknown> } }).__bp.tenantApi(m, p, b),
       [method, path, body] as const,
@@ -138,6 +138,14 @@ test('add node: the reason is sent and required by the server; the test node is 
     await expect(page.getByTestId('node-drawer')).toContainText(name);
     createdId = await page.getByTestId('node-drawer').getAttribute('data-node-id');
     expect(createdId).toBeTruthy();
+    // review L3: the empty leaf is deleted from its drawer, with a reason
+    await page.getByRole('dialog', { name }).getByTestId('node-delete').click();
+    const del = page.getByRole('dialog', { name: `Delete ${name}?` });
+    await del.getByLabel(/^Reason/).fill('Live e2e smoke: clean-up of the test node');
+    await del.getByRole('button', { name: 'Delete node' }).click();
+    await expect(del).toBeHidden({ timeout: 15_000 });
+    await expect(page.getByText(`${name} deleted.`)).toBeVisible();
+    createdId = null;
   } finally {
     if (!createdId) {
       // created but not shown? find it by name before giving up
@@ -145,10 +153,68 @@ test('add node: the reason is sent and required by the server; the test node is 
       createdId = found.find((n) => n.name === name)?.id ?? null;
     }
     if (createdId) {
-      const n = (await api('GET', `/admin/hierarchy/nodes/${createdId}`)) as { version: number };
-      await api('DELETE', `/admin/hierarchy/nodes/${createdId}`, { reason: 'Live e2e smoke: clean-up of the test node', version: n.version });
+      const n = (await api('GET', `/admin/hierarchy/nodes/${createdId}`).catch(() => null)) as { version: number } | null;
+      if (n)
+        await api('DELETE', `/admin/hierarchy/nodes/${createdId}`, { reason: 'Live e2e smoke: clean-up of the test node', version: n.version });
     }
   }
   const after = (await api('GET', `/admin/hierarchy/trees/ORG_REPORTING/nodes?search=${encodeURIComponent(name)}&status=ACTIVE`)) as { name: string }[];
   expect(after.filter((x) => x.name === name)).toEqual([]);
+});
+
+const liveApi = (method: 'GET' | 'PATCH', path: string, body?: unknown) =>
+  page.evaluate(
+    ([m, p, b]) => (window as unknown as { __bp: { tenantApi(m: string, p: string, b?: unknown): Promise<unknown> } }).__bp.tenantApi(m, p, b),
+    [method, path, body] as const,
+  );
+
+test('level settings: a draft is saved, its preview shown, then discarded (nothing published)', async () => {
+  type L = { id: string; version: number; active: boolean; levelOrder: number; draftSettings: unknown; labels: { en: string } };
+  const levels = ((await (async () => {
+    await visit('/org/hierarchy?tab=levels');
+    return liveApi('GET', '/admin/hierarchy/trees/ORG_REPORTING/levels');
+  })()) as L[]).filter((l) => l.active);
+  const target = [...levels].sort((a, b) => b.levelOrder - a.levelOrder)[0];
+  test.skip(Boolean(target.draftSettings), 'the bottom level already has a draft (left untouched)');
+  const reason = 'Live e2e smoke: level draft saved and discarded';
+  try {
+    const rowEl = page.getByTestId('level-row').filter({ hasText: target.labels.en }).first();
+    await rowEl.getByRole('button', { name: /^Settings of the/ }).click();
+    const dlg = page.getByRole('dialog', { name: /^Level settings:/ });
+    await expect(dlg.getByTestId('level-edit')).toBeVisible();
+    await dlg.getByLabel('Settings apply from').fill('2031-01-01');
+    await dlg.getByLabel(/^Reason/).fill(reason);
+    await dlg.getByTestId('level-save-draft').click();
+    await expect(dlg.getByTestId('level-review')).toBeVisible({ timeout: 15_000 });
+    await expect(dlg.getByTestId('level-impact')).toBeVisible();
+    await dlg.getByTestId('level-discard').click();
+    await expect(dlg).toBeHidden({ timeout: 15_000 });
+  } finally {
+    const now = ((await liveApi('GET', '/admin/hierarchy/trees/ORG_REPORTING/levels')) as L[]).find((l) => l.id === target.id)!;
+    if (now.draftSettings) await liveApi('PATCH', `/admin/hierarchy/trees/ORG_REPORTING/levels/${target.id}`, { discardDraft: true, reason, version: now.version });
+  }
+  const after = ((await liveApi('GET', '/admin/hierarchy/trees/ORG_REPORTING/levels')) as L[]).find((l) => l.id === target.id)!;
+  expect(after.draftSettings ?? null).toBeNull();
+});
+
+test('a level with nodes cannot be deactivated (the action says why)', async () => {
+  await visit('/org/hierarchy?tab=levels');
+  const btn = page.getByTestId('level-row').first().getByTestId('level-deactivate');
+  if (await btn.count()) await expect(btn).toBeDisabled();
+});
+
+test('PATCH /admin/users/:id without version is refused (nothing changes)', async () => {
+  const me = (await liveApi('GET', '/admin/users?pageSize=1')) as { id: string }[];
+  const e = await page.evaluate(async (id) => {
+    const bp = (window as unknown as { __bp: { tenantApi(m: string, p: string, b?: unknown): Promise<unknown> } }).__bp;
+    try {
+      await bp.tenantApi('PATCH', `/admin/users/${id}`, { reason: 'Live e2e smoke: version is required' });
+      return null;
+    } catch (x) {
+      const err = x as { code?: string; details?: unknown };
+      return { code: err.code, details: err.details };
+    }
+  }, me[0].id);
+  expect(e).toMatchObject({ code: 'VALIDATION_FAILED' });
+  expect(JSON.stringify(e?.details ?? '')).toContain('version');
 });

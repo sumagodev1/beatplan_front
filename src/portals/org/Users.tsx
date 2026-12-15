@@ -277,8 +277,16 @@ function CreateUserDialog({ roles, onClose, onCreated }: { roles: RoleChoice[]; 
         </Field>
         {hperms.assign && levels.data && (
           <div className="space-y-2 sm:col-span-2" data-testid="create-placement">
-            <NodePicker treeKey="ORG_REPORTING" value={f.node} onChange={(n) => setF((x) => ({ ...x, node: n }))} label={t('h.create.placement')} levels={levelMap} />
-            <p className="text-[12px] text-ink-3">{t('h.create.placementHint')}</p>
+            <NodePicker
+              treeKey="ORG_REPORTING"
+              value={f.node}
+              onChange={(n) => setF((x) => ({ ...x, node: n }))}
+              label={t('h.create.placement')}
+              hint={t('h.create.placementHint')}
+              noneLabel={t('h.create.noPlacement')}
+              onClear={() => setF((x) => ({ ...x, node: null }))}
+              levels={levelMap}
+            />
             {f.node && (
               <Field label={t('h.asg.from.label')} htmlFor="create-from" hint={t('h.asg.backdateHint')} className="max-w-xs">
                 <Input id="create-from" type="date" value={f.from} onChange={(e) => setF((x) => ({ ...x, from: e.target.value }))} />

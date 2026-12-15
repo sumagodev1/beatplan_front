@@ -39,7 +39,7 @@ export function installDevtools() {
      * A tenant-API call outside the UI (e2e: another admin changes this person's authorization on the server; the
      * page is not told, so only the /auth/me freshness rules can pick it up).
      */
-    tenantApi: (method: 'GET' | 'PATCH', path: string, body?: unknown) =>
-      (method === 'GET' ? tenantAuth.client.get(path) : tenantAuth.client.patch(path, body)).then((r) => r.data),
+    tenantApi: (method: 'GET' | 'PATCH' | 'DELETE', path: string, body?: unknown) =>
+      (method === 'GET' ? tenantAuth.client.get(path) : method === 'DELETE' ? tenantAuth.client.delete(path, { body }) : tenantAuth.client.patch(path, body)).then((r) => r.data),
   };
 }

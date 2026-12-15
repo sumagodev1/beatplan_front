@@ -4,16 +4,17 @@
  * The server decides (quotas, level rule, back-dating, version); its refusal is shown inside the dialog.
  */
 import { useEffect, useId, useMemo, useState } from 'react';
-import { t } from '@/i18n';
+import { t, tn } from '@/i18n';
 import { useAsync } from '@/auth/hooks';
 import { toast } from '@/store/toast';
-import { Callout, Checkbox, Field, Input, Select } from '@/components/ui';
+import { Button, Callout, Checkbox, Dialog, Field, Input, Select } from '@/components/ui';
+import { usePerms } from '@/hooks';
 import { ReasonDialog, useDebounced } from '@/features/platform/ui';
 import { UserPicker, type PickedUser } from '@/features/rbac/UserPicker';
 import { useRoles } from '@/features/rbac/hooks';
 import { hierarchyApi } from './api';
 import { addDays, keyFromLabel, quotaTone, todayIso } from './engine';
-import { levelName, useQuotaUsage } from './hooks';
+import { levelName, treeName, useQuotaUsage, useTrees } from './hooks';
 import { LevelChip, QuotaLine } from './ui';
 import { REASON_MIN, type Assignment, type HNode, type Level, type NodeDetail } from './schemas';
 
@@ -29,6 +30,9 @@ export function NodePicker({
   label,
   levels,
   invalid,
+  hint,
+  noneLabel,
+  onClear,
 }: {
   treeKey: string;
   levelId?: string;
@@ -38,6 +42,11 @@ export function NodePicker({
   label: string;
   levels: Map<string, PosLevel>;
   invalid?: boolean;
+  /** Shown right under the legend. */
+  hint?: string;
+  /** Optional choice: a first "none" row (e.g. "Don't place now") that clears the value (UI review M10). */
+  noneLabel?: string;
+  onClear?: () => void;
 }) {
   const id = useId();
   const [q, setQ] = useState('');
@@ -47,8 +56,15 @@ export function NodePicker({
   return (
     <fieldset className="min-w-0" aria-invalid={invalid ? true : undefined}>
       <legend className="mb-1 text-[13px] font-medium text-ink">{label}</legend>
+      {hint && <p className="-mt-0.5 mb-1.5 text-[12px] text-ink-3">{hint}</p>}
       <Input id={id} value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('h.picker.search')} aria-label={t('h.picker.searchLabel', { label })} inputSize="sm" />
       <div className="mt-2 max-h-56 overflow-y-auto rounded-lg border border-line" data-testid="node-picker">
+        {noneLabel && onClear && (
+          <label className="flex cursor-pointer items-center gap-2 border-b border-line px-3 py-2 text-[13px] text-ink-2 italic hover:bg-slate-50">
+            <input type="radio" name={id} checked={!value} onChange={onClear} className="accent-[var(--brand)]" data-testid="node-picker-none" />
+            {noneLabel}
+          </label>
+        )}
         {res.loading && !res.data && <p className="p-3 text-[13px] text-ink-3">{t('common.loading')}</p>}
         {res.data && !rows.length && <p className="p-3 text-[13px] text-ink-3">{t('h.picker.none')}</p>}
         {rows.map((n) => {
@@ -192,6 +208,27 @@ export function MoveNodeDialog({ node, levels, onClose, onDone }: { node: NodeDe
   const childAfter = (target?.childCount ?? 0) + 1;
   const directAfter = direct + node.assignmentCount;
   const over = Boolean(target && ((quota?.maxChildNodes != null && childAfter > quota.maxChildNodes) || (quota?.directReportLimit != null && directAfter > quota.directReportLimit)));
+  // UI review M11: when the current parent is the only active node on its level there is nowhere to move to.
+  const others = useAsync(parentLevel ? () => hierarchyApi.nodes(node.treeKey, { levelId: parentLevel.id, status: 'ACTIVE' }, 1, 2) : null, [node.treeKey, parentLevel?.id]);
+  const onlyParent = Boolean(others.data && others.data.rows.filter((n) => n.id !== node.parentId).length === 0 && others.data.total <= 1);
+  if (onlyParent)
+    return (
+      <Dialog
+        open
+        onClose={onClose}
+        title={t('h.move.title', { name: node.name })}
+        size="md"
+        footer={
+          <Button variant="ghost" onClick={onClose}>
+            {t('common.close')}
+          </Button>
+        }
+      >
+        <Callout tone="info">
+          <span data-testid="move-only-parent">{t('h.move.onlyParent', { name: node.name, level: levelName(parentLevel) })}</span>
+        </Callout>
+      </Dialog>
+    );
   return (
     <ReasonDialog
       open
@@ -215,7 +252,7 @@ export function MoveNodeDialog({ node, levels, onClose, onDone }: { node: NodeDe
           {target && (
             <section className="mt-3 space-y-2 rounded-lg border border-line bg-slate-50 p-3" aria-label={t('h.move.effects')} data-testid="move-effects" data-over={over}>
               <h3 className="text-[13px] font-semibold">{t('h.move.effects')}</h3>
-              <p className="text-[12px] text-ink-3">{t('h.move.effectsBody', { people: node.assignmentCount, children: node.childCount })}</p>
+              <p className="text-[12px] text-ink-3">{t('h.move.effectsBody', { people: tn('h.count.people', node.assignmentCount), children: tn('h.count.nodes', node.childCount) })}</p>
               <QuotaLine label={t('h.quota.childrenOf', { name: target.name })} used={childAfter} limit={quota?.maxChildNodes ?? null} />
               {siblings.data && <QuotaLine label={t('h.quota.directOf', { name: target.name })} used={directAfter} limit={quota?.directReportLimit ?? null} />}
               {over && <p className="text-[12px] font-medium text-red-700">{t('h.quota.wouldExceed')}</p>}
@@ -228,6 +265,13 @@ export function MoveNodeDialog({ node, levels, onClose, onDone }: { node: NodeDe
 }
 
 /* ---------------- assignments ---------------- */
+/** UI review L10: without the back-dating permission the date fields start at today (the server refuses earlier). */
+function useMinDate(): string | undefined {
+  const p = usePerms();
+  return p.has(BACKDATE_PERMISSION) ? undefined : todayIso();
+}
+const BACKDATE_PERMISSION = 'org.hierarchy.backdate';
+
 function RoleSelect({ value, onChange, id }: { value: string; onChange: (v: string) => void; id: string }) {
   const roles = useRoles();
   return (
@@ -253,6 +297,7 @@ export function AssignDialog({ node, onClose, onDone }: { node: NodeDetail; onCl
   const [roleId, setRoleId] = useState('');
   const [primary, setPrimary] = useState(true);
   const [from, setFrom] = useState(todayIso());
+  const minDate = useMinDate();
   const missing = [...(!user ? [t('h.asg.person')] : []), ...(!from ? [t('h.asg.from.label')] : [])];
   return (
     <ReasonDialog
@@ -276,7 +321,7 @@ export function AssignDialog({ node, onClose, onDone }: { node: NodeDetail; onCl
         <Field label={t('h.asg.role')} htmlFor="asg-role" hint={t('h.asg.roleHint')}>
           <RoleSelect id="asg-role" value={roleId} onChange={setRoleId} />
         </Field>
-        <DateField id="asg-from" label={t('h.asg.from.label')} value={from} onChange={setFrom} hint={t('h.asg.backdateHint')} />
+        <DateField id="asg-from" label={t('h.asg.from.label')} value={from} onChange={setFrom} min={minDate} hint={minDate ? t('h.date.noBackdate') : t('h.asg.backdateHint')} />
         <div className="sm:col-span-2">
           <Checkbox checked={primary} onChange={setPrimary} label={t('h.asg.primary')} description={t('h.asg.primaryHint')} />
         </div>
@@ -314,6 +359,7 @@ export function TransferDialog({
   treeKey,
   levels,
   currentNodeId,
+  mode = currentNodeId ? 'transfer' : 'place',
   onClose,
   onDone,
 }: {
@@ -322,37 +368,44 @@ export function TransferDialog({
   treeKey: string;
   levels: Map<string, PosLevel>;
   currentNodeId?: string | null;
+  /** UI review M5: placing an unplaced person reads "Place …", not "Transfer …". */
+  mode?: 'place' | 'transfer';
   onClose: () => void;
   onDone: () => void;
 }) {
+  const place = mode === 'place';
+  const trees = useTrees(true);
+  const tree = trees.data?.find((x) => x.key === treeKey);
+  const minDate = useMinDate();
   const [target, setTarget] = useState<HNode | null>(null);
   const [from, setFrom] = useState(todayIso());
   const [roleId, setRoleId] = useState('');
   const [keepRole, setKeepRole] = useState(true);
   useEffect(() => setTarget(null), [treeKey]);
-  const missing = [...(!target ? [t('h.transfer.target')] : []), ...(!from ? [t('h.asg.from.label')] : [])];
+  const targetLabel = place ? t('h.place.target') : t('h.transfer.target');
+  const missing = [...(!target ? [targetLabel] : []), ...(!from ? [t('h.asg.from.label')] : [])];
   return (
     <ReasonDialog
       open
-      title={t('h.transfer.title', { name: userName })}
-      description={t('h.transfer.body')}
-      confirmLabel={t('h.transfer.confirm')}
+      title={place ? t('h.place.title', { name: userName, tree: tree ? treeName(tree) : treeKey }) : t('h.transfer.title', { name: userName })}
+      description={place ? t('h.place.body') : t('h.transfer.body')}
+      confirmLabel={place ? t('h.place.confirm') : t('h.transfer.confirm')}
       minReason={REASON_MIN}
       missing={missing}
       onClose={onClose}
       onConfirm={async (reason) => {
-        await hierarchyApi.transfer(userId, { treeKey, toNodeId: target!.id, effectiveFrom: from, ...(keepRole ? {} : { roleId: roleId || null }), reason });
-        toast.success(t('h.transfer.done', { name: userName, to: target!.name }));
+        await hierarchyApi.transfer(userId, { treeKey, toNodeId: target!.id, effectiveFrom: from, ...(keepRole && !place ? {} : { roleId: roleId || null }), reason });
+        toast.success(t(place ? 'h.place.done' : 'h.transfer.done', { name: userName, to: target!.name }));
         onDone();
       }}
     >
       <div className="space-y-3">
-        <NodePicker treeKey={treeKey} value={target} onChange={setTarget} exclude={currentNodeId ? [currentNodeId] : []} label={t('h.transfer.target')} levels={levels} />
+        <NodePicker treeKey={treeKey} value={target} onChange={setTarget} exclude={currentNodeId ? [currentNodeId] : []} label={targetLabel} levels={levels} />
         <div className="grid gap-3 sm:grid-cols-2">
-          <DateField id="transfer-from" label={t('h.asg.from.label')} value={from} onChange={setFrom} hint={t('h.transfer.fromHint')} />
+          <DateField id="transfer-from" label={t('h.asg.from.label')} value={from} onChange={setFrom} min={minDate} hint={minDate ? t('h.date.noBackdate') : t('h.transfer.fromHint')} />
           <div>
-            <Checkbox checked={keepRole} onChange={setKeepRole} label={t('h.transfer.keepRole')} />
-            {!keepRole && (
+            {!place && <Checkbox checked={keepRole} onChange={setKeepRole} label={t('h.transfer.keepRole')} />}
+            {(place || !keepRole) && (
               <Field label={t('h.asg.role')} htmlFor="transfer-role" className="mt-2">
                 <RoleSelect id="transfer-role" value={roleId} onChange={setRoleId} />
               </Field>

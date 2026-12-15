@@ -1,10 +1,10 @@
 /** Small shared pieces of the Phase 5 screens: level chips, status / assignment-state badges, date text, quota rows. */
-import type { ReactNode } from 'react';
 import { t } from '@/i18n';
 import { cn } from '@/lib/utils';
 import { fmtDate } from '@/lib/time';
 import { Badge } from '@/components/ui';
 import { assignmentState, quotaPct, quotaTone, type AssignmentState } from './engine';
+import { useState, type ReactNode } from 'react';
 import type { Assignment, NodeStatus } from './schemas';
 
 const LEVEL_TONES = [
@@ -17,6 +17,9 @@ const LEVEL_TONES = [
   'bg-slate-100 text-slate-700 ring-slate-200',
 ];
 export const levelTone = (position: number) => LEVEL_TONES[Math.max(0, position - 1) % LEVEL_TONES.length];
+/** The same palette as a solid colour (chart minimap). */
+const LEVEL_COLORS = ['var(--brand)', '#0284c7', '#7c3aed', '#d97706', '#059669', '#e11d48', '#64748b'];
+export const levelColor = (position: number) => (position ? LEVEL_COLORS[(position - 1) % LEVEL_COLORS.length] : '#cbd5e1');
 
 export function LevelChip({ position, name, short }: { position: number; name: string; short?: boolean }) {
   return (
@@ -64,5 +67,40 @@ export function QuotaLine({ label, used, limit, testId }: { label: ReactNode; us
         <div className={cn('h-full rounded-full', TONE_BAR[tone])} style={{ width: `${pct ?? 0}%` }} />
       </div>
     </div>
+  );
+}
+
+/**
+ * A node path that stays short on deep trees (UI review M9): top › … › grandparent › parent › current, the "…"
+ * button shows the hidden middle; every crumb is one line (truncated, full name in the tooltip).
+ */
+export function Crumbs({ items, current, label, onPick, testId, trailing }: { items: { id: string; name: string }[]; current: string; label: string; onPick: (index: number) => void; testId?: string; trailing?: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const KEEP_END = 2;
+  const collapse = !open && items.length > KEEP_END + 2;
+  const shown = collapse ? [0, ...items.slice(-KEEP_END).map((_, i) => items.length - KEEP_END + i)] : items.map((_, i) => i);
+  return (
+    <nav aria-label={label} className="flex min-w-0 flex-wrap items-center gap-1 text-[12px] text-ink-3" data-testid={testId}>
+      {shown.map((idx, k) => (
+        <span key={items[idx].id} className="inline-flex min-w-0 items-center gap-1">
+          {collapse && k === 1 && (
+            <>
+              <button type="button" className="rounded px-1 text-brand-700 hover:bg-mint" onClick={() => setOpen(true)} aria-label={t('h.crumbs.more', { n: items.length - KEEP_END - 1 })} data-testid="crumbs-more">
+                …
+              </button>
+              <span aria-hidden>›</span>
+            </>
+          )}
+          <button type="button" className="max-w-[160px] truncate text-brand-700 hover:underline" title={items[idx].name} onClick={() => onPick(idx)}>
+            {items[idx].name}
+          </button>
+          <span aria-hidden>›</span>
+        </span>
+      ))}
+      <span aria-current="location" className="max-w-[200px] truncate text-ink-2" title={current}>
+        {current}
+      </span>
+      {trailing}
+    </nav>
   );
 }

@@ -30,6 +30,42 @@ import { LANGUAGES } from '@/features/org-admin/EmployeeFormDialog';
 import { versionState } from '@/features/org-admin/deviceActions';
 import type { ChannelKey } from '@/types';
 
+/** The caller's primary positions from /auth/me (`hierarchy`); hidden when the server does not send them. */
+function LivePositionPanel() {
+  const h = tenantAuth.use((s) => s.user?.hierarchy);
+  const term = useTerm();
+  if (!h) return null;
+  const path = (p: NonNullable<typeof h.reporting>) => [...p.breadcrumb.map((c) => c.name), p.nodeName].join(' › ');
+  return (
+    <Panel title={t('profile.hierarchy.title')} bodyClassName="space-y-3 p-4" data-testid="profile-position">
+      <div className="flex items-start gap-2">
+        <Network size={15} className="mt-0.5 shrink-0 text-ink-4" aria-hidden />
+        {h.reporting ? (
+          <span className="min-w-0 text-[13px]">
+            <span className="block font-medium" data-testid="profile-reporting">
+              {path(h.reporting)}
+            </span>
+            <span className="block text-xs text-ink-3">{pickLabel(h.reporting.levelLabel as Record<string, string>, undefined, h.reporting.nodeCode)}</span>
+          </span>
+        ) : (
+          <span className="text-[13px] text-ink-3">{t('profile.hierarchy.notPlaced')}</span>
+        )}
+      </div>
+      <div>
+        <div className="mb-1.5 text-xs font-medium text-ink-2">{t('profile.hierarchy.territories', { territory: term.territory })}</div>
+        {h.territory ? (
+          <p className="flex items-start gap-2 text-xs text-ink-2" data-testid="profile-territory">
+            <MapPinned size={13} className="mt-0.5 shrink-0 text-ink-4" aria-hidden />
+            {path(h.territory)}
+          </p>
+        ) : (
+          <p className="text-xs text-ink-3">{t('profile.hierarchy.noTerritory', { territory: term.territory.toLowerCase() })}</p>
+        )}
+      </div>
+    </Panel>
+  );
+}
+
 const CHANNEL_KEYS: Record<ChannelKey, MessageKey> = { inApp: 'profile.notify.inApp', push: 'profile.notify.push', email: 'profile.notify.email', sms: 'profile.notify.sms', whatsapp: 'profile.notify.whatsapp' };
 
 export default function ProfilePage() {
@@ -221,6 +257,8 @@ export default function ProfilePage() {
         </div>
 
         <div className="min-w-0 space-y-4">
+          {/* UI review H1: live mode reads the caller's positions from /auth/me (PHASE5_CONTRACT §7); sample data only in mock mode. */}
+          {isMockMode ? (
           <Panel title={t('profile.hierarchy.title')} bodyClassName="space-y-3 p-4">
             <div className="flex items-start gap-2">
               <Network size={15} className="mt-0.5 shrink-0 text-ink-4" aria-hidden />
@@ -262,6 +300,9 @@ export default function ProfilePage() {
               )}
             </div>
           </Panel>
+          ) : (
+            <LivePositionPanel />
+          )}
 
           <Preferences />
 

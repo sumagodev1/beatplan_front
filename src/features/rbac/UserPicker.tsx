@@ -122,13 +122,10 @@ export function UserPicker({
         </button>
       )}
       {open && (
-        <ul id={listId} role="listbox" className="absolute z-30 mt-1 max-h-64 w-full overflow-y-auto rounded-lg border border-line bg-surface py-1 shadow-pop" data-testid={`${id}-options`}>
-          {res.error && !res.data ? (
-            <li className="px-3 py-2 text-[13px] text-red-700">{t('rbac.picker.error')}</li>
-          ) : !res.data ? (
-            <li className="px-3 py-2 text-[13px] text-ink-3">{t('common.loading')}</li>
-          ) : (
-            <>
+        // UI review H2: only role=option children inside the listbox; loading / error / none / more are a sibling status.
+        <div className="absolute z-30 mt-1 w-full overflow-hidden rounded-lg border border-line bg-surface shadow-pop">
+          {res.data && !(res.error && !res.data) && options.length > 0 && (
+            <ul id={listId} role="listbox" className="max-h-64 overflow-y-auto py-1" data-testid={`${id}-options`}>
               {options.map((u, i) => (
                 <li
                   key={u?.id ?? 'none'}
@@ -145,11 +142,21 @@ export function UserPicker({
                   {label(u)}
                 </li>
               ))}
-              {rows.length === 0 && <li className="px-3 py-2 text-[13px] text-ink-3">{t('rbac.picker.none')}</li>}
-              {res.data.hasMore && <li className="px-3 py-1.5 text-xs text-ink-3">{t('rbac.picker.more')}</li>}
-            </>
+            </ul>
           )}
-        </ul>
+          <p role="status" className="empty:hidden" data-testid={`${id}-status`}>
+            {res.error && !res.data ? (
+              <span className="block px-3 py-2 text-[13px] text-red-700">{t('rbac.picker.error')}</span>
+            ) : !res.data ? (
+              <span className="block px-3 py-2 text-[13px] text-ink-3">{t('common.loading')}</span>
+            ) : (
+              <>
+                {rows.length === 0 && <span className="block px-3 py-2 text-[13px] text-ink-3">{t('rbac.picker.none')}</span>}
+                {res.data.hasMore && <span className="block px-3 py-1.5 text-xs text-ink-3">{t('rbac.picker.more')}</span>}
+              </>
+            )}
+          </p>
+        </div>
       )}
     </div>
   );

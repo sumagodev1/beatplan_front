@@ -18,7 +18,7 @@ import { EndAssignmentDialog, TransferDialog } from './dialogs';
 import { AssignmentStateBadge, DateRange, LevelChip } from './ui';
 import type { Assignment, Tree } from './schemas';
 
-export function PositionInTree({ userId, userName, onChanged }: { userId: string; userName: string; onChanged?: () => void }) {
+export function PositionInTree({ userId, userName, dataScope, onChanged }: { userId: string; userName: string; /** The person's data scope: decides what "unplaced" means for them (UI review M6). */ dataScope?: string; onChanged?: () => void }) {
   const perms = useHierarchyPerms();
   const trees = useTrees(perms.view);
   const [nonce, setNonce] = useState(0);
@@ -35,12 +35,12 @@ export function PositionInTree({ userId, userName, onChanged }: { userId: string
     <div className="space-y-4" data-testid="position-in-tree">
       <div className="grid gap-4 lg:grid-cols-2">
         {trees.data.map((tr) => (
-          <TreePosition key={tr.key} tree={tr} userId={userId} userName={userName} rows={rows.data!.filter((r) => r.treeKey === tr.key)} canAssign={perms.assign} onChanged={changed} />
+          <TreePosition key={tr.key} tree={tr} userId={userId} userName={userName} dataScope={dataScope} rows={rows.data!.filter((r) => r.treeKey === tr.key)} canAssign={perms.assign} onChanged={changed} />
         ))}
       </div>
       <Card padded={false}>
         <div className="border-b border-line px-4 py-3">
-          <h3 className="text-[15px] font-semibold">{t('h.user.history')}</h3>
+          <h2 className="text-[15px] font-semibold">{t('h.user.history')}</h2>
           <p className="text-[12px] text-ink-3">{t('h.user.historyHint')}</p>
         </div>
         {!rows.data.length ? (
@@ -97,7 +97,7 @@ export function PositionInTree({ userId, userName, onChanged }: { userId: string
   );
 }
 
-function TreePosition({ tree, userId, userName, rows, canAssign, onChanged }: { tree: Tree; userId: string; userName: string; rows: Assignment[]; canAssign: boolean; onChanged: () => void }) {
+function TreePosition({ tree, userId, userName, dataScope, rows, canAssign, onChanged }: { tree: Tree; userId: string; userName: string; dataScope?: string; rows: Assignment[]; canAssign: boolean; onChanged: () => void }) {
   const levels = useLevels(tree.key);
   const levelMap = useMemo(() => new Map(activeLevelsOf(levels.data).map((l) => [l.id, l])), [levels.data]);
   const today = todayIso();
@@ -111,9 +111,9 @@ function TreePosition({ tree, userId, userName, rows, canAssign, onChanged }: { 
   return (
     <Card>
       <div className="mb-2 flex items-start justify-between gap-2">
-        <h3 className="flex items-center gap-1.5 text-[15px] font-semibold">
+        <h2 className="flex items-center gap-1.5 text-[15px] font-semibold">
           <Icon size={16} className="text-brand-700" aria-hidden /> {treeName(tree)}
-        </h3>
+        </h2>
         {canAssign && (
           <Button size="xs" icon={primary || upcoming ? ArrowRightLeft : UserPlus} onClick={() => setDialog({ kind: 'transfer' })} data-testid={`transfer-${tree.key}`}>
             {primary || upcoming ? t('h.transfer.short') : t('h.unplaced.place')}
@@ -136,7 +136,7 @@ function TreePosition({ tree, userId, userName, rows, canAssign, onChanged }: { 
         <p className="text-[13px] text-ink-3" data-testid={`position-${tree.key}`} data-node-id="">
           {tree.key === 'ORG_REPORTING' ? (
             <>
-              <Badge tone="amber">{t('h.unplaced.badge')}</Badge> {t('h.user.unplacedBody')}
+              <Badge tone="amber">{t('h.unplaced.badge')}</Badge> {dataScope === 'ORG' ? t('h.user.unplacedOrgBody') : t('h.user.unplacedBody')}
             </>
           ) : (
             t('h.user.noPosition')
@@ -169,6 +169,7 @@ function TreePosition({ tree, userId, userName, rows, canAssign, onChanged }: { 
           treeKey={tree.key}
           levels={levelMap}
           currentNodeId={primary?.nodeId}
+          mode={primary || upcoming ? 'transfer' : 'place'}
           onClose={() => setDialog(null)}
           onDone={() => {
             setDialog(null);

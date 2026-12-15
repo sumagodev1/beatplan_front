@@ -4,7 +4,7 @@
  * operation through preview → apply (and a stale preview), the as-of-date view, and placing a person.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { actAs, expectScreenReady, trackErrors } from './helpers';
+import { actAs, axeScan, expectScreenReady, trackErrors } from './helpers';
 
 const REASON = 'Phase 5 end-to-end check';
 
@@ -192,6 +192,12 @@ test.describe('Phase 5 hierarchy builder', () => {
     await expect(option).toBeVisible();
     await option.click();
     await expect(picker).toHaveValue(new RegExp(person));
+    // UI review H2: no serious accessibility issue with the dialog and the person picker open
+    await picker.fill(person.split(' ')[0]);
+    await expect(dialog.getByRole('option').first()).toBeVisible();
+    expect(await axeScan(page)).toEqual([]);
+    await dialog.getByRole('option', { name: new RegExp(person) }).first().click();
+    await expect(picker).toHaveValue(new RegExp(person));
     await dialog.getByLabel('Effective from').fill(isoIn(7));
     // a secondary position (the person may already have a primary one)
     const primary = dialog.getByRole('checkbox', { name: /Primary position/ });
@@ -244,13 +250,14 @@ test.describe('Phase 5 hierarchy builder', () => {
     const name = ((await first.innerText()).split('\n')[0] ?? '').replace(/\s+\S+$/, '').trim();
     const count = await list.getByTestId('unplaced-row').count();
     await first.getByRole('button', { name: /^Place/ }).click();
-    const dialog = page.getByRole('dialog', { name: /^Transfer/ });
+    // UI review M5: placing someone reads "Place …", not "Transfer …"
+    const dialog = page.getByRole('dialog', { name: /^Place .+ in the / });
     // the top node has room for one more person (Super Admin quota)
     const s = await shape(page);
-    await dialog.getByRole('textbox', { name: /^Search: New node/ }).fill(s.root.name);
+    await dialog.getByRole('textbox', { name: /^Search: Node/ }).fill(s.root.name);
     await dialog.getByTestId('node-picker').getByText(s.root.name, { exact: true }).click();
     await dialog.getByLabel('Effective from').fill(isoIn(0));
-    await confirmWithReason(dialog, 'Transfer');
+    await confirmWithReason(dialog, 'Place');
     await expect(dialog).toBeHidden();
     await expect(list.getByTestId('unplaced-row')).toHaveCount(count - 1);
 
@@ -349,7 +356,7 @@ test.describe('Phase 5 restructure wizard', () => {
     const n = await level.locator('option').count();
     await level.selectOption({ index: n - 1 });
     await page.getByTestId('rs-preview').click();
-    await expect(page.getByTestId('rs-warnings')).toContainText(/Phase 7/);
+    await expect(page.getByTestId('rs-warnings')).toContainText(/Customers are not linked to territory nodes yet/);
     await page.getByTestId('rs-next').click();
     await page.getByLabel(/^Reason/).fill(REASON);
     await page.getByTestId('rs-apply').click();

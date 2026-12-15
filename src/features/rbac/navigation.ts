@@ -41,6 +41,7 @@ export function serverNavToGroups(nodes: NavNode[], builtIn: NavGroup[]): NavGro
       icon: (n.icon && idx.icons.get(n.icon)) || known?.icon || Circle,
       end: known?.end,
       badge: known?.badge,
+      orgScope: known?.orgScope,
     };
   };
   const byOrder = (a: NavNode, b: NavNode) => a.order - b.order;

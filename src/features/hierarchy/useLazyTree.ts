@@ -240,7 +240,10 @@ export function useLazyTree(treeKey: string | null, asOf: string | null): LazyTr
       if (!b) return [] as TreeRow[];
       const local: TreeRow[] = [];
       const size = Math.max(b.total, b.ids.length);
-      b.ids.forEach((id, i) => {
+      // UI review L9: a complete sibling list reads in natural order ("Area 2" before "Area 10"); a partly loaded one
+      // keeps the server order so "show more" only ever appends.
+      const ids = b.hasMore ? b.ids : [...b.ids].sort((x, y) => NATURAL.compare(nodes.current.get(x)?.name ?? '', nodes.current.get(y)?.name ?? ''));
+      ids.forEach((id, i) => {
         const node = nodes.current.get(id);
         if (!node || seen.has(id)) return;
         seen.add(id);
@@ -299,3 +302,5 @@ async function fetchTop(treeKey: string, page: number, q: { current: NodeQuery |
   q.current = { root: true };
   return roots;
 }
+
+const NATURAL = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });

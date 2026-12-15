@@ -5,10 +5,10 @@
  * people, history and a read-only "view as of date". Every state (loading, empty, error, not yet served by the
  * backend, permission denied) is handled; the URL keeps tree, tab, view, date and selected node.
  */
-import { Suspense, lazy, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useId, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import { CalendarClock, ChevronsDown, GitBranch, History, Layers, ListTree, Network, Plus, Gauge, UserX, X, Search } from 'lucide-react';
-import { t } from '@/i18n';
+import { t, tn } from '@/i18n';
 import { useAsync } from '@/auth/hooks';
 import { Button, Callout, EmptyState, Input, PageHeader, Segmented, Tabs, type TabItem } from '@/components/ui';
 import { ErrorState, LoadingState, useDebounced } from '@/features/platform/ui';
@@ -16,15 +16,16 @@ import { DeniedState } from '@/features/rbac/ui';
 import { DESCENDANTS_CAP, hierarchyApi } from './api';
 import { toast } from '@/store/toast';
 import { errorMessage } from '@/features/platform/errors';
-import { todayIso } from './engine';
+import { addDays, todayIso } from './engine';
 import { activeLevelsOf, invalidateHierarchy, levelName, treeName, useHierarchyPerms, useLevels, useTrees } from './hooks';
 import { useLazyTree, AS_OF_CAP } from './useLazyTree';
 import { TreeOutline } from './TreeOutline';
 import { NodeDrawer, type NodeChange } from './NodeDrawer';
 import { AddNodeDialog } from './dialogs';
 import { HistoryPanel, LevelsPanel, QuotaPanel, UnplacedPanel } from './panels';
-import { LevelChip, dateText } from './ui';
-import type { HNode } from './schemas';
+import { Crumbs, LevelChip, dateText } from './ui';
+import type { HNode, Level } from './schemas';
+import { cn } from '@/lib/utils';
 
 const TreeChart = lazy(() => import('./TreeChart'));
 
@@ -32,7 +33,7 @@ type Tab = 'tree' | 'levels' | 'quotas' | 'unplaced' | 'history';
 type View = 'outline' | 'chart';
 
 export function HierarchyWorkspace({ fixedTree, title, description, icon = Network, actions }: { fixedTree?: string; title: string; description?: ReactNode; icon?: typeof Network; actions?: ReactNode }) {
-  const perms = useHierarchyPerms();
+  const perms = useHierarchyPerms(fixedTree);
   const trees = useTrees(perms.view);
   const [params, setParams] = useSearchParams();
   const set = useCallback(
@@ -90,7 +91,7 @@ export function HierarchyWorkspace({ fixedTree, title, description, icon = Netwo
           <Segmented<string> value={tree.key} onChange={(k) => set({ tree: k, node: null })} options={trees.data.map((x) => ({ key: x.key, label: treeName(x) }))} />
         )}
         <span className="text-[12px] text-ink-3" data-testid="tree-meta">
-          {t('h.treeMeta', { levels: tree.levelCount, nodes: tree.nodeCount, version: tree.version })}
+          {t('h.treeMeta', { levels: tn('h.count.levels', tree.levelCount), nodes: tn('h.count.nodes', tree.nodeCount), version: tree.version })}
         </span>
       </div>
       <Tabs<Tab> className="mb-4" value={tabs.some((x) => x.key === tab) ? tab : 'tree'} onChange={(k) => set({ tab: k === 'tree' ? null : k })} items={tabs} />
@@ -110,7 +111,7 @@ export function HierarchyWorkspace({ fixedTree, title, description, icon = Netwo
 }
 
 function TreeTab({ treeKey, treeLabel, view, asOf, selected, set }: { treeKey: string; treeLabel: string; view: View; asOf: string | null; selected: string | null; set: (p: Record<string, string | null>) => void }) {
-  const perms = useHierarchyPerms();
+  const perms = useHierarchyPerms(treeKey);
   const lazyTree = useLazyTree(treeKey, asOf);
   const levelsNow = useLevels(asOf ? null : treeKey);
   const levelList = useMemo(() => activeLevelsOf(asOf ? (lazyTree.historicLevels ?? undefined) : levelsNow.data), [asOf, lazyTree.historicLevels, levelsNow.data]);
@@ -172,7 +173,7 @@ function TreeTab({ treeKey, treeLabel, view, asOf, selected, set }: { treeKey: s
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-end gap-3">
-        <NodeSearch treeKey={treeKey} asOf={asOf} localNodes={lazyTree.nodes} onPick={(ancestors, id) => void goTo(ancestors, id)} />
+        <NodeSearch treeKey={treeKey} asOf={asOf} localNodes={lazyTree.nodes} levels={levels} onPick={(ancestors, id) => void goTo(ancestors, id)} />
         <Segmented<View>
           value={view}
           onChange={(v) => set({ view: v === 'outline' ? null : v })}
@@ -190,11 +191,26 @@ function TreeTab({ treeKey, treeLabel, view, asOf, selected, set }: { treeKey: s
         >
           <label className="text-[12px] text-ink-2">
             <span className="mb-0.5 block">{t('h.asOf.label')}</span>
-            <Input type="date" value={dateDraft} max={todayIso()} onChange={(e) => setDateDraft(e.target.value)} inputSize="sm" data-testid="as-of-input" />
+            <Input
+              type="date"
+              value={dateDraft}
+              max={addDays(todayIso(), -1)}
+              onChange={(e) => setDateDraft(e.target.value)}
+              inputSize="sm"
+              data-testid="as-of-input"
+              aria-invalid={dateDraft >= todayIso() ? true : undefined}
+              aria-describedby={dateDraft >= todayIso() ? 'as-of-hint' : undefined}
+            />
           </label>
-          <Button size="sm" variant="ghost" type="submit" icon={CalendarClock}>
+          <Button size="sm" variant="ghost" type="submit" icon={CalendarClock} disabled={Boolean(dateDraft) && dateDraft >= todayIso()}>
             {t('h.asOf.view')}
           </Button>
+          {/* UI review L3: today or a later date is the live tree; say so instead of ignoring it. */}
+          {Boolean(dateDraft) && dateDraft >= todayIso() && (
+            <span id="as-of-hint" className="self-center text-[12px] text-amber-800" data-testid="as-of-hint">
+              {t('h.asOf.pastOnly')}
+            </span>
+          )}
         </form>
         {!asOf && selectedNode && selectedNode.childCount > 0 && (
           <Button size="sm" variant="ghost" icon={ChevronsDown} loading={expanding} onClick={() => void openBelow(selectedNode)} data-testid="expand-below">
@@ -224,26 +240,14 @@ function TreeTab({ treeKey, treeLabel, view, asOf, selected, set }: { treeKey: s
         </Callout>
       )}
       {path.length > 0 && (
-        <nav aria-label={t('h.breadcrumb')} className="flex flex-wrap items-center gap-1 text-[12px] text-ink-3" data-testid="tree-breadcrumb">
-          <button type="button" className="text-brand-700 hover:underline" onClick={() => select(null)}>
-            {treeLabel}
-          </button>
-          {path.map((n, i) => (
-            <span key={n.id} className="inline-flex items-center gap-1">
-              <span aria-hidden>›</span>
-              {i === path.length - 1 ? (
-                <span aria-current="location" className="text-ink-2">
-                  {n.name}
-                </span>
-              ) : (
-                <button type="button" className="text-brand-700 hover:underline" onClick={() => select(n.id)}>
-                  {n.name}
-                </button>
-              )}
-            </span>
-          ))}
-          {selectedNode && <LevelChip position={levels.get(selectedNode.levelId)?.position ?? 0} name={levelName(levels.get(selectedNode.levelId))} />}
-        </nav>
+        <Crumbs
+          testId="tree-breadcrumb"
+          label={t('h.breadcrumb')}
+          items={[{ id: '__tree', name: treeLabel }, ...path.slice(0, -1)]}
+          current={path[path.length - 1].name}
+          onPick={(i) => select(i === 0 ? null : path[i - 1].id)}
+          trailing={selectedNode && <LevelChip position={levels.get(selectedNode.levelId)?.position ?? 0} name={levelName(levels.get(selectedNode.levelId))} />}
+        />
       )}
       {lazyTree.topState.error ? (
         <ErrorState error={lazyTree.topState.error} onRetry={lazyTree.reloadAll} missingAsPending />
@@ -308,65 +312,142 @@ function TreeTab({ treeKey, treeLabel, view, asOf, selected, set }: { treeKey: s
   );
 }
 
-/** Node search: server-side (name or code) on today's tree; within the loaded historical tree in the as-of view. */
-function NodeSearch({ treeKey, asOf, localNodes, onPick }: { treeKey: string; asOf: string | null; localNodes: Map<string, HNode>; onPick: (ancestors: string[], id: string) => void }) {
+/**
+ * Node search (UI review M8: a real combobox): server-side (name or code) on today's tree; within the loaded
+ * historical tree in the as-of view. ↑/↓ move, Enter opens, Escape or leaving closes. Each result shows its level and
+ * where it sits (the path above it), so two nodes with the same name can be told apart.
+ */
+function NodeSearch({ treeKey, asOf, localNodes, levels, onPick }: { treeKey: string; asOf: string | null; localNodes: Map<string, HNode>; levels: Map<string, Level & { position: number }>; onPick: (ancestors: string[], id: string) => void }) {
   const [q, setQ] = useState('');
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const listId = useId();
   const search = useDebounced(q.trim(), 250);
-  const res = useAsync(search && !asOf ? () => hierarchyApi.nodes(treeKey, { search }, 1, 10) : null, [treeKey, search, asOf]);
+  const res = useAsync(search && !asOf ? () => hierarchyApi.nodes(treeKey, { search }, 1, SEARCH_MAX) : null, [treeKey, search, asOf]);
   const local = useMemo(() => {
     if (!asOf || !search) return [];
     const s = search.toLowerCase();
-    return [...localNodes.values()].filter((n) => n.name.toLowerCase().includes(s) || n.code.toLowerCase().includes(s)).slice(0, 10);
+    return [...localNodes.values()].filter((n) => n.name.toLowerCase().includes(s) || n.code.toLowerCase().includes(s));
   }, [asOf, search, localNodes]);
-  const rows = asOf ? local : (res.data?.rows ?? []);
+  const rows = asOf ? local.slice(0, SEARCH_MAX) : (res.data?.rows ?? []);
+  const total = asOf ? local.length : (res.data?.total ?? 0);
+  const localPath = (n: HNode) => {
+    const up: HNode[] = [];
+    let cur = n.parentId ? localNodes.get(n.parentId) : undefined;
+    while (cur) {
+      up.unshift(cur);
+      cur = cur.parentId ? localNodes.get(cur.parentId) : undefined;
+    }
+    return up;
+  };
+  // Where each result sits: from the loaded tree when known, else its breadcrumb (today's tree only).
+  const paths = useAsync(
+    !asOf && rows.length ? () => Promise.all(rows.map(async (n) => [n.id, (await hierarchyApi.node(n.id)).breadcrumb.map((c) => ({ id: c.id, name: c.name }))] as const)).then((x) => new Map(x)) : null,
+    [rows.map((r) => r.id).join(',')],
+  );
+  const pathOf = (n: HNode) => (asOf ? localPath(n).map((x) => ({ id: x.id, name: x.name })) : (paths.data?.get(n.id) ?? null));
+  const show = open && Boolean(search);
   const pick = async (n: HNode) => {
     setQ('');
-    if (asOf) {
-      const up: string[] = [];
-      let cur = n.parentId ? localNodes.get(n.parentId) : undefined;
-      while (cur) {
-        up.unshift(cur.id);
-        cur = cur.parentId ? localNodes.get(cur.parentId) : undefined;
-      }
-      onPick(up, n.id);
-      return;
-    }
+    setOpen(false);
+    const p = pathOf(n);
+    if (p) return onPick(p.map((c) => c.id), n.id);
     const d = await hierarchyApi.node(n.id);
     onPick(
       d.breadcrumb.map((c) => c.id),
       n.id,
     );
   };
+  const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Escape') {
+      if (show) e.stopPropagation();
+      setOpen(false);
+    } else if (e.key === 'ArrowDown' && rows.length) {
+      e.preventDefault();
+      setOpen(true);
+      setActive((a) => Math.min(rows.length - 1, a + 1));
+    } else if (e.key === 'ArrowUp' && rows.length) {
+      e.preventDefault();
+      setActive((a) => Math.max(0, a - 1));
+    } else if (e.key === 'Enter' && show && rows[active]) {
+      e.preventDefault();
+      void pick(rows[active]);
+    }
+  };
+  const optionId = (i: number) => `${listId}-o${i}`;
   return (
     <div className="relative w-72">
-      <label className="text-[12px] text-ink-2">
+      <label className="text-[12px] text-ink-2" htmlFor={`${listId}-input`}>
         <span className="mb-0.5 block">{t('h.search.label')}</span>
-        <span className="relative block">
-          <Search size={14} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-ink-4" aria-hidden />
-          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('h.search.placeholder')} inputSize="sm" className="pl-8" data-testid="node-search" />
-        </span>
       </label>
-      {search && (
-        <div className="absolute z-20 mt-1 w-full rounded-lg border border-line bg-surface shadow-pop" data-testid="node-search-results">
-          <p className="sr-only" aria-live="polite">
-            {t('h.search.count', { n: rows.length })}
-          </p>
-          {!rows.length ? (
-            <p className="px-3 py-2 text-[13px] text-ink-3">{res.loading ? t('common.loading') : t('h.search.none')}</p>
-          ) : (
-            <ul>
-              {rows.map((n) => (
-                <li key={n.id}>
-                  <button type="button" className="flex w-full items-center gap-2 px-3 py-2 text-left text-[13px] hover:bg-mint focus-visible:bg-mint" onClick={() => void pick(n)}>
-                    <span className="min-w-0 flex-1 truncate">{n.name}</span>
-                    <span className="font-mono text-[11px] text-ink-3">{n.code}</span>
-                  </button>
-                </li>
-              ))}
+      <span className="relative block">
+        <Search size={14} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-ink-4" aria-hidden />
+        <Input
+          id={`${listId}-input`}
+          role="combobox"
+          aria-expanded={show}
+          aria-controls={listId}
+          aria-autocomplete="list"
+          aria-activedescendant={show && rows[active] ? optionId(active) : undefined}
+          autoComplete="off"
+          value={q}
+          onChange={(e) => {
+            setQ(e.target.value);
+            setActive(0);
+            setOpen(true);
+          }}
+          onFocus={() => setOpen(true)}
+          onBlur={() => setTimeout(() => setOpen(false), 150)}
+          onKeyDown={onKey}
+          placeholder={t('h.search.placeholder')}
+          inputSize="sm"
+          className="pl-8"
+          data-testid="node-search"
+        />
+      </span>
+      {show && (
+        <div className="absolute z-20 mt-1 w-[22rem] max-w-[90vw] rounded-lg border border-line bg-surface shadow-pop" data-testid="node-search-results">
+          {rows.length > 0 && (
+            <ul id={listId} role="listbox" aria-label={t('h.search.label')} className="max-h-80 overflow-y-auto py-1">
+              {rows.map((n, i) => {
+                const lvl = levels.get(n.levelId);
+                const p = pathOf(n);
+                return (
+                  <li
+                    key={n.id}
+                    id={optionId(i)}
+                    role="option"
+                    aria-selected={i === active}
+                    className={cn('cursor-pointer px-3 py-1.5 text-[13px]', i === active && 'bg-mint')}
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      void pick(n);
+                    }}
+                    onMouseEnter={() => setActive(i)}
+                  >
+                    <span className="flex items-center gap-2">
+                      <LevelChip position={lvl?.position ?? 0} name={levelName(lvl)} short />
+                      <span className="min-w-0 flex-1 truncate font-medium">{n.name}</span>
+                      <span className="font-mono text-[11px] text-ink-3">{n.code}</span>
+                    </span>
+                    {p && p.length > 0 && (
+                      <span className="mt-0.5 block truncate text-[11px] text-ink-3" title={p.map((c) => c.name).join(' › ')}>
+                        {p.length > 2 ? `${p[0].name} › … › ${p[p.length - 1].name}` : p.map((c) => c.name).join(' › ')}
+                      </span>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           )}
+          <p role="status" aria-live="polite" className="px-3 py-1.5 text-[12px] text-ink-3">
+            {!rows.length ? (res.loading ? t('common.loading') : t('h.search.none')) : total > rows.length ? t('h.search.refine', { shown: rows.length, total }) : t('h.search.count', { n: rows.length })}
+          </p>
         </div>
       )}
     </div>
   );
 }
+
+/** Search results shown at most. */
+const SEARCH_MAX = 10;

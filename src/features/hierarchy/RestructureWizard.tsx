@@ -15,6 +15,7 @@ import { ActionError, ErrorState, LoadingState, Metric } from '@/features/platfo
 import { isApiError, platformErrorView } from '@/features/platform/errors';
 import { DeniedState } from '@/features/rbac/ui';
 import { cn } from '@/lib/utils';
+import { fmtTime } from '@/lib/time';
 import { hierarchyApi } from './api';
 import { keyFromLabel, validateRestructure, type Issue } from './engine';
 import { activeLevelsOf, invalidateHierarchy, labelOf, levelName, treeName, useHierarchyPerms, useLevels, useTrees } from './hooks';
@@ -113,6 +114,13 @@ export function RestructureWizard() {
   // first preview carries a neutral reason; at apply time the body is previewed again with the person's reason and
   // applied with that token — refused as stale when the tree moved since the preview they reviewed.
   const withReason = (b: RestructureBody, r: string) => ({ ...b, reason: r }) as RestructureBody;
+  /** UI review M1: the first issue of a field, in words, next to that field. */
+  const fieldError = (...prefixes: string[]) => {
+    if (!checked) return null;
+    const hit = issues.find((i) => prefixes.some((p) => i.path === p || i.path.startsWith(`${p}.`)));
+    return hit ? issueText(hit.message) : null;
+  };
+  const targetsMissingCount = Object.values(d.targets).filter((x) => !x).length;
 
   const runPreview = async () => {
     if (!body) return;
@@ -192,7 +200,7 @@ export function RestructureWizard() {
       </div>
 
       {step === 0 && (
-        <div className="grid gap-3 md:grid-cols-2" role="radiogroup" aria-label={t('h.rs.step.op')}>
+        <div className="grid gap-3 md:grid-cols-2" role="group" aria-label={t('h.rs.step.op')}>
           {RESTRUCTURE_OPS.map((op) => {
             const Icon = OP_ICON[op];
             const on = d.op === op;
@@ -200,8 +208,7 @@ export function RestructureWizard() {
               <button
                 key={op}
                 type="button"
-                role="radio"
-                aria-checked={on}
+                aria-pressed={on}
                 data-testid={`op-${op}`}
                 onClick={() => {
                   setD({ ...EMPTY, op });
@@ -232,7 +239,7 @@ export function RestructureWizard() {
           {(d.op === 'ADD_BOTTOM_LEVEL' || d.op === 'INSERT_MIDDLE_LEVEL') && (
             <div className="space-y-3">
               {d.op === 'INSERT_MIDDLE_LEVEL' && (
-                <Field label={t('h.rs.above')} required htmlFor="rs-above" hint={t('h.rs.aboveHint')}>
+                <Field label={t('h.rs.above')} required htmlFor="rs-above" hint={t('h.rs.aboveHint')} error={fieldError('aboveLevelId')}>
                   <Select
                     id="rs-above"
                     value={d.aboveLevelId}
@@ -243,7 +250,7 @@ export function RestructureWizard() {
                 </Field>
               )}
               <div className="grid gap-3 sm:grid-cols-4">
-                <Field label={t('h.levels.labelEn')} required htmlFor="rs-en">
+                <Field label={t('h.levels.labelEn')} required htmlFor="rs-en" error={fieldError('level.labels.en', 'level.labels')}>
                   <Input id="rs-en" value={d.labelEn} onChange={(e) => patch({ labelEn: e.target.value, ...(d.keyTouched ? {} : { key: keyFromLabel(e.target.value) }) })} maxLength={80} />
                 </Field>
                 <Field label={t('h.levels.labelHi')} htmlFor="rs-hi">
@@ -252,7 +259,7 @@ export function RestructureWizard() {
                 <Field label={t('h.levels.labelMr')} htmlFor="rs-mr">
                   <Input id="rs-mr" value={d.labelMr} onChange={(e) => patch({ labelMr: e.target.value })} maxLength={80} lang="mr" />
                 </Field>
-                <Field label={t('h.rs.key')} required htmlFor="rs-key" hint={t('h.rs.keyHint')}>
+                <Field label={t('h.rs.key')} required htmlFor="rs-key" hint={t('h.rs.keyHint')} error={fieldError('level.key')}>
                   <Input id="rs-key" value={d.key} onChange={(e) => patch({ key: e.target.value.toUpperCase(), keyTouched: true })} maxLength={40} />
                 </Field>
               </div>
@@ -261,7 +268,7 @@ export function RestructureWizard() {
           )}
           {(d.op === 'COLLAPSE_MIDDLE_LEVEL' || d.op === 'REMOVE_LEVEL') && (
             <div className="space-y-3">
-              <Field label={t('h.rs.level')} required htmlFor="rs-level" hint={t(d.op === 'COLLAPSE_MIDDLE_LEVEL' ? 'h.rs.collapseHint' : 'h.rs.removeHint')}>
+              <Field label={t('h.rs.level')} required htmlFor="rs-level" hint={t(d.op === 'COLLAPSE_MIDDLE_LEVEL' ? 'h.rs.collapseHint' : 'h.rs.removeHint')} error={fieldError('levelId')}>
                 <Select
                   id="rs-level"
                   value={d.levelId}
@@ -280,7 +287,12 @@ export function RestructureWizard() {
           )}
           {checked && issues.length > 0 && <IssueList issues={issues} />}
           {Object.keys(d.targets).length > 0 && tk && (
-            <TargetsEditor treeKey={tk} targets={d.targets} levelId={d.levelId} levels={levelMap} onChange={(targets) => patch({ targets })} />
+            <TargetsEditor treeKey={tk} targets={d.targets} levelId={d.levelId} levels={levelMap} checked={checked} onChange={(targets) => patch({ targets })} />
+          )}
+          {checked && targetsMissingCount > 0 && (
+            <Callout tone="danger" className="mt-3" title={t('h.rs.issues')}>
+              <span data-testid="rs-targets-missing">{t('h.rs.targets.missing', { n: targetsMissingCount })}</span>
+            </Callout>
           )}
           <ActionError error={previewError} />
           <div className="mt-4 flex justify-between gap-2">
@@ -294,6 +306,14 @@ export function RestructureWizard() {
               onClick={() => {
                 setChecked(true);
                 if (!issues.length && !missingTargets) void runPreview();
+                else
+                  requestAnimationFrame(() => {
+                    // Move focus to the first thing to fix: an unanswered person's node search, else the first invalid field.
+                    const el =
+                      document.querySelector<HTMLElement>('[data-testid="rs-target"][data-missing="true"] input') ??
+                      document.querySelector<HTMLElement>('[aria-invalid="true"]:is(input, select, textarea, button)');
+                    el?.focus();
+                  });
               }}
             >
               {t('h.rs.preview')}
@@ -310,6 +330,9 @@ export function RestructureWizard() {
         <Card>
           <h2 className="mb-1 text-[15px] font-semibold">{t('h.rs.step.reason')}</h2>
           <p className="mb-3 text-[13px] text-ink-3">{t('h.rs.reasonBody', { op: t(`h.rs.op.${d.op!}`) })}</p>
+          <Callout tone="info" className="mb-3">
+            <span data-testid="rs-recap">{recapText(d.op!, preview)}</span>
+          </Callout>
           <Field label={t('p.reason')} required htmlFor="rs-reason" error={checked && reason.trim().length < REASON_MIN ? t('p.reasonMin', { n: REASON_MIN }) : null} hint={t('p.reasonMin', { n: REASON_MIN })}>
             <Textarea id="rs-reason" value={reason} onChange={(e) => setReason(e.target.value)} rows={3} maxLength={500} aria-invalid={checked && reason.trim().length < REASON_MIN ? true : undefined} />
           </Field>
@@ -383,14 +406,47 @@ function IssueList({ issues }: { issues: Issue[] }) {
       <ul className="list-disc pl-4" data-testid="rs-issues">
         {issues.map((i, n) => (
           <li key={n}>
-            <span className="font-mono text-[12px]">{i.path}</span>: {issueText(i.message)}
+            <span className="font-medium">{issueField(i.path)}</span>: {issueText(i.message)}
           </li>
         ))}
       </ul>
     </Callout>
   );
 }
+/** The field an issue is about, as the person sees it (never the raw path). */
+function issueField(path: string): string {
+  const group = /^grouping\.(\d+)/.exec(path);
+  if (group) return t('h.rs.group.n', { n: Number(group[1]) + 1 });
+  const person = /^reassign(?:\.users)?\.(\d+)/.exec(path);
+  if (person) return t('h.rs.issue.person', { n: Number(person[1]) + 1 });
+  const fields: [string, string][] = [
+    ['aboveLevelId', t('h.rs.above')],
+    ['level.labels', t('h.levels.labelEn')],
+    ['level.key', t('h.rs.key')],
+    ['level', t('h.rs.level')],
+    ['levelId', t('h.rs.level')],
+    ['grouping', t('h.rs.group.title')],
+    ['reassign.customers', t('h.rs.customers')],
+    ['reassign', t('h.rs.targets.title')],
+    ['reason', t('p.reason')],
+    ['effectiveFrom', t('h.rs.issue.date')],
+  ];
+  return fields.find(([p]) => path === p || path.startsWith(`${p}.`))?.[1] ?? t('h.rs.issue.other');
+}
+/** Engine / server messages in words (codes via err.field.*, the plain engine messages via h.rs.issue.*). */
+const PLAIN: Record<string, MessageKey> = {
+  Required: 'h.rs.issue.required',
+  'Unknown or inactive level': 'h.rs.issue.chooseLevel',
+  'Unknown or inactive node': 'h.rs.issue.chooseNode',
+  'Use capital letters, digits or _ starting with a letter': 'h.rs.issue.keyFormat',
+  'At most 80 characters': 'h.rs.issue.tooLong',
+  'At most 500 characters': 'h.rs.issue.tooLong',
+  'Must be a list': 'h.rs.issue.required',
+  'Unknown operation': 'h.rs.issue.other',
+};
 function issueText(message: string): string {
+  if (PLAIN[message]) return t(PLAIN[message]);
+  if (message.startsWith('Use \'PARENT\'')) return t('h.rs.issue.customers');
   const code = /^([A-Z][A-Z_]+)(?::\s*(.*))?$/.exec(message);
   if (!code) return message;
   const key = `err.field.${code[1]}`;
@@ -493,7 +549,7 @@ function PreviewView({ preview, onBack, onNext, onRefresh, busy }: { preview: Re
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h2 className="text-[15px] font-semibold">{t('h.rs.step.preview')}</h2>
-          <p className="text-[12px] text-ink-3">{t('h.rs.previewMeta', { version: preview.treeVersion, until: new Date(preview.expiresAt).toLocaleTimeString() })}</p>
+          <p className="text-[12px] text-ink-3">{t('h.rs.previewMeta', { version: preview.treeVersion, until: fmtTime(preview.expiresAt) })}</p>
         </div>
         <Button size="xs" variant="ghost" icon={RefreshCw} onClick={onRefresh} loading={busy}>
           {t('h.rs.refresh')}
@@ -543,8 +599,9 @@ function PreviewView({ preview, onBack, onNext, onRefresh, busy }: { preview: Re
           </ul>
         </Callout>
       )}
+      <AffectedList preview={preview} />
       {preview.diff.changes.length > 0 && (
-        <details className="mt-4 rounded-lg border border-line">
+        <details className="mt-4 rounded-lg border border-line" open={preview.diff.changes.length <= 20}>
           <summary className="cursor-pointer px-3 py-2 text-[13px] font-medium">{t('h.rs.changes', { n: preview.diff.changes.length })}</summary>
           <ul className="max-h-64 divide-y divide-line overflow-y-auto text-[12px]" data-testid="rs-changes">
             {preview.diff.changes.map((c, i) => (
@@ -586,7 +643,21 @@ function reassignmentNeeded(e: unknown): string[] {
 }
 
 /** One new node per person on the removed level (names from their assignment rows). */
-function TargetsEditor({ treeKey, targets, levelId, levels, onChange }: { treeKey: string; targets: Record<string, HNode | null>; levelId: string; levels: Map<string, Level & { position: number }>; onChange: (t: Record<string, HNode | null>) => void }) {
+function TargetsEditor({
+  treeKey,
+  targets,
+  levelId,
+  levels,
+  checked,
+  onChange,
+}: {
+  treeKey: string;
+  targets: Record<string, HNode | null>;
+  levelId: string;
+  levels: Map<string, Level & { position: number }>;
+  checked: boolean;
+  onChange: (t: Record<string, HNode | null>) => void;
+}) {
   const ids = Object.keys(targets);
   const names = useAsync(
     () => Promise.all(ids.map(async (id) => [id, (await hierarchyApi.userAssignments(id, { treeKey }))[0]?.userName ?? id] as const)).then((x) => new Map(x)),
@@ -598,7 +669,7 @@ function TargetsEditor({ treeKey, targets, levelId, levels, onChange }: { treeKe
       <h3 className="text-[14px] font-semibold">{t('h.rs.targets.title')}</h3>
       <p className="text-[12px] text-ink-3">{t('h.rs.targets.hint', { n: ids.length })}</p>
       {ids.map((id) => (
-        <div key={id} data-testid="rs-target" data-user-id={id}>
+        <div key={id} data-testid="rs-target" data-user-id={id} data-missing={!targets[id] || undefined}>
           <NodePicker
             treeKey={treeKey}
             levelId={pickable.length === 1 ? pickable[0].id : undefined}
@@ -606,10 +677,63 @@ function TargetsEditor({ treeKey, targets, levelId, levels, onChange }: { treeKe
             onChange={(n) => onChange({ ...targets, [id]: n })}
             label={t('h.rs.targets.for', { name: names.data?.get(id) ?? '…' })}
             levels={levels}
-            invalid={!targets[id]}
+            invalid={checked && !targets[id]}
           />
+          {checked && !targets[id] && <p className="mt-1 text-[12px] text-red-700">{t('h.rs.targets.pick')}</p>}
         </div>
       ))}
     </section>
+  );
+}
+
+/** UI review M3: the restructure in one sentence, right above Apply. */
+function recapText(op: RestructureOp, p: RestructurePreview): string {
+  const i = p.impact;
+  return t('h.rs.recap', { op: t(`h.rs.op.${op}`), created: i.nodesCreated, removed: i.nodesRemoved, moved: i.nodesMoved, people: i.usersAffected, losing: i.usersLosingScope });
+}
+
+/** UI review M3: who is affected (person: old node → new node) and which nodes go, from the preview diff. */
+function AffectedList({ preview }: { preview: RestructurePreview }) {
+  const people = new Map<string, { from: string | null; to: string | null }>();
+  for (const c of preview.diff.changes) {
+    if (c.type === 'ASSIGNMENT_CLOSED') people.set(c.name, { from: c.from, to: people.get(c.name)?.to ?? null });
+    if (c.type === 'ASSIGNMENT_OPENED') people.set(c.name, { from: people.get(c.name)?.from ?? null, to: c.to });
+  }
+  const removed = preview.diff.changes.filter((c) => c.type === 'NODE_REMOVED').map((c) => c.name);
+  if (!people.size && !removed.length) return null;
+  const MAX = 20;
+  const list = [...people.entries()];
+  return (
+    <div className="mt-4 grid gap-4 md:grid-cols-2">
+      {list.length > 0 && (
+        <section aria-labelledby="rs-people-h" data-testid="rs-people">
+          <h3 id="rs-people-h" className="mb-1 text-[13px] font-semibold">
+            {t('h.rs.people.title', { n: list.length })}
+          </h3>
+          <ul className="space-y-0.5 text-[12px]">
+            {list.slice(0, MAX).map(([name, m]) => (
+              <li key={name}>
+                <span className="font-medium">{name}</span>{' '}
+                <span className="text-ink-3">
+                  {m.from ?? '—'} → {m.to ?? t('h.rs.people.noNode')}
+                </span>
+              </li>
+            ))}
+          </ul>
+          {list.length > MAX && <p className="mt-1 text-[12px] text-ink-3">{t('h.rs.people.more', { n: list.length - MAX })}</p>}
+        </section>
+      )}
+      {removed.length > 0 && (
+        <section aria-labelledby="rs-removed-h" data-testid="rs-removed">
+          <h3 id="rs-removed-h" className="mb-1 text-[13px] font-semibold">
+            {t('h.rs.removedNodes', { n: removed.length })}
+          </h3>
+          <p className="text-[12px] text-ink-2">
+            {removed.slice(0, MAX).join(', ')}
+            {removed.length > MAX ? ` ${t('h.rs.people.more', { n: removed.length - MAX })}` : ''}
+          </p>
+        </section>
+      )}
+    </div>
   );
 }

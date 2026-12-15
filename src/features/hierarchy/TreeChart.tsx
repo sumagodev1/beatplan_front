@@ -3,7 +3,7 @@
  * of the tree (the same lazily loaded rows as the outline), one card per node with its level, people and an
  * expand / collapse button. Only visible elements are rendered; above CHART_CAP nodes the chart asks to narrow down.
  */
-import { memo, useMemo } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import { Background, Controls, Handle, MiniMap, Position, ReactFlow, type Edge, type Node, type NodeProps } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { ChevronDown, ChevronRight, Users } from 'lucide-react';
@@ -12,7 +12,7 @@ import { cn } from '@/lib/utils';
 import { Callout } from '@/components/ui';
 import { layoutTree } from './engine';
 import { levelName } from './hooks';
-import { LevelChip, levelTone } from './ui';
+import { LevelChip, levelColor } from './ui';
 import type { TreeRow } from './useLazyTree';
 import type { HNode, Level } from './schemas';
 
@@ -50,7 +50,11 @@ const Card = memo(function Card({ data }: NodeProps<CardNode>) {
             className="nodrag inline-flex min-h-6 min-w-6 items-center gap-0.5 rounded px-1.5 text-brand-700 hover:bg-mint"
             aria-expanded={expanded}
             aria-label={t(expanded ? 'h.chart.collapse' : 'h.chart.expand', { name: node.name, n: node.childCount })}
-            onClick={() => data.onToggle(node.id)}
+            onClick={(e) => {
+              // UI review H3: opening the branch must not also select the node (and open the drawer).
+              e.stopPropagation();
+              data.onToggle(node.id);
+            }}
           >
             {expanded ? <ChevronDown size={12} aria-hidden /> : <ChevronRight size={12} aria-hidden />}
             {t('h.tree.children', { n: node.childCount })}
@@ -80,6 +84,15 @@ export default function TreeChart({
   label: string;
   height?: number;
 }) {
+  // UI review L8: the minimap only from md up (on a tablet it covers the tree).
+  const [wide, setWide] = useState(() => typeof window === 'undefined' || !window.matchMedia || window.matchMedia('(min-width: 768px)').matches);
+  useEffect(() => {
+    if (!window.matchMedia) return;
+    const mq = window.matchMedia('(min-width: 768px)');
+    const on = () => setWide(mq.matches);
+    mq.addEventListener?.('change', on);
+    return () => mq.removeEventListener?.('change', on);
+  }, []);
   const visible = useMemo(() => rows.filter((r): r is Extract<TreeRow, { kind: 'node' }> => r.kind === 'node').slice(0, CHART_CAP), [rows]);
   const capped = rows.filter((r) => r.kind === 'node').length > CHART_CAP;
   const { nodes, edges } = useMemo(() => {
@@ -120,12 +133,10 @@ export default function TreeChart({
         nodesDraggable={false}
         nodesConnectable={false}
         edgesFocusable={false}
-        onNodeClick={(_, n) => onSelect(n.id)}
-        proOptions={{ hideAttribution: true }}
       >
         <Background gap={24} />
         <Controls showInteractive={false} />
-        <MiniMap pannable zoomable nodeColor={(n) => (levelTone((n.data as CardData).level?.position ?? 0).includes('brand') ? 'var(--color-brand-600)' : 'var(--color-line-strong)')} ariaLabel={t('h.chart.minimap')} />
+        {wide && <MiniMap pannable zoomable nodeColor={(n) => levelColor((n.data as CardData).level?.position ?? 0)} ariaLabel={t('h.chart.minimap')} />}
       </ReactFlow>
     </div>
   );

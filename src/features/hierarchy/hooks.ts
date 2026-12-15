@@ -59,22 +59,28 @@ export interface HierarchyPerms {
   /** Holds the restructure permission (maybe with a scope narrower than ORG). */
   restructureHeld: boolean;
 }
-export function useHierarchyPerms(): HierarchyPerms {
+/**
+ * What the caller may do in the hierarchy screens. For the TERRITORY tree (the Territories screen) either the
+ * hierarchy or the territory permission counts (PHASE5_CONTRACT §11.1 navigation: hierarchy.node.view OR
+ * territory.node.view); the server stays the judge of every call.
+ */
+export function useHierarchyPerms(treeKey?: string): HierarchyPerms {
   const p = usePerms();
   const actor = useActor();
   return useMemo(() => {
+    const territory = treeKey === 'TERRITORY';
     // §11: level writes, restructure and the integrity check change the whole tree: they need the ORG scope for their
     // permission (the server answers 403 SCOPE_TOO_NARROW otherwise), so narrower holders are not offered them.
     const org = (key: string) => (actor.scopes?.[key]?.dataScope ?? actor.dataScope) === 'ORG';
     return {
-      view: p.has('hierarchy.node.view'),
-      manageNode: p.has('hierarchy.node.manage'),
+      view: p.has('hierarchy.node.view') || (territory && p.has('territory.node.view')),
+      manageNode: p.has('hierarchy.node.manage') || (territory && p.has('territory.node.manage')),
       manageLevel: p.has('hierarchy.level.manage') && org('hierarchy.level.manage'),
       assign: p.has('hierarchy.assignment.manage'),
       restructure: p.has('hierarchy.restructure.execute') && org('hierarchy.restructure.execute'),
       restructureHeld: p.has('hierarchy.restructure.execute'),
     };
-  }, [p, actor]);
+  }, [p, actor, treeKey]);
 }
 
 export const labelOf = (labels: Labels | null | undefined, fallback = '') => pickLabel(labels ?? undefined, undefined, fallback);

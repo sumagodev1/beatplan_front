@@ -5,7 +5,7 @@
  */
 import { useMemo, useState } from 'react';
 import { CalendarClock, Eye, History, Layers, Pencil, UserPlus, UserX } from 'lucide-react';
-import { hasMessage, t, type MessageKey } from '@/i18n';
+import { hasMessage, t, tn, type MessageKey } from '@/i18n';
 import { usePerms } from '@/hooks';
 import { fmtDateTime } from '@/lib/time';
 import { toast } from '@/store/toast';
@@ -34,7 +34,7 @@ export function QuotaPanel({ treeKey }: { treeKey?: string }) {
               return (
                 <Card key={tr.treeKey}>
                   <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="text-[15px] font-semibold">{meta ? treeName(meta) : tr.treeKey}</h3>
+                    <h2 className="text-[15px] font-semibold">{meta ? treeName(meta) : tr.treeKey}</h2>
                     <div className="w-60">
                       <QuotaLine label={t('h.quota.levels')} used={tr.levelsUsed} limit={tr.maxLevels} testId={`quota-levels-${tr.treeKey}`} />
                     </div>
@@ -49,7 +49,7 @@ export function QuotaPanel({ treeKey }: { treeKey?: string }) {
                           <li key={l.levelId} className="grid gap-3 py-3 md:grid-cols-[200px_1fr]" data-testid="quota-level" data-level-key={l.levelKey}>
                             <div>
                               <LevelChip position={l.position} name={labelOf(l.labels, l.levelKey)} />
-                              <p className="mt-1 text-[12px] text-ink-3">{t('h.quota.levelCounts', { nodes: l.nodes, users: l.users })}</p>
+                              <p className="mt-1 text-[12px] text-ink-3">{t('h.quota.levelCounts', { nodes: tn('h.count.nodes', l.nodes), users: tn('h.count.people', l.users) })}</p>
                             </div>
                             {limits.length ? (
                               <div className="grid gap-3 sm:grid-cols-2">
@@ -90,7 +90,7 @@ export function UnplacedPanel() {
     <Card padded={false}>
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
         <div>
-          <h3 className="text-[15px] font-semibold">{t('h.unplaced.title')}</h3>
+          <h2 className="text-[15px] font-semibold">{t('h.unplaced.title')}</h2>
           <p className="text-[12px] text-ink-3">{t('h.unplaced.hint')}</p>
         </div>
         <SearchInput value={q} onChange={setQ} placeholder={t('h.unplaced.search')} className="w-64" />
@@ -142,7 +142,7 @@ export function HistoryPanel({ treeKey, onViewAsOf }: { treeKey: string; onViewA
   return (
     <Card padded={false}>
       <div className="border-b border-line px-4 py-3">
-        <h3 className="text-[15px] font-semibold">{t('h.history.title')}</h3>
+        <h2 className="text-[15px] font-semibold">{t('h.history.title')}</h2>
         <p className="text-[12px] text-ink-3">{t('h.history.hint')}</p>
       </div>
       <Async state={list} missingAsPending isEmpty={(d) => !d.rows.length} empty={<EmptyState icon={History} title={t('h.history.none')} compact />}>
@@ -187,7 +187,7 @@ export function LevelsPanel({ treeKey }: { treeKey: string }) {
         return (
           <Card padded={false}>
             <div className="border-b border-line px-4 py-3">
-              <h3 className="text-[15px] font-semibold">{t('h.levels.title')}</h3>
+              <h2 className="text-[15px] font-semibold">{t('h.levels.title')}</h2>
               <p className="text-[12px] text-ink-3">{t('h.levels.hint')}</p>
             </div>
             <ol className="divide-y divide-line" data-testid="levels-list">
@@ -195,14 +195,14 @@ export function LevelsPanel({ treeKey }: { treeKey: string }) {
                 <li key={l.id} className="flex flex-wrap items-center gap-3 px-4 py-2.5 text-[13px]" data-testid="level-row" data-level-key={l.key}>
                   <LevelChip position={l.position} name={levelName(l)} />
                   <span className="font-mono text-[11px] text-ink-3">{l.key}</span>
-                  <span className="text-[12px] text-ink-3">{t('h.quota.levelCounts', { nodes: l.nodeCount ?? 0, users: l.userCount ?? 0 })}</span>
+                  <span className="text-[12px] text-ink-3">{t('h.quota.levelCounts', { nodes: tn('h.count.nodes', l.nodeCount ?? 0), users: tn('h.count.people', l.userCount ?? 0) })}</span>
                   <span className="flex flex-wrap gap-1">
                     {BOOL_SETTINGS.filter((k) => l.settings[k]).map((k) => (
                       <Badge key={k} tone="teal">
                         {t(`h.levels.setting.${k}`)}
                       </Badge>
                     ))}
-                    {l.settings.directReportLimit != null && <Badge tone="neutral">{t('h.levels.drl', { n: l.settings.directReportLimit })}</Badge>}
+                    {l.settings.directReportLimit != null && <Badge tone="neutral">{tn('h.levels.drl', l.settings.directReportLimit)}</Badge>}
                   </span>
                   {perms.manageLevel && (
                     <Button size="xs" variant="ghost" icon={Pencil} className="ml-auto" onClick={() => setEdit(l)} aria-label={t('h.levels.editAria', { name: levelName(l) })}>

@@ -13,7 +13,7 @@ import { isNotFound } from '@/features/platform/errors';
 import { hierarchyApi } from './api';
 import { levelName, useHierarchyPerms, type HierarchyPerms } from './hooks';
 import { AddNodeDialog, AssignDialog, EditNodeDialog, EndAssignmentDialog, MoveNodeDialog, NodeStatusDialog, TransferDialog } from './dialogs';
-import { AssignmentStateBadge, DateRange, LevelChip, NodeStatusBadge, dateText } from './ui';
+import { AssignmentStateBadge, Crumbs, DateRange, LevelChip, NodeStatusBadge, dateText } from './ui';
 import type { Assignment, Level, NodeDetail } from './schemas';
 
 type PosLevel = Level & { position: number };
@@ -47,10 +47,10 @@ export function NodeDrawer({
   onNavigate: (path: string[], id: string) => void;
   perms?: HierarchyPerms;
 }) {
-  const own = useHierarchyPerms();
-  const perms = forced ?? own;
   const [nonce, setNonce] = useState(0);
   const detail = useAsync(asOf ? null : () => hierarchyApi.node(nodeId), [nodeId, nonce, asOf]);
+  const own = useHierarchyPerms(detail.data?.treeKey);
+  const perms = forced ?? own;
   const people = useAsync(() => hierarchyApi.nodeAssignments(nodeId, asOf ? { asOf } : {}), [nodeId, nonce, asOf]);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const reload = () => setNonce((n) => n + 1);
@@ -90,9 +90,19 @@ export function NodeDrawer({
                 {t('h.drawer.move')}
               </Button>
             )}
-            <Button size="sm" variant="ghost" icon={Power} onClick={() => setDialog({ kind: 'status' })}>
+            {/* UI review L11: a node with active children or people cannot be deactivated (NODE_IN_USE): say why up front. */}
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={Power}
+              onClick={() => setDialog({ kind: 'status' })}
+              disabled={n.status === 'ACTIVE' && n.childCount + n.assignmentCount > 0}
+              title={n.status === 'ACTIVE' && n.childCount + n.assignmentCount > 0 ? t('h.status.inUse', { children: n.childCount, people: n.assignmentCount }) : undefined}
+              data-testid="node-status-action"
+            >
               {n.status === 'ACTIVE' ? t('h.status.deactivate') : t('h.status.reactivate')}
             </Button>
+            {n.status === 'ACTIVE' && n.childCount + n.assignmentCount > 0 && <span className="sr-only">{t('h.status.inUse', { children: n.childCount, people: n.assignmentCount })}</span>}
             {!isBottom && n.status === 'ACTIVE' && (
               <Button size="sm" icon={Plus} onClick={() => setDialog({ kind: 'add' })}>
                 {t('h.drawer.addChild')}
@@ -111,28 +121,17 @@ export function NodeDrawer({
       ) : (
         <div className="space-y-5" data-testid="node-drawer" data-node-id={n.id}>
           {n.breadcrumb.length > 0 && (
-            <nav aria-label={t('h.drawer.path')} className="flex flex-wrap items-center gap-1 text-[12px] text-ink-3">
-              {n.breadcrumb.map((c, i) => (
-                <span key={c.id} className="inline-flex items-center gap-1">
-                  <button
-                    type="button"
-                    className="text-brand-700 hover:underline"
-                    onClick={() =>
-                      onNavigate(
-                        n.breadcrumb.slice(0, i).map((x) => x.id),
-                        c.id,
-                      )
-                    }
-                  >
-                    {c.name}
-                  </button>
-                  <span aria-hidden>›</span>
-                </span>
-              ))}
-              <span aria-current="page" className="text-ink-2">
-                {n.name}
-              </span>
-            </nav>
+            <Crumbs
+              items={n.breadcrumb}
+              current={n.name}
+              label={t('h.drawer.path')}
+              onPick={(i) =>
+                onNavigate(
+                  n.breadcrumb.slice(0, i).map((x) => x.id),
+                  n.breadcrumb[i].id,
+                )
+              }
+            />
           )}
           <KeyValue
             items={[

@@ -51,7 +51,9 @@ export function TreeOutline({
   const activeKey = focusKey && index.has(focusKey) ? focusKey : selectedId && index.has(selectedId) ? selectedId : rows[0] ? rowKey(rows[0]) : null;
 
   const first = Math.max(0, Math.floor(scrollTop / ROW_H) - OVERSCAN);
-  const count = Math.ceil(height / ROW_H) + OVERSCAN * 2;
+  // UI review L2: a short tree gets a short box (at most `height`).
+  const boxH = Math.min(height, Math.max(rows.length, 3) * ROW_H + 2);
+  const count = Math.ceil(boxH / ROW_H) + OVERSCAN * 2;
   let slice = rows.slice(first, first + count);
   // Keep the tab stop rendered even when it scrolled out of view (so Tab always reaches the tree).
   const activeIdx = activeKey ? (index.get(activeKey) ?? -1) : -1;
@@ -130,7 +132,7 @@ export function TreeOutline({
       aria-label={label}
       data-testid="tree-outline"
       className="relative overflow-auto rounded-xl border border-line bg-surface"
-      style={{ height }}
+      style={{ height: boxH }}
       onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
     >
       <div role="none" style={{ height: rows.length * ROW_H, position: 'relative' }}>

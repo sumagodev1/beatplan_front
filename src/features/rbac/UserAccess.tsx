@@ -167,16 +167,19 @@ function RolesEditor({
                 return (
                   <li key={r.id} className="flex flex-wrap items-center gap-2 px-3 py-2" data-testid={`user-role-${r.key}`}>
                     <Checkbox
-                      className="min-w-0 flex-1"
+                      className="min-w-[12rem] flex-1 break-words"
                       checked={on}
                       disabled={!canEdit || (!on && (!grants || Boolean(why)))}
                       onChange={(v) => setSelected((s) => (v ? [...s, r.id] : s.filter((x) => x !== r.id)))}
                       label={r.name}
                       description={!grants ? t('rbac.user.grantsNothing') : canEdit && why && !on ? <span data-testid="role-blocked">{grantBlockText(why, 'role')}</span> : undefined}
                     />
-                    <RoleStatusBadge status={r.status} />
-                    <ChannelBadge channel={r.confirmedChannel} />
-                    <ScopeBadge scope={r.dataScope} />
+                    {/* UI review L14: the badges wrap below a long role name instead of overlapping it. */}
+                    <span className="flex shrink-0 flex-wrap items-center gap-2">
+                      <RoleStatusBadge status={r.status} />
+                      <ChannelBadge channel={r.confirmedChannel} />
+                      <ScopeBadge scope={r.dataScope} />
+                    </span>
                   </li>
                 );
               })}

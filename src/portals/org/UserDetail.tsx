@@ -75,7 +75,7 @@ export default function UserDetailPage() {
         ]}
       />
       {tab === 'access' && <UserAccessPanel userId={u.id} />}
-      {tab === 'position' && <PositionInTree userId={u.id} userName={u.name} onChanged={user.reload} />}
+      {tab === 'position' && <PositionInTree userId={u.id} userName={u.name} dataScope={u.dataScope} onChanged={user.reload} />}
       {tab === 'policy' && <UserPolicyPanel userId={u.id} />}
       {tab === 'effective' && <EffectivePolicyView userId={u.id} />}
       {statusDialog && <StatusDialog user={u} onClose={() => setStatusDialog(false)} onDone={user.reload} />}

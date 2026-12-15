@@ -7,7 +7,8 @@
  * walks the builder: outline, lazy expansion, search, breadcrumbs, node drawer, chart view, levels, quotas, unplaced,
  * history, view as of a date, the restructure wizard up to its impact preview (never applied), assignments and the
  * user's "Position in tree". Credentials come from the environment only — never commit them. Read-only on the
- * server: the only POST is a restructure *preview*, which changes nothing.
+ * server except one test that adds a clearly named leaf node (with the now-required reason) and deletes it again;
+ * the restructure step is only a *preview*, which changes nothing.
  */
 import { expect, test, type Page } from '@playwright/test';
 import { expectScreenReady } from '../helpers';
@@ -108,4 +109,47 @@ test('assignments and Position in tree answer', async () => {
   await expect(page.getByTestId('position-ORG_REPORTING')).toContainText('Nashik Team 1');
   await expect(page.getByTestId('position-TERRITORY')).toContainText('Nashik City');
   await expect(page.getByTestId('assignment-history-row').first()).toBeVisible();
+});
+
+test('add node: the reason is sent and required by the server; the test node is deleted again', async () => {
+  const name = `E2E live test node ${Date.now().toString(36)}`;
+  const api = (method: 'GET' | 'DELETE', path: string, body?: unknown) =>
+    page.evaluate(
+      ([m, p, b]) => (window as unknown as { __bp: { tenantApi(m: string, p: string, b?: unknown): Promise<unknown> } }).__bp.tenantApi(m, p, b),
+      [method, path, body] as const,
+    );
+  let createdId: string | null = null;
+  try {
+    await visit('/org/hierarchy');
+    await page.getByTestId('node-search').fill('Nashik Area');
+    await page.getByTestId('node-search-results').getByText('Nashik Area').first().click();
+    const drawer = page.getByTestId('node-drawer');
+    await expect(drawer).toBeVisible();
+    await drawer.getByRole('button', { name: 'Add node below' }).click();
+    const add = page.getByRole('dialog', { name: /^Add a node below/ });
+    await add.getByLabel('Name').fill(name);
+    await add.getByLabel('Code').fill(`E2E-LIVE-${Date.now().toString(36).toUpperCase()}`);
+    // the reason is required: without it nothing is sent and the dialog stays open
+    await add.getByRole('button', { name: 'Add node' }).click();
+    await expect(add).toBeVisible();
+    await expect(page.getByTestId('node-drawer')).not.toContainText(name);
+    await add.getByLabel(/^Reason/).fill('Live e2e smoke: node created and deleted by the test');
+    await add.getByRole('button', { name: 'Add node' }).click();
+    await expect(add).toBeHidden({ timeout: 15_000 });
+    await expect(page.getByTestId('node-drawer')).toContainText(name);
+    createdId = await page.getByTestId('node-drawer').getAttribute('data-node-id');
+    expect(createdId).toBeTruthy();
+  } finally {
+    if (!createdId) {
+      // created but not shown? find it by name before giving up
+      const found = (await api('GET', `/admin/hierarchy/trees/ORG_REPORTING/nodes?search=${encodeURIComponent(name)}`).catch(() => [])) as { id: string; name: string }[];
+      createdId = found.find((n) => n.name === name)?.id ?? null;
+    }
+    if (createdId) {
+      const n = (await api('GET', `/admin/hierarchy/nodes/${createdId}`)) as { version: number };
+      await api('DELETE', `/admin/hierarchy/nodes/${createdId}`, { reason: 'Live e2e smoke: clean-up of the test node', version: n.version });
+    }
+  }
+  const after = (await api('GET', `/admin/hierarchy/trees/ORG_REPORTING/nodes?search=${encodeURIComponent(name)}&status=ACTIVE`)) as { name: string }[];
+  expect(after.filter((x) => x.name === name)).toEqual([]);
 });

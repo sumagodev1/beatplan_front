@@ -47,6 +47,8 @@ export interface SeedTemplate {
   labels: SeedLabels;
   descriptionLabels: SeedLabels;
   dataScope: DataScope | 'PLATFORM' | 'PARTNER';
+  /** CR-002: depth limit of a subtree scope (TEAM_LEADER: 1). */
+  scopeMaxDepth: number | null;
   permissionKeys: string[];
   calculatedChannel: RoleChannel;
   platformOnly: boolean;

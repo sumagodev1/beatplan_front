@@ -94,10 +94,10 @@ const PAIRS: [string, z.ZodType][] = [
 ];
 
 /**
- * Fields the web reads (optionally) that the server does not declare yet (none: `overrideCount` shipped in the audit
- * close-out).
+ * Fields the web reads (optionally) that the server's OpenAPI does not declare yet: `orgOnly` on policy field views
+ * (sent by PolicyService.fields, missing from the PolicyFieldView schema — GAPS; the web falls back to the seed).
  */
-const PENDING: Record<string, string[]> = {};
+const PENDING: Record<string, string[]> = { PolicyFieldView: ['orgOnly'] };
 
 const shapeKeys = (schema: z.ZodType): string[] => {
   const inner = (schema as unknown as { _def?: { getter?: () => z.ZodType } })._def?.getter?.() ?? schema;
@@ -109,7 +109,7 @@ const missing = PAIRS.filter(([n]) => !all[n]).map(([n]) => n);
 describe.skipIf(!available)('Phase 4 web ↔ backend contract (docs/openapi.json)', () => {
   it('declares every Phase 4 component the web reads', () => {
     expect(missing).toEqual([]);
-    expect(Object.keys(PENDING)).toEqual([]);
+    expect(Object.keys(PENDING)).toEqual(['PolicyFieldView']);
   });
   it.each(present)('%s: the web schema declares exactly the server fields', (name, schema) => {
     const server = Object.keys(deref(all[name]).properties ?? {}).sort();

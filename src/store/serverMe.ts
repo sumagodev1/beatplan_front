@@ -9,6 +9,8 @@ export interface ServerAuthz {
   userId: string;
   permissions: string[];
   dataScope?: string;
+  /** CR-006: the scope of each effective permission (absent from an older server). */
+  scopes?: Record<string, { dataScope: string; maxDepth: number | null }>;
   channels: string[];
   authzVersion?: number;
 }

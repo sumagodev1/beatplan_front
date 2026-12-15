@@ -108,6 +108,8 @@ export function useActor(): Actor {
   return useMemo(() => {
     const permissions = new Set(perms.perms);
     if (perms.isOrgAdmin) permissions.add(ROLE_MANAGE);
-    return { userId: server?.userId ?? sessionUser, permissions, dataScope: perms.scope };
+    // CR-006: per-permission scopes from /auth/me (an older server sends none → the broadest scope applies).
+    const scopes = server?.scopes;
+    return { userId: server?.userId ?? sessionUser, permissions, dataScope: perms.scope, ...(scopes ? { scopes } : {}) };
   }, [perms, server, sessionUser]);
 }

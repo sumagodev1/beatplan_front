@@ -116,7 +116,7 @@ export const tenantAuth = createAuthRealm<TenantMe>({
 tenantAuth.store.subscribe((s) => {
   if (!isMockMode && s.status === 'anonymous' && useLiveTenant.getState().tenant) clearLiveSession();
   const u = s.status === 'authenticated' ? s.user : null;
-  const next = u?.permissions ? { userId: u.user.id, permissions: u.permissions, dataScope: u.dataScope, channels: u.channels, authzVersion: u.authzVersion } : null;
+  const next = u?.permissions ? { userId: u.user.id, permissions: u.permissions, dataScope: u.dataScope, scopes: u.scopesByPermission, channels: u.channels, authzVersion: u.authzVersion } : null;
   const cur = useServerAuthz.getState().authz;
   if (JSON.stringify(cur) !== JSON.stringify(next)) useServerAuthz.setState({ authz: next });
 });

@@ -485,7 +485,7 @@ describe('RBAC mock — reviewed server rules', () => {
   it('the shared grant rules agree with the mock (the screens disable what the server refuses)', async () => {
     const az = await user(lead);
     const actor = { userId: lead, permissions: az.permissions, dataScope: az.dataScope };
-    expect(roleGrantBlock(actor, { permissionKeys: ['employee.record.view'], dataScope: 'ORG' })).toEqual({ reason: 'SCOPE_ESCALATION', dataScope: 'ORG' });
+    expect(roleGrantBlock(actor, { permissionKeys: ['employee.record.view'], dataScope: 'ORG' })).toMatchObject({ reason: 'SCOPE_ESCALATION', dataScope: 'ORG', scopedPermission: 'employee.record.view' });
     expect(roleGrantBlock(actor, { permissionKeys: ['report.export.run'], dataScope: 'OWN' })).toEqual({ reason: 'PERMISSION', permission: 'report.export.run' });
     expect(userManageBlock(actor, { id: lead, permissions: [], dataScope: 'OWN' }, { roles: true })).toEqual({ reason: 'OWN_ROLES' });
     const admin = await user(caller.userId);
@@ -563,5 +563,108 @@ describe('RBAC mock — reviewed server rules', () => {
     const narrowed = (await api.patch<Role>(`/admin/roles/${r.id}`, { permissionKeys: ['portal.org.access'], reason: 'unit test', version: r.version })).data;
     expect(narrowed.status).toBe('RECONFIRMATION_REQUIRED');
     expect(((await user(member)) as unknown as { channels: string[] }).channels).toEqual(['WEB']);
+  });
+
+  /* ---- audit close-out (PHASE4_CONTRACT "Phase 4 audit close-out") ---- */
+  it('scopesByPermission: per permission the broadest scope among the roles holding it; escalation names the permission', async () => {
+    const r = await activeRole('UNIT_EXPORT_ORG', 'ORG', ['portal.org.access', 'report.export.run']);
+    await setRoles(member, ['UNIT_MEMBER', 'UNIT_EXPORT_ORG']);
+    try {
+      const m = (await api.get<User & { scopesByPermission: Record<string, { dataScope: string; maxDepth: number | null }> }>(`/admin/users/${member}`)).data;
+      // The ORG role does not hold employee.record.view: that permission keeps the OWN scope of the role that does.
+      expect(m.scopesByPermission['employee.record.view']).toEqual({ dataScope: 'OWN', maxDepth: null });
+      expect(m.scopesByPermission['report.export.run']).toEqual({ dataScope: 'ORG', maxDepth: null });
+      expect(m.dataScope).toBe('ORG');
+      // The lead: employee.record.view only within the team, never from a role that lacks it.
+      const l = (await api.get<User & { scopesByPermission: Record<string, { dataScope: string }> }>(`/admin/users/${lead}`)).data;
+      expect(l.scopesByPermission['employee.record.view'].dataScope).toBe('REPORTING_SUBTREE');
+    } finally {
+      await setRoles(member, ['UNIT_MEMBER']);
+      void r;
+    }
+    const e = await as(lead, async () => fail(setRoles(member, ['UNIT_WIDE'])));
+    expect(e).toMatchObject({ details: { reason: 'SCOPE_ESCALATION', scopedPermission: 'employee.record.view', scopeMaxDepth: null } });
+    expect(platformErrorView(e).message).toMatch(/For “.+” this one sees: Whole organization/);
+  });
+
+  it('scopeMaxDepth: 1…20 only with a subtree scope; a scope change without it clears the depth; depth limits the visible users', async () => {
+    const bad = await fail(api.post('/admin/roles', { key: 'UNIT_DEPTH_OWN', name: 'x', dataScope: 'OWN', scopeMaxDepth: 1, permissionKeys: ['employee.record.view'], reason: 'unit test' }));
+    expect(bad).toMatchObject({ code: 'VALIDATION_FAILED', details: [{ path: 'scopeMaxDepth' }] });
+    const big = await fail(api.post('/admin/roles', { key: 'UNIT_DEPTH_BIG', name: 'x', dataScope: 'REPORTING_SUBTREE', scopeMaxDepth: 21, permissionKeys: ['employee.record.view'], reason: 'unit test' }));
+    expect(big).toMatchObject({ code: 'VALIDATION_FAILED', details: [{ path: 'scopeMaxDepth' }] });
+    const lr = (await api.get<Role & { scopeMaxDepth: number | null }>(`/admin/roles/${await roleId('UNIT_LEAD')}`)).data;
+    const d1 = (await api.patch<Role & { scopeMaxDepth: number | null }>(`/admin/roles/${lr.id}`, { scopeMaxDepth: 1, reason: 'unit test', version: lr.version })).data;
+    expect(d1.scopeMaxDepth).toBe(1);
+    // member reports to the lead; a grand-report (reports to member) is beyond depth 1.
+    const grand = mockTenantUsers('ten_nova').find((u) => u.status === 'ACTIVE' && ![caller.userId, lead, member, outsider].includes(u.id))!;
+    await api.patch(`/admin/users/${grand.id}`, { reportsToUserId: member, reason: 'unit test', version: (await user(grand.id)).version });
+    const seen = async () => (await as(lead, async () => (await api.get<{ id: string }[]>('/admin/users', { query: { pageSize: 100 } })).data)).map((u) => u.id);
+    expect(await seen()).toContain(member);
+    expect(await seen()).not.toContain(grand.id);
+    const d2 = (await api.patch<Role & { scopeMaxDepth: number | null }>(`/admin/roles/${lr.id}`, { scopeMaxDepth: null, reason: 'unit test', version: d1.version })).data;
+    expect(await seen()).toContain(grand.id);
+    const d3 = (await api.patch<Role & { scopeMaxDepth: number | null }>(`/admin/roles/${lr.id}`, { scopeMaxDepth: 2, reason: 'unit test', version: d2.version })).data;
+    const d4 = (await api.patch<Role & { scopeMaxDepth: number | null; dataScope: string }>(`/admin/roles/${lr.id}`, { dataScope: 'TERRITORY_SUBTREE', reason: 'unit test', version: d3.version })).data;
+    expect(d4.scopeMaxDepth).toBeNull();
+    await api.patch(`/admin/roles/${lr.id}`, { dataScope: 'REPORTING_SUBTREE', reason: 'unit test', version: d4.version });
+    await api.patch(`/admin/users/${grand.id}`, { reportsToUserId: null, reason: 'unit test', version: (await user(grand.id)).version });
+  });
+
+  it('role rows carry overrideCount; GET /admin/users?roleId= lists the holders', async () => {
+    const id = await roleId('UNIT_MEMBER');
+    const doc = (await api.get<{ version: number }>(`/admin/roles/${id}/policy-overrides`)).data;
+    await api.put(`/admin/roles/${id}/policy-overrides`, { policy: { visit: { radiusM: 250 }, gps: { mode: 'LIVE' } }, reason: 'unit test', version: doc.version });
+    const row = (await api.get<(Role & { overrideCount: number })[]>('/admin/roles')).data.find((r) => r.id === id)!;
+    expect(row.overrideCount).toBe(2);
+    const holders = (await api.get<{ id: string }[]>('/admin/users', { query: { roleId: id, pageSize: 100 } })).data.map((u) => u.id);
+    expect(holders).toContain(member);
+    expect(holders).not.toContain(lead);
+    expect((await fail(api.get('/admin/users', { query: { roleId: 'not a uuid' } }))).code).toBe('VALIDATION_FAILED');
+  });
+
+  it('override layers: org-only fields refused in overrides; a switched-off layer → 409 OVERRIDE_LAYER_DISABLED and is ignored', async () => {
+    const id = await roleId('UNIT_MEMBER');
+    const doc = (await api.get<{ version: number }>(`/admin/roles/${id}/policy-overrides`)).data;
+    const orgOnly = await fail(api.put(`/admin/roles/${id}/policy-overrides`, { policy: { overrides: { roleLayerEnabled: false } }, reason: 'unit test', version: doc.version }));
+    expect(orgOnly).toMatchObject({ code: 'VALIDATION_FAILED', details: [{ path: 'policy.overrides.roleLayerEnabled', message: 'organization-level only' }] });
+    const org = (await api.get<{ policy: Record<string, Record<string, unknown>>; version: number }>('/admin/policies')).data;
+    await api.put('/admin/policies', { policy: { ...org.policy, overrides: { roleLayerEnabled: false } }, reason: 'unit test', version: org.version });
+    try {
+      const e = await fail(api.put(`/admin/roles/${id}/policy-overrides`, { policy: { visit: { radiusM: 260 } }, reason: 'unit test', version: doc.version }));
+      expect(e).toMatchObject({ code: 'CONFLICT', status: 409, details: { reason: 'OVERRIDE_LAYER_DISABLED', layer: 'ROLE' } });
+      expect(platformErrorView(e).message).toMatch(/role policy overrides/i);
+      const eff = (await api.get<{ sources: Record<string, string> }>(`/admin/users/${member}/effective-policy`)).data;
+      expect(eff.sources['visit.radiusM']).not.toMatch(/^ROLE:/);
+      // Clearing is always allowed.
+      await api.put(`/admin/roles/${id}/policy-overrides`, { policy: {}, reason: 'unit test', version: doc.version });
+    } finally {
+      const now = (await api.get<{ policy: Record<string, Record<string, unknown>>; version: number }>('/admin/policies')).data;
+      await api.put('/admin/policies', { policy: org.policy, reason: 'unit test', version: now.version });
+    }
+  });
+
+  it('audit trail: scoped, filtered, paged; export needs audit.log.export and is itself audited', async () => {
+    type Row = { action: string; entity: string; entityId: string | null; actorUserId: string | null; createdAt: string };
+    const all = (await api.get<Row[]>('/admin/audit-logs', { query: { action: 'user.roles_changed', pageSize: 100 } })).data;
+    expect(all.length).toBeGreaterThan(0);
+    expect(all.every((r) => r.action.startsWith('user.roles_changed'))).toBe(true);
+    expect([...all].sort((a, b) => b.createdAt.localeCompare(a.createdAt))).toEqual(all);
+    expect((await fail(api.get('/admin/audit-logs', { query: { from: 'yesterday' } }))).code).toBe('VALIDATION_FAILED');
+    const future = new Date(Date.now() + 86_400_000).toISOString();
+    expect((await api.get<Row[]>('/admin/audit-logs', { query: { from: future } })).data).toEqual([]);
+    // Without audit.log.view: 403.
+    expect((await as(member, async () => fail(api.get('/admin/audit-logs')))).details).toMatchObject({ permission: 'audit.log.view' });
+    // A team-scoped viewer sees only rows about / by the team.
+    await activeRole('UNIT_AUDIT_TEAM', 'REPORTING_SUBTREE', ['portal.org.access', 'audit.log.view']);
+    await setRoles(lead, ['UNIT_LEAD', 'UNIT_AUDIT_TEAM']);
+    const team = new Set([lead, member, outsider]);
+    const seen = await as(lead, async () => (await api.get<Row[]>('/admin/audit-logs', { query: { pageSize: 100 } })).data);
+    expect(seen.every((r) => (r.actorUserId && team.has(r.actorUserId)) || (r.entity === 'user' && r.entityId && team.has(r.entityId)))).toBe(true);
+    expect((await as(lead, async () => fail(api.get('/admin/audit-logs/export.csv')))).details).toMatchObject({ permission: 'audit.log.export' });
+    const file = (await api.get<{ blob: Blob; filename: string | null }>('/admin/audit-logs/export.csv', { responseType: 'blob' })).data;
+    expect(file.filename).toMatch(/^audit-\d{4}-\d{2}-\d{2}\.csv$/);
+    expect((await file.blob.text()).replace(/^\uFEFF/, '')).toMatch(/^createdAt,action,entity,entityId,actorUserId,actorName,channel,reason,ip,before,after,metadata/);
+    expect((await api.get<Row[]>('/admin/audit-logs', { query: { action: 'audit.exported' } })).data[0]).toMatchObject({ entity: 'export', entityId: 'audit_logs', actorUserId: caller.userId });
+    await setRoles(lead, ['UNIT_LEAD']);
   });
 });

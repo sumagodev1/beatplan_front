@@ -22,9 +22,13 @@ export interface P4PolicyField extends PolicyFieldMeta {
   integer: boolean;
   /** Server labels per language (platform data). */
   labels: { en?: string; hi?: string; mr?: string };
+  /** Organization level only: never part of a role / employee override (audit close-out). */
+  orgOnly: boolean;
 }
 
-type FieldDef = Pick<PolicyField, 'path' | 'section' | 'kind' | 'options' | 'min' | 'max' | 'integer' | 'unit' | 'default'> & { labels: { en?: string; hi?: string; mr?: string } };
+type FieldDef = Pick<PolicyField, 'path' | 'section' | 'kind' | 'options' | 'min' | 'max' | 'integer' | 'unit' | 'default'> & { labels: { en?: string; hi?: string; mr?: string }; orgOnly?: boolean };
+
+const SEED_ORG_ONLY = new Set(SEED_POLICY_FIELDS.filter((f) => f.orgOnly).map((f) => f.path));
 
 export function toFieldMeta(f: FieldDef): P4PolicyField {
   return {
@@ -39,7 +43,22 @@ export function toFieldMeta(f: FieldDef): P4PolicyField {
     default: f.default,
     integer: f.integer,
     labels: f.labels,
+    // The field view may not carry the flag (older server): the generated seed knows it.
+    orgOnly: f.orgOnly ?? SEED_ORG_ONLY.has(f.path),
   };
+}
+
+/** The organization-level switches of the override layers (seed data: `overrides.*LayerEnabled`). */
+export const OVERRIDE_LAYER_PATHS = { ROLE: 'overrides.roleLayerEnabled', USER: 'overrides.employeeLayerEnabled' } as const;
+export type OverrideLayer = keyof typeof OVERRIDE_LAYER_PATHS;
+
+/** Whether the organization allows a layer: its own value, else the field default, else on (server layerEnabled). */
+export function layerEnabled(org: PartialPolicy | null | undefined, layer: OverrideLayer, fields: readonly P4PolicyField[] = P4_POLICY_FIELDS): boolean {
+  const path = OVERRIDE_LAYER_PATHS[layer];
+  const v = flattenPolicy(org)[path];
+  if (typeof v === 'boolean') return v;
+  const def = fields.find((f) => f.path === path)?.default;
+  return typeof def === 'boolean' ? def : true;
 }
 
 /** The field definitions of the backend seed (fallback until GET /admin/policies answers). */
@@ -86,22 +105,31 @@ export function rolePrecedence(roles: RolePolicyInput[]): RolePolicyInput[] {
   return [...roles].sort((a, b) => a.policyPriority - b.policyPriority || b.key.localeCompare(a.key));
 }
 
-export function mergePolicy(input: { defaults: PartialPolicy; org: PartialPolicy | null | undefined; roles: RolePolicyInput[]; user: PartialPolicy | null | undefined }): {
+/**
+ * Server merge: organization-only fields ignore role / employee values, and a layer the organization switched off
+ * (`overrides.roleLayerEnabled` / `overrides.employeeLayerEnabled`) is ignored as a whole.
+ */
+export function mergePolicy(
+  input: { defaults: PartialPolicy; org: PartialPolicy | null | undefined; roles: RolePolicyInput[]; user: PartialPolicy | null | undefined },
+  fields: readonly P4PolicyField[] = P4_POLICY_FIELDS,
+): {
   effective: PartialPolicy;
   sources: Record<string, PolicySource>;
 } {
+  const orgOnly = new Set(fields.filter((f) => f.orgOnly).map((f) => f.path));
   const values: Record<string, unknown> = {};
   const sources: Record<string, PolicySource> = {};
-  const apply = (flat: Record<string, unknown>, source: PolicySource) => {
+  const apply = (flat: Record<string, unknown>, source: PolicySource, override = false) => {
     for (const [path, v] of Object.entries(flat)) {
+      if (override && orgOnly.has(path)) continue;
       values[path] = v;
       sources[path] = source;
     }
   };
   apply(flattenPolicy(input.defaults), 'DEFAULT');
   apply(flattenPolicy(input.org), 'ORG');
-  for (const r of rolePrecedence(input.roles)) apply(flattenPolicy(r.policy), `ROLE:${r.key}`);
-  apply(flattenPolicy(input.user), 'USER');
+  if (layerEnabled(input.org, 'ROLE', fields)) for (const r of rolePrecedence(input.roles)) apply(flattenPolicy(r.policy), `ROLE:${r.key}`, true);
+  if (layerEnabled(input.org, 'USER', fields)) apply(flattenPolicy(input.user), 'USER', true);
   return { effective: unflattenPolicy(values), sources };
 }
 
@@ -131,7 +159,7 @@ export function checkPolicyValue(f: P4PolicyField, v: unknown): string | null {
  * Validation of a partial policy exactly like the backend (400 VALIDATION_FAILED, one issue per path
  * `policy.<section>.<field>`).
  */
-export function validatePolicy(p: unknown, fields: readonly P4PolicyField[] = P4_POLICY_FIELDS): { path: string; message: string }[] {
+export function validatePolicy(p: unknown, fields: readonly P4PolicyField[] = P4_POLICY_FIELDS, opts: { override?: boolean } = {}): { path: string; message: string }[] {
   if (!p || typeof p !== 'object' || Array.isArray(p)) return [{ path: 'policy', message: 'must be an object' }];
   const issues: { path: string; message: string }[] = [];
   const meta = new Map(fields.map((f) => [f.path, f]));
@@ -143,6 +171,7 @@ export function validatePolicy(p: unknown, fields: readonly P4PolicyField[] = P4
     for (const [field, v] of Object.entries(sec)) {
       const f = meta.get(`${section}.${field}`);
       if (!f) issues.push({ path: `policy.${section}.${field}`, message: 'unknown policy field' });
+      else if (opts.override && f.orgOnly) issues.push({ path: `policy.${section}.${field}`, message: 'organization-level only' });
       else {
         const e = checkPolicyValue(f, v);
         if (e) issues.push({ path: `policy.${section}.${field}`, message: e });

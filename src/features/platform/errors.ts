@@ -174,6 +174,7 @@ export function platformErrorView(e: unknown): PlatformErrorView {
     }
     case 'CONFLICT': {
       const reason = String(d.reason ?? '');
+      if (reason === 'OVERRIDE_LAYER_DISABLED') return { code: e.code, title: title(e.code), message: t(d.layer === 'USER' ? 'err.CONFLICT.OVERRIDE_LAYER_DISABLED.USER' : 'err.CONFLICT.OVERRIDE_LAYER_DISABLED.ROLE') };
       return { code: e.code, title: title(e.code), message: hasMessage(`err.CONFLICT.${reason}`) ? t(key(`err.CONFLICT.${reason}`)) : t('err.CONFLICT') };
     }
     case 'DUPLICATE':
@@ -183,7 +184,13 @@ export function platformErrorView(e: unknown): PlatformErrorView {
     case 'FORBIDDEN':
       // The reason wins over `permission`: SCOPE_ESCALATION / OWN_ROLES / SELF_OVERRIDE refuse because of the target,
       // not because the caller lacks the named permission.
-      if (d.reason === 'SCOPE_ESCALATION') return { code: e.code, title: title(e.code), message: t('err.FORBIDDEN.SCOPE_ESCALATION', { scope: hasMessage(`rbac.scope.${String(d.dataScope)}`) ? t(key(`rbac.scope.${String(d.dataScope)}`)) : String(d.dataScope ?? '—') }) };
+      if (d.reason === 'SCOPE_ESCALATION') {
+        const base = hasMessage(`rbac.scope.${String(d.dataScope)}`) ? t(key(`rbac.scope.${String(d.dataScope)}`)) : String(d.dataScope ?? '—');
+        // CR-002 / CR-006: the depth limit and the permission whose scope is too broad, when the server names them.
+        const scope = typeof d.scopeMaxDepth === 'number' ? t('rbac.scope.depth', { scope: base, n: d.scopeMaxDepth }) : base;
+        if (typeof d.scopedPermission === 'string') return { code: e.code, title: title(e.code), message: t('err.FORBIDDEN.SCOPE_ESCALATION.perm', { scope, permission: permissionNamer(d.scopedPermission) }) };
+        return { code: e.code, title: title(e.code), message: t('err.FORBIDDEN.SCOPE_ESCALATION', { scope }) };
+      }
       if (typeof d.reason === 'string' && hasMessage(`err.FORBIDDEN.${d.reason}`)) return { code: e.code, title: title(e.code), message: t(key(`err.FORBIDDEN.${d.reason}`)) };
       if (typeof d.permission === 'string') return { code: e.code, title: title(e.code), message: t('err.FORBIDDEN.permission', { name: permissionNamer(d.permission) }) };
       return { code: e.code, title: title(e.code), message: t('err.FORBIDDEN') };

@@ -181,6 +181,8 @@ export const policyFieldSchema = z.object({
   unit: z.string().nullable(),
   default: policyValueSchema,
   labels,
+  /** Organization level only (audit close-out; the generated seed is the fallback when absent). */
+  orgOnly: z.boolean().optional(),
 });
 export type PolicyField = z.infer<typeof policyFieldSchema>;
 

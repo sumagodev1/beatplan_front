@@ -119,8 +119,10 @@ export interface MockAuthz {
   permissions: string[];
   channels: Channel[];
   dataScope: string;
-  roles: { key: string; name: string }[];
+  roles: { key: string; name: string; dataScope?: string; scopeMaxDepth?: number | null }[];
   authzVersion: number;
+  /** CR-006: the scope of each effective permission. */
+  scopesByPermission?: Record<string, { dataScope: string; maxDepth: number | null }>;
 }
 export interface MockAuthzProvider {
   authz(tenantId: string, userId: string): MockAuthz;
@@ -558,7 +560,7 @@ export function installMockAuth(server: MockServer, options: MockAuthOptions = {
         channels: channelsOf(ws, e.id),
         roles: roleKeysOf(ws, e),
         // Phase 4 (§8): effective permissions, scope and the authorization version.
-        ...(authzProvider ? (({ permissions, dataScope, authzVersion }) => ({ permissions, dataScope, authzVersion }))(authzProvider.authz(t.id, e.id)) : {}),
+        ...(authzProvider ? (({ permissions, dataScope, authzVersion, scopesByPermission }) => ({ permissions, dataScope, authzVersion, ...(scopesByPermission ? { scopesByPermission } : {}) }))(authzProvider.authz(t.id, e.id)) : {}),
       };
     })
     .on('GET', '/auth/sessions', (req) => {

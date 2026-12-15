@@ -106,3 +106,45 @@ export function broadestScope(scopes: DataScope[]): DataScope {
 export function scopeBroader(a: string, b: string): boolean {
   return (SCOPE_RANK[a as DataScope] ?? 99) > (SCOPE_RANK[b as DataScope] ?? 99);
 }
+
+/* ---- CR-002 / CR-006: a scope with its depth limit, compared like the server's rbac/scope.ts ---- */
+export const SCOPE_DEPTH_MAX = 20;
+export interface ScopeGrant {
+  dataScope: string;
+  /** Levels below the holder a subtree scope reaches (1 = direct reports); null = the whole subtree. */
+  maxDepth: number | null;
+}
+export const OWN_GRANT: ScopeGrant = { dataScope: 'OWN', maxDepth: null };
+export const isSubtreeScope = (s: string) => s === 'REPORTING_SUBTREE' || s === 'TERRITORY_SUBTREE';
+
+/** Server grantOf: a depth only counts on a subtree scope. */
+export function grantOf(dataScope: string, maxDepth: number | null | undefined): ScopeGrant {
+  return { dataScope, maxDepth: isSubtreeScope(dataScope) && maxDepth != null && maxDepth >= 1 ? maxDepth : null };
+}
+
+/** > 0 when `a` covers more than `b` (unlimited depth beats any depth), 0 equal, < 0 narrower. */
+export function compareGrants(a: ScopeGrant, b: ScopeGrant): number {
+  const d = (SCOPE_RANK[a.dataScope as DataScope] ?? 99) - (SCOPE_RANK[b.dataScope as DataScope] ?? 99);
+  if (d) return d;
+  if (!isSubtreeScope(a.dataScope)) return 0;
+  const da = a.maxDepth ?? Number.POSITIVE_INFINITY;
+  const db = b.maxDepth ?? Number.POSITIVE_INFINITY;
+  return da === db ? 0 : da > db ? 1 : -1;
+}
+
+/** Several roles holding one permission: the broadest grant. */
+export function broadestGrant(grants: Iterable<ScopeGrant>): ScopeGrant | null {
+  let out: ScopeGrant | null = null;
+  for (const g of grants) if (!out || compareGrants(g, out) > 0) out = g;
+  return out;
+}
+
+/** Per permission, the broadest grant among the given roles that hold it (CR-006 scopesByPermission). */
+export function scopesOf(roles: readonly { permissionKeys: readonly string[]; dataScope: string; scopeMaxDepth?: number | null }[]): Record<string, ScopeGrant> {
+  const out: Record<string, ScopeGrant> = {};
+  for (const r of roles) {
+    const g = grantOf(r.dataScope, r.scopeMaxDepth);
+    for (const k of r.permissionKeys) if (!out[k] || compareGrants(g, out[k]) > 0) out[k] = g;
+  }
+  return out;
+}

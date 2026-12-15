@@ -60,6 +60,12 @@ const PAGES: { path: string; persona?: 'ORG' | 'MANAGER' | 'EMPLOYEE'; heading?:
   { path: '/org', persona: 'ORG' },
   { path: '/org/employees', persona: 'ORG' },
   { path: '/org/approvals', persona: 'ORG' },
+  // Phase 5: hierarchy tree
+  { path: '/org/hierarchy', persona: 'ORG' },
+  { path: '/org/hierarchy?view=chart', persona: 'ORG' },
+  { path: '/org/hierarchy/assignments', persona: 'ORG' },
+  { path: '/org/hierarchy/restructure', persona: 'ORG' },
+  { path: '/org/territories', persona: 'ORG' },
   { path: '/mgr', persona: 'MANAGER' },
   { path: '/me', persona: 'EMPLOYEE' },
   { path: '/m', persona: 'EMPLOYEE', heading: false },

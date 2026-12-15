@@ -92,7 +92,10 @@ test('roles, a system role editor (every tab) and the access matrix load', async
   await expectScreenReady(page);
   await expect(page.getByTestId('calculated-channel')).toContainText(/Mobile/);
   const detail = page.url().split('?')[0];
-  for (const tab of ['permissions', 'details', 'policy', 'history']) await visit(page, `${detail}?tab=${tab}`);
+  for (const tab of ['permissions', 'details', 'holders', 'policy', 'history']) await visit(page, `${detail}?tab=${tab}`);
+  // Audit close-out: the holders of the role from GET /admin/users?roleId= (the demo organization has field staff).
+  await visit(page, `${detail}?tab=holders`);
+  await expect(page.getByTestId('role-holders').getByRole('button').first()).toBeVisible();
   await visit(page, '/org/permissions');
 });
 
@@ -101,18 +104,35 @@ test('users: status filter, CSV export and a user detail with every tab', async 
   const download = page.waitForEvent('download');
   await page.getByTestId('users-export').click();
   expect((await download).suggestedFilename()).toMatch(/\.csv$/);
-  await page.getByRole('row', { name: /^Open / }).first().click();
+  await page
+    .getByRole('row', { name: /^Open / })
+    .first()
+    .click();
   await expect(page).toHaveURL(/\/org\/users\/[^/?]+/);
   const detail = page.url().split('?')[0];
   for (const tab of ['access', 'policy', 'effective']) await visit(page, `${detail}?tab=${tab}`);
   await expect(page.getByTestId('effective-policy')).toBeVisible();
 });
 
-test('organization policies (seven sections from the field definitions) and the effective policy viewer', async () => {
+test('organization policies (the sections of the field definitions, incl. the override-layer switches) and the effective policy viewer', async () => {
   await visit(page, '/org/settings?tab=policies');
-  for (const s of ['gps', 'attendance', 'visit', 'beat', 'device', 'customer', 'notification']) await expect(page.getByTestId(`policy-section-${s}`)).toBeVisible();
+  for (const s of ['gps', 'attendance', 'visit', 'beat', 'device', 'customer', 'notification', 'overrides']) await expect(page.getByTestId(`policy-section-${s}`)).toBeVisible();
+  await expect(page.getByRole('switch', { name: 'Allow role policy overrides' })).toBeVisible();
+  await expect(page.getByTestId('policy-row-gps.trackingDays')).toBeVisible();
   await visit(page, '/org/settings?tab=effective');
   await expect(page.getByTestId('effective-policy')).toBeVisible();
+});
+
+test('the audit log loads the organization trail from GET /admin/audit-logs, filters by action and exports', async () => {
+  await visit(page, '/org/audit');
+  await expect(page.getByTestId('live-not-connected')).toHaveCount(0);
+  await expect(page.getByTestId('org-audit')).toBeVisible();
+  await page.getByTestId('org-audit-action').fill('user.');
+  await expect(page).toHaveURL(/action=user\./);
+  await expectScreenReady(page);
+  const download = page.waitForEvent('download');
+  await page.getByTestId('org-audit-export').click();
+  expect((await download).suggestedFilename()).toMatch(/\.csv$/);
 });
 
 test('the other connected screens load on live data (subscription, devices, profile); the home says what is available', async () => {

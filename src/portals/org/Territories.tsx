@@ -7,12 +7,13 @@ import { Map as MapIcon, MapPin } from 'lucide-react';
 import { t } from '@/i18n';
 import { useTerm } from '@/hooks';
 import { HierarchyWorkspace } from '@/features/hierarchy/HierarchyWorkspace';
+import { TERRITORY_TREE } from '@/features/hierarchy/schemas';
 
 export default function TerritoriesPage() {
   const term = useTerm();
   return (
     <HierarchyWorkspace
-      fixedTree="TERRITORY"
+      fixedTree={TERRITORY_TREE}
       icon={MapPin}
       title={term.territories}
       description={t('h.territories.subtitle', { territories: term.territories })}

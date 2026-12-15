@@ -20,7 +20,7 @@ import { addDays, levelLimits } from './engine';
 import { activeLevelsOf, invalidateHierarchy, labelOf, levelName, treeName, useHierarchyPerms, useLevels, useQuotaUsage, useTrees } from './hooks';
 import { TransferDialog } from './dialogs';
 import { LevelChip, QuotaLine } from './ui';
-import { LEVEL_VISIBILITY, REASON_MIN, type HistoryRow, type Level, type LevelSettings, type LevelUpdateResponse, type UnplacedUser } from './schemas';
+import { LEVEL_VISIBILITY, REASON_MIN, REPORTING_TREE, type HistoryRow, type Level, type LevelSettings, type LevelUpdateResponse, type UnplacedUser } from './schemas';
 
 /* ---------------- quota usage ---------------- */
 export function QuotaPanel({ treeKey }: { treeKey?: string }) {
@@ -86,7 +86,7 @@ export function UnplacedPanel() {
   const search = useDebounced(q.trim(), 300);
   const [nonce, setNonce] = useState(0);
   const list = usePaged((page) => hierarchyApi.unplaced({ search: search || undefined }, page), [search, nonce]);
-  const levels = useLevels('ORG_REPORTING');
+  const levels = useLevels(REPORTING_TREE);
   const levelMap = useMemo(() => new Map(activeLevelsOf(levels.data).map((l) => [l.id, l])), [levels.data]);
   const [place, setPlace] = useState<UnplacedUser | null>(null);
   return (
@@ -125,7 +125,7 @@ export function UnplacedPanel() {
         <TransferDialog
           userId={place.userId}
           userName={place.name}
-          treeKey="ORG_REPORTING"
+          treeKey={REPORTING_TREE}
           levels={levelMap}
           onClose={() => setPlace(null)}
           onDone={() => {

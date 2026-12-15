@@ -102,13 +102,15 @@ export function NodeDrawer({
               variant="ghost"
               icon={Power}
               onClick={() => setDialog({ kind: 'status' })}
-              disabled={n.status === 'ACTIVE' && n.childCount + n.assignmentCount > 0}
-              title={n.status === 'ACTIVE' && n.childCount + n.assignmentCount > 0 ? t('h.status.inUse', { children: n.childCount, people: n.assignmentCount }) : undefined}
+              // Review L5: only people make it certain (the server also counts planned ones); inactive children do not
+              // block, so with children only the server decides and explains (NODE_IN_USE).
+              disabled={n.status === 'ACTIVE' && n.assignmentCount > 0}
+              title={n.status === 'ACTIVE' && n.assignmentCount > 0 ? t('h.status.inUse', { people: n.assignmentCount }) : undefined}
               data-testid="node-status-action"
             >
               {n.status === 'ACTIVE' ? t('h.status.deactivate') : t('h.status.reactivate')}
             </Button>
-            {n.status === 'ACTIVE' && n.childCount + n.assignmentCount > 0 && <span className="sr-only">{t('h.status.inUse', { children: n.childCount, people: n.assignmentCount })}</span>}
+            {n.status === 'ACTIVE' && n.assignmentCount > 0 && <span className="sr-only">{t('h.status.inUse', { people: n.assignmentCount })}</span>}
             {!isBottom && n.status === 'ACTIVE' && (
               <Button size="sm" icon={Plus} onClick={() => setDialog({ kind: 'add' })}>
                 {t('h.drawer.addChild')}
@@ -186,7 +188,7 @@ export function NodeDrawer({
       {n && dialog?.kind === 'assign' && <AssignDialog node={n} onClose={() => setDialog(null)} onDone={() => done({ parents: [n.parentId] })} />}
       {dialog?.kind === 'end' && <EndAssignmentDialog row={dialog.row} onClose={() => setDialog(null)} onDone={() => done({ parents: [n?.parentId ?? null] })} />}
       {n && dialog?.kind === 'transfer' && (
-        <TransferDialog userId={dialog.row.userId} userName={dialog.row.userName} treeKey={dialog.row.treeKey} levels={levels} currentNodeId={dialog.row.nodeId} onClose={() => setDialog(null)} onDone={() => done({ parents: [n.parentId] })} />
+        <TransferDialog userId={dialog.row.userId} userName={dialog.row.userName} treeKey={dialog.row.treeKey} levels={levels} currentNodeId={dialog.row.nodeId} onClose={() => setDialog(null)} onDone={(to) => done({ parents: [n.parentId, ...(to ? [to.parentId] : [])] })} />
       )}
     </Drawer>
   );

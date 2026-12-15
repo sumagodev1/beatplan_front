@@ -24,7 +24,7 @@ import { NodeDrawer, type NodeChange } from './NodeDrawer';
 import { AddNodeDialog, MoveNodeDialog } from './dialogs';
 import { HistoryPanel, LevelsPanel, QuotaPanel, UnplacedPanel } from './panels';
 import { Crumbs, LevelChip, dateText } from './ui';
-import type { HNode, Level, NodeDetail } from './schemas';
+import { REPORTING_TREE, type HNode, type Level, type NodeDetail } from './schemas';
 import { cn } from '@/lib/utils';
 
 const TreeChart = lazy(() => import('./TreeChart'));
@@ -80,7 +80,7 @@ export function HierarchyWorkspace({ fixedTree, title, description, icon = Netwo
     { key: 'tree', label: t('h.tab.tree'), icon: ListTree },
     { key: 'levels', label: t('h.tab.levels'), icon: Layers },
     { key: 'quotas', label: t('h.tab.quotas'), icon: Gauge },
-    ...(tree.key === 'ORG_REPORTING' ? [{ key: 'unplaced' as const, label: t('h.tab.unplaced'), icon: UserX }] : []),
+    ...(tree.key === REPORTING_TREE ? [{ key: 'unplaced' as const, label: t('h.tab.unplaced'), icon: UserX }] : []),
     { key: 'history', label: t('h.tab.history'), icon: History },
   ];
   return (

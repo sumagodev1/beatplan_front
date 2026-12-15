@@ -407,7 +407,7 @@ export function TransferDialog({
   /** UI review M5: placing an unplaced person reads "Place …", not "Transfer …". */
   mode?: 'place' | 'transfer';
   onClose: () => void;
-  onDone: () => void;
+  onDone: (to?: HNode) => void;
 }) {
   const place = mode === 'place';
   const trees = useTrees(true);
@@ -432,7 +432,7 @@ export function TransferDialog({
       onConfirm={async (reason) => {
         await hierarchyApi.transfer(userId, { treeKey, toNodeId: target!.id, ...fromUnlessToday(from), ...(keepRole && !place ? {} : { roleId: roleId || null }), reason });
         toast.success(t(place ? 'h.place.done' : 'h.transfer.done', { name: userName, to: target!.name }));
-        onDone();
+        onDone(target!);
       }}
     >
       <div className="space-y-3">

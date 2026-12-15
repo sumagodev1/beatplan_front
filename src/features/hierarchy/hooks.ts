@@ -20,10 +20,16 @@ const cache = new Map<string, Promise<unknown>>();
 export const useHierarchyEpoch = create<{ epoch: number }>(() => ({ epoch: 0 }));
 
 /** After any hierarchy write: forget cached reads and reload the caller's own authorization (scopes may change). */
-export function invalidateHierarchy() {
+/**
+ * After a write: forget cached hierarchy reads and reload them once. Review L6: when /auth/me brings a new
+ * authzVersion the cached reads are already re-keyed by it — bumping the epoch too would load everything twice.
+ */
+export function invalidateHierarchy(): Promise<void> {
   cache.clear();
-  useHierarchyEpoch.setState((s) => ({ epoch: s.epoch + 1 }));
-  refreshMyAuthorization();
+  const before = useServerAuthz.getState().authz?.authzVersion ?? 0;
+  return refreshMyAuthorization().then(() => {
+    if ((useServerAuthz.getState().authz?.authzVersion ?? 0) === before) useHierarchyEpoch.setState((s) => ({ epoch: s.epoch + 1 }));
+  });
 }
 
 function useCached<T>(key: string, loader: () => Promise<T>, enabled = true): AsyncState<T> {

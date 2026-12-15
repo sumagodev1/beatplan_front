@@ -17,7 +17,6 @@ import { claimTab } from './tabClaim';
 import { createAuthzWatch } from './authzWatch';
 import { installPlatformMock } from '@/features/platform/mock';
 import { installRbacMock } from '@/features/rbac/mock';
-import { installHierarchyMock } from '@/features/hierarchy/mock';
 import { WEB_PORTAL_ACCESS } from '@/features/rbac/surfaces';
 import type { PortalKey } from '@/store/session';
 
@@ -39,7 +38,9 @@ if (mockAuth) {
   installRbacMock(mockServer, mockAuth);
   installPlatformMock(mockServer, mockAuth);
   // Phase 5: the hierarchy tree (also makes the RBAC mock's subtree scopes and reporting line follow the tree).
-  installHierarchyMock(mockServer, mockAuth);
+  // Review L8: loaded on demand, so live builds never load it; requests wait until its routes are installed.
+  const auth = mockAuth;
+  mockServer.gate(import('@/features/hierarchy/mock').then((m) => m.installHierarchyMock(mockServer, auth)));
 }
 
 const memory = new Map<string, string>();

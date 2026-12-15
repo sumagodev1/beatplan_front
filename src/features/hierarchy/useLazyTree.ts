@@ -11,6 +11,7 @@ import { hierarchyApi, CHILD_PAGE, type NodeQuery } from './api';
 import type { PageResult } from '@/features/platform/api';
 import type { HNode, Level } from './schemas';
 import { useSession } from '@/store/session';
+import { useServerAuthz } from '@/store/serverMe';
 import { todayIso } from './engine';
 
 /** As-of view: at most this many historical nodes are loaded (a notice says so when the tree is bigger). */
@@ -64,6 +65,8 @@ export function useLazyTree(treeKey: string | null, asOf: string | null): LazyTr
   const [historicLevels, setHistoricLevels] = useState<Level[] | null>(null);
   const [truncated, setTruncated] = useState(false);
   const [generation, setGeneration] = useState(0);
+  // Review L6: a change of my authorization (scope, tree gates) reloads what I see.
+  const authzVersion = useServerAuthz((s) => s.authz?.authzVersion ?? 0);
   const gen = useRef(0);
   /** How the top bucket is queried: the roots, or — for someone who sees only a subtree — its highest visible level. */
   const topQuery = useRef<NodeQuery | null>(null);
@@ -139,7 +142,7 @@ export function useLazyTree(treeKey: string | null, asOf: string | null): LazyTr
       }
       bump();
     })();
-  }, [treeKey, asOf, fetchPage, generation]);
+  }, [treeKey, asOf, fetchPage, generation, authzVersion]);
 
   const expand = useCallback(
     async (id: string) => {

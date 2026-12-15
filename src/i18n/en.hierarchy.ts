@@ -56,7 +56,7 @@ export const enHierarchy = {
   'err.field.CYCLE': 'A node cannot move below itself.',
 
   'h.crumbs.more': 'Show {n} more levels of the path',
-  'h.status.inUse': 'Move its {children} nodes below and {people} people elsewhere first.',
+  'h.status.inUse': 'Move its {people} people elsewhere (or end their assignments) first.',
   'nav.org.hierarchy': 'Hierarchy builder',
   'nav.org.assign': 'Node assignments',
   'nav.org.restructure': 'Restructuring',
@@ -415,6 +415,7 @@ export const enHierarchy = {
   'h.rs.targets.pick': 'Choose a node that stays.',
   'h.rs.recap': '{op}: {created} nodes created, {removed} removed, {moved} moved; {people} people move, {losing} lose part of their team. Takes effect today.',
   'h.rs.people.title': 'People who move ({n})',
+  'h.rs.people.unknownNode': 'a node you cannot see',
   'h.rs.people.noNode': 'no node (position ends)',
   'h.rs.people.more': 'and {n} more (see all changes)',
   'h.rs.removedNodes': 'Nodes removed ({n})',

@@ -763,8 +763,9 @@ function runOperation(tenantId: string, t: TState, treeKey: string, b: Restructu
       break;
     }
   }
-  for (const a of r.closed) r.changes.push({ type: 'ASSIGNMENT_CLOSED', id: a.id, name: userName(tenantId, a.userId).name, from: t.nodes.find((n) => n.id === a.nodeId)?.name ?? null, to: null });
-  for (const a of r.opened) r.changes.push({ type: 'ASSIGNMENT_OPENED', id: a.id, name: userName(tenantId, a.userId).name, from: null, to: t.nodes.find((n) => n.id === a.nodeId)?.name ?? null });
+  // As the server: node ids in from / to; an opened row has no id yet.
+  for (const a of r.closed) r.changes.push({ type: 'ASSIGNMENT_CLOSED', id: a.id, name: userName(tenantId, a.userId).name, from: a.nodeId, to: null });
+  for (const a of r.opened) r.changes.push({ type: 'ASSIGNMENT_OPENED', id: null, name: userName(tenantId, a.userId).name, from: null, to: a.nodeId });
   return r;
 }
 

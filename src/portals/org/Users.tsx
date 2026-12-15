@@ -20,7 +20,7 @@ import { codeLabel, isMissingEndpoint, platformErrorView } from '@/features/plat
 import { NodePicker, useMinDate } from '@/features/hierarchy/dialogs';
 import { activeLevelsOf, useHierarchyPerms, useLevels } from '@/features/hierarchy/hooks';
 import { todayIso } from '@/features/hierarchy/engine';
-import type { HNode } from '@/features/hierarchy/schemas';
+import { REPORTING_TREE, type HNode } from '@/features/hierarchy/schemas';
 import { adminUserCreateSchema, zodFieldErrors, type AdminUserCreateRequest } from '@/features/platform/schemas';
 import { ErrorState, ExportButton, LoadingState, Pager, limitText, usePaged, useUrlPage, useUrlText } from '@/features/platform/ui';
 import { rbacApi } from '@/features/rbac/api';
@@ -201,7 +201,7 @@ function CreateUserDialog({ roles, onClose, onCreated }: { roles: RoleChoice[]; 
   const [f, setF] = useState({ employeeCode: '', name: '', mobile: '', email: '', roleKeys: [] as string[], node: null as HNode | null, from: todayIso() });
   // Phase 5 (§11): a new person is placed on a node of the reporting tree (optional; needs hierarchy.assignment.manage).
   const hperms = useHierarchyPerms();
-  const levels = useLevels(hperms.assign ? 'ORG_REPORTING' : null);
+  const levels = useLevels(hperms.assign ? REPORTING_TREE : null);
   const levelMap = useMemo(() => new Map(activeLevelsOf(levels.data).map((l) => [l.id, l])), [levels.data]);
   const [touched, setTouched] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -280,7 +280,7 @@ function CreateUserDialog({ roles, onClose, onCreated }: { roles: RoleChoice[]; 
         {hperms.assign && levels.data && (
           <div className="space-y-2 sm:col-span-2" data-testid="create-placement">
             <NodePicker
-              treeKey="ORG_REPORTING"
+              treeKey={REPORTING_TREE}
               value={f.node}
               onChange={(n) => setF((x) => ({ ...x, node: n }))}
               label={t('h.create.placement')}

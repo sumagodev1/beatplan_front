@@ -42,6 +42,13 @@ export const treeSchema = z.object({
   nodeCount: z.number().int(),
 });
 export type Tree = z.infer<typeof treeSchema>;
+/**
+ * Review L12: the two system trees every organization has (backend TREE_KEYS). The reporting line, the unplaced list
+ * and the "placement" of a new person follow the reporting tree; the territory tree backs territory scopes. Kept in
+ * one place — screens never compare literal tree keys.
+ */
+export const REPORTING_TREE = 'ORG_REPORTING';
+export const TERRITORY_TREE = 'TERRITORY';
 
 /** Level settings (data, §1). Unknown keys from newer servers are kept. */
 export const levelSettingsSchema = z

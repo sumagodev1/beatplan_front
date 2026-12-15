@@ -65,6 +65,8 @@ function compile(path: string): { pattern: RegExp; keys: string[] } {
 export interface MockServer {
   on(method: HttpMethod, path: string, handler: MockHandler): MockServer;
   fetch: typeof fetch;
+  /** Requests wait for this (a handler set loaded on demand, e.g. a dynamically imported mock module). */
+  gate(ready: Promise<unknown>): void;
   /** Idempotency keys already seen → replayed response (mirrors the server contract). */
   readonly seenIdempotencyKeys: ReadonlyMap<string, unknown>;
 }
@@ -76,13 +78,22 @@ export function createMockServer(opts: { baseUrl?: string; latencyMs?: number } 
 
   const json = (status: number, body: unknown, requestId: string) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'X-Request-Id': requestId } });
 
+  let gates: Promise<unknown>[] = [];
   const server: MockServer = {
     seenIdempotencyKeys: idem,
+    gate(ready) {
+      gates.push(ready.catch(() => undefined));
+    },
     on(method, path, handler) {
       routes.push({ method, ...compile(path), handler });
       return server;
     },
     fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (gates.length) {
+        const pending = gates;
+        await Promise.all(pending);
+        gates = gates.filter((g) => !pending.includes(g));
+      }
       if (opts.latencyMs) await new Promise((r) => setTimeout(r, opts.latencyMs));
       const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, 'http://mock.local');
       const method = (init?.method ?? 'GET').toUpperCase() as HttpMethod;

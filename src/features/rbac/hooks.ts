@@ -80,9 +80,13 @@ export function useCatalogueMap(c: Catalogue | undefined): Map<string, Catalogue
  * After an authorization change (roles, permissions, channel) the signed-in user's own `/auth/me` may have changed:
  * load it again so menus and buttons follow at once (best effort; the mock persona view needs nothing).
  */
-export function refreshMyAuthorization() {
+/** Re-reads /auth/me (my permissions and scope may have changed); settles when it has (never rejects). */
+export function refreshMyAuthorization(): Promise<void> {
   invalidateRbacCache();
-  void tenantAuth.reloadMe();
+  return tenantAuth.reloadMe().then(
+    () => undefined,
+    () => undefined,
+  );
 }
 
 /**

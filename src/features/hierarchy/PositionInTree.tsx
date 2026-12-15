@@ -16,7 +16,7 @@ import { assignmentState, todayIso } from './engine';
 import { activeLevelsOf, invalidateHierarchy, levelName, treeName, useHierarchyPerms, useLevels, useTrees } from './hooks';
 import { EndAssignmentDialog, TransferDialog } from './dialogs';
 import { AssignmentStateBadge, DateRange, LevelChip } from './ui';
-import type { Assignment, Tree } from './schemas';
+import { REPORTING_TREE, TERRITORY_TREE, type Assignment, type Tree } from './schemas';
 
 export function PositionInTree({ userId, userName, dataScope, onChanged }: { userId: string; userName: string; /** The person's data scope: decides what "unplaced" means for them (UI review M6). */ dataScope?: string; onChanged?: () => void }) {
   const perms = useHierarchyPerms();
@@ -107,7 +107,7 @@ function TreePosition({ tree, userId, userName, dataScope, rows, canAssign, onCh
   const path = useAsync(primary ? () => hierarchyApi.node(primary.nodeId) : null, [primary?.nodeId]);
   const [dialog, setDialog] = useState<{ kind: 'transfer' } | { kind: 'end'; row: Assignment } | null>(null);
   const lvl = primary ? levelMap.get(primary.levelId) : undefined;
-  const Icon = tree.key === 'TERRITORY' ? MapPin : Network;
+  const Icon = tree.key === TERRITORY_TREE ? MapPin : Network;
   return (
     <Card>
       <div className="mb-2 flex items-start justify-between gap-2">
@@ -134,7 +134,7 @@ function TreePosition({ tree, userId, userName, dataScope, rows, canAssign, onCh
         </div>
       ) : (
         <p className="text-[13px] text-ink-3" data-testid={`position-${tree.key}`} data-node-id="">
-          {tree.key === 'ORG_REPORTING' ? (
+          {tree.key === REPORTING_TREE ? (
             <>
               <Badge tone="amber">{t('h.unplaced.badge')}</Badge> {dataScope === 'ORG' ? t('h.user.unplacedOrgBody') : t('h.user.unplacedBody')}
             </>

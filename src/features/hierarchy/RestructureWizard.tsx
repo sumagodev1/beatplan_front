@@ -761,6 +761,19 @@ function TargetsEditor({
   );
 }
 
+/**
+ * Names of the node ids a preview refers to: from the diff itself (created / moved / removed nodes), the rest read
+ * once (at most the shown rows, in parallel). A value that is not a node id (older mock) is shown as it is.
+ */
+function useNodeNames(preview: RestructurePreview, ids: (string | null)[]): (id: string) => string {
+  const known = useMemo(() => new Map(preview.diff.changes.filter((c) => c.type.startsWith('NODE_') && c.id).map((c) => [c.id!, c.name])), [preview]);
+  const missing = [...new Set(ids.filter((x): x is string => Boolean(x) && UUID.test(x!) && !known.has(x!)))];
+  const fetched = useAsync(missing.length ? () => Promise.all(missing.map((id) => hierarchyApi.node(id).then((n) => [id, n.name] as const, () => [id, null] as const))) : null, [missing.join(',')]);
+  const more = new Map((fetched.data ?? []).filter((x): x is readonly [string, string] => x[1] !== null));
+  return (id) => known.get(id) ?? more.get(id) ?? (UUID.test(id) ? (fetched.loading ? '…' : t('h.rs.people.unknownNode')) : id);
+}
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /** UI review M3: the restructure in one sentence, right above Apply. */
 function recapText(op: RestructureOp, p: RestructurePreview): string {
   const i = p.impact;
@@ -769,15 +782,23 @@ function recapText(op: RestructureOp, p: RestructurePreview): string {
 
 /** UI review M3: who is affected (person: old node → new node) and which nodes go, from the preview diff. */
 function AffectedList({ preview }: { preview: RestructurePreview }) {
-  const people = new Map<string, { from: string | null; to: string | null }>();
+  // Review L11: the server's diff names a person but carries no user id, and `from` / `to` are node ids. People are
+  // paired in diff order (each closed row, then the row opened for the same person), so two people with one name stay
+  // two rows; node ids are shown by name.
+  const people: { name: string; from: string | null; to: string | null }[] = [];
   for (const c of preview.diff.changes) {
-    if (c.type === 'ASSIGNMENT_CLOSED') people.set(c.name, { from: c.from, to: people.get(c.name)?.to ?? null });
-    if (c.type === 'ASSIGNMENT_OPENED') people.set(c.name, { from: people.get(c.name)?.from ?? null, to: c.to });
+    if (c.type === 'ASSIGNMENT_CLOSED') people.push({ name: c.name, from: c.from, to: null });
+    if (c.type === 'ASSIGNMENT_OPENED') {
+      const open = [...people].reverse().find((p) => p.name === c.name && p.to === null);
+      if (open) open.to = c.to;
+      else people.push({ name: c.name, from: null, to: c.to });
+    }
   }
-  const removed = preview.diff.changes.filter((c) => c.type === 'NODE_REMOVED').map((c) => c.name);
-  if (!people.size && !removed.length) return null;
+  const removed = preview.diff.changes.filter((c) => c.type === 'NODE_REMOVED');
+  const nodeName = useNodeNames(preview, people.slice(0, 20).flatMap((p) => [p.from, p.to]));
+  if (!people.length && !removed.length) return null;
   const MAX = 20;
-  const list = [...people.entries()];
+  const list = people;
   return (
     <div className="mt-4 grid gap-4 md:grid-cols-2">
       {list.length > 0 && (
@@ -786,11 +807,11 @@ function AffectedList({ preview }: { preview: RestructurePreview }) {
             {t('h.rs.people.title', { n: list.length })}
           </h3>
           <ul className="space-y-0.5 text-[12px]">
-            {list.slice(0, MAX).map(([name, m]) => (
-              <li key={name}>
-                <span className="font-medium">{name}</span>{' '}
+            {list.slice(0, MAX).map((m, i) => (
+              <li key={i}>
+                <span className="font-medium">{m.name}</span>{' '}
                 <span className="text-ink-3">
-                  {m.from ?? '—'} → {m.to ?? t('h.rs.people.noNode')}
+                  {m.from ? nodeName(m.from) : '—'} → {m.to ? nodeName(m.to) : t('h.rs.people.noNode')}
                 </span>
               </li>
             ))}
@@ -804,7 +825,10 @@ function AffectedList({ preview }: { preview: RestructurePreview }) {
             {t('h.rs.removedNodes', { n: removed.length })}
           </h3>
           <p className="text-[12px] text-ink-2">
-            {removed.slice(0, MAX).join(', ')}
+            {removed
+              .slice(0, MAX)
+              .map((c) => c.name)
+              .join(', ')}
             {removed.length > MAX ? ` ${t('h.rs.people.more', { n: removed.length - MAX })}` : ''}
           </p>
         </section>

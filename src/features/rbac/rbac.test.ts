@@ -249,9 +249,9 @@ describe('RBAC mock — role state machine (§3)', () => {
     expect(platformErrorView(empty).message).toMatch(/at least one permission/);
   });
 
-  it('lists the 8 tenant templates; the history names the actor', async () => {
+  it('lists the 9 tenant templates; the history names the actor', async () => {
     const tpl = (await api.get<{ key: string; calculatedChannel: string }[]>('/admin/role-templates')).data;
-    expect(tpl.map((x) => x.key)).toEqual(['ORG_ADMIN', 'BUSINESS_HEAD', 'REGIONAL_MANAGER', 'MANAGER', 'TEAM_LEADER', 'FIELD_EMPLOYEE', 'DEALER', 'AUDITOR']);
+    expect(tpl.map((x) => x.key)).toEqual(['ORG_ADMIN', 'BUSINESS_HEAD', 'REGIONAL_MANAGER', 'MANAGER', 'TEAM_LEADER', 'FIELD_EMPLOYEE', 'DEALER', 'AUDITOR', 'CONFIGURATOR']);
     const r = (await api.get<Role[]>('/admin/roles')).data.find((x) => x.key === 'UNIT_FIELD')!;
     const h = (await api.get<{ action: string; actorUserId: string; actorName: string | null }[]>(`/admin/roles/${r.id}/history`)).data;
     expect(h.at(-1)).toMatchObject({ action: 'created_from_template', actorUserId: caller.userId });

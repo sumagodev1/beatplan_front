@@ -52,13 +52,22 @@ export const SERVER_SEED: ServerSeed = {
       "sortOrder": 50
     },
     {
+      "key": "records",
+      "labels": {
+        "en": "Custom records",
+        "hi": "कस्टम रिकॉर्ड",
+        "mr": "कस्टम नोंदी"
+      },
+      "sortOrder": 60
+    },
+    {
       "key": "customer",
       "labels": {
         "en": "Territory & customers",
         "hi": "क्षेत्र और ग्राहक",
         "mr": "क्षेत्र आणि ग्राहक"
       },
-      "sortOrder": 60
+      "sortOrder": 70
     },
     {
       "key": "bpl",
@@ -67,7 +76,7 @@ export const SERVER_SEED: ServerSeed = {
         "hi": "बीट प्लान",
         "mr": "बीट प्लॅन"
       },
-      "sortOrder": 70
+      "sortOrder": 80
     },
     {
       "key": "gps",
@@ -76,7 +85,7 @@ export const SERVER_SEED: ServerSeed = {
         "hi": "GPS और लाइव लोकेशन",
         "mr": "GPS आणि थेट स्थान"
       },
-      "sortOrder": 80
+      "sortOrder": 90
     },
     {
       "key": "att",
@@ -85,7 +94,7 @@ export const SERVER_SEED: ServerSeed = {
         "hi": "उपस्थिति और छुट्टी",
         "mr": "उपस्थिती आणि रजा"
       },
-      "sortOrder": 90
+      "sortOrder": 100
     },
     {
       "key": "visit",
@@ -94,7 +103,7 @@ export const SERVER_SEED: ServerSeed = {
         "hi": "विज़िट",
         "mr": "भेटी"
       },
-      "sortOrder": 100
+      "sortOrder": 110
     },
     {
       "key": "task",
@@ -103,7 +112,7 @@ export const SERVER_SEED: ServerSeed = {
         "hi": "कार्य और गतिविधियाँ",
         "mr": "कामे आणि उपक्रम"
       },
-      "sortOrder": 110
+      "sortOrder": 120
     },
     {
       "key": "exp",
@@ -112,7 +121,7 @@ export const SERVER_SEED: ServerSeed = {
         "hi": "खर्च और दावे",
         "mr": "खर्च आणि दावे"
       },
-      "sortOrder": 120
+      "sortOrder": 130
     },
     {
       "key": "approval",
@@ -121,7 +130,7 @@ export const SERVER_SEED: ServerSeed = {
         "hi": "अनुमोदन",
         "mr": "मंजुरी"
       },
-      "sortOrder": 130
+      "sortOrder": 140
     },
     {
       "key": "report",
@@ -130,7 +139,7 @@ export const SERVER_SEED: ServerSeed = {
         "hi": "इनसाइट और रिपोर्ट",
         "mr": "माहिती आणि अहवाल"
       },
-      "sortOrder": 140
+      "sortOrder": 150
     },
     {
       "key": "notify",
@@ -139,7 +148,7 @@ export const SERVER_SEED: ServerSeed = {
         "hi": "सूचनाएँ",
         "mr": "सूचना"
       },
-      "sortOrder": 150
+      "sortOrder": 160
     },
     {
       "key": "integration",
@@ -148,7 +157,7 @@ export const SERVER_SEED: ServerSeed = {
         "hi": "इंटीग्रेशन",
         "mr": "एकत्रीकरण"
       },
-      "sortOrder": 160
+      "sortOrder": 170
     },
     {
       "key": "audit",
@@ -157,7 +166,7 @@ export const SERVER_SEED: ServerSeed = {
         "hi": "ऑडिट",
         "mr": "लेखापरीक्षण"
       },
-      "sortOrder": 170
+      "sortOrder": 180
     },
     {
       "key": "platform",
@@ -166,7 +175,7 @@ export const SERVER_SEED: ServerSeed = {
         "hi": "प्लेटफ़ॉर्म प्रशासन",
         "mr": "प्लॅटफॉर्म प्रशासन"
       },
-      "sortOrder": 180
+      "sortOrder": 190
     }
   ],
   "permissions": [
@@ -288,6 +297,58 @@ export const SERVER_SEED: ServerSeed = {
       "sortOrder": 90
     },
     {
+      "key": "masters.list.view",
+      "groupKey": "org",
+      "moduleKey": null,
+      "labels": {
+        "en": "View master lists",
+        "hi": "मास्टर सूचियाँ देखें",
+        "mr": "मास्टर याद्या पाहणे"
+      },
+      "channel": "WEB",
+      "sensitive": false,
+      "sortOrder": 100
+    },
+    {
+      "key": "masters.list.manage",
+      "groupKey": "org",
+      "moduleKey": null,
+      "labels": {
+        "en": "Manage master lists",
+        "hi": "मास्टर सूचियाँ प्रबंधित करें",
+        "mr": "मास्टर याद्या व्यवस्थापित करणे"
+      },
+      "channel": "WEB",
+      "sensitive": true,
+      "sortOrder": 110
+    },
+    {
+      "key": "terminology.term.manage",
+      "groupKey": "org",
+      "moduleKey": null,
+      "labels": {
+        "en": "Manage terminology",
+        "hi": "शब्दावली प्रबंधित करें",
+        "mr": "संज्ञा व्यवस्थापित करणे"
+      },
+      "channel": "WEB",
+      "sensitive": false,
+      "sortOrder": 120
+    },
+    {
+      "key": "org.custom_field.manage",
+      "groupKey": "org",
+      "moduleKey": null,
+      "labels": {
+        "en": "Manage custom fields",
+        "hi": "कस्टम फ़ील्ड प्रबंधित करें",
+        "mr": "कस्टम फील्ड व्यवस्थापित करणे"
+      },
+      "channel": "WEB",
+      "sensitive": true,
+      "sortOrder": 130
+    },
+    {
       "key": "config.version.view",
       "groupKey": "org",
       "moduleKey": null,
@@ -298,7 +359,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 100
+      "sortOrder": 140
     },
     {
       "key": "config.version.rollback",
@@ -311,7 +372,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": true,
-      "sortOrder": 110
+      "sortOrder": 150
     },
     {
       "key": "employee.record.view",
@@ -324,7 +385,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 120
+      "sortOrder": 160
     },
     {
       "key": "employee.record.create",
@@ -337,7 +398,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 130
+      "sortOrder": 170
     },
     {
       "key": "employee.record.edit",
@@ -350,7 +411,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 140
+      "sortOrder": 180
     },
     {
       "key": "employee.record.deactivate",
@@ -363,7 +424,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": true,
-      "sortOrder": 150
+      "sortOrder": 190
     },
     {
       "key": "employee.record.import",
@@ -376,7 +437,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 160
+      "sortOrder": 200
     },
     {
       "key": "role.record.view",
@@ -389,7 +450,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 170
+      "sortOrder": 210
     },
     {
       "key": "role.record.manage",
@@ -402,7 +463,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": true,
-      "sortOrder": 180
+      "sortOrder": 220
     },
     {
       "key": "device.record.view",
@@ -415,7 +476,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 190
+      "sortOrder": 230
     },
     {
       "key": "device.record.revoke",
@@ -428,7 +489,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": true,
-      "sortOrder": 200
+      "sortOrder": 240
     },
     {
       "key": "device.record.wipe",
@@ -441,7 +502,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": true,
-      "sortOrder": 210
+      "sortOrder": 250
     },
     {
       "key": "hierarchy.node.view",
@@ -454,7 +515,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 220
+      "sortOrder": 260
     },
     {
       "key": "hierarchy.node.manage",
@@ -467,7 +528,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 230
+      "sortOrder": 270
     },
     {
       "key": "hierarchy.level.manage",
@@ -480,7 +541,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": true,
-      "sortOrder": 240
+      "sortOrder": 280
     },
     {
       "key": "hierarchy.assignment.manage",
@@ -493,7 +554,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 250
+      "sortOrder": 290
     },
     {
       "key": "hierarchy.restructure.execute",
@@ -506,7 +567,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": true,
-      "sortOrder": 260
+      "sortOrder": 300
     },
     {
       "key": "org.hierarchy.backdate",
@@ -519,7 +580,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": true,
-      "sortOrder": 270
+      "sortOrder": 310
     },
     {
       "key": "studio.entity.manage",
@@ -532,7 +593,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": true,
-      "sortOrder": 280
+      "sortOrder": 320
     },
     {
       "key": "studio.form.manage",
@@ -545,7 +606,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 290
+      "sortOrder": 330
     },
     {
       "key": "studio.workflow.manage",
@@ -558,7 +619,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": true,
-      "sortOrder": 300
+      "sortOrder": 340
     },
     {
       "key": "approval.rule.manage",
@@ -571,7 +632,33 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": true,
-      "sortOrder": 310
+      "sortOrder": 350
+    },
+    {
+      "key": "form.submission.view",
+      "groupKey": "studio",
+      "moduleKey": "dynamic_entities",
+      "labels": {
+        "en": "View form submissions",
+        "hi": "फ़ॉर्म सबमिशन देखें",
+        "mr": "फॉर्म सबमिशन पाहणे"
+      },
+      "channel": "WEB",
+      "sensitive": false,
+      "sortOrder": 360
+    },
+    {
+      "key": "form.submission.create",
+      "groupKey": "studio",
+      "moduleKey": "dynamic_entities",
+      "labels": {
+        "en": "Fill in custom forms",
+        "hi": "कस्टम फ़ॉर्म भरें",
+        "mr": "कस्टम फॉर्म भरणे"
+      },
+      "channel": "BOTH",
+      "sensitive": false,
+      "sortOrder": 370
     },
     {
       "key": "territory.node.view",
@@ -584,7 +671,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 320
+      "sortOrder": 380
     },
     {
       "key": "territory.node.manage",
@@ -597,7 +684,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 330
+      "sortOrder": 390
     },
     {
       "key": "customer.record.view",
@@ -610,7 +697,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 340
+      "sortOrder": 400
     },
     {
       "key": "customer.record.create",
@@ -623,7 +710,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 350
+      "sortOrder": 410
     },
     {
       "key": "customer.field.create",
@@ -636,7 +723,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "MOBILE",
       "sensitive": false,
-      "sortOrder": 360
+      "sortOrder": 420
     },
     {
       "key": "customer.record.edit",
@@ -649,7 +736,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 370
+      "sortOrder": 430
     },
     {
       "key": "customer.record.verify",
@@ -662,7 +749,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 380
+      "sortOrder": 440
     },
     {
       "key": "customer.record.export",
@@ -675,7 +762,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": true,
-      "sortOrder": 390
+      "sortOrder": 450
     },
     {
       "key": "bpl.plan.view",
@@ -688,7 +775,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 400
+      "sortOrder": 460
     },
     {
       "key": "bpl.plan.create",
@@ -701,7 +788,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 410
+      "sortOrder": 470
     },
     {
       "key": "bpl.plan.submit",
@@ -714,7 +801,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 420
+      "sortOrder": 480
     },
     {
       "key": "bpl.plan.approve",
@@ -727,7 +814,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 430
+      "sortOrder": 490
     },
     {
       "key": "bpl.plan.reassign",
@@ -740,7 +827,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 440
+      "sortOrder": 500
     },
     {
       "key": "gps.live.view",
@@ -753,7 +840,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 450
+      "sortOrder": 510
     },
     {
       "key": "gps.timeline.view",
@@ -766,7 +853,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 460
+      "sortOrder": 520
     },
     {
       "key": "gps.alert.view",
@@ -779,7 +866,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 470
+      "sortOrder": 530
     },
     {
       "key": "att.record.view",
@@ -792,7 +879,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 480
+      "sortOrder": 540
     },
     {
       "key": "att.record.mark",
@@ -805,7 +892,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "MOBILE",
       "sensitive": false,
-      "sortOrder": 490
+      "sortOrder": 550
     },
     {
       "key": "att.correction.request",
@@ -818,7 +905,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 500
+      "sortOrder": 560
     },
     {
       "key": "att.correction.approve",
@@ -831,7 +918,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 510
+      "sortOrder": 570
     },
     {
       "key": "leave.request.create",
@@ -844,7 +931,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 520
+      "sortOrder": 580
     },
     {
       "key": "leave.request.approve",
@@ -857,7 +944,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 530
+      "sortOrder": 590
     },
     {
       "key": "visit.record.view",
@@ -870,7 +957,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 540
+      "sortOrder": 600
     },
     {
       "key": "visit.record.create",
@@ -883,7 +970,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "MOBILE",
       "sensitive": false,
-      "sortOrder": 550
+      "sortOrder": 610
     },
     {
       "key": "visit.unplanned.create",
@@ -896,7 +983,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "MOBILE",
       "sensitive": false,
-      "sortOrder": 560
+      "sortOrder": 620
     },
     {
       "key": "visit.joint.create",
@@ -909,7 +996,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "MOBILE",
       "sensitive": false,
-      "sortOrder": 570
+      "sortOrder": 630
     },
     {
       "key": "task.record.view",
@@ -922,7 +1009,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 580
+      "sortOrder": 640
     },
     {
       "key": "task.record.create",
@@ -935,7 +1022,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 590
+      "sortOrder": 650
     },
     {
       "key": "task.record.execute",
@@ -948,7 +1035,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "MOBILE",
       "sensitive": false,
-      "sortOrder": 600
+      "sortOrder": 660
     },
     {
       "key": "task.record.close",
@@ -961,7 +1048,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 610
+      "sortOrder": 670
     },
     {
       "key": "exp.claim.view",
@@ -974,7 +1061,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 620
+      "sortOrder": 680
     },
     {
       "key": "exp.claim.submit",
@@ -987,7 +1074,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "MOBILE",
       "sensitive": false,
-      "sortOrder": 630
+      "sortOrder": 690
     },
     {
       "key": "exp.claim.approve",
@@ -1000,7 +1087,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 640
+      "sortOrder": 700
     },
     {
       "key": "exp.claim.export",
@@ -1013,7 +1100,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": true,
-      "sortOrder": 650
+      "sortOrder": 710
     },
     {
       "key": "exp.policy.manage",
@@ -1026,7 +1113,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": true,
-      "sortOrder": 660
+      "sortOrder": 720
     },
     {
       "key": "approval.inbox.view",
@@ -1039,7 +1126,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 670
+      "sortOrder": 730
     },
     {
       "key": "approval.request.act",
@@ -1052,7 +1139,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 680
+      "sortOrder": 740
     },
     {
       "key": "approval.delegation.manage",
@@ -1065,7 +1152,20 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 690
+      "sortOrder": 750
+    },
+    {
+      "key": "approval.request.bulk_act",
+      "groupKey": "approval",
+      "moduleKey": "approvals",
+      "labels": {
+        "en": "Bulk approve / reject",
+        "hi": "एक साथ स्वीकृत / अस्वीकृत करें",
+        "mr": "एकत्र मंजूर / नामंजूर करणे"
+      },
+      "channel": "WEB",
+      "sensitive": false,
+      "sortOrder": 760
     },
     {
       "key": "dashboard.org.view",
@@ -1078,7 +1178,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 700
+      "sortOrder": 770
     },
     {
       "key": "dashboard.team.view",
@@ -1091,7 +1191,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 710
+      "sortOrder": 780
     },
     {
       "key": "report.standard.view",
@@ -1104,7 +1204,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 720
+      "sortOrder": 790
     },
     {
       "key": "report.builder.use",
@@ -1117,7 +1217,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 730
+      "sortOrder": 800
     },
     {
       "key": "report.export.run",
@@ -1130,7 +1230,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": true,
-      "sortOrder": 740
+      "sortOrder": 810
     },
     {
       "key": "notify.center.view",
@@ -1143,7 +1243,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 750
+      "sortOrder": 820
     },
     {
       "key": "notify.template.manage",
@@ -1156,7 +1256,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 760
+      "sortOrder": 830
     },
     {
       "key": "notify.channel.manage",
@@ -1169,7 +1269,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": true,
-      "sortOrder": 770
+      "sortOrder": 840
     },
     {
       "key": "integration.webhook.manage",
@@ -1182,7 +1282,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": true,
-      "sortOrder": 780
+      "sortOrder": 850
     },
     {
       "key": "integration.apikey.manage",
@@ -1195,7 +1295,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": true,
-      "sortOrder": 790
+      "sortOrder": 860
     },
     {
       "key": "audit.log.view",
@@ -1208,7 +1308,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 800
+      "sortOrder": 870
     },
     {
       "key": "platform.tenant.view",
@@ -1221,7 +1321,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "PLATFORM",
       "sensitive": false,
-      "sortOrder": 810
+      "sortOrder": 880
     },
     {
       "key": "platform.tenant.manage",
@@ -1234,7 +1334,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "PLATFORM",
       "sensitive": true,
-      "sortOrder": 820
+      "sortOrder": 890
     },
     {
       "key": "platform.subscription.manage",
@@ -1247,7 +1347,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "PLATFORM",
       "sensitive": true,
-      "sortOrder": 830
+      "sortOrder": 900
     },
     {
       "key": "platform.quota.manage",
@@ -1260,7 +1360,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "PLATFORM",
       "sensitive": true,
-      "sortOrder": 840
+      "sortOrder": 910
     },
     {
       "key": "platform.release.manage",
@@ -1273,7 +1373,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "PLATFORM",
       "sensitive": true,
-      "sortOrder": 850
+      "sortOrder": 920
     },
     {
       "key": "platform.settings.manage",
@@ -1286,7 +1386,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "PLATFORM",
       "sensitive": true,
-      "sortOrder": 860
+      "sortOrder": 930
     },
     {
       "key": "platform.user.manage",
@@ -1299,7 +1399,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "PLATFORM",
       "sensitive": true,
-      "sortOrder": 870
+      "sortOrder": 940
     },
     {
       "key": "platform.support.access",
@@ -1312,7 +1412,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "PLATFORM",
       "sensitive": true,
-      "sortOrder": 880
+      "sortOrder": 950
     },
     {
       "key": "platform.audit.view",
@@ -1325,7 +1425,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "PLATFORM",
       "sensitive": false,
-      "sortOrder": 890
+      "sortOrder": 960
     },
     {
       "key": "audit.log.export",
@@ -1338,7 +1438,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": true,
-      "sortOrder": 900
+      "sortOrder": 970
     }
   ],
   "templates": [
@@ -1412,6 +1512,10 @@ export const SERVER_SEED: ServerSeed = {
         "org.policy.manage",
         "org.calendar.manage",
         "org.terminology.manage",
+        "masters.list.view",
+        "masters.list.manage",
+        "terminology.term.manage",
+        "org.custom_field.manage",
         "config.version.view",
         "config.version.rollback",
         "employee.record.view",
@@ -1434,6 +1538,8 @@ export const SERVER_SEED: ServerSeed = {
         "studio.form.manage",
         "studio.workflow.manage",
         "approval.rule.manage",
+        "form.submission.view",
+        "form.submission.create",
         "territory.node.view",
         "territory.node.manage",
         "customer.record.view",
@@ -1462,6 +1568,7 @@ export const SERVER_SEED: ServerSeed = {
         "approval.inbox.view",
         "approval.request.act",
         "approval.delegation.manage",
+        "approval.request.bulk_act",
         "dashboard.org.view",
         "dashboard.team.view",
         "report.standard.view",
@@ -1514,6 +1621,7 @@ export const SERVER_SEED: ServerSeed = {
         "exp.claim.approve",
         "approval.inbox.view",
         "approval.request.act",
+        "approval.request.bulk_act",
         "notify.center.view",
         "hierarchy.node.view",
         "territory.node.view",
@@ -1564,6 +1672,7 @@ export const SERVER_SEED: ServerSeed = {
         "exp.claim.approve",
         "approval.inbox.view",
         "approval.request.act",
+        "approval.request.bulk_act",
         "notify.center.view",
         "hierarchy.node.view",
         "territory.node.view",
@@ -1609,6 +1718,7 @@ export const SERVER_SEED: ServerSeed = {
         "exp.claim.approve",
         "approval.inbox.view",
         "approval.request.act",
+        "approval.request.bulk_act",
         "notify.center.view",
         "hierarchy.node.view",
         "territory.node.view",
@@ -1726,6 +1836,38 @@ export const SERVER_SEED: ServerSeed = {
         "hierarchy.node.view",
         "report.standard.view",
         "audit.log.view"
+      ],
+      "platformOnly": false
+    },
+    {
+      "key": "CONFIGURATOR",
+      "labels": {
+        "en": "Configurator",
+        "hi": "कॉन्फ़िगरेटर",
+        "mr": "कॉन्फिगरेटर"
+      },
+      "descriptionLabels": {
+        "en": "Sets up entities, forms, workflows, approval rules, masters and terminology.",
+        "hi": "एंटिटी, फ़ॉर्म, वर्कफ़्लो, अनुमोदन नियम, मास्टर और शब्दावली सेट करता है।",
+        "mr": "एंटिटी, फॉर्म, वर्कफ्लो, मंजुरी नियम, मास्टर आणि संज्ञा सेट करतो."
+      },
+      "dataScope": "ORG",
+      "scopeMaxDepth": null,
+      "permissionKeys": [
+        "portal.org.access",
+        "org.profile.view",
+        "config.version.view",
+        "studio.entity.manage",
+        "studio.form.manage",
+        "studio.workflow.manage",
+        "approval.rule.manage",
+        "form.submission.view",
+        "masters.list.view",
+        "masters.list.manage",
+        "terminology.term.manage",
+        "org.custom_field.manage",
+        "hierarchy.node.view",
+        "role.record.view"
       ],
       "platformOnly": false
     }
@@ -1863,6 +2005,24 @@ export const SERVER_SEED: ServerSeed = {
       "moduleKey": "approvals"
     },
     {
+      "key": "org-approval-delegations",
+      "surface": "WEB_ORG",
+      "parentKey": "org.overview",
+      "labels": {
+        "en": "Approval delegations",
+        "hi": "अनुमोदन प्रतिनिधिमंडल",
+        "mr": "मंजुरी प्रतिनिधित्व"
+      },
+      "icon": "UserCheck",
+      "route": "/org/approvals/delegations",
+      "order": 30,
+      "permissionKeys": [
+        "approval.delegation.manage"
+      ],
+      "gateKey": null,
+      "moduleKey": "approvals"
+    },
+    {
       "key": "org-notifications",
       "surface": "WEB_ORG",
       "parentKey": "org.overview",
@@ -1873,7 +2033,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "Bell",
       "route": "/org/notifications",
-      "order": 30,
+      "order": 40,
       "permissionKeys": [
         "notify.center.view",
         "notify.template.manage",
@@ -2310,6 +2470,95 @@ export const SERVER_SEED: ServerSeed = {
       "moduleKey": "approvals"
     },
     {
+      "key": "org-masters",
+      "surface": "WEB_ORG",
+      "parentKey": "org.studio",
+      "labels": {
+        "en": "Master lists",
+        "hi": "मास्टर सूचियाँ",
+        "mr": "मास्टर याद्या"
+      },
+      "icon": "ListTree",
+      "route": "/org/studio/masters",
+      "order": 50,
+      "permissionKeys": [
+        "masters.list.view",
+        "masters.list.manage"
+      ],
+      "gateKey": null,
+      "moduleKey": null
+    },
+    {
+      "key": "org-terminology",
+      "surface": "WEB_ORG",
+      "parentKey": "org.studio",
+      "labels": {
+        "en": "Terminology",
+        "hi": "शब्दावली",
+        "mr": "संज्ञा"
+      },
+      "icon": "Languages",
+      "route": "/org/studio/terminology",
+      "order": 60,
+      "permissionKeys": [
+        "terminology.term.manage"
+      ],
+      "gateKey": null,
+      "moduleKey": null
+    },
+    {
+      "key": "org-custom-fields",
+      "surface": "WEB_ORG",
+      "parentKey": "org.studio",
+      "labels": {
+        "en": "Custom fields",
+        "hi": "कस्टम फ़ील्ड",
+        "mr": "कस्टम फील्ड"
+      },
+      "icon": "SlidersHorizontal",
+      "route": "/org/studio/custom-fields",
+      "order": 70,
+      "permissionKeys": [
+        "org.custom_field.manage"
+      ],
+      "gateKey": null,
+      "moduleKey": null
+    },
+    {
+      "key": "org-form-submissions",
+      "surface": "WEB_ORG",
+      "parentKey": "org.studio",
+      "labels": {
+        "en": "Form submissions",
+        "hi": "फ़ॉर्म सबमिशन",
+        "mr": "फॉर्म सबमिशन"
+      },
+      "icon": "ClipboardList",
+      "route": "/org/studio/submissions",
+      "order": 80,
+      "permissionKeys": [
+        "form.submission.view"
+      ],
+      "gateKey": null,
+      "moduleKey": "dynamic_entities"
+    },
+    {
+      "key": "org.records",
+      "surface": "WEB_ORG",
+      "parentKey": null,
+      "labels": {
+        "en": "Records",
+        "hi": "रिकॉर्ड",
+        "mr": "नोंदी"
+      },
+      "icon": null,
+      "route": null,
+      "order": 60,
+      "permissionKeys": [],
+      "gateKey": null,
+      "moduleKey": null
+    },
+    {
       "key": "org.insights",
       "surface": "WEB_ORG",
       "parentKey": null,
@@ -2320,7 +2569,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": null,
       "route": null,
-      "order": 60,
+      "order": 70,
       "permissionKeys": [],
       "gateKey": null,
       "moduleKey": null
@@ -2373,7 +2622,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": null,
       "route": null,
-      "order": 70,
+      "order": 80,
       "permissionKeys": [],
       "gateKey": null,
       "moduleKey": null
@@ -3003,6 +3252,24 @@ export const SERVER_SEED: ServerSeed = {
       "moduleKey": "attendance"
     },
     {
+      "key": "approvals",
+      "surface": "MOBILE_DRAWER",
+      "parentKey": null,
+      "labels": {
+        "en": "Approvals",
+        "hi": "अनुमोदन",
+        "mr": "मंजुरी"
+      },
+      "icon": "checkmark-done",
+      "route": "approvals",
+      "order": 30,
+      "permissionKeys": [
+        "approval.inbox.view"
+      ],
+      "gateKey": null,
+      "moduleKey": "approvals"
+    },
+    {
       "key": "language",
       "surface": "MOBILE_DRAWER",
       "parentKey": null,
@@ -3013,7 +3280,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "language",
       "route": "language",
-      "order": 30,
+      "order": 40,
       "permissionKeys": [],
       "gateKey": null,
       "moduleKey": null
@@ -3029,7 +3296,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "shield",
       "route": "security",
-      "order": 40,
+      "order": 50,
       "permissionKeys": [],
       "gateKey": null,
       "moduleKey": null
@@ -3045,7 +3312,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "download",
       "route": "updates",
-      "order": 50,
+      "order": 60,
       "permissionKeys": [],
       "gateKey": null,
       "moduleKey": null
@@ -3061,7 +3328,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "info",
       "route": "about",
-      "order": 60,
+      "order": 70,
       "permissionKeys": [],
       "gateKey": null,
       "moduleKey": null
@@ -3077,7 +3344,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "logout",
       "route": "logout",
-      "order": 70,
+      "order": 80,
       "permissionKeys": [],
       "gateKey": null,
       "moduleKey": null

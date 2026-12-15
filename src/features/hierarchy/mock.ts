@@ -938,9 +938,34 @@ function meHierarchy(tenantId: string, userId: string) {
   return { reporting: pos('ORG_REPORTING'), territory: pos('TERRITORY') };
 }
 
+/**
+ * Phase 6 approval routing (PHASE6_CONTRACT §5): the requester's primary ORG_REPORTING node and its ancestors, nearest
+ * first (depth 0 = own node), each with the people whose assignment there is valid today. Empty when unplaced.
+ */
+export function mockReportingChain(tenantId: string, userId: string): { nodeId: string; nodeName: string; depth: number; people: { userId: string; roleId: string | null; isPrimary: boolean }[] }[] {
+  if (!state.tenants[tenantId] && !installed) return [];
+  const t = tenant(tenantId);
+  const d = today();
+  const own = t.assignments.filter((x) => x.treeKey === 'ORG_REPORTING' && x.userId === userId && x.isPrimary && validOn(x, d)).sort((x, y) => y.effectiveFrom.localeCompare(x.effectiveFrom))[0];
+  if (!own) return [];
+  return t.closure
+    .filter((r) => r.descendantId === own.nodeId)
+    .sort((x, y) => x.depth - y.depth)
+    .map((r) => t.nodes.find((n) => n.id === r.ancestorId && !n.deleted))
+    .filter((n): n is MNode => Boolean(n))
+    .map((n, i) => ({
+      nodeId: n.id,
+      nodeName: n.name,
+      depth: i,
+      people: t.assignments.filter((a) => a.nodeId === n.id && validOn(a, d)).map((a) => ({ userId: a.userId, roleId: a.roleId, isPrimary: a.isPrimary })),
+    }));
+}
+let installed = false;
+
 export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth, options: { persist?: boolean } = {}) {
   persist = options.persist ?? true;
   state = (persist && loadJSON<MockState>(KEY)) || { tenants: {} };
+  installed = true;
   previews.clear();
   setMockHierarchyHooks({ subtree: subtreeUsers, reactivate: assertReactivation });
   setMockMeHierarchy(meHierarchy);

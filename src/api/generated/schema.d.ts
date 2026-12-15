@@ -693,6 +693,148 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/masters": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Master lists with value counts (live lists only), ordered by sortOrder, key */
+        get: operations["MastersController_lists"];
+        put?: never;
+        /** Create a list (key immutable; a deleted key cannot be reused → 409 DUPLICATE KEY_RETIRED) */
+        post: operations["MastersController_createList"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/masters/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A list with all live values (active and inactive) */
+        get: operations["MastersController_list"];
+        put?: never;
+        post?: never;
+        /** Soft-delete a list. System lists → 409 SYSTEM_LIST; a list other lists depend on → 409 LIST_IN_USE */
+        delete: operations["MastersController_deleteList"];
+        options?: never;
+        head?: never;
+        /** Update list labels / description / allowCustom / sortOrder (version + reason) */
+        patch: operations["MastersController_updateList"];
+        trace?: never;
+    };
+    "/api/v1/admin/masters/{key}/values": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Values of a list (includeInactive default true; parentValueId filters a dependent list) */
+        get: operations["MastersController_values"];
+        put?: never;
+        /** Add a value (code unique per list; a deleted code is revived with the same id) */
+        post: operations["MastersController_createValue"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/masters/{key}/values/reorder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Set the value order (ids first in the given order, the rest keep theirs after them) */
+        post: operations["MastersController_reorder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/masters/{key}/values/export.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** CSV of the live values: code,label_en,label_hi,label_mr,color,active,sort_order,parent_code,metadata */
+        get: operations["MastersController_exportCsv"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/masters/{key}/values/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** CSV import (export format; upsert by code, never deletes). All rows are validated first: any error → nothing written, errors[] by row. dryRun previews counts */
+        post: operations["MastersController_importCsv"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/masters/{key}/values/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Soft-delete a value. System values → 409 SYSTEM_VALUE (deactivate instead); parent of values → VALUE_IN_USE */
+        delete: operations["MastersController_deleteValue"];
+        options?: never;
+        head?: never;
+        /** Update a value (labels, color, metadata, parent, order, active); version + reason */
+        patch: operations["MastersController_updateValue"];
+        trace?: never;
+    };
+    "/api/v1/admin/terminology": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Terminology catalogue with the organization overrides and effective labels; version */
+        get: operations["MastersController_getTerminology"];
+        /** Replace the override set (absent / null key → Sumago default). Unknown keys → 400; stale version → 409 VERSION_CONFLICT; bumps config_version */
+        put: operations["MastersController_putTerminology"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/app-config": {
         parameters: {
             query?: never;
@@ -3796,11 +3938,16 @@ export interface components {
             masters: {
                 key: string;
                 labels: components["schemas"]["LanguageLabels"];
+                allowCustom?: boolean;
                 values: {
                     code: string;
                     /** @default 0 */
                     sortOrder: number;
                     labels: components["schemas"]["LanguageLabels"];
+                    color?: string | null;
+                    metadata?: {
+                        [key: string]: unknown;
+                    };
                 }[];
             }[];
             /** @default [] */
@@ -5360,6 +5507,12 @@ export interface components {
             labels: {
                 [key: string]: string;
             };
+            color?: string | null;
+            metadata?: {
+                [key: string]: unknown;
+            };
+            /** Format: uuid */
+            parentValueId?: string | null;
         };
         TerminologyRecord: {
             /** Format: uuid */
@@ -5533,6 +5686,145 @@ export interface components {
         EffectivePolicyResponse: {
             effective: components["schemas"]["PolicyDocument"];
             sources: components["schemas"]["PolicySources"];
+        };
+        MasterListCreateRequest: {
+            key: string;
+            labels: components["schemas"]["LanguageLabels"];
+            description?: components["schemas"]["LanguageLabels"];
+            allowCustom?: boolean;
+            parentListKey?: string | null;
+            sortOrder?: number;
+            reason: string;
+        };
+        MasterListUpdateRequest: {
+            labels?: components["schemas"]["LanguageLabels"];
+            description?: components["schemas"]["LanguageLabels"];
+            allowCustom?: boolean;
+            sortOrder?: number;
+            version: number;
+            reason: string;
+        };
+        VersionedReasonRequest: {
+            version: number;
+            reason: string;
+        };
+        MasterValueCreateRequest: {
+            code: string;
+            labels: components["schemas"]["LanguageLabels"];
+            color?: string | null;
+            metadata?: {
+                [key: string]: unknown;
+            };
+            /** Format: uuid */
+            parentValueId?: string | null;
+            sortOrder?: number;
+            active?: boolean;
+            reason: string;
+        };
+        MasterValueUpdateRequest: {
+            labels?: components["schemas"]["LanguageLabels"];
+            color?: string | null;
+            metadata?: {
+                [key: string]: unknown;
+            };
+            /** Format: uuid */
+            parentValueId?: string | null;
+            sortOrder?: number;
+            active?: boolean;
+            version: number;
+            reason: string;
+        };
+        MasterValuesReorderRequest: {
+            ids: string[];
+            reason: string;
+        };
+        MasterValuesImportRequest: {
+            csv: string;
+            /** @default false */
+            dryRun: boolean;
+            reason: string;
+        };
+        MasterValue: {
+            /** Format: uuid */
+            id: string;
+            listKey: string;
+            code: string;
+            labels: components["schemas"]["LanguageLabels"];
+            color: string | null;
+            metadata: {
+                [key: string]: unknown;
+            };
+            /** Format: uuid */
+            parentValueId: string | null;
+            sortOrder: number;
+            active: boolean;
+            isSystem: boolean;
+            version: number;
+            updatedAt: string;
+        };
+        MasterList: {
+            /** Format: uuid */
+            id: string;
+            key: string;
+            labels: components["schemas"]["LanguageLabels"];
+            description: components["schemas"]["LanguageLabels"];
+            isSystem: boolean;
+            allowCustom: boolean;
+            parentListKey: string | null;
+            sortOrder: number;
+            valueCount: number;
+            activeValueCount: number;
+            version: number;
+            updatedAt: string;
+        };
+        MasterListList: components["schemas"]["MasterList"][];
+        MasterListDetail: {
+            /** Format: uuid */
+            id: string;
+            key: string;
+            labels: components["schemas"]["LanguageLabels"];
+            description: components["schemas"]["LanguageLabels"];
+            isSystem: boolean;
+            allowCustom: boolean;
+            parentListKey: string | null;
+            sortOrder: number;
+            valueCount: number;
+            activeValueCount: number;
+            version: number;
+            updatedAt: string;
+            values: components["schemas"]["MasterValue"][];
+        };
+        MasterValueList: components["schemas"]["MasterValue"][];
+        MasterImportResult: {
+            dryRun: boolean;
+            rows: number;
+            created: number;
+            updated: number;
+            unchanged: number;
+            errors: {
+                row: number;
+                field: string;
+                code: string;
+                message: string;
+            }[];
+        };
+        TerminologyTerm: {
+            key: string;
+            group: string;
+            defaultLabels: components["schemas"]["LanguageLabels"];
+            labels: components["schemas"]["LanguageLabels"] | null;
+            effective: components["schemas"]["LanguageLabels"];
+        };
+        TerminologyResponse: {
+            version: number;
+            terms: components["schemas"]["TerminologyTerm"][];
+        };
+        TerminologyPutRequest: {
+            terms: {
+                [key: string]: components["schemas"]["LanguageLabels"] | null;
+            };
+            version: number;
+            reason: string;
         };
         HealthResponse: {
             /** @enum {string} */
@@ -7358,6 +7650,481 @@ export interface operations {
                         /** @enum {boolean} */
                         success: true;
                         data: components["schemas"]["HierarchyQuotaUsage"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    MastersController_lists: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["MasterListList"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    MastersController_createList: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MasterListCreateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["MasterListDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    MastersController_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["MasterListDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    MastersController_deleteList: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VersionedReasonRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    MastersController_updateList: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MasterListUpdateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["MasterListDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    MastersController_values: {
+        parameters: {
+            query?: {
+                parentValueId?: unknown;
+                includeInactive?: "true" | "false";
+            };
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["MasterValueList"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    MastersController_createValue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MasterValueCreateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["MasterValue"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    MastersController_reorder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MasterValuesReorderRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["MasterValueList"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    MastersController_exportCsv: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    MastersController_importCsv: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MasterValuesImportRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["MasterImportResult"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    MastersController_deleteValue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VersionedReasonRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    MastersController_updateValue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MasterValueUpdateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["MasterValue"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    MastersController_getTerminology: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["TerminologyResponse"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    MastersController_putTerminology: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TerminologyPutRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["TerminologyResponse"];
                         meta: components["schemas"]["ResponseMeta"];
                     };
                 };

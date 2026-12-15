@@ -41,6 +41,8 @@ if (mockAuth) {
   // Review L8: loaded on demand, so live builds never load it; requests wait until its routes are installed.
   const auth = mockAuth;
   mockServer.gate(import('@/features/hierarchy/mock').then((m) => m.installHierarchyMock(mockServer, auth)));
+  // Phase 6: masters, terminology, studio (entities / forms / workflows / approval rules), records and approvals.
+  mockServer.gate(import('@/features/studio/mock').then((m) => m.installStudioMock(mockServer, auth)));
 }
 
 const memory = new Map<string, string>();

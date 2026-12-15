@@ -14,35 +14,38 @@ import {
   approvalRequestDetailSchema,
   approvalRequestSchema,
   approvalRuleSchema,
+  availableTransitionSchema,
   bulkResultSchema,
-  customFieldSchemaSchema,
+  customFieldsViewSchema,
+  dataJobSchema,
   deletedSchema,
-  masterListDetailSchema,
-  definitionVersionSchema,
   delegationSchema,
-  entityDefSchema,
+  entityDetailSchema,
   entityRecordSchema,
-  entityRuntimeSchema,
-  formDefSchema,
+  entityRelationSchema,
+  entitySummarySchema,
+  formDetailSchema,
+  formSubmissionSchema,
+  formSummarySchema,
   historyEntrySchema,
-  importJobSchema,
-  lookupOptionSchema,
   masterImportResultSchema,
+  masterListDetailSchema,
   masterListSchema,
   masterValueSchema,
-  publishPreviewSchema,
+  publishResultSchema,
+  publishedEntitySchema,
   publishedFormSchema,
-  recordDetailSchema,
-  relationRowSchema,
+  publishedWorkflowSchema,
   ruleTestResultSchema,
   terminologySchema,
   transitionResultSchema,
   workflowDefSchema,
   type ApprovalRequest,
-  type EntityBody,
+  type CustomFieldTarget,
+  type EntityDefinition,
   type EntityRecord,
+  type FormSubmission,
   type Labels,
-  type RelationDef,
   type RuleBody,
   type WorkflowBody,
 } from './schemas';
@@ -105,97 +108,119 @@ export const terminologyApi = {
 
 /* ---------------- studio definitions ---------------- */
 const S = '/admin/studio';
-type PublishBody = { reason: string; version: number };
+
+/** Definition writes: optimistic row version + audit reason. */
+type Write = { version: number; reason: string };
+type PublishBody = Write & { dryRun?: boolean };
+/** Entity definition as sent (server applies defaults). */
+export type EntityDefinitionInput = Omit<EntityDefinition, 'titleTemplate'> & { titleTemplate?: string };
 
 export const entitiesApi = {
-  list: () => get(`${S}/entities`, z.array(entityDefSchema)),
-  get: (key: string) => get(`${S}/entities/${enc(key)}`, entityDefSchema),
-  create: (body: { key: string; labels: { singular: Labels; plural: Labels }; description?: string | null; icon?: string | null; reason: string }) => post(`${S}/entities`, body, entityDefSchema),
-  update: (key: string, body: { labels?: { singular: Labels; plural: Labels }; description?: string | null; icon?: string | null; draft?: EntityBody; reason?: string; version: number }) =>
-    patch(`${S}/entities/${enc(key)}`, body, entityDefSchema),
-  previewPublish: (key: string) => get(`${S}/entities/${enc(key)}/publish-preview`, publishPreviewSchema),
-  publish: (key: string, body: PublishBody) => post(`${S}/entities/${enc(key)}/publish`, body, entityDefSchema),
-  deactivate: (key: string, body: PublishBody) => post(`${S}/entities/${enc(key)}/deactivate`, body, entityDefSchema),
-  activate: (key: string, body: PublishBody) => post(`${S}/entities/${enc(key)}/activate`, body, entityDefSchema),
-  versions: (key: string) => get(`${S}/entities/${enc(key)}/versions`, z.array(definitionVersionSchema)),
+  list: () => get(`${S}/entities`, z.array(entitySummarySchema)),
+  get: (key: string) => get(`${S}/entities/${enc(key)}`, entityDetailSchema),
+  create: (body: { key: string; labels: Labels; pluralLabels: Labels; icon?: string; definition?: EntityDefinitionInput; reason: string }) => post(`${S}/entities`, body, entityDetailSchema),
+  update: (key: string, body: { labels?: Labels; pluralLabels?: Labels; icon?: string | null; definition?: EntityDefinitionInput } & Write) => patch(`${S}/entities/${enc(key)}`, body, entityDetailSchema),
+  publish: (key: string, body: PublishBody & { acceptBreaking?: boolean }) => post(`${S}/entities/${enc(key)}/publish`, body, publishResultSchema),
+  deactivate: (key: string, body: Write) => post(`${S}/entities/${enc(key)}/deactivate`, body, entityDetailSchema),
+  activate: (key: string, body: Write) => post(`${S}/entities/${enc(key)}/activate`, body, entityDetailSchema),
 };
 
 export const formsApi = {
-  list: (q: { entityKey?: string; purpose?: string } = {}) => get(`${S}/forms`, z.array(formDefSchema), q),
-  get: (key: string) => get(`${S}/forms/${enc(key)}`, formDefSchema),
-  create: (body: { key: string; labels: Labels; description?: string | null; purpose: string; entityKey?: string | null; reason: string }) => post(`${S}/forms`, body, formDefSchema),
-  update: (key: string, body: { labels?: Labels; description?: string | null; purpose?: string; draft?: { schema: FormSchema }; version: number }) => patch(`${S}/forms/${enc(key)}`, body, formDefSchema),
-  previewPublish: (key: string) => get(`${S}/forms/${enc(key)}/publish-preview`, publishPreviewSchema),
-  publish: (key: string, body: PublishBody) => post(`${S}/forms/${enc(key)}/publish`, body, formDefSchema),
-  versions: (key: string) => get(`${S}/forms/${enc(key)}/versions`, z.array(definitionVersionSchema)),
-  published: (key: string) => get(`/forms/${enc(key)}/published`, publishedFormSchema),
+  list: () => get(`${S}/forms`, z.array(formSummarySchema)),
+  get: (key: string) => get(`${S}/forms/${enc(key)}`, formDetailSchema),
+  create: (body: { key: string; labels: Labels; description?: PartialLabels; purpose: string; entityKey?: string | null; schema?: FormSchema; reason: string }) => post(`${S}/forms`, body, formDetailSchema),
+  update: (key: string, body: { labels?: Labels; description?: PartialLabels; schema?: FormSchema } & Write) => patch(`${S}/forms/${enc(key)}`, body, formDetailSchema),
+  publish: (key: string, body: PublishBody) => post(`${S}/forms/${enc(key)}/publish`, body, publishResultSchema),
+  deactivate: (key: string, body: Write) => post(`${S}/forms/${enc(key)}/deactivate`, body, formDetailSchema),
+  activate: (key: string, body: Write) => post(`${S}/forms/${enc(key)}/activate`, body, formDetailSchema),
+  /** Clients (form.submission.create). */
+  publishedList: (purpose?: string) => get('/forms', z.array(publishedFormSchema), { purpose }),
+  published: (key: string, version?: number) => get(`/forms/${enc(key)}/published`, publishedFormSchema, { version }),
+  submit: (key: string, body: { operationId: string; formVersion?: number; values: Record<string, unknown>; recordId?: string | null; customerId?: string | null; clientTime?: string }) =>
+    post(`/forms/${enc(key)}/submissions`, body, formSubmissionSchema),
+  submissions: (key: string, q: { recordId?: string; customerId?: string; submittedBy?: string; formVersion?: number }, cursor?: string | null, limit = 50): Promise<Page<FormSubmission>> =>
+    tc().getPage(`/forms/${enc(key)}/submissions`, { schema: z.array(formSubmissionSchema), query: clean(q), cursor, limit }),
+  submission: (id: string) => get(`/forms/submissions/${enc(id)}`, formSubmissionSchema),
 };
 
+/* Workflows and approval rules: pending §11.5 / §11.6 — same conventions as entities and forms. */
 export const workflowsApi = {
-  list: (q: { entityKey?: string } = {}) => get(`${S}/workflows`, z.array(workflowDefSchema), q),
+  list: () => get(`${S}/workflows`, z.array(workflowDefSchema)),
   get: (key: string) => get(`${S}/workflows/${enc(key)}`, workflowDefSchema),
   create: (body: { key: string; labels: Labels; description?: string | null; entityKey?: string | null; cloneFrom?: string | null; reason: string }) => post(`${S}/workflows`, body, workflowDefSchema),
-  update: (key: string, body: { labels?: Labels; description?: string | null; draft?: WorkflowBody; version: number }) => patch(`${S}/workflows/${enc(key)}`, body, workflowDefSchema),
-  previewPublish: (key: string) => get(`${S}/workflows/${enc(key)}/publish-preview`, publishPreviewSchema),
-  publish: (key: string, body: PublishBody) => post(`${S}/workflows/${enc(key)}/publish`, body, workflowDefSchema),
-  versions: (key: string) => get(`${S}/workflows/${enc(key)}/versions`, z.array(definitionVersionSchema)),
+  update: (key: string, body: { labels?: Labels; description?: string | null; draft?: WorkflowBody } & Write) => patch(`${S}/workflows/${enc(key)}`, body, workflowDefSchema),
+  publish: (key: string, body: PublishBody) => post(`${S}/workflows/${enc(key)}/publish`, body, publishResultSchema),
+  /** Runtime: one published version (record screens). */
+  published: (key: string, version?: number | null) => get(`/workflows/${enc(key)}/published`, publishedWorkflowSchema, { version: version ?? undefined }),
 };
 
 export const rulesApi = {
-  list: (q: { entityKey?: string } = {}) => get(`${S}/approval-rules`, z.array(approvalRuleSchema), q),
+  list: () => get(`${S}/approval-rules`, z.array(approvalRuleSchema)),
   get: (key: string) => get(`${S}/approval-rules/${enc(key)}`, approvalRuleSchema),
   create: (body: { key: string; labels: Labels; description?: string | null; draft: RuleBody; reason: string }) => post(`${S}/approval-rules`, body, approvalRuleSchema),
-  update: (key: string, body: { labels?: Labels; description?: string | null; draft?: RuleBody; version: number }) => patch(`${S}/approval-rules/${enc(key)}`, body, approvalRuleSchema),
-  publish: (key: string, body: PublishBody) => post(`${S}/approval-rules/${enc(key)}/publish`, body, approvalRuleSchema),
-  deactivate: (key: string, body: PublishBody) => post(`${S}/approval-rules/${enc(key)}/deactivate`, body, approvalRuleSchema),
-  /** Rule tester: no side effects. `draft` tests unpublished rules too. */
+  update: (key: string, body: { labels?: Labels; description?: string | null; draft?: RuleBody } & Write) => patch(`${S}/approval-rules/${enc(key)}`, body, approvalRuleSchema),
+  publish: (key: string, body: PublishBody) => post(`${S}/approval-rules/${enc(key)}/publish`, body, publishResultSchema),
+  deactivate: (key: string, body: Write) => post(`${S}/approval-rules/${enc(key)}/deactivate`, body, approvalRuleSchema),
+  activate: (key: string, body: Write) => post(`${S}/approval-rules/${enc(key)}/activate`, body, approvalRuleSchema),
+  /** Rule tester: which rule matches a sample record and who would approve. */
   test: (body: { entityKey: string; transition: string; record: Record<string, unknown>; requesterUserId: string; useDrafts?: boolean }) =>
     post(`${S}/approval-rules/test`, body, ruleTestResultSchema),
 };
 
+/* ---------------- custom fields of core objects (§11.3) ---------------- */
 export const customFieldsApi = {
-  list: () => get(`${S}/custom-fields`, z.array(customFieldSchemaSchema)),
-  get: (core: string) => get(`${S}/custom-fields/${enc(core)}`, customFieldSchemaSchema),
-  update: (core: string, body: { draft: { schema: FormSchema }; version: number }) => patch(`${S}/custom-fields/${enc(core)}`, body, customFieldSchemaSchema),
-  publish: (core: string, body: PublishBody) => post(`${S}/custom-fields/${enc(core)}/publish`, body, customFieldSchemaSchema),
-  published: (core: string) => get(`/custom-fields/${enc(core)}`, publishedFormSchema),
+  list: () => get('/admin/custom-fields', z.array(customFieldsViewSchema)),
+  put: (target: CustomFieldTarget, body: { schema: FormSchema; version: number; reason: string }) => put(`/admin/custom-fields/${enc(target)}`, body, customFieldsViewSchema),
+  /** Clients render it (customer.record.view, employee.record.view, …). */
+  get: (target: CustomFieldTarget) => get(`/custom-fields/${enc(target)}`, customFieldsViewSchema),
 };
 
-/* ---------------- records (§2, §4 runtime) ---------------- */
+/* ---------------- records (§11.3) ---------------- */
 export interface RecordQuery {
   state?: string;
-  owner?: string;
-  node?: string;
+  ownerUserId?: string;
+  nodeId?: string;
   search?: string;
-  /** Field filters on indexed search fields: `{ field: value }` → `f.<field>=value`. */
+  /** Filters on search fields: `{ field: value }` → `f.<field>=value` (≤ 5). */
   fields?: Record<string, string>;
 }
 const R = (k: string) => `/entities/${enc(k)}`;
+const recordQuery = (q: RecordQuery) => {
+  const { fields, ...rest } = q;
+  return clean({ ...rest, ...Object.fromEntries(Object.entries(fields ?? {}).map(([k, v]) => [`f.${k}`, v])) });
+};
 export const recordsApi = {
-  runtime: (key: string) => get(R(key), entityRuntimeSchema),
-  list: (key: string, q: RecordQuery, cursor?: string | null, limit = 50): Promise<Page<EntityRecord>> => {
-    const { fields, ...rest } = q;
-    const query = clean({ ...rest, ...Object.fromEntries(Object.entries(fields ?? {}).map(([k, v]) => [`f.${k}`, v])) });
-    return tc().getPage(`${R(key)}/records`, { schema: z.array(entityRecordSchema), query, cursor, limit });
-  },
-  get: (key: string, id: string) => get(`${R(key)}/records/${enc(id)}`, recordDetailSchema),
+  entities: () => get('/entities', z.array(publishedEntitySchema)),
+  entity: (key: string) => get(R(key), publishedEntitySchema),
+  list: (key: string, q: RecordQuery, cursor?: string | null, limit = 50): Promise<Page<EntityRecord>> =>
+    tc().getPage(`${R(key)}/records`, { schema: z.array(entityRecordSchema), query: recordQuery(q), cursor, limit }),
+  get: (key: string, id: string) => get(`${R(key)}/records/${enc(id)}`, entityRecordSchema),
+  create: (key: string, body: { data: Record<string, unknown>; nodeId?: string | null; ownerUserId?: string | null }) => post(`${R(key)}/records`, body, entityRecordSchema),
+  update: (key: string, id: string, body: { data?: Record<string, unknown>; nodeId?: string | null; ownerUserId?: string | null; version: number }) => patch(`${R(key)}/records/${enc(id)}`, body, entityRecordSchema),
+  remove: (key: string, id: string, body: { version: number; reason?: string }) => del(`${R(key)}/records/${enc(id)}`, body, deletedSchema),
+  relations: (key: string, id: string) => get(`${R(key)}/records/${enc(id)}/relations`, z.array(entityRelationSchema)),
+  addRelation: (key: string, id: string, body: { relationKey: string; toId: string }) => post(`${R(key)}/records/${enc(id)}/relations`, body, entityRelationSchema),
+  removeRelation: (key: string, id: string, relId: string) => del(`${R(key)}/records/${enc(id)}/relations/${enc(relId)}`, undefined, ok),
+  exportCsv: (key: string, q: RecordQuery) => download(`${R(key)}/records/export.csv`, recordQuery(q)),
+  import: (key: string, body: { csv: string; dryRun: boolean }) => post(`${R(key)}/imports`, body, dataJobSchema),
+  importJob: (key: string, id: string) => get(`${R(key)}/imports/${enc(id)}`, dataJobSchema),
+  /* Workflow runtime (pending §11.5). */
+  transitions: (key: string, id: string) => get(`${R(key)}/records/${enc(id)}/transitions`, z.array(availableTransitionSchema)),
   history: (key: string, id: string) => get(`${R(key)}/records/${enc(id)}/history`, z.array(historyEntrySchema)),
-  create: (key: string, body: { data: Record<string, unknown>; nodeId?: string | null; operationId: string }) => post(`${R(key)}/records`, body, entityRecordSchema),
-  update: (key: string, id: string, body: { data: Record<string, unknown>; version: number }) => patch(`${R(key)}/records/${enc(id)}`, body, entityRecordSchema),
-  remove: (key: string, id: string, body: { reason: string; version: number }) => del(`${R(key)}/records/${enc(id)}`, body, ok),
   transition: (
     key: string,
     id: string,
     body: { transition: string; comment?: string; evidence?: { photo?: string; gps?: { lat: number; lng: number; accuracy?: number }; signature?: string }; formValues?: Record<string, unknown>; operationId: string; version: number },
   ) => post(`${R(key)}/records/${enc(id)}/transitions`, body, transitionResultSchema),
-  addRelation: (key: string, id: string, body: { relationKey: string; toRecordId: string }) => post(`${R(key)}/records/${enc(id)}/relations`, body, relationRowSchema),
-  removeRelation: (key: string, id: string, relId: string) => del(`${R(key)}/records/${enc(id)}/relations/${enc(relId)}`, {}, ok),
-  exportCsv: (key: string, q: RecordQuery) => download(`${R(key)}/records/export`, { state: q.state, search: q.search }),
-  importPreview: (key: string, body: { csv: string }) => post(`${R(key)}/records/import`, { ...body, dryRun: true }, importJobSchema),
-  importRun: (key: string, jobId: string) => post(`${R(key)}/records/import/${enc(jobId)}/run`, {}, importJobSchema),
-  /** Options of a lookup field: `master:<key>` or `entity:<key>` (records' titles), searchable. */
-  options: (source: string, q: { search?: string } = {}) => get(`/lookups/${enc(source)}`, z.array(lookupOptionSchema), q),
 };
+
+/** Options of a field source for the form renderer: `master:<list>` (active values) or `entity:<key>` (record titles). */
+export async function loadSourceOptions(source: string, search?: string): Promise<{ value: string; labels: Labels; color: string | null; parentValueId: string | null }[]> {
+  const [kind, key] = source.split(':');
+  if (kind === 'master') return (await mastersApi.values(key)).filter((v) => v.active).map((v) => ({ value: v.code, labels: v.labels, color: v.color, parentValueId: v.parentValueId }));
+  if (kind === 'entity') return (await recordsApi.list(key, { search: search?.trim() || undefined }, null, 200)).items.map((r) => ({ value: r.id, labels: { en: r.title || r.id }, color: null, parentValueId: null }));
+  return [];
+}
 
 /* ---------------- §5 approvals inbox ---------------- */
 export type InboxTab = 'mine' | 'delegated' | 'all' | 'raised' | 'done';
@@ -211,4 +236,3 @@ export const approvalsApi = {
   endDelegation: (id: string, body: { reason: string }) => del(`/approvals/delegations/${enc(id)}`, body, ok),
 };
 
-export type { RelationDef };

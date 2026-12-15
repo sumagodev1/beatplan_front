@@ -162,6 +162,8 @@ export const adminUserDetailSchema = z.object({
   /** §5 reporting line: read-only, derived from the person's primary position in the reporting tree (PHASE5_CONTRACT §3); moved with POST /admin/hierarchy/users/:id/transfer. */
   reportsToUserId: z.string().nullish(),
   reportsTo: z.object({ id: z.string(), name: z.string() }).nullish(),
+  /** Phase 6 custom fields of users (PHASE6_CONTRACT §11.3; schema `custom-fields/user`). */
+  customData: z.record(z.string(), z.unknown()).nullish(),
 });
 export type AdminUserDetail = z.infer<typeof adminUserDetailSchema>;
 

@@ -3,8 +3,8 @@
  * publish): key formats, workflow validation at publish (PHASE6_CONTRACT §4), schema diff + breaking changes for the
  * publish impact preview (§2), generated entity permissions (§2).
  */
-import { checkLogic, walkFields, type Field, type FormSchema } from '@/features/forms/engine';
-import type { RuleBody, WorkflowBody } from './schemas';
+import { checkLogic, fieldIndex, type Field, type FormSchema } from '@/features/forms/engine';
+import type { EntityDefinition, RuleBody, WorkflowBody } from './schemas';
 
 export const ENTITY_KEY_RE = /^[a-z][a-z0-9_]{1,39}$/;
 export const DEF_KEY_RE = /^[a-z][a-z0-9_]{1,39}$/;
@@ -79,24 +79,118 @@ export function validateRule(body: RuleBody): Problem[] {
   return out;
 }
 
-const fieldMap = (s: FormSchema | null | undefined) => {
-  const m = new Map<string, Field>();
-  if (s) walkFields(s.fields, (f, parent) => m.set(parent ? `${parent.key}.${f.key}` : f.key, f));
-  return m;
-};
+/* ---- entity definitions (mirror of beatplan_back src/entities/entity-definition.ts, §11.3) ---- */
+export const FORM_KEY_RE = /^[a-z][a-z0-9_]{1,63}$/;
+/** Field types that can be search fields (§11.3). */
+export const SEARCHABLE_TYPES = new Set(['text', 'longtext', 'qr', 'dropdown', 'radio', 'lookup', 'number', 'decimal', 'date']);
+/** Scalar field types (CSV import / export, list columns). */
+export const SCALAR_TYPES = new Set(['text', 'longtext', 'qr', 'number', 'decimal', 'currency', 'date', 'time', 'datetime', 'dropdown', 'radio', 'rating', 'checkbox', 'lookup', 'multiselect', 'calculated']);
+/** Lookup / relation targets that are core objects, not studio entities. */
+export const CORE_TARGETS = new Set(['customer', 'user']);
 
-/** Schema diff for the publish preview: added / removed / changed field paths and breaking changes for existing records. */
-export function schemaDiff(before: FormSchema | null | undefined, after: FormSchema): { added: string[]; removed: string[]; changed: string[]; breaking: Problem[] } {
-  const a = fieldMap(before);
-  const b = fieldMap(after);
-  const added = [...b.keys()].filter((k) => !a.has(k));
-  const removed = [...a.keys()].filter((k) => !b.has(k));
-  const changed = [...b.keys()].filter((k) => a.has(k) && JSON.stringify(a.get(k)) !== JSON.stringify(b.get(k)));
-  const breaking: Problem[] = [];
-  for (const k of removed) breaking.push({ code: a.get(k)!.required ? 'REQUIRED_FIELD_REMOVED' : 'FIELD_REMOVED', path: k });
-  for (const k of changed) if (a.get(k)!.type !== b.get(k)!.type) breaking.push({ code: 'TYPE_CHANGED', path: k });
-  if (before) for (const k of [...added, ...changed]) if (b.get(k)!.required && !a.get(k)?.required && b.get(k)!.default === undefined) breaking.push({ code: 'REQUIRED_ADDED', path: k });
-  return { added, removed, changed, breaking };
+export type DefinitionLike = Pick<EntityDefinition, 'schema' | 'searchFields' | 'listColumns' | 'relations'> & { titleTemplate?: string | null };
+export type DefinitionDiff = { added: string[]; removed: string[]; changed: { key: string; changes: string[] }[] };
+
+/** Field references of search / list columns / relations / title template. */
+export function definitionIssues(d: DefinitionLike): Problem[] {
+  const idx = fieldIndex(d.schema);
+  const issues: Problem[] = [];
+  d.searchFields.forEach((k, i) => {
+    const f = idx.get(k);
+    if (!f) issues.push({ path: `searchFields.${i}`, code: 'UNKNOWN_FIELD', params: { key: k } });
+    else if (!SEARCHABLE_TYPES.has(f.type)) issues.push({ path: `searchFields.${i}`, code: 'NOT_SEARCHABLE', params: { key: k } });
+  });
+  d.listColumns.forEach((k, i) => {
+    if (!idx.has(k)) issues.push({ path: `listColumns.${i}`, code: 'UNKNOWN_FIELD', params: { key: k } });
+  });
+  const rel = new Set<string>();
+  d.relations.forEach((r, i) => {
+    if (rel.has(r.key)) issues.push({ path: `relations.${i}.key`, code: 'DUPLICATE_KEY', params: { key: r.key } });
+    rel.add(r.key);
+  });
+  for (const m of (d.titleTemplate ?? '').matchAll(/\{([^}]+)\}/g)) if (!idx.has(m[1])) issues.push({ path: 'titleTemplate', code: 'UNKNOWN_FIELD', params: { key: m[1] } });
+  return issues;
+}
+
+const scalar = (v: unknown): string => {
+  if (v === null || v === undefined) return '';
+  if (Array.isArray(v)) return v.map(scalar).join(', ');
+  if (typeof v === 'object') return '';
+  return typeof v === 'string' ? v : JSON.stringify(v);
+};
+/** Record title: the template with `{field}` replaced, else the first text field's value, else ''. Max 300. */
+export function recordTitle(d: { schema: FormSchema; titleTemplate?: string | null }, data: Record<string, unknown>): string {
+  if (d.titleTemplate) return d.titleTemplate.replace(/\{([^}]+)\}/g, (_m, k: string) => scalar(data[k])).trim().slice(0, 300);
+  const first = d.schema.fields.find((f) => f.type === 'text' && typeof data[f.key] === 'string');
+  return first ? scalar(data[first.key]).slice(0, 300) : '';
+}
+/** Full-text haystack: title + search fields. */
+export const searchText = (d: { searchFields: string[] }, title: string, data: Record<string, unknown>) => [title, ...d.searchFields.map((k) => scalar(data[k]))].join(' ').toLowerCase();
+/** Unique value normalization (case- and space-insensitive). */
+export const uniqueNorm = (v: unknown) => scalar(v).trim().toLowerCase().replace(/\s+/g, ' ');
+
+const optionValues = (f: Field) => (Array.isArray(f.options) ? f.options.map((o) => o.value).sort() : f.options);
+/** Field-level diff of two schemas (top-level value fields). */
+export function diffSchemas(from: FormSchema | null | undefined, to: FormSchema): DefinitionDiff {
+  const a = from ? fieldIndex(from) : new Map<string, Field>();
+  const b = fieldIndex(to);
+  const changed: DefinitionDiff['changed'] = [];
+  for (const [k, f] of b) {
+    const old = a.get(k);
+    if (!old) continue;
+    const c: string[] = [];
+    if (old.type !== f.type) c.push('type');
+    if (!!old.required !== !!f.required) c.push('required');
+    if (JSON.stringify(optionValues(old)) !== JSON.stringify(optionValues(f))) c.push('options');
+    if (!!old.unique !== !!f.unique) c.push('unique');
+    if (JSON.stringify(old.visibleIf ?? null) !== JSON.stringify(f.visibleIf ?? null)) c.push('visibleIf');
+    if (JSON.stringify(old.labels ?? {}) !== JSON.stringify(f.labels ?? {})) c.push('labels');
+    if (old.regex !== f.regex || old.min !== f.min || old.max !== f.max) c.push('bounds');
+    if (c.length) changed.push({ key: k, changes: c });
+  }
+  return { added: [...b.keys()].filter((k) => !a.has(k)), removed: [...a.keys()].filter((k) => !b.has(k)), changed };
+}
+/** Changes that can make stored records invalid (only when records exist). */
+export function breakingChanges(diff: DefinitionDiff, to: FormSchema, hasRecords: boolean): { key: string; reason: string }[] {
+  if (!hasRecords) return [];
+  const b = fieldIndex(to);
+  const out = diff.removed.map((key) => ({ key, reason: 'REMOVED' }));
+  for (const c of diff.changed) {
+    if (c.changes.includes('type')) out.push({ key: c.key, reason: 'TYPE_CHANGED' });
+    if (c.changes.includes('required') && b.get(c.key)?.required) out.push({ key: c.key, reason: 'NOW_REQUIRED' });
+    if (c.changes.includes('unique') && b.get(c.key)?.unique) out.push({ key: c.key, reason: 'NOW_UNIQUE' });
+  }
+  for (const k of diff.added) if (b.get(k)?.required) out.push({ key: k, reason: 'NEW_REQUIRED' });
+  return out;
+}
+
+/** CSV cell → engine value by field type ('' = not answered); multiselect `a;b`. */
+export function fromCsvCell(f: Field, cell: string): unknown {
+  const s = cell.trim();
+  if (s === '') return undefined;
+  switch (f.type) {
+    case 'number':
+    case 'decimal':
+    case 'currency':
+    case 'rating': {
+      const n = Number(s);
+      return Number.isFinite(n) ? n : s;
+    }
+    case 'checkbox':
+      return ['true', '1', 'yes', 'y'].includes(s.toLowerCase()) ? true : ['false', '0', 'no', 'n'].includes(s.toLowerCase()) ? false : s;
+    case 'multiselect':
+      return s.split(';').map((x) => x.trim()).filter(Boolean);
+    case 'lookup':
+      return f.lookup?.multiple ? s.split(';').map((x) => x.trim()).filter(Boolean) : s;
+    default:
+      return s;
+  }
+}
+/** Engine value → CSV cell. */
+export function toCsvCell(v: unknown): string {
+  if (v === null || v === undefined) return '';
+  if (Array.isArray(v)) return v.every((x) => typeof x !== 'object') ? v.join(';') : JSON.stringify(v);
+  return typeof v === 'string' ? v : JSON.stringify(v);
 }
 
 export const GENERATED_ACTIONS = ['view', 'create', 'update', 'delete', 'export', 'import'] as const;
@@ -105,13 +199,3 @@ export type GeneratedAction = (typeof GENERATED_ACTIONS)[number];
 export const generatedChannel = (a: GeneratedAction) => (a === 'view' || a === 'create' || a === 'update' ? 'BOTH' : 'WEB');
 export const entityPermission = (key: string, a: GeneratedAction) => `entity.${key}.${a}`;
 
-/** Record title from the entity's template (`{field}` placeholders); falls back to the first text value. */
-export function recordTitle(template: string, data: Record<string, unknown>, fallback: string): string {
-  const fmt = (v: unknown) => (v === null || v === undefined ? '' : Array.isArray(v) ? v.join(', ') : typeof v === 'object' ? '' : String(v));
-  if (template.trim()) {
-    const out = template.replace(/\{(\w+)\}/g, (_m, k: string) => fmt(data[k])).trim();
-    if (out) return out;
-  }
-  const first = Object.values(data).find((v) => typeof v === 'string' && v.trim());
-  return (first as string | undefined) ?? fallback;
-}

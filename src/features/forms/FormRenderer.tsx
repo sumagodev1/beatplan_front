@@ -1,0 +1,548 @@
+/**
+ * Web form renderer (PHASE6_CONTRACT §3, §7): renders every field type of the shared engine. Visibility, required,
+ * read-only, calculated values and validation all come from the engine's `evaluate` — the renderer has no rules of its
+ * own. Paths follow the engine (`key`, repeat rows `key.<row>.<child>`); errors are translated from
+ * `form.error.<CODE>[.<kind>]`. Option sources (`master:<list>`, `entity:<key>`) load through `/lookups/:source`.
+ */
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Eraser, LocateFixed, Minus, Plus, Star, Trash2, Upload } from 'lucide-react';
+import { getLocale, hasMessage, t, type MessageKey } from '@/i18n';
+import { Button, Callout, Checkbox, Field as FieldBox, IconButton, Input, MultiSelect, Radio, Select, Spinner, Textarea } from '@/components/ui';
+import { cn, uuid } from '@/lib/utils';
+import { evaluate, labelIn, optionSource, type EngineContext, type Evaluation, type Field, type FieldError, type FieldOption, type FormSchema, type Labels } from './engine';
+
+export type Values = Record<string, unknown>;
+export interface ResolvedOption {
+  value: string;
+  label: string;
+  color?: string | null;
+  parent?: string | null;
+}
+/** Loads the options of a source (`master:<list>` / `entity:<key>`); the renderer caches per source. */
+export type OptionLoader = (source: string) => Promise<ResolvedOption[]>;
+
+export interface FormRendererProps {
+  schema: FormSchema;
+  values: Values;
+  onChange: (values: Values) => void;
+  /** Extra engine context (`$ctx` data, today). */
+  context?: Omit<EngineContext, 'optionsFor'>;
+  loadOptions?: OptionLoader;
+  /** Show every error (after a submit attempt); otherwise only touched fields show theirs. */
+  showAllErrors?: boolean;
+  /** Errors returned by the server for this form (paths without the `data.` prefix). */
+  serverErrors?: FieldError[];
+  disabled?: boolean;
+  /** Narrow single-column layout (phone preview). */
+  compact?: boolean;
+  idPrefix?: string;
+  onEvaluate?: (ev: Evaluation) => void;
+}
+
+const L = (labels: Labels | undefined, fallback = '') => labelIn(labels, getLocale(), fallback);
+
+/** Translated message of an engine error. */
+export function errorText(e: FieldError): string {
+  const p = (e.params ?? {}) as Record<string, unknown>;
+  if (e.code === 'RULE' && p.message) return typeof p.message === 'string' ? p.message : L(p.message as Labels, t('form.error.RULE'));
+  const kind = (p.kind ?? p.expected) as string | undefined;
+  const k = kind && hasMessage(`form.error.${e.code}.${kind}`) ? `form.error.${e.code}.${kind}` : `form.error.${e.code}`;
+  const vars = Object.fromEntries(Object.entries(p).filter(([, v]) => typeof v === 'string' || typeof v === 'number')) as Record<string, string | number>;
+  return hasMessage(k) ? t(k as MessageKey, vars) : e.code;
+}
+
+/** Caches option sources for the lifetime of a renderer. */
+function useOptionSources(schema: FormSchema, loadOptions?: OptionLoader) {
+  const sources = useMemo(() => {
+    const out = new Set<string>();
+    const walk = (fs: Field[]) =>
+      fs.forEach((f) => {
+        const s = optionSource(f);
+        if (s) out.add(s);
+        if (f.fields) walk(f.fields);
+      });
+    walk(schema.fields);
+    return [...out].sort();
+  }, [schema]);
+  const [map, setMap] = useState<Record<string, ResolvedOption[] | 'error'>>({});
+  useEffect(() => {
+    if (!loadOptions) return;
+    let live = true;
+    for (const s of sources) {
+      loadOptions(s).then(
+        (rows) => live && setMap((m) => ({ ...m, [s]: rows })),
+        () => live && setMap((m) => ({ ...m, [s]: 'error' })),
+      );
+    }
+    return () => {
+      live = false;
+    };
+  }, [sources, loadOptions]);
+  return map;
+}
+
+export function FormRenderer({ schema, values, onChange, context, loadOptions, showAllErrors, serverErrors, disabled, compact, idPrefix = 'f', onEvaluate }: FormRendererProps) {
+  const options = useOptionSources(schema, loadOptions);
+  const [touched, setTouched] = useState<Set<string>>(new Set());
+  const ctx: EngineContext = useMemo(
+    () => ({
+      ...context,
+      // Master values are checked only once loaded (undefined = not known here); entity ids are checked by the server.
+      optionsFor: (src: string) => {
+        const o = options[src];
+        return src.startsWith('master:') && Array.isArray(o) ? o.map((x) => x.value) : undefined;
+      },
+    }),
+    [context, options],
+  );
+  const ev = useMemo(() => evaluate(schema, values, ctx), [schema, values, ctx]);
+  useEffect(() => onEvaluate?.(ev), [ev, onEvaluate]);
+  const errorsAt = useMemo(() => {
+    const m = new Map<string, FieldError[]>();
+    for (const e of [...ev.errors, ...(serverErrors ?? [])]) m.set(e.path, [...(m.get(e.path) ?? []), e]);
+    return m;
+  }, [ev.errors, serverErrors]);
+  const formErrors = [...ev.errors, ...(serverErrors ?? [])].filter((e) => !e.path || !hasField(schema.fields, e.path));
+  const touch = (path: string) => setTouched((s) => (s.has(path) ? s : new Set(s).add(path)));
+
+  const env: Env = { ev, errorsAt, showAll: Boolean(showAllErrors), touched, touch, options, disabled: Boolean(disabled), idPrefix, values };
+  return (
+    <div className={cn('grid gap-4', !compact && 'sm:grid-cols-2')} data-testid="form-renderer">
+      {formErrors.length > 0 && (showAllErrors || serverErrors?.length) ? (
+        <Callout tone="danger" className="sm:col-span-2">
+          {formErrors.map((e, i) => (
+            <div key={i}>{errorText(e)}</div>
+          ))}
+        </Callout>
+      ) : null}
+      {renderFields(schema.fields, values, (next) => onChange(next), '', env, compact)}
+    </div>
+  );
+}
+
+function hasField(fields: Field[], path: string): boolean {
+  const [head, row, ...rest] = path.split('.');
+  const f = fields.find((x) => x.key === head);
+  if (!f) return false;
+  if (!rest.length || row === undefined) return true;
+  return hasField(f.fields ?? [], rest.join('.'));
+}
+
+interface Env {
+  ev: Evaluation;
+  errorsAt: Map<string, FieldError[]>;
+  showAll: boolean;
+  touched: Set<string>;
+  touch: (path: string) => void;
+  options: Record<string, ResolvedOption[] | 'error'>;
+  disabled: boolean;
+  idPrefix: string;
+  values: Values;
+}
+
+function renderFields(fields: Field[], vals: Values, onChange: (v: Values) => void, base: string, env: Env, compact?: boolean): ReactNode[] {
+  return fields.map((f) => {
+    const path = base ? `${base}.${f.key}` : f.key;
+    if (env.ev.visible[path] === false) return null;
+    if (f.type === 'section') {
+      return (
+        <div key={path} className={cn('border-b border-line pb-1 pt-2', !compact && 'sm:col-span-2')} data-testid={`section-${f.key}`}>
+          <h3 className="text-sm font-semibold text-ink-1">{L(f.labels, f.key)}</h3>
+          {f.help && <p className="text-xs text-ink-3">{L(f.help)}</p>}
+        </div>
+      );
+    }
+    const wide = ['longtext', 'repeat', 'signature', 'photo', 'file', 'geo'].includes(f.type) || f.ui?.width === 'full';
+    return (
+      <div key={path} className={cn('min-w-0', wide && !compact && 'sm:col-span-2')}>
+        <FieldControl f={f} path={path} value={f.type === 'calculated' ? env.ev.calculated[path] : vals[f.key]} onChange={(v) => onChange(setValue(vals, f.key, v))} env={env} compact={compact} />
+      </div>
+    );
+  });
+}
+
+const setValue = (vals: Values, key: string, v: unknown): Values => {
+  const next = { ...vals };
+  if (v === undefined) delete next[key];
+  else next[key] = v;
+  return next;
+};
+
+function FieldControl({ f, path, value, onChange, env, compact }: { f: Field; path: string; value: unknown; onChange: (v: unknown) => void; env: Env; compact?: boolean }) {
+  const id = `${env.idPrefix}-${path.replace(/\./g, '-')}`;
+  const required = Boolean(env.ev.required[path]);
+  const readOnly = env.disabled || Boolean(env.ev.readOnly[path]) || f.type === 'calculated';
+  const errs = env.errorsAt.get(path) ?? [];
+  const show = env.showAll || env.touched.has(path) || errs.some((e) => e.code === 'UNIQUE');
+  const error = show && errs.length ? errorText(errs[0]) : null;
+  const label = L(f.labels, f.key);
+  const hint = f.help ? L(f.help) : undefined;
+  const placeholder = f.placeholder ? L(f.placeholder) : undefined;
+  const blur = () => env.touch(path);
+  const common = { id, disabled: readOnly, onBlur: blur, 'data-testid': `field-${path}`, 'aria-required': required || undefined, invalid: Boolean(error) };
+
+  const src = optionSource(f);
+  const loaded = src ? env.options[src] : undefined;
+  const opts: ResolvedOption[] = Array.isArray(f.options) ? f.options.map((o: FieldOption) => ({ value: o.value, label: L(o.labels, o.value), color: o.color })) : Array.isArray(loaded) ? loaded : [];
+  const optsState = src && !Array.isArray(f.options) ? (loaded === 'error' ? 'error' : loaded ? 'ready' : 'loading') : 'ready';
+
+  let control: ReactNode;
+  switch (f.type) {
+    case 'text':
+    case 'qr':
+      control = <Input {...common} value={typeof value === 'string' ? value : ''} placeholder={placeholder} maxLength={f.maxLength} onChange={(e) => onChange(e.target.value === '' ? undefined : e.target.value)} />;
+      break;
+    case 'longtext':
+      control = <Textarea {...common} rows={compact ? 3 : 4} value={typeof value === 'string' ? value : ''} placeholder={placeholder} maxLength={f.maxLength} onChange={(e) => onChange(e.target.value === '' ? undefined : e.target.value)} />;
+      break;
+    case 'number':
+    case 'decimal':
+    case 'currency':
+      control = (
+        <NumberText
+          common={common}
+          value={value}
+          integer={f.type === 'number'}
+          step={f.step}
+          prefix={f.type === 'currency' ? String(f.ui?.currencySymbol ?? '₹') : undefined}
+          placeholder={placeholder}
+          onChange={onChange}
+        />
+      );
+      break;
+    case 'date':
+    case 'time':
+    case 'datetime':
+      control = (
+        <Input
+          {...common}
+          type={f.type === 'datetime' ? 'datetime-local' : f.type}
+          value={typeof value === 'string' ? (f.type === 'datetime' ? value.slice(0, 16) : value) : ''}
+          min={typeof f.min === 'string' ? f.min : undefined}
+          max={typeof f.max === 'string' ? f.max : undefined}
+          onChange={(e) => {
+            const v = e.target.value;
+            onChange(!v ? undefined : f.type === 'datetime' ? new Date(v).toISOString() : v);
+          }}
+        />
+      );
+      break;
+    case 'dropdown':
+      control = <Select {...common} value={typeof value === 'string' ? value : ''} placeholder={optsState === 'loading' ? t('common.loading') : '—'} options={opts.map((o) => ({ value: o.value, label: o.label }))} onChange={(v) => onChange(v || undefined)} />;
+      break;
+    case 'radio':
+      control = (
+        <div role="radiogroup" aria-labelledby={`${id}-label`} className="flex flex-wrap gap-x-4 gap-y-1" data-testid={`field-${path}`}>
+          {opts.map((o) => (
+            <Radio key={o.value} name={id} checked={value === o.value} disabled={readOnly} onChange={() => { onChange(o.value); blur(); }} label={o.label} />
+          ))}
+        </div>
+      );
+      break;
+    case 'multiselect':
+      control = readOnly ? (
+        <ReadList values={Array.isArray(value) ? (value as string[]) : []} opts={opts} />
+      ) : (
+        <div data-testid={`field-${path}`}>
+          <MultiSelect options={opts.map((o) => ({ value: o.value, label: o.label }))} value={Array.isArray(value) ? (value as string[]) : []} onChange={(v) => { onChange(v); blur(); }} />
+        </div>
+      );
+      break;
+    case 'checkbox':
+      return (
+        <div className="pt-1" data-testid={`field-${path}`}>
+          <Checkbox checked={value === true} disabled={readOnly} onChange={(c) => { onChange(c); blur(); }} label={`${label}${required ? ' *' : ''}`} description={hint} />
+          {error && <p className="mt-1 text-xs text-red-700">{error}</p>}
+        </div>
+      );
+    case 'rating':
+      control = <Rating id={id} max={typeof f.max === 'number' ? f.max : 5} value={typeof value === 'number' ? value : 0} disabled={readOnly} label={label} onChange={(v) => { onChange(v || undefined); blur(); }} testId={`field-${path}`} />;
+      break;
+    case 'lookup':
+      if (f.lookup?.multiple)
+        control = readOnly ? (
+          <ReadList values={Array.isArray(value) ? (value as string[]) : []} opts={opts} />
+        ) : (
+          <div data-testid={`field-${path}`}>
+            <MultiSelect options={opts.map((o) => ({ value: o.value, label: o.label }))} value={Array.isArray(value) ? (value as string[]) : []} onChange={(v) => { onChange(v); blur(); }} />
+          </div>
+        );
+      else control = <Select {...common} value={typeof value === 'string' ? value : ''} placeholder={optsState === 'loading' ? t('common.loading') : '—'} options={opts.map((o) => ({ value: o.value, label: o.label }))} onChange={(v) => onChange(v || undefined)} />;
+      break;
+    case 'calculated':
+      control = (
+        <output id={id} className="block min-h-9 rounded-md border border-dashed border-line bg-surface-2 px-3 py-2 text-sm text-ink-1" data-testid={`field-${path}`} aria-live="polite">
+          {value === undefined || value === null ? '—' : String(value)}
+        </output>
+      );
+      break;
+    case 'photo':
+    case 'file':
+      control = <Files id={id} f={f} value={value} disabled={readOnly} onChange={(v) => { onChange(v); blur(); }} testId={`field-${path}`} />;
+      break;
+    case 'signature':
+      control = <SignaturePad id={id} value={typeof value === 'string' ? value : ''} disabled={readOnly} label={label} onChange={(v) => { onChange(v); blur(); }} testId={`field-${path}`} />;
+      break;
+    case 'geo':
+      control = <GeoInput id={id} value={value} disabled={readOnly} onChange={(v) => { onChange(v); blur(); }} testId={`field-${path}`} />;
+      break;
+    case 'repeat':
+      return <Repeat f={f} path={path} value={value} onChange={onChange} env={env} label={label} hint={hint} error={error} required={required} readOnly={readOnly} compact={compact} />;
+    default:
+      control = <Input {...common} value={value === undefined || value === null ? '' : String(value)} onChange={(e) => onChange(e.target.value || undefined)} />;
+  }
+  return (
+    <FieldBox label={<span id={`${id}-label`}>{label}</span>} htmlFor={['radio', 'multiselect', 'rating', 'photo', 'file', 'signature', 'geo'].includes(f.type) || (f.type === 'lookup' && f.lookup?.multiple) ? undefined : id} required={required} hint={optsState === 'error' ? t('form.optionsFailed') : hint} error={error}>
+      {control}
+    </FieldBox>
+  );
+}
+
+function NumberText({ common, value, integer, step, prefix, placeholder, onChange }: { common: Record<string, unknown>; value: unknown; integer: boolean; step?: number; prefix?: string; placeholder?: string; onChange: (v: unknown) => void }) {
+  const [text, setText] = useState(typeof value === 'number' ? String(value) : '');
+  useEffect(() => {
+    if (typeof value === 'number' && Number(text) !== value) setText(String(value));
+    if (value === undefined && text !== '' && !Number.isNaN(Number(text))) setText('');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value]);
+  const input = (
+    <Input
+      {...common}
+      inputMode={integer ? 'numeric' : 'decimal'}
+      value={text}
+      step={step}
+      placeholder={placeholder}
+      className={prefix ? 'pl-7' : undefined}
+      onChange={(e) => {
+        const s = e.target.value;
+        setText(s);
+        const n = Number(s);
+        onChange(s.trim() === '' ? undefined : Number.isFinite(n) ? n : s);
+      }}
+    />
+  );
+  if (!prefix) return input;
+  return (
+    <div className="relative">
+      <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-sm text-ink-3" aria-hidden>
+        {prefix}
+      </span>
+      {input}
+    </div>
+  );
+}
+
+function ReadList({ values, opts }: { values: string[]; opts: ResolvedOption[] }) {
+  return <p className="text-sm text-ink-1">{values.map((v) => opts.find((o) => o.value === v)?.label ?? v).join(', ') || '—'}</p>;
+}
+
+function Rating({ id, max, value, disabled, label, onChange, testId }: { id: string; max: number; value: number; disabled: boolean; label: string; onChange: (v: number) => void; testId: string }) {
+  return (
+    <div role="radiogroup" aria-label={label} className="flex gap-1" id={id} data-testid={testId}>
+      {Array.from({ length: max }, (_, i) => i + 1).map((n) => (
+        <button
+          key={n}
+          type="button"
+          role="radio"
+          aria-checked={value === n}
+          aria-label={t('form.ratingOf', { n, max })}
+          disabled={disabled}
+          onClick={() => onChange(value === n ? 0 : n)}
+          className="rounded p-0.5 text-amber-500 disabled:opacity-60"
+        >
+          <Star className={cn('h-5 w-5', n <= value ? 'fill-current' : 'fill-none')} aria-hidden />
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Photo / file references. The web stores a reference (`upload:<id>/<name>`) — file storage arrives with the media
+ * service (GAPS); the engine checks count and reference length only.
+ */
+function Files({ id, f, value, disabled, onChange, testId }: { id: string; f: Field; value: unknown; disabled: boolean; onChange: (v: unknown) => void; testId: string }) {
+  const list = Array.isArray(value) ? (value as string[]) : typeof value === 'string' ? [value] : [];
+  const max = f.maxFiles ?? (f.type === 'photo' ? 5 : 1);
+  const single = f.type === 'file' && max === 1;
+  return (
+    <div data-testid={testId}>
+      <ul className="mb-2 space-y-1">
+        {list.map((ref) => (
+          <li key={ref} className="flex items-center justify-between gap-2 rounded border border-line px-2 py-1 text-xs">
+            <span className="truncate">{ref.split('/').pop()}</span>
+            {!disabled && <IconButton icon={Trash2} size="sm" label={t('form.removeFile', { name: ref.split('/').pop() ?? '' })} onClick={() => { const next = list.filter((x) => x !== ref); onChange(single ? next[0] : next.length ? next : undefined); }} />}
+          </li>
+        ))}
+      </ul>
+      {!disabled && list.length < max && (
+        <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-line px-2.5 py-1.5 text-sm text-ink-2 hover:bg-surface-2">
+          <Upload className="h-4 w-4" aria-hidden />
+          {f.type === 'photo' ? t('form.addPhoto') : t('form.addFile')}
+          <input
+            id={id}
+            type="file"
+            className="sr-only"
+            accept={f.type === 'photo' ? 'image/*' : undefined}
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (!file) return;
+              const ref = `upload:${uuid().slice(0, 8)}/${file.name.slice(0, 120)}`;
+              const next = [...list, ref];
+              onChange(single ? ref : next);
+              e.target.value = '';
+            }}
+          />
+        </label>
+      )}
+      <p className="mt-1 text-xs text-ink-3">{t('form.filesCount', { n: list.length, max })}</p>
+    </div>
+  );
+}
+
+function SignaturePad({ id, value, disabled, label, onChange, testId }: { id: string; value: string; disabled: boolean; label: string; onChange: (v: string | undefined) => void; testId: string }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const drawing = useRef(false);
+  useEffect(() => {
+    const c = ref.current;
+    const g = c?.getContext('2d');
+    if (!c || !g) return;
+    g.clearRect(0, 0, c.width, c.height);
+    if (value.startsWith('data:image')) {
+      const img = new Image();
+      img.onload = () => g.drawImage(img, 0, 0);
+      img.src = value;
+    }
+  }, [value]);
+  const pos = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    return { x: ((e.clientX - r.left) * e.currentTarget.width) / r.width, y: ((e.clientY - r.top) * e.currentTarget.height) / r.height };
+  };
+  return (
+    <div data-testid={testId}>
+      <canvas
+        id={id}
+        ref={ref}
+        width={480}
+        height={140}
+        role="img"
+        aria-label={value ? t('form.signatureCaptured', { label }) : t('form.signatureEmpty', { label })}
+        className={cn('w-full max-w-md touch-none rounded-md border border-line bg-white', disabled && 'opacity-60')}
+        onPointerDown={(e) => {
+          if (disabled) return;
+          drawing.current = true;
+          const g = e.currentTarget.getContext('2d')!;
+          const p = pos(e);
+          g.lineWidth = 2;
+          g.lineCap = 'round';
+          g.strokeStyle = '#111827';
+          g.beginPath();
+          g.moveTo(p.x, p.y);
+        }}
+        onPointerMove={(e) => {
+          if (!drawing.current) return;
+          const g = e.currentTarget.getContext('2d')!;
+          const p = pos(e);
+          g.lineTo(p.x, p.y);
+          g.stroke();
+        }}
+        onPointerUp={(e) => {
+          if (!drawing.current) return;
+          drawing.current = false;
+          onChange(e.currentTarget.toDataURL('image/png'));
+        }}
+      />
+      {!disabled && (
+        <Button variant="ghost" size="xs" icon={Eraser} className="mt-1" onClick={() => onChange(undefined)}>
+          {t('form.clearSignature')}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function GeoInput({ id, value, disabled, onChange, testId }: { id: string; value: unknown; disabled: boolean; onChange: (v: unknown) => void; testId: string }) {
+  const v = (value && typeof value === 'object' ? value : {}) as { lat?: number; lng?: number; accuracy?: number };
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const set = (k: 'lat' | 'lng', s: string) => {
+    const n = Number(s);
+    const next = { ...v, [k]: s.trim() === '' || !Number.isFinite(n) ? undefined : n };
+    onChange(next.lat === undefined && next.lng === undefined ? undefined : next);
+  };
+  return (
+    <div className="flex flex-wrap items-end gap-2" data-testid={testId}>
+      <FieldBox label={t('form.lat')} htmlFor={`${id}-lat`} className="w-32">
+        <Input id={`${id}-lat`} inputMode="decimal" disabled={disabled} value={v.lat ?? ''} onChange={(e) => set('lat', e.target.value)} />
+      </FieldBox>
+      <FieldBox label={t('form.lng')} htmlFor={`${id}-lng`} className="w-32">
+        <Input id={`${id}-lng`} inputMode="decimal" disabled={disabled} value={v.lng ?? ''} onChange={(e) => set('lng', e.target.value)} />
+      </FieldBox>
+      {!disabled && typeof navigator !== 'undefined' && navigator.geolocation && (
+        <Button
+          variant="secondary"
+          size="sm"
+          icon={LocateFixed}
+          loading={busy}
+          onClick={() => {
+            setBusy(true);
+            setFailed(false);
+            navigator.geolocation.getCurrentPosition(
+              (p) => {
+                setBusy(false);
+                onChange({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy });
+              },
+              () => {
+                setBusy(false);
+                setFailed(true);
+              },
+              { timeout: 10_000 },
+            );
+          }}
+        >
+          {t('form.useLocation')}
+        </Button>
+      )}
+      {failed && <p className="w-full text-xs text-red-700">{t('form.locationFailed')}</p>}
+    </div>
+  );
+}
+
+function Repeat({ f, path, value, onChange, env, label, hint, error, required, readOnly, compact }: { f: Field; path: string; value: unknown; onChange: (v: unknown) => void; env: Env; label: string; hint?: string; error: string | null; required: boolean; readOnly: boolean; compact?: boolean }) {
+  const rows = Array.isArray(value) ? (value as Values[]) : [];
+  const max = f.maxRows ?? 50;
+  return (
+    <fieldset className="rounded-lg border border-line p-3" data-testid={`field-${path}`}>
+      <legend className="px-1 text-[13px] font-medium text-ink-2">
+        {label}
+        {required && <span className="text-red-600"> *</span>}
+      </legend>
+      {hint && <p className="mb-2 text-xs text-ink-3">{hint}</p>}
+      {!rows.length && <p className="text-sm text-ink-3">{t('form.noRows')}</p>}
+      <ol className="space-y-3">
+        {rows.map((row, i) => (
+          <li key={i} className="rounded-md bg-surface-2 p-3" aria-label={t('form.rowN', { n: i + 1 })}>
+            <div className="mb-2 flex items-center justify-between">
+              <span className="text-xs font-medium text-ink-3">{t('form.rowN', { n: i + 1 })}</span>
+              {!readOnly && <IconButton icon={Minus} size="sm" label={t('form.removeRow', { n: i + 1 })} onClick={() => onChange(rows.filter((_, j) => j !== i))} />}
+            </div>
+            <div className={cn('grid gap-3', !compact && 'sm:grid-cols-2')}>
+              {renderFields(f.fields ?? [], row, (next) => onChange(rows.map((r, j) => (j === i ? next : r))), `${path}.${i}`, env, compact)}
+            </div>
+          </li>
+        ))}
+      </ol>
+      {!readOnly && rows.length < max && (
+        <Button variant="secondary" size="sm" icon={Plus} className="mt-2" onClick={() => onChange([...rows, {}])} data-testid={`add-row-${path}`}>
+          {t('form.addRow')}
+        </Button>
+      )}
+      {error && <p className="mt-1 text-xs text-red-700">{error}</p>}
+    </fieldset>
+  );
+}
+
+/** Spinner shown while a schema loads (kept here so screens import one module). */
+export function FormLoading() {
+  return <Spinner label={t('common.loading')} />;
+}

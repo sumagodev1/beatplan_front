@@ -96,77 +96,102 @@ export type Term = z.infer<typeof termSchema>;
 export const terminologySchema = z.object({ version: z.number().int(), terms: z.array(termSchema) });
 export type Terminology = z.infer<typeof terminologySchema>;
 
-/* ---------------- §2 entity engine ---------------- */
+/* ---------------- §2 entity engine (§11.3) ---------------- */
+const arr = <T extends z.ZodType>(s: T) =>
+  z
+    .array(s)
+    .nullish()
+    .transform((v) => (v ?? []) as z.output<T>[]);
+/** LanguageLabels where every language is optional (descriptions). */
+export const partialLabelsSchema = z
+  .object({ en: z.string().nullish(), hi: z.string().nullish(), mr: z.string().nullish() })
+  .nullish()
+  .transform((l) => ({ ...(l?.en ? { en: l.en } : {}), ...(l?.hi ? { hi: l.hi } : {}), ...(l?.mr ? { mr: l.mr } : {}) }) as { en?: string; hi?: string; mr?: string });
+
+export const versionRowSchema = z.object({
+  version: z.number().int(),
+  publishedAt: z.string(),
+  publishedBy: nstr,
+  reason: z
+    .string()
+    .nullish()
+    .transform((v) => v ?? ''),
+});
+export type VersionRow = z.infer<typeof versionRowSchema>;
+
 export const relationDefSchema = z.object({
   key: z.string(),
   labels: labelsSchema,
-  targetEntityKey: z.string(),
+  /** `<entityKey>`, `customer` or `user`. */
+  target: z.string(),
   cardinality: z.enum(['ONE', 'MANY']),
 });
 export type RelationDef = z.infer<typeof relationDefSchema>;
 
-export const entityBodySchema = z.object({
+/** EntityDefinition (draft and published versions). */
+export const entityDefinitionSchema = z.object({
   schema: formSchemaSchema,
-  uniqueKeys: z
-    .array(z.array(z.string()))
-    .nullish()
-    .transform((v) => v ?? []),
-  searchFields: z
-    .array(z.string())
-    .nullish()
-    .transform((v) => v ?? []),
   titleTemplate: z
     .string()
     .nullish()
     .transform((v) => v ?? ''),
-  relations: z
-    .array(relationDefSchema)
-    .nullish()
-    .transform((v) => v ?? []),
+  searchFields: arr(z.string()),
+  listColumns: arr(z.string()),
+  relations: arr(relationDefSchema),
   workflowKey: nstr,
   nodeTreeKey: nstr,
-  ownerSemantics: z
+  ownerMode: z
     .enum(['CREATOR', 'ASSIGNED'])
     .nullish()
     .transform((v) => v ?? 'CREATOR'),
 });
-export type EntityBody = z.infer<typeof entityBodySchema>;
+export type EntityDefinition = z.infer<typeof entityDefinitionSchema>;
 
-export const entityDefSchema = z.object({
+export const entitySummarySchema = z.object({
+  id: z.string(),
   key: z.string(),
-  labels: z.object({ singular: labelsSchema, plural: labelsSchema }),
-  description: nstr,
+  labels: labelsSchema,
+  pluralLabels: labelsSchema,
   icon: nstr,
   status: versionedStatusSchema,
-  publishedVersion: z.number().int().nullable(),
-  draft: entityBodySchema.nullable(),
-  published: entityBodySchema.nullable(),
+  publishedVersion: nnum,
+  hasDraftChanges: z.boolean(),
   recordCount: z.number().int(),
   version: z.number().int(),
   updatedAt: z.string(),
 });
-export type EntityDef = z.infer<typeof entityDefSchema>;
+export type EntitySummary = z.infer<typeof entitySummarySchema>;
+export const entityDetailSchema = entitySummarySchema.extend({
+  draft: entityDefinitionSchema,
+  published: entityDefinitionSchema.nullable(),
+  versions: z.array(versionRowSchema),
+  permissions: arr(z.object({ key: z.string(), channel: z.string() })),
+});
+export type EntityDetail = z.infer<typeof entityDetailSchema>;
 
-export const publishPreviewSchema = z.object({
-  /** Next version number. */
-  toVersion: z.number().int(),
+export const definitionDiffSchema = z.object({
   added: z.array(z.string()),
   removed: z.array(z.string()),
-  changed: z.array(z.string()),
-  breaking: z.array(z.object({ code: z.string(), path: z.string() })),
-  /** Records / requests still on older versions (they keep their version, decision #34). */
-  inFlight: z.number().int(),
-  /** Workflows: records per state of the current published version. */
-  perState: z
-    .array(z.object({ stateKey: z.string(), count: z.number().int() }))
-    .nullish()
-    .transform((v) => v ?? []),
-  problems: z
-    .array(z.object({ code: z.string(), path: z.string() }))
-    .nullish()
-    .transform((v) => v ?? []),
+  changed: z.array(z.object({ key: z.string(), changes: z.array(z.string()) })),
 });
-export type PublishPreview = z.infer<typeof publishPreviewSchema>;
+/** Publish result (dryRun = the impact preview): entity / form (§11.3–§11.4); workflow and rule use the same shape. */
+export const publishResultSchema = z.object({
+  dryRun: z.boolean(),
+  fromVersion: nnum,
+  toVersion: z.number().int(),
+  diff: definitionDiffSchema,
+  breaking: arr(z.object({ key: z.string(), reason: z.string() })),
+  impact: z
+    .object({
+      records: z.number().int().optional(),
+      recordsOnOlderVersions: z.number().int().optional(),
+      submissions: z.number().int().optional(),
+      pendingRequests: z.number().int().optional(),
+      perState: arr(z.object({ stateKey: z.string(), count: z.number().int() })),
+    })
+    .loose(),
+});
+export type PublishResult = z.infer<typeof publishResultSchema>;
 
 /* ---------------- §4 workflow ---------------- */
 export const stateCategorySchema = z.enum(['OPEN', 'IN_PROGRESS', 'DONE', 'CANCELLED']);
@@ -239,40 +264,68 @@ export const workflowDefSchema = z.object({
   entityKey: nstr,
   isSystem: z.boolean(),
   status: versionedStatusSchema,
-  publishedVersion: z.number().int().nullable(),
-  draft: workflowBodySchema.nullable(),
+  publishedVersion: nnum,
+  hasDraftChanges: z.boolean(),
+  draft: workflowBodySchema,
   published: workflowBodySchema.nullable(),
+  versions: arr(versionRowSchema),
   version: z.number().int(),
   updatedAt: z.string(),
 });
 export type WorkflowDef = z.infer<typeof workflowDefSchema>;
+/** Published workflow for record screens (states / transitions of one version). */
+export const publishedWorkflowSchema = z.object({ key: z.string(), labels: labelsSchema, version: z.number().int(), states: z.array(wfStateSchema), transitions: z.array(wfTransitionSchema) });
+export type PublishedWorkflow = z.infer<typeof publishedWorkflowSchema>;
 
-/* ---------------- §3 forms ---------------- */
-export const formDefSchema = z.object({
+/* ---------------- §3 forms (§11.4) ---------------- */
+export const formSummarySchema = z.object({
+  id: z.string(),
   key: z.string(),
   labels: labelsSchema,
-  description: nstr,
-  /** visit / task / claim / custom … (a master value code). */
+  description: partialLabelsSchema,
   purpose: z.string(),
   entityKey: nstr,
   status: versionedStatusSchema,
-  publishedVersion: z.number().int().nullable(),
-  draft: z.object({ schema: formSchemaSchema }).nullable(),
-  published: z.object({ schema: formSchemaSchema }).nullable(),
+  publishedVersion: nnum,
+  hasDraftChanges: z.boolean(),
+  submissionCount: z.number().int(),
   version: z.number().int(),
   updatedAt: z.string(),
 });
-export type FormDef = z.infer<typeof formDefSchema>;
-export const publishedFormSchema = z.object({ key: z.string(), version: z.number().int(), labels: labelsSchema, schema: formSchemaSchema });
-export type PublishedForm = z.infer<typeof publishedFormSchema>;
-
-export const definitionVersionSchema = z.object({
-  version: z.number().int(),
-  publishedAt: z.string(),
-  publishedBy: nstr,
-  reason: nstr,
+export type FormSummary = z.infer<typeof formSummarySchema>;
+export const formDetailSchema = formSummarySchema.extend({
+  draft: formSchemaSchema,
+  published: formSchemaSchema.nullable(),
+  versions: z.array(versionRowSchema),
 });
-export type DefinitionVersion = z.infer<typeof definitionVersionSchema>;
+export type FormDetail = z.infer<typeof formDetailSchema>;
+export const publishedFormSchema = z.object({
+  key: z.string(),
+  labels: labelsSchema,
+  description: partialLabelsSchema,
+  purpose: z.string(),
+  entityKey: nstr,
+  version: z.number().int(),
+  schema: formSchemaSchema,
+  publishedAt: z.string(),
+});
+export type PublishedForm = z.infer<typeof publishedFormSchema>;
+export const formSubmissionSchema = z.object({
+  id: z.string(),
+  formKey: z.string(),
+  formVersion: z.number().int(),
+  entityKey: nstr,
+  recordId: nstr,
+  customerId: nstr,
+  data: z.record(z.string(), z.unknown()),
+  submittedBy: z.string(),
+  submittedByName: nstr,
+  operationId: z.string(),
+  clientTime: nstr,
+  createdAt: z.string(),
+});
+export type FormSubmission = z.infer<typeof formSubmissionSchema>;
+
 
 /* ---------------- §5 approval rules ---------------- */
 export const routeSchema = z.discriminatedUnion('type', [
@@ -311,9 +364,11 @@ export const approvalRuleSchema = z.object({
   labels: labelsSchema,
   description: nstr,
   status: versionedStatusSchema,
-  publishedVersion: z.number().int().nullable(),
-  draft: ruleBodySchema.nullable(),
+  publishedVersion: nnum,
+  hasDraftChanges: z.boolean(),
+  draft: ruleBodySchema,
   published: ruleBodySchema.nullable(),
+  versions: arr(versionRowSchema),
   version: z.number().int(),
   updatedAt: z.string(),
 });
@@ -335,23 +390,7 @@ export const ruleTestResultSchema = z.object({
 });
 export type RuleTestResult = z.infer<typeof ruleTestResultSchema>;
 
-/* ---------------- records ---------------- */
-export const stateRefSchema = z.object({ key: z.string(), labels: labelsSchema, color: z.string(), category: stateCategorySchema });
-export type StateRef = z.infer<typeof stateRefSchema>;
-
-export const availableTransitionSchema = z.object({
-  key: z.string(),
-  labels: labelsSchema,
-  to: z.string(),
-  evidence: evidenceSchema,
-  /** An approval rule is bound: the record may go to "pending approval" instead of moving. */
-  approval: z.boolean(),
-  /** False when the guard currently fails (shown disabled with the reason). */
-  allowed: z.boolean(),
-  blockedReason: nstr,
-});
-export type AvailableTransition = z.infer<typeof availableTransitionSchema>;
-
+/* ---------------- records (§11.3) ---------------- */
 export const entityRecordSchema = z.object({
   id: z.string(),
   entityKey: z.string(),
@@ -359,34 +398,72 @@ export const entityRecordSchema = z.object({
   title: z.string(),
   data: z.record(z.string(), z.unknown()),
   nodeId: nstr,
-  nodeName: nstr,
   ownerUserId: nstr,
-  ownerName: nstr,
+  workflowKey: nstr,
   workflowVersion: nnum,
-  state: stateRefSchema.nullable(),
-  pendingApprovalId: nstr,
+  stateKey: nstr,
+  pendingApprovalRequestId: nstr,
   version: z.number().int(),
+  createdBy: nstr,
   createdAt: z.string(),
   updatedAt: z.string(),
 });
 export type EntityRecord = z.infer<typeof entityRecordSchema>;
 
-export const relationRowSchema = z.object({
+export const entityRelationSchema = z.object({
   id: z.string(),
   relationKey: z.string(),
-  toRecordId: z.string(),
-  toEntityKey: z.string(),
-  toTitle: z.string(),
-  direction: z.enum(['OUT', 'IN']),
+  target: z.string(),
+  fromRecordId: z.string(),
+  toId: z.string(),
+  toTitle: nstr,
+  createdAt: z.string(),
 });
-export type RelationRow = z.infer<typeof relationRowSchema>;
+export type EntityRelation = z.infer<typeof entityRelationSchema>;
 
-export const recordDetailSchema = entityRecordSchema.extend({
-  transitions: z.array(availableTransitionSchema),
-  relations: z.array(relationRowSchema),
-  can: z.object({ update: z.boolean(), delete: z.boolean() }),
+export const dataJobSchema = z.object({
+  id: z.string(),
+  kind: z.enum(['IMPORT', 'EXPORT']),
+  entityKey: z.string(),
+  status: z.enum(['QUEUED', 'RUNNING', 'DONE', 'FAILED']),
+  dryRun: z.boolean(),
+  result: z.object({
+    rows: z.number().int(),
+    created: z.number().int(),
+    errors: z.array(z.object({ row: z.number().int(), path: z.string(), code: z.string() })),
+  }),
+  createdBy: nstr,
+  createdAt: z.string(),
+  finishedAt: nstr,
 });
-export type RecordDetail = z.infer<typeof recordDetailSchema>;
+export type DataJob = z.infer<typeof dataJobSchema>;
+
+export const entityCanSchema = z.object({ view: z.boolean(), create: z.boolean(), update: z.boolean(), delete: z.boolean(), export: z.boolean(), import: z.boolean() });
+/** GET /entities — active entities the caller may view, with the current definition. */
+export const publishedEntitySchema = z.object({
+  key: z.string(),
+  labels: labelsSchema,
+  pluralLabels: labelsSchema,
+  icon: nstr,
+  version: z.number().int(),
+  definition: entityDefinitionSchema,
+  can: entityCanSchema,
+});
+export type PublishedEntity = z.infer<typeof publishedEntitySchema>;
+
+/* Workflow runtime on records (pending §11.5 — mock shapes from §4). */
+export const availableTransitionSchema = z.object({
+  key: z.string(),
+  labels: labelsSchema,
+  to: z.string(),
+  evidence: evidenceSchema,
+  /** An approval rule applies: the record may wait for approval instead of moving. */
+  approval: z.boolean(),
+  /** False when the guard currently fails (shown disabled with the reason). */
+  allowed: z.boolean(),
+  blockedReason: nstr,
+});
+export type AvailableTransition = z.infer<typeof availableTransitionSchema>;
 
 export const historyEntrySchema = z.object({
   id: z.string(),
@@ -411,30 +488,6 @@ export const transitionResultSchema = z.object({
 });
 export type TransitionResult = z.infer<typeof transitionResultSchema>;
 
-/** Published definition for clients: labels, schema, states and the caller's permissions on the entity. */
-export const entityRuntimeSchema = z.object({
-  key: z.string(),
-  labels: z.object({ singular: labelsSchema, plural: labelsSchema }),
-  icon: nstr,
-  version: z.number().int(),
-  schema: formSchemaSchema,
-  searchFields: z.array(z.string()),
-  relations: z.array(relationDefSchema),
-  states: z.array(wfStateSchema),
-  can: z.object({ view: z.boolean(), create: z.boolean(), update: z.boolean(), delete: z.boolean(), export: z.boolean(), import: z.boolean() }),
-});
-export type EntityRuntime = z.infer<typeof entityRuntimeSchema>;
-
-export const importJobSchema = z.object({
-  id: z.string(),
-  status: z.enum(['PREVIEW', 'RUNNING', 'DONE', 'FAILED']),
-  total: z.number().int(),
-  valid: z.number().int(),
-  created: z.number().int(),
-  errors: z.array(z.object({ row: z.number().int(), path: z.string(), code: z.string() })),
-  preview: z.array(z.record(z.string(), z.unknown())),
-});
-export type ImportJob = z.infer<typeof importJobSchema>;
 
 /* ---------------- §5 approvals inbox ---------------- */
 export const approverSchema = z.object({
@@ -514,17 +567,17 @@ export const delegationSchema = z.object({
 });
 export type Delegation = z.infer<typeof delegationSchema>;
 
-/* ---------------- §2 custom fields of core objects ---------------- */
-export const customFieldSchemaSchema = z.object({
-  coreEntityKey: z.string(),
-  labels: labelsSchema,
-  publishedVersion: z.number().int().nullable(),
-  draft: z.object({ schema: formSchemaSchema }).nullable(),
-  published: z.object({ schema: formSchemaSchema }).nullable(),
+/* ---------------- custom fields of core objects (§11.3) ---------------- */
+export const CUSTOM_FIELD_TARGETS = ['customer', 'user', 'visit', 'task', 'claim', 'plan'] as const;
+export type CustomFieldTarget = (typeof CUSTOM_FIELD_TARGETS)[number];
+const EMPTY_SCHEMA: FormSchema = { schemaVersion: 1, fields: [] };
+export const customFieldsViewSchema = z.object({
+  target: z.enum(CUSTOM_FIELD_TARGETS),
+  /** 0 = no custom fields yet. */
   version: z.number().int(),
-  updatedAt: z.string(),
+  schema: z.unknown().transform((v) => (v && typeof v === 'object' && Array.isArray((v as { fields?: unknown }).fields) ? (v as FormSchema) : EMPTY_SCHEMA)),
+  publishedAt: nstr,
+  /** Wired into the target's write APIs now (customer, user); others in Phases 7–9. */
+  wired: z.boolean(),
 });
-export type CustomFieldSchema = z.infer<typeof customFieldSchemaSchema>;
-
-export const lookupOptionSchema = z.object({ value: z.string(), labels: labelsSchema, color: nstr, parent: nstr });
-export type LookupOption = z.infer<typeof lookupOptionSchema>;
+export type CustomFieldsView = z.infer<typeof customFieldsViewSchema>;

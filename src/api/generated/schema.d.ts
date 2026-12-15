@@ -835,6 +835,544 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/studio/entities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Entities of the organization (all statuses) with record counts */
+        get: operations["EntityStudioController_list"];
+        put?: never;
+        /** Create a DRAFT entity (limit max_custom_entities; definition optional) */
+        post: operations["EntityStudioController_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/studio/entities/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Entity with draft, published definition, versions and generated permissions */
+        get: operations["EntityStudioController_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Save labels / icon / draft definition (checked: 400 details[] with paths) */
+        patch: operations["EntityStudioController_update"];
+        trace?: never;
+    };
+    "/api/v1/admin/studio/entities/{key}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Publish the draft as a new version (dryRun = diff + impact; breaking changes need acceptBreaking) */
+        post: operations["EntityStudioController_publish"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/studio/entities/{key}/deactivate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Deactivate (records kept, read-only hidden; permissions disabled) */
+        post: operations["EntityStudioController_deactivate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/studio/entities/{key}/activate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Re-activate a published entity */
+        post: operations["EntityStudioController_activate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/entities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Active entities the caller may view, with published definitions and `can` flags */
+        get: operations["EntityRecordsController_entities"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/entities/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Published definition of one entity (entity.<key>.view) */
+        get: operations["EntityRecordsController_entity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/entities/{key}/records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Records in scope (entity.<key>.view), newest change first, keyset cursor. Filters: state, ownerUserId, nodeId, search (full text over title + search fields), f.<searchField>=<value> */
+        get: operations["EntityRecordsController_list"];
+        put?: never;
+        /** Create a record (entity.<key>.create). Idempotency-Key honoured */
+        post: operations["EntityRecordsController_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/entities/{key}/records/export.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** CSV of the records in scope (entity.<key>.export + view; ≤ EXPORT_MAX_ROWS) */
+        get: operations["EntityRecordsController_exportCsv"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/entities/{key}/imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** CSV import job (entity.<key>.import): validate every row; dryRun (default) or any error writes nothing */
+        post: operations["EntityRecordsController_importCsv"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/entities/{key}/imports/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Import job with its error report */
+        get: operations["EntityRecordsController_job"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/entities/{key}/records/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One record (out of scope → 404) */
+        get: operations["EntityRecordsController_get"];
+        put?: never;
+        post?: never;
+        /** Soft delete (entity.<key>.delete, web); unique values released */
+        delete: operations["EntityRecordsController_remove"];
+        options?: never;
+        head?: never;
+        /** Update (entity.<key>.update): data merged, re-validated; version; pending approval → 409 */
+        patch: operations["EntityRecordsController_update"];
+        trace?: never;
+    };
+    "/api/v1/entities/{key}/records/{id}/relations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Relations of a record */
+        get: operations["EntityRecordsController_relations"];
+        put?: never;
+        /** Relate a record (entity.<key>.update); ONE cardinality → 409 RELATION_EXISTS */
+        post: operations["EntityRecordsController_addRelation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/entities/{key}/records/{id}/relations/{relId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a relation */
+        delete: operations["EntityRecordsController_removeRelation"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/custom-fields": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Custom-field schema per core object (customer, user, visit, task, claim, plan) */
+        get: operations["CustomFieldsController_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/custom-fields/{target}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Publish a new version (version = current, 0 first); schema checked by the engine */
+        put: operations["CustomFieldsController_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/custom-fields/{target}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Published custom-field schema of a core object (clients render it with the form engine) */
+        get: operations["CustomFieldsController_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/studio/forms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Forms of the organization (all statuses) with submission counts */
+        get: operations["FormStudioController_list"];
+        put?: never;
+        /** Create a DRAFT form (limit max_forms; schema optional, checked by the engine) */
+        post: operations["FormStudioController_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/studio/forms/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Form with draft, published schema and versions */
+        get: operations["FormStudioController_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Save labels / description / draft schema (400 details[] with paths) */
+        patch: operations["FormStudioController_update"];
+        trace?: never;
+    };
+    "/api/v1/admin/studio/forms/{key}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Publish the draft as a new version (dryRun = diff + impact only) */
+        post: operations["FormStudioController_publish"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/studio/forms/{key}/deactivate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Deactivate (no new submissions; submissions kept) */
+        post: operations["FormStudioController_deactivate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/studio/forms/{key}/activate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Re-activate a published form */
+        post: operations["FormStudioController_activate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/forms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Active published forms (current versions), optionally of one purpose */
+        get: operations["FormsController_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/forms/submissions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One submission in scope (form.submission.view; scope = submitter) */
+        get: operations["FormsController_submission"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/forms/{key}/published": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Published schema of a form (current, or ?version= an older published one) */
+        get: operations["FormsController_published"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/forms/{key}/submissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Submissions in scope, newest first (keyset cursor) */
+        get: operations["FormsController_submissions"];
+        put?: never;
+        /** Submit (form.submission.create): validated by the engine + AJV against formVersion (default current); idempotent on operationId */
+        post: operations["FormsController_submit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/studio/workflows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Workflows (seeded defaults + custom) with published version and draft state */
+        get: operations["WorkflowStudioController_list"];
+        put?: never;
+        /** Create a workflow draft (checked: states, transitions, permissions, forms, rules) */
+        post: operations["WorkflowStudioController_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/studio/workflows/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Workflow with draft, published definition and versions */
+        get: operations["WorkflowStudioController_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Save the draft (version = draft version, 0 when none yet) */
+        patch: operations["WorkflowStudioController_update"];
+        trace?: never;
+    };
+    "/api/v1/admin/studio/workflows/{key}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Publish the draft (dryRun = diff + records per version / state); records keep their version */
+        post: operations["WorkflowStudioController_publish"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/entities/{key}/records/{id}/workflow": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** State, transitions the caller may run now (needsApproval flag) and history */
+        get: operations["RecordWorkflowController_view"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/entities/{key}/records/{id}/transitions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run a transition (idempotent on operationId): permission + scope + guard + evidence; an approval rule makes the record wait (outcome PENDING_APPROVAL) */
+        post: operations["RecordWorkflowController_transition"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/app-config": {
         parameters: {
             query?: never;
@@ -3838,11 +4376,37 @@ export interface components {
             /** @enum {string} */
             category: "OPEN" | "IN_PROGRESS" | "DONE" | "CANCELLED";
             labels: components["schemas"]["LanguageLabels"];
+            color?: string;
+            initial?: boolean;
+            terminal?: boolean;
+        };
+        WorkflowEvidence: {
+            photo?: boolean;
+            gps?: boolean;
+            signature?: boolean;
+            comment?: boolean;
+            form?: string;
+        };
+        WorkflowSideEffect: {
+            /** @enum {string} */
+            type: "notify" | "createTask" | "startSla" | "webhook";
+            /** @default {} */
+            config: {
+                [key: string]: unknown;
+            };
         };
         WorkflowTransition: {
             from: string;
             to: string;
             action: string;
+            labels?: components["schemas"]["LanguageLabels"];
+            permissions?: string[];
+            guard?: unknown;
+            evidence?: components["schemas"]["WorkflowEvidence"];
+            reasonRequired?: boolean;
+            sideEffects?: components["schemas"]["WorkflowSideEffect"][];
+            approvalRule?: string;
+            rejectTo?: string;
         };
         WorkflowDefinition: {
             states: components["schemas"]["WorkflowState"][];
@@ -3953,6 +4517,7 @@ export interface components {
             /** @default [] */
             workflows: {
                 key: string;
+                labels?: components["schemas"]["LanguageLabels"];
                 definition: components["schemas"]["WorkflowDefinition"];
             }[];
             roles: {
@@ -4834,6 +5399,9 @@ export interface components {
                 roleId?: string | null;
                 effectiveFrom?: string;
             };
+            customData?: {
+                [key: string]: unknown;
+            };
         };
         AdminUserRow: {
             /** Format: uuid */
@@ -4890,6 +5458,9 @@ export interface components {
                 id: string;
                 name: string;
             } | null;
+            customData: {
+                [key: string]: unknown;
+            };
             version: number;
         };
         AdminUserUpdateRequest: {
@@ -4899,6 +5470,9 @@ export interface components {
             status?: "ACTIVE" | "INACTIVE";
             /** Format: uuid */
             reportsToUserId?: string | null;
+            customData?: {
+                [key: string]: unknown;
+            };
             reason: string;
             version: number;
         };
@@ -4945,6 +5519,9 @@ export interface components {
                 id: string;
                 name: string;
             } | null;
+            customData: {
+                [key: string]: unknown;
+            };
             version: number;
             revokedSessions: number;
         };
@@ -5155,6 +5732,257 @@ export interface components {
             /** @enum {string} */
             reason: "BELOW_MINIMUM" | "BLOCKED_BUILD";
         };
+        FormSchema: {
+            schemaVersion?: number;
+            fields: unknown[];
+        } & {
+            [key: string]: unknown;
+        };
+        EntityDefinition: {
+            schema: components["schemas"]["FormSchema"];
+            titleTemplate?: string;
+            /** @default [] */
+            searchFields: string[];
+            /** @default [] */
+            listColumns: string[];
+            /** @default [] */
+            relations: {
+                key: string;
+                labels: components["schemas"]["LanguageLabels"];
+                target: string;
+                /**
+                 * @default MANY
+                 * @enum {string}
+                 */
+                cardinality: "ONE" | "MANY";
+            }[];
+            workflowKey?: string | null;
+            nodeTreeKey?: string | null;
+            /**
+             * @default CREATOR
+             * @enum {string}
+             */
+            ownerMode: "CREATOR" | "ASSIGNED";
+        };
+        EntityCreateRequest: {
+            key: string;
+            labels: components["schemas"]["LanguageLabels"];
+            pluralLabels: components["schemas"]["LanguageLabels"];
+            icon?: string;
+            definition?: components["schemas"]["EntityDefinition"];
+            reason: string;
+        };
+        EntityUpdateRequest: {
+            labels?: components["schemas"]["LanguageLabels"];
+            pluralLabels?: components["schemas"]["LanguageLabels"];
+            icon?: string | null;
+            definition?: components["schemas"]["EntityDefinition"];
+            version: number;
+            reason: string;
+        };
+        EntityPublishRequest: {
+            version: number;
+            reason: string;
+            /** @default false */
+            dryRun: boolean;
+            /** @default false */
+            acceptBreaking: boolean;
+        };
+        EntityStatusRequest: {
+            version: number;
+            reason: string;
+        };
+        EntitySummary: {
+            /** Format: uuid */
+            id: string;
+            key: string;
+            labels: components["schemas"]["LanguageLabels"];
+            pluralLabels: components["schemas"]["LanguageLabels"];
+            icon: string | null;
+            /** @enum {string} */
+            status: "DRAFT" | "ACTIVE" | "INACTIVE";
+            publishedVersion: number | null;
+            hasDraftChanges: boolean;
+            recordCount: number;
+            version: number;
+            updatedAt: string;
+        };
+        EntitySummaryList: components["schemas"]["EntitySummary"][];
+        EntityDetail: {
+            /** Format: uuid */
+            id: string;
+            key: string;
+            labels: components["schemas"]["LanguageLabels"];
+            pluralLabels: components["schemas"]["LanguageLabels"];
+            icon: string | null;
+            /** @enum {string} */
+            status: "DRAFT" | "ACTIVE" | "INACTIVE";
+            publishedVersion: number | null;
+            hasDraftChanges: boolean;
+            recordCount: number;
+            version: number;
+            updatedAt: string;
+            draft: unknown;
+            published: unknown;
+            versions: {
+                version: number;
+                publishedAt: string;
+                /** Format: uuid */
+                publishedBy: string | null;
+                reason: string;
+            }[];
+            permissions: {
+                key: string;
+                channel: string;
+            }[];
+        };
+        EntityPublishResult: {
+            dryRun: boolean;
+            fromVersion: number | null;
+            toVersion: number;
+            diff: {
+                added: string[];
+                removed: string[];
+                changed: {
+                    key: string;
+                    changes: string[];
+                }[];
+            };
+            breaking: {
+                key: string;
+                reason: string;
+            }[];
+            impact: {
+                records: number;
+                recordsOnOlderVersions: number;
+            };
+            entity?: components["schemas"]["EntitySummary"];
+        };
+        EntityRecordCreateRequest: {
+            data: {
+                [key: string]: unknown;
+            };
+            /** Format: uuid */
+            nodeId?: string | null;
+            /** Format: uuid */
+            ownerUserId?: string | null;
+        };
+        EntityRecordUpdateRequest: {
+            data?: {
+                [key: string]: unknown;
+            };
+            /** Format: uuid */
+            nodeId?: string | null;
+            /** Format: uuid */
+            ownerUserId?: string | null;
+            version: number;
+        };
+        EntityRecordDeleteRequest: {
+            version: number;
+            reason?: string;
+        };
+        EntityRecord: {
+            /** Format: uuid */
+            id: string;
+            entityKey: string;
+            entityVersion: number;
+            title: string;
+            data: {
+                [key: string]: unknown;
+            };
+            /** Format: uuid */
+            nodeId: string | null;
+            /** Format: uuid */
+            ownerUserId: string | null;
+            workflowKey: string | null;
+            workflowVersion: number | null;
+            stateKey: string | null;
+            /** Format: uuid */
+            pendingApprovalRequestId: string | null;
+            version: number;
+            /** Format: uuid */
+            createdBy: string | null;
+            createdAt: string;
+            updatedAt: string;
+        };
+        EntityRecordList: components["schemas"]["EntityRecord"][];
+        EntityRelationCreateRequest: {
+            relationKey: string;
+            /** Format: uuid */
+            toId: string;
+        };
+        EntityRelation: {
+            /** Format: uuid */
+            id: string;
+            relationKey: string;
+            target: string;
+            /** Format: uuid */
+            fromRecordId: string;
+            /** Format: uuid */
+            toId: string;
+            toTitle: string | null;
+            createdAt: string;
+        };
+        EntityRelationList: components["schemas"]["EntityRelation"][];
+        EntityRecordImportRequest: {
+            csv: string;
+            /** @default true */
+            dryRun: boolean;
+        };
+        DataJob: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "IMPORT" | "EXPORT";
+            entityKey: string;
+            /** @enum {string} */
+            status: "QUEUED" | "RUNNING" | "DONE" | "FAILED";
+            dryRun: boolean;
+            result: {
+                rows: number;
+                created: number;
+                errors: {
+                    row: number;
+                    path: string;
+                    code: string;
+                }[];
+            };
+            /** Format: uuid */
+            createdBy: string | null;
+            createdAt: string;
+            finishedAt: string | null;
+        };
+        PublishedEntity: {
+            key: string;
+            labels: components["schemas"]["LanguageLabels"];
+            pluralLabels: components["schemas"]["LanguageLabels"];
+            icon: string | null;
+            version: number;
+            definition: unknown;
+            can: {
+                view: boolean;
+                create: boolean;
+                update: boolean;
+                delete: boolean;
+                export: boolean;
+                import: boolean;
+            };
+        };
+        PublishedEntityList: components["schemas"]["PublishedEntity"][];
+        CustomFieldsPutRequest: {
+            schema: components["schemas"]["FormSchema"];
+            version: number;
+            reason: string;
+        };
+        CustomFieldsView: {
+            /** @enum {string} */
+            target: "customer" | "user" | "visit" | "task" | "claim" | "plan";
+            version: number;
+            schema: unknown;
+            publishedAt: string | null;
+            wired: boolean;
+        };
+        CustomFieldsList: components["schemas"]["CustomFieldsView"][];
         ContrastWarning: {
             pair: string;
             ratio: number;
@@ -5466,6 +6294,9 @@ export interface components {
             address: string | null;
             lat: number | null;
             lng: number | null;
+            customData?: {
+                [key: string]: unknown;
+            };
             version: number;
         };
         VisitRecord: {
@@ -5825,6 +6656,286 @@ export interface components {
             };
             version: number;
             reason: string;
+        };
+        FormCreateRequest: {
+            key: string;
+            labels: components["schemas"]["LanguageLabels"];
+            description?: components["schemas"]["LanguageLabels"];
+            /**
+             * @default custom
+             * @enum {string}
+             */
+            purpose: "custom" | "visit" | "task" | "claim" | "entity";
+            entityKey?: string | null;
+            schema?: components["schemas"]["FormSchema"];
+            reason: string;
+        };
+        FormUpdateRequest: {
+            labels?: components["schemas"]["LanguageLabels"];
+            description?: components["schemas"]["LanguageLabels"];
+            schema?: components["schemas"]["FormSchema"];
+            version: number;
+            reason: string;
+        };
+        FormPublishRequest: {
+            version: number;
+            reason: string;
+            /** @default false */
+            dryRun: boolean;
+        };
+        FormStatusRequest: {
+            version: number;
+            reason: string;
+        };
+        FormSummary: {
+            /** Format: uuid */
+            id: string;
+            key: string;
+            labels: components["schemas"]["LanguageLabels"];
+            description: components["schemas"]["LanguageLabels"];
+            /** @enum {string} */
+            purpose: "custom" | "visit" | "task" | "claim" | "entity";
+            entityKey: string | null;
+            /** @enum {string} */
+            status: "DRAFT" | "ACTIVE" | "INACTIVE";
+            publishedVersion: number | null;
+            hasDraftChanges: boolean;
+            submissionCount: number;
+            version: number;
+            updatedAt: string;
+        };
+        FormSummaryList: components["schemas"]["FormSummary"][];
+        FormDetail: {
+            /** Format: uuid */
+            id: string;
+            key: string;
+            labels: components["schemas"]["LanguageLabels"];
+            description: components["schemas"]["LanguageLabels"];
+            /** @enum {string} */
+            purpose: "custom" | "visit" | "task" | "claim" | "entity";
+            entityKey: string | null;
+            /** @enum {string} */
+            status: "DRAFT" | "ACTIVE" | "INACTIVE";
+            publishedVersion: number | null;
+            hasDraftChanges: boolean;
+            submissionCount: number;
+            version: number;
+            updatedAt: string;
+            draft: unknown;
+            published: unknown;
+            versions: {
+                version: number;
+                publishedAt: string;
+                /** Format: uuid */
+                publishedBy: string | null;
+                reason: string;
+            }[];
+        };
+        FormPublishResult: {
+            dryRun: boolean;
+            fromVersion: number | null;
+            toVersion: number;
+            diff: {
+                added: string[];
+                removed: string[];
+                changed: {
+                    key: string;
+                    changes: string[];
+                }[];
+            };
+            impact: {
+                submissions: number;
+            };
+            form?: components["schemas"]["FormSummary"];
+        };
+        PublishedForm: {
+            key: string;
+            labels: components["schemas"]["LanguageLabels"];
+            description: components["schemas"]["LanguageLabels"];
+            /** @enum {string} */
+            purpose: "custom" | "visit" | "task" | "claim" | "entity";
+            entityKey: string | null;
+            version: number;
+            schema: unknown;
+            publishedAt: string;
+        };
+        PublishedFormList: components["schemas"]["PublishedForm"][];
+        FormSubmitRequest: {
+            /** Format: uuid */
+            operationId: string;
+            formVersion?: number;
+            values: {
+                [key: string]: unknown;
+            };
+            /** Format: uuid */
+            recordId?: string | null;
+            /** Format: uuid */
+            customerId?: string | null;
+            /** Format: date-time */
+            clientTime?: string;
+        };
+        FormSubmission: {
+            /** Format: uuid */
+            id: string;
+            formKey: string;
+            formVersion: number;
+            entityKey: string | null;
+            /** Format: uuid */
+            recordId: string | null;
+            /** Format: uuid */
+            customerId: string | null;
+            data: {
+                [key: string]: unknown;
+            };
+            /** Format: uuid */
+            submittedBy: string;
+            submittedByName: string | null;
+            /** Format: uuid */
+            operationId: string;
+            clientTime: string | null;
+            createdAt: string;
+        };
+        FormSubmissionList: components["schemas"]["FormSubmission"][];
+        WorkflowCreateRequest: {
+            key: string;
+            labels: components["schemas"]["LanguageLabels"];
+            definition: components["schemas"]["WorkflowDefinition"];
+            reason: string;
+        };
+        WorkflowUpdateRequest: {
+            labels?: components["schemas"]["LanguageLabels"];
+            definition?: components["schemas"]["WorkflowDefinition"];
+            version: number;
+            reason: string;
+        };
+        WorkflowPublishRequest: {
+            version: number;
+            reason: string;
+            /** @default false */
+            dryRun: boolean;
+        };
+        WorkflowSummary: {
+            key: string;
+            labels: components["schemas"]["LanguageLabels"];
+            publishedVersion: number | null;
+            hasDraftChanges: boolean;
+            version: number;
+            stateCount: number;
+            usedBy: string[];
+            updatedAt: string;
+        };
+        WorkflowSummaryList: components["schemas"]["WorkflowSummary"][];
+        WorkflowDetail: {
+            key: string;
+            labels: components["schemas"]["LanguageLabels"];
+            publishedVersion: number | null;
+            hasDraftChanges: boolean;
+            version: number;
+            stateCount: number;
+            usedBy: string[];
+            updatedAt: string;
+            draft: components["schemas"]["WorkflowDefinition"] | null;
+            published: components["schemas"]["WorkflowDefinition"] | null;
+            versions: {
+                version: number;
+                publishedAt: string;
+                /** Format: uuid */
+                publishedBy: string | null;
+                reason: string | null;
+            }[];
+        };
+        WorkflowPublishResult: {
+            dryRun: boolean;
+            fromVersion: number | null;
+            toVersion: number;
+            diff: {
+                statesAdded: string[];
+                statesRemoved: string[];
+                transitionsAdded: string[];
+                transitionsRemoved: string[];
+            };
+            impact: {
+                records: number;
+                byVersionState: {
+                    version: number;
+                    state: string | null;
+                    records: number;
+                }[];
+            };
+            workflow?: components["schemas"]["WorkflowSummary"];
+        };
+        TransitionEvidence: {
+            photos?: string[];
+            gps?: {
+                lat: number;
+                lng: number;
+                accuracy?: number;
+            };
+            signature?: string;
+        };
+        TransitionRequest: {
+            transition: string;
+            /** Format: uuid */
+            operationId: string;
+            version: number;
+            comment?: string;
+            evidence?: components["schemas"]["TransitionEvidence"];
+            formValues?: {
+                [key: string]: unknown;
+            };
+        };
+        AvailableTransition: {
+            action: string;
+            to: string;
+            labels: components["schemas"]["LanguageLabels"];
+            evidence: {
+                [key: string]: unknown;
+            };
+            reasonRequired: boolean;
+            needsApproval: boolean;
+        };
+        TransitionLogEntry: {
+            /** Format: uuid */
+            id: string;
+            action: string;
+            fromState: string | null;
+            toState: string | null;
+            /** @enum {string} */
+            outcome: "APPLIED" | "PENDING_APPROVAL" | "APPROVED" | "REJECTED" | "CANCELLED";
+            /** Format: uuid */
+            actorUserId: string | null;
+            actorName: string | null;
+            comment: string | null;
+            evidence: {
+                [key: string]: unknown;
+            };
+            /** Format: uuid */
+            submissionId: string | null;
+            /** Format: uuid */
+            approvalRequestId: string | null;
+            workflowVersion: number;
+            createdAt: string;
+        };
+        RecordWorkflowView: {
+            workflowKey: string | null;
+            workflowVersion: number | null;
+            state: {
+                code: string;
+                labels: components["schemas"]["LanguageLabels"];
+                category: string;
+                color: string | null;
+            } | null;
+            /** Format: uuid */
+            pendingApprovalRequestId: string | null;
+            available: components["schemas"]["AvailableTransition"][];
+            history: components["schemas"]["TransitionLogEntry"][];
+        };
+        TransitionResult: {
+            /** @enum {string} */
+            outcome: "APPLIED" | "PENDING_APPROVAL";
+            replayed: boolean;
+            log: components["schemas"]["TransitionLogEntry"];
+            record: unknown;
         };
         HealthResponse: {
             /** @enum {string} */
@@ -8125,6 +9236,1518 @@ export interface operations {
                         /** @enum {boolean} */
                         success: true;
                         data: components["schemas"]["TerminologyResponse"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    EntityStudioController_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["EntitySummaryList"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    EntityStudioController_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EntityCreateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["EntityDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    EntityStudioController_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["EntityDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    EntityStudioController_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EntityUpdateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["EntityDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    EntityStudioController_publish: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EntityPublishRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["EntityPublishResult"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    EntityStudioController_deactivate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EntityStatusRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["EntityDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    EntityStudioController_activate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EntityStatusRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["EntityDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    EntityRecordsController_entities: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["PublishedEntityList"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    EntityRecordsController_entity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["PublishedEntity"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    EntityRecordsController_list: {
+        parameters: {
+            query?: {
+                state?: unknown;
+                search?: unknown;
+                limit?: unknown;
+                cursor?: unknown;
+            };
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["EntityRecordList"];
+                        meta: components["schemas"]["ResponseMeta"];
+                        pagination?: components["schemas"]["Pagination"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    EntityRecordsController_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EntityRecordCreateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["EntityRecord"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    EntityRecordsController_exportCsv: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    EntityRecordsController_importCsv: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EntityRecordImportRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["DataJob"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    EntityRecordsController_job: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["DataJob"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    EntityRecordsController_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["EntityRecord"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    EntityRecordsController_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EntityRecordDeleteRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    EntityRecordsController_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EntityRecordUpdateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["EntityRecord"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    EntityRecordsController_relations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["EntityRelationList"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    EntityRecordsController_addRelation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EntityRelationCreateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["EntityRelation"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    EntityRecordsController_removeRelation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+                id: string;
+                relId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    CustomFieldsController_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["CustomFieldsList"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    CustomFieldsController_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                target: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustomFieldsPutRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["CustomFieldsView"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    CustomFieldsController_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                target: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["CustomFieldsView"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    FormStudioController_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["FormSummaryList"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    FormStudioController_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FormCreateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["FormDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    FormStudioController_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["FormDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    FormStudioController_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FormUpdateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["FormDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    FormStudioController_publish: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FormPublishRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["FormPublishResult"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    FormStudioController_deactivate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FormStatusRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["FormDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    FormStudioController_activate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FormStatusRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["FormDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    FormsController_list: {
+        parameters: {
+            query?: {
+                purpose?: unknown;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["PublishedFormList"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    FormsController_submission: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["FormSubmission"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    FormsController_published: {
+        parameters: {
+            query?: {
+                version?: unknown;
+            };
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["PublishedForm"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    FormsController_submissions: {
+        parameters: {
+            query?: {
+                limit?: unknown;
+                cursor?: unknown;
+            };
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["FormSubmissionList"];
+                        meta: components["schemas"]["ResponseMeta"];
+                        pagination?: components["schemas"]["Pagination"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    FormsController_submit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FormSubmitRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["FormSubmission"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    WorkflowStudioController_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["WorkflowSummaryList"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    WorkflowStudioController_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkflowCreateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["WorkflowDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    WorkflowStudioController_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["WorkflowDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    WorkflowStudioController_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkflowUpdateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["WorkflowDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    WorkflowStudioController_publish: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkflowPublishRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["WorkflowPublishResult"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    RecordWorkflowController_view: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["RecordWorkflowView"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    RecordWorkflowController_transition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransitionRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["TransitionResult"];
                         meta: components["schemas"]["ResponseMeta"];
                     };
                 };

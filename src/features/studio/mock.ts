@@ -24,16 +24,16 @@ import { authzOf, mockAppendAudit, mockRolesOf, mockSetGeneratedPermissions, moc
 import { mockReportingChain } from '@/features/hierarchy/mock';
 import { SEED_PERMISSIONS } from '@/features/rbac/seed';
 import type { SeedPermission } from '@/features/rbac/seed';
-import { checkLogic, checkSchema, clean, testLogic, uniqueFields, validate, walkFields, type FieldError, type FormSchema } from '@/features/forms/engine';
+import { checkLogic, checkSchema, clean, fieldIndex, migrate, testLogic, uniqueFields, validate, walkFields, type FormSchema } from '@/features/forms/engine';
 
 type Values = Record<string, unknown>;
 import { csvObjects, toCsv } from './csv';
-import { CUSTOM_FIELD_CORES, MASTER_SEED, TERM_CATALOGUE, WORKFLOW_SEED, WS_TERM_KEYS } from './seed';
-import { CODE_RE, DEF_KEY_RE, ENTITY_KEY_RE, entityPermission, GENERATED_ACTIONS, generatedChannel, recordTitle, schemaDiff, validateRule, validateWorkflow, type Problem } from './rules';
+import { MASTER_SEED, TERM_CATALOGUE, WORKFLOW_SEED, WS_TERM_KEYS } from './seed';
+import { breakingChanges, CODE_RE, CORE_TARGETS, DEF_KEY_RE, definitionIssues, diffSchemas, ENTITY_KEY_RE, entityPermission, FORM_KEY_RE, fromCsvCell, GENERATED_ACTIONS, generatedChannel, recordTitle, SCALAR_TYPES, searchText, toCsvCell, uniqueNorm, validateRule, validateWorkflow, type Problem } from './rules';
 import { PERMS } from './perms';
-import type { EntityBody, Labels, RuleBody, WorkflowBody } from './schemas';
+import { CUSTOM_FIELD_TARGETS, type CustomFieldTarget, type EntityDefinition, type Labels, type RuleBody, type WorkflowBody } from './schemas';
 
-const KEY = 'mockStudio';
+const KEY = 'mockStudio.v2';
 const LIST_KEY_RE = /^[a-z][a-z0-9_]{1,63}$/;
 const COLOR_RE = /^#[0-9A-Fa-f]{6}$/;
 /** Export / import header of master values (beatplan_back MASTER_CSV_HEADER). */
@@ -45,33 +45,57 @@ interface MVersion<B> {
   body: B;
   publishedAt: string;
   publishedBy: string | null;
-  reason: string | null;
+  reason: string;
 }
+type Status = 'DRAFT' | 'ACTIVE' | 'INACTIVE';
+/** Versioned definition: the draft always exists; `draftDirty` = saved changes not yet published. */
 interface MDef<B> {
+  id: string;
   key: string;
   labels: Labels;
   description: string | null;
-  status: 'DRAFT' | 'ACTIVE' | 'INACTIVE';
-  draft: B | null;
+  status: Status;
+  draft: B;
+  draftDirty: boolean;
   versions: MVersion<B>[];
   version: number;
   updatedAt: string;
 }
-interface MEntity extends Omit<MDef<EntityBody>, 'labels'> {
-  labels: { singular: Labels; plural: Labels };
+interface MEntity {
+  id: string;
+  key: string;
+  labels: Labels;
+  pluralLabels: Labels;
   icon: string | null;
+  status: Status;
+  draft: EntityDefinition;
+  draftDirty: boolean;
+  versions: MVersion<EntityDefinition>[];
+  version: number;
+  updatedAt: string;
 }
-interface MForm extends MDef<{ schema: FormSchema }> {
+interface MForm {
+  id: string;
+  key: string;
+  labels: Labels;
+  description: Partial<Labels>;
   purpose: string;
   entityKey: string | null;
+  status: Status;
+  draft: FormSchema;
+  draftDirty: boolean;
+  versions: MVersion<FormSchema>[];
+  version: number;
+  updatedAt: string;
 }
 interface MWorkflow extends MDef<WorkflowBody> {
   entityKey: string | null;
   isSystem: boolean;
 }
 type MRule = MDef<RuleBody>;
-interface MCustom extends MDef<{ schema: FormSchema }> {
-  coreEntityKey: string;
+interface MCustom {
+  target: CustomFieldTarget;
+  versions: { version: number; schema: FormSchema; publishedAt: string; reason: string }[];
 }
 interface MList {
   id: string;
@@ -107,12 +131,13 @@ interface MRecord {
   entityVersion: number;
   data: Values;
   nodeId: string | null;
-  ownerUserId: string;
+  ownerUserId: string | null;
   workflowKey: string | null;
   workflowVersion: number | null;
   stateKey: string | null;
   pendingApprovalId: string | null;
   version: number;
+  createdBy: string | null;
   createdAt: string;
   updatedAt: string;
   deleted?: boolean;
@@ -120,8 +145,10 @@ interface MRecord {
 interface MRel {
   id: string;
   fromRecordId: string;
-  toRecordId: string;
+  toId: string;
   relationKey: string;
+  target: string;
+  createdAt: string;
 }
 interface MHist {
   id: string;
@@ -188,13 +215,28 @@ interface MDelegation {
   active: boolean;
   createdAt: string;
 }
-interface MImport {
+interface MJob {
   id: string;
   entityKey: string;
   actorId: string;
-  status: 'PREVIEW' | 'DONE';
-  rows: { data: Values; errors: FieldError[] }[];
-  created: number;
+  dryRun: boolean;
+  status: 'DONE' | 'FAILED';
+  result: { rows: number; created: number; errors: { row: number; path: string; code: string }[] };
+  createdAt: string;
+  finishedAt: string;
+}
+interface MSubmission {
+  id: string;
+  formKey: string;
+  formVersion: number;
+  entityKey: string | null;
+  recordId: string | null;
+  customerId: string | null;
+  data: Values;
+  submittedBy: string;
+  operationId: string;
+  clientTime: string | null;
+  createdAt: string;
 }
 export interface TStudio {
   lists: MList[];
@@ -210,7 +252,8 @@ export interface TStudio {
   requests: MRequest[];
   delegations: MDelegation[];
   customFields: MCustom[];
-  imports: MImport[];
+  jobs: MJob[];
+  submissions: MSubmission[];
   /** operationId → response (idempotent replays). */
   ops: Record<string, unknown>;
   configVersion: number;
@@ -258,8 +301,9 @@ function seedTenant(tenantId: string): TStudio {
     rules: [],
     requests: [],
     delegations: [],
-    customFields: [],
-    imports: [],
+    customFields: CUSTOM_FIELD_TARGETS.map((target) => ({ target, versions: [] })),
+    jobs: [],
+    submissions: [],
     ops: {},
     configVersion: 1,
   };
@@ -270,8 +314,7 @@ function seedTenant(tenantId: string): TStudio {
     );
   });
   for (const w of WORKFLOW_SEED)
-    t.workflows.push({ key: w.key, labels: w.labels, description: null, entityKey: w.entityKey, isSystem: true, status: 'ACTIVE', draft: null, versions: [{ version: 1, body: w.body, publishedAt: at, publishedBy: null, reason: 'Default workflow' }], version: 1, updatedAt: at });
-  for (const c of CUSTOM_FIELD_CORES) t.customFields.push({ coreEntityKey: c.key, key: c.key, labels: c.labels, description: null, status: 'DRAFT', draft: null, versions: [], version: 1, updatedAt: at });
+    t.workflows.push({ id: uuid(), key: w.key, labels: w.labels, description: null, entityKey: w.entityKey, isSystem: true, status: 'ACTIVE', draft: structuredClone(w.body), draftDirty: false, versions: [{ version: 1, body: w.body, publishedAt: at, publishedBy: null, reason: 'Default workflow' }], version: 1, updatedAt: at });
   // A sample organization's terminology (Doctor, Outlet, Site …) becomes its overrides.
   const sample = usePlatform.getState().tenants.find((x) => x.id === tenantId);
   if (sample?.workspaceProfile) {
@@ -333,14 +376,6 @@ function assertLogic(logic: unknown, path: string) {
   if (logic === null || logic === undefined) return;
   const issues = checkLogic(logic, path);
   if (issues.length) throw problemsError(issues);
-}
-function assertSchema(schema: unknown, path = 'schema'): FormSchema {
-  const s = schema as FormSchema;
-  if (!s || typeof s !== 'object' || s.schemaVersion !== 1 || !Array.isArray(s.fields)) throw invalid(path, 'A form schema with schemaVersion 1 is required');
-  const probs = checkSchema(s);
-  if (probs.length) throw problemsError(probs.map((p) => ({ ...p, path: p.path ? `${path}.${p.path}` : path })));
-  if (JSON.stringify(s).length > 200_000) throw invalid(path, 'The schema is too large');
-  return s;
 }
 
 /* ---------------- authorization ---------------- */
@@ -410,8 +445,8 @@ function resolveSteps(tenantId: string, rule: RuleBody, requesterId: string): { 
 function candidateRules(t: TStudio, entityKey: string, transitionKey: string, boundKey: string | null, drafts = false): { rule: MRule; body: RuleBody; version: number }[] {
   const out: { rule: MRule; body: RuleBody; version: number }[] = [];
   for (const r of t.rules) {
-    const body = drafts && r.draft ? r.draft : published(r)?.body;
-    const version = drafts && r.draft ? published(r)?.version ?? 0 : published(r)?.version ?? 0;
+    const body = drafts ? r.draft : published(r)?.body;
+    const version = published(r)?.version ?? 0;
     if (!body || (!drafts && r.status !== 'ACTIVE')) continue;
     if (body.entityKey !== entityKey) continue;
     if (body.trigger !== transitionKey && r.key !== boundKey) continue;
@@ -544,15 +579,26 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
     if (b.version !== current) throw err('CONFLICT', `The ${what} was changed by someone else. Reload and try again.`, 409, { reason: 'VERSION_CONFLICT', currentVersion: current });
   };
   const valueDto = (v: MValue) => ({ id: v.id, listKey: v.listKey, code: v.code, labels: v.labels, color: v.color, metadata: v.metadata, parentValueId: v.parentValueId, sortOrder: v.sortOrder, active: v.active, isSystem: v.isSystem, version: v.version, updatedAt: v.updatedAt });
-  const defDto = <B>(d: MDef<B>) => ({ key: d.key, labels: d.labels, description: d.description, status: d.status, publishedVersion: published(d)?.version ?? null, draft: d.draft, published: published(d)?.body ?? null, version: d.version, updatedAt: d.updatedAt });
-  const entityDto = (t: TStudio, e: MEntity) => ({ ...defDto(e as unknown as MDef<EntityBody>), labels: e.labels, icon: e.icon, recordCount: t.records.filter((r) => r.entityKey === e.key && !r.deleted).length });
-  const formDto = (f: MForm) => ({ ...defDto(f), purpose: f.purpose, entityKey: f.entityKey });
+  const versionsDto = (d: { versions: MVersion<unknown>[] }) => [...d.versions].reverse().map((v) => ({ version: v.version, publishedAt: v.publishedAt, publishedBy: v.publishedBy, reason: v.reason }));
+  const liveRecords = (t: TStudio, key: string) => t.records.filter((r) => r.entityKey === key && !r.deleted);
+  const entitySummary = (t: TStudio, e: MEntity) => ({ id: e.id, key: e.key, labels: e.labels, pluralLabels: e.pluralLabels, icon: e.icon, status: e.status, publishedVersion: published(e)?.version ?? null, hasDraftChanges: e.draftDirty, recordCount: liveRecords(t, e.key).length, version: e.version, updatedAt: e.updatedAt });
+  const entityDetail = (t: TStudio, e: MEntity) => ({
+    ...entitySummary(t, e),
+    draft: e.draft,
+    published: published(e)?.body ?? null,
+    versions: versionsDto(e),
+    permissions: e.status === 'ACTIVE' ? GENERATED_ACTIONS.map((a) => ({ key: entityPermission(e.key, a), channel: generatedChannel(a) })) : [],
+  });
+  const formSummary = (t: TStudio, f: MForm) => ({ id: f.id, key: f.key, labels: f.labels, description: f.description, purpose: f.purpose, entityKey: f.entityKey, status: f.status, publishedVersion: published(f)?.version ?? null, hasDraftChanges: f.draftDirty, submissionCount: t.submissions.filter((x) => x.formKey === f.key).length, version: f.version, updatedAt: f.updatedAt });
+  const formDetail = (t: TStudio, f: MForm) => ({ ...formSummary(t, f), draft: f.draft, published: published(f)?.body ?? null, versions: versionsDto(f) });
+  const defDto = <B>(d: MDef<B>) => ({ key: d.key, labels: d.labels, description: d.description, status: d.status, publishedVersion: published(d)?.version ?? null, hasDraftChanges: d.draftDirty, draft: d.draft, published: published(d)?.body ?? null, versions: versionsDto(d), version: d.version, updatedAt: d.updatedAt });
   const wfDto = (w: MWorkflow) => ({ ...defDto(w), entityKey: w.entityKey, isSystem: w.isSystem });
-  const customDto = (x: MCustom) => {
-    const d = defDto(x);
-    return { coreEntityKey: x.coreEntityKey, labels: x.labels, publishedVersion: d.publishedVersion, draft: d.draft, published: d.published, version: d.version, updatedAt: d.updatedAt };
+  const EMPTY_SCHEMA: FormSchema = { schemaVersion: 1, fields: [] };
+  const WIRED = new Set<CustomFieldTarget>(['customer', 'user']);
+  const customView = (x: MCustom) => {
+    const last = x.versions[x.versions.length - 1];
+    return { target: x.target, version: last?.version ?? 0, schema: last?.schema ?? EMPTY_SCHEMA, publishedAt: last?.publishedAt ?? null, wired: WIRED.has(x.target) };
   };
-  const versionsDto = <B>(d: MDef<B>) => [...d.versions].reverse().map((v) => ({ version: v.version, publishedAt: v.publishedAt, publishedBy: v.publishedBy, reason: v.reason }));
 
   /* ---------- lookups ---------- */
   const listOr404 = (t: TStudio, key: string) => {
@@ -584,72 +630,94 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
     d.version++;
     d.updatedAt = nowIso();
   };
+  /** Server context: master sources resolve to active codes; entity lookups are checked separately (OPTION + params.lookup). */
   const optionsFor = (t: TStudio) => (src: string) => {
     const [kind, key] = src.split(':');
     if (kind === 'master') return t.values.filter((v) => v.listKey === key && v.active && !v.deleted).map((v) => v.code);
-    if (kind === 'entity') return t.records.filter((r) => r.entityKey === key && !r.deleted).map((r) => r.id);
     return undefined;
   };
   const permissionExists = (t: TStudio) => (k: string) => PERM.has(k) || t.entities.some((e) => GENERATED_ACTIONS.some((a) => entityPermission(e.key, a) === k));
 
-  /* ---------- record helpers ---------- */
-  const entityPerm = (key: string, a: (typeof GENERATED_ACTIONS)[number]) => entityPermission(key, a);
-  const visibleOwners = (c: Caller, entityKey: string, action: (typeof GENERATED_ACTIONS)[number] = 'view') => mockVisibleUsers(c.tenantId, c.userId, entityPerm(entityKey, action));
-  const inScope = (c: Caller, r: MRecord, action: (typeof GENERATED_ACTIONS)[number] = 'view') => {
-    const v = visibleOwners(c, r.entityKey, action);
-    return v === 'ALL' || v.has(r.ownerUserId);
+  /* ---------- record helpers (§11.3) ---------- */
+  type Action = (typeof GENERATED_ACTIONS)[number];
+  const entityPerm = (key: string, a: Action) => entityPermission(key, a);
+  /** Scope of the permission: OWN = owner, subtree = owner in the caller's subtree, ORG = all. */
+  const inScope = (c: Caller, r: MRecord, action: Action = 'view') => {
+    const v = mockVisibleUsers(c.tenantId, c.userId, entityPerm(r.entityKey, action));
+    return v === 'ALL' || (r.ownerUserId !== null && v.has(r.ownerUserId));
   };
-  const recordOr404 = (c: Caller, entityKey: string, id: string, action: (typeof GENERATED_ACTIONS)[number] = 'view') => {
+  const recordOr404 = (c: Caller, entityKey: string, id: string, action: Action = 'view') => {
     const r = c.t.records.find((x) => x.id === id && x.entityKey === entityKey && !x.deleted);
     // Out of scope looks exactly like missing (no existence leak).
     if (!r || !inScope(c, r, action)) throw notFound('Record');
     return r;
   };
+  /** Published entity for the records API: unknown / draft / inactive → 404. */
+  const liveEntity = (t: TStudio, key: string) => {
+    const e = t.entities.find((x) => x.key === key);
+    const p = e && published(e);
+    if (!e || !p || e.status !== 'ACTIVE') throw notFound('Entity');
+    return { e, p };
+  };
   const wfVersionOf = (t: TStudio, r: MRecord) => (r.workflowKey ? versionAt(t.workflows.find((w) => w.key === r.workflowKey) ?? { versions: [] }, r.workflowVersion)?.body ?? null : null);
-  const stateRef = (t: TStudio, r: MRecord) => {
-    const s = wfVersionOf(t, r)?.states.find((x) => x.key === r.stateKey);
-    return s ? { key: s.key, labels: s.labels, color: s.color, category: s.category } : null;
+  const defOfRecord = (t: TStudio, r: MRecord) => versionAt(t.entities.find((x) => x.key === r.entityKey) ?? { versions: [] }, r.entityVersion)?.body ?? null;
+  const titleOf = (t: TStudio, r: MRecord) => {
+    const d = defOfRecord(t, r);
+    return d ? recordTitle(d, r.data) : '';
   };
-  const entityVersionBody = (t: TStudio, r: MRecord) => versionAt(entityOr404(t, r.entityKey), r.entityVersion)?.body ?? null;
-  const recordDto = (c: Caller, r: MRecord) => {
-    const e = entityOr404(c.t, r.entityKey);
-    const b = entityVersionBody(c.t, r);
-    return {
-      id: r.id,
-      entityKey: r.entityKey,
-      entityVersion: r.entityVersion,
-      title: recordTitle(b?.titleTemplate ?? '', r.data, e.labels.singular.en),
-      data: r.data,
-      nodeId: r.nodeId,
-      nodeName: null,
-      ownerUserId: r.ownerUserId,
-      ownerName: userName(c.tenantId, r.ownerUserId),
-      workflowVersion: r.workflowVersion,
-      state: stateRef(c.t, r),
-      pendingApprovalId: r.pendingApprovalId,
-      version: r.version,
-      createdAt: r.createdAt,
-      updatedAt: r.updatedAt,
-    };
-  };
+  const recordDto = (c: Caller, r: MRecord) => ({
+    id: r.id,
+    entityKey: r.entityKey,
+    entityVersion: r.entityVersion,
+    title: titleOf(c.t, r),
+    data: r.data,
+    nodeId: r.nodeId,
+    ownerUserId: r.ownerUserId,
+    workflowKey: r.workflowKey,
+    workflowVersion: r.workflowVersion,
+    stateKey: r.stateKey,
+    pendingApprovalRequestId: r.pendingApprovalId,
+    version: r.version,
+    createdBy: r.createdBy,
+    createdAt: r.createdAt,
+    updatedAt: r.updatedAt,
+  });
   const hist = (t: TStudio, h: Omit<MHist, 'id' | 'at'>) => t.history.push({ id: uuid(), at: nowIso(), ...h });
+  const valueErrors = (errors: { path: string; code: string; params?: unknown }[]) => err('VALIDATION_FAILED', 'Some values are not valid', 400, errors.map((e) => ({ path: e.path, code: e.code, params: e.params ?? {} })));
 
-  /** Engine validation (hidden stripped, calculated set) + unique keys → 400 VALIDATION_FAILED / 409 DUPLICATE. */
-  const validateRecord = (c: Caller, entityKey: string, b: EntityBody, data: unknown, exceptId?: string): Values => {
-    if (!data || typeof data !== 'object' || Array.isArray(data)) throw invalid('data', 'Required');
-    const ctx = { today: todayIso(), optionsFor: optionsFor(c.t), data: { actor: { id: c.userId } } };
-    const errors = validate(b.schema, data as Values, ctx);
-    if (errors.length) throw err('VALIDATION_FAILED', 'Some values are not valid', 400, errors.map((e) => ({ path: `data.${e.path}`, code: e.code, params: e.params ?? {}, message: e.code })));
-    const cleaned = clean(b.schema, data as Values, ctx);
-    const uniqueSets = [...b.uniqueKeys];
-    for (const k of uniqueFields(b.schema)) if (!uniqueSets.some((s) => s.length === 1 && s[0] === k)) uniqueSets.push([k]);
-    const norm = (v: unknown) => (typeof v === 'string' ? v.trim().toLowerCase() : JSON.stringify(v));
-    for (const set of uniqueSets) {
-      if (set.some((k) => cleaned[k] === undefined || cleaned[k] === null || cleaned[k] === '')) continue;
-      const dup = c.t.records.find((r) => r.entityKey === entityKey && !r.deleted && r.id !== exceptId && set.every((k) => norm(r.data[k]) === norm(cleaned[k])));
-      if (dup) throw err('DUPLICATE', 'A record with the same values already exists', 409, set.map((k) => ({ path: `data.${k}`, code: 'UNIQUE', params: { fields: set } })));
+  /**
+   * The server pipeline (§11.3): clean (hidden / unknown stripped, calculated recomputed) → validate → entity lookups
+   * exist (OPTION + params.lookup) → 400 VALIDATION_FAILED `[{ path, code, params }]`.
+   */
+  const prepare = (c: Caller, schema: FormSchema, values: unknown, ctxData: Record<string, unknown>): Values => {
+    if (!values || typeof values !== 'object' || Array.isArray(values)) throw invalid('data', 'Required');
+    const ctx = { today: todayIso(), optionsFor: optionsFor(c.t), data: ctxData };
+    const cleaned = clean(schema, values as Values, ctx);
+    const errors: { path: string; code: string; params?: unknown }[] = validate(schema, cleaned, ctx);
+    if (!errors.length) {
+      walkFields(schema.fields, (f, parent) => {
+        if (parent || f.type !== 'lookup' || !f.lookup?.entity) return;
+        const target = f.lookup.entity;
+        const v = cleaned[f.key];
+        for (const id of Array.isArray(v) ? v : v === undefined ? [] : [v]) {
+          const ok = target === 'user' ? mockTenantUsers(c.tenantId).some((u) => u.id === id) : target === 'customer' ? typeof id === 'string' : c.t.records.some((r) => r.id === id && r.entityKey === target && !r.deleted);
+          if (!ok) errors.push({ path: f.key, code: 'OPTION', params: { lookup: target } });
+        }
+      });
     }
+    if (errors.length) throw valueErrors(errors);
     return cleaned;
+  };
+  /** Unique fields (case / space-insensitive) → 400 VALIDATION_FAILED `[{ path: field, code: UNIQUE }]`. */
+  const checkUnique = (t: TStudio, entityKey: string, schema: FormSchema, data: Values, exceptId?: string, extra: { field: string; norm: string }[] = []) => {
+    const taken: string[] = [];
+    for (const field of uniqueFields(schema)) {
+      const norm = uniqueNorm(data[field]);
+      if (!norm) continue;
+      const clash = t.records.some((r) => r.entityKey === entityKey && !r.deleted && r.id !== exceptId && uniqueNorm(r.data[field]) === norm) || extra.some((x) => x.field === field && x.norm === norm);
+      if (clash) taken.push(field);
+    }
+    if (taken.length) throw err('VALIDATION_FAILED', 'Some values are already used', 400, taken.map((f) => ({ path: f, code: 'UNIQUE', params: {} })));
   };
 
   /** Transitions of a record's workflow version available from its state, with guard result for the caller. */
@@ -682,9 +750,9 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
     return {
       id: r.id,
       entityKey: r.entityKey,
-      entityLabels: e?.labels.singular ?? { en: r.entityKey },
+      entityLabels: e?.labels ?? { en: r.entityKey },
       recordId: r.recordId,
-      recordTitle: rec ? recordTitle(entityVersionBody(c.t, rec)?.titleTemplate ?? '', rec.data, e?.labels.singular.en ?? r.entityKey) : r.recordId,
+      recordTitle: (rec && titleOf(c.t, rec)) || r.recordId,
       transitionKey: r.transitionKey,
       transitionLabels: tr?.labels ?? { en: r.transitionKey },
       ruleKey: r.ruleKey,
@@ -1072,208 +1140,449 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       return termView(c.t);
     });
 
-  /* ================= studio: generic definition endpoints ================= */
-  type Kind = 'forms' | 'workflows' | 'approval-rules';
-  const defStore = (t: TStudio, kind: Kind) => (kind === 'forms' ? t.forms : kind === 'workflows' ? t.workflows : t.rules) as MDef<unknown>[];
-  const defPerm = (kind: Kind | 'entities' | 'custom-fields') =>
-    kind === 'entities' ? PERMS.entityManage : kind === 'forms' || kind === 'custom-fields' ? PERMS.formManage : kind === 'workflows' ? PERMS.workflowManage : PERMS.ruleManage;
-  const defModule = (kind: Kind | 'entities' | 'custom-fields') => (kind === 'approval-rules' ? 'approvals' : 'dynamic_entities');
-  const defOr404 = (t: TStudio, kind: Kind, key: string) => (kind === 'forms' ? formOr404(t, key) : kind === 'workflows' ? wfOr404(t, key) : ruleOr404(t, key)) as MDef<unknown>;
-  const dtoOf = (kind: Kind, d: MDef<unknown>) => (kind === 'forms' ? formDto(d as MForm) : kind === 'workflows' ? wfDto(d as MWorkflow) : defDto(d));
-
-  /** Validate a draft body per kind (400 with paths; JSONLogic subset). */
-  const checkDraft = (c: Caller, kind: Kind | 'entities' | 'custom-fields', draft: unknown): unknown => {
-    if (kind === 'forms' || kind === 'custom-fields') return { schema: assertSchema((draft as { schema?: unknown })?.schema, 'draft.schema') };
-    if (kind === 'workflows') {
-      const w = draft as WorkflowBody;
-      if (!w || !Array.isArray(w.states) || !Array.isArray(w.transitions)) throw invalid('draft', 'states and transitions are required');
-      w.transitions.forEach((t, i) => assertLogic(t.guard, `draft.transitions[${i}].guard`));
-      return { states: w.states, transitions: w.transitions, layout: w.layout ?? {} };
+  /* ================= studio: shared checks ================= */
+  const issuesError = (message: string, issues: Problem[]) => err('VALIDATION_FAILED', message, 400, issues.map((p) => ({ path: p.path, code: p.code, params: p.params ?? {} })));
+  /** §11.1 / §11.3 save-time check: engine issues + referenced master lists / entities exist; paths `<prefix>.<issue>`. */
+  const checkSchemaOr400 = (t: TStudio, input: unknown, prefix: string): FormSchema => {
+    let schema: FormSchema;
+    try {
+      schema = migrate(input);
+    } catch {
+      throw issuesError('Unsupported form schema version', [{ path: `${prefix}.schemaVersion`, code: 'UNSUPPORTED_VERSION' }]);
     }
-    if (kind === 'approval-rules') {
-      const r = draft as RuleBody;
-      if (!r || !Array.isArray(r.steps)) throw invalid('draft.steps', 'Required');
-      assertLogic(r.condition, 'draft.condition');
-      const probs = validateRule(r);
-      if (probs.length) throw problemsError(probs.map((p) => ({ ...p, path: `draft.${p.path}` })));
-      if (!c.t.entities.some((e) => e.key === r.entityKey) && !WORKFLOW_SEED.some((w) => w.entityKey === r.entityKey)) throw invalid('draft.entityKey', 'Unknown entity', 'UNKNOWN_ENTITY');
-      return r;
+    const issues: Problem[] = checkSchema(schema);
+    if (!issues.length) {
+      const masters = new Set<string>();
+      const entities = new Set<string>();
+      walkFields(schema.fields, (f) => {
+        if (typeof f.options === 'string' && f.options.startsWith('master:')) masters.add(f.options.slice(7));
+        if (f.lookup?.master) masters.add(f.lookup.master);
+        if (f.lookup?.entity && !CORE_TARGETS.has(f.lookup.entity)) entities.add(f.lookup.entity);
+      });
+      for (const m of masters) if (!t.lists.some((l) => l.key === m && !l.deleted)) issues.push({ path: 'fields', code: 'MASTER_NOT_FOUND', params: { list: m } });
+      for (const e of entities) if (!t.entities.some((x) => x.key === e)) issues.push({ path: 'fields', code: 'ENTITY_NOT_FOUND', params: { entity: e } });
     }
-    // entities
-    const e = draft as EntityBody;
-    if (!e || typeof e !== 'object') throw invalid('draft', 'Required');
-    const schema = assertSchema(e.schema, 'draft.schema');
-    const fieldKeys = new Set<string>();
-    walkFields(schema.fields, (f, p) => !p && fieldKeys.add(f.key));
-    (e.uniqueKeys ?? []).forEach((set, i) => set.forEach((k) => !fieldKeys.has(k) && (() => { throw invalid(`draft.uniqueKeys[${i}]`, `Unknown field ${k}`, 'UNKNOWN_FIELD'); })()));
-    (e.searchFields ?? []).forEach((k, i) => !fieldKeys.has(k) && (() => { throw invalid(`draft.searchFields[${i}]`, `Unknown field ${k}`, 'UNKNOWN_FIELD'); })());
-    (e.relations ?? []).forEach((r, i) => {
-      if (!DEF_KEY_RE.test(r.key)) throw invalid(`draft.relations[${i}].key`, 'Invalid key', 'KEY_INVALID');
-      if (!c.t.entities.some((x) => x.key === r.targetEntityKey)) throw invalid(`draft.relations[${i}].targetEntityKey`, 'Unknown entity', 'UNKNOWN_ENTITY');
+    if (issues.length) throw issuesError('The form definition has errors', issues.map((i) => ({ ...i, path: i.path ? `${prefix}.${i.path}` : prefix })));
+    return schema;
+  };
+  /** LanguageLabels (every language optional, as the server). */
+  const looseLabels = (v: unknown, path: string): Labels => {
+    if (v === undefined || v === null) return { en: '' };
+    if (typeof v !== 'object' || Array.isArray(v)) throw invalid(path, 'Expected { en, hi, mr }');
+    const o = v as Record<string, unknown>;
+    for (const k of Object.keys(o)) if (!['en', 'hi', 'mr'].includes(k)) throw invalid(`${path}.${k}`, 'Unrecognized key');
+    return { en: str(o.en), ...(str(o.hi) && { hi: str(o.hi) }), ...(str(o.mr) && { mr: str(o.mr) }) };
+  };
+  const strictKeys = (b: Record<string, unknown>, allowed: string[], prefix = '') => {
+    for (const k of Object.keys(b)) if (!allowed.includes(k)) throw invalid(prefix ? `${prefix}.${k}` : k, 'Unrecognized key');
+  };
+  const FIELD_KEY_RE = /^[a-z][a-zA-Z0-9_]{0,63}$/;
+  const TREES = new Set(['ORG_REPORTING', 'TERRITORY']);
+  const fieldKeys = (v: unknown, path: string, max: number): string[] => {
+    if (v === undefined || v === null) return [];
+    if (!Array.isArray(v) || v.length > max) throw invalid(path, `At most ${max} field keys`);
+    return v.map((k, i) => {
+      if (typeof k !== 'string' || !FIELD_KEY_RE.test(k)) throw invalid(`${path}.${i}`, 'Invalid field key');
+      return k;
     });
-    if (e.workflowKey && !c.t.workflows.some((w) => w.key === e.workflowKey)) throw invalid('draft.workflowKey', 'Unknown workflow', 'UNKNOWN_WORKFLOW');
-    if (e.nodeTreeKey && !['ORG_REPORTING', 'TERRITORY'].includes(e.nodeTreeKey)) throw invalid('draft.nodeTreeKey', 'Unknown tree');
-    return {
+  };
+  /** EntityDefinition (strict) → checked definition; 400 with `definition.*` paths. */
+  const checkDefinition = (t: TStudio, key: string, input: unknown): EntityDefinition => {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) throw invalid('definition', 'Required');
+    const d = input as Record<string, unknown>;
+    strictKeys(d, ['schema', 'titleTemplate', 'searchFields', 'listColumns', 'relations', 'workflowKey', 'nodeTreeKey', 'ownerMode'], 'definition');
+    const schema = checkSchemaOr400(t, d.schema, 'definition.schema');
+    if (d.titleTemplate !== undefined && (typeof d.titleTemplate !== 'string' || d.titleTemplate.length > 200)) throw invalid('definition.titleTemplate', 'At most 200 characters');
+    const relationsIn = d.relations ?? [];
+    if (!Array.isArray(relationsIn) || relationsIn.length > 20) throw invalid('definition.relations', 'At most 20 relations');
+    const relations = relationsIn.map((r, i) => {
+      const o = (r ?? {}) as Record<string, unknown>;
+      strictKeys(o, ['key', 'labels', 'target', 'cardinality'], `definition.relations.${i}`);
+      if (typeof o.key !== 'string' || !FIELD_KEY_RE.test(o.key)) throw invalid(`definition.relations.${i}.key`, 'Invalid key');
+      const target = str(o.target);
+      if (target.length < 2 || target.length > 40) throw invalid(`definition.relations.${i}.target`, 'Required');
+      const cardinality = o.cardinality === undefined ? 'MANY' : o.cardinality;
+      if (cardinality !== 'ONE' && cardinality !== 'MANY') throw invalid(`definition.relations.${i}.cardinality`, 'ONE or MANY');
+      return { key: o.key, labels: looseLabels(o.labels, `definition.relations.${i}.labels`), target, cardinality: cardinality as 'ONE' | 'MANY' };
+    });
+    const ownerMode = d.ownerMode === undefined ? 'CREATOR' : d.ownerMode;
+    if (ownerMode !== 'CREATOR' && ownerMode !== 'ASSIGNED') throw invalid('definition.ownerMode', 'CREATOR or ASSIGNED');
+    const def: EntityDefinition = {
       schema,
-      uniqueKeys: e.uniqueKeys ?? [],
-      searchFields: e.searchFields ?? [],
-      titleTemplate: e.titleTemplate ?? '',
-      relations: e.relations ?? [],
-      workflowKey: e.workflowKey ?? null,
-      nodeTreeKey: e.nodeTreeKey ?? null,
-      ownerSemantics: e.ownerSemantics ?? 'CREATOR',
-    } satisfies EntityBody;
+      titleTemplate: typeof d.titleTemplate === 'string' ? d.titleTemplate : '',
+      searchFields: fieldKeys(d.searchFields, 'definition.searchFields', 10),
+      listColumns: fieldKeys(d.listColumns, 'definition.listColumns', 12),
+      relations,
+      workflowKey: str(d.workflowKey) || null,
+      nodeTreeKey: str(d.nodeTreeKey) || null,
+      ownerMode,
+    };
+    const issues = definitionIssues(def).map((i) => ({ ...i, path: `definition.${i.path}` }));
+    def.relations.forEach((r, i) => {
+      if (CORE_TARGETS.has(r.target) || r.target === key) return;
+      if (!t.entities.some((e) => e.key === r.target)) issues.push({ path: `definition.relations.${i}.target`, code: 'ENTITY_NOT_FOUND', params: { entity: r.target } });
+    });
+    if (def.nodeTreeKey && !TREES.has(def.nodeTreeKey)) issues.push({ path: 'definition.nodeTreeKey', code: 'TREE_NOT_FOUND', params: { tree: def.nodeTreeKey } });
+    if (def.workflowKey && !t.workflows.some((w) => w.key === def.workflowKey)) issues.push({ path: 'definition.workflowKey', code: 'WORKFLOW_NOT_FOUND', params: { workflow: def.workflowKey } });
+    if (issues.length) throw issuesError('The entity definition has errors', issues);
+    return def;
   };
-
-  /** Publish preview per kind: diff, breaking changes, in-flight counts, records per state, problems. */
-  const previewOf = (c: Caller, kind: Kind | 'entities' | 'custom-fields', d: MDef<unknown>) => {
-    const pub = published(d);
-    const draft = d.draft;
-    const base = { toVersion: (pub?.version ?? 0) + 1, added: [] as string[], removed: [] as string[], changed: [] as string[], breaking: [] as Problem[], inFlight: 0, perState: [] as { stateKey: string; count: number }[], problems: [] as Problem[] };
-    if (!draft) return { ...base, problems: [{ code: 'NO_DRAFT', path: 'draft' }] };
-    if (kind === 'entities' || kind === 'forms' || kind === 'custom-fields') {
-      const after = (draft as { schema: FormSchema }).schema;
-      const diff = schemaDiff((pub?.body as { schema?: FormSchema } | undefined)?.schema, after);
-      const probs: Problem[] = checkSchema(after).map((p) => ({ code: p.code, path: p.path, params: p.params }));
-      if (kind === 'entities') {
-        const e = draft as EntityBody;
-        if (e.workflowKey && !c.t.workflows.some((w) => w.key === e.workflowKey && published(w))) probs.push({ code: 'UNKNOWN_WORKFLOW', path: 'workflowKey' });
-        if (!after.fields.some((f) => f.type !== 'section')) probs.push({ code: 'NO_FIELDS', path: 'schema.fields' });
-      }
-      const inFlight = kind === 'entities' ? c.t.records.filter((r) => r.entityKey === d.key && !r.deleted).length : 0;
-      return { ...base, ...diff, inFlight, problems: probs };
-    }
-    if (kind === 'workflows') {
-      const w = draft as WorkflowBody;
-      const problems = validateWorkflow(w, { permissionExists: permissionExists(c.t), formExists: (k) => c.t.forms.some((f) => f.key === k && published(f)), ruleExists: (k) => c.t.rules.some((r) => r.key === k) });
-      const recs = c.t.records.filter((r) => r.workflowKey === d.key && !r.deleted);
-      const perState = (pub?.body as WorkflowBody | undefined)?.states.map((s) => ({ stateKey: s.key, count: recs.filter((r) => r.stateKey === s.key && r.workflowVersion === pub!.version).length })) ?? [];
-      const before = new Set((pub?.body as WorkflowBody | undefined)?.states.map((s) => s.key) ?? []);
-      const after = new Set(w.states.map((s) => s.key));
-      const removed = [...before].filter((k) => !after.has(k));
-      const breaking = removed.filter((k) => perState.find((p) => p.stateKey === k)?.count).map((k) => ({ code: 'STATE_REMOVED_IN_USE', path: k }));
-      return { ...base, added: [...after].filter((k) => !before.has(k)), removed, changed: [], breaking, inFlight: recs.length, perState, problems };
-    }
-    const r = draft as RuleBody;
-    return { ...base, inFlight: c.t.requests.filter((x) => x.ruleKey === d.key && x.status === 'PENDING').length, problems: validateRule(r) };
-  };
-
-  const publishDef = (c: Caller, kind: Kind | 'entities' | 'custom-fields', d: MDef<unknown>, b: Record<string, unknown>) => {
+  const EMPTY_DEFINITION = (): EntityDefinition => ({ schema: { schemaVersion: 1, fields: [] }, titleTemplate: '', searchFields: [], listColumns: [], relations: [], workflowKey: null, nodeTreeKey: null, ownerMode: 'CREATOR' });
+  const statusChange = (c: Caller, d: { status: Status; version: number; updatedAt: string; versions: unknown[] }, b: Record<string, unknown>, active: boolean) => {
+    strictKeys(b, ['version', 'reason']);
     checkVersion(b, d.version);
     const reason = reasonOf(b);
-    const p = previewOf(c, kind, d);
-    if (p.problems.length) throw problemsError(p.problems);
-    const v = (published(d)?.version ?? 0) + 1;
-    d.versions.push({ version: v, body: structuredClone(d.draft), publishedAt: nowIso(), publishedBy: c.userId, reason });
-    d.draft = null;
-    if (d.status === 'DRAFT') d.status = 'ACTIVE';
+    if (active && !d.versions.length) throw err('CONFLICT', 'Publish it first', 409, { reason: 'NOT_PUBLISHED' });
+    const status: Status = active ? 'ACTIVE' : 'INACTIVE';
+    if (d.status === status) throw err('CONFLICT', `It is already ${status}`, 409, { reason: 'NO_CHANGE' });
+    d.status = status;
     touch(d);
     bumpConfig(c);
-    audit(c, `${kind === 'approval-rules' ? 'approval_rule' : kind.replace(/s$/, '').replace('-', '_')}.published`, kind, d.key, reason, { version: v });
+    return reason;
+  };
+  const publishBody = (b: Record<string, unknown>, extra: string[] = []) => {
+    strictKeys(b, ['version', 'reason', 'dryRun', ...extra]);
+    return { reason: reasonOf(b), dryRun: b.dryRun === true, acceptBreaking: b.acceptBreaking === true };
+  };
+  const newVersion = <B>(d: { versions: MVersion<B>[] }, body: B, c: Caller, reason: string) => {
+    const v = (d.versions[d.versions.length - 1]?.version ?? 0) + 1;
+    d.versions.push({ version: v, body: structuredClone(body), publishedAt: nowIso(), publishedBy: c.userId, reason });
     return v;
   };
 
-  for (const kind of ['forms', 'workflows', 'approval-rules'] as const) {
-    const base = `/admin/studio/${kind}`;
-    server
-      .on('GET', base, (req) => {
-        const c = need(req, defPerm(kind), defModule(kind));
-        const entityKey = req.query.get('entityKey');
-        const purpose = req.query.get('purpose');
-        return defStore(c.t, kind)
-          .filter((d) => {
-            const body = (d.draft ?? published(d)?.body) as { entityKey?: string } | null;
-            const ek = kind === 'approval-rules' ? body?.entityKey : (d as unknown as { entityKey: string | null }).entityKey;
-            return (!entityKey || ek === entityKey) && (!purpose || (d as unknown as MForm).purpose === purpose);
-          })
-          .map((d) => dtoOf(kind, d));
-      })
-      .on('GET', `${base}/:key`, (req) => {
-        const c = need(req, defPerm(kind), defModule(kind));
-        return dtoOf(kind, defOr404(c.t, kind, req.params.key));
-      })
-      .on('GET', `${base}/:key/versions`, (req) => {
-        const c = need(req, defPerm(kind), defModule(kind));
-        return versionsDto(defOr404(c.t, kind, req.params.key));
-      })
-      .on('GET', `${base}/:key/publish-preview`, (req) => {
-        const c = need(req, defPerm(kind), defModule(kind));
-        return previewOf(c, kind, defOr404(c.t, kind, req.params.key));
-      })
-      .on('PATCH', `${base}/:key`, (req) => {
-        const c = need(req, defPerm(kind), defModule(kind));
-        const d = defOr404(c.t, kind, req.params.key);
-        const b = body(req);
-        checkVersion(b, d.version);
-        if (b.labels !== undefined) d.labels = labelsBody(b.labels, 'labels');
-        if (b.description !== undefined) d.description = str(b.description) || null;
-        if (kind === 'forms' && b.purpose !== undefined) {
-          const purpose = str(b.purpose);
-          if (!/^[a-z][a-z0-9_]{1,39}$/.test(purpose)) throw invalid('purpose', 'Unknown purpose', 'OPTION');
-          (d as MForm).purpose = purpose;
-        }
-        if (b.draft !== undefined) d.draft = b.draft === null ? null : checkDraft(c, kind, b.draft);
-        touch(d);
-        audit(c, `${kind}.draft_saved`, kind, d.key, str(b.reason) || null);
-        save();
-        return dtoOf(kind, d);
-      })
-      .on('POST', `${base}/:key/publish`, (req) => {
-        const c = need(req, defPerm(kind), defModule(kind));
-        const d = defOr404(c.t, kind, req.params.key);
-        publishDef(c, kind, d, body(req));
-        save();
-        return dtoOf(kind, d);
-      });
-  }
-
   server
+    /* ================= §11.3 entity studio ================= */
+    .on('GET', '/admin/studio/entities', (req) => {
+      const c = need(req, PERMS.entityManage, 'dynamic_entities');
+      return [...c.t.entities].sort((a, b) => a.key.localeCompare(b.key)).map((e) => entitySummary(c.t, e));
+    })
+    .on('POST', '/admin/studio/entities', (req) => {
+      const c = need(req, PERMS.entityManage, 'dynamic_entities');
+      const b = body(req);
+      strictKeys(b, ['key', 'labels', 'pluralLabels', 'icon', 'definition', 'reason']);
+      const key = str(b.key);
+      if (!ENTITY_KEY_RE.test(key)) throw invalid('key', 'lower_snake_case, 2–40 characters');
+      const reason = reasonOf(b);
+      if (c.t.entities.some((e) => e.key === key)) throw err('DUPLICATE', 'An entity with this key already exists', 409, { key });
+      if (CORE_TARGETS.has(key)) throw issuesError('This key is reserved', [{ path: 'key', code: 'RESERVED_KEY' }]);
+      const def = b.definition === undefined ? EMPTY_DEFINITION() : checkDefinition(c.t, key, b.definition);
+      const e: MEntity = { id: uuid(), key, labels: looseLabels(b.labels, 'labels'), pluralLabels: looseLabels(b.pluralLabels, 'pluralLabels'), icon: str(b.icon) || null, status: 'DRAFT', draft: def, draftDirty: b.definition !== undefined, versions: [], version: 1, updatedAt: nowIso() };
+      c.t.entities.push(e);
+      bumpConfig(c);
+      audit(c, 'entity.created', 'dynamic_entity', e.id, reason, { key });
+      save();
+      return entityDetail(c.t, e);
+    })
+    .on('GET', '/admin/studio/entities/:key', (req) => {
+      const c = need(req, PERMS.entityManage, 'dynamic_entities');
+      return entityDetail(c.t, entityOr404(c.t, req.params.key));
+    })
+    .on('PATCH', '/admin/studio/entities/:key', (req) => {
+      const c = need(req, PERMS.entityManage, 'dynamic_entities');
+      const e = entityOr404(c.t, req.params.key);
+      const b = body(req);
+      strictKeys(b, ['labels', 'pluralLabels', 'icon', 'definition', 'version', 'reason']);
+      checkVersion(b, e.version);
+      const reason = reasonOf(b);
+      if (b.labels !== undefined) e.labels = looseLabels(b.labels, 'labels');
+      if (b.pluralLabels !== undefined) e.pluralLabels = looseLabels(b.pluralLabels, 'pluralLabels');
+      if (b.icon !== undefined) e.icon = str(b.icon) || null;
+      if (b.definition !== undefined) {
+        e.draft = checkDefinition(c.t, e.key, b.definition);
+        e.draftDirty = true;
+      }
+      touch(e);
+      bumpConfig(c);
+      audit(c, 'entity.draft_saved', 'dynamic_entity', e.id, reason);
+      save();
+      return entityDetail(c.t, e);
+    })
+    .on('POST', '/admin/studio/entities/:key/publish', (req) => {
+      const c = need(req, PERMS.entityManage, 'dynamic_entities');
+      const e = entityOr404(c.t, req.params.key);
+      const b = body(req);
+      const { reason, dryRun, acceptBreaking } = publishBody(b, ['acceptBreaking']);
+      checkVersion(b, e.version);
+      if (!e.draft.schema.fields.length) throw issuesError('Add at least one field before publishing', [{ path: 'definition.schema.fields', code: 'REQUIRED' }]);
+      const draft = checkDefinition(c.t, e.key, e.draft);
+      const prev = published(e);
+      const records = liveRecords(c.t, e.key).length;
+      const diff = diffSchemas(prev?.body.schema, draft.schema);
+      const breaking = breakingChanges(diff, draft.schema, records > 0);
+      const result = { dryRun, fromVersion: prev?.version ?? null, toVersion: (prev?.version ?? 0) + 1, diff, breaking, impact: { records, recordsOnOlderVersions: records } };
+      if (dryRun) return result;
+      if (breaking.length && !acceptBreaking) throw err('CONFLICT', 'The new version has breaking changes; confirm them to publish', 409, { reason: 'BREAKING_CHANGES', breaking });
+      newVersion(e, draft, c, reason);
+      const first = e.status === 'DRAFT';
+      if (first) e.status = 'ACTIVE';
+      e.draftDirty = false;
+      touch(e);
+      if (first) mockSetGeneratedPermissions(c.tenantId, e.key, generatedPerms(e));
+      bumpConfig(c);
+      audit(c, 'entity.published', 'dynamic_entity', e.id, reason, { version: result.toVersion, diff });
+      save();
+      return { ...result, entity: entitySummary(c.t, e) };
+    })
+    .on('POST', '/admin/studio/entities/:key/deactivate', (req) => {
+      const c = need(req, PERMS.entityManage, 'dynamic_entities');
+      const e = entityOr404(c.t, req.params.key);
+      const reason = statusChange(c, e, body(req), false);
+      mockSetGeneratedPermissions(c.tenantId, e.key, []);
+      audit(c, 'entity.deactivated', 'dynamic_entity', e.id, reason);
+      save();
+      return entityDetail(c.t, e);
+    })
+    .on('POST', '/admin/studio/entities/:key/activate', (req) => {
+      const c = need(req, PERMS.entityManage, 'dynamic_entities');
+      const e = entityOr404(c.t, req.params.key);
+      const reason = statusChange(c, e, body(req), true);
+      mockSetGeneratedPermissions(c.tenantId, e.key, generatedPerms(e));
+      audit(c, 'entity.activated', 'dynamic_entity', e.id, reason);
+      save();
+      return entityDetail(c.t, e);
+    })
+
+    /* ================= §11.4 form studio ================= */
+    .on('GET', '/admin/studio/forms', (req) => {
+      const c = need(req, PERMS.formManage, 'dynamic_entities');
+      return [...c.t.forms].sort((a, b) => a.key.localeCompare(b.key)).map((f) => formSummary(c.t, f));
+    })
     .on('POST', '/admin/studio/forms', (req) => {
       const c = need(req, PERMS.formManage, 'dynamic_entities');
       const b = body(req);
+      strictKeys(b, ['key', 'labels', 'description', 'purpose', 'entityKey', 'schema', 'reason']);
       const key = str(b.key);
-      if (!DEF_KEY_RE.test(key)) throw invalid('key', 'Lowercase letters, digits and _ (2–40)', 'KEY_INVALID');
-      if (c.t.forms.some((f) => f.key === key)) throw err('DUPLICATE', 'A form with this key exists', 409, [{ path: 'key', code: 'DUPLICATE' }]);
-      const purpose = str(b.purpose);
-      if (!/^[a-z][a-z0-9_]{1,39}$/.test(purpose)) throw invalid('purpose', 'Unknown purpose', 'OPTION');
-      const entityKey = str(b.entityKey) || null;
-      if (entityKey) entityOr404(c.t, entityKey);
+      if (!FORM_KEY_RE.test(key)) throw invalid('key', 'lower_snake_case, 2–64 characters');
+      const purpose = b.purpose === undefined ? 'custom' : str(b.purpose);
+      if (!FORM_PURPOSES.includes(purpose)) throw invalid('purpose', 'custom, visit, task, claim or entity');
       const reason = reasonOf(b);
-      const f: MForm = { key, labels: labelsBody(b.labels, 'labels'), description: str(b.description) || null, purpose, entityKey, status: 'DRAFT', draft: { schema: { schemaVersion: 1, fields: [] } }, versions: [], version: 1, updatedAt: nowIso() };
+      if (c.t.forms.some((f) => f.key === key)) throw err('DUPLICATE', 'A form with this key already exists', 409, { key });
+      const entityKey = str(b.entityKey) || null;
+      if (purpose === 'entity' && !entityKey) throw issuesError('Choose the entity the form is about', [{ path: 'entityKey', code: 'REQUIRED' }]);
+      if (purpose !== 'entity' && entityKey) throw issuesError('Only entity forms are bound to an entity', [{ path: 'entityKey', code: 'NOT_ALLOWED' }]);
+      if (entityKey && !c.t.entities.some((e) => e.key === entityKey)) throw issuesError('Unknown entity', [{ path: 'entityKey', code: 'ENTITY_NOT_FOUND', params: { entity: entityKey } }]);
+      const schema = b.schema === undefined ? structuredClone(EMPTY_SCHEMA) : checkSchemaOr400(c.t, b.schema, 'schema');
+      const f: MForm = { id: uuid(), key, labels: looseLabels(b.labels, 'labels'), description: partialLabels(b.description), purpose, entityKey, status: 'DRAFT', draft: schema, draftDirty: b.schema !== undefined, versions: [], version: 1, updatedAt: nowIso() };
       c.t.forms.push(f);
-      audit(c, 'form.created', 'form', key, reason);
+      bumpConfig(c);
+      audit(c, 'form.created', 'form_definition', f.id, reason, { key, purpose });
       save();
-      return formDto(f);
+      return formDetail(c.t, f);
+    })
+    .on('GET', '/admin/studio/forms/:key', (req) => {
+      const c = need(req, PERMS.formManage, 'dynamic_entities');
+      return formDetail(c.t, formOr404(c.t, req.params.key));
+    })
+    .on('PATCH', '/admin/studio/forms/:key', (req) => {
+      const c = need(req, PERMS.formManage, 'dynamic_entities');
+      const f = formOr404(c.t, req.params.key);
+      const b = body(req);
+      strictKeys(b, ['labels', 'description', 'schema', 'version', 'reason']);
+      checkVersion(b, f.version);
+      const reason = reasonOf(b);
+      if (b.labels !== undefined) f.labels = looseLabels(b.labels, 'labels');
+      if (b.description !== undefined) f.description = partialLabels(b.description);
+      if (b.schema !== undefined) {
+        f.draft = checkSchemaOr400(c.t, b.schema, 'schema');
+        f.draftDirty = true;
+      }
+      touch(f);
+      bumpConfig(c);
+      audit(c, 'form.draft_saved', 'form_definition', f.id, reason);
+      save();
+      return formDetail(c.t, f);
+    })
+    .on('POST', '/admin/studio/forms/:key/publish', (req) => {
+      const c = need(req, PERMS.formManage, 'dynamic_entities');
+      const f = formOr404(c.t, req.params.key);
+      const b = body(req);
+      const { reason, dryRun } = publishBody(b);
+      checkVersion(b, f.version);
+      if (!f.draft.fields.length) throw issuesError('Add at least one field before publishing', [{ path: 'schema.fields', code: 'REQUIRED' }]);
+      const draft = checkSchemaOr400(c.t, f.draft, 'schema');
+      const prev = published(f);
+      const diff = diffSchemas(prev?.body, draft);
+      const result = { dryRun, fromVersion: prev?.version ?? null, toVersion: (prev?.version ?? 0) + 1, diff, breaking: [], impact: { submissions: c.t.submissions.filter((x) => x.formKey === f.key).length } };
+      if (dryRun) return result;
+      newVersion(f, draft, c, reason);
+      if (f.status === 'DRAFT') f.status = 'ACTIVE';
+      f.draftDirty = false;
+      touch(f);
+      bumpConfig(c);
+      audit(c, 'form.published', 'form_definition', f.id, reason, { version: result.toVersion, diff });
+      save();
+      return { ...result, form: formSummary(c.t, f) };
+    })
+    .on('POST', '/admin/studio/forms/:key/deactivate', (req) => {
+      const c = need(req, PERMS.formManage, 'dynamic_entities');
+      const f = formOr404(c.t, req.params.key);
+      const reason = statusChange(c, f, body(req), false);
+      audit(c, 'form.deactivated', 'form_definition', f.id, reason);
+      save();
+      return formDetail(c.t, f);
+    })
+    .on('POST', '/admin/studio/forms/:key/activate', (req) => {
+      const c = need(req, PERMS.formManage, 'dynamic_entities');
+      const f = formOr404(c.t, req.params.key);
+      const reason = statusChange(c, f, body(req), true);
+      audit(c, 'form.activated', 'form_definition', f.id, reason);
+      save();
+      return formDetail(c.t, f);
+    })
+
+    /* ================= §11.4 forms for clients ================= */
+    .on('GET', '/forms', (req) => {
+      const c = need(req, ['form.submission.create'], 'dynamic_entities');
+      const purpose = req.query.get('purpose');
+      if (purpose && !FORM_PURPOSES.includes(purpose)) throw invalid('purpose', 'custom, visit, task, claim or entity');
+      return c.t.forms.filter((f) => f.status === 'ACTIVE' && published(f) && (!purpose || f.purpose === purpose)).map((f) => publishedFormDto(f, published(f)!));
+    })
+    .on('GET', '/forms/submissions/:id', (req) => {
+      const c = need(req, ['form.submission.view'], 'dynamic_entities');
+      const s = c.t.submissions.find((x) => x.id === req.params.id);
+      if (!s || !submissionVisible(c, s)) throw notFound('Submission');
+      return submissionDto(c, s);
     })
     .on('GET', '/forms/:key/published', (req) => {
-      const c = auth.tenantCaller(req);
-      const t = tenant(c.tenantId);
-      const f = t.forms.find((x) => x.key === req.params.key && x.status === 'ACTIVE');
-      const p = f && published(f);
-      if (!f || !p) throw notFound('Form');
-      return { key: f.key, version: p.version, labels: f.labels, schema: p.body.schema };
+      const c = need(req, ['form.submission.create'], 'dynamic_entities');
+      const f = c.t.forms.find((x) => x.key === req.params.key && x.status === 'ACTIVE');
+      const want = req.query.get('version');
+      const v = f && (want ? versionAt(f, Number(want)) : published(f));
+      if (!f || !v) throw notFound('Form');
+      return publishedFormDto(f, v);
+    })
+    .on('POST', '/forms/:key/submissions', (req) => {
+      const c = need(req, ['form.submission.create'], 'dynamic_entities');
+      const b = body(req);
+      strictKeys(b, ['operationId', 'formVersion', 'values', 'recordId', 'customerId', 'clientTime']);
+      const operationId = str(b.operationId);
+      if (!UUID_RE.test(operationId)) throw invalid('operationId', 'Invalid UUID');
+      const f = c.t.forms.find((x) => x.key === req.params.key && x.status === 'ACTIVE');
+      if (!f || !published(f)) throw notFound('Form');
+      const first = c.t.submissions.find((x) => x.operationId === operationId);
+      if (first) {
+        if (first.submittedBy === c.userId && first.formKey === f.key) return submissionDto(c, first);
+        throw err('CONFLICT', 'This operation id was already used', 409, { reason: 'OPERATION_ID_REUSED' });
+      }
+      const v = b.formVersion === undefined ? published(f)! : versionAt(f, Number(b.formVersion));
+      if (!v) throw notFound('Form version');
+      let recordId: string | null = null;
+      if (f.purpose === 'entity') {
+        recordId = str(b.recordId);
+        if (!recordId) throw issuesError('Choose the record', [{ path: 'recordId', code: 'REQUIRED' }]);
+        if (!c.perms.has(entityPerm(f.entityKey ?? '', 'view'))) throw err('FORBIDDEN', 'You do not have access to this function', 403, { permission: entityPerm(f.entityKey ?? '', 'view') });
+        recordOr404(c, f.entityKey ?? '', recordId);
+      }
+      const data = prepare(c, v.body, b.values, { userId: c.userId });
+      const s: MSubmission = { id: uuid(), formKey: f.key, formVersion: v.version, entityKey: f.entityKey, recordId, customerId: str(b.customerId) || null, data, submittedBy: c.userId, operationId, clientTime: str(b.clientTime) || null, createdAt: nowIso() };
+      c.t.submissions.push(s);
+      save();
+      return submissionDto(c, s);
+    })
+    .on('GET', '/forms/:key/submissions', (req) => {
+      const c = need(req, ['form.submission.view'], 'dynamic_entities');
+      formOr404(c.t, req.params.key);
+      const q = req.query;
+      const rows = c.t.submissions
+        .filter((s) => s.formKey === req.params.key && submissionVisible(c, s))
+        .filter((s) => (!q.get('recordId') || s.recordId === q.get('recordId')) && (!q.get('customerId') || s.customerId === q.get('customerId')) && (!q.get('submittedBy') || s.submittedBy === q.get('submittedBy')) && (!q.get('formVersion') || s.formVersion === Number(q.get('formVersion'))))
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
+      return keysetPage(rows, q, (s) => submissionDto(c, s), (s) => s.createdAt);
+    })
+
+    /* ================= workflows / approval rules (pending §11.5 / §11.6) ================= */
+    .on('GET', '/admin/studio/workflows', (req) => {
+      const c = need(req, PERMS.workflowManage, 'dynamic_entities');
+      return c.t.workflows.map(wfDto);
+    })
+    .on('GET', '/admin/studio/workflows/:key', (req) => {
+      const c = need(req, PERMS.workflowManage, 'dynamic_entities');
+      return wfDto(wfOr404(c.t, req.params.key));
     })
     .on('POST', '/admin/studio/workflows', (req) => {
       const c = need(req, PERMS.workflowManage, 'dynamic_entities');
       const b = body(req);
       const key = str(b.key);
-      if (!DEF_KEY_RE.test(key)) throw invalid('key', 'Lowercase letters, digits and _ (2–40)', 'KEY_INVALID');
-      if (c.t.workflows.some((w) => w.key === key)) throw err('DUPLICATE', 'A workflow with this key exists', 409, [{ path: 'key', code: 'DUPLICATE' }]);
+      if (!DEF_KEY_RE.test(key)) throw invalid('key', 'lower_snake_case, 2–40 characters');
       const reason = reasonOf(b);
+      if (c.t.workflows.some((w) => w.key === key)) throw err('DUPLICATE', 'A workflow with this key already exists', 409, { key });
       const from = str(b.cloneFrom);
       const src = from ? wfOr404(c.t, from) : null;
       const draft: WorkflowBody = src
-        ? structuredClone(src.draft ?? published(src)!.body)
-        : {
-            states: [{ key: 'NEW', labels: { en: 'New' } as Labels, color: '#64748b', category: 'OPEN', initial: true, terminal: false }],
-            transitions: [],
-            layout: { NEW: { x: 0, y: 0 } },
-          };
-      const w: MWorkflow = { key, labels: labelsBody(b.labels, 'labels'), description: str(b.description) || null, entityKey: str(b.entityKey) || null, isSystem: false, status: 'DRAFT', draft, versions: [], version: 1, updatedAt: nowIso() };
+        ? structuredClone(src.draft)
+        : { states: [{ key: 'NEW', labels: { en: 'New' }, color: '#64748b', category: 'OPEN', initial: true, terminal: false }], transitions: [], layout: { NEW: { x: 0, y: 0 } } };
+      const w: MWorkflow = { id: uuid(), key, labels: labelsBody(b.labels, 'labels'), description: str(b.description) || null, entityKey: str(b.entityKey) || null, isSystem: false, status: 'DRAFT', draft, draftDirty: true, versions: [], version: 1, updatedAt: nowIso() };
       c.t.workflows.push(w);
-      audit(c, 'workflow.created', 'workflow', key, reason);
+      bumpConfig(c);
+      audit(c, 'workflow.created', 'workflow_definition', w.id, reason, { key });
       save();
       return wfDto(w);
+    })
+    .on('PATCH', '/admin/studio/workflows/:key', (req) => {
+      const c = need(req, PERMS.workflowManage, 'dynamic_entities');
+      const w = wfOr404(c.t, req.params.key);
+      const b = body(req);
+      checkVersion(b, w.version);
+      const reason = reasonOf(b);
+      if (b.labels !== undefined) w.labels = labelsBody(b.labels, 'labels');
+      if (b.description !== undefined) w.description = str(b.description) || null;
+      if (b.draft !== undefined) {
+        const d = b.draft as WorkflowBody;
+        if (!d || !Array.isArray(d.states) || !Array.isArray(d.transitions)) throw invalid('draft', 'states and transitions are required');
+        d.transitions.forEach((t, i) => assertLogic(t.guard, `draft.transitions.${i}.guard`));
+        w.draft = { states: d.states, transitions: d.transitions, layout: d.layout ?? {} };
+        w.draftDirty = true;
+      }
+      touch(w);
+      bumpConfig(c);
+      audit(c, 'workflow.draft_saved', 'workflow_definition', w.id, reason);
+      save();
+      return wfDto(w);
+    })
+    .on('POST', '/admin/studio/workflows/:key/publish', (req) => {
+      const c = need(req, PERMS.workflowManage, 'dynamic_entities');
+      const w = wfOr404(c.t, req.params.key);
+      const b = body(req);
+      const { reason, dryRun, acceptBreaking } = publishBody(b, ['acceptBreaking']);
+      checkVersion(b, w.version);
+      const problems = validateWorkflow(w.draft, { permissionExists: permissionExists(c.t), formExists: (k) => c.t.forms.some((f) => f.key === k && published(f)), ruleExists: (k) => c.t.rules.some((r) => r.key === k) });
+      if (problems.length) throw issuesError('The workflow has errors', problems.map((p) => ({ ...p, path: `draft.${p.path}` })));
+      const prev = published(w);
+      const recs = c.t.records.filter((r) => r.workflowKey === w.key && !r.deleted);
+      const perState = (prev?.body.states ?? []).map((s) => ({ stateKey: s.key, count: recs.filter((r) => r.stateKey === s.key).length }));
+      const before = new Set(prev?.body.states.map((s) => s.key) ?? []);
+      const after = new Set(w.draft.states.map((s) => s.key));
+      const removed = [...before].filter((k) => !after.has(k));
+      const breaking = removed.filter((k) => perState.find((p) => p.stateKey === k)?.count).map((key) => ({ key, reason: 'STATE_REMOVED_IN_USE' }));
+      const changed = w.draft.states.filter((s) => before.has(s.key) && JSON.stringify(s) !== JSON.stringify(prev?.body.states.find((x) => x.key === s.key))).map((s) => ({ key: s.key, changes: ['state'] }));
+      const result = { dryRun, fromVersion: prev?.version ?? null, toVersion: (prev?.version ?? 0) + 1, diff: { added: [...after].filter((k) => !before.has(k)), removed, changed }, breaking, impact: { records: recs.length, recordsOnOlderVersions: recs.length, perState } };
+      if (dryRun) return result;
+      if (breaking.length && !acceptBreaking) throw err('CONFLICT', 'The new version has breaking changes; confirm them to publish', 409, { reason: 'BREAKING_CHANGES', breaking });
+      newVersion(w, w.draft, c, reason);
+      if (w.status === 'DRAFT') w.status = 'ACTIVE';
+      w.draftDirty = false;
+      touch(w);
+      bumpConfig(c);
+      audit(c, 'workflow.published', 'workflow_definition', w.id, reason, { version: result.toVersion });
+      save();
+      return { ...result, workflow: wfDto(w) };
+    })
+    .on('GET', '/workflows/:key/published', (req) => {
+      const c = auth.tenantCaller(req);
+      const t = tenant(c.tenantId);
+      const w = t.workflows.find((x) => x.key === req.params.key);
+      const want = req.query.get('version');
+      const v = w && (want ? versionAt(w, Number(want)) : published(w));
+      if (!w || !v) throw notFound('Workflow');
+      return { key: w.key, labels: w.labels, version: v.version, states: v.body.states, transitions: v.body.transitions };
+    })
+    .on('GET', '/admin/studio/approval-rules', (req) => {
+      const c = need(req, PERMS.ruleManage, 'approvals');
+      return c.t.rules.map(defDto);
+    })
+    .on('GET', '/admin/studio/approval-rules/:key', (req) => {
+      const c = need(req, PERMS.ruleManage, 'approvals');
+      return defDto(ruleOr404(c.t, req.params.key));
     })
     .on('POST', '/admin/studio/approval-rules/test', (req) => {
       const c = need(req, PERMS.ruleManage, 'approvals');
@@ -1304,400 +1613,316 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       const c = need(req, PERMS.ruleManage, 'approvals');
       const b = body(req);
       const key = str(b.key);
-      if (!DEF_KEY_RE.test(key)) throw invalid('key', 'Lowercase letters, digits and _ (2–40)', 'KEY_INVALID');
-      if (c.t.rules.some((r) => r.key === key)) throw err('DUPLICATE', 'A rule with this key exists', 409, [{ path: 'key', code: 'DUPLICATE' }]);
+      if (!DEF_KEY_RE.test(key)) throw invalid('key', 'lower_snake_case, 2–40 characters');
       const reason = reasonOf(b);
-      const draft = checkDraft(c, 'approval-rules', b.draft) as RuleBody;
-      const r: MRule = { key, labels: labelsBody(b.labels, 'labels'), description: str(b.description) || null, status: 'DRAFT', draft, versions: [], version: 1, updatedAt: nowIso() };
+      if (c.t.rules.some((r) => r.key === key)) throw err('DUPLICATE', 'A rule with this key already exists', 409, { key });
+      const draft = checkRule(c, b.draft);
+      const r: MRule = { id: uuid(), key, labels: labelsBody(b.labels, 'labels'), description: str(b.description) || null, status: 'DRAFT', draft, draftDirty: true, versions: [], version: 1, updatedAt: nowIso() };
       c.t.rules.push(r);
-      audit(c, 'approval_rule.created', 'approval_rule', key, reason);
+      bumpConfig(c);
+      audit(c, 'approval_rule.created', 'approval_rule', r.id, reason, { key });
       save();
       return defDto(r);
     })
-    .on('POST', '/admin/studio/approval-rules/:key/deactivate', (req) => {
+    .on('PATCH', '/admin/studio/approval-rules/:key', (req) => {
       const c = need(req, PERMS.ruleManage, 'approvals');
       const r = ruleOr404(c.t, req.params.key);
       const b = body(req);
       checkVersion(b, r.version);
       const reason = reasonOf(b);
-      r.status = 'INACTIVE';
+      if (b.labels !== undefined) r.labels = labelsBody(b.labels, 'labels');
+      if (b.description !== undefined) r.description = str(b.description) || null;
+      if (b.draft !== undefined) {
+        r.draft = checkRule(c, b.draft);
+        r.draftDirty = true;
+      }
       touch(r);
       bumpConfig(c);
-      audit(c, 'approval_rule.deactivated', 'approval_rule', r.key, reason);
+      audit(c, 'approval_rule.draft_saved', 'approval_rule', r.id, reason);
+      save();
+      return defDto(r);
+    })
+    .on('POST', '/admin/studio/approval-rules/:key/publish', (req) => {
+      const c = need(req, PERMS.ruleManage, 'approvals');
+      const r = ruleOr404(c.t, req.params.key);
+      const b = body(req);
+      const { reason, dryRun } = publishBody(b);
+      checkVersion(b, r.version);
+      const draft = checkRule(c, r.draft);
+      const prev = published(r);
+      const result = { dryRun, fromVersion: prev?.version ?? null, toVersion: (prev?.version ?? 0) + 1, diff: { added: [], removed: [], changed: [] }, breaking: [], impact: { pendingRequests: c.t.requests.filter((x) => x.ruleKey === r.key && x.status === 'PENDING').length } };
+      if (dryRun) return result;
+      newVersion(r, draft, c, reason);
+      if (r.status === 'DRAFT') r.status = 'ACTIVE';
+      r.draftDirty = false;
+      touch(r);
+      bumpConfig(c);
+      audit(c, 'approval_rule.published', 'approval_rule', r.id, reason, { version: result.toVersion });
+      save();
+      return { ...result, rule: defDto(r) };
+    })
+    .on('POST', '/admin/studio/approval-rules/:key/deactivate', (req) => {
+      const c = need(req, PERMS.ruleManage, 'approvals');
+      const r = ruleOr404(c.t, req.params.key);
+      const reason = statusChange(c, r, body(req), false);
+      audit(c, 'approval_rule.deactivated', 'approval_rule', r.id, reason);
+      save();
+      return defDto(r);
+    })
+    .on('POST', '/admin/studio/approval-rules/:key/activate', (req) => {
+      const c = need(req, PERMS.ruleManage, 'approvals');
+      const r = ruleOr404(c.t, req.params.key);
+      const reason = statusChange(c, r, body(req), true);
+      audit(c, 'approval_rule.activated', 'approval_rule', r.id, reason);
       save();
       return defDto(r);
     })
 
-    /* ================= §2 entities ================= */
-    .on('GET', '/admin/studio/entities', (req) => {
-      const c = need(req, PERMS.entityManage, 'dynamic_entities');
-      return c.t.entities.map((e) => entityDto(c.t, e));
+    /* ================= §11.3 custom fields of core objects ================= */
+    .on('GET', '/admin/custom-fields', (req) => {
+      const c = need(req, PERMS.customFieldManage);
+      return c.t.customFields.map(customView);
     })
-    .on('POST', '/admin/studio/entities', (req) => {
-      const c = need(req, PERMS.entityManage, 'dynamic_entities');
+    .on('PUT', '/admin/custom-fields/:target', (req) => {
+      const c = need(req, PERMS.customFieldManage);
+      const x = c.t.customFields.find((y) => y.target === req.params.target);
+      if (!x) throw notFound('Target');
       const b = body(req);
-      const key = str(b.key);
-      if (!ENTITY_KEY_RE.test(key)) throw invalid('key', 'Lowercase letters, digits and _ (2–40)', 'KEY_INVALID');
-      const reserved = ['customer', 'visit', 'task', 'claim', 'plan', 'beat_plan', 'user', 'employee', 'work_order'];
-      if (reserved.includes(key) || c.t.entities.some((e) => e.key === key)) throw err('DUPLICATE', 'This key is taken', 409, [{ path: 'key', code: 'DUPLICATE' }]);
-      const l = (b.labels ?? {}) as { singular?: unknown; plural?: unknown };
+      strictKeys(b, ['schema', 'version', 'reason']);
+      if (typeof b.version !== 'number' || !Number.isInteger(b.version) || b.version < 0) throw invalid('version', 'Required');
+      const current = x.versions[x.versions.length - 1]?.version ?? 0;
+      if (b.version !== current) throw err('CONFLICT', 'Someone else changed this in the meantime. Reload and try again.', 409, { reason: 'VERSION_CONFLICT', currentVersion: current });
       const reason = reasonOf(b);
-      const e: MEntity = {
-        key,
-        labels: { singular: labelsBody(l.singular, 'labels.singular'), plural: labelsBody(l.plural, 'labels.plural') },
-        description: str(b.description) || null,
-        icon: str(b.icon) || null,
-        status: 'DRAFT',
-        draft: { schema: { schemaVersion: 1, fields: [] }, uniqueKeys: [], searchFields: [], titleTemplate: '', relations: [], workflowKey: null, nodeTreeKey: null, ownerSemantics: 'CREATOR' },
-        versions: [],
-        version: 1,
-        updatedAt: nowIso(),
-      };
-      c.t.entities.push(e);
-      audit(c, 'entity.created', 'entity', key, reason);
-      save();
-      return entityDto(c.t, e);
-    })
-    .on('GET', '/admin/studio/entities/:key', (req) => {
-      const c = need(req, PERMS.entityManage, 'dynamic_entities');
-      return entityDto(c.t, entityOr404(c.t, req.params.key));
-    })
-    .on('GET', '/admin/studio/entities/:key/versions', (req) => {
-      const c = need(req, PERMS.entityManage, 'dynamic_entities');
-      return versionsDto(entityOr404(c.t, req.params.key) as unknown as MDef<EntityBody>);
-    })
-    .on('GET', '/admin/studio/entities/:key/publish-preview', (req) => {
-      const c = need(req, PERMS.entityManage, 'dynamic_entities');
-      return previewOf(c, 'entities', entityOr404(c.t, req.params.key) as unknown as MDef<unknown>);
-    })
-    .on('PATCH', '/admin/studio/entities/:key', (req) => {
-      const c = need(req, PERMS.entityManage, 'dynamic_entities');
-      const e = entityOr404(c.t, req.params.key);
-      const b = body(req);
-      checkVersion(b, e.version);
-      if (b.labels !== undefined) {
-        const l = (b.labels ?? {}) as { singular?: unknown; plural?: unknown };
-        e.labels = { singular: labelsBody(l.singular, 'labels.singular'), plural: labelsBody(l.plural, 'labels.plural') };
-      }
-      if (b.description !== undefined) e.description = str(b.description) || null;
-      if (b.icon !== undefined) e.icon = str(b.icon) || null;
-      if (b.draft !== undefined) e.draft = b.draft === null ? null : (checkDraft(c, 'entities', b.draft) as EntityBody);
-      touch(e);
-      audit(c, 'entity.draft_saved', 'entity', e.key, str(b.reason) || null);
-      save();
-      return entityDto(c.t, e);
-    })
-    .on('POST', '/admin/studio/entities/:key/publish', (req) => {
-      const c = need(req, PERMS.entityManage, 'dynamic_entities');
-      const e = entityOr404(c.t, req.params.key);
-      const wasDraft = e.status === 'DRAFT';
-      publishDef(c, 'entities', e as unknown as MDef<unknown>, body(req));
-      if (wasDraft || e.status === 'ACTIVE') mockSetGeneratedPermissions(c.tenantId, e.key, generatedPerms(e));
-      save();
-      return entityDto(c.t, e);
-    })
-    .on('POST', '/admin/studio/entities/:key/deactivate', (req) => {
-      const c = need(req, PERMS.entityManage, 'dynamic_entities');
-      const e = entityOr404(c.t, req.params.key);
-      const b = body(req);
-      checkVersion(b, e.version);
-      const reason = reasonOf(b);
-      if (e.status !== 'ACTIVE') throw err('CONFLICT', 'Only an active entity can be deactivated', 409, { reason: 'NOT_ACTIVE' });
-      e.status = 'INACTIVE';
-      touch(e);
+      const schema = checkSchemaOr400(c.t, b.schema, 'schema');
+      x.versions.push({ version: current + 1, schema, publishedAt: nowIso(), reason });
       bumpConfig(c);
-      audit(c, 'entity.deactivated', 'entity', e.key, reason);
+      audit(c, 'custom_fields.published', 'custom_field_schema', x.target, reason, { version: current + 1 });
       save();
-      return entityDto(c.t, e);
+      return customView(x);
     })
-    .on('POST', '/admin/studio/entities/:key/activate', (req) => {
-      const c = need(req, PERMS.entityManage, 'dynamic_entities');
-      const e = entityOr404(c.t, req.params.key);
-      const b = body(req);
-      checkVersion(b, e.version);
-      const reason = reasonOf(b);
-      if (e.status !== 'INACTIVE') throw err('CONFLICT', 'Only an inactive entity can be activated', 409, { reason: 'NOT_INACTIVE' });
-      e.status = 'ACTIVE';
-      touch(e);
-      bumpConfig(c);
-      audit(c, 'entity.activated', 'entity', e.key, reason);
-      save();
-      return entityDto(c.t, e);
+    .on('GET', '/custom-fields/:target', (req) => {
+      const c = need(req, ['org.custom_field.manage', 'customer.record.view', 'employee.record.view', 'portal.mobile.access']);
+      const x = c.t.customFields.find((y) => y.target === req.params.target);
+      if (!x) throw notFound('Target');
+      return customView(x);
     })
 
-    /* ================= custom fields (§2) ================= */
-    .on('GET', '/admin/studio/custom-fields', (req) => {
-      const c = need(req, PERMS.formManage, 'dynamic_entities');
-      return c.t.customFields.map(customDto);
-    })
-    .on('GET', '/admin/studio/custom-fields/:core', (req) => {
-      const c = need(req, PERMS.formManage, 'dynamic_entities');
-      const x = c.t.customFields.find((y) => y.coreEntityKey === req.params.core);
-      if (!x) throw notFound('Core object');
-      return customDto(x);
-    })
-    .on('PATCH', '/admin/studio/custom-fields/:core', (req) => {
-      const c = need(req, PERMS.formManage, 'dynamic_entities');
-      const x = c.t.customFields.find((y) => y.coreEntityKey === req.params.core);
-      if (!x) throw notFound('Core object');
-      const b = body(req);
-      checkVersion(b, x.version);
-      x.draft = b.draft === null ? null : (checkDraft(c, 'custom-fields', b.draft) as { schema: FormSchema });
-      touch(x);
-      save();
-      return customDto(x);
-    })
-    .on('POST', '/admin/studio/custom-fields/:core/publish', (req) => {
-      const c = need(req, PERMS.formManage, 'dynamic_entities');
-      const x = c.t.customFields.find((y) => y.coreEntityKey === req.params.core);
-      if (!x) throw notFound('Core object');
-      publishDef(c, 'custom-fields', x, body(req));
-      save();
-      return customDto(x);
-    })
-    .on('GET', '/custom-fields/:core', (req) => {
+    /* ================= §11.3 records ================= */
+    .on('GET', '/entities', (req) => {
       const c = auth.tenantCaller(req);
-      const x = tenant(c.tenantId).customFields.find((y) => y.coreEntityKey === req.params.core);
-      const p = x && published(x);
-      if (!x || !p) return { key: req.params.core, version: 0, labels: x?.labels ?? { en: req.params.core }, schema: { schemaVersion: 1, fields: [] } };
-      return { key: x.coreEntityKey, version: p.version, labels: x.labels, schema: p.body.schema };
+      const t = tenant(c.tenantId);
+      const perms = new Set(authzOf(c.tenantId, c.userId).permissions);
+      const ch = requestChannel(req);
+      const holds = (key: string, a: Action) => perms.has(entityPerm(key, a)) && ['BOTH', ch].includes(generatedChannel(a));
+      return t.entities
+        .filter((e) => e.status === 'ACTIVE' && published(e) && holds(e.key, 'view'))
+        .map((e) => publishedEntityDto(e, Object.fromEntries(GENERATED_ACTIONS.map((a) => [a, holds(e.key, a)])) as Record<Action, boolean>));
     })
-
-    /* ================= lookups ================= */
-    .on('GET', '/lookups/:source', (req) => {
-      const [kind, key] = req.params.source.split(':');
-      const search = (req.query.get('search') ?? '').toLowerCase();
-      if (kind === 'master') {
-        const c = auth.tenantCaller(req);
-        const t = tenant(c.tenantId);
-        listOr404(t, key);
-        return t.values
-          .filter((v) => v.listKey === key && v.active && !v.deleted && (!search || v.labels.en.toLowerCase().includes(search) || v.code.toLowerCase().includes(search)))
-          .sort((a, b) => a.sortOrder - b.sortOrder)
-          .map((v) => ({ value: v.code, labels: v.labels, color: v.color, parent: v.parentValueId ? (t.values.find((p) => p.id === v.parentValueId)?.code ?? null) : null }));
-      }
-      if (kind === 'entity') {
-        const c = need(req, [entityPerm(key, 'view')]);
-        const e = entityOr404(c.t, key);
-        return c.t.records
-          .filter((r) => r.entityKey === key && !r.deleted && inScope(c, r))
-          .map((r) => ({ value: r.id, labels: { en: recordTitle(entityVersionBody(c.t, r)?.titleTemplate ?? '', r.data, e.labels.singular.en) }, color: null, parent: null }))
-          .filter((o) => !search || o.labels.en.toLowerCase().includes(search))
-          .slice(0, 200);
-      }
-      throw invalid('source', 'master:<key> or entity:<key>');
-    })
-
-    /* ================= records (§2, §4 runtime) ================= */
     .on('GET', '/entities/:key', (req) => {
-      const c = need(req, [entityPerm(req.params.key, 'view')]);
-      const e = entityOr404(c.t, req.params.key);
-      const p = published(e);
-      if (!p || e.status !== 'ACTIVE') throw notFound('Entity');
-      const wf = p.body.workflowKey ? published(c.t.workflows.find((w) => w.key === p.body.workflowKey) ?? { versions: [] }) : null;
-      const can = Object.fromEntries(GENERATED_ACTIONS.map((a) => [a, c.perms.has(entityPerm(e.key, a))])) as Record<(typeof GENERATED_ACTIONS)[number], boolean>;
-      return { key: e.key, labels: e.labels, icon: e.icon, version: p.version, schema: p.body.schema, searchFields: p.body.searchFields, relations: p.body.relations, states: wf?.body.states ?? [], can };
+      const c = need(req, [entityPerm(req.params.key, 'view')], 'dynamic_entities');
+      const { e } = liveEntity(c.t, req.params.key);
+      const ch = requestChannel(req);
+      return publishedEntityDto(e, Object.fromEntries(GENERATED_ACTIONS.map((a) => [a, c.perms.has(entityPerm(e.key, a)) && ['BOTH', ch].includes(generatedChannel(a))])) as Record<Action, boolean>);
     })
-    .on('GET', '/entities/:key/records/export', (req) => {
-      const c = need(req, [entityPerm(req.params.key, 'export')]);
-      const e = entityOr404(c.t, req.params.key);
-      const p = published(e);
-      if (!p) throw notFound('Entity');
-      const keys: string[] = [];
-      walkFields(p.body.schema.fields, (f, parent) => !parent && f.type !== 'section' && keys.push(f.key));
-      const st = req.query.get('state');
-      const rows = c.t.records.filter((r) => r.entityKey === e.key && !r.deleted && inScope(c, r, 'export') && (!st || r.stateKey === st));
-      audit(c, 'entity_records.exported', 'entity', e.key, null, { rows: rows.length });
-      const fmt = (v: unknown) => (Array.isArray(v) ? v.join(';') : v);
-      const csv = toCsv(['id', ...keys, 'state', 'owner', 'updated_at'], rows.map((r) => [r.id, ...keys.map((k) => fmt(r.data[k])), r.stateKey ?? '', userName(c.tenantId, r.ownerUserId) ?? '', r.updatedAt]));
+    .on('GET', '/entities/:key/records/export.csv', (req) => {
+      const c = need(req, [entityPerm(req.params.key, 'export')], 'dynamic_entities');
+      if (!c.perms.has(entityPerm(req.params.key, 'view'))) throw err('FORBIDDEN', 'You do not have access to this function', 403, { permission: entityPerm(req.params.key, 'view') });
+      const { e, p } = liveEntity(c.t, req.params.key);
+      const keys = p.body.schema.fields.filter((f) => SCALAR_TYPES.has(f.type)).map((f) => f.key);
+      const rows = filteredRecords(c, e.key, p.body, req.query, 'export');
+      if (rows.length > EXPORT_MAX_ROWS) throw invalid('limit', `At most ${EXPORT_MAX_ROWS} rows`, 'TOO_MANY_ROWS');
+      audit(c, 'entity_records.exported', `entity_record:${e.key}`, null, null, { rows: rows.length });
+      const csv = toCsv(['id', 'title', 'state', 'node_id', 'owner_user_id', ...keys, 'updated_at'], rows.map((r) => [r.id, titleOf(c.t, r), r.stateKey ?? '', r.nodeId ?? '', r.ownerUserId ?? '', ...keys.map((k) => toCsvCell(r.data[k])), r.updatedAt]));
       return new Response(csv, { status: 200, headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${e.key}-${todayIso()}.csv"` } });
     })
-    .on('POST', '/entities/:key/records/import', (req) => {
-      const c = need(req, [entityPerm(req.params.key, 'import')]);
-      const e = entityOr404(c.t, req.params.key);
-      const p = published(e);
-      if (!p || e.status !== 'ACTIVE') throw notFound('Entity');
-      const { header, rows } = csvObjects(str(body(req).csv));
-      if (!header.length) throw invalid('csv', 'The file needs a header row', 'CSV_HEADER');
-      if (rows.length > 5000) throw invalid('csv', 'At most 5,000 rows', 'CSV_TOO_LARGE');
-      const fields = new Map<string, FormSchema['fields'][number]>();
-      walkFields(p.body.schema.fields, (f, parent) => !parent && fields.set(f.key, f));
-      const ctx = { today: todayIso(), optionsFor: optionsFor(c.t) };
-      const parsed = rows.map((r) => {
+    .on('POST', '/entities/:key/imports', (req) => {
+      const c = need(req, [entityPerm(req.params.key, 'import')], 'dynamic_entities');
+      const { e, p } = liveEntity(c.t, req.params.key);
+      const b = body(req);
+      strictKeys(b, ['csv', 'dryRun']);
+      const csv = typeof b.csv === 'string' ? b.csv : '';
+      if (!csv) throw invalid('csv', 'Required');
+      const dryRun = b.dryRun !== false;
+      const { header, rows } = csvObjects(csv);
+      const idx = fieldIndex(p.body.schema);
+      const unknown = header.filter((h) => !idx.has(h) && h !== 'node_id' && h !== 'owner_user_id');
+      if (unknown.length) throw err('VALIDATION_FAILED', 'Unknown columns', 400, { reason: 'CSV_HEADER', unknown, expected: [...idx.keys()] });
+      if (rows.length > 2000) throw invalid('csv', 'At most 2,000 rows', 'TOO_MANY_ROWS');
+      const errors: { row: number; path: string; code: string }[] = [];
+      const seen: { field: string; norm: string }[] = [];
+      const prepared: { data: Values; nodeId: string | null; ownerUserId: string | null }[] = [];
+      rows.forEach((r, i) => {
+        const row = i + 2;
         const data: Values = {};
-        for (const [k, raw] of Object.entries(r)) {
-          const f = fields.get(k);
-          if (!f || raw === '') continue;
-          if (['number', 'decimal', 'currency', 'rating'].includes(f.type)) data[k] = Number(raw);
-          else if (f.type === 'checkbox') data[k] = ['true', 'yes', '1'].includes(raw.toLowerCase());
-          else if (f.type === 'multiselect' || (f.type === 'lookup' && f.lookup?.multiple)) data[k] = raw.split(';').map((x) => x.trim()).filter(Boolean);
-          else data[k] = raw;
+        for (const [k, cell] of Object.entries(r)) {
+          const f = idx.get(k);
+          if (!f) continue;
+          const v = fromCsvCell(f, cell);
+          if (v !== undefined) data[k] = v;
         }
-        return { data, errors: validate(p.body.schema, data, ctx) };
-      });
-      const job: MImport = { id: uuid(), entityKey: e.key, actorId: c.userId, status: 'PREVIEW', rows: parsed, created: 0 };
-      c.t.imports = [...c.t.imports.slice(-9), job];
-      save();
-      return importDto(job);
-    })
-    .on('POST', '/entities/:key/records/import/:jobId/run', (req) => {
-      const c = need(req, [entityPerm(req.params.key, 'import'), entityPerm(req.params.key, 'create')]);
-      if (!c.perms.has(entityPerm(req.params.key, 'create'))) throw err('FORBIDDEN', 'You do not have access to this function', 403, { permission: entityPerm(req.params.key, 'create') });
-      const job = c.t.imports.find((j) => j.id === req.params.jobId && j.entityKey === req.params.key && j.actorId === c.userId);
-      if (!job) throw notFound('Import');
-      if (job.status === 'DONE') return importDto(job);
-      const e = entityOr404(c.t, job.entityKey);
-      const p = published(e)!;
-      for (const r of job.rows.filter((x) => !x.errors.length)) {
         try {
-          createRecord(c, e, p, r.data, null);
-          job.created++;
+          const cleaned = prepare(c, p.body.schema, data, { userId: c.userId, state: null });
+          checkUnique(c.t, e.key, p.body.schema, cleaned, undefined, seen);
+          for (const field of uniqueFields(p.body.schema)) {
+            const norm = uniqueNorm(cleaned[field]);
+            if (norm) seen.push({ field, norm });
+          }
+          prepared.push({ data: cleaned, nodeId: str(r.node_id) || null, ownerUserId: str(r.owner_user_id) || null });
         } catch (ex) {
-          r.errors.push({ path: '', code: ex instanceof ApiError && ex.code === 'DUPLICATE' ? 'UNIQUE' : 'RULE' });
+          const details = ex instanceof ApiError && Array.isArray(ex.details) ? (ex.details as { path: string; code: string }[]) : [{ path: '', code: 'INVALID' }];
+          for (const d of details) errors.push({ row, path: d.path, code: d.code });
         }
+      });
+      let created = 0;
+      const write = !dryRun && !errors.length;
+      if (write) {
+        for (const x of prepared) {
+          insertRecord(c, e, p, x.data, x.nodeId, x.ownerUserId);
+          created++;
+        }
+        audit(c, 'entity_records.imported', `entity_record:${e.key}`, null, null, { created });
       }
-      job.status = 'DONE';
-      audit(c, 'entity_records.imported', 'entity', e.key, null, { created: job.created });
+      const job: MJob = { id: uuid(), entityKey: e.key, actorId: c.userId, dryRun: !write, status: errors.length ? 'FAILED' : 'DONE', result: { rows: rows.length, created, errors: errors.slice(0, 500) }, createdAt: nowIso(), finishedAt: nowIso() };
+      c.t.jobs = [...c.t.jobs.slice(-19), job];
       save();
-      return importDto(job);
+      return jobDto(job);
+    })
+    .on('GET', '/entities/:key/imports/:id', (req) => {
+      const c = need(req, [entityPerm(req.params.key, 'import')], 'dynamic_entities');
+      const job = c.t.jobs.find((j) => j.id === req.params.id && j.entityKey === req.params.key && (j.actorId === c.userId || c.perms.has(entityPerm(req.params.key, 'export'))));
+      if (!job) throw notFound('Job');
+      return jobDto(job);
     })
     .on('GET', '/entities/:key/records', (req) => {
-      const c = need(req, [entityPerm(req.params.key, 'view')]);
-      const e = entityOr404(c.t, req.params.key);
-      const p = published(e);
-      const q = req.query;
-      const search = (q.get('search') ?? '').trim().toLowerCase();
-      const fieldFilters = [...q.entries()].filter(([k]) => k.startsWith('f.')).map(([k, v]) => [k.slice(2), v] as const);
-      for (const [k] of fieldFilters) if (!p?.body.searchFields.includes(k)) throw invalid(`f.${k}`, 'Only search fields can be filtered', 'NOT_A_SEARCH_FIELD');
-      const limit = Math.min(Math.max(Number(q.get('limit')) || 50, 1), 200);
-      const all = c.t.records
-        .filter((r) => r.entityKey === e.key && !r.deleted && inScope(c, r))
-        .filter((r) => !q.get('state') || r.stateKey === q.get('state'))
-        .filter((r) => !q.get('owner') || r.ownerUserId === q.get('owner'))
-        .filter((r) => !q.get('node') || r.nodeId === q.get('node'))
-        .filter((r) => fieldFilters.every(([k, v]) => String(r.data[k] ?? '').toLowerCase() === v.toLowerCase()))
-        .filter((r) => {
-          if (!search) return true;
-          const keys = p?.body.searchFields.length ? p.body.searchFields : Object.keys(r.data);
-          return keys.some((k) => String(r.data[k] ?? '').toLowerCase().includes(search));
-        })
-        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.id.localeCompare(a.id));
-      // Keyset paging over (updatedAt desc, id desc).
-      const cursor = q.get('cursor');
-      let start = 0;
-      if (cursor) {
-        const [u, id] = atob(cursor).split('|');
-        start = all.findIndex((r) => r.updatedAt < u || (r.updatedAt === u && r.id < id));
-        if (start < 0) start = all.length;
-      }
-      const page = all.slice(start, start + limit);
-      const last = page[page.length - 1];
-      const next = start + limit < all.length && last ? btoa(`${last.updatedAt}|${last.id}`) : null;
-      return mockCursorPage(page.map((r) => recordDto(c, r)), next);
+      const c = need(req, [entityPerm(req.params.key, 'view')], 'dynamic_entities');
+      const { e, p } = liveEntity(c.t, req.params.key);
+      const rows = filteredRecords(c, e.key, p.body, req.query, 'view');
+      return keysetPage(rows, req.query, (r) => recordDto(c, r), (r) => r.updatedAt);
     })
     .on('POST', '/entities/:key/records', (req) => {
-      const c = need(req, [entityPerm(req.params.key, 'create')]);
-      const e = entityOr404(c.t, req.params.key);
-      const p = published(e);
-      if (!p || e.status !== 'ACTIVE') throw err('CONFLICT', 'This entity is not active', 409, { reason: 'ENTITY_INACTIVE' });
+      const c = need(req, [entityPerm(req.params.key, 'create')], 'dynamic_entities');
+      const { e, p } = liveEntity(c.t, req.params.key);
       const b = body(req);
-      const out = once(c, b.operationId, () => recordDto(c, createRecord(c, e, p, b.data, str(b.nodeId) || null)));
+      strictKeys(b, ['data', 'nodeId', 'ownerUserId']);
+      return idempotent(c, req, () => {
+        const nodeId = checkNode(p.body, b.nodeId);
+        const ownerUserId = checkOwner(c, p.body, e.key, b.ownerUserId);
+        const data = prepare(c, p.body.schema, b.data, { userId: c.userId, state: null });
+        checkUnique(c.t, e.key, p.body.schema, data);
+        const r = insertRecord(c, e, p, data, nodeId, ownerUserId);
+        save();
+        return recordDto(c, r);
+      });
+    })
+    .on('GET', '/entities/:key/records/:id', (req) => {
+      const c = need(req, [entityPerm(req.params.key, 'view')], 'dynamic_entities');
+      liveEntity(c.t, req.params.key);
+      return recordDto(c, recordOr404(c, req.params.key, req.params.id));
+    })
+    .on('PATCH', '/entities/:key/records/:id', (req) => {
+      const c = need(req, [entityPerm(req.params.key, 'update')], 'dynamic_entities');
+      const { e, p } = liveEntity(c.t, req.params.key);
+      const r = recordOr404(c, req.params.key, req.params.id, 'update');
+      const b = body(req);
+      strictKeys(b, ['data', 'nodeId', 'ownerUserId', 'version']);
+      if (typeof b.version !== 'number' || !Number.isInteger(b.version) || b.version < 1) throw invalid('version', 'Required');
+      if (b.version !== r.version) throw err('CONFLICT', 'The record was changed by someone else. Reload and try again.', 409, { reason: 'VERSION_CONFLICT', currentVersion: r.version });
+      if (r.pendingApprovalId) throw err('CONFLICT', 'The record is waiting for an approval', 409, { reason: 'PENDING_APPROVAL', approvalRequestId: r.pendingApprovalId });
+      const nodeId = b.nodeId === undefined ? undefined : checkNode(p.body, b.nodeId);
+      const owner = b.ownerUserId === undefined || b.ownerUserId === null || b.ownerUserId === r.ownerUserId ? undefined : checkOwner(c, p.body, e.key, b.ownerUserId);
+      const merged: Values = { ...r.data };
+      for (const [k, v] of Object.entries((b.data ?? {}) as Values)) {
+        if (v === null) delete merged[k];
+        else merged[k] = v;
+      }
+      // Edits follow the current published version (the record moves to it).
+      const data = prepare(c, p.body.schema, merged, { userId: c.userId, state: r.stateKey });
+      checkUnique(c.t, e.key, p.body.schema, data, r.id);
+      r.data = data;
+      r.entityVersion = p.version;
+      if (nodeId !== undefined) r.nodeId = nodeId;
+      if (owner) r.ownerUserId = owner;
+      r.version++;
+      r.updatedAt = nowIso();
+      hist(c.t, { recordId: r.id, transitionKey: null, fromState: r.stateKey, toState: r.stateKey, outcome: 'UPDATED', actorId: c.userId, comment: null, evidence: {} });
+      audit(c, 'entity_record.updated', `entity_record:${e.key}`, r.id, null);
       save();
-      return out;
+      return recordDto(c, r);
+    })
+    .on('DELETE', '/entities/:key/records/:id', (req) => {
+      const c = need(req, [entityPerm(req.params.key, 'delete')], 'dynamic_entities');
+      liveEntity(c.t, req.params.key);
+      const r = recordOr404(c, req.params.key, req.params.id, 'delete');
+      const b = body(req);
+      strictKeys(b, ['version', 'reason']);
+      if (typeof b.version !== 'number' || b.version !== r.version) throw err('CONFLICT', 'The record was changed by someone else. Reload and try again.', 409, { reason: 'VERSION_CONFLICT', currentVersion: r.version });
+      if (r.pendingApprovalId) throw err('CONFLICT', 'The record is waiting for an approval', 409, { reason: 'PENDING_APPROVAL', approvalRequestId: r.pendingApprovalId });
+      r.deleted = true;
+      r.version++;
+      c.t.relations = c.t.relations.filter((x) => x.fromRecordId !== r.id && x.toId !== r.id);
+      audit(c, 'entity_record.deleted', `entity_record:${r.entityKey}`, r.id, str(b.reason) || null);
+      save();
+      return { id: r.id, deleted: true };
+    })
+    .on('GET', '/entities/:key/records/:id/relations', (req) => {
+      const c = need(req, [entityPerm(req.params.key, 'view')], 'dynamic_entities');
+      liveEntity(c.t, req.params.key);
+      const r = recordOr404(c, req.params.key, req.params.id);
+      return c.t.relations.filter((x) => x.fromRecordId === r.id).map((x) => relationDto(c, x));
+    })
+    .on('POST', '/entities/:key/records/:id/relations', (req) => {
+      const c = need(req, [entityPerm(req.params.key, 'update')], 'dynamic_entities');
+      const { p } = liveEntity(c.t, req.params.key);
+      const r = recordOr404(c, req.params.key, req.params.id, 'update');
+      const b = body(req);
+      strictKeys(b, ['relationKey', 'toId']);
+      const def = p.body.relations.find((x) => x.key === str(b.relationKey));
+      if (!def) throw invalid('relationKey', 'unknown');
+      const toId = str(b.toId);
+      const exists =
+        def.target === 'user' ? mockTenantUsers(c.tenantId).some((u) => u.id === toId) : def.target === 'customer' ? UUID_RE.test(toId) : c.t.records.some((x) => x.id === toId && x.entityKey === def.target && !x.deleted);
+      if (!exists) throw invalid('toId', 'unknown');
+      if (c.t.relations.some((x) => x.fromRecordId === r.id && x.relationKey === def.key && x.toId === toId)) throw err('DUPLICATE', 'Already related', 409, { reason: 'RELATION_EXISTS' });
+      if (def.cardinality === 'ONE' && c.t.relations.some((x) => x.fromRecordId === r.id && x.relationKey === def.key)) throw err('CONFLICT', 'This relation allows one target', 409, { reason: 'RELATION_EXISTS' });
+      const rel: MRel = { id: uuid(), fromRecordId: r.id, toId, relationKey: def.key, target: def.target, createdAt: nowIso() };
+      c.t.relations.push(rel);
+      audit(c, 'entity_relation.created', `entity_record:${r.entityKey}`, r.id, null, { relationKey: def.key, toId });
+      save();
+      return relationDto(c, rel);
+    })
+    .on('DELETE', '/entities/:key/records/:id/relations/:relId', (req) => {
+      const c = need(req, [entityPerm(req.params.key, 'update')], 'dynamic_entities');
+      liveEntity(c.t, req.params.key);
+      const r = recordOr404(c, req.params.key, req.params.id, 'update');
+      const i = c.t.relations.findIndex((x) => x.id === req.params.relId && x.fromRecordId === r.id);
+      if (i < 0) throw notFound('Relation');
+      c.t.relations.splice(i, 1);
+      audit(c, 'entity_relation.deleted', `entity_record:${r.entityKey}`, r.id, null);
+      save();
+      return { ok: true };
+    })
+
+    /* ================= workflow runtime on records (pending §11.5) ================= */
+    .on('GET', '/entities/:key/records/:id/transitions', (req) => {
+      const c = need(req, [entityPerm(req.params.key, 'view')], 'dynamic_entities');
+      const r = recordOr404(c, req.params.key, req.params.id);
+      return c.perms.has(entityPerm(r.entityKey, 'update')) && inScope(c, r, 'update') ? availableTransitions(c, r) : [];
     })
     .on('GET', '/entities/:key/records/:id/history', (req) => {
-      const c = need(req, [entityPerm(req.params.key, 'view')]);
+      const c = need(req, [entityPerm(req.params.key, 'view')], 'dynamic_entities');
       const r = recordOr404(c, req.params.key, req.params.id);
       return c.t.history
         .filter((h) => h.recordId === r.id)
         .sort((a, b) => b.at.localeCompare(a.at))
         .map((h) => ({ id: h.id, transitionKey: h.transitionKey, fromState: h.fromState, toState: h.toState, outcome: h.outcome, actorName: userName(c.tenantId, h.actorId), comment: h.comment, evidence: h.evidence, at: h.at }));
     })
-    .on('GET', '/entities/:key/records/:id', (req) => {
-      const c = need(req, [entityPerm(req.params.key, 'view')]);
-      const r = recordOr404(c, req.params.key, req.params.id);
-      const title = (id: string) => {
-        const x = c.t.records.find((y) => y.id === id);
-        return x ? recordDto(c, x).title : id;
-      };
-      const relations = c.t.relations
-        .filter((x) => x.fromRecordId === r.id || x.toRecordId === r.id)
-        .map((x) => {
-          const out = x.fromRecordId === r.id;
-          const otherId = out ? x.toRecordId : x.fromRecordId;
-          const other = c.t.records.find((y) => y.id === otherId && !y.deleted);
-          return other && inScope(c, other) ? { id: x.id, relationKey: x.relationKey, toRecordId: otherId, toEntityKey: other.entityKey, toTitle: title(otherId), direction: out ? ('OUT' as const) : ('IN' as const) } : null;
-        })
-        .filter((x): x is NonNullable<typeof x> => Boolean(x));
-      return {
-        ...recordDto(c, r),
-        transitions: c.perms.has(entityPerm(r.entityKey, 'update')) && inScope(c, r, 'update') ? availableTransitions(c, r) : [],
-        relations,
-        can: { update: c.perms.has(entityPerm(r.entityKey, 'update')) && inScope(c, r, 'update') && !r.pendingApprovalId, delete: c.perms.has(entityPerm(r.entityKey, 'delete')) && inScope(c, r, 'delete') && !r.pendingApprovalId },
-      };
-    })
-    .on('PATCH', '/entities/:key/records/:id', (req) => {
-      const c = need(req, [entityPerm(req.params.key, 'update')]);
-      const r = recordOr404(c, req.params.key, req.params.id, 'update');
-      const b = body(req);
-      checkVersion(b, r.version);
-      if (r.pendingApprovalId) throw err('CONFLICT', 'The record is waiting for approval', 409, { reason: 'PENDING_APPROVAL' });
-      // In-flight records keep the version they started on (decision #34).
-      const ver = entityVersionBody(c.t, r)!;
-      r.data = validateRecord(c, r.entityKey, ver, b.data, r.id);
-      r.version++;
-      r.updatedAt = nowIso();
-      hist(c.t, { recordId: r.id, transitionKey: null, fromState: r.stateKey, toState: r.stateKey, outcome: 'UPDATED', actorId: c.userId, comment: null, evidence: {} });
-      audit(c, 'entity_record.updated', `entity.${r.entityKey}`, r.id, null);
-      save();
-      return recordDto(c, r);
-    })
-    .on('DELETE', '/entities/:key/records/:id', (req) => {
-      const c = need(req, [entityPerm(req.params.key, 'delete')]);
-      const r = recordOr404(c, req.params.key, req.params.id, 'delete');
-      const b = body(req);
-      checkVersion(b, r.version);
-      const reason = reasonOf(b);
-      if (r.pendingApprovalId) throw err('CONFLICT', 'The record is waiting for approval', 409, { reason: 'PENDING_APPROVAL' });
-      r.deleted = true;
-      c.t.relations = c.t.relations.filter((x) => x.fromRecordId !== r.id && x.toRecordId !== r.id);
-      audit(c, 'entity_record.deleted', `entity.${r.entityKey}`, r.id, reason);
-      save();
-      return { ok: true };
-    })
-    .on('POST', '/entities/:key/records/:id/relations', (req) => {
-      const c = need(req, [entityPerm(req.params.key, 'update')]);
-      const r = recordOr404(c, req.params.key, req.params.id, 'update');
-      const b = body(req);
-      const def = entityVersionBody(c.t, r)?.relations.find((x) => x.key === str(b.relationKey));
-      if (!def) throw invalid('relationKey', 'Unknown relation', 'UNKNOWN_RELATION');
-      const to = c.t.records.find((x) => x.id === str(b.toRecordId) && x.entityKey === def.targetEntityKey && !x.deleted);
-      if (!to || !inScope(c, to)) throw invalid('toRecordId', 'Choose a record you can see', 'NOT_FOUND');
-      if (c.t.relations.some((x) => x.fromRecordId === r.id && x.relationKey === def.key && (def.cardinality === 'ONE' || x.toRecordId === to.id)))
-        throw err('CONFLICT', 'This relation is already set', 409, { reason: def.cardinality === 'ONE' ? 'RELATION_TAKEN' : 'RELATION_EXISTS' });
-      const rel: MRel = { id: uuid(), fromRecordId: r.id, toRecordId: to.id, relationKey: def.key };
-      c.t.relations.push(rel);
-      audit(c, 'entity_relation.created', `entity.${r.entityKey}`, r.id, null, rel);
-      save();
-      return { id: rel.id, relationKey: def.key, toRecordId: to.id, toEntityKey: to.entityKey, toTitle: recordDto(c, to).title, direction: 'OUT' };
-    })
-    .on('DELETE', '/entities/:key/records/:id/relations/:relId', (req) => {
-      const c = need(req, [entityPerm(req.params.key, 'update')]);
-      const r = recordOr404(c, req.params.key, req.params.id, 'update');
-      const i = c.t.relations.findIndex((x) => x.id === req.params.relId && x.fromRecordId === r.id);
-      if (i < 0) throw notFound('Relation');
-      c.t.relations.splice(i, 1);
-      audit(c, 'entity_relation.deleted', `entity.${r.entityKey}`, r.id, null);
-      save();
-      return { ok: true };
-    })
     .on('POST', '/entities/:key/records/:id/transitions', (req) => {
-      const c = need(req, [entityPerm(req.params.key, 'update')]);
+      const c = need(req, [entityPerm(req.params.key, 'update')], 'dynamic_entities');
       const b = body(req);
       const out = once(c, b.operationId, () => {
         const r = recordOr404(c, req.params.key, req.params.id, 'update');
         checkVersion(b, r.version);
-        if (r.pendingApprovalId) throw err('CONFLICT', 'The record is waiting for approval', 409, { reason: 'PENDING_APPROVAL' });
+        if (r.pendingApprovalId) throw err('CONFLICT', 'The record is waiting for an approval', 409, { reason: 'PENDING_APPROVAL', approvalRequestId: r.pendingApprovalId });
         const wf = wfVersionOf(c.t, r);
         const key = str(b.transition);
         const tr = wf?.transitions.find((x) => x.key === key && x.from.includes(r.stateKey ?? ''));
@@ -1717,10 +1942,12 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
           const f = c.t.forms.find((x) => x.key === tr.evidence.formKey);
           const fp = f && published(f);
           if (!fp) throw err('CONFLICT', 'The evidence form is not published', 409, { reason: 'FORM_NOT_PUBLISHED' });
-          const values = (b.formValues ?? {}) as Values;
-          const errors = validate(fp.body.schema, values, { today: todayIso(), optionsFor: optionsFor(c.t) });
-          if (errors.length) throw err('VALIDATION_FAILED', 'Some values are not valid', 400, errors.map((e2) => ({ path: `formValues.${e2.path}`, code: e2.code, params: e2.params ?? {}, message: e2.code })));
-          formValues = clean(fp.body.schema, values, { today: todayIso() });
+          try {
+            formValues = prepare(c, fp.body, b.formValues ?? {}, { userId: c.userId, state: r.stateKey });
+          } catch (ex) {
+            if (ex instanceof ApiError && Array.isArray(ex.details)) throw valueErrors((ex.details as { path: string; code: string; params?: unknown }[]).map((d) => ({ ...d, path: `formValues.${d.path}` })));
+            throw ex;
+          }
         }
         if (missing.length) throw err('EVIDENCE_REQUIRED', 'Evidence is required for this step', 400, missing.map((m) => ({ path: m === 'comment' ? 'comment' : `evidence.${m}`, code: 'REQUIRED' })));
         const evidence = { ...(str(ev.photo) && { photo: str(ev.photo) }), ...(ev.gps && { gps: ev.gps }), ...(str(ev.signature) && { signature: str(ev.signature) }), ...(formValues && { formKey: tr.evidence.formKey, form: formValues }) };
@@ -1760,7 +1987,7 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
         const from = r.stateKey;
         moveRecord(r, tr.to);
         hist(c.t, { recordId: r.id, transitionKey: tr.key, fromState: from, toState: tr.to, outcome: 'MOVED', actorId: c.userId, comment: comment || null, evidence });
-        audit(c, 'entity_record.transitioned', `entity.${r.entityKey}`, r.id, comment || null, { from, to: tr.to, transition: tr.key });
+        audit(c, 'entity_record.transitioned', `entity_record:${r.entityKey}`, r.id, comment || null, { from, to: tr.to, transition: tr.key });
         return { outcome: 'MOVED' as const, approvalRequestId: null, record: recordDto(c, r) };
       });
       save();
@@ -1880,20 +2107,106 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       return { ok: true };
     });
 
-  function importDto(job: MImport) {
-    return {
-      id: job.id,
-      status: job.status,
-      total: job.rows.length,
-      valid: job.rows.filter((r) => !r.errors.length).length,
-      created: job.created,
-      errors: job.rows.flatMap((r, i) => r.errors.map((e) => ({ row: i + 2, path: e.path, code: e.code }))).slice(0, 500),
-      preview: job.rows.slice(0, 20).map((r) => r.data),
-    };
+  function publishedFormDto(f: MForm, v: MVersion<FormSchema>) {
+    return { key: f.key, labels: f.labels, description: f.description, purpose: f.purpose, entityKey: f.entityKey, version: v.version, schema: v.body, publishedAt: v.publishedAt };
   }
-
-  function createRecord(c: Caller, e: MEntity, p: MVersion<EntityBody>, data: unknown, nodeId: string | null): MRecord {
-    const clean = validateRecord(c, e.key, p.body, data);
+  function submissionDto(c: Caller, s: MSubmission) {
+    return { id: s.id, formKey: s.formKey, formVersion: s.formVersion, entityKey: s.entityKey, recordId: s.recordId, customerId: s.customerId, data: s.data, submittedBy: s.submittedBy, submittedByName: userName(c.tenantId, s.submittedBy), operationId: s.operationId, clientTime: s.clientTime, createdAt: s.createdAt };
+  }
+  /** Submission scope = the submitter within the caller's scope of form.submission.view. */
+  function submissionVisible(c: Caller, s: MSubmission) {
+    const v = mockVisibleUsers(c.tenantId, c.userId, 'form.submission.view');
+    return v === 'ALL' || v.has(s.submittedBy);
+  }
+  /** Keyset page over rows already sorted newest first by (sortKey desc, id desc). */
+  function keysetPage<T extends { id: string }>(rows: T[], q: URLSearchParams, dto: (r: T) => unknown, sortKey: (r: T) => string) {
+    const limitRaw = q.get('limit');
+    const limit = limitRaw === null ? 50 : Number(limitRaw);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw invalid('limit', '1–200');
+    const cursor = q.get('cursor');
+    let start = 0;
+    if (cursor) {
+      let parts: string[];
+      try {
+        parts = atob(cursor).split('|');
+      } catch {
+        throw invalid('cursor', 'invalid');
+      }
+      if (parts.length !== 2) throw invalid('cursor', 'invalid');
+      const [k, id] = parts;
+      start = rows.findIndex((r) => sortKey(r) < k || (sortKey(r) === k && r.id < id));
+      if (start < 0) start = rows.length;
+    }
+    const page = rows.slice(start, start + limit);
+    const last = page[page.length - 1];
+    return mockCursorPage(page.map(dto), start + limit < rows.length && last ? btoa(`${sortKey(last)}|${last.id}`) : null);
+  }
+  /** Records in scope with the §11.3 filters (state, owner, node, full-text search, ≤ 5 `f.<searchField>`). */
+  function filteredRecords(c: Caller, key: string, def: EntityDefinition, q: URLSearchParams, action: Action) {
+    const filters = [...q.entries()].filter(([k]) => k.startsWith('f.')).map(([k, v]) => [k.slice(2), v] as const);
+    for (const [k] of filters) if (!def.searchFields.includes(k)) throw invalid(`f.${k}`, 'not filterable');
+    if (filters.length > 5) throw invalid('f', 'At most 5 field filters');
+    const search = (q.get('search') ?? '').trim().toLowerCase();
+    if (search.length > 200) throw invalid('search', 'At most 200 characters');
+    const tokens = search.split(/\s+/).filter(Boolean);
+    return liveRecords(c.t, key)
+      .filter((r) => inScope(c, r, action))
+      .filter((r) => (!q.get('state') || r.stateKey === q.get('state')) && (!q.get('ownerUserId') || r.ownerUserId === q.get('ownerUserId')) && (!q.get('nodeId') || r.nodeId === q.get('nodeId')))
+      .filter((r) => filters.every(([k, v]) => uniqueNorm(r.data[k]) === uniqueNorm(v)))
+      .filter((r) => {
+        if (!tokens.length) return true;
+        const hay = searchText(def, titleOf(c.t, r), r.data);
+        return tokens.every((tk) => hay.includes(tk));
+      })
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.id.localeCompare(a.id));
+  }
+  function publishedEntityDto(e: MEntity, can: Record<Action, boolean>) {
+    const p = published(e)!;
+    return { key: e.key, labels: e.labels, pluralLabels: e.pluralLabels, icon: e.icon, version: p.version, definition: p.body, can };
+  }
+  function jobDto(j: MJob) {
+    return { id: j.id, kind: 'IMPORT', entityKey: j.entityKey, status: j.status, dryRun: j.dryRun, result: j.result, createdBy: j.actorId, createdAt: j.createdAt, finishedAt: j.finishedAt };
+  }
+  function relationDto(c: Caller, x: MRel) {
+    const toTitle =
+      x.target === 'user'
+        ? userName(c.tenantId, x.toId)
+        : x.target === 'customer'
+          ? null
+          : (() => {
+              const r = c.t.records.find((y) => y.id === x.toId && !y.deleted);
+              return r ? titleOf(c.t, r) : null;
+            })();
+    return { id: x.id, relationKey: x.relationKey, target: x.target, fromRecordId: x.fromRecordId, toId: x.toId, toTitle, createdAt: x.createdAt };
+  }
+  /** nodeId: only for an entity linked to a hierarchy (nodeTreeKey). */
+  function checkNode(def: EntityDefinition, v: unknown): string | null {
+    if (v === undefined || v === null || v === '') return null;
+    if (!def.nodeTreeKey) throw invalid('nodeId', 'This entity is not linked to a hierarchy');
+    if (typeof v !== 'string' || !UUID_RE.test(v)) throw invalid('nodeId', 'unknown node');
+    return v;
+  }
+  /** ownerUserId: ASSIGNED only; an ACTIVE user in the caller's scope. */
+  function checkOwner(c: Caller, def: EntityDefinition, key: string, v: unknown): string {
+    if (v === undefined || v === null || v === '' || v === c.userId) return c.userId;
+    if (def.ownerMode !== 'ASSIGNED') throw invalid('ownerUserId', 'The owner is the creator for this entity');
+    const id = String(v);
+    const vis = mockVisibleUsers(c.tenantId, c.userId, entityPerm(key, 'create'));
+    if (!userActive(c.tenantId, id) || (vis !== 'ALL' && !vis.has(id))) throw invalid('ownerUserId', 'Unknown owner');
+    return id;
+  }
+  /** Idempotency-Key replay (24 h on the server): same key + caller → the first response. */
+  function idempotent<T>(c: Caller, req: MockRequest, run: () => T): T {
+    const k = req.headers.get('Idempotency-Key');
+    if (!k) return run();
+    const id = `idem:${c.userId}:${req.method}:${req.path}:${k}`;
+    if (id in c.t.ops) return c.t.ops[id] as T;
+    const out = run();
+    c.t.ops[id] = out;
+    save();
+    return out;
+  }
+  function insertRecord(c: Caller, e: MEntity, p: MVersion<EntityDefinition>, data: Values, nodeId: string | null, ownerUserId: string | null): MRecord {
     const wf = p.body.workflowKey ? c.t.workflows.find((w) => w.key === p.body.workflowKey) : null;
     const wfp = wf ? published(wf) : null;
     const initial = wfp?.body.states.find((s) => s.initial) ?? null;
@@ -1901,23 +2214,38 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       id: uuid(),
       entityKey: e.key,
       entityVersion: p.version,
-      data: clean,
+      data,
       nodeId,
-      ownerUserId: c.userId,
-      workflowKey: wf?.key ?? null,
+      ownerUserId: ownerUserId ?? c.userId,
+      workflowKey: wfp ? wf!.key : null,
       workflowVersion: wfp?.version ?? null,
       stateKey: initial?.key ?? null,
       pendingApprovalId: null,
       version: 1,
+      createdBy: c.userId,
       createdAt: nowIso(),
       updatedAt: nowIso(),
     };
     c.t.records.push(r);
     hist(c.t, { recordId: r.id, transitionKey: null, fromState: null, toState: r.stateKey, outcome: 'CREATED', actorId: c.userId, comment: null, evidence: {} });
-    audit(c, 'entity_record.created', `entity.${e.key}`, r.id, null);
+    audit(c, 'entity_record.created', `entity_record:${e.key}`, r.id, null);
+    return r;
+  }
+  /** Approval rule draft (pending §11.6): JSONLogic subset, steps, known entity. */
+  function checkRule(c: Caller, draft: unknown): RuleBody {
+    const r = draft as RuleBody;
+    if (!r || typeof r !== 'object' || !Array.isArray(r.steps)) throw invalid('draft.steps', 'Required');
+    assertLogic(r.condition, 'draft.condition');
+    const probs = validateRule(r);
+    if (probs.length) throw problemsError(probs.map((p) => ({ ...p, path: `draft.${p.path}` })));
+    if (!c.t.entities.some((e) => e.key === r.entityKey) && !WORKFLOW_SEED.some((w) => w.entityKey === r.entityKey)) throw invalid('draft.entityKey', 'Unknown entity', 'ENTITY_NOT_FOUND');
     return r;
   }
 }
+
+const FORM_PURPOSES = ['custom', 'visit', 'task', 'claim', 'entity'];
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const EXPORT_MAX_ROWS = 10_000;
 
 /** §2 generated permissions of an entity (labels from its plural name). */
 function generatedPerms(e: MEntity): SeedPermission[] {
@@ -1933,7 +2261,7 @@ function generatedPerms(e: MEntity): SeedPermission[] {
     key: entityPermission(e.key, a),
     groupKey: 'records',
     moduleKey: 'dynamic_entities',
-    labels: { en: `${verbs[a][0]} ${e.labels.plural.en}`, hi: `${e.labels.plural.hi ?? e.labels.plural.en} — ${verbs[a][1]}`, mr: `${e.labels.plural.mr ?? e.labels.plural.en} — ${verbs[a][2]}` },
+    labels: { en: `${verbs[a][0]} ${e.pluralLabels.en || e.key}`, hi: `${e.pluralLabels.hi ?? (e.pluralLabels.en || e.key)} — ${verbs[a][1]}`, mr: `${e.pluralLabels.mr ?? (e.pluralLabels.en || e.key)} — ${verbs[a][2]}` },
     channel: generatedChannel(a),
     sensitive: a === 'delete' || a === 'export',
     sortOrder: 10_000 + i,

@@ -183,10 +183,3 @@ export const WORKFLOW_SEED: { key: string; labels: Labels; entityKey: string; bo
 ];
 
 /** Core objects that take tenant custom fields (§2 `custom_field_schemas`). */
-export const CUSTOM_FIELD_CORES: { key: string; labels: Labels }[] = [
-  { key: 'customer', labels: L('Customer', 'ग्राहक', 'ग्राहक') },
-  { key: 'visit', labels: L('Visit', 'विज़िट', 'भेट') },
-  { key: 'task', labels: L('Task', 'कार्य', 'काम') },
-  { key: 'claim', labels: L('Expense claim', 'व्यय दावा', 'खर्च दावा') },
-  { key: 'plan', labels: L('Beat plan', 'बीट योजना', 'बीट योजना') },
-];

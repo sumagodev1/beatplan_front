@@ -110,9 +110,9 @@ export function RestructureWizard() {
   // Client-side: everything except rules that need the whole tree (the server checks those).
   const missingTargets = Object.values(d.targets).some((x) => !x);
   const issues: Issue[] = body ? validateRestructure(body, ctx, { requireReason: false }).filter((i) => !(d.op === 'REMOVE_LEVEL' && i.path === 'reassign.customers' && d.customers === 'PARENT')) : [];
-  // The server binds a preview token to the whole body, reason included, and requires a reason on preview too. The
-  // first preview carries a neutral reason; at apply time the body is previewed again with the person's reason and
-  // applied with that token — refused as stale when the tree moved since the preview they reviewed.
+  // The server binds a preview token to the body without its reason (review H3) and requires a reason on preview too:
+  // the preview carries a neutral reason, apply sends the reviewed token with the person's reason. A tree that moved
+  // since then is refused by the server (409 STALE_PREVIEW) and the wizard offers to preview again.
   const withReason = (b: RestructureBody, r: string) => ({ ...b, reason: r }) as RestructureBody;
   /** UI review M1: the first issue of a field, in words, next to that field. */
   const fieldError = (...prefixes: string[]) => {
@@ -152,16 +152,7 @@ export function RestructureWizard() {
     setBusy(true);
     setApplyError(null);
     try {
-      const final = withReason(body, reason.trim());
-      const fresh = await hierarchyApi.preview(tk, final);
-      if (fresh.treeVersion !== preview.treeVersion)
-        throw new ApiError({ code: 'CONFLICT', status: 409, message: t('err.CONFLICT.STALE_PREVIEW'), details: { reason: 'STALE_PREVIEW', treeVersion: fresh.treeVersion } });
-      if (fresh.impact.quotaViolations.length) {
-        setPreview(fresh);
-        setStep(2);
-        return;
-      }
-      const op = await hierarchyApi.apply(tk, { ...final, previewToken: fresh.previewToken } as RestructureBody & { previewToken: string });
+      const op = await hierarchyApi.apply(tk, { ...withReason(body, reason.trim()), previewToken: preview.previewToken } as RestructureBody & { previewToken: string });
       setResult(op);
       setStep(4);
       invalidateHierarchy();

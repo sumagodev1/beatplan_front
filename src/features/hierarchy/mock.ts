@@ -796,10 +796,14 @@ function impactOf(tenantId: string, before: TState, after: TState, treeKey: stri
 
 const levelRef = (l: MLevel) => ({ id: l.id, key: l.key, labels: l.labels });
 
-/** The canonical body of a restructure (token binding: apply must send what was previewed). */
+/**
+ * The canonical body of a restructure (token binding: apply must send what was previewed) — without the token and the
+ * `reason` (the audit text of the apply, not part of the reviewed change; server paramsHash, client review H3).
+ */
 function canonical(b: Record<string, unknown>): string {
-  const { previewToken: _t, ...rest } = b;
+  const { previewToken: _t, reason: _r, ...rest } = b;
   void _t;
+  void _r;
   const sorted = (v: unknown): unknown =>
     Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted((v as Record<string, unknown>)[k])])) : v;
   return JSON.stringify(sorted(rest));

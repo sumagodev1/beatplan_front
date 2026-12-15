@@ -391,6 +391,13 @@ describe('hierarchy mock: restructure preview → apply', () => {
     expect(await fail(apply({ ...body, level: { key: 'OTHER', labels: { en: 'Other' } }, previewToken: p2.previewToken }))).toMatchObject({ details: { reason: 'STALE_PREVIEW' } });
   });
 
+  it('review H3: the token is not bound to the reason — the reviewed preview applies with the person\'s own reason', async () => {
+    const body = { operation: 'ADD_BOTTOM_LEVEL', level: { key: 'REASONLESS', labels: { en: 'Reasonless' } }, reason: 'neutral preview reason' };
+    const p = await preview(body);
+    const op = await apply({ ...body, reason: 'the reason the person typed', previewToken: p.previewToken });
+    expect(op).toMatchObject({ status: 'APPLIED', reason: 'the reason the person typed' });
+  });
+
   it('INSERT_MIDDLE_LEVEL groups the children of one upper node; the as-of view before keeps the old structure', async () => {
     const root = (await top())[0];
     const areas = (await getAs(`${H}/trees/ORG_REPORTING/nodes`, z.array(nodeSchema), { levelId: levels[1].id })).filter((n) => n.status === 'ACTIVE');

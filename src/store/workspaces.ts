@@ -14,6 +14,7 @@ import { respreadInheritedCenters } from '@/lib/placeGuess';
 import { loadJSON, scheduleSave } from './persist';
 import { DATA_VERSION, mutatePlatform, NO_TENANT, tenantById, usePlatform } from './platform';
 import { useSession } from './session';
+import { isLiveMode, liveTenantById, liveWorkspace, useLiveTenant } from './liveTenant';
 import { toast } from './toast';
 
 interface WorkspacesState {
@@ -31,6 +32,7 @@ const repaired = new Set<string>();
 type SavedWorkspace = Workspace & { __v?: number; __t?: string };
 
 function persist(tenantId: string) {
+  if (isLiveMode()) return;
   scheduleSave(`ws.${tenantId}`, () => ({ ...useWorkspaces.getState().byTenant[tenantId], __v: DATA_VERSION, __t: tenantById(tenantId)?.createdAt }));
 }
 
@@ -90,6 +92,11 @@ function placeholderWorkspace(): Workspace {
 
 /** Workspace for a tenant, generating (deterministically) on first access. Safe to call during render. */
 export function getWs(tenantId: string = useSession.getState().tenantId): Workspace {
+  // Live mode: the signed-in organization's empty frame — never sample data, never stored.
+  if (isLiveMode()) {
+    const lt = liveTenantById(tenantId);
+    return lt ? liveWorkspace(lt) : placeholderWorkspace();
+  }
   const live = useWorkspaces.getState().byTenant[tenantId];
   if (live) return live;
   if (!tenantById(tenantId)) return placeholderWorkspace();
@@ -121,11 +128,16 @@ export function useWorkspace(tenantId?: string): Workspace {
   const sessionTenant = useSession((s) => s.tenantId);
   const id = tenantId ?? sessionTenant;
   const ws = useWorkspaces((s) => s.byTenant[id]);
+  const live = useLiveTenant((s) => (isLiveMode() && s.tenant?.id === id ? s.tenant : null));
+  useLiveTenant((s) => s.user);
+  if (isLiveMode()) return live ? liveWorkspace(live) : getWs(id);
   return ws ?? getWs(id);
 }
 
 /** Why writes to this tenant are blocked right now (null = writable). */
 export function writeBlockReason(tenantId: string): string | null {
+  // Live mode: the server decides (suspended / read-only answers come back as errors on each write).
+  if (isLiveMode()) return null;
   const s = useSession.getState();
   if (s.support && s.support.tenantId === tenantId && new Date(s.support.expiresAt) > now()) {
     return 'Read-only support access — changes are disabled for Sumago support sessions.';

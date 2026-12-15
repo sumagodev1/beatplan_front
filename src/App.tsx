@@ -1,6 +1,8 @@
 import { lazy, Suspense } from 'react';
 import { createBrowserRouter, Outlet, RouterProvider } from 'react-router';
 import { PortalShell } from '@/components/layout/PortalShell';
+import { LiveNotConnected } from '@/components/layout/LiveNotConnected';
+import { apiConfig } from '@/api';
 import { Screen, ScreenLoader } from '@/components/layout/Screen';
 import { ConfirmHost, Toaster } from '@/components/ui';
 import { EMPLOYEE_ROUTES, MANAGER_ROUTES, ORG_ROUTES, SA_ROUTES, type ScreenRoute } from '@/app/screens';
@@ -19,13 +21,17 @@ import { usePlatform } from '@/store/platform';
 const MobileApp = lazy(() => import('@/portals/mobile/MobileApp'));
 
 function children(routes: ScreenRoute[], suffix: string) {
-  return routes.map((r) => (r.path === '' ? { index: true, element: <Screen Component={r.Component} title={r.title} suffix={suffix} /> } : { path: r.path, element: <Screen Component={r.Component} title={r.title} suffix={suffix} /> }));
+  // Live mode: screens not yet on the API show a neutral "being connected" state instead of sample records.
+  const element = (r: ScreenRoute) => (apiConfig.mode === 'live' && !r.live ? <Screen Component={LiveNotConnected} title={r.title} suffix={suffix} /> : <Screen Component={r.Component} title={r.title} suffix={suffix} />);
+  return routes.map((r) => (r.path === '' ? { index: true, element: element(r) } : { path: r.path, element: element(r) }));
 }
 
 /** Organization, manager and employee portals need an organization; after a clean start there is none yet. */
 function RequireTenant() {
   const exists = useEnsureTenant();
   const count = usePlatform((s) => s.tenants.length);
+  // Live mode: the organization comes from the signed-in session (RequireTenantSession), never from sample data.
+  if (apiConfig.mode === 'live') return exists ? <Outlet /> : <ScreenLoader />;
   if (!count) return <NoOrganization />;
   return exists ? <Outlet /> : <ScreenLoader />;
 }

@@ -3,6 +3,7 @@ import { BookA, Building2, CalendarDays, CreditCard, Globe2, MapPin, Settings2, 
 import { useMe, usePerms, useTenant, useWorkspace, useWriteBlock } from '@/hooks';
 import { PageHeader, Tabs } from '@/components/ui';
 import { t } from '@/i18n';
+import { apiConfig } from '@/api';
 import { saveBlock } from '@/features/org-admin/settings/common';
 import { LocalizationTab, ProfileTab } from '@/features/org-admin/settings/ProfileTabs';
 import { TerminologyTab } from '@/features/org-admin/settings/TerminologyTab';
@@ -12,6 +13,8 @@ import { OfficesTab } from '@/features/org-admin/settings/OfficesTab';
 import { PlanTab } from '@/features/org-admin/settings/PlanTab';
 
 const TAB_KEYS = ['profile', 'localization', 'terminology', 'policies', 'effective', 'calendar', 'offices', 'plan'] as const;
+/** Live mode: only the tabs that work on the API (the others still read browser sample data). */
+const LIVE_TABS: readonly string[] = ['policies', 'effective'];
 type TabKey = (typeof TAB_KEYS)[number];
 
 export default function SettingsPage() {
@@ -22,7 +25,9 @@ export default function SettingsPage() {
   const writeBlock = useWriteBlock();
   const [params, setParams] = useSearchParams();
   const raw = params.get('tab') as TabKey | null;
-  const tab: TabKey = raw && TAB_KEYS.includes(raw) ? raw : 'profile';
+  const live = apiConfig.mode === 'live';
+  const allowed = (k: string) => !live || LIVE_TABS.includes(k);
+  const tab: TabKey = raw && TAB_KEYS.includes(raw) && allowed(raw) ? raw : live ? 'policies' : 'profile';
   const setTab = (k: TabKey) => {
     const next = new URLSearchParams(params);
     next.set('tab', k);
@@ -42,13 +47,13 @@ export default function SettingsPage() {
       <PageHeader
         title={t('org.settings.title')}
         icon={Settings2}
-        description={t('org.settings.description')}
+        description={live ? t('live.settings.hint') : t('org.settings.description')}
       />
       <Tabs<TabKey>
         className="mb-4"
         value={tab}
         onChange={setTab}
-        items={[
+        items={([
           { key: 'profile', label: t('org.settings.tab.profile'), icon: Building2 },
           { key: 'localization', label: t('org.settings.tab.localization'), icon: Globe2 },
           { key: 'terminology', label: t('org.settings.tab.terminology'), icon: BookA },
@@ -57,7 +62,7 @@ export default function SettingsPage() {
           { key: 'calendar', label: t('org.settings.tab.calendar'), icon: CalendarDays, count: ws.shifts.length },
           { key: 'offices', label: t('org.settings.tab.offices'), icon: MapPin, count: ws.officeLocations.length },
           { key: 'plan', label: t('org.settings.tab.plan'), icon: CreditCard },
-        ]}
+        ] as { key: TabKey; label: string; icon: typeof CreditCard; count?: number }[]).filter((i) => allowed(i.key))}
       />
       {tab === 'profile' && <ProfileTab key={k} ws={ws} tenant={tenant} block={profileBlock} />}
       {tab === 'localization' && <LocalizationTab key={k} ws={ws} block={profileBlock} />}

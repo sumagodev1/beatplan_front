@@ -14,6 +14,11 @@ export interface ScreenRoute {
   navKey?: string;
   open?: boolean;
   navByPath?: boolean;
+  /**
+   * The screen works on the API in live mode (VITE_API_MODE=live). Other screens still read the browser sample data
+   * and show a neutral "being connected" state in live mode instead (never sample records).
+   */
+  live?: boolean;
 }
 
 export const SA_ROUTES: ScreenRoute[] = [
@@ -40,16 +45,16 @@ export const SA_ROUTES: ScreenRoute[] = [
 
 export const ORG_ROUTES: ScreenRoute[] = [
   { path: '', title: 'Organization dashboard', Component: lazy(() => import('@/portals/org/Dashboard')), navKey: 'org-dash' },
-  { path: 'settings', title: 'Organization settings', Component: lazy(() => import('@/portals/org/Settings')), navKey: 'org-settings' },
-  { path: 'subscription', title: 'Subscription & usage', Component: lazy(() => import('@/portals/org/Subscription')), navKey: 'org-subscription' },
-  { path: 'users', title: 'Users & licences', Component: lazy(() => import('@/portals/org/Users')), navKey: 'org-users' },
-  { path: 'users/:userId', title: 'User access', Component: lazy(() => import('@/portals/org/UserDetail')), navKey: 'org-users' },
+  { path: 'settings', title: 'Organization settings', Component: lazy(() => import('@/portals/org/Settings')), navKey: 'org-settings', live: true },
+  { path: 'subscription', title: 'Subscription & usage', Component: lazy(() => import('@/portals/org/Subscription')), navKey: 'org-subscription', live: true },
+  { path: 'users', title: 'Users & licences', Component: lazy(() => import('@/portals/org/Users')), navKey: 'org-users', live: true },
+  { path: 'users/:userId', title: 'User access', Component: lazy(() => import('@/portals/org/UserDetail')), navKey: 'org-users', live: true },
   { path: 'employees', title: 'Employees', Component: lazy(() => import('@/portals/org/Employees')), navKey: 'org-employees' },
   { path: 'employees/import', title: 'Bulk employee import', Component: lazy(() => import('@/portals/org/BulkImport')), navKey: 'org-employees' },
   { path: 'employees/:employeeId', title: 'Employee', Component: lazy(() => import('@/portals/org/EmployeeDetail')), navKey: 'org-employees' },
-  { path: 'roles', title: 'Roles', Component: lazy(() => import('@/portals/org/Roles')), navKey: 'org-roles' },
-  { path: 'roles/:roleId', title: 'Role editor', Component: lazy(() => import('@/portals/org/RoleEditor')), navKey: 'org-roles' },
-  { path: 'permissions', title: 'Access matrix', Component: lazy(() => import('@/portals/org/Permissions')), navKey: 'org-perms' },
+  { path: 'roles', title: 'Roles', Component: lazy(() => import('@/portals/org/Roles')), navKey: 'org-roles', live: true },
+  { path: 'roles/:roleId', title: 'Role editor', Component: lazy(() => import('@/portals/org/RoleEditor')), navKey: 'org-roles', live: true },
+  { path: 'permissions', title: 'Access matrix', Component: lazy(() => import('@/portals/org/Permissions')), navKey: 'org-perms', live: true },
   { path: 'hierarchy', title: 'Hierarchy builder', Component: lazy(() => import('@/portals/org/HierarchyBuilder')), navKey: 'org-hierarchy' },
   { path: 'hierarchy/assignments', title: 'Node assignments', Component: lazy(() => import('@/portals/org/NodeAssignments')), navKey: 'org-assign' },
   { path: 'hierarchy/restructure', title: 'Hierarchy restructuring', Component: lazy(() => import('@/portals/org/Restructure')), navKey: 'org-restructure' },
@@ -75,10 +80,10 @@ export const ORG_ROUTES: ScreenRoute[] = [
   { path: 'reports/builder', title: 'Report builder', Component: lazy(() => import('@/portals/org/ReportBuilder')), navKey: 'org-builder' },
   { path: 'notifications', title: 'Notifications & alerts', Component: lazy(() => import('@/portals/org/Notifications')), navKey: 'org-notifications' },
   { path: 'integrations', title: 'Webhooks & API', Component: lazy(() => import('@/portals/org/Integrations')), navKey: 'org-integrations' },
-  { path: 'devices', title: 'Devices', Component: lazy(() => import('@/portals/org/Devices')), navKey: 'org-devices' },
+  { path: 'devices', title: 'Devices', Component: lazy(() => import('@/portals/org/Devices')), navKey: 'org-devices', live: true },
   { path: 'audit', title: 'Audit logs', Component: lazy(() => import('@/portals/org/Audit')), navKey: 'org-audit' },
   { path: 'config-history', title: 'Configuration history', Component: lazy(() => import('@/portals/org/ConfigHistory')), navKey: 'org-config' },
-  { path: 'profile', title: 'My profile', Component: lazy(() => import('@/portals/employee/Profile')), open: true },
+  { path: 'profile', title: 'My profile', Component: lazy(() => import('@/portals/employee/Profile')), open: true, live: true },
 ];
 
 export const MANAGER_ROUTES: ScreenRoute[] = [
@@ -92,7 +97,7 @@ export const MANAGER_ROUTES: ScreenRoute[] = [
   { path: 'performance', title: 'Employee performance', Component: lazy(() => import('@/portals/manager/Performance')) },
   { path: 'approvals', title: 'Approvals inbox', Component: lazy(() => import('@/portals/manager/Approvals')) },
   { path: 'reports', title: 'Team reports', Component: lazy(() => import('@/portals/manager/Reports')) },
-  { path: 'profile', title: 'My profile', Component: lazy(() => import('@/portals/employee/Profile')) },
+  { path: 'profile', title: 'My profile', Component: lazy(() => import('@/portals/employee/Profile')), live: true },
 ];
 
 export const EMPLOYEE_ROUTES: ScreenRoute[] = [
@@ -103,5 +108,5 @@ export const EMPLOYEE_ROUTES: ScreenRoute[] = [
   { path: 'attendance', title: 'My attendance', Component: lazy(() => import('@/portals/employee/Attendance')) },
   { path: 'leave', title: 'Leave', Component: lazy(() => import('@/portals/employee/Leave')) },
   { path: 'expenses', title: 'My expenses', Component: lazy(() => import('@/portals/employee/Expenses')) },
-  { path: 'profile', title: 'My profile', Component: lazy(() => import('@/portals/employee/Profile')) },
+  { path: 'profile', title: 'My profile', Component: lazy(() => import('@/portals/employee/Profile')), live: true },
 ];

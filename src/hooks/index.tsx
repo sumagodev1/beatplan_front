@@ -6,6 +6,12 @@ import { ensureWorkspace, useWorkspace, useWriteBlock } from '@/store/workspaces
 import { isOrgAdmin, scopedCustomerIds, scopedEmployeeIds, userPermissions, userRoles, userScope } from '@/lib/rbac';
 import { injectTerms } from '@/lib/terminology';
 import { useServerAuthz } from '@/store/serverMe';
+import { isLiveMode, useLiveTenant, type LiveUser } from '@/store/liveTenant';
+
+/** Role names of the signed-in person from `/auth/me` (live mode): labels only, permissions come from the server. */
+function liveRoles(u: LiveUser | null): Role[] {
+  return (u?.roles ?? []).map((r) => ({ id: r.key, name: r.name, description: '', dataScope: 'OWN', permissions: [], policyOverride: {}, isSystem: false, isActive: true, color: '#64748b', createdAt: '' }));
+}
 
 export { useWorkspace, useWriteBlock };
 
@@ -14,6 +20,9 @@ export function useTenant(): Tenant {
   const tenantId = useSession((s) => s.tenantId);
   const t = usePlatform((s) => s.tenants.find((x) => x.id === tenantId));
   const fallback = usePlatform((s) => s.tenants[0]);
+  const live = useLiveTenant((s) => s.tenant);
+  // Live mode: the signed-in organization from the server, never a sample one.
+  if (isLiveMode()) return live ?? NO_TENANT;
   return t ?? fallback ?? NO_TENANT;
 }
 
@@ -24,8 +33,10 @@ export function useTenant(): Tenant {
 export function useEnsureTenant(): boolean {
   const tenantId = useSession((s) => s.tenantId);
   const tenants = usePlatform((s) => s.tenants);
-  const exists = tenants.some((t) => t.id === tenantId);
+  const live = useLiveTenant((s) => s.tenant);
+  const exists = isLiveMode() ? Boolean(live) : tenants.some((t) => t.id === tenantId);
   useEffect(() => {
+    if (isLiveMode()) return;
     if (!exists && tenants[0]) switchTenant(tenants[0].id);
     else if (!exists && tenantId) useSession.setState({ tenantId: '', userId: '' });
   }, [exists, tenants, tenantId]);
@@ -83,10 +94,12 @@ export function usePerms(): PermissionView {
   const ws = useWorkspace();
   const userId = useSession((s) => s.userId);
   const server = useServerAuthz((s) => s.authz);
+  const liveUser = useLiveTenant((s) => s.user);
   return useMemo(() => {
+    if (server && isLiveMode()) return serverPermissionView(server.permissions, server.dataScope, liveRoles(liveUser));
     if (server) return serverPermissionView(server.permissions, server.dataScope, userRoles(ws, server.userId));
     return permissionView(ws, userId);
-  }, [ws.roles, ws.employees, ws.assignments, userId, server]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ws.roles, ws.employees, ws.assignments, userId, server, liveUser]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 /** Ids of employees / customers the current user may see (data scope engine). */

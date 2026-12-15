@@ -10,7 +10,8 @@ import { switchTenant } from '@/hooks';
 import { getWs } from '@/store/workspaces';
 import { saveJSON } from '@/store/persist';
 import { createAuthRealm, type KeyValueStorage, type SignOutReason } from './realm';
-import { platformUserSchema, tenantMeSchema, type PlatformUser, type TenantMe } from './schemas';
+import { discoverResponseSchema, platformUserSchema, tenantMeSchema, type PlatformUser, type TenantMe } from './schemas';
+import { clearLiveSession, liveTenantOf, setLiveBranding, setLiveSession, useLiveTenant } from '@/store/liveTenant';
 import { installMockAuth, MOCK_DEV, type MockAuth } from './mock/mockAuth';
 import { claimTab } from './tabClaim';
 import { installPlatformMock } from '@/features/platform/mock';
@@ -47,6 +48,13 @@ const transport = isMockMode ? mockServer.fetch : undefined;
 
 /** Point the sample-data portals at the signed-in organization user, when it exists locally (mock mode). */
 export function syncLocalTenantSession(me: TenantMe) {
+  if (!isMockMode) {
+    // Live mode: the shell starts from the server identity, never from browser sample data.
+    setLiveSession(liveTenantOf(me.tenant), { id: me.user.id, name: me.user.name, mobile: me.user.mobile, email: me.user.email, employeeCode: me.user.employeeCode, roles: me.roles });
+    useSession.setState({ tenantId: me.tenant.id, userId: me.user.id });
+    void loadLiveBranding(me.tenant.orgCode);
+    return;
+  }
   const tenants = usePlatform.getState().tenants;
   const t = tenants.find((x) => x.id === me.tenant.id) ?? tenants.find((x) => x.code.toUpperCase() === me.tenant.orgCode.toUpperCase());
   if (!t) return;
@@ -77,6 +85,16 @@ export function acceptTenantUser(me: TenantMe): SignOutReason | null {
   return me.channels.includes('WEB') ? null : 'CHANNEL_NOT_ALLOWED';
 }
 
+/** Branding (name, colours) of the live organization from `/auth/discover`; the defaults stay when it fails. */
+async function loadLiveBranding(orgCode: string) {
+  try {
+    const res = await tenantAuth.anon.post('/auth/discover', { orgCode }, { schema: discoverResponseSchema, idempotencyKey: false });
+    setLiveBranding(res.data.branding ?? {}, res.data.country);
+  } catch {
+    /* default branding */
+  }
+}
+
 export const tenantAuth = createAuthRealm<TenantMe>({
   kind: 'tenant',
   baseUrl: apiConfig.baseUrl,
@@ -92,6 +110,7 @@ export const tenantAuth = createAuthRealm<TenantMe>({
 
 /** Phase 4: mirror the server's effective authorization for the permission hooks (src/store/serverMe). */
 tenantAuth.store.subscribe((s) => {
+  if (!isMockMode && s.status === 'anonymous' && useLiveTenant.getState().tenant) clearLiveSession();
   const u = s.status === 'authenticated' ? s.user : null;
   const next = u?.permissions ? { userId: u.user.id, permissions: u.permissions, dataScope: u.dataScope, channels: u.channels, authzVersion: u.authzVersion } : null;
   const cur = useServerAuthz.getState().authz;

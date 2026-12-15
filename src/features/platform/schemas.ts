@@ -325,7 +325,7 @@ export const entitlementItemSchema = z.object({
   labels: languageLabelsSchema.optional(),
 });
 export type EntitlementItem = z.infer<typeof entitlementItemSchema>;
-export const overrideRowSchema = z.object({ featureKey: str, enabled: z.boolean().nullable(), limitValue: nint, unlimited: z.boolean(), reason: nstr, updatedAt: str });
+export const overrideRowSchema = z.object({ featureKey: str, enabled: z.boolean().nullable(), limitValue: nint, unlimited: z.boolean(), reason: nstr.optional(), updatedAt: str }); // reason: not declared required by the server (OverrideRow)
 export type OverrideRow = z.infer<typeof overrideRowSchema>;
 
 export const tenantEntitlementsSchema = z.object({

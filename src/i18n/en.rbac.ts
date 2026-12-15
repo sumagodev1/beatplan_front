@@ -309,6 +309,11 @@ export const enRbac = {
   'rbac.user.backToUsers': 'Back to users',
 
   'shell.banners': 'Notices',
+  'shell.orgCode': 'Org code {code}',
+  'live.notConnected.title': 'This area is being connected',
+  'live.notConnected.body': 'It will be available in a later release. Nothing is shown here until it works with your organization’s live data.',
+  'live.notConnected.available': 'Available now',
+  'live.settings.hint': 'Policies and the effective policy work with live data; the other settings follow in a later release.',
   'shell.nav.main': '{portal} navigation',
   'shell.nav.drawer': '{portal} navigation (menu)',
 

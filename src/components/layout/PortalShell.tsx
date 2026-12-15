@@ -143,7 +143,8 @@ function useBadges(portal: WebPortal) {
   const ws = useWorkspace();
   const userId = useSession((s) => s.userId);
   return useMemo(() => {
-    if (portal === 'SUPER_ADMIN') return {} as Record<string, number>;
+    // Live mode: counts come from the API in later phases — never from sample records.
+    if (portal === 'SUPER_ADMIN' || !isMockMode) return {} as Record<string, number>;
     const admin = isOrgAdmin(ws, userId);
     return {
       approvals: admin && portal === 'ORG' ? ws.approvals.filter((a) => a.status === 'PENDING').length : pendingFor(ws, userId).length,
@@ -248,7 +249,7 @@ function Topbar({ portal, onMenu }: { portal: WebPortal; onMenu: () => void }) {
   return (
     <header className="flex h-16 shrink-0 items-center gap-2 border-b border-line bg-surface/90 px-3 backdrop-blur sm:px-5">
       <IconButton icon={MenuIcon} label="Open menu" onClick={onMenu} className="lg:hidden" />
-      <div className="min-w-0 flex-1 overflow-hidden">{isSA ? <PlatformContext /> : <TenantSwitcher />}</div>
+      <div className="min-w-0 flex-1 overflow-hidden">{isSA ? <PlatformContext /> : isMockMode ? <TenantSwitcher /> : <LiveOrgContext />}</div>
       <div className="flex shrink-0 items-center gap-0.5 sm:gap-1.5">
         <PortalSwitcher portal={portal} />
         {!isSA && isMockMode && <PersonaSwitcher portal={portal} />}
@@ -264,6 +265,21 @@ function PlatformContext() {
     <div className="flex min-w-0 items-center gap-2">
       <Badge tone="blue">Super Admin</Badge>
       <span className="hidden truncate text-[13px] text-ink-3 sm:inline">Sumago platform management</span>
+    </div>
+  );
+}
+
+/** Live mode: the signed-in organization (from the server); there is nothing to switch to. */
+function LiveOrgContext() {
+  const tenant = useTenant();
+  return (
+    <div className="flex min-w-0 items-center gap-2 px-1.5 sm:px-2" data-testid="live-org">
+      <Building2 size={16} className="shrink-0 text-ink-3" aria-hidden />
+      <span className="min-w-0">
+        <span className="block truncate text-[13px] leading-4 font-semibold">{tenant.name}</span>
+        <span className="block truncate text-[11px] leading-4 text-ink-3">{t('shell.orgCode', { code: tenant.code })}</span>
+      </span>
+      <StatusBadge status={tenant.status} className="hidden md:inline-flex" />
     </div>
   );
 }

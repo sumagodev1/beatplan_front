@@ -111,8 +111,16 @@ describe.skipIf(!available)('Phase 5 web ↔ backend contract (docs/openapi.json
   it('declares every Phase 5 component the web reads', () => {
     expect(missing).toEqual([]);
   });
+  /**
+   * Optional fields the web already accepts ahead of the backend's Phase 5 review-fix pass (announced shape changes).
+   * Each entry drops out once the regenerated OpenAPI declares it — the test then fails until it is removed here.
+   */
+  const AHEAD: Record<string, string[]> = { HierarchyQuotaViolation: ['day', 'levelId'], HierarchyHistoryRow: ['params'] };
   it.each(present)('%s: the web schema declares exactly the server fields', (name, schema) => {
-    expect(shapeKeys(schema)).toEqual(Object.keys(deref(all[name]).properties ?? {}).sort());
+    const server = Object.keys(deref(all[name]).properties ?? {});
+    const ahead = (AHEAD[name] ?? []).filter((k) => !server.includes(k));
+    expect(ahead, `${name}: drop ${String(AHEAD[name])} from AHEAD — the server declares them now`).toEqual(AHEAD[name] ?? []);
+    expect(shapeKeys(schema)).toEqual([...server, ...ahead].sort());
   });
   it.each(present)('%s: a server sample (nullable fields filled) parses', (name, schema) => {
     const r = schema.safeParse(sample(all[name], false));

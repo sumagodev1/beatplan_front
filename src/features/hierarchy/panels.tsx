@@ -5,7 +5,7 @@
  */
 import { useMemo, useState } from 'react';
 import { CalendarClock, Eye, History, Layers, Pencil, UserPlus, UserX } from 'lucide-react';
-import { t } from '@/i18n';
+import { hasMessage, t, type MessageKey } from '@/i18n';
 import { usePerms } from '@/hooks';
 import { fmtDateTime } from '@/lib/time';
 import { toast } from '@/store/toast';
@@ -16,7 +16,7 @@ import { levelLimits } from './engine';
 import { activeLevelsOf, invalidateHierarchy, labelOf, levelName, treeName, useHierarchyPerms, useLevels, useQuotaUsage, useTrees } from './hooks';
 import { TransferDialog } from './dialogs';
 import { LevelChip, QuotaLine } from './ui';
-import { REASON_MIN, type Level, type LevelSettings, type UnplacedUser } from './schemas';
+import { REASON_MIN, type HistoryRow, type Level, type LevelSettings, type UnplacedUser } from './schemas';
 
 /* ---------------- quota usage ---------------- */
 export function QuotaPanel({ treeKey }: { treeKey?: string }) {
@@ -151,7 +151,7 @@ export function HistoryPanel({ treeKey, onViewAsOf }: { treeKey: string; onViewA
               {d.rows.map((h) => (
                 <li key={h.id} className="flex flex-wrap items-start gap-3 px-4 py-2.5 text-[13px]" data-testid="history-row" data-action={h.action}>
                   <div className="min-w-0 flex-1">
-                    <div className="font-medium">{h.summary}</div>
+                    <div className="font-medium">{historyText(h)}</div>
                     <div className="text-[12px] text-ink-3">
                       {fmtDateTime(h.createdAt)} · {h.actorName ?? t('h.history.system')} · {t('h.history.version', { n: h.treeVersion })}
                     </div>
@@ -283,4 +283,14 @@ function LevelSettingsDialog({ level, onClose, onDone }: { level: Level; onClose
       )}
     </ReasonDialog>
   );
+}
+
+/** A history row in the reader's language: the action's label plus the names it carries; else the English summary. */
+export function historyText(h: Pick<HistoryRow, 'action' | 'params' | 'summary'>): string {
+  const key = `h.hist.${h.action.replace(/^restructure\.(.*)$/, (_m, op: string) => `restructure.${op.toUpperCase()}`)}`;
+  const names = ['name', 'nodeName', 'userName', 'toNodeName', 'levelName']
+    .map((k) => h.params?.[k])
+    .filter((v): v is string => typeof v === 'string' && v.length > 0);
+  if (!hasMessage(key) || (!names.length && !h.action.startsWith('restructure.'))) return h.summary;
+  return [t(key as MessageKey), ...names].join(' · ');
 }

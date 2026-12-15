@@ -14,7 +14,7 @@ import { hierarchyApi } from './api';
 import { levelName, useHierarchyPerms, type HierarchyPerms } from './hooks';
 import { AddNodeDialog, AssignDialog, EditNodeDialog, EndAssignmentDialog, MoveNodeDialog, NodeStatusDialog, TransferDialog } from './dialogs';
 import { AssignmentStateBadge, DateRange, LevelChip, NodeStatusBadge, dateText } from './ui';
-import type { Assignment, HNode, Level, NodeDetail } from './schemas';
+import type { Assignment, Level, NodeDetail } from './schemas';
 
 type PosLevel = Level & { position: number };
 type Dialog = { kind: 'edit' | 'add' | 'move' | 'status' | 'assign' } | { kind: 'end' | 'transfer'; row: Assignment };
@@ -261,7 +261,7 @@ function AsOfNode({ nodeId, levels, asOf }: { nodeId: string; levels: Map<string
       <p className="rounded-lg bg-amber-50 px-3 py-2 text-[12px] text-amber-900">{t('h.asOf.drawer', { date: dateText(asOf) })}</p>
       {path.data && path.data.length > 0 && (
         <p className="text-[12px] text-ink-3">
-          {path.data.map((p: HNode) => p.name).join(' › ')} · {levelName(levels.get(path.data[path.data.length - 1].levelId))}
+          {path.data.map((p) => p.name).join(' › ')} · {levelName(levels.get(path.data[path.data.length - 1].levelId))}
         </p>
       )}
       <PeopleSection rows={people} readOnly perms={{ view: true, manageNode: false, manageLevel: false, assign: false, restructure: false, restructureHeld: false }} onEnd={() => undefined} onTransfer={() => undefined} />

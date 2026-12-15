@@ -339,6 +339,21 @@ export const enHierarchy = {
   'h.create.placement': 'Position in the reporting tree',
   'h.create.placementHint': 'Optional. Without a position the person only sees their own data until placed.',
 
+  'h.hist.node.created': 'Node added',
+  'h.hist.node.updated': 'Node changed',
+  'h.hist.node.moved': 'Node moved',
+  'h.hist.node.deleted': 'Node deleted',
+  'h.hist.node.deactivated': 'Node deactivated',
+  'h.hist.level.created': 'Level added',
+  'h.hist.level.updated': 'Level changed',
+  'h.hist.assignment.created': 'Person placed',
+  'h.hist.assignment.ended': 'Assignment ended',
+  'h.hist.assignment.transferred': 'Person transferred',
+  'h.hist.restructure.ADD_BOTTOM_LEVEL': 'Restructure: level added at the bottom',
+  'h.hist.restructure.INSERT_MIDDLE_LEVEL': 'Restructure: level inserted',
+  'h.hist.restructure.COLLAPSE_MIDDLE_LEVEL': 'Restructure: level collapsed',
+  'h.hist.restructure.REMOVE_LEVEL': 'Restructure: level removed',
+
   /* ---------- territories ---------- */
   'h.territories.subtitle': 'The {territories} tree: levels, nodes and the people assigned to them. Boundaries are edited on the map.',
   'h.territories.map': '{territory} map',

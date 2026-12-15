@@ -16,6 +16,7 @@ import {
   nodeDeletedSchema,
   nodeDetailSchema,
   nodeSchema,
+  ancestorSchema,
   previewSchema,
   quotaUsageSchema,
   restructureOperationSchema,
@@ -82,8 +83,10 @@ export const hierarchyApi = {
     tc()
       .delete(node(id), { body, schema: nodeDeletedSchema })
       .then((x) => x.data),
-  descendants: (id: string, q: { depth?: number; asOf?: string } = {}) => get(`${node(id)}/descendants`, z.array(nodeSchema), q),
-  ancestors: (id: string, q: { asOf?: string } = {}) => get(`${node(id)}/ancestors`, z.array(nodeSchema), q),
+  /** Keyset-paged (limit + cursor, `pagination.nextCursor`) per the backend review-fix pass. */
+  descendants: (id: string, q: { depth?: number; asOf?: string; limit?: number; cursor?: string } = {}) => get(`${node(id)}/descendants`, z.array(nodeSchema), q),
+  /** Breadcrumb fields only (root first). */
+  ancestors: (id: string, q: { asOf?: string } = {}) => get(`${node(id)}/ancestors`, z.array(ancestorSchema), q),
   full: (treeKey: string, q: { asOf?: string; levelId?: string; cursor?: string; limit?: number } = {}) => get(`${tree(treeKey)}/full`, fullTreeSchema, q),
 
   nodeAssignments: (id: string, q: { asOf?: string } = {}) => get(`${node(id)}/assignments`, z.array(assignmentSchema), q),

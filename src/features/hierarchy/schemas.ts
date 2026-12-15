@@ -107,6 +107,8 @@ export type HNode = z.infer<typeof nodeSchema>;
 
 export const crumbSchema = z.object({ id: z.string(), code: z.string(), name: z.string(), levelId: z.string(), levelLabels: labelsSchema });
 export type NodeCrumb = z.infer<typeof crumbSchema>;
+/** GET /nodes/:id/ancestors: breadcrumb fields (code / level labels may be left out). */
+export const ancestorSchema = crumbSchema.extend({ code: z.string().optional(), levelLabels: labelsSchema.optional() });
 /** GET /nodes/:id: the node with its ancestors (root first, the node excluded). */
 export const nodeDetailSchema = nodeSchema.extend({ breadcrumb: z.array(crumbSchema), levelLabels: labelsSchema });
 export type NodeDetail = z.infer<typeof nodeDetailSchema>;
@@ -185,6 +187,9 @@ export const quotaViolationSchema = z.object({
   treeKey: z.string(),
   levelKey: nstr,
   nodeId: nstr,
+  /** Backend fix pass: stable level id and the day the violation exists on (optional until regenerated). */
+  levelId: nstr.optional(),
+  day: z.string().optional(),
 });
 export type QuotaViolation = z.infer<typeof quotaViolationSchema>;
 
@@ -248,6 +253,8 @@ export const historyRowSchema = z.object({
   treeVersion: z.number().int(),
   action: z.string(),
   entityId: nstr,
+  /** Structured parameters (ids, codes, names, dates) — the text is built with i18n by `action`; `summary` is the English fallback. */
+  params: z.record(z.string(), z.unknown()).optional().default({}),
   summary: z.string(),
   reason: nstr,
   actorUserId: nstr,

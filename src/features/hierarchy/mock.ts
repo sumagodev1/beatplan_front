@@ -111,6 +111,7 @@ interface MHistory {
   treeVersion: number;
   action: string;
   entityId: string | null;
+  params?: Record<string, unknown>;
   summary: string;
   reason: string | null;
   actorUserId?: string | null;
@@ -859,6 +860,7 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
       treeVersion: tr.version,
       action: h.action,
       entityId: h.entityId,
+      params: {},
       summary: h.summary,
       reason: h.reason,
       actorUserId: c.userId,

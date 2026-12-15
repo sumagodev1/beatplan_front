@@ -12,10 +12,10 @@ import { t } from '@/i18n';
 import { useAsync } from '@/auth/hooks';
 import { usePerms } from '@/hooks';
 import { toast } from '@/store/toast';
-import { Button, PageHeader, StatusBadge, Tabs } from '@/components/ui';
+import { Button, Callout, PageHeader, StatusBadge, Tabs } from '@/components/ui';
 import { ErrorState, LoadingState, ReasonDialog } from '@/features/platform/ui';
 import { REASON_MIN, type AdminUserDetail } from '@/features/rbac/schemas';
-import { isNotFound } from '@/features/platform/errors';
+import { isApiError, isNotFound } from '@/features/platform/errors';
 import { rbacApi } from '@/features/rbac/api';
 import { DeniedState, RoleStatusBadge } from '@/features/rbac/ui';
 import { EffectivePolicyView, UserAccessPanel, UserNotFound, UserPolicyPanel, grantBlockText } from '@/features/rbac/UserAccess';
@@ -113,6 +113,7 @@ function StatusAction({ user: u, onOpen }: { user: AdminUserDetail; onOpen: () =
 
 function StatusDialog({ user: u, onClose, onDone }: { user: AdminUserDetail; onClose: () => void; onDone: () => void }) {
   const deactivate = u.status === 'ACTIVE';
+  const [quotaRefused, setQuotaRefused] = useState(false);
   return (
     <ReasonDialog
       open
@@ -123,11 +124,23 @@ function StatusDialog({ user: u, onClose, onDone }: { user: AdminUserDetail; onC
       minReason={REASON_MIN}
       onClose={onClose}
       onConfirm={async (reason) => {
-        await rbacApi.setUserStatus(u.id, { status: deactivate ? 'INACTIVE' : 'ACTIVE', reason, version: u.version });
+        try {
+          await rbacApi.setUserStatus(u.id, { status: deactivate ? 'INACTIVE' : 'ACTIVE', reason, version: u.version });
+        } catch (e) {
+          // Reactivation counts the person's current and planned positions again: a hierarchy quota may refuse it.
+          setQuotaRefused(!deactivate && isApiError(e, 'QUOTA_EXCEEDED'));
+          throw e;
+        }
         onClose();
         toast.success(t(deactivate ? 'rbac.user.status.deactivated' : 'rbac.user.status.reactivated', { name: u.name }));
         onDone();
       }}
-    />
+    >
+      {quotaRefused && (
+        <Callout tone="info" data-testid="reactivate-quota-hint">
+          {t('h.user.reactivateQuota', { name: u.name })}
+        </Callout>
+      )}
+    </ReasonDialog>
   );
 }

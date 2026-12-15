@@ -13,6 +13,8 @@ import type { HNode, Level } from './schemas';
 
 /** As-of view: at most this many historical nodes are loaded (a notice says so when the tree is bigger). */
 export const AS_OF_CAP = 5000;
+/** "Open all below" opens this many levels under the node. */
+export const EXPAND_BELOW_DEPTH = 3;
 const TOP = '';
 
 interface Bucket {
@@ -40,6 +42,11 @@ export interface LazyTree {
   expand(id: string): Promise<void>;
   collapse(id: string): void;
   loadMore(parentKey: string): Promise<void>;
+  /**
+   * Open everything below a node up to `depth` levels in one go (GET /nodes/:id/descendants, keyset pages, capped):
+   * every parent whose children all arrived is opened; deeper ones stay closed and open lazily as usual.
+   */
+  expandBelow(id: string, depth?: number): Promise<{ opened: number; truncated: boolean }>;
   /** Expand the ancestors of a node (breadcrumb root first) so it becomes visible. */
   reveal(path: string[]): Promise<void>;
   /** Reload the children of these parents (after a write); `null` = the top. */
@@ -157,6 +164,32 @@ export function useLazyTree(treeKey: string | null, asOf: string | null): LazyTr
     },
     [fetchPage],
   );
+  const expandBelow = useCallback(
+    async (id: string, depth = EXPAND_BELOW_DEPTH) => {
+      if (asOf) return { opened: 0, truncated: false };
+      const g = gen.current;
+      const { nodes: below, truncated } = await hierarchyApi.descendantsUpTo(id, { depth });
+      if (g !== gen.current) return { opened: 0, truncated };
+      const byParent = new Map<string, string[]>();
+      for (const n of below) {
+        nodes.current.set(n.id, n);
+        if (n.parentId) byParent.set(n.parentId, [...(byParent.get(n.parentId) ?? []), n.id]);
+      }
+      const open: string[] = [];
+      for (const p of [id, ...below.map((n) => n.id)]) {
+        const kids = byParent.get(p) ?? [];
+        const parent = nodes.current.get(p);
+        // Only a complete child list replaces the bucket (a capped or out-of-scope part stays lazy).
+        if (!parent || !kids.length || kids.length < parent.childCount) continue;
+        buckets.current.set(p, { ids: kids, total: kids.length, page: Math.ceil(kids.length / CHILD_PAGE), hasMore: false, loading: false, error: null });
+        open.push(p);
+      }
+      setExpanded((s) => new Set([...s, ...open]));
+      bump();
+      return { opened: below.length, truncated };
+    },
+    [asOf],
+  );
   const reveal = useCallback(
     async (path: string[]) => {
       for (const id of path) {
@@ -235,6 +268,7 @@ export function useLazyTree(treeKey: string | null, asOf: string | null): LazyTr
     expanded,
     toggle,
     expand,
+    expandBelow,
     collapse,
     loadMore,
     reveal,

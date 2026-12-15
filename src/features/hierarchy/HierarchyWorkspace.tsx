@@ -7,13 +7,15 @@
  */
 import { Suspense, lazy, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
-import { CalendarClock, GitBranch, History, Layers, ListTree, Network, Plus, Gauge, UserX, X, Search } from 'lucide-react';
+import { CalendarClock, ChevronsDown, GitBranch, History, Layers, ListTree, Network, Plus, Gauge, UserX, X, Search } from 'lucide-react';
 import { t } from '@/i18n';
 import { useAsync } from '@/auth/hooks';
 import { Button, Callout, EmptyState, Input, PageHeader, Segmented, Tabs, type TabItem } from '@/components/ui';
 import { ErrorState, LoadingState, useDebounced } from '@/features/platform/ui';
 import { DeniedState } from '@/features/rbac/ui';
-import { hierarchyApi } from './api';
+import { DESCENDANTS_CAP, hierarchyApi } from './api';
+import { toast } from '@/store/toast';
+import { errorMessage } from '@/features/platform/errors';
 import { todayIso } from './engine';
 import { activeLevelsOf, invalidateHierarchy, levelName, treeName, useHierarchyPerms, useLevels, useTrees } from './hooks';
 import { useLazyTree, AS_OF_CAP } from './useLazyTree';
@@ -154,6 +156,18 @@ function TreeTab({ treeKey, treeLabel, view, asOf, selected, set }: { treeKey: s
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected, lazyTree.rows]);
   const selectedNode = selected ? lazyTree.nodes.get(selected) : undefined;
+  const [expanding, setExpanding] = useState(false);
+  const openBelow = async (n: HNode) => {
+    setExpanding(true);
+    try {
+      const r = await lazyTree.expandBelow(n.id);
+      if (r.truncated) toast.info(t('h.tree.expandBelowCapped', { n: DESCENDANTS_CAP }));
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      setExpanding(false);
+    }
+  };
 
   return (
     <div className="space-y-3">
@@ -182,6 +196,11 @@ function TreeTab({ treeKey, treeLabel, view, asOf, selected, set }: { treeKey: s
             {t('h.asOf.view')}
           </Button>
         </form>
+        {!asOf && selectedNode && selectedNode.childCount > 0 && (
+          <Button size="sm" variant="ghost" icon={ChevronsDown} loading={expanding} onClick={() => void openBelow(selectedNode)} data-testid="expand-below">
+            {t('h.tree.expandBelow', { name: selectedNode.name })}
+          </Button>
+        )}
         {perms.manageNode && !asOf && (
           <Button size="sm" icon={Plus} className="ml-auto" onClick={() => setAddTop(true)}>
             {t('h.add.top')}

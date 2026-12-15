@@ -11,6 +11,7 @@ import { fmtDateTime } from '@/lib/time';
 import { toast } from '@/store/toast';
 import { Badge, Button, Card, Checkbox, EmptyState, Field, Input, NumberInput, SearchInput } from '@/components/ui';
 import { Async, DiffTable, Pager, ReasonDialog, useDebounced, usePaged } from '@/features/platform/ui';
+import { pickLabel } from '@/features/platform/errors';
 import { hierarchyApi } from './api';
 import { levelLimits } from './engine';
 import { activeLevelsOf, invalidateHierarchy, labelOf, levelName, treeName, useHierarchyPerms, useLevels, useQuotaUsage, useTrees } from './hooks';
@@ -285,12 +286,21 @@ function LevelSettingsDialog({ level, onClose, onDone }: { level: Level; onClose
   );
 }
 
-/** A history row in the reader's language: the action's label plus the names it carries; else the English summary. */
+/**
+ * A history row in the reader's language, built from `action` + `params` (the server's i18n contract): the action's
+ * label plus the names it carries (node, person, target node, level label); `summary` (English) is the fallback for
+ * an action this client does not know. A restructure is `restructured` with `params.operation`.
+ */
 export function historyText(h: Pick<HistoryRow, 'action' | 'params' | 'summary'>): string {
-  const key = `h.hist.${h.action.replace(/^restructure\.(.*)$/, (_m, op: string) => `restructure.${op.toUpperCase()}`)}`;
-  const names = ['name', 'nodeName', 'userName', 'toNodeName', 'levelName']
-    .map((k) => h.params?.[k])
-    .filter((v): v is string => typeof v === 'string' && v.length > 0);
-  if (!hasMessage(key) || (!names.length && !h.action.startsWith('restructure.'))) return h.summary;
+  const p = h.params ?? {};
+  const legacy = /^restructure\.(.*)$/.exec(h.action)?.[1]?.toUpperCase();
+  const op = h.action === 'restructured' ? (typeof p.operation === 'string' ? p.operation : '') : legacy;
+  const key = op !== undefined ? `h.hist.restructure.${op}` : `h.hist.${h.action}`;
+  if (!hasMessage(key)) return h.summary;
+  const labels = p.labels && typeof p.labels === 'object' ? pickLabel(p.labels as Record<string, string>) : '';
+  const names = [p.name, p.nodeName, p.userName, p.toNodeName, labels].filter((v): v is string => typeof v === 'string' && v.length > 0);
+  // Without any name the English summary says more — except for actions that carry none (system / tree-wide).
+  if (!names.length && op === undefined && !NAMELESS.has(h.action)) return h.summary;
   return [t(key as MessageKey), ...names].join(' · ');
 }
+const NAMELESS = new Set(['closure.rebuilt', 'tree.created']);

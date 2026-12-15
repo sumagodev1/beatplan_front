@@ -6,12 +6,12 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { createHttpClient, createMockServer } from '@/api';
-import { platformErrorView } from '@/features/platform/errors';
+import { setLevelNameResolver, platformErrorView } from '@/features/platform/errors';
 import { seedPlatform } from '@/data/seed/platform';
 import { usePlatform } from '@/store/platform';
 import { useSession } from '@/store/session';
 import { getWs } from '@/store/workspaces';
-import { installRbacMock, mockRbacState } from '@/features/rbac/mock';
+import { installRbacMock, mockRbacState, mockRolesOf } from '@/features/rbac/mock';
 import { installPlatformMock, mockPlatformState } from '@/features/platform/mock';
 import { BACKDATE_PERMISSION, installHierarchyMock, mockHierarchyState } from './mock';
 import { historyText } from './panels';
@@ -318,6 +318,14 @@ describe('hierarchy mock: trees, nodes, closure', () => {
       const e = await fail(api.post(`${H}/nodes`, { treeKey: 'ORG_REPORTING', parentId: root.id, code: 'UT-Q', name: 'Too many', reason: R }));
       expect(e).toMatchObject({ code: 'QUOTA_EXCEEDED', status: 409, details: { quota: 'maxChildNodes', limit: children, current: children + 1, treeKey: 'ORG_REPORTING', nodeId: root.id } });
       expect(platformErrorView(e).message).toMatch(new RegExp(`${children}`));
+      // review M13: the organization's level label (by levelId), once the level is known on the page
+      const lv = levels.find((l) => l.id === root.levelId)!;
+      setLevelNameResolver((id) => (id === lv.id ? 'Zone (tenant label)' : undefined));
+      try {
+        expect(platformErrorView(e).message).toContain('Zone (tenant label)');
+      } finally {
+        setLevelNameResolver(() => undefined);
+      }
       const usage = await getAs(`${H}/quotas/usage`, quotaUsageSchema);
       expect(usage.trees[0].levels[0]).toMatchObject({ maxChildNodes: children, widestNode: { children } });
     } finally {
@@ -348,6 +356,12 @@ describe('hierarchy mock: assignments', () => {
     } finally {
       adminRole.permissionKeys = keys;
     }
+    // review M11: the role of a position must be one the person holds
+    const notHeld = mockRbacState().tenants[caller.tenantId].roles.find((r) => !r.deleted && !mockRolesOf(caller.tenantId, userId).some((x) => x.id === r.id))!;
+    expect(await fail(api.post(`${H}/assignments`, { nodeId: area.id, userId, roleId: notHeld.id, isPrimary: false, effectiveFrom: tomorrow, reason: R }))).toMatchObject({
+      code: 'VALIDATION_FAILED',
+      details: [{ path: 'roleId', reason: 'ROLE_NOT_HELD' }],
+    });
     const a = await postAs(`${H}/assignments`, { nodeId: area.id, userId, isPrimary: false, effectiveFrom: tomorrow, reason: R }, assignmentSchema);
     expect(a.effectiveFrom).toBe(tomorrow);
     expect(await fail(api.post(`${H}/assignments`, { nodeId: area.id, userId, isPrimary: false, effectiveFrom: tomorrow, reason: R }))).toMatchObject({ code: 'CONFLICT', details: { reason: 'ALREADY_ON_NODE' } });

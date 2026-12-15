@@ -10,7 +10,7 @@ import { useServerAuthz } from '@/store/serverMe';
 import { useSession } from '@/store/session';
 import { usePerms } from '@/hooks';
 import { useActor } from '@/features/rbac/hooks';
-import { pickLabel } from '@/features/platform/errors';
+import { pickLabel, setLevelNameResolver } from '@/features/platform/errors';
 import { refreshMyAuthorization } from '@/features/rbac/hooks';
 import { hierarchyApi } from './api';
 import { SERVER_SEED } from '@/api/generated/rbac-seed';
@@ -48,7 +48,22 @@ function useCached<T>(key: string, loader: () => Promise<T>, enabled = true): As
 }
 
 export const useTrees = (enabled = true) => useCached('trees', () => hierarchyApi.trees(), enabled);
-export const useLevels = (treeKey: string | null) => useCached(`levels:${treeKey}`, () => hierarchyApi.levels(treeKey!), Boolean(treeKey));
+/** Levels of a tree; every loaded level is remembered so error messages name the organization's label (review M13). */
+export const useLevels = (treeKey: string | null) =>
+  useCached(
+    `levels:${treeKey}`,
+    () =>
+      hierarchyApi.levels(treeKey!).then((rows) => {
+        for (const l of rows) knownLevels.set(l.id, l);
+        return rows;
+      }),
+    Boolean(treeKey),
+  );
+const knownLevels = new Map<string, Level>();
+setLevelNameResolver((id) => {
+  const l = knownLevels.get(id);
+  return l ? levelName(l) : undefined;
+});
 export const useQuotaUsage = (enabled = true) => useCached('quotas', () => hierarchyApi.quotaUsage(), enabled);
 
 export interface HierarchyPerms {

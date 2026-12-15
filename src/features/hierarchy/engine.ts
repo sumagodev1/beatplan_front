@@ -317,7 +317,8 @@ export function levelLimits(l: LevelUsage): [kind: 'maxUsersInLevel' | 'maxUsers
   return out;
 }
 /** A stable key per violation (to compare a preview's violations with the tree's current ones). */
-export const violationKey = (v: Pick<QuotaViolation, 'quota' | 'levelKey' | 'nodeId'>) => `${v.quota}|${v.levelKey ?? ''}|${v.nodeId ?? ''}`;
+/** Same identity as the server's (quota, level id, node, day) — review L1. */
+export const violationKey = (v: Pick<QuotaViolation, 'quota' | 'levelId' | 'nodeId' | 'day'>) => `${v.quota}|${v.levelId ?? ''}|${v.nodeId ?? ''}|${v.day}`;
 
 /* ---------------- tree layout (chart view) ---------------- */
 export interface LayoutInput {

@@ -11,7 +11,7 @@ import { Button, Callout, Checkbox, Dialog, Field, Input, Select } from '@/compo
 import { usePerms } from '@/hooks';
 import { ReasonDialog, useDebounced } from '@/features/platform/ui';
 import { UserPicker, type PickedUser } from '@/features/rbac/UserPicker';
-import { useRoles } from '@/features/rbac/hooks';
+import { rbacApi } from '@/features/rbac/api';
 import { hierarchyApi } from './api';
 import { addDays, BACKDATE_PERMISSION, keyFromLabel, quotaTone, todayIso } from './engine';
 import { levelName, treeName, useQuotaUsage, useTrees } from './hooks';
@@ -292,15 +292,28 @@ export function useMinDate(): string | undefined {
   return p.has(BACKDATE_PERMISSION) ? undefined : todayIso();
 }
 
-function RoleSelect({ value, onChange, id }: { value: string; onChange: (v: string) => void; id: string }) {
-  const roles = useRoles();
+/**
+ * Role of the position. Review M11: only the roles the person holds (the server refuses others with ROLE_NOT_HELD);
+ * without a person yet, or when the person's record cannot be read, nothing but "no role" is offered.
+ */
+function RoleSelect({ value, onChange, id, userId }: { value: string; onChange: (v: string) => void; id: string; userId: string | null }) {
+  const held = useAsync(userId ? () => rbacApi.user(userId) : null, [userId]);
+  const roles = useMemo(() => (held.data?.roles ?? []).filter((r) => r.status === 'ACTIVE'), [held.data]);
+  useEffect(() => {
+    if (value && held.data && !roles.some((r) => r.id === value)) onChange('');
+  }, [value, held.data, roles, onChange]);
   return (
-    <Select
-      id={id}
-      value={value}
-      onChange={onChange}
-      options={[{ value: '', label: t('h.asg.noRole') }, ...(roles.data ?? []).filter((r) => r.status === 'ACTIVE').map((r) => ({ value: r.id, label: r.name }))]}
-    />
+    <>
+      <Select
+        id={id}
+        value={value}
+        onChange={onChange}
+        disabled={!userId || held.loading}
+        options={[{ value: '', label: held.loading ? t('common.loading') : t('h.asg.noRole') }, ...roles.map((r) => ({ value: r.id, label: r.name }))]}
+      />
+      {userId && held.data && !roles.length && <p className="mt-1 text-[12px] text-ink-3" data-testid="role-none-held">{t('h.asg.noRolesHeld')}</p>}
+      {held.error && <p className="mt-1 text-[12px] text-ink-3">{t('h.asg.rolesUnreadable')}</p>}
+    </>
   );
 }
 
@@ -339,7 +352,7 @@ export function AssignDialog({ node, onClose, onDone }: { node: NodeDetail; onCl
           <UserPicker id="asg-user" value={user} onChange={setUser} />
         </Field>
         <Field label={t('h.asg.role')} htmlFor="asg-role" hint={t('h.asg.roleHint')}>
-          <RoleSelect id="asg-role" value={roleId} onChange={setRoleId} />
+          <RoleSelect id="asg-role" value={roleId} onChange={setRoleId} userId={user?.id ?? null} />
         </Field>
         <DateField id="asg-from" label={t('h.asg.from.label')} value={from} onChange={setFrom} min={minDate} hint={minDate ? t('h.date.noBackdate') : t('h.asg.backdateHint')} />
         <div className="sm:col-span-2">
@@ -430,7 +443,7 @@ export function TransferDialog({
             {!place && <Checkbox checked={keepRole} onChange={setKeepRole} label={t('h.transfer.keepRole')} />}
             {(place || !keepRole) && (
               <Field label={t('h.asg.role')} htmlFor="transfer-role" className="mt-2">
-                <RoleSelect id="transfer-role" value={roleId} onChange={setRoleId} />
+                <RoleSelect id="transfer-role" value={roleId} onChange={setRoleId} userId={userId} />
               </Field>
             )}
           </div>

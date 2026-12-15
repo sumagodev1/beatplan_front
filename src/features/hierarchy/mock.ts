@@ -498,7 +498,7 @@ function violations(tenantId: string, t: Pick<TState, 'levels' | 'nodes' | 'assi
   return out;
 }
 /** Stable identity of a violation: quota + level id + node + day (never the level position). */
-const dayKey = (v: QuotaViolation) => `${violationKey(v)}|${v.levelId ?? ''}|${v.day}`;
+const dayKey = (v: QuotaViolation) => violationKey(v);
 /** Violations in `after` that are new or worse than in `before`. */
 function newViolations(before: QuotaViolation[], after: QuotaViolation[]): QuotaViolation[] {
   const was = new Map(before.map((v) => [dayKey(v), v.current]));
@@ -951,7 +951,7 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
     checkDate(c, from, 'placement.effectiveFrom');
     checkNodeExisted(n, from, 'placement.effectiveFrom');
     assertNoEscalation(c, n, userId);
-    const roleId = roleIn(c, placement.roleId);
+    const roleId = roleIn(c, placement.roleId, userId, 'placement.roleId');
     const a: MAssign = { id: uuid(), treeKey: n.treeKey, nodeId: n.id, userId, roleId, isPrimary: true, effectiveFrom: from, effectiveTo: null, version: 1 };
     guarded(c.tenantId, c.t, n.treeKey, () => void c.t.assignments.push(a), [from]);
     commit(c, n.treeKey, { action: 'assignment.created', entityId: a.id, params: assignParams(c, a, n), summary: `${userName(c.tenantId, userId).name} placed on ${n.code} from ${from}`, reason: null, structural: false, users: [userId] });
@@ -1163,10 +1163,12 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
       if (lastEnd && date <= lastEnd) throw invalid(path, `must be after ${lastEnd}`, 'BEFORE_CLOSED_ASSIGNMENT');
     }
   };
-  const roleIn = (c: Caller, v: unknown): string | null => {
+  /** The role of a position must be one the person holds (server assertRoleOfUser: 400 ROLE_NOT_HELD). */
+  const roleIn = (c: Caller, v: unknown, userId: string, path = 'roleId'): string | null => {
     if (v === undefined || v === null || v === '') return null;
     const id = str(v);
-    if (!mockLiveRoles(c.tenantId).some((r) => r.id === id)) throw invalid('roleId', 'Unknown role');
+    if (!mockLiveRoles(c.tenantId).some((r) => r.id === id) || !mockRolesOf(c.tenantId, userId).some((r) => r.id === id))
+      throw err('VALIDATION_FAILED', 'The person does not hold this role', 400, [{ path, message: 'role not held', reason: 'ROLE_NOT_HELD' }]);
     return id;
   };
   const userIn = (c: Caller, id: string) => {
@@ -1582,7 +1584,7 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
       const from = str(b.effectiveFrom) || today();
       checkDate(c, from, 'effectiveFrom', u.id, n.treeKey);
       checkNodeExisted(n, from);
-      const roleId = roleIn(c, b.roleId);
+      const roleId = roleIn(c, b.roleId, u.id);
       const open = (a: MAssign) => a.effectiveTo === null || a.effectiveTo >= from;
       if (isPrimary && c.t.assignments.some((a) => a.userId === u.id && a.treeKey === n.treeKey && a.isPrimary && open(a)))
         throw err('CONFLICT', 'The person is already placed in this tree; use transfer', 409, { reason: 'ALREADY_PLACED' });
@@ -1624,7 +1626,7 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
       checkDate(c, from, 'effectiveFrom', u.id, treeKey);
       checkNodeExisted(to, from);
       assertNoEscalation(c, to, u.id);
-      const roleIdIn = b.roleId === undefined ? undefined : roleIn(c, b.roleId);
+      const roleIdIn = b.roleId === undefined ? undefined : roleIn(c, b.roleId, u.id);
       // A dated change already planned (a future primary row, or the open one ending later) → refused.
       const mine = c.t.assignments.filter((a) => a.userId === u.id && a.treeKey === treeKey && a.isPrimary && (a.effectiveTo === null || a.effectiveTo >= a.effectiveFrom));
       if (mine.some((a) => a.effectiveFrom > today() || (a.effectiveTo !== null && a.effectiveTo >= today())))

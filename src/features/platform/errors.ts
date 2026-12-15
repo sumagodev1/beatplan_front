@@ -21,8 +21,18 @@ export interface PlatformErrorView {
   upgradeHint?: boolean;
 }
 
-/** A level key as a word for messages (`AREA_HEAD` → "Area head"); the server sends the key, not the label. */
-function levelWord(v: unknown): string {
+/** Level id → the organization's label in the current language (registered by the hierarchy feature, review M13). */
+let levelNameOf: (levelId: string) => string | undefined = () => undefined;
+export function setLevelNameResolver(fn: (levelId: string) => string | undefined) {
+  levelNameOf = fn;
+}
+/**
+ * The level of a message: the organization's label when the level is known (by `levelId`), else the key as a word
+ * (`AREA_HEAD` → "Area head").
+ */
+function levelWord(v: unknown, levelId?: unknown): string {
+  const named = typeof levelId === 'string' && levelId ? levelNameOf(levelId) : undefined;
+  if (named) return named;
   if (typeof v !== 'string' || !v) return '—';
   const w = v.replace(/_/g, ' ').toLowerCase();
   return w.charAt(0).toUpperCase() + w.slice(1);
@@ -175,7 +185,7 @@ export function platformErrorView(e: unknown): PlatformErrorView {
       const limit = num(d.limit);
       // Phase 5: hierarchy quotas name the quota, the level and the node (`current` = the count after the change).
       if (typeof d.quota === 'string' && hasMessage(`err.QUOTA_EXCEEDED.${d.quota}`)) {
-        const base = t(key(`err.QUOTA_EXCEEDED.${d.quota}`), { limit: label(limit ?? null), current: label(d.current), level: levelWord(d.levelKey) });
+        const base = t(key(`err.QUOTA_EXCEEDED.${d.quota}`), { limit: label(limit ?? null), current: label(d.current), level: levelWord(d.levelKey, d.levelId) });
         // Review fix: `day` = the day the limit would be broken; a later day comes from a planned (future) start.
         const later = typeof d.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d.day) && d.day > localToday() ? ` ${t('err.QUOTA_EXCEEDED.onDay', { day: fmtDate(d.day) })}` : '';
         return { code: e.code, title: title(e.code), message: base + later, upgradeHint: true };

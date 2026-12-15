@@ -157,6 +157,8 @@ export const enHierarchy = {
   'h.asg.person': 'Person',
   'h.asg.role': 'Role on this node',
   'h.asg.roleHint': 'Optional. What they may do still comes from their roles.',
+  'h.asg.noRolesHeld': 'This person holds no active role. Give them a role first to record one here.',
+  'h.asg.rolesUnreadable': 'Their roles could not be loaded; the position is saved without a role.',
   'h.asg.noRole': 'No role on the node',
   'h.asg.primary': 'Primary position in this tree',
   'h.asg.primaryHint': 'One primary position per person and tree; it decides the reporting line and the team scope.',

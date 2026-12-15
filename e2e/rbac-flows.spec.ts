@@ -67,7 +67,7 @@ test.describe('Phase 4 RBAC flows', () => {
     await roles.locator('li', { hasText: 'Org Admin' }).getByRole('checkbox').uncheck();
     await page.getByRole('button', { name: 'Save roles' }).click();
     await reason(page, 'Testing the lockout guard', 'Save roles');
-    await expect(page.getByText(/cannot remove your own last role/i).first()).toBeVisible();
+    await expect(page.getByText(/take away your own access to manage roles/i).first()).toBeVisible();
     // reload: the Org Admin role is still held
     await open(page, `/org/users/${me}`);
     await expect(page.getByTestId('user-roles').locator('li', { hasText: 'Org Admin' }).getByRole('checkbox')).toBeChecked();

@@ -432,7 +432,9 @@ export type RollbackPreview = z.infer<typeof rollbackPreviewSchema>;
 export const rollbackResponseSchema = z.object({
   restoredFromVersion: int,
   configVersion: int,
-  restored: z.object({ terminology: int, masterLists: int, masterValues: int, workflows: int, roles: int }),
+  restored: z.object({ terminology: int, masterLists: int, masterValues: int, workflows: int, roles: int, policyOverrides: int }),
+  /** Sessions revoked because a restored role removed their channel (Phase 4 review L-4 / M12). */
+  revokedSessions: int,
   warnings: z.array(str),
 });
 export type RollbackResponse = z.infer<typeof rollbackResponseSchema>;

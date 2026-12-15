@@ -1966,7 +1966,7 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
       tn.updatedAt = nowIso();
       snapshot(tn, 'rollback', reason);
       audit('platform.config.rolled_back', 'tenant', tn.id, tn.id, reason, null, { restoredFromVersion: v, configVersion: tn.configVersion });
-      return done({ restoredFromVersion: v, configVersion: tn.configVersion, restored: { terminology: 4, masterLists: 2, masterValues: 7, workflows: 1, roles: 3 }, warnings: [] });
+      return done({ restoredFromVersion: v, configVersion: tn.configVersion, restored: { terminology: 4, masterLists: 2, masterValues: 7, workflows: 1, roles: 3, policyOverrides: 0 }, revokedSessions: 0, warnings: [] });
     })
 
     /* ---------- support access ---------- */

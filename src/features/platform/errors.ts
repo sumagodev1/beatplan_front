@@ -76,9 +76,26 @@ export function preflightOf(e: unknown): PlanPreflight | OverridePreflight | und
   return partial.success ? partial.data : undefined;
 }
 
-function validationFields(details: unknown): Record<string, string> | undefined {
-  // Phase 4: a single rule can answer `details: { reason, path }` (e.g. CYCLE on reportsToUserId).
-  if (details && typeof details === 'object' && !Array.isArray(details) && 'path' in details) details = [details];
+/**
+ * Server field messages that are stable codes (not prose) → i18n key. Matched on the message text the server uses as
+ * a code: `'unknown user'`, `'inactive user'` (reportsToUserId), `'CYCLE'`, `'MODULE_NOT_ENABLED: <key>'`,
+ * `'unknown or not assignable: <key>'` (permissionKeys.N), `'empty'` (permissionKeys of an active role).
+ */
+const FIELD_CODES: { test: (m: string) => boolean; key: string }[] = [
+  { test: (m) => m === 'unknown user', key: 'err.field.unknownUser' },
+  { test: (m) => m === 'inactive user', key: 'err.field.inactiveUser' },
+  { test: (m) => m === 'CYCLE', key: 'err.VALIDATION_FAILED.CYCLE' },
+  { test: (m) => m.startsWith('MODULE_NOT_ENABLED'), key: 'err.VALIDATION_FAILED.MODULE_NOT_ENABLED' },
+  { test: (m) => m.startsWith('unknown or not assignable'), key: 'err.VALIDATION_FAILED.UNKNOWN_PERMISSION' },
+  { test: (m) => m === 'empty', key: 'err.VALIDATION_FAILED.EMPTY_ACTIVE_ROLE' },
+];
+export function fieldMessage(message: string): string {
+  const hit = FIELD_CODES.find((c) => c.test(message));
+  return hit && hasMessage(hit.key) ? t(hit.key) : message;
+}
+
+/** Raw field issues `[{ path, message }]` of a VALIDATION_FAILED (first issue per path). */
+function rawFields(details: unknown): Record<string, string> | undefined {
   if (!Array.isArray(details)) return undefined;
   const out: Record<string, string> = {};
   for (const d of details) {
@@ -88,6 +105,11 @@ function validationFields(details: unknown): Record<string, string> | undefined 
     }
   }
   return Object.keys(out).length ? out : undefined;
+}
+
+function validationFields(details: unknown): Record<string, string> | undefined {
+  const raw = rawFields(details);
+  return raw ? Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, fieldMessage(v)])) : undefined;
 }
 
 /** `details.reason` of an error, whether details is an object or a list of field issues. */
@@ -139,7 +161,11 @@ export function platformErrorView(e: unknown): PlatformErrorView {
     case 'INVALID_TRANSITION': {
       // E1: LAST_SUPER_ADMIN / SELF; Phase 3: NO_CURRENT_SUBSCRIPTION — each explained when known.
       const reason = String(d.reason ?? '');
-      return { code: e.code, title: title(e.code), message: hasMessage(`err.INVALID_TRANSITION.${reason}`) ? t(key(`err.INVALID_TRANSITION.${reason}`)) : t('err.INVALID_TRANSITION') };
+      if (hasMessage(`err.INVALID_TRANSITION.${reason}`)) return { code: e.code, title: title(e.code), message: t(key(`err.INVALID_TRANSITION.${reason}`)) };
+      // PATCH /admin/users/:id status: only ACTIVE ↔ INACTIVE (EXITED / LOCKED / SUSPENDED have their own flows).
+      if (!reason && !d.action && typeof d.from === 'string' && (d.to === 'ACTIVE' || d.to === 'INACTIVE') && hasMessage(`rbac.userStatus.${d.from}`))
+        return { code: e.code, title: title(e.code), message: t('err.INVALID_TRANSITION.USER_STATUS', { from: t(key(`rbac.userStatus.${d.from}`)), to: t(key(`rbac.userStatus.${d.to}`)) }) };
+      return { code: e.code, title: title(e.code), message: t('err.INVALID_TRANSITION') };
     }
     case 'CONFLICT': {
       const reason = String(d.reason ?? '');
@@ -150,7 +176,10 @@ export function platformErrorView(e: unknown): PlatformErrorView {
     case 'NOT_FOUND':
       return { code: e.code, title: title(e.code), message: t('err.NOT_FOUND') };
     case 'FORBIDDEN':
-      if (d.reason === 'SUPPORT_ACCESS_REQUIRED') return { code: e.code, title: title(e.code), message: t('err.FORBIDDEN.SUPPORT_ACCESS_REQUIRED') };
+      // The reason wins over `permission`: SCOPE_ESCALATION / OWN_ROLES / SELF_OVERRIDE refuse because of the target,
+      // not because the caller lacks the named permission.
+      if (d.reason === 'SCOPE_ESCALATION') return { code: e.code, title: title(e.code), message: t('err.FORBIDDEN.SCOPE_ESCALATION', { scope: hasMessage(`rbac.scope.${String(d.dataScope)}`) ? t(key(`rbac.scope.${String(d.dataScope)}`)) : String(d.dataScope ?? '—') }) };
+      if (typeof d.reason === 'string' && hasMessage(`err.FORBIDDEN.${d.reason}`)) return { code: e.code, title: title(e.code), message: t(key(`err.FORBIDDEN.${d.reason}`)) };
       if (typeof d.permission === 'string') return { code: e.code, title: title(e.code), message: t('err.FORBIDDEN.permission', { name: permissionNamer(d.permission) }) };
       return { code: e.code, title: title(e.code), message: t('err.FORBIDDEN') };
     case 'CHANNEL_NOT_ALLOWED':
@@ -164,7 +193,10 @@ export function platformErrorView(e: unknown): PlatformErrorView {
         const reason = detailReason(e.details) ?? '';
         const fields = validationFields(e.details);
         if (reason && hasMessage(`err.VALIDATION_FAILED.${reason}`)) return { code: e.code, title: title(e.code), message: t(key(`err.VALIDATION_FAILED.${reason}`)), fields };
-        if (fields?.permissionKeys === 'empty') return { code: e.code, title: title(e.code), message: t(key('err.VALIDATION_FAILED.EMPTY_ACTIVE_ROLE')), fields };
+        // A single coded field issue explains the whole error (reportsTo unknown / inactive, module not in the plan …).
+        const raw = rawFields(e.details);
+        const coded = raw && Object.values(raw).map(fieldMessage).find((m, i) => m !== Object.values(raw)[i]);
+        if (coded) return { code: e.code, title: title(e.code), message: coded, fields };
         return { code: e.code, title: title(e.code), message: t('err.VALIDATION_FAILED'), fields };
       }
     default: {

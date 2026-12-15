@@ -15,7 +15,9 @@ import type { NavGroup } from '@/app/nav';
 import { broadestScope, channelDelta, channelOf, roleGrants, unionChannels, type PermissionChannel } from './channel';
 import { defaultPolicy, flattenPolicy, mergePolicy, rolePrecedence, validatePolicy } from './policy';
 import { serverNavToGroups } from './navigation';
-import { installRbacMock } from './mock';
+import { installRbacMock, mockRbacState } from './mock';
+import { mockTenantUsers, mockUpdateTenantUser } from '@/features/platform/mock';
+import { roleGrantBlock, userManageBlock } from './grants';
 import { SEED_PERMISSIONS, SEED_TEMPLATES, seedChannel } from './seed';
 
 const p = (channel: PermissionChannel, selectable = true) => ({ channel, selectable });
@@ -350,7 +352,8 @@ describe('RBAC mock — users (§4, §5)', () => {
     const ub = (await api.get<{ version: number }>(`/admin/users/${b.id}`)).data;
     const loop = await fail(api.patch(`/admin/users/${b.id}`, { reportsToUserId: a.id, reason: 'unit test', version: ub.version }));
     expect(loop.code).toBe('VALIDATION_FAILED');
-    expect(loop.details).toEqual({ reason: 'CYCLE', path: 'reportsToUserId' });
+    // The standard issues list (changed 2026-12-15).
+    expect(loop.details).toEqual([{ path: 'reportsToUserId', message: 'CYCLE', reason: 'CYCLE' }]);
     expect(platformErrorView(loop).message).toMatch(/reporting loop/);
   });
 
@@ -405,5 +408,160 @@ describe('RBAC mock — users (§4, §5)', () => {
     } finally {
       caller = saved;
     }
+  });
+});
+
+/* ---------------- reviewed server rules (PHASE4_CONTRACT "Phase 4 review changes") ---------------- */
+describe('RBAC mock — reviewed server rules', () => {
+  type User = { id: string; version: number; status: string; permissions: string[]; dataScope: string };
+  const roleId = async (key: string) => (await api.get<Role[]>('/admin/roles')).data.find((r) => r.key === key)!.id;
+  const user = async (id: string) => (await api.get<User>(`/admin/users/${id}`)).data;
+  const setRoles = async (id: string, keys: string[]) => {
+    const ids = await Promise.all(keys.map(roleId));
+    return api.put(`/admin/users/${id}/roles`, { roleIds: ids, reason: 'unit test', version: (await user(id)).version });
+  };
+  const activeRole = async (key: string, dataScope: string, permissionKeys: string[]) => {
+    const r = (await api.post<Role>('/admin/roles', { key, name: key, dataScope, permissionKeys, reason: 'unit test' })).data;
+    return (await api.post<Role>(`/admin/roles/${r.id}/confirm-channel`, { channel: r.calculatedChannel, reason: 'unit test', version: r.version })).data;
+  };
+  const as = async <T,>(userId: string, fn: () => Promise<T>): Promise<T> => {
+    const saved = caller;
+    caller = { tenantId: 'ten_nova', userId };
+    try {
+      return await fn();
+    } finally {
+      caller = saved;
+    }
+  };
+  /** Three active people of the sample organization other than the admin: a team lead, a member of the team, an outsider. */
+  let lead = '';
+  let member = '';
+  let outsider = '';
+
+  beforeAll(async () => {
+    const ids = mockTenantUsers('ten_nova')
+      .filter((u) => u.status === 'ACTIVE' && u.id !== caller.userId)
+      .map((u) => u.id);
+    [lead, member, outsider] = ids.slice(0, 3);
+    await activeRole('UNIT_LEAD', 'REPORTING_SUBTREE', ['portal.org.access', 'employee.record.view', 'employee.record.edit', 'role.record.view']);
+    await activeRole('UNIT_MEMBER', 'OWN', ['portal.org.access', 'employee.record.view']);
+    await activeRole('UNIT_WIDE', 'ORG', ['portal.org.access', 'employee.record.view']);
+    await activeRole('UNIT_MORE', 'OWN', ['portal.org.access', 'report.export.run']);
+    await setRoles(lead, ['UNIT_LEAD']);
+    await setRoles(member, ['UNIT_MEMBER']);
+    await setRoles(outsider, ['ORG_ADMIN']);
+    await api.patch(`/admin/users/${lead}`, { reportsToUserId: null, reason: 'unit test', version: (await user(lead)).version });
+    for (const id of [member, outsider]) await api.patch(`/admin/users/${id}`, { reportsToUserId: lead, reason: 'unit test', version: (await user(id)).version });
+  });
+
+  it('OWN_ROLES: without role.record.manage nobody changes their own roles', async () => {
+    const e = await as(lead, async () => fail(setRoles(lead, ['UNIT_LEAD', 'UNIT_MEMBER'])));
+    expect(e).toMatchObject({ code: 'FORBIDDEN', status: 403, details: { reason: 'OWN_ROLES', permission: 'role.record.manage' } });
+    expect(platformErrorView(e).message).toMatch(/your own roles/);
+  });
+
+  it('SCOPE_ESCALATION: a role that sees more than the caller cannot be given', async () => {
+    const e = await as(lead, async () => fail(setRoles(member, ['UNIT_WIDE'])));
+    expect(e).toMatchObject({ code: 'FORBIDDEN', details: { reason: 'SCOPE_ESCALATION', dataScope: 'ORG', permission: 'role.record.manage' } });
+    expect(platformErrorView(e).message).toMatch(/Whole organization/);
+    expect(platformErrorView(e).message).not.toMatch(/Manage roles/);
+  });
+
+  it('a role with a permission the caller lacks cannot be given (details.permission)', async () => {
+    const e = await as(lead, async () => fail(setRoles(member, ['UNIT_MORE'])));
+    expect(e).toMatchObject({ code: 'FORBIDDEN', details: { permission: 'report.export.run' } });
+  });
+
+  it('target subset: a user holding permissions the caller lacks cannot be changed at all', async () => {
+    const roles = await as(lead, async () => fail(setRoles(outsider, ['UNIT_MEMBER'])));
+    expect(roles.code).toBe('FORBIDDEN');
+    expect((roles.details as { permission?: string }).permission).toBeTruthy();
+    const patch = await as(lead, async () => fail(api.patch(`/admin/users/${outsider}`, { name: 'Renamed', reason: 'unit test' })));
+    expect(patch.code).toBe('FORBIDDEN');
+    // Allowed: a target within the caller's permissions and scope, a role within them.
+    await as(lead, async () => setRoles(member, ['UNIT_MEMBER']));
+  });
+
+  it('the shared grant rules agree with the mock (the screens disable what the server refuses)', async () => {
+    const az = await user(lead);
+    const actor = { userId: lead, permissions: az.permissions, dataScope: az.dataScope };
+    expect(roleGrantBlock(actor, { permissionKeys: ['employee.record.view'], dataScope: 'ORG' })).toEqual({ reason: 'SCOPE_ESCALATION', dataScope: 'ORG' });
+    expect(roleGrantBlock(actor, { permissionKeys: ['report.export.run'], dataScope: 'OWN' })).toEqual({ reason: 'PERMISSION', permission: 'report.export.run' });
+    expect(userManageBlock(actor, { id: lead, permissions: [], dataScope: 'OWN' }, { roles: true })).toEqual({ reason: 'OWN_ROLES' });
+    const admin = await user(caller.userId);
+    expect(roleGrantBlock({ userId: admin.id, permissions: admin.permissions, dataScope: admin.dataScope }, { permissionKeys: ['report.export.run'], dataScope: 'ORG' })).toBeNull();
+  });
+
+  it('any status change needs employee.record.deactivate (reactivation too)', async () => {
+    const e = await as(lead, async () => fail(api.patch(`/admin/users/${member}`, { status: 'ACTIVE', reason: 'unit test' })));
+    expect(e).toMatchObject({ code: 'FORBIDDEN', details: { permission: 'employee.record.deactivate' } });
+  });
+
+  it('INVALID_TRANSITION: an EXITED user cannot be reactivated here', async () => {
+    mockUpdateTenantUser('ten_nova', member, { status: 'EXITED' as never });
+    try {
+      const e = await fail(api.patch(`/admin/users/${member}`, { status: 'ACTIVE', reason: 'unit test' }));
+      expect(e).toMatchObject({ code: 'INVALID_TRANSITION', status: 409, details: { from: 'EXITED', to: 'ACTIVE' } });
+      expect(platformErrorView(e).message).toBe('A person who is exited cannot be set to active here.');
+    } finally {
+      mockUpdateTenantUser('ten_nova', member, { status: 'ACTIVE' });
+    }
+  });
+
+  it("reports-to: 'inactive user' for a non-active manager, 'unknown user' outside the caller's scope", async () => {
+    const inactive = mockTenantUsers('ten_nova').find((u) => u.status === 'ACTIVE' && ![caller.userId, lead, member, outsider].includes(u.id))!;
+    mockUpdateTenantUser('ten_nova', inactive.id, { status: 'INACTIVE' });
+    try {
+      const e = await fail(api.patch(`/admin/users/${member}`, { reportsToUserId: inactive.id, reason: 'unit test' }));
+      expect(e).toMatchObject({ code: 'VALIDATION_FAILED', details: [{ path: 'reportsToUserId', message: 'inactive user' }] });
+      expect(platformErrorView(e).message).toMatch(/not active/);
+      expect(platformErrorView(e).fields?.reportsToUserId).toMatch(/not active/);
+    } finally {
+      mockUpdateTenantUser('ten_nova', inactive.id, { status: 'ACTIVE' });
+    }
+    // The lead sees only their reporting team: anybody else is "unknown".
+    const out = await as(lead, async () => fail(api.patch(`/admin/users/${member}`, { reportsToUserId: inactive.id, reason: 'unit test' })));
+    expect(out).toMatchObject({ code: 'VALIDATION_FAILED', details: [{ path: 'reportsToUserId', message: 'unknown user' }] });
+    expect(platformErrorView(out).message).toMatch(/outside your data scope/);
+  });
+
+  it('SELF_OVERRIDE: nobody sets a policy exception for themselves', async () => {
+    const doc = (await api.get<{ version: number }>(`/admin/users/${caller.userId}/policy-overrides`)).data;
+    const e = await fail(api.put(`/admin/users/${caller.userId}/policy-overrides`, { policy: { visit: { radiusM: 300 } }, reason: 'unit test', version: doc.version }));
+    expect(e).toMatchObject({ code: 'FORBIDDEN', details: { reason: 'SELF_OVERRIDE', permission: 'org.policy.manage' } });
+    expect(platformErrorView(e).message).toMatch(/for yourself/);
+  });
+
+  it('SELF_LOCKOUT on PATCH role: removing role.record.manage from your own only managing role is refused, nothing is written', async () => {
+    const admin = (await api.get<Role>(`/admin/roles/${await roleId('ORG_ADMIN')}`)).data;
+    const e = await fail(api.patch(`/admin/roles/${admin.id}`, { permissionKeys: admin.permissionKeys.filter((k) => k !== 'role.record.manage'), reason: 'unit test', version: admin.version }));
+    expect(e).toMatchObject({ code: 'CONFLICT', details: { reason: 'SELF_LOCKOUT', permission: 'role.record.manage' } });
+    expect((await api.get<Role>(`/admin/roles/${admin.id}`)).data.permissionKeys).toContain('role.record.manage');
+  });
+
+  it('LAST_ROLE_MANAGER: a change may not leave the organization without an active role manager', async () => {
+    // Only reachable when the actor does not count as a manager themselves: simulate it by locking the actor's row.
+    const others = mockRbacState().tenants.ten_nova;
+    const holders = Object.entries(others.users).filter(([id, u]) => id !== caller.userId && id !== outsider && u.roleIds.some((r) => others.roles.find((x) => x.id === r)?.permissionKeys.includes('role.record.manage')));
+    for (const [id] of holders) await setRoles(id, ['UNIT_MEMBER']);
+    mockUpdateTenantUser('ten_nova', caller.userId, { status: 'LOCKED' as never });
+    try {
+      const e = await fail(setRoles(outsider, ['UNIT_MEMBER']));
+      expect(e).toMatchObject({ code: 'CONFLICT', details: { reason: 'LAST_ROLE_MANAGER', permission: 'role.record.manage' } });
+      expect(platformErrorView(e).message).toMatch(/nobody in your organization who can manage roles/);
+      expect((await user(outsider)).permissions).toContain('role.record.manage');
+    } finally {
+      mockUpdateTenantUser('ten_nova', caller.userId, { status: 'ACTIVE' });
+    }
+  });
+
+  it('granted channel = confirmed ∩ calculated: removing the mobile permissions narrows the user at once', async () => {
+    const r = await activeRole('UNIT_BOTH', 'OWN', ['portal.org.access', 'portal.mobile.access']);
+    expect(r.confirmedChannel).toBe('BOTH');
+    await setRoles(member, ['UNIT_BOTH']);
+    expect((await user(member)) as unknown as { channels: string[] }).toMatchObject({ channels: ['WEB', 'MOBILE'] });
+    const narrowed = (await api.patch<Role>(`/admin/roles/${r.id}`, { permissionKeys: ['portal.org.access'], reason: 'unit test', version: r.version })).data;
+    expect(narrowed.status).toBe('RECONFIRMATION_REQUIRED');
+    expect(((await user(member)) as unknown as { channels: string[] }).channels).toEqual(['WEB']);
   });
 });

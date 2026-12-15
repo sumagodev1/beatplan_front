@@ -60,6 +60,17 @@ export function channelOfKeys(keys: Iterable<string>, catalogue: ReadonlyMap<str
   return channelOf(list);
 }
 
+/**
+ * Channel a role actually grants (Phase 4 review): its confirmed channel ∩ the channel its permissions calculate to now.
+ * Removing permissions (or a module) narrows it at once; widening waits for the confirmation.
+ */
+export function grantedChannel(confirmed: RoleChannel | null | undefined, calculated: RoleChannel): RoleChannel {
+  const c = channelsIn(confirmed);
+  const k = new Set(channelsIn(calculated));
+  const both = c.filter((x) => k.has(x));
+  return both.length === 2 ? 'BOTH' : (both[0] ?? 'NONE');
+}
+
 /** What confirming `to` instead of `from` changes: login channels added and removed. */
 export function channelDelta(from: RoleChannel | null | undefined, to: RoleChannel): { added: LoginChannel[]; removed: LoginChannel[] } {
   const a = new Set(channelsIn(from));
@@ -82,11 +93,16 @@ export function needsConfirmation(role: { status: RoleStatus; calculatedChannel:
 
 export type DataScope = 'OWN' | 'REPORTING_SUBTREE' | 'TERRITORY_SUBTREE' | 'ORG';
 export const DATA_SCOPES: readonly DataScope[] = ['OWN', 'REPORTING_SUBTREE', 'TERRITORY_SUBTREE', 'ORG'];
-const SCOPE_RANK: Record<DataScope, number> = { OWN: 0, REPORTING_SUBTREE: 1, TERRITORY_SUBTREE: 2, ORG: 3 };
+export const SCOPE_RANK: Record<DataScope, number> = { OWN: 0, REPORTING_SUBTREE: 1, TERRITORY_SUBTREE: 2, ORG: 3 };
 
 /** Effective scope = broadest of the user's granting roles (ORG > TERRITORY_SUBTREE > REPORTING_SUBTREE > OWN, §5). */
 export function broadestScope(scopes: DataScope[]): DataScope {
   let best: DataScope = 'OWN';
   for (const s of scopes) if (SCOPE_RANK[s] > SCOPE_RANK[best]) best = s;
   return best;
+}
+
+/** Is scope `a` broader than `b`? (the server's SCOPE_BREADTH; unknown scopes count as broadest). */
+export function scopeBroader(a: string, b: string): boolean {
+  return (SCOPE_RANK[a as DataScope] ?? 99) > (SCOPE_RANK[b as DataScope] ?? 99);
 }

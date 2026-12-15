@@ -3950,7 +3950,9 @@ export interface components {
                 masterValues: number;
                 workflows: number;
                 roles: number;
+                policyOverrides: number;
             };
+            revokedSessions: number;
             warnings: string[];
         };
         PlatformLoginRequest: {

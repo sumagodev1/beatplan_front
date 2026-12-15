@@ -218,12 +218,17 @@ describe('server-shaped Phase 4 review errors are explained (platformErrorView)'
   it('CYCLE as the standard issues list → the reporting-loop text + the field', () => {
     const v = platformErrorView(apiError('VALIDATION_FAILED', 400, [{ path: 'reportsToUserId', message: 'CYCLE', reason: 'CYCLE' }]));
     expect(v.message).toMatch(/reporting loop/);
-    expect(v.fields).toEqual({ reportsToUserId: 'CYCLE' });
+    expect(v.fields?.reportsToUserId).toMatch(/reporting loop/);
   });
 
   it('unknown / out-of-scope manager → a field error on reportsToUserId', () => {
     const v = platformErrorView(apiError('VALIDATION_FAILED', 400, [{ path: 'reportsToUserId', message: 'unknown user' }]));
-    expect(v.fields).toEqual({ reportsToUserId: 'unknown user' });
+    expect(v.fields?.reportsToUserId).toMatch(/outside your data scope/);
+    expect(v.message).toMatch(/outside your data scope/);
+    const inactive = platformErrorView(apiError('VALIDATION_FAILED', 400, [{ path: 'reportsToUserId', message: 'inactive user' }]));
+    expect(inactive.fields?.reportsToUserId).toMatch(/not active/);
+    const module = platformErrorView(apiError('VALIDATION_FAILED', 400, [{ path: 'permissionKeys.3', message: 'MODULE_NOT_ENABLED: gps.live.view' }]));
+    expect(module.message).toMatch(/module your plan does not include/);
   });
 
   it('SCOPE_ESCALATION / OWN_ROLES / SELF_OVERRIDE name the permission they need', () => {

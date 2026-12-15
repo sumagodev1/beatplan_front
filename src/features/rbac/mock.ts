@@ -25,12 +25,13 @@ import { DEFAULT_POLICIES } from '@/lib/policy';
 import { uuid } from '@/lib/utils';
 import type { Role as WsRole, Workspace } from '@/types';
 import { setMockAuthzProvider, type MockAuthz } from '@/auth/mock/mockAuth';
-import { mockAssertUserLimit, mockEnabledModules, mockTenantUsers, mockUpdateTenantUser, setMockRoleKeyCheck, toCsv } from '@/features/platform/mock';
+import { mockAssertUserLimit, mockEnabledModules, mockTenantUsers, mockUpdateTenantUser, setMockRoleGrantCheck, setMockRoleKeyCheck, toCsv } from '@/features/platform/mock';
 import { ROLE_COLORS } from './shared';
-import { broadestScope, channelOf, roleGrants, unionChannels, type DataScope, type LoginChannel, type PermissionChannel, type RoleChannel, type RoleStatus } from './channel';
+import { broadestScope, channelOf, grantedChannel, roleGrants, unionChannels, type DataScope, type LoginChannel, type PermissionChannel, type RoleChannel, type RoleStatus } from './channel';
 import { defaultPolicy, flattenPolicy, mergePolicy, P4_POLICY_FIELDS, sectionsOf, unflattenPolicy, validatePolicy } from './policy';
 import { CATALOGUE_VERSION, NAV_SURFACES, PLATFORM_PERMISSION_KEYS, SEED_GROUPS, SEED_PERMISSIONS, SEED_POLICY_FIELDS, SEED_TEMPLATES, SURFACE_PORTAL_KEY, SYSTEM_ROLE_TEMPLATE_KEYS, seedNavigation, type NavSurface, type SeedNavItem } from './seed';
 import type { PartialPolicy } from './schemas';
+import { ROLE_MANAGE, roleGrantBlock, userManageBlock, type GrantBlock } from './grants';
 
 const POLICY_SECTIONS = sectionsOf(P4_POLICY_FIELDS);
 
@@ -340,7 +341,8 @@ export function authzOf(tenantId: string, userId: string): MockAuthz {
   const permissions = [...new Set(roles.flatMap((r) => r.permissionKeys))].sort();
   return {
     permissions,
-    channels: unionChannels(roles.map((r) => r.confirmedChannel)),
+    // Granted channel = confirmed ∩ calculated now (narrowing applies at once, widening waits for confirmation).
+    channels: unionChannels(roles.map((r) => grantedChannel(r.confirmedChannel, calcChannel(tenantId, r.permissionKeys)))),
     dataScope: broadestScope(roles.map((r) => r.dataScope)),
     roles: roles.map((r) => ({ key: r.key, name: r.name })),
     authzVersion: t.authzVersion,
@@ -373,6 +375,43 @@ function visibleUserIds(tenantId: string, actorId: string): Set<string> | 'ALL' 
 
 function allUserIds(tenantId: string): string[] {
   return mockTenantUsers(tenantId).map((u) => u.id);
+}
+
+/* ---------------- last role manager / self-lockout (server keepRoleManagers) ---------------- */
+function roleManagerState(tenantId: string, actorId: string, deactivated?: string) {
+  let total = 0;
+  let actorHolds = false;
+  for (const u of mockTenantUsers(tenantId)) {
+    if (u.status !== 'ACTIVE' || u.id === deactivated) continue;
+    if (!grantingRoles(tenantId, u.id).some((r) => r.permissionKeys.includes(ROLE_MANAGE))) continue;
+    total++;
+    if (u.id === actorId) actorHolds = true;
+  }
+  return { total, actorHolds };
+}
+
+/**
+ * Runs `change` and re-counts: the actor losing role.record.manage → 409 SELF_LOCKOUT; nobody ACTIVE left holding it →
+ * 409 LAST_ROLE_MANAGER. Nothing is written then (the tenant state is restored).
+ */
+function keepRoleManagers<T>(tenantId: string, actorId: string, change: () => T, opts: { deactivates?: string } = {}): T {
+  const before = roleManagerState(tenantId, actorId);
+  const snapshot = JSON.stringify(state.tenants[tenantId]);
+  const out = change();
+  const after = roleManagerState(tenantId, actorId, opts.deactivates);
+  const reason = before.actorHolds && !after.actorHolds ? 'SELF_LOCKOUT' : before.total > 0 && after.total === 0 ? 'LAST_ROLE_MANAGER' : null;
+  if (reason) {
+    state.tenants[tenantId] = JSON.parse(snapshot) as TState;
+    throw err('CONFLICT', reason === 'SELF_LOCKOUT' ? 'This change would remove your own access to manage roles' : 'This change would leave the organization without anyone who can manage roles', 409, { reason, permission: ROLE_MANAGE });
+  }
+  return out;
+}
+
+/** 403 of a grant / manage rule, with the server's details. */
+function grantError(b: GrantBlock, target: 'role' | 'user'): ApiError {
+  if (b.reason === 'PERMISSION') return err('FORBIDDEN', target === 'role' ? 'You cannot give a role with permissions you do not have' : 'You cannot change a user who has permissions you do not have', 403, { permission: b.permission });
+  if (b.reason === 'OWN_ROLES') return err('FORBIDDEN', 'You cannot change your own roles', 403, { reason: 'OWN_ROLES', permission: ROLE_MANAGE });
+  return err('FORBIDDEN', target === 'role' ? 'You cannot give a role that sees more than you do' : 'You cannot change a user who sees more than you do', 403, { reason: 'SCOPE_ESCALATION', dataScope: b.dataScope, permission: ROLE_MANAGE });
 }
 
 /* ---------------- mirror into the sample workspace ---------------- */
@@ -507,6 +546,17 @@ export function installRbacMock(server: MockServer, auth: RbacMockAuth, options:
   state = (persist && loadJSON<MockRbacState>(KEY)) || { tenants: {} };
   setMockAuthzProvider({ authz: authzOf });
   setMockRoleKeyCheck((tid, key) => liveRoles(tenant(tid)).some((r) => r.key === key && roleGrants(r.status)));
+  // POST /admin/users: the same grant rules as PUT …/roles (no escalation through employee.record.edit).
+  setMockRoleGrantCheck((req, tid, keys) => {
+    const c = auth.tenantCaller(req);
+    // Only for a caller of that organization (another mock server instance in tests has its own caller).
+    if (c.tenantId !== tid || !userOf(tid, c.userId)) return;
+    const actor = { userId: c.userId, ...authzOf(tid, c.userId) };
+    for (const r of liveRoles(tenant(tid)).filter((x) => keys.includes(x.key))) {
+      const b = roleGrantBlock(actor, r);
+      if (b) throw grantError(b, 'role');
+    }
+  });
 
   const requestChannel = (req: MockRequest): LoginChannel => (['android', 'ios'].includes((req.headers.get('X-App-Platform') ?? 'web').toLowerCase()) ? 'MOBILE' : 'WEB');
   const channelAllows = (c: PermissionChannel, req: MockRequest) => c === 'BOTH' || c === 'PLATFORM' || c === requestChannel(req);
@@ -768,19 +818,25 @@ export function installRbacMock(server: MockServer, auth: RbacMockAuth, options:
       const users = holders(c.tenantId, r.id);
       const target = str(b.reassignToRoleId);
       if (users.length && !target) throw err('INVALID_TRANSITION', 'Users still hold this role; reassign them first', 409, { reason: 'ROLE_IN_USE', userCount: users.length });
+      let to: MRole | undefined;
       if (users.length && target) {
-        const to = c.t.roles.find((x) => x.id === target && !x.deleted);
+        to = c.t.roles.find((x) => x.id === target && !x.deleted);
         if (!to || to.id === r.id || !roleGrants(to.status)) throw invalid('reassignToRoleId', 'must be another ACTIVE role');
-        for (const id of users) {
-          const u = userOf(c.tenantId, id)!;
-          u.roleIds = [...new Set(u.roleIds.map((x) => (x === r.id ? to.id : x)))];
-        }
       }
-      r.status = 'INACTIVE';
-      touch(r);
-      record(c.t, r, 'deactivated', reason, c.actor);
+      keepRoleManagers(c.tenantId, c.userId, () => {
+        if (to) {
+          for (const id of users) {
+            const u = userOf(c.tenantId, id)!;
+            u.roleIds = [...new Set(u.roleIds.map((x) => (x === r.id ? to.id : x)))];
+          }
+        }
+        r.status = 'INACTIVE';
+      });
+      const fresh = roleOr404(tenant(c.tenantId), r.id);
+      touch(fresh);
+      record(tenant(c.tenantId), fresh, 'deactivated', reason, c.actor);
       const revokedSessions = commit(c.tenantId, users);
-      return { ...roleDetail(c.tenantId, r), revokedSessions };
+      return { ...roleDetail(c.tenantId, fresh), revokedSessions };
     })
     .on('POST', '/admin/roles/:id/activate', (req) => {
       const c = need(req, 'role.record.manage');
@@ -817,16 +873,19 @@ export function installRbacMock(server: MockServer, auth: RbacMockAuth, options:
       if (r.status === 'DRAFT' || r.status === 'PENDING_CHANNEL_CONFIRMATION') status = calc === 'NONE' ? 'DRAFT' : 'PENDING_CHANNEL_CONFIRMATION';
       else if (r.status === 'ACTIVE' || r.status === 'RECONFIRMATION_REQUIRED') {
         if (calc === 'NONE') throw err('VALIDATION_FAILED', 'An active role needs at least one permission; deactivate it instead', 400, [{ path: 'permissionKeys', message: 'empty' }]);
-        // Users keep the previous confirmed channel until the Org Admin confirms the new one (F.6).
+        // Narrowing applies at once (granted = confirmed ∩ calculated); widening waits for the confirmation (F.6).
         status = calc === r.confirmedChannel ? 'ACTIVE' : 'RECONFIRMATION_REQUIRED';
       }
-      if (name !== undefined) r.name = name;
-      if (b.description !== undefined) r.description = b.description === null ? null : str(b.description) || null;
-      if (dataScope !== undefined) r.dataScope = dataScope;
-      if (policyPriority !== undefined) r.policyPriority = policyPriority;
-      r.permissionKeys = nextKeys;
-      r.calculatedChannel = calc;
-      r.status = status;
+      // System roles are editable too, but never so that the organization (or the actor) loses role management.
+      keepRoleManagers(c.tenantId, c.userId, () => {
+        if (name !== undefined) r.name = name;
+        if (b.description !== undefined) r.description = b.description === null ? null : str(b.description) || null;
+        if (dataScope !== undefined) r.dataScope = dataScope;
+        if (policyPriority !== undefined) r.policyPriority = policyPriority;
+        r.permissionKeys = nextKeys;
+        r.calculatedChannel = calc;
+        r.status = status;
+      });
       touch(r);
       record(c.t, r, 'updated', reason, c.actor);
       const revokedSessions = commit(c.tenantId, holders(c.tenantId, r.id));
@@ -873,6 +932,8 @@ export function installRbacMock(server: MockServer, auth: RbacMockAuth, options:
     })
     .on('PUT', '/admin/users/:id/policy-overrides', (req) => {
       const c = need(req, 'org.policy.manage');
+      // Nobody writes a policy exception for themselves — another policy manager must do it.
+      if (req.params.id === c.userId) throw err('FORBIDDEN', 'You cannot set a policy override for yourself', 403, { reason: 'SELF_OVERRIDE', permission: 'org.policy.manage' });
       const u = scopedUser(c, req.params.id);
       const b = body(req);
       reasonOf(b);
@@ -904,17 +965,19 @@ export function installRbacMock(server: MockServer, auth: RbacMockAuth, options:
       });
       if (issues.length) throw err('VALIDATION_FAILED', 'Only active roles can be given', 400, issues);
       const chosen = ids.map((id) => c.t.roles.find((x) => x.id === id)!);
-      // No privilege escalation: without role.record.manage you may only give roles whose permissions you hold.
-      if (!c.az.permissions.includes('role.record.manage')) {
-        for (const r of chosen) {
-          const lacking = r.permissionKeys.find((k) => !c.az.permissions.includes(k));
-          if (lacking) throw err('FORBIDDEN', 'You cannot give a role with permissions you do not have', 403, { permission: lacking });
-        }
+      // Without role.record.manage: never your own roles, only targets within your permissions and scope, only roles
+      // within your permissions and scope (no privilege escalation through employee.record.edit).
+      const actor = { userId: c.userId, ...c.az };
+      const target = authzOf(c.tenantId, req.params.id);
+      const mb = userManageBlock(actor, { id: req.params.id, ...target }, { roles: true });
+      if (mb) throw grantError(mb, 'user');
+      for (const r of chosen) {
+        const gb = roleGrantBlock(actor, r);
+        if (gb) throw grantError(gb, 'role');
       }
-      if (req.params.id === c.userId && c.az.permissions.includes('role.record.manage') && !chosen.some((r) => r.permissionKeys.includes('role.record.manage'))) {
-        throw err('CONFLICT', 'You cannot remove your own last role that manages roles', 409, { reason: 'SELF_LOCKOUT' });
-      }
-      u.roleIds = ids;
+      keepRoleManagers(c.tenantId, c.userId, () => {
+        userOf(c.tenantId, req.params.id)!.roleIds = ids;
+      });
       const revokedSessions = commit(c.tenantId, [req.params.id]);
       return { ...userDetail(c.tenantId, req.params.id), revokedSessions };
     })
@@ -930,31 +993,42 @@ export function installRbacMock(server: MockServer, auth: RbacMockAuth, options:
       const status = b.status;
       if (status !== undefined && status !== 'ACTIVE' && status !== 'INACTIVE') throw invalid('status', 'must be ACTIVE or INACTIVE');
       if (b.name !== undefined && (!str(b.name) || str(b.name).length > 200)) throw invalid('name', 'Required (1–200 characters)');
-      if (status === 'INACTIVE' && !c.az.permissions.includes('employee.record.deactivate')) throw err('FORBIDDEN', 'You do not have access to this function', 403, { permission: 'employee.record.deactivate' });
+      // Any status change (deactivate AND reactivate) needs employee.record.deactivate.
+      if (status !== undefined && !c.az.permissions.includes('employee.record.deactivate')) throw err('FORBIDDEN', 'You do not have access to this function', 403, { permission: 'employee.record.deactivate' });
       const u = scopedUser(c, req.params.id);
       if (b.version !== undefined && versionOf(b) !== u.version) throw conflict(u.version, 'The user was changed by someone else. Reload and try again.');
+      const mb = userManageBlock({ userId: c.userId, ...c.az }, { id: req.params.id, ...authzOf(c.tenantId, req.params.id) });
+      if (mb) throw grantError(mb, 'user');
       const row = mockTenantUsers(c.tenantId).find((x) => x.id === req.params.id);
+      const current = row?.status ?? 'ACTIVE';
       if (status === 'INACTIVE' && req.params.id === c.userId) throw err('CONFLICT', 'You cannot deactivate yourself', 409, { reason: 'SELF_LOCKOUT' });
+      // Only INACTIVE ↔ ACTIVE here; EXITED / LOCKED / SUSPENDED have their own flows.
+      if (status !== undefined && status !== current && !['ACTIVE', 'INACTIVE'].includes(current)) throw err('INVALID_TRANSITION', `A ${current} user cannot be set to ${String(status)} here`, 409, { from: current, to: status });
       let to: string | null | undefined;
       if ('reportsToUserId' in b) {
         to = b.reportsToUserId === null ? null : str(b.reportsToUserId);
         if (to) {
-          if (!userOf(c.tenantId, to)) throw invalid('reportsToUserId', 'unknown user');
+          // Unknown and out-of-scope answer the same (no existence oracle).
+          const vis = visibleUserIds(c.tenantId, c.userId);
+          const manager = mockTenantUsers(c.tenantId).find((x) => x.id === to);
+          if (!manager || !userOf(c.tenantId, to) || (vis !== 'ALL' && !vis.has(to))) throw invalid('reportsToUserId', 'unknown user');
+          if (manager.status !== 'ACTIVE') throw invalid('reportsToUserId', 'inactive user');
           // No cycles: walking up from the new manager must never reach this user.
           let cur: string | null = to;
           const seen = new Set<string>();
           while (cur) {
-            if (cur === req.params.id) throw err('VALIDATION_FAILED', 'This manager reports to the user (cycle)', 400, { reason: 'CYCLE', path: 'reportsToUserId' });
+            if (cur === req.params.id) throw err('VALIDATION_FAILED', 'This manager reports to the user (cycle)', 400, [{ path: 'reportsToUserId', message: 'CYCLE', reason: 'CYCLE' }]);
             if (seen.has(cur)) break;
             seen.add(cur);
             cur = userOf(c.tenantId, cur)?.reportsToUserId ?? null;
           }
         }
       }
-      const reactivating = status === 'ACTIVE' && row?.status !== 'ACTIVE';
+      const reactivating = status === 'ACTIVE' && current !== 'ACTIVE';
       if (reactivating) mockAssertUserLimit(c.tenantId);
       const treeChanged = to !== undefined && (to || null) !== u.reportsToUserId;
-      const statusChanged = status !== undefined && status !== row?.status;
+      const statusChanged = status !== undefined && status !== current;
+      if (statusChanged && status === 'INACTIVE') keepRoleManagers(c.tenantId, c.userId, () => undefined, { deactivates: req.params.id });
       if (to !== undefined) u.reportsToUserId = to || null;
       const patch: Parameters<typeof mockUpdateTenantUser>[2] = {};
       if (b.name !== undefined) patch.name = str(b.name);

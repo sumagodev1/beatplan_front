@@ -166,6 +166,11 @@ let roleKeyCheck: ((tenantId: string, key: string) => boolean) | null = null;
 export function setMockRoleKeyCheck(fn: ((tenantId: string, key: string) => boolean) | null) {
   roleKeyCheck = fn;
 }
+/** Phase 4: grant rules of POST /admin/users (the RBAC mock throws 403 FORBIDDEN like the server). */
+let roleGrantCheck: ((req: MockRequest, tenantId: string, roleKeys: string[]) => void) | null = null;
+export function setMockRoleGrantCheck(fn: ((req: MockRequest, tenantId: string, roleKeys: string[]) => void) | null) {
+  roleGrantCheck = fn;
+}
 /** Phase 4: the users of an organization as the Phase 3 mock keeps them (the RBAC mock adds roles and scope). */
 export function mockTenantUsers(tenantId: string): AdminUserRow[] {
   return usersOf(tenantId);
@@ -2210,6 +2215,7 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
           if (q?.maxUsersInLevel !== null && q?.maxUsersInLevel !== undefined && atLevel >= q.maxUsersInLevel)
             throw err('QUOTA_EXCEEDED', 'Level quota reached', 409, { treeKey: q.treeKey, levelOrder: q.levelOrder, limit: q.maxUsersInLevel, used: atLevel });
         }
+        roleGrantCheck?.(req, tid, roles);
         if (users.some((u) => u.mobile === s(b.mobile) || u.employeeCode.toUpperCase() === s(b.employeeCode).toUpperCase())) throw err('DUPLICATE', 'Mobile or employee code already used', 409);
         const row: AdminUserRow = {
           id: uuid(),

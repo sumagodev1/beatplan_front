@@ -6,6 +6,7 @@
  */
 // @vitest-environment node
 import { existsSync, readFileSync } from 'node:fs';
+import { requireSpecInCi } from '@/test/contractSpec';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ERROR_CODES } from '@/api/errors';
@@ -13,7 +14,7 @@ import { DEVICE_STATUSES, deviceSchema, discoverResponseSchema, loginHistorySche
 
 const OPENAPI = resolve(__dirname, '../../../beatplan_back/docs/openapi.json');
 const available = existsSync(OPENAPI);
-if (!available) console.warn(`[contract] SKIPPED: ${OPENAPI} not found (backend checkout missing)`);
+requireSpecInCi(available, OPENAPI, 'auth contract');
 
 type Schema = { properties?: Record<string, Schema>; enum?: string[] };
 const schemas = (): Record<string, Schema> => (JSON.parse(readFileSync(OPENAPI, 'utf8')) as { components: { schemas: Record<string, Schema> } }).components.schemas;

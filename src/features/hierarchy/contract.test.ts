@@ -7,6 +7,7 @@
  */
 // @vitest-environment node
 import { existsSync, readFileSync } from 'node:fs';
+import { requireSpecInCi } from '@/test/contractSpec';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { z } from 'zod';
@@ -17,7 +18,7 @@ import { BACKDATE_PERMISSION } from './mock';
 
 const OPENAPI = resolve(__dirname, '../../../../beatplan_back/docs/openapi.json');
 const available = existsSync(OPENAPI);
-if (!available) console.warn(`[contract] SKIPPED: ${OPENAPI} not found (backend checkout missing)`);
+requireSpecInCi(available, OPENAPI, 'Phase 5 contract');
 
 interface OA {
   $ref?: string;

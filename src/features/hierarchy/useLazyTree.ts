@@ -81,7 +81,8 @@ export function useLazyTree(treeKey: string | null, asOf: string | null): LazyTr
         const res = parentKey === TOP ? await fetchTop(treeKey, page, topQuery) : await hierarchyApi.nodes(treeKey, { parentId: parentKey }, page, CHILD_PAGE);
         if (g !== gen.current) return;
         for (const n of res.rows) nodes.current.set(n.id, n);
-        const ids = page === 1 ? res.rows.map((n) => n.id) : [...b.ids, ...res.rows.map((n) => n.id).filter((id) => !b.ids.includes(id))];
+        const have = new Set(b.ids);
+        const ids = page === 1 ? res.rows.map((n) => n.id) : [...b.ids, ...res.rows.map((n) => n.id).filter((id) => !have.has(id))];
         buckets.current.set(parentKey, { ids, total: res.total, page, hasMore: res.hasMore, loading: false, error: null });
       } catch (e) {
         if (g !== gen.current) return;
@@ -122,15 +123,14 @@ export function useLazyTree(treeKey: string | null, asOf: string | null): LazyTr
           all.push(...page.nodes);
           cursor = page.nextCursor ?? undefined;
         } while (cursor && all.length < AS_OF_CAP);
-        setTruncated(Boolean(cursor));
+        // Review L10: never more than the cap, even when the last page crossed it.
+        const capped = all.length > AS_OF_CAP;
+        if (capped) all.length = AS_OF_CAP;
+        setTruncated(Boolean(cursor) || capped);
         setHistoricLevels(levels);
         const ids = new Set(all.map((n) => n.id));
-        const byParent = new Map<string, string[]>();
-        for (const n of all) {
-          nodes.current.set(n.id, n);
-          const k = n.parentId && ids.has(n.parentId) ? n.parentId : TOP;
-          byParent.set(k, [...(byParent.get(k) ?? []), n.id]);
-        }
+        const byParent = groupBy(all, (n) => (n.parentId && ids.has(n.parentId) ? n.parentId : TOP));
+        for (const n of all) nodes.current.set(n.id, n);
         for (const [k, list] of byParent) buckets.current.set(k, { ids: list, total: list.length, page: 1, hasMore: false, loading: false, error: null });
         if (!byParent.has(TOP)) buckets.current.set(TOP, { ids: [], total: 0, page: 1, hasMore: false, loading: false, error: null });
       } catch (e) {
@@ -172,11 +172,8 @@ export function useLazyTree(treeKey: string | null, asOf: string | null): LazyTr
       const g = gen.current;
       const { nodes: below, truncated } = await hierarchyApi.descendantsUpTo(id, { depth });
       if (g !== gen.current) return { opened: 0, truncated };
-      const byParent = new Map<string, string[]>();
-      for (const n of below) {
-        nodes.current.set(n.id, n);
-        if (n.parentId) byParent.set(n.parentId, [...(byParent.get(n.parentId) ?? []), n.id]);
-      }
+      for (const n of below) nodes.current.set(n.id, n);
+      const byParent = groupBy(below, (n) => n.parentId ?? null);
       const open: string[] = [];
       for (const p of [id, ...below.map((n) => n.id)]) {
         const kids = byParent.get(p) ?? [];
@@ -304,7 +301,7 @@ export async function fetchTop(treeKey: string, page: number, q: { current: Node
     const ids = [...new Set(mine.filter((a) => a.effectiveFrom <= today && (a.effectiveTo === null || today <= a.effectiveTo)).map((a) => a.nodeId))];
     const details = (await Promise.all(ids.map((id) => hierarchyApi.node(id).catch(() => null)))).filter((d): d is NonNullable<typeof d> => Boolean(d));
     const set = new Set(details.map((d) => d.id));
-    const anchors = details.filter((d) => !d.breadcrumb.some((c) => set.has(c.id)));
+    const anchors = details.filter((d) => !d.breadcrumb.some((c) => c.id !== d.id && set.has(c.id)));
     if (anchors.length) {
       // q.current stays null: a refresh of the top finds the anchors again.
       return { rows: anchors, page: 1, pageSize: anchors.length, total: anchors.length, hasMore: false };
@@ -320,6 +317,19 @@ export async function fetchTop(treeKey: string, page: number, q: { current: Node
   }
   q.current = { root: true };
   return roots;
+}
+
+/** Ids grouped by a key in one pass (review L9: no copy per node). */
+function groupBy(list: readonly HNode[], keyOf: (n: HNode) => string | null): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const n of list) {
+    const k = keyOf(n);
+    if (k === null) continue;
+    const ids = out.get(k);
+    if (ids) ids.push(n.id);
+    else out.set(k, [n.id]);
+  }
+  return out;
 }
 
 const NATURAL = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });

@@ -21,6 +21,7 @@ import { isApiError, isNotFound, pickLabel } from '@/features/platform/errors';
 import { rbacApi } from '@/features/rbac/api';
 import { channelDelta, channelOf, DATA_SCOPES, grantedChannel, needsConfirmation, roleGrants, type DataScope, type LoginChannel, type RoleChannel } from '@/features/rbac/channel';
 import { saveableKeys, saveChannelEffect } from '@/features/rbac/roleEdit';
+import { SensitiveConfirm, sensitiveAdded } from '@/features/rbac/SensitiveConfirm';
 import { useCatalogue, useCatalogueMap, useOrgPolicy, useRoles, refreshMyAuthorization } from '@/features/rbac/hooks';
 import { REASON_MIN, type Catalogue, type RoleDetail, type RoleRow } from '@/features/rbac/schemas';
 import { ChannelBadge, DeniedState, ReadOnlyHint, RoleStatusBadge, ScopeBadge, channelLabel, permissionName, roleStatusLabel, scopeHint, scopeLabel } from '@/features/rbac/ui';
@@ -295,11 +296,13 @@ function PermissionMatrix({ role: r, catalogue, canManage, onSaved }: { role: Ro
   const [saving, setSaving] = useState(false);
   const original = useMemo(() => new Set(r.permissionKeys), [r.permissionKeys]);
   const added = [...selected].filter((k) => !original.has(k));
+  const [sensitiveOk, setSensitiveOk] = useState(false);
   const removed = [...original].filter((k) => !selected.has(k));
   const dirty = added.length + removed.length > 0;
   const live: RoleChannel = channelOf([...selected].map((k) => byKey.get(k)).filter((p): p is NonNullable<typeof p> => Boolean(p)));
   // Keys of modules the plan no longer has (or that left the catalogue) are not sent: the server refuses them.
   const { send, dropped } = saveableKeys(selected, byKey);
+  const sensitiveKeys = sensitiveAdded(added.filter((k) => send.includes(k)), (k) => Boolean(byKey.get(k)?.sensitive));
   const effect = roleGrants(r.status) ? saveChannelEffect(r, live) : { removed: [], pending: [] };
   const losesChannel = dirty && effect.removed.length > 0;
   const willReconfirm = dirty && effect.pending.length > 0;
@@ -453,19 +456,25 @@ function PermissionMatrix({ role: r, catalogue, canManage, onSaved }: { role: Ro
       <ReasonDialog
         open={saving}
         tone={losesChannel ? 'danger' : undefined}
+        missing={sensitiveKeys.length && !sensitiveOk ? [t('rbac.sensitive.missing')] : []}
         title={t('rbac.matrix.saveTitle', { name: r.name })}
         description={t('rbac.matrix.saveBody')}
         confirmLabel={t('rbac.matrix.save')}
         minReason={REASON_MIN}
-        onClose={() => setSaving(false)}
+        onClose={() => {
+          setSaving(false);
+          setSensitiveOk(false);
+        }}
         onConfirm={async (reason) => {
           const res = await rbacApi.updateRole(r.id, { permissionKeys: send, reason, version: r.version });
+          setSensitiveOk(false);
           setSaving(false);
           const revoked = res.revokedSessions ? ` ${tn('rbac.confirm.revoked', res.revokedSessions)}` : '';
           toast.success(t('rbac.matrix.saved'), `${res.status === 'RECONFIRMATION_REQUIRED' ? t('rbac.matrix.savedReconfirm') : roleStatusLabel(res.status)}${revoked}`);
           onSaved(res);
         }}
       >
+        <SensitiveConfirm keys={sensitiveKeys} checked={sensitiveOk} onChange={setSensitiveOk} />
         <SaveConsequences role={r} removed={losesChannel ? effect.removed : []} pending={willReconfirm ? effect.pending : []} dropped={dropped} />
         <DiffList title={t('rbac.matrix.added')} keys={added} />
         <DiffList title={t('rbac.matrix.removed')} keys={removed.filter((k) => !dropped.includes(k))} />

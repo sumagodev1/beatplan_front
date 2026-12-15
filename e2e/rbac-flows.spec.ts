@@ -73,3 +73,50 @@ test.describe('Phase 4 RBAC flows', () => {
     await expect(page.getByTestId('user-roles').locator('li', { hasText: 'Org Admin' }).getByRole('checkbox')).toBeChecked();
   });
 });
+
+/**
+ * Audit P4-S9 / P4-S10 / route gating, with a real (mock-server) session: the menu follows /me/navigation, a change
+ * made by someone else on the server reaches the page on window focus, and a direct URL to a now-hidden page shows
+ * the permission-denied state.
+ */
+test.describe('Phase 4 authorization freshness', () => {
+  test("another admin's change reaches the menu and the pages on focus", async ({ page }) => {
+    await page.goto('/login');
+    await page.getByLabel('Organization code').fill('DEMO');
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await page.getByLabel('Mobile number, employee code or e-mail').fill('admin@demo.local');
+    await page.getByLabel('Password', { exact: true }).fill('Demo@1234');
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(page).toHaveURL(/\/org$/);
+    await expectScreenReady(page);
+    const sidebar = async () => {
+      const menu = page.getByRole('button', { name: 'Open menu' });
+      if (await menu.isVisible()) await menu.click();
+      return page.getByRole('navigation', { name: /navigation/ }).first();
+    };
+    await expect((await sidebar()).getByRole('link', { name: 'Devices' })).toBeVisible();
+    await page.goto('/org/devices');
+    await expectScreenReady(page);
+    await expect(page.getByTestId('page-denied')).toHaveCount(0);
+
+    // On the server (not through this page): the Org Admin role loses the device keys.
+    await page.evaluate(async () => {
+      type Role = { id: string; key: string; version: number; permissionKeys: string[] };
+      const bp = (window as unknown as { __bp: { tenantApi(m: 'GET' | 'PATCH', p: string, b?: unknown): Promise<unknown> } }).__bp;
+      const roles = (await bp.tenantApi('GET', '/admin/roles')) as Role[];
+      const admin = roles.find((r) => r.key === 'ORG_ADMIN')!;
+      const detail = (await bp.tenantApi('GET', `/admin/roles/${admin.id}`)) as Role;
+      await bp.tenantApi('PATCH', `/admin/roles/${admin.id}`, { permissionKeys: detail.permissionKeys.filter((k) => !k.startsWith('device.')), reason: 'Devices move to the IT team', version: detail.version });
+    });
+
+    // Nothing changes until the page re-reads /auth/me: on focus (or within a minute) the open page is refused
+    // without a reload, the menu item goes, and a direct URL shows the permission-denied state.
+    await page.waitForTimeout(500);
+    await expect(page.getByTestId('page-denied')).toHaveCount(0);
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(page.getByTestId('page-denied')).toBeVisible();
+    await expect((await sidebar()).getByRole('link', { name: 'Devices' })).toHaveCount(0);
+    await page.goto('/org/devices');
+    await expect(page.getByTestId('page-denied')).toBeVisible();
+  });
+});

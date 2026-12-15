@@ -160,7 +160,15 @@ test.describe('Phase 4 RBAC', () => {
     await web.getByRole('checkbox').check();
     await expect(page.getByTestId('preview-channels')).toHaveAttribute('data-channel', 'BOTH');
     await page.getByRole('button', { name: 'Save roles' }).click();
-    await confirmReason(page, 'Reads the MIS reports too', 'Save roles');
+    // Audit P4-S3: the new role adds sensitive permissions — listed, and saving needs an explicit confirmation.
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByTestId('sensitive-keys')).toBeVisible();
+    await dialog.getByLabel(/^Reason/).fill('Reads the MIS reports too');
+    await dialog.getByRole('button', { name: 'Save roles' }).click();
+    await expect(dialog.getByText('Confirmation of the sensitive permissions').first()).toBeVisible();
+    await dialog.getByRole('checkbox', { name: /I confirm giving these sensitive permissions/ }).check();
+    await dialog.getByRole('button', { name: 'Save roles' }).click();
+    await expect(dialog).toBeHidden();
     await expect(page.getByTestId('user-channels')).toHaveAttribute('data-channel', 'BOTH');
     const after = Number(await page.getByTestId('user-permissions').getAttribute('data-count'));
     expect(after).toBeGreaterThan(before);

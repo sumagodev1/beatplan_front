@@ -1,7 +1,7 @@
 import { matchPath } from 'react-router';
 import type { PortalKey } from '@/store/session';
 import { navItemForPath, type NavGroup, type NavItem } from './nav';
-import { ORG_ROUTES } from './screens';
+import { EMPLOYEE_ROUTES, MANAGER_ROUTES, ORG_ROUTES, type ScreenRoute } from './screens';
 
 /**
  * The menu item that gates a path (UI review H1). Organization routes name their item (`navKey`); a route without one
@@ -21,4 +21,20 @@ export function routeGate(portal: Exclude<PortalKey, 'MOBILE' | 'SUPER_ADMIN'>, 
     return item ? { item, closed: false } : { closed: true };
   }
   return { closed: true };
+}
+
+const PORTAL_ROUTES: [string, ScreenRoute[]][] = [
+  ['/org', ORG_ROUTES],
+  ['/mgr', MANAGER_ROUTES],
+  ['/me', EMPLOYEE_ROUTES],
+];
+
+/** True when the screen at `path` works on the API (live mode shows only those in the menu). */
+export function isLivePath(path: string): boolean {
+  const clean = path.split('?')[0];
+  for (const [base, routes] of PORTAL_ROUTES) {
+    const r = routes.find((x) => matchPath({ path: `${base}${x.path ? `/${x.path}` : ''}`, end: true }, clean));
+    if (r) return Boolean(r.live);
+  }
+  return false;
 }

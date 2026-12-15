@@ -46,21 +46,12 @@ describe('route guards', () => {
     expect(safeNext(null, 'tenant')).toBeNull();
   });
 
-  it('picks the landing portal from role keys and requires WEB', () => {
-    expect(tenantHome(me(['ORG_ADMIN']))).toBe('/org');
-    expect(tenantHome(me(['MANAGER']))).toBe('/mgr');
-    expect(tenantHome(me(['FIELD_EMPLOYEE']))).toBe('/me');
-    expect(tenantHome(me(['MANAGER', 'ORG_ADMIN']))).toBe('/org');
+  it('requires WEB; without portal permissions nothing opens (no role-name mapping, audit P4-S9)', () => {
     expect(acceptTenantUser(me(['MANAGER'], ['WEB', 'MOBILE']))).toBeNull();
     expect(acceptTenantUser(me(['FIELD_EMPLOYEE'], ['MOBILE']))).toBe('CHANNEL_NOT_ALLOWED');
-  });
-
-  it('maps roles to the portals they open (one data map)', () => {
-    expect(tenantPortals(me(['ORG_ADMIN']))).toEqual(['ORG']);
-    expect(tenantPortals(me(['MANAGER']))).toEqual(['MANAGER', 'EMPLOYEE']);
-    expect(canOpenPortal(me(['MANAGER']), 'ORG')).toBe(false);
-    expect(canOpenPortal(me(['FIELD_EMPLOYEE']), 'MANAGER')).toBe(false);
-    expect(tenantPortals(me(['SOMETHING_ELSE']))).toEqual([]);
+    expect(tenantPortals(me(['ORG_ADMIN']))).toEqual([]);
+    expect(canOpenPortal(me(['ORG_ADMIN']), 'ORG')).toBe(false);
+    expect(tenantHome(me(['ORG_ADMIN']))).toBe('/me');
   });
 
   it('Phase 4: portals follow the permissions of /auth/me, not role keys', () => {
@@ -69,5 +60,7 @@ describe('route guards', () => {
     expect(tenantPortals(withPerms(['portal.manager.access', 'portal.employee.access']))).toEqual(['MANAGER', 'EMPLOYEE']);
     expect(tenantPortals(withPerms(['visit.record.create']))).toEqual([]);
     expect(tenantHome(withPerms(['portal.employee.access']))).toBe('/me');
+    expect(tenantHome(withPerms(['portal.manager.access', 'portal.org.access']))).toBe('/org');
+    expect(canOpenPortal(withPerms(['portal.manager.access']), 'ORG')).toBe(false);
   });
 });

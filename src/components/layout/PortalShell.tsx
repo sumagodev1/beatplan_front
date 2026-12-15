@@ -15,12 +15,12 @@ import { usePlatform } from '@/store/platform';
 import { mutateWs, useWorkspace } from '@/store/workspaces';
 import { confirm } from '@/store/toast';
 import { resetDemo } from '@/store/demo';
-import { isMockMode, platformAuth, signOutPlatform, signOutTenant, tenantAuth, tenantHome } from '@/auth';
+import { authzWatch, isMockMode, platformAuth, signOutPlatform, signOutTenant, tenantAuth, tenantHome } from '@/auth';
 import { t, tn } from '@/i18n';
 import { apiConfig } from '@/api';
 import { PORTAL_BASE, PORTAL_LABEL, allPersonasOf, permissionView, personasOf, resolveLink, switchTenant, switchUser, useMe, usePerms, useTenant, useTerm } from '@/hooks';
 import { entityNavGroup, filterNav, navGroupLabel, navItemForPath, navLabel, PORTAL_ACCESS_PERM, PORTAL_NAV, type NavGroup } from '@/app/nav';
-import { routeGate } from '@/app/routeGate';
+import { isLivePath, routeGate } from '@/app/routeGate';
 import { Avatar, Badge, Button, EmptyState, IconButton, Menu, Popover, StatusBadge } from '@/components/ui';
 import { useAsync } from '@/auth/hooks';
 import { platformApi } from '@/features/platform/api';
@@ -45,6 +45,9 @@ export function useBrandColor(color: string | undefined) {
 }
 
 export function PortalShell({ portal }: { portal: WebPortal }) {
+  const tenantSession = tenantAuth.use((st) => st.status === 'authenticated');
+  // Follow authorization changes made by someone else (audit P4-S10).
+  useEffect(() => (portal !== 'SUPER_ADMIN' && tenantSession ? authzWatch.start() : undefined), [portal, tenantSession]);
   const tenant = useTenant();
   const isSA = portal === 'SUPER_ADMIN';
   useBrandColor(isSA ? DEFAULT_BRAND : tenant.branding.primary);
@@ -105,7 +108,7 @@ function useOrgModules(portal: WebPortal): Set<string> | null {
 
 const lastServerNav = new Map<string, Awaited<ReturnType<typeof rbacApi.navigation>>>();
 
-function useNav(portal: WebPortal): NavGroup[] | null {
+function useNav(portal: WebPortal): { groups: NavGroup[] | null; error: unknown; reload: () => void } {
   const perms = usePerms();
   const ws = useWorkspace();
   const modules = useOrgModules(portal);
@@ -121,13 +124,20 @@ function useNav(portal: WebPortal): NavGroup[] | null {
   const who = `${portal}|${tenantId}|${userId}`;
   if (server.data && !server.error) lastServerNav.set(who, server.data);
   const serverData = server.data ?? (server.error ? undefined : lastServerNav.get(who));
-  return useMemo(() => {
+  const groups = useMemo(() => {
     if (portal === 'SUPER_ADMIN') return PORTAL_NAV.SUPER_ADMIN;
     // No portal access → no menu (the guard shows the "No access" screen instead).
     if (!perms.has(PORTAL_ACCESS_PERM[portal])) return [];
     // Code review L2: the server menu is already filtered by the caller's permissions, gates and modules — shown as is.
     // Until it first answers the sidebar shows a skeleton (null); the built-in menu only when the server cannot answer.
     if (!serverData && !server.error) return null;
+    if (!isMockMode) {
+      // Live mode (audit P4-S9): the menu comes only from GET /me/navigation, without screens still on sample data.
+      if (!serverData) return [];
+      return serverNavToGroups(serverData, PORTAL_NAV[portal])
+        .map((g) => ({ ...g, items: g.items.filter((i) => isLivePath(i.to)) }))
+        .filter((g) => g.items.length > 0);
+    }
     const fromServer = Boolean(serverData && !server.error);
     let groups = fromServer ? serverNavToGroups(serverData!, PORTAL_NAV[portal]) : PORTAL_NAV[portal];
     if (portal === 'ORG') {
@@ -137,6 +147,7 @@ function useNav(portal: WebPortal): NavGroup[] | null {
     }
     return fromServer ? groups.filter((g) => g.items.length > 0) : filterNav(groups, perms.has, (m) => moduleEnabled(modules, m));
   }, [portal, perms, ws.entities, modules, serverData, server.error]);
+  return { groups, error: !isMockMode && !serverData ? server.error : null, reload: server.reload };
 }
 
 function useBadges(portal: WebPortal) {
@@ -158,7 +169,7 @@ function useBadges(portal: WebPortal) {
 function Sidebar({ portal, collapsed, drawer }: { portal: WebPortal; collapsed: boolean; drawer?: boolean }) {
   const tenant = useTenant();
   const term = useTerm();
-  const nav = useNav(portal);
+  const { groups: nav, error: navError, reload: reloadNav } = useNav(portal);
   const badges = useBadges(portal);
   const isSA = portal === 'SUPER_ADMIN';
   const location = useLocation();
@@ -184,6 +195,14 @@ function Sidebar({ portal, collapsed, drawer }: { portal: WebPortal; collapsed: 
             {Array.from({ length: 7 }, (_, i) => (
               <div key={i} className={cn('h-8 animate-pulse rounded-xl bg-white/10', collapsed ? 'mx-auto w-8' : i % 3 === 0 ? 'w-2/3' : 'w-full')} aria-hidden />
             ))}
+          </div>
+        )}
+        {Boolean(navError) && !collapsed && (
+          <div className="px-3 py-2 text-[13px] text-white/85" data-testid="nav-error" role="alert">
+            <p>{t('shell.nav.error')}</p>
+            <button type="button" onClick={reloadNav} className="mt-1.5 rounded-md px-2 py-1 font-medium text-white underline hover:bg-white/10">
+              {t('shell.nav.retry')}
+            </button>
           </div>
         )}
         {(nav ?? []).map((g) => (
@@ -568,9 +587,10 @@ function PlatformAlerts() {
   );
 }
 
-/** Sample-data tools (load / clear / prototype): mock mode, or org portals that still read sample data. */
+/** Sample-data tools (load / clear / prototype): mock mode only — never in live mode, on any portal. */
 export function showDemoTools(isSA: boolean, mock: boolean): boolean {
-  return mock || !isSA;
+  void isSA;
+  return mock;
 }
 
 function UserMenu({ portal }: { portal: WebPortal }) {

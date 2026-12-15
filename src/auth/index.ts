@@ -14,6 +14,7 @@ import { discoverResponseSchema, platformUserSchema, tenantMeSchema, type Platfo
 import { clearLiveSession, liveTenantOf, setLiveBranding, setLiveSession, useLiveTenant } from '@/store/liveTenant';
 import { installMockAuth, MOCK_DEV, type MockAuth } from './mock/mockAuth';
 import { claimTab } from './tabClaim';
+import { createAuthzWatch } from './authzWatch';
 import { installPlatformMock } from '@/features/platform/mock';
 import { installRbacMock } from '@/features/rbac/mock';
 import { WEB_PORTAL_ACCESS } from '@/features/rbac/surfaces';
@@ -95,10 +96,13 @@ async function loadLiveBranding(orgCode: string) {
   }
 }
 
+/** Audit P4-S10: `/auth/me` again on focus, every 60 s while visible and after a 403 (src/auth/authzWatch). */
+export const authzWatch = createAuthzWatch(() => tenantAuth.reloadMe());
+
 export const tenantAuth = createAuthRealm<TenantMe>({
   kind: 'tenant',
   baseUrl: apiConfig.baseUrl,
-  fetch: transport,
+  fetch: authzWatch.wrapFetch(transport),
   timeoutMs: apiConfig.timeoutMs,
   maxRetries: apiConfig.maxRetries,
   storage: tabStorage,
@@ -157,30 +161,18 @@ export async function signOutPlatform() {
 export type TenantPortal = Exclude<PortalKey, 'SUPER_ADMIN' | 'MOBILE'>;
 
 /**
- * Which web portals a signed-in tenant user may open. Phase 4: from the portal permissions of `/auth/me`
- * (`PORTAL_PERMISSIONS` = the access keys of the navigation surfaces, platform data; in landing priority order). A Phase 3 backend sends no permissions: then the role keys decide
- * (`ROLE_PORTALS`). Unknown role keys open nothing.
+ * Which web portals a signed-in tenant user may open: only the portal permissions of `/auth/me` (`PORTAL_PERMISSIONS` =
+ * the access keys of the navigation surfaces, platform data; in landing priority order). No role-name mapping
+ * (audit P4-S9): a session without permissions opens nothing.
  */
 export const PORTAL_PERMISSIONS = WEB_PORTAL_ACCESS;
-
-export const ROLE_PORTALS: readonly { role: string; portals: TenantPortal[] }[] = [
-  { role: 'ORG_ADMIN', portals: ['ORG'] },
-  { role: 'MANAGER', portals: ['MANAGER', 'EMPLOYEE'] },
-  { role: 'FIELD_EMPLOYEE', portals: ['EMPLOYEE'] },
-];
 
 export const TENANT_PORTAL_PATH: Record<TenantPortal, string> = { ORG: '/org', MANAGER: '/mgr', EMPLOYEE: '/me' };
 
 /** Portals the user may open, in landing priority order. */
 export function tenantPortals(me: TenantMe | null): TenantPortal[] {
-  if (me?.permissions) {
-    const perms = new Set(me.permissions);
-    return PORTAL_PERMISSIONS.filter((p) => perms.has(p.permission)).map((p) => p.portal);
-  }
-  const keys = new Set(me?.roles.map((r) => r.key) ?? []);
-  const out: TenantPortal[] = [];
-  for (const r of ROLE_PORTALS) if (keys.has(r.role)) for (const p of r.portals) if (!out.includes(p)) out.push(p);
-  return out;
+  const perms = new Set(me?.permissions ?? []);
+  return PORTAL_PERMISSIONS.filter((p) => perms.has(p.permission)).map((p) => p.portal);
 }
 
 export function canOpenPortal(me: TenantMe | null, portal: TenantPortal): boolean {

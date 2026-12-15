@@ -21,6 +21,8 @@ import { pickLabel } from '@/features/platform/errors';
 import { rbacApi } from './api';
 import { broadestScope, grantedChannel, roleGrants, scopeBroader, unionChannels, type LoginChannel } from './channel';
 import { roleGrantBlock, userManageBlock, type GrantBlock } from './grants';
+import { useCatalogueMap } from './hooks';
+import { SensitiveConfirm, sensitiveAdded } from './SensitiveConfirm';
 import { useActor, useCatalogue, useOrgPolicy, usePolicyFields, useRoleMatrix, useRoleNames, useRoles, refreshMyAuthorization, invalidateRbacCache } from './hooks';
 import { REASON_MIN, type AdminUserDetail, type EffectivePolicy } from './schemas';
 import { ChannelBadge, ChannelsBadge, DeniedState, ReadOnlyHint, RoleStatusBadge, ScopeBadge, channelLabel, permissionName, scopeHint, scopeLabel } from './ui';
@@ -107,6 +109,8 @@ function RolesEditor({
   const actor = useActor();
   const [selected, setSelected] = useState<string[]>(u.roles.map((r) => r.id));
   const [saving, setSaving] = useState(false);
+  const [sensitiveOk, setSensitiveOk] = useState(false);
+  const catalogueMap = useCatalogueMap(useCatalogue().data);
   const original = u.roles.map((r) => r.id);
   const dirty = selected.length !== original.length || selected.some((id) => !original.includes(id));
   const assignable = (roles ?? []).filter((r) => roleGrants(r.status) || original.includes(r.id));
@@ -114,11 +118,14 @@ function RolesEditor({
   const preview = useMemo(() => {
     const chosen = (roles ?? []).filter((r) => selected.includes(r.id) && roleGrants(r.status));
     const keys = new Set(chosen.flatMap((r) => matrix?.roles.find((m) => m.id === r.id)?.permissionKeys ?? []));
-    return { channels: unionChannels(chosen.map((r) => grantedChannel(r.confirmedChannel, r.calculatedChannel))), scope: broadestScope(chosen.map((r) => r.dataScope)), permissions: keys.size, roles: chosen.length };
+    return { channels: unionChannels(chosen.map((r) => grantedChannel(r.confirmedChannel, r.calculatedChannel))), scope: broadestScope(chosen.map((r) => r.dataScope)), permissions: keys.size, keys, roles: chosen.length };
   }, [roles, matrix, selected]);
   const lost: LoginChannel[] = u.channels.filter((c) => !preview.channels.includes(c));
   const narrows = scopeBroader(u.dataScope, preview.scope);
   const danger = dirty && (lost.length > 0 || narrows);
+  // Audit P4-S3: sensitive permissions the new roles add to this person.
+  const held = new Set(u.permissions ?? []);
+  const sensitiveKeys = dirty ? sensitiveAdded([...preview.keys].filter((k) => !held.has(k)), (k) => Boolean(catalogueMap.get(k)?.sensitive)) : [];
 
   return (
     <Panel title={t('rbac.user.roles')} description={t('rbac.user.rolesHint')}>
@@ -190,8 +197,11 @@ function RolesEditor({
         description={t('rbac.user.saveRolesBody')}
         confirmLabel={t('rbac.user.saveRoles')}
         minReason={REASON_MIN}
-        missing={selected.length === 0 ? [t('rbac.user.oneRole')] : []}
-        onClose={() => setSaving(false)}
+        missing={[...(selected.length === 0 ? [t('rbac.user.oneRole')] : []), ...(sensitiveKeys.length && !sensitiveOk ? [t('rbac.sensitive.missing')] : [])]}
+        onClose={() => {
+          setSaving(false);
+          setSensitiveOk(false);
+        }}
         onConfirm={async (reason) => {
           const res = await rbacApi.setUserRoles(u.id, { roleIds: selected, reason, version: u.version });
           setSaving(false);
@@ -199,6 +209,7 @@ function RolesEditor({
           onSaved();
         }}
       >
+        <SensitiveConfirm keys={sensitiveKeys} checked={sensitiveOk} onChange={setSensitiveOk} />
         <LossList name={u.name} lost={lost} narrows={narrows ? { from: u.dataScope, to: preview.scope } : null} />
       </ReasonDialog>
     </Panel>

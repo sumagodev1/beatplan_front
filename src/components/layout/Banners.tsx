@@ -10,11 +10,12 @@ import { useTenant } from '@/hooks';
 import { isMockMode } from '@/auth';
 
 /**
- * The browser sample store feeds banners only in mock mode or in org portals that still run on sample data.
- * The Super Admin console in live mode never reads it (its maintenance windows come from the API).
+ * The browser sample store feeds banners only in mock mode. In live mode no portal reads it (the Super Admin console's
+ * maintenance windows come from the API; the tenant shell starts from the server).
  */
 export function readsSampleBanners(isSA: boolean, mock: boolean): boolean {
-  return mock || !isSA;
+  void isSA;
+  return mock;
 }
 
 /** Platform maintenance banners, read-only support session and tenant lifecycle notices. */

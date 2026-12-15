@@ -5,6 +5,7 @@ import { ensureWorkspace, getWs } from '@/store/workspaces';
 import { usePlatform } from '@/store/platform';
 import { personasOf, switchTenant } from '@/hooks';
 import { mockPlatformState } from '@/features/platform/mock';
+import { tenantAuth } from '@/auth';
 
 function persistNow() {
   saveJSON('session', useSession.getState());
@@ -34,5 +35,11 @@ export function installDevtools() {
     ws: () => getWs(),
     /** The in-browser platform mock's state (e2e: simulate another admin's change, e.g. a settings version conflict). */
     mockPlatform: () => mockPlatformState(),
+    /**
+     * A tenant-API call outside the UI (e2e: another admin changes this person's authorization on the server; the
+     * page is not told, so only the /auth/me freshness rules can pick it up).
+     */
+    tenantApi: (method: 'GET' | 'PATCH', path: string, body?: unknown) =>
+      (method === 'GET' ? tenantAuth.client.get(path) : tenantAuth.client.patch(path, body)).then((r) => r.data),
   };
 }

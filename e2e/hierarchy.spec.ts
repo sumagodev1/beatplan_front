@@ -555,3 +555,47 @@ test.describe('Phase 5 restructure wizard', () => {
     await expect(page.getByTestId('rs-result')).toHaveAttribute('data-status', 'APPLIED');
   });
 });
+
+test.describe('Phase 5 scoped manager on Territories (review M12)', () => {
+  test('a TERRITORY_SUBTREE viewer starts at their own territory, sees only it and below, cannot drag', async ({ page }) => {
+    const errors = trackErrors(page);
+    await actAs(page, 'ORG');
+    await open(page, '/org/territories');
+    // Set up through the API as the Org Admin: a territory-only SUBTREE role, given to one person placed on a
+    // second-level territory node.
+    const setup = await page.evaluate(async (reason) => {
+      const bp = (window as unknown as { __bp: { tenantApi(m: string, p: string, b?: unknown): Promise<unknown>; ws(): { employees: { id: string; status: string }[] }; personas(): { suggestedPortal: string; userId: string }[] } }).__bp;
+      type N = { id: string; name: string; childCount: number; status: string; parentId: string | null };
+      const H = '/admin/hierarchy';
+      const roots = (await bp.tenantApi('GET', `${H}/trees/TERRITORY/nodes?root=true`)) as N[];
+      const l2 = ((await bp.tenantApi('GET', `${H}/trees/TERRITORY/nodes?parentId=${roots[0].id}`)) as N[]).filter((n) => n.status === 'ACTIVE');
+      const mine = l2[0];
+      const other = l2.find((n) => n.id !== mine.id) ?? null;
+      const role = (await bp.tenantApi('POST', '/admin/roles', { key: 'E2E_TERR_VIEW', name: 'E2E territory viewer', dataScope: 'TERRITORY_SUBTREE', permissionKeys: ['portal.org.access', 'territory.node.view'], reason })) as { id: string; version: number; calculatedChannel: string };
+      await bp.tenantApi('POST', `/admin/roles/${role.id}/confirm-channel`, { channel: role.calculatedChannel, reason, version: role.version });
+      const meId = bp.personas().find((p) => p.suggestedPortal === 'ORG')!.userId;
+      const who = bp.ws().employees.filter((e) => e.status === 'ACTIVE' && e.id !== meId).slice(-1)[0];
+      const u = (await bp.tenantApi('GET', `/admin/users/${who.id}`)) as { version: number };
+      await bp.tenantApi('PUT', `/admin/users/${who.id}/roles`, { roleIds: [role.id], reason, version: u.version });
+      await bp.tenantApi('POST', `${H}/users/${who.id}/transfer`, { treeKey: 'TERRITORY', toNodeId: mine.id, reason });
+      return { userId: who.id, root: roots[0], mine, other };
+    }, REASON);
+    await page.evaluate((id) => (window as unknown as { __bp: { actAsUser(id: string): void } }).__bp.actAsUser(id), setup.userId);
+    await open(page, '/org/territories');
+    // the top of the view is the person's own territory, not the root
+    const first = rows(page).first();
+    await expect(first).toContainText(setup.mine.name);
+    await expect(rows(page).filter({ hasText: setup.root.name })).toHaveCount(0);
+    if (setup.other) await expect(rows(page).filter({ hasText: setup.other.name })).toHaveCount(0);
+    // view only: rows cannot be dragged, there is no "add" in the drawer
+    await expect(first).not.toHaveAttribute('draggable', 'true');
+    // search never offers a node outside the subtree
+    if (setup.other) {
+      await page.getByTestId('node-search').fill(setup.other.name);
+      await expect(page.getByTestId('node-search-results')).not.toContainText(setup.other.name);
+    }
+    // the reporting tree is not in the menu
+    await expect(page.getByRole('navigation').getByRole('link', { name: /^Hierarchy$/ })).toHaveCount(0);
+    expect(errors()).toEqual([]);
+  });
+});

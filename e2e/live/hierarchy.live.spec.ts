@@ -123,9 +123,8 @@ test('add node: the reason is sent and required by the server; the test node is 
     await visit('/org/hierarchy');
     await page.getByTestId('node-search').fill('Nashik Area');
     await page.getByTestId('node-search-results').getByText('Nashik Area').first().click();
-    const drawer = page.getByTestId('node-drawer');
-    await expect(drawer).toBeVisible();
-    await drawer.getByRole('button', { name: 'Add node below' }).click();
+    await expect(page.getByTestId('node-drawer')).toBeVisible();
+    await page.getByRole('dialog', { name: 'Nashik Area' }).getByRole('button', { name: 'Add node below' }).click();
     const add = page.getByRole('dialog', { name: /^Add a node below/ });
     await add.getByLabel('Name').fill(name);
     await add.getByLabel('Code').fill(`E2E-LIVE-${Date.now().toString(36).toUpperCase()}`);

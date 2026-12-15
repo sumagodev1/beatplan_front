@@ -7,7 +7,7 @@ import { memo, useEffect, useMemo, useState } from 'react';
 import { Background, Controls, Handle, MiniMap, Position, ReactFlow, type Edge, type Node, type NodeProps } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { ChevronDown, ChevronRight, Users } from 'lucide-react';
-import { t } from '@/i18n';
+import { t, tn } from '@/i18n';
 import { cn } from '@/lib/utils';
 import { Callout } from '@/components/ui';
 import { layoutTree } from './engine';
@@ -107,7 +107,7 @@ export default function TreeChart({
         data: { node: r.node, level: levels.get(r.node.levelId), expanded: r.expanded, selected: r.node.id === selectedId, onToggle, onSelect },
         draggable: false,
         connectable: false,
-        ariaLabel: t('h.tree.rowLabel', { name: r.node.name, code: r.node.code, level: levelName(levels.get(r.node.levelId)), people: r.node.assignmentCount, children: r.node.childCount }),
+        ariaLabel: t('h.tree.rowLabel', { name: r.node.name, code: r.node.code, level: levelName(levels.get(r.node.levelId)), people: tn('h.count.people', r.node.assignmentCount), children: r.node.childCount }),
       };
     });
     const edges: Edge[] = visible.filter((r) => r.node.parentId && ids.has(r.node.parentId)).map((r) => ({ id: `${r.node.parentId}>${r.node.id}`, source: r.node.parentId!, target: r.node.id, type: 'smoothstep', focusable: false }));

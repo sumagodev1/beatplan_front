@@ -82,7 +82,7 @@ export const enHierarchy = {
   'h.asOf.pastOnly': 'Choose a date before today (today is the live tree).',
   'h.search.refine': 'Showing {shown} of {total}. Type more to narrow the list.',
   'h.tree.label': '{tree} (outline)',
-  'h.tree.rowLabel': '{name}, {code}, {level}, {people} people, {children} below',
+  'h.tree.rowLabel': '{name}, {code}, {level}, {people}, {children} below',
   'h.tree.children': '{n} below',
   'h.tree.more': 'Show more ({shown} of {total})',
   'h.tree.help': 'Arrow keys move through the tree, → opens a node, ← closes it, Enter shows its details.',

@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { AlertTriangle, ChevronDown, ChevronRight, Loader2, MoreHorizontal, Users } from 'lucide-react';
-import { t } from '@/i18n';
+import { t, tn } from '@/i18n';
 import { cn } from '@/lib/utils';
 import { platformErrorView } from '@/features/platform/errors';
 import { LevelChip, NodeStatusBadge } from './ui';
@@ -156,7 +156,7 @@ export function TreeOutline({
                 aria-posinset={r.pos}
                 aria-selected={selected}
                 aria-expanded={r.node.childCount > 0 ? r.expanded : undefined}
-                aria-label={t('h.tree.rowLabel', { name: r.node.name, code: r.node.code, level: levelName(lvl), people: r.node.assignmentCount, children: r.node.childCount })}
+                aria-label={t('h.tree.rowLabel', { name: r.node.name, code: r.node.code, level: levelName(lvl), people: tn('h.count.people', r.node.assignmentCount), children: r.node.childCount })}
                 tabIndex={tabIndex}
                 style={style}
                 onKeyDown={(e) => onKeyDown(e, r, i)}

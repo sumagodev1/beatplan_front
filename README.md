@@ -2,7 +2,7 @@
 
 Frontend implementation of **Sumago Beatplan PRD v2.0**: a metadata-driven, multi-tenant workforce and field-force management platform. Each company configures its own industry blueprint, hierarchy, roles, permissions, entities, forms, workflows and approval rules without a separate custom application.
 
-> **Status (Phase 4 done on branch `phase-04-rbac`, pending merge, 2026-12-16).** In `live` mode the whole **Super Admin console** (`/sa/*`) and the organization portal's **people and access** screens run on the real `beatplan_back` API: users, user detail and access, roles, role editor, access matrix, policies, effective policy, audit log, subscription, devices, sessions and profile. The organization / manager / employee shell starts from the server (identity, permissions, branding, modules and menu); in live mode it never loads or stores sample data, and screens not yet on the API show a neutral "This area is being connected" state. They move to the real API area by area in Phases 5–7 (see `../docs/GAPS.md`). In `mock` mode (default) every screen still runs on the local sample workspace saved in `localStorage`. GPS, maps, push, payments and third-party integrations are simulated and labelled **Simulated** in the UI.
+> **Status (Phase 5 done on branch `phase-05-hierarchy`, merge and tag `phase-05` pending, 2026-12-15).** In `live` mode the whole **Super Admin console** (`/sa/*`) and these organization portal screens run on the real `beatplan_back` API: users, user detail and access (with "Position in tree"), roles, role editor, access matrix, policies, effective policy, audit log, subscription, devices, sessions, profile and, since Phase 5, the **hierarchy builder**, **node assignments**, **restructuring** and **territories** (tree). The organization / manager / employee shell starts from the server (identity, permissions, branding, modules and menu); in live mode it never loads or stores sample data, and screens not yet on the API show a neutral "This area is being connected" state. They move to the real API area by area in Phases 6–7 (see `../docs/GAPS.md`). In `mock` mode (default) every screen still runs on the local sample workspace saved in `localStorage`. GPS, maps, push, payments and third-party integrations are simulated and labelled **Simulated** in the UI.
 
 ## Requirements
 
@@ -31,6 +31,7 @@ npm run test:e2e         # Playwright smoke + axe accessibility, desktop 1280×8
 E2E_LIVE=1 E2E_SA_EMAIL=superadmin@beatplan.local E2E_SA_PASSWORD='<password>' \
   E2E_API_URL=http://localhost:3000 npx playwright test --project=live
 npm run gen:api          # OpenAPI → src/api/generated/schema.d.ts (no-op until ../beatplan_back/docs/openapi.json exists)
+npm run gen:api:check    # fails if the committed generated files differ from what gen:api would write
 npm run format           # Prettier (config in .prettierrc.json; existing files are not reformatted yet)
 ```
 
@@ -50,23 +51,36 @@ Environment variables (`.env.example`): `VITE_API_MODE` (`mock` | `live`), `VITE
 
 Playwright variables (all optional): `E2E_PORT` (mock dev server, default 5179); for the opt-in `live` project `E2E_LIVE=1`, `E2E_API_URL` (backend, default `http://localhost:3000`), `E2E_SA_EMAIL` / `E2E_SA_PASSWORD` (a Super Admin account on that backend), `E2E_LIVE_PORT` (default 5182); `E2E_ORG_IDENTIFIER` / `E2E_ORG_PASSWORD` / `E2E_ORG_CODE` (an Org Admin, for the Phase 4 organization checks `e2e/live/org.live.spec.ts`). Without `E2E_LIVE=1` the live tests are skipped.
 
-After a backend contract change run `npm run gen:api`; the generated types in `src/api/generated/schema.d.ts` are committed, and the contract tests (`src/auth/contract.test.ts`, `src/features/platform/contract.test.ts`) check the hand-written schemas against `../beatplan_back/docs/openapi.json`.
+After a backend contract change run `npm run gen:api`; the generated types in `src/api/generated/schema.d.ts` are committed, and the contract tests (`src/auth/contract.test.ts`, `src/features/platform/contract.test.ts`, `src/features/rbac/contract.test.ts`, `src/features/hierarchy/contract.test.ts`, `src/api/generated/drift.test.ts`) check the hand-written schemas against `../beatplan_back/docs/openapi.json`. On a developer machine they are skipped when the backend checkout is not next to this repository; with **`CI=true`** (or `CI=1`) a missing backend spec **fails** them instead (`src/test/contractSpec.ts`), so a broken CI checkout can never turn the contract checks green by skipping. That is why a normal local run reports 5 skipped tests.
 
-Test status at the end of Phase 4 (2026-12-16): 741 Vitest tests and 479 Playwright tests pass (including axe accessibility checks; 11 opt-in live tests are skipped in the normal run); the live organization spec `e2e/live/org.live.spec.ts` passes 8/8 against the real backend. (End of Phase 3: 544 Vitest, 449 Playwright, live smoke 3/3.)
+Test status at the end of Phase 5 (2026-12-15): 883 Vitest tests pass (+5 contract checks that run only with `CI=true`); 537 Playwright tests pass (including axe accessibility checks; 19 opt-in live tests are skipped in the normal run); the live specs `e2e/live/*.live.spec.ts` pass 19/19 against the real backend. (End of Phase 4: 741 Vitest, 479 Playwright, live org spec 8/8. End of Phase 3: 544 Vitest, 449 Playwright, live smoke 3/3.)
 
 Example live run of the organization checks (credentials only from the environment, never the repo):
 
 ```bash
 E2E_LIVE=1 E2E_API_URL=http://localhost:3000 E2E_ORG_CODE=DEMO E2E_ORG_IDENTIFIER=admin@demo.local \
   E2E_ORG_PASSWORD='<password>' npx playwright test --project=live e2e/live/org.live.spec.ts
+# Phase 5 hierarchy checks (DEMO trees from the backend seed; creates and deletes its own test node):
+E2E_LIVE=1 E2E_API_URL=http://localhost:3000 E2E_ORG_CODE=DEMO E2E_ORG_IDENTIFIER=admin@demo.local \
+  E2E_ORG_PASSWORD='<password>' npx playwright test --project=live e2e/live/hierarchy.live.spec.ts
 ```
+
+## Hierarchy (Phase 5)
+
+Plain-language description of the engine: [`../docs/generated/HIERARCHY_ENGINE.md`](../docs/generated/HIERARCHY_ENGINE.md). Code: `src/features/hierarchy/` (API client, schemas, lazy tree loading, mock that mirrors the server rules), screens in `src/portals/org/`.
+
+- **Hierarchy builder** (`/org/hierarchy`, reporting tree) and **Territories** (`/org/territories`, territory tree; also opens with `territory.node.view`): visual tree (React Flow) with zoom / pan, lazy loading by level (built for 50,000 nodes), search, breadcrumbs, keyboard outline. **Drag a node onto another node** to open the Move dialog prefilled with the new parent (same quota check, reason and server rules; the dialog is the keyboard path). Node drawer: details, people with roles and dates, move, deactivate, delete an empty leaf. Quota usage panel, unplaced people, level settings editor (**save draft → server preview → publish**), level activate / deactivate, tree history with **"view as of a date"**, integrity check and repair for organization-wide restructurers.
+- **Node assignments** (`/org/hierarchy/assignments`): place, end and transfer people with dates (earlier dates only with `org.hierarchy.backdate`); dates follow the organization's calendar day.
+- **Restructuring** (`/org/hierarchy/restructure`, shown only with `hierarchy.restructure.execute` at organization scope): wizard choose operation → parameters → impact preview from the server → reason → apply → result (add bottom level, insert middle level with grouping, collapse middle level, remove level with reassignment).
+- **User detail** shows "Position in tree" instead of an editable "Reports to" (the manager is now worked out from the tree).
+- Managers and other scoped viewers see only their part of the tree (search, deep links and breadcrumbs stay inside their scope).
 
 ## Roles, permissions and access (Phase 4)
 
 - **Roles** (`/org/roles`): create from one of the server's templates, clone, edit permissions in a grouped matrix (each permission shows Web / Mobile / Both and a "Sensitive" badge), choose the data scope and, for team scopes, the depth (for example "direct reports only"). The editor shows the **calculated channel** (Web, Mobile or both) and the Org Admin confirms it in a dialog that explains the consequences; until then the role grants nothing. Also: deactivate (move holders to another role), delete when never used, version history and the list of people holding the role.
 - **Sensitive permissions**: saving a role or a person's roles that adds sensitive permissions lists them and needs an explicit tick besides the reason.
 - **Access matrix** (`/org/permissions`): every role against every permission.
-- **People** (`/org/users`, user detail): give several roles (union of permissions and channels), see the scope each permission gives (`scopesByPermission`), reports-to manager, deactivate / reactivate, export. The screens explain refusals from the server (no escalation beyond your own permissions or scope, never removing the last role manager).
+- **People** (`/org/users`, user detail): give several roles (union of permissions and channels), see the scope each permission gives (`scopesByPermission`), position in the tree (since Phase 5), deactivate / reactivate (reason and version sent with every edit), export. The screens explain refusals from the server (no escalation beyond your own permissions or scope, never removing the last role manager).
 - **Policies** (`/org/settings` → Policies and Effective policy tabs): seven sections built from the server's policy fields, organization values, role and employee overrides (with the switches that turn those layers off) and the **Effective policy** viewer showing where each value comes from.
 - **Audit log** (`/org/audit`): filters and CSV export (export needs its own permission).
 - **Menus and pages come from the server**: the portals a person can open come only from `/auth/me` permissions (no role-name mapping); in live mode the sidebar comes only from `GET /me/navigation`; a direct link to a page the person may not use shows the permission-denied state. `/auth/me` is read again on window focus, every 60 s while the tab is visible and after a 403, so another admin's change shows up without signing out.

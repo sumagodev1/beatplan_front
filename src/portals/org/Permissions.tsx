@@ -43,7 +43,7 @@ export default function AccessMatrixPage() {
       .filter((g) => g.permissions.length);
     if (!groups.length) return <EmptyState title={t('rbac.matrix.noMatch')} compact />;
     return (
-      <div className="max-h-[70vh] overflow-auto" tabIndex={0} role="region" aria-label={t('rbac.matrix.title')}>
+      <div className="relative isolate max-h-[70vh] max-w-full overflow-auto [contain:paint]" tabIndex={0} role="region" aria-label={t('rbac.matrix.title')} data-testid="access-matrix-scroll">
         <table className="w-full border-separate border-spacing-0 text-[13px]" data-testid="access-matrix">
           <caption className="sr-only">{t('rbac.matrix.caption')}</caption>
           <thead>
@@ -86,7 +86,7 @@ export default function AccessMatrixPage() {
                       const on = holds.get(r.id)?.has(p.key);
                       return (
                         <td key={r.id} className="border-b border-line/60 px-2 py-1.5" data-testid={`cell-${r.key}-${p.key}`} data-on={on ? '1' : '0'}>
-                          {on ? <Check size={15} className="text-brand-700" aria-label={t('rbac.matrix.granted')} /> : <span className="sr-only">{t('rbac.matrix.notGranted')}</span>}
+                          {on ? <Check size={15} className="text-brand-700" role="img" aria-label={t('rbac.matrix.granted')} /> : <span className="sr-only">{t('rbac.matrix.notGranted')}</span>}
                         </td>
                       );
                     })}
@@ -104,7 +104,8 @@ export default function AccessMatrixPage() {
     <>
       <PageHeader icon={KeyRound} title={t('rbac.matrix.title')} description={t('rbac.matrix.description')} breadcrumbs={[{ label: t('rbac.roles.title'), to: '/org/roles' }, { label: t('rbac.matrix.title') }]} />
       <Panel
-        bodyClassName="p-0"
+        className="min-w-0 max-w-full"
+        bodyClassName="min-w-0 p-0"
         actions={
           <>
             <SearchInput value={q} onChange={setQ} placeholder={t('rbac.matrix.search')} className="w-full sm:w-56" />
@@ -115,7 +116,7 @@ export default function AccessMatrixPage() {
               onChange={(v) => setStatus(v as typeof status)}
               placeholder={t('rbac.allStatuses')}
               options={[{ value: 'GRANTING', label: t('rbac.matrix.granting') }, ...ROLE_STATUSES.map((s) => ({ value: s, label: roleStatusLabel(s) }))]}
-              className="w-56"
+              className="w-full sm:w-56"
             />
             <Checkbox checked={onlyHeld} onChange={setOnlyHeld} label={t('rbac.matrix.onlyHeld')} />
           </>

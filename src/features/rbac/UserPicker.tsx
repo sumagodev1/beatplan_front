@@ -116,7 +116,7 @@ export function UserPicker({
         data-testid={`${id}-picker`}
       />
       {value && clearable && !disabled && !open && (
-        <button type="button" onClick={() => pick(null)} aria-label={clearLabel ?? t('rbac.picker.clear')} className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-0.5 text-ink-3 hover:bg-slate-100">
+        <button type="button" onClick={() => pick(null)} aria-label={clearLabel ?? t('rbac.picker.clear')} className="absolute top-1/2 right-1 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-ink-3 hover:bg-slate-100">
           <X size={14} aria-hidden />
         </button>
       )}

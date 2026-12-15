@@ -130,6 +130,21 @@ test.describe('Phase 4 RBAC', () => {
     await noSeriousA11y(page);
   });
 
+  test('access matrix never widens the page beyond the viewport (desktop and tablet)', async ({ page }) => {
+    for (const size of [{ width: 1440, height: 900 }, { width: 1024, height: 768 }, { width: 768, height: 1024 }]) {
+      await page.setViewportSize(size);
+      await open(page, '/org/permissions');
+      await expect(page.getByTestId('access-matrix')).toBeVisible();
+      // Scroll the matrix sideways: the region scrolls, the page does not.
+      await page.getByTestId('access-matrix-scroll').evaluate((el) => el.scrollTo({ left: el.scrollWidth }));
+      const widths = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth, body: document.body.scrollWidth }));
+      expect(widths.scroll, `page scroll width at ${size.width}px`).toBeLessThanOrEqual(widths.client);
+      expect(widths.body).toBeLessThanOrEqual(widths.client);
+      const main = await page.locator('main').evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
+      expect(main.scroll, `main scroll width at ${size.width}px`).toBeLessThanOrEqual(main.client);
+    }
+  });
+
   test('user detail: several roles give the union of permissions, channels and the broadest scope', async ({ page }) => {
     const errors = trackErrors(page);
     // A field person (mobile only) gets a second, web role.

@@ -6,6 +6,14 @@ export interface ScreenRoute {
   path: string; // relative to the portal base
   title: string;
   Component: LazyExoticComponent<ComponentType>;
+  /**
+   * Organization portal (UI review H1): the menu item whose permissions / module gate this route — a deep link is
+   * refused exactly when the menu hides the item. `open`: anybody with portal access (own profile); `navByPath`: the
+   * item is found by path (configurable entity records). A route with neither is refused (fail closed).
+   */
+  navKey?: string;
+  open?: boolean;
+  navByPath?: boolean;
 }
 
 export const SA_ROUTES: ScreenRoute[] = [
@@ -31,46 +39,46 @@ export const SA_ROUTES: ScreenRoute[] = [
 ];
 
 export const ORG_ROUTES: ScreenRoute[] = [
-  { path: '', title: 'Organization dashboard', Component: lazy(() => import('@/portals/org/Dashboard')) },
-  { path: 'settings', title: 'Organization settings', Component: lazy(() => import('@/portals/org/Settings')) },
-  { path: 'subscription', title: 'Subscription & usage', Component: lazy(() => import('@/portals/org/Subscription')) },
-  { path: 'users', title: 'Users & licences', Component: lazy(() => import('@/portals/org/Users')) },
-  { path: 'users/:userId', title: 'User access', Component: lazy(() => import('@/portals/org/UserDetail')) },
-  { path: 'employees', title: 'Employees', Component: lazy(() => import('@/portals/org/Employees')) },
-  { path: 'employees/import', title: 'Bulk employee import', Component: lazy(() => import('@/portals/org/BulkImport')) },
-  { path: 'employees/:employeeId', title: 'Employee', Component: lazy(() => import('@/portals/org/EmployeeDetail')) },
-  { path: 'roles', title: 'Roles', Component: lazy(() => import('@/portals/org/Roles')) },
-  { path: 'roles/:roleId', title: 'Role editor', Component: lazy(() => import('@/portals/org/RoleEditor')) },
-  { path: 'permissions', title: 'Access matrix', Component: lazy(() => import('@/portals/org/Permissions')) },
-  { path: 'hierarchy', title: 'Hierarchy builder', Component: lazy(() => import('@/portals/org/HierarchyBuilder')) },
-  { path: 'hierarchy/assignments', title: 'Node assignments', Component: lazy(() => import('@/portals/org/NodeAssignments')) },
-  { path: 'hierarchy/restructure', title: 'Hierarchy restructuring', Component: lazy(() => import('@/portals/org/Restructure')) },
-  { path: 'studio/entities', title: 'Entity builder', Component: lazy(() => import('@/portals/org/EntityBuilder')) },
-  { path: 'studio/forms', title: 'Form builder', Component: lazy(() => import('@/portals/org/FormBuilder')) },
-  { path: 'studio/workflows', title: 'Workflow builder', Component: lazy(() => import('@/portals/org/WorkflowBuilder')) },
-  { path: 'studio/approval-rules', title: 'Approval rules', Component: lazy(() => import('@/portals/org/ApprovalRules')) },
-  { path: 'territories', title: 'Territories', Component: lazy(() => import('@/portals/org/Territories')) },
-  { path: 'territories/map', title: 'Territory map', Component: lazy(() => import('@/portals/org/TerritoryMap')) },
-  { path: 'customers', title: 'Customers', Component: lazy(() => import('@/portals/org/Customers')) },
-  { path: 'customers/:customerId', title: 'Customer 360', Component: lazy(() => import('@/portals/org/Customer360')) },
-  { path: 'records/:entityKey', title: 'Records', Component: lazy(() => import('@/portals/org/EntityRecords')) },
-  { path: 'beat-plans', title: 'Beat plans', Component: lazy(() => import('@/portals/org/BeatPlans')) },
-  { path: 'beat-plans/:planId', title: 'Beat plan', Component: lazy(() => import('@/portals/org/BeatPlanEditor')) },
-  { path: 'tracking', title: 'Live tracking', Component: lazy(() => import('@/portals/org/Tracking')) },
-  { path: 'attendance', title: 'Attendance & leave', Component: lazy(() => import('@/portals/org/Attendance')) },
-  { path: 'visits', title: 'Visits', Component: lazy(() => import('@/portals/org/Visits')) },
-  { path: 'tasks', title: 'Tasks', Component: lazy(() => import('@/portals/org/Tasks')) },
-  { path: 'expenses', title: 'Expenses & claims', Component: lazy(() => import('@/portals/org/Expenses')) },
-  { path: 'approvals', title: 'Approvals', Component: lazy(() => import('@/portals/org/Approvals')) },
-  { path: 'reports', title: 'Reports & analytics', Component: lazy(() => import('@/portals/org/Reports')) },
-  { path: 'reports/view/:reportCode', title: 'Report', Component: lazy(() => import('@/portals/org/ReportView')) },
-  { path: 'reports/builder', title: 'Report builder', Component: lazy(() => import('@/portals/org/ReportBuilder')) },
-  { path: 'notifications', title: 'Notifications & alerts', Component: lazy(() => import('@/portals/org/Notifications')) },
-  { path: 'integrations', title: 'Webhooks & API', Component: lazy(() => import('@/portals/org/Integrations')) },
-  { path: 'devices', title: 'Devices', Component: lazy(() => import('@/portals/org/Devices')) },
-  { path: 'audit', title: 'Audit logs', Component: lazy(() => import('@/portals/org/Audit')) },
-  { path: 'config-history', title: 'Configuration history', Component: lazy(() => import('@/portals/org/ConfigHistory')) },
-  { path: 'profile', title: 'My profile', Component: lazy(() => import('@/portals/employee/Profile')) },
+  { path: '', title: 'Organization dashboard', Component: lazy(() => import('@/portals/org/Dashboard')), navKey: 'org-dash' },
+  { path: 'settings', title: 'Organization settings', Component: lazy(() => import('@/portals/org/Settings')), navKey: 'org-settings' },
+  { path: 'subscription', title: 'Subscription & usage', Component: lazy(() => import('@/portals/org/Subscription')), navKey: 'org-subscription' },
+  { path: 'users', title: 'Users & licences', Component: lazy(() => import('@/portals/org/Users')), navKey: 'org-users' },
+  { path: 'users/:userId', title: 'User access', Component: lazy(() => import('@/portals/org/UserDetail')), navKey: 'org-users' },
+  { path: 'employees', title: 'Employees', Component: lazy(() => import('@/portals/org/Employees')), navKey: 'org-employees' },
+  { path: 'employees/import', title: 'Bulk employee import', Component: lazy(() => import('@/portals/org/BulkImport')), navKey: 'org-employees' },
+  { path: 'employees/:employeeId', title: 'Employee', Component: lazy(() => import('@/portals/org/EmployeeDetail')), navKey: 'org-employees' },
+  { path: 'roles', title: 'Roles', Component: lazy(() => import('@/portals/org/Roles')), navKey: 'org-roles' },
+  { path: 'roles/:roleId', title: 'Role editor', Component: lazy(() => import('@/portals/org/RoleEditor')), navKey: 'org-roles' },
+  { path: 'permissions', title: 'Access matrix', Component: lazy(() => import('@/portals/org/Permissions')), navKey: 'org-perms' },
+  { path: 'hierarchy', title: 'Hierarchy builder', Component: lazy(() => import('@/portals/org/HierarchyBuilder')), navKey: 'org-hierarchy' },
+  { path: 'hierarchy/assignments', title: 'Node assignments', Component: lazy(() => import('@/portals/org/NodeAssignments')), navKey: 'org-assign' },
+  { path: 'hierarchy/restructure', title: 'Hierarchy restructuring', Component: lazy(() => import('@/portals/org/Restructure')), navKey: 'org-restructure' },
+  { path: 'studio/entities', title: 'Entity builder', Component: lazy(() => import('@/portals/org/EntityBuilder')), navKey: 'org-entities' },
+  { path: 'studio/forms', title: 'Form builder', Component: lazy(() => import('@/portals/org/FormBuilder')), navKey: 'org-forms' },
+  { path: 'studio/workflows', title: 'Workflow builder', Component: lazy(() => import('@/portals/org/WorkflowBuilder')), navKey: 'org-workflows' },
+  { path: 'studio/approval-rules', title: 'Approval rules', Component: lazy(() => import('@/portals/org/ApprovalRules')), navKey: 'org-rules' },
+  { path: 'territories', title: 'Territories', Component: lazy(() => import('@/portals/org/Territories')), navKey: 'org-territories' },
+  { path: 'territories/map', title: 'Territory map', Component: lazy(() => import('@/portals/org/TerritoryMap')), navKey: 'org-territory-map' },
+  { path: 'customers', title: 'Customers', Component: lazy(() => import('@/portals/org/Customers')), navKey: 'org-customers' },
+  { path: 'customers/:customerId', title: 'Customer 360', Component: lazy(() => import('@/portals/org/Customer360')), navKey: 'org-customers' },
+  { path: 'records/:entityKey', title: 'Records', Component: lazy(() => import('@/portals/org/EntityRecords')), navByPath: true },
+  { path: 'beat-plans', title: 'Beat plans', Component: lazy(() => import('@/portals/org/BeatPlans')), navKey: 'org-beat' },
+  { path: 'beat-plans/:planId', title: 'Beat plan', Component: lazy(() => import('@/portals/org/BeatPlanEditor')), navKey: 'org-beat' },
+  { path: 'tracking', title: 'Live tracking', Component: lazy(() => import('@/portals/org/Tracking')), navKey: 'org-tracking' },
+  { path: 'attendance', title: 'Attendance & leave', Component: lazy(() => import('@/portals/org/Attendance')), navKey: 'org-attendance' },
+  { path: 'visits', title: 'Visits', Component: lazy(() => import('@/portals/org/Visits')), navKey: 'org-visits' },
+  { path: 'tasks', title: 'Tasks', Component: lazy(() => import('@/portals/org/Tasks')), navKey: 'org-tasks' },
+  { path: 'expenses', title: 'Expenses & claims', Component: lazy(() => import('@/portals/org/Expenses')), navKey: 'org-expenses' },
+  { path: 'approvals', title: 'Approvals', Component: lazy(() => import('@/portals/org/Approvals')), navKey: 'org-approvals' },
+  { path: 'reports', title: 'Reports & analytics', Component: lazy(() => import('@/portals/org/Reports')), navKey: 'org-reports' },
+  { path: 'reports/view/:reportCode', title: 'Report', Component: lazy(() => import('@/portals/org/ReportView')), navKey: 'org-reports' },
+  { path: 'reports/builder', title: 'Report builder', Component: lazy(() => import('@/portals/org/ReportBuilder')), navKey: 'org-builder' },
+  { path: 'notifications', title: 'Notifications & alerts', Component: lazy(() => import('@/portals/org/Notifications')), navKey: 'org-notifications' },
+  { path: 'integrations', title: 'Webhooks & API', Component: lazy(() => import('@/portals/org/Integrations')), navKey: 'org-integrations' },
+  { path: 'devices', title: 'Devices', Component: lazy(() => import('@/portals/org/Devices')), navKey: 'org-devices' },
+  { path: 'audit', title: 'Audit logs', Component: lazy(() => import('@/portals/org/Audit')), navKey: 'org-audit' },
+  { path: 'config-history', title: 'Configuration history', Component: lazy(() => import('@/portals/org/ConfigHistory')), navKey: 'org-config' },
+  { path: 'profile', title: 'My profile', Component: lazy(() => import('@/portals/employee/Profile')), open: true },
 ];
 
 export const MANAGER_ROUTES: ScreenRoute[] = [

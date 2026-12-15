@@ -308,6 +308,9 @@ export const enRbac = {
   'rbac.user.notFoundBody': 'The user does not exist or is outside your data scope.',
   'rbac.user.backToUsers': 'Back to users',
 
+  'shell.nav.main': '{portal} navigation',
+  'shell.nav.drawer': '{portal} navigation (menu)',
+
   /* ---------- organization settings ---------- */
   'org.settings.title': 'Organization settings',
   'org.settings.description': 'Company profile, regional defaults, vocabulary, policy defaults, work calendar and office geofences — all within the limits of your Sumago plan.',

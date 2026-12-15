@@ -20,6 +20,7 @@ import { t, tn } from '@/i18n';
 import { apiConfig } from '@/api';
 import { PORTAL_BASE, PORTAL_LABEL, allPersonasOf, permissionView, personasOf, resolveLink, switchTenant, switchUser, useMe, usePerms, useTenant, useTerm } from '@/hooks';
 import { entityNavGroup, filterNav, navGroupLabel, navItemForPath, navLabel, PORTAL_ACCESS_PERM, PORTAL_NAV, type NavGroup } from '@/app/nav';
+import { routeGate } from '@/app/routeGate';
 import { Avatar, Badge, Button, EmptyState, IconButton, Menu, Popover, StatusBadge } from '@/components/ui';
 import { useAsync } from '@/auth/hooks';
 import { platformApi } from '@/features/platform/api';
@@ -66,14 +67,14 @@ export function PortalShell({ portal }: { portal: WebPortal }) {
             <button type="button" onClick={() => setMobileOpen(false)} className="absolute top-3.5 right-3 rounded-md p-1 text-white/80 hover:bg-white/10 hover:text-white" aria-label="Close menu">
               <X size={18} />
             </button>
-            <Sidebar portal={portal} collapsed={false} />
+            <Sidebar portal={portal} collapsed={false} drawer />
           </aside>
         </div>
       )}
       <div className="flex min-w-0 flex-1 flex-col">
         <Topbar portal={portal} onMenu={() => setMobileOpen(true)} />
         <Banners portal={portal} />
-        <main className="min-h-0 flex-1 overflow-y-auto">
+        <main className="min-h-0 min-w-0 flex-1 overflow-x-clip overflow-y-auto">
           <div className="mx-auto w-full max-w-[1480px] px-4 py-5 sm:px-6 lg:px-8">
             {isSA ? (
               <>
@@ -102,7 +103,7 @@ function useOrgModules(portal: WebPortal): Set<string> | null {
   return isOrg && state.tenantKey === tenantId ? state.modules : null;
 }
 
-function useNav(portal: WebPortal): NavGroup[] {
+function useNav(portal: WebPortal): NavGroup[] | null {
   const perms = usePerms();
   const ws = useWorkspace();
   const modules = useOrgModules(portal);
@@ -118,15 +119,17 @@ function useNav(portal: WebPortal): NavGroup[] {
     if (portal === 'SUPER_ADMIN') return PORTAL_NAV.SUPER_ADMIN;
     // No portal access → no menu (the guard shows the "No access" screen instead).
     if (!perms.has(PORTAL_ACCESS_PERM[portal])) return [];
-    let groups = server.data && !server.error ? serverNavToGroups(server.data, PORTAL_NAV[portal]) : PORTAL_NAV[portal];
+    // Code review L2: the server menu is already filtered by the caller's permissions, gates and modules — shown as is.
+    // Until it first answers the sidebar shows a skeleton (null); the built-in menu only when the server cannot answer.
+    if (!server.data && !server.error) return null;
+    const fromServer = Boolean(server.data && !server.error);
+    let groups = fromServer ? serverNavToGroups(server.data!, PORTAL_NAV[portal]) : PORTAL_NAV[portal];
     if (portal === 'ORG') {
       const rec = entityNavGroup(ws.entities);
-      if (rec) {
-        const idx = groups.findIndex((g) => g.label === 'Customers & territory');
-        groups = [...groups.slice(0, idx + 1), rec, ...groups.slice(idx + 1)];
-      }
+      // Configurable records come right after the overview group.
+      if (rec) groups = [...groups.slice(0, 1), filterNav([rec], perms.has)[0], ...groups.slice(1)].filter(Boolean) as NavGroup[];
     }
-    return filterNav(groups, perms.has, (m) => moduleEnabled(modules, m));
+    return fromServer ? groups.filter((g) => g.items.length > 0) : filterNav(groups, perms.has, (m) => moduleEnabled(modules, m));
   }, [portal, perms, ws.entities, modules, server.data, server.error]);
 }
 
@@ -145,7 +148,7 @@ function useBadges(portal: WebPortal) {
   }, [portal, ws.approvals, ws.notifications, ws.customers, ws.tasks, ws.roles, userId]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
-function Sidebar({ portal, collapsed }: { portal: WebPortal; collapsed: boolean }) {
+function Sidebar({ portal, collapsed, drawer }: { portal: WebPortal; collapsed: boolean; drawer?: boolean }) {
   const tenant = useTenant();
   const term = useTerm();
   const nav = useNav(portal);
@@ -153,7 +156,7 @@ function Sidebar({ portal, collapsed }: { portal: WebPortal; collapsed: boolean 
   const isSA = portal === 'SUPER_ADMIN';
   const location = useLocation();
   // The most specific item wins (e.g. "Onboard organization" on /sa/tenants/new, not also "Organizations").
-  const activeKey = navItemForPath(nav, location.pathname)?.key;
+  const activeKey = navItemForPath(nav ?? [], location.pathname)?.key;
   return (
     <>
       <div className={cn('flex h-16 shrink-0 items-center gap-2.5', collapsed ? 'justify-center px-2' : 'px-4')}>
@@ -167,8 +170,16 @@ function Sidebar({ portal, collapsed }: { portal: WebPortal; collapsed: boolean 
           )}
         </Link>
       </div>
-      <nav className="min-h-0 flex-1 overflow-y-auto px-2.5 py-2 [scrollbar-color:rgb(255_255_255/0.25)_transparent]" aria-label={`${PORTAL_LABEL[portal]} navigation`}>
-        {nav.map((g) => (
+      <nav className="min-h-0 flex-1 overflow-y-auto px-2.5 py-2 [scrollbar-color:rgb(255_255_255/0.25)_transparent]" aria-label={drawer ? t('shell.nav.drawer', { portal: PORTAL_LABEL[portal] }) : t('shell.nav.main', { portal: PORTAL_LABEL[portal] })} aria-busy={nav === null || undefined}>
+        {nav === null && (
+          <div className="space-y-2 px-1 py-1" data-testid="nav-loading">
+            <span className="sr-only">{t('common.loading')}</span>
+            {Array.from({ length: 7 }, (_, i) => (
+              <div key={i} className={cn('h-8 animate-pulse rounded-xl bg-white/10', collapsed ? 'mx-auto w-8' : i % 3 === 0 ? 'w-2/3' : 'w-full')} aria-hidden />
+            ))}
+          </div>
+        )}
+        {(nav ?? []).map((g) => (
           <div key={g.label} className="mb-3">
             {!collapsed ? <div className="px-3 pb-1 text-[11px] font-semibold tracking-wide text-white/65 uppercase">{navGroupLabel(g)}</div> : <div className="mx-2 mb-1 border-t border-white/15" />}
             {g.items.map((it) => {
@@ -602,6 +613,7 @@ function UserMenu({ portal }: { portal: WebPortal }) {
 }
 
 /* ---------------- guards ---------------- */
+
 function TenantGuard({ portal, children }: { portal: Exclude<WebPortal, 'SUPER_ADMIN'>; children: ReactNode }) {
   const perms = usePerms();
   const location = useLocation();
@@ -669,7 +681,17 @@ function TenantGuard({ portal, children }: { portal: Exclude<WebPortal, 'SUPER_A
   }
 
   const groups = portal === 'ORG' ? [...PORTAL_NAV.ORG, ...(entityNavGroup(ws.entities) ? [entityNavGroup(ws.entities)!] : [])] : PORTAL_NAV[portal];
-  const item = navItemForPath(groups, location.pathname);
+  const gate = routeGate(portal, groups, location.pathname);
+  const item = gate.item;
+  // UI review H1: the first page this person may open (the dashboard may itself be the refused page).
+  const firstAllowed = filterNav(groups, (p) => perms.has(p), (m) => moduleEnabled(modules, m))[0]?.items[0]?.to ?? ownHome;
+  if (gate.closed) {
+    return (
+      <div data-testid="page-denied">
+        <EmptyState heading="h1" icon={Lock} title={t('shell.noPage.title')} description={t('shell.noPage.body')} action={<Button onClick={() => navigate(firstAllowed)}>{t('shell.goHome')}</Button>} />
+      </div>
+    );
+  }
   if (item?.module && !moduleEnabled(modules, item.module)) {
     // D7: every module is off because the subscription is not active — say that, not "module not enabled".
     if (subscriptionInactive) {
@@ -687,13 +709,9 @@ function TenantGuard({ portal, children }: { portal: Exclude<WebPortal, 'SUPER_A
   }
   if (item?.perm && !(Array.isArray(item.perm) ? perms.any(...item.perm) : perms.has(item.perm))) {
     return (
-      <EmptyState
-        heading="h1"
-        icon={Lock}
-        title={t('shell.noPage.title')}
-        description={t('shell.noPage.body')}
-        action={<Button onClick={() => navigate(PORTAL_BASE[portal])}>{t('shell.goDashboard')}</Button>}
-      />
+      <div data-testid="page-denied">
+        <EmptyState heading="h1" icon={Lock} title={t('shell.noPage.title')} description={t('shell.noPage.body')} action={<Button onClick={() => navigate(firstAllowed)}>{t('shell.goHome')}</Button>} />
+      </div>
     );
   }
   return <>{children}</>;

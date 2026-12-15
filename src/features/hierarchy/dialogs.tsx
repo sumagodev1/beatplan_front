@@ -1,0 +1,365 @@
+/**
+ * Write dialogs of the hierarchy screens (all collect an audit reason, PHASE5_CONTRACT §0): add / edit / move /
+ * (de)activate a node, place a person on a node with an effective date, end an assignment, transfer a person.
+ * The server decides (quotas, level rule, back-dating, version); its refusal is shown inside the dialog.
+ */
+import { useEffect, useId, useMemo, useState } from 'react';
+import { t } from '@/i18n';
+import { useAsync } from '@/auth/hooks';
+import { toast } from '@/store/toast';
+import { Callout, Checkbox, Field, Input, Select } from '@/components/ui';
+import { ReasonDialog, useDebounced } from '@/features/platform/ui';
+import { UserPicker, type PickedUser } from '@/features/rbac/UserPicker';
+import { useRoles } from '@/features/rbac/hooks';
+import { hierarchyApi } from './api';
+import { addDays, keyFromLabel, quotaTone, todayIso } from './engine';
+import { levelName, useQuotaUsage } from './hooks';
+import { LevelChip, QuotaLine } from './ui';
+import { REASON_MIN, type Assignment, type HNode, type Level, type NodeDetail } from './schemas';
+
+type PosLevel = Level & { position: number };
+
+/* ---------------- node picker (server search, native radios) ---------------- */
+export function NodePicker({
+  treeKey,
+  levelId,
+  value,
+  onChange,
+  exclude = [],
+  label,
+  levels,
+  invalid,
+}: {
+  treeKey: string;
+  levelId?: string;
+  value: HNode | null;
+  onChange: (n: HNode) => void;
+  exclude?: string[];
+  label: string;
+  levels: Map<string, PosLevel>;
+  invalid?: boolean;
+}) {
+  const id = useId();
+  const [q, setQ] = useState('');
+  const search = useDebounced(q.trim(), 250);
+  const res = useAsync(() => hierarchyApi.nodes(treeKey, { search: search || undefined, levelId, status: 'ACTIVE' }, 1, 20), [treeKey, levelId, search]);
+  const rows = (res.data?.rows ?? []).filter((n) => !exclude.includes(n.id) && n.status === 'ACTIVE');
+  return (
+    <fieldset className="min-w-0" aria-invalid={invalid ? true : undefined}>
+      <legend className="mb-1 text-[13px] font-medium text-ink">{label}</legend>
+      <Input id={id} value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('h.picker.search')} aria-label={t('h.picker.searchLabel', { label })} inputSize="sm" />
+      <div className="mt-2 max-h-56 overflow-y-auto rounded-lg border border-line" data-testid="node-picker">
+        {res.loading && !res.data && <p className="p-3 text-[13px] text-ink-3">{t('common.loading')}</p>}
+        {res.data && !rows.length && <p className="p-3 text-[13px] text-ink-3">{t('h.picker.none')}</p>}
+        {rows.map((n) => {
+          const lvl = levels.get(n.levelId);
+          return (
+            <label key={n.id} className="flex cursor-pointer items-center gap-2 border-b border-line px-3 py-2 text-[13px] last:border-0 hover:bg-slate-50">
+              <input type="radio" name={id} checked={value?.id === n.id} onChange={() => onChange(n)} className="accent-[var(--brand)]" />
+              <LevelChip position={lvl?.position ?? 0} name={levelName(lvl)} short />
+              <span className="min-w-0 truncate">{n.name}</span>
+              <span className="ml-auto font-mono text-[11px] text-ink-3">{n.code}</span>
+            </label>
+          );
+        })}
+      </div>
+      {res.data?.hasMore && <p className="mt-1 text-[12px] text-ink-3">{t('h.picker.refine', { n: res.data.total })}</p>}
+    </fieldset>
+  );
+}
+
+/** Quota of a level position (from GET /quotas/usage). */
+function useLevelQuota(treeKey: string, levelId: string | undefined) {
+  const usage = useQuotaUsage();
+  return useMemo(() => usage.data?.trees.find((x) => x.treeKey === treeKey)?.levels.find((l) => l.levelId === levelId) ?? null, [usage.data, treeKey, levelId]);
+}
+
+/* ---------------- add node ---------------- */
+export function AddNodeDialog({ treeKey, parent, levels, onClose, onDone }: { treeKey: string; parent: HNode | null; levels: PosLevel[]; onClose: () => void; onDone: (n: NodeDetail) => void }) {
+  const [name, setName] = useState('');
+  const [code, setCode] = useState('');
+  const [codeTouched, setCodeTouched] = useState(false);
+  const parentLevelIdx = parent ? levels.findIndex((l) => l.id === parent.levelId) : -1;
+  const level = levels[parentLevelIdx + 1];
+  const parentQuota = useLevelQuota(treeKey, parent?.levelId);
+  const effCode = codeTouched ? code : keyFromLabel(name).replace(/_/g, '-').slice(0, 20);
+  const missing = [...(!name.trim() ? [t('h.node.name')] : []), ...(!effCode.trim() ? [t('h.node.code')] : [])];
+  return (
+    <ReasonDialog
+      open
+      title={parent ? t('h.add.titleUnder', { name: parent.name }) : t('h.add.titleTop')}
+      description={level ? t('h.add.levelHint', { level: levelName(level) }) : undefined}
+      confirmLabel={t('h.add.confirm')}
+      minReason={REASON_MIN}
+      missing={missing}
+      onClose={onClose}
+      onConfirm={async (reason) => {
+        const n = await hierarchyApi.createNode({ treeKey, parentId: parent?.id ?? null, code: effCode.trim(), name: name.trim(), reason });
+        toast.success(t('h.add.done', { name: n.name }));
+        onDone(n);
+      }}
+    >
+      {!level ? (
+        <Callout tone="warning">{t('h.add.bottom')}</Callout>
+      ) : (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label={t('h.node.name')} required htmlFor="node-name">
+            <Input id="node-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={120} aria-invalid={missing.includes(t('h.node.name')) && name !== '' ? true : undefined} />
+          </Field>
+          <Field label={t('h.node.code')} required htmlFor="node-code" hint={t('h.node.codeHint')}>
+            <Input
+              id="node-code"
+              value={effCode}
+              onChange={(e) => {
+                setCodeTouched(true);
+                setCode(e.target.value.toUpperCase());
+              }}
+              maxLength={40}
+            />
+          </Field>
+          {parent && parentQuota?.maxChildNodes != null && (
+            <div className="sm:col-span-2" data-testid="add-quota">
+              <QuotaLine label={t('h.quota.childrenOf', { name: parent.name })} used={parent.childCount + 1} limit={parentQuota.maxChildNodes} />
+              {quotaTone(parent.childCount + 1, parentQuota.maxChildNodes) === 'over' && <p className="mt-1 text-[12px] text-red-700">{t('h.quota.wouldExceed')}</p>}
+            </div>
+          )}
+        </div>
+      )}
+    </ReasonDialog>
+  );
+}
+
+/* ---------------- edit / status ---------------- */
+export function EditNodeDialog({ node, onClose, onDone }: { node: NodeDetail; onClose: () => void; onDone: (n: NodeDetail) => void }) {
+  const [name, setName] = useState(node.name);
+  const [code, setCode] = useState(node.code);
+  const missing = [...(!name.trim() ? [t('h.node.name')] : []), ...(!code.trim() ? [t('h.node.code')] : [])];
+  return (
+    <ReasonDialog
+      open
+      title={t('h.edit.title', { name: node.name })}
+      confirmLabel={t('p.save')}
+      minReason={REASON_MIN}
+      missing={missing}
+      onClose={onClose}
+      onConfirm={async (reason) => {
+        const n = await hierarchyApi.updateNode(node.id, { ...(name.trim() !== node.name ? { name: name.trim() } : {}), ...(code.trim() !== node.code ? { code: code.trim() } : {}), reason, version: node.version });
+        toast.success(t('h.edit.done'));
+        onDone(n);
+      }}
+    >
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label={t('h.node.name')} required htmlFor="edit-name">
+          <Input id="edit-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={120} />
+        </Field>
+        <Field label={t('h.node.code')} required htmlFor="edit-code">
+          <Input id="edit-code" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} maxLength={40} />
+        </Field>
+      </div>
+    </ReasonDialog>
+  );
+}
+
+export function NodeStatusDialog({ node, onClose, onDone }: { node: NodeDetail; onClose: () => void; onDone: (n: NodeDetail) => void }) {
+  const deactivate = node.status === 'ACTIVE';
+  return (
+    <ReasonDialog
+      open
+      tone={deactivate ? 'danger' : 'primary'}
+      title={t(deactivate ? 'h.status.deactivateTitle' : 'h.status.reactivateTitle', { name: node.name })}
+      description={t(deactivate ? 'h.status.deactivateBody' : 'h.status.reactivateBody')}
+      confirmLabel={t(deactivate ? 'h.status.deactivate' : 'h.status.reactivate')}
+      minReason={REASON_MIN}
+      onClose={onClose}
+      onConfirm={async (reason) => {
+        const n = await hierarchyApi.updateNode(node.id, { status: deactivate ? 'INACTIVE' : 'ACTIVE', reason, version: node.version });
+        toast.success(t(deactivate ? 'h.status.deactivated' : 'h.status.reactivated', { name: n.name }));
+        onDone(n);
+      }}
+    />
+  );
+}
+
+/* ---------------- move (with the quota effects) ---------------- */
+export function MoveNodeDialog({ node, levels, onClose, onDone }: { node: NodeDetail; levels: Map<string, PosLevel>; onClose: () => void; onDone: (n: NodeDetail, oldParentId: string | null) => void }) {
+  const ordered = useMemo(() => [...levels.values()].sort((a, b) => a.position - b.position), [levels]);
+  const parentLevel = ordered[ordered.findIndex((l) => l.id === node.levelId) - 1];
+  const [target, setTarget] = useState<HNode | null>(null);
+  const quota = useLevelQuota(node.treeKey, parentLevel?.id);
+  // Direct reports of the new parent today = people on its children (one page; the server re-checks exactly).
+  const siblings = useAsync(target ? () => hierarchyApi.nodes(node.treeKey, { parentId: target.id }, 1, 100) : null, [target?.id]);
+  const direct = (siblings.data?.rows ?? []).reduce((s, n) => s + n.assignmentCount, 0);
+  const childAfter = (target?.childCount ?? 0) + 1;
+  const directAfter = direct + node.assignmentCount;
+  const over = Boolean(target && ((quota?.maxChildNodes != null && childAfter > quota.maxChildNodes) || (quota?.directReportLimit != null && directAfter > quota.directReportLimit)));
+  return (
+    <ReasonDialog
+      open
+      title={t('h.move.title', { name: node.name })}
+      description={t('h.move.body', { level: levelName(parentLevel) })}
+      confirmLabel={t('h.move.confirm')}
+      minReason={REASON_MIN}
+      missing={target ? [] : [t('h.move.target')]}
+      onClose={onClose}
+      onConfirm={async (reason) => {
+        const n = await hierarchyApi.moveNode(node.id, { newParentId: target!.id, reason, version: node.version });
+        toast.success(t('h.move.done', { name: n.name, to: target!.name }));
+        onDone(n, node.parentId);
+      }}
+    >
+      {!parentLevel ? (
+        <Callout tone="info">{t('h.move.top')}</Callout>
+      ) : (
+        <>
+          <NodePicker treeKey={node.treeKey} levelId={parentLevel.id} value={target} onChange={setTarget} exclude={node.parentId ? [node.parentId] : []} label={t('h.move.target')} levels={levels} />
+          {target && (
+            <section className="mt-3 space-y-2 rounded-lg border border-line bg-slate-50 p-3" aria-label={t('h.move.effects')} data-testid="move-effects" data-over={over}>
+              <h3 className="text-[13px] font-semibold">{t('h.move.effects')}</h3>
+              <p className="text-[12px] text-ink-3">{t('h.move.effectsBody', { people: node.assignmentCount, children: node.childCount })}</p>
+              <QuotaLine label={t('h.quota.childrenOf', { name: target.name })} used={childAfter} limit={quota?.maxChildNodes ?? null} />
+              {siblings.data && <QuotaLine label={t('h.quota.directOf', { name: target.name })} used={directAfter} limit={quota?.directReportLimit ?? null} />}
+              {over && <p className="text-[12px] font-medium text-red-700">{t('h.quota.wouldExceed')}</p>}
+            </section>
+          )}
+        </>
+      )}
+    </ReasonDialog>
+  );
+}
+
+/* ---------------- assignments ---------------- */
+function RoleSelect({ value, onChange, id }: { value: string; onChange: (v: string) => void; id: string }) {
+  const roles = useRoles();
+  return (
+    <Select
+      id={id}
+      value={value}
+      onChange={onChange}
+      options={[{ value: '', label: t('h.asg.noRole') }, ...(roles.data ?? []).filter((r) => r.status === 'ACTIVE').map((r) => ({ value: r.id, label: r.name }))]}
+    />
+  );
+}
+
+function DateField({ id, label, value, onChange, hint, min }: { id: string; label: string; value: string; onChange: (v: string) => void; hint?: string; min?: string }) {
+  return (
+    <Field label={label} required htmlFor={id} hint={hint}>
+      <Input id={id} type="date" value={value} min={min} onChange={(e) => onChange(e.target.value)} />
+    </Field>
+  );
+}
+
+export function AssignDialog({ node, onClose, onDone }: { node: NodeDetail; onClose: () => void; onDone: (a: Assignment) => void }) {
+  const [user, setUser] = useState<PickedUser | null>(null);
+  const [roleId, setRoleId] = useState('');
+  const [primary, setPrimary] = useState(true);
+  const [from, setFrom] = useState(todayIso());
+  const missing = [...(!user ? [t('h.asg.person')] : []), ...(!from ? [t('h.asg.from.label')] : [])];
+  return (
+    <ReasonDialog
+      open
+      title={t('h.asg.addTitle', { name: node.name })}
+      description={t('h.asg.addBody')}
+      confirmLabel={t('h.asg.add')}
+      minReason={REASON_MIN}
+      missing={missing}
+      onClose={onClose}
+      onConfirm={async (reason) => {
+        const a = await hierarchyApi.assign({ nodeId: node.id, userId: user!.id, roleId: roleId || null, isPrimary: primary, effectiveFrom: from, reason });
+        toast.success(t('h.asg.added', { name: a.userName, node: node.name }));
+        onDone(a);
+      }}
+    >
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label={t('h.asg.person')} required htmlFor="asg-user" className="sm:col-span-2">
+          <UserPicker id="asg-user" value={user} onChange={setUser} />
+        </Field>
+        <Field label={t('h.asg.role')} htmlFor="asg-role" hint={t('h.asg.roleHint')}>
+          <RoleSelect id="asg-role" value={roleId} onChange={setRoleId} />
+        </Field>
+        <DateField id="asg-from" label={t('h.asg.from.label')} value={from} onChange={setFrom} hint={t('h.asg.backdateHint')} />
+        <div className="sm:col-span-2">
+          <Checkbox checked={primary} onChange={setPrimary} label={t('h.asg.primary')} description={t('h.asg.primaryHint')} />
+        </div>
+      </div>
+    </ReasonDialog>
+  );
+}
+
+export function EndAssignmentDialog({ row, onClose, onDone }: { row: Assignment; onClose: () => void; onDone: (a: Assignment) => void }) {
+  const [to, setTo] = useState(todayIso());
+  return (
+    <ReasonDialog
+      open
+      tone="danger"
+      title={t('h.asg.endTitle', { name: row.userName, node: row.nodeName })}
+      description={t('h.asg.endBody')}
+      confirmLabel={t('h.asg.end')}
+      minReason={REASON_MIN}
+      missing={to ? [] : [t('h.asg.to.label')]}
+      onClose={onClose}
+      onConfirm={async (reason) => {
+        const a = await hierarchyApi.endAssignment(row.id, { effectiveTo: to, reason, version: row.version });
+        toast.success(t('h.asg.ended', { name: a.userName }));
+        onDone(a);
+      }}
+    >
+      <DateField id="asg-to" label={t('h.asg.to.label')} value={to} onChange={setTo} min={addDays(row.effectiveFrom, -1)} hint={t('h.asg.toHint')} />
+    </ReasonDialog>
+  );
+}
+
+export function TransferDialog({
+  userId,
+  userName,
+  treeKey,
+  levels,
+  currentNodeId,
+  onClose,
+  onDone,
+}: {
+  userId: string;
+  userName: string;
+  treeKey: string;
+  levels: Map<string, PosLevel>;
+  currentNodeId?: string | null;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const [target, setTarget] = useState<HNode | null>(null);
+  const [from, setFrom] = useState(todayIso());
+  const [roleId, setRoleId] = useState('');
+  const [keepRole, setKeepRole] = useState(true);
+  useEffect(() => setTarget(null), [treeKey]);
+  const missing = [...(!target ? [t('h.transfer.target')] : []), ...(!from ? [t('h.asg.from.label')] : [])];
+  return (
+    <ReasonDialog
+      open
+      title={t('h.transfer.title', { name: userName })}
+      description={t('h.transfer.body')}
+      confirmLabel={t('h.transfer.confirm')}
+      minReason={REASON_MIN}
+      missing={missing}
+      onClose={onClose}
+      onConfirm={async (reason) => {
+        await hierarchyApi.transfer(userId, { treeKey, toNodeId: target!.id, effectiveFrom: from, ...(keepRole ? {} : { roleId: roleId || null }), reason });
+        toast.success(t('h.transfer.done', { name: userName, to: target!.name }));
+        onDone();
+      }}
+    >
+      <div className="space-y-3">
+        <NodePicker treeKey={treeKey} value={target} onChange={setTarget} exclude={currentNodeId ? [currentNodeId] : []} label={t('h.transfer.target')} levels={levels} />
+        <div className="grid gap-3 sm:grid-cols-2">
+          <DateField id="transfer-from" label={t('h.asg.from.label')} value={from} onChange={setFrom} hint={t('h.transfer.fromHint')} />
+          <div>
+            <Checkbox checked={keepRole} onChange={setKeepRole} label={t('h.transfer.keepRole')} />
+            {!keepRole && (
+              <Field label={t('h.asg.role')} htmlFor="transfer-role" className="mt-2">
+                <RoleSelect id="transfer-role" value={roleId} onChange={setRoleId} />
+              </Field>
+            )}
+          </div>
+        </div>
+      </div>
+    </ReasonDialog>
+  );
+}

@@ -1,0 +1,270 @@
+/**
+ * Node drawer of the builder: details with the path from the top, the people on the node with their roles and
+ * effective dates (current and future; as of a date when the builder looks back), and the actions the caller's
+ * permissions allow — edit, add a child, move, (de)activate, place a person, end or transfer an assignment.
+ */
+import { useState } from 'react';
+import { ArrowRightLeft, CalendarX2, MoveRight, Pencil, Plus, Power, UserPlus, Users } from 'lucide-react';
+import { t } from '@/i18n';
+import { useAsync } from '@/auth/hooks';
+import { Badge, Button, Drawer, EmptyState, KeyValue } from '@/components/ui';
+import { ErrorState, LoadingState } from '@/features/platform/ui';
+import { isNotFound } from '@/features/platform/errors';
+import { hierarchyApi } from './api';
+import { levelName, useHierarchyPerms, type HierarchyPerms } from './hooks';
+import { AddNodeDialog, AssignDialog, EditNodeDialog, EndAssignmentDialog, MoveNodeDialog, NodeStatusDialog, TransferDialog } from './dialogs';
+import { AssignmentStateBadge, DateRange, LevelChip, NodeStatusBadge, dateText } from './ui';
+import type { Assignment, HNode, Level, NodeDetail } from './schemas';
+
+type PosLevel = Level & { position: number };
+type Dialog = { kind: 'edit' | 'add' | 'move' | 'status' | 'assign' } | { kind: 'end' | 'transfer'; row: Assignment };
+
+export interface NodeChange {
+  /** Parents whose children lists changed (null = the top). */
+  parents: (string | null)[];
+  node?: NodeDetail;
+  /** The node no longer exists here (moved away from the drawer's tree view, etc.). */
+  select?: string | null;
+}
+
+export function NodeDrawer({
+  nodeId,
+  levels,
+  asOf,
+  onClose,
+  onChanged,
+  onNavigate,
+  perms: forced,
+  name,
+}: {
+  nodeId: string;
+  /** Shown while loading and in the as-of view. */
+  name?: string;
+  levels: Map<string, PosLevel>;
+  asOf: string | null;
+  onClose: () => void;
+  onChanged: (c: NodeChange) => void;
+  onNavigate: (path: string[], id: string) => void;
+  perms?: HierarchyPerms;
+}) {
+  const own = useHierarchyPerms();
+  const perms = forced ?? own;
+  const [nonce, setNonce] = useState(0);
+  const detail = useAsync(asOf ? null : () => hierarchyApi.node(nodeId), [nodeId, nonce, asOf]);
+  const people = useAsync(() => hierarchyApi.nodeAssignments(nodeId, asOf ? { asOf } : {}), [nodeId, nonce, asOf]);
+  const [dialog, setDialog] = useState<Dialog | null>(null);
+  const reload = () => setNonce((n) => n + 1);
+  const n = detail.data;
+  const lvl = n ? levels.get(n.levelId) : undefined;
+  const ordered = [...levels.values()].sort((a, b) => a.position - b.position);
+  const isBottom = lvl ? lvl.position === ordered.length : true;
+  const readOnly = Boolean(asOf);
+
+  const done = (c: NodeChange) => {
+    setDialog(null);
+    reload();
+    onChanged(c);
+  };
+
+  return (
+    <Drawer
+      open
+      onClose={onClose}
+      width="lg"
+      title={n?.name ?? name ?? t('h.drawer.title')}
+      description={
+        n ? (
+          <span className="flex flex-wrap items-center gap-1.5">
+            <LevelChip position={lvl?.position ?? 0} name={levelName(lvl)} /> <span className="font-mono text-xs">{n.code}</span> <NodeStatusBadge status={n.status} />
+          </span>
+        ) : undefined
+      }
+      footer={
+        n && !readOnly && perms.manageNode ? (
+          <>
+            <Button size="sm" variant="ghost" icon={Pencil} onClick={() => setDialog({ kind: 'edit' })}>
+              {t('h.drawer.edit')}
+            </Button>
+            {n.parentId && (
+              <Button size="sm" variant="ghost" icon={MoveRight} onClick={() => setDialog({ kind: 'move' })}>
+                {t('h.drawer.move')}
+              </Button>
+            )}
+            <Button size="sm" variant="ghost" icon={Power} onClick={() => setDialog({ kind: 'status' })}>
+              {n.status === 'ACTIVE' ? t('h.status.deactivate') : t('h.status.reactivate')}
+            </Button>
+            {!isBottom && n.status === 'ACTIVE' && (
+              <Button size="sm" icon={Plus} onClick={() => setDialog({ kind: 'add' })}>
+                {t('h.drawer.addChild')}
+              </Button>
+            )}
+          </>
+        ) : undefined
+      }
+    >
+      {asOf ? (
+        <AsOfNode nodeId={nodeId} levels={levels} asOf={asOf} />
+      ) : detail.error && !n ? (
+        isNotFound(detail.error) ? <EmptyState title={t('h.drawer.gone')} compact /> : <ErrorState error={detail.error} onRetry={detail.reload} compact />
+      ) : !n ? (
+        <LoadingState />
+      ) : (
+        <div className="space-y-5" data-testid="node-drawer" data-node-id={n.id}>
+          {n.breadcrumb.length > 0 && (
+            <nav aria-label={t('h.drawer.path')} className="flex flex-wrap items-center gap-1 text-[12px] text-ink-3">
+              {n.breadcrumb.map((c, i) => (
+                <span key={c.id} className="inline-flex items-center gap-1">
+                  <button
+                    type="button"
+                    className="text-brand-700 hover:underline"
+                    onClick={() =>
+                      onNavigate(
+                        n.breadcrumb.slice(0, i).map((x) => x.id),
+                        c.id,
+                      )
+                    }
+                  >
+                    {c.name}
+                  </button>
+                  <span aria-hidden>›</span>
+                </span>
+              ))}
+              <span aria-current="page" className="text-ink-2">
+                {n.name}
+              </span>
+            </nav>
+          )}
+          <KeyValue
+            items={[
+              { label: t('h.node.level'), value: levelName(lvl) },
+              { label: t('h.node.code'), value: <span className="font-mono">{n.code}</span> },
+              { label: t('h.node.children'), value: n.childCount },
+              { label: t('h.node.people'), value: n.assignmentCount },
+            ]}
+          />
+          <PeopleSection rows={people} readOnly={readOnly} perms={perms} onAdd={n.status === 'ACTIVE' ? () => setDialog({ kind: 'assign' }) : undefined} onEnd={(row) => setDialog({ kind: 'end', row })} onTransfer={(row) => setDialog({ kind: 'transfer', row })} />
+        </div>
+      )}
+      {n && dialog?.kind === 'edit' && <EditNodeDialog node={n} onClose={() => setDialog(null)} onDone={(x) => done({ parents: [x.parentId], node: x })} />}
+      {n && dialog?.kind === 'status' && <NodeStatusDialog node={n} onClose={() => setDialog(null)} onDone={(x) => done({ parents: [x.parentId], node: x })} />}
+      {n && dialog?.kind === 'add' && (
+        <AddNodeDialog
+          treeKey={n.treeKey}
+          parent={n}
+          levels={ordered}
+          onClose={() => setDialog(null)}
+          onDone={(x) => {
+            done({ parents: [n.id], node: x, select: x.id });
+            onNavigate([...x.breadcrumb.map((c) => c.id)], x.id);
+          }}
+        />
+      )}
+      {n && dialog?.kind === 'move' && (
+        <MoveNodeDialog
+          node={n}
+          levels={levels}
+          onClose={() => setDialog(null)}
+          onDone={(x, oldParent) => {
+            done({ parents: [oldParent, x.parentId], node: x });
+            onNavigate(
+              x.breadcrumb.map((c) => c.id),
+              x.id,
+            );
+          }}
+        />
+      )}
+      {n && dialog?.kind === 'assign' && <AssignDialog node={n} onClose={() => setDialog(null)} onDone={() => done({ parents: [n.parentId] })} />}
+      {dialog?.kind === 'end' && <EndAssignmentDialog row={dialog.row} onClose={() => setDialog(null)} onDone={() => done({ parents: [n?.parentId ?? null] })} />}
+      {n && dialog?.kind === 'transfer' && (
+        <TransferDialog userId={dialog.row.userId} userName={dialog.row.userName} treeKey={dialog.row.treeKey} levels={levels} currentNodeId={dialog.row.nodeId} onClose={() => setDialog(null)} onDone={() => done({ parents: [n.parentId] })} />
+      )}
+    </Drawer>
+  );
+}
+
+function PeopleSection({
+  rows,
+  readOnly,
+  perms,
+  onAdd,
+  onEnd,
+  onTransfer,
+}: {
+  rows: ReturnType<typeof useAsync<Assignment[]>>;
+  readOnly: boolean;
+  perms: HierarchyPerms;
+  onAdd?: () => void;
+  onEnd: (r: Assignment) => void;
+  onTransfer: (r: Assignment) => void;
+}) {
+  return (
+    <section aria-labelledby="node-people">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <h3 id="node-people" className="text-[14px] font-semibold">
+          {t('h.drawer.people')}
+        </h3>
+        {!readOnly && perms.assign && onAdd && (
+          <Button size="xs" icon={UserPlus} onClick={onAdd}>
+            {t('h.asg.add')}
+          </Button>
+        )}
+      </div>
+      {rows.error && !rows.data ? (
+        <ErrorState error={rows.error} onRetry={rows.reload} compact missingAsPending />
+      ) : !rows.data ? (
+        <LoadingState />
+      ) : !rows.data.length ? (
+        <EmptyState icon={Users} title={t('h.drawer.noPeople')} compact />
+      ) : (
+        <ul className="divide-y divide-line rounded-lg border border-line" data-testid="node-people">
+          {rows.data.map((a) => (
+            <li key={a.id} className="flex flex-wrap items-center gap-2 px-3 py-2 text-[13px]" data-testid="node-person" data-user-id={a.userId}>
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-medium">{a.userName}</span>
+                  {a.employeeCode && <span className="font-mono text-[11px] text-ink-3">{a.employeeCode}</span>}
+                  <Badge tone={a.isPrimary ? 'teal' : 'neutral'}>{a.isPrimary ? t('h.asg.primaryShort') : t('h.asg.secondary')}</Badge>
+                  <AssignmentStateBadge row={a} />
+                </div>
+                <div className="text-[12px] text-ink-3">
+                  {a.roleName ?? t('h.asg.noRole')} · <DateRange from={a.effectiveFrom} to={a.effectiveTo} />
+                </div>
+              </div>
+              {!readOnly && perms.assign && (a.effectiveTo === null || a.effectiveTo >= a.effectiveFrom) && (
+                <span className="flex shrink-0 gap-1">
+                  {a.isPrimary && (
+                    <Button size="xs" variant="ghost" icon={ArrowRightLeft} onClick={() => onTransfer(a)} aria-label={t('h.transfer.aria', { name: a.userName })}>
+                      {t('h.transfer.short')}
+                    </Button>
+                  )}
+                  {a.effectiveTo === null && (
+                    <Button size="xs" variant="ghost" icon={CalendarX2} onClick={() => onEnd(a)} aria-label={t('h.asg.endAria', { name: a.userName })}>
+                      {t('h.asg.end')}
+                    </Button>
+                  )}
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/** As-of view of one node: what the tree knew about it on that date (read-only). */
+function AsOfNode({ nodeId, levels, asOf }: { nodeId: string; levels: Map<string, PosLevel>; asOf: string }) {
+  const people = useAsync(() => hierarchyApi.nodeAssignments(nodeId, { asOf }), [nodeId, asOf]);
+  const path = useAsync(() => hierarchyApi.ancestors(nodeId, { asOf }), [nodeId, asOf]);
+  return (
+    <div className="space-y-4" data-testid="node-drawer" data-node-id={nodeId} data-as-of={asOf}>
+      <p className="rounded-lg bg-amber-50 px-3 py-2 text-[12px] text-amber-900">{t('h.asOf.drawer', { date: dateText(asOf) })}</p>
+      {path.data && path.data.length > 0 && (
+        <p className="text-[12px] text-ink-3">
+          {path.data.map((p: HNode) => p.name).join(' › ')} · {levelName(levels.get(path.data[path.data.length - 1].levelId))}
+        </p>
+      )}
+      <PeopleSection rows={people} readOnly perms={{ view: true, manageNode: false, manageLevel: false, assign: false, restructure: false, restructureHeld: false }} onEnd={() => undefined} onTransfer={() => undefined} />
+    </div>
+  );
+}

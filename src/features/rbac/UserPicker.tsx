@@ -102,7 +102,8 @@ export function UserPicker({
           setOpen(true);
           setActive(0);
         }}
-        onBlur={() => setTimeout(() => setOpen(false), 150)}
+        // A blur followed by a refocus (a modal moving focus on open) must not close the list.
+        onBlur={() => setTimeout(() => document.activeElement !== inputRef.current && setOpen(false), 150)}
         onChange={(e) => {
           setQuery(e.target.value);
           setActive(0);

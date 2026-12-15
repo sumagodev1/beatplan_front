@@ -20,6 +20,13 @@ export interface PlatformErrorView {
   upgradeHint?: boolean;
 }
 
+/** A level key as a word for messages (`AREA_HEAD` → "Area head"); the server sends the key, not the label. */
+function levelWord(v: unknown): string {
+  if (typeof v !== 'string' || !v) return '—';
+  const w = v.replace(/_/g, ' ').toLowerCase();
+  return w.charAt(0).toUpperCase() + w.slice(1);
+}
+
 /** Codes this module maps itself (the rest go through `authErrorView`). */
 export const PHASE3_ERROR_CODES = [
   'MODULE_NOT_ENABLED',
@@ -91,7 +98,10 @@ const FIELD_CODES: { test: (m: string) => boolean; key: string }[] = [
 ];
 export function fieldMessage(message: string): string {
   const hit = FIELD_CODES.find((c) => c.test(message));
-  return hit && hasMessage(hit.key) ? t(hit.key) : message;
+  if (hit && hasMessage(hit.key)) return t(hit.key);
+  // Phase 5: coded field messages (`CODE` or `CODE: detail`) with a translation under err.field.<CODE>.
+  const m = /^([A-Z][A-Z_]+)(?::\s*(.*)|$)/.exec(message);
+  return m && hasMessage(`err.field.${m[1]}`) ? t(`err.field.${m[1]}` as MessageKey, { detail: m[2] ?? '' }) : message;
 }
 
 /** Raw field issues `[{ path, message }]` of a VALIDATION_FAILED (first issue per path). */
@@ -154,11 +164,15 @@ export function platformErrorView(e: unknown): PlatformErrorView {
     case 'USER_LIMIT_EXCEEDED':
       return { code: e.code, title: title(e.code), message: t('err.USER_LIMIT_EXCEEDED', { limit: label(d.limit), used: label(d.used) }), upgradeHint: true };
     case 'HIERARCHY_LIMIT_EXCEEDED':
+      if (d.current !== undefined && d.levelOrder === undefined) return { code: e.code, title: title(e.code), message: t('err.HIERARCHY_LIMIT_EXCEEDED.levels', { limit: label(d.limit), current: label(d.current) }), upgradeHint: true };
       return { code: e.code, title: title(e.code), message: t('err.HIERARCHY_LIMIT_EXCEEDED', { level: label(d.levelOrder), limit: label(d.limit) }), upgradeHint: true };
     case 'QUOTA_EXCEEDED': {
       const preflight = preflightOf(e);
       if (preflight) return { code: e.code, title: title(e.code), message: t('err.QUOTA_EXCEEDED.preflight'), preflight };
       const limit = num(d.limit);
+      // Phase 5: hierarchy quotas name the quota, the level and the node (`current` = the count after the change).
+      if (typeof d.quota === 'string' && hasMessage(`err.QUOTA_EXCEEDED.${d.quota}`))
+        return { code: e.code, title: title(e.code), message: t(key(`err.QUOTA_EXCEEDED.${d.quota}`), { limit: label(limit ?? null), current: label(d.current), level: levelWord(d.levelKey) }), upgradeHint: true };
       return { code: e.code, title: title(e.code), message: t('err.QUOTA_EXCEEDED', { level: label(d.levelOrder), limit: label(limit ?? null), used: label(d.used) }), upgradeHint: true };
     }
     case 'STORAGE_LIMIT_EXCEEDED':
@@ -191,6 +205,8 @@ export function platformErrorView(e: unknown): PlatformErrorView {
         if (typeof d.scopedPermission === 'string') return { code: e.code, title: title(e.code), message: t('err.FORBIDDEN.SCOPE_ESCALATION.perm', { scope, permission: permissionNamer(d.scopedPermission) }) };
         return { code: e.code, title: title(e.code), message: t('err.FORBIDDEN.SCOPE_ESCALATION', { scope }) };
       }
+      // Phase 5: back-dating names its permission (details.path = the date field).
+      if (d.permission === 'org.hierarchy.backdate' && hasMessage('err.FORBIDDEN.BACKDATE')) return { code: e.code, title: title(e.code), message: t(key('err.FORBIDDEN.BACKDATE')) };
       if (typeof d.reason === 'string' && hasMessage(`err.FORBIDDEN.${d.reason}`)) return { code: e.code, title: title(e.code), message: t(key(`err.FORBIDDEN.${d.reason}`)) };
       if (typeof d.permission === 'string') return { code: e.code, title: title(e.code), message: t('err.FORBIDDEN.permission', { name: permissionNamer(d.permission) }) };
       return { code: e.code, title: title(e.code), message: t('err.FORBIDDEN') };

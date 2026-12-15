@@ -605,7 +605,8 @@ export const adminUserCreateSchema = z.object({
   mobile: z.string().trim().regex(MOBILE, 'v.mobile'),
   email: z.string().trim().email('v.email').optional(),
   roleKeys: z.array(z.string()).min(1, 'v.roles'),
-  level: z.object({ treeKey: z.enum(TREE_KEYS), levelOrder: z.number().int().min(1) }).optional(),
+  /** Phase 5: the person's primary position in the reporting tree, placed in the same transaction (§11). */
+  placement: z.object({ nodeId: z.string(), roleId: z.string().nullish(), effectiveFrom: z.string().optional() }).optional(),
 });
 export type AdminUserCreateRequest = z.infer<typeof adminUserCreateSchema>;
 

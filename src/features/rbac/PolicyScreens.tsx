@@ -51,7 +51,7 @@ function RoleOverridesList() {
     <Panel title={t('rbac.policy.roleOverrides')} description={t('rbac.policy.roleOverridesHint')} className="xl:self-start">
       <div className="px-2 py-2" data-testid="role-overrides">
         {list.error && !list.data ? (
-          <ErrorState error={list.error} onRetry={list.reload} compact missingAsPending />
+          <ErrorState error={list.error} onRetry={list.reload} compact />
         ) : !list.data ? (
           <LoadingState />
         ) : list.data.filter((x) => x.count > 0).length === 0 ? (
@@ -78,9 +78,9 @@ function RoleOverridesList() {
 }
 
 export function EffectivePolicyTabApi({ userId, onUser }: { userId: string | null; onUser: (id: string) => void }) {
-  const users = useAsync(() => orgAdminApi.users({ pageSize: 200 }), []);
+  const users = useAsync(() => orgAdminApi.users({ pageSize: 100 }), []);
   const roleNames = useRoleNames();
-  if (users.error && !users.data) return <ErrorState error={users.error} onRetry={users.reload} missingAsPending />;
+  if (users.error && !users.data) return <ErrorState error={users.error} onRetry={users.reload} />;
   if (!users.data) return <LoadingState />;
   const people = users.data.rows.filter((u) => u.status !== 'INACTIVE');
   if (!people.length) return <EmptyState icon={UserRound} title={t('rbac.effective.nobody')} />;

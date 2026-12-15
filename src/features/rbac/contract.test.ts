@@ -2,8 +2,8 @@
  * Phase 4 contract drift guard (PHASE4_CONTRACT.md): every RBAC response schema of the web must
  *  1. declare exactly the properties the backend declares (beatplan_back/docs/openapi.json), and
  *  2. accept samples generated from the backend schema — once with every nullable field filled, once with nulls.
- * Components the backend has not shipped yet are listed and skipped until they appear (the backend lands Phase 4 in
- * parallel). Skipped entirely when the backend checkout is not next to this repo.
+ * Every Phase 4 component is required (a missing one fails). Skipped entirely when the backend checkout is not next
+ * to this repo.
  */
 // @vitest-environment node
 import { existsSync, readFileSync } from 'node:fs';
@@ -11,7 +11,8 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { z } from 'zod';
 import * as S from './schemas';
-import { SEED_PERMISSIONS } from './seed';
+import { tenantMeSchema } from '@/auth/schemas';
+import { SEED_NAV_KEYS_FOR_TEST, SEED_PERMISSIONS, SEED_POLICY_FIELDS, SEED_TEMPLATES } from './seed';
 
 const OPENAPI = resolve(__dirname, '../../../../beatplan_back/docs/openapi.json');
 const available = existsSync(OPENAPI);
@@ -81,24 +82,17 @@ const PAIRS: [string, z.ZodType][] = [
   ['RoleDeleteResponse', S.roleDeleteResponseSchema],
   ['AdminUserDetail', S.adminUserDetailSchema],
   ['AdminUserRolesResponse', S.userRolesResponseSchema],
-  // §6 / §8 — not in openapi.json yet
-  ['PolicyDocument', S.policyDocSchema],
-  ['EffectivePolicy', S.effectivePolicySchema],
-  ['NavigationNode', S.navNodeSchema],
+  // §6 policies (field definitions as data) / §8 navigation / me
+  ['OrgPolicyResponse', S.orgPolicySchema],
+  ['PolicyOverrideResponse', S.policyOverrideSchema],
+  ['EffectivePolicyResponse', S.effectivePolicySchema],
+  ['PolicyFieldView', S.policyFieldSchema],
+  ['NavigationItem', S.navNodeSchema],
+  ['MeResponse', tenantMeSchema],
 ];
 
-/**
- * Fields the web reads for contract items the backend has not shipped yet (tolerated while missing from
- * openapi.json; the exact match applies again once the server declares them). Remove an entry when the backend lands it.
- */
-const PENDING: Record<string, string[]> = {
-  AdminRoleDetail: ['confirmedAt', 'confirmedBy'], // §3 confirmed_at/by
-  RoleWriteResponse: ['confirmedAt', 'confirmedBy'],
-  RoleHistoryRow: ['actor'], // §3 "snapshot + actor + reason": the actor's display name
-  RoleTemplateRow: ['descriptionLabels'],
-  AdminUserDetail: ['reportsToUserId', 'reportsTo'], // §5 PATCH /admin/users/:id { reportsToUserId }
-  AdminUserRolesResponse: ['reportsToUserId', 'reportsTo'],
-};
+/** Fields the web reads that the server does not declare (none: the backend has shipped all of Phase 4). */
+const PENDING: Record<string, string[]> = {};
 
 const shapeKeys = (schema: z.ZodType): string[] => {
   const inner = (schema as unknown as { _def?: { getter?: () => z.ZodType } })._def?.getter?.() ?? schema;
@@ -106,9 +100,12 @@ const shapeKeys = (schema: z.ZodType): string[] => {
 };
 const present = PAIRS.filter(([n]) => Boolean(all[n]));
 const missing = PAIRS.filter(([n]) => !all[n]).map(([n]) => n);
-if (available && missing.length) console.warn(`[contract] Phase 4 components not in openapi.json yet: ${missing.join(', ')}`);
 
-describe.skipIf(!available || present.length === 0)('Phase 4 web ↔ backend contract (docs/openapi.json)', () => {
+describe.skipIf(!available)('Phase 4 web ↔ backend contract (docs/openapi.json)', () => {
+  it('declares every Phase 4 component the web reads', () => {
+    expect(missing).toEqual([]);
+    expect(Object.keys(PENDING)).toEqual([]);
+  });
   it.each(present)('%s: the web schema declares exactly the server fields', (name, schema) => {
     const server = Object.keys(deref(all[name]).properties ?? {}).sort();
     const pending = (PENDING[name] ?? []).filter((k) => !server.includes(k));
@@ -130,21 +127,65 @@ describe.skipIf(!available || present.length === 0)('Phase 4 web ↔ backend con
     expect([...(row.properties!.calculatedChannel.enum ?? [])].sort()).toEqual([...S.roleChannelSchema.options].sort());
     const item = deref(all.PermissionItem);
     expect([...(item.properties!.channel.enum ?? [])].sort()).toEqual([...S.permissionChannelSchema.options].sort());
+    const field = deref(all.PolicyFieldView);
+    expect([...(field.properties!.kind.enum ?? [])].sort()).toEqual([...S.policyFieldSchema.shape.kind.options].sort());
+    const update = deref(all.AdminUserUpdateRequest);
+    expect([...(update.properties!.status.enum ?? [])].sort()).toEqual(['ACTIVE', 'INACTIVE']);
+  });
+
+  it('every Phase 4 path the web calls exists with its method', () => {
+    const paths = doc.paths as Record<string, Record<string, unknown>>;
+    const calls: [string, string][] = [
+      ['get', '/admin/permissions'],
+      ['get', '/admin/roles'],
+      ['post', '/admin/roles'],
+      ['get', '/admin/roles/matrix'],
+      ['get', '/admin/role-templates'],
+      ['post', '/admin/roles/from-template'],
+      ['get', '/admin/roles/{id}'],
+      ['patch', '/admin/roles/{id}'],
+      ['delete', '/admin/roles/{id}'],
+      ['get', '/admin/roles/{id}/history'],
+      ['post', '/admin/roles/{id}/clone'],
+      ['post', '/admin/roles/{id}/confirm-channel'],
+      ['post', '/admin/roles/{id}/deactivate'],
+      ['post', '/admin/roles/{id}/activate'],
+      ['get', '/admin/roles/{id}/policy-overrides'],
+      ['put', '/admin/roles/{id}/policy-overrides'],
+      ['get', '/admin/users/{id}'],
+      ['patch', '/admin/users/{id}'],
+      ['put', '/admin/users/{id}/roles'],
+      ['get', '/admin/users/export.csv'],
+      ['get', '/admin/users/{id}/policy-overrides'],
+      ['put', '/admin/users/{id}/policy-overrides'],
+      ['get', '/admin/users/{id}/effective-policy'],
+      ['get', '/admin/policies'],
+      ['put', '/admin/policies'],
+      ['get', '/me/navigation'],
+    ];
+    for (const [m, path] of calls) expect(paths[`/api/v1${path}`]?.[m], `${m.toUpperCase()} ${path}`).toBeTruthy();
   });
 
   it('request bodies the web builds carry only server fields', () => {
     const req = (n: string) => Object.keys(deref(all[n] ?? {}).properties ?? {});
     const checks: [string, string[]][] = [
-      ['RoleCreateRequest', ['key', 'name', 'description', 'dataScope', 'permissionKeys', 'reason']],
+      ['RoleCreateRequest', ['key', 'name', 'description', 'dataScope', 'permissionKeys', 'policyPriority', 'reason']],
       ['RoleFromTemplateRequest', ['templateKey', 'key', 'name', 'reason']],
       ['RoleCloneRequest', ['key', 'name', 'reason']],
-      ['RoleUpdateRequest', ['name', 'description', 'dataScope', 'permissionKeys', 'reason', 'version']],
+      ['RoleUpdateRequest', ['name', 'description', 'dataScope', 'permissionKeys', 'policyPriority', 'reason', 'version']],
       ['RoleConfirmChannelRequest', ['channel', 'reason', 'version']],
       ['RoleDeactivateRequest', ['reason', 'version', 'reassignToRoleId']],
       ['RoleVersionedReasonRequest', ['reason', 'version']],
       ['AdminUserRolesRequest', ['roleIds', 'reason', 'version']],
+      ['AdminUserUpdateRequest', ['name', 'email', 'status', 'reportsToUserId', 'reason', 'version']],
+      ['PolicyWriteRequest', ['policy', 'reason', 'version']],
     ];
-    for (const [name, keys] of checks) if (all[name]) for (const k of keys) expect(req(name), `${name}.${k}`).toContain(k);
+    for (const [name, keys] of checks) {
+      expect(all[name], name).toBeTruthy();
+      for (const k of keys) expect(req(name), `${name}.${k}`).toContain(k);
+    }
+    // PATCH /admin/users/:id: version is optional (checked when sent).
+    expect(deref(all.AdminUserUpdateRequest).required ?? []).toEqual(['reason']);
   });
 
   it('the role key rule of the web is not looser than the server', () => {
@@ -156,11 +197,24 @@ describe.skipIf(!available || present.length === 0)('Phase 4 web ↔ backend con
   });
 });
 
-/** The mock's seed catalogue is the I.11.1 fallback; the backend seed is the source of truth (platform data). */
-describe('Phase 4 seed catalogue', () => {
-  it('has unique keys in domain.resource.action form', () => {
+/** The mock's seed is the backend seed (src/api/generated/rbac-seed.ts, `npm run gen:api`). */
+describe('Phase 4 seed (backend platform data)', () => {
+  it('has unique keys in domain.resource.action form, PLATFORM keys included', () => {
     const keys = SEED_PERMISSIONS.map((p) => p.key);
     expect(new Set(keys).size).toBe(keys.length);
     for (const k of keys) expect(k).toMatch(/^[a-z]+(\.[a-z_]+){2}$/);
+    expect(keys).toContain('customer.field.create');
+    expect(SEED_PERMISSIONS.find((p) => p.key === 'customer.field.create')?.channel).toBe('MOBILE');
+    expect(SEED_PERMISSIONS.filter((p) => p.channel === 'PLATFORM').map((p) => p.key)).toContain('platform.tenant.manage');
+  });
+  it('lists 8 tenant templates (Super Admin / Partner Admin are platform-only); Field Employee is Mobile only', () => {
+    expect(SEED_TEMPLATES.filter((t) => !t.platformOnly)).toHaveLength(8);
+    const calc = Object.fromEntries(SEED_TEMPLATES.map((t) => [t.key, t.calculatedChannel]));
+    expect(calc).toMatchObject({ FIELD_EMPLOYEE: 'MOBILE', MANAGER: 'BOTH', ORG_ADMIN: 'WEB' });
+  });
+  it('has the 37 policy fields of seven sections and 72 navigation items', () => {
+    expect(SEED_POLICY_FIELDS).toHaveLength(37);
+    expect([...new Set(SEED_POLICY_FIELDS.map((f) => f.section))]).toEqual([...S.POLICY_SECTION_KEYS]);
+    expect(SEED_NAV_KEYS_FOR_TEST()).toHaveLength(72);
   });
 });

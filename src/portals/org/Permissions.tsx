@@ -30,7 +30,7 @@ export default function AccessMatrixPage() {
   const content = () => {
     if (error && (!matrix.data || !catalogue.data)) {
       if ((error as { status?: number }).status === 403 && (error as { code?: string }).code !== 'NOT_FOUND') return <DeniedState error={error} />;
-      return <ErrorState error={error} onRetry={() => (matrix.reload(), catalogue.reload())} missingAsPending />;
+      return <ErrorState error={error} onRetry={() => (matrix.reload(), catalogue.reload())} />;
     }
     if (!matrix.data || !catalogue.data) return <LoadingState />;
     if (!roles.length) return <EmptyState icon={KeyRound} title={t('rbac.matrix.noRoles')} compact />;

@@ -2,10 +2,11 @@
  * Organization → users & licences (Org Admin; GET/POST /admin/users). Creating a user is checked server-side against
  * the plan: USER_LIMIT_EXCEEDED, HIERARCHY_LIMIT_EXCEEDED and QUOTA_EXCEEDED are shown with an upgrade hint.
  * Role choices come from GET /admin/roles (names; falls back to the role keys in use while the endpoint is missing).
- * At the licence limit the Add user action is disabled with an explanation.
+ * At the licence limit the Add user action is disabled with an explanation. Phase 4: the list is data-scoped by the
+ * server, filters by status and exports the users in scope as CSV (employee.record.view + report.export.run).
  */
 import { useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useNavigate, useSearchParams } from 'react-router';
 import { UserPlus, Users as UsersIcon } from 'lucide-react';
 import { newIdempotencyKey } from '@/api/http';
 import { useAsync } from '@/auth/hooks';
@@ -17,7 +18,8 @@ import { usePerms } from '@/hooks';
 import { orgAdminApi } from '@/features/platform/api';
 import { codeLabel, isMissingEndpoint, platformErrorView } from '@/features/platform/errors';
 import { TREE_KEYS, adminUserCreateSchema, zodFieldErrors, type AdminUserCreateRequest } from '@/features/platform/schemas';
-import { ErrorState, LoadingState, Pager, limitText, usePaged, useUrlPage, useUrlText } from '@/features/platform/ui';
+import { ErrorState, ExportButton, LoadingState, Pager, limitText, usePaged, useUrlPage, useUrlText } from '@/features/platform/ui';
+import { rbacApi } from '@/features/rbac/api';
 
 export interface RoleChoice {
   value: string;
@@ -39,8 +41,17 @@ export default function OrgUsersPage() {
   const perms = usePerms();
   const navigate = useNavigate();
   const [search, setSearch, q] = useUrlText('q');
+  const [params, setParams] = useSearchParams();
+  const status = ['ACTIVE', 'INACTIVE'].includes(params.get('status') ?? '') ? (params.get('status') as string) : '';
+  const setStatus = (v: string) => {
+    const next = new URLSearchParams(params);
+    if (v) next.set('status', v);
+    else next.delete('status');
+    next.delete('page');
+    setParams(next, { replace: true });
+  };
   const [nonce, setNonce] = useState(0);
-  const users = usePaged((page) => orgAdminApi.users({ search: q || undefined, page }), [q, nonce], useUrlPage());
+  const users = usePaged((page) => orgAdminApi.users({ search: q || undefined, status: status || undefined, page }), [q, status, nonce], useUrlPage());
   const ent = useAsync(() => orgAdminApi.entitlements(), [nonce]);
   // Phase 4: only roles that grant (ACTIVE / RECONFIRMATION_REQUIRED) can be given; a Phase 3 server sends no status.
   const roles = useAsync(
@@ -57,6 +68,7 @@ export default function OrgUsersPage() {
   const choices = useMemo(() => roleChoices(roles.data ?? null, (users.data?.rows ?? []).flatMap((u) => u.roleKeys)), [roles.data, users.data]);
   // W-H2: creating needs the create permission (viewing is not enough).
   const canCreate = perms.has('employee.record.create');
+  const canExport = perms.has('employee.record.view') && perms.has('report.export.run');
 
   return (
     <>
@@ -65,12 +77,17 @@ export default function OrgUsersPage() {
         icon={UsersIcon}
         description={t('org.users.description')}
         actions={
-          canCreate ? (
-            <span title={full ? t('org.users.fullTip') : undefined} className="inline-flex">
-              <Button variant="primary" icon={UserPlus} onClick={() => setCreating(true)} disabled={full} aria-description={full ? t('org.users.fullTip') : undefined}>
-                {t('org.users.add')}
-              </Button>
-            </span>
+          canCreate || canExport ? (
+            <>
+              {canExport && <ExportButton testId="users-export" fileName="users.csv" label={t('rbac.users.export')} onExport={() => rbacApi.exportUsers({ search: q || undefined, status: status || undefined })} />}
+              {canCreate && (
+                <span title={full ? t('org.users.fullTip') : undefined} className="inline-flex">
+                  <Button variant="primary" icon={UserPlus} onClick={() => setCreating(true)} disabled={full} aria-description={full ? t('org.users.fullTip') : undefined}>
+                    {t('org.users.add')}
+                  </Button>
+                </span>
+              )}
+            </>
           ) : undefined
         }
       />
@@ -83,6 +100,18 @@ export default function OrgUsersPage() {
       <Panel bodyClassName="p-0" footer={users.data ? <Pager page={users.page} pageSize={users.data.pageSize} total={users.data.total} hasMore={users.data.hasMore} onPage={users.setPage} className="p-0" /> : undefined}>
         <FilterBar className="border-b border-line px-4 py-3">
           <SearchInput value={search} onChange={setSearch} placeholder={t('org.users.search')} className="w-72" />
+          <Select
+            selectSize="sm"
+            className="w-44"
+            aria-label={t('rbac.users.status')}
+            value={status}
+            onChange={setStatus}
+            options={[
+              { value: '', label: t('rbac.users.allStatuses') },
+              { value: 'ACTIVE', label: codeLabel('status', 'ACTIVE') },
+              { value: 'INACTIVE', label: codeLabel('status', 'INACTIVE') },
+            ]}
+          />
         </FilterBar>
         {users.error ? (
           <ErrorState error={users.error} onRetry={users.reload} />

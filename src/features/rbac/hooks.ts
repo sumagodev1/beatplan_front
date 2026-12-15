@@ -5,6 +5,7 @@ import { tenantAuth } from '@/auth';
 import { rbacApi } from './api';
 import { rememberCatalogue } from './ui';
 import type { Catalogue, CatalogueItem } from './schemas';
+import { P4_POLICY_FIELDS, toFieldMeta, type P4PolicyField } from './policy';
 
 export function useCatalogue(enabled = true) {
   return useAsync(
@@ -30,4 +31,13 @@ export function useCatalogueMap(c: Catalogue | undefined): Map<string, Catalogue
  */
 export function refreshMyAuthorization() {
   void tenantAuth.reloadMe();
+}
+
+/**
+ * The policy field definitions (platform data) from GET /admin/policies; the generated backend seed until they load
+ * or when the caller cannot read the organization policy.
+ */
+export function usePolicyFields(enabled = true): P4PolicyField[] {
+  const s = useAsync(enabled ? () => rbacApi.orgPolicy().then((d) => d.fields.map(toFieldMeta)) : null, [enabled]);
+  return s.data ?? P4_POLICY_FIELDS;
 }

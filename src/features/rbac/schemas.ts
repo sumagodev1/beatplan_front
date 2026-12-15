@@ -9,8 +9,11 @@ const optLabel = z
   .string()
   .nullish()
   .transform((v) => v ?? undefined);
-const labels = z.object({ en: z.string(), hi: optLabel, mr: optLabel });
+/** LanguageLabels: every language is optional on the server; `en` falls back to ''. */
+const labels = z.object({ en: z.string().nullish().transform((v) => v ?? ''), hi: optLabel, mr: optLabel });
 export type Labels = { en: string; hi?: string; mr?: string };
+/** Optional labels (descriptions): the server sends `{}` when there are none → null. */
+const optLabels = labels.nullish().transform((v) => (v && (v.en || v.hi || v.mr) ? v : null));
 
 export const permissionChannelSchema = z.enum(['WEB', 'MOBILE', 'BOTH', 'PLATFORM']);
 export const roleChannelSchema = z.enum(['WEB', 'MOBILE', 'BOTH', 'NONE']);
@@ -22,7 +25,7 @@ export const dataScopeSchema = z.enum(['OWN', 'REPORTING_SUBTREE', 'TERRITORY_SU
 export const catalogueItemSchema = z.object({
   key: z.string(),
   labels,
-  descriptionLabels: labels.nullish(),
+  descriptionLabels: optLabels,
   channel: permissionChannelSchema,
   sensitive: z.boolean(),
   moduleKey: z.string().nullish(),
@@ -47,7 +50,11 @@ export const roleRowSchema = z.object({
   dataScope: dataScopeSchema,
   calculatedChannel: roleChannelSchema,
   confirmedChannel: roleChannelSchema.nullable(),
+  /** = confirmedChannel ?? 'NONE' (kept for the Phase 3 role pickers). */
   channel: z.string().optional(),
+  /** When and by whom (user id) the channel was last confirmed. */
+  confirmedAt: z.string().nullish(),
+  confirmedBy: z.string().nullish(),
   isSystem: z.boolean(),
   templateKey: z.string().nullish(),
   /** §6: with several roles the highest priority wins per policy path. */
@@ -66,9 +73,6 @@ export type PartialPolicy = z.infer<typeof partialPolicySchema>;
 export const roleDetailSchema = roleRowSchema.extend({
   permissionKeys: z.array(z.string()),
   policyOverrides: partialPolicySchema.nullish(),
-  /** Contract §3 columns; shown when the server sends them (not in openapi.json yet — see contract test PENDING). */
-  confirmedAt: z.string().nullish(),
-  confirmedBy: z.string().nullish(),
 });
 export type RoleDetail = z.infer<typeof roleDetailSchema>;
 
@@ -81,8 +85,8 @@ export const roleHistoryRowSchema = z.object({
   action: z.string(),
   reason: z.string().nullish(),
   actorUserId: z.string().nullish(),
-  /** Display name of the actor when the server resolves it (contract: "actor"); otherwise the id is shown. */
-  actor: z.object({ id: z.string().nullish(), name: z.string() }).nullish(),
+  /** Display name of the actor (null when the user no longer exists). */
+  actorName: z.string().nullish(),
   createdAt: z.string(),
   snapshot: z
     .object({
@@ -92,6 +96,7 @@ export const roleHistoryRowSchema = z.object({
       calculatedChannel: roleChannelSchema.optional(),
       confirmedChannel: roleChannelSchema.nullish(),
       permissionKeys: z.array(z.string()).optional(),
+      policyPriority: z.number().optional(),
     })
     .passthrough()
     .nullish(),
@@ -101,7 +106,7 @@ export type RoleHistoryRow = z.infer<typeof roleHistoryRowSchema>;
 export const roleTemplateSchema = z.object({
   key: z.string(),
   labels,
-  descriptionLabels: labels.nullish(),
+  descriptionLabels: optLabels,
   dataScope: z.string(),
   permissionKeys: z.array(z.string()),
   calculatedChannel: roleChannelSchema,
@@ -134,8 +139,9 @@ export const adminUserDetailSchema = z.object({
   dataScope: dataScopeSchema,
   permissions: z.array(z.string()).optional(),
   locationDisclosureAcceptedAt: z.string().nullish(),
+  /** Send it to PUT …/roles and PATCH (optimistic lock). */
   version: z.number(),
-  /** §5 reporting line (PATCH /admin/users/:id); not in openapi.json yet — see contract test PENDING. */
+  /** §5 reporting line (PATCH /admin/users/:id { reportsToUserId }) — the interim data-scope source. */
   reportsToUserId: z.string().nullish(),
   reportsTo: z.object({ id: z.string(), name: z.string() }).nullish(),
 });
@@ -147,18 +153,46 @@ export const userRolesResponseSchema = adminUserDetailSchema.extend({
 });
 export type UserRolesResponse = z.infer<typeof userRolesResponseSchema>;
 
-/* §6 policies */
-export const POLICY_SECTION_KEYS = ['gps', 'attendance', 'visit', 'device', 'notification'] as const;
-export type PolicySection = (typeof POLICY_SECTION_KEYS)[number];
+/* §6 policies (field definitions are platform data: GET /admin/policies → fields) */
+/** Fallback order of the sections; the screens follow the server's `fields` (a new section is seed data). */
+export const POLICY_SECTION_KEYS = ['gps', 'attendance', 'visit', 'beat', 'device', 'customer', 'notification'] as const;
+export type PolicySection = string;
 
-export const policyDocSchema = z.object({ policy: partialPolicySchema, version: z.number(), updatedAt: z.string().nullish() });
-export type PolicyDoc = z.infer<typeof policyDocSchema>;
-
-export const policySourceSchema = z.string().regex(/^(ORG|USER|DEFAULT|ROLE:.+)$/);
-export const effectivePolicySchema = z.object({
-  effective: partialPolicySchema,
-  sources: z.record(z.string(), policySourceSchema),
+const policyValueSchema = z.union([z.boolean(), z.number(), z.string()]);
+export const policyFieldSchema = z.object({
+  path: z.string(),
+  section: z.string(),
+  kind: z.enum(['bool', 'number', 'select', 'time']),
+  options: z.array(z.string()),
+  min: z.number().nullable(),
+  max: z.number().nullable(),
+  integer: z.boolean(),
+  unit: z.string().nullable(),
+  default: policyValueSchema,
+  labels,
 });
+export type PolicyField = z.infer<typeof policyFieldSchema>;
+
+/** `DEFAULT | ORG | ROLE:<key> | USER` (PolicySources is a plain string map on the server; unknown values show as-is). */
+export const policySourceSchema = z.string();
+const sourcesSchema = z.record(z.string(), policySourceSchema);
+
+/** GET/PUT /admin/policies: the organization's own values, the resulting values with sources, the field definitions. */
+export const orgPolicySchema = z.object({
+  policy: partialPolicySchema,
+  effective: partialPolicySchema,
+  sources: sourcesSchema,
+  fields: z.array(policyFieldSchema),
+  /** The organization's config version (send it back on PUT). */
+  version: z.number(),
+});
+export type OrgPolicy = z.infer<typeof orgPolicySchema>;
+
+/** GET/PUT /admin/roles/:id/policy-overrides and /admin/users/:id/policy-overrides (version 0 = no override yet). */
+export const policyOverrideSchema = z.object({ policy: partialPolicySchema, version: z.number() });
+export type PolicyDoc = z.infer<typeof policyOverrideSchema>;
+
+export const effectivePolicySchema = z.object({ effective: partialPolicySchema, sources: sourcesSchema });
 export type EffectivePolicy = z.infer<typeof effectivePolicySchema>;
 
 /* §8 me + navigation */
@@ -176,6 +210,9 @@ export interface NavNode {
   icon: string | null;
   route: string | null;
   order: number;
+  /** Any-of permission keys of the item (informational: the server already filtered). */
+  permissionKeys: string[];
+  moduleKey: string | null;
   children: NavNode[];
 }
 export const navNodeSchema: z.ZodType<NavNode> = z.lazy(() =>
@@ -185,6 +222,8 @@ export const navNodeSchema: z.ZodType<NavNode> = z.lazy(() =>
     icon: z.string().nullable().default(null),
     route: z.string().nullable().default(null),
     order: z.number().default(0),
+    permissionKeys: z.array(z.string()).default([]),
+    moduleKey: z.string().nullable().default(null),
     children: z.array(navNodeSchema).default([]),
   }),
 ) as unknown as z.ZodType<NavNode>;
@@ -199,6 +238,17 @@ export const roleCreateSchema = z.object({
   description: z.string().max(500).optional(),
   dataScope: dataScopeSchema,
   permissionKeys: z.array(z.string()),
+  policyPriority: z.number().int().min(-1000).max(1000).optional(),
   reason: z.string().trim().min(REASON_MIN),
 });
 export type RoleCreateRequest = z.infer<typeof roleCreateSchema>;
+
+/** PATCH /admin/users/:id (§5): profile, status and the reporting line; `version` is checked when sent. */
+export interface AdminUserUpdateRequest {
+  name?: string;
+  email?: string | null;
+  status?: 'ACTIVE' | 'INACTIVE';
+  reportsToUserId?: string | null;
+  reason: string;
+  version?: number;
+}

@@ -228,6 +228,94 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/policies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Organization policy: own values (partial), effective (with platform defaults) + sources, field definitions (kind, bounds, options, default, labels) and version (= config version, send it back on PUT) */
+        get: operations["PolicyController_getOrg"];
+        /** Replace the organization values (paths not sent → platform default). 400 with paths; stale version → 409 VERSION_CONFLICT; bumps config_version */
+        put: operations["PolicyController_putOrg"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/roles/{id}/policy-overrides": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Partial policy override of a role (version 0 = none yet) */
+        get: operations["PolicyController_getRole"];
+        /** Replace a role override ({} clears it). Multiple roles: highest policyPriority wins per path */
+        put: operations["PolicyController_putRole"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users/{id}/policy-overrides": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Partial policy override of an employee (scoped; version 0 = none yet) */
+        get: operations["PolicyController_getUser"];
+        /** Replace an employee override ({} clears it); scoped (out of scope → 404) */
+        put: operations["PolicyController_putUser"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users/{id}/effective-policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Effective policy of an employee + per-path source: 'DEFAULT' | 'ORG' | 'ROLE:<key>' | 'USER' */
+        get: operations["PolicyController_effective"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/navigation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Menu items the caller may see on a surface (portal access + any-of permission + enabled module), nested; empty list when the caller has no access to the surface */
+        get: operations["NavigationController_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/app-config": {
         parameters: {
             query?: never;
@@ -552,6 +640,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/users/export.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** CSV export of the users the caller may see (data scope), list filters apply (> EXPORT_MAX_ROWS → 400 TOO_MANY_ROWS); audited user.exported */
+        get: operations["AdminController_exportUsers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/users/{id}": {
         parameters: {
             query?: never;
@@ -566,7 +671,8 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /** Edit a user: name, e-mail, status (INACTIVE needs employee.record.deactivate, revokes sessions), manager (reportsToUserId — interim scope source; cycle → 400 details.reason CYCLE). version → 409 VERSION_CONFLICT; out of scope → 404 */
+        patch: operations["AdminController_updateUser"];
         trace?: never;
     };
     "/api/v1/admin/users/{id}/roles": {
@@ -2416,6 +2522,47 @@ export interface components {
                 requestId: string;
             };
         };
+        PermissionItem: {
+            key: string;
+            labels: components["schemas"]["LanguageLabels"];
+            descriptionLabels: components["schemas"]["LanguageLabels"];
+            /** @enum {string} */
+            channel: "WEB" | "MOBILE" | "BOTH" | "PLATFORM";
+            sensitive: boolean;
+            moduleKey: string | null;
+            selectable: boolean;
+            /** @enum {string|null} */
+            unavailableReason: "MODULE_NOT_ENABLED" | null;
+        };
+        PermissionGroupView: {
+            key: string;
+            labels: components["schemas"]["LanguageLabels"];
+            sortOrder: number;
+            permissions: components["schemas"]["PermissionItem"][];
+        };
+        PermissionCatalogueResponse: {
+            catalogueVersion: number;
+            groups: components["schemas"]["PermissionGroupView"][];
+        };
+        NavigationQuery: {
+            /** @enum {string} */
+            surface: "WEB_ORG" | "WEB_MANAGER" | "WEB_EMPLOYEE" | "MOBILE_TAB" | "MOBILE_DRAWER";
+        };
+        NavigationItem: {
+            key: string;
+            labels: components["schemas"]["LanguageLabels"];
+            icon: string | null;
+            route: string | null;
+            order: number;
+            permissionKeys: string[];
+            moduleKey: string | null;
+            children: components["schemas"]["NavigationItem"][];
+        };
+        NavigationList: components["schemas"]["NavigationItem"][];
+        MobileNavigation: {
+            tabs: components["schemas"]["NavigationItem"][];
+            drawer: components["schemas"]["NavigationItem"][];
+        };
         WorkflowState: {
             code: string;
             /** @enum {string} */
@@ -2468,6 +2615,12 @@ export interface components {
             }[];
             authzVersion: number;
             mustAcceptLocationDisclosure: boolean;
+            navigation: components["schemas"]["MobileNavigation"];
+            policy: {
+                [key: string]: {
+                    [key: string]: boolean | number | string;
+                };
+            };
             policies: components["schemas"]["TenantPolicies"];
             workflows: {
                 visit: components["schemas"]["WorkflowDefinition"];
@@ -3428,7 +3581,24 @@ export interface components {
             dataScope: "OWN" | "REPORTING_SUBTREE" | "TERRITORY_SUBTREE" | "ORG";
             permissions: string[];
             locationDisclosureAcceptedAt: string | null;
+            /** Format: uuid */
+            reportsToUserId: string | null;
+            reportsTo: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            } | null;
             version: number;
+        };
+        AdminUserUpdateRequest: {
+            name?: string;
+            email?: string | null;
+            /** @enum {string} */
+            status?: "ACTIVE" | "INACTIVE";
+            /** Format: uuid */
+            reportsToUserId?: string | null;
+            reason: string;
+            version?: number;
         };
         AdminUserRolesRequest: {
             roleIds: string[];
@@ -3465,6 +3635,13 @@ export interface components {
             dataScope: "OWN" | "REPORTING_SUBTREE" | "TERRITORY_SUBTREE" | "ORG";
             permissions: string[];
             locationDisclosureAcceptedAt: string | null;
+            /** Format: uuid */
+            reportsToUserId: string | null;
+            reportsTo: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            } | null;
             version: number;
             revokedSessions: number;
         };
@@ -4171,6 +4348,9 @@ export interface components {
             confirmedChannel: "WEB" | "MOBILE" | "BOTH" | null;
             /** @enum {string} */
             channel: "WEB" | "MOBILE" | "BOTH" | "NONE";
+            confirmedAt: string | null;
+            /** Format: uuid */
+            confirmedBy: string | null;
             isSystem: boolean;
             templateKey: string | null;
             policyPriority: number;
@@ -4196,6 +4376,9 @@ export interface components {
             confirmedChannel: "WEB" | "MOBILE" | "BOTH" | null;
             /** @enum {string} */
             channel: "WEB" | "MOBILE" | "BOTH" | "NONE";
+            confirmedAt: string | null;
+            /** Format: uuid */
+            confirmedBy: string | null;
             isSystem: boolean;
             templateKey: string | null;
             policyPriority: number;
@@ -4224,6 +4407,9 @@ export interface components {
             confirmedChannel: "WEB" | "MOBILE" | "BOTH" | null;
             /** @enum {string} */
             channel: "WEB" | "MOBILE" | "BOTH" | "NONE";
+            confirmedAt: string | null;
+            /** Format: uuid */
+            confirmedBy: string | null;
             isSystem: boolean;
             templateKey: string | null;
             policyPriority: number;
@@ -4294,6 +4480,7 @@ export interface components {
             };
             /** Format: uuid */
             actorUserId: string | null;
+            actorName: string | null;
             reason: string | null;
             createdAt: string;
         };
@@ -4301,6 +4488,7 @@ export interface components {
         RoleTemplateRow: {
             key: string;
             labels: components["schemas"]["LanguageLabels"];
+            descriptionLabels: components["schemas"]["LanguageLabels"];
             dataScope: string;
             permissionKeys: string[];
             /** @enum {string} */
@@ -4326,6 +4514,49 @@ export interface components {
             id: string;
             revokedSessions: number;
         };
+        PolicyDocument: {
+            [key: string]: {
+                [key: string]: boolean | number | string;
+            };
+        };
+        PolicyWriteRequest: {
+            policy: {
+                [key: string]: unknown;
+            };
+            reason: string;
+            version: number;
+        };
+        PolicyFieldView: {
+            path: string;
+            section: string;
+            /** @enum {string} */
+            kind: "bool" | "number" | "select" | "time";
+            options: string[];
+            min: number | null;
+            max: number | null;
+            integer: boolean;
+            unit: string | null;
+            default: boolean | number | string;
+            labels: components["schemas"]["LanguageLabels"];
+        };
+        PolicySources: {
+            [key: string]: string;
+        };
+        OrgPolicyResponse: {
+            policy: components["schemas"]["PolicyDocument"];
+            effective: components["schemas"]["PolicyDocument"];
+            sources: components["schemas"]["PolicySources"];
+            fields: components["schemas"]["PolicyFieldView"][];
+            version: number;
+        };
+        PolicyOverrideResponse: {
+            policy: components["schemas"]["PolicyDocument"];
+            version: number;
+        };
+        EffectivePolicyResponse: {
+            effective: components["schemas"]["PolicyDocument"];
+            sources: components["schemas"]["PolicySources"];
+        };
         HealthResponse: {
             /** @enum {string} */
             status: "ok";
@@ -4338,28 +4569,6 @@ export interface components {
             checks: {
                 [key: string]: "up" | "down";
             };
-        };
-        PermissionItem: {
-            key: string;
-            labels: components["schemas"]["LanguageLabels"];
-            descriptionLabels: components["schemas"]["LanguageLabels"];
-            /** @enum {string} */
-            channel: "WEB" | "MOBILE" | "BOTH" | "PLATFORM";
-            sensitive: boolean;
-            moduleKey: string | null;
-            selectable: boolean;
-            /** @enum {string|null} */
-            unavailableReason: "MODULE_NOT_ENABLED" | null;
-        };
-        PermissionGroupView: {
-            key: string;
-            labels: components["schemas"]["LanguageLabels"];
-            sortOrder: number;
-            permissions: components["schemas"]["PermissionItem"][];
-        };
-        PermissionCatalogueResponse: {
-            catalogueVersion: number;
-            groups: components["schemas"]["PermissionGroupView"][];
         };
     };
     responses: never;
@@ -4935,6 +5144,294 @@ export interface operations {
                         /** @enum {boolean} */
                         success: true;
                         data: components["schemas"]["RoleWriteResponse"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    PolicyController_getOrg: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["OrgPolicyResponse"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    PolicyController_putOrg: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PolicyWriteRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["OrgPolicyResponse"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    PolicyController_getRole: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["PolicyOverrideResponse"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    PolicyController_putRole: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PolicyWriteRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["PolicyOverrideResponse"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    PolicyController_getUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["PolicyOverrideResponse"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    PolicyController_putUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PolicyWriteRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["PolicyOverrideResponse"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    PolicyController_effective: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["EffectivePolicyResponse"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    NavigationController_get: {
+        parameters: {
+            query: {
+                surface: "WEB_ORG" | "WEB_MANAGER" | "WEB_EMPLOYEE" | "MOBILE_TAB" | "MOBILE_DRAWER";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["NavigationList"];
                         meta: components["schemas"]["ResponseMeta"];
                     };
                 };
@@ -5680,6 +6177,26 @@ export interface operations {
             };
         };
     };
+    AdminController_exportUsers: {
+        parameters: {
+            query?: {
+                status?: unknown;
+                search?: unknown;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     AdminController_getUser: {
         parameters: {
             query?: never;
@@ -5690,6 +6207,45 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["AdminUserDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    AdminController_updateUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminUserUpdateRequest"];
+            };
+        };
         responses: {
             200: {
                 headers: {

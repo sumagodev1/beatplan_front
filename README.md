@@ -46,7 +46,7 @@ API layer: `src/api/` is the typed HTTP client for the backend. The sign-in, ses
 
 Environment variables (`.env.example`): `VITE_API_MODE` (`mock` | `live`), `VITE_API_BASE_URL` (default `http://localhost:3000/api/v1`), `VITE_API_TIMEOUT_MS`, `VITE_API_MAX_RETRIES`. Optional `VITE_PROXY_TARGET` (for example `http://localhost:3000`) makes the Vite dev server forward `/api` to that backend, so live mode can use `VITE_API_BASE_URL=/api/v1` without CORS set-up.
 
-Playwright variables (all optional): `E2E_PORT` (mock dev server, default 5179); for the opt-in `live` project `E2E_LIVE=1`, `E2E_API_URL` (backend, default `http://localhost:3000`), `E2E_SA_EMAIL` / `E2E_SA_PASSWORD` (a Super Admin account on that backend), `E2E_LIVE_PORT` (default 5182). Without `E2E_LIVE=1` the 3 live tests are skipped.
+Playwright variables (all optional): `E2E_PORT` (mock dev server, default 5179); for the opt-in `live` project `E2E_LIVE=1`, `E2E_API_URL` (backend, default `http://localhost:3000`), `E2E_SA_EMAIL` / `E2E_SA_PASSWORD` (a Super Admin account on that backend), `E2E_LIVE_PORT` (default 5182); `E2E_ORG_IDENTIFIER` / `E2E_ORG_PASSWORD` / `E2E_ORG_CODE` (an Org Admin, for the read-only Phase 4 organization smoke `e2e/live/org.live.spec.ts`). Without `E2E_LIVE=1` the live tests are skipped.
 
 After a backend contract change run `npm run gen:api`; the generated types in `src/api/generated/schema.d.ts` are committed, and the contract tests (`src/auth/contract.test.ts`, `src/features/platform/contract.test.ts`) check the hand-written schemas against `../beatplan_back/docs/openapi.json`.
 

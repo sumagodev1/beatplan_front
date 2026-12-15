@@ -1,11 +1,11 @@
 /**
  * Typed Phase 4 API (PHASE4_CONTRACT.md) on the tenant realm: permission catalogue, roles, templates, access matrix,
- * user role assignments, policies and navigation. Every response is validated with ./schemas. In VITE_API_MODE=mock
- * the in-browser mock (./mock) answers. Until the backend serves an endpoint (404), callers degrade gracefully
- * (`isMissingEndpoint`).
+ * user role assignments and user updates (status, reports-to), users CSV export, policies (Organization → Role →
+ * Employee, effective policy) and navigation. Every response is validated with ./schemas. In VITE_API_MODE=mock the
+ * in-browser mock (./mock) answers with the same shapes and errors as the server.
  */
 import { z, type ZodType } from 'zod';
-import type { QueryValue } from '@/api';
+import type { DownloadResult, QueryValue } from '@/api';
 import { tenantAuth } from '@/auth';
 import { DEFAULT_PAGE_SIZE, toPage, type PageResult } from '@/features/platform/api';
 import {
@@ -13,7 +13,8 @@ import {
   catalogueSchema,
   effectivePolicySchema,
   navigationSchema,
-  policyDocSchema,
+  orgPolicySchema,
+  policyOverrideSchema,
   roleDetailSchema,
   roleHistoryRowSchema,
   roleDeleteResponseSchema,
@@ -22,6 +23,7 @@ import {
   roleTemplateSchema,
   roleWriteResponseSchema,
   userRolesResponseSchema,
+  type AdminUserUpdateRequest,
   type PartialPolicy,
   type RoleCreateRequest,
   type RoleHistoryRow,
@@ -49,6 +51,7 @@ export interface RoleUpdateRequest {
   description?: string;
   dataScope?: DataScope;
   permissionKeys?: string[];
+  policyPriority?: number;
   reason: string;
   version: number;
 }
@@ -83,15 +86,23 @@ export const rbacApi = {
   /* §4 users */
   user: (id: string) => get(u(id), adminUserDetailSchema),
   setUserRoles: (id: string, body: { roleIds: string[]; reason: string; version: number }) => put(`${u(id)}/roles`, body, userRolesResponseSchema),
+  updateUser: (id: string, body: AdminUserUpdateRequest) => patch(u(id), body, adminUserDetailSchema),
   setReportsTo: (id: string, body: { reportsToUserId: string | null; reason: string; version: number }) => patch(u(id), body, adminUserDetailSchema),
+  setUserStatus: (id: string, body: { status: 'ACTIVE' | 'INACTIVE'; reason: string; version: number }) => patch(u(id), body, adminUserDetailSchema),
+  /** CSV of the users in the caller's scope (employee.record.view + report.export.run; audited `user.exported`). */
+  exportUsers: async (q: { search?: string; status?: string } = {}): Promise<DownloadResult> => {
+    const query = Object.fromEntries(Object.entries(q).filter(([, v]) => v)) as Record<string, QueryValue>;
+    return (await tc().get<DownloadResult>('/admin/users/export.csv', { query, responseType: 'blob', headers: { Accept: 'text/csv, application/json' } })).data;
+  },
 
   /* §6 policies */
-  orgPolicy: () => get('/admin/policies', policyDocSchema),
-  putOrgPolicy: (body: { policy: PartialPolicy; reason: string; version: number }) => put('/admin/policies', body, policyDocSchema),
-  rolePolicy: (id: string) => get(`${r(id)}/policy-overrides`, policyDocSchema),
-  putRolePolicy: (id: string, body: { policy: PartialPolicy; reason: string; version: number }) => put(`${r(id)}/policy-overrides`, body, policyDocSchema),
-  userPolicy: (id: string) => get(`${u(id)}/policy-overrides`, policyDocSchema),
-  putUserPolicy: (id: string, body: { policy: PartialPolicy; reason: string; version: number }) => put(`${u(id)}/policy-overrides`, body, policyDocSchema),
+  orgPolicy: () => get('/admin/policies', orgPolicySchema),
+  /** Replaces the organization's values (paths not sent → platform default); version = the config version. */
+  putOrgPolicy: (body: { policy: PartialPolicy; reason: string; version: number }) => put('/admin/policies', body, orgPolicySchema),
+  rolePolicy: (id: string) => get(`${r(id)}/policy-overrides`, policyOverrideSchema),
+  putRolePolicy: (id: string, body: { policy: PartialPolicy; reason: string; version: number }) => put(`${r(id)}/policy-overrides`, body, policyOverrideSchema),
+  userPolicy: (id: string) => get(`${u(id)}/policy-overrides`, policyOverrideSchema),
+  putUserPolicy: (id: string, body: { policy: PartialPolicy; reason: string; version: number }) => put(`${u(id)}/policy-overrides`, body, policyOverrideSchema),
   effectivePolicy: (id: string) => get(`${u(id)}/effective-policy`, effectivePolicySchema),
 
   /* §8 navigation */

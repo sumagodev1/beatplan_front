@@ -170,6 +170,20 @@ export function setMockRoleKeyCheck(fn: ((tenantId: string, key: string) => bool
 export function mockTenantUsers(tenantId: string): AdminUserRow[] {
   return usersOf(tenantId);
 }
+/** Phase 4 (PATCH /admin/users/:id): change a user's profile / status in the Phase 3 user store. */
+export function mockUpdateTenantUser(tenantId: string, userId: string, patch: Partial<Pick<AdminUserRow, 'name' | 'email' | 'status'>>): AdminUserRow | null {
+  const row = usersOf(tenantId).find((u) => u.id === userId);
+  if (!row) return null;
+  Object.assign(row, patch);
+  save();
+  return row;
+}
+/** Phase 4: the plan's user limit check on reactivation (409 USER_LIMIT_EXCEEDED like POST /admin/users). */
+export function mockAssertUserLimit(tenantId: string) {
+  const limit = resolve(tenantId).get('max_users')?.limit ?? null;
+  const used = usersOf(tenantId).filter((u) => u.status === 'ACTIVE').length;
+  if (limit !== null && used >= limit) throw new ApiError({ code: 'USER_LIMIT_EXCEEDED', message: 'User limit reached', status: 409, details: { key: 'max_users', limit, used, requested: 1, upgradeHint: true } });
+}
 /** Phase 4: enabled modules of an organization (null = unknown organization → nothing hidden). */
 export function mockEnabledModules(tenantId: string): Set<string> | null {
   syncSampleTenants();
@@ -862,7 +876,12 @@ function needReason(b: Body, min = 1) {
   if (r.length < min || r.length > 500) throw err('VALIDATION_FAILED', 'Validation failed', 400, [{ path: 'reason', message: min > 1 ? `At least ${min} characters` : 'Required' }]);
   return r;
 }
-const pageOf = (req: MockRequest) => ({ page: Math.max(1, Number(req.query.get('page') ?? 1) || 1), pageSize: Math.min(100, Math.max(1, Number(req.query.get('pageSize') ?? 20) || 20)) });
+/** Like the server's PageQuery: pageSize above 100 is a 400 (the web must not rely on a silent clamp). */
+const pageOf = (req: MockRequest) => {
+  const size = Number(req.query.get('pageSize') ?? 20) || 20;
+  if (size > 100) throw err('VALIDATION_FAILED', 'Request validation failed', 400, [{ path: 'pageSize', message: 'Too big: expected number to be <=100' }]);
+  return { page: Math.max(1, Number(req.query.get('page') ?? 1) || 1), pageSize: Math.max(1, size) };
+};
 const paged = <T>(req: MockRequest, rows: T[]) => {
   const { page, pageSize } = pageOf(req);
   return mockPage(rows, page, pageSize);

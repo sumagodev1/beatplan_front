@@ -1,22 +1,29 @@
 /**
  * Policy editor for the three levels of PHASE4_CONTRACT §6:
- *  - `org`: the organization's values (unset paths fall back to the built-in default),
+ *  - `org`: the organization's values (unset paths fall back to the platform default; PUT replaces them),
  *  - `override`: a role's or an employee's partial overrides (each path either inherits or is set here).
+ * Sections and fields are built from the server's field definitions (GET /admin/policies → fields).
  * Saves the partial policy with a reason and the version it was loaded at (409 VERSION_CONFLICT → reload).
  */
 import { useMemo, useState } from 'react';
 import { RotateCcw, Save } from 'lucide-react';
-import { hasMessage, t, tn, type MessageKey } from '@/i18n';
+import { hasMessage, t, tn } from '@/i18n';
 import { humanize } from '@/lib/format';
 import { useAsync } from '@/auth/hooks';
 import { toast } from '@/store/toast';
 import { Button, Checkbox } from '@/components/ui';
 import { ErrorState, LoadingState, ReasonDialog } from '@/features/platform/ui';
 import { PolicyFieldInput } from '@/features/org-admin/PolicyFields';
-import type { PolicyFieldMeta } from '@/lib/policy';
-import { defaultPolicy, flattenPolicy, P4_POLICY_FIELDS, unflattenPolicy } from './policy';
-import { POLICY_SECTION_KEYS, REASON_MIN, type PolicyDoc } from './schemas';
+import { POLICY_SECTIONS, type PolicyFieldMeta } from '@/lib/policy';
+import { defaultPolicy, flattenPolicy, sectionsOf, toFieldMeta, unflattenPolicy, type P4PolicyField } from './policy';
+import { REASON_MIN, type PolicyDoc, type PolicyField } from './schemas';
 import { PolicySourceBadge } from './PolicySource';
+import { usePolicyFields } from './hooks';
+
+export function policySectionLabel(section: string): string {
+  const k = `rbac.policy.section.${section}`;
+  return hasMessage(k) ? t(k) : ((POLICY_SECTIONS as Record<string, string>)[section] ?? humanize(section));
+}
 
 export function policyFieldLabel(f: PolicyFieldMeta): string {
   const k = `rbac.policy.f.${f.path}`;
@@ -48,8 +55,9 @@ export function PolicyEditor({
   roleNames,
 }: {
   mode: 'org' | 'override';
-  load: () => Promise<PolicyDoc>;
-  save: (body: { policy: ReturnType<typeof unflattenPolicy>; reason: string; version: number }) => Promise<PolicyDoc>;
+  /** The org document also carries the field definitions (`fields`). */
+  load: () => Promise<PolicyDoc & { fields?: PolicyField[] }>;
+  save: (body: { policy: ReturnType<typeof unflattenPolicy>; reason: string; version: number }) => Promise<unknown>;
   /** What applies when a path is not set at this level. */
   inherited?: (path: string) => InheritedValue | undefined;
   canEdit: boolean;
@@ -60,15 +68,18 @@ export function PolicyEditor({
   const doc = useAsync(load, deps);
   const [draft, setDraft] = useState<Record<string, unknown> | null>(null);
   const [saving, setSaving] = useState(false);
+  const loadedFields = doc.data?.fields;
+  const shared = usePolicyFields(mode !== 'org');
+  const fields: P4PolicyField[] = useMemo(() => (loadedFields ? loadedFields.map(toFieldMeta) : shared), [loadedFields, shared]);
   const saved = useMemo(() => flattenPolicy(doc.data?.policy), [doc.data]);
   const current = draft ?? saved;
-  const defaults = useMemo(() => flattenPolicy(defaultPolicy()), []);
+  const defaults = useMemo(() => flattenPolicy(defaultPolicy(fields)), [fields]);
   const changed = useMemo(() => {
     const keys = new Set([...Object.keys(saved), ...Object.keys(current)]);
     return [...keys].filter((k) => JSON.stringify(saved[k]) !== JSON.stringify(current[k]));
   }, [saved, current]);
 
-  if (doc.error && !doc.data) return <ErrorState error={doc.error} onRetry={doc.reload} missingAsPending />;
+  if (doc.error && !doc.data) return <ErrorState error={doc.error} onRetry={doc.reload} />;
   if (!doc.data) return <LoadingState />;
 
   const set = (path: string, v: unknown) => setDraft({ ...current, [path]: v });
@@ -81,11 +92,11 @@ export function PolicyEditor({
 
   return (
     <div data-testid={testId}>
-      {POLICY_SECTION_KEYS.map((section) => (
-        <section key={section} className="border-b border-line py-3 last:border-0">
-          <h3 className="px-1 pb-1.5 text-[11px] font-semibold tracking-wide text-ink-3 uppercase">{t(`rbac.policy.section.${section}` as MessageKey)}</h3>
+      {sectionsOf(fields).map((section) => (
+        <section key={section} className="border-b border-line py-3 last:border-0" data-testid={`policy-section-${section}`}>
+          <h3 className="px-1 pb-1.5 text-[11px] font-semibold tracking-wide text-ink-3 uppercase">{policySectionLabel(section)}</h3>
           <div className="divide-y divide-line/60">
-            {P4_POLICY_FIELDS.filter((f) => f.section === section).map((f) => {
+            {fields.filter((f) => f.section === section).map((f) => {
               const isSet = f.path in current;
               const inh = fallback(f.path);
               const label = policyFieldLabel(f);
@@ -156,7 +167,7 @@ export function PolicyEditor({
       >
         <ul className="list-disc pl-5 text-[13px] text-ink-2">
           {changed.map((p) => {
-            const f = P4_POLICY_FIELDS.find((x) => x.path === p);
+            const f = fields.find((x) => x.path === p);
             return (
               <li key={p}>
                 {f ? policyFieldLabel(f) : p}: {fmtValue(f, saved[p] ?? fallback(p).value)} → {p in current ? fmtValue(f, current[p]) : t('rbac.policy.inherit')}

@@ -106,7 +106,9 @@ describe('policy merge with sources (§6)', () => {
   });
 
   it('validates kinds and bounds', () => {
-    expect(validatePolicy({ visit: { radiusM: 'x' } } as never).map((i) => i.path)).toEqual(['visit.radiusM']);
+    expect(validatePolicy({ visit: { radiusM: 'x' } } as never).map((i) => i.path)).toEqual(['policy.visit.radiusM']);
+    expect(validatePolicy({ visit: { radiusM: 1 } })[0].message).toBe('must be at least 25');
+    expect(validatePolicy({ nope: { x: 1 } })[0]).toEqual({ path: 'policy.nope.x', message: 'unknown policy field' });
     expect(validatePolicy({ notification: { quietHoursStart: '25:00' } } as never)).toHaveLength(1);
     expect(validatePolicy({ gps: { mode: 'NOPE' } } as never)).toHaveLength(1);
     expect(validatePolicy({ visit: { radiusM: 200 } })).toEqual([]);
@@ -132,9 +134,9 @@ describe('server navigation mapping (§8)', () => {
   it('reuses built-in items by key and maps unknown items with the server label and icon', () => {
     const groups = serverNavToGroups(
       [
-        { key: 'g1', labels: { en: 'Overview' }, icon: null, route: null, order: 10, children: [{ key: 'org-dash', labels: { en: 'Dashboard' }, icon: 'LayoutDashboard', route: '/org', order: 10, children: [] }] },
-        { key: 'g2', labels: { en: 'New things' }, icon: null, route: null, order: 20, children: [{ key: 'x-new', labels: { en: 'Brand new' }, icon: 'Unknown', route: '/org/new', order: 10, children: [] }] },
-        { key: 'g3', labels: { en: 'Empty' }, icon: null, route: null, order: 30, children: [] },
+        { key: 'g1', labels: { en: 'Overview' }, icon: null, route: null, order: 10, permissionKeys: [], moduleKey: null, children: [{ key: 'org-dash', labels: { en: 'Dashboard' }, icon: 'LayoutDashboard', route: '/org', order: 10, permissionKeys: [], moduleKey: null, children: [] }] },
+        { key: 'g2', labels: { en: 'New things' }, icon: null, route: null, order: 20, permissionKeys: [], moduleKey: null, children: [{ key: 'x-new', labels: { en: 'Brand new' }, icon: 'Unknown', route: '/org/new', order: 10, permissionKeys: [], moduleKey: null, children: [] }] },
+        { key: 'g3', labels: { en: 'Empty' }, icon: null, route: null, order: 30, permissionKeys: [], moduleKey: null, children: [] },
       ],
       builtIn,
     );
@@ -222,6 +224,56 @@ describe('RBAC mock — role state machine (§3)', () => {
     expect(inUse.code).toBe('INVALID_TRANSITION');
     expect(inUse.details).toMatchObject({ reason: 'ROLE_IN_USE', userCount: used.userCount });
   });
+
+  it('DELETE answers 409 CONFLICT: SYSTEM_ROLE, ROLE_IN_USE, WAS_ACTIVE (ever confirmed)', async () => {
+    const roles = (await api.get<Role[]>('/admin/roles')).data;
+    const system = roles.find((r) => r.key === 'ORG_ADMIN')!;
+    const sys = await fail(api.delete(`/admin/roles/${system.id}`, { body: { reason: 'unit test', version: system.version } }));
+    expect(sys).toMatchObject({ code: 'CONFLICT', details: { reason: 'SYSTEM_ROLE' } });
+    const used = roles.find((r) => !r.key.startsWith('ORG_') && r.userCount > 0 && !['MANAGER', 'FIELD_EMPLOYEE'].includes(r.key))!;
+    expect((await fail(api.delete(`/admin/roles/${used.id}`, { body: { reason: 'unit test', version: used.version } }))).details).toMatchObject({ reason: 'ROLE_IN_USE' });
+    const created = (await api.post<Role>('/admin/roles', { key: 'UNIT_WAS', name: 'Unit was', dataScope: 'OWN', permissionKeys: ['portal.mobile.access'], reason: 'unit test' })).data;
+    const active = (await api.post<Role>(`/admin/roles/${created.id}/confirm-channel`, { channel: 'MOBILE', reason: 'unit test', version: created.version })).data;
+    const off = (await api.post<Role>(`/admin/roles/${active.id}/deactivate`, { reason: 'unit test', version: active.version })).data;
+    const was = await fail(api.delete(`/admin/roles/${off.id}`, { body: { reason: 'unit test', version: off.version } }));
+    expect(was).toMatchObject({ code: 'CONFLICT', details: { reason: 'WAS_ACTIVE' } });
+  });
+
+  it('an ACTIVE role cannot be edited to zero permissions (400, deactivate instead)', async () => {
+    const roles = (await api.get<Role[]>('/admin/roles')).data;
+    const r = roles.find((x) => x.key === 'UNIT_FIELD')!;
+    const empty = await fail(api.patch(`/admin/roles/${r.id}`, { permissionKeys: [], reason: 'unit test', version: r.version }));
+    expect(empty).toMatchObject({ code: 'VALIDATION_FAILED', details: [{ path: 'permissionKeys', message: 'empty' }] });
+    expect(platformErrorView(empty).message).toMatch(/at least one permission/);
+  });
+
+  it('lists the 8 tenant templates; the history names the actor', async () => {
+    const tpl = (await api.get<{ key: string; calculatedChannel: string }[]>('/admin/role-templates')).data;
+    expect(tpl.map((x) => x.key)).toEqual(['ORG_ADMIN', 'BUSINESS_HEAD', 'REGIONAL_MANAGER', 'MANAGER', 'TEAM_LEADER', 'FIELD_EMPLOYEE', 'DEALER', 'AUDITOR']);
+    const r = (await api.get<Role[]>('/admin/roles')).data.find((x) => x.key === 'UNIT_FIELD')!;
+    const h = (await api.get<{ action: string; actorUserId: string; actorName: string | null }[]>(`/admin/roles/${r.id}/history`)).data;
+    expect(h.at(-1)).toMatchObject({ action: 'created_from_template', actorUserId: caller.userId });
+    expect(h[0].actorName).toBeTruthy();
+  });
+});
+
+describe('RBAC mock — system roles of an organization (§11 demo roles)', () => {
+  it('every organization has ORG_ADMIN (Web), MANAGER (Web + Mobile) and FIELD_EMPLOYEE (Mobile only) with the server keys', async () => {
+    const saved = caller;
+    caller = { tenantId: 'ten_shakti', userId: 'usr_ten_shakti_1' };
+    try {
+      const roles = (await api.get<(Role & { isSystem: boolean })[]>('/admin/roles')).data;
+      const by = Object.fromEntries(roles.map((r) => [r.key, r]));
+      expect(by.ORG_ADMIN).toMatchObject({ isSystem: true, status: 'ACTIVE', confirmedChannel: 'WEB' });
+      expect(by.MANAGER).toMatchObject({ isSystem: true, status: 'ACTIVE', confirmedChannel: 'BOTH' });
+      expect(by.FIELD_EMPLOYEE).toMatchObject({ isSystem: true, status: 'ACTIVE', confirmedChannel: 'MOBILE' });
+      const field = (await api.get<Role>(`/admin/roles/${by.FIELD_EMPLOYEE.id}`)).data;
+      expect(field.permissionKeys).toEqual(['att.record.mark', 'customer.field.create', 'exp.claim.submit', 'portal.mobile.access', 'task.record.execute', 'visit.record.create', 'visit.unplanned.create'].filter((k) => field.permissionKeys.includes(k)));
+      expect(field.permissionKeys).toContain('portal.mobile.access');
+    } finally {
+      caller = saved;
+    }
+  });
 });
 
 describe('RBAC mock — users (§4, §5)', () => {
@@ -247,6 +299,48 @@ describe('RBAC mock — users (§4, §5)', () => {
     expect(lockout.details).toMatchObject({ reason: 'SELF_LOCKOUT' });
   });
 
+  it('PATCH status: self-deactivation is refused (SELF_LOCKOUT); deactivate and reactivate another user', async () => {
+    const self = await fail(api.patch(`/admin/users/${caller.userId}`, { status: 'INACTIVE', reason: 'unit test' }));
+    expect(self).toMatchObject({ code: 'CONFLICT', details: { reason: 'SELF_LOCKOUT' } });
+    const ws = getWs('ten_nova');
+    const other = ws.employees.find((e) => e.id !== caller.userId && e.status === 'ACTIVE')!;
+    const u = (await api.get<{ version: number }>(`/admin/users/${other.id}`)).data;
+    const off = (await api.patch<{ status: string; version: number }>(`/admin/users/${other.id}`, { status: 'INACTIVE', reason: 'unit test', version: u.version })).data;
+    expect(off.status).toBe('INACTIVE');
+    const stale = await fail(api.patch(`/admin/users/${other.id}`, { status: 'ACTIVE', reason: 'unit test', version: u.version }));
+    expect(stale).toMatchObject({ code: 'CONFLICT', details: { reason: 'VERSION_CONFLICT' } });
+    const on = (await api.patch<{ status: string }>(`/admin/users/${other.id}`, { status: 'ACTIVE', reason: 'unit test' })).data;
+    expect(on.status).toBe('ACTIVE');
+  });
+
+  it('users export.csv is the scoped list as CSV with the server columns', async () => {
+    const file = (await api.get<{ blob: Blob; filename: string | null }>('/admin/users/export.csv', { responseType: 'blob' })).data;
+    const text = await file.blob.text();
+    expect(text.replace(/^\uFEFF/, '').split(/\r?\n/)[0]).toBe('id,employeeCode,name,mobile,email,status,roleKeys,lastLoginAt,createdAt');
+    expect(file.filename).toMatch(/^users-\d{4}-\d{2}-\d{2}\.csv$/);
+  });
+
+  it('a non-manager may not give roles with permissions they lack (no escalation)', async () => {
+    const roles = (await api.get<Role[]>('/admin/roles')).data;
+    const hr = (await api.post<Role>('/admin/roles', { key: 'UNIT_HR', name: 'Unit HR', dataScope: 'ORG', permissionKeys: ['portal.org.access', 'employee.record.view', 'employee.record.edit', 'role.record.view'], reason: 'unit test' })).data;
+    const hrOn = (await api.post<Role>(`/admin/roles/${hr.id}/confirm-channel`, { channel: 'WEB', reason: 'unit test', version: hr.version })).data;
+    const ws = getWs('ten_nova');
+    const [a, b] = ws.employees.filter((e) => e.id !== caller.userId && e.status === 'ACTIVE').slice(-2);
+    const ua = (await api.get<{ version: number }>(`/admin/users/${a.id}`)).data;
+    await api.put(`/admin/users/${a.id}/roles`, { roleIds: [hrOn.id], reason: 'unit test', version: ua.version });
+    const saved = caller;
+    caller = { tenantId: 'ten_nova', userId: a.id };
+    try {
+      const ub = (await api.get<{ version: number }>(`/admin/users/${b.id}`)).data;
+      const admin = roles.find((r) => r.key === 'ORG_ADMIN')!;
+      const esc = await fail(api.put(`/admin/users/${b.id}/roles`, { roleIds: [admin.id], reason: 'unit test', version: ub.version }));
+      expect(esc.code).toBe('FORBIDDEN');
+      expect((esc.details as { permission: string }).permission).toBeTruthy();
+    } finally {
+      caller = saved;
+    }
+  });
+
   it('a reporting loop is refused (CYCLE)', async () => {
     const ws = getWs('ten_nova');
     const a = ws.employees.find((e) => e.id !== caller.userId && e.status === 'ACTIVE')!;
@@ -256,7 +350,32 @@ describe('RBAC mock — users (§4, §5)', () => {
     const ub = (await api.get<{ version: number }>(`/admin/users/${b.id}`)).data;
     const loop = await fail(api.patch(`/admin/users/${b.id}`, { reportsToUserId: a.id, reason: 'unit test', version: ub.version }));
     expect(loop.code).toBe('VALIDATION_FAILED');
-    expect(JSON.stringify(loop.details)).toContain('CYCLE');
+    expect(loop.details).toEqual({ reason: 'CYCLE', path: 'reportsToUserId' });
+    expect(platformErrorView(loop).message).toMatch(/reporting loop/);
+  });
+
+  it('organization policy: own values, effective values with sources and the 37 field definitions; PUT replaces', async () => {
+    type Org = { policy: Record<string, Record<string, unknown>>; effective: Record<string, Record<string, unknown>>; sources: Record<string, string>; fields: { path: string }[]; version: number };
+    const org = (await api.get<Org>('/admin/policies')).data;
+    expect(org.fields).toHaveLength(37);
+    expect(Object.keys(org.sources)).toHaveLength(37);
+    const put = (await api.put<Org>('/admin/policies', { policy: { beat: { maxStopsPerDay: 20 } }, reason: 'unit test', version: org.version })).data;
+    expect(put.policy).toEqual({ beat: { maxStopsPerDay: 20 } });
+    expect(put.sources['beat.maxStopsPerDay']).toBe('ORG');
+    expect(put.sources['visit.radiusM']).toBe('DEFAULT');
+    expect((await fail(api.put('/admin/policies', { policy: {}, reason: 'unit test', version: org.version }))).details).toMatchObject({ reason: 'VERSION_CONFLICT' });
+    const roles = (await api.get<Role[]>('/admin/roles')).data;
+    const ro = (await api.get<{ policy: unknown; version: number }>(`/admin/roles/${roles.find((r) => r.key === 'UNIT_FIELD')!.id}/policy-overrides`)).data;
+    expect(ro).toEqual({ policy: {}, version: 0 });
+  });
+
+  it('navigation: nested items carry permissionKeys and moduleKey; an unknown surface is 400; no portal key → []', async () => {
+    const nav = (await api.get<{ key: string; permissionKeys: string[]; moduleKey: string | null; children: { permissionKeys: string[] }[] }[]>('/me/navigation', { query: { surface: 'WEB_ORG' } })).data;
+    expect(nav.length).toBeGreaterThan(0);
+    expect(nav[0]).toHaveProperty('permissionKeys');
+    expect(nav[0]).toHaveProperty('moduleKey');
+    expect((await fail(api.get('/me/navigation', { query: { surface: 'NOPE' } }))).code).toBe('VALIDATION_FAILED');
+    expect((await api.get<unknown[]>('/me/navigation', { query: { surface: 'MOBILE_TAB' } })).data).toEqual([]);
   });
 
   it('effective policy reports a source for every field, USER for a personal override', async () => {

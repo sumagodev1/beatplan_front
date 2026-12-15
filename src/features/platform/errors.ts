@@ -77,6 +77,8 @@ export function preflightOf(e: unknown): PlanPreflight | OverridePreflight | und
 }
 
 function validationFields(details: unknown): Record<string, string> | undefined {
+  // Phase 4: a single rule can answer `details: { reason, path }` (e.g. CYCLE on reportsToUserId).
+  if (details && typeof details === 'object' && !Array.isArray(details) && 'path' in details) details = [details];
   if (!Array.isArray(details)) return undefined;
   const out: Record<string, string> = {};
   for (const d of details) {
@@ -157,7 +159,14 @@ export function platformErrorView(e: unknown): PlatformErrorView {
     case 'VALIDATION_FAILED':
       // E8: an export above the row cap is refused with `details.reason: TOO_MANY_ROWS`.
       if (detailReason(e.details) === 'TOO_MANY_ROWS') return { code: e.code, title: t('err.TOO_MANY_ROWS.title'), message: t('err.TOO_MANY_ROWS', { max: EXPORT_MAX_ROWS.toLocaleString('en-IN') }) };
-      return { code: e.code, title: title(e.code), message: t('err.VALIDATION_FAILED'), fields: validationFields(e.details) };
+      {
+        // Phase 4: `details.reason` (CYCLE …) or a known field rule (an active role emptied of permissions).
+        const reason = detailReason(e.details) ?? '';
+        const fields = validationFields(e.details);
+        if (reason && hasMessage(`err.VALIDATION_FAILED.${reason}`)) return { code: e.code, title: title(e.code), message: t(key(`err.VALIDATION_FAILED.${reason}`)), fields };
+        if (fields?.permissionKeys === 'empty') return { code: e.code, title: title(e.code), message: t(key('err.VALIDATION_FAILED.EMPTY_ACTIVE_ROLE')), fields };
+        return { code: e.code, title: title(e.code), message: t('err.VALIDATION_FAILED'), fields };
+      }
     default: {
       const v = authErrorView(e);
       return { code: v.code, title: v.title, message: v.message };

@@ -8,22 +8,23 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { AlertTriangle, ArrowRight, CheckCircle2, Copy, History, KeyRound, Power, RotateCcw, Save, ShieldCheck, SlidersHorizontal, Trash2, UserCog } from 'lucide-react';
-import { t, tn, type MessageKey } from '@/i18n';
+import { hasMessage, t, tn } from '@/i18n';
+import { humanize } from '@/lib/format';
 import { fmtDateTime } from '@/lib/time';
 import { cn } from '@/lib/utils';
 import { usePerms } from '@/hooks';
 import { useAsync } from '@/auth/hooks';
 import { toast } from '@/store/toast';
-import { Badge, Button, Callout, Checkbox, EmptyState, Field, Input, PageHeader, Panel, Radio, SearchInput, Select, Tabs, Textarea } from '@/components/ui';
+import { Badge, Button, Callout, Checkbox, EmptyState, Field, Input, NumberInput, PageHeader, Panel, Radio, SearchInput, Select, Tabs, Textarea } from '@/components/ui';
 import { ErrorState, LoadingState, Pager, ReasonDialog } from '@/features/platform/ui';
-import { isApiError, isMissingEndpoint, isNotFound, pickLabel } from '@/features/platform/errors';
+import { isApiError, isNotFound, pickLabel } from '@/features/platform/errors';
 import { rbacApi } from '@/features/rbac/api';
 import { channelDelta, channelOf, DATA_SCOPES, needsConfirmation, roleGrants, type DataScope, type RoleChannel } from '@/features/rbac/channel';
 import { useCatalogue, useCatalogueMap, refreshMyAuthorization } from '@/features/rbac/hooks';
 import { REASON_MIN, type Catalogue, type RoleDetail, type RoleRow } from '@/features/rbac/schemas';
 import { ChannelBadge, DeniedState, ReadOnlyHint, RoleStatusBadge, ScopeBadge, channelLabel, permissionName, roleStatusLabel, scopeHint, scopeLabel } from '@/features/rbac/ui';
 import { PolicyEditor } from '@/features/rbac/PolicyEditor';
-import { defaultPolicy, flattenPolicy } from '@/features/rbac/policy';
+import { flattenPolicy } from '@/features/rbac/policy';
 import { suggestKey } from './Roles';
 
 const TABS = ['permissions', 'details', 'policy', 'history'] as const;
@@ -43,9 +44,9 @@ export default function RoleEditorPage() {
   const r = role.data;
 
   if (role.error && !r) {
-    if (isNotFound(role.error) && !isMissingEndpoint(role.error)) return <EmptyState heading="h1" icon={ShieldCheck} title={t('rbac.editor.notFound')} action={<Button onClick={() => navigate('/org/roles')}>{t('rbac.backToRoles')}</Button>} />;
+    if (isNotFound(role.error)) return <EmptyState heading="h1" icon={ShieldCheck} title={t('rbac.editor.notFound')} action={<Button onClick={() => navigate('/org/roles')}>{t('rbac.backToRoles')}</Button>} />;
     if ((role.error as { status?: number }).status === 403) return <DeniedState error={role.error} />;
-    return <ErrorState error={role.error} onRetry={role.reload} missingAsPending />;
+    return <ErrorState error={role.error} onRetry={role.reload} />;
   }
   if (!r) return <LoadingState />;
 
@@ -120,7 +121,7 @@ export default function RoleEditorPage() {
       />
       {tab === 'permissions' &&
         (catalogue.error && !catalogue.data ? (
-          <ErrorState error={catalogue.error} onRetry={catalogue.reload} missingAsPending />
+          <ErrorState error={catalogue.error} onRetry={catalogue.reload} />
         ) : !catalogue.data ? (
           <LoadingState />
         ) : (
@@ -217,6 +218,9 @@ function StatusBanner({ role: r, canManage, onConfirm }: { role: RoleDetail; can
 }
 
 function ChannelSummary({ role: r }: { role: RoleDetail }) {
+  // confirmedBy is a user id (null for the seeded system roles); resolve the name when the viewer may see the user.
+  const who = useAsync(r.confirmedBy ? () => rbacApi.user(r.confirmedBy!).then((u) => u.name).catch(() => null) : null, [r.confirmedBy]);
+  const confirmer = who.data ?? null;
   return (
     <div className="mb-4 grid gap-3 sm:grid-cols-3">
       <Panel>
@@ -234,7 +238,9 @@ function ChannelSummary({ role: r }: { role: RoleDetail }) {
           <div className="mt-1">
             <ChannelBadge channel={r.confirmedChannel} testId="confirmed-channel" />
           </div>
-          <p className="mt-1 text-xs text-ink-3">{r.confirmedAt ? t('rbac.confirmedBy', { at: fmtDateTime(r.confirmedAt), by: r.confirmedBy ?? '—' }) : t('rbac.neverConfirmed')}</p>
+          <p className="mt-1 text-xs text-ink-3" data-testid="confirmed-at">
+            {r.confirmedAt ? (confirmer ? t('rbac.confirmedBy', { at: fmtDateTime(r.confirmedAt), by: confirmer }) : t('rbac.confirmedAt', { at: fmtDateTime(r.confirmedAt) })) : t('rbac.neverConfirmed')}
+          </p>
         </div>
       </Panel>
       <Panel>
@@ -263,6 +269,8 @@ function PermissionMatrix({ role: r, catalogue, canManage, onSaved }: { role: Ro
   const dirty = added.length + removed.length > 0;
   const live: RoleChannel = channelOf([...selected].map((k) => byKey.get(k)).filter((p): p is NonNullable<typeof p> => Boolean(p)));
   const willReconfirm = dirty && r.confirmedChannel !== null && live !== r.confirmedChannel && roleGrants(r.status);
+  // An ACTIVE (or reconfirm-pending) role needs at least one permission: the server answers 400 — deactivate instead.
+  const emptiesActive = dirty && selected.size === 0 && roleGrants(r.status);
   const toggle = (k: string, on: boolean) =>
     setSelected((s) => {
       const n = new Set(s);
@@ -370,9 +378,14 @@ function PermissionMatrix({ role: r, catalogue, canManage, onSaved }: { role: Ro
                 {t('rbac.matrix.willReconfirm.body', { from: channelLabel(r.confirmedChannel), to: channelLabel(live) })}
               </Callout>
             )}
+            {emptiesActive && (
+              <Callout tone="warning" title={t('rbac.matrix.empty.title')}>
+                <span data-testid="perm-empty-active">{t('rbac.matrix.empty.body')}</span>
+              </Callout>
+            )}
             {canManage && (
               <div className="flex flex-wrap gap-2">
-                <Button variant="primary" icon={Save} disabled={!dirty} onClick={() => setSaving(true)}>
+                <Button variant="primary" icon={Save} disabled={!dirty || emptiesActive} onClick={() => setSaving(true)}>
                   {t('rbac.matrix.save')}
                 </Button>
                 {dirty && (
@@ -425,8 +438,10 @@ function DetailsForm({ role: r, canManage, onSaved }: { role: RoleDetail; canMan
   const [name, setName] = useState(r.name);
   const [description, setDescription] = useState(r.description ?? '');
   const [scope, setScope] = useState<DataScope>(r.dataScope);
+  const [priority, setPriority] = useState<number | null>(r.policyPriority);
   const [saving, setSaving] = useState(false);
-  const dirty = name.trim() !== r.name || description.trim() !== (r.description ?? '') || scope !== r.dataScope;
+  const priorityOk = priority !== null && Number.isInteger(priority) && priority >= -1000 && priority <= 1000;
+  const dirty = name.trim() !== r.name || description.trim() !== (r.description ?? '') || scope !== r.dataScope || priority !== r.policyPriority;
   return (
     <Panel title={t('rbac.tab.details')}>
       <div className="max-w-2xl px-5 py-4">
@@ -446,9 +461,12 @@ function DetailsForm({ role: r, canManage, onSaved }: { role: RoleDetail; canMan
             ))}
           </div>
         </fieldset>
+        <Field className="mt-4 max-w-xs" label={t('rbac.details.priority')} hint={t('rbac.details.priorityHint')} error={priorityOk ? null : t('rbac.details.priorityRange')}>
+          <NumberInput aria-label={t('rbac.details.priority')} value={priority} onChange={setPriority} min={-1000} max={1000} disabled={!canManage} />
+        </Field>
         {canManage && (
           <div className="mt-4 flex gap-2">
-            <Button variant="primary" icon={Save} disabled={!dirty || name.trim().length < 2} onClick={() => setSaving(true)}>
+            <Button variant="primary" icon={Save} disabled={!dirty || name.trim().length < 2 || !priorityOk} onClick={() => setSaving(true)}>
               {t('rbac.details.save')}
             </Button>
           </div>
@@ -462,7 +480,7 @@ function DetailsForm({ role: r, canManage, onSaved }: { role: RoleDetail; canMan
         minReason={REASON_MIN}
         onClose={() => setSaving(false)}
         onConfirm={async (reason) => {
-          const res = await rbacApi.updateRole(r.id, { name: name.trim(), description: description.trim(), dataScope: scope, reason, version: r.version });
+          const res = await rbacApi.updateRole(r.id, { name: name.trim(), description: description.trim(), dataScope: scope, ...(priority !== r.policyPriority && priority !== null ? { policyPriority: priority } : {}), reason, version: r.version });
           setSaving(false);
           toast.success(t('rbac.details.saved'));
           onSaved(res);
@@ -596,8 +614,7 @@ function DeactivateDialog({ role: r, onClose, onDone }: { role: RoleDetail; onCl
 /* ---------------- policy overrides ---------------- */
 function RolePolicy({ role: r, canEdit }: { role: RoleDetail; canEdit: boolean }) {
   const org = useAsync(() => rbacApi.orgPolicy(), []);
-  const orgFlat = useMemo(() => ({ ...flattenPolicy(defaultPolicy()), ...flattenPolicy(org.data?.policy) }), [org.data]);
-  const orgSet = useMemo(() => new Set(Object.keys(flattenPolicy(org.data?.policy))), [org.data]);
+  const orgFlat = useMemo(() => flattenPolicy(org.data?.effective), [org.data]);
   return (
     <Panel title={t('rbac.tab.policy')} description={t('rbac.policy.roleIntro', { priority: r.policyPriority ?? 0 })}>
       <div className="px-5 py-2">
@@ -609,7 +626,7 @@ function RolePolicy({ role: r, canEdit }: { role: RoleDetail; canEdit: boolean }
           canEdit={canEdit}
           load={() => rbacApi.rolePolicy(r.id)}
           save={(b) => rbacApi.putRolePolicy(r.id, b)}
-          inherited={(path) => ({ value: orgFlat[path], source: orgSet.has(path) ? 'ORG' : 'DEFAULT' })}
+          inherited={(path) => (org.data ? { value: orgFlat[path], source: org.data.sources[path] ?? 'DEFAULT' } : undefined)}
         />
       </div>
     </Panel>
@@ -620,7 +637,7 @@ function RolePolicy({ role: r, canEdit }: { role: RoleDetail; canEdit: boolean }
 function RoleHistory({ roleId, version }: { roleId: string; version: number }) {
   const [page, setPage] = useState(1);
   const h = useAsync(() => rbacApi.roleHistory(roleId, page), [roleId, page, version]);
-  if (h.error && !h.data) return <ErrorState error={h.error} onRetry={h.reload} missingAsPending />;
+  if (h.error && !h.data) return <ErrorState error={h.error} onRetry={h.reload} />;
   if (!h.data) return <LoadingState />;
   if (!h.data.rows.length) return <EmptyState icon={History} title={t('rbac.history.none')} compact />;
   return (
@@ -640,7 +657,7 @@ function RoleHistory({ roleId, version }: { roleId: string; version: number }) {
               <span className="ml-auto text-xs text-ink-3">{fmtDateTime(row.createdAt)}</span>
             </div>
             <div className="mt-0.5 text-ink-3">
-              {row.actor?.name ?? row.actorUserId ?? '—'}
+              {row.actorName ?? (row.actorUserId ? t('rbac.history.unknownActor') : t('rbac.history.system'))}
               {row.reason ? ` · “${row.reason}”` : ''}
               {row.snapshot?.permissionKeys ? ` · ${tn('rbac.history.perms', row.snapshot.permissionKeys.length)}` : ''}
             </div>
@@ -651,7 +668,8 @@ function RoleHistory({ roleId, version }: { roleId: string; version: number }) {
   );
 }
 
+/** Server actions are `created`, `updated`, `channel_confirmed`… (the audit log uses `role.<action>`). */
 function historyAction(action: string): string {
-  const k = `rbac.action.${action}`;
-  return t(k as MessageKey) !== k ? t(k as MessageKey) : action;
+  const k = `rbac.action.${action.replace(/^role\./, '')}`;
+  return hasMessage(k) ? t(k) : humanize(action);
 }

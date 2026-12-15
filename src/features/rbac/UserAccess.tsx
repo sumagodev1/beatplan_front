@@ -7,22 +7,22 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { Save, UserRound } from 'lucide-react';
-import { t, tn, type MessageKey } from '@/i18n';
+import { t, tn } from '@/i18n';
 import { useAsync, type AsyncState } from '@/auth/hooks';
 import { usePerms } from '@/hooks';
 import { toast } from '@/store/toast';
 import { Badge, Button, Callout, Checkbox, EmptyState, Field, Panel, Select } from '@/components/ui';
 import { ErrorState, LoadingState, ReasonDialog } from '@/features/platform/ui';
 import { orgAdminApi } from '@/features/platform/api';
-import { isMissingEndpoint, pickLabel } from '@/features/platform/errors';
+import { pickLabel } from '@/features/platform/errors';
 import { rbacApi } from './api';
 import { broadestScope, roleGrants, unionChannels } from './channel';
-import { useCatalogue, refreshMyAuthorization } from './hooks';
-import { REASON_MIN, POLICY_SECTION_KEYS, type AdminUserDetail, type EffectivePolicy } from './schemas';
+import { useCatalogue, refreshMyAuthorization, usePolicyFields } from './hooks';
+import { REASON_MIN, type AdminUserDetail, type EffectivePolicy } from './schemas';
 import { ChannelBadge, ChannelsBadge, DeniedState, ReadOnlyHint, RoleStatusBadge, ScopeBadge, permissionName, scopeHint } from './ui';
-import { PolicyEditor, fmtValue, policyFieldLabel } from './PolicyEditor';
+import { PolicyEditor, fmtValue, policyFieldLabel, policySectionLabel } from './PolicyEditor';
 import { PolicySourceBadge } from './PolicySource';
-import { flattenPolicy, P4_POLICY_FIELDS } from './policy';
+import { flattenPolicy, sectionsOf } from './policy';
 
 function stateOf(e: unknown) {
   if ((e as { status?: number })?.status === 403) return <DeniedState error={e} compact />;
@@ -38,7 +38,7 @@ export function UserAccessPanel({ userId }: { userId: string }) {
   const matrix = useAsync(() => rbacApi.matrix(), []);
   const catalogue = useCatalogue();
 
-  if (user.error && !user.data) return stateOf(user.error) ?? <ErrorState error={user.error} onRetry={user.reload} missingAsPending />;
+  if (user.error && !user.data) return stateOf(user.error) ?? <ErrorState error={user.error} onRetry={user.reload} />;
   if (!user.data) return <LoadingState />;
   const u = user.data;
   return (
@@ -96,11 +96,7 @@ function RolesEditor({
       <div className="px-5 py-4">
         {!canEdit && <ReadOnlyHint permission="employee.record.edit" />}
         {rolesError && !roles ? (
-          isMissingEndpoint(rolesError) ? (
-            <ErrorState error={rolesError} missingAsPending compact />
-          ) : (
-            <ErrorState error={rolesError} compact />
-          )
+          <ErrorState error={rolesError} compact />
         ) : !roles ? (
           <LoadingState />
         ) : (
@@ -193,7 +189,7 @@ function PermissionList({ keys, catalogue }: { keys: string[]; catalogue: Awaite
 }
 
 function ReportsTo({ user: u, canEdit, onSaved }: { user: AdminUserDetail; canEdit: boolean; onSaved: () => void }) {
-  const users = useAsync(() => orgAdminApi.users({ pageSize: 200 }), []);
+  const users = useAsync(() => orgAdminApi.users({ pageSize: 100 }), []);
   const [value, setValue] = useState(u.reportsToUserId ?? '');
   const [saving, setSaving] = useState(false);
   const options = (users.data?.rows ?? []).filter((x) => x.id !== u.id).map((x) => ({ value: x.id, label: `${x.name} · ${x.employeeCode}` }));
@@ -275,17 +271,18 @@ export function useRoleNames(): Map<string, string> {
 /** Effective Policy Viewer (J.2 #5): resolved value of every setting and where it comes from. */
 export function EffectivePolicyView({ userId, state, roleNames }: { userId: string; state?: AsyncState<EffectivePolicy>; roleNames?: Map<string, string> }) {
   const own = useAsync(state ? null : () => rbacApi.effectivePolicy(userId), [userId]);
+  const fields = usePolicyFields();
   const eff = state ?? own;
-  if (eff.error && !eff.data) return stateOf(eff.error) ?? <ErrorState error={eff.error} onRetry={eff.reload} missingAsPending />;
+  if (eff.error && !eff.data) return stateOf(eff.error) ?? <ErrorState error={eff.error} onRetry={eff.reload} />;
   if (!eff.data) return <LoadingState />;
   const flat = flattenPolicy(eff.data.effective);
   return (
     <Panel title={t('rbac.effective.title')} description={t('rbac.effective.hint')}>
       <div className="px-5 py-2" data-testid="effective-policy">
-        {POLICY_SECTION_KEYS.map((s) => (
+        {sectionsOf(fields).map((s) => (
           <section key={s} className="border-b border-line py-2 last:border-0">
-            <h3 className="px-1 pb-1 text-[11px] font-semibold tracking-wide text-ink-3 uppercase">{t(`rbac.policy.section.${s}` as MessageKey)}</h3>
-            {P4_POLICY_FIELDS.filter((f) => f.section === s).map((f) => (
+            <h3 className="px-1 pb-1 text-[11px] font-semibold tracking-wide text-ink-3 uppercase">{policySectionLabel(s)}</h3>
+            {fields.filter((f) => f.section === s).map((f) => (
               <div key={f.path} className="flex items-center gap-3 px-1 py-1 text-[13px]" data-testid={`effective-${f.path}`}>
                 <span className="min-w-0 flex-1 truncate text-ink-2">{policyFieldLabel(f)}</span>
                 <span className="tabular shrink-0 font-medium">{fmtValue(f, flat[f.path])}</span>

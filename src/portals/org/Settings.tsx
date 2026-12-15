@@ -2,11 +2,9 @@ import { useSearchParams } from 'react-router';
 import { BookA, Building2, CalendarDays, CreditCard, Globe2, MapPin, Settings2, ShieldCheck, SlidersHorizontal } from 'lucide-react';
 import { useMe, usePerms, useTenant, useWorkspace, useWriteBlock } from '@/hooks';
 import { PageHeader, Tabs } from '@/components/ui';
-import { t } from '@/i18n';
 import { saveBlock } from '@/features/org-admin/settings/common';
 import { LocalizationTab, ProfileTab } from '@/features/org-admin/settings/ProfileTabs';
 import { TerminologyTab } from '@/features/org-admin/settings/TerminologyTab';
-import { PoliciesTab } from '@/features/org-admin/settings/PoliciesTab';
 import { EffectivePolicyTabApi, OrgPoliciesTab } from '@/features/rbac/PolicyScreens';
 import { CalendarTab } from '@/features/org-admin/settings/CalendarTab';
 import { OfficesTab } from '@/features/org-admin/settings/OfficesTab';
@@ -63,13 +61,8 @@ export default function SettingsPage() {
       {tab === 'profile' && <ProfileTab key={k} ws={ws} tenant={tenant} block={profileBlock} />}
       {tab === 'localization' && <LocalizationTab key={k} ws={ws} block={profileBlock} />}
       {tab === 'terminology' && <TerminologyTab key={k} ws={ws} tenant={tenant} block={termBlock} />}
-      {tab === 'policies' && (
-        <>
-          <OrgPoliciesTab />
-          <h2 className="mt-6 mb-3 text-[15px] font-semibold">{t('rbac.policy.localTitle')}</h2>
-          <PoliciesTab key={k} ws={ws} block={policyBlock} sections={['beat', 'customer']} intro={false} />
-        </>
-      )}
+      {/* Phase 4: all seven policy sections (incl. beat plans and customer onboarding) are on the API. */}
+      {tab === 'policies' && <OrgPoliciesTab />}
       {tab === 'effective' && (
         <EffectivePolicyTabApi
           userId={params.get('user')}

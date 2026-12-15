@@ -12,7 +12,7 @@ import { useAsync } from '@/auth/hooks';
 import { toast } from '@/store/toast';
 import { Badge, Button, Callout, DataTable, EmptyState, Field, Input, PageHeader, Panel, Radio, SearchInput, Select, StatCard, Textarea, type Column } from '@/components/ui';
 import { ErrorState, LoadingState, ReasonDialog } from '@/features/platform/ui';
-import { isMissingEndpoint, pickLabel } from '@/features/platform/errors';
+import { pickLabel } from '@/features/platform/errors';
 import { rbacApi } from '@/features/rbac/api';
 import { DATA_SCOPES, ROLE_STATUSES, type DataScope, type RoleStatus } from '@/features/rbac/channel';
 import { ROLE_KEY_RE, REASON_MIN, type RoleRow, type RoleTemplate } from '@/features/rbac/schemas';
@@ -20,6 +20,14 @@ import { ChannelBadge, DeniedState, RoleStatusBadge, ScopeBadge, roleStatusLabel
 import { refreshMyAuthorization } from '@/features/rbac/hooks';
 
 const AWAITING: RoleStatus[] = ['PENDING_CHANNEL_CONFIRMATION', 'RECONFIRMATION_REQUIRED'];
+
+/** `base`, or `base_2`, `base_3`… when an existing role already uses it. */
+export function freeKey(base: string, existing: { key: string }[]): string {
+  if (!base) return base;
+  let k = base;
+  for (let i = 2; existing.some((r) => r.key === k); i++) k = `${base.slice(0, 36)}_${i}`;
+  return k;
+}
 
 export function suggestKey(name: string): string {
   return name
@@ -85,7 +93,6 @@ export default function RolesPage() {
 
   const body = () => {
     if (roles.error && !roles.data) {
-      if (isMissingEndpoint(roles.error)) return <ErrorState error={roles.error} missingAsPending />;
       if (roles.error && (roles.error as { status?: number }).status === 403) return <DeniedState error={roles.error} />;
       return <ErrorState error={roles.error} onRetry={roles.reload} />;
     }
@@ -182,13 +189,15 @@ export function CreateRoleDialog({ existing, onClose, onCreated }: { existing: R
   const [description, setDescription] = useState('');
   const [scope, setScope] = useState<DataScope>('OWN');
   const tpl: RoleTemplate | undefined = templates.data?.find((x) => x.key === templateKey);
-  const effectiveKey = keyTouched ? key : suggestKey(name || (tpl ? pickLabel(tpl.labels) : ''));
+  // From a template the server's default key is the template key (409 DUPLICATE when taken): suggest a free one.
+  const suggested = mode === 'template' && tpl && !name.trim() ? freeKey(tpl.key, existing) : freeKey(suggestKey(name), existing);
+  const effectiveKey = keyTouched ? key : suggested;
   const keyTaken = existing.some((r) => r.key === effectiveKey);
   const keyOk = ROLE_KEY_RE.test(effectiveKey) && !keyTaken;
   const missing = [
     ...(mode === 'template' && !tpl ? [t('rbac.create.template')] : []),
     ...(mode === 'blank' && name.trim().length < 2 ? [t('rbac.create.name')] : []),
-    ...((mode === 'blank' || name || keyTouched) && !keyOk ? [t('rbac.create.key')] : []),
+    ...((mode === 'blank' || tpl || keyTouched) && !keyOk ? [t('rbac.create.key')] : []),
   ];
   return (
     <ReasonDialog
@@ -201,7 +210,7 @@ export function CreateRoleDialog({ existing, onClose, onCreated }: { existing: R
       onConfirm={async (reason) => {
         const res =
           mode === 'template'
-            ? await rbacApi.createFromTemplate({ templateKey, ...(name.trim() ? { name: name.trim() } : {}), ...(name.trim() || keyTouched ? { key: effectiveKey } : {}), reason })
+            ? await rbacApi.createFromTemplate({ templateKey, ...(name.trim() ? { name: name.trim() } : {}), key: effectiveKey, reason })
             : await rbacApi.createRole({ key: effectiveKey, name: name.trim(), description: description.trim() || undefined, dataScope: scope, permissionKeys: [], reason });
         toast.success(t('rbac.create.done', { name: res.name }), res.status === 'DRAFT' ? t('rbac.create.doneDraft') : t('rbac.create.donePending'));
         onCreated(res.id);
@@ -217,7 +226,7 @@ export function CreateRoleDialog({ existing, onClose, onCreated }: { existing: R
       {mode === 'template' && (
         <Field label={t('rbac.create.template')} required htmlFor="role-template">
           {templates.error ? (
-            <ErrorState error={templates.error} compact onRetry={templates.reload} missingAsPending />
+            <ErrorState error={templates.error} compact onRetry={templates.reload} />
           ) : (
             <Select
               id="role-template"

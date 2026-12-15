@@ -41,6 +41,7 @@ const samples = {
     dataScope: 'ORG',
     authzVersion: 1,
     scopesByPermission: { 'role.record.view': { dataScope: 'ORG', maxDepth: null } },
+    hierarchy: { reporting: { nodeId: uuid, nodeName: 'Pune', nodeCode: 'PUN', levelLabel: { en: 'Area' }, breadcrumb: [{ id: uuid, name: 'West', levelLabel: { en: 'Region' } }] }, territory: null },
   },
   SessionInfo: {
     id: uuid,

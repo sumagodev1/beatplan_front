@@ -22,6 +22,7 @@
     "gen:api:check": "node scripts/gen-api.mjs --check"
   },
   "dependencies": {
+    "@xyflow/react": "^13.1.0",
     "immer": "^11.2.14",
     "lucide-react": "^1.89.0",
     "react": "^19.3.1",

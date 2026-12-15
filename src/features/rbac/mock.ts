@@ -454,12 +454,57 @@ function grantFor(tenantId: string, actorId: string, keys: readonly string[]): S
   return out ?? OWN_GRANT;
 }
 
-/** Users the actor may see for `permission` (§5 / CR-006; interim implementation on `reportsToUserId`, with depth). */
+/* ---------------- Phase 5 hooks (installed by the hierarchy mock) ---------------- */
+/**
+ * PHASE5_CONTRACT §4: subtree scopes come from the hierarchy tree (closure of the actor's assignments valid today,
+ * limited by the depth). The hierarchy mock installs this; without it (unit tests of this mock alone) the interim
+ * `reportsToUserId` walk below answers.
+ */
+export type MockSubtreeProvider = (tenantId: string, actorId: string, scope: 'REPORTING_SUBTREE' | 'TERRITORY_SUBTREE', maxDepth: number | null) => Set<string>;
+let subtreeProvider: MockSubtreeProvider | null = null;
+/** §3: once the tree exists `reportsToUserId` is derived from primary assignments and no longer writable. */
+let reportsToDerived = false;
+export function setMockHierarchyHooks(hooks: { subtree: MockSubtreeProvider } | null) {
+  subtreeProvider = hooks?.subtree ?? null;
+  reportsToDerived = Boolean(hooks);
+}
+/** Phase 5: keep the derived reporting line in sync with the tree (the hierarchy mock calls this after each write). */
+export function mockSyncReportsTo(tenantId: string, lines: Map<string, string | null>) {
+  let changed = false;
+  for (const [userId, managerId] of lines) {
+    const u = userOf(tenantId, userId);
+    if (u && u.reportsToUserId !== managerId) {
+      u.reportsToUserId = managerId;
+      changed = true;
+    }
+  }
+  if (changed) save();
+}
+/** Phase 5: a structural hierarchy write bumps `authz_version` (scopes changed); affected users' versions too. */
+export function mockBumpAuthz(tenantId: string, userIds: Iterable<string> = []) {
+  const t = tenant(tenantId);
+  t.authzVersion++;
+  for (const id of userIds) if (t.users[id]) t.users[id].version++;
+  save();
+}
+/** Phase 5: the granting roles of a user (names for assignment rows / unplaced list) and the organization's live roles. */
+export function mockRolesOf(tenantId: string, userId: string): { id: string; key: string; name: string }[] {
+  return grantingRoles(tenantId, userId).map((r) => ({ id: r.id, key: r.key, name: r.name }));
+}
+export function mockLiveRoles(tenantId: string): { id: string; key: string; name: string }[] {
+  return liveRoles(tenant(tenantId)).map((r) => ({ id: r.id, key: r.key, name: r.name }));
+}
+
+/** Users the actor may see for `permission` (§5 / CR-006; from the tree once Phase 5 is installed, else `reportsToUserId`). */
 function visibleUserIds(tenantId: string, actorId: string, permission: string | readonly string[] = 'employee.record.view'): Set<string> | 'ALL' {
   const g = grantFor(tenantId, actorId, typeof permission === 'string' ? [permission] : permission);
   if (g.dataScope === 'ORG') return 'ALL';
   const out = new Set([actorId]);
   if (!isSubtreeScope(g.dataScope)) return out;
+  if (subtreeProvider) {
+    for (const id of subtreeProvider(tenantId, actorId, g.dataScope as 'REPORTING_SUBTREE' | 'TERRITORY_SUBTREE', g.maxDepth)) out.add(id);
+    return out;
+  }
   const all = allUserIds(tenantId);
   let frontier = new Set([actorId]);
   for (let depth = 1; frontier.size && (g.maxDepth === null || depth <= g.maxDepth); depth++) {
@@ -671,6 +716,8 @@ const SCOPES: DataScope[] = ['OWN', 'REPORTING_SUBTREE', 'TERRITORY_SUBTREE', 'O
 export function installRbacMock(server: MockServer, auth: RbacMockAuth, options: { persist?: boolean } = {}) {
   persist = options.persist ?? true;
   state = (persist && loadJSON<MockRbacState>(KEY)) || { tenants: {} };
+  // A fresh RBAC mock starts without the Phase 5 tree; installHierarchyMock (called after it) adds it.
+  setMockHierarchyHooks(null);
   setMockAuthzProvider({ authz: authzOf });
   setMockRoleKeyCheck((tid, key) => liveRoles(tenant(tid)).some((r) => r.key === key && roleGrants(r.status)));
   // POST /admin/users: the same grant rules as PUT …/roles (no escalation through employee.record.edit).
@@ -1258,6 +1305,11 @@ export function installRbacMock(server: MockServer, auth: RbacMockAuth, options:
       if (status !== undefined && status !== current && !['ACTIVE', 'INACTIVE'].includes(current))
         throw err('INVALID_TRANSITION', `A ${current} user cannot be set to ${String(status)} here`, 409, { from: current, to: status });
       let to: string | null | undefined;
+      // PHASE5_CONTRACT §3: the reporting line is derived from the tree; it is changed through the tree endpoints.
+      if ('reportsToUserId' in b && reportsToDerived)
+        throw err('VALIDATION_FAILED', 'Invalid request', 400, [
+          { path: 'reportsToUserId', reason: 'READ_ONLY_FIELD', message: 'read-only: move the person with POST /admin/hierarchy/users/:id/transfer' },
+        ]);
       if ('reportsToUserId' in b) {
         to = b.reportsToUserId === null ? null : str(b.reportsToUserId);
         if (to) {

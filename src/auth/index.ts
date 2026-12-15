@@ -17,6 +17,7 @@ import { claimTab } from './tabClaim';
 import { createAuthzWatch } from './authzWatch';
 import { installPlatformMock } from '@/features/platform/mock';
 import { installRbacMock } from '@/features/rbac/mock';
+import { installHierarchyMock } from '@/features/hierarchy/mock';
 import { WEB_PORTAL_ACCESS } from '@/features/rbac/surfaces';
 import type { PortalKey } from '@/store/session';
 
@@ -37,6 +38,8 @@ export const mockAuth: MockAuth | null = isMockMode ? installMockAuth(mockServer
 if (mockAuth) {
   installRbacMock(mockServer, mockAuth);
   installPlatformMock(mockServer, mockAuth);
+  // Phase 5: the hierarchy tree (also makes the RBAC mock's subtree scopes and reporting line follow the tree).
+  installHierarchyMock(mockServer, mockAuth);
 }
 
 const memory = new Map<string, string>();

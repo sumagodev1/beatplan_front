@@ -2,6 +2,7 @@
  * Stable error code → message mapping for the Phase 3 screens (PHASE3_CONTRACT §1). Screens switch on `code` and
  * `details.reason`, never on the server's message text. Codes not listed here fall back to the auth mapping.
  */
+import { permissionLabel as seedPermissionLabel } from '@/data/permissions';
 import { ApiError } from '@/api';
 import { authErrorView } from '@/auth';
 import { getLocale, hasMessage, t, type MessageKey } from '@/i18n';
@@ -97,6 +98,15 @@ export function detailReason(details: unknown): string | undefined {
   return undefined;
 }
 
+/**
+ * Phase 4: display name of a permission key (the RBAC module registers one that reads the loaded catalogue);
+ * FORBIDDEN / CHANNEL_NOT_ALLOWED with `details.permission` name the missing permission.
+ */
+let permissionNamer: (key: string) => string = (k) => seedPermissionLabel(k);
+export function setPermissionNamer(fn: (key: string) => string) {
+  permissionNamer = fn;
+}
+
 export function platformErrorView(e: unknown): PlatformErrorView {
   if (!(e instanceof ApiError)) {
     const v = authErrorView(e);
@@ -138,7 +148,12 @@ export function platformErrorView(e: unknown): PlatformErrorView {
     case 'NOT_FOUND':
       return { code: e.code, title: title(e.code), message: t('err.NOT_FOUND') };
     case 'FORBIDDEN':
-      return { code: e.code, title: title(e.code), message: d.reason === 'SUPPORT_ACCESS_REQUIRED' ? t('err.FORBIDDEN.SUPPORT_ACCESS_REQUIRED') : t('err.FORBIDDEN') };
+      if (d.reason === 'SUPPORT_ACCESS_REQUIRED') return { code: e.code, title: title(e.code), message: t('err.FORBIDDEN.SUPPORT_ACCESS_REQUIRED') };
+      if (typeof d.permission === 'string') return { code: e.code, title: title(e.code), message: t('err.FORBIDDEN.permission', { name: permissionNamer(d.permission) }) };
+      return { code: e.code, title: title(e.code), message: t('err.FORBIDDEN') };
+    case 'CHANNEL_NOT_ALLOWED':
+      if (typeof d.permission === 'string') return { code: e.code, title: t('rbac.denied.channel.title'), message: t('rbac.denied.channel.perm', { name: permissionNamer(d.permission) }) };
+      return { code: e.code, title: t('rbac.denied.channel.title'), message: t('rbac.denied.channel.body') };
     case 'VALIDATION_FAILED':
       // E8: an export above the row cap is refused with `details.reason: TOO_MANY_ROWS`.
       if (detailReason(e.details) === 'TOO_MANY_ROWS') return { code: e.code, title: t('err.TOO_MANY_ROWS.title'), message: t('err.TOO_MANY_ROWS', { max: EXPORT_MAX_ROWS.toLocaleString('en-IN') }) };

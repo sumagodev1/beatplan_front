@@ -31,7 +31,12 @@ function validatePolicies(p: PolicySettings): string[] {
   return e;
 }
 
-export function PoliciesTab({ ws, block }: { ws: Workspace; block: string | null }) {
+/**
+ * Local (sample-workspace) policy sections. Phase 4: the sections of PHASE4_CONTRACT §6 (gps, attendance, visit,
+ * device, notification) are edited on the API (features/rbac/PolicyScreens); this editor keeps only the sections a
+ * later phase moves to the server (beat plans, customer onboarding) — pass them in `sections`.
+ */
+export function PoliciesTab({ ws, block, sections = SECTIONS, intro = true }: { ws: Workspace; block: string | null; sections?: (keyof PolicySettings)[]; intro?: boolean }) {
   const [draft, setDraft] = useState<PolicySettings>(ws.policies);
   const dirty = !same(draft, ws.policies);
   const errors = validatePolicies(draft);
@@ -71,20 +76,20 @@ export function PoliciesTab({ ws, block }: { ws: Workspace; block: string | null
   return (
     <>
       <ReadOnlyNote reason={block} />
-      <Callout tone="info" icon={Layers} className="mb-4" title="Org default → Role override → Employee override">
+      {intro && <Callout tone="info" icon={Layers} className="mb-4" title="Org default → Role override → Employee override">
         These are organization defaults. A role can override any field (Roles → Policy), and an individual can override on their profile. The most specific value wins — use the{' '}
         <Link to="/org/settings?tab=effective" className="font-medium text-brand-700 hover:underline">
           Effective policy viewer
         </Link>{' '}
         to see what a person actually gets.
-      </Callout>
+      </Callout>}
       {errors.length > 0 && (
         <Callout tone="danger" className="mb-4">
           {errors.join(' · ')}
         </Callout>
       )}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-        {SECTIONS.map((sec) => (
+        {sections.map((sec) => (
           <Panel key={sec} title={POLICY_SECTIONS[sec]} bodyClassName="p-0">
             <ul className="divide-y divide-line">
               {POLICY_FIELDS.filter((f) => f.section === sec).map((f) => {
@@ -117,7 +122,7 @@ export function PoliciesTab({ ws, block }: { ws: Workspace; block: string | null
                         )}
                       </div>
                     </div>
-                    <PolicyFieldInput meta={f} value={v} onChange={(nv) => setField(f.path, nv)} disabled={!!block} />
+                    <PolicyFieldInput meta={f} value={v} onChange={(nv) => setField(f.path, nv)} disabled={!!block} ariaLabel={f.label} />
                   </li>
                 );
               })}

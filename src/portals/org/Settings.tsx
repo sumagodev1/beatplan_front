@@ -1,11 +1,13 @@
 import { useSearchParams } from 'react-router';
 import { BookA, Building2, CalendarDays, CreditCard, Globe2, MapPin, Settings2, ShieldCheck, SlidersHorizontal } from 'lucide-react';
-import { useMe, usePerms, useScope, useTenant, useWorkspace, useWriteBlock } from '@/hooks';
+import { useMe, usePerms, useTenant, useWorkspace, useWriteBlock } from '@/hooks';
 import { PageHeader, Tabs } from '@/components/ui';
+import { t } from '@/i18n';
 import { saveBlock } from '@/features/org-admin/settings/common';
 import { LocalizationTab, ProfileTab } from '@/features/org-admin/settings/ProfileTabs';
 import { TerminologyTab } from '@/features/org-admin/settings/TerminologyTab';
-import { EffectivePolicyTab, PoliciesTab } from '@/features/org-admin/settings/PoliciesTab';
+import { PoliciesTab } from '@/features/org-admin/settings/PoliciesTab';
+import { EffectivePolicyTabApi, OrgPoliciesTab } from '@/features/rbac/PolicyScreens';
 import { CalendarTab } from '@/features/org-admin/settings/CalendarTab';
 import { OfficesTab } from '@/features/org-admin/settings/OfficesTab';
 import { PlanTab } from '@/features/org-admin/settings/PlanTab';
@@ -18,7 +20,6 @@ export default function SettingsPage() {
   const tenant = useTenant();
   const me = useMe();
   const perms = usePerms();
-  const scope = useScope();
   const writeBlock = useWriteBlock();
   const [params, setParams] = useSearchParams();
   const raw = params.get('tab') as TabKey | null;
@@ -62,11 +63,15 @@ export default function SettingsPage() {
       {tab === 'profile' && <ProfileTab key={k} ws={ws} tenant={tenant} block={profileBlock} />}
       {tab === 'localization' && <LocalizationTab key={k} ws={ws} block={profileBlock} />}
       {tab === 'terminology' && <TerminologyTab key={k} ws={ws} tenant={tenant} block={termBlock} />}
-      {tab === 'policies' && <PoliciesTab key={k} ws={ws} block={policyBlock} />}
+      {tab === 'policies' && (
+        <>
+          <OrgPoliciesTab />
+          <h2 className="mt-6 mb-3 text-[15px] font-semibold">{t('rbac.policy.localTitle')}</h2>
+          <PoliciesTab key={k} ws={ws} block={policyBlock} sections={['beat', 'customer']} intro={false} />
+        </>
+      )}
       {tab === 'effective' && (
-        <EffectivePolicyTab
-          ws={ws}
-          visibleIds={scope.employeeIds}
+        <EffectivePolicyTabApi
           userId={params.get('user')}
           onUser={(id) => {
             const next = new URLSearchParams(params);

@@ -25,6 +25,9 @@ import { useAsync } from '@/auth/hooks';
 import { platformApi } from '@/features/platform/api';
 import { moduleEnabled, useLoadOrgEntitlements, useOrgEntitlements } from '@/features/platform/orgEntitlements';
 import { Banners } from './Banners';
+import { rbacApi } from '@/features/rbac/api';
+import { serverNavToGroups, SURFACE_OF } from '@/features/rbac/navigation';
+import { useServerAuthz } from '@/store/serverMe';
 import { ReadOnlyNotice } from '@/features/platform/ui';
 
 type WebPortal = Exclude<PortalKey, 'MOBILE'>;
@@ -103,11 +106,19 @@ function useNav(portal: WebPortal): NavGroup[] {
   const perms = usePerms();
   const ws = useWorkspace();
   const modules = useOrgModules(portal);
+  const tenantId = useSession((s) => s.tenantId);
+  const userId = useSession((s) => s.userId);
+  const authzVersion = useServerAuthz((s) => s.authz?.authzVersion);
+  // Phase 4: the server menu (filtered by permissions + modules); the built-in menu while it loads or when unavailable.
+  const server = useAsync(
+    portal === 'SUPER_ADMIN' ? null : () => rbacApi.navigation(SURFACE_OF[portal]),
+    [portal, tenantId, userId, authzVersion, ws.roles],
+  );
   return useMemo(() => {
     if (portal === 'SUPER_ADMIN') return PORTAL_NAV.SUPER_ADMIN;
     // No portal access → no menu (the guard shows the "No access" screen instead).
     if (!perms.has(PORTAL_ACCESS_PERM[portal])) return [];
-    let groups = PORTAL_NAV[portal];
+    let groups = server.data && !server.error ? serverNavToGroups(server.data, PORTAL_NAV[portal]) : PORTAL_NAV[portal];
     if (portal === 'ORG') {
       const rec = entityNavGroup(ws.entities);
       if (rec) {
@@ -116,7 +127,7 @@ function useNav(portal: WebPortal): NavGroup[] {
       }
     }
     return filterNav(groups, perms.has, (m) => moduleEnabled(modules, m));
-  }, [portal, perms, ws.entities, modules]);
+  }, [portal, perms, ws.entities, modules, server.data, server.error]);
 }
 
 function useBadges(portal: WebPortal) {

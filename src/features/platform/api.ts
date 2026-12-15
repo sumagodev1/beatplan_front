@@ -85,7 +85,7 @@ export interface PageResult<T> {
 
 type Query = Record<string, QueryValue>;
 
-function toPage<T>(rows: T[], p: Pagination | undefined, page: number, pageSize: number): PageResult<T> {
+export function toPage<T>(rows: T[], p: Pagination | undefined, page: number, pageSize: number): PageResult<T> {
   return { rows, page: p?.page ?? page, pageSize: p?.pageSize ?? pageSize, total: p?.total ?? rows.length, hasMore: p?.hasMore ?? rows.length >= pageSize };
 }
 

@@ -111,13 +111,14 @@ export function Radio({ checked, onChange, label, description, name, disabled }:
   );
 }
 
-export function Switch({ checked, onChange, label, description, disabled, size = 'md' }: { checked: boolean; onChange: (v: boolean) => void; label?: ReactNode; description?: ReactNode; disabled?: boolean; size?: 'sm' | 'md' }) {
+export function Switch({ checked, onChange, label, description, disabled, size = 'md', 'aria-label': ariaLabel }: { checked: boolean; onChange: (v: boolean) => void; label?: ReactNode; description?: ReactNode; disabled?: boolean; size?: 'sm' | 'md'; 'aria-label'?: string }) {
   const labelId = useId();
   const btn = (
     <button
       type="button"
       role="switch"
       aria-checked={checked}
+      aria-label={label ? undefined : ariaLabel}
       aria-labelledby={label ? labelId : undefined}
       disabled={disabled}
       onClick={() => onChange(!checked)}

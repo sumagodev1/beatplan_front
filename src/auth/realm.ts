@@ -87,6 +87,8 @@ export interface AuthRealm<U> {
   signOut(reason: SignOutReason | null): void;
   clearReason(): void;
   hasRefreshToken(): boolean;
+  /** Phase 4: load `/me` again (after an authorization change: permissions, channels, scope). */
+  reloadMe(): Promise<U | null>;
 }
 
 /**
@@ -297,6 +299,14 @@ export function createAuthRealm<U>(opts: RealmOptions<U>): AuthRealm<U> {
     signOut,
     clearReason: () => store.setState({ signedOutReason: null }),
     hasRefreshToken: () => Boolean(readRt()),
+    async reloadMe() {
+      if (store.getState().status !== 'authenticated') return null;
+      try {
+        return await loadMe();
+      } catch {
+        return null;
+      }
+    },
   };
   return realm;
 }

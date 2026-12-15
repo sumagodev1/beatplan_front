@@ -62,4 +62,12 @@ describe('route guards', () => {
     expect(canOpenPortal(me(['FIELD_EMPLOYEE']), 'MANAGER')).toBe(false);
     expect(tenantPortals(me(['SOMETHING_ELSE']))).toEqual([]);
   });
+
+  it('Phase 4: portals follow the permissions of /auth/me, not role keys', () => {
+    const withPerms = (permissions: string[]) => ({ ...me(['ANY_CUSTOM_ROLE']), permissions, dataScope: 'OWN' as const, authzVersion: 1 });
+    expect(tenantPortals(withPerms(['portal.org.access']))).toEqual(['ORG']);
+    expect(tenantPortals(withPerms(['portal.manager.access', 'portal.employee.access']))).toEqual(['MANAGER', 'EMPLOYEE']);
+    expect(tenantPortals(withPerms(['visit.record.create']))).toEqual([]);
+    expect(tenantHome(withPerms(['portal.employee.access']))).toBe('/me');
+  });
 });

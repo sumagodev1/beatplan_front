@@ -38,6 +38,196 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/permissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Permission catalogue by group (PLATFORM keys never listed). Permissions of modules the organization does not have are selectable:false (unavailableReason MODULE_NOT_ENABLED) and never add a channel */
+        get: operations["PermissionsController_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/roles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Roles of the organization with status, data scope, calculated and confirmed channel */
+        get: operations["RolesController_list"];
+        put?: never;
+        /** Create a role: no permissions → DRAFT, else PENDING_CHANNEL_CONFIRMATION. Keys must exist, be tenant keys and selectable (400 with path) */
+        post: operations["RolesController_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/roles/matrix": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Access matrix: every tenant permission key × every role */
+        get: operations["RolesController_matrix"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/role-templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Default role templates (I.11) with the channel they calculate to in this organization */
+        get: operations["RolesController_templates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/roles/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Role detail with permission keys and policy overrides */
+        get: operations["RolesController_get"];
+        put?: never;
+        post?: never;
+        /** Soft delete: only a non-system role without users that was never ACTIVE (else 409) */
+        delete: operations["RolesController_remove"];
+        options?: never;
+        head?: never;
+        /** Edit a role (version required → 409 VERSION_CONFLICT). On an ACTIVE role a changed calculated channel → RECONFIRMATION_REQUIRED (users keep the previous channel); permission changes apply at once */
+        patch: operations["RolesController_update"];
+        trace?: never;
+    };
+    "/api/v1/admin/roles/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Role versions (snapshot, actor, reason), newest first */
+        get: operations["RolesController_history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/roles/from-template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create a role from a template (permissions of modules not in the plan are left out) */
+        post: operations["RolesController_fromTemplate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/roles/{id}/clone": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Clone a role (new key and name); the copy needs its own channel confirmation */
+        post: operations["RolesController_clone"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/roles/{id}/confirm-channel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm the calculated channel → ACTIVE. Body channel must equal the calculated one (409 CONFLICT CHANNEL_CHANGED). Sessions on a channel a holder lost are revoked (count returned) */
+        post: operations["RolesController_confirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/roles/{id}/deactivate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Deactivate (system roles cannot; a role held by users → 409 INVALID_TRANSITION ROLE_IN_USE unless reassignToRoleId moves them) */
+        post: operations["RolesController_deactivate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/roles/{id}/activate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Activate: ACTIVE when confirmed = calculated, else PENDING_CHANNEL_CONFIRMATION */
+        post: operations["RolesController_activate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/app-config": {
         parameters: {
             query?: never;
@@ -344,23 +534,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/roles": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Roles of the organization (key, name, login channel) for role pickers, sorted by name */
-        get: operations["AdminController_roles"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/admin/users": {
         parameters: {
             query?: never;
@@ -373,6 +546,40 @@ export interface paths {
         put?: never;
         /** Create a user (quota-checked: 409 USER_LIMIT_EXCEEDED over the plan user limit, 409 HIERARCHY_LIMIT_EXCEEDED deeper than the plan, 409 QUOTA_EXCEEDED over the level quota) */
         post: operations["AdminController_createUser"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** User detail: roles (with status), union of confirmed channels, data scope, effective permissions */
+        get: operations["AdminController_getUser"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users/{id}/roles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Replace the roles of a user (≥1 ACTIVE / RECONFIRMATION_REQUIRED role; version → 409 VERSION_CONFLICT; removing your own last role.record.manage role → 409 SELF_LOCKOUT; giving permissions you lack without role.record.manage → 403). Sessions on a channel the user lost are revoked (count returned) */
+        put: operations["AdminController_setRoles"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1661,10 +1868,27 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** User, tenant branding, permissions, policies and workflows for the mobile app */
+        /** User, tenant branding, effective permissions / channels / data scope / roles / authzVersion, mustAcceptLocationDisclosure, policies and workflows for the mobile app */
         get: operations["BootstrapController_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mobile/me/location-disclosure": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Accept the background-location disclosure (prominent disclosure shown by the app). Until accepted, field sync operations are BLOCKED_BY_POLICY / FORBIDDEN details.reason LOCATION_DISCLOSURE. Repeating it is harmless. */
+        post: operations["BootstrapController_acceptDisclosure"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1680,7 +1904,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Push offline outbox operations (max 100). One result per operation, same order. Idempotent by operationId. Already processed operations → DUPLICATE_ALREADY_PROCESSED (checked first). Inactive subscription → BLOCKED_BY_POLICY / SUBSCRIPTION_EXPIRED; module not enabled → BLOCKED_BY_POLICY / MODULE_NOT_ENABLED (not recorded: kept in the outbox, never lost). */
+        /** Push offline outbox operations (max 100). One result per operation, same order. Idempotent by operationId. Already processed operations → DUPLICATE_ALREADY_PROCESSED (checked first). Inactive subscription → BLOCKED_BY_POLICY / SUBSCRIPTION_EXPIRED; module not enabled → BLOCKED_BY_POLICY / MODULE_NOT_ENABLED (not recorded: kept in the outbox, never lost). Phase 4: an operation outside the caller's permissions → BLOCKED_BY_POLICY / FORBIDDEN details.permission; disclosure not accepted → BLOCKED_BY_POLICY / FORBIDDEN details.reason LOCATION_DISCLOSURE (also not recorded). */
         post: operations["SyncController_push"];
         delete?: never;
         options?: never;
@@ -1695,7 +1919,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Delta pull for one dataset with an opaque cursor. A dataset of a module the organization does not have → 403 MODULE_NOT_ENABLED; inactive subscription → 403 SUBSCRIPTION_EXPIRED (every dataset, masters and terminology included) */
+        /** Delta pull for one dataset with an opaque cursor. A dataset of a module the organization does not have → 403 MODULE_NOT_ENABLED; inactive subscription → 403 SUBSCRIPTION_EXPIRED (every dataset, masters and terminology included). Phase 4: business datasets need one of their any-of permissions (403 FORBIDDEN details.permission) and are limited to the caller's data scope */
         get: operations["SyncController_pull"];
         put?: never;
         post?: never;
@@ -2037,6 +2261,10 @@ export interface components {
                 key: string;
                 name: string;
             }[];
+            permissions: string[];
+            /** @enum {string} */
+            dataScope: "OWN" | "REPORTING_SUBTREE" | "TERRITORY_SUBTREE" | "ORG";
+            authzVersion: number;
         };
         SessionInfo: {
             /** Format: uuid */
@@ -2069,7 +2297,17 @@ export interface components {
             wipe: boolean;
             configurationVersion: number;
             tenantConfigVersion: number;
+            authzVersion: number;
             serverTime: string;
+        };
+        LocationDisclosureRequest: {
+            /** @enum {boolean} */
+            accepted: true;
+            textVersion: string;
+        };
+        LocationDisclosureResponse: {
+            acceptedAt: string;
+            textVersion: string;
         };
         ProfileConfirmRequest: {
             name?: string;
@@ -2221,6 +2459,15 @@ export interface components {
             };
             modules: string[];
             permissions: string[];
+            channels: ("WEB" | "MOBILE")[];
+            /** @enum {string} */
+            dataScope: "OWN" | "REPORTING_SUBTREE" | "TERRITORY_SUBTREE" | "ORG";
+            roles: {
+                key: string;
+                name: string;
+            }[];
+            authzVersion: number;
+            mustAcceptLocationDisclosure: boolean;
             policies: components["schemas"]["TenantPolicies"];
             workflows: {
                 visit: components["schemas"]["WorkflowDefinition"];
@@ -2279,7 +2526,9 @@ export interface components {
                 key: string;
                 name: string;
                 /** @enum {string} */
-                channel: "WEB" | "MOBILE" | "BOTH";
+                channel?: "WEB" | "MOBILE" | "BOTH";
+                /** @enum {string} */
+                dataScope?: "OWN" | "REPORTING_SUBTREE" | "TERRITORY_SUBTREE" | "ORG";
                 permissionKeys: string[];
             }[];
             adminRoleKey: string;
@@ -3149,6 +3398,76 @@ export interface components {
             createdAt: string;
         };
         AdminUserList: components["schemas"]["AdminUserRow"][];
+        AdminUserDetail: {
+            /** Format: uuid */
+            id: string;
+            employeeCode: string;
+            name: string;
+            mobile: string;
+            email: string | null;
+            status: string;
+            roleKeys: string[];
+            level: {
+                treeKey: string;
+                levelOrder: number;
+            } | null;
+            lastLoginAt: string | null;
+            createdAt: string;
+            roles: {
+                /** Format: uuid */
+                id: string;
+                key: string;
+                name: string;
+                /** @enum {string} */
+                status: "DRAFT" | "PENDING_CHANNEL_CONFIRMATION" | "ACTIVE" | "RECONFIRMATION_REQUIRED" | "INACTIVE";
+                /** @enum {string|null} */
+                confirmedChannel: "WEB" | "MOBILE" | "BOTH" | null;
+            }[];
+            channels: ("WEB" | "MOBILE")[];
+            /** @enum {string} */
+            dataScope: "OWN" | "REPORTING_SUBTREE" | "TERRITORY_SUBTREE" | "ORG";
+            permissions: string[];
+            locationDisclosureAcceptedAt: string | null;
+            version: number;
+        };
+        AdminUserRolesRequest: {
+            roleIds: string[];
+            reason: string;
+            version: number;
+        };
+        AdminUserRolesResponse: {
+            /** Format: uuid */
+            id: string;
+            employeeCode: string;
+            name: string;
+            mobile: string;
+            email: string | null;
+            status: string;
+            roleKeys: string[];
+            level: {
+                treeKey: string;
+                levelOrder: number;
+            } | null;
+            lastLoginAt: string | null;
+            createdAt: string;
+            roles: {
+                /** Format: uuid */
+                id: string;
+                key: string;
+                name: string;
+                /** @enum {string} */
+                status: "DRAFT" | "PENDING_CHANNEL_CONFIRMATION" | "ACTIVE" | "RECONFIRMATION_REQUIRED" | "INACTIVE";
+                /** @enum {string|null} */
+                confirmedChannel: "WEB" | "MOBILE" | "BOTH" | null;
+            }[];
+            channels: ("WEB" | "MOBILE")[];
+            /** @enum {string} */
+            dataScope: "OWN" | "REPORTING_SUBTREE" | "TERRITORY_SUBTREE" | "ORG";
+            permissions: string[];
+            locationDisclosureAcceptedAt: string | null;
+            version: number;
+            revokedSessions: number;
+        };
         PlatformRoleRow: {
             key: string;
             name: string;
@@ -3626,6 +3945,10 @@ export interface components {
             error?: {
                 code: string;
                 message: string;
+                details?: {
+                    permission?: string;
+                    reason?: string;
+                };
             };
         };
         SyncPushResponse: {
@@ -3832,6 +4155,177 @@ export interface components {
             createdAt: string;
         };
         SecurityEventList: components["schemas"]["SecurityEventRow"][];
+        AdminRoleRow: {
+            /** Format: uuid */
+            id: string;
+            key: string;
+            name: string;
+            description: string | null;
+            /** @enum {string} */
+            status: "DRAFT" | "PENDING_CHANNEL_CONFIRMATION" | "ACTIVE" | "RECONFIRMATION_REQUIRED" | "INACTIVE";
+            /** @enum {string} */
+            dataScope: "OWN" | "REPORTING_SUBTREE" | "TERRITORY_SUBTREE" | "ORG";
+            /** @enum {string} */
+            calculatedChannel: "WEB" | "MOBILE" | "BOTH" | "NONE";
+            /** @enum {string|null} */
+            confirmedChannel: "WEB" | "MOBILE" | "BOTH" | null;
+            /** @enum {string} */
+            channel: "WEB" | "MOBILE" | "BOTH" | "NONE";
+            isSystem: boolean;
+            templateKey: string | null;
+            policyPriority: number;
+            permissionCount: number;
+            userCount: number;
+            version: number;
+            updatedAt: string;
+        };
+        AdminRoleList: components["schemas"]["AdminRoleRow"][];
+        AdminRoleDetail: {
+            /** Format: uuid */
+            id: string;
+            key: string;
+            name: string;
+            description: string | null;
+            /** @enum {string} */
+            status: "DRAFT" | "PENDING_CHANNEL_CONFIRMATION" | "ACTIVE" | "RECONFIRMATION_REQUIRED" | "INACTIVE";
+            /** @enum {string} */
+            dataScope: "OWN" | "REPORTING_SUBTREE" | "TERRITORY_SUBTREE" | "ORG";
+            /** @enum {string} */
+            calculatedChannel: "WEB" | "MOBILE" | "BOTH" | "NONE";
+            /** @enum {string|null} */
+            confirmedChannel: "WEB" | "MOBILE" | "BOTH" | null;
+            /** @enum {string} */
+            channel: "WEB" | "MOBILE" | "BOTH" | "NONE";
+            isSystem: boolean;
+            templateKey: string | null;
+            policyPriority: number;
+            permissionCount: number;
+            userCount: number;
+            version: number;
+            updatedAt: string;
+            permissionKeys: string[];
+            policyOverrides: {
+                [key: string]: unknown;
+            };
+        };
+        RoleWriteResponse: {
+            /** Format: uuid */
+            id: string;
+            key: string;
+            name: string;
+            description: string | null;
+            /** @enum {string} */
+            status: "DRAFT" | "PENDING_CHANNEL_CONFIRMATION" | "ACTIVE" | "RECONFIRMATION_REQUIRED" | "INACTIVE";
+            /** @enum {string} */
+            dataScope: "OWN" | "REPORTING_SUBTREE" | "TERRITORY_SUBTREE" | "ORG";
+            /** @enum {string} */
+            calculatedChannel: "WEB" | "MOBILE" | "BOTH" | "NONE";
+            /** @enum {string|null} */
+            confirmedChannel: "WEB" | "MOBILE" | "BOTH" | null;
+            /** @enum {string} */
+            channel: "WEB" | "MOBILE" | "BOTH" | "NONE";
+            isSystem: boolean;
+            templateKey: string | null;
+            policyPriority: number;
+            permissionCount: number;
+            userCount: number;
+            version: number;
+            updatedAt: string;
+            permissionKeys: string[];
+            policyOverrides: {
+                [key: string]: unknown;
+            };
+            revokedSessions: number;
+        };
+        RoleCreateRequest: {
+            key: string;
+            name: string;
+            description?: string;
+            /** @enum {string} */
+            dataScope: "OWN" | "REPORTING_SUBTREE" | "TERRITORY_SUBTREE" | "ORG";
+            permissionKeys: string[];
+            policyPriority?: number;
+            reason: string;
+        };
+        RoleFromTemplateRequest: {
+            templateKey: string;
+            key?: string;
+            name?: string;
+            reason: string;
+        };
+        RoleCloneRequest: {
+            key: string;
+            name: string;
+            reason: string;
+        };
+        RoleUpdateRequest: {
+            name?: string;
+            description?: string | null;
+            /** @enum {string} */
+            dataScope?: "OWN" | "REPORTING_SUBTREE" | "TERRITORY_SUBTREE" | "ORG";
+            permissionKeys?: string[];
+            policyPriority?: number;
+            reason: string;
+            version: number;
+        };
+        RoleConfirmChannelRequest: {
+            /** @enum {string} */
+            channel: "WEB" | "MOBILE" | "BOTH";
+            reason: string;
+            version: number;
+        };
+        RoleDeactivateRequest: {
+            reason: string;
+            version: number;
+            /** Format: uuid */
+            reassignToRoleId?: string;
+        };
+        RoleVersionedReasonRequest: {
+            reason: string;
+            version: number;
+        };
+        RoleHistoryRow: {
+            /** Format: uuid */
+            id: string;
+            version: number;
+            action: string;
+            snapshot: {
+                [key: string]: unknown;
+            };
+            /** Format: uuid */
+            actorUserId: string | null;
+            reason: string | null;
+            createdAt: string;
+        };
+        RoleHistoryList: components["schemas"]["RoleHistoryRow"][];
+        RoleTemplateRow: {
+            key: string;
+            labels: components["schemas"]["LanguageLabels"];
+            dataScope: string;
+            permissionKeys: string[];
+            /** @enum {string} */
+            calculatedChannel: "WEB" | "MOBILE" | "BOTH" | "NONE";
+        };
+        RoleTemplateList: components["schemas"]["RoleTemplateRow"][];
+        RoleMatrix: {
+            permissions: string[];
+            roles: {
+                /** Format: uuid */
+                id: string;
+                key: string;
+                name: string;
+                /** @enum {string} */
+                status: "DRAFT" | "PENDING_CHANNEL_CONFIRMATION" | "ACTIVE" | "RECONFIRMATION_REQUIRED" | "INACTIVE";
+                permissionKeys: string[];
+            }[];
+        };
+        RoleDeleteResponse: {
+            /** @enum {boolean} */
+            deleted: true;
+            /** Format: uuid */
+            id: string;
+            revokedSessions: number;
+        };
         HealthResponse: {
             /** @enum {string} */
             status: "ok";
@@ -3845,12 +4339,28 @@ export interface components {
                 [key: string]: "up" | "down";
             };
         };
-        AdminRoleRow: {
+        PermissionItem: {
             key: string;
-            name: string;
-            channel: string;
+            labels: components["schemas"]["LanguageLabels"];
+            descriptionLabels: components["schemas"]["LanguageLabels"];
+            /** @enum {string} */
+            channel: "WEB" | "MOBILE" | "BOTH" | "PLATFORM";
+            sensitive: boolean;
+            moduleKey: string | null;
+            selectable: boolean;
+            /** @enum {string|null} */
+            unavailableReason: "MODULE_NOT_ENABLED" | null;
         };
-        AdminRoleList: components["schemas"]["AdminRoleRow"][];
+        PermissionGroupView: {
+            key: string;
+            labels: components["schemas"]["LanguageLabels"];
+            sortOrder: number;
+            permissions: components["schemas"]["PermissionItem"][];
+        };
+        PermissionCatalogueResponse: {
+            catalogueVersion: number;
+            groups: components["schemas"]["PermissionGroupView"][];
+        };
     };
     responses: never;
     parameters: never;
@@ -3911,6 +4421,520 @@ export interface operations {
                         /** @enum {boolean} */
                         success: true;
                         data: components["schemas"]["ReadinessResponse"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    PermissionsController_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["PermissionCatalogueResponse"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    RolesController_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["AdminRoleList"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    RolesController_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoleCreateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["RoleWriteResponse"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    RolesController_matrix: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["RoleMatrix"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    RolesController_templates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["RoleTemplateList"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    RolesController_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["AdminRoleDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    RolesController_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoleVersionedReasonRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["RoleDeleteResponse"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    RolesController_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoleUpdateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["RoleWriteResponse"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    RolesController_history: {
+        parameters: {
+            query?: {
+                pageSize?: unknown;
+                page?: unknown;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["RoleHistoryList"];
+                        meta: components["schemas"]["ResponseMeta"];
+                        pagination?: components["schemas"]["Pagination"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    RolesController_fromTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoleFromTemplateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["RoleWriteResponse"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    RolesController_clone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoleCloneRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["RoleWriteResponse"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    RolesController_confirm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoleConfirmChannelRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["RoleWriteResponse"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    RolesController_deactivate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoleDeactivateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["RoleWriteResponse"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    RolesController_activate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoleVersionedReasonRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["RoleWriteResponse"];
                         meta: components["schemas"]["ResponseMeta"];
                     };
                 };
@@ -4580,39 +5604,6 @@ export interface operations {
             };
         };
     };
-    AdminController_roles: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        /** @enum {boolean} */
-                        success: true;
-                        data: components["schemas"]["AdminRoleList"];
-                        meta: components["schemas"]["ResponseMeta"];
-                    };
-                };
-            };
-            /** @description Standard error envelope */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-        };
-    };
     AdminController_listUsers: {
         parameters: {
             query?: {
@@ -4674,6 +5665,80 @@ export interface operations {
                         /** @enum {boolean} */
                         success: true;
                         data: components["schemas"]["AdminUserRow"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    AdminController_getUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["AdminUserDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    AdminController_setRoles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminUserRolesRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["AdminUserRolesResponse"];
                         meta: components["schemas"]["ResponseMeta"];
                     };
                 };
@@ -8080,6 +9145,43 @@ export interface operations {
                         /** @enum {boolean} */
                         success: true;
                         data: components["schemas"]["BootstrapResponse"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    BootstrapController_acceptDisclosure: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LocationDisclosureRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["LocationDisclosureResponse"];
                         meta: components["schemas"]["ResponseMeta"];
                     };
                 };

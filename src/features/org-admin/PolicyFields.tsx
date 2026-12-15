@@ -14,11 +14,11 @@ export function fmtPolicyValue(meta: PolicyFieldMeta, v: unknown): string {
   return String(v);
 }
 
-export function PolicyFieldInput({ meta, value, onChange, disabled }: { meta: PolicyFieldMeta; value: unknown; onChange: (v: unknown) => void; disabled?: boolean }) {
-  if (meta.kind === 'bool') return <Switch checked={Boolean(value)} onChange={onChange} disabled={disabled} />;
+export function PolicyFieldInput({ meta, value, onChange, disabled, ariaLabel }: { meta: PolicyFieldMeta; value: unknown; onChange: (v: unknown) => void; disabled?: boolean; ariaLabel?: string }) {
+  if (meta.kind === 'bool') return <Switch checked={Boolean(value)} onChange={onChange} disabled={disabled} aria-label={ariaLabel} />;
   if (meta.kind === 'select')
-    return <Select selectSize="sm" value={String(value ?? '')} onChange={onChange} disabled={disabled} options={(meta.options ?? []).map((o) => ({ value: o, label: humanize(o) }))} className="w-48" />;
-  if (meta.kind === 'time') return <Input inputSize="sm" type="time" value={String(value ?? '')} onChange={(e) => onChange(e.target.value)} disabled={disabled} className="w-32" />;
+    return <Select selectSize="sm" value={String(value ?? '')} onChange={onChange} disabled={disabled} options={(meta.options ?? []).map((o) => ({ value: o, label: humanize(o) }))} className="w-48" aria-label={ariaLabel} />;
+  if (meta.kind === 'time') return <Input inputSize="sm" type="time" value={String(value ?? '')} onChange={(e) => onChange(e.target.value)} disabled={disabled} className="w-32" aria-label={ariaLabel} />;
   return (
     <NumberInput
       value={typeof value === 'number' ? value : value === undefined ? null : Number(value)}
@@ -28,6 +28,7 @@ export function PolicyFieldInput({ meta, value, onChange, disabled }: { meta: Po
       unit={meta.unit}
       disabled={disabled}
       className="w-36"
+      aria-label={ariaLabel}
     />
   );
 }

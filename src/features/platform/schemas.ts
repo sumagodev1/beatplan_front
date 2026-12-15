@@ -396,7 +396,7 @@ export const adminUserRowSchema = z.object({
 export type AdminUserRow = z.infer<typeof adminUserRowSchema>;
 
 /** D1: organization roles for the Add user form (GET /admin/roles). */
-export const orgRoleRowSchema = z.object({ key: str, name: str, channel: str });
+export const orgRoleRowSchema = z.object({ key: str, name: str, channel: str, status: str.optional() });
 export type OrgRoleRow = z.infer<typeof orgRoleRowSchema>;
 
 /* ---------------- branding, domains, config versions ---------------- */

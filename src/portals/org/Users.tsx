@@ -5,6 +5,7 @@
  * At the licence limit the Add user action is disabled with an explanation.
  */
 import { useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router';
 import { UserPlus, Users as UsersIcon } from 'lucide-react';
 import { newIdempotencyKey } from '@/api/http';
 import { useAsync } from '@/auth/hooks';
@@ -36,11 +37,20 @@ export function atLicenceLimit(item: { limit: number | null; used: number | null
 
 export default function OrgUsersPage() {
   const perms = usePerms();
+  const navigate = useNavigate();
   const [search, setSearch, q] = useUrlText('q');
   const [nonce, setNonce] = useState(0);
   const users = usePaged((page) => orgAdminApi.users({ search: q || undefined, page }), [q, nonce], useUrlPage());
   const ent = useAsync(() => orgAdminApi.entitlements(), [nonce]);
-  const roles = useAsync(() => orgAdminApi.roles().catch((e) => (isMissingEndpoint(e) ? null : Promise.reject(e))), []);
+  // Phase 4: only roles that grant (ACTIVE / RECONFIRMATION_REQUIRED) can be given; a Phase 3 server sends no status.
+  const roles = useAsync(
+    () =>
+      orgAdminApi
+        .roles()
+        .then((rows) => rows.filter((r) => !r.status || r.status === 'ACTIVE' || r.status === 'RECONFIRMATION_REQUIRED'))
+        .catch((e) => (isMissingEndpoint(e) ? null : Promise.reject(e))),
+    [],
+  );
   const [creating, setCreating] = useState(false);
   const maxUsers = ent.data?.items.find((i) => i.key === 'max_users');
   const full = atLicenceLimit(maxUsers);
@@ -84,6 +94,8 @@ export default function OrgUsersPage() {
           <DataTable
             rows={users.data.rows}
             rowKey={(r) => r.id}
+            onRowClick={(r) => navigate(`/org/users/${r.id}`)}
+            rowLabel={(r) => t('rbac.user.open', { name: r.name })}
             dense
             pageSize={100}
             columns={[

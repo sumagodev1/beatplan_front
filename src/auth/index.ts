@@ -5,6 +5,7 @@
 import { apiConfig, mockServer } from '@/api';
 import { usePlatform } from '@/store/platform';
 import { useSession } from '@/store/session';
+import { useServerAuthz } from '@/store/serverMe';
 import { switchTenant } from '@/hooks';
 import { getWs } from '@/store/workspaces';
 import { saveJSON } from '@/store/persist';
@@ -13,6 +14,7 @@ import { platformUserSchema, tenantMeSchema, type PlatformUser, type TenantMe } 
 import { installMockAuth, MOCK_DEV, type MockAuth } from './mock/mockAuth';
 import { claimTab } from './tabClaim';
 import { installPlatformMock } from '@/features/platform/mock';
+import { installRbacMock } from '@/features/rbac/mock';
 import type { PortalKey } from '@/store/session';
 
 export * from './realm';
@@ -24,8 +26,15 @@ export const isMockMode = apiConfig.mode === 'mock';
 
 /** In mock mode: the mock auth backend (dev outbox, reset). */
 export const mockAuth: MockAuth | null = isMockMode ? installMockAuth(mockServer) : null;
-/** In mock mode: the Phase 3 platform / subscription / entitlement mock (same in-browser server). */
-if (mockAuth) installPlatformMock(mockServer, mockAuth);
+/**
+ * In mock mode: the Phase 4 RBAC mock (roles, permissions, scopes, policies, navigation) and the Phase 3 platform /
+ * subscription / entitlement mock on the same in-browser server. The RBAC mock is installed first: its `/admin/roles`
+ * and `/admin/users` handlers (roles, scope) answer before the Phase 3 ones.
+ */
+if (mockAuth) {
+  installRbacMock(mockServer, mockAuth);
+  installPlatformMock(mockServer, mockAuth);
+}
 
 const memory = new Map<string, string>();
 const tabStorage: KeyValueStorage =
@@ -80,6 +89,14 @@ export const tenantAuth = createAuthRealm<TenantMe>({
   onSignedIn: syncLocalTenantSession,
 });
 
+/** Phase 4: mirror the server's effective authorization for the permission hooks (src/store/serverMe). */
+tenantAuth.store.subscribe((s) => {
+  const u = s.status === 'authenticated' ? s.user : null;
+  const next = u?.permissions ? { userId: u.user.id, permissions: u.permissions, dataScope: u.dataScope, channels: u.channels, authzVersion: u.authzVersion } : null;
+  const cur = useServerAuthz.getState().authz;
+  if (JSON.stringify(cur) !== JSON.stringify(next)) useServerAuthz.setState({ authz: next });
+});
+
 /**
  * Restore both realms from this tab's refresh tokens (called once at startup). The tab first claims the stored
  * tokens (see tabClaim.ts): a duplicated tab must not share the original tab's rotating refresh token, so it drops
@@ -120,10 +137,16 @@ export async function signOutPlatform() {
 export type TenantPortal = Exclude<PortalKey, 'SUPER_ADMIN' | 'MOBILE'>;
 
 /**
- * Which web portals a signed-in tenant user may open, from the role keys of `/auth/me`. One data map (in
- * priority order: the first portal of the highest role is the landing page); Phase 4 replaces it with the
- * permission → portal calculation. Unknown role keys open nothing.
+ * Which web portals a signed-in tenant user may open. Phase 4: from the portal permissions of `/auth/me`
+ * (`PORTAL_PERMISSIONS`, in landing priority order). A Phase 3 backend sends no permissions: then the role keys decide
+ * (`ROLE_PORTALS`). Unknown role keys open nothing.
  */
+export const PORTAL_PERMISSIONS: readonly { permission: string; portal: TenantPortal }[] = [
+  { permission: 'portal.org.access', portal: 'ORG' },
+  { permission: 'portal.manager.access', portal: 'MANAGER' },
+  { permission: 'portal.employee.access', portal: 'EMPLOYEE' },
+];
+
 export const ROLE_PORTALS: readonly { role: string; portals: TenantPortal[] }[] = [
   { role: 'ORG_ADMIN', portals: ['ORG'] },
   { role: 'MANAGER', portals: ['MANAGER', 'EMPLOYEE'] },
@@ -134,6 +157,10 @@ export const TENANT_PORTAL_PATH: Record<TenantPortal, string> = { ORG: '/org', M
 
 /** Portals the user may open, in landing priority order. */
 export function tenantPortals(me: TenantMe | null): TenantPortal[] {
+  if (me?.permissions) {
+    const perms = new Set(me.permissions);
+    return PORTAL_PERMISSIONS.filter((p) => perms.has(p.permission)).map((p) => p.portal);
+  }
   const keys = new Set(me?.roles.map((r) => r.key) ?? []);
   const out: TenantPortal[] = [];
   for (const r of ROLE_PORTALS) if (keys.has(r.role)) for (const p of r.portals) if (!out.includes(p)) out.push(p);

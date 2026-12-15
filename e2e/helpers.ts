@@ -82,6 +82,8 @@ export async function routeParams(page: Page): Promise<Record<string, string>> {
       tenantId: bp.tenants()[0][0],
       code: 'FMCG',
       employeeId: ws.employees[0].id!,
+      userId: ws.employees[0].id!,
+      roleId: ws.roles[0].id!,
       customerId: ws.customers[0].id!,
       planId: ws.beatPlans[0].id!,
       entityKey: entity.key!,

@@ -134,6 +134,10 @@ export const tenantMeSchema = z.object({
   tenant: z.object({ id: z.string(), name: z.string(), orgCode: z.string(), status: z.string() }),
   channels: z.array(z.string()),
   roles: z.array(z.object({ key: z.string(), name: z.string() })),
+  /** Phase 4 (§8): effective permissions, data scope and authorization version; absent on a Phase 3 backend. */
+  permissions: z.array(z.string()).optional(),
+  dataScope: z.string().optional(),
+  authzVersion: z.number().optional(),
 });
 export type TenantMe = z.infer<typeof tenantMeSchema>;
 

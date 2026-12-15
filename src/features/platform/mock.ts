@@ -161,6 +161,21 @@ const ORG_ROLES: { key: string; name: string; channel: string }[] = [
   { key: 'FIELD_EMPLOYEE', name: 'Field employee', channel: 'MOBILE' },
 ];
 const ROLE_KEYS = ORG_ROLES.map((r) => r.key);
+/** Phase 4: the RBAC mock validates `roleKeys` of POST /admin/users against the organization's ACTIVE roles. */
+let roleKeyCheck: ((tenantId: string, key: string) => boolean) | null = null;
+export function setMockRoleKeyCheck(fn: ((tenantId: string, key: string) => boolean) | null) {
+  roleKeyCheck = fn;
+}
+/** Phase 4: the users of an organization as the Phase 3 mock keeps them (the RBAC mock adds roles and scope). */
+export function mockTenantUsers(tenantId: string): AdminUserRow[] {
+  return usersOf(tenantId);
+}
+/** Phase 4: enabled modules of an organization (null = unknown organization → nothing hidden). */
+export function mockEnabledModules(tenantId: string): Set<string> | null {
+  syncSampleTenants();
+  if (!state.tenants.some((x) => x.id === tenantId)) return null;
+  return new Set(entitlementsOf(tenantId).modules);
+}
 /** Snapshot areas / policy keys whose rollback changes security (D6: needs `confirmSecurityChanges`). */
 const SECURITY_AREAS = ['roles', 'permissions'];
 const SECURITY_POLICY = /^(auth|security|session|password)/;
@@ -2162,7 +2177,7 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
         const b = body(req) as { employeeCode?: string; name?: string; mobile?: string; email?: string; roleKeys?: string[]; level?: { treeKey: string; levelOrder: number } };
         if (!s(b.employeeCode) || !s(b.name) || !/^[6-9]\d{9}$/.test(s(b.mobile))) throw invalid('mobile', 'Employee code, name and a 10-digit mobile are required');
         const roles = b.roleKeys ?? [];
-        const unknownRole = roles.find((r) => !ROLE_KEYS.includes(r));
+        const unknownRole = roles.find((r) => !(roleKeyCheck ? roleKeyCheck(tid, r) : ROLE_KEYS.includes(r)));
         if (!roles.length || unknownRole) throw invalid('roleKeys', `Unknown role ${unknownRole ?? ''}`.trim());
         const users = usersOf(tid);
         const limit = resolve(tid).get('max_users')?.limit ?? null;

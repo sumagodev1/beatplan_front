@@ -5,6 +5,7 @@ import { NO_TENANT, usePlatform } from '@/store/platform';
 import { ensureWorkspace, useWorkspace, useWriteBlock } from '@/store/workspaces';
 import { isOrgAdmin, scopedCustomerIds, scopedEmployeeIds, userPermissions, userRoles, userScope } from '@/lib/rbac';
 import { injectTerms } from '@/lib/terminology';
+import { useServerAuthz } from '@/store/serverMe';
 
 export { useWorkspace, useWriteBlock };
 
@@ -63,11 +64,29 @@ export function permissionView(ws: Workspace, userId: string): PermissionView {
   };
 }
 
-/** Effective permissions of the current session user (union of all assigned roles). */
+/**
+ * Permission view from the server's effective authorization (`/auth/me`, PHASE4_CONTRACT §8): no implicit "admin
+ * sees everything" — exactly the listed permissions.
+ */
+export function serverPermissionView(permissions: string[], dataScope: string | undefined, roles: Role[]): PermissionView {
+  const perms = new Set(permissions);
+  const scope = (['OWN', 'REPORTING_SUBTREE', 'TERRITORY_SUBTREE', 'ORG'].includes(dataScope ?? '') ? dataScope : 'OWN') as DataScope;
+  return { perms, roles, scope, isOrgAdmin: false, has: (k) => perms.has(k), any: (...keys) => keys.some((k) => perms.has(k)) };
+}
+
+/**
+ * Effective permissions of the current user. With a server session that carries permissions (Phase 4 `/auth/me`)
+ * every page and button is gated by them; the sample-data persona view (mock mode, no session) uses the workspace's
+ * union of roles (the RBAC mock mirrors its grants there).
+ */
 export function usePerms(): PermissionView {
   const ws = useWorkspace();
   const userId = useSession((s) => s.userId);
-  return useMemo(() => permissionView(ws, userId), [ws.roles, ws.employees, ws.assignments, userId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const server = useServerAuthz((s) => s.authz);
+  return useMemo(() => {
+    if (server) return serverPermissionView(server.permissions, server.dataScope, userRoles(ws, server.userId));
+    return permissionView(ws, userId);
+  }, [ws.roles, ws.employees, ws.assignments, userId, server]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 /** Ids of employees / customers the current user may see (data scope engine). */

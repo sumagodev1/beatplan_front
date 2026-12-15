@@ -37,6 +37,9 @@ const samples = {
     tenant: { id: uuid, name: 'T', orgCode: 'DEMO', status: 'ACTIVE' },
     channels: ['WEB'],
     roles: [{ key: 'ORG_ADMIN', name: 'Organization Admin' }],
+    permissions: ['role.record.view'],
+    dataScope: 'ORG',
+    authzVersion: 1,
   },
   SessionInfo: {
     id: uuid,

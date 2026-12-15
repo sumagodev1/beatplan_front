@@ -110,7 +110,7 @@ export const ORG_NAV: NavGroup[] = [
       { key: 'org-assign', label: 'Node assignments', to: '/org/hierarchy/assignments', icon: UserCog, perm: ['hierarchy.assignment.manage', 'hierarchy.node.view'] },
       { key: 'org-restructure', label: 'Restructuring', to: '/org/hierarchy/restructure', icon: GitFork, perm: 'hierarchy.restructure.execute' },
       { key: 'org-roles', label: 'Roles', to: '/org/roles', icon: ShieldCheck, perm: 'role.record.view' },
-      { key: 'org-perms', label: 'Permissions', to: '/org/permissions', icon: KeyRound, perm: 'role.record.view' },
+      { key: 'org-perms', label: 'Access matrix', to: '/org/permissions', icon: KeyRound, perm: 'role.record.view' },
       { key: 'org-devices', label: 'Devices', to: '/org/devices', icon: Cpu, perm: 'device.record.view' },
     ],
   },

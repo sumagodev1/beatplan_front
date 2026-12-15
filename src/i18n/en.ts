@@ -1,6 +1,7 @@
 /** English messages. Keep keys grouped by feature; other languages override a subset. */
 import { enPlatform } from './en.platform';
 import { enCloseout } from './en.closeout';
+import { enRbac } from './en.rbac';
 
 const base = {
   'time.seconds': '{s} s',
@@ -375,6 +376,6 @@ const base = {
 } as const;
 
 /** Phase 3 (Super Admin, subscriptions, entitlements) messages live in en.platform.ts. */
-export const en = { ...base, ...enPlatform, ...enCloseout } as const;
+export const en = { ...base, ...enPlatform, ...enCloseout, ...enRbac } as const;
 
 export type MessageKey = keyof typeof en;

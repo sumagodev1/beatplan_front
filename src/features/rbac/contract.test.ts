@@ -262,3 +262,22 @@ describe('role editor rules', () => {
     expect(saveChannelEffect({ confirmedChannel: 'WEB', calculatedChannel: 'BOTH' }, 'MOBILE')).toEqual({ removed: ['WEB'], pending: ['MOBILE'] });
   });
 });
+
+/**
+ * Code review L8: the web parses role status, data scope and channels with strict enums (typed screens). They must be
+ * exactly the server's enums, so a new server value is caught here, not as a parse failure in production.
+ */
+describe.skipIf(!available)('Phase 4 enums match the server', () => {
+  const comps = (JSON.parse(readFileSync(OPENAPI, 'utf8')) as { components: { schemas: Record<string, { properties: Record<string, { enum?: string[]; items?: { enum?: string[] } }> }> } }).components.schemas;
+  const en = (c: string, p: string) => [...(comps[c].properties[p].enum ?? comps[c].properties[p].items?.enum ?? [])].sort();
+  it.each([
+    ['AdminRoleRow', 'status', S.roleStatusSchema.options],
+    ['AdminRoleRow', 'dataScope', S.dataScopeSchema.options],
+    ['AdminRoleRow', 'calculatedChannel', S.roleChannelSchema.options],
+    ['AdminUserDetail', 'channels', S.loginChannelSchema.options],
+    ['AdminUserDetail', 'dataScope', S.dataScopeSchema.options],
+    ['PermissionItem', 'channel', S.permissionChannelSchema.options],
+  ] as const)('%s.%s', (c, p, web) => {
+    expect([...web].sort()).toEqual(en(c, p));
+  });
+});

@@ -82,7 +82,7 @@ export function Panel({
       {(title || actions) && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-3.5">
           <div className="min-w-0">
-            {title && <h3 className="text-[15px] leading-6 font-semibold">{title}</h3>}
+            {title && <h2 className="text-[15px] leading-6 font-semibold">{title}</h2>}
             {description && <p className="text-[13px] text-ink-3">{description}</p>}
           </div>
           {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}

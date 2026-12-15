@@ -103,6 +103,8 @@ function useOrgModules(portal: WebPortal): Set<string> | null {
   return isOrg && state.tenantKey === tenantId ? state.modules : null;
 }
 
+const lastServerNav = new Map<string, Awaited<ReturnType<typeof rbacApi.navigation>>>();
+
 function useNav(portal: WebPortal): NavGroup[] | null {
   const perms = usePerms();
   const ws = useWorkspace();
@@ -115,22 +117,26 @@ function useNav(portal: WebPortal): NavGroup[] | null {
     portal === 'SUPER_ADMIN' ? null : () => rbacApi.navigation(SURFACE_OF[portal]),
     [portal, tenantId, userId, authzVersion, ws.roles],
   );
+  // UI review low 12: while a new menu loads after an authorization change, keep the last server menu of this person.
+  const who = `${portal}|${tenantId}|${userId}`;
+  if (server.data && !server.error) lastServerNav.set(who, server.data);
+  const serverData = server.data ?? (server.error ? undefined : lastServerNav.get(who));
   return useMemo(() => {
     if (portal === 'SUPER_ADMIN') return PORTAL_NAV.SUPER_ADMIN;
     // No portal access → no menu (the guard shows the "No access" screen instead).
     if (!perms.has(PORTAL_ACCESS_PERM[portal])) return [];
     // Code review L2: the server menu is already filtered by the caller's permissions, gates and modules — shown as is.
     // Until it first answers the sidebar shows a skeleton (null); the built-in menu only when the server cannot answer.
-    if (!server.data && !server.error) return null;
-    const fromServer = Boolean(server.data && !server.error);
-    let groups = fromServer ? serverNavToGroups(server.data!, PORTAL_NAV[portal]) : PORTAL_NAV[portal];
+    if (!serverData && !server.error) return null;
+    const fromServer = Boolean(serverData && !server.error);
+    let groups = fromServer ? serverNavToGroups(serverData!, PORTAL_NAV[portal]) : PORTAL_NAV[portal];
     if (portal === 'ORG') {
       const rec = entityNavGroup(ws.entities);
       // Configurable records come right after the overview group.
       if (rec) groups = [...groups.slice(0, 1), filterNav([rec], perms.has)[0], ...groups.slice(1)].filter(Boolean) as NavGroup[];
     }
     return fromServer ? groups.filter((g) => g.items.length > 0) : filterNav(groups, perms.has, (m) => moduleEnabled(modules, m));
-  }, [portal, perms, ws.entities, modules, server.data, server.error]);
+  }, [portal, perms, ws.entities, modules, serverData, server.error]);
 }
 
 function useBadges(portal: WebPortal) {

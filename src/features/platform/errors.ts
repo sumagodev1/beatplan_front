@@ -2,7 +2,7 @@
  * Stable error code → message mapping for the Phase 3 screens (PHASE3_CONTRACT §1). Screens switch on `code` and
  * `details.reason`, never on the server's message text. Codes not listed here fall back to the auth mapping.
  */
-import { permissionLabel as seedPermissionLabel } from '@/data/permissions';
+import { SEED_PERMISSIONS } from '@/features/rbac/seed';
 import { ApiError } from '@/api';
 import { authErrorView } from '@/auth';
 import { getLocale, hasMessage, t, type MessageKey } from '@/i18n';
@@ -126,7 +126,12 @@ export function detailReason(details: unknown): string | undefined {
  * Phase 4: display name of a permission key (the RBAC module registers one that reads the loaded catalogue);
  * FORBIDDEN / CHANNEL_NOT_ALLOWED with `details.permission` name the missing permission.
  */
-let permissionNamer: (key: string) => string = (k) => seedPermissionLabel(k);
+const SEED_LABELS = new Map(SEED_PERMISSIONS.map((p) => [p.key, p.labels]));
+/** Name of a permission from the backend's generated catalogue (code review M8: no local permission list). */
+export function seedPermissionName(key: string): string {
+  return pickLabel(SEED_LABELS.get(key), undefined, key);
+}
+let permissionNamer: (key: string) => string = (k) => seedPermissionName(k);
 export function setPermissionNamer(fn: (key: string) => string) {
   permissionNamer = fn;
 }

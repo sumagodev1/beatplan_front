@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 import { useMemo } from 'react';
 import { useNavigate } from 'react-router';
 import { AlertTriangle, Info, LifeBuoy, Lock, OctagonAlert, X } from 'lucide-react';
@@ -39,7 +40,7 @@ export function Banners({ portal }: { portal: Exclude<PortalKey, 'MOBILE'> }) {
   const trialDays = tenant.status === 'TRIAL' && tenant.trialEndsAt ? daysBetween(todayISO(), tenant.trialEndsAt) : null;
 
   return (
-    <div className="shrink-0">
+    <aside className="shrink-0" aria-label={t('shell.banners')}>
       {active.map((b) => {
         const Icon = b.severity === 'CRITICAL' ? OctagonAlert : b.severity === 'WARNING' ? AlertTriangle : Info;
         return (
@@ -97,6 +98,6 @@ export function Banners({ portal }: { portal: Exclude<PortalKey, 'MOBILE'> }) {
           <span>Trial · {trialDays >= 0 ? `${trialDays} day${trialDays === 1 ? '' : 's'} left` : 'ended'} on the {tenant.planId.toLowerCase()} plan.</span>
         </div>
       )}
-    </div>
+    </aside>
   );
 }

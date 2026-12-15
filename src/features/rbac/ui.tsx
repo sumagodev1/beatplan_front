@@ -6,10 +6,9 @@ import type { ReactNode } from 'react';
 import { Lock, Monitor, MonitorSmartphone, Smartphone, Ban } from 'lucide-react';
 import { ApiError } from '@/api';
 import { t, type MessageKey } from '@/i18n';
-import { permissionLabel as seedPermissionLabel } from '@/data/permissions';
 import { Badge, EmptyState } from '@/components/ui';
 import type { Tone } from '@/types';
-import { pickLabel, setPermissionNamer } from '@/features/platform/errors';
+import { pickLabel, seedPermissionName, setPermissionNamer } from '@/features/platform/errors';
 import type { DataScope, LoginChannel, RoleChannel, RoleStatus } from './channel';
 import type { Catalogue } from './schemas';
 
@@ -27,7 +26,7 @@ export function rememberCatalogue(c: Catalogue | undefined) {
 }
 
 export function permissionName(key: string): string {
-  return labels.get(key) ?? seedPermissionLabel(key);
+  return labels.get(key) ?? seedPermissionName(key);
 }
 setPermissionNamer(permissionName);
 

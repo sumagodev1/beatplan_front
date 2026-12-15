@@ -74,7 +74,24 @@ export function QuotaLine({ label, used, limit, testId }: { label: ReactNode; us
  * A node path that stays short on deep trees (UI review M9): top › … › grandparent › parent › current, the "…"
  * button shows the hidden middle; every crumb is one line (truncated, full name in the tooltip).
  */
-export function Crumbs({ items, current, label, onPick, testId, trailing }: { items: { id: string; name: string }[]; current: string; label: string; onPick: (index: number) => void; testId?: string; trailing?: ReactNode }) {
+export function Crumbs({
+  items,
+  current,
+  label,
+  onPick,
+  testId,
+  trailing,
+  canPick,
+}: {
+  items: { id: string; name: string }[];
+  current: string;
+  label: string;
+  onPick: (index: number) => void;
+  testId?: string;
+  trailing?: ReactNode;
+  /** Review H2: crumbs outside the caller's scope are plain text (opening them would answer 404). */
+  canPick?: (id: string) => boolean;
+}) {
   const [open, setOpen] = useState(false);
   const KEEP_END = 2;
   const collapse = !open && items.length > KEEP_END + 2;
@@ -91,9 +108,15 @@ export function Crumbs({ items, current, label, onPick, testId, trailing }: { it
               <span aria-hidden>›</span>
             </>
           )}
-          <button type="button" className="max-w-[160px] truncate text-brand-700 hover:underline" title={items[idx].name} onClick={() => onPick(idx)}>
-            {items[idx].name}
-          </button>
+          {!canPick || canPick(items[idx].id) ? (
+            <button type="button" className="max-w-[160px] truncate text-brand-700 hover:underline" title={items[idx].name} onClick={() => onPick(idx)}>
+              {items[idx].name}
+            </button>
+          ) : (
+            <span className="max-w-[160px] truncate" title={items[idx].name} data-testid="crumb-out-of-scope">
+              {items[idx].name}
+            </span>
+          )}
           <span aria-hidden>›</span>
         </span>
       ))}

@@ -25,6 +25,7 @@ import type { Workspace } from '@/types';
 import { setMockPlacementHook, mockLevelQuotas, mockMaxHierarchyLevels, mockShiftLevelQuotas, mockTenantUsers } from '@/features/platform/mock';
 import { authzOf, mockBumpAuthz, mockLiveRoles, mockRolesOf, mockSyncReportsTo, setMockHierarchyHooks } from '@/features/rbac/mock';
 import { SEED_PERMISSIONS } from '@/features/rbac/seed';
+import { SERVER_SEED } from '@/api/generated/rbac-seed';
 import { setMockMeHierarchy } from '@/auth/mock/mockAuth';
 import {
   addDays,
@@ -530,6 +531,15 @@ function assertNoNewOverlap(before: Pick<TState, 'assignments'>, after: Pick<TSt
 const quotaError = (v: QuotaViolation, all: QuotaViolation[] = [v]) =>
   err('QUOTA_EXCEEDED', 'This change would exceed a hierarchy quota', 409, { ...v, upgradeHint: true, violations: all });
 
+/* §11.2 tree gates (platform data, copied from the server seed by gen:api): which keys open a tree per action. */
+type TreeAction = 'view' | 'manage';
+const TREE_BASE: Record<TreeAction, string> = { view: 'hierarchy.node.view', manage: 'hierarchy.node.manage' };
+const GATES = (SERVER_SEED as unknown as { gates?: Record<string, string[]> }).gates ?? {};
+const treeGateKeys = (treeKey: string, action: TreeAction): readonly string[] => GATES[`hierarchy.tree.${treeKey}.${action}`] ?? [TREE_BASE[action]];
+/** The coarse route check: every key any tree's gate names for the action (server TREE_ACTION_ANY). */
+const anyFor = (a: TreeAction): readonly string[] => [...new Set([TREE_BASE[a], ...Object.entries(GATES).filter(([k]) => k.startsWith('hierarchy.tree.') && k.endsWith(`.${a}`)).flatMap(([, v]) => v)])];
+const TREE_ACTION_ANY: Record<TreeAction, readonly string[]> = { view: anyFor('view'), manage: anyFor('manage') };
+
 /** Keys of HierarchyLevelSettings (the server refuses any other). */
 const LEVEL_SETTING_KEYS = new Set(['planningResponsibility', 'approvalResponsibility', 'targetResponsibility', 'visibility', 'territoryScope', 'customerScope', 'directReportLimit', 'defaultRoleTemplateKeys', 'effectiveFrom', 'allowSkipLevels']);
 
@@ -956,6 +966,32 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
     return { ...c, t: tenant(c.tenantId), az, actor: { id: c.userId, name } };
   };
   type Caller = ReturnType<typeof need>;
+  /** Held keys allowed on the request's channel. */
+  const usable = (req: MockRequest, az: { permissions: string[] }, k: string) => {
+    const p = PERM.get(k);
+    return az.permissions.includes(k) && (!p || p.channel === 'BOTH' || p.channel === 'PLATFORM' || p.channel === requestChannel(req));
+  };
+  /**
+   * §11.2 coarse check (server TREE_ACTION_ANY): any key that opens some tree for `action`; the tree itself is checked
+   * by treeAccess / the per-tree scope (visibleNodes).
+   */
+  const needTreeAny = (req: MockRequest, action: TreeAction) => {
+    const c = auth.tenantCaller(req);
+    const az = authzOf(c.tenantId, c.userId);
+    const anyOf = TREE_ACTION_ANY[action];
+    if (!anyOf.some((k) => usable(req, az, k))) throw err('FORBIDDEN', 'You do not have access to this function', 403, { permission: anyOf[0], anyOf: [...anyOf] });
+    const name = mockTenantUsers(c.tenantId).find((u) => u.id === c.userId)?.name ?? null;
+    return { ...c, t: tenant(c.tenantId), az, actor: { id: c.userId, name }, req };
+  };
+  /** Keys of the caller that open `treeKey` for `action` (the tree's gate row; no gate → the hierarchy key). */
+  const heldTreeKeys = (c: { az: { permissions: string[] }; req?: MockRequest }, treeKey: string, action: TreeAction) =>
+    treeGateKeys(treeKey, action).filter((k) => (c.req ? usable(c.req, c.az, k) : c.az.permissions.includes(k)));
+  /** 403 when no held key opens this tree for `action` (server treeVisible 'forbidden'). */
+  const treeAccess = (c: Caller, treeKey: string, action: TreeAction = 'view') => {
+    if (heldTreeKeys(c, treeKey, action).length) return;
+    const anyOf = treeGateKeys(treeKey, action);
+    throw err('FORBIDDEN', 'You do not have access to this function', 403, { permission: anyOf[0], anyOf: [...anyOf], treeKey });
+  };
   const reasonOf = (b: Record<string, unknown>) => {
     const reason = str(b.reason);
     if (!reason) throw invalid('reason', 'Required');
@@ -1022,17 +1058,37 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
     return { page, pageSize: Math.max(1, pageSize) };
   };
   /** Nodes the caller may see in a tree (hierarchy.node.view scope): ORG = all; else the subtree of their nodes. */
-  const visibleNodes = (c: Caller, treeKey: string): Set<string> | 'ALL' => {
-    const g = c.az.scopesByPermission['hierarchy.node.view'];
-    if (!g || g.dataScope === 'ORG') return 'ALL';
-    return subtreeNodes(c.t, c.userId, treeKey, g.dataScope === 'OWN' ? 0 : g.maxDepth);
+  /**
+   * Nodes of `treeKey` the caller may see for `action`: the broadest scope among the held keys that open THAT tree
+   * (§11.2, per permission); no such key → nothing (routes addressed by a node id then answer 404).
+   */
+  const visibleNodes = (c: Caller, treeKey: string, action: TreeAction = 'view'): Set<string> | 'ALL' => {
+    const held = heldTreeKeys(c, treeKey, action);
+    if (!held.length) return new Set();
+    const grants = held.map((k) => c.az.scopesByPermission[k] ?? { dataScope: c.az.dataScope, maxDepth: null });
+    if (grants.some((g) => g.dataScope === 'ORG')) return 'ALL';
+    const out = new Set<string>();
+    for (const g of grants) for (const id of subtreeNodes(c.t, c.userId, treeKey, g.dataScope === 'OWN' ? 0 : (g.maxDepth ?? null))) out.add(id);
+    return out;
   };
-  const nodeOr404 = (c: Caller, id: string, opts: { live?: boolean; path?: string } = {}) => {
+  const nodeOr404 = (c: Caller, id: string, opts: { live?: boolean; path?: string; action?: TreeAction } = {}) => {
     const n = c.t.nodes.find((x) => x.id === id && !x.deleted);
     if (!n) throw err('NOT_FOUND', 'Node not found', 404);
-    const vis = visibleNodes(c, n.treeKey);
+    const vis = visibleNodes(c, n.treeKey, opts.action ?? 'view');
     if (vis !== 'ALL' && !vis.has(n.id)) throw err('NOT_FOUND', 'Node not found', 404);
     if (opts.live && n.status !== 'ACTIVE') throw err('VALIDATION_FAILED', 'The node is inactive', 400, [{ path: opts.path ?? 'nodeId', message: 'inactive node' }]);
+    return n;
+  };
+  /**
+   * Review M1: the scope is checked in the as-of view too. A node removed since is readable only with an as-of date
+   * and the ORG scope (its old place cannot be checked against today's subtree).
+   */
+  const scopedNode = (c: Caller, id: string, asOf: string | null) => {
+    if (!asOf) return nodeOr404(c, id);
+    const n = c.t.nodes.find((x) => x.id === id);
+    if (!n) throw err('NOT_FOUND', 'Node not found', 404);
+    const vis = visibleNodes(c, n.treeKey);
+    if (vis !== 'ALL' && (n.deleted || !vis.has(n.id))) throw err('NOT_FOUND', 'Node not found', 404);
     return n;
   };
   const detail = (c: Caller, n: MNode) => {
@@ -1143,8 +1199,9 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
   server
     /* ---------- trees and levels ---------- */
     .on('GET', '/admin/hierarchy/trees', (req) => {
-      const c = need(req, 'hierarchy.node.view');
+      const c = needTreeAny(req, 'view');
       return [...c.t.trees]
+        .filter((tr) => heldTreeKeys(c, tr.key, 'view').length > 0)
         .sort((a, b) => a.sort - b.sort)
         .map((tr) => {
           // Counts are scoped: only what the caller may see.
@@ -1153,7 +1210,8 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
         });
     })
     .on('GET', '/admin/hierarchy/trees/:tree/levels', (req) => {
-      const c = need(req, 'hierarchy.node.view');
+      const c = needTreeAny(req, 'view');
+      treeAccess(c, req.params.tree);
       tree(c, req.params.tree);
       return c.t.levels
         .filter((l) => l.treeKey === req.params.tree && !l.removed)
@@ -1259,7 +1317,8 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
 
     /* ---------- nodes ---------- */
     .on('GET', '/admin/hierarchy/trees/:tree/nodes', (req) => {
-      const c = need(req, 'hierarchy.node.view');
+      const c = needTreeAny(req, 'view');
+      treeAccess(c, req.params.tree);
       const treeKey = req.params.tree;
       tree(c, treeKey);
       const { page, pageSize } = pageOf(req, 500);
@@ -1284,7 +1343,8 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
       );
     })
     .on('GET', '/admin/hierarchy/trees/:tree/full', (req) => {
-      const c = need(req, 'hierarchy.node.view');
+      const c = needTreeAny(req, 'view');
+      treeAccess(c, req.params.tree);
       const tr = tree(c, req.params.tree);
       const asOf = asOfOf(req);
       const v = viewOf(c.t, tr.key, asOf);
@@ -1319,12 +1379,12 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
       };
     })
     .on('GET', '/admin/hierarchy/nodes/:id/descendants', (req) => {
-      const c = need(req, 'hierarchy.node.view');
+      const c = needTreeAny(req, 'view');
       const asOf = asOfOf(req);
       const live = c.t.nodes.find((x) => x.id === req.params.id);
       const treeKey = live?.treeKey ?? c.t.snapshots.find((s) => s.nodes.some((n) => n.id === req.params.id))?.treeKey;
       if (!treeKey) throw err('NOT_FOUND', 'Node not found', 404);
-      if (!asOf) nodeOr404(c, req.params.id);
+      scopedNode(c, req.params.id, asOf);
       const v = viewOf(c.t, treeKey, asOf);
       if (!v.nodes.some((n) => n.id === req.params.id)) throw err('NOT_FOUND', 'Node not found', 404);
       const depthQ = req.query.get('depth');
@@ -1353,11 +1413,11 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
       );
     })
     .on('GET', '/admin/hierarchy/nodes/:id/ancestors', (req) => {
-      const c = need(req, 'hierarchy.node.view');
+      const c = needTreeAny(req, 'view');
       const asOf = asOfOf(req);
       const live = c.t.nodes.find((x) => x.id === req.params.id);
       if (!live) throw err('NOT_FOUND', 'Node not found', 404);
-      if (!asOf) nodeOr404(c, req.params.id);
+      scopedNode(c, req.params.id, asOf);
       const v = viewOf(c.t, live.treeKey, asOf);
       const kids = childIndex(v.nodes);
       const byId = new Map(v.nodes.map((n) => [n.id, n]));
@@ -1370,9 +1430,9 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
         .filter(Boolean);
     })
     .on('GET', '/admin/hierarchy/nodes/:id/assignments', (req) => {
-      const c = need(req, 'hierarchy.node.view');
+      const c = needTreeAny(req, 'view');
       const asOf = asOfOf(req);
-      if (!asOf) nodeOr404(c, req.params.id);
+      scopedNode(c, req.params.id, asOf);
       const d = asOf ?? today();
       return c.t.assignments
         .filter((a) => a.nodeId === req.params.id && (asOf ? validOn(a, d) : (a.effectiveTo === null || a.effectiveTo >= d) && (a.effectiveTo === null || a.effectiveTo >= a.effectiveFrom)))
@@ -1380,22 +1440,23 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
         .map((a) => assignmentDto(c.tenantId, c.t, a));
     })
     .on('GET', '/admin/hierarchy/nodes/:id', (req) => {
-      const c = need(req, 'hierarchy.node.view');
+      const c = needTreeAny(req, 'view');
       return detail(c, nodeOr404(c, req.params.id));
     })
     .on('POST', '/admin/hierarchy/nodes', (req) => {
-      const c = need(req, 'hierarchy.node.manage');
+      const c = needTreeAny(req, 'manage');
       const b = body(req);
       const reason = reasonOf(b);
       const treeKey = str(b.treeKey);
       tree(c, treeKey);
+      treeAccess(c, treeKey, 'manage');
       // The server walks the live (not removed) levels: the level below an inactive one is that inactive level (409 LEVEL_INACTIVE).
       const levels = c.t.levels.filter((l) => l.treeKey === treeKey && !l.removed).sort((x, y) => x.levelOrder - y.levelOrder);
       const parentId = b.parentId === null || b.parentId === undefined || b.parentId === '' ? null : str(b.parentId);
       let level = levels[0];
       if (parentId) {
         // Unknown, in another tree or out of scope → 404 (as the server).
-        const parent = nodeOr404(c, parentId, { live: true, path: 'parentId' });
+        const parent = nodeOr404(c, parentId, { live: true, path: 'parentId', action: 'manage' });
         if (parent.treeKey !== treeKey) throw err('NOT_FOUND', 'Parent node not found', 404);
         const i = levels.findIndex((l) => l.id === parent.levelId);
         level = levels[i + 1];
@@ -1403,7 +1464,7 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
       } else {
         if (!level) throw err('CONFLICT', 'There is no level below the parent; add a level first', 409, { reason: 'NO_LEVEL_BELOW' });
         // Without a parent only a top-level node (and only with an ORG node.manage scope).
-        if (visibleNodes(c, treeKey) !== 'ALL') throw err('FORBIDDEN', 'Creating a top-level node needs organization-wide scope', 403, { reason: 'SCOPE_TOO_NARROW', permission: 'hierarchy.node.manage' });
+        if (visibleNodes(c, treeKey, 'manage') !== 'ALL') throw err('FORBIDDEN', 'Creating a top-level node needs organization-wide scope', 403, { reason: 'SCOPE_TOO_NARROW', permission: 'hierarchy.node.manage' });
       }
       if (b.levelId !== undefined && b.levelId !== null && b.levelId !== level.id) {
         const want = levels.find((l) => l.id === b.levelId);
@@ -1432,10 +1493,10 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
       return detail(c, n);
     })
     .on('PATCH', '/admin/hierarchy/nodes/:id', (req) => {
-      const c = need(req, 'hierarchy.node.manage');
+      const c = needTreeAny(req, 'manage');
       const b = body(req);
       const reason = reasonOf(b);
-      const n = nodeOr404(c, req.params.id);
+      const n = nodeOr404(c, req.params.id, { action: 'manage' });
       if (versionOf(b) !== n.version) throw conflict(n.version);
       const name = b.name !== undefined ? nameIn(b.name, 'name') : undefined;
       const code = b.code !== undefined ? codeIn(c, n.treeKey, b.code, n.id) : undefined;
@@ -1462,12 +1523,12 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
       return detail(c, n);
     })
     .on('POST', '/admin/hierarchy/nodes/:id/move', (req) => {
-      const c = need(req, 'hierarchy.node.manage');
+      const c = needTreeAny(req, 'manage');
       const b = body(req);
       const reason = reasonOf(b);
-      const n = nodeOr404(c, req.params.id);
+      const n = nodeOr404(c, req.params.id, { action: 'manage' });
       if (versionOf(b) !== n.version) throw conflict(n.version);
-      const to = nodeOr404(c, str(b.newParentId), { live: true, path: 'newParentId' });
+      const to = nodeOr404(c, str(b.newParentId), { live: true, path: 'newParentId', action: 'manage' });
       if (to.treeKey !== n.treeKey) throw err('NOT_FOUND', 'Parent node not found', 404);
       if (to.id === n.parentId) throw invalid('newParentId', 'same parent');
       if (c.t.closure.some((r) => r.ancestorId === n.id && r.descendantId === to.id))
@@ -1486,10 +1547,10 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
       return detail(c, n);
     })
     .on('DELETE', '/admin/hierarchy/nodes/:id', (req) => {
-      const c = need(req, 'hierarchy.node.manage');
+      const c = needTreeAny(req, 'manage');
       const b = body(req);
       const reason = reasonOf(b);
-      const n = nodeOr404(c, req.params.id);
+      const n = nodeOr404(c, req.params.id, { action: 'manage' });
       if (versionOf(b) !== n.version) throw conflict(n.version);
       const kids = liveNodes(c.t, n.treeKey).some((x) => x.parentId === n.id);
       const ever = c.t.assignments.some((a) => a.nodeId === n.id);
@@ -1605,11 +1666,11 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
       return { closed: closed ? assignmentDto(c.tenantId, c.t, closed) : null, opened: assignmentDto(c.tenantId, c.t, c.t.assignments.find((a) => a.id === opened.id)!) };
     })
     .on('GET', '/admin/hierarchy/users/:id/assignments', (req) => {
-      const c = need(req, 'hierarchy.node.view');
+      const c = needTreeAny(req, 'view');
       if (!mockTenantUsers(c.tenantId).some((u) => u.id === req.params.id)) throw err('NOT_FOUND', 'User not found', 404);
       const treeKey = req.query.get('treeKey');
       return c.t.assignments
-        .filter((a) => a.userId === req.params.id && (!treeKey || a.treeKey === treeKey))
+        .filter((a) => a.userId === req.params.id && (!treeKey || a.treeKey === treeKey) && heldTreeKeys(c, a.treeKey, 'view').length > 0)
         .sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom) || Number(a.effectiveTo !== null) - Number(b.effectiveTo !== null))
         .map((a) => assignmentDto(c.tenantId, c.t, a));
     })
@@ -1628,10 +1689,11 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
 
     /* ---------- quotas ---------- */
     .on('GET', '/admin/hierarchy/quotas/usage', (req) => {
-      const c = need(req, 'hierarchy.node.view');
+      const c = needTreeAny(req, 'view');
       const d = today();
       return {
         trees: [...c.t.trees]
+          .filter((tr) => heldTreeKeys(c, tr.key, 'view').length > 0)
           .sort((a, b) => a.sort - b.sort)
           .map((tr) => {
             const levels = activeLevels(c.t.levels, tr.key);
@@ -1749,7 +1811,8 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
       return { ...op, params: op.params ?? {}, durationMs: op.durationMs ?? null };
     })
     .on('GET', '/admin/hierarchy/trees/:tree/history', (req) => {
-      const c = need(req, 'hierarchy.node.view');
+      const c = needTreeAny(req, 'view');
+      treeAccess(c, req.params.tree);
       tree(c, req.params.tree);
       const { page, pageSize } = pageOf(req);
       // Callers without ORG scope see only rows about nodes / assignments in their scope (tree-wide actions: ORG only).

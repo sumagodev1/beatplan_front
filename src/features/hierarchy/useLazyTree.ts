@@ -10,6 +10,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { hierarchyApi, CHILD_PAGE, type NodeQuery } from './api';
 import type { PageResult } from '@/features/platform/api';
 import type { HNode, Level } from './schemas';
+import { useSession } from '@/store/session';
+import { todayIso } from './engine';
 
 /** As-of view: at most this many historical nodes are loaded (a notice says so when the tree is bigger). */
 export const AS_OF_CAP = 5000;
@@ -194,17 +196,20 @@ export function useLazyTree(treeKey: string | null, asOf: string | null): LazyTr
     async (path: string[]) => {
       for (const id of path) {
         if (!asOf && !nodes.current.has(id)) {
-          // Load the node itself (it may sit beyond the first page of its parent).
+          // Load the node itself (it may sit beyond the first page of its parent). Review H2: an ancestor outside the
+          // caller's scope answers 404 — skip it and go on with the ones below (a subtree viewer's path starts lower).
           try {
             const d = await hierarchyApi.node(id);
             nodes.current.set(id, d);
-            const parentKey = d.parentId ?? TOP;
+            // A node whose parent is not shown (the top of a scoped view) sits in the top bucket.
+            const parentKey = d.parentId && nodes.current.has(d.parentId) ? d.parentId : TOP;
             const b = buckets.current.get(parentKey);
             if (b && !b.ids.includes(id)) b.ids.push(id);
           } catch {
-            return;
+            continue;
           }
         }
+        if (asOf && !nodes.current.has(id)) continue;
         await expand(id);
       }
       bump();
@@ -284,20 +289,34 @@ export function useLazyTree(treeKey: string | null, asOf: string | null): LazyTr
  * The top of what the caller sees: the roots (`root=true`); when none is visible (a subtree scope), the highest level
  * with visible nodes — the top of the caller's own subtree. The query found is kept for the following pages.
  */
-async function fetchTop(treeKey: string, page: number, q: { current: NodeQuery | null }): Promise<PageResult<HNode>> {
+export async function fetchTop(treeKey: string, page: number, q: { current: NodeQuery | null }, userId: string | null = useSession.getState().userId ?? null): Promise<PageResult<HNode>> {
   if (q.current) return hierarchyApi.nodes(treeKey, q.current, page, CHILD_PAGE);
   const roots = await hierarchyApi.nodes(treeKey, { root: true }, page, CHILD_PAGE);
   if (roots.total > 0 || page > 1) {
     q.current = { root: true };
     return roots;
   }
-  const levels = (await hierarchyApi.levels(treeKey)).filter((l) => l.active).sort((a, b) => a.levelOrder - b.levelOrder);
-  for (const l of levels.slice(1)) {
-    const res = await hierarchyApi.nodes(treeKey, { levelId: l.id }, 1, CHILD_PAGE);
-    if (res.total > 0) {
-      q.current = { levelId: l.id };
-      return res;
+  // Review M10: a scoped viewer's anchors are the nodes of their own current positions in this tree — every one of
+  // them (two areas on different levels included), minus those inside another anchor's branch. Loaded in parallel.
+  if (userId) {
+    const today = todayIso();
+    const mine = await hierarchyApi.userAssignments(userId, { treeKey }).catch(() => []);
+    const ids = [...new Set(mine.filter((a) => a.effectiveFrom <= today && (a.effectiveTo === null || today <= a.effectiveTo)).map((a) => a.nodeId))];
+    const details = (await Promise.all(ids.map((id) => hierarchyApi.node(id).catch(() => null)))).filter((d): d is NonNullable<typeof d> => Boolean(d));
+    const set = new Set(details.map((d) => d.id));
+    const anchors = details.filter((d) => !d.breadcrumb.some((c) => set.has(c.id)));
+    if (anchors.length) {
+      // q.current stays null: a refresh of the top finds the anchors again.
+      return { rows: anchors, page: 1, pageSize: anchors.length, total: anchors.length, hasMore: false };
     }
+  }
+  // Fallback: the highest level with visible nodes (levels probed in parallel).
+  const levels = (await hierarchyApi.levels(treeKey)).filter((l) => l.active).sort((a, b) => a.levelOrder - b.levelOrder);
+  const found = await Promise.all(levels.slice(1).map((l) => hierarchyApi.nodes(treeKey, { levelId: l.id }, 1, CHILD_PAGE).then((res) => ({ l, res }))));
+  const first = found.find((x) => x.res.total > 0);
+  if (first) {
+    q.current = { levelId: first.l.id };
+    return first.res;
   }
   q.current = { root: true };
   return roots;

@@ -36,8 +36,11 @@ export function NodeDrawer({
   onNavigate,
   perms: forced,
   name,
+  levelId,
 }: {
   nodeId: string;
+  /** The node's level as the loaded tree knows it (the as-of view, review M4). */
+  levelId?: string;
   /** Shown while loading and in the as-of view. */
   name?: string;
   levels: Map<string, PosLevel>;
@@ -51,7 +54,10 @@ export function NodeDrawer({
   const detail = useAsync(asOf ? null : () => hierarchyApi.node(nodeId), [nodeId, nonce, asOf]);
   const own = useHierarchyPerms(detail.data?.treeKey);
   const perms = forced ?? own;
-  const people = useAsync(() => hierarchyApi.nodeAssignments(nodeId, asOf ? { asOf } : {}), [nodeId, nonce, asOf]);
+  // Review M4: the as-of view loads its people itself (AsOfNode); here only today's.
+  const people = useAsync(asOf ? null : () => hierarchyApi.nodeAssignments(nodeId), [nodeId, nonce, asOf]);
+  // Review H2: the ancestors the caller may open (scope-filtered); the others are plain text in the path.
+  const inScope = useAsync(asOf || !detail.data?.breadcrumb.length ? null : () => hierarchyApi.ancestors(nodeId).then((a) => new Set(a.map((x) => x.id))), [nodeId, nonce, asOf, Boolean(detail.data?.breadcrumb.length)]);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const reload = () => setNonce((n) => n + 1);
   const n = detail.data;
@@ -113,7 +119,7 @@ export function NodeDrawer({
       }
     >
       {asOf ? (
-        <AsOfNode nodeId={nodeId} levels={levels} asOf={asOf} />
+        <AsOfNode nodeId={nodeId} levelId={levelId} levels={levels} asOf={asOf} />
       ) : detail.error && !n ? (
         isNotFound(detail.error) ? <EmptyState title={t('h.drawer.gone')} compact /> : <ErrorState error={detail.error} onRetry={detail.reload} compact />
       ) : !n ? (
@@ -125,12 +131,17 @@ export function NodeDrawer({
               items={n.breadcrumb}
               current={n.name}
               label={t('h.drawer.path')}
-              onPick={(i) =>
+              canPick={(id) => Boolean(inScope.data?.has(id))}
+              onPick={(i) => {
+                const ok = inScope.data ?? new Set<string>();
                 onNavigate(
-                  n.breadcrumb.slice(0, i).map((x) => x.id),
+                  n.breadcrumb
+                    .slice(0, i)
+                    .map((x) => x.id)
+                    .filter((id) => ok.has(id)),
                   n.breadcrumb[i].id,
-                )
-              }
+                );
+              }}
             />
           )}
           <KeyValue
@@ -252,15 +263,17 @@ function PeopleSection({
 }
 
 /** As-of view of one node: what the tree knew about it on that date (read-only). */
-function AsOfNode({ nodeId, levels, asOf }: { nodeId: string; levels: Map<string, PosLevel>; asOf: string }) {
+function AsOfNode({ nodeId, levelId, levels, asOf }: { nodeId: string; levelId?: string; levels: Map<string, PosLevel>; asOf: string }) {
   const people = useAsync(() => hierarchyApi.nodeAssignments(nodeId, { asOf }), [nodeId, asOf]);
   const path = useAsync(() => hierarchyApi.ancestors(nodeId, { asOf }), [nodeId, asOf]);
   return (
     <div className="space-y-4" data-testid="node-drawer" data-node-id={nodeId} data-as-of={asOf}>
       <p className="rounded-lg bg-amber-50 px-3 py-2 text-[12px] text-amber-900">{t('h.asOf.drawer', { date: dateText(asOf) })}</p>
-      {path.data && path.data.length > 0 && (
-        <p className="text-[12px] text-ink-3">
-          {path.data.map((p) => p.name).join(' › ')} · {levelName(levels.get(path.data[path.data.length - 1].levelId))}
+      {/* Review M4: the node's own level (not its parent's), and the path above it. */}
+      {(levelId || (path.data && path.data.length > 0)) && (
+        <p className="text-[12px] text-ink-3" data-testid="as-of-path">
+          {path.data?.map((p) => p.name).join(' › ')}
+          {levelId && ` · ${levelName(levels.get(levelId))}`}
         </p>
       )}
       <PeopleSection rows={people} readOnly perms={{ view: true, manageNode: false, manageLevel: false, assign: false, restructure: false, restructureHeld: false }} onEnd={() => undefined} onTransfer={() => undefined} />

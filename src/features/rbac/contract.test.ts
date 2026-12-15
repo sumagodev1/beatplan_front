@@ -202,7 +202,7 @@ describe.skipIf(!available)('Phase 4 web ↔ backend contract (docs/openapi.json
       for (const k of keys) expect(req(name), `${name}.${k}`).toContain(k);
     }
     // PATCH /admin/users/:id: the web always sends `version` (required by the server from the Phase 5 review on).
-    expect(deref(all.AdminUserUpdateRequest).required ?? []).toContain('reason');
+    expect([...(deref(all.AdminUserUpdateRequest).required ?? [])].sort()).toEqual(['reason', 'version']);
   });
 
   it('the role key rule of the web is not looser than the server', () => {

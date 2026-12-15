@@ -13,6 +13,7 @@ import { useActor } from '@/features/rbac/hooks';
 import { pickLabel } from '@/features/platform/errors';
 import { refreshMyAuthorization } from '@/features/rbac/hooks';
 import { hierarchyApi } from './api';
+import { SERVER_SEED } from '@/api/generated/rbac-seed';
 import type { Labels, Level, Tree } from './schemas';
 
 const cache = new Map<string, Promise<unknown>>();
@@ -59,22 +60,28 @@ export interface HierarchyPerms {
   /** Holds the restructure permission (maybe with a scope narrower than ORG). */
   restructureHeld: boolean;
 }
+/* §11.2 tree gates (platform data from the server seed, `gen:api`): the keys that open a tree for view / manage. */
+const GATES = (SERVER_SEED as unknown as { gates?: Record<string, string[]> }).gates ?? {};
+/** Keys that open `treeKey` for `action`; a tree without a gate row opens with the hierarchy key alone (review M2). */
+export function treeGateKeys(treeKey: string | undefined, action: 'view' | 'manage'): readonly string[] {
+  const base = `hierarchy.node.${action}`;
+  return (treeKey && GATES[`hierarchy.tree.${treeKey}.${action}`]) || [base];
+}
+
 /**
- * What the caller may do in the hierarchy screens. For the TERRITORY tree (the Territories screen) either the
- * hierarchy or the territory permission counts (PHASE5_CONTRACT §11.1 navigation: hierarchy.node.view OR
- * territory.node.view); the server stays the judge of every call.
+ * What the caller may do in the hierarchy screens. Node view / manage follow the tree's gate row (e.g. the TERRITORY
+ * tree opens with hierarchy.node.* OR territory.node.*) — data, not code; the server stays the judge of every call.
  */
 export function useHierarchyPerms(treeKey?: string): HierarchyPerms {
   const p = usePerms();
   const actor = useActor();
   return useMemo(() => {
-    const territory = treeKey === 'TERRITORY';
     // §11: level writes, restructure and the integrity check change the whole tree: they need the ORG scope for their
     // permission (the server answers 403 SCOPE_TOO_NARROW otherwise), so narrower holders are not offered them.
     const org = (key: string) => (actor.scopes?.[key]?.dataScope ?? actor.dataScope) === 'ORG';
     return {
-      view: p.has('hierarchy.node.view') || (territory && p.has('territory.node.view')),
-      manageNode: p.has('hierarchy.node.manage') || (territory && p.has('territory.node.manage')),
+      view: treeGateKeys(treeKey, 'view').some((k) => p.has(k)),
+      manageNode: treeGateKeys(treeKey, 'manage').some((k) => p.has(k)),
       manageLevel: p.has('hierarchy.level.manage') && org('hierarchy.level.manage'),
       assign: p.has('hierarchy.assignment.manage'),
       restructure: p.has('hierarchy.restructure.execute') && org('hierarchy.restructure.execute'),

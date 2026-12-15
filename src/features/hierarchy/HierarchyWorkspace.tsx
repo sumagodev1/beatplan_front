@@ -114,7 +114,14 @@ function TreeTab({ treeKey, treeLabel, view, asOf, selected, set }: { treeKey: s
   const perms = useHierarchyPerms(treeKey);
   const lazyTree = useLazyTree(treeKey, asOf);
   const levelsNow = useLevels(asOf ? null : treeKey);
-  const levelList = useMemo(() => activeLevelsOf(asOf ? (lazyTree.historicLevels ?? undefined) : levelsNow.data), [asOf, lazyTree.historicLevels, levelsNow.data]);
+  // Review M5: as of a date every level the tree had then counts (one removed or deactivated since included).
+  const levelList = useMemo(
+    () =>
+      asOf
+        ? [...(lazyTree.historicLevels ?? [])].sort((a, b) => a.levelOrder - b.levelOrder).map((l, i) => ({ ...l, position: i + 1 }))
+        : activeLevelsOf(levelsNow.data),
+    [asOf, lazyTree.historicLevels, levelsNow.data],
+  );
   const levels = useMemo(() => new Map(levelList.map((l) => [l.id, l])), [levelList]);
   const [addTop, setAddTop] = useState(false);
   // Drag-and-drop move (today's tree, manage permission): a valid drop opens the Move dialog prefilled; a refused one
@@ -165,8 +172,9 @@ function TreeTab({ treeKey, treeLabel, view, asOf, selected, set }: { treeKey: s
     if (linked || !selected || asOf || lazyTree.topState.loading) return;
     setLinked(true);
     if (lazyTree.nodes.has(selected)) return;
-    hierarchyApi.node(selected).then(
-      (d) => void reveal(d.breadcrumb.map((c) => c.id)),
+    // Review H2: the path from the scope-filtered ancestors (a subtree viewer cannot open the nodes above their own).
+    hierarchyApi.ancestors(selected).then(
+      (a) => void reveal(a.map((c) => c.id)),
       () => select(null),
     );
   }, [linked, selected, asOf, lazyTree.topState.loading, lazyTree.nodes, reveal, select]);
@@ -352,6 +360,7 @@ function TreeTab({ treeKey, treeLabel, view, asOf, selected, set }: { treeKey: s
           key={drawerEpoch}
           nodeId={selected}
           name={selectedNode?.name}
+          levelId={selectedNode?.levelId}
           levels={levels}
           asOf={asOf}
           onClose={() => select(null)}
@@ -430,21 +439,32 @@ function NodeSearch({ treeKey, asOf, localNodes, levels, onPick }: { treeKey: st
     }
     return up;
   };
-  // Where each result sits: from the loaded tree when known, else its breadcrumb (today's tree only).
-  const paths = useAsync(
-    !asOf && rows.length ? () => Promise.all(rows.map(async (n) => [n.id, (await hierarchyApi.node(n.id)).breadcrumb.map((c) => ({ id: c.id, name: c.name }))] as const)).then((x) => new Map(x)) : null,
-    [rows.map((r) => r.id).join(',')],
-  );
-  const pathOf = (n: HNode) => (asOf ? localPath(n).map((x) => ({ id: x.id, name: x.name })) : (paths.data?.get(n.id) ?? null));
+  // Where each result sits: from the loaded tree when its parent is loaded; else (review M8: no request per result)
+  // only the highlighted result's path is fetched — one request at a time, remembered.
+  const [fetched, setFetched] = useState<Map<string, { id: string; name: string }[]>>(() => new Map());
+  const activeRow = rows[active];
+  const activeNeedsPath = Boolean(!asOf && activeRow && activeRow.parentId && !localNodes.has(activeRow.parentId) && !fetched.has(activeRow.id));
+  const activePath = useAsync(activeNeedsPath ? () => hierarchyApi.ancestors(activeRow!.id) : null, [activeNeedsPath ? activeRow!.id : '']);
+  useEffect(() => {
+    if (!activePath.data || !activeRow) return;
+    const list = activePath.data.map((c) => ({ id: c.id, name: c.name }));
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setFetched((m) => (m.has(activeRow.id) ? m : new Map(m).set(activeRow.id, list)));
+  }, [activePath.data, activeRow]);
+  const pathOf = (n: HNode) => {
+    if (asOf || !n.parentId || localNodes.has(n.parentId)) return localPath(n).map((x) => ({ id: x.id, name: x.name }));
+    return fetched.get(n.id) ?? null;
+  };
   const show = open && Boolean(search);
   const pick = async (n: HNode) => {
     setQ('');
     setOpen(false);
     const p = pathOf(n);
     if (p) return onPick(p.map((c) => c.id), n.id);
-    const d = await hierarchyApi.node(n.id);
+    // Review H2: scope-filtered ancestors (the top of a subtree viewer's tree is their own anchor).
+    const a = await hierarchyApi.ancestors(n.id);
     onPick(
-      d.breadcrumb.map((c) => c.id),
+      a.map((c) => c.id),
       n.id,
     );
   };

@@ -522,6 +522,36 @@ describe('level settings', () => {
   });
 });
 
+describe('§11.2 tree gates (review M2)', () => {
+  it('territory.node.* open only the TERRITORY tree (gate rows from the server seed); the reporting tree stays closed', async () => {
+    const role = (await api.post<{ id: string; version: number; calculatedChannel: string }>('/admin/roles', { key: 'UNIT_TERR', name: 'Unit territory', dataScope: 'ORG', permissionKeys: ['portal.org.access', 'territory.node.view', 'territory.node.manage'], reason: R })).data;
+    const on = (await api.post<{ id: string }>(`/admin/roles/${role.id}/confirm-channel`, { channel: role.calculatedChannel, reason: R, version: role.version })).data;
+    const ws = getWs('ten_nova');
+    const who = ws.employees.filter((e) => e.id !== caller.userId && e.status === 'ACTIVE').slice(-1)[0];
+    const u = (await api.get<{ version: number }>(`/admin/users/${who.id}`)).data;
+    await api.put(`/admin/users/${who.id}/roles`, { roleIds: [on.id], reason: R, version: u.version });
+    const terrRoot = (await getAs(`${H}/trees/TERRITORY/nodes`, z.array(nodeSchema), { root: 'true' }))[0];
+    const orgRoot = (await top())[0];
+    const saved = caller;
+    caller = { tenantId: 'ten_nova', userId: who.id };
+    try {
+      expect((await getAs(`${H}/trees`, z.array(treeSchema))).map((t) => t.key)).toEqual(['TERRITORY']);
+      expect((await getAs(`${H}/trees/TERRITORY/levels`, z.array(levelSchema))).length).toBeGreaterThan(0);
+      expect(await fail(api.get(`${H}/trees/ORG_REPORTING/levels`))).toMatchObject({ code: 'FORBIDDEN', status: 403, details: { permission: 'hierarchy.node.view' } });
+      expect(await fail(api.get(`${H}/nodes/${orgRoot.id}`))).toMatchObject({ code: 'NOT_FOUND' });
+      expect((await getAs(`${H}/nodes/${terrRoot.id}`, nodeDetailSchema)).id).toBe(terrRoot.id);
+      const quota = (await api.get<{ trees: { treeKey: string }[] }>(`${H}/quotas/usage`)).data;
+      expect(quota.trees.map((t) => t.treeKey)).toEqual(['TERRITORY']);
+      // territory.node.manage writes the territory tree, never the reporting one
+      const n = await postAs(`${H}/nodes`, { treeKey: 'TERRITORY', parentId: terrRoot.id, code: 'UT-T1', name: 'Gate node', reason: R }, nodeDetailSchema);
+      expect(n.treeKey).toBe('TERRITORY');
+      expect(await fail(api.post(`${H}/nodes`, { treeKey: 'ORG_REPORTING', parentId: orgRoot.id, code: 'UT-T2', name: 'x', reason: R }))).toMatchObject({ code: 'FORBIDDEN' });
+    } finally {
+      caller = saved;
+    }
+  });
+});
+
 describe('drag-and-drop move rule', () => {
   const levelsMap = new Map([
     ['L1', { position: 1, settings: {} }],

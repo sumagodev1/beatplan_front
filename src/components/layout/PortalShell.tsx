@@ -8,8 +8,7 @@ import type { Tenant } from '@/types';
 import { cn } from '@/lib/utils';
 import { brandVars, DEFAULT_BRAND } from '@/lib/theme';
 import { fmtDate, relativeTime } from '@/lib/time';
-import { pendingFor } from '@/lib/approvals';
-import { isOrgAdmin } from '@/lib/rbac';
+import { useApprovalsInboxCount } from '@/features/approvals/badge';
 import { useSession, type PortalKey } from '@/store/session';
 import { usePlatform } from '@/store/platform';
 import { mutateWs, useWorkspace } from '@/store/workspaces';
@@ -157,17 +156,22 @@ function useNav(portal: WebPortal): { groups: NavGroup[] | null; error: unknown;
 function useBadges(portal: WebPortal) {
   const ws = useWorkspace();
   const userId = useSession((s) => s.userId);
+  const perms = usePerms();
+  // Approvals: the engine inbox ("mine" + "delegated"), the same source as the list, in live and mock mode (M10).
+  const inboxOn = (portal === 'ORG' || portal === 'MANAGER') && (perms.has('approval.inbox.view') || perms.has('approval.request.act'));
+  const approvals = useApprovalsInboxCount(inboxOn);
   return useMemo(() => {
-    // Live mode: counts come from the API in later phases — never from sample records.
-    if (portal === 'SUPER_ADMIN' || !isMockMode) return {} as Record<string, number>;
-    const admin = isOrgAdmin(ws, userId);
+    const out: Record<string, number> = {};
+    if (approvals !== null) out.approvals = approvals;
+    // Live mode: the other counts come from the API in later phases — never from sample records.
+    if (portal === 'SUPER_ADMIN' || !isMockMode) return out;
     return {
-      approvals: admin && portal === 'ORG' ? ws.approvals.filter((a) => a.status === 'PENDING').length : pendingFor(ws, userId).length,
+      ...out,
       notifications: ws.notifications.filter((n) => n.userId === userId && !n.read).length,
       pendingCustomers: ws.customers.filter((c) => c.status === 'PENDING_VERIFICATION').length,
       tasks: ws.tasks.filter((t) => t.assigneeId === userId && ['OPEN', 'ACCEPTED', 'IN_PROGRESS', 'RETURNED'].includes(t.status)).length,
     } as Record<string, number>;
-  }, [portal, ws.approvals, ws.notifications, ws.customers, ws.tasks, ws.roles, userId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [portal, approvals, ws.notifications, ws.customers, ws.tasks, userId]);
 }
 
 function Sidebar({ portal, collapsed, drawer }: { portal: WebPortal; collapsed: boolean; drawer?: boolean }) {

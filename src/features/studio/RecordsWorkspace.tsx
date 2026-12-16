@@ -5,6 +5,8 @@
  * CSV export (scoped) and CSV import as a job with a dry-run preview and an error report. Every action is offered
  * from the server's `can` flags and `available` transitions — the server stays the judge of each call.
  */
+import { humanize, useApprovalLabels } from '@/features/approvals/labels';
+import { rememberUserName, useUserNames } from './userNames';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { Boxes, Download, FileUp, GitBranch, Link2, Pencil, Plus, Trash2 } from 'lucide-react';
@@ -62,7 +64,7 @@ export function StateBadge({ code, label, color }: { code: string | null; label?
   if (!code) return <span className="text-ink-3">—</span>;
   return (
     <span className="inline-flex items-center gap-1.5 rounded-full border border-line px-2 py-0.5 text-xs font-medium text-ink-1" data-testid="state-badge" data-state={code}>
-      <span className="h-2 w-2 rounded-full" style={{ background: color ?? '#64748b' }} aria-hidden />
+      <span className="h-2 w-2 rounded-full" style={{ background: color ?? 'var(--color-state-open)' }} aria-hidden />
       {label ?? code}
     </span>
   );
@@ -121,11 +123,12 @@ function RecordsLoaded({ entity }: { entity: PublishedEntity }) {
     const codes = new Set([...states.keys(), ...rows.map((r) => r.stateKey).filter((s): s is string => Boolean(s)), ...(state ? [state] : [])]);
     return [{ value: '', label: t('rec.allStates') }, ...[...codes].map((c) => ({ value: c, label: states.get(c)?.label ?? c }))];
   }, [states, rows, state]);
+  // Keyset pages in the server's order (newest first): no column sorting, which would only sort the loaded rows (L7).
   const cols: Column<EntityRecord>[] = [
-    { key: 'title', header: t('rec.record'), cell: (r) => <span className="font-medium text-ink-1">{r.title || r.id.slice(0, 8)}</span>, sortValue: (r) => r.title },
-    ...columns.map((f) => ({ key: `f.${f.key}`, header: fieldLabel(f), cell: (r: EntityRecord) => displayValue(f, r.data[f.key], maps), sortValue: (r: EntityRecord) => String(r.data[f.key] ?? ''), hideBelow: 'md' as const })),
-    ...(def.workflowKey ? [{ key: 'state', header: t('rec.state'), cell: (r: EntityRecord) => <span className="inline-flex items-center gap-1"><StateBadge code={r.stateKey} label={states.get(r.stateKey ?? '')?.label} color={states.get(r.stateKey ?? '')?.color} />{r.pendingApprovalRequestId && <Badge tone="amber">{t('rec.awaitingApproval')}</Badge>}</span>, sortValue: (r: EntityRecord) => r.stateKey ?? '' }] : []),
-    { key: 'updatedAt', header: t('st.updated'), cell: (r) => new Date(r.updatedAt).toLocaleString(), sortValue: (r) => r.updatedAt, hideBelow: 'lg' },
+    { key: 'title', header: t('rec.record'), cell: (r) => <span className="font-medium text-ink-1">{r.title || r.id.slice(0, 8)}</span>, sortable: false },
+    ...columns.map((f) => ({ key: `f.${f.key}`, header: fieldLabel(f), cell: (r: EntityRecord) => displayValue(f, r.data[f.key], maps), sortable: false, hideBelow: 'md' as const })),
+    ...(def.workflowKey ? [{ key: 'state', header: t('rec.state'), cell: (r: EntityRecord) => <span className="inline-flex items-center gap-1"><StateBadge code={r.stateKey} label={states.get(r.stateKey ?? '')?.label} color={states.get(r.stateKey ?? '')?.color} />{r.pendingApprovalRequestId && <Badge tone="amber">{t('rec.awaitingApproval')}</Badge>}</span>, sortable: false }] : []),
+    { key: 'updatedAt', header: t('st.updated'), cell: (r) => new Date(r.updatedAt).toLocaleString(), sortable: false, hideBelow: 'lg' },
   ];
   return (
     <>
@@ -157,7 +160,8 @@ function RecordsLoaded({ entity }: { entity: PublishedEntity }) {
             rowKey={(r) => r.id}
             onRowClick={(r) => setOpenId(r.id)}
             rowLabel={(r) => t('rec.open', { name: r.title || r.id })}
-            pageSize={1000}
+            // every loaded keyset page stays on screen ("Load more" appends); no client-side paging on top
+            pageSize={Math.max(50, rows.length)}
             emptyTitle={q || state ? t('rec.noMatch') : t('rec.none', { name: title })}
             emptyDescription={q || state ? undefined : entity.can.create ? t('rec.noneBody') : undefined}
             footer={hasMore ? <div className="p-3 text-center"><Button variant="secondary" size="sm" loading={moreBusy} onClick={() => void loadMore()} data-testid="rec-more">{t('common.loadMore')}</Button></div> : undefined}
@@ -240,7 +244,8 @@ function NodePicker({ treeKey, value, onChange }: { treeKey: string; value: stri
   const dq = useDebounced(q.trim(), 300);
   const nodes = useAsync(() => hierarchyApi.nodes(treeKey, { search: dq || undefined, status: 'ACTIVE' }, 1, 50), [treeKey, dq]);
   const opts = (nodes.data?.rows ?? []).map((n) => ({ value: n.id, label: n.name }));
-  if (value && !opts.some((o) => o.value === value)) opts.unshift({ value, label: value });
+  const known = useUserNames(value ? [value] : []);
+  if (value && !opts.some((o) => o.value === value)) opts.unshift({ value, label: known.get(value) ?? t('rec.unknownPerson') });
   return (
     <FieldBox label={t('rec.node')} hint={t('rec.nodeHint')}>
       <div className="flex flex-col gap-2 sm:flex-row">
@@ -257,12 +262,23 @@ export function UserPicker({ label, value, onChange, testId }: { label: string; 
   const dq = useDebounced(q.trim(), 300);
   const users = useAsync(() => orgAdminApi.users({ search: dq || undefined, status: 'ACTIVE', pageSize: 50 }), [dq]);
   const opts = (users.data?.rows ?? []).map((u) => ({ value: u.id, label: u.employeeCode ? `${u.name} (${u.employeeCode})` : u.name }));
-  if (value && !opts.some((o) => o.value === value)) opts.unshift({ value, label: value });
+  const known = useUserNames(value ? [value] : []);
+  if (value && !opts.some((o) => o.value === value)) opts.unshift({ value, label: known.get(value) ?? t('rec.unknownPerson') });
   return (
     <FieldBox label={label}>
       <div className="flex flex-col gap-2 sm:flex-row">
         <SearchInput value={q} onChange={setQ} placeholder={t('rec.userSearch')} className="sm:w-56" />
-        <Select value={value} onChange={onChange} placeholder="—" options={opts} aria-label={label} data-testid={testId} />
+        <Select
+          value={value}
+          onChange={(v) => {
+            rememberUserName(v, opts.find((o) => o.value === v)?.label ?? '');
+            onChange(v);
+          }}
+          placeholder="—"
+          options={opts}
+          aria-label={label}
+          data-testid={testId}
+        />
       </div>
     </FieldBox>
   );
@@ -359,10 +375,12 @@ function RecordWorkflow({ entity, record, states }: { entity: PublishedEntity; r
   const epoch = useStudioEpoch((s) => s.epoch);
   const view = useAsync(() => recordsApi.workflow(entity.key, record.id), [entity.key, record.id, record.version, epoch]);
   const [run, setRun] = useState<AvailableTransition | null>(null);
+  const labels = useApprovalLabels();
   const v = view.data;
   if (view.error && !v) return <ErrorState error={view.error} onRetry={view.reload} compact />;
   if (!v) return <LoadingState />;
-  const stateLabel = (code: string | null) => (code ? (states.get(code)?.label ?? (v.state?.code === code ? labelOf(v.state.labels, code) : code)) : '—');
+  const stateLabel = (code: string | null) => (code ? (states.get(code)?.label ?? (v.state?.code === code ? labelOf(v.state.labels, code) : humanize(code))) : '—');
+  const actionLabel = (a: string) => labelOf(v.available.find((x) => x.action === a)?.labels, '') || labels.action(entity.key, a);
   return (
     <div className="space-y-4" data-testid="rec-workflow">
       <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -394,7 +412,7 @@ function RecordWorkflow({ entity, record, states }: { entity: PublishedEntity; r
             <Timeline
               items={v.history.map((h) => ({
                 id: h.id,
-                title: `${h.action} · ${stateLabel(h.fromState)} → ${stateLabel(h.toState)}`,
+                title: `${actionLabel(h.action)} · ${stateLabel(h.fromState)} → ${stateLabel(h.toState)}`,
                 body: [t(`rec.outcome.${h.outcome}` as 'rec.outcome.APPLIED'), h.comment].filter(Boolean).join(' — '),
                 meta: `${h.actorName ?? '—'} · ${new Date(h.createdAt).toLocaleString()}`,
                 tone: h.outcome === 'REJECTED' || h.outcome === 'CANCELLED' ? 'red' : h.outcome === 'PENDING_APPROVAL' ? 'amber' : 'green',

@@ -6,24 +6,25 @@
  * activate / deactivate, versions. The Rule tester runs the server's matching and routing on a sample record and
  * shows every candidate with its reason and who would approve each step now — with why.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { ArrowDown, ArrowUp, FlaskConical, GitBranch, History, Plus, Power, Rocket, Save, Trash2, Undo2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, FlaskConical, GitBranch, History, Plus, Power, Rocket, Save, Trash2, Undo2, X } from 'lucide-react';
 import { t, type MessageKey } from '@/i18n';
 import { useAsync } from '@/auth/hooks';
 import { Badge, Button, Callout, Card, Checkbox, EmptyState, Field, IconButton, Input, NumberInput, PageHeader, SearchInput, Select, Tabs, type TabItem } from '@/components/ui';
 import { ActionError, ErrorState, LoadingState, ReasonDialog, useDialog } from '@/features/platform/ui';
-import { ConditionEditor, type ConditionVar } from '@/features/forms/ConditionEditor';
+import { ConditionEditor, describeCondition, varKind, type ConditionVar } from '@/features/forms/ConditionEditor';
 import { FormRenderer, type Values } from '@/features/forms/FormRenderer';
 import type { FormSchema, Logic } from '@/features/forms/engine';
 import { rbacApi } from '@/features/rbac/api';
-import { orgAdminApi } from '@/features/platform/api';
 import { candidateText, reasonText, viaText } from '@/features/approvals/reason';
 import { toast } from '@/store/toast';
 import { cn } from '@/lib/utils';
 import { entitiesApi, rulesApi, workflowsApi } from './api';
 import { invalidateStudio, labelOf, useStudioCached, useStudioPerms } from './hooks';
-import { ProblemList, problemDetails } from './publish';
+import { ProblemList, loadOptions, problemDetails } from './publish';
+import { DiscardDialog, useUnsavedGuard } from './unsaved';
+import { useUserNames } from './userNames';
 import { validateRule } from './rules';
 import { fieldLabel } from './display';
 import { UserPicker } from './RecordsWorkspace';
@@ -40,10 +41,18 @@ function body(d: RuleDefinition): RuleDefinition {
   return (condition === null || condition === undefined ? rest : { ...rest, condition }) as RuleDefinition;
 }
 
+/** Entity key → its name (codes only in tooltips). */
+function useEntityNames(): (key: string) => string {
+  const perms = useStudioPerms();
+  const entities = useStudioCached('entities', () => entitiesApi.list(), perms.entityManage);
+  return useCallback((key: string) => labelOf(entities.data?.find((e) => e.key === key)?.labels, key), [entities.data]);
+}
+
 export function ApprovalRulesWorkspace() {
   const perms = useStudioPerms();
   const [params, setParams] = useSearchParams();
   const tab = (params.get('tab') as TabKey) === 'tester' ? 'tester' : 'rules';
+  const testRule = params.get('testRule');
   const setTab = (k: TabKey) => setParams((p) => { const n = new URLSearchParams(p); n.set('tab', k); return n; }, { replace: true });
   const list = useStudioCached('rules', () => rulesApi.list(), perms.ruleManage);
   const items: TabItem<TabKey>[] = [
@@ -54,7 +63,7 @@ export function ApprovalRulesWorkspace() {
     <Gate allowed={perms.ruleManage} permission="approval.rule.manage">
       <PageHeader icon={GitBranch} title={t('ar.title')} description={t('ar.subtitle')} />
       <Tabs items={items} value={tab} onChange={setTab} className="mb-4" />
-      {tab === 'rules' ? <RulesTab list={list} /> : <RuleTester rules={list.data ?? []} />}
+      {tab === 'rules' ? <RulesTab list={list} /> : <RuleTester key={testRule ?? ''} rules={list.data ?? []} initialRule={testRule} />}
     </Gate>
   );
 }
@@ -65,10 +74,11 @@ function RulesTab({ list }: { list: ReturnType<typeof useStudioCached<RuleSummar
   const create = useDialog();
   const selected = params.get('rule') ?? list.data?.[0]?.key ?? null;
   const select = (k: string) => setParams((p) => { const n = new URLSearchParams(p); n.set('rule', k); return n; }, { replace: true });
+  const entityName = useEntityNames();
   if (list.error && !list.data) return <ErrorState error={list.error} onRetry={list.reload} />;
   if (!list.data) return <LoadingState />;
   const needle = q.trim().toLowerCase();
-  const shown = list.data.filter((r) => !needle || r.key.includes(needle) || r.entityKey.includes(needle) || labelOf(r.labels, r.key).toLowerCase().includes(needle));
+  const shown = list.data.filter((r) => !needle || r.key.includes(needle) || r.entityKey.includes(needle) || entityName(r.entityKey).toLowerCase().includes(needle) || labelOf(r.labels, r.key).toLowerCase().includes(needle));
   return (
     <>
       <div className="mb-3 flex justify-end">
@@ -88,7 +98,7 @@ function RulesTab({ list }: { list: ReturnType<typeof useStudioCached<RuleSummar
                     <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-ink-3">
                       <DefStatusBadge status={r.status} />
                       {r.hasDraftChanges && r.publishedVersion && <Badge tone="amber">{t('st.draft')}</Badge>}
-                      <span className="font-mono">{r.entityKey}</span>
+                      <span title={r.entityKey}>{entityName(r.entityKey)}</span>
                       <span>{t('ar.priorityShort', { n: r.priority })}</span>
                       {r.pendingRequests > 0 && <span>{t('ar.pending', { n: r.pendingRequests })}</span>}
                     </span>
@@ -117,12 +127,15 @@ function useEntityContext(entityKey: string | null) {
     const spec = wf.data?.published ?? wf.data?.draft ?? null;
     const states = (spec?.states ?? []).map((s) => ({ value: s.code, label: labelOf(s.labels, s.code) }));
     const actions = [...new Set((spec?.transitions ?? []).map((x) => x.action))].map((a) => {
-      const tr = spec!.transitions.find((x) => x.action === a)!;
-      return { value: a, label: `${labelOf(tr.labels, a)} (${a})` };
+      const trs = spec!.transitions.filter((x) => x.action === a);
+      const tr = trs[0];
+      // the same action from several states: say where it goes, so two "Submit"s can be told apart
+      const where = [...new Set(trs.map((x) => labelOf(spec!.states.find((st) => st.code === x.to)?.labels, x.to)))].join(', ');
+      return { value: a, label: labelOf(tr.labels, a), detail: where };
     });
     const fieldVars: ConditionVar[] = (schema?.fields ?? [])
-      .filter((f) => f.type !== 'section' && f.type !== 'repeat')
-      .map((f) => ({ path: f.key, label: fieldLabel(f), kind: ['number', 'decimal', 'currency', 'rating'].includes(f.type) ? 'number' : f.type === 'checkbox' ? 'bool' : f.type === 'date' ? 'date' : 'text' }));
+      .filter((f) => !['section', 'repeat', 'photo', 'file', 'signature', 'geo'].includes(f.type))
+      .map((f) => ({ path: f.key, label: fieldLabel(f), kind: varKind(f.type), options: Array.isArray(f.options) ? f.options.map((o) => ({ value: o.value, label: labelOf(o.labels, o.value) })) : undefined, optionSource: typeof f.options === 'string' ? f.options : undefined }));
     const vars: ConditionVar[] = [...fieldVars, { path: 'state', label: t('ar.var.state'), kind: states.length ? 'choice' : 'text', options: states }, { path: 'requester.id', label: t('ar.var.requester'), kind: 'text' }];
     return { schema, states, actions, vars, workflowKey: wfKey, loading: entity.loading || wf.loading };
   }, [def, wf.data, wfKey, entity.loading, wf.loading]);
@@ -145,6 +158,30 @@ function RuleEditorLoaded({ rule }: { rule: RuleDetail }) {
   const statusDlg = useDialog();
   const issues = useMemo(() => validateRule(def), [def]);
   const dirty = JSON.stringify(body(def)) !== JSON.stringify(body(rule.draft)) || JSON.stringify(labelsBody(labels)) !== JSON.stringify(labelsBody(labelsDraft(rule.labels)));
+  const guard = useUnsavedGuard(dirty);
+  const discard = useDialog();
+  const [, setParams] = useSearchParams();
+  const entityName = useEntityNames();
+  const roles = useAsync(() => rbacApi.roles(), []);
+  const userIds = def.steps.flatMap((x) => (x.route.type === 'USERS' ? x.route.userIds : []));
+  const names = useUserNames(userIds);
+  const condLoader = useCallback((src: string) => loadOptions(src).then((rows) => rows.map((r) => ({ value: r.value, label: r.label }))), []);
+  const actionName = (a: string) => ctx.actions.find((o) => o.value === a)?.label ?? a;
+  const roleName = (k: string) => roles.data?.find((r) => r.key === k)?.name ?? k;
+  /** Plain-language step ("Step 1: 1 level up · any one approves · 24 h"). */
+  const stepText = (x: RuleStep, i: number) => {
+    const r = x.route;
+    const who = r.type === 'LEVELS_UP' ? t('ar.sum.levels', { n: r.levels }) : r.type === 'ROLE_AT_ANCESTOR' ? t('ar.sum.role', { role: roleName(r.roleKey) }) : t('ar.sum.users', { names: r.userIds.map((id) => names.get(id) ?? t('rec.unknownPerson')).join(', ') });
+    return `${t('ar.stepN', { n: i + 1 })}: ${who} · ${t(`ar.mode.${x.mode}` as MessageKey)}${x.slaHours ? ` · ${t('rt.sla', { h: x.slaHours })}` : ''}`;
+  };
+  const pathLabel = (path: string) => {
+    const st = /^definition\.steps\.(\d+)/.exec(path);
+    if (st) return t('ar.path.step', { n: Number(st[1]) + 1 });
+    if (path.startsWith('definition.condition')) return t('ar.path.condition');
+    if (path.startsWith('definition.triggerActions')) return t('ar.path.triggers');
+    if (path.startsWith('definition.priority')) return t('ar.path.priority');
+    return null;
+  };
   const set = (p: Partial<RuleDefinition>) => setDef((x) => ({ ...x, ...p }));
   const setStep = (i: number, p: Partial<RuleStep>) => set({ steps: def.steps.map((s, j) => (j === i ? { ...s, ...p } : s)) });
   const moveStep = (i: number, by: -1 | 1) => {
@@ -152,7 +189,7 @@ function RuleEditorLoaded({ rule }: { rule: RuleDetail }) {
     [steps[i], steps[i + by]] = [steps[i + by], steps[i]];
     set({ steps });
   };
-  const triggerOpts = [...ctx.actions, ...def.triggerActions.filter((a) => !ctx.actions.some((o) => o.value === a)).map((a) => ({ value: a, label: a }))];
+  const triggerOpts: { value: string; label: string; detail: string }[] = [...ctx.actions, ...def.triggerActions.filter((a) => !ctx.actions.some((o) => o.value === a)).map((a) => ({ value: a, label: a, detail: '' }))];
   const [extraAction, setExtraAction] = useState('');
   return (
     <div className="min-w-0 space-y-3" data-testid="ar-editor">
@@ -165,21 +202,21 @@ function RuleEditorLoaded({ rule }: { rule: RuleDetail }) {
               <DefStatusBadge status={rule.status} />
               {rule.publishedVersion ? <Badge>{t('st.version', { n: rule.publishedVersion })}</Badge> : null}
               {rule.hasDraftChanges && <Badge tone="amber">{t('fb.unpublishedDraft')}</Badge>}
-              <span>{t('ar.forEntity', { entity: rule.entityKey })}</span>
+              <span title={rule.entityKey}>{t('ar.forEntity', { entity: entityName(rule.entityKey) })}</span>
               {rule.pendingRequests > 0 && <span>{t('ar.pending', { n: rule.pendingRequests })}</span>}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            {dirty && <Button variant="ghost" icon={Undo2} onClick={() => { setDef(structuredClone(rule.draft)); setLabels(labelsDraft(rule.labels)); }}>{t('tm.discard')}</Button>}
+            {dirty && <Button variant="ghost" icon={Undo2} onClick={() => discard.open(true)} data-testid="ar-discard">{t('tm.discard')}</Button>}
             <Button variant="secondary" icon={Save} disabled={!dirty || issues.length > 0} title={issues.length ? t('fb.fixFirst') : undefined} onClick={() => saveDlg.open(true)} data-testid="ar-save">{t('fb.saveDraft')}</Button>
-            <Button icon={Rocket} disabled={dirty || !rule.hasDraftChanges} title={dirty ? t('fb.saveFirst') : undefined} onClick={() => pubDlg.open(true)} data-testid="ar-publish">{t('pub.confirm')}</Button>
+            <Button variant="primary" icon={Rocket} disabled={dirty || !rule.hasDraftChanges} title={dirty ? t('fb.saveFirst') : undefined} onClick={() => pubDlg.open(true)} data-testid="ar-publish">{t('pub.confirm')}</Button>
             {rule.publishedVersion !== null && (
               <Button variant="ghost" icon={Power} onClick={() => statusDlg.open(true)} data-testid="ar-toggle">{rule.status === 'ACTIVE' ? t('ms.deactivate') : t('ms.activate')}</Button>
             )}
           </div>
         </div>
         {dirty && <p className="mt-2 text-xs text-amber-800">{t('fb.unsaved')}</p>}
-        {issues.length > 0 && <Callout tone="warning" className="mt-2" title={t('ar.issues')}><ProblemList details={issues} testId="ar-issues" /></Callout>}
+        {issues.length > 0 && <Callout tone="warning" className="mt-2" title={t('ar.issues')}><ProblemList details={issues} testId="ar-issues" pathLabel={pathLabel} /></Callout>}
       </Card>
 
       <Card className="space-y-4">
@@ -189,15 +226,22 @@ function RuleEditorLoaded({ rule }: { rule: RuleDetail }) {
           <p className="mb-2 text-xs text-ink-3">{ctx.workflowKey ? t('ar.triggersHint', { wf: ctx.workflowKey }) : t('ar.noWorkflow')}</p>
           <div className="flex flex-wrap gap-x-4 gap-y-1" data-testid="ar-triggers">
             {triggerOpts.map((o) => (
-              <Checkbox key={o.value} checked={def.triggerActions.includes(o.value)} onChange={(v) => set({ triggerActions: v ? [...def.triggerActions, o.value] : def.triggerActions.filter((x) => x !== o.value) })} label={o.label} />
+              <span key={o.value} title={o.value}>
+                <Checkbox checked={def.triggerActions.includes(o.value)} onChange={(v) => set({ triggerActions: v ? [...def.triggerActions, o.value] : def.triggerActions.filter((x) => x !== o.value) })} label={o.detail ? t('ar.actionTo', { action: o.label, to: o.detail }) : o.label} />
+              </span>
             ))}
+            {!triggerOpts.length && <p className="text-xs text-ink-3">{t('ar.noActions')}</p>}
           </div>
-          <div className="mt-2 flex gap-2">
-            <Input value={extraAction} onChange={(e) => setExtraAction(e.target.value.trim())} placeholder="activate" aria-label={t('ar.addAction')} className="max-w-56" data-testid="ar-action-input" />
-            <Button size="sm" variant="secondary" disabled={!/^[a-z][a-z0-9_]{0,63}$/.test(extraAction) || def.triggerActions.includes(extraAction)} onClick={() => { set({ triggerActions: [...def.triggerActions, extraAction] }); setExtraAction(''); }}>{t('st.add')}</Button>
-          </div>
+          <details className="mt-2" open={!ctx.workflowKey || undefined}>
+            <summary className="cursor-pointer text-xs text-ink-3">{t('ar.otherAction')}</summary>
+            <p className="mt-1 text-xs text-ink-3">{t('ar.otherActionHint')}</p>
+            <div className="mt-1 flex gap-2">
+              <Input value={extraAction} onChange={(e) => setExtraAction(e.target.value.trim())} aria-label={t('ar.addAction')} className="max-w-56 font-mono" data-testid="ar-action-input" />
+              <Button size="sm" variant="secondary" disabled={!/^[a-z][a-z0-9_]{0,63}$/.test(extraAction) || def.triggerActions.includes(extraAction)} onClick={() => { set({ triggerActions: [...def.triggerActions, extraAction] }); setExtraAction(''); }}>{t('st.add')}</Button>
+            </div>
+          </details>
         </fieldset>
-        <ConditionEditor value={(def.condition ?? null) as Logic | null} onChange={(v) => set({ condition: v })} vars={ctx.vars} label={t('ar.condition')} testId="ar-condition" />
+        <ConditionEditor value={(def.condition ?? null) as Logic | null} onChange={(v) => set({ condition: v })} vars={ctx.vars} loadOptions={condLoader} label={t('ar.condition')} testId="ar-condition" />
         <p className="-mt-2 text-xs text-ink-3">{t('ar.conditionHint')}</p>
         <div className="grid gap-3 sm:grid-cols-3">
           <Field label={t('ar.priority')} hint={t('ar.priorityHint')}>
@@ -218,7 +262,7 @@ function RuleEditorLoaded({ rule }: { rule: RuleDetail }) {
         <p className="text-xs text-ink-3">{t('ar.stepsHint')}</p>
         <ol className="space-y-3">
           {def.steps.map((s, i) => (
-            <StepEditor key={i} index={i} step={s} count={def.steps.length} onChange={(p) => setStep(i, p)} onRemove={() => set({ steps: def.steps.filter((_, j) => j !== i) })} onMove={(by) => moveStep(i, by)} />
+            <StepEditor key={i} index={i} step={s} count={def.steps.length} names={names} roles={roles.data ?? []} onChange={(p) => setStep(i, p)} onRemove={() => set({ steps: def.steps.filter((_, j) => j !== i) })} onMove={(by) => moveStep(i, by)} />
           ))}
         </ol>
       </Card>
@@ -238,6 +282,7 @@ function RuleEditorLoaded({ rule }: { rule: RuleDetail }) {
         open={saveDlg.isOpen}
         title={t('fb.saveDraft')}
         confirmLabel={t('fb.saveDraft')}
+        defaultReason={t('st.draftReason')}
         onClose={() => { saveDlg.close(); setSaveError(null); }}
         onConfirm={async (reason) => {
           try {
@@ -252,7 +297,7 @@ function RuleEditorLoaded({ rule }: { rule: RuleDetail }) {
         }}
       >
         <p className="text-sm text-ink-2">{t('ar.saveBody')}</p>
-        {problemDetails(saveError) && <Callout tone="danger" className="mt-2" title={t('pub.problems')}><ProblemList details={problemDetails(saveError)!} /></Callout>}
+        {problemDetails(saveError) && <Callout tone="danger" className="mt-2" title={t('pub.problems')}><ProblemList details={problemDetails(saveError)!} pathLabel={pathLabel} /></Callout>}
       </ReasonDialog>
       <ReasonDialog
         open={pubDlg.isOpen}
@@ -266,11 +311,22 @@ function RuleEditorLoaded({ rule }: { rule: RuleDetail }) {
           toast.success(t('fb.published'));
         }}
       >
-        <div className="space-y-1 text-sm text-ink-2" data-testid="ar-publish-preview">
+        <div className="space-y-2 text-sm text-ink-2" data-testid="ar-publish-preview">
           <p>{rule.publishedVersion ? t('pub.fromTo', { from: rule.publishedVersion, n: rule.publishedVersion + 1 }) : t('pub.toVersion', { n: 1 })}</p>
           <p>{rule.publishedVersion ? t('ar.publishKeeps', { n: rule.pendingRequests }) : t('ar.publishActivates')}</p>
+          <div className="rounded-md border border-line p-2 text-xs" data-testid="ar-publish-summary">
+            <p><span className="font-medium">{t('ar.sum.entity')}</span> {entityName(rule.entityKey)}</p>
+            <p><span className="font-medium">{t('ar.sum.when')}</span> {rule.draft.triggerActions.length ? rule.draft.triggerActions.map(actionName).join(', ') : t('ar.sum.noTrigger')}</p>
+            <p><span className="font-medium">{t('ar.sum.if')}</span> {describeCondition(rule.draft.condition ?? null, ctx.vars) ?? t('ar.sum.always')}</p>
+            <ul className="mt-1 list-disc pl-4">{rule.draft.steps.map((x, i) => <li key={i}>{stepText(x, i)}</li>)}</ul>
+          </div>
+          <button type="button" className="text-xs font-medium text-brand-700 hover:underline" onClick={() => { pubDlg.close(); setParams((p) => { const n = new URLSearchParams(p); n.set('tab', 'tester'); n.set('testRule', rule.key); return n; }, { replace: true }); }} data-testid="ar-publish-test">
+            {t('ar.testThis')}
+          </button>
         </div>
       </ReasonDialog>
+      <DiscardDialog open={discard.isOpen} onClose={discard.close} onDiscard={() => { setDef(structuredClone(rule.draft)); setLabels(labelsDraft(rule.labels)); }} />
+      {guard}
       <ReasonDialog
         open={statusDlg.isOpen}
         title={rule.status === 'ACTIVE' ? t('ms.deactivate') : t('ms.activate')}
@@ -289,14 +345,13 @@ function RuleEditorLoaded({ rule }: { rule: RuleDetail }) {
   );
 }
 
-function StepEditor({ index, step, count, onChange, onRemove, onMove }: { index: number; step: RuleStep; count: number; onChange: (p: Partial<RuleStep>) => void; onRemove: () => void; onMove: (by: -1 | 1) => void }) {
-  const roles = useAsync(() => rbacApi.roles(), []);
+function StepEditor({ index, step, count, names, roles, onChange, onRemove, onMove }: { index: number; step: RuleStep; count: number; names: Map<string, string>; roles: { key: string; name: string; status: string }[]; onChange: (p: Partial<RuleStep>) => void; onRemove: () => void; onMove: (by: -1 | 1) => void }) {
   const [reminders, setReminders] = useState(step.reminderHours.join(', '));
+  const [remindersBad, setRemindersBad] = useState(false);
   const [userToAdd, setUserToAdd] = useState('');
   const r = step.route;
   const setRoute = (route: Route) => onChange({ route });
-  const users = useAsync(() => (r.type === 'USERS' && r.userIds.length ? orgAdminApi.users({ pageSize: 200 }) : Promise.resolve(null)), [r.type === 'USERS' ? r.userIds.join() : '']);
-  const nameOf = (id: string) => users.data?.rows.find((u) => u.id === id)?.name ?? id;
+  const nameOf = (id: string) => names.get(id) ?? t('common.loading');
   const n = index + 1;
   return (
     <li className="space-y-3 rounded-lg border border-line p-3" data-testid={`ar-step-${index}`}>
@@ -325,7 +380,7 @@ function StepEditor({ index, step, count, onChange, onRemove, onMove }: { index:
         )}
         {r.type === 'ROLE_AT_ANCESTOR' && (
           <Field label={t('ar.role')} hint={t('ar.roleHint')}>
-            <Select value={r.roleKey} onChange={(v) => setRoute({ type: 'ROLE_AT_ANCESTOR', roleKey: v })} placeholder="—" options={(roles.data ?? []).filter((x) => x.status !== 'INACTIVE').map((x) => ({ value: x.key, label: x.name }))} aria-label={t('ar.roleOf', { n })} data-testid={`ar-step-${index}-role`} />
+            <Select value={r.roleKey} onChange={(v) => setRoute({ type: 'ROLE_AT_ANCESTOR', roleKey: v })} placeholder="—" options={roles.filter((x) => x.status !== 'INACTIVE').map((x) => ({ value: x.key, label: x.name }))} aria-label={t('ar.roleOf', { n })} data-testid={`ar-step-${index}-role`} />
           </Field>
         )}
         <Field label={t('ar.mode')}>
@@ -336,7 +391,14 @@ function StepEditor({ index, step, count, onChange, onRemove, onMove }: { index:
         <div className="space-y-2">
           <ul className="flex flex-wrap gap-1" aria-label={t('ar.usersOf', { n })}>
             {r.userIds.map((id) => (
-              <li key={id}><Badge>{nameOf(id)} <button type="button" className="ml-1" aria-label={t('ar.removeUser', { name: nameOf(id) })} onClick={() => setRoute({ type: 'USERS', userIds: r.userIds.filter((x) => x !== id) })}>×</button></Badge></li>
+              <li key={id}>
+                <Badge>
+                  <span data-testid={`ar-step-${index}-user-chip`}>{nameOf(id)}</span>
+                  <button type="button" className="-my-1 -mr-1 ml-0.5 inline-flex h-6 w-6 items-center justify-center rounded hover:bg-surface-2" aria-label={t('ar.removeUser', { name: nameOf(id) })} onClick={() => setRoute({ type: 'USERS', userIds: r.userIds.filter((x) => x !== id) })}>
+                    <X className="h-3 w-3" aria-hidden />
+                  </button>
+                </Badge>
+              </li>
             ))}
           </ul>
           <div className="flex flex-wrap items-end gap-2">
@@ -349,16 +411,21 @@ function StepEditor({ index, step, count, onChange, onRemove, onMove }: { index:
         <Field label={t('ar.sla')} hint={t('ar.slaHint')}>
           <NumberInput value={step.slaHours} min={0.25} max={1440} step={0.25} unit="h" onChange={(v) => onChange({ slaHours: v })} aria-label={t('ar.slaOf', { n })} />
         </Field>
-        <Field label={t('ar.reminders')} hint={t('ar.remindersHint')}>
+        <Field label={t('ar.reminders')} hint={t('ar.remindersHint')} error={remindersBad ? t('ar.remindersBad') : null}>
           <Input
             value={reminders}
             onChange={(e) => {
               setReminders(e.target.value);
               const parts = e.target.value.split(',').map((x) => x.trim()).filter(Boolean).map(Number);
-              if (parts.every((x) => Number.isFinite(x))) onChange({ reminderHours: parts });
+              const ok = parts.every((x) => Number.isFinite(x));
+              setRemindersBad(!ok);
+              if (ok) onChange({ reminderHours: parts });
             }}
             placeholder="4, 12"
+            invalid={remindersBad}
+            aria-invalid={remindersBad || undefined}
             aria-label={t('ar.remindersOf', { n })}
+            data-testid={`ar-step-${index}-reminders`}
           />
         </Field>
         <Field label={t('ar.escalation')}>
@@ -400,7 +467,7 @@ function NewRuleDialog({ onClose, onCreated }: { onClose: () => void; onCreated:
         </Field>
         <Field label={t('ar.entity')} required>
           {entities.error ? <ActionError error={entities.error} /> : (
-            <Select value={entityKey} onChange={setEntityKey} placeholder="—" options={(entities.data ?? []).map((e) => ({ value: e.key, label: `${labelOf(e.labels, e.key)} (${e.key})` }))} data-testid="ar-new-entity" />
+            <Select value={entityKey} onChange={setEntityKey} placeholder="—" options={(entities.data ?? []).map((e) => ({ value: e.key, label: labelOf(e.labels, e.key) }))} data-testid="ar-new-entity" />
           )}
         </Field>
       </div>
@@ -409,27 +476,31 @@ function NewRuleDialog({ onClose, onCreated }: { onClose: () => void; onCreated:
 }
 
 /* ---------------- Rule tester ---------------- */
-function RuleTester({ rules }: { rules: RuleSummary[] }) {
+function RuleTester({ rules, initialRule }: { rules: RuleSummary[]; initialRule?: string | null }) {
   const perms = useStudioPerms();
   const entities = useStudioCached('entities', () => entitiesApi.list(), perms.entityManage);
-  const [entityKey, setEntityKey] = useState(rules[0]?.entityKey ?? '');
+  const entityName = useEntityNames();
+  const start = rules.find((r) => r.key === initialRule);
+  const [entityKey, setEntityKey] = useState(start?.entityKey ?? rules[0]?.entityKey ?? '');
   const [action, setAction] = useState('');
   const [state, setState] = useState('');
   const [requester, setRequester] = useState('');
   const [owner, setOwner] = useState('');
-  const [ruleKey, setRuleKey] = useState('');
+  const [ruleKey, setRuleKey] = useState(start?.key ?? '');
   const [record, setRecord] = useState<Values>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [result, setResult] = useState<RuleTestResult | null>(null);
   const ctx = useEntityContext(entityKey || null);
+  const [firstEntity] = useState(entityKey);
   useEffect(() => {
     setResult(null);
     setRecord({});
     setAction('');
     setState('');
-  }, [entityKey]);
-  const entityOpts = [...new Set([...(entities.data ?? []).map((e) => e.key), ...rules.map((r) => r.entityKey)])].map((k) => ({ value: k, label: k }));
+    if (entityKey !== firstEntity) setRuleKey('');
+  }, [entityKey, firstEntity]);
+  const entityOpts = [...new Set([...(entities.data ?? []).map((e) => e.key), ...rules.map((r) => r.entityKey)])].map((k) => ({ value: k, label: entityName(k) }));
   const run = async () => {
     setBusy(true);
     setError(null);
@@ -468,20 +539,20 @@ function RuleTester({ rules }: { rules: RuleSummary[] }) {
         {!result ? (
           <EmptyState icon={FlaskConical} title={t('rt.noResult')} description={t('rt.noResultBody')} />
         ) : (
-          <TestResult result={result} />
+          <TestResult result={result} ruleName={(k) => labelOf(rules.find((r) => r.key === k)?.labels, k)} />
         )}
       </Card>
     </div>
   );
 }
 
-function TestResult({ result }: { result: RuleTestResult }) {
+function TestResult({ result, ruleName }: { result: RuleTestResult; ruleName: (key: string) => string }) {
   const names = new Map(result.steps.flatMap((s) => s.approvers.map((a) => [a.userId, a.name] as const)));
   return (
     <div className="space-y-4 text-sm">
       {result.matched ? (
         <div data-testid="rt-matched">
-          <Callout tone="info" title={t('rt.matched', { rule: result.matched.ruleKey })}>
+          <Callout tone="info" title={t('rt.matched', { rule: ruleName(result.matched.ruleKey) })}>
             {result.matched.version === null ? t('rt.matchedDraft', { p: result.matched.priority }) : t('rt.matchedVersion', { v: result.matched.version, p: result.matched.priority })}
           </Callout>
         </div>
@@ -496,7 +567,7 @@ function TestResult({ result }: { result: RuleTestResult }) {
             {result.candidates.map((c) => (
               <li key={c.ruleKey} className="flex flex-wrap items-center gap-2">
                 <Badge tone={c.matched ? 'green' : 'neutral'}>{c.matched ? t('rt.yes') : t('rt.no')}</Badge>
-                <span className="font-mono">{c.ruleKey}</span>
+                <span className="font-medium text-ink-1" title={c.ruleKey}>{ruleName(c.ruleKey)}</span>
                 <span className="text-ink-3">{candidateText(c.reason)}</span>
               </li>
             ))}

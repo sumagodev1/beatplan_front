@@ -136,7 +136,7 @@ test.describe('Phase 6 exit: Asset', () => {
     await confirm(rd, 'Add');
     const ed = page.getByTestId('ar-editor');
     await expect(ed).toContainText('High-value asset');
-    await ed.getByTestId('ar-triggers').getByRole('checkbox', { name: /activate/ }).check();
+    await ed.getByTestId('ar-triggers').getByRole('checkbox', { name: /activate/i }).check();
     await ed.getByTestId('ar-condition-add').click();
     const clause = ed.getByTestId('ar-condition-clause-0');
     await clause.getByLabel('Field').selectOption('amount');
@@ -161,7 +161,7 @@ test.describe('Phase 6 exit: Asset', () => {
     await rt.getByTestId('rt-requester').selectOption(FIELD);
     await rt.getByLabel(/^Purchase value/).fill('80000');
     await rt.getByTestId('rt-run').click();
-    await expect(page.getByTestId('rt-matched')).toContainText('high_value_asset');
+    await expect(page.getByTestId('rt-matched')).toContainText('High-value asset');
     await expect(page.getByTestId('rt-steps')).toContainText('Priya Menon');
     await expect(page.getByTestId('rt-steps')).toContainText('Named in the rule');
     await rt.getByLabel(/^Purchase value/).fill('100');

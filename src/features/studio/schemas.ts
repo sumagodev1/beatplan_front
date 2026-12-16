@@ -528,6 +528,11 @@ export const approvalInboxItemSchema = z.object({
   version: z.number().int(),
   createdAt: z.string(),
   updatedAt: z.string(),
+  /** Optional names the server may send with the codes (UI review M9); the client resolves them itself otherwise. */
+  entityLabels: partialLabelsSchema.nullish(),
+  actionLabels: partialLabelsSchema.nullish(),
+  toStateLabels: partialLabelsSchema.nullish(),
+  ruleLabels: partialLabelsSchema.nullish(),
 });
 export type ApprovalInboxItem = z.infer<typeof approvalInboxItemSchema>;
 export const approvalStepViewSchema = z.object({

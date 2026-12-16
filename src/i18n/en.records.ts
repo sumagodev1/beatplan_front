@@ -389,7 +389,7 @@ export const enRecords = {
   'ai.reasonRequired': 'Reason',
   'ai.commentOptional': 'Comment (optional)',
   'ai.request': 'Approval request',
-  'ai.requestMeta': '{action} · {entity} · rule {rule} v{v}',
+  'ai.requestMeta': '{action} · {entity} · rule “{rule}” (version {v})',
   'ai.requestedBy': 'Requested by {name} on {at}',
   'ai.decidedAt': 'Decided {at}',
   'ai.youDecideFor': 'You decide this one for {name} (delegation).',

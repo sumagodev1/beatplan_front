@@ -24,6 +24,8 @@ import { APPROVAL_STATUSES, type ApprovalAction, type ApprovalInboxItem, type Ap
 import { toast } from '@/store/toast';
 import { uuid } from '@/lib/utils';
 import { historyText, reasonText, STATUS_TONE, statusText, viaText } from './reason';
+import { actionLine, useApprovalLabels } from './labels';
+import { bumpApprovalsBadge } from './badge';
 
 export type InboxPortal = 'ORG' | 'MANAGER';
 const INBOX_VIEW = 'approval.inbox.view';
@@ -45,9 +47,13 @@ export function ApprovalsInbox({ portal }: { portal: InboxPortal }) {
       else n.set(k, v);
       return n;
     }, { replace: true });
-  const [entityKey, setEntityKey] = useState('');
-  const [status, setStatus] = useState<ApprovalStatus | ''>('');
-  const [overdue, setOverdue] = useState(false);
+  // filters live in the URL (a shared or reloaded link keeps them)
+  const entityKey = params.get('entity') ?? '';
+  const status = (APPROVAL_STATUSES.includes(params.get('status') as ApprovalStatus) ? params.get('status') : '') as ApprovalStatus | '';
+  const overdue = params.get('overdue') === '1';
+  const setEntityKey = (v: string) => setParam('entity', v || null);
+  const setStatus = (v: ApprovalStatus | '') => setParam('status', v || null);
+  const setOverdue = (v: boolean) => setParam('overdue', v ? '1' : null);
   const [epoch, setEpoch] = useState(0);
   const entities = useAsync(() => recordsApi.entities(), []);
   const items: TabItem<InboxBox>[] = boxes.map((b) => ({ key: b, label: t(`ai.box.${b}` as MessageKey) }));
@@ -68,7 +74,7 @@ export function ApprovalsInbox({ portal }: { portal: InboxPortal }) {
         <Checkbox checked={overdue} onChange={setOverdue} label={t('ai.overdueOnly')} />
       </FilterBar>
       <InboxList key={`${box}|${entityKey}|${status}|${overdue}|${epoch}`} box={box} query={{ box, entityKey: entityKey || undefined, status: status || undefined, overdue: overdue || undefined }} canBulk={perms.has(BULK) && perms.has(ACT) && (box === 'mine' || box === 'delegated')} onOpen={(id) => setParam('request', id)} />
-      {openId && <RequestDrawer key={openId} id={openId} onClose={() => setParam('request', null)} onChanged={() => setEpoch((e) => e + 1)} />}
+      {openId && <RequestDrawer key={openId} id={openId} onClose={() => setParam('request', null)} onChanged={() => { setEpoch((e) => e + 1); bumpApprovalsBadge(); }} />}
     </>
   );
 }
@@ -82,6 +88,7 @@ function InboxList({ box, query, canBulk, onOpen }: { box: InboxBox; query: Para
   const [selected, setSelected] = useState<string[]>([]);
   const [bulk, setBulk] = useState<'APPROVE' | 'REJECT' | null>(null);
   const [reload, setReload] = useState(0);
+  const labels = useApprovalLabels();
   useEffect(() => {
     let live = true;
     setError(null);
@@ -115,7 +122,7 @@ function InboxList({ box, query, canBulk, onOpen }: { box: InboxBox; query: Para
   };
   const columns: Column<ApprovalInboxItem>[] = [
     { key: 'title', header: t('ai.col.record'), cell: (r) => <span className="font-medium text-ink-1">{r.title}</span>, sortValue: (r) => r.title },
-    { key: 'action', header: t('ai.col.action'), cell: (r) => <span className="text-ink-2">{r.action}{r.toState ? ` → ${r.toState}` : ''}</span>, hideBelow: 'md' },
+    { key: 'action', header: t('ai.col.action'), cell: (r) => <span className="text-ink-2" title={`${r.action}${r.toState ? ` → ${r.toState}` : ''}`}>{actionLine(labels, r)}</span>, hideBelow: 'md' },
     { key: 'requester', header: t('ai.col.requester'), cell: (r) => r.requester.name, sortValue: (r) => r.requester.name, hideBelow: 'sm' },
     { key: 'step', header: t('ai.col.step'), cell: (r) => (r.status === 'PENDING' ? t('ai.stepOf', { i: r.step.index + 1, n: r.step.count }) : '—'), hideBelow: 'lg' },
     {
@@ -144,7 +151,7 @@ function InboxList({ box, query, canBulk, onOpen }: { box: InboxBox; query: Para
       {canBulk && selected.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2" data-testid="ai-bulkbar">
           <span className="text-sm text-ink-2">{t('ai.selected', { n: selected.length })}</span>
-          <Button size="sm" icon={CheckCheck} onClick={() => setBulk('APPROVE')} data-testid="ai-bulk-approve">{t('ai.bulkApprove')}</Button>
+          <Button size="sm" variant="primary" icon={CheckCheck} onClick={() => setBulk('APPROVE')} data-testid="ai-bulk-approve">{t('ai.bulkApprove')}</Button>
           <Button size="sm" variant="secondary" icon={X} onClick={() => setBulk('REJECT')} data-testid="ai-bulk-reject">{t('ai.bulkReject')}</Button>
         </div>
       )}
@@ -168,7 +175,7 @@ function InboxList({ box, query, canBulk, onOpen }: { box: InboxBox; query: Para
           <Button variant="secondary" size="sm" loading={loadingMore} onClick={more} data-testid="ai-more">{t('common.loadMore')}</Button>
         </div>
       )}
-      {bulk && <BulkDialog action={bulk} items={rows.filter((r) => selected.includes(r.id))} onClose={(changed) => { setBulk(null); if (changed) setReload((x) => x + 1); }} />}
+      {bulk && <BulkDialog action={bulk} items={rows.filter((r) => selected.includes(r.id))} onClose={(changed) => { setBulk(null); if (changed) { setReload((x) => x + 1); bumpApprovalsBadge(); } }} />}
     </Card>
   );
 }
@@ -204,11 +211,11 @@ function BulkDialog({ action, items, onClose }: { action: 'APPROVE' | 'REJECT'; 
       size="lg"
       footer={
         result ? (
-          <Button onClick={() => onClose(true)} data-testid="ai-bulk-close">{t('common.close')}</Button>
+          <Button variant="primary" onClick={() => onClose(true)} data-testid="ai-bulk-close">{t('common.close')}</Button>
         ) : (
           <>
             <Button variant="ghost" onClick={() => onClose(false)} disabled={busy}>{t('common.cancel')}</Button>
-            <Button loading={busy} disabled={needComment && !comment.trim()} onClick={run} data-testid="ai-bulk-confirm">{action === 'APPROVE' ? t('ai.approve') : t('ai.reject')}</Button>
+            <Button loading={busy} variant={action === 'APPROVE' ? 'primary' : 'danger'} disabled={needComment && !comment.trim()} onClick={run} data-testid="ai-bulk-confirm">{action === 'APPROVE' ? t('ai.approve') : t('ai.reject')}</Button>
           </>
         )
       }
@@ -243,12 +250,13 @@ function RequestDrawer({ id, onClose, onChanged }: { id: string; onClose: () => 
   const d = useAsync(() => approvalsApi.request(id), [id, epoch]);
   const [act, setAct] = useState<ApprovalAction | null>(null);
   const r = d.data;
+  const labels = useApprovalLabels();
   const reload = () => {
     setEpoch((x) => x + 1);
     onChanged();
   };
   return (
-    <Drawer open onClose={onClose} title={r ? r.title : t('ai.request')} description={r ? t('ai.requestMeta', { action: r.action, entity: r.entityKey, rule: r.ruleKey, v: r.ruleVersion }) : undefined} width="lg">
+    <Drawer open onClose={onClose} title={r ? r.title : t('ai.request')} description={r ? <span title={`${r.action} · ${r.entityKey} · ${r.ruleKey}`}>{t('ai.requestMeta', { action: actionLine(labels, r), entity: labels.entity(r.entityKey, r.entityLabels), rule: labels.rule(r.ruleKey, r.ruleLabels), v: r.ruleVersion })}</span> : undefined} width="lg">
       {d.error && !r ? (
         <ErrorState error={d.error} onRetry={() => setEpoch((x) => x + 1)} />
       ) : !r ? (
@@ -266,7 +274,7 @@ function RequestDrawer({ id, onClose, onChanged }: { id: string; onClose: () => 
           {r.comment && <p className="rounded bg-surface-2 p-2 text-sm text-ink-2"><span className="font-medium">{t('ai.requesterNote')}</span> {r.comment}</p>}
           <ActionsBar r={r} onAct={setAct} />
           <section aria-labelledby="ai-rec-h">
-            <h3 id="ai-rec-h" className="mb-2 text-sm font-semibold text-ink-1">{t('ai.record')} <span className="font-normal text-ink-3">· {r.record.stateKey ?? '—'}</span></h3>
+            <h3 id="ai-rec-h" className="mb-2 text-sm font-semibold text-ink-1">{t('ai.record')} <span className="font-normal text-ink-3" title={r.record.stateKey ?? undefined}>· {labels.state(r.entityKey, r.record.stateKey)}</span></h3>
             {r.form.schema ? (
               <div data-testid="ai-record"><FormRenderer schema={r.form.schema} values={r.record.data} onChange={() => undefined} disabled idPrefix="ai-rec" /></div>
             ) : (
@@ -329,8 +337,8 @@ function ActionsBar({ r, onAct }: { r: ApprovalRequestDetail; onAct: (a: Approva
   if (!c.approve && !c.reject && !c.return && !c.delegate && !c.comment && !c.cancel) return null;
   return (
     <div className="flex flex-wrap gap-2" data-testid="ai-actions">
-      {c.approve && <Button size="sm" icon={CheckCheck} onClick={() => onAct('APPROVE')} data-testid="ai-approve">{t('ai.approve')}</Button>}
-      {c.reject && <Button size="sm" variant="danger" icon={X} onClick={() => onAct('REJECT')} data-testid="ai-reject">{t('ai.reject')}</Button>}
+      {c.approve && <Button size="sm" variant="primary" icon={CheckCheck} onClick={() => onAct('APPROVE')} data-testid="ai-approve">{t('ai.approve')}</Button>}
+      {c.reject && <Button size="sm" variant="secondary" className="text-red-700 ring-red-300 hover:bg-red-50 hover:ring-red-400" icon={X} onClick={() => onAct('REJECT')} data-testid="ai-reject">{t('ai.reject')}</Button>}
       {c.return && <Button size="sm" variant="secondary" icon={Undo2} onClick={() => onAct('RETURN')} data-testid="ai-return">{t('ai.return')}</Button>}
       {c.delegate && <Button size="sm" variant="secondary" icon={UserRoundCheck} onClick={() => onAct('DELEGATE')} data-testid="ai-delegate">{t('ai.delegate')}</Button>}
       {c.comment && <Button size="sm" variant="ghost" icon={MessageSquare} onClick={() => onAct('COMMENT')} data-testid="ai-comment">{t('ai.comment')}</Button>}
@@ -369,7 +377,7 @@ function ActionDialog({ r, action, onClose }: { r: ApprovalRequestDetail; action
       size="md"
       footer={
         stale ? (
-          <Button onClick={() => onClose(true)} data-testid="ai-reload">{t('ai.reload')}</Button>
+          <Button variant="primary" onClick={() => onClose(true)} data-testid="ai-reload">{t('ai.reload')}</Button>
         ) : (
           <>
             <Button variant="ghost" onClick={() => onClose(false)} disabled={busy}>{t('common.cancel')}</Button>

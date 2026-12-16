@@ -17,6 +17,7 @@ import { UserPicker } from '@/features/studio/RecordsWorkspace';
 import { Gate } from '@/features/studio/ui';
 import type { Delegation } from '@/features/studio/schemas';
 import { toast } from '@/store/toast';
+import { fmtDate } from '@/lib/time';
 
 const TONE = { ACTIVE: 'green', SCHEDULED: 'blue', EXPIRED: 'neutral', REVOKED: 'neutral' } as const;
 const localToday = () => {
@@ -38,7 +39,7 @@ export function DelegationsWorkspace() {
   const columns: Column<Delegation>[] = [
     { key: 'from', header: t('ad.col.from'), cell: (d) => d.from.name, sortValue: (d) => d.from.name },
     { key: 'to', header: t('ad.col.to'), cell: (d) => d.to.name, sortValue: (d) => d.to.name },
-    { key: 'period', header: t('ad.col.period'), cell: (d) => `${d.startsOn} → ${d.endsOn}`, sortValue: (d) => d.startsOn },
+    { key: 'period', header: t('ad.col.period'), cell: (d) => `${fmtDate(d.startsOn)} → ${fmtDate(d.endsOn)}`, sortValue: (d) => d.startsOn },
     { key: 'entities', header: t('ad.col.entities'), cell: (d) => (d.entityKeys.length ? d.entityKeys.map((k) => entityName.get(k) ?? k).join(', ') : t('ad.allEntities')), hideBelow: 'md' },
     { key: 'status', header: t('ad.col.status'), cell: (d) => <Badge tone={TONE[d.status]}>{t(`ad.status.${d.status}` as MessageKey)}</Badge> },
     { key: 'reason', header: t('ad.col.reason'), cell: (d) => <span className="text-ink-3">{d.reason}</span>, hideBelow: 'lg' },

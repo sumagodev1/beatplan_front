@@ -19,6 +19,7 @@ import { mastersApi } from './api';
 import { invalidateStudio, labelOf, useStudioCached, useStudioPerms } from './hooks';
 import { ActiveBadge, ColorSwatch, Gate, LabelsFields, keyFromLabel, labelsBody, labelsDraft, type LabelsDraft } from './ui';
 import type { MasterImportResult, MasterList, MasterListDetail, MasterValue } from './schemas';
+import { tokenColor } from '@/lib/tokens';
 
 const LIST_KEY_RE = /^[a-z][a-z0-9_]{1,63}$/;
 const CODE_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
@@ -336,7 +337,7 @@ function ValueDialog({ list, value, onClose, onSaved }: { list: MasterListDetail
           <Input value={effCode} disabled={Boolean(value)} maxLength={64} onChange={(e) => { setCodeTouched(true); setCode(e.target.value); }} invalid={!CODE_RE.test(effCode) && codeTouched} data-testid="ms-value-code" />
         </Field>
         <Field label={t('st.color')}>
-          <ColorInput value={color || '#2563EB'} onChange={setColor} />
+          <ColorInput value={color || tokenColor('--brand')} onChange={setColor} />
         </Field>
         {color && <Button variant="link" size="xs" onClick={() => setColor('')}>{t('st.noColor')}</Button>}
         {list.parentListKey && (

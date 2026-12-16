@@ -8,27 +8,37 @@
  */
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { Background, Controls, Handle, MarkerType, Position, ReactFlow, type Connection, type Edge, type Node, type NodeProps, type OnNodesChange } from '@xyflow/react';
+import dagre from '@dagrejs/dagre';
+import { Background, Controls, Handle, MarkerType, MiniMap, Position, ReactFlow, type Connection, type Edge, type Node, type NodeProps, type OnEdgesChange, type OnNodesChange } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { ArrowRight, GitBranch, History, Plus, Rocket, Save, Trash2, Undo2, Workflow } from 'lucide-react';
+import { ArrowRight, GitBranch, History, LayoutGrid, Maximize2, Minimize2, Plus, Rocket, Save, Trash2, Undo2, Workflow } from 'lucide-react';
 import { t, type MessageKey } from '@/i18n';
-import { Badge, Button, Callout, Card, Checkbox, ColorInput, EmptyState, Field, IconButton, Input, PageHeader, SearchInput, Select, Textarea } from '@/components/ui';
+import { Badge, Button, Callout, Card, Checkbox, ColorInput, EmptyState, Field, IconButton, Input, PageHeader, SearchInput, Select } from '@/components/ui';
 import { ActionError, ErrorState, LoadingState, ReasonDialog, useDialog } from '@/features/platform/ui';
-import { ConditionEditor, type ConditionVar } from '@/features/forms/ConditionEditor';
+import { ConditionEditor, varKind, type ConditionVar } from '@/features/forms/ConditionEditor';
 import type { FormSchema, Logic } from '@/features/forms/engine';
 import { rbacApi } from '@/features/rbac/api';
 import { toast } from '@/store/toast';
 import { cn } from '@/lib/utils';
 import { entitiesApi, formsApi, rulesApi, workflowsApi } from './api';
 import { invalidateStudio, labelOf, useStudioCached, useStudioPerms } from './hooks';
-import { ProblemList, problemDetails } from './publish';
+import { ProblemList, loadOptions, problemDetails } from './publish';
+import { DiscardDialog, useUnsavedGuard } from './unsaved';
+import { SideEffectEditor, defaultConfig, sideEffectProblems, sideEffectSummary } from './sideEffects';
+import { PermissionPicker, permissionOptions } from './PermissionPicker';
+import { useSession } from '@/store/session';
+import { tokenColor } from '@/lib/tokens';
 import { initialStateOf, workflowIssues } from './rules';
 import { fieldLabel } from './display';
 import { DefStatusBadge, Gate, LabelsFields, keyFromLabel, labelsBody, labelsDraft, type LabelsDraft } from './ui';
-import { ACTION_RE, SIDE_EFFECT_TYPES, STATE_CODE_RE, WORKFLOW_KEY_RE, type StateCategory, type WfState, type WfTransition, type WorkflowDefinition, type WorkflowDetail, type WorkflowPublishResult } from './schemas';
+import { ACTION_RE, STATE_CODE_RE, WORKFLOW_KEY_RE, type StateCategory, type WfState, type WfTransition, type WorkflowDefinition, type WorkflowDetail, type WorkflowPublishResult } from './schemas';
 
 const CATEGORIES: StateCategory[] = ['OPEN', 'IN_PROGRESS', 'DONE', 'CANCELLED'];
-const CAT_COLOR: Record<StateCategory, string> = { OPEN: '#64748b', IN_PROGRESS: '#2563eb', DONE: '#16a34a', CANCELLED: '#dc2626' };
+/** Category colours come from the design tokens (index.css `--color-state-*`). */
+const CAT_COLOR: Record<StateCategory, string> = { OPEN: 'var(--color-state-open)', IN_PROGRESS: 'var(--color-state-progress)', DONE: 'var(--color-state-done)', CANCELLED: 'var(--color-state-cancelled)' };
+const CAT_TOKEN: Record<StateCategory, string> = { OPEN: '--color-state-open', IN_PROGRESS: '--color-state-progress', DONE: '--color-state-done', CANCELLED: '--color-state-cancelled' };
+const NODE_W = 190;
+const NODE_H = 66;
 const BLANK: WorkflowDefinition = { states: [{ code: 'NEW', category: 'OPEN', labels: { en: 'New' }, initial: true }], transitions: [] };
 
 export function WorkflowBuilderWorkspace() {
@@ -85,28 +95,33 @@ function WorkflowEditor({ wfKey }: { wfKey: string }) {
 
 type Sel = { kind: 'state'; i: number } | { kind: 'transition'; i: number } | null;
 
-/** Layered layout from the initial state (breadth first); unreachable states go to a last row. */
-function autoLayout(def: WorkflowDefinition): Record<string, { x: number; y: number }> {
+/** Layered top-to-bottom layout (dagre): the start state on top, each action one layer down, crossings kept low. */
+export function autoLayout(def: WorkflowDefinition): Record<string, { x: number; y: number }> {
+  const g = new dagre.graphlib.Graph();
+  g.setGraph({ rankdir: 'TB', nodesep: 50, ranksep: 80, edgesep: 20, marginx: 10, marginy: 10 });
+  g.setDefaultEdgeLabel(() => ({}));
   const start = initialStateOf(def);
-  const depth = new Map<string, number>();
-  if (start) {
-    depth.set(start, 0);
-    const queue = [start];
-    while (queue.length) {
-      const s = queue.shift()!;
-      for (const tr of def.transitions) if (tr.from === s && !depth.has(tr.to)) { depth.set(tr.to, depth.get(s)! + 1); queue.push(tr.to); }
-    }
-  }
-  const maxD = Math.max(0, ...depth.values());
-  const cols = new Map<number, number>();
+  // the start state first so it lands on the top layer
+  for (const s of [...def.states].sort((x, y) => (x.code === start ? -1 : y.code === start ? 1 : 0))) g.setNode(s.code, { width: NODE_W, height: NODE_H });
+  for (const tr of def.transitions) if (tr.from !== tr.to && g.hasNode(tr.from) && g.hasNode(tr.to)) g.setEdge(tr.from, tr.to);
+  dagre.layout(g);
   const out: Record<string, { x: number; y: number }> = {};
   for (const s of def.states) {
-    const d = depth.get(s.code) ?? maxD + 1;
-    const c = cols.get(d) ?? 0;
-    cols.set(d, c + 1);
-    out[s.code] = { x: d * 240, y: c * 120 };
+    const n = g.node(s.code);
+    out[s.code] = n ? { x: Math.round(n.x - NODE_W / 2), y: Math.round(n.y - NODE_H / 2) } : { x: 0, y: 0 };
   }
   return out;
+}
+
+/** Arrangement a person made by hand, remembered per organization and workflow on this device. */
+const posKey = (tenant: string | null, wf: string) => `bp.wb.pos:${tenant ?? '-'}:${wf}`;
+function loadPositions(key: string): Record<string, { x: number; y: number }> {
+  try {
+    const v = JSON.parse(localStorage.getItem(key) ?? '{}') as unknown;
+    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, { x: number; y: number }>) : {};
+  } catch {
+    return {};
+  }
 }
 
 function WorkflowEditorLoaded({ def }: { def: WorkflowDetail }) {
@@ -114,7 +129,30 @@ function WorkflowEditorLoaded({ def }: { def: WorkflowDetail }) {
   const [wf, setWf] = useState<WorkflowDefinition>(base);
   const [labels, setLabels] = useState<LabelsDraft>(labelsDraft(def.labels));
   const [sel, setSel] = useState<Sel>(null);
-  const [pos, setPos] = useState(() => autoLayout(base));
+  const tenantId = useSession((x) => x.tenantId);
+  const storeKey = posKey(tenantId, def.key);
+  const [pos, setPosRaw] = useState(() => ({ ...autoLayout(base), ...loadPositions(storeKey) }));
+  const setPos = useCallback(
+    (f: (p: Record<string, { x: number; y: number }>) => Record<string, { x: number; y: number }>) =>
+      setPosRaw((p) => {
+        const n = f(p);
+        try {
+          localStorage.setItem(storeKey, JSON.stringify(n));
+        } catch {
+          /* storage full or blocked: the arrangement is just not remembered */
+        }
+        return n;
+      }),
+    [storeKey],
+  );
+  const arrange = () => {
+    try {
+      localStorage.removeItem(storeKey);
+    } catch {
+      /* ignore */
+    }
+    setPosRaw(autoLayout(wf));
+  };
   const saveDlg = useDialog();
   const publish = useDialog();
   const [saveError, setSaveError] = useState<unknown>(null);
@@ -126,9 +164,14 @@ function WorkflowEditorLoaded({ def }: { def: WorkflowDetail }) {
   const publishedForms = useMemo(() => (forms.data ? new Set(forms.data.filter((f) => f.publishedVersion).map((f) => f.key)) : null), [forms.data]);
   const ruleKeys = useMemo(() => (rules.data ? new Set(rules.data.map((r) => r.key)) : null), [rules.data]);
   const issues = useMemo(
-    () => workflowIssues(wf, { permissionExists: permKeys ? (k) => permKeys.has(k) || /^entity\.[a-z][a-z0-9_]*\.(view|create|update|delete|export|import)$/.test(k) : undefined, formExists: publishedForms ? (k) => publishedForms.has(k) : undefined, ruleExists: ruleKeys ? (k) => ruleKeys.has(k) : undefined }),
+    () => [
+      ...workflowIssues(wf, { permissionExists: permKeys ? (k) => permKeys.has(k) || /^entity\.[a-z][a-z0-9_]*\.(view|create|update|delete|export|import)$/.test(k) : undefined, formExists: publishedForms ? (k) => publishedForms.has(k) : undefined, ruleExists: ruleKeys ? (k) => ruleKeys.has(k) : undefined }),
+      ...wf.transitions.flatMap((tr, i) => (tr.sideEffects ?? []).flatMap((e, j) => sideEffectProblems(e.type, e.config).map((m) => ({ path: `transitions.${i}.sideEffects.${j}`, code: 'INVALID_SIDE_EFFECT', params: { problem: t(m) } })))),
+    ],
     [wf, permKeys, publishedForms, ruleKeys],
   );
+  const entities = useStudioCached('entities', () => entitiesApi.list(), perms.entityManage);
+  const permOpts = useMemo(() => permissionOptions(def.usedBy.map((k) => ({ key: k, label: labelOf(entities.data?.find((e) => e.key === k)?.labels, k) })), catalogue.data), [def.usedBy, entities.data, catalogue.data]);
   const shapeIssues = useMemo(() => [
     ...wf.states.flatMap((s, i) => (STATE_CODE_RE.test(s.code) ? [] : [{ path: `states.${i}.code`, code: 'INVALID_KEY' }])),
     ...wf.transitions.flatMap((tr, i) => (ACTION_RE.test(tr.action) ? [] : [{ path: `transitions.${i}.action`, code: 'INVALID_KEY' }])),
@@ -136,20 +179,34 @@ function WorkflowEditorLoaded({ def }: { def: WorkflowDetail }) {
   ], [wf]);
   const allIssues = [...shapeIssues, ...issues];
   const dirty = JSON.stringify(wf) !== JSON.stringify(base) || JSON.stringify(labelsBody(labels)) !== JSON.stringify(labelsBody(labelsDraft(def.labels)));
-  useEffect(() => {
-    if (!dirty) return;
-    const h = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener('beforeunload', h);
-    return () => window.removeEventListener('beforeunload', h);
-  }, [dirty]);
+  const guard = useUnsavedGuard(dirty);
+  const discard = useDialog();
   const stateName = (code: string) => labelOf(wf.states.find((s) => s.code === code)?.labels, code);
+  /** Engine path → "State “In review”" / "Action “Approve” (New → In review)". */
+  const pathLabel = (path: string) => {
+    const st = /^(?:definition\.)?states\.(\d+)/.exec(path);
+    if (st) return wf.states[Number(st[1])] ? t('wb.path.state', { name: stateName(wf.states[Number(st[1])].code) }) : null;
+    const tr = /^(?:definition\.)?transitions\.(\d+)/.exec(path);
+    const x = tr ? wf.transitions[Number(tr[1])] : undefined;
+    if (x) return t('wb.path.transition', { name: labelOf(x.labels, x.action), from: stateName(x.from), to: stateName(x.to) });
+    return path === 'states' ? t('wb.states') : null;
+  };
+  const pickPath = (path: string) => {
+    const st = /^(?:definition\.)?states\.(\d+)/.exec(path);
+    if (st) return setSel({ kind: 'state', i: Number(st[1]) });
+    const tr = /^(?:definition\.)?transitions\.(\d+)/.exec(path);
+    if (tr) setSel({ kind: 'transition', i: Number(tr[1]) });
+  };
   const addState = () => {
     const taken = new Set(wf.states.map((s) => s.code));
     let n = wf.states.length + 1;
     while (taken.has(`STATE_${n}`)) n++;
     const code = `STATE_${n}`;
     setWf((w) => ({ ...w, states: [...w.states, { code, category: 'IN_PROGRESS', labels: { en: `State ${n}` } }] }));
-    setPos((p) => ({ ...p, [code]: { x: (Object.keys(p).length % 4) * 240, y: 360 } }));
+    setPos((p) => {
+      const ys = Object.values(p).filter(Boolean).map((v) => v.y);
+      return { ...p, [code]: { x: 0, y: (ys.length ? Math.max(...ys) : 0) + NODE_H + 60 } };
+    });
     setSel({ kind: 'state', i: wf.states.length });
   };
   const addTransition = (from: string, to: string) => {
@@ -165,7 +222,8 @@ function WorkflowEditorLoaded({ def }: { def: WorkflowDetail }) {
       const states = w.states.map((s, j) => (j === i ? { ...s, ...p } : p.initial ? { ...s, initial: undefined } : s)).map((s) => clean(s));
       // a renamed code follows in transitions and positions
       const transitions = p.code && p.code !== old.code ? w.transitions.map((tr) => ({ ...tr, from: tr.from === old.code ? p.code! : tr.from, to: tr.to === old.code ? p.code! : tr.to, ...(tr.rejectTo === old.code ? { rejectTo: p.code } : {}) })) : w.transitions;
-      if (p.code && p.code !== old.code) setPos((ps) => { const n = { ...ps, [p.code!]: ps[old.code] }; delete n[old.code]; return n; });
+      // (updaters may run twice in development: only move a position that is still there)
+      if (p.code && p.code !== old.code) setPos((ps) => { if (!ps[old.code]) return ps; const n = { ...ps, [p.code!]: ps[old.code] }; delete n[old.code]; return n; });
       return { states, transitions };
     });
   const removeState = (i: number) => {
@@ -192,34 +250,30 @@ function WorkflowEditorLoaded({ def }: { def: WorkflowDetail }) {
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            {dirty && <Button variant="ghost" icon={Undo2} onClick={() => { setWf(base); setLabels(labelsDraft(def.labels)); setSel(null); }}>{t('tm.discard')}</Button>}
+            {dirty && <Button variant="ghost" icon={Undo2} onClick={() => discard.open(true)} data-testid="wb-discard">{t('tm.discard')}</Button>}
             <Button variant="secondary" icon={Save} disabled={!dirty || allIssues.length > 0} title={allIssues.length ? t('fb.fixFirst') : undefined} onClick={() => saveDlg.open(true)} data-testid="wb-save">{t('fb.saveDraft')}</Button>
-            <Button icon={Rocket} disabled={dirty || !def.hasDraftChanges || allIssues.length > 0} title={dirty ? t('fb.saveFirst') : undefined} onClick={() => publish.open(true)} data-testid="wb-publish">{t('pub.confirm')}</Button>
+            <Button variant="primary" icon={Rocket} disabled={dirty || !def.hasDraftChanges || allIssues.length > 0} title={dirty ? t('fb.saveFirst') : undefined} onClick={() => publish.open(true)} data-testid="wb-publish">{t('pub.confirm')}</Button>
           </div>
         </div>
         {dirty && <p className="mt-2 text-xs text-amber-800">{t('fb.unsaved')}</p>}
         {allIssues.length > 0 && (
           <Callout tone="warning" className="mt-2" title={t('wb.issues')}>
-            <ProblemList details={allIssues} testId="wb-issues" />
+            <ProblemList details={allIssues} testId="wb-issues" pathLabel={pathLabel} onPick={pickPath} />
           </Callout>
         )}
       </Card>
       <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_360px]">
         <div className="space-y-3">
           <Card padded={false}>
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-3 py-2">
-              <p className="text-xs text-ink-3">{t('wb.canvasHint')}</p>
-              <Button size="xs" variant="secondary" icon={Plus} onClick={addState} data-testid="wb-add-state">{t('wb.addState')}</Button>
-            </div>
-            <Graph wf={wf} pos={pos} setPos={setPos} sel={sel} setSel={setSel} onConnect={addTransition} />
+            <Graph wf={wf} pos={pos} setPos={setPos} sel={sel} setSel={setSel} onConnect={addTransition} onAddState={addState} onArrange={arrange} />
           </Card>
           <ListsPanel wf={wf} sel={sel} setSel={setSel} onAddTransition={() => wf.states.length && addTransition(wf.states[0].code, wf.states[wf.states.length - 1].code)} stateName={stateName} />
         </div>
-        <Card className="self-start" data-testid="wb-inspector">
+        <Card className="self-start xl:sticky xl:top-4 xl:max-h-[calc(100vh-2rem)] xl:overflow-y-auto" data-testid="wb-inspector">
           {sel?.kind === 'state' && wf.states[sel.i] ? (
             <StateInspector key={`s${sel.i}`} s={wf.states[sel.i]} taken={new Set(wf.states.filter((_, j) => j !== sel.i).map((s) => s.code))} onChange={(p) => setState(sel.i, p)} onRemove={() => removeState(sel.i)} />
           ) : sel?.kind === 'transition' && wf.transitions[sel.i] ? (
-            <TransitionInspector key={`t${sel.i}`} tr={wf.transitions[sel.i]} wf={wf} usedBy={def.usedBy} onChange={(p) => setTr(sel.i, p)} onRemove={() => removeTr(sel.i)} forms={(forms.data ?? []).filter((f) => f.publishedVersion).map((f) => ({ value: f.key, label: labelOf(f.labels, f.key) }))} rules={(rules.data ?? []).map((r) => ({ value: r.key, label: labelOf(r.labels, r.key) }))} permKeys={permKeys} />
+            <TransitionInspector key={`t${sel.i}`} tr={wf.transitions[sel.i]} wf={wf} usedBy={def.usedBy} onChange={(p) => setTr(sel.i, p)} onRemove={() => removeTr(sel.i)} forms={(forms.data ?? []).filter((f) => f.publishedVersion).map((f) => ({ value: f.key, label: labelOf(f.labels, f.key) }))} rules={(rules.data ?? []).map((r) => ({ value: r.key, label: labelOf(r.labels, r.key) }))} permOpts={permOpts} />
           ) : (
             <div className="space-y-3">
               <LabelsFields label={t('wb.name')} value={labels} onChange={setLabels} testId="wb-labels" />
@@ -242,6 +296,7 @@ function WorkflowEditorLoaded({ def }: { def: WorkflowDetail }) {
         open={saveDlg.isOpen}
         title={t('fb.saveDraft')}
         confirmLabel={t('fb.saveDraft')}
+        defaultReason={t('st.draftReason')}
         onClose={() => { saveDlg.close(); setSaveError(null); }}
         onConfirm={async (reason) => {
           try {
@@ -256,9 +311,11 @@ function WorkflowEditorLoaded({ def }: { def: WorkflowDetail }) {
         }}
       >
         <p className="text-sm text-ink-2">{t('wb.saveBody')}</p>
-        {problemDetails(saveError) && <Callout tone="danger" className="mt-2" title={t('pub.problems')}><ProblemList details={problemDetails(saveError)!} /></Callout>}
+        {problemDetails(saveError) && <Callout tone="danger" className="mt-2" title={t('pub.problems')}><ProblemList details={problemDetails(saveError)!} pathLabel={pathLabel} /></Callout>}
       </ReasonDialog>
       {publish.isOpen && <WorkflowPublishDialog def={def} onClose={publish.close} />}
+      <DiscardDialog open={discard.isOpen} onClose={discard.close} onDiscard={() => { setWf(base); setLabels(labelsDraft(def.labels)); setSel(null); }} />
+      {guard}
     </div>
   );
 }
@@ -276,61 +333,114 @@ type StateNode = Node<{ s: WfState; selected: boolean }, 'state'>;
 const StateCard = memo(function StateCard({ data }: NodeProps<StateNode>) {
   const s = data.s;
   return (
-    <div className={cn('min-w-[150px] rounded-lg border-2 bg-surface px-3 py-2 text-left shadow-sm', data.selected ? 'border-brand-600' : 'border-line')} style={{ borderLeftColor: s.color ?? CAT_COLOR[s.category], borderLeftWidth: 6 }} data-testid={`wb-node-${s.code}`}>
-      <Handle type="target" position={Position.Left} />
-      <div className="text-sm font-semibold text-ink-1">{labelOf(s.labels, s.code)}</div>
-      <div className="flex items-center gap-1 text-[11px] text-ink-3">
-        <span className="font-mono">{s.code}</span>
+    <div className={cn('rounded-lg border-2 bg-surface px-3 py-2 text-left shadow-sm', data.selected ? 'border-brand-600 ring-2 ring-brand-200' : 'border-line')} style={{ width: NODE_W, minHeight: NODE_H, borderTopColor: s.color ?? CAT_COLOR[s.category], borderTopWidth: 6 }} data-testid={`wb-node-${s.code}`}>
+      <Handle type="target" position={Position.Top} />
+      <div className="truncate text-sm font-semibold text-ink-1">{labelOf(s.labels, s.code)}</div>
+      <div className="flex flex-wrap items-center gap-1 text-[11px] text-ink-3">
+        <span>{t(`wb.cat.${s.category}` as MessageKey)}</span>
         {s.initial && <Badge tone="blue">{t('wb.initial')}</Badge>}
         {s.terminal && <Badge>{t('wb.terminal')}</Badge>}
       </div>
-      <Handle type="source" position={Position.Right} />
+      <Handle type="source" position={Position.Bottom} />
     </div>
   );
 });
 const nodeTypes = { state: StateCard };
+/** With many transitions the labels only show on the selected one or under the mouse (they overlap otherwise). */
+const LABELS_ON_HOVER_FROM = 9;
 
-function Graph({ wf, pos, setPos, sel, setSel, onConnect }: { wf: WorkflowDefinition; pos: Record<string, { x: number; y: number }>; setPos: (f: (p: Record<string, { x: number; y: number }>) => Record<string, { x: number; y: number }>) => void; sel: Sel; setSel: (s: Sel) => void; onConnect: (from: string, to: string) => void }) {
+type Pos = Record<string, { x: number; y: number }>;
+function Graph({ wf, pos, setPos, sel, setSel, onConnect, onAddState, onArrange }: { wf: WorkflowDefinition; pos: Pos; setPos: (f: (p: Pos) => Pos) => void; sel: Sel; setSel: (s: Sel) => void; onConnect: (from: string, to: string) => void; onAddState: () => void; onArrange: () => void }) {
   const [measured, setMeasured] = useState<Map<string, { width: number; height: number }>>(() => new Map());
-  const nodes: StateNode[] = wf.states.map((s, i) => ({ id: s.code, type: 'state', position: pos[s.code] ?? { x: i * 240, y: 0 }, data: { s, selected: sel?.kind === 'state' && sel.i === i }, measured: measured.get(s.code), ariaLabel: t('wb.stateAria', { name: labelOf(s.labels, s.code) }) }));
-  const edges: Edge[] = wf.transitions.map((tr, i) => ({
-    id: `t${i}`,
-    source: tr.from,
-    target: tr.to,
-    label: labelOf(tr.labels, tr.action) + (tr.approvalRule ? ' ✓' : ''),
-    markerEnd: { type: MarkerType.ArrowClosed },
-    animated: sel?.kind === 'transition' && sel.i === i,
-    style: { strokeWidth: sel?.kind === 'transition' && sel.i === i ? 2.5 : 1.5 },
-    ariaLabel: t('wb.trAria', { action: tr.action, from: tr.from, to: tr.to }),
+  const [hover, setHover] = useState<string | null>(null);
+  const [full, setFull] = useState(false);
+  const many = wf.transitions.length >= LABELS_ON_HOVER_FROM;
+  const stateLabel = (code: string) => labelOf(wf.states.find((s) => s.code === code)?.labels, code);
+  const nodes: StateNode[] = wf.states.map((s, i) => ({
+    id: s.code,
+    type: 'state',
+    position: pos[s.code] ?? { x: i * (NODE_W + 40), y: 0 },
+    data: { s, selected: sel?.kind === 'state' && sel.i === i },
+    selected: sel?.kind === 'state' && sel.i === i,
+    measured: measured.get(s.code),
+    ariaLabel: t('wb.stateAriaFull', { name: labelOf(s.labels, s.code), category: t(`wb.cat.${s.category}` as MessageKey) }),
   }));
+  const edges: Edge[] = wf.transitions.map((tr, i) => {
+    const on = sel?.kind === 'transition' && sel.i === i;
+    const showLabel = !many || on || hover === `t${i}`;
+    return {
+      id: `t${i}`,
+      source: tr.from,
+      target: tr.to,
+      label: showLabel ? labelOf(tr.labels, tr.action) + (tr.approvalRule ? ' ✓' : '') : undefined,
+      labelBgPadding: [4, 2] as [number, number],
+      markerEnd: { type: MarkerType.ArrowClosed },
+      animated: on,
+      selected: on,
+      style: { strokeWidth: on ? 2.5 : 1.5 },
+      ariaLabel: t('wb.trAriaFull', { action: labelOf(tr.labels, tr.action), from: stateLabel(tr.from), to: stateLabel(tr.to) }),
+    };
+  });
   const onNodesChange: OnNodesChange<StateNode> = useCallback(
     (changes) => {
       const dims = changes.getByType('dimensions').filter((c) => c.dimensions);
       if (dims.length) setMeasured((prev) => { const n = new Map(prev); for (const c of dims) n.set(c.id, c.dimensions!); return n; });
       const moves = changes.getByType('position').filter((c) => c.position);
       if (moves.length) setPos((p) => { const n = { ...p }; for (const c of moves) n[c.id] = c.position!; return n; });
+      // keyboard: Tab to a state, Enter / Space selects it → open it in the inspector
+      const picked = changes.getByType('select').find((c) => c.selected);
+      if (picked) setSel({ kind: 'state', i: wf.states.findIndex((s) => s.code === picked.id) });
     },
-    [setPos],
+    [setPos, setSel, wf.states],
   );
+  const onEdgesChange: OnEdgesChange = useCallback(
+    (changes) => {
+      const picked = changes.getByType('select').find((c) => c.selected);
+      if (picked) setSel({ kind: 'transition', i: Number(picked.id.slice(1)) });
+    },
+    [setSel],
+  );
+  useEffect(() => {
+    if (!full) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setFull(false);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [full]);
   return (
-    <div className="h-[420px] w-full" data-testid="wb-canvas">
-      <ReactFlow<StateNode>
-        nodes={nodes}
-        edges={edges}
-        nodeTypes={nodeTypes}
-        onNodesChange={onNodesChange}
-        onNodeClick={(_, n) => setSel({ kind: 'state', i: wf.states.findIndex((s) => s.code === n.id) })}
-        onEdgeClick={(_, e) => setSel({ kind: 'transition', i: Number(e.id.slice(1)) })}
-        onConnect={(c: Connection) => c.source && c.target && onConnect(c.source, c.target)}
-        fitView
-        fitViewOptions={{ maxZoom: 1, padding: 0.2 }}
-        minZoom={0.2}
-        maxZoom={1.5}
-        proOptions={{ hideAttribution: true }}
-      >
-        <Background />
-        <Controls showInteractive={false} />
-      </ReactFlow>
+    <div className={cn(full ? 'fixed inset-0 z-[60] flex flex-col bg-surface' : 'contents')} data-testid="wb-graph" data-fullscreen={full || undefined}>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-3 py-2">
+        <p className="min-w-0 flex-1 text-xs text-ink-3">{t('wb.canvasHintTb')}</p>
+        <div className="flex flex-wrap gap-1.5">
+          <Button size="xs" variant="secondary" icon={Plus} onClick={onAddState} data-testid="wb-add-state">{t('wb.addState')}</Button>
+          <Button size="xs" variant="ghost" icon={LayoutGrid} onClick={onArrange} title={t('wb.positionsSaved')} data-testid="wb-arrange">{t('wb.autoLayout')}</Button>
+          <Button size="xs" variant="ghost" icon={full ? Minimize2 : Maximize2} onClick={() => setFull((f) => !f)} aria-pressed={full} data-testid="wb-fullscreen">{full ? t('wb.exitFullScreen') : t('wb.fullScreen')}</Button>
+        </div>
+      </div>
+      <div className={cn('wb-flow w-full', full ? 'min-h-0 flex-1' : 'h-[min(70vh,720px)] min-h-[420px]')} data-testid="wb-canvas">
+        <ReactFlow<StateNode>
+          key={full ? 'full' : 'inline'}
+          nodes={nodes}
+          edges={edges}
+          nodeTypes={nodeTypes}
+          onNodesChange={onNodesChange}
+          onEdgesChange={onEdgesChange}
+          onNodeClick={(_, n) => setSel({ kind: 'state', i: wf.states.findIndex((s) => s.code === n.id) })}
+          onEdgeClick={(_, e) => setSel({ kind: 'transition', i: Number(e.id.slice(1)) })}
+          onEdgeMouseEnter={(_, e) => many && setHover(e.id)}
+          onEdgeMouseLeave={() => many && setHover(null)}
+          onConnect={(c: Connection) => c.source && c.target && onConnect(c.source, c.target)}
+          edgesFocusable={false}
+          fitView
+          fitViewOptions={{ maxZoom: 1, minZoom: 0.5, padding: 0.15 }}
+          minZoom={0.5}
+          maxZoom={1.5}
+          proOptions={{ hideAttribution: true }}
+        >
+          <Background />
+          <Controls showInteractive={false} />
+          <MiniMap pannable zoomable ariaLabel={t('wb.minimap')} nodeColor={(n) => tokenColor(CAT_TOKEN[(n.data as StateNode['data']).s.category])} />
+        </ReactFlow>
+      </div>
     </div>
   );
 }
@@ -394,7 +504,7 @@ function StateInspector({ s, taken, onChange, onRemove }: { s: WfState; taken: S
         <Select value={s.category} onChange={(v) => onChange({ category: v as StateCategory })} options={CATEGORIES.map((c) => ({ value: c, label: t(`wb.cat.${c}` as MessageKey) }))} data-testid="wb-state-category" />
       </Field>
       <Field label={t('st.color')}>
-        <ColorInput value={s.color ?? CAT_COLOR[s.category]} onChange={(v) => onChange({ color: /^#[0-9a-fA-F]{6}$/.test(v) ? v : undefined })} />
+        <ColorInput value={s.color ?? tokenColor(CAT_TOKEN[s.category])} onChange={(v) => onChange({ color: /^#[0-9a-fA-F]{6}$/.test(v) ? v : undefined })} />
       </Field>
       <Checkbox checked={Boolean(s.initial)} onChange={(v) => onChange({ initial: v || undefined })} label={t('wb.initialLabel')} />
       <Checkbox checked={Boolean(s.terminal)} onChange={(v) => onChange({ terminal: v || undefined })} label={t('wb.terminalLabel')} />
@@ -402,20 +512,20 @@ function StateInspector({ s, taken, onChange, onRemove }: { s: WfState; taken: S
   );
 }
 
-function TransitionInspector({ tr, wf, usedBy, onChange, onRemove, forms, rules, permKeys }: { tr: WfTransition; wf: WorkflowDefinition; usedBy: string[]; onChange: (p: Partial<WfTransition>) => void; onRemove: () => void; forms: { value: string; label: string }[]; rules: { value: string; label: string }[]; permKeys: Set<string> | null }) {
+function TransitionInspector({ tr, wf, usedBy, onChange, onRemove, forms, rules, permOpts }: { tr: WfTransition; wf: WorkflowDefinition; usedBy: string[]; onChange: (p: Partial<WfTransition>) => void; onRemove: () => void; forms: { value: string; label: string }[]; rules: { value: string; label: string }[]; permOpts: ReturnType<typeof permissionOptions> }) {
   const perms = useStudioPerms();
-  const states = wf.states.map((s) => ({ value: s.code, label: labelOf(s.labels, s.code) }));
-  const [perm, setPerm] = useState('');
+  const states = useMemo(() => wf.states.map((s) => ({ value: s.code, label: labelOf(s.labels, s.code) })), [wf.states]);
   const ev = tr.evidence ?? {};
   const setEv = (p: Partial<NonNullable<WfTransition['evidence']>>) => onChange({ evidence: clean({ ...ev, ...p }) });
   // Guard data: { record, state, actor: { id }, today } — record fields of the first entity using this workflow.
   const entity = useStudioCached(`entity:${usedBy[0]}`, () => entitiesApi.get(usedBy[0]), Boolean(usedBy[0]) && perms.entityManage);
   const vars: ConditionVar[] = useMemo(() => {
     const schema = (entity.data?.published?.schema ?? entity.data?.draft.schema) as FormSchema | undefined;
-    const fieldVars: ConditionVar[] = (schema?.fields ?? []).filter((f) => f.type !== 'section').map((f) => ({ path: `record.${f.key}`, label: fieldLabel(f), kind: ['number', 'decimal', 'currency', 'rating'].includes(f.type) ? 'number' : f.type === 'checkbox' ? 'bool' : f.type === 'date' ? 'date' : 'text' }));
+    const fieldVars: ConditionVar[] = (schema?.fields ?? []).filter((f) => !['section', 'repeat', 'photo', 'file', 'signature', 'geo'].includes(f.type)).map((f) => ({ path: `record.${f.key}`, label: fieldLabel(f), kind: varKind(f.type), options: Array.isArray(f.options) ? f.options.map((o) => ({ value: o.value, label: labelOf(o.labels, o.value) })) : undefined, optionSource: typeof f.options === 'string' ? f.options : undefined }));
     return [{ path: 'state', label: t('wb.var.state'), kind: 'choice', options: states }, { path: 'actor.id', label: t('wb.var.actor'), kind: 'text' }, ...fieldVars];
   }, [entity.data, states]);
   const effects = tr.sideEffects ?? [];
+  const condLoader = useCallback((src: string) => loadOptions(src).then((rows) => rows.map((r) => ({ value: r.value, label: r.label }))), []);
   return (
     <div className="space-y-3" data-testid="wb-tr-inspector">
       <div className="flex items-center justify-between"><h3 className="flex items-center gap-1 text-sm font-semibold text-ink-1"><GitBranch className="h-4 w-4" aria-hidden />{t('wb.transition')}</h3><IconButton icon={Trash2} label={t('wb.removeTransition')} onClick={onRemove} data-testid="wb-remove-transition" /></div>
@@ -427,28 +537,17 @@ function TransitionInspector({ tr, wf, usedBy, onChange, onRemove, forms, rules,
         <Input id="wb-tr-action" value={tr.action} maxLength={64} onChange={(e) => onChange({ action: e.target.value })} data-testid="wb-tr-action" />
       </Field>
       <LabelsFields label={t('wb.buttonLabel')} value={labelsDraft(tr.labels)} onChange={(v) => onChange({ labels: v.en.trim() ? labelsBody(v) : undefined })} testId="wb-tr-labels" />
-      <fieldset>
-        <legend className="mb-1 text-[13px] font-medium text-ink-2">{t('wb.permissions')}</legend>
-        <p className="mb-1 text-xs text-ink-3">{t('wb.permissionsHint')}</p>
-        <ul className="mb-1 flex flex-wrap gap-1">
-          {(tr.permissions ?? []).map((k) => (
-            <li key={k}><Badge>{k} <button type="button" className="ml-1" aria-label={t('wb.removePerm', { key: k })} onClick={() => onChange({ permissions: (tr.permissions ?? []).filter((x) => x !== k) })}>×</button></Badge></li>
-          ))}
-        </ul>
-        <div className="flex gap-2">
-          <Input value={perm} onChange={(e) => setPerm(e.target.value.trim())} placeholder="entity.asset.update" aria-label={t('wb.permAdd')} list="wb-perm-keys" data-testid="wb-tr-perm" />
-          <datalist id="wb-perm-keys">{[...(permKeys ?? [])].map((k) => <option key={k} value={k} />)}</datalist>
-          <Button size="sm" variant="secondary" disabled={!perm} onClick={() => { onChange({ permissions: [...new Set([...(tr.permissions ?? []), perm])] }); setPerm(''); }}>{t('st.add')}</Button>
-        </div>
-      </fieldset>
-      <ConditionEditor value={(tr.guard ?? null) as Logic | null} onChange={(v) => onChange({ guard: v ?? undefined })} vars={vars} label={t('wb.guard')} testId="wb-tr-guard" />
-      <fieldset className="space-y-1">
+      <PermissionPicker legend={t('wb.permissions')} hint={t('wb.permissionsHint')} value={tr.permissions ?? []} onChange={(v) => onChange({ permissions: v })} options={permOpts} testId="wb-tr-perms" />
+      <ConditionEditor value={(tr.guard ?? null) as Logic | null} onChange={(v) => onChange({ guard: v ?? undefined })} vars={vars} loadOptions={condLoader} label={t('wb.guard')} testId="wb-tr-guard" />
+      <fieldset className="space-y-2">
         <legend className="mb-1 text-[13px] font-medium text-ink-2">{t('wb.evidence')}</legend>
-        <Checkbox checked={Boolean(ev.photo)} onChange={(v) => setEv({ photo: v })} label={t('rec.ev.photo')} />
-        <Checkbox checked={Boolean(ev.gps)} onChange={(v) => setEv({ gps: v })} label={t('rec.ev.gps')} />
-        <Checkbox checked={Boolean(ev.signature)} onChange={(v) => setEv({ signature: v })} label={t('rec.ev.signature')} />
-        <Checkbox checked={Boolean(ev.comment)} onChange={(v) => setEv({ comment: v })} label={t('rec.ev.comment')} />
-        <Checkbox checked={Boolean(tr.reasonRequired)} onChange={(v) => onChange({ reasonRequired: v })} label={t('wb.reasonRequired')} />
+        <div className="flex flex-wrap gap-x-4 gap-y-1.5" data-testid="wb-tr-evidence">
+          <Checkbox checked={Boolean(ev.photo)} onChange={(v) => setEv({ photo: v })} label={t('rec.ev.photo')} />
+          <Checkbox checked={Boolean(ev.gps)} onChange={(v) => setEv({ gps: v })} label={t('rec.ev.gps')} />
+          <Checkbox checked={Boolean(ev.signature)} onChange={(v) => setEv({ signature: v })} label={t('rec.ev.signature')} />
+          <Checkbox checked={Boolean(ev.comment)} onChange={(v) => setEv({ comment: v })} label={t('rec.ev.comment')} />
+          <Checkbox checked={Boolean(tr.reasonRequired)} onChange={(v) => onChange({ reasonRequired: v })} label={t('wb.reasonRequired')} />
+        </div>
         <Field label={t('wb.evidenceForm')}><Select value={ev.form ?? ''} onChange={(v) => setEv({ form: v || undefined })} options={[{ value: '', label: t('wb.noForm') }, ...forms]} data-testid="wb-tr-form" /></Field>
       </fieldset>
       <Field label={t('wb.approvalRule')} hint={t('wb.approvalRuleHint')}>
@@ -460,42 +559,10 @@ function TransitionInspector({ tr, wf, usedBy, onChange, onRemove, forms, rules,
       <fieldset className="space-y-2">
         <legend className="mb-1 text-[13px] font-medium text-ink-2">{t('wb.sideEffects')}</legend>
         {effects.map((e, i) => (
-          <SideEffectRow key={i} index={i} type={e.type} config={e.config} onChange={(x) => onChange({ sideEffects: effects.map((y, j) => (j === i ? x : y)) })} onRemove={() => onChange({ sideEffects: effects.filter((_, j) => j !== i) })} />
+          <SideEffectEditor key={i} index={i} type={e.type} config={e.config} onChange={(x) => onChange({ sideEffects: effects.map((y, j) => (j === i ? x : y)) })} onRemove={() => onChange({ sideEffects: effects.filter((_, j) => j !== i) })} />
         ))}
-        <Button size="xs" variant="secondary" icon={Plus} onClick={() => onChange({ sideEffects: [...effects, { type: 'notify', config: {} }] })} data-testid="wb-add-effect">{t('wb.addEffect')}</Button>
+        <Button size="xs" variant="secondary" icon={Plus} disabled={effects.length >= 10} onClick={() => onChange({ sideEffects: [...effects, { type: 'notify', config: defaultConfig('notify') }] })} data-testid="wb-add-effect">{t('wb.addEffect')}</Button>
       </fieldset>
-    </div>
-  );
-}
-
-function SideEffectRow({ index, type, config, onChange, onRemove }: { index: number; type: (typeof SIDE_EFFECT_TYPES)[number]; config: Record<string, unknown>; onChange: (e: { type: (typeof SIDE_EFFECT_TYPES)[number]; config: Record<string, unknown> }) => void; onRemove: () => void }) {
-  const [raw, setRaw] = useState(JSON.stringify(config));
-  const [bad, setBad] = useState(false);
-  return (
-    <div className="space-y-1 rounded border border-line p-2">
-      <div className="flex items-center gap-2">
-        <Select value={type} onChange={(v) => onChange({ type: v as typeof type, config })} options={SIDE_EFFECT_TYPES.map((x) => ({ value: x, label: t(`wb.effect.${x}` as MessageKey) }))} aria-label={t('wb.effectType', { n: index + 1 })} />
-        <IconButton icon={Trash2} size="sm" label={t('wb.removeEffect', { n: index + 1 })} onClick={onRemove} />
-      </div>
-      <Textarea
-        rows={2}
-        value={raw}
-        aria-label={t('wb.effectConfig', { n: index + 1 })}
-        className="font-mono text-xs"
-        invalid={bad}
-        onChange={(e) => {
-          setRaw(e.target.value);
-          try {
-            const v = JSON.parse(e.target.value || '{}') as unknown;
-            if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error('object');
-            setBad(false);
-            onChange({ type, config: v as Record<string, unknown> });
-          } catch {
-            setBad(true);
-          }
-        }}
-      />
-      {bad && <p className="text-xs text-red-700">{t('wb.effectBad')}</p>}
     </div>
   );
 }
@@ -513,6 +580,8 @@ function WorkflowPublishDialog({ def, onClose }: { def: WorkflowDetail; onClose:
   }, [def.key, def.version]);
   const problems = problemDetails(error);
   const d = preview?.diff;
+  const draft = def.draft ?? def.published;
+  const effectLines = (draft?.transitions ?? []).flatMap((tr) => (tr.sideEffects ?? []).map((e) => `${labelOf(tr.labels, tr.action)}: ${sideEffectSummary(e.type, e.config)}`));
   return (
     <ReasonDialog
       open
@@ -545,6 +614,12 @@ function WorkflowPublishDialog({ def, onClose }: { def: WorkflowDetail; onClose:
               {d.transitionsRemoved.map((s) => <li key={`tr${s}`}>− {s}</li>)}
               {!d.statesAdded.length && !d.statesRemoved.length && !d.transitionsAdded.length && !d.transitionsRemoved.length && <li>{t('wb.noStructuralChange')}</li>}
             </ul>
+            {effectLines.length > 0 && (
+              <div className="text-xs text-ink-2" data-testid="publish-effects">
+                <p className="font-medium">{t('wb.sideEffects')}</p>
+                <ul className="list-disc pl-4">{effectLines.map((l, i) => <li key={i}>{l}</li>)}</ul>
+              </div>
+            )}
             <div className="text-xs text-ink-2" data-testid="publish-impact">
               <p>{t('wb.impact', { n: preview.impact.records })}</p>
               {preview.impact.byVersionState.length > 0 && (

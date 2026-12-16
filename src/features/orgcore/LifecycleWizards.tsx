@@ -1,75 +1,153 @@
 /**
- * Transfer and exit wizards (PHASE7_CONTRACT §2, I.3 "Transfer / deactivate"): choose the new node (transfer) or the
- * last working day (exit) → the server previews every dependent group (customers, beats, future visits, records,
- * pending approvals, teams, territories, placements) → choose what happens to each group (keep, move to a person,
- * unassign, end, re-route) → commit with an effective date and a reason in one server transaction. History is kept:
+ * Transfer and deactivate / exit wizards (PHASE7_CONTRACT §11.3): choose the move (new reporting position, territory,
+ * team, date — or DEACTIVATE / EXIT with the last working day) → the server lists the person's open work per dependent
+ * group (`GET /dependents`) → choose KEEP / REASSIGN (to a person) / UNASSIGN per group; AUTO groups (approvals,
+ * territories, placements, teams) are handled by the server and only shown → the server previews the whole move in a
+ * rolled-back savepoint (same errors as the commit) → commit with a reason and an Idempotency-Key. History is kept:
  * reports for past dates still show the old structure.
  */
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ArrowRightLeft, LogOut } from 'lucide-react';
 import { t, type MessageKey } from '@/i18n';
-import { Button, Callout, Dialog, Field, Input, StepperBar } from '@/components/ui';
-import { ActionError } from '@/features/platform/ui';
-import { REPORTING_TREE } from '@/features/hierarchy/schemas';
+import { Button, Callout, Dialog, Field, Input, Select, StepperBar } from '@/components/ui';
+import { ActionError, useAttemptKey } from '@/features/platform/ui';
+import { REPORTING_TREE, TERRITORY_TREE } from '@/features/hierarchy/schemas';
 import { invalidateStudio } from '@/features/studio/hooks';
 import { toast } from '@/store/toast';
-import { employeesApi, type Reassignment } from './api';
-import type { DependentsPreview, EmployeeDetail, ReassignOption } from './schemas';
+import { employeesApi, teamsApi, type EmployeeExit, type EmployeeTransfer, type Reassignment } from './api';
+import { isReassignMode, type Coded, type EmployeeDependent, type EmployeeDetail, type EmployeeMoveResult, type MoveSnapshot, type ReassignMode } from './schemas';
 import { MasterSelect, PersonSelect, TerritorySelect, todayIso } from './ui';
 
 type Mode = 'TRANSFER' | 'EXIT';
-const groupLabel = (k: string) => (t(`p7.dep.${k}` as MessageKey) === `p7.dep.${k}` ? k : t(`p7.dep.${k}` as MessageKey));
-const optionLabel = (o: ReassignOption) => t(`p7.opt.${o}` as MessageKey);
+type ExitKind = EmployeeExit['kind'];
+const known = (key: string, fallback: string) => (t(key as MessageKey) === key ? fallback : t(key as MessageKey));
+export const groupLabel = (k: string) => known(`p7.dep.${k}`, k);
+export const modeLabel = (m: string) => known(`p7.opt.${m}`, m);
+export const moveWarning = (w: Coded) =>
+  known(`p7.life.warn.${w.code}`, w.code).replace(/\{(\w+)\}/g, (_, k: string) => (k === 'group' ? groupLabel(String(w.params.group ?? '')) : String(w.params[k] ?? '')));
 
-export function LifecycleWizard({ mode, employee, onClose, onDone }: { mode: Mode; employee: EmployeeDetail; onClose: () => void; onDone: (e: EmployeeDetail) => void }) {
+/** One line per snapshot: status · reporting node · territories · team. */
+export function SnapshotText({ s }: { s: MoveSnapshot | null }) {
+  if (!s) return <span className="text-ink-3">—</span>;
+  const terr = s.territories.map((x) => `${x.name}${x.isPrimary ? ` (${t('p7.terr.primary')})` : ''}`).join(', ');
+  return (
+    <span>
+      {known(`status.${s.status}`, s.status)} · {s.reporting?.name ?? t('p7.life.noPosition')} · {terr || t('p7.life.noTerritory')} · {s.team?.name ?? t('p7.life.noTeam')}
+    </span>
+  );
+}
+
+export function LifecycleWizard({ mode, employee, onClose, onDone }: { mode: Mode; employee: EmployeeDetail; onClose: () => void; onDone: (r: EmployeeMoveResult) => void }) {
+  const transfer = mode === 'TRANSFER';
   const [step, setStep] = useState(0);
+  // step 0 — transfer
   const [toNode, setToNode] = useState<{ id: string | null; name: string | null }>({ id: null, name: null });
+  const [changeTerritory, setChangeTerritory] = useState(false);
+  const [territory, setTerritory] = useState<{ id: string | null; name: string | null }>({ id: null, name: null });
+  const [teamChoice, setTeamChoice] = useState<string>('');
+  const [teams, setTeams] = useState<{ id: string; name: string }[]>([]);
   const [date, setDate] = useState(todayIso());
+  // step 0 — exit
+  const [kind, setKind] = useState<ExitKind>('EXIT');
   const [exitReason, setExitReason] = useState<string | null>(null);
-  const [preview, setPreview] = useState<DependentsPreview | null>(null);
-  const [choices, setChoices] = useState<Reassignment>({});
+  const [revokeDevices, setRevokeDevices] = useState(true);
+  const [wipe, setWipe] = useState(false);
+  // step 1
+  const [groups, setGroups] = useState<EmployeeDependent[] | null>(null);
+  const [choices, setChoices] = useState<Record<string, { mode: ReassignMode; toUserId: string | null }>>({});
+  // step 2
   const [reason, setReason] = useState('');
+  const [preview, setPreview] = useState<EmployeeMoveResult | null>(null);
+  const [previewFor, setPreviewFor] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [tried, setTried] = useState(false);
-  const transfer = mode === 'TRANSFER';
+  const attemptKey = useAttemptKey();
 
-  const loadPreview = async () => {
-    setTried(true);
-    if (!date || (transfer && !toNode.id)) return;
+  useEffect(() => {
+    if (!transfer) return;
+    let live = true;
+    teamsApi
+      .list({ active: 'true' })
+      .then((r) => live && setTeams(r.map((x) => ({ id: x.id, name: x.name }))))
+      .catch(() => live && setTeams([]));
+    return () => {
+      live = false;
+    };
+  }, [transfer]);
+  useEffect(() => setRevokeDevices(kind === 'EXIT'), [kind]);
+
+  const editable = (g: EmployeeDependent) => g.modes.some(isReassignMode);
+  const reassignments: Reassignment[] = useMemo(
+    () => (groups ?? []).filter(editable).map((g) => ({ group: g.group, mode: choices[g.group]?.mode ?? 'KEEP', ...(choices[g.group]?.mode === 'REASSIGN' ? { toUserId: choices[g.group]?.toUserId ?? null } : {}) })),
+    [groups, choices],
+  );
+  const body = useMemo((): EmployeeTransfer | EmployeeExit => {
+    if (transfer)
+      return {
+        effectiveFrom: date,
+        ...(toNode.id ? { reporting: { toNodeId: toNode.id } } : {}),
+        ...(changeTerritory ? { territories: { primaryNodeId: territory.id, additionalNodeIds: [] } } : {}),
+        ...(teamChoice ? { teamId: teamChoice === '-' ? null : teamChoice } : {}),
+        reassignments,
+        reason: reason.trim(),
+      };
+    return { kind, lastWorkingDay: date, reassignments, revokeDevices, wipe: revokeDevices && wipe, ...(exitReason ? { exitReasonCode: exitReason } : {}), reason: reason.trim() };
+  }, [transfer, date, toNode.id, changeTerritory, territory.id, teamChoice, reassignments, reason, kind, revokeDevices, wipe, exitReason]);
+  const bodyKey = JSON.stringify(body);
+  const fresh = preview !== null && previewFor === bodyKey;
+
+  const run = async (fn: () => Promise<void>) => {
     setBusy(true);
     setError(null);
     try {
-      const p = transfer ? await employeesApi.transferPreview(employee.id, { toNodeId: toNode.id!, effectiveFrom: date }) : await employeesApi.exitPreview(employee.id, { effectiveDate: date });
-      setPreview(p);
-      setChoices(Object.fromEntries(p.groups.map((g) => [g.key, { option: g.defaultOption, targetUserId: null, targetNodeId: null }])));
+      await fn();
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const loadDependents = () => {
+    setTried(true);
+    if (!date) return;
+    return run(async () => {
+      const d = await employeesApi.dependents(employee.id, date);
+      setGroups(d.groups);
+      setChoices(
+        Object.fromEntries(
+          d.groups.filter(editable).map((g) => {
+            const def = transfer ? g.defaultTransferMode : g.defaultExitMode;
+            return [g.group, { mode: isReassignMode(def) ? def : 'KEEP', toUserId: null }];
+          }),
+        ),
+      );
       setStep(1);
       setTried(false);
-    } catch (e) {
-      setError(e);
-    } finally {
-      setBusy(false);
-    }
+    });
   };
-  const missingTarget = preview?.groups.filter((g) => g.count > 0 && choices[g.key]?.option === 'MOVE_TO_USER' && !choices[g.key]?.targetUserId) ?? [];
-  const commit = async () => {
+  const missingTarget = reassignments.filter((r) => r.mode === 'REASSIGN' && !r.toUserId);
+  const loadPreview = () => {
     setTried(true);
-    if (!reason.trim() || missingTarget.length) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const r = transfer ? await employeesApi.transfer(employee.id, { toNodeId: toNode.id!, effectiveFrom: date, reassign: choices, reason }) : await employeesApi.exit(employee.id, { effectiveDate: date, exitReasonCode: exitReason, reassign: choices, reason });
-      invalidateStudio();
-      toast.success(transfer ? t('p7.life.transferred', { name: employee.name }) : t('p7.life.exited', { name: employee.name }));
-      onDone(r.employee);
-      onClose();
-    } catch (e) {
-      setError(e);
-    } finally {
-      setBusy(false);
-    }
+    if (!reason.trim()) return;
+    return run(async () => {
+      const r = transfer ? await employeesApi.transferPreview(employee.id, body as EmployeeTransfer) : await employeesApi.exitPreview(employee.id, body as EmployeeExit);
+      setPreview(r);
+      setPreviewFor(bodyKey);
+    });
   };
+  const commit = () =>
+    run(async () => {
+      const key = attemptKey(body);
+      const r = transfer ? await employeesApi.transfer(employee.id, body as EmployeeTransfer, key) : await employeesApi.exit(employee.id, body as EmployeeExit, key);
+      invalidateStudio();
+      toast.success(transfer ? t('p7.life.transferred', { name: employee.name }) : kind === 'EXIT' ? t('p7.life.exited', { name: employee.name }) : t('p7.life.deactivated', { name: employee.name }));
+      onDone(r);
+      onClose();
+    });
+
   const steps = [transfer ? t('p7.life.stepWhere') : t('p7.life.stepWhen'), t('p7.life.stepDependents'), t('p7.life.stepConfirm')];
+  const personDays = transfer ? t('p7.life.from') : t('p7.life.lastDay');
   return (
     <Dialog
       open
@@ -89,18 +167,23 @@ export function LifecycleWizard({ mode, employee, onClose, onDone }: { mode: Mod
             {t('common.cancel')}
           </Button>
           {step === 0 && (
-            <Button variant="primary" loading={busy} onClick={loadPreview} data-testid="p7-life-preview">
-              {t('p7.life.preview')}
+            <Button variant="primary" loading={busy} onClick={loadDependents} data-testid="p7-life-preview">
+              {t('p7.life.showWork')}
             </Button>
           )}
           {step === 1 && (
-            <Button variant="primary" onClick={() => (missingTarget.length ? setTried(true) : setStep(2))} data-testid="p7-life-next">
+            <Button variant="primary" onClick={() => (missingTarget.length ? setTried(true) : (setTried(false), setStep(2)))} data-testid="p7-life-next">
               {t('p7.life.next')}
             </Button>
           )}
-          {step === 2 && (
+          {step === 2 && !fresh && (
+            <Button variant="primary" loading={busy} onClick={loadPreview} data-testid="p7-life-check">
+              {t('p7.life.check')}
+            </Button>
+          )}
+          {step === 2 && fresh && (
             <Button variant={transfer ? 'primary' : 'danger'} loading={busy} onClick={commit} data-testid="p7-life-commit">
-              {transfer ? t('p7.life.commitTransfer') : t('p7.life.commitExit')}
+              {transfer ? t('p7.life.commitTransfer') : kind === 'EXIT' ? t('p7.life.commitExit') : t('p7.life.commitDeactivate')}
             </Button>
           )}
         </>
@@ -109,44 +192,94 @@ export function LifecycleWizard({ mode, employee, onClose, onDone }: { mode: Mod
       <div data-testid={`p7-life-${mode.toLowerCase()}`}>
         <StepperBar steps={steps} current={step} label={t('p7.life.steps')} />
         <div className="mt-4 space-y-3">
-          {step === 0 && (
+          {step === 0 && transfer && (
             <>
-              {transfer && <TerritorySelect treeKey={REPORTING_TREE} label={t('p7.life.toNode')} value={toNode.id} name={toNode.name} onChange={(id, name) => setToNode({ id, name })} allowNone={false} error={tried && !toNode.id ? t('common.required') : null} testId="p7-life-node" />}
-              <Field label={transfer ? t('p7.life.from') : t('p7.life.lastDay')} required hint={transfer ? t('p7.life.fromHint') : t('p7.life.lastDayHint')} error={tried && !date ? t('common.required') : null}>
+              <TerritorySelect treeKey={REPORTING_TREE} label={t('p7.life.toNode')} value={toNode.id} name={toNode.name} onChange={(id, name) => setToNode({ id, name })} testId="p7-life-node" />
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={changeTerritory} onChange={(e) => setChangeTerritory(e.target.checked)} className="accent-[var(--brand)]" data-testid="p7-life-change-territory" />
+                {t('p7.life.changeTerritory')}
+              </label>
+              {changeTerritory && <TerritorySelect treeKey={TERRITORY_TREE} label={t('p7.life.toTerritory')} value={territory.id} name={territory.name} onChange={(id, name) => setTerritory({ id, name })} testId="p7-life-territory" />}
+              <Field label={t('p7.life.team')} hint={t('p7.life.teamHint')}>
+                <Select value={teamChoice} onChange={setTeamChoice} options={[{ value: '', label: t('p7.life.teamKeep') }, { value: '-', label: t('p7.life.teamLeave') }, ...teams.map((x) => ({ value: x.id, label: x.name }))]} data-testid="p7-life-team" />
+              </Field>
+              <Field label={personDays} required hint={t('p7.life.fromHint')} error={tried && !date ? t('common.required') : null}>
                 <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} data-testid="p7-life-date" />
               </Field>
-              {!transfer && <MasterSelect listKey="exit_reason" label={t('p7.life.exitReason')} value={exitReason} onChange={setExitReason} testId="p7-life-exit-reason" />}
-              {!transfer && <Callout tone="warning">{t('p7.life.exitWarning')}</Callout>}
             </>
           )}
-          {step === 1 && preview && (
+          {step === 0 && !transfer && (
+            <>
+              <fieldset className="flex flex-wrap gap-4" data-testid="p7-life-kind">
+                <legend className="mb-1 text-sm font-medium text-ink-1">{t('p7.life.kind')}</legend>
+                {(['DEACTIVATE', 'EXIT'] as const).map((k) => (
+                  <label key={k} className="flex items-start gap-2 text-sm">
+                    <input type="radio" name="exit-kind" checked={kind === k} onChange={() => setKind(k)} className="mt-1 accent-[var(--brand)]" data-testid={`p7-life-kind-${k}`} />
+                    <span>
+                      <span className="font-medium text-ink-1">{t(`p7.life.kind.${k}` as MessageKey)}</span>
+                      <span className="block text-xs text-ink-3">{t(`p7.life.kindHint.${k}` as MessageKey)}</span>
+                    </span>
+                  </label>
+                ))}
+              </fieldset>
+              <Field label={personDays} required hint={t('p7.life.lastDayHint')} error={tried && !date ? t('common.required') : null}>
+                <Input type="date" value={date} max={todayIso()} onChange={(e) => setDate(e.target.value)} data-testid="p7-life-date" />
+              </Field>
+              <MasterSelect listKey="exit_reason" label={t('p7.life.exitReason')} value={exitReason} onChange={setExitReason} testId="p7-life-exit-reason" />
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={revokeDevices} onChange={(e) => setRevokeDevices(e.target.checked)} className="accent-[var(--brand)]" data-testid="p7-life-revoke" />
+                {t('p7.life.revokeDevices')}
+              </label>
+              {revokeDevices && (
+                <label className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" checked={wipe} onChange={(e) => setWipe(e.target.checked)} className="accent-[var(--brand)]" data-testid="p7-life-wipe" />
+                  {t('p7.life.wipe')}
+                </label>
+              )}
+              <Callout tone="warning">{kind === 'EXIT' ? t('p7.life.exitWarning') : t('p7.life.deactivateWarning')}</Callout>
+            </>
+          )}
+          {step === 1 && groups && (
             <>
               <p className="text-sm text-ink-2">{t('p7.life.dependentsHint')}</p>
               <ul className="space-y-2" data-testid="p7-life-groups">
-                {preview.groups.map((g) => {
-                  const ch = choices[g.key];
+                {groups.map((g) => {
+                  const ch = choices[g.group];
+                  const auto = !editable(g);
+                  const fixed = transfer ? g.defaultTransferMode : g.defaultExitMode;
                   return (
-                    <li key={g.key} className="rounded-xl border border-line p-3" data-testid={`p7-life-group-${g.key}`}>
+                    <li key={g.group} className="rounded-xl border border-line p-3" data-testid={`p7-life-group-${g.group}`}>
                       <div className="flex flex-wrap items-center gap-2">
                         <p className="font-medium text-ink-1">
-                          {groupLabel(g.key)} <span className="text-ink-3">({g.count})</span>
+                          {groupLabel(g.group)} <span className="text-ink-3">({g.count})</span>
                         </p>
-                        {g.count > 0 && (
-                          <fieldset className="ml-auto flex flex-wrap gap-3">
-                            <legend className="sr-only">{t('p7.life.whatHappens', { group: groupLabel(g.key) })}</legend>
-                            {g.options.map((o) => (
-                              <label key={o} className="flex items-center gap-1.5 text-[13px]">
-                                <input type="radio" name={`opt-${g.key}`} checked={ch?.option === o} onChange={() => setChoices((c) => ({ ...c, [g.key]: { ...c[g.key], option: o } }))} className="accent-[var(--brand)]" data-testid={`p7-life-${g.key}-${o}`} />
-                                {optionLabel(o)}
-                              </label>
-                            ))}
-                          </fieldset>
+                        {auto ? (
+                          <span className="ml-auto text-[13px] text-ink-3" data-testid={`p7-life-${g.group}-auto`}>
+                            {modeLabel(fixed)}
+                          </span>
+                        ) : (
+                          g.count > 0 && (
+                            <fieldset className="ml-auto flex flex-wrap gap-3">
+                              <legend className="sr-only">{t('p7.life.whatHappens', { group: groupLabel(g.group) })}</legend>
+                              {g.modes.filter(isReassignMode).map((o) => (
+                                <label key={o} className="flex items-center gap-1.5 text-[13px]">
+                                  <input type="radio" name={`opt-${g.group}`} checked={ch?.mode === o} onChange={() => setChoices((c) => ({ ...c, [g.group]: { mode: o, toUserId: c[g.group]?.toUserId ?? null } }))} className="accent-[var(--brand)]" data-testid={`p7-life-${g.group}-${o}`} />
+                                  {modeLabel(o)}
+                                </label>
+                              ))}
+                            </fieldset>
+                          )
                         )}
                       </div>
-                      {g.sample.length > 0 && <p className="mt-1 text-xs text-ink-3">{g.sample.map((s) => s.label).join(' · ')}{g.count > g.sample.length ? ' …' : ''}</p>}
-                      {ch?.option === 'MOVE_TO_USER' && g.count > 0 && (
+                      {g.sample.length > 0 && (
+                        <p className="mt-1 text-xs text-ink-3">
+                          {g.sample.map((x) => x.label).join(' · ')}
+                          {g.count > g.sample.length ? ' …' : ''}
+                        </p>
+                      )}
+                      {!auto && ch?.mode === 'REASSIGN' && g.count > 0 && (
                         <div className="mt-2">
-                          <PersonSelect label={t('p7.life.moveTo')} value={ch.targetUserId ?? null} onChange={(id) => setChoices((c) => ({ ...c, [g.key]: { ...c[g.key], targetUserId: id } }))} exclude={[employee.id]} allowNone={false} error={tried && !ch.targetUserId ? t('common.required') : null} testId={`p7-life-${g.key}-target`} />
+                          <PersonSelect label={t('p7.life.moveTo')} value={ch.toUserId} onChange={(id) => setChoices((c) => ({ ...c, [g.group]: { mode: 'REASSIGN', toUserId: id } }))} exclude={[employee.id]} allowNone={false} error={tried && !ch.toUserId ? t('common.required') : null} testId={`p7-life-${g.group}-target`} />
                         </div>
                       )}
                     </li>
@@ -155,28 +288,59 @@ export function LifecycleWizard({ mode, employee, onClose, onDone }: { mode: Mod
               </ul>
             </>
           )}
-          {step === 2 && preview && (
+          {step === 2 && (
             <>
-              <ul className="list-disc space-y-0.5 pl-5 text-sm text-ink-2" data-testid="p7-life-summary">
-                {transfer && <li>{t('p7.life.sumTransfer', { node: toNode.name ?? '', date })}</li>}
-                {!transfer && <li>{t('p7.life.sumExit', { date })}</li>}
-                {preview.groups
-                  .filter((g) => g.count > 0)
-                  .map((g) => (
-                    <li key={g.key}>
-                      {groupLabel(g.key)} ({g.count}): {optionLabel(choices[g.key]?.option ?? g.defaultOption)}
-                    </li>
-                  ))}
-                {!transfer && <li>{t('p7.life.sumRevoke')}</li>}
-              </ul>
               <Field label={t('p7.reason')} required error={tried && !reason.trim() ? t('common.required') : null}>
                 <Input value={reason} onChange={(e) => setReason(e.target.value)} data-testid="p7-life-reason" />
               </Field>
+              {!fresh && <p className="text-sm text-ink-2">{t('p7.life.checkHint')}</p>}
+              {fresh && preview && <MoveSummary r={preview} />}
             </>
           )}
           <ActionError error={error} />
         </div>
       </div>
     </Dialog>
+  );
+}
+
+/** The server's preview (or commit) of a move: before → after, work handed over, approvals, sessions, warnings. */
+export function MoveSummary({ r }: { r: EmployeeMoveResult }) {
+  return (
+    <div className="space-y-2 text-sm" data-testid="p7-life-summary">
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+        <dt className="text-ink-3">{t('p7.life.before')}</dt>
+        <dd data-testid="p7-life-before">
+          <SnapshotText s={r.before} />
+        </dd>
+        <dt className="text-ink-3">{t('p7.life.after')}</dt>
+        <dd data-testid="p7-life-after">
+          <SnapshotText s={r.after} />
+        </dd>
+        <dt className="text-ink-3">{t('p7.life.effective')}</dt>
+        <dd>{r.effectiveFrom}</dd>
+      </dl>
+      <ul className="list-disc space-y-0.5 pl-5 text-ink-2">
+        {r.reassignments
+          .filter((x) => x.count > 0)
+          .map((x) => (
+            <li key={x.group}>
+              {groupLabel(x.group)} ({x.count}): {modeLabel(x.mode)}
+            </li>
+          ))}
+        {r.approvalsRerouted > 0 && <li>{t('p7.life.approvalsRerouted', { count: r.approvalsRerouted })}</li>}
+        {r.revokedSessions > 0 && <li>{t('p7.life.revokedSessions', { count: r.revokedSessions })}</li>}
+        {r.revokedDevices > 0 && <li>{t('p7.life.revokedDevices', { count: r.revokedDevices })}</li>}
+      </ul>
+      {r.warnings.length > 0 && (
+        <Callout tone="warning">
+          <ul className="space-y-0.5" data-testid="p7-life-warnings">
+            {r.warnings.map((w, i) => (
+              <li key={i}>{moveWarning(w)}</li>
+            ))}
+          </ul>
+        </Callout>
+      )}
+    </div>
   );
 }

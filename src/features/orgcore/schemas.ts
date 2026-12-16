@@ -203,11 +203,19 @@ export const employeeRowSchema = z
   })
   .loose();
 export type EmployeeRow = z.infer<typeof employeeRowSchema>;
-const historyRowSchema = z
-  .object({ id, at: s, action: s, fromValue: opt(s), toValue: opt(s), effectiveDate: opt(date), reason: opt(s), actorName: opt(s), details: z.record(s, z.unknown()).nullish() })
-  .loose();
-export type HistoryRow = z.infer<typeof historyRowSchema>;
-/** §11.2 EmployeeDetail (status / transfer history arrive with module 3 — empty until then). */
+/** Internal history row of the in-browser mock (the server's history shapes are below, per module). */
+export interface HistoryRow {
+  id: string;
+  at: string;
+  action: string;
+  fromValue: string | null;
+  toValue: string | null;
+  effectiveDate: string | null;
+  reason: string | null;
+  actorName: string | null;
+  details?: Record<string, unknown> | null;
+}
+/** §11.2 EmployeeDetail (status / transfer history: GET /admin/employees/:id/history, §11.3). */
 export const employeeDetailSchema = employeeRowSchema
   .extend({
     roles: z.array(z.object({ id: s, key: s, name: s, status: opt(s) }).loose()).nullish().transform((v) => v ?? []),
@@ -217,34 +225,73 @@ export const employeeDetailSchema = employeeRowSchema
     correctionRequest: opt(profileCorrectionSchema),
     territories: z.array(employeeTerritorySchema).nullish().transform((v) => v ?? []),
     teams: z.array(employeeTeamSchema).nullish().transform((v) => v ?? []),
-    statusHistory: z.array(historyRowSchema).nullish().transform((v) => v ?? []),
-    transferHistory: z.array(historyRowSchema).nullish().transform((v) => v ?? []),
     version: n,
   })
   .loose();
 export type EmployeeDetail = z.infer<typeof employeeDetailSchema>;
 
-/** Transfer / exit preview: dependents per group with the reassignment options the server accepts. */
-export const REASSIGN_OPTIONS = ['KEEP', 'MOVE_TO_USER', 'MOVE_TO_NODE', 'UNASSIGN', 'END', 'REROUTE'] as const;
-export type ReassignOption = (typeof REASSIGN_OPTIONS)[number];
-export const dependentsPreviewSchema = z
+/* ---------------- §11.3 transfer / deactivate / exit ---------------- */
+/** Modes a dependent group may take (`modes` of the group; AUTO groups are handled by the server and only shown). */
+export const REASSIGN_MODES = ['KEEP', 'REASSIGN', 'UNASSIGN'] as const;
+export type ReassignMode = (typeof REASSIGN_MODES)[number];
+export const isReassignMode = (m: string): m is ReassignMode => (REASSIGN_MODES as readonly string[]).includes(m);
+const sampleSchema = z.object({ id: s, label: s }).loose();
+/** §11.3 EmployeeDependent: one kind of open work (`customers`, `visits`, `records`, `beats`, or an AUTO group). */
+export const employeeDependentSchema = z
+  .object({ group: s, count: n, modes: z.array(s), defaultTransferMode: s, defaultExitMode: s, sample: z.array(sampleSchema) })
+  .loose();
+export type EmployeeDependent = z.infer<typeof employeeDependentSchema>;
+export const employeeDependentsSchema = z.object({ userId: s, effectiveFrom: date, groups: z.array(employeeDependentSchema) }).loose();
+export type EmployeeDependents = z.infer<typeof employeeDependentsSchema>;
+const placedNodeSchema = nodeRefSchema.extend({ isPrimary: z.boolean() });
+/** Snapshot of a person before / after a move. */
+export const moveSnapshotSchema = z
+  .object({ status: s, reporting: opt(nodeRefSchema), territories: z.array(placedNodeSchema), team: opt(refSchema), calendarId: opt(s) })
+  .loose();
+export type MoveSnapshot = z.infer<typeof moveSnapshotSchema>;
+export const MOVE_WARNINGS = ['WORK_LEFT_WITH_PERSON', 'DATED_END_KEPT', 'SAME_REPORTING_NODE'] as const;
+const codedSchema = z.object({ code: s, params: z.record(s, z.unknown()).nullish().transform((v) => v ?? {}) }).loose();
+export type Coded = z.infer<typeof codedSchema>;
+/** §11.3 EmployeeMoveResult (preview and commit). */
+export const employeeMoveResultSchema = z
   .object({
-    groups: z.array(
-      z
-        .object({
-          key: s,
-          count: n,
-          sample: z.array(z.object({ id: s, label: s }).loose()).nullish().transform((v) => v ?? []),
-          options: z.array(z.enum(REASSIGN_OPTIONS)),
-          defaultOption: z.enum(REASSIGN_OPTIONS),
-        })
-        .loose(),
-    ),
-    effectiveDate: opt(date),
+    userId: s,
+    kind: z.enum(['TRANSFER', 'DEACTIVATE', 'EXIT']),
+    preview: z.boolean(),
+    effectiveFrom: date,
+    before: moveSnapshotSchema,
+    after: moveSnapshotSchema,
+    reassignments: z.array(z.object({ group: s, mode: s, toUserId: opt(s), count: n }).loose()),
+    approvalsRerouted: n,
+    revokedSessions: n,
+    revokedDevices: n,
+    warnings: z.array(codedSchema),
+    historyId: opt(s),
   })
   .loose();
-export type DependentsPreview = z.infer<typeof dependentsPreviewSchema>;
-export const lifecycleResultSchema = z.object({ employee: employeeDetailSchema, moved: z.record(s, n).nullish() }).loose();
+export type EmployeeMoveResult = z.infer<typeof employeeMoveResultSchema>;
+/** §11.3 EmployeeHistoryEntry (newest first). `before` / `after` are MoveSnapshots on TRANSFER / EXIT rows. */
+export const employeeHistoryEntrySchema = z
+  .object({
+    id,
+    type: z.enum(['STATUS', 'TRANSFER', 'EXIT']),
+    at: s,
+    effectiveOn: date,
+    actor: opt(refSchema),
+    reason: opt(s),
+    fromStatus: opt(s),
+    toStatus: opt(s),
+    before: z.unknown().transform((v) => moveSnapshotSchema.safeParse(v).data ?? null),
+    after: z.unknown().transform((v) => moveSnapshotSchema.safeParse(v).data ?? null),
+    reassignments: z.unknown().transform((v) => (Array.isArray(v) ? (v as { group: string; mode: string; toUserId?: string | null; count?: number }[]) : [])),
+  })
+  .loose();
+export type EmployeeHistoryEntry = z.infer<typeof employeeHistoryEntrySchema>;
+/** §11.3 EmployeeAsOf: where the person stood on a given day. */
+export const employeeAsOfSchema = z
+  .object({ userId: s, asOf: date, reporting: opt(nodeRefSchema), territories: z.array(placedNodeSchema), team: opt(refSchema), managerUserId: opt(s) })
+  .loose();
+export type EmployeeAsOf = z.infer<typeof employeeAsOfSchema>;
 
 /** §11.2 Team / TeamMember. */
 export const teamSchema = z
@@ -256,159 +303,243 @@ export const teamMemberSchema = z
   .loose();
 export type TeamMember = z.infer<typeof teamMemberSchema>;
 
-/* ---------------- §3 territory ---------------- */
+/* ---------------- §11.4 territory boundaries, geofences, organization profile ---------------- */
 /** GeoJSON geometry as stored (Polygon / MultiPolygon, [lng, lat] positions). */
 export const geometrySchema = z
   .object({ type: z.enum(['Polygon', 'MultiPolygon']), coordinates: z.array(z.unknown()) })
   .loose();
 export type Geometry = { type: 'Polygon'; coordinates: number[][][] } | { type: 'MultiPolygon'; coordinates: number[][][][] };
-export const territoryNodeSchema = z
+/** geometrySchema read as a typed Geometry (the shape checks are the geo module's). */
+const areaSchema = geometrySchema.transform((v) => v as unknown as Geometry);
+export const geoBBoxSchema = z.object({ minLat: n, minLng: n, maxLat: n, maxLng: n }).loose();
+export type GeoBBox = z.infer<typeof geoBBoxSchema>;
+export const BOUNDARY_SOURCES = ['GEOJSON', 'KML', 'DRAWN'] as const;
+export const territoryBoundarySchema = z
   .object({
-    id,
-    name: s,
-    code: opt(s),
-    parentId: opt(s),
-    levelName: opt(s),
-    status: s,
-    hasChildren: z.boolean().nullish().transform((v) => v ?? false),
-    boundary: opt(geometrySchema),
-    customerCount: n.nullish(),
-    version: n,
-  })
-  .loose();
-export type TerritoryNode = z.infer<typeof territoryNodeSchema>;
-export const boundaryCheckSchema = z
-  .object({
-    valid: z.boolean(),
-    geometry: opt(geometrySchema),
+    nodeId: s,
+    nodeCode: s,
+    nodeName: s,
+    geometry: areaSchema,
+    source: z.enum(BOUNDARY_SOURCES),
     vertexCount: n,
-    maxVertices: n.nullish(),
-    issues: z.array(z.object({ code: s, message: s, path: opt(s) }).loose()),
-  })
-  .loose();
-export type BoundaryCheck = z.infer<typeof boundaryCheckSchema>;
-export const geofenceSchema = z
-  .object({
-    id,
-    name: s,
-    kind: z.enum(['CIRCLE', 'POLYGON']),
-    center: opt(z.object({ lat: n, lng: n })),
-    radiusM: opt(n),
-    polygon: opt(geometrySchema),
-    nodeId: opt(s),
-    customerId: opt(s),
-    targetName: opt(s),
-    active: z.boolean(),
+    areaKm2: n,
+    bbox: geoBBoxSchema,
     version: n,
+    updatedAt: s,
   })
   .loose();
-export type Geofence = z.infer<typeof geofenceSchema>;
-
-/* ---------------- §4 customers ---------------- */
-export const VERIFICATION_STATUSES = ['NOT_REQUIRED', 'PENDING', 'VERIFIED', 'REJECTED'] as const;
-export const customerRowSchema = z
+export type TerritoryBoundary = z.infer<typeof territoryBoundarySchema>;
+/** PUT boundary answer: the saved boundary + never-blocking warnings (OUTSIDE_PARENT, OVERLAPS_SIBLING). */
+export const boundarySaveResultSchema = territoryBoundarySchema.extend({ warnings: z.array(codedSchema) });
+export type BoundarySaveResult = z.infer<typeof boundarySaveResultSchema>;
+export const boundaryHistoryEntrySchema = z
+  .object({ id, version: n, action: z.enum(['SAVED', 'REMOVED']), vertexCount: n, reason: opt(s), actorUserId: opt(s), at: s, geometry: opt(areaSchema) })
+  .loose();
+export type BoundaryHistoryEntry = z.infer<typeof boundaryHistoryEntrySchema>;
+export const boundaryImportResultSchema = z
+  .object({
+    dryRun: z.boolean(),
+    features: n,
+    saved: n,
+    failed: n,
+    items: z.array(
+      z
+        .object({ index: n, key: opt(s), nodeId: opt(s), status: z.enum(['SAVED', 'VALID', 'FAILED']), issues: z.array(codedSchema), warnings: z.array(codedSchema) })
+        .loose(),
+    ),
+  })
+  .loose();
+export type BoundaryImportResult = z.infer<typeof boundaryImportResultSchema>;
+export const locateResultSchema = z
+  .object({
+    lat: n,
+    lng: n,
+    nodes: z.array(z.object({ nodeId: s, code: s, name: s, depth: n }).loose()),
+    geofences: z.array(z.object({ id: s, code: s, name: s, distanceM: opt(n) }).loose()),
+  })
+  .loose();
+export type LocateResult = z.infer<typeof locateResultSchema>;
+export const GEOFENCE_RADIUS = { min: 50, max: 5000 } as const;
+export const geofenceSchema = z
   .object({
     id,
     code: s,
     name: s,
-    typeCode: opt(s),
-    categoryCode: opt(s),
+    shape: z.enum(['CIRCLE', 'POLYGON']),
+    centerLat: opt(n),
+    centerLng: opt(n),
+    radiusM: opt(n),
+    geometry: opt(areaSchema),
+    bbox: geoBBoxSchema,
+    customerId: opt(s),
+    territoryNodeId: opt(s),
+    active: z.boolean(),
+    version: n,
+    updatedAt: s,
+  })
+  .loose();
+export type Geofence = z.infer<typeof geofenceSchema>;
+/** §11.4 OrgProfile: industry, timezone, default language and branding are read-only here. */
+export const orgProfileSchema = z
+  .object({
+    orgCode: s,
+    name: s,
+    legalName: opt(s),
+    industry: opt(s),
+    country: s,
+    timezone: s,
+    address: opt(s),
+    contactName: opt(s),
+    contactEmail: opt(s),
+    contactPhone: opt(s),
+    taxId: opt(s),
+    website: opt(s),
+    defaultLanguage: s,
+    branding: z.object({ primaryColor: s, secondaryColor: opt(s), logoUrl: opt(s), appName: opt(s) }).loose(),
+    status: s,
+    version: n,
+  })
+  .loose();
+export type OrgProfile = z.infer<typeof orgProfileSchema>;
+export const ORG_TAX_ID_RE = /^[A-Z0-9/-]{4,30}$/;
+
+/* ---------------- §11.5 customers ---------------- */
+/** Workflow states of `customer_verification` (null = verification not required). */
+export const VERIFICATION_STATUSES = ['PENDING_VERIFICATION', 'VERIFIED', 'REJECTED'] as const;
+export const customerRowSchema = z
+  .object({
+    id,
+    code: opt(s),
+    name: s,
+    type: opt(s),
+    category: opt(s),
     customerClass: opt(s),
-    priorityCode: opt(s),
+    priority: opt(s),
     visitFrequency: opt(s),
     visitEveryDays: opt(n),
+    parentCustomerId: opt(s),
     territoryNodeId: opt(s),
     territoryName: opt(s),
     assignedUserId: opt(s),
     assignedUserName: opt(s),
-    status: z.enum(['ACTIVE', 'INACTIVE']),
-    verificationStatus: z.enum(VERIFICATION_STATUSES),
+    status: s,
+    statusLabels: labels,
+    verificationStatus: opt(s),
+    verificationLabels: labels,
+    verificationCategory: opt(s),
     phone: opt(s),
     email: opt(s),
     taxId: opt(s),
+    address: opt(s),
+    addressLine2: opt(s),
     city: opt(s),
+    district: opt(s),
+    state: opt(s),
+    pinCode: opt(s),
+    pincode: opt(s),
     lat: opt(n),
     lng: opt(n),
+    locationAccuracyM: opt(n),
+    locationCapturedAt: opt(s),
+    source: opt(s),
     version: n,
-    updatedAt: opt(s),
+    createdAt: s,
+    updatedAt: s,
   })
   .loose();
 export type CustomerRow = z.infer<typeof customerRowSchema>;
-export const contactSchema = z.object({ id: opt(s), name: s, role: opt(s), phone: opt(s), email: opt(s), isPrimary: z.boolean() }).loose();
+export const contactSchema = z.object({ id, name: s, designation: opt(s), phone: opt(s), email: opt(s), isPrimary: z.boolean() }).loose();
 export type Contact = z.infer<typeof contactSchema>;
-export const addressSchema = z
-  .object({ line1: opt(s), line2: opt(s), city: opt(s), district: opt(s), state: opt(s), postalCode: opt(s), country: opt(s) })
-  .loose();
-export type Address = z.infer<typeof addressSchema>;
+/** A contact being edited (new ones have no id yet). */
+export type ContactInput = { id?: string; name: string; designation?: string | null; phone?: string | null; email?: string | null; isPrimary?: boolean };
 export const customerDetailSchema = customerRowSchema
   .extend({
-    address: addressSchema.nullish().transform((v): Address => v ?? ({} as Address)),
-    locationAccuracyM: opt(n),
-    locationCapturedAt: opt(s),
-    parentCustomerId: opt(s),
     parentName: opt(s),
-    contacts: z.array(contactSchema).nullish().transform((v) => v ?? []),
-    customData: z.record(s, z.unknown()).nullish().transform((v) => v ?? {}),
-    beats: z.array(z.object({ id: s, name: s }).loose()).nullish().transform((v) => v ?? []),
-    approvalRequestId: opt(s),
+    contacts: z.array(contactSchema),
+    customData: z.record(s, z.unknown()),
+    beats: z.array(z.object({ id: s, code: s, name: s, sequence: n }).loose()),
+    openDuplicates: n,
   })
   .loose();
 export type CustomerDetail = z.infer<typeof customerDetailSchema>;
-export const MATCHED_ON = ['PHONE', 'TAX_ID', 'CODE', 'NAME_NEAR'] as const;
+/** `matchedOn` values (§11.5). */
+export const MATCHED_ON = ['phone', 'taxId', 'code', 'name'] as const;
 export const duplicateCandidateSchema = z
-  .object({ id: s, name: s, code: opt(s), distanceM: opt(n), score: opt(n), matchedOn: z.array(s) })
+  .object({ id: s, name: s, code: opt(s), distanceM: opt(n), score: n, matchedOn: z.array(s) })
   .loose();
 export type DuplicateCandidate = z.infer<typeof duplicateCandidateSchema>;
+export const duplicateCheckResultSchema = z
+  .object({ candidates: z.array(duplicateCandidateSchema), rules: z.object({ radiusM: n, nameThreshold: n, fuzzyName: z.boolean() }).loose() })
+  .loose();
+export type DuplicateCheckResult = z.infer<typeof duplicateCheckResultSchema>;
+export const DUPLICATE_STATUSES = ['OPEN', 'NOT_DUPLICATE', 'RESOLVED'] as const;
 export const duplicateReviewSchema = z
   .object({
     id,
     customerId: s,
     customerName: s,
+    customerCode: opt(s),
     candidateId: s,
     candidateName: s,
+    candidateCode: opt(s),
     matchedOn: z.array(s),
     score: opt(n),
     distanceM: opt(n),
     overrideReasonCode: opt(s),
-    status: z.enum(['OPEN', 'NOT_DUPLICATE', 'RESOLVED']),
+    remark: opt(s),
+    source: s,
+    status: s,
+    resolution: opt(s),
+    deactivatedId: opt(s),
+    resolutionReason: opt(s),
     createdAt: s,
     createdByName: opt(s),
+    resolvedAt: opt(s),
   })
   .loose();
 export type DuplicateReview = z.infer<typeof duplicateReviewSchema>;
-export const visitLiteSchema = z
-  .object({ id, date, status: s, employeeName: opt(s), outcome: opt(s), beatName: opt(s) })
+export const visitLiteSchema = z.object({ id, date, status: s, employeeId: s, employeeName: opt(s), outcome: opt(s) }).loose();
+export type VisitLite = z.infer<typeof visitLiteSchema>;
+export const customerAssignmentEntrySchema = z
+  .object({ id, userId: opt(s), userName: opt(s), territoryNodeId: opt(s), territoryName: opt(s), validFrom: date, validTo: opt(date), reason: opt(s) })
   .loose();
+export type CustomerAssignmentEntry = z.infer<typeof customerAssignmentEntrySchema>;
 export const customer360Schema = z
   .object({
     customer: customerDetailSchema,
-    visits: z.object({ recent: z.array(visitLiteSchema), upcoming: z.array(visitLiteSchema) }).loose(),
-    records: z
-      .array(z.object({ entityKey: s, id: s, title: s, state: opt(s) }).loose())
-      .nullish()
-      .transform((v) => v ?? []),
-    timeline: z.array(z.object({ id: s, at: s, kind: s, title: s, actorName: opt(s), detail: opt(s) }).loose()),
+    visits: z.object({ recent: z.array(visitLiteSchema), upcoming: z.array(visitLiteSchema), total: n }).loose(),
+    records: z.array(z.object({ entityKey: s, id: s, title: s, state: opt(s) }).loose()),
+    assignments: z.array(customerAssignmentEntrySchema),
+    timeline: z.array(z.object({ id: s, at: s, kind: z.enum(['HISTORY', 'VISIT']), title: s, actorName: opt(s), detail: opt(s) }).loose()),
+    modules: z.object({ orders: z.boolean(), collections: z.boolean() }).loose(),
   })
   .loose();
 export type Customer360 = z.infer<typeof customer360Schema>;
-export const impactSchema = z
+export const customerHistoryEntrySchema = z
   .object({
-    futureVisits: n,
-    planItems: n.nullish().transform((v) => v ?? 0),
-    beats: n.nullish().transform((v) => v ?? 0),
-    customers: n.nullish().transform((v) => v ?? 0),
-    affected: z
-      .array(z.object({ kind: s, id: s, label: s }).loose())
-      .nullish()
-      .transform((v) => v ?? []),
+    id,
+    at: s,
+    version: n,
+    action: s,
+    changes: z.array(z.object({ field: s, from: z.unknown(), to: z.unknown() }).loose()),
+    reason: opt(s),
+    source: s,
+    actorUserId: opt(s),
+    actorName: opt(s),
   })
   .loose();
-export type Impact = z.infer<typeof impactSchema>;
-export const bulkResultSchema = z.object({ updated: n, skipped: n.nullish().transform((v) => v ?? 0) }).loose();
+export type CustomerHistoryEntry = z.infer<typeof customerHistoryEntrySchema>;
+const affectedSchema = z.array(z.object({ kind: s, id: s, label: s }).loose());
+/** §11.5 CustomerImpact (deactivation; the reassignment preview adds `changing` / `unchanged`). */
+export const impactSchema = z.object({ futureVisits: n, planItems: n, beats: n, customers: n, affected: affectedSchema }).loose();
+export type Impact = z.infer<typeof impactSchema> & Partial<Pick<BeatImpact, 'customersAdded' | 'customersRemoved' | 'assigneesAffected'>> & { changing?: number; unchanged?: number };
+export const reassignPreviewSchema = impactSchema.extend({ changing: n, unchanged: n });
+export type ReassignPreview = z.infer<typeof reassignPreviewSchema>;
+export const bulkResultSchema = z.object({ updated: n, skipped: n }).loose();
 
-/* ---------------- §5 beats ---------------- */
+/* ---------------- §11.6 beats ---------------- */
 export const beatAssigneeSchema = z
-  .object({ id: opt(s), kind: z.enum(['USER', 'TEAM']), targetId: s, name: s, effectiveFrom: date, effectiveTo: opt(date) })
+  .object({ id, kind: z.enum(['USER', 'TEAM']), targetId: s, name: opt(s), effectiveFrom: date, effectiveTo: opt(date), reason: opt(s) })
   .loose();
 export type BeatAssignee = z.infer<typeof beatAssigneeSchema>;
 export const beatRowSchema = z
@@ -416,27 +547,39 @@ export const beatRowSchema = z
     id,
     code: s,
     name: s,
+    labels: labelsSchema,
+    description: opt(s),
     territoryNodeId: opt(s),
     territoryName: opt(s),
     preferredDays: z.array(z.enum(WEEKDAYS)),
     frequencyCode: opt(s),
+    frequency: opt(s),
     priorityCode: opt(s),
+    priority: opt(s),
     active: z.boolean(),
     customerCount: n,
-    assignees: z.array(beatAssigneeSchema).nullish().transform((v) => v ?? []),
+    assignees: z.array(beatAssigneeSchema),
     version: n,
-    updatedAt: opt(s),
+    createdAt: s,
+    updatedAt: s,
   })
   .loose();
 export type BeatRow = z.infer<typeof beatRowSchema>;
 export const beatCustomerSchema = z
-  .object({ customerId: s, sequence: n, name: s, code: opt(s), status: opt(s), lat: opt(n), lng: opt(n) })
+  .object({ customerId: s, sequence: n, code: opt(s), name: s, status: s, lat: opt(n), lng: opt(n), assignedUserId: opt(s) })
   .loose();
 export type BeatCustomer = z.infer<typeof beatCustomerSchema>;
+export const beatHistoryEntrySchema = z
+  .object({ id, at: s, version: n, action: s, changes: z.record(s, z.unknown()), reason: opt(s), actorUserId: opt(s), actorName: opt(s) })
+  .loose();
+export type BeatHistoryEntry = z.infer<typeof beatHistoryEntrySchema>;
 export const beatDetailSchema = beatRowSchema
   .extend({
     customers: z.array(beatCustomerSchema),
-    history: z.array(historyRowSchema).nullish().transform((v) => v ?? []),
+    assignmentHistory: z.array(beatAssigneeSchema),
+    history: z.array(beatHistoryEntrySchema),
   })
   .loose();
 export type BeatDetail = z.infer<typeof beatDetailSchema>;
+export const beatImpactSchema = impactSchema.extend({ customersAdded: n, customersRemoved: n, assigneesAffected: n });
+export type BeatImpact = z.infer<typeof beatImpactSchema>;

@@ -64,7 +64,8 @@ test('a fresh browser reaches /org/roles with the real roles, without sample dat
 });
 
 test('a screen not yet on the API shows the neutral "being connected" state, no sample records', async () => {
-  await page.goto('/org/customers');
+  // Customers are on the API since Phase 7; expenses arrive in a later phase.
+  await page.goto('/org/expenses');
   await expect(page.getByTestId('live-not-connected')).toBeVisible();
   await expect(page.getByRole('heading', { level: 1, name: 'This area is being connected' })).toBeVisible();
   await page.getByTestId('live-not-connected').getByRole('link', { name: 'Roles' }).click();

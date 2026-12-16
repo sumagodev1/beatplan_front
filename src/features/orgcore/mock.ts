@@ -1,16 +1,17 @@
 /**
- * In-browser mock of the Phase 7 contract (PHASE7_CONTRACT §1–§5; ./api for the paths) for VITE_API_MODE=mock:
- * organization settings, calendars / shifts / weekly offs / holidays, the shared import framework (template →
- * upload → validated preview → commit, background jobs, error report, idempotent re-import by code), employee profiles
- * with territories, teams, transfer and exit wizards (dependents preview + reassignment + history), territory
- * boundaries (validated GeoJSON / KML) and geofences, customers (scope, duplicate detection exact + fuzzy within
- * 200 m, override with a master reason, verification, review queue, bulk reassignment, deactivation impact, history,
- * Customer 360, scope-limited CSV export) and beats (sequence, assignments, impact preview + confirmation, history).
+ * In-browser mock of the Phase 7 contract (PHASE7_CONTRACT §1–§5, shapes §11.1–§11.6; ./api for the paths) for
+ * VITE_API_MODE=mock: organization settings and profile, calendars / shifts / weekly offs / holidays, the shared import
+ * framework (template → upload → validated preview → commit, background jobs, error report, idempotent re-import by
+ * key), employee profiles with territories, teams, transfer / deactivate / exit (dependent groups with KEEP / REASSIGN /
+ * UNASSIGN, savepoint previews, history, as-of reads), territory boundaries (GeoJSON / KML / drawn, versions, bulk
+ * import, point lookup) and geofences, customers (scope, duplicate detection exact + fuzzy, override with a master
+ * reason, verification, review queue, bulk reassignment, deactivation impact, assignment history, Customer 360,
+ * export) and beats (sequence, effective-dated assignments, impact preview + confirmation, history).
  *
  * Server rules mirrored here (a permissive mock hides bugs): every route needs its permission set (./perms) on the
  * WEB channel; writes carry `version` (409 CONFLICT VERSION_CONFLICT) and `reason` where the contract says so;
  * required custom fields are enforced with the shared form engine. State per organization lives in localStorage
- * (`mockOrgCore.v2`), seeded from the sample workspace of a sample organization.
+ * (`mockOrgCore.v3`), seeded from the sample workspace of a sample organization.
  */
 import { ApiError, mockCursorPage, mockPage, type MockRequest, type MockServer } from '@/api';
 import { loadJSON, saveJSON } from '@/store/persist';
@@ -18,19 +19,19 @@ import { usePlatform } from '@/store/platform';
 import { ensureWorkspace } from '@/store/workspaces';
 import { uuid } from '@/lib/utils';
 import { addDays, orgDayOf } from '@/lib/time';
-import { mockAddTenantUser, mockTenantUsers, mockUpdateTenantUser } from '@/features/platform/mock';
-import { addMockNavRows, authzOf, mockAppendAudit, mockVisibleUsers } from '@/features/rbac/mock';
+import { mockAddTenantUser, mockEnabledModules, mockTenantRecord, mockTenantUsers, mockUpdateTenantRecord, mockUpdateTenantUser } from '@/features/platform/mock';
+import { addMockNavRows, authzOf, mockAppendAudit, mockOrgPolicyValues, mockVisibleUsers } from '@/features/rbac/mock';
 import type { SeedNavItem } from '@/features/rbac/seed';
-import { mockEndPlacements, mockPrimaryNodeOf, mockSetNodeBoundary, mockSubtreeNodeIds, mockTransferPlacement, mockTreeNodes } from '@/features/hierarchy/mock';
-import { mockCustomFieldSchema, mockMasterCodes, mockStudioState } from '@/features/studio/mock';
+import { mockEndPlacements, mockPrimaryNodeOf, mockSetNodeBoundary, mockSubtreeNodeIds, mockTransferPlacement, mockTreeNodes, setMockTerritoryWorkHook } from '@/features/hierarchy/mock';
+import { mockCustomFieldSchema, mockMasterCodes, mockMasterValues, mockStudioState } from '@/features/studio/mock';
 import { REPORTING_TREE, TERRITORY_TREE } from '@/features/hierarchy/schemas';
 import { validate as validateForm } from '@/features/forms/engine';
 import { csvObjects, toCsv } from '@/features/studio/csv';
 import { PERMS7, IMPORT_KINDS, IMPORT_PERM, type ImportKind, type Perm7 } from './perms';
-import { checkGeometry, DEFAULT_MAX_VERTICES, DEFAULT_NAME_THRESHOLD, FUZZY_RADIUS_M, haversineM, nameSimilarity, normCode, normPhone, parseBoundaryFile, pointInGeometry, polygonFromPoints, vertexCount } from './geo';
-import { DATE_FORMATS, TIME_FORMATS, WEEKDAYS, type Geometry, type HistoryRow, type ImportRow, type ImportStatus, type Labels, type ReassignOption, type Weekday } from './schemas';
+import { areaKm2, bboxOf, checkGeometry, DEFAULT_MAX_VERTICES, DEFAULT_NAME_THRESHOLD, FUZZY_RADIUS_M, haversineM, nameSimilarity, normCode, normPhone, normTaxId, outerRings, parseBoundaryFile, pointInGeometry, polygonFromPoints, vertexCount } from './geo';
+import { DATE_FORMATS, TIME_FORMATS, WEEKDAYS, type Geometry, type HistoryRow, type ImportRow, type ImportStatus, type Labels, type Weekday } from './schemas';
 
-const KEY = 'mockOrgCore.v2';
+const KEY = 'mockOrgCore.v3';
 const BACKGROUND_ROWS = 500;
 const MAX_IMPORT_ROWS = 50_000;
 const TEMPLATE_VERSION = 1;
@@ -169,21 +170,24 @@ interface MMember {
 }
 interface MGeofence {
   id: string;
+  code: string;
   name: string;
-  kind: 'CIRCLE' | 'POLYGON';
-  center: { lat: number; lng: number } | null;
+  shape: 'CIRCLE' | 'POLYGON';
+  centerLat: number | null;
+  centerLng: number | null;
   radiusM: number | null;
-  polygon: Geometry | null;
-  nodeId: string | null;
+  geometry: Geometry | null;
   customerId: string | null;
+  territoryNodeId: string | null;
   active: boolean;
   version: number;
+  updatedAt: string;
   deleted?: boolean;
 }
 interface MContact {
   id: string;
   name: string;
-  role: string | null;
+  designation: string | null;
   phone: string | null;
   email: string | null;
   isPrimary: boolean;
@@ -192,29 +196,60 @@ interface MCustomer {
   id: string;
   code: string;
   name: string;
-  typeCode: string | null;
-  categoryCode: string | null;
+  type: string | null;
+  category: string | null;
   customerClass: string | null;
-  priorityCode: string | null;
+  priority: string | null;
   visitFrequency: string | null;
   visitEveryDays: number | null;
   parentCustomerId: string | null;
   territoryNodeId: string | null;
   assignedUserId: string | null;
-  status: 'ACTIVE' | 'INACTIVE';
-  verificationStatus: 'NOT_REQUIRED' | 'PENDING' | 'VERIFIED' | 'REJECTED';
+  /** customer_status code (metadata.active says whether it counts as active). */
+  status: string;
+  /** customer_verification state (PENDING_VERIFICATION | VERIFIED | REJECTED) or null = not required. */
+  verificationStatus: string | null;
   phone: string | null;
   email: string | null;
   taxId: string | null;
-  address: Record<string, string | null>;
+  address: string | null;
+  addressLine2: string | null;
+  city: string | null;
+  district: string | null;
+  state: string | null;
+  pinCode: string | null;
   lat: number | null;
   lng: number | null;
   locationAccuracyM: number | null;
   locationCapturedAt: string | null;
+  source: 'WEB' | 'MOBILE' | 'IMPORT' | 'SYSTEM';
   contacts: MContact[];
   customData: Record<string, unknown>;
   version: number;
+  createdAt: string;
   updatedAt: string;
+  deleted?: boolean;
+}
+/** customer_assignments: who / which territory held the customer, effective-dated (validTo inclusive). */
+interface MCustomerAssign {
+  id: string;
+  customerId: string;
+  userId: string | null;
+  territoryNodeId: string | null;
+  validFrom: string;
+  validTo: string | null;
+  reason: string | null;
+}
+interface MCustomerHist {
+  id: string;
+  customerId: string;
+  at: string;
+  version: number;
+  action: 'CREATED' | 'UPDATED' | 'REASSIGNED' | 'DEACTIVATED' | 'ACTIVATED' | 'VERIFIED' | 'REJECTED' | 'DELETED';
+  changes: { field: string; from: unknown; to: unknown }[];
+  reason: string | null;
+  source: string;
+  actorUserId: string | null;
 }
 interface MDup {
   id: string;
@@ -224,9 +259,15 @@ interface MDup {
   score: number | null;
   distanceM: number | null;
   overrideReasonCode: string | null;
+  remark: string | null;
+  source: string;
   status: 'OPEN' | 'NOT_DUPLICATE' | 'RESOLVED';
+  resolution: string | null;
+  deactivatedId: string | null;
+  resolutionReason: string | null;
   createdAt: string;
   createdBy: string | null;
+  resolvedAt: string | null;
 }
 interface MVisit {
   id: string;
@@ -241,12 +282,16 @@ interface MBeat {
   id: string;
   code: string;
   name: string;
+  labels: Labels;
+  description: string | null;
   territoryNodeId: string | null;
   preferredDays: Weekday[];
   frequencyCode: string | null;
   priorityCode: string | null;
   active: boolean;
+  createdBy: string | null;
   version: number;
+  createdAt: string;
   updatedAt: string;
 }
 interface MBeatCustomer {
@@ -261,6 +306,50 @@ interface MBeatAssign {
   targetId: string;
   effectiveFrom: string;
   effectiveTo: string | null;
+  reason: string | null;
+}
+interface MBeatHist {
+  id: string;
+  beatId: string;
+  at: string;
+  version: number;
+  action: 'CREATED' | 'UPDATED' | 'CUSTOMERS_CHANGED' | 'ASSIGNED' | 'UNASSIGNED' | 'REASSIGNED' | 'DEACTIVATED' | 'ACTIVATED' | 'IMPORTED';
+  changes: Record<string, unknown>;
+  reason: string | null;
+  actorUserId: string | null;
+}
+interface MBoundary {
+  geometry: Geometry;
+  source: 'GEOJSON' | 'KML' | 'DRAWN';
+  version: number;
+  updatedAt: string;
+}
+interface MBoundaryHist {
+  id: string;
+  nodeId: string;
+  version: number;
+  action: 'SAVED' | 'REMOVED';
+  vertexCount: number;
+  reason: string | null;
+  actorUserId: string | null;
+  at: string;
+  geometry: Geometry | null;
+}
+type MoveSnap = { status: string; reporting: { nodeId: string; code: string; name: string } | null; territories: { nodeId: string; code: string; name: string; isPrimary: boolean }[]; team: { id: string; name: string } | null; calendarId: string | null };
+/** employee_status_history + employee_transfer_history (§11.3). */
+interface MEmpHist {
+  id: string;
+  userId: string;
+  type: 'STATUS' | 'TRANSFER' | 'EXIT';
+  at: string;
+  effectiveOn: string;
+  actorUserId: string | null;
+  reason: string | null;
+  fromStatus: string | null;
+  toStatus: string | null;
+  before: MoveSnap | null;
+  after: MoveSnap | null;
+  reassignments: { group: string; mode: string; toUserId: string | null; count: number }[] | null;
 }
 export interface TOrg {
   settings: MSettings;
@@ -272,15 +361,23 @@ export interface TOrg {
   empTerritories: MEmpTerritory[];
   teams: MTeam[];
   members: MMember[];
-  boundaries: Record<string, Geometry>;
+  boundaries: Record<string, MBoundary>;
+  boundaryHistory: MBoundaryHist[];
   geofences: MGeofence[];
   customers: MCustomer[];
-  customerHistory: MHist[];
+  customerHistory: MCustomerHist[];
+  customerAssignments: MCustomerAssign[];
   duplicates: MDup[];
   visits: MVisit[];
   beats: MBeat[];
   beatCustomers: MBeatCustomer[];
   beatAssignments: MBeatAssign[];
+  beatHistory: MBeatHist[];
+  employeeHistory: MEmpHist[];
+  /** §11.4 organization profile fields the platform tenant record does not hold. */
+  orgProfile: { taxId: string | null; website: string | null; version: number };
+  /** Idempotency-Key replay: key → the first answer. */
+  ops: Record<string, unknown>;
   calendarAssignments: { id: string; userId: string; calendarId: string; effectiveFrom: string; effectiveTo: string | null }[];
   /** Import idempotency: kind:key → fingerprint of the last imported row (UNCHANGED on an identical re-import). */
   importSeen: Record<string, { fp: string; entityId: string }>;
@@ -368,7 +465,7 @@ const DEFAULT_SETTINGS = (): MSettings => ({
   version: 0,
   updatedAt: null,
   verificationRequired: true,
-  duplicateNameThreshold: DEFAULT_NAME_THRESHOLD,
+  duplicateNameThreshold: 0.8,
 });
 
 function circlePolygon(lat: number, lng: number, radiusM: number, sides = 16): Geometry {
@@ -382,7 +479,35 @@ function circlePolygon(lat: number, lng: number, radiusM: number, sides = 16): G
 function seedTenant(tenantId: string): TOrg {
   const at = nowIso();
   const day = today();
-  const t: TOrg = { settings: DEFAULT_SETTINGS(), calendars: [], holidays: [], jobs: [], profiles: {}, history: [], empTerritories: [], teams: [], members: [], boundaries: {}, geofences: [], customers: [], customerHistory: [], duplicates: [], visits: [], beats: [], beatCustomers: [], beatAssignments: [], calendarAssignments: [], importSeen: {}, seq: {} };
+  const t: TOrg = {
+    settings: DEFAULT_SETTINGS(),
+    calendars: [],
+    holidays: [],
+    jobs: [],
+    profiles: {},
+    history: [],
+    empTerritories: [],
+    teams: [],
+    members: [],
+    boundaries: {},
+    boundaryHistory: [],
+    geofences: [],
+    customers: [],
+    customerHistory: [],
+    customerAssignments: [],
+    duplicates: [],
+    visits: [],
+    beats: [],
+    beatCustomers: [],
+    beatAssignments: [],
+    beatHistory: [],
+    employeeHistory: [],
+    orgProfile: { taxId: null, website: null, version: 1 },
+    ops: {},
+    calendarAssignments: [],
+    importSeen: {},
+    seq: {},
+  };
   const calId = uuid();
   const cal: MCalendar = {
     id: calId,
@@ -410,7 +535,8 @@ function seedTenant(tenantId: string): TOrg {
   const terrNodes = new Set(mockTreeNodes(tenantId, TERRITORY_TREE).map((n) => n.id));
   for (const n of ws.nodes) {
     if (!n.boundary || !terrNodes.has(n.id)) continue;
-    t.boundaries[n.id] = n.boundary.type === 'POLYGON' ? polygonFromPoints(n.boundary.points.map(([lat, lng]) => ({ lat, lng }))) : circlePolygon(n.boundary.center[0], n.boundary.center[1], n.boundary.radiusM);
+    const geometry = n.boundary.type === 'POLYGON' ? polygonFromPoints(n.boundary.points.map(([lat, lng]) => ({ lat, lng }))) : circlePolygon(n.boundary.center[0], n.boundary.center[1], n.boundary.radiusM);
+    t.boundaries[n.id] = { geometry, source: 'DRAWN', version: 1, updatedAt: at };
   }
   const deptCodes: Record<string, string> = { sales: 'SALES', marketing: 'MARKETING', operations: 'OPERATIONS', service: 'SERVICE', finance: 'FINANCE', hr: 'HR' };
   for (const e of ws.employees) {
@@ -421,34 +547,43 @@ function seedTenant(tenantId: string): TOrg {
   }
   const users = new Set(mockTenantUsers(tenantId).map((u) => u.id));
   for (const c of ws.customers.slice(0, 600)) {
-    t.customers.push({
+    const x: MCustomer = {
       id: c.id,
       code: c.code,
       name: c.name,
-      typeCode: null,
-      categoryCode: c.category ?? null,
+      type: null,
+      category: c.category ?? null,
       customerClass: c.category ?? null,
-      priorityCode: c.category === 'A' ? 'HIGH' : c.category === 'B' ? 'MEDIUM' : 'LOW',
+      priority: c.category === 'A' ? 'HIGH' : c.category === 'B' ? 'MEDIUM' : 'LOW',
       visitFrequency: c.category === 'A' ? 'WEEKLY' : c.category === 'B' ? 'FORTNIGHTLY' : 'MONTHLY',
       visitEveryDays: null,
       parentCustomerId: null,
       territoryNodeId: terrNodes.has(c.territoryNodeId) ? c.territoryNodeId : null,
       assignedUserId: c.ownerUserId && users.has(c.ownerUserId) ? c.ownerUserId : null,
       status: c.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE',
-      verificationStatus: c.status === 'PENDING_VERIFICATION' ? 'PENDING' : 'VERIFIED',
+      verificationStatus: c.status === 'PENDING_VERIFICATION' ? 'PENDING_VERIFICATION' : 'VERIFIED',
       phone: c.phone || null,
       email: c.email ?? null,
       taxId: null,
-      address: { line1: c.address || null, city: c.city || null, postalCode: c.pincode || null, country: 'IN' },
+      address: c.address || null,
+      addressLine2: null,
+      city: c.city || null,
+      district: null,
+      state: null,
+      pinCode: c.pincode || null,
       lat: c.location?.lat ?? null,
       lng: c.location?.lng ?? null,
       locationAccuracyM: c.location ? 12 : null,
-      locationCapturedAt: c.location ? c.createdAt : null,
-      contacts: c.contactPerson ? [{ id: uuid(), name: c.contactPerson, role: 'Owner', phone: c.phone || null, email: c.email ?? null, isPrimary: true }] : [],
+      locationCapturedAt: c.location ? (c.createdAt ?? at) : null,
+      source: 'WEB',
+      contacts: c.contactPerson ? [{ id: uuid(), name: c.contactPerson, designation: 'Owner', phone: c.phone || null, email: c.email ?? null, isPrimary: true }] : [],
       customData: { ...(c.data ?? {}) },
       version: 1,
+      createdAt: c.createdAt ?? at,
       updatedAt: c.createdAt ?? at,
-    });
+    };
+    t.customers.push(x);
+    if (x.assignedUserId || x.territoryNodeId) t.customerAssignments.push({ id: uuid(), customerId: x.id, userId: x.assignedUserId, territoryNodeId: x.territoryNodeId, validFrom: (x.createdAt ?? at).slice(0, 10), validTo: null, reason: null });
   }
   const custIds = new Set(t.customers.map((c) => c.id));
   for (const v of ws.visits.slice(-1500)) {
@@ -464,15 +599,18 @@ function seedTenant(tenantId: string): TOrg {
     .slice(0, 6)
     .forEach(([nodeId, cs], i) => {
       const days: Weekday[] = [WEEKDAYS[i % 6]];
-      const b: MBeat = { id: uuid(), code: `BEAT-${String(i + 1).padStart(3, '0')}`, name: `${nodeNames.get(nodeId) ?? 'Beat'} ${days[0]}`, territoryNodeId: nodeId, preferredDays: days, frequencyCode: 'WEEKLY', priorityCode: 'MEDIUM', active: true, version: 1, updatedAt: at };
+      const name = `${nodeNames.get(nodeId) ?? 'Beat'} ${days[0]}`;
+      const b: MBeat = { id: uuid(), code: `BEAT-${String(i + 1).padStart(4, '0')}`, name, labels: { en: name }, description: null, territoryNodeId: nodeId, preferredDays: days, frequencyCode: 'WEEKLY', priorityCode: 'MEDIUM', active: true, createdBy: null, version: 1, createdAt: at, updatedAt: at };
       t.beats.push(b);
       const members = [...cs].sort((a, z) => (a.lng ?? 0) - (z.lng ?? 0)).slice(0, 12);
       members.forEach((c, k) => t.beatCustomers.push({ beatId: b.id, customerId: c.id, sequence: k + 1 }));
       const owner = members.find((c) => c.assignedUserId)?.assignedUserId ?? null;
-      if (owner) t.beatAssignments.push({ id: uuid(), beatId: b.id, kind: 'USER', targetId: owner, effectiveFrom: '2020-01-01', effectiveTo: null });
+      if (owner) t.beatAssignments.push({ id: uuid(), beatId: b.id, kind: 'USER', targetId: owner, effectiveFrom: '2020-01-01', effectiveTo: null, reason: null });
+      t.beatHistory.push({ id: uuid(), beatId: b.id, at, version: 1, action: 'CREATED', changes: { name: b.name, customers: members.length }, reason: null, actorUserId: null });
       for (const d of nextDays(day, days, 2)) for (const c of members) t.visits.push({ id: uuid(), customerId: c.id, date: d, status: 'PLANNED', employeeId: owner, outcome: null, beatId: b.id });
     });
   t.seq.customer = t.customers.length;
+  t.seq.beat = t.beats.length;
   t.seq.employee = ws.employees.length;
   return t;
 }
@@ -564,6 +702,35 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
     }
     return out;
   };
+  // §11.7.6: a TERRITORY REMOVE_LEVEL / COLLAPSE moves customers (assignment row + REASSIGNED history) and beats
+  // (version bump + UPDATED history) of the removed nodes to the rule's node; the preview only counts them.
+  setMockTerritoryWorkHook((tenantId, moves, apply, reason) => {
+    const t = tenant(tenantId);
+    const custs = t.customers.filter((x) => !x.deleted && x.territoryNodeId !== null && x.territoryNodeId in moves);
+    const beats = t.beats.filter((x) => x.territoryNodeId !== null && x.territoryNodeId in moves);
+    if (apply) {
+      const at = nowIso();
+      const day = today();
+      for (const x of custs) {
+        const from = x.territoryNodeId;
+        x.territoryNodeId = moves[from!] ?? null;
+        x.version++;
+        x.updatedAt = at;
+        for (const a of t.customerAssignments.filter((y) => y.customerId === x.id && y.validTo === null)) a.validTo = a.validFrom >= day ? a.validFrom : addDays(day, -1);
+        if (x.assignedUserId || x.territoryNodeId) t.customerAssignments.push({ id: uuid(), customerId: x.id, userId: x.assignedUserId, territoryNodeId: x.territoryNodeId, validFrom: day, validTo: null, reason });
+        t.customerHistory.push({ id: uuid(), customerId: x.id, at, version: x.version, action: 'REASSIGNED', changes: [{ field: 'territoryNodeId', from, to: x.territoryNodeId }], reason, source: 'SYSTEM', actorUserId: null });
+      }
+      for (const b of beats) {
+        const from = b.territoryNodeId;
+        b.territoryNodeId = moves[from!] ?? null;
+        b.version++;
+        b.updatedAt = at;
+        t.beatHistory.push({ id: uuid(), beatId: b.id, at, version: b.version, action: 'UPDATED', changes: { territoryNodeId: { from, to: b.territoryNodeId } }, reason, actorUserId: null });
+      }
+      save();
+    }
+    return { customers: custs.length, beats: beats.length };
+  });
   const SETTINGS_KEYS = new Set(['languages', 'defaultLanguage', 'currency', 'dateFormat', 'timeFormat', 'distanceUnit', 'weekStart', 'workingDays', 'privacyText', 'planning', 'employeeId', 'geo', 'version', 'reason']);
   server
     .on('GET', '/admin/org-settings', (req) => settingsDto(need(req, 'settingsView')))
@@ -1023,7 +1190,7 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
       createdAt: u.createdAt ?? nowIso(),
     };
   };
-  /** §11.2 EmployeeDetail (+ status / transfer history, which module 3 adds). */
+  /** §11.2 EmployeeDetail (status / transfer history: GET /history, §11.3). */
   const employeeDetail = (c: Caller, id: string) => {
     const u = userRow(c.tenantId, id);
     if (!u) throw notFound('Employee');
@@ -1046,8 +1213,6 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
           const team = c.t.teams.find((x) => x.id === m.teamId);
           return { membershipId: m.id, teamId: m.teamId, code: team?.code ?? '', name: team?.name ?? '', isPrimary: m.isPrimary !== false, effectiveFrom: m.effectiveFrom, effectiveTo: m.effectiveTo };
         }),
-      statusHistory: c.t.history.filter((h) => h.subjectId === id && h.action.startsWith('status')).reverse(),
-      transferHistory: c.t.history.filter((h) => h.subjectId === id && !h.action.startsWith('status')).reverse(),
       version: p.version,
     };
   };
@@ -1269,154 +1434,385 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
       return p.correction;
     });
 
-  /* ---------- transfer / exit wizards ---------- */
-  const dependents = (c: Caller, userId: string, from: string, mode: 'TRANSFER' | 'EXIT') => {
-    const exit = mode === 'EXIT';
-    const label = (k: string, items: { id: string; label: string }[], options: ReassignOption[], def: ReassignOption) => ({ key: k, count: items.length, sample: items.slice(0, 5), options, defaultOption: def });
-    const cust = c.t.customers.filter((x) => x.assignedUserId === userId && x.status === 'ACTIVE').map((x) => ({ id: x.id, label: `${x.name} (${x.code})` }));
-    const beats = c.t.beatAssignments.filter((a) => a.kind === 'USER' && a.targetId === userId && (a.effectiveTo === null || a.effectiveTo >= from)).map((a) => ({ id: a.beatId, label: c.t.beats.find((b) => b.id === a.beatId)?.name ?? a.beatId }));
-    const visits = c.t.visits.filter((v) => v.employeeId === userId && v.date >= from && v.status === 'PLANNED').map((v) => ({ id: v.id, label: `${v.date} · ${c.t.customers.find((x) => x.id === v.customerId)?.name ?? ''}` }));
-    const teams = c.t.members.filter((m) => m.userId === userId && (m.effectiveTo === null || m.effectiveTo >= from)).map((m) => ({ id: m.id, label: c.t.teams.find((x) => x.id === m.teamId)?.name ?? '' }));
-    const terr = c.t.empTerritories.filter((x) => x.userId === userId && (x.effectiveTo === null || x.effectiveTo >= from)).map((x) => ({ id: x.id, label: nodeIndex(c.tenantId).get(x.nodeId)?.name ?? x.nodeId }));
-    const records = (mockStudioState().tenants[c.tenantId]?.records ?? []).filter((r) => r.ownerUserId === userId && !r.deleted).map((r) => ({ id: r.id, label: `${r.entityKey} ${r.id.slice(0, 8)}` }));
-    const approvals = (mockStudioState().tenants[c.tenantId]?.requests ?? []).filter((r) => r.status === 'PENDING' && r.steps.some((s) => s.status === 'PENDING' && s.approvers.some((a) => a.userId === userId && !a.decidedAt))).map((r) => ({ id: r.id, label: `${r.entityKey} · ${r.action}` }));
-    const placed = mockPrimaryNodeOf(c.tenantId, userId, REPORTING_TREE, from);
-    const placement = placed ? [{ id: placed, label: reportingIndex(c.tenantId).get(placed)?.name ?? placed }] : [];
-    const groups = [
-      label('customers', cust, exit ? ['MOVE_TO_USER', 'UNASSIGN'] : ['KEEP', 'MOVE_TO_USER', 'UNASSIGN'], exit ? 'MOVE_TO_USER' : 'KEEP'),
-      label('beats', beats, exit ? ['MOVE_TO_USER', 'UNASSIGN'] : ['KEEP', 'MOVE_TO_USER', 'UNASSIGN'], exit ? 'MOVE_TO_USER' : 'KEEP'),
-      label('futureVisits', visits, exit ? ['MOVE_TO_USER', 'UNASSIGN'] : ['KEEP', 'MOVE_TO_USER', 'UNASSIGN'], exit ? 'MOVE_TO_USER' : 'KEEP'),
-      label('records', records, exit ? ['MOVE_TO_USER'] : ['KEEP', 'MOVE_TO_USER'], exit ? 'MOVE_TO_USER' : 'KEEP'),
-      label('approvalsAsApprover', approvals, ['REROUTE'], 'REROUTE'),
-      label('teams', teams, exit ? ['END'] : ['KEEP', 'END'], exit ? 'END' : 'KEEP'),
-      label('territories', terr, exit ? ['END'] : ['KEEP', 'END'], exit ? 'END' : 'KEEP'),
-      label('placements', placement, exit ? ['END'] : ['MOVE_TO_NODE'], exit ? 'END' : 'MOVE_TO_NODE'),
-    ].filter((g) => g.count > 0 || g.key === 'placements');
-    return { groups, effectiveDate: from };
+  /* ---------- §11.3 transfer / deactivate / exit, history, as-of ---------- */
+  type Mode = 'KEEP' | 'REASSIGN' | 'UNASSIGN';
+  /** One kind of open work a person holds; `apply` hands it over from `from` (REASSIGN → toUserId; UNASSIGN → nobody). */
+  interface DepGroup {
+    key: 'customers' | 'visits' | 'records' | 'beats';
+    modes: Mode[];
+    defaultTransferMode: Mode;
+    defaultExitMode: Mode;
+    items(c: Caller, userId: string, from: string): { id: string; label: string }[];
+    apply(c: Caller, userId: string, mode: Exclude<Mode, 'KEEP'>, toUserId: string | null, from: string, reason: string): number;
+  }
+  const studioRecords = (c: Caller) => mockStudioState().tenants[c.tenantId]?.records ?? [];
+  const DEP_GROUPS: DepGroup[] = [
+    {
+      key: 'customers',
+      modes: ['KEEP', 'REASSIGN', 'UNASSIGN'],
+      defaultTransferMode: 'KEEP',
+      defaultExitMode: 'UNASSIGN',
+      items: (c, userId) => c.t.customers.filter((x) => !x.deleted && x.assignedUserId === userId && statusActive(c, x.status)).map((x) => ({ id: x.id, label: `${x.name} (${x.code})` })),
+      apply: (c, userId, mode, toUserId, from, reason) => {
+        const list = c.t.customers.filter((x) => !x.deleted && x.assignedUserId === userId && statusActive(c, x.status));
+        for (const x of list) {
+          const before = x.assignedUserId;
+          x.assignedUserId = mode === 'REASSIGN' ? toUserId : null;
+          x.version++;
+          x.updatedAt = nowIso();
+          moveCustomerAssignment(c, x, from, reason);
+          customerHist(c, x, 'REASSIGNED', [{ field: 'assignedUserId', from: before, to: x.assignedUserId }], reason, 'SYSTEM');
+        }
+        return list.length;
+      },
+    },
+    {
+      key: 'visits',
+      modes: ['KEEP', 'REASSIGN'],
+      defaultTransferMode: 'KEEP',
+      defaultExitMode: 'KEEP',
+      items: (c, userId, from) => c.t.visits.filter((v) => v.employeeId === userId && v.date >= from && v.status === 'PLANNED').map((v) => ({ id: v.id, label: `${v.date} · ${c.t.customers.find((x) => x.id === v.customerId)?.name ?? ''}` })),
+      apply: (c, userId, _mode, toUserId, from) => {
+        const list = c.t.visits.filter((v) => v.employeeId === userId && v.date >= from && v.status === 'PLANNED');
+        for (const v of list) v.employeeId = toUserId;
+        return list.length;
+      },
+    },
+    {
+      key: 'records',
+      modes: ['KEEP', 'REASSIGN', 'UNASSIGN'],
+      defaultTransferMode: 'KEEP',
+      defaultExitMode: 'KEEP',
+      items: (c, userId) => studioRecords(c).filter((r) => r.ownerUserId === userId && !r.deleted).map((r) => ({ id: r.id, label: `${r.entityKey} ${r.id.slice(0, 8)}` })),
+      apply: (c, userId, mode, toUserId) => {
+        const list = studioRecords(c).filter((r) => r.ownerUserId === userId && !r.deleted);
+        for (const r of list) r.ownerUserId = mode === 'REASSIGN' ? toUserId : null;
+        return list.length;
+      },
+    },
+    {
+      key: 'beats',
+      modes: ['KEEP', 'REASSIGN', 'UNASSIGN'],
+      defaultTransferMode: 'KEEP',
+      defaultExitMode: 'UNASSIGN',
+      items: (c, userId, from) => c.t.beatAssignments.filter((a) => a.kind === 'USER' && a.targetId === userId && (a.effectiveTo === null || a.effectiveTo >= from)).map((a) => ({ id: a.beatId, label: c.t.beats.find((b) => b.id === a.beatId)?.name ?? a.beatId })),
+      // Direct assignments running on the effective day end the day before; REASSIGN opens the same period for the taker.
+      apply: (c, userId, mode, toUserId, from, reason) => {
+        const list = c.t.beatAssignments.filter((a) => a.kind === 'USER' && a.targetId === userId && (a.effectiveTo === null || a.effectiveTo >= from));
+        for (const a of list) {
+          const to = a.effectiveTo;
+          const start = a.effectiveFrom > from ? a.effectiveFrom : from;
+          a.effectiveTo = addDays(start, -1);
+          if (mode === 'REASSIGN') c.t.beatAssignments.push({ id: uuid(), beatId: a.beatId, kind: 'USER', targetId: toUserId!, effectiveFrom: start, effectiveTo: to, reason });
+          const beat = c.t.beats.find((b) => b.id === a.beatId);
+          if (beat) {
+            beat.version++;
+            beat.updatedAt = nowIso();
+            beatHistPush(c, beat, mode === 'REASSIGN' ? 'REASSIGNED' : 'UNASSIGNED', { fromUserId: userId, toUserId: mode === 'REASSIGN' ? toUserId : null, effectiveFrom: start }, reason);
+          }
+        }
+        c.t.beatAssignments = c.t.beatAssignments.filter((a) => a.effectiveTo === null || a.effectiveTo >= a.effectiveFrom);
+        return list.length;
+      },
+    },
+  ];
+  const moduleOn = (c: Caller, key: string) => {
+    const m = mockEnabledModules(c.tenantId);
+    return !m || m.has(key);
   };
-  type Choice = { option: ReassignOption; targetUserId?: string | null; targetNodeId?: string | null };
-  const choicesOf = (c: Caller, userId: string, b: Record<string, unknown>, preview: ReturnType<typeof dependents>): Record<string, Choice> => {
-    const raw = (b.reassign && typeof b.reassign === 'object' ? b.reassign : {}) as Record<string, Choice>;
-    const out: Record<string, Choice> = {};
-    for (const g of preview.groups) {
-      const ch = raw[g.key] ?? { option: g.defaultOption };
-      if (!g.options.includes(ch.option)) throw invalid(`reassign.${g.key}.option`, `One of ${g.options.join(', ')}`);
-      if (ch.option === 'MOVE_TO_USER') {
-        const target = ch.targetUserId ? userRow(c.tenantId, ch.targetUserId) : null;
-        if (!target || target.status !== 'ACTIVE' || target.id === userId) throw invalid(`reassign.${g.key}.targetUserId`, 'Choose another active person');
+  const groupsFor = (c: Caller) => DEP_GROUPS.filter((g) => g.key !== 'beats' || moduleOn(c, 'beat_planning'));
+  const pendingApprovals = (c: Caller, userId: string) => {
+    const reqs = mockStudioState().tenants[c.tenantId]?.requests ?? [];
+    return {
+      asApprover: reqs.filter((r) => r.status === 'PENDING' && r.steps.some((s) => s.status === 'PENDING' && s.approvers.some((a) => a.userId === userId && a.status === 'PENDING'))).length,
+      asRequester: reqs.filter((r) => r.status === 'PENDING' && r.requesterId === userId).length,
+    };
+  };
+  const dependentsOf = (c: Caller, userId: string, day: string) => {
+    const open = (x: { effectiveTo: string | null }) => x.effectiveTo === null || x.effectiveTo >= day;
+    const ap = pendingApprovals(c, userId);
+    const auto = (group: string, count: number, exit: string) => ({ group, count, modes: ['AUTO'], defaultTransferMode: 'AUTO', defaultExitMode: exit, sample: [] as { id: string; label: string }[] });
+    const placements = mockPrimaryNodeOf(c.tenantId, userId, REPORTING_TREE, day) ? 1 : 0;
+    return {
+      userId,
+      effectiveFrom: day,
+      groups: [
+        ...groupsFor(c).map((g) => {
+          const items = g.items(c, userId, day);
+          return { group: g.key, count: items.length, modes: [...g.modes], defaultTransferMode: g.defaultTransferMode, defaultExitMode: g.defaultExitMode, sample: items.slice(0, 5) };
+        }),
+        auto('approvals_as_approver', ap.asApprover, 'AUTO'),
+        auto('approvals_as_requester', ap.asRequester, 'KEEP'),
+        auto('territories', c.t.empTerritories.filter((x) => x.userId === userId && open(x)).length, 'END'),
+        auto('placements', placements, 'END'),
+        auto('teams', c.t.members.filter((m) => m.userId === userId && open(m)).length, 'END'),
+      ],
+    };
+  };
+  const vIssues = (list: { path: string; code: string; params?: Record<string, unknown> }[]) => err('VALIDATION_FAILED', 'Invalid request', 400, list);
+  /** Validates `reassignments` and resolves every group's mode (default per move kind) and taker. */
+  const planMoves = (c: Caller, userId: string, raw: unknown, kind: 'TRANSFER' | 'DEACTIVATE' | 'EXIT', from: string) => {
+    const rs = Array.isArray(raw) ? (raw as { group?: unknown; mode?: unknown; toUserId?: unknown }[]) : [];
+    const groups = groupsFor(c);
+    const issues: { path: string; code: string; params?: Record<string, unknown> }[] = [];
+    const seen = new Set<string>();
+    rs.forEach((r, i) => {
+      const def = groups.find((g) => g.key === r.group);
+      if (!def) return void issues.push({ path: `reassignments.${i}.group`, code: 'UNKNOWN_GROUP' });
+      if (seen.has(def.key)) issues.push({ path: `reassignments.${i}.group`, code: 'DUPLICATE' });
+      seen.add(def.key);
+      if (!def.modes.includes(r.mode as Mode)) issues.push({ path: `reassignments.${i}.mode`, code: 'MODE_NOT_ALLOWED', params: { modes: def.modes } });
+      if (r.mode === 'REASSIGN' && !nstr(r.toUserId)) issues.push({ path: `reassignments.${i}.toUserId`, code: 'REQUIRED' });
+      if (nstr(r.toUserId) === userId) issues.push({ path: `reassignments.${i}.toUserId`, code: 'SAME_PERSON' });
+    });
+    if (issues.length) throw vIssues(issues);
+    const editable = mockVisibleUsers(c.tenantId, c.userId, PERMS7.employeeEdit);
+    return groups.map((def) => {
+      const r = rs.find((x) => x.group === def.key);
+      const mode = (r?.mode as Mode | undefined) ?? (kind === 'TRANSFER' ? def.defaultTransferMode : def.defaultExitMode);
+      const toUserId = mode === 'REASSIGN' ? nstr(r?.toUserId) : null;
+      if (mode === 'REASSIGN' && !toUserId) throw vIssues([{ path: 'reassignments', code: 'REASSIGNMENT_REQUIRED', params: { group: def.key } }]);
+      if (toUserId) {
+        const to = userRow(c.tenantId, toUserId);
+        if (!to || (editable !== 'ALL' && !editable.has(toUserId))) throw vIssues([{ path: 'reassignments', code: 'NOT_FOUND', params: { group: def.key } }]);
+        if (to.status !== 'ACTIVE') throw vIssues([{ path: 'reassignments', code: 'NOT_ACTIVE', params: { group: def.key } }]);
       }
-      out[g.key] = ch;
+      return { def, mode, toUserId, count: def.items(c, userId, from).length };
+    });
+  };
+  const handOver = (c: Caller, userId: string, plan: ReturnType<typeof planMoves>, from: string, reason: string, preview: boolean) =>
+    plan.map((p) => ({ group: p.def.key, mode: p.mode, toUserId: p.toUserId, count: p.mode === 'KEEP' || p.count === 0 || preview ? p.count : p.def.apply(c, userId, p.mode, p.toUserId, from, reason) }));
+  /** Where a person stands on `day` (placements / memberships valid that day; manager = nearest ancestor's primary person). */
+  const snapshotOn = (c: Caller, userId: string, day: string) => {
+    const rep = mockPrimaryNodeOf(c.tenantId, userId, REPORTING_TREE, day);
+    const repNode = rep ? reportingIndex(c.tenantId).get(rep) : undefined;
+    const ms = c.t.members.filter((m) => m.userId === userId && m.isPrimary !== false && validOn(m, day));
+    const team = ms[0] ? c.t.teams.find((x) => x.id === ms[0].teamId) : undefined;
+    let managerUserId: string | null = null;
+    if (rep) {
+      let p = reportingIndex(c.tenantId).get(rep)?.parentId ?? null;
+      for (let i = 0; p && i < 50 && !managerUserId; i++) {
+        managerUserId = mockTenantUsers(c.tenantId).find((u) => u.id !== userId && mockPrimaryNodeOf(c.tenantId, u.id, REPORTING_TREE, day) === p)?.id ?? null;
+        p = reportingIndex(c.tenantId).get(p)?.parentId ?? null;
+      }
     }
+    return {
+      reporting: repNode ? { nodeId: repNode.id, code: repNode.code, name: repNode.name } : null,
+      territories: c.t.empTerritories
+        .filter((x) => x.userId === userId && validOn(x, day))
+        .sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary))
+        .map((x) => ({ ...nodeRef(c, x.nodeId)!, isPrimary: x.isPrimary }))
+        .filter((x) => x.nodeId),
+      team: team ? { id: team.id, name: team.name } : null,
+      managerUserId,
+    };
+  };
+  const moveSnap = (c: Caller, userId: string, day: string): MoveSnap => {
+    const s = snapshotOn(c, userId, day);
+    return { status: userRow(c.tenantId, userId)?.status ?? 'ACTIVE', reporting: s.reporting, territories: s.territories, team: s.team, calendarId: calendarOverrideOn(c.t, userId, day)?.calendarId ?? null };
+  };
+  const empStatusHist = (c: Caller, userId: string, fromStatus: string | null, toStatus: string, effectiveOn: string, reason: string | null) =>
+    c.t.employeeHistory.push({ id: uuid(), userId, type: 'STATUS', at: nowIso(), effectiveOn, actorUserId: c.userId, reason, fromStatus, toStatus, before: null, after: null, reassignments: null });
+  const historyDto = (c: Caller, h: MEmpHist) => ({
+    id: h.id,
+    type: h.type,
+    at: h.at,
+    effectiveOn: h.effectiveOn,
+    actor: h.actorUserId ? { id: h.actorUserId, name: userName(c.tenantId, h.actorUserId) ?? '' } : null,
+    reason: h.reason,
+    fromStatus: h.fromStatus,
+    toStatus: h.toStatus,
+    before: h.before,
+    after: h.after,
+    reassignments: h.reassignments,
+  });
+  /** Idempotency-Key replay (24 h on the server): same key + caller + path → the first answer. */
+  const idempotent = <T>(c: Caller, req: MockRequest, run: () => T): T => {
+    const k = req.headers.get('Idempotency-Key');
+    if (!k) return run();
+    const id = `${c.userId}:${req.method}:${req.path}:${k}`;
+    if (id in c.t.ops) return c.t.ops[id] as T;
+    const out = run();
+    c.t.ops[id] = out;
+    save();
     return out;
   };
-  /** Applies the reassignment choices from `from` (one transaction in the server). Returns moved counts. */
-  const applyChoices = (c: Caller, userId: string, from: string, ch: Record<string, Choice>, mode: 'TRANSFER' | 'EXIT') => {
-    const moved: Record<string, number> = {};
-    const lastDay = addDays(from, -1);
-    const tgt = (k: string) => ch[k]?.targetUserId ?? null;
-    if (ch.customers && ch.customers.option !== 'KEEP') {
-      const to = ch.customers.option === 'MOVE_TO_USER' ? tgt('customers') : null;
-      const list = c.t.customers.filter((x) => x.assignedUserId === userId && x.status === 'ACTIVE');
-      for (const x of list) {
-        hist(c.t.customerHistory, c, x.id, 'reassigned', { fromValue: userName(c.tenantId, userId), toValue: userName(c.tenantId, to), effectiveDate: from, reason: mode === 'EXIT' ? 'Employee exit' : 'Employee transfer' });
-        x.assignedUserId = to;
-        x.version++;
+  const transfer = (c: Caller, userId: string, b: Record<string, unknown>, preview: boolean) => {
+    const reason = reasonOf(b);
+    const hasReporting = b.reporting !== undefined && b.reporting !== null;
+    const hasTerritories = b.territories !== undefined && b.territories !== null;
+    if ((hasReporting || hasTerritories) && !c.perms.has('hierarchy.assignment.manage')) throw err('FORBIDDEN', 'You do not have access to this function', 403, { permission: 'hierarchy.assignment.manage' });
+    if (b.calendarId !== undefined && !c.perms.has('org.calendar.manage')) throw err('FORBIDDEN', 'You do not have access to this function', 403, { permission: 'org.calendar.manage' });
+    visibleEmployee(c, userId);
+    const u = userRow(c.tenantId, userId);
+    if (!u) throw notFound('Employee');
+    if (u.status !== 'ACTIVE') throw err('INVALID_TRANSITION', 'Only active people can be transferred', 409, { from: u.status });
+    const d = today();
+    const from = b.effectiveFrom ? dateOf(b.effectiveFrom, 'effectiveFrom') : d;
+    if (from < d && !c.perms.has('org.hierarchy.backdate')) throw err('FORBIDDEN', 'Back-dating needs its own permission', 403, { permission: 'org.hierarchy.backdate', path: 'effectiveFrom' });
+    const rs = Array.isArray(b.reassignments) ? (b.reassignments as { mode?: unknown }[]) : [];
+    if (!hasReporting && !hasTerritories && b.teamId === undefined && b.calendarId === undefined && !rs.some((r) => r.mode !== 'KEEP')) throw vIssues([{ path: '', code: 'NO_CHANGE' }]);
+    const plan = planMoves(c, userId, b.reassignments, 'TRANSFER', from);
+    const rep = hasReporting ? (b.reporting as { toNodeId?: unknown }) : null;
+    const toNodeId = rep ? str(rep.toNodeId) : null;
+    if (rep && !reportingIndex(c.tenantId).has(toNodeId!)) throw vIssues([{ path: 'reporting.toNodeId', code: 'NOT_FOUND' }]);
+    const terr = hasTerritories ? (b.territories as { primaryNodeId?: unknown; additionalNodeIds?: unknown }) : null;
+    const primary = terr ? nstr(terr.primaryNodeId) : null;
+    const additional = terr && Array.isArray(terr.additionalNodeIds) ? terr.additionalNodeIds.map(String) : [];
+    if (terr) for (const id of [primary, ...additional]) if (id && !nodeIndex(c.tenantId).has(id)) throw vIssues([{ path: 'territories.primaryNodeId', code: 'NOT_FOUND' }]);
+    const teamId = b.teamId === undefined ? undefined : nstr(b.teamId);
+    if (teamId && !c.t.teams.some((x) => x.id === teamId && x.active)) throw vIssues([{ path: 'teamId', code: 'NOT_FOUND' }]);
+    const calendarId = b.calendarId === undefined ? undefined : nstr(b.calendarId);
+    if (calendarId && !liveCalendars(c.t).some((x) => x.id === calendarId && x.active)) throw vIssues([{ path: 'calendarId', code: 'NOT_FOUND' }]);
+    const before = moveSnap(c, userId, from < d ? from : d);
+    const warnings: { code: string; params: Record<string, unknown> }[] = [];
+    const curNode = mockPrimaryNodeOf(c.tenantId, userId, REPORTING_TREE, from);
+    if (toNodeId && curNode === toNodeId) warnings.push({ code: 'SAME_REPORTING_NODE', params: {} });
+    const approvalsBefore = pendingApprovals(c, userId).asApprover;
+    const reassignments = handOver(c, userId, plan, from, reason, preview);
+    let after: MoveSnap;
+    if (preview) {
+      const team = teamId === undefined ? before.team : teamId ? { id: teamId, name: c.t.teams.find((x) => x.id === teamId)?.name ?? '' } : null;
+      after = {
+        status: before.status,
+        reporting: toNodeId && curNode !== toNodeId ? (() => { const n = reportingIndex(c.tenantId).get(toNodeId)!; return { nodeId: n.id, code: n.code, name: n.name }; })() : before.reporting,
+        territories: terr ? [primary, ...additional].filter((x): x is string => Boolean(x)).map((id, i) => ({ ...nodeRef(c, id)!, isPrimary: i === 0 && Boolean(primary) })) : before.territories,
+        team,
+        calendarId: calendarId === undefined ? before.calendarId : calendarId,
+      };
+    } else {
+      if (toNodeId && curNode !== toNodeId) mockTransferPlacement(c.tenantId, userId, REPORTING_TREE, toNodeId, from);
+      if (terr) applyTerritories(c, userId, primary, additional, from);
+      if (teamId !== undefined) {
+        const day = from < d ? d : from;
+        for (const m of c.t.members.filter((y) => y.userId === userId && (y.effectiveTo === null || y.effectiveTo >= day) && (teamId === null || y.isPrimary !== false))) m.effectiveTo = addDays(day, -1);
+        if (teamId) c.t.members.push({ id: uuid(), teamId, userId, isPrimary: true, effectiveFrom: day, effectiveTo: null });
+        c.t.members = c.t.members.filter((m) => m.effectiveTo === null || m.effectiveTo >= m.effectiveFrom);
       }
-      moved.customers = list.length;
-    }
-    if (ch.beats && ch.beats.option !== 'KEEP') {
-      const list = c.t.beatAssignments.filter((a) => a.kind === 'USER' && a.targetId === userId && (a.effectiveTo === null || a.effectiveTo >= from));
-      for (const a of list) {
-        a.effectiveTo = lastDay < a.effectiveFrom ? a.effectiveFrom : lastDay;
-        if (ch.beats.option === 'MOVE_TO_USER') c.t.beatAssignments.push({ id: uuid(), beatId: a.beatId, kind: 'USER', targetId: tgt('beats')!, effectiveFrom: from, effectiveTo: null });
-        const beat = c.t.beats.find((b) => b.id === a.beatId);
-        if (beat) beat.version++;
+      if (calendarId !== undefined) {
+        const day = from < d ? d : from;
+        for (const a of c.t.calendarAssignments.filter((y) => y.userId === userId && (y.effectiveTo === null || y.effectiveTo >= day))) a.effectiveTo = addDays(a.effectiveFrom >= day ? a.effectiveFrom : day, -1);
+        c.t.calendarAssignments = c.t.calendarAssignments.filter((a) => a.effectiveTo === null || a.effectiveTo >= a.effectiveFrom);
+        if (calendarId) c.t.calendarAssignments.push({ id: uuid(), userId, calendarId, effectiveFrom: day, effectiveTo: null });
       }
-      moved.beats = list.length;
+      after = moveSnap(c, userId, from);
     }
-    if (ch.futureVisits && ch.futureVisits.option !== 'KEEP') {
-      const list = c.t.visits.filter((v) => v.employeeId === userId && v.date >= from && v.status === 'PLANNED');
-      for (const v of list) v.employeeId = ch.futureVisits.option === 'MOVE_TO_USER' ? tgt('futureVisits') : null;
-      moved.futureVisits = list.length;
+    const out = {
+      userId,
+      kind: 'TRANSFER' as const,
+      preview,
+      effectiveFrom: from,
+      before,
+      after,
+      reassignments,
+      approvalsRerouted: toNodeId || terr ? approvalsBefore : 0,
+      revokedSessions: 0,
+      revokedDevices: 0,
+      warnings,
+      historyId: null as string | null,
+    };
+    if (preview) return out;
+    const h: MEmpHist = { id: uuid(), userId, type: 'TRANSFER', at: nowIso(), effectiveOn: from, actorUserId: c.userId, reason, fromStatus: null, toStatus: null, before, after, reassignments };
+    c.t.employeeHistory.push(h);
+    profileOf(c.t, userId).version++;
+    audit(c, 'employee.transferred', 'user', userId, reason, after, before, { effectiveFrom: from, reassignments, sensitive: true });
+    save();
+    return { ...out, historyId: h.id };
+  };
+  const exitPerson = (c: Caller, userId: string, b: Record<string, unknown>, preview: boolean) => {
+    const reason = reasonOf(b);
+    const kind = str(b.kind) as 'DEACTIVATE' | 'EXIT';
+    if (kind !== 'DEACTIVATE' && kind !== 'EXIT') throw vIssues([{ path: 'kind', code: 'NOT_IN_LIST', params: { values: ['DEACTIVATE', 'EXIT'] } }]);
+    if (kind === 'EXIT' && !c.perms.has('hierarchy.assignment.manage')) throw err('FORBIDDEN', 'You do not have access to this function', 403, { permission: 'hierarchy.assignment.manage' });
+    const revokeDevices = typeof b.revokeDevices === 'boolean' ? b.revokeDevices : kind === 'EXIT';
+    if (revokeDevices && !c.perms.has('device.record.revoke')) throw err('FORBIDDEN', 'You do not have access to this function', 403, { permission: 'device.record.revoke' });
+    visibleEmployee(c, userId);
+    const u = userRow(c.tenantId, userId);
+    if (!u) throw notFound('Employee');
+    if (userId === c.userId) throw err('INVALID_TRANSITION', 'You cannot deactivate yourself', 409, { reason: 'SELF' });
+    const to = kind === 'EXIT' ? 'EXITED' : 'INACTIVE';
+    const allowed = kind === 'EXIT' ? ['ACTIVE', 'INACTIVE', 'LOCKED', 'SUSPENDED'] : ['ACTIVE', 'LOCKED', 'SUSPENDED'];
+    if (!allowed.includes(u.status)) throw err('INVALID_TRANSITION', `A ${u.status} person cannot be set to ${to}`, 409, { from: u.status, to });
+    const d = today();
+    const last = b.lastWorkingDay ? dateOf(b.lastWorkingDay, 'lastWorkingDay') : d;
+    if (last > d) throw vIssues([{ path: 'lastWorkingDay', code: 'IN_FUTURE' }]);
+    const exitReasonCode = nstr(b.exitReasonCode);
+    if (exitReasonCode && !masterCodes(c.tenantId, 'exit_reason').has(exitReasonCode)) throw vIssues([{ path: 'exitReasonCode', code: 'NOT_IN_LIST', params: { list: 'exit_reason' } }]);
+    const next = addDays(last, 1);
+    const from = next > d ? d : next;
+    const plan = planMoves(c, userId, b.reassignments, kind, from);
+    const before = moveSnap(c, userId, d);
+    const warnings: { code: string; params: Record<string, unknown> }[] = plan.filter((p) => p.mode === 'KEEP' && p.count > 0).map((p) => ({ code: 'WORK_LEFT_WITH_PERSON', params: { group: p.def.key, count: p.count } }));
+    const approvals = pendingApprovals(c, userId).asApprover;
+    const reassignments = handOver(c, userId, plan, from, reason, preview);
+    const devices = revokeDevices ? 1 : 0;
+    let after: MoveSnap;
+    if (preview) after = kind === 'EXIT' ? { status: to, reporting: null, territories: [], team: null, calendarId: before.calendarId } : { ...before, status: to };
+    else {
+      if (kind === 'EXIT') {
+        mockEndPlacements(c.tenantId, userId, last);
+        for (const x of c.t.empTerritories.filter((y) => y.userId === userId && (y.effectiveTo === null || y.effectiveTo > last))) x.effectiveTo = x.effectiveFrom > last ? addDays(x.effectiveFrom, -1) : last;
+        for (const m of c.t.members.filter((y) => y.userId === userId && (y.effectiveTo === null || y.effectiveTo > last))) m.effectiveTo = m.effectiveFrom > last ? addDays(m.effectiveFrom, -1) : last;
+      }
+      mockUpdateTenantUser(c.tenantId, userId, { status: to });
+      empStatusHist(c, userId, u.status, to, last, exitReasonCode ? `${exitReasonCode}: ${reason}` : reason);
+      after = moveSnap(c, userId, next);
     }
-    if (ch.records && ch.records.option === 'MOVE_TO_USER') {
-      const list = (mockStudioState().tenants[c.tenantId]?.records ?? []).filter((r) => r.ownerUserId === userId && !r.deleted);
-      for (const r of list) r.ownerUserId = tgt('records');
-      moved.records = list.length;
-    }
-    if (ch.teams && ch.teams.option === 'END') {
-      const list = c.t.members.filter((m) => m.userId === userId && (m.effectiveTo === null || m.effectiveTo >= from));
-      for (const m of list) m.effectiveTo = lastDay < m.effectiveFrom ? m.effectiveFrom : lastDay;
-      moved.teams = list.length;
-    }
-    if (ch.territories && ch.territories.option === 'END') {
-      const list = c.t.empTerritories.filter((x) => x.userId === userId && (x.effectiveTo === null || x.effectiveTo >= from));
-      for (const x of list) x.effectiveTo = lastDay < x.effectiveFrom ? x.effectiveFrom : lastDay;
-      moved.territories = list.length;
-    }
-    return moved;
+    const out = {
+      userId,
+      kind,
+      preview,
+      effectiveFrom: last,
+      before,
+      after,
+      reassignments,
+      approvalsRerouted: approvals,
+      revokedSessions: 1,
+      revokedDevices: devices,
+      warnings,
+      historyId: null as string | null,
+    };
+    if (preview) return out;
+    const h: MEmpHist = { id: uuid(), userId, type: 'EXIT', at: nowIso(), effectiveOn: last, actorUserId: c.userId, reason, fromStatus: null, toStatus: null, before, after, reassignments };
+    c.t.employeeHistory.push(h);
+    profileOf(c.t, userId).version++;
+    audit(c, kind === 'EXIT' ? 'employee.exited' : 'user.deactivated', 'user', userId, reason, after, before, { lastWorkingDay: last, reassignments, revokedDevices: devices, exitReasonCode, wipe: b.wipe === true, sensitive: true });
+    save();
+    return { ...out, historyId: h.id };
   };
   server
-    .on('POST', '/admin/employees/:id/transfer/preview', (req) => {
-      const c = need(req, 'employeeTransfer');
+    .on('GET', '/admin/employees/:id/dependents', (req) => {
+      const c = need(req, 'employeeView');
       visibleEmployee(c, req.params.id);
       if (!userRow(c.tenantId, req.params.id)) throw notFound('Employee');
-      const b = body(req);
-      if (!reportingIndex(c.tenantId).has(str(b.toNodeId))) throw invalid('toNodeId', 'Unknown node');
-      return dependents(c, req.params.id, dateOf(b.effectiveFrom, 'effectiveFrom'), 'TRANSFER');
+      const day = req.query.get('effectiveFrom') ? dateOf(req.query.get('effectiveFrom'), 'effectiveFrom') : today();
+      return dependentsOf(c, req.params.id, day);
     })
+    .on('POST', '/admin/employees/:id/transfer/preview', (req) => transfer(need(req, 'employeeTransfer'), req.params.id, body(req), true))
     .on('POST', '/admin/employees/:id/transfer', (req) => {
       const c = need(req, 'employeeTransfer');
-      visibleEmployee(c, req.params.id);
-      const u = userRow(c.tenantId, req.params.id);
-      if (!u) throw notFound('Employee');
-      if (u.status === 'EXITED') throw err('CONFLICT', 'This person has left the organization', 409, { reason: 'EMPLOYEE_EXITED' });
-      const b = body(req);
-      const reason = reasonOf(b);
-      const toNodeId = str(b.toNodeId);
-      const nodes = reportingIndex(c.tenantId);
-      if (!nodes.has(toNodeId)) throw invalid('toNodeId', 'Unknown node');
-      const from = dateOf(b.effectiveFrom, 'effectiveFrom');
-      const fromNode = mockPrimaryNodeOf(c.tenantId, u.id, REPORTING_TREE, from);
-      if (fromNode === toNodeId) throw invalid('toNodeId', 'The person is already on this node');
-      const preview = dependents(c, u.id, from, 'TRANSFER');
-      const ch = choicesOf(c, u.id, b, preview);
-      const moved = applyChoices(c, u.id, from, ch, 'TRANSFER');
-      mockTransferPlacement(c.tenantId, u.id, REPORTING_TREE, toNodeId, from);
-      hist(c.t.history, c, u.id, 'transfer', { fromValue: fromNode ? (nodes.get(fromNode)?.name ?? fromNode) : null, toValue: nodes.get(toNodeId)?.name ?? toNodeId, effectiveDate: from, reason, details: { moved } });
-      profileOf(c.t, u.id).version++;
-      audit(c, 'employee.transferred', 'user', u.id, reason, { toNodeId, effectiveFrom: from, moved }, { fromNodeId: fromNode });
-      save();
-      return { employee: employeeDetail(c, u.id), moved };
+      return idempotent(c, req, () => transfer(c, req.params.id, body(req), false));
     })
-    .on('POST', '/admin/employees/:id/exit/preview', (req) => {
-      const c = need(req, 'employeeDeactivate');
-      visibleEmployee(c, req.params.id);
-      if (!userRow(c.tenantId, req.params.id)) throw notFound('Employee');
-      return dependents(c, req.params.id, dateOf(body(req).effectiveDate, 'effectiveDate'), 'EXIT');
-    })
+    .on('POST', '/admin/employees/:id/exit/preview', (req) => exitPerson(need(req, 'employeeDeactivate'), req.params.id, body(req), true))
     .on('POST', '/admin/employees/:id/exit', (req) => {
       const c = need(req, 'employeeDeactivate');
+      return idempotent(c, req, () => exitPerson(c, req.params.id, body(req), false));
+    })
+    .on('GET', '/admin/employees/:id/history', (req) => {
+      const c = need(req, 'employeeView');
       visibleEmployee(c, req.params.id);
-      const u = userRow(c.tenantId, req.params.id);
-      if (!u) throw notFound('Employee');
-      if (u.id === c.userId) throw err('FORBIDDEN', 'You cannot end your own employment', 403, { reason: 'SELF_EXIT' });
-      if (u.status === 'EXITED') throw err('CONFLICT', 'This person has already left', 409, { reason: 'EMPLOYEE_EXITED' });
-      const b = body(req);
-      const reason = reasonOf(b);
-      const day = dateOf(b.effectiveDate, 'effectiveDate');
-      const exitReasonCode = masterCode(c.tenantId, 'exit_reason', b.exitReasonCode, 'exitReasonCode');
-      const preview = dependents(c, u.id, day, 'EXIT');
-      const ch = choicesOf(c, u.id, b, preview);
-      const moved = applyChoices(c, u.id, day, ch, 'EXIT');
-      moved.placements = mockEndPlacements(c.tenantId, u.id, day);
-      const before = u.status;
-      mockUpdateTenantUser(c.tenantId, u.id, { status: 'EXITED' });
-      hist(c.t.history, c, u.id, 'status.exit', { fromValue: before, toValue: 'EXITED', effectiveDate: day, reason, details: { exitReasonCode, moved, sessionsRevoked: true, devicesRevoked: true } });
-      profileOf(c.t, u.id).version++;
-      audit(c, 'employee.exited', 'user', u.id, reason, { status: 'EXITED', effectiveDate: day, exitReasonCode, moved }, { status: before });
-      save();
-      return { employee: employeeDetail(c, u.id), moved };
+      if (!userRow(c.tenantId, req.params.id)) throw notFound('Employee');
+      return c.t.employeeHistory
+        .filter((h) => h.userId === req.params.id)
+        .sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : a.id < b.id ? 1 : -1))
+        .map((h) => historyDto(c, h));
+    })
+    .on('GET', '/admin/employees/:id/as-of', (req) => {
+      const c = need(req, 'employeeView');
+      visibleEmployee(c, req.params.id);
+      if (!userRow(c.tenantId, req.params.id)) throw notFound('Employee');
+      const day = dateOf(req.query.get('date'), 'date');
+      return { userId: req.params.id, asOf: day, ...snapshotOn(c, req.params.id, day) };
     });
 
   /* ---------- teams (§11.2) ---------- */
@@ -1547,323 +1943,649 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
       return { teamId: x.id, added, removed };
     });
 
-  /* ---------- §3 territory boundaries, geofences ---------- */
-  const geometryOf = (v: unknown, path: string, max: number): Geometry => {
-    const g = v as Geometry;
-    if (!g || typeof g !== 'object' || !['Polygon', 'MultiPolygon'].includes((g as { type?: string }).type ?? '') || !Array.isArray(g.coordinates)) throw invalid(path, 'A GeoJSON Polygon or MultiPolygon', 'INVALID_GEOMETRY');
-    const issues = checkGeometry(g, max);
-    if (issues.length) throw err('VALIDATION_FAILED', 'Invalid request', 400, issues.map((i) => ({ path: i.path ? `${path}.${i.path}` : path, code: i.code, message: i.message })));
+  /* ---------- §11.4 territory boundaries, geofences, point lookup, organization profile ---------- */
+  /** Tree view: territory.node.view or hierarchy.node.view; scope = the caller's TERRITORY nodes (ORG = all). */
+  const territoryScope = (c: Caller): ((nodeId: string) => boolean) => {
+    const auth = authzOf(c.tenantId, c.userId);
+    const scope = ['territory.node.view', 'hierarchy.node.view', 'territory.boundary.manage'].map((k) => auth.scopesByPermission?.[k]?.dataScope).find(Boolean);
+    if (!scope || scope === 'ORG') return () => true;
+    const nodes = new Set<string>();
+    for (const x of currentTerritories(c.t, c.userId)) for (const id of mockSubtreeNodeIds(c.tenantId, x.nodeId)) nodes.add(id);
+    return (id) => nodes.has(id);
+  };
+  const territoryNodeOr = (c: Caller, nodeId: string, path = 'nodeId') => {
+    const n = nodeIndex(c.tenantId).get(nodeId);
+    if (!n) {
+      if (reportingIndex(c.tenantId).has(nodeId)) throw vIssues([{ path, code: 'NOT_A_TERRITORY_NODE' }]);
+      throw notFound('Territory');
+    }
+    if (!territoryScope(c)(nodeId)) throw notFound('Territory');
+    return n;
+  };
+  const geoIssues = (issues: { code: string; path?: string | null; params?: Record<string, unknown> }[], path: string) =>
+    vIssues(issues.map((i) => ({ path: i.path ?? path, code: i.code, ...(i.params ? { params: i.params } : {}) })));
+  /** GeoJSON (Polygon / MultiPolygon / Feature / FeatureCollection with one) or KML (one Placemark) → a normalized, valid area. */
+  const areaOf = (c: Caller, input: { geometry?: unknown; kml?: unknown; format?: string }, path = 'geometry'): Geometry => {
+    let g: Geometry | null = null;
+    if (input.format === 'KML') {
+      const text = typeof input.kml === 'string' ? input.kml : '';
+      const r = parseBoundaryFile('x.kml', text, c.t.settings.geo.maxVertices);
+      if (!r.geometry) throw geoIssues(r.issues.length ? r.issues : [{ code: 'NOT_A_POLYGON' }], 'kml');
+      g = r.geometry;
+    } else {
+      const raw = input.geometry;
+      const r = parseBoundaryFile('x.geojson', typeof raw === 'string' ? raw : JSON.stringify(raw ?? null), c.t.settings.geo.maxVertices);
+      if (!r.geometry) throw geoIssues(r.issues.length && r.issues[0].code !== 'PARSE_ERROR' ? r.issues : [{ code: 'NOT_A_POLYGON' }], path);
+      g = r.geometry;
+    }
+    const issues = checkGeometry(g, c.t.settings.geo.maxVertices);
+    if (issues.length) throw geoIssues(issues, input.format === 'KML' ? 'kml' : path);
     return g;
   };
-  const customerCountIn = (c: Caller, nodeId: string) => {
-    const sub = mockSubtreeNodeIds(c.tenantId, nodeId);
-    return c.t.customers.filter((x) => x.status === 'ACTIVE' && x.territoryNodeId && sub.has(x.territoryNodeId)).length;
+  /** Never-blocking warnings: vertices outside the parent's boundary, overlap with a sibling's. */
+  const boundaryWarnings = (c: Caller, nodeId: string, g: Geometry) => {
+    const out: { code: string; params: Record<string, unknown> }[] = [];
+    const n = nodeIndex(c.tenantId).get(nodeId);
+    const pts = outerRings(g).flat();
+    const parent = n?.parentId ? c.t.boundaries[n.parentId] : undefined;
+    if (parent) {
+      const outside = pts.filter((p) => !pointInGeometry(p, parent.geometry)).length;
+      if (outside) out.push({ code: 'OUTSIDE_PARENT', params: { parentNodeId: n!.parentId, vertices: outside } });
+    }
+    for (const sib of mockTreeNodes(c.tenantId, TERRITORY_TREE).filter((x) => x.parentId === (n?.parentId ?? null) && x.id !== nodeId)) {
+      const b = c.t.boundaries[sib.id];
+      if (b && (pts.some((p) => pointInGeometry(p, b.geometry)) || outerRings(b.geometry).flat().some((p) => pointInGeometry(p, g)))) out.push({ code: 'OVERLAPS_SIBLING', params: { nodeId: sib.id, code: sib.code } });
+    }
+    return out;
+  };
+  const boundaryDto = (c: Caller, nodeId: string) => {
+    const b = c.t.boundaries[nodeId];
+    const n = nodeIndex(c.tenantId).get(nodeId);
+    if (!b || !n) return null;
+    return { nodeId, nodeCode: n.code, nodeName: n.name, geometry: b.geometry, source: b.source, vertexCount: vertexCount(b.geometry), areaKm2: areaKm2(b.geometry), bbox: bboxOf(b.geometry), version: b.version, updatedAt: b.updatedAt };
+  };
+  const saveBoundary = (c: Caller, nodeId: string, g: Geometry, source: MBoundary['source'], reason: string) => {
+    const cur = c.t.boundaries[nodeId];
+    const version = (cur?.version ?? Math.max(0, ...c.t.boundaryHistory.filter((h) => h.nodeId === nodeId).map((h) => h.version))) + 1;
+    c.t.boundaries[nodeId] = { geometry: g, source, version, updatedAt: nowIso() };
+    c.t.boundaryHistory.push({ id: uuid(), nodeId, version, action: 'SAVED', vertexCount: vertexCount(g), reason, actorUserId: c.userId, at: nowIso(), geometry: g });
+    mockSetNodeBoundary(c.tenantId, nodeId, true);
+    audit(c, 'territory.boundary_saved', 'hierarchy_node', nodeId, reason, { version, source, vertexCount: vertexCount(g) }, cur ? { version: cur.version, vertexCount: vertexCount(cur.geometry) } : null);
   };
   server
-    .on('GET', '/admin/territories/nodes', (req) => {
+    .on('GET', '/admin/territories/boundaries', (req) => {
       const c = need(req, 'territoryView');
-      const parent = req.query.get('parentId') || null;
-      const all = mockTreeNodes(c.tenantId, TERRITORY_TREE);
-      if (parent && !all.some((n) => n.id === parent)) throw notFound('Territory');
-      return all
-        .filter((n) => n.parentId === parent)
-        .sort((a, b) => a.name.localeCompare(b.name))
-        .map((n) => ({ id: n.id, name: n.name, code: n.code, parentId: n.parentId, levelName: n.levelName, status: n.status, hasChildren: all.some((x) => x.parentId === n.id), boundary: c.t.boundaries[n.id] ?? null, customerCount: customerCountIn(c, n.id), version: n.version }));
+      const root = req.query.get('rootNodeId');
+      const sub = root ? (territoryNodeOr(c, root, 'rootNodeId'), mockSubtreeNodeIds(c.tenantId, root)) : null;
+      const bb = (req.query.get('bbox') ?? '').split(',').map(Number);
+      const box = bb.length === 4 && bb.every(Number.isFinite) ? { minLng: bb[0], minLat: bb[1], maxLng: bb[2], maxLat: bb[3] } : null;
+      const inScope = territoryScope(c);
+      return Object.keys(c.t.boundaries)
+        .filter((id) => inScope(id) && (!sub || sub.has(id)))
+        .map((id) => boundaryDto(c, id))
+        .filter((x): x is NonNullable<typeof x> => x !== null)
+        .filter((x) => !box || !(x.bbox.maxLng < box.minLng || x.bbox.minLng > box.maxLng || x.bbox.maxLat < box.minLat || x.bbox.minLat > box.maxLat))
+        .sort((a, b) => a.nodeCode.localeCompare(b.nodeCode));
     })
-    .on('PUT', '/admin/territories/nodes/:id/boundary', (req) => {
+    .on('POST', '/admin/territories/boundaries/import', (req) => {
       const c = need(req, 'territoryManage');
-      const n = mockTreeNodes(c.tenantId, TERRITORY_TREE).find((x) => x.id === req.params.id);
-      if (!n) throw notFound('Territory');
       const b = body(req);
-      checkVersion(b, n.version);
       const reason = reasonOf(b);
-      const before = c.t.boundaries[n.id] ?? null;
-      if (b.boundary === null) delete c.t.boundaries[n.id];
-      else c.t.boundaries[n.id] = geometryOf(b.boundary, 'boundary', c.t.settings.geo.maxVertices);
-      const version = mockSetNodeBoundary(c.tenantId, n.id, b.boundary !== null) ?? n.version + 1;
-      audit(c, 'territory.boundary_updated', 'hierarchy_node', n.id, reason, { vertexCount: vertexCount(c.t.boundaries[n.id]) }, { vertexCount: vertexCount(before) });
-      save();
-      return { id: n.id, name: n.name, code: n.code, parentId: n.parentId, levelName: n.levelName, status: n.status, hasChildren: mockTreeNodes(c.tenantId, TERRITORY_TREE).some((x) => x.parentId === n.id), boundary: c.t.boundaries[n.id] ?? null, customerCount: customerCountIn(c, n.id), version };
-    })
-    .on('POST', '/admin/territories/boundary/validate', (req) => {
-      const c = need(req, 'territoryView');
-      const b = body(req);
       const format = str(b.format);
-      if (!['GEOJSON', 'KML'].includes(format)) throw invalid('format', 'GEOJSON or KML');
-      const content = typeof b.content === 'string' ? b.content : '';
-      if (!content) throw invalid('content', 'Required');
-      if (content.length > 2_000_000) throw invalid('content', 'At most 2 MB');
-      const r = parseBoundaryFile(format === 'KML' ? 'x.kml' : 'x.geojson', content);
-      const issues = r.geometry ? checkGeometry(r.geometry, c.t.settings.geo.maxVertices) : r.issues;
-      return { valid: Boolean(r.geometry) && issues.length === 0, geometry: r.geometry, vertexCount: vertexCount(r.geometry), maxVertices: c.t.settings.geo.maxVertices, issues };
+      if (format !== 'GEOJSON' && format !== 'KML') throw vIssues([{ path: 'format', code: 'NOT_IN_LIST' }]);
+      const dryRun = b.dryRun === true;
+      const matchBy = str(b.matchBy) === 'name' ? 'name' : 'code';
+      const nodes = mockTreeNodes(c.tenantId, TERRITORY_TREE);
+      // Features: GeoJSON Features (property `code` any case / `name`) or KML Placemarks (ExtendedData code / <name>).
+      const features: { key: string | null; input: { geometry?: unknown; kml?: string; format: string } }[] = [];
+      if (format === 'GEOJSON') {
+        let json: unknown = b.content;
+        if (typeof json === 'string') {
+          try {
+            json = JSON.parse(json);
+          } catch {
+            throw vIssues([{ path: 'content', code: 'NOT_A_POLYGON' }]);
+          }
+        }
+        const fc = json as { type?: string; features?: { properties?: Record<string, unknown>; geometry?: unknown }[] };
+        for (const f of fc?.type === 'FeatureCollection' && Array.isArray(fc.features) ? fc.features : [json as { properties?: Record<string, unknown>; geometry?: unknown }]) {
+          const props = Object.fromEntries(Object.entries(f?.properties ?? {}).map(([k, v]) => [k.toLowerCase(), v]));
+          features.push({ key: props[matchBy] === undefined || props[matchBy] === null ? null : String(props[matchBy]), input: { geometry: f?.geometry, format } });
+        }
+      } else {
+        const doc = new DOMParser().parseFromString(typeof b.content === 'string' ? b.content : '', 'application/xml');
+        for (const pm of Array.from(doc.getElementsByTagName('Placemark'))) {
+          const data = Array.from(pm.getElementsByTagName('Data')).find((x) => x.getAttribute('name')?.toLowerCase() === 'code');
+          const key = matchBy === 'code' ? (data?.getElementsByTagName('value')[0]?.textContent ?? null) : (pm.getElementsByTagName('name')[0]?.textContent ?? null);
+          features.push({ key: key?.trim() || null, input: { kml: `<kml>${new XMLSerializer().serializeToString(pm)}</kml>`, format } });
+        }
+      }
+      if (features.length > 500) throw vIssues([{ path: 'content', code: 'TOO_MANY_FEATURES', params: { features: features.length, max: 500 } }]);
+      const items = features.map((f, index) => {
+        const node = f.key ? nodes.find((n) => (matchBy === 'code' ? n.code.toUpperCase() === f.key!.toUpperCase() : n.name.toLowerCase() === f.key!.toLowerCase())) : undefined;
+        if (!node || !territoryScope(c)(node.id)) return { index, key: f.key, nodeId: null, status: 'FAILED' as const, issues: [{ code: 'NODE_NOT_FOUND', params: { matchBy } }], warnings: [] };
+        try {
+          const g = areaOf(c, f.input);
+          const warnings = boundaryWarnings(c, node.id, g);
+          if (!dryRun) saveBoundary(c, node.id, g, format === 'KML' ? 'KML' : 'GEOJSON', reason);
+          return { index, key: f.key, nodeId: node.id, status: dryRun ? ('VALID' as const) : ('SAVED' as const), issues: [], warnings };
+        } catch (e) {
+          const det = e instanceof ApiError && Array.isArray(e.details) ? (e.details as { code: string; params?: Record<string, unknown> }[]) : [{ code: 'NOT_A_POLYGON' }];
+          return { index, key: f.key, nodeId: node.id, status: 'FAILED' as const, issues: det.map((x) => ({ code: x.code, params: x.params ?? {} })), warnings: [] };
+        }
+      });
+      if (!dryRun) save();
+      return { dryRun, features: features.length, saved: items.filter((i) => i.status === 'SAVED').length, failed: items.filter((i) => i.status === 'FAILED').length, items };
+    })
+    .on('GET', '/admin/territories/locate', (req) => {
+      const c = need(req, 'territoryView');
+      const lat = Number(req.query.get('lat'));
+      const lng = Number(req.query.get('lng'));
+      if (!Number.isFinite(lat) || Math.abs(lat) > 90) throw vIssues([{ path: 'lat', code: 'OUT_OF_RANGE' }]);
+      if (!Number.isFinite(lng) || Math.abs(lng) > 180) throw vIssues([{ path: 'lng', code: 'OUT_OF_RANGE' }]);
+      const p = { lat, lng };
+      const inScope = territoryScope(c);
+      const depthOf = (id: string) => {
+        let d = 0;
+        for (let n = nodeIndex(c.tenantId).get(id); n?.parentId && d < 50; n = nodeIndex(c.tenantId).get(n.parentId)) d++;
+        return d;
+      };
+      const nodes = Object.entries(c.t.boundaries)
+        .filter(([id, b]) => inScope(id) && pointInGeometry(p, b.geometry))
+        .map(([id]) => ({ nodeId: id, code: nodeIndex(c.tenantId).get(id)?.code ?? '', name: nodeIndex(c.tenantId).get(id)?.name ?? '', depth: depthOf(id) }))
+        .sort((a, b) => b.depth - a.depth);
+      const geofences = c.t.geofences
+        .filter((g) => !g.deleted && g.active && geofenceVisible(c)(g))
+        .map((g) => ({ g, d: g.shape === 'CIRCLE' ? haversineM(p, { lat: g.centerLat!, lng: g.centerLng! }) : null }))
+        .filter(({ g, d }) => (g.shape === 'CIRCLE' ? d! <= g.radiusM! : pointInGeometry(p, g.geometry)))
+        .map(({ g, d }) => ({ id: g.id, code: g.code, name: g.name, distanceM: d === null ? null : Math.round(d) }));
+      return { lat, lng, nodes, geofences };
+    })
+    .on('GET', '/admin/territories/:nodeId/boundary', (req) => {
+      const c = need(req, 'territoryView');
+      territoryNodeOr(c, req.params.nodeId);
+      return boundaryDto(c, req.params.nodeId);
+    })
+    .on('PUT', '/admin/territories/:nodeId/boundary', (req) => {
+      const c = need(req, 'territoryManage');
+      const n = territoryNodeOr(c, req.params.nodeId);
+      const b = body(req);
+      const reason = reasonOf(b);
+      const format = str(b.format) as MBoundary['source'];
+      if (!['GEOJSON', 'KML', 'DRAWN'].includes(format)) throw vIssues([{ path: 'format', code: 'NOT_IN_LIST' }]);
+      const cur = c.t.boundaries[n.id];
+      if (cur && b.version !== cur.version) throw err('CONFLICT', 'The boundary was changed by someone else', 409, { reason: 'VERSION_CONFLICT', currentVersion: cur.version });
+      if (!cur && b.version !== undefined && b.version !== null) throw err('CONFLICT', 'The boundary was changed by someone else', 409, { reason: 'VERSION_CONFLICT', currentVersion: null });
+      const g = areaOf(c, { geometry: b.geometry, kml: b.kml, format });
+      const warnings = boundaryWarnings(c, n.id, g);
+      saveBoundary(c, n.id, g, format, reason);
+      save();
+      return { ...boundaryDto(c, n.id)!, warnings };
+    })
+    .on('DELETE', '/admin/territories/:nodeId/boundary', (req) => {
+      const c = need(req, 'territoryManage');
+      const n = territoryNodeOr(c, req.params.nodeId);
+      const cur = c.t.boundaries[n.id];
+      if (!cur) throw notFound('Boundary');
+      const b = body(req);
+      checkVersion(b, cur.version);
+      const reason = reasonOf(b);
+      delete c.t.boundaries[n.id];
+      c.t.boundaryHistory.push({ id: uuid(), nodeId: n.id, version: cur.version + 1, action: 'REMOVED', vertexCount: 0, reason, actorUserId: c.userId, at: nowIso(), geometry: null });
+      mockSetNodeBoundary(c.tenantId, n.id, false);
+      audit(c, 'territory.boundary_removed', 'hierarchy_node', n.id, reason, null, { version: cur.version, vertexCount: vertexCount(cur.geometry) });
+      save();
+      return { nodeId: n.id, deleted: true };
+    })
+    .on('GET', '/admin/territories/:nodeId/boundary/history', (req) => {
+      const c = need(req, 'territoryView');
+      territoryNodeOr(c, req.params.nodeId);
+      return c.t.boundaryHistory
+        .filter((h) => h.nodeId === req.params.nodeId)
+        .slice()
+        .reverse()
+        .map(({ nodeId: _n, ...h }) => (void _n, h));
     });
 
-  const geofenceDto = (c: Caller, g: MGeofence) => ({ ...g, targetName: g.nodeId ? (nodeIndex(c.tenantId).get(g.nodeId)?.name ?? null) : g.customerId ? (c.t.customers.find((x) => x.id === g.customerId)?.name ?? null) : null });
+  /* geofences: linked to a node → the caller's node scope; unlinked ones are organization-wide */
+  const geofenceVisible = (c: Caller) => {
+    const inScope = territoryScope(c);
+    return (g: MGeofence) => !g.territoryNodeId || inScope(g.territoryNodeId);
+  };
+  const geofenceDto = (g: MGeofence) => {
+    const { deleted: _d, ...rest } = g;
+    void _d;
+    const shape = g.shape === 'CIRCLE' && g.centerLat !== null && g.centerLng !== null && g.radiusM !== null ? circleBox(g.centerLat, g.centerLng, g.radiusM) : bboxOf(g.geometry);
+    return { ...rest, bbox: shape };
+  };
+  const circleBox = (lat: number, lng: number, r: number) => {
+    const dLat = r / 111_320;
+    const dLng = r / (111_320 * Math.cos((lat * Math.PI) / 180));
+    return { minLat: lat - dLat, minLng: lng - dLng, maxLat: lat + dLat, maxLng: lng + dLng };
+  };
   const geofenceFields = (c: Caller, b: Record<string, unknown>, cur?: MGeofence) => {
-    const kind = (b.kind ?? cur?.kind) as MGeofence['kind'];
-    if (!['CIRCLE', 'POLYGON'].includes(kind)) throw invalid('kind', 'CIRCLE or POLYGON');
-    const name = b.name !== undefined ? str(b.name) : cur!.name;
-    if (!name) throw invalid('name', 'Required');
-    const nodeId = b.nodeId !== undefined ? nstr(b.nodeId) : (cur?.nodeId ?? null);
+    const shape = (b.shape ?? cur?.shape) as MGeofence['shape'];
+    if (shape !== 'CIRCLE' && shape !== 'POLYGON') throw vIssues([{ path: 'shape', code: 'NOT_IN_LIST' }]);
+    const name = b.name !== undefined ? str(b.name) : (cur?.name ?? '');
+    if (!name) throw vIssues([{ path: 'name', code: 'REQUIRED' }]);
+    const territoryNodeId = b.territoryNodeId !== undefined ? nstr(b.territoryNodeId) : (cur?.territoryNodeId ?? null);
+    if (territoryNodeId) territoryNodeOr(c, territoryNodeId, 'territoryNodeId');
     const customerId = b.customerId !== undefined ? nstr(b.customerId) : (cur?.customerId ?? null);
-    if (Boolean(nodeId) === Boolean(customerId)) throw invalid('nodeId', 'Link the geofence to one territory or one customer');
-    if (nodeId && !nodeIndex(c.tenantId).has(nodeId)) throw invalid('nodeId', 'Unknown territory');
-    if (customerId && !c.t.customers.some((x) => x.id === customerId)) throw invalid('customerId', 'Unknown customer');
-    let center = null;
-    let radiusM = null;
-    let polygon = null;
-    if (kind === 'CIRCLE') {
-      const ce = (b.center ?? cur?.center) as { lat?: unknown; lng?: unknown } | null;
-      const lat = Number(ce?.lat);
-      const lng = Number(ce?.lng);
-      if (!ce || !Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) throw invalid('center', 'A latitude and longitude');
-      center = { lat, lng };
+    if (customerId && !c.t.customers.some((x) => x.id === customerId && !x.deleted)) throw vIssues([{ path: 'customerId', code: 'NOT_FOUND' }]);
+    let centerLat: number | null = null;
+    let centerLng: number | null = null;
+    let radiusM: number | null = null;
+    let geometry: Geometry | null = null;
+    if (shape === 'CIRCLE') {
+      centerLat = Number(b.centerLat ?? cur?.centerLat);
+      centerLng = Number(b.centerLng ?? cur?.centerLng);
+      if (!Number.isFinite(centerLat) || Math.abs(centerLat) > 90) throw vIssues([{ path: 'centerLat', code: 'OUT_OF_RANGE' }]);
+      if (!Number.isFinite(centerLng) || Math.abs(centerLng) > 180) throw vIssues([{ path: 'centerLng', code: 'OUT_OF_RANGE' }]);
       radiusM = Number(b.radiusM ?? cur?.radiusM);
-      if (!Number.isFinite(radiusM) || radiusM < 50 || radiusM > 5000) throw invalid('radiusM', 'Between 50 and 5,000 m', 'RADIUS_OUT_OF_RANGE');
-    } else polygon = geometryOf(b.polygon ?? cur?.polygon, 'polygon', c.t.settings.geo.maxVertices);
-    return { name, kind, nodeId, customerId, center, radiusM, polygon, active: typeof b.active === 'boolean' ? b.active : (cur?.active ?? true) };
+      if (!Number.isInteger(radiusM) || radiusM < 50 || radiusM > 5000) throw vIssues([{ path: 'radiusM', code: 'OUT_OF_RANGE', params: { min: 50, max: 5000 } }]);
+    } else geometry = areaOf(c, { geometry: b.geometry ?? cur?.geometry, format: 'GEOJSON' });
+    return { name, shape, centerLat, centerLng, radiusM, geometry, customerId, territoryNodeId, active: typeof b.active === 'boolean' ? b.active : (cur?.active ?? true) };
+  };
+  const geofenceOr404 = (c: Caller, id: string) => {
+    const g = c.t.geofences.find((x) => x.id === id && !x.deleted);
+    if (!g || !geofenceVisible(c)(g)) throw notFound('Geofence');
+    return g;
   };
   server
     .on('GET', '/admin/geofences', (req) => {
-      const c = need(req, 'territoryView');
-      const nodeId = req.query.get('nodeId');
+      const c = need(req, 'geofenceView');
+      const q = (req.query.get('search') ?? '').toLowerCase();
       const customerId = req.query.get('customerId');
-      return c.t.geofences.filter((g) => !g.deleted && (!nodeId || g.nodeId === nodeId) && (!customerId || g.customerId === customerId)).map((g) => geofenceDto(c, g));
+      const node = req.query.get('territoryNodeId');
+      const active = req.query.get('active');
+      const rows = c.t.geofences
+        .filter((g) => !g.deleted && geofenceVisible(c)(g))
+        .filter((g) => !q || `${g.code} ${g.name}`.toLowerCase().includes(q))
+        .filter((g) => !customerId || g.customerId === customerId)
+        .filter((g) => !node || g.territoryNodeId === node)
+        .filter((g) => !active || String(g.active) === active)
+        .sort((a, b) => a.code.localeCompare(b.code))
+        .map(geofenceDto);
+      return mockPage(rows, Number(req.query.get('page') ?? 1), Math.min(200, Number(req.query.get('pageSize') ?? 50)));
     })
     .on('POST', '/admin/geofences', (req) => {
       const c = need(req, 'geofenceManage');
       const b = body(req);
       const reason = reasonOf(b);
-      const g: MGeofence = { id: uuid(), ...geofenceFields(c, b), version: 1 };
+      const code = str(b.code).toUpperCase();
+      if (!CODE_RE.test(code)) throw vIssues([{ path: 'code', code: 'INVALID_FORMAT' }]);
+      if (c.t.geofences.some((x) => !x.deleted && x.code === code)) throw err('DUPLICATE', 'A geofence with this code exists', 409, { field: 'code' });
+      const g: MGeofence = { id: uuid(), code, ...geofenceFields(c, b), version: 1, updatedAt: nowIso() };
       c.t.geofences.push(g);
-      audit(c, 'geofence.created', 'geofence', g.id, reason, g);
+      audit(c, 'geofence.created', 'geofence', g.id, reason, geofenceDto(g));
       save();
-      return geofenceDto(c, g);
+      return geofenceDto(g);
     })
+    .on('GET', '/admin/geofences/:id', (req) => geofenceDto(geofenceOr404(need(req, 'geofenceView'), req.params.id)))
     .on('PATCH', '/admin/geofences/:id', (req) => {
       const c = need(req, 'geofenceManage');
-      const g = c.t.geofences.find((x) => x.id === req.params.id && !x.deleted);
-      if (!g) throw notFound('Geofence');
+      const g = geofenceOr404(c, req.params.id);
       const b = body(req);
       checkVersion(b, g.version);
       const reason = reasonOf(b);
-      const before = { ...g };
+      const before = geofenceDto(g);
       Object.assign(g, geofenceFields(c, b, g));
       g.version++;
-      audit(c, 'geofence.updated', 'geofence', g.id, reason, g, before);
+      g.updatedAt = nowIso();
+      audit(c, 'geofence.updated', 'geofence', g.id, reason, geofenceDto(g), before);
       save();
-      return geofenceDto(c, g);
+      return geofenceDto(g);
     })
     .on('DELETE', '/admin/geofences/:id', (req) => {
       const c = need(req, 'geofenceManage');
-      const g = c.t.geofences.find((x) => x.id === req.params.id && !x.deleted);
-      if (!g) throw notFound('Geofence');
+      const g = geofenceOr404(c, req.params.id);
       const b = body(req);
       checkVersion(b, g.version);
       const reason = reasonOf(b);
       g.deleted = true;
-      audit(c, 'geofence.deleted', 'geofence', g.id, reason, null, g);
+      audit(c, 'geofence.deleted', 'geofence', g.id, reason, null, geofenceDto(g));
       save();
-      return { ok: true };
+      return { id: g.id, deleted: true };
     });
 
-  /* ---------- §4 customers ---------- */
-  /** Scope of customer.record.view: ORG → all; else assigned to someone visible, or in the caller's territory subtree. */
+  /* organization profile (§11.4): the platform's organization record + tax ID / website kept here */
+  const orgProfileDto = (c: Caller) => {
+    const tn = mockTenantRecord(c.tenantId);
+    if (!tn) throw notFound('Organization');
+    return {
+      orgCode: tn.code,
+      name: tn.name,
+      legalName: tn.legalName,
+      industry: tn.industry,
+      country: tn.country,
+      timezone: tn.timezone,
+      address: tn.address,
+      contactName: tn.contactName,
+      contactEmail: tn.contactEmail,
+      contactPhone: tn.contactPhone,
+      taxId: c.t.orgProfile.taxId,
+      website: c.t.orgProfile.website,
+      defaultLanguage: c.t.settings.defaultLanguage,
+      branding: { primaryColor: tn.branding.primaryColor, secondaryColor: tn.branding.secondaryColor ?? null, logoUrl: tn.branding.logoUrl ?? null, appName: tn.branding.appName ?? null },
+      status: tn.status,
+      version: c.t.orgProfile.version,
+    };
+  };
+  server
+    .on('GET', '/admin/org-profile', (req) => orgProfileDto(need(req, 'settingsView')))
+    .on('PATCH', '/admin/org-profile', (req) => {
+      const c = need(req, 'settingsManage');
+      const b = body(req);
+      checkVersion(b, c.t.orgProfile.version);
+      const reason = reasonOf(b);
+      const before = orgProfileDto(c);
+      const issues: { path: string; code: string; params?: Record<string, unknown> }[] = [];
+      const text = (k: string, max: number) => {
+        if (b[k] === undefined) return undefined;
+        const v = nstr(b[k]);
+        if (v && v.length > max) issues.push({ path: k, code: 'TOO_LONG', params: { max } });
+        return v;
+      };
+      const name = b.name === undefined ? undefined : str(b.name);
+      if (name !== undefined && !name) issues.push({ path: 'name', code: 'REQUIRED' });
+      const patch = { legalName: text('legalName', 200), address: text('address', 500), contactName: text('contactName', 120), contactEmail: text('contactEmail', 200), contactPhone: text('contactPhone', 20) };
+      if (patch.contactEmail && !emailOk(patch.contactEmail)) issues.push({ path: 'contactEmail', code: 'INVALID_FORMAT' });
+      const taxId = b.taxId === undefined ? undefined : nstr(b.taxId)?.toUpperCase() ?? null;
+      if (taxId && !/^[A-Z0-9/-]{4,30}$/.test(taxId)) issues.push({ path: 'taxId', code: 'INVALID_FORMAT' });
+      const website = text('website', 300);
+      if (website && !/^https?:\/\/\S+$/i.test(website)) issues.push({ path: 'website', code: 'INVALID_FORMAT' });
+      if (issues.length) throw vIssues(issues);
+      mockUpdateTenantRecord(c.tenantId, { ...(name !== undefined ? { name } : {}), ...Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)) });
+      if (taxId !== undefined) c.t.orgProfile.taxId = taxId;
+      if (website !== undefined) c.t.orgProfile.website = website;
+      c.t.orgProfile.version++;
+      c.t.settings.version++;
+      const after = orgProfileDto(c);
+      audit(c, 'org.profile_updated', 'tenant', c.tenantId, reason, after, before);
+      save();
+      return after;
+    });
+
+  /* ---------- §11.5 customers ---------- */
+  const statusValues = (c: Caller) => mockMasterValues(c.tenantId, 'customer_status');
+  /** customer_status metadata.active (a code without metadata counts as active). */
+  const statusActive = (c: Caller, code: string) => statusValues(c).find((v) => v.code === code)?.metadata.active !== false;
+  const firstStatus = (c: Caller, active: boolean) => statusValues(c).find((v) => v.active && (v.metadata.active !== false) === active)?.code ?? (active ? 'ACTIVE' : 'INACTIVE');
+  /** The customer_verification workflow's states (labels / category as the server's workflow seed). */
+  const VERIFICATION: Record<string, { labels: Labels; category: string }> = {
+    PENDING_VERIFICATION: { labels: { en: 'Pending verification', hi: 'सत्यापन लंबित', mr: 'पडताळणी प्रलंबित' }, category: 'OPEN' },
+    VERIFIED: { labels: { en: 'Verified', hi: 'सत्यापित', mr: 'पडताळलेले' }, category: 'DONE' },
+    REJECTED: { labels: { en: 'Rejected', hi: 'अस्वीकृत', mr: 'नाकारले' }, category: 'CANCELLED' },
+  };
+  /** Scope of customer.record.view: ORG → all; else assigned to someone visible, or (TERRITORY_SUBTREE) in the caller's territory subtree. */
   const customerScope = (c: Caller) => {
     const v = mockVisibleUsers(c.tenantId, c.userId, PERMS7.customerView);
-    if (v === 'ALL') return () => true;
+    if (v === 'ALL') return (x: MCustomer) => !x.deleted;
     const scope = authzOf(c.tenantId, c.userId).scopesByPermission?.['customer.record.view']?.dataScope;
     const nodes = new Set<string>();
     if (scope === 'TERRITORY_SUBTREE') for (const x of currentTerritories(c.t, c.userId)) for (const id of mockSubtreeNodeIds(c.tenantId, x.nodeId)) nodes.add(id);
-    return (x: MCustomer) => (x.assignedUserId !== null && (v.has(x.assignedUserId) || x.assignedUserId === c.userId)) || (x.territoryNodeId !== null && nodes.has(x.territoryNodeId));
+    return (x: MCustomer) => !x.deleted && ((x.assignedUserId !== null && (v.has(x.assignedUserId) || x.assignedUserId === c.userId)) || (x.territoryNodeId !== null && nodes.has(x.territoryNodeId)));
   };
   const customerOr404 = (c: Caller, id: string) => {
     const x = c.t.customers.find((y) => y.id === id);
     if (!x || !customerScope(c)(x)) throw notFound('Customer');
     return x;
   };
-  const customerRow = (c: Caller, x: MCustomer, nodes = nodeIndex(c.tenantId)) => ({
-    id: x.id,
-    code: x.code,
-    name: x.name,
-    typeCode: x.typeCode,
-    categoryCode: x.categoryCode,
-    customerClass: x.customerClass,
-    priorityCode: x.priorityCode,
-    visitFrequency: x.visitFrequency,
-    visitEveryDays: x.visitEveryDays,
-    territoryNodeId: x.territoryNodeId,
-    territoryName: x.territoryNodeId ? (nodes.get(x.territoryNodeId)?.name ?? null) : null,
-    assignedUserId: x.assignedUserId,
-    assignedUserName: userName(c.tenantId, x.assignedUserId),
-    status: x.status,
-    verificationStatus: x.verificationStatus,
-    phone: x.phone,
-    email: x.email,
-    taxId: x.taxId,
-    city: x.address.city ?? null,
-    lat: x.lat,
-    lng: x.lng,
-    version: x.version,
-    updatedAt: x.updatedAt,
-  });
+  /** §11.5 CustomerRow. */
+  const customerRow = (c: Caller, x: MCustomer, nodes = nodeIndex(c.tenantId)) => {
+    const ver = x.verificationStatus ? VERIFICATION[x.verificationStatus] : undefined;
+    return {
+      id: x.id,
+      code: x.code,
+      name: x.name,
+      type: x.type,
+      category: x.category,
+      customerClass: x.customerClass,
+      priority: x.priority,
+      visitFrequency: x.visitFrequency,
+      visitEveryDays: x.visitEveryDays,
+      parentCustomerId: x.parentCustomerId,
+      territoryNodeId: x.territoryNodeId,
+      territoryName: x.territoryNodeId ? (nodes.get(x.territoryNodeId)?.name ?? null) : null,
+      assignedUserId: x.assignedUserId,
+      assignedUserName: userName(c.tenantId, x.assignedUserId),
+      status: x.status,
+      statusLabels: statusValues(c).find((v) => v.code === x.status)?.labels ?? null,
+      verificationStatus: x.verificationStatus,
+      verificationLabels: ver?.labels ?? null,
+      verificationCategory: ver?.category ?? null,
+      phone: x.phone,
+      email: x.email,
+      taxId: x.taxId,
+      address: x.address,
+      addressLine2: x.addressLine2,
+      city: x.city,
+      district: x.district,
+      state: x.state,
+      pinCode: x.pinCode,
+      pincode: x.pinCode,
+      lat: x.lat,
+      lng: x.lng,
+      locationAccuracyM: x.locationAccuracyM,
+      locationCapturedAt: x.locationCapturedAt,
+      source: x.source,
+      version: x.version,
+      createdAt: x.createdAt,
+      updatedAt: x.updatedAt,
+    };
+  };
   const customerDetail = (c: Caller, x: MCustomer) => ({
     ...customerRow(c, x),
-    address: x.address,
-    locationAccuracyM: x.locationAccuracyM,
-    locationCapturedAt: x.locationCapturedAt,
-    parentCustomerId: x.parentCustomerId,
     parentName: x.parentCustomerId ? (c.t.customers.find((y) => y.id === x.parentCustomerId)?.name ?? null) : null,
     contacts: x.contacts,
     customData: x.customData,
-    beats: c.t.beatCustomers.filter((bc) => bc.customerId === x.id).map((bc) => ({ id: bc.beatId, name: c.t.beats.find((b) => b.id === bc.beatId)?.name ?? '' })),
-    approvalRequestId: null,
+    beats: c.t.beatCustomers
+      .filter((bc) => bc.customerId === x.id)
+      .map((bc) => ({ bc, b: c.t.beats.find((b) => b.id === bc.beatId) }))
+      .filter((r) => r.b?.active)
+      .map(({ bc, b }) => ({ id: b!.id, code: b!.code, name: b!.name, sequence: bc.sequence })),
+    openDuplicates: c.t.duplicates.filter((d) => d.status === 'OPEN' && (d.customerId === x.id || d.candidateId === x.id)).length,
   });
-  /** Exact (phone / tax ID / normalized code) and fuzzy (name similarity within 200 m) candidates among active customers. */
-  const duplicateCandidates = (c: Caller, x: Pick<MCustomer, 'id' | 'name' | 'code' | 'phone' | 'taxId' | 'lat' | 'lng'>) => {
-    const out: { id: string; name: string; code: string; distanceM: number | null; score: number | null; matchedOn: string[] }[] = [];
-    const threshold = c.t.settings.duplicateNameThreshold;
-    for (const y of c.t.customers) {
-      if (y.id === x.id || y.status !== 'ACTIVE') continue;
+  const customerHist = (c: Caller, x: MCustomer, action: MCustomerHist['action'], changes: MCustomerHist['changes'], reason: string | null, source = 'WEB') =>
+    c.t.customerHistory.push({ id: uuid(), customerId: x.id, at: nowIso(), version: x.version, action, changes, reason, source, actorUserId: c.userId });
+  /** Assignee / territory change: closes the open customer_assignments row the day before `from` and opens a new one. */
+  const moveCustomerAssignment = (c: Caller, x: MCustomer, from: string, reason: string | null) => {
+    for (const a of c.t.customerAssignments.filter((y) => y.customerId === x.id && y.validTo === null)) a.validTo = a.validFrom >= from ? a.validFrom : addDays(from, -1);
+    if (x.assignedUserId || x.territoryNodeId) c.t.customerAssignments.push({ id: uuid(), customerId: x.id, userId: x.assignedUserId, territoryNodeId: x.territoryNodeId, validFrom: from, validTo: null, reason });
+  };
+  type DupProbe = { id?: string | null; name: string; code?: string | null; phone?: string | null; taxId?: string | null; lat?: number | null; lng?: number | null };
+  const dupRules = (c: Caller) => {
+    const p = mockOrgPolicyValues(c.tenantId);
+    return {
+      radiusM: typeof p['customer.duplicateRadiusM'] === 'number' ? (p['customer.duplicateRadiusM'] as number) : FUZZY_RADIUS_M,
+      nameThreshold: typeof p['customer.duplicateNameThreshold'] === 'number' ? (p['customer.duplicateNameThreshold'] as number) : DEFAULT_NAME_THRESHOLD,
+      fuzzyName: p['customer.fuzzyNameMatch'] !== false,
+    };
+  };
+  /** §11.5 duplicate detection: exact phone / taxId / code (score 1); fuzzy name within the radius. Active, live customers only. */
+  const duplicateCandidates = (c: Caller, x: DupProbe, pool: MCustomer[] = c.t.customers) => {
+    const rules = dupRules(c);
+    const out: { id: string; name: string; code: string; distanceM: number | null; score: number; matchedOn: string[] }[] = [];
+    const phone = normPhone(x.phone);
+    for (const y of pool) {
+      if (y.id === x.id || y.deleted || !statusActive(c, y.status)) continue;
       const on: string[] = [];
-      if (x.phone && normPhone(y.phone) && normPhone(y.phone) === normPhone(x.phone)) on.push('PHONE');
-      if (x.taxId && y.taxId && normCode(y.taxId) === normCode(x.taxId)) on.push('TAX_ID');
-      if (x.code && normCode(y.code) === normCode(x.code)) on.push('CODE');
+      if (phone.length >= 6 && normPhone(y.phone) === phone) on.push('phone');
+      if (x.taxId && normTaxId(x.taxId) && normTaxId(y.taxId) === normTaxId(x.taxId)) on.push('taxId');
+      if (x.code && normCode(y.code) === normCode(x.code)) on.push('code');
       let distanceM: number | null = null;
-      let score: number | null = null;
-      if (x.lat !== null && x.lng !== null && y.lat !== null && y.lng !== null) {
-        distanceM = Math.round(haversineM({ lat: x.lat, lng: x.lng }, { lat: y.lat, lng: y.lng }));
-        if (distanceM <= FUZZY_RADIUS_M) {
-          score = Math.round(nameSimilarity(x.name, y.name) * 100) / 100;
-          if (score >= threshold) on.push('NAME_NEAR');
+      let score = on.length ? 1 : 0;
+      if (x.lat != null && x.lng != null && y.lat !== null && y.lng !== null) distanceM = Math.round(haversineM({ lat: x.lat, lng: x.lng }, { lat: y.lat, lng: y.lng }));
+      if (rules.fuzzyName && distanceM !== null && distanceM <= rules.radiusM) {
+        const sim = Math.round(nameSimilarity(x.name, y.name) * 1000) / 1000;
+        if (sim >= rules.nameThreshold) {
+          on.push('name');
+          if (!score) score = sim;
         }
       }
       if (on.length) out.push({ id: y.id, name: y.name, code: y.code, distanceM, score, matchedOn: on });
     }
-    return out.sort((a, b) => b.matchedOn.length - a.matchedOn.length || (a.distanceM ?? 1e9) - (b.distanceM ?? 1e9)).slice(0, 10);
+    const exact = (k: (typeof out)[number]) => (k.matchedOn.some((m) => m !== 'name') ? 0 : 1);
+    return out.sort((a, b) => exact(a) - exact(b) || b.score - a.score || (a.distanceM ?? 1e12) - (b.distanceM ?? 1e12)).slice(0, 20);
   };
-  const ADDRESS_KEYS = ['line1', 'line2', 'city', 'district', 'state', 'postalCode', 'country'];
-  /** Validated customer fields of a create / update body (the update starts from `cur`). */
-  const customerFields = (c: Caller, b: Record<string, unknown>, cur?: MCustomer): Omit<MCustomer, 'id' | 'version' | 'updatedAt' | 'status' | 'verificationStatus'> => {
-    const pick = <K extends keyof MCustomer>(k: K, f: (v: unknown) => MCustomer[K]): MCustomer[K] => (b[k] !== undefined ? f(b[k]) : cur ? cur[k] : f(undefined));
-    const name = pick('name', (v) => str(v));
-    if (!name || name.length > 200) throw invalid('name', 'Required (at most 200 characters)');
-    let code = pick('code', (v) => str(v).toUpperCase());
-    if (code && !CODE_RE.test(code)) throw invalid('code', 'Letters, digits, - or _');
-    if (!code) code = `CUS-${String(nextSeq(c.t, 'customer')).padStart(5, '0')}`;
-    if (c.t.customers.some((y) => y.id !== cur?.id && y.code === code)) throw err('CONFLICT', 'This code is used by another customer', 409, { reason: 'DUPLICATE_CODE', path: 'code' });
-    const phone = pick('phone', (v) => nstr(v));
-    if (phone && normPhone(phone).length < 10) throw invalid('phone', 'A 10-digit phone number');
-    const email = pick('email', (v) => nstr(v));
-    if (!emailOk(email)) throw invalid('email', 'Not an e-mail address');
-    const freq = pick('visitFrequency', (v) => masterCode(c.tenantId, 'visit_frequency', v, 'visitFrequency'));
-    const every = pick('visitEveryDays', (v) => (v === null || v === undefined || v === '' ? null : Number(v)));
-    if (freq === 'CUSTOM' && (every === null || !Number.isInteger(every) || every < 1 || every > 365)) throw invalid('visitEveryDays', 'Every 1–365 days for a custom frequency');
-    const parent = pick('parentCustomerId', (v) => nstr(v));
-    if (parent) {
-      if (!c.t.customers.some((y) => y.id === parent)) throw invalid('parentCustomerId', 'Unknown customer');
-      // No cycles: walk up from the parent.
-      let p: string | null = parent;
-      for (let i = 0; p && i < 100; i++) {
-        if (p === cur?.id) throw invalid('parentCustomerId', 'This would make a loop of parent customers', 'PARENT_CYCLE');
-        p = c.t.customers.find((y) => y.id === p)?.parentCustomerId ?? null;
-      }
+  /** 409 DUPLICATE_SUSPECTED unless `duplicateOverride.reason` is a duplicate_override_reason code. */
+  const duplicateGate = (c: Caller, b: Record<string, unknown>, x: DupProbe) => {
+    const candidates = duplicateCandidates(c, x);
+    if (!candidates.length) return { candidates, override: null as null | { reason: string; remark: string | null; candidateIds: string[] | null } };
+    const o = b.duplicateOverride as { reason?: unknown; remark?: unknown; candidateIds?: unknown } | null | undefined;
+    if (!o) throw err('DUPLICATE_SUSPECTED', 'This looks like an existing customer', 409, { candidates });
+    const reason = nstr(o.reason);
+    if (!reason) throw vIssues([{ path: 'duplicateOverride.reason', code: 'REQUIRED' }]);
+    if (!masterCodes(c.tenantId, 'duplicate_override_reason').has(reason)) throw vIssues([{ path: 'duplicateOverride.reason', code: 'NOT_IN_LIST', params: { list: 'duplicate_override_reason' } }]);
+    return { candidates, override: { reason, remark: nstr(o.remark), candidateIds: Array.isArray(o.candidateIds) ? o.candidateIds.map(String) : null } };
+  };
+  const recordDuplicates = (c: Caller, customerId: string, candidates: ReturnType<typeof duplicateCandidates>, o: { reason: string; remark: string | null; candidateIds: string[] | null }, source: string) => {
+    for (const k of candidates.filter((k) => !o.candidateIds || o.candidateIds.includes(k.id)))
+      c.t.duplicates.push({ id: uuid(), customerId, candidateId: k.id, matchedOn: k.matchedOn, score: k.score, distanceM: k.distanceM, overrideReasonCode: o.reason, remark: o.remark, source, status: 'OPEN', resolution: null, deactivatedId: null, resolutionReason: null, createdAt: nowIso(), createdBy: c.userId, resolvedAt: null });
+  };
+  type Iss = { path: string; code: string; params?: Record<string, unknown> };
+  const numOrNull = (v: unknown) => (v === null || v === undefined || v === '' ? null : Number(v));
+  /** Validated writeable fields (create: all; update: `cur` + the given ones). Collects every issue, then throws once. */
+  const customerFields = (c: Caller, b: Record<string, unknown>, cur?: MCustomer) => {
+    const issues: Iss[] = [];
+    const pick = <T,>(k: string, f: (v: unknown) => T, fallback: T): T => (b[k] !== undefined ? f(b[k]) : cur ? (cur as unknown as Record<string, T>)[k] : fallback);
+    const text = (k: string, max: number) =>
+      pick(
+        k,
+        (v) => {
+          const s = nstr(v);
+          if (s && s.length > max) issues.push({ path: k, code: 'TOO_LONG', params: { max } });
+          return s;
+        },
+        null as string | null,
+      );
+    const master = (k: string, list: string) =>
+      pick(
+        k,
+        (v) => {
+          const s = nstr(v);
+          if (s && !masterCodes(c.tenantId, list).has(s)) issues.push({ path: k, code: 'NOT_IN_LIST', params: { list } });
+          return s;
+        },
+        null as string | null,
+      );
+    const name = pick('name', (v) => str(v), '');
+    if (!name) issues.push({ path: 'name', code: 'REQUIRED' });
+    else if (name.length > 200) issues.push({ path: 'name', code: 'TOO_LONG', params: { max: 200 } });
+    const visitFrequency = master('visitFrequency', 'visit_frequency');
+    const every = pick('visitEveryDays', numOrNull, null as number | null);
+    if (visitFrequency === 'CUSTOM' && every === null) issues.push({ path: 'visitEveryDays', code: 'REQUIRED' });
+    else if (every !== null && (!Number.isInteger(every) || every < 1 || every > 365)) issues.push({ path: 'visitEveryDays', code: 'OUT_OF_RANGE', params: { min: 1, max: 365 } });
+    const parent = pick('parentCustomerId', (v) => nstr(v), null as string | null);
+    if (parent && b.parentCustomerId !== undefined) {
+      if (!c.t.customers.some((y) => y.id === parent && !y.deleted)) issues.push({ path: 'parentCustomerId', code: 'NOT_FOUND' });
+      else
+        for (let p: string | null = parent, i = 0; p && i < 100; i++) {
+          if (p === cur?.id) {
+            issues.push({ path: 'parentCustomerId', code: 'CYCLE' });
+            break;
+          }
+          p = c.t.customers.find((y) => y.id === p)?.parentCustomerId ?? null;
+        }
     }
-    const node = pick('territoryNodeId', (v) => nstr(v));
-    if (node && !nodeIndex(c.tenantId).has(node)) throw invalid('territoryNodeId', 'Unknown territory');
-    const assigned = pick('assignedUserId', (v) => nstr(v));
-    if (assigned && b.assignedUserId !== undefined && userRow(c.tenantId, assigned)?.status !== 'ACTIVE') throw invalid('assignedUserId', 'Choose an active person');
-    const lat = pick('lat', (v) => (v === null || v === undefined || v === '' ? null : Number(v)));
-    const lng = pick('lng', (v) => (v === null || v === undefined || v === '' ? null : Number(v)));
-    if ((lat === null) !== (lng === null)) throw invalid('lat', 'Give both latitude and longitude');
-    if (lat !== null && (!Number.isFinite(lat) || Math.abs(lat) > 90)) throw invalid('lat', 'Latitude −90…90');
-    if (lng !== null && (!Number.isFinite(lng) || Math.abs(lng) > 180)) throw invalid('lng', 'Longitude −180…180');
-    const address = b.address !== undefined ? Object.fromEntries(ADDRESS_KEYS.map((k) => [k, nstr((b.address as Record<string, unknown> | null)?.[k])])) : (cur?.address ?? {});
-    const contacts = b.contacts !== undefined ? contactsOf(b.contacts) : (cur?.contacts ?? []);
-    return {
-      code,
+    let assigned = pick('assignedUserId', (v) => nstr(v), null as string | null);
+    if (assigned && b.assignedUserId !== undefined) {
+      const vis = mockVisibleUsers(c.tenantId, c.userId, PERMS7.customerView);
+      if (userRow(c.tenantId, assigned)?.status !== 'ACTIVE' || (vis !== 'ALL' && !vis.has(assigned) && assigned !== c.userId)) issues.push({ path: 'assignedUserId', code: 'NOT_FOUND' });
+    }
+    let node = pick('territoryNodeId', (v) => nstr(v), null as string | null);
+    if (node && b.territoryNodeId !== undefined && !nodeIndex(c.tenantId).has(node)) issues.push({ path: 'territoryNodeId', code: 'NOT_FOUND' });
+    // Territory defaults to the assignee's primary TERRITORY node.
+    if (!node && b.territoryNodeId === undefined && assigned && (!cur || b.assignedUserId !== undefined)) node = currentTerritories(c.t, assigned).find((x) => x.isPrimary)?.nodeId ?? null;
+    const lat = pick('lat', numOrNull, null as number | null);
+    const lng = pick('lng', numOrNull, null as number | null);
+    if ((lat === null) !== (lng === null)) issues.push({ path: lat === null ? 'lat' : 'lng', code: 'LOCATION_INCOMPLETE' });
+    if (lat !== null && (!Number.isFinite(lat) || Math.abs(lat) > 90)) issues.push({ path: 'lat', code: 'OUT_OF_RANGE', params: { min: -90, max: 90 } });
+    if (lng !== null && (!Number.isFinite(lng) || Math.abs(lng) > 180)) issues.push({ path: 'lng', code: 'OUT_OF_RANGE', params: { min: -180, max: 180 } });
+    const email = text('email', 200);
+    if (email && !emailOk(email)) issues.push({ path: 'email', code: 'INVALID_FORMAT' });
+    let contacts = cur?.contacts ?? [];
+    if (b.contacts !== undefined) {
+      const raw = Array.isArray(b.contacts) ? (b.contacts as Record<string, unknown>[]) : [];
+      if (raw.length > 20) issues.push({ path: 'contacts', code: 'TOO_MANY', params: { max: 20 } });
+      contacts = raw.map((o, i) => {
+        if (!str(o?.name)) issues.push({ path: `contacts.${i}.name`, code: 'REQUIRED' });
+        if (!emailOk(nstr(o?.email))) issues.push({ path: `contacts.${i}.email`, code: 'INVALID_FORMAT' });
+        return { id: nstr(o?.id) ?? uuid(), name: str(o?.name), designation: nstr(o?.designation), phone: nstr(o?.phone), email: nstr(o?.email), isPrimary: o?.isPrimary === true };
+      });
+      if (contacts.filter((x) => x.isPrimary).length > 1) issues.push({ path: 'contacts', code: 'MULTIPLE_PRIMARY' });
+      if (contacts.length && !contacts.some((x) => x.isPrimary)) contacts[0].isPrimary = true;
+    }
+    const fields = {
       name,
-      typeCode: pick('typeCode', (v) => masterCode(c.tenantId, 'customer_type', v, 'typeCode')),
-      categoryCode: pick('categoryCode', (v) => masterCode(c.tenantId, 'customer_category', v, 'categoryCode')),
-      customerClass: pick('customerClass', (v) => masterCode(c.tenantId, 'customer_class', v, 'customerClass')),
-      priorityCode: pick('priorityCode', (v) => masterCode(c.tenantId, 'priority', v, 'priorityCode')),
-      visitFrequency: freq,
-      visitEveryDays: freq === 'CUSTOM' ? every : null,
+      type: master('type', 'customer_type'),
+      category: master('category', 'customer_category'),
+      customerClass: master('customerClass', 'customer_class'),
+      priority: master('priority', 'priority'),
+      visitFrequency,
+      visitEveryDays: visitFrequency === 'CUSTOM' ? every : null,
       parentCustomerId: parent,
       territoryNodeId: node,
       assignedUserId: assigned,
-      phone,
+      phone: text('phone', 20),
       email,
-      taxId: pick('taxId', (v) => nstr(v)),
-      address,
+      taxId: pick('taxId', (v) => nstr(v)?.toUpperCase() ?? null, null as string | null),
+      address: text('address', 500),
+      addressLine2: text('addressLine2', 500),
+      city: text('city', 120),
+      district: text('district', 120),
+      state: text('state', 120),
+      pinCode: b.pinCode !== undefined || b.pincode !== undefined ? nstr(b.pinCode ?? b.pincode) : (cur?.pinCode ?? null),
       lat,
       lng,
-      locationAccuracyM: pick('locationAccuracyM', (v) => (v === null || v === undefined || v === '' ? null : Number(v))),
-      locationCapturedAt: lat !== null && (b.lat !== undefined || !cur) ? nowIso() : (cur?.locationCapturedAt ?? null),
+      locationAccuracyM: pick('locationAccuracyM', numOrNull, null as number | null),
+      locationCapturedAt: lat !== null && (b.lat !== undefined || !cur) ? nowIso() : lat === null ? null : (cur?.locationCapturedAt ?? null),
       contacts,
-      customData: b.customData !== undefined ? checkCustom(c.tenantId, 'customer', b.customData) : (cur?.customData ?? checkCustom(c.tenantId, 'customer', {})),
     };
+    if (issues.length) throw vIssues(issues);
+    assigned = fields.assignedUserId;
+    return { ...fields, customData: b.customData !== undefined ? checkCustom(c.tenantId, 'customer', b.customData) : (cur?.customData ?? checkCustom(c.tenantId, 'customer', {})) };
   };
-  const contactsOf = (v: unknown): MContact[] => {
-    if (!Array.isArray(v)) throw invalid('contacts', 'A list');
-    if (v.length > 20) throw invalid('contacts', 'At most 20 contacts');
-    const list = v.map((raw, i) => {
-      const o = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
-      if (!str(o.name)) throw invalid(`contacts[${i}].name`, 'Required');
-      if (!emailOk(nstr(o.email))) throw invalid(`contacts[${i}].email`, 'Not an e-mail address');
-      return { id: str(o.id) || uuid(), name: str(o.name), role: nstr(o.role), phone: nstr(o.phone), email: nstr(o.email), isPrimary: o.isPrimary === true };
-    });
-    if (list.filter((x) => x.isPrimary).length > 1) throw invalid('contacts', 'Only one primary contact');
-    return list;
+  const nextCustomerCode = (c: Caller) => {
+    const cfg = (c.t.settings as unknown as { customerCode?: { prefix?: string } }).customerCode;
+    let code = '';
+    do code = `${cfg?.prefix || 'CUS'}-${String(nextSeq(c.t, 'customer')).padStart(5, '0')}`;
+    while (c.t.customers.some((y) => normCode(y.code) === code));
+    return code;
   };
-  /** 409 DUPLICATE_SUSPECTED unless `duplicateOverride.reason` is a code of the override-reason master. */
-  const duplicateGate = (c: Caller, b: Record<string, unknown>, x: Pick<MCustomer, 'id' | 'name' | 'code' | 'phone' | 'taxId' | 'lat' | 'lng'>) => {
-    const candidates = duplicateCandidates(c, x);
-    if (!candidates.length) return { candidates, override: null };
-    const o = b.duplicateOverride as { reason?: unknown; remark?: unknown } | null | undefined;
-    if (!o) throw err('DUPLICATE_SUSPECTED', 'This looks like an existing customer', 409, { candidates });
-    const reasonCode = masterCode(c.tenantId, 'duplicate_override_reason', o.reason, 'duplicateOverride.reason');
-    if (!reasonCode) throw invalid('duplicateOverride.reason', 'Choose a reason');
-    if (reasonCode === 'OTHER' && !str(o.remark)) throw invalid('duplicateOverride.remark', 'A remark is required for "Other"');
-    return { candidates, override: reasonCode };
-  };
-  const recordDuplicates = (c: Caller, customerId: string, candidates: ReturnType<typeof duplicateCandidates>, reasonCode: string | null) => {
-    for (const k of candidates) c.t.duplicates.push({ id: uuid(), customerId, candidateId: k.id, matchedOn: k.matchedOn, score: k.score, distanceM: k.distanceM, overrideReasonCode: reasonCode, status: 'OPEN', createdAt: nowIso(), createdBy: c.userId });
-  };
-  const FIELD_KEYS = ['name', 'code', 'typeCode', 'categoryCode', 'customerClass', 'priorityCode', 'visitFrequency', 'visitEveryDays', 'parentCustomerId', 'territoryNodeId', 'assignedUserId', 'phone', 'email', 'taxId', 'lat', 'lng'] as const;
-  /** Field-level history (customer_history). */
-  const diffHistory = (c: Caller, before: MCustomer, after: MCustomer, reason: string | null) => {
-    for (const k of FIELD_KEYS) if (JSON.stringify(before[k]) !== JSON.stringify(after[k])) hist(c.t.customerHistory, c, after.id, `field.${k}`, { fromValue: before[k] === null ? null : String(before[k]), toValue: after[k] === null ? null : String(after[k]), reason });
-    if (JSON.stringify(before.address) !== JSON.stringify(after.address)) hist(c.t.customerHistory, c, after.id, 'field.address', { reason });
-    if (JSON.stringify(before.contacts) !== JSON.stringify(after.contacts)) hist(c.t.customerHistory, c, after.id, 'field.contacts', { reason });
-    if (JSON.stringify(before.customData) !== JSON.stringify(after.customData)) hist(c.t.customerHistory, c, after.id, 'field.customData', { reason });
-  };
+  const CHANGE_KEYS = ['name', 'type', 'category', 'customerClass', 'priority', 'visitFrequency', 'visitEveryDays', 'parentCustomerId', 'territoryNodeId', 'assignedUserId', 'phone', 'email', 'taxId', 'address', 'addressLine2', 'city', 'district', 'state', 'pinCode', 'lat', 'lng', 'contacts', 'customData'] as const;
+  const changesOf = (before: MCustomer, after: MCustomer): MCustomerHist['changes'] =>
+    CHANGE_KEYS.filter((k) => JSON.stringify(before[k]) !== JSON.stringify(after[k])).map((k) => ({ field: k, from: before[k] as unknown, to: after[k] as unknown }));
   const filterCustomers = (c: Caller, q: URLSearchParams) => {
     const scope = customerScope(c);
-    const text = (q.get('q') ?? '').toLowerCase();
-    const status = q.get('status');
-    const ver = q.get('verificationStatus');
-    const cls = q.get('customerClass');
-    const cat = q.get('categoryCode');
+    const text = (q.get('search') ?? q.get('q') ?? '').toLowerCase();
+    const eq = (k: string) => q.get(k);
     const node = q.get('territoryNodeId');
-    const assignee = q.get('assignedUserId');
     const sub = node ? mockSubtreeNodeIds(c.tenantId, node) : null;
+    const beatId = q.get('beatId');
+    const inBeat = beatId ? new Set(c.t.beatCustomers.filter((x) => x.beatId === beatId).map((x) => x.customerId)) : null;
+    const ver = eq('verificationStatus');
+    const sort = q.get('sort') ?? 'name';
     return c.t.customers
       .filter(scope)
-      .filter((x) => !text || `${x.name} ${x.code} ${x.phone ?? ''} ${x.address.city ?? ''}`.toLowerCase().includes(text))
-      .filter((x) => !status || x.status === status)
-      .filter((x) => !ver || x.verificationStatus === ver)
-      .filter((x) => !cls || x.customerClass === cls)
-      .filter((x) => !cat || x.categoryCode === cat)
+      .filter((x) => !text || `${x.name} ${x.code} ${x.phone ?? ''} ${x.city ?? ''}`.toLowerCase().includes(text))
+      .filter((x) => !eq('status') || x.status === eq('status'))
+      .filter((x) => !ver || (ver === 'NONE' ? x.verificationStatus === null : x.verificationStatus === ver))
+      .filter((x) => !eq('type') || x.type === eq('type'))
+      .filter((x) => !eq('category') || x.category === eq('category'))
+      .filter((x) => !eq('customerClass') || x.customerClass === eq('customerClass'))
+      .filter((x) => !eq('priority') || x.priority === eq('priority'))
       .filter((x) => !sub || (x.territoryNodeId !== null && sub.has(x.territoryNodeId)))
-      .filter((x) => !assignee || (assignee === 'NONE' ? x.assignedUserId === null : x.assignedUserId === assignee))
-      .sort((a, b) => a.name.localeCompare(b.name));
+      .filter((x) => !eq('assignedUserId') || x.assignedUserId === eq('assignedUserId'))
+      .filter((x) => q.get('unassigned') !== 'true' || x.assignedUserId === null)
+      .filter((x) => !inBeat || inBeat.has(x.id))
+      .sort((a, b) => (sort === 'code' ? a.code.localeCompare(b.code) : sort === 'updatedAt' ? b.updatedAt.localeCompare(a.updatedAt) : a.name.localeCompare(b.name)));
   };
-  /** Future visits and beats a customer change touches (plans arrive in Phase 8: planItems stays 0). */
+  /** §11.5 CustomerImpact: open visits from today, plan items (Phase 8: 0), active beats. */
   const customerImpact = (c: Caller, ids: Set<string>) => {
     const d = today();
     const visits = c.t.visits.filter((v) => ids.has(v.customerId) && v.date >= d && v.status === 'PLANNED');
-    const beats = new Set(c.t.beatCustomers.filter((bc) => ids.has(bc.customerId)).map((bc) => bc.beatId));
+    const beats = new Set(c.t.beatCustomers.filter((bc) => ids.has(bc.customerId) && c.t.beats.find((b) => b.id === bc.beatId)?.active).map((bc) => bc.beatId));
     return {
       futureVisits: visits.length,
       planItems: 0,
@@ -1871,6 +2593,79 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
       customers: ids.size,
       affected: [...beats].slice(0, 10).map((id) => ({ kind: 'BEAT', id, label: c.t.beats.find((b) => b.id === id)?.name ?? id })),
     };
+  };
+  const dupDto = (c: Caller, d: MDup) => {
+    const cu = (id: string) => c.t.customers.find((x) => x.id === id);
+    return { ...d, customerName: cu(d.customerId)?.name ?? '', customerCode: cu(d.customerId)?.code ?? '', candidateName: cu(d.candidateId)?.name ?? '', candidateCode: cu(d.candidateId)?.code ?? '', createdByName: userName(c.tenantId, d.createdBy) };
+  };
+  const EXPORT_COLS = ['customer_code', 'name', 'type', 'category', 'class', 'priority', 'visit_frequency', 'visit_every_days', 'status', 'phone', 'email', 'tax_id', 'address', 'address_line2', 'city', 'district', 'state', 'pin_code', 'lat', 'lng', 'territory_code', 'assigned_employee_code'];
+  const exportCustomers = (req: MockRequest) => {
+    const c = need(req, 'customerExport');
+    const rows = filterCustomers(c, req.query);
+    if (rows.length > 100_000) throw err('EXPORT_TOO_LARGE', 'Narrow the filters (at most 100,000 rows)', 400, { limit: 100_000 });
+    const format = req.query.get('format') === 'xlsx' ? 'xlsx' : 'csv';
+    const nodes = nodeIndex(c.tenantId);
+    const csv = toCsv(
+      EXPORT_COLS,
+      rows.map((x) => [x.code, x.name, x.type, x.category, x.customerClass, x.priority, x.visitFrequency, x.visitEveryDays, x.status, x.phone, x.email, x.taxId, x.address, x.addressLine2, x.city, x.district, x.state, x.pinCode, x.lat, x.lng, x.territoryNodeId ? nodes.get(x.territoryNodeId)?.code : '', userRow(c.tenantId, x.assignedUserId ?? '')?.employeeCode ?? '']),
+    );
+    audit(c, 'customer.exported', 'customer', null, null, { rows: rows.length, format, filters: Object.fromEntries(req.query.entries()) });
+    save();
+    // The mock writes CSV for both formats (the browser has no XLSX writer); the server sends a real workbook for xlsx.
+    return new Response(csv, { status: 200, headers: { 'Content-Type': format === 'xlsx' ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="customers-${today()}.${format}"` } });
+  };
+  const setCustomerStatus = (c: Caller, x: MCustomer, status: string, reason: string) => {
+    const was = x.status;
+    const wasActive = statusActive(c, was);
+    const nowActive = statusActive(c, status);
+    x.status = status;
+    x.version++;
+    x.updatedAt = nowIso();
+    const d = today();
+    let cancelled = 0;
+    const beats: string[] = [];
+    if (wasActive && !nowActive) {
+      // Drops out of beats (sequence closed up) and future planned visits; history stays.
+      for (const bc of c.t.beatCustomers.filter((y) => y.customerId === x.id)) beats.push(bc.beatId);
+      c.t.beatCustomers = c.t.beatCustomers.filter((bc) => bc.customerId !== x.id);
+      for (const beatId of beats) {
+        c.t.beatCustomers
+          .filter((bc) => bc.beatId === beatId)
+          .sort((a, b) => a.sequence - b.sequence)
+          .forEach((bc, i) => (bc.sequence = i + 1));
+        const beat = c.t.beats.find((b) => b.id === beatId);
+        if (beat) {
+          beat.version++;
+          beat.updatedAt = nowIso();
+          beatHistPush(c, beat, 'CUSTOMERS_CHANGED', { removed: [x.id] }, reason);
+        }
+      }
+      for (const v of c.t.visits.filter((y) => y.customerId === x.id && y.date >= d && y.status === 'PLANNED')) {
+        v.status = 'CANCELLED';
+        cancelled++;
+      }
+    }
+    customerHist(c, x, nowActive ? 'ACTIVATED' : 'DEACTIVATED', [{ field: 'status', from: was, to: status }], reason);
+    audit(c, nowActive ? 'customer.activated' : 'customer.deactivated', 'customer', x.id, reason, { status, beats: beats.length, futureVisits: cancelled }, { status: was });
+  };
+  const reassignTargets = (c: Caller, b: Record<string, unknown>) => {
+    const ids = Array.isArray(b.customerIds) ? b.customerIds.map(String) : [];
+    if (!ids.length) throw vIssues([{ path: 'customerIds', code: 'REQUIRED' }]);
+    if (ids.length > 5000) throw vIssues([{ path: 'customerIds', code: 'TOO_MANY', params: { max: 5000 } }]);
+    if (b.assignedUserId === undefined && b.territoryNodeId === undefined) throw vIssues([{ path: 'assignedUserId', code: 'REQUIRED' }]);
+    const to = nstr(b.assignedUserId);
+    const vis = mockVisibleUsers(c.tenantId, c.userId, PERMS7.customerView);
+    if (to && (userRow(c.tenantId, to)?.status !== 'ACTIVE' || (vis !== 'ALL' && !vis.has(to) && to !== c.userId))) throw vIssues([{ path: 'assignedUserId', code: 'NOT_FOUND' }]);
+    const node = nstr(b.territoryNodeId);
+    if (node && !nodeIndex(c.tenantId).has(node)) throw vIssues([{ path: 'territoryNodeId', code: 'NOT_FOUND' }]);
+    const scope = customerScope(c);
+    const list = ids.map((id) => {
+      const x = c.t.customers.find((y) => y.id === id);
+      if (!x || !scope(x)) throw notFound('Customer');
+      return x;
+    });
+    const changes = (x: MCustomer) => (b.assignedUserId !== undefined && x.assignedUserId !== to) || (b.territoryNodeId !== undefined && x.territoryNodeId !== node);
+    return { list, changing: list.filter(changes), to, node };
   };
   server
     .on('GET', '/admin/customers', (req) => {
@@ -1880,125 +2675,149 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
       return mockPage(
         rows.map((x) => customerRow(c, x, nodes)),
         Number(req.query.get('page') ?? 1),
-        Math.min(100, Number(req.query.get('pageSize') ?? 25)),
+        Math.min(200, Number(req.query.get('pageSize') ?? 25)),
       );
     })
-    .on('GET', '/admin/customers/export.csv', (req) => {
-      const c = need(req, 'customerExport');
-      const rows = filterCustomers(c, req.query);
-      if (rows.length > 50_000) throw err('EXPORT_TOO_LARGE', 'Narrow the filters (at most 50,000 rows)', 400, { limit: 50_000 });
-      const header = ['code', 'name', 'type_code', 'category_code', 'class_code', 'priority_code', 'visit_frequency_code', 'status', 'verification_status', 'phone', 'email', 'tax_id', 'city', 'lat', 'lng', 'territory', 'assigned_employee'];
-      const nodes = nodeIndex(c.tenantId);
-      const csv = toCsv(
-        header,
-        rows.map((x) => [x.code, x.name, x.typeCode, x.categoryCode, x.customerClass, x.priorityCode, x.visitFrequency, x.status, x.verificationStatus, x.phone, x.email, x.taxId, x.address.city, x.lat, x.lng, x.territoryNodeId ? nodes.get(x.territoryNodeId)?.code : '', userRow(c.tenantId, x.assignedUserId ?? '')?.employeeCode ?? '']),
-      );
-      audit(c, 'customer.exported', 'customer', null, null, { rows: rows.length, filters: Object.fromEntries(req.query.entries()) });
-      save();
-      return new Response(csv, { status: 200, headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="customers-${today()}.csv"` } });
+    .on('GET', '/admin/customers/export', exportCustomers)
+    .on('GET', '/admin/customers/export.csv', exportCustomers)
+    .on('POST', '/admin/customers/duplicates/check', (req) => {
+      const c = need(req, 'customerView');
+      const b = body(req);
+      const name = str(b.name);
+      if (!name) throw vIssues([{ path: 'name', code: 'REQUIRED' }]);
+      return { candidates: duplicateCandidates(c, { id: nstr(b.id), name, phone: nstr(b.phone), taxId: nstr(b.taxId), code: nstr(b.code), lat: numOrNull(b.lat), lng: numOrNull(b.lng) }), rules: dupRules(c) };
     })
     .on('GET', '/admin/customers/duplicates', (req) => {
       const c = need(req, 'customerDuplicateReview');
       const status = req.query.get('status') || 'OPEN';
-      const name = (id: string) => c.t.customers.find((x) => x.id === id)?.name ?? id;
+      const customerId = req.query.get('customerId');
       const rows = c.t.duplicates
-        .filter((d) => d.status === status)
+        .filter((d) => status === 'ALL' || d.status === status)
+        .filter((d) => !customerId || d.customerId === customerId || d.candidateId === customerId)
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-        .map((d) => ({ ...d, customerName: name(d.customerId), candidateName: name(d.candidateId), createdByName: userName(c.tenantId, d.createdBy) }));
-      return mockPage(rows, Number(req.query.get('page') ?? 1), Math.min(100, Number(req.query.get('pageSize') ?? 25)));
+        .map((d) => dupDto(c, d));
+      return mockPage(rows, Number(req.query.get('page') ?? 1), Math.min(200, Number(req.query.get('pageSize') ?? 25)));
     })
     .on('POST', '/admin/customers/duplicates/:id/resolve', (req) => {
       const c = need(req, 'customerDuplicateReview');
       const d = c.t.duplicates.find((x) => x.id === req.params.id);
-      if (!d) throw notFound('Duplicate candidate');
+      if (!d) throw notFound('Duplicate review');
       if (d.status !== 'OPEN') throw err('CONFLICT', 'Already resolved', 409, { reason: 'ALREADY_RESOLVED' });
       const b = body(req);
       const reason = reasonOf(b);
       const resolution = str(b.resolution);
-      if (resolution === 'NOT_DUPLICATE') d.status = 'NOT_DUPLICATE';
-      else if (resolution === 'DEACTIVATE') {
-        const id = str(b.deactivateCustomerId);
-        if (id !== d.customerId && id !== d.candidateId) throw invalid('deactivateCustomerId', 'One of the two customers');
-        const x = c.t.customers.find((y) => y.id === id)!;
-        deactivateCustomer(c, x, reason);
+      if (resolution !== 'NOT_DUPLICATE' && resolution !== 'DEACTIVATE') throw vIssues([{ path: 'resolution', code: 'NOT_IN_LIST' }]);
+      if (resolution === 'DEACTIVATE') {
+        const pair = [d.customerId, d.candidateId].map((id) => c.t.customers.find((x) => x.id === id)!);
+        const newer = pair.slice().sort((a, z) => z.createdAt.localeCompare(a.createdAt))[0];
+        const id = nstr(b.deactivateCustomerId) ?? newer.id;
+        if (id !== d.customerId && id !== d.candidateId) throw vIssues([{ path: 'deactivateCustomerId', code: 'NOT_FOUND' }]);
+        const x = customerOr404(c, id);
+        if (statusActive(c, x.status)) setCustomerStatus(c, x, firstStatus(c, false), reason);
+        d.deactivatedId = x.id;
         d.status = 'RESOLVED';
-      } else throw invalid('resolution', 'NOT_DUPLICATE or DEACTIVATE');
-      audit(c, 'customer.duplicate_resolved', 'customer', d.customerId, reason, { resolution, candidateId: d.candidateId });
+      } else d.status = 'NOT_DUPLICATE';
+      d.resolution = resolution;
+      d.resolutionReason = reason;
+      d.resolvedAt = nowIso();
+      audit(c, 'customer.duplicate_resolved', 'customer', d.customerId, reason, { resolution, candidateId: d.candidateId, deactivatedId: d.deactivatedId });
       save();
-      const name = (id: string) => c.t.customers.find((x) => x.id === id)?.name ?? id;
-      return { ...d, customerName: name(d.customerId), candidateName: name(d.candidateId), createdByName: userName(c.tenantId, d.createdBy) };
+      return dupDto(c, d);
     })
     .on('POST', '/admin/customers/reassign/preview', (req) => {
       const c = need(req, 'customerReassign');
-      const b = body(req);
-      const ids = reassignTargets(c, b);
-      return customerImpact(c, new Set(ids.map((x) => x.id)));
+      const r = reassignTargets(c, body(req));
+      return { ...customerImpact(c, new Set(r.changing.map((x) => x.id))), changing: r.changing.length, unchanged: r.list.length - r.changing.length };
     })
     .on('POST', '/admin/customers/reassign', (req) => {
       const c = need(req, 'customerReassign');
-      const b = body(req);
-      const reason = reasonOf(b);
-      const list = reassignTargets(c, b);
-      let updated = 0;
-      for (const x of list) {
-        const before = { ...x };
-        if (b.assignedUserId !== undefined) x.assignedUserId = nstr(b.assignedUserId);
-        if (b.territoryNodeId !== undefined) x.territoryNodeId = nstr(b.territoryNodeId);
-        if (JSON.stringify(before) !== JSON.stringify(x)) {
+      return idempotent(c, req, () => {
+        const b = body(req);
+        const reason = reasonOf(b);
+        const r = reassignTargets(c, b);
+        for (const x of r.changing) {
+          const before = structuredClone(x);
+          if (b.assignedUserId !== undefined) x.assignedUserId = r.to;
+          if (b.territoryNodeId !== undefined) x.territoryNodeId = r.node;
           x.version++;
           x.updatedAt = nowIso();
-          diffHistory(c, before, x, reason);
-          updated++;
+          moveCustomerAssignment(c, x, today(), reason);
+          customerHist(c, x, 'REASSIGNED', changesOf(before, x), reason);
         }
-      }
-      audit(c, 'customer.bulk_reassigned', 'customer', null, reason, { count: updated, assignedUserId: b.assignedUserId ?? undefined, territoryNodeId: b.territoryNodeId ?? undefined });
-      save();
-      return { updated, skipped: list.length - updated };
+        audit(c, 'customer.bulk_reassigned', 'customer', null, reason, { count: r.changing.length, assignedUserId: b.assignedUserId ?? undefined, territoryNodeId: b.territoryNodeId ?? undefined });
+        save();
+        return { updated: r.changing.length, skipped: r.list.length - r.changing.length };
+      });
     })
     .on('GET', '/admin/customers/:id', (req) => {
       const c = need(req, 'customerView');
       return customerDetail(c, customerOr404(c, req.params.id));
+    })
+    .on('GET', '/admin/customers/:id/history', (req) => {
+      const c = need(req, 'customerView');
+      const x = customerOr404(c, req.params.id);
+      return c.t.customerHistory
+        .filter((h) => h.customerId === x.id)
+        .slice()
+        .reverse()
+        .map(({ customerId: _c, ...h }) => (void _c, { ...h, actorName: userName(c.tenantId, h.actorUserId) }));
     })
     .on('GET', '/admin/customers/:id/360', (req) => {
       const c = need(req, 'customerView');
       const x = customerOr404(c, req.params.id);
       const d = today();
       const vs = c.t.visits.filter((v) => v.customerId === x.id);
-      const lite = (v: MVisit) => ({ id: v.id, date: v.date, status: v.status, employeeName: userName(c.tenantId, v.employeeId), outcome: v.outcome, beatName: v.beatId ? (c.t.beats.find((b) => b.id === v.beatId)?.name ?? null) : null });
+      const lite = (v: MVisit) => ({ id: v.id, date: v.date, status: v.status, employeeId: v.employeeId, employeeName: userName(c.tenantId, v.employeeId), outcome: v.outcome });
       const timeline = [
-        ...c.t.customerHistory.filter((h) => h.subjectId === x.id).map((h) => ({ id: h.id, at: h.at, kind: h.action.startsWith('field.') ? 'CHANGE' : h.action.toUpperCase(), title: h.action, actorName: h.actorName, detail: h.fromValue || h.toValue ? `${h.fromValue ?? '—'} → ${h.toValue ?? '—'}` : (h.reason ?? null) })),
-        ...vs.filter((v) => v.date < d).map((v) => ({ id: `v-${v.id}`, at: `${v.date}T12:00:00.000Z`, kind: 'VISIT', title: `visit.${v.status}`, actorName: userName(c.tenantId, v.employeeId), detail: v.outcome })),
+        ...c.t.customerHistory
+          .filter((h) => h.customerId === x.id)
+          .map((h) => ({ id: h.id, at: h.at, kind: 'HISTORY' as const, title: h.action, actorName: userName(c.tenantId, h.actorUserId), detail: h.changes.length ? h.changes.map((k) => k.field).join(', ') : h.reason })),
+        ...vs.filter((v) => v.date < d).map((v) => ({ id: `v-${v.id}`, at: `${v.date}T12:00:00.000Z`, kind: 'VISIT' as const, title: v.status, actorName: userName(c.tenantId, v.employeeId), detail: v.outcome })),
       ]
         .sort((a, b) => b.at.localeCompare(a.at))
         .slice(0, 50);
-      const records = (mockStudioState().tenants[c.tenantId]?.relations ?? [])
-        .filter((r) => (r as { targetType?: string; targetId?: string }).targetId === x.id)
+      const st = mockStudioState().tenants[c.tenantId];
+      const records = (st?.records ?? [])
+        .filter((r) => !r.deleted && Object.values(r.data ?? {}).includes(x.id) && c.perms.has(`entity.${r.entityKey}.view`))
         .slice(0, 20)
-        .map((r) => ({ entityKey: String((r as { entityKey?: string }).entityKey ?? ''), id: String((r as { recordId?: string }).recordId ?? ''), title: String((r as { title?: string }).title ?? ''), state: null }));
+        .map((r) => ({ entityKey: r.entityKey, id: r.id, title: String((r.data as Record<string, unknown>).name ?? (r.data as Record<string, unknown>).title ?? r.id.slice(0, 8)), state: r.stateKey }));
       return {
         customer: customerDetail(c, x),
         visits: {
           recent: vs.filter((v) => v.date < d).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 10).map(lite),
           upcoming: vs.filter((v) => v.date >= d && v.status === 'PLANNED').sort((a, b) => a.date.localeCompare(b.date)).slice(0, 10).map(lite),
+          total: vs.length,
         },
         records,
+        assignments: c.t.customerAssignments
+          .filter((a) => a.customerId === x.id)
+          .sort((a, b) => b.validFrom.localeCompare(a.validFrom))
+          .map((a) => ({ id: a.id, userId: a.userId, userName: userName(c.tenantId, a.userId), territoryNodeId: a.territoryNodeId, territoryName: a.territoryNodeId ? (nodeIndex(c.tenantId).get(a.territoryNodeId)?.name ?? null) : null, validFrom: a.validFrom, validTo: a.validTo, reason: a.reason })),
         timeline,
+        modules: { orders: false, collections: false },
       };
     })
     .on('POST', '/admin/customers', (req) => {
       const c = need(req, 'customerCreate');
-      const b = body(req);
-      const fields = customerFields(c, b);
-      const id = uuid();
-      const gate = duplicateGate(c, b, { id, ...fields });
-      const verificationStatus = c.t.settings.verificationRequired && !has(c, 'customerVerify') ? 'PENDING' : 'NOT_REQUIRED';
-      const x: MCustomer = { id, ...fields, status: 'ACTIVE', verificationStatus, version: 1, updatedAt: nowIso() };
-      c.t.customers.push(x);
-      if (gate.override) recordDuplicates(c, x.id, gate.candidates, gate.override);
-      hist(c.t.customerHistory, c, x.id, 'created', { toValue: x.name, reason: gate.override ? `Duplicate override: ${gate.override}` : null });
-      audit(c, 'customer.created', 'customer', x.id, nstr(b.reason), customerDetail(c, x), null, gate.override ? { duplicateOverride: gate.override, candidates: gate.candidates.map((k) => k.id) } : undefined);
-      save();
-      return customerDetail(c, x);
+      return idempotent(c, req, () => {
+        const b = body(req);
+        const fields = customerFields(c, b);
+        const code = str(b.code) ? str(b.code).toUpperCase() : nextCustomerCode(c);
+        if (code.length > 40) throw vIssues([{ path: 'code', code: 'TOO_LONG', params: { max: 40 } }]);
+        if (c.t.customers.some((y) => !y.deleted && normCode(y.code) === normCode(code))) throw err('DUPLICATE', 'This code is used by another customer', 409, { field: 'code' });
+        const id = uuid();
+        const gate = duplicateGate(c, b, { id, ...fields, code: str(b.code) ? code : null });
+        const pending = mockOrgPolicyValues(c.tenantId)['customer.onboardingNeedsVerification'] === true && !has(c, 'customerVerify');
+        const at = nowIso();
+        const x: MCustomer = { id, code, ...fields, status: firstStatus(c, true), verificationStatus: pending ? 'PENDING_VERIFICATION' : null, source: 'WEB', version: 1, createdAt: at, updatedAt: at };
+        c.t.customers.push(x);
+        moveCustomerAssignment(c, x, today(), nstr(b.reason));
+        if (gate.override) recordDuplicates(c, x.id, gate.candidates, gate.override, 'WEB');
+        customerHist(c, x, 'CREATED', [], nstr(b.reason));
+        audit(c, 'customer.created', 'customer', x.id, nstr(b.reason), customerDetail(c, x), null, gate.override ? { duplicateOverride: gate.override.reason, candidates: gate.candidates.map((k) => k.id) } : undefined);
+        save();
+        return customerDetail(c, x);
+      });
     })
     .on('PATCH', '/admin/customers/:id', (req) => {
       const c = need(req, 'customerEdit');
@@ -2007,14 +2826,23 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
       checkVersion(b, x.version);
       const reason = reasonOf(b);
       const fields = customerFields(c, b, x);
+      let code = x.code;
+      if (b.code !== undefined && str(b.code).toUpperCase() !== x.code) {
+        code = str(b.code).toUpperCase();
+        if (!code) throw vIssues([{ path: 'code', code: 'REQUIRED' }]);
+        if (c.t.customers.some((y) => y.id !== x.id && !y.deleted && normCode(y.code) === normCode(code))) throw err('DUPLICATE', 'This code is used by another customer', 409, { field: 'code' });
+      }
       const identity = ['name', 'code', 'phone', 'taxId', 'lat', 'lng'].some((k) => b[k] !== undefined);
-      const gate = identity ? duplicateGate(c, b, { id: x.id, ...fields }) : { candidates: [], override: null };
+      const gate = identity ? duplicateGate(c, b, { id: x.id, ...fields, code: b.code !== undefined ? code : null }) : { candidates: [], override: null };
       const before = structuredClone(x);
-      Object.assign(x, fields);
+      Object.assign(x, fields, { code });
+      const changes = changesOf(before, x);
+      if (before.code !== code) changes.unshift({ field: 'code', from: before.code, to: code });
       x.version++;
       x.updatedAt = nowIso();
-      if (gate.override) recordDuplicates(c, x.id, gate.candidates, gate.override);
-      diffHistory(c, before, x, reason);
+      if (before.assignedUserId !== x.assignedUserId || before.territoryNodeId !== x.territoryNodeId) moveCustomerAssignment(c, x, today(), reason);
+      if (gate.override) recordDuplicates(c, x.id, gate.candidates, gate.override, 'WEB');
+      customerHist(c, x, 'UPDATED', changes, reason);
       audit(c, 'customer.updated', 'customer', x.id, reason, customerDetail(c, x), before);
       save();
       return customerDetail(c, x);
@@ -2030,8 +2858,10 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
       const b = body(req);
       checkVersion(b, x.version);
       const reason = reasonOf(b);
-      if (x.status === 'INACTIVE') throw err('CONFLICT', 'Already inactive', 409, { reason: 'ALREADY_INACTIVE' });
-      deactivateCustomer(c, x, reason);
+      const status = nstr(b.status) ?? firstStatus(c, false);
+      if (!masterCodes(c.tenantId, 'customer_status').has(status) || statusActive(c, status)) throw vIssues([{ path: 'status', code: 'NOT_IN_LIST', params: { list: 'customer_status' } }]);
+      if (!statusActive(c, x.status)) throw err('INVALID_TRANSITION', 'Already inactive', 409, { from: x.status });
+      setCustomerStatus(c, x, status, reason);
       save();
       return customerDetail(c, x);
     })
@@ -2041,90 +2871,92 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
       const b = body(req);
       checkVersion(b, x.version);
       const reason = reasonOf(b);
-      if (x.status === 'ACTIVE') throw err('CONFLICT', 'Already active', 409, { reason: 'ALREADY_ACTIVE' });
-      x.status = 'ACTIVE';
-      x.version++;
-      hist(c.t.customerHistory, c, x.id, 'status.activated', { fromValue: 'INACTIVE', toValue: 'ACTIVE', reason });
-      audit(c, 'customer.activated', 'customer', x.id, reason, { status: 'ACTIVE' }, { status: 'INACTIVE' });
+      const status = nstr(b.status) ?? firstStatus(c, true);
+      if (!masterCodes(c.tenantId, 'customer_status').has(status) || !statusActive(c, status)) throw vIssues([{ path: 'status', code: 'NOT_IN_LIST', params: { list: 'customer_status' } }]);
+      if (statusActive(c, x.status)) throw err('INVALID_TRANSITION', 'Already active', 409, { from: x.status });
+      setCustomerStatus(c, x, status, reason);
       save();
       return customerDetail(c, x);
     })
     .on('POST', '/admin/customers/:id/verify', (req) => {
       const c = need(req, 'customerVerify');
       const x = customerOr404(c, req.params.id);
-      if (x.verificationStatus !== 'PENDING') throw err('CONFLICT', 'This customer is not waiting for verification', 409, { reason: 'NOT_PENDING' });
       const b = body(req);
+      if (b.version !== undefined && b.version !== null) checkVersion(b, x.version);
+      if (x.verificationStatus !== 'PENDING_VERIFICATION') throw err('INVALID_TRANSITION', 'This customer is not waiting for verification', 409, { from: x.verificationStatus });
       const decision = str(b.decision);
-      if (!['APPROVE', 'REJECT'].includes(decision)) throw invalid('decision', 'APPROVE or REJECT');
-      const reasonCode = decision === 'REJECT' ? masterCode(c.tenantId, 'verification_reason', b.reasonCode, 'reasonCode') : null;
-      if (decision === 'REJECT' && !reasonCode) throw invalid('reasonCode', 'Choose a reason');
+      if (decision !== 'APPROVE' && decision !== 'REJECT') throw vIssues([{ path: 'decision', code: 'NOT_IN_LIST' }]);
+      const reasonCode = nstr(b.reasonCode);
+      if (decision === 'REJECT' && !reasonCode) throw vIssues([{ path: 'reasonCode', code: 'REQUIRED' }]);
+      if (reasonCode && !masterCodes(c.tenantId, 'verification_reason').has(reasonCode)) throw vIssues([{ path: 'reasonCode', code: 'NOT_IN_LIST', params: { list: 'verification_reason' } }]);
       const comment = nstr(b.comment);
+      const was = x.verificationStatus;
       x.verificationStatus = decision === 'APPROVE' ? 'VERIFIED' : 'REJECTED';
       x.version++;
-      hist(c.t.customerHistory, c, x.id, decision === 'APPROVE' ? 'verified' : 'verification_rejected', { fromValue: 'PENDING', toValue: x.verificationStatus, reason: comment ?? reasonCode });
+      x.updatedAt = nowIso();
+      customerHist(c, x, decision === 'APPROVE' ? 'VERIFIED' : 'REJECTED', [{ field: 'verificationStatus', from: was, to: x.verificationStatus }], comment ?? reasonCode);
       audit(c, decision === 'APPROVE' ? 'customer.verified' : 'customer.verification_rejected', 'customer', x.id, comment, { verificationStatus: x.verificationStatus, reasonCode });
       save();
       return customerDetail(c, x);
     });
 
-  function reassignTargets(c: Caller, b: Record<string, unknown>) {
-    const ids = Array.isArray(b.customerIds) ? b.customerIds.map(String) : [];
-    if (!ids.length) throw invalid('customerIds', 'Choose at least one customer');
-    if (ids.length > 5000) throw invalid('customerIds', 'At most 5,000 at a time');
-    if (b.assignedUserId === undefined && b.territoryNodeId === undefined) throw invalid('assignedUserId', 'Choose a person or a territory');
-    const to = nstr(b.assignedUserId);
-    if (to && userRow(c.tenantId, to)?.status !== 'ACTIVE') throw invalid('assignedUserId', 'Choose an active person');
-    const node = nstr(b.territoryNodeId);
-    if (node && !nodeIndex(c.tenantId).has(node)) throw invalid('territoryNodeId', 'Unknown territory');
-    const scope = customerScope(c);
-    return ids.map((id) => {
-      const x = c.t.customers.find((y) => y.id === id);
-      if (!x || !scope(x)) throw err('FORBIDDEN', 'A customer is outside your scope', 403, { reason: 'OUT_OF_SCOPE', customerId: id });
-      return x;
-    });
-  }
-  function deactivateCustomer(c: Caller, x: MCustomer, reason: string) {
+  /* ---------- §11.6 beats ---------- */
+  const beatHistPush = (c: Caller, beat: MBeat, action: MBeatHist['action'], changes: Record<string, unknown>, reason: string | null) =>
+    c.t.beatHistory.push({ id: uuid(), beatId: beat.id, at: nowIso(), version: beat.version, action, changes, reason, actorUserId: c.userId });
+  const assigneeName = (c: Caller, a: MBeatAssign) => (a.kind === 'USER' ? userName(c.tenantId, a.targetId) : (c.t.teams.find((x) => x.id === a.targetId)?.name ?? null));
+  const assigneeDto = (c: Caller, a: MBeatAssign) => ({ id: a.id, kind: a.kind, targetId: a.targetId, name: assigneeName(c, a), effectiveFrom: a.effectiveFrom, effectiveTo: a.effectiveTo, reason: a.reason });
+  /** Users an assignment covers (a TEAM → its members on `day`). */
+  const coveredUsers = (c: Caller, a: MBeatAssign, day = today()) => (a.kind === 'USER' ? [a.targetId] : c.t.members.filter((m) => m.teamId === a.targetId && validOn(m, day)).map((m) => m.userId));
+  /** Scope: ORG all; else created by the caller, or a current / future assignee visible; TERRITORY_SUBTREE also by node. */
+  const beatScope = (c: Caller) => {
+    const v = mockVisibleUsers(c.tenantId, c.userId, PERMS7.beatView);
+    if (v === 'ALL') return () => true;
+    const scope = authzOf(c.tenantId, c.userId).scopesByPermission?.['beat.record.view']?.dataScope;
+    const nodes = new Set<string>();
+    if (scope === 'TERRITORY_SUBTREE') for (const x of currentTerritories(c.t, c.userId)) for (const id of mockSubtreeNodeIds(c.tenantId, x.nodeId)) nodes.add(id);
     const d = today();
-    x.status = 'INACTIVE';
-    x.version++;
-    x.updatedAt = nowIso();
-    // Drops out of beats (sequence closed up) and future planned visits; history stays.
-    const beats = c.t.beatCustomers.filter((bc) => bc.customerId === x.id).map((bc) => bc.beatId);
-    c.t.beatCustomers = c.t.beatCustomers.filter((bc) => bc.customerId !== x.id);
-    for (const beatId of beats) {
-      c.t.beatCustomers
-        .filter((bc) => bc.beatId === beatId)
-        .sort((a, b) => a.sequence - b.sequence)
-        .forEach((bc, i) => (bc.sequence = i + 1));
-      const beat = c.t.beats.find((b) => b.id === beatId);
-      if (beat) {
-        beat.version++;
-        hist(beatHist(c.t), c, beatId, 'customer.removed', { fromValue: x.name, reason: `Customer deactivated: ${reason}` });
-      }
-    }
-    const cancelled = c.t.visits.filter((v) => v.customerId === x.id && v.date >= d && v.status === 'PLANNED');
-    for (const v of cancelled) v.status = 'CANCELLED';
-    hist(c.t.customerHistory, c, x.id, 'status.deactivated', { fromValue: 'ACTIVE', toValue: 'INACTIVE', reason, details: { beats: beats.length, futureVisits: cancelled.length } });
-    audit(c, 'customer.deactivated', 'customer', x.id, reason, { status: 'INACTIVE', beats: beats.length, futureVisits: cancelled.length }, { status: 'ACTIVE' });
-  }
-
-  /* ---------- §5 beats ---------- */
-  const beatHist = (t: TOrg) => ((t as TOrg & { beatHistory?: MHist[] }).beatHistory ??= []);
+    return (b: MBeat) =>
+      b.createdBy === c.userId ||
+      (b.territoryNodeId !== null && nodes.has(b.territoryNodeId)) ||
+      c.t.beatAssignments.some((a) => a.beatId === b.id && (a.effectiveTo === null || a.effectiveTo >= d) && coveredUsers(c, a).some((u) => u === c.userId || v.has(u)));
+  };
   const beatOr404 = (c: Caller, id: string) => {
     const b = c.t.beats.find((x) => x.id === id);
-    if (!b) throw notFound('Beat');
+    if (!b || !beatScope(c)(b)) throw notFound('Beat');
     return b;
   };
-  const assigneeDto = (c: Caller, a: MBeatAssign) => ({ ...a, name: a.kind === 'USER' ? (userName(c.tenantId, a.targetId) ?? a.targetId) : (c.t.teams.find((x) => x.id === a.targetId)?.name ?? a.targetId) });
   const beatRow = (c: Caller, b: MBeat) => {
     const d = today();
     return {
-      ...b,
+      id: b.id,
+      code: b.code,
+      name: b.name,
+      labels: b.labels,
+      description: b.description,
+      territoryNodeId: b.territoryNodeId,
       territoryName: b.territoryNodeId ? (nodeIndex(c.tenantId).get(b.territoryNodeId)?.name ?? null) : null,
+      preferredDays: b.preferredDays,
+      frequencyCode: b.frequencyCode,
+      frequency: b.frequencyCode,
+      priorityCode: b.priorityCode,
+      priority: b.priorityCode,
+      active: b.active,
       customerCount: c.t.beatCustomers.filter((x) => x.beatId === b.id).length,
-      assignees: c.t.beatAssignments.filter((a) => a.beatId === b.id && (a.effectiveTo === null || a.effectiveTo >= d)).map((a) => assigneeDto(c, a)),
+      assignees: c.t.beatAssignments
+        .filter((a) => a.beatId === b.id && (a.effectiveTo === null || a.effectiveTo >= d) && a.effectiveTo !== addDays(a.effectiveFrom, -1))
+        .sort((a, z) => a.effectiveFrom.localeCompare(z.effectiveFrom))
+        .map((a) => assigneeDto(c, a)),
+      version: b.version,
+      createdAt: b.createdAt,
+      updatedAt: b.updatedAt,
     };
   };
+  const beatHistoryDto = (c: Caller, beatId: string) =>
+    c.t.beatHistory
+      .filter((h) => h.beatId === beatId)
+      .slice()
+      .reverse()
+      .map(({ beatId: _b, ...h }) => (void _b, { ...h, actorName: userName(c.tenantId, h.actorUserId) }));
   const beatDetail = (c: Caller, b: MBeat) => ({
     ...beatRow(c, b),
     customers: c.t.beatCustomers
@@ -2132,76 +2964,116 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
       .sort((a, z) => a.sequence - z.sequence)
       .map((x) => {
         const cu = c.t.customers.find((y) => y.id === x.customerId);
-        return { customerId: x.customerId, sequence: x.sequence, name: cu?.name ?? x.customerId, code: cu?.code ?? null, status: cu?.status ?? null, lat: cu?.lat ?? null, lng: cu?.lng ?? null };
+        return { customerId: x.customerId, sequence: x.sequence, code: cu?.code ?? '', name: cu?.name ?? x.customerId, status: cu?.status ?? '', lat: cu?.lat ?? null, lng: cu?.lng ?? null, assignedUserId: cu?.assignedUserId ?? null };
       }),
-    history: beatHist(c.t)
-      .filter((h) => h.subjectId === b.id)
-      .slice()
-      .reverse(),
+    assignmentHistory: c.t.beatAssignments
+      .filter((a) => a.beatId === b.id)
+      .sort((a, z) => z.effectiveFrom.localeCompare(a.effectiveFrom))
+      .map((a) => assigneeDto(c, a)),
+    history: beatHistoryDto(c, b.id),
   });
+  const WEEKDAY_ISO: Weekday[] = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
   const beatFields = (c: Caller, b: Record<string, unknown>, cur?: MBeat) => {
-    const code = b.code !== undefined ? str(b.code).toUpperCase() : cur!.code;
-    if (!CODE_RE.test(code)) throw invalid('code', 'Letters, digits, - or _');
-    if (c.t.beats.some((x) => x.id !== cur?.id && x.code === code)) throw err('CONFLICT', 'A beat with this code exists', 409, { reason: 'DUPLICATE_CODE', path: 'code' });
-    const name = b.name !== undefined ? str(b.name) : cur!.name;
-    if (!name || name.length > 120) throw invalid('name', 'Required (at most 120 characters)');
+    const issues: Iss[] = [];
+    const name = b.name !== undefined ? str(b.name) : (cur?.name ?? '');
+    if (!name) issues.push({ path: 'name', code: 'REQUIRED' });
+    else if (name.length > 120) issues.push({ path: 'name', code: 'TOO_LONG', params: { max: 120 } });
     const node = b.territoryNodeId !== undefined ? nstr(b.territoryNodeId) : (cur?.territoryNodeId ?? null);
-    if (node && !nodeIndex(c.tenantId).has(node)) throw invalid('territoryNodeId', 'Unknown territory');
-    const days = b.preferredDays !== undefined ? (Array.isArray(b.preferredDays) ? b.preferredDays.filter((d): d is Weekday => WEEKDAYS.includes(d as Weekday)) : []) : (cur?.preferredDays ?? []);
-    return {
-      code,
+    if (node && b.territoryNodeId !== undefined && !nodeIndex(c.tenantId).has(node)) issues.push({ path: 'territoryNodeId', code: 'NOT_FOUND' });
+    const master = (k: 'frequencyCode' | 'priorityCode', list: string) => {
+      if (b[k] === undefined) return cur?.[k] ?? null;
+      const v = nstr(b[k]);
+      if (v && !masterCodes(c.tenantId, list).has(v)) issues.push({ path: k, code: 'NOT_IN_LIST', params: { list } });
+      return v;
+    };
+    let days = cur?.preferredDays ?? [];
+    if (b.preferredDays !== undefined) {
+      const raw = Array.isArray(b.preferredDays) ? b.preferredDays : [];
+      const out: Weekday[] = [];
+      raw.forEach((d, i) => {
+        const w = typeof d === 'number' && d >= 1 && d <= 7 ? WEEKDAY_ISO[d - 1] : WEEKDAYS.includes(d as Weekday) ? (d as Weekday) : null;
+        if (!w) issues.push({ path: `preferredDays.${i}`, code: 'NOT_IN_LIST' });
+        else out.push(w);
+      });
+      days = WEEKDAY_ISO.filter((d) => out.includes(d));
+    }
+    const labels = b.labels !== undefined && b.labels && typeof b.labels === 'object' ? (b.labels as Labels) : cur ? (b.name !== undefined ? { ...cur.labels, en: name } : cur.labels) : { en: name };
+    const fields = {
       name,
+      labels,
+      description: b.description !== undefined ? nstr(b.description) : (cur?.description ?? null),
       territoryNodeId: node,
-      preferredDays: WEEKDAYS.filter((d) => days.includes(d)),
-      frequencyCode: b.frequencyCode !== undefined ? masterCode(c.tenantId, 'visit_frequency', b.frequencyCode, 'frequencyCode') : (cur?.frequencyCode ?? null),
-      priorityCode: b.priorityCode !== undefined ? masterCode(c.tenantId, 'priority', b.priorityCode, 'priorityCode') : (cur?.priorityCode ?? null),
+      preferredDays: days,
+      frequencyCode: master('frequencyCode', 'visit_frequency'),
+      priorityCode: master('priorityCode', 'priority'),
       active: typeof b.active === 'boolean' ? b.active : (cur?.active ?? true),
     };
+    if (issues.length) throw vIssues(issues);
+    return fields;
   };
-  const beatCustomerIds = (c: Caller, v: unknown) => {
-    if (!Array.isArray(v)) throw invalid('customerIds', 'A list');
-    const ids = v.map(String);
-    if (new Set(ids).size !== ids.length) throw invalid('customerIds', 'A customer can appear only once in a beat', 'DUPLICATE_IN_BEAT');
-    if (ids.length > 500) throw invalid('customerIds', 'At most 500 customers in a beat');
+  const beatCustomerIds = (c: Caller, v: unknown, beat?: MBeat) => {
+    const ids = Array.isArray(v) ? v.map(String) : [];
+    if (new Set(ids).size !== ids.length) throw vIssues([{ path: 'customerIds', code: 'DUPLICATE' }]);
+    if (ids.length > 500) throw vIssues([{ path: 'customerIds', code: 'TOO_MANY', params: { max: 500 } }]);
     const scope = customerScope(c);
+    const current = new Set(beat ? c.t.beatCustomers.filter((x) => x.beatId === beat.id).map((x) => x.customerId) : []);
+    const issues: Iss[] = [];
     ids.forEach((id, i) => {
+      if (current.has(id)) return; // kept members are not re-checked
       const x = c.t.customers.find((y) => y.id === id);
-      if (!x || !scope(x)) throw invalid(`customerIds[${i}]`, 'Unknown customer');
-      if (x.status !== 'ACTIVE') throw invalid(`customerIds[${i}]`, 'Inactive customers cannot join a beat', 'CUSTOMER_INACTIVE');
+      if (!x || !scope(x) || !statusActive(c, x.status)) issues.push({ path: `customerIds.${i}`, code: 'NOT_FOUND' });
     });
+    if (issues.length) throw vIssues(issues);
     return ids;
   };
-  /** Future planned visits the change touches (+ the Phase 8 plan-item hook, 0 for now). */
+  /** §11.6 BeatImpact: open visits planned from today (or the day after an unassignment) for the affected customers by the covering employees. */
   const beatImpact = (c: Caller, beat: MBeat, change: Record<string, unknown>) => {
     const d = today();
-    const future = c.t.visits.filter((v) => v.beatId === beat.id && v.date >= d && v.status === 'PLANNED');
-    const op = str(change.op);
-    let touched: MVisit[] = [];
-    const affected: { kind: string; id: string; label: string }[] = [];
+    const members = c.t.beatCustomers.filter((x) => x.beatId === beat.id).sort((a, b) => a.sequence - b.sequence);
     const custName = (id: string) => c.t.customers.find((x) => x.id === id)?.name ?? id;
+    const covering = new Set(c.t.beatAssignments.filter((a) => a.beatId === beat.id && (a.effectiveTo === null || a.effectiveTo >= d)).flatMap((a) => coveredUsers(c, a)));
+    const affected: { kind: string; id: string; label: string }[] = [];
+    let customers = new Set<string>();
+    let from = d;
+    let users = covering;
+    let added = 0;
+    let removed = 0;
+    let assigneesAffected = 0;
+    const op = str(change.op);
     if (op === 'UPDATE') {
       const p = (change.patch ?? {}) as Record<string, unknown>;
-      if (p.active === false || (p.preferredDays !== undefined && JSON.stringify(p.preferredDays) !== JSON.stringify(beat.preferredDays)) || (p.territoryNodeId !== undefined && p.territoryNodeId !== beat.territoryNodeId)) touched = future;
-    } else if (op === 'SEQUENCE') {
+      const touches = p.active === false || (p.preferredDays !== undefined && JSON.stringify(p.preferredDays) !== JSON.stringify(beat.preferredDays)) || (p.territoryNodeId !== undefined && p.territoryNodeId !== beat.territoryNodeId);
+      if (touches) customers = new Set(members.map((x) => x.customerId));
+    } else if (op === 'DEACTIVATE') customers = new Set(members.map((x) => x.customerId));
+    else if (op === 'SEQUENCE') {
       const ids = Array.isArray(change.customerIds) ? change.customerIds.map(String) : [];
-      const cur = c.t.beatCustomers.filter((x) => x.beatId === beat.id).sort((a, b) => a.sequence - b.sequence);
-      const removed = cur.filter((x) => !ids.includes(x.customerId)).map((x) => x.customerId);
-      const moved = cur.filter((x, i) => ids.includes(x.customerId) && ids.indexOf(x.customerId) !== i).map((x) => x.customerId);
-      const added = ids.filter((id) => !cur.some((x) => x.customerId === id));
-      touched = future.filter((v) => removed.includes(v.customerId) || moved.includes(v.customerId));
-      removed.forEach((id) => affected.push({ kind: 'CUSTOMER_REMOVED', id, label: custName(id) }));
-      added.forEach((id) => affected.push({ kind: 'CUSTOMER_ADDED', id, label: custName(id) }));
-      if (moved.length) affected.push({ kind: 'SEQUENCE_CHANGED', id: beat.id, label: String(moved.length) });
+      const gone = members.filter((x) => !ids.includes(x.customerId)).map((x) => x.customerId);
+      const fresh = ids.filter((id) => !members.some((x) => x.customerId === id));
+      const moved = members.filter((x, i) => ids.includes(x.customerId) && ids.indexOf(x.customerId) !== i).map((x) => x.customerId);
+      added = fresh.length;
+      removed = gone.length;
+      customers = new Set([...gone, ...moved]);
+      gone.forEach((id) => affected.push({ kind: 'CUSTOMER_REMOVED', id, label: custName(id) }));
+      fresh.forEach((id) => affected.push({ kind: 'CUSTOMER_ADDED', id, label: custName(id) }));
     } else if (op === 'ASSIGN') {
-      touched = future;
-      affected.push({ kind: 'ASSIGNEE_ADDED', id: str(change.targetId), label: str(change.kind) === 'TEAM' ? (c.t.teams.find((x) => x.id === change.targetId)?.name ?? '') : (userName(c.tenantId, str(change.targetId)) ?? '') });
+      const kind = str(change.kind) === 'TEAM' ? 'TEAM' : 'USER';
+      const target = str(change.targetId);
+      assigneesAffected = 1;
+      customers = new Set(members.map((x) => x.customerId));
+      from = change.effectiveFrom ? str(change.effectiveFrom) : d;
+      affected.push({ kind: 'ASSIGNEE_ADDED', id: target, label: kind === 'TEAM' ? (c.t.teams.find((x) => x.id === target)?.name ?? '') : (userName(c.tenantId, target) ?? '') });
     } else if (op === 'UNASSIGN') {
       const a = c.t.beatAssignments.find((x) => x.id === change.assignmentId && x.beatId === beat.id);
       if (!a) throw notFound('Assignment');
-      touched = future.filter((v) => a.kind === 'TEAM' || v.employeeId === a.targetId);
-      affected.push({ kind: 'ASSIGNEE_REMOVED', id: a.targetId, label: assigneeDto(c, a).name });
-    } else throw invalid('op', 'UPDATE, SEQUENCE, ASSIGN or UNASSIGN');
-    return { futureVisits: touched.length, planItems: 0, beats: 1, customers: new Set(touched.map((v) => v.customerId)).size, affected };
+      const to = change.effectiveTo ? str(change.effectiveTo) : d;
+      from = addDays(to, 1);
+      users = new Set(coveredUsers(c, a));
+      assigneesAffected = 1;
+      customers = new Set(members.map((x) => x.customerId));
+      affected.push({ kind: 'ASSIGNEE_REMOVED', id: a.targetId, label: assigneeName(c, a) ?? a.targetId });
+    } else throw vIssues([{ path: 'op', code: 'NOT_IN_LIST' }]);
+    const touched = op === 'ASSIGN' ? [] : c.t.visits.filter((v) => customers.has(v.customerId) && v.date >= from && v.status === 'PLANNED' && (v.beatId === beat.id || (v.employeeId !== null && users.has(v.employeeId))));
+    return { futureVisits: touched.length, planItems: 0, beats: 1, customers: customers.size, customersAdded: added, customersRemoved: removed, assigneesAffected, affected };
   };
   /** Changes never silently alter planned work: an impact needs `confirmImpact: true` (409 IMPACT_CONFIRMATION_REQUIRED). */
   const confirmGate = (c: Caller, beat: MBeat, change: Record<string, unknown>, b: Record<string, unknown>) => {
@@ -2209,43 +3081,63 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
     if ((impact.futureVisits > 0 || impact.planItems > 0) && b.confirmImpact !== true) throw err('IMPACT_CONFIRMATION_REQUIRED', 'This change affects planned work. Review the impact and confirm.', 409, { impact });
     return impact;
   };
+  const nextBeatCode = (c: Caller) => {
+    let code = '';
+    do code = `BEAT-${String(nextSeq(c.t, 'beat')).padStart(4, '0')}`;
+    while (c.t.beats.some((y) => y.code.toUpperCase() === code));
+    return code;
+  };
   server
     .on('GET', '/admin/beats', (req) => {
       const c = need(req, 'beatView');
-      const q = (req.query.get('q') ?? '').toLowerCase();
+      const q = (req.query.get('search') ?? req.query.get('q') ?? '').toLowerCase();
       const active = req.query.get('active');
       const node = req.query.get('territoryNodeId');
-      const assignee = req.query.get('assigneeId');
+      const assignee = req.query.get('assigneeId') ?? req.query.get('assignedUserId');
+      const customerId = req.query.get('customerId');
       const sub = node ? mockSubtreeNodeIds(c.tenantId, node) : null;
+      const scope = beatScope(c);
       const d = today();
       const rows = c.t.beats
+        .filter(scope)
         .filter((b) => !q || `${b.name} ${b.code}`.toLowerCase().includes(q))
         .filter((b) => !active || String(b.active) === active)
         .filter((b) => !sub || (b.territoryNodeId !== null && sub.has(b.territoryNodeId)))
-        .filter((b) => !assignee || c.t.beatAssignments.some((a) => a.beatId === b.id && a.targetId === assignee && validOn(a, d)))
+        .filter((b) => !assignee || c.t.beatAssignments.some((a) => a.beatId === b.id && (a.effectiveTo === null || a.effectiveTo >= d) && (a.targetId === assignee || coveredUsers(c, a).includes(assignee))))
+        .filter((b) => !customerId || c.t.beatCustomers.some((x) => x.beatId === b.id && x.customerId === customerId))
         .sort((a, b) => a.name.localeCompare(b.name))
         .map((b) => beatRow(c, b));
-      return mockPage(rows, Number(req.query.get('page') ?? 1), Math.min(100, Number(req.query.get('pageSize') ?? 25)));
+      return mockPage(rows, Number(req.query.get('page') ?? 1), Math.min(200, Number(req.query.get('pageSize') ?? 25)));
     })
     .on('GET', '/admin/beats/:id', (req) => {
       const c = need(req, 'beatView');
       return beatDetail(c, beatOr404(c, req.params.id));
     })
+    .on('GET', '/admin/beats/:id/history', (req) => {
+      const c = need(req, 'beatView');
+      return beatHistoryDto(c, beatOr404(c, req.params.id).id);
+    })
     .on('POST', '/admin/beats', (req) => {
       const c = need(req, 'beatManage');
-      const b = body(req);
-      const reason = reasonOf(b);
-      const beat: MBeat = { id: uuid(), ...beatFields(c, b), version: 1, updatedAt: nowIso() };
-      const ids = b.customerIds !== undefined ? beatCustomerIds(c, b.customerIds) : [];
-      c.t.beats.push(beat);
-      ids.forEach((customerId, i) => c.t.beatCustomers.push({ beatId: beat.id, customerId, sequence: i + 1 }));
-      hist(beatHist(c.t), c, beat.id, 'created', { toValue: beat.name, reason });
-      audit(c, 'beat.created', 'beat', beat.id, reason, { ...beat, customerIds: ids });
-      save();
-      return beatDetail(c, beat);
+      return idempotent(c, req, () => {
+        const b = body(req);
+        const reason = nstr(b.reason);
+        const fields = beatFields(c, b);
+        const code = str(b.code) ? str(b.code).toUpperCase() : nextBeatCode(c);
+        if (c.t.beats.some((x) => x.code.toUpperCase() === code)) throw err('DUPLICATE', 'A beat with this code exists', 409, { field: 'code' });
+        const ids = b.customerIds !== undefined ? beatCustomerIds(c, b.customerIds) : [];
+        const at = nowIso();
+        const beat: MBeat = { id: uuid(), code, ...fields, createdBy: c.userId, version: 1, createdAt: at, updatedAt: at };
+        c.t.beats.push(beat);
+        ids.forEach((customerId, i) => c.t.beatCustomers.push({ beatId: beat.id, customerId, sequence: i + 1 }));
+        beatHistPush(c, beat, 'CREATED', { name: beat.name, customers: ids.length }, reason);
+        audit(c, 'beat.created', 'beat', beat.id, reason, { ...beat, customerIds: ids });
+        save();
+        return beatDetail(c, beat);
+      });
     })
     .on('POST', '/admin/beats/:id/impact', (req) => {
-      const c = need(req, 'beatView');
+      const c = need(req, 'beatImpact');
       return beatImpact(c, beatOr404(c, req.params.id), body(req));
     })
     .on('PATCH', '/admin/beats/:id', (req) => {
@@ -2254,14 +3146,22 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
       const b = body(req);
       checkVersion(b, beat.version);
       const reason = reasonOf(b);
+      let code = beat.code;
+      if (b.code !== undefined && str(b.code).toUpperCase() !== beat.code) {
+        code = str(b.code).toUpperCase();
+        if (!code) throw vIssues([{ path: 'code', code: 'REQUIRED' }]);
+        if (c.t.beats.some((x) => x.id !== beat.id && x.code.toUpperCase() === code)) throw err('DUPLICATE', 'A beat with this code exists', 409, { field: 'code' });
+      }
       const fields = beatFields(c, b, beat);
-      const impact = confirmGate(c, beat, { op: 'UPDATE', patch: b }, b);
+      const impact = confirmGate(c, beat, b.active === false && beat.active ? { op: 'DEACTIVATE' } : { op: 'UPDATE', patch: b }, b);
       const before = { ...beat };
-      Object.assign(beat, fields);
+      Object.assign(beat, fields, { code });
       beat.version++;
       beat.updatedAt = nowIso();
-      for (const k of ['name', 'code', 'territoryNodeId', 'preferredDays', 'frequencyCode', 'priorityCode', 'active'] as const)
-        if (JSON.stringify(before[k]) !== JSON.stringify(beat[k])) hist(beatHist(c.t), c, beat.id, `field.${k}`, { fromValue: before[k] === null ? null : String(before[k]), toValue: beat[k] === null ? null : String(beat[k]), reason, details: { futureVisits: impact.futureVisits } });
+      const changes: Record<string, unknown> = {};
+      for (const k of ['code', 'name', 'labels', 'description', 'territoryNodeId', 'preferredDays', 'frequencyCode', 'priorityCode', 'active'] as const)
+        if (JSON.stringify(before[k]) !== JSON.stringify(beat[k])) changes[k] = { from: before[k], to: beat[k] };
+      beatHistPush(c, beat, before.active && !beat.active ? 'DEACTIVATED' : !before.active && beat.active ? 'ACTIVATED' : 'UPDATED', changes, reason);
       audit(c, 'beat.updated', 'beat', beat.id, reason, beat, before, { impact });
       save();
       return beatDetail(c, beat);
@@ -2272,52 +3172,65 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
       const b = body(req);
       checkVersion(b, beat.version);
       const reason = reasonOf(b);
-      const ids = beatCustomerIds(c, b.customerIds);
+      const ids = beatCustomerIds(c, b.customerIds, beat);
       const impact = confirmGate(c, beat, { op: 'SEQUENCE', customerIds: ids }, b);
       const before = c.t.beatCustomers.filter((x) => x.beatId === beat.id).sort((a, z) => a.sequence - z.sequence).map((x) => x.customerId);
       c.t.beatCustomers = c.t.beatCustomers.filter((x) => x.beatId !== beat.id);
       ids.forEach((customerId, i) => c.t.beatCustomers.push({ beatId: beat.id, customerId, sequence: i + 1 }));
       beat.version++;
       beat.updatedAt = nowIso();
-      hist(beatHist(c.t), c, beat.id, 'customers.changed', { fromValue: String(before.length), toValue: String(ids.length), reason, details: { affected: impact.affected, futureVisits: impact.futureVisits } });
+      beatHistPush(c, beat, 'CUSTOMERS_CHANGED', { added: ids.filter((x) => !before.includes(x)), removed: before.filter((x) => !ids.includes(x)), count: ids.length }, reason);
       audit(c, 'beat.customers_changed', 'beat', beat.id, reason, { customerIds: ids }, { customerIds: before }, { impact });
       save();
       return beatDetail(c, beat);
     })
     .on('POST', '/admin/beats/:id/assignments', (req) => {
-      const c = need(req, 'beatManage');
-      const beat = beatOr404(c, req.params.id);
-      const b = body(req);
-      checkVersion(b, beat.version);
-      const reason = reasonOf(b);
-      const kind = str(b.kind) as 'USER' | 'TEAM';
-      const targetId = str(b.targetId);
-      if (kind === 'USER' ? userRow(c.tenantId, targetId)?.status !== 'ACTIVE' : kind === 'TEAM' ? !c.t.teams.some((x) => x.id === targetId && x.active) : true) throw invalid('targetId', 'Choose an active person or team');
-      const from = dateOf(b.effectiveFrom, 'effectiveFrom');
-      if (c.t.beatAssignments.some((a) => a.beatId === beat.id && a.targetId === targetId && (a.effectiveTo === null || a.effectiveTo >= from))) throw err('CONFLICT', 'Already assigned', 409, { reason: 'ALREADY_ASSIGNED' });
-      const impact = confirmGate(c, beat, { op: 'ASSIGN', kind, targetId, effectiveFrom: from }, b);
-      const a: MBeatAssign = { id: uuid(), beatId: beat.id, kind, targetId, effectiveFrom: from, effectiveTo: null };
-      c.t.beatAssignments.push(a);
-      beat.version++;
-      hist(beatHist(c.t), c, beat.id, 'assigned', { toValue: assigneeDto(c, a).name, effectiveDate: from, reason });
-      audit(c, 'beat.assigned', 'beat', beat.id, reason, a, null, { impact });
-      save();
-      return beatDetail(c, beat);
+      const c = need(req, 'beatAssign');
+      return idempotent(c, req, () => {
+        const beat = beatOr404(c, req.params.id);
+        const b = body(req);
+        checkVersion(b, beat.version);
+        const reason = reasonOf(b);
+        const kind = str(b.kind) as 'USER' | 'TEAM';
+        if (kind !== 'USER' && kind !== 'TEAM') throw vIssues([{ path: 'kind', code: 'NOT_IN_LIST' }]);
+        const targetId = str(b.targetId);
+        if (kind === 'USER' ? userRow(c.tenantId, targetId)?.status !== 'ACTIVE' : !c.t.teams.some((x) => x.id === targetId && x.active)) throw vIssues([{ path: 'targetId', code: 'NOT_FOUND' }]);
+        const from = dateOf(b.effectiveFrom, 'effectiveFrom');
+        if (from < today()) throw vIssues([{ path: 'effectiveFrom', code: 'IN_PAST' }]);
+        const to = b.effectiveTo ? dateOf(b.effectiveTo, 'effectiveTo') : null;
+        if (to && to < from) throw vIssues([{ path: 'effectiveTo', code: 'BEFORE_START' }]);
+        if (c.t.beatAssignments.some((a) => a.beatId === beat.id && a.kind === kind && a.targetId === targetId && (a.effectiveTo === null || a.effectiveTo >= from) && (to === null || a.effectiveFrom <= to))) throw err('CONFLICT', 'Already assigned for these dates', 409, { reason: 'OVERLAP' });
+        const impact = confirmGate(c, beat, { op: 'ASSIGN', kind, targetId, effectiveFrom: from, effectiveTo: to }, b);
+        const a: MBeatAssign = { id: uuid(), beatId: beat.id, kind, targetId, effectiveFrom: from, effectiveTo: to, reason };
+        c.t.beatAssignments.push(a);
+        beat.version++;
+        beat.updatedAt = nowIso();
+        beatHistPush(c, beat, 'ASSIGNED', { kind, targetId, effectiveFrom: from, effectiveTo: to }, reason);
+        audit(c, 'beat.assigned', 'beat', beat.id, reason, a, null, { impact });
+        save();
+        return beatDetail(c, beat);
+      });
     })
     .on('POST', '/admin/beats/:id/assignments/:aid/end', (req) => {
-      const c = need(req, 'beatManage');
+      const c = need(req, 'beatAssign');
       const beat = beatOr404(c, req.params.id);
       const a = c.t.beatAssignments.find((x) => x.id === req.params.aid && x.beatId === beat.id);
       if (!a) throw notFound('Assignment');
       const b = body(req);
       checkVersion(b, beat.version);
       const reason = reasonOf(b);
-      const to = dateOf(b.effectiveTo, 'effectiveTo');
-      if (to < a.effectiveFrom) throw invalid('effectiveTo', 'Cannot end before it starts');
+      const d = today();
+      if (a.effectiveTo !== null && a.effectiveTo < d) throw err('CONFLICT', 'This assignment has already ended', 409, { reason: 'ENDED' });
+      let to = b.effectiveTo ? dateOf(b.effectiveTo, 'effectiveTo') : d;
+      if (to < addDays(d, -1)) throw vIssues([{ path: 'effectiveTo', code: 'IN_PAST' }]);
+      // Not started yet → cancelled.
+      if (a.effectiveFrom > d) to = addDays(a.effectiveFrom, -1);
+      else if (to < a.effectiveFrom) to = addDays(a.effectiveFrom, -1);
       const impact = confirmGate(c, beat, { op: 'UNASSIGN', assignmentId: a.id, effectiveTo: to }, b);
       a.effectiveTo = to;
       beat.version++;
-      hist(beatHist(c.t), c, beat.id, 'unassigned', { fromValue: assigneeDto(c, a).name, effectiveDate: to, reason });
+      beat.updatedAt = nowIso();
+      beatHistPush(c, beat, 'UNASSIGNED', { kind: a.kind, targetId: a.targetId, effectiveTo: to }, reason);
       audit(c, 'beat.unassigned', 'beat', beat.id, reason, a, null, { impact });
       save();
       return beatDetail(c, beat);
@@ -2343,24 +3256,29 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
       { key: 'calendar_code', en: 'Calendar code', example: '' },
     ],
     CUSTOMER: [
-      { key: 'code', en: 'Customer code', example: 'CUS-10001' },
+      { key: 'customer_code', required: true, en: 'Customer code', example: 'CUS-10001' },
       { key: 'name', required: true, en: 'Name', hi: 'नाम', mr: 'नाव', example: 'Shree Medicals' },
-      { key: 'customer_type', en: 'Type', format: 'master:customer_type', example: 'RETAILER' },
-      { key: 'category', en: 'Category', format: 'master:customer_category', example: 'A' },
-      { key: 'customer_class', en: 'Class', format: 'master:customer_class', example: 'A' },
+      { key: 'type', en: 'Type', format: 'master:customer_type', example: 'RETAILER' },
+      { key: 'category', en: 'Category', format: 'master:customer_category', example: '' },
+      { key: 'class', en: 'Class', format: 'master:customer_class', example: 'A' },
       { key: 'priority', en: 'Priority', format: 'master:priority', example: 'HIGH' },
       { key: 'visit_frequency', en: 'Visit frequency', format: 'master:visit_frequency', example: 'WEEKLY' },
+      { key: 'visit_every_days', en: 'Visit every (days)', format: '1–365 (CUSTOM frequency)', example: '' },
+      { key: 'status', en: 'Status', format: 'master:customer_status', example: 'ACTIVE' },
       { key: 'phone', en: 'Phone', example: '9800000201' },
       { key: 'email', en: 'Email', example: '' },
       { key: 'tax_id', en: 'Tax ID', example: '' },
-      { key: 'address_line1', en: 'Address', example: 'MG Road' },
+      { key: 'address', en: 'Address', example: 'MG Road' },
+      { key: 'address_line2', en: 'Address line 2', example: '' },
       { key: 'city', en: 'City', example: 'Pune' },
+      { key: 'district', en: 'District', example: 'Pune' },
       { key: 'state', en: 'State', example: 'Maharashtra' },
       { key: 'pin_code', en: 'PIN code', example: '411001' },
       { key: 'lat', en: 'Latitude', format: 'number', example: '18.5204' },
       { key: 'lng', en: 'Longitude', format: 'number', example: '73.8567' },
       { key: 'territory_code', en: 'Territory code', example: '' },
       { key: 'assigned_employee_code', en: 'Assigned employee ID', example: '' },
+      { key: 'duplicate_override_reason', en: 'Duplicate override reason', format: 'master:duplicate_override_reason', example: '' },
     ],
     HOLIDAY: [
       { key: 'date', required: true, en: 'Date', hi: 'तारीख', mr: 'तारीख', format: 'YYYY-MM-DD', example: `${new Date().getFullYear()}-11-01` },
@@ -2373,16 +3291,18 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
       { key: 'name_mr', en: 'Name (Marathi)', example: '' },
     ],
     BEAT: [
-      { key: 'code', required: true, en: 'Beat code', example: 'BEAT-101' },
-      { key: 'name', required: true, en: 'Name', example: 'Kothrud Monday' },
+      { key: 'beat_code', required: true, en: 'Beat code', example: 'BEAT-0101' },
+      { key: 'beat_name', en: 'Beat name', format: 'required on the first row of a new beat', example: 'Kothrud Monday' },
+      { key: 'customer_code', required: true, en: 'Customer code', example: 'CUS-10001' },
+      { key: 'sequence', en: 'Sequence', format: 'number (empty = appended)', example: '1' },
       { key: 'territory_code', en: 'Territory code', example: '' },
-      { key: 'preferred_days', en: 'Preferred days', format: 'MON TUE …', example: 'MON' },
+      { key: 'preferred_days', en: 'Preferred days', format: 'MON;THU or 1;4', example: 'MON' },
       { key: 'frequency', en: 'Frequency', format: 'master:visit_frequency', example: 'WEEKLY' },
       { key: 'priority', en: 'Priority', format: 'master:priority', example: 'MEDIUM' },
-      { key: 'customer_codes', en: 'Customer codes', format: 'space separated, in visit order', example: 'CUS-10001' },
+      { key: 'assigned_employee_code', en: 'Assigned employee ID', example: '' },
     ],
   };
-  const KEY_COLUMN: Record<ImportKind, string> = { EMPLOYEE: 'employee_code', CUSTOMER: 'code', HOLIDAY: 'date+name+calendar_code+territory_code', BEAT: 'code' };
+  const KEY_COLUMN: Record<ImportKind, string> = { EMPLOYEE: 'employee_code', CUSTOMER: 'customer_code', HOLIDAY: 'date+name+calendar_code+territory_code', BEAT: 'beat_code+customer_code' };
   const templateDto = (kind: ImportKind) => ({
     kind,
     version: TEMPLATE_VERSION,
@@ -2431,10 +3351,29 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
     return null;
   };
   const rowKeyOf = (kind: ImportKind, d: Record<string, string>) =>
-    kind === 'EMPLOYEE' ? (d.employee_code || d.mobile).toUpperCase() : kind === 'HOLIDAY' ? [importDate(d.date) ?? d.date, d.name.toLowerCase(), d.calendar_code.toUpperCase(), d.territory_code.toUpperCase()].join('|') : (d.code || `${d.name}|${d.phone}`).toUpperCase();
+    kind === 'EMPLOYEE' ? (d.employee_code || d.mobile).toUpperCase() : kind === 'HOLIDAY' ? [importDate(d.date) ?? d.date, d.name.toLowerCase(), d.calendar_code.toUpperCase(), d.territory_code.toUpperCase()].join('|') : kind === 'CUSTOMER' ? d.customer_code.trim().toUpperCase() : `${d.beat_code.trim().toUpperCase()}|${d.customer_code.trim().toUpperCase()}`;
+  /** Import days: MON;THU or ISO numbers 1;4. */
+  const importDays = (v: string): Weekday[] | null => {
+    const out: Weekday[] = [];
+    for (const p of v.split(/[ ;,|]+/).filter(Boolean)) {
+      const u = p.toUpperCase();
+      const w = /^[1-7]$/.test(u) ? WEEKDAY_ISO[Number(u) - 1] : WEEKDAYS.includes(u as Weekday) ? (u as Weekday) : null;
+      if (!w) return null;
+      out.push(w);
+    }
+    return WEEKDAY_ISO.filter((d) => out.includes(d));
+  };
+  const employeeByCode = (c: Caller, code: string) => mockTenantUsers(c.tenantId).find((u) => u.employeeCode.toUpperCase() === code.toUpperCase() && u.status === 'ACTIVE');
+  const customerByCode = (c: Caller, code: string) => c.t.customers.find((x) => !x.deleted && normCode(x.code) === normCode(code));
   /** Validates one data row; errors make it INVALID. */
+  let fileCustomers: MCustomer[] = [];
+  const namedBeats = new Set<string>();
   const validateRow = (c: Caller, kind: ImportKind, data: Record<string, string>, seen: Set<string>): ImportRow['errors'] => {
     const errors: ImportRow['errors'] = [];
+    if (!seen.size) {
+      fileCustomers = [];
+      namedBeats.clear();
+    }
     for (const col of COLS[kind]) if (col.required && !data[col.key]) errors.push(rowErr(col.key, 'REQUIRED', 'Required'));
     const code = (col: string, list: string) => {
       if (data[col] && !masterCodes(c.tenantId, list).has(data[col])) errors.push(rowErr(col, 'NOT_IN_LIST', `Unknown ${list} code ${data[col]}`));
@@ -2458,24 +3397,31 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
       const other = users.find((u) => u.mobile === data.mobile && u.id !== existing?.id && u.status !== 'EXITED');
       if (data.mobile && other) errors.push(rowErr('mobile', 'DUPLICATE_MOBILE', `Used by ${other.employeeCode}`));
     } else if (kind === 'CUSTOMER') {
-      code('customer_type', 'customer_type');
+      code('type', 'customer_type');
       code('category', 'customer_category');
-      code('customer_class', 'customer_class');
+      code('class', 'customer_class');
       code('priority', 'priority');
       code('visit_frequency', 'visit_frequency');
+      code('status', 'customer_status');
+      code('duplicate_override_reason', 'duplicate_override_reason');
       terrByCode('territory_code');
-      if (data.email && !emailOk(data.email)) errors.push(rowErr('email', 'INVALID_EMAIL', 'Not an e-mail address'));
-      if (data.phone && normPhone(data.phone).length < 10) errors.push(rowErr('phone', 'INVALID_PHONE', 'A 10-digit phone number'));
+      if (data.visit_frequency === 'CUSTOM' && !data.visit_every_days && !customerByCode(c, data.customer_code)?.visitEveryDays) errors.push(rowErr('visit_every_days', 'REQUIRED', 'Required for a custom frequency'));
+      if (data.visit_every_days && !/^\d+$/.test(data.visit_every_days)) errors.push(rowErr('visit_every_days', 'OUT_OF_RANGE', '1–365'));
+      else if (data.visit_every_days && (Number(data.visit_every_days) < 1 || Number(data.visit_every_days) > 365)) errors.push(rowErr('visit_every_days', 'OUT_OF_RANGE', '1–365'));
+      if (data.email && !emailOk(data.email)) errors.push(rowErr('email', 'INVALID_FORMAT', 'Not an e-mail address'));
       const lat = data.lat ? Number(data.lat) : null;
       const lng = data.lng ? Number(data.lng) : null;
-      if ((lat === null) !== (lng === null) || (lat !== null && (!Number.isFinite(lat) || Math.abs(lat) > 90)) || (lng !== null && (!Number.isFinite(lng) || Math.abs(lng) > 180))) errors.push(rowErr('lat', 'INVALID_LOCATION', 'Give a valid latitude and longitude'));
-      if (data.assigned_employee_code && !mockTenantUsers(c.tenantId).some((u) => u.employeeCode.toUpperCase() === data.assigned_employee_code.toUpperCase() && u.status === 'ACTIVE')) errors.push(rowErr('assigned_employee_code', 'UNKNOWN_EMPLOYEE', 'No active person with this employee ID'));
-      const existing = data.code ? c.t.customers.find((x) => x.code === data.code.toUpperCase()) : undefined;
-      if (!errors.length && !existing) {
-        // Geocoding of addresses (mock adapter, deterministic): rows without lat/lng get a point near the city.
-        const pos = lat !== null ? { lat, lng: lng! } : geocode(`${data.address_line1} ${data.city} ${data.pin_code}`);
-        const cands = duplicateCandidates(c, { id: '', name: data.name, code: data.code, phone: data.phone || null, taxId: data.tax_id || null, lat: pos?.lat ?? null, lng: pos?.lng ?? null });
+      if ((lat === null) !== (lng === null)) errors.push(rowErr(lat === null ? 'lat' : 'lng', 'LOCATION_INCOMPLETE', 'Give both latitude and longitude'));
+      else if ((lat !== null && (!Number.isFinite(lat) || Math.abs(lat) > 90)) || (lng !== null && (!Number.isFinite(lng) || Math.abs(lng) > 180))) errors.push(rowErr('lat', 'OUT_OF_RANGE', 'Latitude −90…90, longitude −180…180'));
+      if (data.assigned_employee_code && !employeeByCode(c, data.assigned_employee_code)) errors.push(rowErr('assigned_employee_code', 'NOT_FOUND', 'No active person with this employee ID'));
+      const existing = data.customer_code ? customerByCode(c, data.customer_code) : undefined;
+      if (!errors.length && !existing && !(data.duplicate_override_reason && masterCodes(c.tenantId, 'duplicate_override_reason').has(data.duplicate_override_reason))) {
+        // New rows: duplicate check against the organization and the earlier rows of the file.
+        const pos = lat !== null ? { lat, lng: lng! } : geocode(data.pin_code, data.city);
+        const probe = { id: null, name: data.name, code: data.customer_code, phone: data.phone || null, taxId: data.tax_id || null, lat: pos?.lat ?? null, lng: pos?.lng ?? null };
+        const cands = [...duplicateCandidates(c, probe), ...duplicateCandidates(c, probe, fileCustomers)];
         if (cands.length) errors.push(rowErr(null, 'DUPLICATE_SUSPECTED', `Looks like ${cands.map((k) => `${k.name} (${k.code}; ${k.matchedOn.join(', ')})`).join('; ')}`));
+        else fileCustomers.push({ ...probe, id: `file-${fileCustomers.length}`, code: data.customer_code, status: firstStatus(c, true), deleted: false } as unknown as MCustomer);
       }
     } else if (kind === 'HOLIDAY') {
       if (data.date && !importDate(data.date)) errors.push(rowErr('date', 'INVALID_DATE', 'YYYY-MM-DD, DD/MM/YYYY or an Excel date'));
@@ -2484,27 +3430,31 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
       if (data.calendar_code && !liveCalendars(c.t).some((x) => x.code.toUpperCase() === data.calendar_code.toUpperCase())) errors.push(rowErr('calendar_code', 'UNKNOWN_CALENDAR', 'Unknown calendar code'));
       terrByCode('territory_code');
     } else {
-      if (data.code && !CODE_RE.test(data.code)) errors.push(rowErr('code', 'INVALID_CODE', 'Letters, digits, - or _'));
-      const days = data.preferred_days ? data.preferred_days.split(/[ ;|]+/).map((x) => x.toUpperCase()) : [];
-      if (days.some((d) => !WEEKDAYS.includes(d as Weekday))) errors.push(rowErr('preferred_days', 'INVALID_DAY', 'MON TUE WED THU FRI SAT SUN'));
+      const beat = c.t.beats.find((b) => b.code.toUpperCase() === data.beat_code.trim().toUpperCase());
+      const beatKey = data.beat_code.trim().toUpperCase();
+      if (data.beat_name) namedBeats.add(beatKey);
+      if (!beat && data.beat_code && !namedBeats.has(beatKey)) errors.push(rowErr('beat_name', 'REQUIRED', 'Required on the first row of a new beat'));
+      if (data.preferred_days && !importDays(data.preferred_days)) errors.push(rowErr('preferred_days', 'NOT_IN_LIST', 'MON;THU or 1;4'));
       code('frequency', 'visit_frequency');
       code('priority', 'priority');
       terrByCode('territory_code');
-      const codes = data.customer_codes ? data.customer_codes.split(/[ ;|]+/).filter(Boolean) : [];
-      const unknown = codes.filter((k) => !c.t.customers.some((x) => x.code === k.toUpperCase() && x.status === 'ACTIVE'));
-      if (unknown.length) errors.push(rowErr('customer_codes', 'UNKNOWN_CUSTOMER', `Unknown or inactive: ${unknown.slice(0, 5).join(', ')}`));
+      const cu = data.customer_code ? customerByCode(c, data.customer_code) : undefined;
+      if (data.customer_code && (!cu || !statusActive(c, cu.status))) errors.push(rowErr('customer_code', 'NOT_FOUND', 'Unknown or inactive customer'));
+      if (data.sequence && (!/^\d+$/.test(data.sequence) || Number(data.sequence) < 1)) errors.push(rowErr('sequence', 'OUT_OF_RANGE', 'A whole number from 1'));
+      else if (data.sequence && beat && cu && c.t.beatCustomers.some((x) => x.beatId === beat.id && x.sequence === Number(data.sequence) && x.customerId !== cu.id)) errors.push(rowErr('sequence', 'SEQUENCE_TAKEN', 'Another customer of the beat has this sequence'));
+      if (data.assigned_employee_code && !employeeByCode(c, data.assigned_employee_code)) errors.push(rowErr('assigned_employee_code', 'NOT_FOUND', 'No active person with this employee ID'));
     }
     const key = rowKeyOf(kind, data);
     if (key && seen.has(key)) errors.push(rowErr(null, 'DUPLICATE_IN_FILE', 'This row repeats an earlier row of the file'));
     seen.add(key);
     return errors;
   };
-  /** Mock geocoding adapter: a deterministic point for an address (no real keys). */
-  const geocode = (address: string) => {
-    const a = address.trim();
-    if (!a) return null;
-    const h = parseInt(fnv(a.toLowerCase()), 16);
-    return { lat: 18.45 + ((h % 1000) / 1000) * 0.15, lng: 73.75 + (((h >>> 10) % 1000) / 1000) * 0.2 };
+  /** Mock geocoding adapter (no real keys): a deterministic point from the PIN (accuracy 2 000 m) or the city (5 000 m). */
+  const geocode = (pin: string | null | undefined, city: string | null | undefined) => {
+    const key = (pin ?? '').trim() || (city ?? '').trim();
+    if (!key) return null;
+    const h = parseInt(fnv(key.toLowerCase()), 16);
+    return { lat: 18.45 + ((h % 1000) / 1000) * 0.15, lng: 73.75 + (((h >>> 10) % 1000) / 1000) * 0.2, accuracyM: (pin ?? '').trim() ? 2000 : 5000 };
   };
   /** Applies a valid row; re-import is idempotent by the kind's key (same data → UNCHANGED, else UPDATED). */
   const applyRow = (c: Caller, kind: ImportKind, row: ImportRow): { status: 'CREATED' | 'UPDATED' | 'UNCHANGED'; entityId: string } => {
@@ -2536,21 +3486,58 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
       return done(r.created ? 'CREATED' : 'UPDATED', r.id);
     }
     if (kind === 'CUSTOMER') {
-      const existing = d.code ? c.t.customers.find((x) => x.code === d.code.toUpperCase()) : undefined;
-      if (existing && prior?.fp === fp && prior.entityId === existing.id) return { status: 'UNCHANGED', entityId: existing.id };
-      const pos = d.lat ? { lat: Number(d.lat), lng: Number(d.lng) } : existing ? null : geocode(`${d.address_line1} ${d.city} ${d.pin_code}`);
-      const assigned = d.assigned_employee_code ? (mockTenantUsers(c.tenantId).find((u) => u.employeeCode.toUpperCase() === d.assigned_employee_code.toUpperCase())?.id ?? null) : undefined;
-      const b: Record<string, unknown> = { code: d.code || undefined, name: d.name, typeCode: d.customer_type || null, categoryCode: d.category || null, customerClass: d.customer_class || null, priorityCode: d.priority || null, visitFrequency: d.visit_frequency || null, phone: d.phone || null, email: d.email || null, taxId: d.tax_id || null, address: { line1: d.address_line1, city: d.city, state: d.state, postalCode: d.pin_code, country: 'IN' }, territoryNodeId: terr('territory_code') ?? undefined, ...(assigned !== undefined ? { assignedUserId: assigned } : {}), ...(pos ? { lat: pos.lat, lng: pos.lng, locationAccuracyM: d.lat ? null : 500 } : {}) };
+      const existing = customerByCode(c, d.customer_code);
+      // Empty cells never clear: only the given cells go into the change.
+      const b: Record<string, unknown> = {};
+      const put = (k: string, v: unknown) => {
+        if (v !== '' && v !== undefined) b[k] = v;
+      };
+      put('name', d.name);
+      put('type', d.type);
+      put('category', d.category);
+      put('customerClass', d.class);
+      put('priority', d.priority);
+      put('visitFrequency', d.visit_frequency);
+      put('visitEveryDays', d.visit_every_days ? Number(d.visit_every_days) : '');
+      put('phone', d.phone);
+      put('email', d.email);
+      put('taxId', d.tax_id);
+      put('address', d.address);
+      put('addressLine2', d.address_line2);
+      put('city', d.city);
+      put('district', d.district);
+      put('state', d.state);
+      put('pinCode', d.pin_code);
+      put('territoryNodeId', terr('territory_code') ?? '');
+      put('assignedUserId', d.assigned_employee_code ? (employeeByCode(c, d.assigned_employee_code)?.id ?? '') : '');
+      if (d.lat) Object.assign(b, { lat: Number(d.lat), lng: Number(d.lng), locationAccuracyM: null });
+      else if (!existing) {
+        const pos = geocode(d.pin_code, d.city);
+        if (pos) Object.assign(b, { lat: pos.lat, lng: pos.lng, locationAccuracyM: pos.accuracyM });
+      }
       if (existing) {
         const before = structuredClone(existing);
         Object.assign(existing, customerFields(c, b, existing));
+        if (d.status && d.status !== existing.status) existing.status = d.status;
+        const changes = changesOf(before, existing);
+        if (before.status !== existing.status) changes.push({ field: 'status', from: before.status, to: existing.status });
+        if (!changes.length) {
+          Object.assign(existing, before);
+          return { status: 'UNCHANGED', entityId: existing.id };
+        }
         existing.version++;
-        diffHistory(c, before, existing, 'Import');
-        return done('UPDATED', existing.id);
+        existing.updatedAt = nowIso();
+        if (before.assignedUserId !== existing.assignedUserId || before.territoryNodeId !== existing.territoryNodeId) moveCustomerAssignment(c, existing, today(), 'Import');
+        customerHist(c, existing, 'UPDATED', changes, 'Import', 'IMPORT');
+        c.t.importSeen[seenKey] = { fp, entityId: existing.id };
+        return { status: 'UPDATED', entityId: existing.id };
       }
-      const x: MCustomer = { id: uuid(), ...customerFields(c, b), status: 'ACTIVE', verificationStatus: 'NOT_REQUIRED', version: 1, updatedAt: nowIso() };
+      const at = nowIso();
+      const x: MCustomer = { id: uuid(), code: d.customer_code.trim().toUpperCase(), ...customerFields(c, b), status: d.status || firstStatus(c, true), verificationStatus: null, source: 'IMPORT', version: 1, createdAt: at, updatedAt: at };
       c.t.customers.push(x);
-      hist(c.t.customerHistory, c, x.id, 'created', { toValue: x.name, reason: 'Import' });
+      moveCustomerAssignment(c, x, today(), 'Import');
+      if (d.duplicate_override_reason) recordDuplicates(c, x.id, duplicateCandidates(c, x), { reason: d.duplicate_override_reason, remark: null, candidateIds: null }, 'IMPORT');
+      customerHist(c, x, 'CREATED', [], 'Import', 'IMPORT');
       return done('CREATED', x.id);
     }
     if (kind === 'HOLIDAY') {
@@ -2571,20 +3558,44 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
       c.t.holidays.push(h);
       return done('CREATED', h.id);
     }
-    const existing = c.t.beats.find((b) => b.code === d.code.toUpperCase());
-    if (existing && prior?.fp === fp && prior.entityId === existing.id) return { status: 'UNCHANGED', entityId: existing.id };
-    const fields = beatFields(c, { code: d.code, name: d.name, territoryNodeId: terr('territory_code'), preferredDays: d.preferred_days ? d.preferred_days.toUpperCase().split(/[ ;|]+/) : [], frequencyCode: d.frequency || null, priorityCode: d.priority || null }, existing);
-    const ids = (d.customer_codes ? d.customer_codes.split(/[ ;|]+/).filter(Boolean) : []).map((k) => c.t.customers.find((x) => x.code === k.toUpperCase())!.id);
-    const beat = existing ?? { id: uuid(), ...fields, version: 0, updatedAt: nowIso() };
+    const code = d.beat_code.trim().toUpperCase();
+    const existing = c.t.beats.find((b) => b.code.toUpperCase() === code);
+    const patch: Record<string, unknown> = {};
+    if (d.beat_name) patch.name = d.beat_name;
+    if (d.territory_code) patch.territoryNodeId = terr('territory_code');
+    if (d.preferred_days) patch.preferredDays = importDays(d.preferred_days);
+    if (d.frequency) patch.frequencyCode = d.frequency;
+    if (d.priority) patch.priorityCode = d.priority;
+    const fields = beatFields(c, patch, existing);
+    const at = nowIso();
+    const beat: MBeat = existing ?? { id: uuid(), code, ...fields, createdBy: c.userId, version: 0, createdAt: at, updatedAt: at };
+    const changed: Record<string, unknown> = {};
+    for (const k of Object.keys(fields) as (keyof typeof fields)[]) if (JSON.stringify(beat[k]) !== JSON.stringify(fields[k])) changed[k] = { from: beat[k], to: fields[k] };
     Object.assign(beat, fields);
-    beat.version++;
     if (!existing) c.t.beats.push(beat);
-    if (ids.length || !existing) {
-      c.t.beatCustomers = c.t.beatCustomers.filter((x) => x.beatId !== beat.id);
-      ids.forEach((customerId, i) => c.t.beatCustomers.push({ beatId: beat.id, customerId, sequence: i + 1 }));
+    const cu = customerByCode(c, d.customer_code)!;
+    const members = c.t.beatCustomers.filter((x) => x.beatId === beat.id).sort((a, z) => a.sequence - z.sequence);
+    const cur = members.find((x) => x.customerId === cu.id);
+    const seq = d.sequence ? Number(d.sequence) : null;
+    if (!cur) {
+      c.t.beatCustomers.push({ beatId: beat.id, customerId: cu.id, sequence: seq ?? (members.length ? members[members.length - 1].sequence + 1 : 1) });
+      changed.customers = { added: [cu.id] };
+    } else if (seq !== null && cur.sequence !== seq) {
+      changed.sequence = { customerId: cu.id, from: cur.sequence, to: seq };
+      cur.sequence = seq;
     }
-    hist(beatHist(c.t), c, beat.id, existing ? 'imported.update' : 'created', { toValue: beat.name, reason: 'Import' });
-    return done(existing ? 'UPDATED' : 'CREATED', beat.id);
+    const emp = d.assigned_employee_code ? employeeByCode(c, d.assigned_employee_code) : undefined;
+    const day = today();
+    if (emp && !c.t.beatAssignments.some((a) => a.beatId === beat.id && (a.effectiveTo === null || a.effectiveTo >= day) && a.effectiveFrom <= day && coveredUsers(c, a).includes(emp.id))) {
+      c.t.beatAssignments.push({ id: uuid(), beatId: beat.id, kind: 'USER', targetId: emp.id, effectiveFrom: day, effectiveTo: null, reason: 'Import' });
+      changed.assigned = emp.id;
+    }
+    if (existing && !Object.keys(changed).length) return { status: 'UNCHANGED', entityId: beat.id };
+    beat.version++;
+    beat.updatedAt = nowIso();
+    beatHistPush(c, beat, existing ? 'IMPORTED' : 'CREATED', changed, 'Import');
+    c.t.importSeen[seenKey] = { fp, entityId: beat.id };
+    return { status: existing ? 'UPDATED' : 'CREATED', entityId: beat.id };
   };
   const jobOr404 = (c: Caller, id: string) => {
     const j = c.t.jobs.find((x) => x.id === id);
@@ -2801,5 +3812,5 @@ export function mockCustomersInBoundary(tenantId: string, nodeId: string): strin
   const t = state.tenants[tenantId];
   const g = t?.boundaries[nodeId];
   if (!t || !g) return [];
-  return t.customers.filter((c) => c.lat !== null && c.lng !== null && pointInGeometry({ lat: c.lat, lng: c.lng }, g)).map((c) => c.id);
+  return t.customers.filter((c) => c.lat !== null && c.lng !== null && pointInGeometry({ lat: c.lat, lng: c.lng }, g.geometry)).map((c) => c.id);
 }

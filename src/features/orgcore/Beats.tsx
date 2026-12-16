@@ -14,7 +14,7 @@ import { CSS } from '@dnd-kit/utilities';
 import { t, type MessageKey } from '@/i18n';
 import { useTerm } from '@/hooks';
 import { Badge, Button, Callout, Card, Checkbox, DataTable, EmptyState, Field, FilterBar, Input, PageHeader, SearchInput, Select, Switch, Tabs, Timeline, type Column } from '@/components/ui';
-import { ErrorState, LoadingState, Pager, ReasonDialog, useDebounced, usePaged, useUrlPage } from '@/features/platform/ui';
+import { ErrorState, LoadingState, Pager, ReasonDialog, useAttemptKey, useDebounced, usePaged, useUrlPage } from '@/features/platform/ui';
 import { isNotFound } from '@/features/platform/errors';
 import { DeniedState } from '@/features/rbac/ui';
 import { SimulatedMap } from '@/components/domain/SimulatedMap';
@@ -104,13 +104,18 @@ export default function BeatsPage() {
   );
 }
 
+/** Beat history action (§11.6) in words. */
+const beatActionLabel = (a: string) => (t(`p7.bhist.${a}` as MessageKey) === `p7.bhist.${a}` ? a : t(`p7.bhist.${a}` as MessageKey));
+/** `changes{}` of a beat history row: the changed field names. */
+const beatChangesText = (c: Record<string, unknown>) => Object.keys(c).filter((k) => k !== 'customers' || typeof c[k] !== 'number').join(', ');
+
 function BeatHeaderFields({ v, set, nodeName, setNodeName, lockCode }: { v: BeatInput; set: (p: Partial<BeatInput>) => void; nodeName: string | null; setNodeName: (n: string | null) => void; lockCode?: boolean }) {
   const term = useTerm();
   return (
     <div className="space-y-3">
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label={t('p7.code')} required hint={lockCode ? undefined : t('p7.codeHint')}>
-          <Input value={v.code} disabled={lockCode} onChange={(e) => set({ code: e.target.value.toUpperCase() })} data-testid="p7-beat-code" />
+        <Field label={t('p7.code')} hint={lockCode ? undefined : t('p7.beat.codeHint')}>
+          <Input value={v.code ?? ''} disabled={lockCode} placeholder={lockCode ? undefined : t('p7.beat.codeAuto')} onChange={(e) => set({ code: e.target.value.toUpperCase() })} data-testid="p7-beat-code" />
         </Field>
         <Field label={t('p7.name')} required>
           <Input value={v.name} onChange={(e) => set({ name: e.target.value })} data-testid="p7-beat-name" />
@@ -134,7 +139,8 @@ function BeatHeaderFields({ v, set, nodeName, setNodeName, lockCode }: { v: Beat
 function BeatCreateDialog({ onClose, onSaved }: { onClose: () => void; onSaved: (b: BeatDetail) => void }) {
   const [v, setV] = useState<BeatInput>({ code: '', name: '', territoryNodeId: null, preferredDays: [], frequencyCode: 'WEEKLY', priorityCode: null });
   const [nodeName, setNodeName] = useState<string | null>(null);
-  const missing = [!v.code.trim() && t('p7.code'), !v.name.trim() && t('p7.name')].filter((x): x is string => Boolean(x));
+  const missing = [!v.name.trim() && t('p7.name')].filter((x): x is string => Boolean(x));
+  const attemptKey = useAttemptKey();
   return (
     <ReasonDialog
       open
@@ -144,7 +150,8 @@ function BeatCreateDialog({ onClose, onSaved }: { onClose: () => void; onSaved: 
       missing={missing}
       onClose={onClose}
       onConfirm={async (reason) => {
-        const b = await beatsApi.create({ ...v, customerIds: [], reason });
+        const body = { ...v, code: v.code?.trim() || undefined, customerIds: [], reason };
+        const b = await beatsApi.create(body, attemptKey(body));
         invalidateStudio();
         toast.success(t('p7.saved'));
         onSaved(b);
@@ -252,7 +259,7 @@ function BeatWorkspace({ beat, tab, canEdit, canAssign }: { beat: BeatDetail; ta
       {tab === 'history' && (
         <Card data-testid="p7-beat-history">
           {beat.history.length ? (
-            <Timeline items={[...beat.history].reverse().map((h) => ({ id: h.id, title: `${t(`p7.hist.${h.action}` as MessageKey) === `p7.hist.${h.action}` ? h.action : t(`p7.hist.${h.action}` as MessageKey)}${h.toValue ? `: ${h.toValue}` : ''}`, meta: `${new Date(h.at).toLocaleString()}${h.actorName ? ` · ${h.actorName}` : ''}${h.effectiveDate ? ` · ${t('p7.hist.effective', { date: h.effectiveDate })}` : ''}`, body: h.reason ?? undefined }))} />
+            <Timeline items={beat.history.map((h) => ({ id: h.id, title: beatActionLabel(h.action), meta: `${new Date(h.at).toLocaleString()}${h.actorName ? ` · ${h.actorName}` : ''} · v${h.version}`, body: [beatChangesText(h.changes), h.reason].filter(Boolean).join(' · ') || undefined }))} />
           ) : (
             <EmptyState compact title={t('p7.hist.empty')} />
           )}
@@ -352,7 +359,7 @@ function CustomersTab({ beat, canEdit, start }: { beat: BeatDetail; canEdit: boo
                       <span className="mr-auto">
                         {c.name} <span className="font-mono text-[12px] text-ink-3">{c.code}</span>
                       </span>
-                      <Button size="xs" icon={Plus} onClick={() => setOrder((l) => [...l, { customerId: c.id, sequence: l.length + 1, name: c.name, code: c.code, status: c.status, lat: c.lat, lng: c.lng }])} aria-label={t('p7.beat.addOf', { name: c.name })}>
+                      <Button size="xs" icon={Plus} onClick={() => setOrder((l) => [...l, { customerId: c.id, sequence: l.length + 1, name: c.name, code: c.code ?? '', status: c.status, lat: c.lat, lng: c.lng, assignedUserId: c.assignedUserId }])} aria-label={t('p7.beat.addOf', { name: c.name })}>
                         {t('st.add')}
                       </Button>
                     </li>
@@ -390,7 +397,7 @@ function BeatHeaderCard({ beat, canEdit, start }: { beat: BeatDetail; canEdit: b
         <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>
           {t('common.cancel')}
         </Button>
-        <Button size="sm" variant="primary" icon={Save} disabled={!v.name.trim()} onClick={() => start({ title: t('p7.beat.editDetails'), change: { op: 'UPDATE', patch }, run: (confirmImpact, reason) => beatsApi.update(beat.id, { ...patch, confirmImpact, version: beat.version, reason }) })} data-testid="p7-beat-header-save">
+        <Button size="sm" variant="primary" icon={Save} disabled={!v.name.trim()} onClick={() => start({ title: t('p7.beat.editDetails'), change: beat.active && v.active === false ? { op: 'DEACTIVATE' } : { op: 'UPDATE', patch }, run: (confirmImpact, reason) => beatsApi.update(beat.id, { ...patch, confirmImpact, version: beat.version, reason }) })} data-testid="p7-beat-header-save">
           {t('p7.save')}
         </Button>
       </div>
@@ -405,6 +412,7 @@ function AssignmentsTab({ beat, canEdit, start }: { beat: BeatDetail; canEdit: b
   const teams = useStudioCached('p7-teams', () => teamsApi.list(), canEdit);
   const [endOf, setEndOf] = useState<{ id: string; name: string } | null>(null);
   const [endDate, setEndDate] = useState(todayIso());
+  const attemptKey = useAttemptKey();
   const today = todayIso();
   return (
     <div className="grid gap-4 lg:grid-cols-2">
@@ -417,13 +425,13 @@ function AssignmentsTab({ beat, canEdit, start }: { beat: BeatDetail; canEdit: b
             {beat.assignees.map((a) => {
               const ended = a.effectiveTo !== null && a.effectiveTo < today;
               return (
-                <li key={a.id ?? `${a.kind}-${a.targetId}-${a.effectiveFrom}`} className="flex flex-wrap items-center gap-2 border-b border-line py-2 last:border-0">
+                <li key={a.id} className="flex flex-wrap items-center gap-2 border-b border-line py-2 last:border-0">
                   <Badge>{t(`p7.beat.kind.${a.kind}` as MessageKey)}</Badge>
-                  <span className="font-medium text-ink-1">{a.name}</span>
+                  <span className="font-medium text-ink-1">{a.name ?? a.targetId}</span>
                   <span className="text-xs text-ink-3">{t('p7.dates', { from: a.effectiveFrom, to: a.effectiveTo ?? t('p7.open') })}</span>
                   {ended && <Badge>{t('p7.ended')}</Badge>}
-                  {canEdit && !ended && a.id && (
-                    <Button size="xs" variant="ghost" icon={UserMinus} className="ml-auto" onClick={() => setEndOf({ id: a.id!, name: a.name })} aria-label={t('p7.beat.endOf', { name: a.name })}>
+                  {canEdit && !ended && (
+                    <Button size="xs" variant="ghost" icon={UserMinus} className="ml-auto" onClick={() => setEndOf({ id: a.id, name: a.name ?? a.targetId })} aria-label={t('p7.beat.endOf', { name: a.name ?? a.targetId })}>
                       {t('p7.terr.end')}
                     </Button>
                   )}
@@ -476,7 +484,10 @@ function AssignmentsTab({ beat, canEdit, start }: { beat: BeatDetail; canEdit: b
               variant="primary"
               icon={UserPlus}
               disabled={!target || !from}
-              onClick={() => start({ title: t('p7.beat.assign'), change: { op: 'ASSIGN', kind, targetId: target!, effectiveFrom: from }, run: (confirmImpact, reason) => beatsApi.assign(beat.id, { kind, targetId: target!, effectiveFrom: from, confirmImpact, version: beat.version, reason }) })}
+              onClick={() => start({ title: t('p7.beat.assign'), change: { op: 'ASSIGN', kind, targetId: target!, effectiveFrom: from }, run: (confirmImpact, reason) => {
+                    const body = { kind, targetId: target!, effectiveFrom: from, version: beat.version, reason };
+                    return beatsApi.assign(beat.id, { ...body, confirmImpact }, attemptKey(body));
+                  } })}
               data-testid="p7-beat-assign"
             >
               {t('p7.beat.assign')}

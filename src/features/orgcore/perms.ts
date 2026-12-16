@@ -1,7 +1,7 @@
 /**
- * Permission keys of the Phase 7 screens (PHASE7_CONTRACT §7 / §11.1 "New permission keys"). Each entry is an any-of
- * set: the §11 key first, then the Phase 4 catalogue key that already covers the action (fallbacks until the
- * vendored catalogue (`npm run gen:api`) carries the Phase 7 keys; the screens keep working on an older catalogue — DECISIONS 2026-12-16 "Phase 7 web permission sets"). The server stays the judge of every
+ * Permission keys of the Phase 7 screens (PHASE7_CONTRACT §7 / §11.1–§11.6). Each entry is an any-of set. Modules 3–6
+ * use exactly the server's keys (the vendored catalogue carries them); the settings / calendar / team sets keep their
+ * module 1–2 alternatives (DECISIONS 2026-12-16 "Phase 7 web permission sets"). The server stays the judge of every
  * call; these sets only decide what the screens offer.
  */
 export const PERMS7 = {
@@ -13,26 +13,28 @@ export const PERMS7 = {
   employeeCreate: ['employee.record.create'],
   employeeEdit: ['employee.record.edit'],
   employeeImport: ['employee.record.import'],
-  employeeTransfer: ['employee.record.transfer', 'employee.record.edit'],
+  employeeTransfer: ['employee.record.transfer'],
   employeeDeactivate: ['employee.record.deactivate'],
   teamView: ['team.record.view', 'team.record.manage', 'employee.record.view'],
   teamManage: ['team.record.manage', 'employee.record.edit'],
-  territoryView: ['territory.node.view', 'territory.node.manage'],
-  territoryManage: ['territory.boundary.manage', 'territory.node.manage'],
-  geofenceView: ['geofence.record.view', 'geofence.record.manage', 'territory.node.view'],
-  geofenceManage: ['geofence.record.manage', 'territory.node.manage'],
+  territoryView: ['territory.node.view', 'hierarchy.node.view'],
+  territoryManage: ['territory.boundary.manage'],
+  geofenceView: ['geofence.record.view', 'geofence.record.manage'],
+  geofenceManage: ['geofence.record.manage'],
   customerView: ['customer.record.view'],
   customerCreate: ['customer.record.create'],
   customerEdit: ['customer.record.edit'],
   customerVerify: ['customer.record.verify'],
-  customerImport: ['customer.record.import', 'customer.record.create'],
+  customerImport: ['customer.record.import'],
   customerExport: ['customer.record.export'],
-  customerReassign: ['customer.record.reassign', 'customer.record.edit'],
-  customerDuplicateReview: ['customer.duplicate.review', 'customer.record.verify'],
-  customerDeactivate: ['customer.record.deactivate', 'customer.record.edit'],
-  beatView: ['beat.record.view', 'beat.record.manage', 'bpl.plan.view'],
-  beatManage: ['beat.record.manage', 'bpl.plan.create'],
-  beatAssign: ['beat.assignment.manage', 'beat.record.manage', 'bpl.plan.create'],
+  customerReassign: ['customer.record.reassign'],
+  customerDuplicateReview: ['customer.duplicate.review'],
+  customerDeactivate: ['customer.record.deactivate'],
+  beatView: ['beat.record.view'],
+  beatManage: ['beat.record.manage'],
+  beatAssign: ['beat.assignment.manage'],
+  /** POST /admin/beats/:id/impact: either beat key. */
+  beatImpact: ['beat.record.manage', 'beat.assignment.manage'],
 } as const satisfies Record<string, readonly string[]>;
 export type Perm7 = keyof typeof PERMS7;
 

@@ -1,10 +1,11 @@
 /**
- * OA-10 Customer list and OA-11 Customer create / edit (PHASE7_CONTRACT §4; field names §11.0) on the API: filters
- * kept in the URL (search, status, verification, class, category, territory, assigned person), server paging and data
- * scope, CSV export of the filtered list (scope-limited by the server), bulk reassignment with an impact preview, and
- * the create / edit form with contacts, location, master lists and the organization's custom fields. A suspected
- * duplicate (409 DUPLICATE_SUSPECTED) opens a dialog: open the existing customer, or create anyway with a reason from
- * the `duplicate_override_reason` master (the pair goes to the duplicate review queue).
+ * OA-10 Customer list and OA-11 Customer create / edit (PHASE7_CONTRACT §11.5; field names §11.0) on the API: filters
+ * kept in the URL (search, status, verification, type, class, category, priority, territory, assigned person,
+ * unassigned), server paging and data scope, CSV / Excel export of the filtered list (scope-limited by the server), bulk
+ * reassignment with an impact preview (Idempotency-Key), and the create / edit form with contacts, flat address,
+ * location, master lists and the organization's custom fields. A suspected duplicate (409 DUPLICATE_SUSPECTED) opens a
+ * dialog: open the existing customer, or save anyway with a reason from the `duplicate_override_reason` master (one
+ * review row per candidate). Status labels / "active" come from the customer_status master (metadata.active).
  */
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
@@ -12,7 +13,7 @@ import { ArrowRightLeft, Copy, Download, MapPin, Plus, Store, Trash2, Upload } f
 import { t } from '@/i18n';
 import { useTerm } from '@/hooks';
 import { Button, Callout, Checkbox, DataTable, Dialog, EmptyState, Field, FilterBar, Input, PageHeader, SearchInput, Select, type Column } from '@/components/ui';
-import { ActionError, ErrorState, LoadingState, Pager, saveDownload, useDebounced, usePaged, useUrlPage } from '@/features/platform/ui';
+import { ActionError, ErrorState, LoadingState, Pager, saveDownload, useAttemptKey, useDebounced, usePaged, useUrlPage } from '@/features/platform/ui';
 import { DeniedState } from '@/features/rbac/ui';
 import { FormRenderer } from '@/features/forms/FormRenderer';
 import type { FieldError } from '@/features/forms/engine';
@@ -23,9 +24,9 @@ import { toast } from '@/store/toast';
 import { ApiError } from '@/api';
 import { uuid } from '@/lib/utils';
 import { customersApi, type CustomerInput, type ReassignBody } from './api';
-import { VERIFICATION_STATUSES, type Contact, type CustomerDetail, type CustomerRow, type DuplicateCandidate, type Impact } from './schemas';
+import { VERIFICATION_STATUSES, type ContactInput, type CustomerDetail, type CustomerRow, type DuplicateCandidate, type Impact } from './schemas';
 import { useCustomSchema } from './Employees';
-import { ImpactDialog, MasterSelect, PersonSelect, StatusPill, TerritorySelect, useMaster, useP7 } from './ui';
+import { CodePill, ImpactDialog, MasterSelect, PersonSelect, TerritorySelect, useMaster, useP7, verificationTone } from './ui';
 
 export default function CustomersPage() {
   const p = useP7();
@@ -49,7 +50,21 @@ export default function CustomersPage() {
   const [reassigning, setReassigning] = useState(false);
   const cls = useMaster('customer_class');
   const cat = useMaster('customer_category');
-  const query = { q: dq || undefined, status: f('status') || undefined, verificationStatus: f('verification') || undefined, customerClass: f('class') || undefined, categoryCode: f('category') || undefined, territoryNodeId: f('node') || undefined, assignedUserId: f('user') || undefined };
+  const typ = useMaster('customer_type');
+  const pri = useMaster('priority');
+  const st = useMaster('customer_status');
+  const query = {
+    q: dq || undefined,
+    status: f('status') || undefined,
+    verificationStatus: f('verification') || undefined,
+    type: f('type') || undefined,
+    customerClass: f('class') || undefined,
+    category: f('category') || undefined,
+    priority: f('priority') || undefined,
+    territoryNodeId: f('node') || undefined,
+    assignedUserId: f('user') || undefined,
+    unassigned: f('unassigned') === 'true' ? ('true' as const) : undefined,
+  };
   const list = usePaged(p.customerView ? (pg) => customersApi.list({ ...query, page: pg, pageSize: 25 }) : null, [JSON.stringify(query)], [page, setPage]);
   if (!p.customerView) return <DeniedState error={{ code: 'FORBIDDEN', details: { permission: 'customer.record.view' } }} />;
   const rows = list.data?.rows ?? [];
@@ -90,8 +105,8 @@ export default function CustomersPage() {
     { key: 'territory', header: term.territory, cell: (c) => c.territoryName ?? '—', hideBelow: 'md' },
     { key: 'assigned', header: t('p7.cust.assigned'), cell: (c) => c.assignedUserName ?? '—', hideBelow: 'lg' },
     { key: 'city', header: t('p7.cust.city'), cell: (c) => c.city ?? '—', hideBelow: 'xl' },
-    { key: 'verification', header: t('p7.cust.verification'), cell: (c) => <StatusPill status={c.verificationStatus} />, hideBelow: 'lg' },
-    { key: 'status', header: t('p7.status'), cell: (c) => <StatusPill status={c.status} /> },
+    { key: 'verification', header: t('p7.cust.verification'), cell: (c) => <CodePill code={c.verificationStatus} labels={c.verificationLabels} tone={verificationTone(c.verificationCategory)} />, hideBelow: 'lg' },
+    { key: 'status', header: t('p7.status'), cell: (c) => <CodePill code={c.status} labels={c.statusLabels} tone={st.isActive(c.status) ? 'green' : 'neutral'} /> },
   ];
   return (
     <>
@@ -102,9 +117,14 @@ export default function CustomersPage() {
         actions={
           <div className="flex flex-wrap gap-2">
             {p.customerExport && (
-              <Button icon={Download} onClick={async () => saveDownload(await customersApi.exportCsv(query), 'customers.csv')} data-testid="p7-cust-export">
-                {t('p7.cust.export')}
-              </Button>
+              <>
+                <Button icon={Download} onClick={async () => saveDownload(await customersApi.export(query, 'csv'), 'customers.csv')} data-testid="p7-cust-export">
+                  {t('p7.cust.export')}
+                </Button>
+                <Button icon={Download} variant="ghost" onClick={async () => saveDownload(await customersApi.export(query, 'xlsx'), 'customers.xlsx')} data-testid="p7-cust-export-xlsx">
+                  {t('p7.cust.exportXlsx')}
+                </Button>
+              </>
             )}
             {p.customerImport && (
               <Button icon={Upload} onClick={() => navigate('/org/imports')} data-testid="p7-cust-import">
@@ -121,10 +141,13 @@ export default function CustomersPage() {
       />
       <FilterBar>
         <SearchInput value={q} onChange={(v) => { setQ(v); setF('q', v); }} placeholder={t('p7.cust.search')} className="w-full sm:w-64" />
-        <Select selectSize="sm" className="w-32" aria-label={t('p7.status')} value={f('status')} onChange={(v) => setF('status', v)} placeholder={t('p7.allStatuses')} options={['ACTIVE', 'INACTIVE'].map((s) => ({ value: s, label: t(`p7.status.${s}` as never) }))} />
-        <Select selectSize="sm" className="w-44" aria-label={t('p7.cust.verification')} value={f('verification')} onChange={(v) => setF('verification', v)} placeholder={t('p7.cust.anyVerification')} options={VERIFICATION_STATUSES.map((s) => ({ value: s, label: t(`p7.status.${s}` as never) }))} data-testid="p7-cust-filter-verification" />
+        <Select selectSize="sm" className="w-32" aria-label={t('p7.status')} value={f('status')} onChange={(v) => setF('status', v)} placeholder={t('p7.allStatuses')} options={st.options} data-testid="p7-cust-filter-status" />
+        <Select selectSize="sm" className="w-44" aria-label={t('p7.cust.verification')} value={f('verification')} onChange={(v) => setF('verification', v)} placeholder={t('p7.cust.anyVerification')} options={[...VERIFICATION_STATUSES.map((s) => ({ value: s, label: t(`p7.status.${s}` as never) })), { value: 'NONE', label: t('p7.cust.verificationNone') }]} data-testid="p7-cust-filter-verification" />
+        <Select selectSize="sm" className="w-36" aria-label={t('p7.cust.type')} value={f('type')} onChange={(v) => setF('type', v)} placeholder={t('p7.cust.anyType')} options={typ.options} />
         <Select selectSize="sm" className="w-32" aria-label={t('p7.cust.class')} value={f('class')} onChange={(v) => setF('class', v)} placeholder={t('p7.cust.anyClass')} options={cls.options} />
         <Select selectSize="sm" className="w-36" aria-label={t('p7.cust.category')} value={f('category')} onChange={(v) => setF('category', v)} placeholder={t('p7.cust.anyCategory')} options={cat.options} />
+        <Select selectSize="sm" className="w-32" aria-label={t('p7.cust.priority')} value={f('priority')} onChange={(v) => setF('priority', v)} placeholder={t('p7.cust.anyPriority')} options={pri.options} />
+        <Checkbox checked={f('unassigned') === 'true'} onChange={(on) => setF('unassigned', on ? 'true' : '')} label={t('p7.cust.unassigned')} />
         <div className="w-full sm:w-auto">
           <TerritorySelect label={term.territory} value={f('node') || null} name={names.node} onChange={(id, n) => { setNames((x) => ({ ...x, node: n })); setF('node', id ?? ''); }} testId="p7-cust-node" />
         </div>
@@ -177,6 +200,7 @@ function ReassignDialog({ ids, onClose, onDone }: { ids: string[]; onClose: () =
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const attemptKey = useAttemptKey();
   const body: ReassignBody = { customerIds: ids, ...(user.id ? { assignedUserId: user.id } : {}), ...(node.id ? { territoryNodeId: node.id } : {}) };
   const preview = async () => {
     setBusy(true);
@@ -204,7 +228,7 @@ function ReassignDialog({ ids, onClose, onDone }: { ids: string[]; onClose: () =
           if (!reason.trim()) return setError(new ApiError({ code: 'VALIDATION_FAILED', message: t('p7.reasonRequired'), status: 400 }));
           setBusy(true);
           try {
-            const r = await customersApi.reassign({ ...body, reason });
+            const r = await customersApi.reassign({ ...body, reason }, attemptKey({ ...body, reason }));
             invalidateStudio();
             toast.success(t('p7.cust.reassigned', { n: r.updated }));
             onDone();
@@ -245,17 +269,17 @@ function ReassignDialog({ ids, onClose, onDone }: { ids: string[]; onClose: () =
   );
 }
 
-const emptyContact = (): Contact => ({ id: null, name: '', role: null, phone: null, email: null, isPrimary: false });
+const emptyContact = (): ContactInput => ({ name: '', designation: null, phone: null, email: null, isPrimary: false });
 
 export function CustomerFormDialog({ customer, onClose, onSaved }: { customer: CustomerDetail | null; onClose: () => void; onSaved?: (c: CustomerDetail) => void }) {
   const term = useTerm();
   const [v, setV] = useState<CustomerInput>(() => ({
     code: customer?.code ?? '',
     name: customer?.name ?? '',
-    typeCode: customer?.typeCode ?? null,
-    categoryCode: customer?.categoryCode ?? null,
+    type: customer?.type ?? null,
+    category: customer?.category ?? null,
     customerClass: customer?.customerClass ?? null,
-    priorityCode: customer?.priorityCode ?? null,
+    priority: customer?.priority ?? null,
     visitFrequency: customer?.visitFrequency ?? null,
     visitEveryDays: customer?.visitEveryDays ?? null,
     parentCustomerId: customer?.parentCustomerId ?? null,
@@ -264,10 +288,15 @@ export function CustomerFormDialog({ customer, onClose, onSaved }: { customer: C
     phone: customer?.phone ?? '',
     email: customer?.email ?? '',
     taxId: customer?.taxId ?? '',
-    address: { ...customer?.address },
+    address: customer?.address ?? '',
+    addressLine2: customer?.addressLine2 ?? '',
+    city: customer?.city ?? '',
+    district: customer?.district ?? '',
+    state: customer?.state ?? '',
+    pinCode: customer?.pinCode ?? '',
     lat: customer?.lat ?? null,
     lng: customer?.lng ?? null,
-    contacts: customer?.contacts ?? [],
+    contacts: (customer?.contacts ?? []).map((c) => ({ id: c.id, name: c.name, designation: c.designation, phone: c.phone, email: c.email, isPrimary: c.isPrimary })),
   }));
   const [names, setNames] = useState<{ node?: string | null; user?: string | null }>({ node: customer?.territoryName, user: customer?.assignedUserName });
   const [custom, setCustom] = useState<Record<string, unknown>>(customer?.customData ?? {});
@@ -279,36 +308,47 @@ export function CustomerFormDialog({ customer, onClose, onSaved }: { customer: C
   const [serverErrs, setServerErrs] = useState<FieldError[]>([]);
   const [dups, setDups] = useState<DuplicateCandidate[] | null>(null);
   const [opId] = useState(uuid);
+  const attemptKey = useAttemptKey();
   const cf = useCustomSchema('customer');
   const set = (p: Partial<CustomerInput>) => setV((x) => ({ ...x, ...p }));
   const errs = useMemo(() => {
     const e: Record<string, string> = {};
     if (!v.name.trim()) e.name = t('common.required');
-    if (v.phone && v.phone.replace(/\D/g, '').length < 10) e.phone = t('p7.cust.phoneHint');
+    if (v.visitFrequency === 'CUSTOM' && !v.visitEveryDays) e.everyDays = t('common.required');
+    if (v.visitEveryDays != null && (v.visitEveryDays < 1 || v.visitEveryDays > 365)) e.everyDays = t('p7.cust.everyDaysHint');
     if (v.email && !/^\S+@\S+\.\S+$/.test(v.email)) e.email = t('p7.emp.emailHint');
     if ((v.lat == null) !== (v.lng == null) || (v.lat != null && Math.abs(v.lat) > 90) || (v.lng != null && Math.abs(v.lng) > 180)) e.location = t('p7.cust.locationHint');
     if (customer && !reason.trim()) e.reason = t('common.required');
     return e;
   }, [v, reason, customer]);
-  const submit = async (override?: { reason: string; remark?: string | null }) => {
+  const submit = async (override?: { reason: string; remark?: string | null; candidateIds?: string[] }) => {
     setTried(true);
     if (Object.keys(errs).length || customBad) return;
     setBusy(true);
     setError(null);
     try {
+      const txt = (x: string | null | undefined) => x?.trim() || null;
       const body: CustomerInput = {
         ...v,
-        code: v.code?.trim() || null,
-        phone: v.phone?.trim() || null,
-        email: v.email?.trim() || null,
-        taxId: v.taxId?.trim() || null,
+        code: txt(v.code),
+        phone: txt(v.phone),
+        email: txt(v.email),
+        taxId: txt(v.taxId),
+        address: txt(v.address),
+        addressLine2: txt(v.addressLine2),
+        city: txt(v.city),
+        district: txt(v.district),
+        state: txt(v.state),
+        pinCode: txt(v.pinCode),
+        visitEveryDays: v.visitFrequency === 'CUSTOM' ? v.visitEveryDays : null,
         contacts: (v.contacts ?? []).filter((c) => c.name.trim()),
         ...(cf.schema ? { customData: custom } : {}),
         ...(override ? { duplicateOverride: override } : {}),
       };
-      const saved = customer ? await customersApi.update(customer.id, { ...body, code: undefined, version: customer.version, reason }) : await customersApi.create({ ...body, operationId: opId });
+      const create = { ...body, operationId: opId };
+      const saved = customer ? await customersApi.update(customer.id, { ...body, code: undefined, version: customer.version, reason }) : await customersApi.create(create, attemptKey(create));
       invalidateStudio();
-      toast.success(customer ? t('p7.saved') : t('p7.cust.created', { name: saved.name, code: saved.code }));
+      toast.success(customer ? t('p7.saved') : t('p7.cust.created', { name: saved.name, code: saved.code ?? '' }));
       onSaved?.(saved);
       onClose();
     } catch (e) {
@@ -324,7 +364,7 @@ export function CustomerFormDialog({ customer, onClose, onSaved }: { customer: C
   };
   const show = (k: string) => (tried ? (errs[k] ?? null) : null);
   const contacts = v.contacts ?? [];
-  const setContact = (i: number, p: Partial<Contact>) => set({ contacts: contacts.map((c, j) => (j === i ? { ...c, ...p } : p.isPrimary ? { ...c, isPrimary: false } : c)) });
+  const setContact = (i: number, p: Partial<ContactInput>) => set({ contacts: contacts.map((c, j) => (j === i ? { ...c, ...p } : p.isPrimary ? { ...c, isPrimary: false } : c)) });
   return (
     <>
       <Dialog
@@ -351,15 +391,15 @@ export function CustomerFormDialog({ customer, onClose, onSaved }: { customer: C
             <Field label={t('p7.name')} required error={show('name')}>
               <Input value={v.name} onChange={(e) => set({ name: e.target.value })} data-testid="p7-cust-name" />
             </Field>
-            <MasterSelect listKey="customer_type" label={t('p7.cust.type')} value={v.typeCode} onChange={(x) => set({ typeCode: x })} />
-            <MasterSelect listKey="customer_category" label={t('p7.cust.category')} value={v.categoryCode} onChange={(x) => set({ categoryCode: x })} />
+            <MasterSelect listKey="customer_type" label={t('p7.cust.type')} value={v.type} onChange={(x) => set({ type: x })} testId="p7-cust-type" />
+            <MasterSelect listKey="customer_category" label={t('p7.cust.category')} value={v.category} onChange={(x) => set({ category: x })} />
             <MasterSelect listKey="customer_class" label={t('p7.cust.class')} value={v.customerClass} onChange={(x) => set({ customerClass: x })} testId="p7-cust-class" />
-            <MasterSelect listKey="priority" label={t('p7.cust.priority')} value={v.priorityCode} onChange={(x) => set({ priorityCode: x })} />
+            <MasterSelect listKey="priority" label={t('p7.cust.priority')} value={v.priority} onChange={(x) => set({ priority: x })} />
             <MasterSelect listKey="visit_frequency" label={t('p7.cust.frequency')} value={v.visitFrequency} onChange={(x) => set({ visitFrequency: x })} />
-            <Field label={t('p7.cust.everyDays')} hint={t('p7.cust.everyDaysHint')}>
+            <Field label={t('p7.cust.everyDays')} hint={t('p7.cust.everyDaysHint')} required={v.visitFrequency === 'CUSTOM'} error={show('everyDays')}>
               <Input type="number" min={1} max={365} value={v.visitEveryDays ?? ''} onChange={(e) => set({ visitEveryDays: e.target.value ? Number(e.target.value) : null })} />
             </Field>
-            <Field label={t('p7.cust.phone')} error={show('phone')}>
+            <Field label={t('p7.cust.phone')}>
               <Input value={v.phone ?? ''} inputMode="tel" onChange={(e) => set({ phone: e.target.value })} data-testid="p7-cust-phone" />
             </Field>
             <Field label={t('p7.emp.email')} error={show('email')}>
@@ -377,13 +417,22 @@ export function CustomerFormDialog({ customer, onClose, onSaved }: { customer: C
             <legend className="px-1 text-[13px] font-medium text-ink-2">{t('p7.cust.address')}</legend>
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label={t('p7.cust.line1')} className="sm:col-span-2">
-                <Input value={v.address?.line1 ?? ''} onChange={(e) => set({ address: { ...v.address, line1: e.target.value } })} data-testid="p7-cust-line1" />
+                <Input value={v.address ?? ''} onChange={(e) => set({ address: e.target.value })} data-testid="p7-cust-line1" />
+              </Field>
+              <Field label={t('p7.cust.line2')} className="sm:col-span-2">
+                <Input value={v.addressLine2 ?? ''} onChange={(e) => set({ addressLine2: e.target.value })} />
               </Field>
               <Field label={t('p7.cust.city')}>
-                <Input value={v.address?.city ?? ''} onChange={(e) => set({ address: { ...v.address, city: e.target.value } })} />
+                <Input value={v.city ?? ''} onChange={(e) => set({ city: e.target.value })} data-testid="p7-cust-city" />
+              </Field>
+              <Field label={t('p7.cust.district')}>
+                <Input value={v.district ?? ''} onChange={(e) => set({ district: e.target.value })} />
+              </Field>
+              <Field label={t('p7.cust.state')}>
+                <Input value={v.state ?? ''} onChange={(e) => set({ state: e.target.value })} />
               </Field>
               <Field label={t('p7.cust.pin')}>
-                <Input value={v.address?.postalCode ?? ''} inputMode="numeric" maxLength={6} onChange={(e) => set({ address: { ...v.address, postalCode: e.target.value.replace(/\D/g, '') } })} />
+                <Input value={v.pinCode ?? ''} inputMode="numeric" maxLength={10} onChange={(e) => set({ pinCode: e.target.value })} />
               </Field>
               <Field label={t('p7.fence.lat')} error={show('location')}>
                 <Input inputMode="decimal" value={v.lat ?? ''} onChange={(e) => set({ lat: e.target.value === '' ? null : Number(e.target.value) })} data-testid="p7-cust-lat" />
@@ -405,14 +454,14 @@ export function CustomerFormDialog({ customer, onClose, onSaved }: { customer: C
                   <Field label={t('p7.name')}>
                     <Input inputSize="sm" value={c.name} onChange={(e) => setContact(i, { name: e.target.value })} />
                   </Field>
-                  <Field label={t('p7.cust.role')}>
-                    <Input inputSize="sm" value={c.role ?? ''} onChange={(e) => setContact(i, { role: e.target.value || null })} />
+                  <Field label={t('p7.cust.designation')}>
+                    <Input inputSize="sm" value={c.designation ?? ''} onChange={(e) => setContact(i, { designation: e.target.value || null })} />
                   </Field>
                   <Field label={t('p7.cust.phone')}>
                     <Input inputSize="sm" value={c.phone ?? ''} onChange={(e) => setContact(i, { phone: e.target.value || null })} />
                   </Field>
                   <div className="flex items-end gap-2">
-                    <Checkbox checked={c.isPrimary} onChange={(on) => setContact(i, { isPrimary: on })} label={t('p7.terr.primary')} />
+                    <Checkbox checked={c.isPrimary ?? false} onChange={(on) => setContact(i, { isPrimary: on })} label={t('p7.terr.primary')} />
                     <Button size="xs" variant="ghost" icon={Trash2} onClick={() => set({ contacts: contacts.filter((_, j) => j !== i) })} aria-label={t('p7.cust.removeContact', { name: c.name || String(i + 1) })} />
                   </div>
                 </div>
@@ -441,12 +490,14 @@ export function CustomerFormDialog({ customer, onClose, onSaved }: { customer: C
   );
 }
 
-/** 409 DUPLICATE_SUSPECTED: show the matches; open one, or create anyway with a master reason (OTHER needs a remark). */
+/** `matchedOn` (phone | taxId | code | name) in words. */
+export const matchedOnLabel = (m: string) => (t(`p7.dup.on.${m}` as never) === `p7.dup.on.${m}` ? m : t(`p7.dup.on.${m}` as never));
+
+/** 409 DUPLICATE_SUSPECTED: show the matches; open one, or save anyway with a master reason (+ optional remark). */
 function DuplicateDialog({ candidates, busy, onBack, onCreate, onClose }: { candidates: DuplicateCandidate[]; busy: boolean; onBack: () => void; onCreate: (o: { reason: string; remark?: string | null }) => void; onClose: () => void }) {
   const [reason, setReason] = useState<string | null>(null);
   const [remark, setRemark] = useState('');
   const reasons = useMaster('duplicate_override_reason');
-  const needsRemark = reason === 'OTHER';
   return (
     <Dialog
       open
@@ -459,7 +510,7 @@ function DuplicateDialog({ candidates, busy, onBack, onCreate, onClose }: { cand
           <Button variant="ghost" onClick={onBack}>
             {t('common.back')}
           </Button>
-          <Button variant="primary" loading={busy} disabled={!reason || (needsRemark && !remark.trim())} onClick={() => onCreate({ reason: reason!, remark: remark.trim() || null })} data-testid="p7-dup-create">
+          <Button variant="primary" loading={busy} disabled={!reason} onClick={() => onCreate({ reason: reason!, remark: remark.trim() || null })} data-testid="p7-dup-create">
             {t('p7.dup.createAnyway')}
           </Button>
         </>
@@ -473,7 +524,7 @@ function DuplicateDialog({ candidates, busy, onBack, onCreate, onClose }: { cand
               <div className="mr-auto min-w-0">
                 <p className="font-medium text-ink-1">{c.name}</p>
                 <p className="text-xs text-ink-3">
-                  {[c.code, c.matchedOn.map((m) => t(`p7.dup.on.${m}` as never)).join(', '), c.distanceM !== null && c.distanceM !== undefined ? t('p7.dup.distance', { m: Math.round(c.distanceM) }) : null].filter(Boolean).join(' · ')}
+                  {[c.code, c.matchedOn.map(matchedOnLabel).join(', '), c.distanceM !== null && c.distanceM !== undefined ? t('p7.dup.distance', { m: Math.round(c.distanceM) }) : null, c.matchedOn.includes('name') && c.score < 1 ? t('p7.dup.score', { pct: Math.round(c.score * 100) }) : null].filter(Boolean).join(' · ')}
                 </p>
               </div>
               <Link to={`/org/customers/${c.id}`} onClick={onClose} className="text-[13px] font-medium text-brand-700 hover:underline" data-testid="p7-dup-open">
@@ -485,11 +536,9 @@ function DuplicateDialog({ candidates, busy, onBack, onCreate, onClose }: { cand
         <Field label={t('p7.dup.reason')} required>
           <Select value={reason ?? ''} onChange={(x) => setReason(x || null)} options={reasons.options} placeholder={t('p7.choose')} data-testid="p7-dup-reason" />
         </Field>
-        {needsRemark && (
-          <Field label={t('p7.dup.remark')} required>
-            <Input value={remark} onChange={(e) => setRemark(e.target.value)} data-testid="p7-dup-remark" />
-          </Field>
-        )}
+        <Field label={t('p7.dup.remark')}>
+          <Input value={remark} onChange={(e) => setRemark(e.target.value)} data-testid="p7-dup-remark" />
+        </Field>
       </div>
     </Dialog>
   );

@@ -478,7 +478,7 @@ export const enRecords = {
   'err.CONFLICT.OPERATION_ID_REUSED': 'This action was already sent for another request. Close the dialog and try again.',
   'err.CONFLICT.NO_APPROVER': 'Nobody can approve this request. Ask your administrator to check the approval rule.',
   'err.CONFLICT.DELEGATION_NOT_ALLOWED': 'The approval rule does not allow delegation.',
-  'err.CONFLICT.OVERLAP': 'A delegation already covers part of this period.',
+  'err.CONFLICT.OVERLAP': 'This period overlaps an existing one for the same person (a delegation or an assignment).',
   'err.CONFLICT.NO_CHANGE': 'Nothing to change — it is already in that state.',
   'err.CONFLICT.NOT_PUBLISHED': 'Publish the rule first.',
   'err.CONFLICT.PENDING_APPROVAL': 'This record waits for an approval; it cannot change until the request is decided.',

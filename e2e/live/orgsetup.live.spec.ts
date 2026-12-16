@@ -3,10 +3,11 @@
  *
  *   E2E_LIVE=1 E2E_ORG_IDENTIFIER=… E2E_ORG_PASSWORD=… npx playwright test --project=live e2e/live/orgsetup.live.spec.ts
  *
- * Read-mostly: the Phase 7 screens whose modules the backend has shipped (§11.1 settings / calendars / holidays /
- * import templates, §11.2 employees / teams) load without an error state and show server data; one holiday with a
- * unique name is created and deleted again. Screens of modules not shipped yet are only checked for a clean error or
- * empty state. Credentials come from the environment only — never commit them.
+ * Read-mostly: the Phase 7 screens (§11.1 settings / calendars / holidays / import templates, §11.2 employees / teams,
+ * §11.3 history + transfer wizard dependents, §11.4 organization profile / territory map / geofences, §11.5 customers /
+ * 360 / queues, §11.6 beats) load without an error state and show server data; one holiday with a unique name is
+ * created and deleted again; the transfer wizard is opened up to its dependents step and closed (nothing committed).
+ * Credentials come from the environment only — never commit them.
  */
 import { expect, test, type Page } from '@playwright/test';
 import { expectScreenReady } from '../helpers';
@@ -19,6 +20,15 @@ test.skip(process.env.E2E_LIVE !== '1' || !ADMIN_ID || !PASSWORD, 'Live Phase 7:
 test.describe.configure({ mode: 'serial' });
 
 const RUN = Date.now().toString(36).toUpperCase();
+/** One sign-in for the whole file (the auth endpoints are rate limited); the tests run serially on this page. */
+let shared: Page;
+test.beforeAll(async ({ browser }) => {
+  shared = await browser.newPage();
+  await signIn(shared);
+});
+test.afterAll(async () => {
+  await shared?.close();
+});
 
 async function signIn(page: Page) {
   await page.goto(`/login/${ORG_CODE}`);
@@ -33,8 +43,8 @@ async function visit(page: Page, path: string) {
   await expect(page.getByTestId('error-state')).toHaveCount(0);
 }
 
-test('settings, calendars, holidays, import templates, employees and teams load from the server', async ({ page }) => {
-  await signIn(page);
+test('settings, calendars, holidays, import templates, employees and teams load from the server', async () => {
+  const page = shared;
   await visit(page, '/org/settings?tab=localization');
   await expect(page.getByTestId('p7-loc-timezone')).not.toHaveValue('');
   await visit(page, '/org/settings/calendars');
@@ -67,10 +77,52 @@ test('settings, calendars, holidays, import templates, employees and teams load 
   await visit(page, '/org/teams');
 });
 
-test('screens of modules still being built answer with a clean state', async ({ page }) => {
-  await signIn(page);
-  for (const path of ['/org/customers', '/org/beats', '/org/territories/map', '/org/territories/geofences']) {
-    await page.goto(path);
-    await expectScreenReady(page);
+test('organization profile, employee history and the transfer wizard dependents (§11.3, §11.4)', async () => {
+  const page = shared;
+  await visit(page, '/org/settings?tab=profile');
+  await expect(page.getByTestId('p7-org-profile')).toBeVisible();
+  await expect(page.getByTestId('p7-prof-name')).not.toHaveValue('');
+  await visit(page, '/org/employees');
+  await page.getByRole('table').getByRole('row').nth(1).click();
+  await expectScreenReady(page);
+  await page.getByRole('tab', { name: 'History' }).click();
+  await expect(page.getByTestId('p7-emp-history')).toBeVisible();
+  await expect(page.getByTestId('error-state')).toHaveCount(0);
+  const transfer = page.getByTestId('p7-emp-transfer');
+  if (await transfer.isVisible()) {
+    await transfer.click();
+    const wiz = page.getByTestId('p7-life-transfer');
+    await page.getByTestId('p7-life-preview').click();
+    await expect(wiz.getByTestId('p7-life-groups')).toBeVisible();
+    await expect(wiz.getByTestId('p7-life-group-customers')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(wiz).toBeHidden();
   }
+});
+
+test('customers, 360, queues, beats, territory map and geofences load from the server (§11.4–§11.6)', async () => {
+  const page = shared;
+  await visit(page, '/org/customers');
+  await expect(page.getByRole('table')).toBeVisible();
+  await page.getByRole('table').getByRole('row').nth(1).click();
+  await expectScreenReady(page);
+  await expect(page.getByTestId('error-state')).toHaveCount(0);
+  await expect(page.getByTestId('p7-c360-status')).toBeVisible();
+  await page.getByRole('tab', { name: /Assignments/ }).click();
+  await expect(page.getByTestId('p7-c360-assignments')).toBeVisible();
+  await page.getByRole('tab', { name: /Changes/ }).click();
+  await expect(page.getByTestId('p7-c360-history')).toBeVisible();
+  await expect(page.getByTestId('error-state')).toHaveCount(0);
+  await visit(page, '/org/customers/verification');
+  await visit(page, '/org/customers/duplicates');
+  await visit(page, '/org/beats');
+  const beats = page.getByRole('table');
+  if (await beats.isVisible()) {
+    await beats.getByRole('row').nth(1).click();
+    await expectScreenReady(page);
+    await expect(page.getByTestId('error-state')).toHaveCount(0);
+  }
+  await visit(page, '/org/territories/map');
+  await expect(page.getByTestId('p7-map-nodes')).toBeVisible();
+  await visit(page, '/org/territories/geofences');
 });

@@ -10,7 +10,7 @@ import { ArrowRightLeft, CalendarDays, History, KeyRound, LogOut, MapPin, Networ
 import { t, type MessageKey } from '@/i18n';
 import { useTerm } from '@/hooks';
 import { Badge, Button, Callout, Card, EmptyState, Field, Input, KeyValue, PageHeader, Select, Tabs, Timeline } from '@/components/ui';
-import { ErrorState, LoadingState, ReasonDialog } from '@/features/platform/ui';
+import { ActionError, ErrorState, LoadingState, ReasonDialog } from '@/features/platform/ui';
 import { isNotFound } from '@/features/platform/errors';
 import { DeniedState } from '@/features/rbac/ui';
 import { UserAccessPanel } from '@/features/rbac/UserAccess';
@@ -20,9 +20,9 @@ import { loadOptions } from '@/features/studio/publish';
 import { invalidateStudio, useStudioCached } from '@/features/studio/hooks';
 import { toast } from '@/store/toast';
 import { calendarsApi, employeeCalendarApi, employeesApi } from './api';
-import type { EmployeeDetail, EmployeeTerritory, HistoryRow } from './schemas';
+import type { EmployeeAsOf, EmployeeDetail, EmployeeHistoryEntry, EmployeeTerritory } from './schemas';
 import { EmployeeFormDialog, useCustomSchema } from './Employees';
-import { LifecycleWizard } from './LifecycleWizards';
+import { groupLabel, LifecycleWizard, modeLabel, SnapshotText } from './LifecycleWizards';
 import { StatusPill, TerritorySelect, todayIso, useMaster, useP7 } from './ui';
 
 const TABS = ['profile', 'roles', 'position', 'territories', 'devices', 'history'] as const;
@@ -106,7 +106,17 @@ export default function EmployeeDetailPage() {
       )}
       {tab === 'history' && <HistoryTab e={e} />}
       {editing && <EmployeeFormDialog employee={e} onClose={() => setEditing(false)} />}
-      {wizard && <LifecycleWizard mode={wizard} employee={e} onClose={() => setWizard(null)} onDone={() => invalidateStudio()} />}
+      {wizard && (
+        <LifecycleWizard
+          mode={wizard}
+          employee={e}
+          onClose={() => setWizard(null)}
+          onDone={() => {
+            invalidateStudio();
+            res.reload();
+          }}
+        />
+      )}
     </>
   );
 }
@@ -362,22 +372,94 @@ function TerritoriesDialog({ e, current, removeNodeId, onClose }: { e: EmployeeD
   );
 }
 
+/** §11.3 status / transfer / exit history (newest first) and "where was this person on a past day" (as-of). */
 function HistoryTab({ e }: { e: EmployeeDetail }) {
-  const rows: HistoryRow[] = [...e.statusHistory, ...e.transferHistory].sort((a, b) => b.at.localeCompare(a.at));
+  const res = useStudioCached(`p7-emp-history:${e.id}`, () => employeesApi.history(e.id));
+  const [asOfDate, setAsOfDate] = useState('');
+  const [asOf, setAsOf] = useState<EmployeeAsOf | null>(null);
+  const [asOfError, setAsOfError] = useState<unknown>(null);
+  const [busy, setBusy] = useState(false);
+  const lookUp = async () => {
+    if (!asOfDate) return;
+    setBusy(true);
+    setAsOfError(null);
+    try {
+      setAsOf(await employeesApi.asOf(e.id, asOfDate));
+    } catch (err) {
+      setAsOf(null);
+      setAsOfError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const statusText = (v: string | null) => (v ? (t(`status.${v}` as MessageKey) === `status.${v}` ? v : t(`status.${v}` as MessageKey)) : '—');
+  const titleOf = (h: EmployeeHistoryEntry) =>
+    h.type === 'STATUS' ? t('p7.hist.STATUS', { from: statusText(h.fromStatus), to: statusText(h.toStatus) }) : h.type === 'TRANSFER' ? t('p7.hist.TRANSFER') : t('p7.hist.EXIT');
   return (
-    <Card data-testid="p7-emp-history">
-      {!rows.length ? (
-        <EmptyState compact title={t('p7.hist.empty')} />
-      ) : (
-      <Timeline
-        items={rows.map((h) => ({
-          id: h.id,
-          title: `${t(`p7.hist.${h.action}` as MessageKey) === `p7.hist.${h.action}` ? h.action : t(`p7.hist.${h.action}` as MessageKey)}${h.fromValue || h.toValue ? `: ${h.fromValue ?? '—'} → ${h.toValue ?? '—'}` : ''}`,
-          meta: `${new Date(h.at).toLocaleString()}${h.effectiveDate ? ` · ${t('p7.hist.effective', { date: h.effectiveDate })}` : ''}`,
-          body: [h.reason, h.actorName && t('p7.hist.by', { name: h.actorName })].filter(Boolean).join(' · '),
-        }))}
-      />
-      )}
-    </Card>
+    <div className="space-y-3">
+      <Card data-testid="p7-emp-asof">
+        <div className="flex flex-wrap items-end gap-2">
+          <Field label={t('p7.hist.asOf')} hint={t('p7.hist.asOfHint')}>
+            <Input type="date" value={asOfDate} max={todayIso()} onChange={(ev) => setAsOfDate(ev.target.value)} data-testid="p7-emp-asof-date" />
+          </Field>
+          <Button size="sm" loading={busy} disabled={!asOfDate} onClick={lookUp} data-testid="p7-emp-asof-go">
+            {t('p7.hist.asOfShow')}
+          </Button>
+        </div>
+        {asOfError ? <ActionError error={asOfError} /> : null}
+        {asOf && (
+          <KeyValue
+            className="mt-3"
+            items={[
+              { label: t('p7.life.position'), value: asOf.reporting?.name ?? '—' },
+              { label: t('p7.emp.territories'), value: asOf.territories.map((x) => `${x.name}${x.isPrimary ? ` (${t('p7.terr.primary')})` : ''}`).join(', ') || '—' },
+              { label: t('p7.life.team'), value: asOf.team?.name ?? '—' },
+              { label: t('p7.hist.manager'), value: asOf.managerUserId ? <PersonName id={asOf.managerUserId} /> : '—' },
+            ]}
+          />
+        )}
+      </Card>
+      <Card data-testid="p7-emp-history">
+        {res.loading && !res.data ? (
+          <LoadingState />
+        ) : res.error && !res.data ? (
+          <ErrorState error={res.error} onRetry={res.reload} />
+        ) : !res.data?.length ? (
+          <EmptyState compact title={t('p7.hist.empty')} />
+        ) : (
+          <Timeline
+            items={res.data.map((h) => ({
+              id: h.id,
+              title: titleOf(h),
+              meta: `${new Date(h.at).toLocaleString()} · ${t('p7.hist.effective', { date: h.effectiveOn })}`,
+              body: (
+                <div className="space-y-1">
+                  {(h.before || h.after) && (
+                    <p className="text-xs text-ink-2">
+                      <SnapshotText s={h.before} /> → <SnapshotText s={h.after} />
+                    </p>
+                  )}
+                  {h.reassignments.filter((x) => (x.count ?? 0) > 0).length > 0 && (
+                    <p className="text-xs text-ink-3">
+                      {h.reassignments
+                        .filter((x) => (x.count ?? 0) > 0)
+                        .map((x) => `${groupLabel(x.group)} (${x.count}): ${modeLabel(x.mode)}`)
+                        .join(' · ')}
+                    </p>
+                  )}
+                  <p className="text-xs text-ink-3">{[h.reason, h.actor?.name && t('p7.hist.by', { name: h.actor.name })].filter(Boolean).join(' · ')}</p>
+                </div>
+              ),
+            }))}
+          />
+        )}
+      </Card>
+    </div>
   );
+}
+
+/** A person's name from the tenant user list (the as-of read returns only the id). */
+function PersonName({ id }: { id: string }) {
+  const res = useStudioCached(`p7-emp-name:${id}`, () => employeesApi.get(id));
+  return <>{res.data?.name ?? id}</>;
 }

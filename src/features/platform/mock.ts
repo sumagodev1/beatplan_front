@@ -481,6 +481,24 @@ export function mockTenantBranding(tenantId: string): { branding: Branding; coun
   return tn ? { branding: tn.branding, country: tn.country } : null;
 }
 
+type TenantProfileFields = Pick<MTenant, 'code' | 'name' | 'legalName' | 'industry' | 'country' | 'timezone' | 'status' | 'contactName' | 'contactEmail' | 'contactPhone' | 'address' | 'branding'>;
+/** Phase 7 hook (GET /admin/org-profile): the organization record the organization's own admin may read. */
+export function mockTenantRecord(tenantId: string): TenantProfileFields | null {
+  syncSampleTenants();
+  const tn = state.tenants.find((x) => x.id === tenantId);
+  return tn ? { code: tn.code, name: tn.name, legalName: tn.legalName, industry: tn.industry, country: tn.country, timezone: tn.timezone, status: tn.status, contactName: tn.contactName, contactEmail: tn.contactEmail, contactPhone: tn.contactPhone, address: tn.address, branding: tn.branding } : null;
+}
+/** Phase 7 hook (PATCH /admin/org-profile): the fields the organization edits itself; bumps config_version. */
+export function mockUpdateTenantRecord(tenantId: string, patch: Partial<Pick<MTenant, 'name' | 'legalName' | 'address' | 'contactName' | 'contactEmail' | 'contactPhone'>>) {
+  syncSampleTenants();
+  const tn = state.tenants.find((x) => x.id === tenantId);
+  if (!tn) return;
+  Object.assign(tn, patch);
+  tn.configVersion++;
+  tn.updatedAt = new Date().toISOString();
+  save();
+}
+
 /** Test / devtools hook. */
 export function mockPlatformState(): MockPlatformState {
   return state;

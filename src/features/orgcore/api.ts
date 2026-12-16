@@ -6,11 +6,26 @@
  */
 import { z, type ZodType } from 'zod';
 import type { DownloadResult, QueryValue } from '@/api';
+import { newIdempotencyKey } from '@/api/http';
 import { tenantAuth } from '@/auth';
 import { toPage, type PageResult } from '@/features/platform/api';
 import {
-  boundaryCheckSchema,
+  beatHistoryEntrySchema,
+  beatImpactSchema,
+  boundaryHistoryEntrySchema,
+  boundaryImportResultSchema,
+  boundarySaveResultSchema,
   bulkResultSchema,
+  customerHistoryEntrySchema,
+  duplicateCheckResultSchema,
+  employeeAsOfSchema,
+  employeeDependentsSchema,
+  employeeHistoryEntrySchema,
+  employeeMoveResultSchema,
+  locateResultSchema,
+  orgProfileSchema,
+  reassignPreviewSchema,
+  territoryBoundarySchema,
   calendarSchema,
   employeeCalendarSchema,
   importTemplateSchema,
@@ -18,7 +33,6 @@ import {
   customer360Schema,
   customerDetailSchema,
   customerRowSchema,
-  dependentsPreviewSchema,
   duplicateReviewSchema,
   employeeDetailSchema,
   employeeRowSchema,
@@ -29,21 +43,18 @@ import {
   impactSchema,
   importJobSchema,
   importRowSchema,
-  lifecycleResultSchema,
   orgSettingsSchema,
   teamMemberSchema,
   teamSchema,
-  territoryNodeSchema,
   beatDetailSchema,
   beatRowSchema,
-  type Address,
-  type Contact,
+  type ContactInput,
   type Geometry,
+  type ReassignMode,
   type Labels,
-  type OrgSettings,
-  type ReassignOption,
-  type WeeklyOff,
   type Weekday,
+  type OrgSettings,
+  type WeeklyOff,
 } from './schemas';
 import type { ImportKind } from './perms';
 
@@ -54,6 +65,8 @@ const get = async <T>(path: string, schema: ZodType<T>, query?: object): Promise
 const post = async <T>(path: string, body: unknown, schema: ZodType<T>): Promise<T> => (await tc().post(path, body, { schema })).data;
 const patch = async <T>(path: string, body: unknown, schema: ZodType<T>): Promise<T> => (await tc().patch(path, body, { schema })).data;
 const put = async <T>(path: string, body: unknown, schema: ZodType<T>): Promise<T> => (await tc().put(path, body, { schema })).data;
+/** A write the server de-duplicates by `Idempotency-Key` (one key per user attempt: `useAttemptKey`). */
+const postIdem = async <T>(path: string, body: unknown, schema: ZodType<T>, key: string = newIdempotencyKey()): Promise<T> => (await tc().post(path, body, { schema, headers: { 'Idempotency-Key': key } })).data;
 const del = async <T>(path: string, body: unknown, schema: ZodType<T>): Promise<T> => (await tc().delete(path, { body, schema })).data;
 async function paged<T>(path: string, row: ZodType<T>, q: object & { page?: number; pageSize?: number }): Promise<PageResult<T>> {
   const page = q.page ?? 1;
@@ -64,7 +77,6 @@ async function paged<T>(path: string, row: ZodType<T>, q: object & { page?: numb
 async function download(path: string, query?: object): Promise<DownloadResult> {
   return (await tc().get<DownloadResult>(path, { query: query ? clean(query) : undefined, responseType: 'blob', headers: { Accept: 'text/csv, application/json' } })).data;
 }
-const ok = z.object({ ok: z.boolean() }).loose();
 const deleted = z.object({ id: z.string(), deleted: z.boolean() }).loose();
 type Write = { version: number; reason: string };
 
@@ -180,7 +192,28 @@ export type EmployeeCreate = {
 };
 /** §11.2 EmployeeUpdateRequest (mobile, status and roles stay on the user endpoints). */
 export type EmployeeUpdate = { name?: string; email?: string | null; profile?: EmployeeProfileInput | null; customData?: Record<string, unknown> } & Write;
-export type Reassignment = Record<string, { option: ReassignOption; targetUserId?: string | null; targetNodeId?: string | null }>;
+/** §11.3 one dependent group's hand-over (`toUserId` only with REASSIGN). */
+export type Reassignment = { group: string; mode: ReassignMode; toUserId?: string | null };
+/** §11.3 EmployeeTransferRequest. */
+export type EmployeeTransfer = {
+  effectiveFrom?: string;
+  reporting?: { toNodeId: string; roleId?: string | null };
+  territories?: { primaryNodeId: string | null; additionalNodeIds: string[] };
+  teamId?: string | null;
+  calendarId?: string | null;
+  reassignments: Reassignment[];
+  reason: string;
+};
+/** §11.3 EmployeeExitRequest. */
+export type EmployeeExit = {
+  kind: 'DEACTIVATE' | 'EXIT';
+  lastWorkingDay?: string;
+  reassignments: Reassignment[];
+  revokeDevices?: boolean;
+  wipe?: boolean;
+  exitReasonCode?: string;
+  reason: string;
+};
 export const employeesApi = {
   list: (q: EmployeeQuery = {}) => paged('/admin/employees', employeeRowSchema, q),
   nextCode: () => get('/admin/employees/next-code', z.object({ employeeCode: z.string().nullable() }).loose()),
@@ -190,11 +223,15 @@ export const employeesApi = {
   territories: (id: string, history = true) => get(`/admin/employees/${enc(id)}/territories`, employeeTerritoriesViewSchema, { history: history ? 'true' : undefined }),
   setTerritories: (id: string, body: { primaryNodeId: string | null; additionalNodeIds: string[]; effectiveFrom?: string; reason: string }) => put(`/admin/employees/${enc(id)}/territories`, body, employeeTerritoriesViewSchema),
   resolveCorrection: (id: string, body: { resolution: string; reason: string }) => post(`/admin/employees/${enc(id)}/correction/resolve`, body, profileCorrectionSchema),
-  // Module 3 (transfer / exit wizards) — §11 not published yet; shapes from §0–§10.
-  transferPreview: (id: string, body: { toNodeId: string; effectiveFrom: string }) => post(`/admin/employees/${enc(id)}/transfer/preview`, body, dependentsPreviewSchema),
-  transfer: (id: string, body: { toNodeId: string; effectiveFrom: string; reassign: Reassignment; reason: string }) => post(`/admin/employees/${enc(id)}/transfer`, body, lifecycleResultSchema),
-  exitPreview: (id: string, body: { effectiveDate: string }) => post(`/admin/employees/${enc(id)}/exit/preview`, body, dependentsPreviewSchema),
-  exit: (id: string, body: { effectiveDate: string; exitReasonCode?: string | null; reassign: Reassignment; reason: string }) => post(`/admin/employees/${enc(id)}/exit`, body, lifecycleResultSchema),
+  // §11.3 transfer / deactivate / exit wizards, history, past-date reads.
+  dependents: (id: string, effectiveFrom?: string) => get(`/admin/employees/${enc(id)}/dependents`, employeeDependentsSchema, { effectiveFrom }),
+  /** Runs the commit in a rolled-back savepoint: nothing is saved, the errors are the commit's. */
+  transferPreview: (id: string, body: EmployeeTransfer) => post(`/admin/employees/${enc(id)}/transfer/preview`, body, employeeMoveResultSchema),
+  transfer: (id: string, body: EmployeeTransfer, idempotencyKey?: string) => postIdem(`/admin/employees/${enc(id)}/transfer`, body, employeeMoveResultSchema, idempotencyKey),
+  exitPreview: (id: string, body: EmployeeExit) => post(`/admin/employees/${enc(id)}/exit/preview`, body, employeeMoveResultSchema),
+  exit: (id: string, body: EmployeeExit, idempotencyKey?: string) => postIdem(`/admin/employees/${enc(id)}/exit`, body, employeeMoveResultSchema, idempotencyKey),
+  history: (id: string) => get(`/admin/employees/${enc(id)}/history`, z.array(employeeHistoryEntrySchema)),
+  asOf: (id: string, date: string) => get(`/admin/employees/${enc(id)}/as-of`, employeeAsOfSchema, { date }),
 };
 
 export const teamsApi = {
@@ -206,41 +243,83 @@ export const teamsApi = {
   changeMembers: (id: string, body: { add?: { userId: string; isPrimary?: boolean }[]; remove?: string[]; effectiveFrom?: string; reason: string }) => post(`/admin/teams/${enc(id)}/members`, body, z.object({ teamId: z.string(), added: z.number(), removed: z.number() }).loose()),
 };
 
-/* ---------------- §3 territory ---------------- */
+/* ---------------- §11.4 territory boundaries, geofences, organization profile ---------------- */
+/** Boundary write: a geometry (GEOJSON / DRAWN) or KML text (one Placemark); `version` = the current one (omit when none). */
+export type BoundaryPut = { format: 'GEOJSON' | 'KML' | 'DRAWN'; geometry?: Geometry; kml?: string; version?: number; reason: string };
 export const territoryApi = {
-  /** Children of `parentId` (roots when omitted) of the TERRITORY tree with their boundaries. */
-  nodes: (q: { parentId?: string | null } = {}) => get('/admin/territories/nodes', z.array(territoryNodeSchema), { parentId: q.parentId ?? undefined }),
-  setBoundary: (nodeId: string, body: { boundary: Geometry | null } & Write) => put(`/admin/territories/nodes/${enc(nodeId)}/boundary`, body, territoryNodeSchema),
-  /** Server validation of a drawn / imported shape (closed rings, no self-intersection, vertex limit). */
-  validate: (body: { format: 'GEOJSON' | 'KML'; content: string }) => post('/admin/territories/boundary/validate', body, boundaryCheckSchema),
+  /** Boundaries of the TERRITORY tree in the caller's node scope (below `rootNodeId`, inside `bbox`), sorted by node code. */
+  boundaries: (q: { rootNodeId?: string; bbox?: [number, number, number, number] } = {}) =>
+    get('/admin/territories/boundaries', z.array(territoryBoundarySchema), { rootNodeId: q.rootNodeId, bbox: q.bbox?.join(',') }),
+  boundary: (nodeId: string) => get(`/admin/territories/${enc(nodeId)}/boundary`, territoryBoundarySchema.nullable()),
+  setBoundary: (nodeId: string, body: BoundaryPut) => put(`/admin/territories/${enc(nodeId)}/boundary`, body, boundarySaveResultSchema),
+  removeBoundary: (nodeId: string, body: Write) => del(`/admin/territories/${enc(nodeId)}/boundary`, body, z.object({ nodeId: z.string(), deleted: z.boolean() }).loose()),
+  history: (nodeId: string) => get(`/admin/territories/${enc(nodeId)}/boundary/history`, z.array(boundaryHistoryEntrySchema)),
+  /** Many boundaries from one file (≤ 500 features), matched to nodes by `code` (default) or name; `dryRun` validates only. */
+  importBoundaries: (body: { format: 'GEOJSON' | 'KML'; content: string | object; matchBy?: 'code' | 'name'; dryRun: boolean; reason: string }) =>
+    post('/admin/territories/boundaries/import', body, boundaryImportResultSchema),
+  /** Territory nodes (deepest first) and active geofences containing a point. */
+  locate: (lat: number, lng: number) => get('/admin/territories/locate', locateResultSchema, { lat, lng }),
 };
-export type GeofenceInput = { name: string; kind: 'CIRCLE' | 'POLYGON'; center?: { lat: number; lng: number } | null; radiusM?: number | null; polygon?: Geometry | null; nodeId?: string | null; customerId?: string | null; active?: boolean };
+export type GeofenceInput = {
+  name: string;
+  shape: 'CIRCLE' | 'POLYGON';
+  centerLat?: number;
+  centerLng?: number;
+  radiusM?: number;
+  geometry?: Geometry;
+  customerId?: string | null;
+  territoryNodeId?: string | null;
+  active?: boolean;
+};
 export const geofencesApi = {
-  list: (q: { nodeId?: string; customerId?: string } = {}) => get('/admin/geofences', z.array(geofenceSchema), q),
-  create: (body: GeofenceInput & { reason: string }) => post('/admin/geofences', body, geofenceSchema),
+  list: (q: { search?: string; customerId?: string; territoryNodeId?: string; active?: 'true' | 'false'; page?: number; pageSize?: number } = {}) => paged('/admin/geofences', geofenceSchema, q),
+  get: (id: string) => get(`/admin/geofences/${enc(id)}`, geofenceSchema),
+  create: (body: GeofenceInput & { code: string; reason: string }) => post('/admin/geofences', body, geofenceSchema),
   update: (id: string, body: Partial<GeofenceInput> & Write) => patch(`/admin/geofences/${enc(id)}`, body, geofenceSchema),
-  remove: (id: string, body: Write) => del(`/admin/geofences/${enc(id)}`, body, ok),
+  remove: (id: string, body: Write) => del(`/admin/geofences/${enc(id)}`, body, deleted),
+};
+/** §11.4 OrgProfileUpdateRequest (null clears; industry, timezone, default language and branding are not editable here). */
+export type OrgProfilePatch = {
+  name?: string;
+  legalName?: string | null;
+  address?: string | null;
+  contactName?: string | null;
+  contactEmail?: string | null;
+  contactPhone?: string | null;
+  taxId?: string | null;
+  website?: string | null;
+};
+export const orgProfileApi = {
+  get: () => get('/admin/org-profile', orgProfileSchema),
+  update: (body: OrgProfilePatch & Write) => patch('/admin/org-profile', body, orgProfileSchema),
 };
 
-/* ---------------- §4 customers ---------------- */
+/* ---------------- §11.5 customers ---------------- */
 export interface CustomerQuery {
   q?: string;
   status?: string;
+  /** A workflow state code, or `NONE` (verification not required). */
   verificationStatus?: string;
+  type?: string;
+  category?: string;
   customerClass?: string;
-  categoryCode?: string;
+  priority?: string;
   territoryNodeId?: string;
   assignedUserId?: string;
+  unassigned?: 'true';
+  beatId?: string;
+  sort?: 'name' | 'code' | 'updatedAt';
   page?: number;
   pageSize?: number;
 }
+/** §11.5 writeable customer fields (flat address; null clears on update). */
 export type CustomerInput = {
   code?: string | null;
   name: string;
-  typeCode?: string | null;
-  categoryCode?: string | null;
+  type?: string | null;
+  category?: string | null;
   customerClass?: string | null;
-  priorityCode?: string | null;
+  priority?: string | null;
   visitFrequency?: string | null;
   visitEveryDays?: number | null;
   parentCustomerId?: string | null;
@@ -249,56 +328,83 @@ export type CustomerInput = {
   phone?: string | null;
   email?: string | null;
   taxId?: string | null;
-  address?: Partial<Address>;
+  address?: string | null;
+  addressLine2?: string | null;
+  city?: string | null;
+  district?: string | null;
+  state?: string | null;
+  pinCode?: string | null;
   lat?: number | null;
   lng?: number | null;
   locationAccuracyM?: number | null;
-  contacts?: Contact[];
+  locationCapturedAt?: string | null;
+  contacts?: ContactInput[];
   customData?: Record<string, unknown>;
-  /** After a 409 DUPLICATE_SUSPECTED: create anyway with a reason from the `duplicate_override_reason` master. */
-  duplicateOverride?: { reason: string; remark?: string | null } | null;
+  /** After a 409 DUPLICATE_SUSPECTED: save anyway with a `duplicate_override_reason` code (one review row per candidate). */
+  duplicateOverride?: { reason: string; remark?: string | null; candidateIds?: string[] };
 };
 export type ReassignBody = { customerIds: string[]; assignedUserId?: string | null; territoryNodeId?: string | null };
 export const customersApi = {
   list: (q: CustomerQuery = {}) => paged('/admin/customers', customerRowSchema, q),
   get: (id: string) => get(`/admin/customers/${enc(id)}`, customerDetailSchema),
   view360: (id: string) => get(`/admin/customers/${enc(id)}/360`, customer360Schema),
-  create: (body: CustomerInput & { operationId?: string }) => post('/admin/customers', body, customerDetailSchema),
+  history: (id: string) => get(`/admin/customers/${enc(id)}/history`, z.array(customerHistoryEntrySchema)),
+  create: (body: CustomerInput & { reason?: string; operationId?: string }, idempotencyKey?: string) => postIdem('/admin/customers', body, customerDetailSchema, idempotencyKey),
   update: (id: string, body: Partial<CustomerInput> & Write) => patch(`/admin/customers/${enc(id)}`, body, customerDetailSchema),
   deactivatePreview: (id: string) => post(`/admin/customers/${enc(id)}/deactivate/preview`, {}, impactSchema),
-  deactivate: (id: string, body: Write) => post(`/admin/customers/${enc(id)}/deactivate`, body, customerDetailSchema),
-  activate: (id: string, body: Write) => post(`/admin/customers/${enc(id)}/activate`, body, customerDetailSchema),
-  verify: (id: string, body: { decision: 'APPROVE' | 'REJECT'; comment?: string | null; reasonCode?: string | null }) => post(`/admin/customers/${enc(id)}/verify`, body, customerDetailSchema),
-  duplicates: (q: { status?: string; page?: number; pageSize?: number } = {}) => paged('/admin/customers/duplicates', duplicateReviewSchema, q),
+  /** `status` = a customer_status code (default: the first inactive / active one). */
+  deactivate: (id: string, body: Write & { status?: string }) => post(`/admin/customers/${enc(id)}/deactivate`, body, customerDetailSchema),
+  activate: (id: string, body: Write & { status?: string }) => post(`/admin/customers/${enc(id)}/activate`, body, customerDetailSchema),
+  verify: (id: string, body: { decision: 'APPROVE' | 'REJECT'; reasonCode?: string | null; comment?: string | null; version?: number }) => post(`/admin/customers/${enc(id)}/verify`, body, customerDetailSchema),
+  checkDuplicates: (body: { id?: string; name: string; phone?: string | null; taxId?: string | null; code?: string | null; lat?: number | null; lng?: number | null }) =>
+    post('/admin/customers/duplicates/check', body, duplicateCheckResultSchema),
+  duplicates: (q: { status?: 'OPEN' | 'NOT_DUPLICATE' | 'RESOLVED' | 'ALL'; customerId?: string; page?: number; pageSize?: number } = {}) => paged('/admin/customers/duplicates', duplicateReviewSchema, q),
   resolveDuplicate: (id: string, body: { resolution: 'NOT_DUPLICATE' | 'DEACTIVATE'; deactivateCustomerId?: string | null; reason: string }) => post(`/admin/customers/duplicates/${enc(id)}/resolve`, body, duplicateReviewSchema),
-  reassignPreview: (body: ReassignBody) => post('/admin/customers/reassign/preview', body, impactSchema),
-  reassign: (body: ReassignBody & { reason: string }) => post('/admin/customers/reassign', body, bulkResultSchema),
-  exportCsv: (q: Omit<CustomerQuery, 'page' | 'pageSize'>) => download('/admin/customers/export.csv', q),
+  reassignPreview: (body: ReassignBody) => post('/admin/customers/reassign/preview', body, reassignPreviewSchema),
+  reassign: (body: ReassignBody & { reason: string }, idempotencyKey?: string) => postIdem('/admin/customers/reassign', body, bulkResultSchema, idempotencyKey),
+  export: (q: Omit<CustomerQuery, 'page' | 'pageSize'>, format: 'csv' | 'xlsx' = 'csv') => download('/admin/customers/export', { ...q, format }),
 };
 
-/* ---------------- §5 beats ---------------- */
-export type BeatInput = { code: string; name: string; territoryNodeId?: string | null; preferredDays: Weekday[]; frequencyCode?: string | null; priorityCode?: string | null; active?: boolean };
-/** A beat change described for its impact preview (the same body as the write). */
+/* ---------------- §11.6 beats ---------------- */
+export type BeatInput = {
+  code?: string;
+  name: string;
+  labels?: Labels;
+  description?: string | null;
+  territoryNodeId?: string | null;
+  preferredDays: Weekday[];
+  frequencyCode?: string | null;
+  priorityCode?: string | null;
+  active?: boolean;
+};
+/** §11.6 BeatChange: the change described for its impact preview (the same shape as the write). */
 export type BeatChange =
   | { op: 'UPDATE'; patch: Partial<BeatInput> }
   | { op: 'SEQUENCE'; customerIds: string[] }
-  | { op: 'ASSIGN'; kind: 'USER' | 'TEAM'; targetId: string; effectiveFrom: string }
-  | { op: 'UNASSIGN'; assignmentId: string; effectiveTo: string };
+  | { op: 'ASSIGN'; kind: 'USER' | 'TEAM'; targetId: string; effectiveFrom: string; effectiveTo?: string | null }
+  | { op: 'UNASSIGN'; assignmentId: string; effectiveTo?: string }
+  | { op: 'DEACTIVATE' };
 export interface BeatQuery {
   q?: string;
   active?: string;
   territoryNodeId?: string;
   assigneeId?: string;
+  customerId?: string;
   page?: number;
   pageSize?: number;
 }
+type Confirm = { confirmImpact?: boolean };
 export const beatsApi = {
   list: (q: BeatQuery = {}) => paged('/admin/beats', beatRowSchema, q),
   get: (id: string) => get(`/admin/beats/${enc(id)}`, beatDetailSchema),
-  create: (body: BeatInput & { customerIds?: string[]; reason: string }) => post('/admin/beats', body, beatDetailSchema),
-  impact: (id: string, change: BeatChange) => post(`/admin/beats/${enc(id)}/impact`, change, impactSchema),
-  update: (id: string, body: Partial<BeatInput> & Write & { confirmImpact: boolean }) => patch(`/admin/beats/${enc(id)}`, body, beatDetailSchema),
-  setCustomers: (id: string, body: { customerIds: string[]; confirmImpact: boolean } & Write) => put(`/admin/beats/${enc(id)}/customers`, body, beatDetailSchema),
-  assign: (id: string, body: { kind: 'USER' | 'TEAM'; targetId: string; effectiveFrom: string; confirmImpact: boolean } & Write) => post(`/admin/beats/${enc(id)}/assignments`, body, beatDetailSchema),
-  unassign: (id: string, assignmentId: string, body: { effectiveTo: string; confirmImpact: boolean } & Write) => post(`/admin/beats/${enc(id)}/assignments/${enc(assignmentId)}/end`, body, beatDetailSchema),
+  history: (id: string) => get(`/admin/beats/${enc(id)}/history`, z.array(beatHistoryEntrySchema)),
+  /** Empty code → generated (BEAT-0001…). */
+  create: (body: BeatInput & { customerIds?: string[]; reason?: string }, idempotencyKey?: string) => postIdem('/admin/beats', body, beatDetailSchema, idempotencyKey),
+  impact: (id: string, change: BeatChange) => post(`/admin/beats/${enc(id)}/impact`, change, beatImpactSchema),
+  update: (id: string, body: Partial<BeatInput> & Write & Confirm) => patch(`/admin/beats/${enc(id)}`, body, beatDetailSchema),
+  setCustomers: (id: string, body: { customerIds: string[] } & Write & Confirm) => put(`/admin/beats/${enc(id)}/customers`, body, beatDetailSchema),
+  assign: (id: string, body: { kind: 'USER' | 'TEAM'; targetId: string; effectiveFrom: string; effectiveTo?: string | null } & Write & Confirm, idempotencyKey?: string) =>
+    postIdem(`/admin/beats/${enc(id)}/assignments`, body, beatDetailSchema, idempotencyKey),
+  /** Default `effectiveTo` = today; an assignment that has not started is cancelled. */
+  unassign: (id: string, assignmentId: string, body: { effectiveTo?: string } & Write & Confirm) => post(`/admin/beats/${enc(id)}/assignments/${enc(assignmentId)}/end`, body, beatDetailSchema),
 };

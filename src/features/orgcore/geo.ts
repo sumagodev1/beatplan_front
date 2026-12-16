@@ -7,7 +7,9 @@
 import type { LatLng } from '@/types';
 import type { Geometry } from './schemas';
 
-export type Issue = { code: string; message: string; path?: string | null };
+/** A shape issue (§11.4 codes: NOT_A_POLYGON, EMPTY_POLYGON, INVALID_RING, INVALID_POSITION, OUT_OF_RANGE, TOO_FEW_POINTS,
+ * SELF_INTERSECTION, HOLE_OUTSIDE, TOO_MANY_VERTICES, ONE_FEATURE_EXPECTED; PARSE_ERROR is the browser's own). */
+export type Issue = { code: string; path?: string | null; params?: Record<string, unknown> };
 export const DEFAULT_MAX_VERTICES = 2000;
 
 type Pos = number[];
@@ -48,38 +50,60 @@ function segmentsIntersect(p1: Pos, p2: Pos, p3: Pos, p4: Pos): boolean {
   return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
 }
 
-/** True when two non-adjacent edges of the ring cross. */
-export function selfIntersects(ring: Ring): boolean {
+/** The first crossing of two non-adjacent edges of a closed ring (the start of the first edge), or null. */
+export function selfIntersection(ring: Ring): Pos | null {
   const n = ring.length - 1; // closed: last == first
   for (let i = 0; i < n; i++) {
     for (let j = i + 1; j < n; j++) {
       if (Math.abs(i - j) <= 1 || (i === 0 && j === n - 1)) continue;
-      if (segmentsIntersect(ring[i], ring[i + 1], ring[j], ring[j + 1])) return true;
+      if (segmentsIntersect(ring[i], ring[i + 1], ring[j], ring[j + 1])) return ring[i];
     }
   }
-  return false;
+  return null;
+}
+export const selfIntersects = (ring: Ring): boolean => selfIntersection(ring) !== null;
+
+/** As the server stores a shape: open rings closed, repeated consecutive points dropped. */
+export function normalizeGeometry(g: Geometry): Geometry {
+  const ring = (r: Ring): Ring => {
+    if (!Array.isArray(r)) return r;
+    const out: Ring = [];
+    for (const p of r) if (!out.length || !Array.isArray(p) || !samePos(out[out.length - 1], p)) out.push(p);
+    if (out.length > 1 && Array.isArray(out[0]) && !samePos(out[0], out[out.length - 1])) out.push([...out[0]]);
+    return out;
+  };
+  return g.type === 'Polygon' ? { type: 'Polygon', coordinates: (g.coordinates as Ring[]).map(ring) } : { type: 'MultiPolygon', coordinates: (g.coordinates as Ring[][]).map((p) => p.map(ring)) };
 }
 
-/** Server-parity checks of a boundary (§3). */
+/** Server-parity checks of a (normalized) boundary (§11.4). */
 export function checkGeometry(g: Geometry, maxVertices = DEFAULT_MAX_VERTICES): Issue[] {
   const issues: Issue[] = [];
   const polys = polygonsOf(g);
-  if (!polys.length) issues.push({ code: 'EMPTY', message: 'The shape has no polygon.' });
+  if (!polys.length || polys.some((p) => !Array.isArray(p) || !p.length)) issues.push({ code: 'EMPTY_POLYGON', path: 'geometry' });
   polys.forEach((rings, pi) =>
-    rings.forEach((ring, ri) => {
-      const path = g.type === 'Polygon' ? `coordinates[${ri}]` : `coordinates[${pi}][${ri}]`;
-      if (!Array.isArray(ring) || ring.some((p) => !Array.isArray(p) || p.length < 2 || !Number.isFinite(p[0]) || !Number.isFinite(p[1]))) {
-        issues.push({ code: 'INVALID_POSITION', message: 'A point is not a number pair.', path });
+    (Array.isArray(rings) ? rings : []).forEach((ring, ri) => {
+      const path = 'geometry';
+      if (!Array.isArray(ring)) {
+        issues.push({ code: 'INVALID_RING', path, params: { polygon: pi, ring: ri } });
         return;
       }
-      if (ring.some(([lng, lat]) => Math.abs(lat) > 90 || Math.abs(lng) > 180)) issues.push({ code: 'OUT_OF_RANGE', message: 'A point is outside latitude −90…90 / longitude −180…180.', path });
-      if (ring.length < 4) issues.push({ code: 'TOO_FEW_POINTS', message: 'A ring needs at least 3 different points.', path });
-      else if (!samePos(ring[0], ring[ring.length - 1])) issues.push({ code: 'RING_NOT_CLOSED', message: 'The ring does not end where it starts.', path });
-      else if (selfIntersects(ring)) issues.push({ code: 'SELF_INTERSECTION', message: 'The edges of the shape cross each other.', path });
+      const bad = ring.findIndex((p) => !Array.isArray(p) || p.length < 2 || !Number.isFinite(p[0]) || !Number.isFinite(p[1]));
+      if (bad >= 0) {
+        issues.push({ code: 'INVALID_POSITION', path, params: { polygon: pi, ring: ri, index: bad } });
+        return;
+      }
+      const out = ring.find(([lng, lat]) => Math.abs(lat) > 90 || Math.abs(lng) > 180);
+      if (out) issues.push({ code: 'OUT_OF_RANGE', path, params: { position: out } });
+      if (ring.length < 4) issues.push({ code: 'TOO_FEW_POINTS', path, params: { min: 4 } });
+      else {
+        const at = selfIntersection(ring);
+        if (at) issues.push({ code: 'SELF_INTERSECTION', path, params: { polygon: pi, ring: ri, at } });
+      }
+      if (ri > 0 && rings[0]?.length && ring.length && !inRing({ lng: ring[0][0], lat: ring[0][1] }, rings[0])) issues.push({ code: 'HOLE_OUTSIDE', path, params: { polygon: pi, ring: ri } });
     }),
   );
   const count = vertexCount(g);
-  if (count > maxVertices) issues.push({ code: 'TOO_MANY_VERTICES', message: `The shape has ${count} points; at most ${maxVertices} are allowed.` });
+  if (count > maxVertices) issues.push({ code: 'TOO_MANY_VERTICES', path: 'geometry', params: { vertices: count, max: maxVertices } });
   return issues;
 }
 
@@ -89,22 +113,26 @@ export function parseGeoJson(text: string): { geometry: Geometry | null; issues:
   try {
     json = JSON.parse(text);
   } catch {
-    return { geometry: null, issues: [{ code: 'PARSE_ERROR', message: 'The file is not valid JSON.' }] };
+    return { geometry: null, issues: [{ code: 'PARSE_ERROR' }] };
   }
   const polys: Ring[][] = [];
+  let features = 0;
   const visit = (o: unknown) => {
     if (!o || typeof o !== 'object') return;
     const x = o as { type?: string; coordinates?: unknown; geometry?: unknown; features?: unknown[]; geometries?: unknown[] };
-    if (x.type === 'FeatureCollection' && Array.isArray(x.features)) x.features.forEach(visit);
-    else if (x.type === 'Feature') visit(x.geometry);
+    if (x.type === 'FeatureCollection' && Array.isArray(x.features)) {
+      features = x.features.length;
+      x.features.forEach(visit);
+    } else if (x.type === 'Feature') visit(x.geometry);
     else if (x.type === 'GeometryCollection' && Array.isArray(x.geometries)) x.geometries.forEach(visit);
     else if (x.type === 'Polygon' && Array.isArray(x.coordinates)) polys.push(x.coordinates as Ring[]);
     else if (x.type === 'MultiPolygon' && Array.isArray(x.coordinates)) polys.push(...(x.coordinates as Ring[][]));
   };
   visit(json);
-  if (!polys.length) return { geometry: null, issues: [{ code: 'NO_POLYGON', message: 'No Polygon or MultiPolygon was found in the file.' }] };
+  if (features > 1) return { geometry: null, issues: [{ code: 'ONE_FEATURE_EXPECTED', path: 'geometry', params: { features } }] };
+  if (!polys.length) return { geometry: null, issues: [{ code: 'NOT_A_POLYGON', path: 'geometry' }] };
   const geometry: Geometry = polys.length === 1 ? { type: 'Polygon', coordinates: polys[0] } : { type: 'MultiPolygon', coordinates: polys };
-  return { geometry, issues: [] };
+  return { geometry: normalizeGeometry(geometry), issues: [] };
 }
 
 /** Reads KML <Polygon> elements (outer + inner boundaries; `lng,lat[,alt]` tuples). */
@@ -113,9 +141,11 @@ export function parseKml(text: string): { geometry: Geometry | null; issues: Iss
   try {
     doc = new DOMParser().parseFromString(text, 'application/xml');
   } catch {
-    return { geometry: null, issues: [{ code: 'PARSE_ERROR', message: 'The file is not valid KML.' }] };
+    return { geometry: null, issues: [{ code: 'PARSE_ERROR', path: 'kml' }] };
   }
-  if (doc.getElementsByTagName('parsererror').length) return { geometry: null, issues: [{ code: 'PARSE_ERROR', message: 'The file is not valid KML.' }] };
+  if (doc.getElementsByTagName('parsererror').length) return { geometry: null, issues: [{ code: 'PARSE_ERROR', path: 'kml' }] };
+  const placemarks = doc.getElementsByTagName('Placemark').length;
+  if (placemarks > 1) return { geometry: null, issues: [{ code: 'ONE_FEATURE_EXPECTED', path: 'kml', params: { features: placemarks } }] };
   const ringOf = (el: Element | null): Ring | null => {
     const c = el?.getElementsByTagName('coordinates')[0]?.textContent ?? '';
     const pts = c
@@ -134,14 +164,38 @@ export function parseKml(text: string): { geometry: Geometry | null; issues: Iss
       .filter((r): r is Ring => r !== null);
     polys.push([outer, ...inner]);
   }
-  if (!polys.length) return { geometry: null, issues: [{ code: 'NO_POLYGON', message: 'No Polygon was found in the KML file.' }] };
-  return { geometry: polys.length === 1 ? { type: 'Polygon', coordinates: polys[0] } : { type: 'MultiPolygon', coordinates: polys }, issues: [] };
+  if (!polys.length) return { geometry: null, issues: [{ code: 'NOT_A_POLYGON', path: 'kml' }] };
+  return { geometry: normalizeGeometry(polys.length === 1 ? { type: 'Polygon', coordinates: polys[0] } : { type: 'MultiPolygon', coordinates: polys }), issues: [] };
 }
 
-export function parseBoundaryFile(fileName: string, text: string): { format: 'GEOJSON' | 'KML'; geometry: Geometry | null; issues: Issue[] } {
+export function parseBoundaryFile(fileName: string, text: string, maxVertices = DEFAULT_MAX_VERTICES): { format: 'GEOJSON' | 'KML'; geometry: Geometry | null; issues: Issue[] } {
   const kml = /\.kml$/i.test(fileName) || /^\s*<\?xml|<kml[\s>]/i.test(text);
   const r = kml ? parseKml(text) : parseGeoJson(text);
-  return { format: kml ? 'KML' : 'GEOJSON', geometry: r.geometry, issues: r.geometry ? [...r.issues, ...checkGeometry(r.geometry)] : r.issues };
+  return { format: kml ? 'KML' : 'GEOJSON', geometry: r.geometry, issues: r.geometry ? [...r.issues, ...checkGeometry(r.geometry, maxVertices)] : r.issues };
+}
+
+/** Area in km² (spherical excess on the outer rings minus the holes; the server's `areaKm2` rounds the same way). */
+export function areaKm2(g: Geometry | null | undefined): number {
+  const R = 6371000;
+  const ringArea = (r: Ring) => {
+    let sum = 0;
+    for (let i = 0; i < r.length - 1; i++) {
+      const [l1, p1] = r[i];
+      const [l2, p2] = r[i + 1];
+      sum += ((l2 - l1) * Math.PI) / 180 * (2 + Math.sin((p1 * Math.PI) / 180) + Math.sin((p2 * Math.PI) / 180));
+    }
+    return Math.abs((sum * R * R) / 2);
+  };
+  const m2 = polygonsOf(g).reduce((t, [outer, ...holes]) => t + (outer ? ringArea(outer) : 0) - holes.reduce((h, r) => h + ringArea(r), 0), 0);
+  return Math.round((m2 / 1e6) * 100) / 100;
+}
+
+/** Bounding box of a shape. */
+export function bboxOf(g: Geometry | null | undefined): { minLat: number; minLng: number; maxLat: number; maxLng: number } {
+  const pts = polygonsOf(g).flatMap((p) => p.flat());
+  const lats = pts.map((p) => p[1]);
+  const lngs = pts.map((p) => p[0]);
+  return pts.length ? { minLat: Math.min(...lats), minLng: Math.min(...lngs), maxLat: Math.max(...lats), maxLng: Math.max(...lngs) } : { minLat: 0, minLng: 0, maxLat: 0, maxLng: 0 };
 }
 
 /** Parses "lat, lng" lines (keyboard alternative to drawing). */
@@ -175,7 +229,7 @@ export function pointInGeometry(p: LatLng, g: Geometry | null | undefined): bool
 }
 
 export function haversineM(a: LatLng, b: LatLng): number {
-  const R = 6371008.8;
+  const R = 6371000;
   const toR = (d: number) => (d * Math.PI) / 180;
   const dLat = toR(b.lat - a.lat);
   const dLng = toR(b.lng - a.lng);
@@ -183,37 +237,44 @@ export function haversineM(a: LatLng, b: LatLng): number {
   return 2 * R * Math.asin(Math.sqrt(h));
 }
 
-/* ---------------- duplicate detection helpers (§4) ---------------- */
+/* ---------------- duplicate detection helpers (§11.5, same rules as the server) ---------------- */
+/** Phone: digits only, the last 10; fewer than 6 digits never match. */
 export const normPhone = (v: string | null | undefined) => {
   const d = (v ?? '').replace(/\D/g, '');
   return d.length > 10 ? d.slice(-10) : d;
 };
-export const normCode = (v: string | null | undefined) => (v ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+/** Tax ID: alphanumerics, upper case. */
+export const normTaxId = (v: string | null | undefined) => (v ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+/** Customer code: trimmed, upper case. */
+export const normCode = (v: string | null | undefined) => (v ?? '').trim().toUpperCase();
+/** Name: lower case, letters and digits only (spaces removed). */
 export const normName = (v: string | null | undefined) =>
   (v ?? '')
     .toLowerCase()
     .normalize('NFKD')
-    .replace(/[^\p{L}\p{N} ]/gu, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+    .replace(/[^\p{L}\p{N}]/gu, '');
 
-/** Trigram similarity (0…1) of two names, as pg_trgm `similarity()` computes it. */
+/** Sørensen–Dice coefficient (0…1) on the bigrams of the normalized names. */
 export function nameSimilarity(a: string, b: string): number {
   const grams = (s: string) => {
-    const set = new Set<string>();
-    for (const w of normName(s).split(' ').filter(Boolean)) {
-      const p = `  ${w} `;
-      for (let i = 0; i < p.length - 2; i++) set.add(p.slice(i, i + 3));
-    }
-    return set;
+    const n = normName(s);
+    const out = new Map<string, number>();
+    for (let i = 0; i < n.length - 1; i++) out.set(n.slice(i, i + 2), (out.get(n.slice(i, i + 2)) ?? 0) + 1);
+    return out;
   };
+  const na = normName(a);
+  const nb = normName(b);
+  if (!na || !nb) return 0;
+  if (na === nb) return 1;
   const A = grams(a);
   const B = grams(b);
-  if (!A.size || !B.size) return 0;
+  const size = (m: Map<string, number>) => [...m.values()].reduce((x, y) => x + y, 0);
+  if (!size(A) || !size(B)) return 0;
   let common = 0;
-  for (const g of A) if (B.has(g)) common++;
-  return common / (A.size + B.size - common);
+  for (const [g, k] of A) common += Math.min(k, B.get(g) ?? 0);
+  return (2 * common) / (size(A) + size(B));
 }
 
+/** Policy defaults (`customer.duplicateRadiusM`, `customer.duplicateNameThreshold`). */
 export const FUZZY_RADIUS_M = 200;
-export const DEFAULT_NAME_THRESHOLD = 0.6;
+export const DEFAULT_NAME_THRESHOLD = 0.8;

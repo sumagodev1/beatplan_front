@@ -32,7 +32,18 @@ export function useMaster(listKey: string) {
     const options = values.map((v) => ({ value: v.code, label: labelOf(v.labels, v.code) }));
     const labels = new Map(options.map((o) => [o.value, o.label]));
     const colors = new Map(values.map((v) => [v.code, v.color ?? null]));
-    return { options, labels, colors, loading: res.loading && !res.data, label: (code: string | null | undefined) => (code ? (labels.get(code) ?? code) : '—') };
+    const meta = new Map(values.map((v) => [v.code, v.metadata]));
+    return {
+      options,
+      labels,
+      colors,
+      loading: res.loading && !res.data,
+      label: (code: string | null | undefined) => (code ? (labels.get(code) ?? code) : '—'),
+      /** `metadata.active` of a value (customer_status: whether the code counts as active); unknown / unset = active. */
+      isActive: (code: string | null | undefined) => (code ? meta.get(code)?.active !== false : false),
+      /** Values whose `metadata.active` is (not) false. */
+      optionsWhere: (active: boolean) => options.filter((o) => (meta.get(o.value)?.active !== false) === active),
+    };
   }, [res.data, res.loading]);
 }
 
@@ -156,7 +167,7 @@ function ImpactStat({ label, value, hint, testId }: { label: string; value: numb
 }
 
 export function StatusPill({ status }: { status: string }) {
-  const tone = status === 'ACTIVE' || status === 'VERIFIED' || status === 'COMPLETED' ? 'green' : status === 'PENDING' || status === 'INVITED' || status === 'RUNNING' || status === 'PREVIEW' || status === 'QUEUED' ? 'amber' : status === 'REJECTED' || status === 'FAILED' || status === 'EXITED' ? 'red' : 'neutral';
+  const tone = status === 'ACTIVE' || status === 'VERIFIED' || status === 'COMPLETED' ? 'green' : status === 'PENDING' || status === 'PENDING_VERIFICATION' || status === 'INVITED' || status === 'RUNNING' || status === 'PREVIEW' || status === 'QUEUED' ? 'amber' : status === 'REJECTED' || status === 'FAILED' || status === 'EXITED' ? 'red' : 'neutral';
   const k = `p7.status.${status}` as MessageKey;
   return (
     <Badge tone={tone} dot>
@@ -164,6 +175,20 @@ export function StatusPill({ status }: { status: string }) {
     </Badge>
   );
 }
+
+/** A code with server labels (customer status / verification state): the label in the user's language, tone from `active` / workflow category. */
+export function CodePill({ code, labels, tone, testId }: { code: string | null | undefined; labels?: Record<string, unknown> | null; tone: 'green' | 'amber' | 'red' | 'neutral'; testId?: string }) {
+  if (!code) return null;
+  return (
+    <span className="inline-flex" data-testid={testId} data-code={code}>
+      <Badge tone={tone} dot>
+        {labels ? labelOf(labels as Record<string, string>, code) : code}
+      </Badge>
+    </span>
+  );
+}
+/** customer_verification workflow category → tone (OPEN / IN_PROGRESS amber, DONE green, CANCELLED red). */
+export const verificationTone = (category: string | null | undefined) => (category === 'DONE' ? 'green' : category === 'CANCELLED' ? 'red' : category ? 'amber' : 'neutral');
 
 export const todayIso = () => {
   const d = new Date();

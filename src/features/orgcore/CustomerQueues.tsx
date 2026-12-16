@@ -1,5 +1,5 @@
 /**
- * OA-12 Customer verification queue and duplicate review queue (PHASE7_CONTRACT §4; navigation §11.1
+ * OA-12 Customer verification queue and duplicate review queue (PHASE7_CONTRACT §11.5; navigation §11.1
  * org-customer-verification / org-customer-duplicates). Verification: pending customers in the reviewer's scope,
  * approve or reject with a master reason. Duplicates: pairs created with an override reason; mark "not a duplicate"
  * or deactivate one of the two (deactivation keeps history and cancels its future visits).
@@ -16,10 +16,11 @@ import { invalidateStudio } from '@/features/studio/hooks';
 import { toast } from '@/store/toast';
 import { customersApi } from './api';
 import type { CustomerRow, DuplicateReview } from './schemas';
-import { MasterSelect, useP7 } from './ui';
+import { MasterSelect, useMaster, useP7 } from './ui';
+import { matchedOnLabel } from './Customers';
 
 /** Approve / reject a pending customer (reject needs a `verification_reason` code). */
-export function VerifyDialog({ customer, onClose }: { customer: Pick<CustomerRow, 'id' | 'name'>; onClose: () => void }) {
+export function VerifyDialog({ customer, onClose }: { customer: Pick<CustomerRow, 'id' | 'name' | 'version'>; onClose: () => void }) {
   const [decision, setDecision] = useState<'APPROVE' | 'REJECT'>('APPROVE');
   const [reasonCode, setReasonCode] = useState<string | null>(null);
   const [comment, setComment] = useState('');
@@ -46,7 +47,7 @@ export function VerifyDialog({ customer, onClose }: { customer: Pick<CustomerRow
               setBusy(true);
               setError(null);
               try {
-                await customersApi.verify(customer.id, { decision, reasonCode: decision === 'REJECT' ? reasonCode : null, comment: comment.trim() || null });
+                await customersApi.verify(customer.id, { decision, reasonCode: decision === 'REJECT' ? reasonCode : null, comment: comment.trim() || null, version: customer.version });
                 invalidateStudio();
                 toast.success(decision === 'APPROVE' ? t('p7.ver.approved', { name: customer.name }) : t('p7.ver.rejected', { name: customer.name }));
                 onClose();
@@ -85,7 +86,7 @@ export function VerifyDialog({ customer, onClose }: { customer: Pick<CustomerRow
 export function VerificationQueuePage() {
   const p = useP7();
   const term = useTerm();
-  const list = usePaged(p.customerVerify ? (pg) => customersApi.list({ verificationStatus: 'PENDING', status: 'ACTIVE', page: pg, pageSize: 25 }) : null, []);
+  const list = usePaged(p.customerVerify ? (pg) => customersApi.list({ verificationStatus: 'PENDING_VERIFICATION', page: pg, pageSize: 25 }) : null, []);
   const [open, setOpen] = useState<CustomerRow | null>(null);
   if (!p.customerVerify) return <DeniedState error={{ code: 'FORBIDDEN', details: { permission: 'customer.record.verify' } }} />;
   const cols: Column<CustomerRow>[] = [
@@ -127,16 +128,33 @@ export function VerificationQueuePage() {
 export function DuplicateReviewPage() {
   const p = useP7();
   const term = useTerm();
-  const [status, setStatus] = useState<'OPEN' | 'NOT_DUPLICATE' | 'RESOLVED'>('OPEN');
+  const [status, setStatus] = useState<'OPEN' | 'NOT_DUPLICATE' | 'RESOLVED' | 'ALL'>('OPEN');
   const list = usePaged(p.customerDuplicateReview ? (pg) => customersApi.duplicates({ status, page: pg, pageSize: 25 }) : null, [status]);
   const [act, setAct] = useState<{ d: DuplicateReview; resolution: 'NOT_DUPLICATE' | 'DEACTIVATE'; deactivateCustomerId?: string } | null>(null);
+  const reasonMaster = useMaster('duplicate_override_reason');
   if (!p.customerDuplicateReview) return <DeniedState error={{ code: 'FORBIDDEN', details: { permission: 'customer.duplicate.review' } }} />;
-  const reasons = (code: string | null) => code ?? '—';
+  const reasons = (code: string | null) => (code ? reasonMaster.label(code) : '—');
   const cols: Column<DuplicateReview>[] = [
-    { key: 'new', header: t('p7.dup.newCustomer'), cell: (d) => <Link to={`/org/customers/${d.customerId}`} className="font-medium text-brand-700 hover:underline">{d.customerName}</Link> },
-    { key: 'existing', header: t('p7.dup.existing'), cell: (d) => <Link to={`/org/customers/${d.candidateId}`} className="text-brand-700 hover:underline">{d.candidateName}</Link> },
-    { key: 'on', header: t('p7.dup.matchedOn'), cell: (d) => [d.matchedOn.map((m) => t(`p7.dup.on.${m}` as never)).join(', '), d.distanceM !== null && d.distanceM !== undefined ? t('p7.dup.distance', { m: Math.round(d.distanceM) }) : null].filter(Boolean).join(' · '), hideBelow: 'md' },
-    { key: 'reason', header: t('p7.dup.reason'), cell: (d) => reasons(d.overrideReasonCode), hideBelow: 'lg' },
+    {
+      key: 'new',
+      header: t('p7.dup.newCustomer'),
+      cell: (d) => (
+        <Link to={`/org/customers/${d.customerId}`} className="font-medium text-brand-700 hover:underline">
+          {d.customerName} <span className="font-mono text-[12px] text-ink-3">{d.customerCode}</span>
+        </Link>
+      ),
+    },
+    {
+      key: 'existing',
+      header: t('p7.dup.existing'),
+      cell: (d) => (
+        <Link to={`/org/customers/${d.candidateId}`} className="text-brand-700 hover:underline">
+          {d.candidateName} <span className="font-mono text-[12px] text-ink-3">{d.candidateCode}</span>
+        </Link>
+      ),
+    },
+    { key: 'on', header: t('p7.dup.matchedOn'), cell: (d) => [d.matchedOn.map(matchedOnLabel).join(', '), d.distanceM !== null && d.distanceM !== undefined ? t('p7.dup.distance', { m: Math.round(d.distanceM) }) : null].filter(Boolean).join(' · '), hideBelow: 'md' },
+    { key: 'reason', header: t('p7.dup.reason'), cell: (d) => [reasons(d.overrideReasonCode), d.remark].filter(Boolean).join(' · '), hideBelow: 'lg' },
     { key: 'by', header: t('p7.import.by'), cell: (d) => d.createdByName ?? '—', hideBelow: 'lg' },
     {
       key: 'act',
@@ -153,14 +171,17 @@ export function DuplicateReviewPage() {
             </Button>
           </div>
         ) : (
-          <span className="text-xs text-ink-3">{t(`p7.dup.status.${d.status}` as never)}</span>
+          <span className="text-xs text-ink-3">
+            {t(`p7.dup.status.${d.status}` as never)}
+            {d.resolutionReason ? ` · ${d.resolutionReason}` : ''}
+          </span>
         ),
     },
   ];
   return (
     <>
       <PageHeader icon={Copy} title={t('p7.nav.duplicates')} description={t('p7.dup.subtitle', { customers: term.customers.toLowerCase() })} breadcrumbs={[{ label: term.customers, to: '/org/customers' }, { label: t('p7.nav.duplicates') }]} />
-      <Tabs className="mb-3" value={status} onChange={setStatus} items={(['OPEN', 'NOT_DUPLICATE', 'RESOLVED'] as const).map((k) => ({ key: k, label: t(`p7.dup.status.${k}`) }))} />
+      <Tabs className="mb-3" value={status} onChange={setStatus} items={(['OPEN', 'NOT_DUPLICATE', 'RESOLVED', 'ALL'] as const).map((k) => ({ key: k, label: t(`p7.dup.status.${k}`) }))} />
       <Card padded={false}>
         {list.error && !list.data ? (
           <ErrorState error={list.error} onRetry={list.reload} />

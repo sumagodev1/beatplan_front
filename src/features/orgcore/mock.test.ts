@@ -1,5 +1,5 @@
 /**
- * Phase 7 web: the in-browser mock of PHASE7_CONTRACT §1–§5 through the HTTP client, every answer parsed with the
+ * Phase 7 web: the in-browser mock of PHASE7_CONTRACT §1–§5 (final shapes §11.1–§11.6) through the HTTP client, every answer parsed with the
  * screens' zod schemas. Covers the exit-criteria behaviours the screens rely on: duplicate detection (exact + fuzzy
  * within 200 m, override with a master reason), transfer keeps history, imports (preview, partial commit, error
  * report, idempotent re-import, background job), beat impact confirmation, boundary validation.
@@ -19,12 +19,16 @@ import { parseCsv } from '@/features/studio/csv';
 import { installOrgCoreMock, mockOrgCoreState, setMockImportDelay } from './mock';
 import {
   beatDetailSchema,
-  boundaryCheckSchema,
+  beatImpactSchema,
+  boundarySaveResultSchema,
   calendarSchema,
   customer360Schema,
   customerDetailSchema,
   customerRowSchema,
-  dependentsPreviewSchema,
+  employeeDependentsSchema,
+  employeeHistoryEntrySchema,
+  employeeMoveResultSchema,
+  geofenceSchema,
   duplicateReviewSchema,
   employeeDetailSchema,
   employeeRowSchema,
@@ -32,11 +36,12 @@ import {
   impactSchema,
   importJobSchema,
   importRowSchema,
-  lifecycleResultSchema,
+  locateResultSchema,
+  orgProfileSchema,
   orgSettingsSchema,
   teamMemberSchema,
   teamSchema,
-  territoryNodeSchema,
+  territoryBoundarySchema,
 } from './schemas';
 import { REPORTING_TREE, TERRITORY_TREE } from '@/features/hierarchy/schemas';
 
@@ -136,68 +141,83 @@ describe('employees (§2)', () => {
     expect(employeeRowSchema.parse((await api.get(`/admin/employees/${e.id}`)).data).team).toMatchObject({ id: t2.id });
   });
 
-  it('transfer: preview lists dependents; commit moves customers and keeps the old structure in history', async () => {
-    const t = mockOrgCoreState();
-    void t;
+  it('transfer (§11.3): dependents, preview changes nothing, commit hands customers over and keeps history', async () => {
     const users = mockTenantUsers('ten_nova').filter((u) => u.status === 'ACTIVE' && u.id !== caller.userId);
-    // A person who owns customers.
     const list = z.array(customerRowSchema).parse((await api.get('/admin/customers', { query: { pageSize: 100 } })).data);
     const owned = list.find((c) => c.assignedUserId && c.assignedUserId !== caller.userId)!;
     const person = owned.assignedUserId!;
     const other = users.find((u) => u.id !== person)!;
     const node = mockTreeNodes('ten_nova', REPORTING_TREE)[1];
-    const preview = dependentsPreviewSchema.parse((await api.post(`/admin/employees/${person}/transfer/preview`, { toNodeId: node.id, effectiveFrom: today() })).data);
-    const custGroup = preview.groups.find((g) => g.key === 'customers')!;
-    expect(custGroup.count).toBeGreaterThan(0);
-    expect(custGroup.options).toContain('MOVE_TO_USER');
-    expect(await fail(api.post(`/admin/employees/${person}/transfer`, { toNodeId: node.id, effectiveFrom: today(), reassign: { customers: { option: 'MOVE_TO_USER' } }, reason: R }))).toMatchObject({ code: 'VALIDATION_FAILED' });
-    const res = lifecycleResultSchema.parse((await api.post(`/admin/employees/${person}/transfer`, { toNodeId: node.id, effectiveFrom: today(), reassign: { customers: { option: 'MOVE_TO_USER', targetUserId: other.id } }, reason: R })).data);
-    expect(res.moved?.customers).toBe(custGroup.count);
-    expect(res.employee.transferHistory[0]).toMatchObject({ action: 'transfer', toValue: node.name, effectiveDate: today() });
-    const moved = customerDetailSchema.parse((await api.get(`/admin/customers/${owned.id}`)).data);
-    expect(moved.assignedUserId).toBe(other.id);
+    const deps = employeeDependentsSchema.parse((await api.get(`/admin/employees/${person}/dependents`)).data);
+    const cust = deps.groups.find((g) => g.group === 'customers')!;
+    expect(cust).toMatchObject({ modes: ['KEEP', 'REASSIGN', 'UNASSIGN'], defaultTransferMode: 'KEEP', defaultExitMode: 'UNASSIGN' });
+    expect(cust.count).toBeGreaterThan(0);
+    const body = { reporting: { toNodeId: node.id }, reassignments: [{ group: 'customers', mode: 'REASSIGN', toUserId: other.id }], reason: R };
+    const pv = employeeMoveResultSchema.parse((await api.post(`/admin/employees/${person}/transfer/preview`, body)).data);
+    expect(pv).toMatchObject({ kind: 'TRANSFER', preview: true, historyId: null });
+    expect(pv.after.reporting?.nodeId).toBe(node.id);
+    expect(customerDetailSchema.parse((await api.get(`/admin/customers/${owned.id}`)).data).assignedUserId).toBe(person);
+    const missing = await fail(api.post(`/admin/employees/${person}/transfer`, { ...body, reassignments: [{ group: 'customers', mode: 'REASSIGN' }] }));
+    expect(missing).toMatchObject({ code: 'VALIDATION_FAILED', details: [{ path: 'reassignments.0.toUserId', code: 'REQUIRED' }] });
+    expect(await fail(api.post(`/admin/employees/${person}/transfer`, { ...body, reassignments: [{ group: 'nope', mode: 'KEEP' }] }))).toMatchObject({ details: [{ code: 'UNKNOWN_GROUP' }] });
+    expect(await fail(api.post(`/admin/employees/${person}/transfer`, { reason: R }))).toMatchObject({ code: 'VALIDATION_FAILED', details: [{ code: 'NO_CHANGE' }] });
+    const res = employeeMoveResultSchema.parse((await api.post(`/admin/employees/${person}/transfer`, body)).data);
+    expect(res.preview).toBe(false);
+    expect(res.historyId).toBeTruthy();
+    expect(res.reassignments.find((r) => r.group === 'customers')).toMatchObject({ mode: 'REASSIGN', toUserId: other.id, count: cust.count });
+    expect(customerDetailSchema.parse((await api.get(`/admin/customers/${owned.id}`)).data).assignedUserId).toBe(other.id);
+    const hist = z.array(employeeHistoryEntrySchema).parse((await api.get(`/admin/employees/${person}/history`)).data);
+    expect(hist[0]).toMatchObject({ id: res.historyId, type: 'TRANSFER', effectiveOn: today() });
+    expect(hist[0].after?.reporting?.nodeId).toBe(node.id);
     const c360 = customer360Schema.parse((await api.get(`/admin/customers/${owned.id}/360`)).data);
-    expect(c360.timeline.some((x) => x.title === 'reassigned')).toBe(true);
+    expect(c360.assignments[0]).toMatchObject({ userId: other.id, validTo: null });
   });
 
-  it('exit: ends placements and memberships, the person becomes EXITED', async () => {
+  it('exit (§11.3): EXIT ends placements, the person becomes EXITED; own account and future dates are refused', async () => {
     const person = mockTenantUsers('ten_nova').find((u) => u.status === 'ACTIVE' && u.id !== caller.userId)!;
-    const preview = dependentsPreviewSchema.parse((await api.post(`/admin/employees/${person.id}/exit/preview`, { effectiveDate: today() })).data);
-    expect(preview.groups.find((g) => g.key === 'placements')?.options).toEqual(['END']);
-    const target = mockTenantUsers('ten_nova').find((u) => u.status === 'ACTIVE' && u.id !== person.id)!;
-    const reassign = Object.fromEntries(preview.groups.map((g) => [g.key, { option: g.defaultOption, targetUserId: g.defaultOption === 'MOVE_TO_USER' ? target.id : null }]));
-    const res = lifecycleResultSchema.parse((await api.post(`/admin/employees/${person.id}/exit`, { effectiveDate: today(), exitReasonCode: 'RESIGNED', reassign, reason: R })).data);
-    expect(res.employee.status).toBe('EXITED');
-    expect(res.employee.statusHistory[0]).toMatchObject({ action: 'status.exit', toValue: 'EXITED' });
-    expect(await fail(api.post(`/admin/employees/${caller.userId}/exit`, { effectiveDate: today(), reassign: {}, reason: R }))).toMatchObject({ code: 'FORBIDDEN' });
+    const deps = employeeDependentsSchema.parse((await api.get(`/admin/employees/${person.id}/dependents`)).data);
+    expect(deps.groups.find((g) => g.group === 'placements')).toMatchObject({ modes: ['AUTO'], defaultExitMode: 'END' });
+    const tomorrow = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
+    expect(await fail(api.post(`/admin/employees/${person.id}/exit`, { kind: 'EXIT', lastWorkingDay: tomorrow, reassignments: [], reason: R }))).toMatchObject({ details: [{ path: 'lastWorkingDay', code: 'IN_FUTURE' }] });
+    expect(await fail(api.post(`/admin/employees/${person.id}/exit`, { kind: 'EXIT', exitReasonCode: 'NOPE', reassignments: [], reason: R }))).toMatchObject({ details: [{ path: 'exitReasonCode', code: 'NOT_IN_LIST' }] });
+    const res = employeeMoveResultSchema.parse((await api.post(`/admin/employees/${person.id}/exit`, { kind: 'EXIT', exitReasonCode: 'RESIGNED', reassignments: [], reason: R })).data);
+    expect(res).toMatchObject({ kind: 'EXIT', after: { status: 'EXITED', reporting: null } });
+    const hist = z.array(employeeHistoryEntrySchema).parse((await api.get(`/admin/employees/${person.id}/history`)).data);
+    // As on the server: a STATUS row (ACTIVE → EXITED) and an EXIT row (before / after snapshots).
+    expect(hist.find((h) => h.type === 'STATUS')).toMatchObject({ toStatus: 'EXITED' });
+    expect(hist.find((h) => h.type === 'EXIT')?.after?.status).toBe('EXITED');
+    expect(await fail(api.post(`/admin/employees/${caller.userId}/exit`, { kind: 'DEACTIVATE', reassignments: [], reason: R }))).toMatchObject({ code: 'INVALID_TRANSITION', details: { reason: 'SELF' } });
   });
 });
 
-describe('customers (§4)', () => {
+describe('customers (§11.5)', () => {
   const base = { name: 'Shree Ganesh Medical Stores', phone: '9822222222', lat: 18.52, lng: 73.85 };
   it('exact phone and fuzzy name within 200 m are suspected duplicates; override with a master reason records candidates', async () => {
     const a = customerDetailSchema.parse((await api.post('/admin/customers', base)).data);
     expect(a.code).toMatch(/^CUS-/);
     const byPhone = await fail(api.post('/admin/customers', { name: 'Totally different', phone: '+91 98222 22222' }));
     expect(byPhone).toMatchObject({ code: 'DUPLICATE_SUSPECTED', status: 409 });
-    expect((byPhone.details as { candidates: { id: string; matchedOn: string[] }[] }).candidates[0]).toMatchObject({ id: a.id, matchedOn: ['PHONE'] });
+    expect((byPhone.details as { candidates: { id: string; matchedOn: string[]; score: number }[] }).candidates[0]).toMatchObject({ id: a.id, matchedOn: ['phone'], score: 1 });
     // ~150 m away, similar name → fuzzy; ~300 m away → not.
     const near = await fail(api.post('/admin/customers', { name: 'Shree Ganesh Medical Store', lat: 18.5213, lng: 73.85 }));
-    expect((near.details as { candidates: { matchedOn: string[] }[] }).candidates[0].matchedOn).toEqual(['NAME_NEAR']);
+    expect((near.details as { candidates: { matchedOn: string[] }[] }).candidates[0].matchedOn).toEqual(['name']);
     const far = customerDetailSchema.parse((await api.post('/admin/customers', { name: 'Shree Ganesh Medical Store', lat: 18.5228, lng: 73.85 })).data);
     expect(far.id).toBeTruthy();
-    expect(await fail(api.post('/admin/customers', { ...base, phone: '9822222222', duplicateOverride: { reason: 'NOPE' } }))).toMatchObject({ code: 'VALIDATION_FAILED' });
-    const b = customerDetailSchema.parse((await api.post('/admin/customers', { ...base, duplicateOverride: { reason: 'NEW_BRANCH' } })).data);
+    expect(await fail(api.post('/admin/customers', { ...base, duplicateOverride: { reason: 'NOPE' } }))).toMatchObject({ code: 'VALIDATION_FAILED' });
+    expect(await fail(api.post('/admin/customers', { ...base, code: a.code, duplicateOverride: { reason: 'NEW_BRANCH' } }))).toMatchObject({ code: 'DUPLICATE', details: { field: 'code' } });
+    const b = customerDetailSchema.parse((await api.post('/admin/customers', { ...base, duplicateOverride: { reason: 'NEW_BRANCH', remark: 'second shop' } })).data);
     const queue = z.array(duplicateReviewSchema).parse((await api.get('/admin/customers/duplicates')).data);
-    expect(queue.find((d) => d.customerId === b.id)).toMatchObject({ candidateId: a.id, overrideReasonCode: 'NEW_BRANCH', status: 'OPEN' });
-    const resolved = duplicateReviewSchema.parse((await api.post(`/admin/customers/duplicates/${queue.find((d) => d.customerId === b.id)!.id}/resolve`, { resolution: 'NOT_DUPLICATE', reason: R })).data);
+    const row = queue.find((d) => d.customerId === b.id)!;
+    expect(row).toMatchObject({ candidateId: a.id, candidateCode: a.code, overrideReasonCode: 'NEW_BRANCH', remark: 'second shop', status: 'OPEN' });
+    const resolved = duplicateReviewSchema.parse((await api.post(`/admin/customers/duplicates/${row.id}/resolve`, { resolution: 'NOT_DUPLICATE', reason: R })).data);
     expect(resolved.status).toBe('NOT_DUPLICATE');
+    expect(await fail(api.post(`/admin/customers/duplicates/${row.id}/resolve`, { resolution: 'NOT_DUPLICATE', reason: R }))).toMatchObject({ code: 'CONFLICT', details: { reason: 'ALREADY_RESOLVED' } });
   });
 
   it('parent customers cannot loop; deactivation drops the customer from beats and future visits', async () => {
     const a = customerDetailSchema.parse((await api.post('/admin/customers', { name: 'Parent Co' })).data);
     const b = customerDetailSchema.parse((await api.post('/admin/customers', { name: 'Child Co', parentCustomerId: a.id })).data);
-    expect(await fail(api.patch(`/admin/customers/${a.id}`, { parentCustomerId: b.id, version: a.version, reason: R }))).toMatchObject({ code: 'VALIDATION_FAILED' });
+    expect(await fail(api.patch(`/admin/customers/${a.id}`, { parentCustomerId: b.id, version: a.version, reason: R }))).toMatchObject({ code: 'VALIDATION_FAILED', details: [{ path: 'parentCustomerId', code: 'CYCLE' }] });
     const beat = beatDetailSchema.parse((await api.get('/admin/beats/' + z.array(z.object({ id: z.string() }).loose()).parse((await api.get('/admin/beats')).data)[0].id)).data);
     const member = beat.customers[0];
     const impact = impactSchema.parse((await api.post(`/admin/customers/${member.customerId}/deactivate/preview`, {})).data);
@@ -206,48 +226,95 @@ describe('customers (§4)', () => {
     const off = customerDetailSchema.parse((await api.post(`/admin/customers/${member.customerId}/deactivate`, { version: cur.version, reason: R })).data);
     expect(off.status).toBe('INACTIVE');
     expect(off.beats).toEqual([]);
+    const hist = (await api.get(`/admin/customers/${member.customerId}/history`)).data as { action: string }[];
+    expect(hist[0].action).toBe('DEACTIVATED');
   });
 });
 
-describe('beats (§5)', () => {
+describe('beats (§11.6)', () => {
   it('a change that touches planned visits needs confirmation; the sequence is saved with history', async () => {
     const [row] = z.array(z.object({ id: z.string() }).loose()).parse((await api.get('/admin/beats')).data);
     const beat = beatDetailSchema.parse((await api.get(`/admin/beats/${row.id}`)).data);
     const ids = beat.customers.map((c) => c.customerId);
     const reversed = [...ids].reverse();
-    const impact = impactSchema.parse((await api.post(`/admin/beats/${beat.id}/impact`, { op: 'SEQUENCE', customerIds: reversed })).data);
+    const impact = beatImpactSchema.parse((await api.post(`/admin/beats/${beat.id}/impact`, { op: 'SEQUENCE', customerIds: reversed })).data);
     expect(impact.futureVisits).toBeGreaterThan(0);
     const refused = await fail(api.put(`/admin/beats/${beat.id}/customers`, { customerIds: reversed, version: beat.version, reason: R, confirmImpact: false }));
     expect(refused).toMatchObject({ code: 'IMPACT_CONFIRMATION_REQUIRED', status: 409 });
     const saved = beatDetailSchema.parse((await api.put(`/admin/beats/${beat.id}/customers`, { customerIds: reversed, version: beat.version, reason: R, confirmImpact: true })).data);
     expect(saved.customers.map((c) => c.customerId)).toEqual(reversed);
-    expect(saved.history[0].action).toBe('customers.changed');
+    expect(saved.history[0].action).toBe('CUSTOMERS_CHANGED');
     expect(await fail(api.put(`/admin/beats/${beat.id}/customers`, { customerIds: [ids[0], ids[0]], version: saved.version, reason: R, confirmImpact: true }))).toMatchObject({ code: 'VALIDATION_FAILED' });
+  });
+
+  it('an empty code is generated; a taken code is DUPLICATE', async () => {
+    const b = beatDetailSchema.parse((await api.post('/admin/beats', { name: 'New beat', preferredDays: ['MON'], reason: R })).data);
+    expect(b.code).toMatch(/^BEAT-\d{4}$/);
+    expect(await fail(api.post('/admin/beats', { code: b.code.toLowerCase(), name: 'Other', reason: R }))).toMatchObject({ code: 'DUPLICATE', details: { field: 'code' } });
   });
 });
 
-describe('territory (§3)', () => {
-  it('validates boundaries (self-intersection, closed rings) and saves a valid one with the node version', async () => {
-    const [root] = z.array(territoryNodeSchema).parse((await api.get('/admin/territories/nodes')).data);
+describe('territory and geofences (§11.4)', () => {
+  const square = { type: 'Polygon', coordinates: [[[73.8, 18.5], [73.9, 18.5], [73.9, 18.6], [73.8, 18.6], [73.8, 18.5]]] };
+  it('validates boundaries (self-intersection), saves with a version, locates a point, keeps history', async () => {
+    const root = mockTreeNodes('ten_nova', TERRITORY_TREE).find((n) => !n.parentId)!;
     const bow = { type: 'Polygon', coordinates: [[[73.8, 18.5], [73.9, 18.6], [73.9, 18.5], [73.8, 18.6], [73.8, 18.5]]] };
-    const check = boundaryCheckSchema.parse((await api.post('/admin/territories/boundary/validate', { format: 'GEOJSON', content: JSON.stringify(bow) })).data);
-    expect(check.valid).toBe(false);
-    expect(check.issues.map((i) => i.code)).toContain('SELF_INTERSECTION');
-    expect(await fail(api.put(`/admin/territories/nodes/${root.id}/boundary`, { boundary: bow, version: root.version, reason: R }))).toMatchObject({ code: 'VALIDATION_FAILED' });
-    const square = { type: 'Polygon', coordinates: [[[73.8, 18.5], [73.9, 18.5], [73.9, 18.6], [73.8, 18.6], [73.8, 18.5]]] };
+    const bad = await fail(api.put(`/admin/territories/${root.id}/boundary`, { format: 'DRAWN', geometry: bow, reason: R }));
+    expect(bad).toMatchObject({ code: 'VALIDATION_FAILED' });
+    expect((bad.details as { code: string }[]).map((i) => i.code)).toContain('SELF_INTERSECTION');
     const kml = `<?xml version="1.0"?><kml><Placemark><Polygon><outerBoundaryIs><LinearRing><coordinates>73.8,18.5 73.9,18.5 73.9,18.6 73.8,18.6 73.8,18.5</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark></kml>`;
-    expect(boundaryCheckSchema.parse((await api.post('/admin/territories/boundary/validate', { format: 'KML', content: kml })).data)).toMatchObject({ valid: true, vertexCount: 4 });
-    const saved = territoryNodeSchema.parse((await api.put(`/admin/territories/nodes/${root.id}/boundary`, { boundary: square, version: root.version, reason: R })).data);
-    expect(saved.boundary).toEqual(square);
-    expect(saved.version).toBe(root.version + 1);
-    expect(mockTreeNodes('ten_nova', TERRITORY_TREE).length).toBeGreaterThan(0);
+    const saved = boundarySaveResultSchema.parse((await api.put(`/admin/territories/${root.id}/boundary`, { format: 'KML', kml, reason: R })).data);
+    expect(saved).toMatchObject({ nodeId: root.id, vertexCount: 4, source: 'KML', warnings: [] });
+    expect(await fail(api.put(`/admin/territories/${root.id}/boundary`, { format: 'DRAWN', geometry: square, version: saved.version + 5, reason: R }))).toMatchObject({ code: 'CONFLICT', details: { reason: 'VERSION_CONFLICT' } });
+    const got = territoryBoundarySchema.parse((await api.get(`/admin/territories/${root.id}/boundary`)).data);
+    expect(got.version).toBe(saved.version);
+    const loc = locateResultSchema.parse((await api.get('/admin/territories/locate', { query: { lat: 18.55, lng: 73.85 } })).data);
+    expect(loc.nodes.map((n) => n.nodeId)).toContain(root.id);
+    const hist = (await api.get(`/admin/territories/${root.id}/boundary/history`)).data as { action: string }[];
+    expect(hist[0].action).toBe('SAVED');
   });
 
-  it('geofence radius must be 50–5,000 m', async () => {
-    const [root] = z.array(territoryNodeSchema).parse((await api.get('/admin/territories/nodes')).data);
-    expect(await fail(api.post('/admin/geofences', { name: 'Too small', kind: 'CIRCLE', center: { lat: 18.5, lng: 73.8 }, radiusM: 20, nodeId: root.id, reason: R }))).toMatchObject({ code: 'VALIDATION_FAILED' });
-    const g = (await api.post('/admin/geofences', { name: 'Office', kind: 'CIRCLE', center: { lat: 18.5, lng: 73.8 }, radiusM: 200, nodeId: root.id, reason: R })).data as { targetName: string };
-    expect(g.targetName).toBe(root.name);
+  it('geofence radius must be 50–5,000 m; codes are unique', async () => {
+    const root = mockTreeNodes('ten_nova', TERRITORY_TREE).find((n) => !n.parentId)!;
+    const small = await fail(api.post('/admin/geofences', { code: 'GF-1', name: 'Too small', shape: 'CIRCLE', centerLat: 18.5, centerLng: 73.8, radiusM: 20, territoryNodeId: root.id, reason: R }));
+    expect(small).toMatchObject({ code: 'VALIDATION_FAILED', details: [{ path: 'radiusM', code: 'OUT_OF_RANGE' }] });
+    const g = geofenceSchema.parse((await api.post('/admin/geofences', { code: 'GF-1', name: 'Office', shape: 'CIRCLE', centerLat: 18.5, centerLng: 73.8, radiusM: 200, territoryNodeId: root.id, reason: R })).data);
+    expect(g).toMatchObject({ code: 'GF-1', territoryNodeId: root.id, active: true });
+    expect(await fail(api.post('/admin/geofences', { code: 'gf-1', name: 'Again', shape: 'CIRCLE', centerLat: 18.5, centerLng: 73.8, radiusM: 200, reason: R }))).toMatchObject({ code: 'DUPLICATE', details: { field: 'code' } });
+  });
+
+  it('organization profile: tax ID upper-cased and checked, stale version refused', async () => {
+    const o = orgProfileSchema.parse((await api.get('/admin/org-profile')).data);
+    expect(await fail(api.patch('/admin/org-profile', { taxId: 'x', version: o.version, reason: R }))).toMatchObject({ details: [{ path: 'taxId', code: 'INVALID_FORMAT' }] });
+    const o2 = orgProfileSchema.parse((await api.patch('/admin/org-profile', { taxId: '27aaacn1234f1z5', website: 'https://example.com', version: o.version, reason: R })).data);
+    expect(o2).toMatchObject({ taxId: '27AAACN1234F1Z5', website: 'https://example.com', version: o.version + 1 });
+    expect(await fail(api.patch('/admin/org-profile', { name: 'X', version: o.version, reason: R }))).toMatchObject({ code: 'CONFLICT' });
+  });
+});
+
+describe('territory restructure moves customers and beats (§11.7.6)', () => {
+  it('REMOVE_LEVEL on the TERRITORY tree warns CUSTOMERS_MOVED and moves them to the parent with history', async () => {
+    const H = '/admin/hierarchy/trees/TERRITORY';
+    const levels = ((await api.get(`${H}/levels`)).data as { id: string; active: boolean; levelOrder: number }[]).filter((l) => l.active).sort((a, b) => a.levelOrder - b.levelOrder);
+    const bottom = levels[levels.length - 1];
+    const nodes = mockTreeNodes('ten_nova', TERRITORY_TREE);
+    // nodes of the bottom level = the leaves of the tree
+    const onBottom = new Set(nodes.filter((n) => !nodes.some((x) => x.parentId === n.id)).map((n) => n.id));
+    const list = z.array(customerRowSchema).parse((await api.get('/admin/customers', { query: { pageSize: 100 } })).data);
+    const moved = list.find((c) => c.territoryNodeId && onBottom.has(c.territoryNodeId));
+    expect(moved, 'a seeded customer sits on a bottom-level territory node').toBeTruthy();
+    const parentId = nodes.find((n) => n.id === moved!.territoryNodeId)!.parentId;
+    const body = { operation: 'REMOVE_LEVEL', levelId: bottom.id, reassign: { users: [], customers: 'PARENT', openItems: 'PARENT' }, reason: R };
+    const p = (await api.post(`${H}/restructure/preview`, body)).data as { previewToken: string; impact: { warnings: { code: string; params?: Record<string, unknown> }[] } };
+    const w = p.impact.warnings.find((x) => x.code === 'CUSTOMERS_MOVED');
+    expect(w?.params).toMatchObject({ customers: 'PARENT' });
+    expect(Number(w?.params?.count)).toBeGreaterThan(0);
+    expect(customerDetailSchema.parse((await api.get(`/admin/customers/${moved!.id}`)).data).territoryNodeId).toBe(moved!.territoryNodeId);
+    await api.post(`${H}/restructure/apply`, { ...body, previewToken: p.previewToken });
+    const after = customerDetailSchema.parse((await api.get(`/admin/customers/${moved!.id}`)).data);
+    expect(after.territoryNodeId).toBe(parentId);
+    const hist = (await api.get(`/admin/customers/${moved!.id}/history`)).data as { action: string; source: string }[];
+    expect(hist[0]).toMatchObject({ action: 'REASSIGNED', source: 'SYSTEM' });
   });
 });
 
@@ -294,7 +361,7 @@ describe('imports (shared framework, §11.1)', () => {
   it('refuses a file whose columns do not match the template', async () => {
     const e = await fail(api.post('/admin/imports/CUSTOMER', csvBlob('foo,bar\n1,2\n'), { query: { fileName: 'x.csv' }, headers: { 'Content-Type': 'text/csv' } }));
     expect(e).toMatchObject({ code: 'IMPORT_TEMPLATE_MISMATCH', status: 400 });
-    expect(e.details).toMatchObject({ unknownColumns: ['foo', 'bar'], missingColumns: ['name'] });
+    expect(e.details).toMatchObject({ unknownColumns: ['foo', 'bar'], missingColumns: ['customer_code', 'name'] });
   });
 });
 

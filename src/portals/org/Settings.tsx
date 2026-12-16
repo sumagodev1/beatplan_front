@@ -8,13 +8,13 @@ import { saveBlock } from '@/features/org-admin/settings/common';
 import { TerminologyTab } from '@/features/org-admin/settings/TerminologyTab';
 import { EffectivePolicyTabApi, OrgPoliciesTab } from '@/features/rbac/PolicyScreens';
 import { ProfileTab } from '@/features/org-admin/settings/ProfileTabs';
-import { CalendarsTab, LocalisationTab, PlanningTab } from '@/features/orgcore/SettingsTabs';
+import { CalendarsTab, LocalisationTab, OrgProfileTab, PlanningTab } from '@/features/orgcore/SettingsTabs';
 import { OfficesTab } from '@/features/org-admin/settings/OfficesTab';
 import { PlanTab } from '@/features/org-admin/settings/PlanTab';
 
 const TAB_KEYS = ['profile', 'localization', 'planning', 'calendar', 'terminology', 'policies', 'effective', 'offices', 'plan'] as const;
 /** Live mode: only the tabs that work on the API (the others still read browser sample data). */
-const LIVE_TABS: readonly string[] = ['localization', 'planning', 'calendar', 'policies', 'effective'];
+const LIVE_TABS: readonly string[] = ['profile', 'localization', 'planning', 'calendar', 'policies', 'effective'];
 type TabKey = (typeof TAB_KEYS)[number];
 
 export default function SettingsPage() {
@@ -27,7 +27,7 @@ export default function SettingsPage() {
   const raw = params.get('tab') as TabKey | null;
   const live = apiConfig.mode === 'live';
   const allowed = (k: string) => !live || LIVE_TABS.includes(k);
-  const tab: TabKey = raw && TAB_KEYS.includes(raw) && allowed(raw) ? raw : live ? 'localization' : 'profile';
+  const tab: TabKey = raw && TAB_KEYS.includes(raw) && allowed(raw) ? raw : 'profile';
   const setTab = (k: TabKey) => {
     const next = new URLSearchParams(params);
     next.set('tab', k);
@@ -63,7 +63,8 @@ export default function SettingsPage() {
           { key: 'plan', label: t('org.settings.tab.plan'), icon: CreditCard },
         ] as { key: TabKey; label: string; icon: typeof CreditCard; count?: number }[]).filter((i) => allowed(i.key))}
       />
-      {tab === 'profile' && <ProfileTab key={k} ws={ws} tenant={tenant} block={profileBlock} />}
+      {/* Live: the organization profile is on the API (PHASE7_CONTRACT §11.4); mock mode keeps the sample-data form. */}
+      {tab === 'profile' && (live ? <OrgProfileTab /> : <ProfileTab key={k} ws={ws} tenant={tenant} block={profileBlock} />)}
       {/* Phase 7: localisation, planning horizon / numbering and calendars are on the API (PHASE7_CONTRACT §1, §11.1). */}
       {tab === 'localization' && <LocalisationTab />}
       {tab === 'planning' && <PlanningTab />}

@@ -93,7 +93,13 @@ test('employees: create with an automatic Employee ID, open the detail, transfer
   await page.getByTestId('p7-emp-transfer').click();
   const wiz = page.getByTestId('p7-life-transfer');
   await expect(wiz).toBeVisible();
+  // §11.3: where → the work they hold (per group KEEP / REASSIGN / UNASSIGN) → reason, check (preview), commit.
   await page.getByTestId('p7-life-preview').click();
+  await expect(wiz.getByTestId('p7-life-groups')).toBeVisible();
+  await expect(wiz.getByTestId('p7-life-group-customers')).toBeVisible();
+  expect(await axeScan(page)).toEqual([]);
+  await page.getByTestId('p7-life-next').click();
+  await page.getByTestId('p7-life-check').click();
   await expect(wiz.getByText('Required')).toBeVisible();
   expect(await axeScan(page)).toEqual([]);
   await page.keyboard.press('Escape');
@@ -160,6 +166,7 @@ test('territory map: typed boundary is validated and saved; a circle geofence is
   await expect(page.getByTestId('p7-map-save')).toBeDisabled();
 
   await page.getByTestId('p7-fence-add').click();
+  await page.getByTestId('p7-fence-code').fill('DEPOT-1');
   await page.getByTestId('p7-fence-name').fill('Depot');
   await page.getByTestId('p7-fence-lat').fill('18.55');
   await page.getByTestId('p7-fence-lng').fill('73.85');

@@ -13,8 +13,8 @@ import { ErrorState, LoadingState, ReasonDialog, useDialog } from '@/features/pl
 import { ReadOnlyHint } from '@/features/rbac/ui';
 import { invalidateStudio, labelOf, useStudioCached } from '@/features/studio/hooks';
 import { toast } from '@/store/toast';
-import { calendarsApi, holidaysApi, orgSettingsApi, type OrgSettingsPatch } from './api';
-import { DATE_FORMATS, ID_RESETS, ISO_DAYS, SAME_DAY, TIME_FORMATS, type Calendar, type Holiday, type OrgSettings, type Shift, type WeeklyOff } from './schemas';
+import { calendarsApi, holidaysApi, orgProfileApi, orgSettingsApi, type OrgProfilePatch, type OrgSettingsPatch } from './api';
+import { DATE_FORMATS, ID_RESETS, ORG_TAX_ID_RE, ISO_DAYS, SAME_DAY, TIME_FORMATS, type Calendar, type Holiday, type OrgSettings, type Shift, type WeeklyOff } from './schemas';
 import { MasterSelect, TerritorySelect, useMaster, useP7 } from './ui';
 import { ImportWizard } from './ImportCentre';
 
@@ -567,5 +567,103 @@ function HolidayDialog({ h, calendars, onClose }: { h: Holiday | null; calendars
         <Checkbox checked={optional} onChange={setOptional} label={t('p7.hol.optional')} description={t('p7.hol.optionalHint')} />
       </div>
     </ReasonDialog>
+  );
+}
+
+type ProfileDraft = Partial<Record<'name' | 'legalName' | 'address' | 'contactName' | 'contactEmail' | 'contactPhone' | 'taxId' | 'website', string>>;
+/**
+ * Organization profile (PHASE7_CONTRACT §11.4, `GET / PATCH /admin/org-profile`): name, legal name, address, contact,
+ * tax ID (upper-cased, 4–30 of A–Z 0–9 / -) and website. Industry, time zone, default language (localisation tab) and
+ * branding (Super Admin) are read-only here. Empty text clears a field; every save is versioned and carries a reason.
+ */
+export function OrgProfileTab() {
+  const res = useStudioCached('p7-org-profile', () => orgProfileApi.get());
+  const p = useP7();
+  const [draft, setDraft] = useState<ProfileDraft>({});
+  const save = useDialog();
+  if (res.error && !res.data) return <ErrorState error={res.error} onRetry={res.reload} />;
+  if (!res.data) return <LoadingState />;
+  const o = res.data;
+  const val = (k: keyof ProfileDraft) => draft[k] ?? o[k] ?? '';
+  const set = (k: keyof ProfileDraft, v: string) => setDraft((d) => ({ ...d, [k]: v }));
+  const dirty = Object.keys(draft).length > 0;
+  const taxId = val('taxId').trim().toUpperCase();
+  const errs: Partial<Record<keyof ProfileDraft, string>> = {
+    ...(!val('name').trim() ? { name: t('common.required') } : {}),
+    ...(taxId && !ORG_TAX_ID_RE.test(taxId) ? { taxId: t('p7.prof.taxIdHint') } : {}),
+    ...(val('contactEmail').trim() && !/^\S+@\S+\.\S+$/.test(val('contactEmail').trim()) ? { contactEmail: t('p7.emp.emailHint') } : {}),
+    ...(val('website').trim() && !/^https?:\/\/\S+$/i.test(val('website').trim()) ? { website: t('p7.prof.websiteHint') } : {}),
+  };
+  const text = (k: keyof ProfileDraft, label: string, extra: { hint?: string; required?: boolean; upper?: boolean; type?: string } = {}) => (
+    <Field label={label} hint={extra.hint} required={extra.required} error={draft[k] !== undefined ? (errs[k] ?? null) : null}>
+      <Input type={extra.type} value={val(k)} onChange={(e) => set(k, extra.upper ? e.target.value.toUpperCase() : e.target.value)} data-testid={`p7-prof-${k}`} />
+    </Field>
+  );
+  const body = () => {
+    const out: Record<string, string | null> = {};
+    for (const [k, v] of Object.entries(draft)) out[k] = k === 'name' ? v.trim() : v.trim() ? (k === 'taxId' ? v.trim().toUpperCase() : v.trim()) : null;
+    return out;
+  };
+  return (
+    <Card data-testid="p7-org-profile">
+      {!p.settingsManage && <ReadOnlyHint permission="org.profile.manage" />}
+      <fieldset disabled={!p.settingsManage} className="min-w-0 space-y-4">
+        <div className="grid gap-3 md:grid-cols-2">
+          <Field label={t('p7.prof.orgCode')}>
+            <Input value={o.orgCode} readOnly disabled />
+          </Field>
+          {text('name', t('p7.prof.name'), { required: true })}
+          {text('legalName', t('p7.prof.legalName'))}
+          {text('taxId', t('p7.prof.taxId'), { hint: t('p7.prof.taxIdHint'), upper: true })}
+          {text('website', t('p7.prof.website'), { hint: t('p7.prof.websiteHint') })}
+          {text('contactName', t('p7.prof.contactName'))}
+          {text('contactEmail', t('p7.prof.contactEmail'), { type: 'email' })}
+          {text('contactPhone', t('p7.prof.contactPhone'))}
+        </div>
+        <Field label={t('p7.prof.address')}>
+          <Textarea value={val('address')} onChange={(e) => set('address', e.target.value)} rows={3} maxLength={500} data-testid="p7-prof-address" />
+        </Field>
+      </fieldset>
+      <dl className="mt-4 grid gap-3 border-t border-line pt-3 text-sm md:grid-cols-3" data-testid="p7-prof-readonly">
+        {[
+          [t('p7.prof.industry'), o.industry ?? '—'],
+          [t('p7.prof.country'), o.country],
+          [t('p7.loc.timezone'), o.timezone],
+          [t('p7.loc.defaultLanguage'), langLabel(o.defaultLanguage)],
+          [t('p7.prof.appName'), o.branding.appName ?? '—'],
+          [t('p7.status'), o.status],
+        ].map(([k, v]) => (
+          <div key={k}>
+            <dt className="text-xs font-medium text-ink-3">{k}</dt>
+            <dd className="mt-0.5 text-ink">{v}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="mt-2 text-xs text-ink-3">{t('p7.prof.readOnlyHint')}</p>
+      {p.settingsManage && (
+        <div className="mt-4 flex items-center justify-end gap-2 border-t border-line pt-3">
+          {dirty && <span className="mr-auto text-xs text-amber-800">{t('p7.unsaved')}</span>}
+          <Button variant="ghost" disabled={!dirty} onClick={() => setDraft({})}>
+            {t('p7.discard')}
+          </Button>
+          <Button variant="primary" icon={Save} disabled={!dirty || Object.keys(errs).length > 0} onClick={() => save.open(true)} data-testid="p7-org-profile-save">
+            {t('p7.save')}
+          </Button>
+        </div>
+      )}
+      <ReasonDialog
+        open={save.isOpen}
+        title={t('p7.prof.saveTitle')}
+        confirmLabel={t('p7.save')}
+        onClose={save.close}
+        onConfirm={async (reason) => {
+          await orgProfileApi.update({ ...(body() as OrgProfilePatch), version: o.version, reason });
+          save.close();
+          setDraft({});
+          invalidateStudio();
+          toast.success(t('p7.saved'));
+        }}
+      />
+    </Card>
   );
 }

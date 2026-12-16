@@ -207,7 +207,7 @@ export interface CustomerQuery {
   q?: string;
   status?: string;
   verificationStatus?: string;
-  classCode?: string;
+  customerClass?: string;
   categoryCode?: string;
   territoryNodeId?: string;
   assignedUserId?: string;
@@ -219,9 +219,9 @@ export type CustomerInput = {
   name: string;
   typeCode?: string | null;
   categoryCode?: string | null;
-  classCode?: string | null;
+  customerClass?: string | null;
   priorityCode?: string | null;
-  visitFrequencyCode?: string | null;
+  visitFrequency?: string | null;
   visitEveryDays?: number | null;
   parentCustomerId?: string | null;
   territoryNodeId?: string | null;
@@ -229,7 +229,7 @@ export type CustomerInput = {
   phone?: string | null;
   email?: string | null;
   taxId?: string | null;
-  address?: Address;
+  address?: Partial<Address>;
   lat?: number | null;
   lng?: number | null;
   locationAccuracyM?: number | null;

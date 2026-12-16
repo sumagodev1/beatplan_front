@@ -291,9 +291,9 @@ export const customerRowSchema = z
     name: s,
     typeCode: opt(s),
     categoryCode: opt(s),
-    classCode: opt(s),
+    customerClass: opt(s),
     priorityCode: opt(s),
-    visitFrequencyCode: opt(s),
+    visitFrequency: opt(s),
     visitEveryDays: opt(n),
     territoryNodeId: opt(s),
     territoryName: opt(s),
@@ -320,7 +320,7 @@ export const addressSchema = z
 export type Address = z.infer<typeof addressSchema>;
 export const customerDetailSchema = customerRowSchema
   .extend({
-    address: addressSchema.nullish().transform((v) => v ?? {}),
+    address: addressSchema.nullish().transform((v): Address => v ?? ({} as Address)),
     locationAccuracyM: opt(n),
     locationCapturedAt: opt(s),
     parentCustomerId: opt(s),

@@ -189,9 +189,9 @@ interface MCustomer {
   name: string;
   typeCode: string | null;
   categoryCode: string | null;
-  classCode: string | null;
+  customerClass: string | null;
   priorityCode: string | null;
-  visitFrequencyCode: string | null;
+  visitFrequency: string | null;
   visitEveryDays: number | null;
   parentCustomerId: string | null;
   territoryNodeId: string | null;
@@ -422,9 +422,9 @@ function seedTenant(tenantId: string): TOrg {
       name: c.name,
       typeCode: null,
       categoryCode: c.category ?? null,
-      classCode: c.category ?? null,
+      customerClass: c.category ?? null,
       priorityCode: c.category === 'A' ? 'HIGH' : c.category === 'B' ? 'MEDIUM' : 'LOW',
-      visitFrequencyCode: c.category === 'A' ? 'WEEKLY' : c.category === 'B' ? 'FORTNIGHTLY' : 'MONTHLY',
+      visitFrequency: c.category === 'A' ? 'WEEKLY' : c.category === 'B' ? 'FORTNIGHTLY' : 'MONTHLY',
       visitEveryDays: null,
       parentCustomerId: null,
       territoryNodeId: terrNodes.has(c.territoryNodeId) ? c.territoryNodeId : null,
@@ -1551,9 +1551,9 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
     name: x.name,
     typeCode: x.typeCode,
     categoryCode: x.categoryCode,
-    classCode: x.classCode,
+    customerClass: x.customerClass,
     priorityCode: x.priorityCode,
-    visitFrequencyCode: x.visitFrequencyCode,
+    visitFrequency: x.visitFrequency,
     visitEveryDays: x.visitEveryDays,
     territoryNodeId: x.territoryNodeId,
     territoryName: x.territoryNodeId ? (nodes.get(x.territoryNodeId)?.name ?? null) : null,
@@ -1619,7 +1619,7 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
     if (phone && normPhone(phone).length < 10) throw invalid('phone', 'A 10-digit phone number');
     const email = pick('email', (v) => nstr(v));
     if (!emailOk(email)) throw invalid('email', 'Not an e-mail address');
-    const freq = pick('visitFrequencyCode', (v) => masterCode(c.tenantId, 'visit_frequency', v, 'visitFrequencyCode'));
+    const freq = pick('visitFrequency', (v) => masterCode(c.tenantId, 'visit_frequency', v, 'visitFrequency'));
     const every = pick('visitEveryDays', (v) => (v === null || v === undefined || v === '' ? null : Number(v)));
     if (freq === 'CUSTOM' && (every === null || !Number.isInteger(every) || every < 1 || every > 365)) throw invalid('visitEveryDays', 'Every 1–365 days for a custom frequency');
     const parent = pick('parentCustomerId', (v) => nstr(v));
@@ -1648,9 +1648,9 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
       name,
       typeCode: pick('typeCode', (v) => masterCode(c.tenantId, 'customer_type', v, 'typeCode')),
       categoryCode: pick('categoryCode', (v) => masterCode(c.tenantId, 'customer_category', v, 'categoryCode')),
-      classCode: pick('classCode', (v) => masterCode(c.tenantId, 'customer_class', v, 'classCode')),
+      customerClass: pick('customerClass', (v) => masterCode(c.tenantId, 'customer_class', v, 'customerClass')),
       priorityCode: pick('priorityCode', (v) => masterCode(c.tenantId, 'priority', v, 'priorityCode')),
-      visitFrequencyCode: freq,
+      visitFrequency: freq,
       visitEveryDays: freq === 'CUSTOM' ? every : null,
       parentCustomerId: parent,
       territoryNodeId: node,
@@ -1693,7 +1693,7 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
   const recordDuplicates = (c: Caller, customerId: string, candidates: ReturnType<typeof duplicateCandidates>, reasonCode: string | null) => {
     for (const k of candidates) c.t.duplicates.push({ id: uuid(), customerId, candidateId: k.id, matchedOn: k.matchedOn, score: k.score, distanceM: k.distanceM, overrideReasonCode: reasonCode, status: 'OPEN', createdAt: nowIso(), createdBy: c.userId });
   };
-  const FIELD_KEYS = ['name', 'code', 'typeCode', 'categoryCode', 'classCode', 'priorityCode', 'visitFrequencyCode', 'visitEveryDays', 'parentCustomerId', 'territoryNodeId', 'assignedUserId', 'phone', 'email', 'taxId', 'lat', 'lng'] as const;
+  const FIELD_KEYS = ['name', 'code', 'typeCode', 'categoryCode', 'customerClass', 'priorityCode', 'visitFrequency', 'visitEveryDays', 'parentCustomerId', 'territoryNodeId', 'assignedUserId', 'phone', 'email', 'taxId', 'lat', 'lng'] as const;
   /** Field-level history (customer_history). */
   const diffHistory = (c: Caller, before: MCustomer, after: MCustomer, reason: string | null) => {
     for (const k of FIELD_KEYS) if (JSON.stringify(before[k]) !== JSON.stringify(after[k])) hist(c.t.customerHistory, c, after.id, `field.${k}`, { fromValue: before[k] === null ? null : String(before[k]), toValue: after[k] === null ? null : String(after[k]), reason });
@@ -1706,7 +1706,7 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
     const text = (q.get('q') ?? '').toLowerCase();
     const status = q.get('status');
     const ver = q.get('verificationStatus');
-    const cls = q.get('classCode');
+    const cls = q.get('customerClass');
     const cat = q.get('categoryCode');
     const node = q.get('territoryNodeId');
     const assignee = q.get('assignedUserId');
@@ -1716,7 +1716,7 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
       .filter((x) => !text || `${x.name} ${x.code} ${x.phone ?? ''} ${x.address.city ?? ''}`.toLowerCase().includes(text))
       .filter((x) => !status || x.status === status)
       .filter((x) => !ver || x.verificationStatus === ver)
-      .filter((x) => !cls || x.classCode === cls)
+      .filter((x) => !cls || x.customerClass === cls)
       .filter((x) => !cat || x.categoryCode === cat)
       .filter((x) => !sub || (x.territoryNodeId !== null && sub.has(x.territoryNodeId)))
       .filter((x) => !assignee || (assignee === 'NONE' ? x.assignedUserId === null : x.assignedUserId === assignee))
@@ -1754,7 +1754,7 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
       const nodes = nodeIndex(c.tenantId);
       const csv = toCsv(
         header,
-        rows.map((x) => [x.code, x.name, x.typeCode, x.categoryCode, x.classCode, x.priorityCode, x.visitFrequencyCode, x.status, x.verificationStatus, x.phone, x.email, x.taxId, x.address.city, x.lat, x.lng, x.territoryNodeId ? nodes.get(x.territoryNodeId)?.code : '', userRow(c.tenantId, x.assignedUserId ?? '')?.employeeCode ?? '']),
+        rows.map((x) => [x.code, x.name, x.typeCode, x.categoryCode, x.customerClass, x.priorityCode, x.visitFrequency, x.status, x.verificationStatus, x.phone, x.email, x.taxId, x.address.city, x.lat, x.lng, x.territoryNodeId ? nodes.get(x.territoryNodeId)?.code : '', userRow(c.tenantId, x.assignedUserId ?? '')?.employeeCode ?? '']),
       );
       audit(c, 'customer.exported', 'customer', null, null, { rows: rows.length, filters: Object.fromEntries(req.query.entries()) });
       save();
@@ -2393,7 +2393,7 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
       if (existing && prior?.fp === fp && prior.entityId === existing.id) return { status: 'UNCHANGED', entityId: existing.id };
       const pos = d.lat ? { lat: Number(d.lat), lng: Number(d.lng) } : existing ? null : geocode(`${d.address_line1} ${d.city} ${d.pin_code}`);
       const assigned = d.assigned_employee_code ? (mockTenantUsers(c.tenantId).find((u) => u.employeeCode.toUpperCase() === d.assigned_employee_code.toUpperCase())?.id ?? null) : undefined;
-      const b: Record<string, unknown> = { code: d.code || undefined, name: d.name, typeCode: d.customer_type || null, categoryCode: d.category || null, classCode: d.customer_class || null, priorityCode: d.priority || null, visitFrequencyCode: d.visit_frequency || null, phone: d.phone || null, email: d.email || null, taxId: d.tax_id || null, address: { line1: d.address_line1, city: d.city, state: d.state, postalCode: d.pin_code, country: 'IN' }, territoryNodeId: terr('territory_code') ?? undefined, ...(assigned !== undefined ? { assignedUserId: assigned } : {}), ...(pos ? { lat: pos.lat, lng: pos.lng, locationAccuracyM: d.lat ? null : 500 } : {}) };
+      const b: Record<string, unknown> = { code: d.code || undefined, name: d.name, typeCode: d.customer_type || null, categoryCode: d.category || null, customerClass: d.customer_class || null, priorityCode: d.priority || null, visitFrequency: d.visit_frequency || null, phone: d.phone || null, email: d.email || null, taxId: d.tax_id || null, address: { line1: d.address_line1, city: d.city, state: d.state, postalCode: d.pin_code, country: 'IN' }, territoryNodeId: terr('territory_code') ?? undefined, ...(assigned !== undefined ? { assignedUserId: assigned } : {}), ...(pos ? { lat: pos.lat, lng: pos.lng, locationAccuracyM: d.lat ? null : 500 } : {}) };
       if (existing) {
         const before = structuredClone(existing);
         Object.assign(existing, customerFields(c, b, existing));

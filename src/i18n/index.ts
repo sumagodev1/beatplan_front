@@ -63,3 +63,15 @@ export function fmtSeconds(total: number): string {
   const r = s % 60;
   return r ? t('time.minutesSeconds', { m, s: String(r).padStart(2, '0') }) : t('time.minutes', { m });
 }
+
+const dateTimeFmts = new Map<string, Intl.DateTimeFormat>();
+/** Date and time in the app's language (code review L6) — instead of `toLocaleString()` with the device locale. */
+export function fmtDateTimeIn(iso: string | null | undefined): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  const tag = `${getLocale()}-IN`;
+  let f = dateTimeFmts.get(tag);
+  if (!f) dateTimeFmts.set(tag, (f = new Intl.DateTimeFormat(tag, { dateStyle: 'medium', timeStyle: 'short' })));
+  return f.format(d);
+}

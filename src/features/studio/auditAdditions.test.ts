@@ -88,5 +88,5 @@ describe('§11.9.2 server terminology', () => {
 });
 
 describe('form engine', () => {
-  it('is the 1.2.0 engine of the backend (contract §11.9)', () => expect(ENGINE_VERSION).toBe('1.2.0'));
+  it('is the 1.2.1 engine of the backend (contract §11.10.5)', () => expect(ENGINE_VERSION).toBe('1.2.1'));
 });

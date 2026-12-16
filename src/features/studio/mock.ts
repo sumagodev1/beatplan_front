@@ -19,6 +19,7 @@ import { loadJSON, saveJSON } from '@/store/persist';
 import { usePlatform } from '@/store/platform';
 import { ensureWorkspace } from '@/store/workspaces';
 import { uuid } from '@/lib/utils';
+import { orgDayOf } from '@/lib/time';
 import { mockApprovalLevels, mockEnabledModules, mockLimit, mockTenantUsers } from '@/features/platform/mock';
 import { authzOf, mockAppendAudit, mockLiveRoles, mockRolesOf, mockSetGeneratedPermissions, setMockEntityNavSource, mockUsersWithRoleKey, mockVisibleUsers } from '@/features/rbac/mock';
 import { mockReportingChain } from '@/features/hierarchy/mock';
@@ -306,7 +307,8 @@ export function setMockStudioNow(fn: (() => Date) | null) {
   now = fn ?? (() => new Date());
 }
 const nowIso = () => now().toISOString();
-const todayIso = () => nowIso().slice(0, 10);
+/** The organization's calendar day (review H1 / M4): the server evaluates `today` in the tenant's time zone, not UTC. */
+const todayIso = () => orgDayOf(now());
 const err = (code: string, message: string, status: number, details?: unknown) => new ApiError({ code, message, status, details });
 const invalid = (path: string, message: string, code?: string) => err('VALIDATION_FAILED', 'Invalid request', 400, [{ path, message, ...(code ? { code } : {}) }]);
 const notFound = (what: string) => err('NOT_FOUND', `${what} not found`, 404);
@@ -526,13 +528,17 @@ function addApprovers(tenantId: string, t: TStudio, r: MRequest, def: RuleDefini
     step.approvers.push({ id: uuid(), userId: p.userId, status: 'PENDING', via: p.via, delegatedFrom: p.delegatedFrom ?? null, reason: p.reason, decidedAt: null });
   }
 }
-function startStep(tenantId: string, t: TStudio, r: MRequest, def: RuleDefinition, index: number, resolved?: Resolved[]) {
+/** Starts a step; false when nobody may decide it (the caller cancels the request, §11.8.4). */
+function startStep(tenantId: string, t: TStudio, r: MRequest, def: RuleDefinition, index: number, resolved?: Resolved[]): boolean {
   const s = def.steps[index];
   const step = r.steps[index];
+  const people = resolved ?? resolveStep(tenantId, def, s, r.requesterId, r.ownerUserId);
+  if (!people.length) return false;
   step.status = 'PENDING';
   step.startedAt = nowIso();
   step.dueAt = s.slaHours ? new Date(now().getTime() + s.slaHours * 3_600_000).toISOString() : null;
-  addApprovers(tenantId, t, r, def, step, resolved ?? resolveStep(tenantId, def, s, r.requesterId, r.ownerUserId));
+  addApprovers(tenantId, t, r, def, step, people);
+  return true;
 }
 /** Escalation job (approvals.maintenance): a step past its SLA gets the next level up / the Org Admins once per period. */
 function runMaintenance(tenantId: string, t: TStudio) {
@@ -822,11 +828,20 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
     if (taken.length) throw err('VALIDATION_FAILED', 'Some values are already used', 400, taken.map((f) => ({ path: f, code: 'UNIQUE', params: {} })));
   };
 
-  /** §11.5 transition permission: any-of its keys (with the channel), else entity.<key>.update. */
-  const transitionAllowed = (c: Caller, req: MockRequest, entityKey: string, t: WfTransition) => {
-    if (!t.permissions?.length) return c.perms.has(entityPerm(entityKey, 'update'));
+  /**
+   * §11.8.3 (server `denial`): a passing permission of the transition (held + channel; none listed =
+   * entity.<key>.update) whose scope, together with the view scope, covers the record. Else NO_PERMISSION /
+   * OUT_OF_SCOPE.
+   */
+  const transitionDenial = (c: Caller, req: MockRequest, r: MRecord, t: WfTransition): 'NO_PERMISSION' | 'OUT_OF_SCOPE' | null => {
     const ch = requestChannel(req);
-    return t.permissions.some((p) => c.perms.has(p) && ['BOTH', 'PLATFORM', ch].includes(permChannel(p)));
+    const passing = t.permissions?.length ? t.permissions.filter((p) => c.perms.has(p) && ['BOTH', 'PLATFORM', ch].includes(permChannel(p))) : c.perms.has(entityPerm(r.entityKey, 'update')) ? [entityPerm(r.entityKey, 'update')] : [];
+    if (!passing.length) return 'NO_PERMISSION';
+    const covers = (key: string) => {
+      const v = mockVisibleUsers(c.tenantId, c.userId, key);
+      return v === 'ALL' || (r.ownerUserId !== null && v.has(r.ownerUserId));
+    };
+    return passing.some((p) => covers(entityPerm(r.entityKey, 'view')) && covers(p)) ? null : 'OUT_OF_SCOPE';
   };
   /** Any signed-in person of the organization (box=requested, request detail / actions check participation themselves). */
   const signedIn = (req: MockRequest, module: string): Caller => {
@@ -1013,6 +1028,13 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
     audit(c, `approval.${status.toLowerCase()}`, 'approval_request', r.id, comment, { status, recordId: r.recordId, entityKey: r.entityKey, stepIndex: r.currentStep }, { status: 'PENDING' });
   };
 
+  /** §11.8.4 no stuck requests: CANCEL with `details.reason: NO_APPROVER`, audit `approval.stuck`, the record is free. */
+  const stuck = (c: Caller, r: MRequest) => {
+    logAction(r, 'CANCEL', null, null, null, { reason: 'NO_APPROVER', stepIndex: r.currentStep });
+    finish(c, r, 'CANCELLED', null);
+    audit(c, 'approval.stuck', 'approval_request', r.id, null, { ruleKey: r.ruleKey, stepIndex: r.currentStep });
+  };
+
   /** One action, checked in the server's order (§11.6). */
   const act = (c: Caller, id: string, b: Record<string, unknown>) => {
     const action = str(b.action);
@@ -1093,7 +1115,8 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       r.currentStep++;
       r.version++;
       r.updatedAt = nowIso();
-      startStep(c.tenantId, c.t, r, def, r.currentStep);
+      // §11.8.4: a later step that turns out empty when it starts → the request is CANCELLED (approval.stuck).
+      if (!startStep(c.tenantId, c.t, r, def, r.currentStep)) stuck(c, r);
       return actionResult(r, action);
     }
     finish(c, r, 'APPROVED', comment || null);
@@ -2064,13 +2087,13 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       const holds = (key: string, a: Action) => perms.has(entityPerm(key, a)) && ['BOTH', ch].includes(generatedChannel(a));
       return t.entities
         .filter((e) => e.status === 'ACTIVE' && published(e) && holds(e.key, 'view'))
-        .map((e) => publishedEntityDto(e, Object.fromEntries(GENERATED_ACTIONS.map((a) => [a, holds(e.key, a)])) as Record<Action, boolean>));
+        .map((e) => publishedEntityDto(t, e, Object.fromEntries(GENERATED_ACTIONS.map((a) => [a, holds(e.key, a)])) as Record<Action, boolean>));
     })
     .on('GET', '/entities/:key', (req) => {
       const c = need(req, [entityPerm(req.params.key, 'view')], 'dynamic_entities');
       const { e } = liveEntity(c.t, req.params.key);
       const ch = requestChannel(req);
-      return publishedEntityDto(e, Object.fromEntries(GENERATED_ACTIONS.map((a) => [a, c.perms.has(entityPerm(e.key, a)) && ['BOTH', ch].includes(generatedChannel(a))])) as Record<Action, boolean>);
+      return publishedEntityDto(c.t, e, Object.fromEntries(GENERATED_ACTIONS.map((a) => [a, c.perms.has(entityPerm(e.key, a)) && ['BOTH', ch].includes(generatedChannel(a))])) as Record<Action, boolean>);
     })
     .on('GET', '/entities/:key/records/export.csv', (req) => {
       const c = need(req, [entityPerm(req.params.key, 'export')], 'dynamic_entities');
@@ -2285,7 +2308,7 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       const available = r.pendingApprovalId
         ? []
         : spec.transitions
-            .filter((t) => t.from === r.stateKey && transitionAllowed(c, req, r.entityKey, t) && guardPasses(t.guard, r, c.userId))
+            .filter((t) => t.from === r.stateKey && transitionDenial(c, req, r, t) === null && guardPasses(t.guard, r, c.userId))
             .map((t) => ({ action: t.action, to: t.to, labels: t.labels ?? {}, evidence: t.evidence ?? {}, reasonRequired: Boolean(t.reasonRequired), needsApproval: Boolean(approvalMatch(c, r, t)) }));
       return {
         workflowKey: r.workflowKey,
@@ -2310,23 +2333,24 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       if (comment.length > 2000) throw invalid('comment', 'At most 2000 characters');
       const ev = parseEvidence(b.evidence);
       if (b.formValues !== undefined && (!b.formValues || typeof b.formValues !== 'object' || Array.isArray(b.formValues))) throw invalid('formValues', 'Expected an object');
-      // Same operationId → the first result (another record / user → 409).
+      // §11.5 order: 404 first (record not visible), then the same operationId → the first result (another record /
+      // user → 409).
+      const r = recordOr404(c, req.params.key, req.params.id);
       const prior = c.t.history.find((h) => h.operationId === operationId);
       if (prior) {
-        if (prior.recordId !== req.params.id || prior.actorId !== c.userId) throw err('CONFLICT', 'This operation id was already used', 409, { reason: 'OPERATION_ID_REUSED' });
-        const r = recordOr404(c, req.params.key, req.params.id);
+        if (prior.recordId !== r.id || prior.actorId !== c.userId) throw err('CONFLICT', 'This operation id was already used', 409, { reason: 'OPERATION_ID_REUSED' });
         return { outcome: prior.outcome, replayed: true, log: logDto(c, prior), record: recordDto(c, r) };
       }
-      const r = recordOr404(c, req.params.key, req.params.id);
       const spec = wfVersionOf(c.t, r);
       if (!r.workflowKey || !r.workflowVersion || !spec) throw err('INVALID_TRANSITION', 'This record has no workflow', 409, { reason: 'NO_WORKFLOW' });
       if (r.version !== b.version) throw err('CONFLICT', 'The record was changed by someone else. Reload and try again.', 409, { reason: 'VERSION_CONFLICT', currentVersion: r.version });
       if (r.pendingApprovalId) throw err('CONFLICT', 'The record is waiting for approval', 409, { reason: 'PENDING_APPROVAL', approvalRequestId: r.pendingApprovalId });
       const t = spec.transitions.find((x) => x.from === r.stateKey && x.action === action);
       if (!t) throw err('INVALID_TRANSITION', 'This action is not possible from the current state', 409, { reason: 'NOT_FROM_STATE', state: r.stateKey, action, available: spec.transitions.filter((x) => x.from === r.stateKey).map((x) => x.action) });
-      if (!transitionAllowed(c, req, r.entityKey, t)) throw err('FORBIDDEN', 'You may not run this action', 403, { reason: 'NO_PERMISSION', permission: t.permissions?.[0] ?? entityPerm(r.entityKey, 'update') });
-      // §11.8.3: the record must be in the scope of the permission the transition uses (default entity.<key>.update).
-      if (!t.permissions?.length && !inScope(c, r, 'update')) throw err('FORBIDDEN', 'This record is outside your data scope', 403, { reason: 'OUT_OF_SCOPE' });
+      // §11.8.3: a passing permission whose scope (with the view scope) covers the record.
+      const denied = transitionDenial(c, req, r, t);
+      if (denied === 'NO_PERMISSION') throw err('FORBIDDEN', 'You may not run this action', 403, { reason: 'NO_PERMISSION', permission: t.permissions?.[0] ?? entityPerm(r.entityKey, 'update') });
+      if (denied === 'OUT_OF_SCOPE') throw err('FORBIDDEN', 'This record is outside your data scope', 403, { reason: 'OUT_OF_SCOPE', permission: t.permissions?.length ? t.permissions : entityPerm(r.entityKey, 'update') });
       if (!guardPasses(t.guard, r, c.userId)) throw err('INVALID_TRANSITION', 'The conditions for this action are not met', 409, { reason: 'GUARD_FAILED', action: t.action });
       const need_ = t.evidence ?? {};
       const missing: string[] = [];
@@ -2350,9 +2374,11 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       const match = approvalMatch(c, r, t);
       if (match) {
         const owner = r.ownerUserId ?? c.userId;
-        // Nobody may decide → refuse instead of a request stuck forever.
-        const first = resolveStep(c.tenantId, match.def, match.def.steps[0], c.userId, owner);
-        if (!first.length) throw err('CONFLICT', 'Nobody can approve this request. Ask your administrator.', 409, { reason: 'NO_APPROVER', ruleKey: match.rule.key });
+        // §11.8.4: every step is resolved at submit; a step nobody may decide → refuse instead of a request stuck forever.
+        const resolved = match.def.steps.map((st) => resolveStep(c.tenantId, match.def, st, c.userId, owner));
+        const emptyAt = resolved.findIndex((x) => !x.length);
+        if (emptyAt >= 0) throw err('CONFLICT', 'Nobody can approve this request. Ask your administrator.', 409, { reason: 'NO_APPROVER', ruleKey: match.rule.key, stepIndex: emptyAt });
+        const first = resolved[0];
         const reqRow: MRequest = {
           id: uuid(),
           entityKey: r.entityKey,
@@ -2399,6 +2425,17 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
     })
 
     /* ================= §11.6 approvals inbox ================= */
+    /** Review M8 (§11.10.3 ApprovalInboxCount): the number of requests waiting for me — for the nav badge. */
+    .on('GET', '/approvals/inbox/count', (req) => {
+      const c = need(req, PERMS.inboxView, 'approvals');
+      runMaintenance(c.tenantId, c.t);
+      const mine = c.t.requests.filter((r) => r.status === 'PENDING' && myPending(r, c.userId).length > 0);
+      return {
+        mine: mine.length,
+        delegated: mine.filter((r) => myPending(r, c.userId).some((a) => a.delegatedFrom)).length,
+        overdue: mine.filter((r) => { const st = r.steps[r.currentStep]; return Boolean(st?.dueAt && st.dueAt < nowIso()); }).length,
+      };
+    })
     .on('GET', '/approvals/inbox', (req) => {
       const box = req.query.get('box') ?? 'mine';
       if (!['mine', 'delegated', 'requested', 'decided'].includes(box)) throw invalid('box', 'Invalid option');
@@ -2603,9 +2640,19 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       })
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.id.localeCompare(a.id));
   }
-  function publishedEntityDto(e: MEntity, can: Record<Action, boolean>) {
+  function publishedEntityDto(t: TStudio, e: MEntity, can: Record<Action, boolean>) {
     const p = published(e)!;
-    return { key: e.key, labels: e.labels, pluralLabels: e.pluralLabels, icon: e.icon, version: p.version, definition: p.body, can };
+    return { key: e.key, labels: e.labels, pluralLabels: e.pluralLabels, icon: e.icon, version: p.version, definition: p.body, can, workflow: publishedWorkflowView(t, p.body.workflowKey ?? null) };
+  }
+  /** §11.10.1: published states in studio order, then states found only in older versions (retired); transition labels. */
+  function publishedWorkflowView(t: TStudio, key: string | null) {
+    const w = key ? t.workflows.find((x) => x.key === key) : undefined;
+    const pub = w && published(w);
+    if (!w || !pub) return null;
+    const states = pub.body.states.map((s) => ({ code: s.code, labels: s.labels, category: s.category, color: s.color ?? null, initial: Boolean(s.initial), terminal: Boolean(s.terminal), retired: false }));
+    for (const v of [...w.versions].sort((a, b) => b.version - a.version))
+      for (const s of v.body.states) if (!states.some((x) => x.code === s.code)) states.push({ code: s.code, labels: s.labels, category: s.category, color: s.color ?? null, initial: Boolean(s.initial), terminal: Boolean(s.terminal), retired: true });
+    return { key: w.key, version: pub.version, states, transitions: pub.body.transitions.map((x) => ({ action: x.action, from: x.from, to: x.to, labels: x.labels ?? {} })) };
   }
   function jobDto(j: MJob) {
     return { id: j.id, kind: 'IMPORT', entityKey: j.entityKey, status: j.status, dryRun: j.dryRun, result: j.result, createdBy: j.actorId, createdAt: j.createdAt, finishedAt: j.finishedAt };

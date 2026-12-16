@@ -159,12 +159,14 @@ function useNav(portal: WebPortal): { groups: NavGroup[] | null; error: unknown;
   return { groups, error: !isMockMode && !serverData ? server.error : null, reload: server.reload };
 }
 
-function useBadges(portal: WebPortal) {
+function useBadges(portal: WebPortal, nav: NavGroup[] | null) {
   const ws = useWorkspace();
   const userId = useSession((s) => s.userId);
   const perms = usePerms();
-  // Approvals: the engine inbox ("mine" + "delegated"), the same source as the list, in live and mock mode (M10).
-  const inboxOn = (portal === 'ORG' || portal === 'MANAGER') && (perms.has('approval.inbox.view') || perms.has('approval.request.act'));
+  // Approvals (code review M8): the engine inbox count, only for people who may read the inbox and only when the menu
+  // (already filtered by modules — server menu or built-in one) offers the approvals inbox.
+  const inboxInMenu = Boolean(nav?.some((g) => g.items.some((i) => i.badge === 'approvals')));
+  const inboxOn = (portal === 'ORG' || portal === 'MANAGER') && perms.has('approval.inbox.view') && inboxInMenu;
   const approvals = useApprovalsInboxCount(inboxOn);
   return useMemo(() => {
     const out: Record<string, number> = {};
@@ -184,7 +186,7 @@ function Sidebar({ portal, collapsed, drawer, onNavigate }: { portal: WebPortal;
   const tenant = useTenant();
   const term = useTerm();
   const { groups: nav, error: navError, reload: reloadNav } = useNav(portal);
-  const badges = useBadges(portal);
+  const badges = useBadges(portal, nav);
   const isSA = portal === 'SUPER_ADMIN';
   const location = useLocation();
   // The most specific item wins (e.g. "Onboard organization" on /sa/tenants/new, not also "Organizations").

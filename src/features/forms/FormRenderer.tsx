@@ -10,7 +10,10 @@ import { getLocale, hasMessage, t, type MessageKey } from '@/i18n';
 import { Button, Callout, Checkbox, Field as FieldBox, IconButton, Input, MultiSelect, Radio, Select, Spinner, Textarea } from '@/components/ui';
 import { cn, uuid } from '@/lib/utils';
 import { apiConfig } from '@/api';
-import { useServerAuthz } from '@/store/serverMe';
+import { useServerAuthz, type ServerAuthz } from '@/store/serverMe';
+import { orgDayOf } from '@/lib/time';
+import { currencySymbol } from '@/lib/format';
+import { cachedOptions, useOptionEpoch } from './optionCache';
 import { buildContextData, evaluate, labelIn, optionSource, type EngineContext, type ExprContextData, type Evaluation, type Field, type FieldError, type FieldOption, type FormSchema, type Labels } from './engine';
 
 export type Values = Record<string, unknown>;
@@ -27,7 +30,10 @@ export interface FormRendererProps {
   schema: FormSchema;
   values: Values;
   onChange: (values: Values) => void;
-  /** Extra engine context (`$ctx` data, today). */
+  /**
+   * Extra engine context (`$ctx` data, today). `today` defaults to the organization's calendar day (orgDayOf — the
+   * server evaluates `today` in the tenant's time zone, §11.8.1 / §11.9.4).
+   */
   context?: Omit<EngineContext, 'optionsFor'>;
   loadOptions?: OptionLoader;
   /** Show every error (after a submit attempt); otherwise only touched fields show theirs. */
@@ -49,6 +55,12 @@ export interface FormRendererProps {
    * automatically") and never typed.
    */
   autoNumberField?: string | null;
+  /**
+   * Phase 6 review H2: read-only review of stored values (the approval drawer). Every field with a stored value is
+   * shown even when the reviewer's own `$ctx` would hide it (marked "hidden when filling"), calculated fields show the
+   * stored value (never recomputed), option fields show the label as text, and no validation errors are shown.
+   */
+  reviewMode?: boolean;
 }
 
 const L = (labels: Labels | undefined, fallback = '') => labelIn(labels, getLocale(), fallback);
@@ -60,7 +72,7 @@ export function errorText(e: FieldError): string {
   const kind = (p.kind ?? p.expected ?? p.reason) as string | undefined;
   const k = kind && hasMessage(`form.error.${e.code}.${kind}`) ? `form.error.${e.code}.${kind}` : `form.error.${e.code}`;
   const vars = Object.fromEntries(Object.entries(p).filter(([, v]) => typeof v === 'string' || typeof v === 'number')) as Record<string, string | number>;
-  return hasMessage(k) ? t(k as MessageKey, vars) : e.code;
+  return hasMessage(k) ? t(k as MessageKey, vars) : t('form.error.UNKNOWN');
 }
 
 /** Caches option sources for the lifetime of a renderer. */
@@ -77,11 +89,12 @@ function useOptionSources(schema: FormSchema, loadOptions?: OptionLoader) {
     return [...out].sort();
   }, [schema]);
   const [map, setMap] = useState<Record<string, ResolvedOption[] | 'error'>>({});
+  const epoch = useOptionEpoch((s) => s.epoch);
   useEffect(() => {
     if (!loadOptions) return;
     let live = true;
     for (const s of sources) {
-      loadOptions(s).then(
+      cachedOptions(loadOptions, s).then(
         (rows) => live && setMap((m) => ({ ...m, [s]: rows })),
         () => live && setMap((m) => ({ ...m, [s]: 'error' })),
       );
@@ -89,37 +102,40 @@ function useOptionSources(schema: FormSchema, loadOptions?: OptionLoader) {
     return () => {
       live = false;
     };
-  }, [sources, loadOptions]);
+  }, [sources, loadOptions, epoch]);
   return map;
 }
 
 /**
  * §11.9.4 the documented `$ctx` of the signed-in person on the web: user id, role keys (`/auth/me`), channel WEB.
  * `context.data` (record state, entity, record id — or a preview's roles / channel) goes on top.
- */
-export function useEngineContextData(extra?: Record<string, unknown>): Record<string, unknown> {
-  const authz = useServerAuthz((s) => s.authz);
-  return useMemo(
-    () => buildContextData({ userId: authz?.userId ?? null, roles: authz?.roleKeys ?? [], channel: 'WEB', ...(extra as Partial<ExprContextData> | undefined) }) as unknown as Record<string, unknown>,
-    [authz?.userId, authz?.roleKeys, extra],
-  );
+ * The web's `$ctx` (pure, for tests): the server's `exprContext` for the caller — role keys, channel WEB, record parts. */
+export function engineContextData(authz: Pick<ServerAuthz, 'userId' | 'roleKeys'> | null, extra?: Record<string, unknown>): Record<string, unknown> {
+  return buildContextData({ userId: authz?.userId ?? null, roles: authz?.roleKeys ?? [], channel: 'WEB', ...(extra as Partial<ExprContextData> | undefined) }) as unknown as Record<string, unknown>;
 }
 
-export function FormRenderer({ schema, values, onChange, context, loadOptions, showAllErrors, serverErrors, disabled, compact, idPrefix = 'f', onEvaluate, lockedFields, autoNumberField }: FormRendererProps) {
+/**
+ * The engine context the web evaluates with (review H1 / L9): `$ctx` as above and `today` = the organization's
+ * calendar day unless the caller passes one — the same day the server's `todayIn(tenant.timezone)` gives.
+ */
+export function engineContextOf(authz: Pick<ServerAuthz, 'userId' | 'roleKeys'> | null, context?: Omit<EngineContext, 'optionsFor'>, now: Date = new Date()): Omit<EngineContext, 'optionsFor'> {
+  return { ...context, today: context?.today ?? orgDayOf(now), data: engineContextData(authz, context?.data) };
+}
+
+export function FormRenderer({ schema, values, onChange, context, loadOptions, showAllErrors, serverErrors, disabled, compact, idPrefix = 'f', onEvaluate, lockedFields, autoNumberField, reviewMode }: FormRendererProps) {
   const options = useOptionSources(schema, loadOptions);
   const [touched, setTouched] = useState<Set<string>>(new Set());
-  const ctxData = useEngineContextData(context?.data);
+  const authz = useServerAuthz((s) => s.authz);
   const ctx: EngineContext = useMemo(
     () => ({
-      ...context,
-      data: ctxData,
+      ...engineContextOf(authz, context),
       // Master values are checked only once loaded (undefined = not known here); entity ids are checked by the server.
       optionsFor: (src: string) => {
         const o = options[src];
         return src.startsWith('master:') && Array.isArray(o) ? o.map((x) => x.value) : undefined;
       },
     }),
-    [context, options, ctxData],
+    [context, options, authz],
   );
   const ev = useMemo(() => evaluate(schema, values, ctx), [schema, values, ctx]);
   useEffect(() => onEvaluate?.(ev), [ev, onEvaluate]);
@@ -128,11 +144,11 @@ export function FormRenderer({ schema, values, onChange, context, loadOptions, s
     for (const e of [...ev.errors, ...(serverErrors ?? [])]) m.set(e.path, [...(m.get(e.path) ?? []), e]);
     return m;
   }, [ev.errors, serverErrors]);
-  const formErrors = [...ev.errors, ...(serverErrors ?? [])].filter((e) => !e.path || !hasField(schema.fields, e.path));
+  const formErrors = reviewMode ? [] : [...ev.errors, ...(serverErrors ?? [])].filter((e) => !e.path || !hasField(schema.fields, e.path));
   const touch = (path: string) => setTouched((s) => (s.has(path) ? s : new Set(s).add(path)));
 
   const locked = useMemo(() => new Set(lockedFields ?? []), [lockedFields]);
-  const env: Env = { ev, errorsAt, showAll: Boolean(showAllErrors), touched, touch, options, disabled: Boolean(disabled), idPrefix, values, locked, autoNumberField: autoNumberField ?? null };
+  const env: Env = { ev, errorsAt, showAll: Boolean(showAllErrors), touched, touch, options, disabled: Boolean(disabled) || Boolean(reviewMode), idPrefix, values, locked, autoNumberField: autoNumberField ?? null, review: Boolean(reviewMode) };
   return (
     <div className={cn('grid gap-4', !compact && 'sm:grid-cols-2')} data-testid="form-renderer">
       {formErrors.length > 0 && (showAllErrors || serverErrors?.length) ? (
@@ -167,12 +183,17 @@ interface Env {
   values: Values;
   locked: ReadonlySet<string>;
   autoNumberField: string | null;
+  review: boolean;
 }
+
+const hasStored = (v: unknown) => v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && v.length === 0);
 
 function renderFields(fields: Field[], vals: Values, onChange: (v: Values) => void, base: string, env: Env, compact?: boolean): ReactNode[] {
   return fields.map((f) => {
     const path = base ? `${base}.${f.key}` : f.key;
-    if (env.ev.visible[path] === false) return null;
+    // Review mode: a stored value is always shown, also where the reviewer's own `$ctx` hides the field (H2).
+    const hiddenForMe = env.ev.visible[path] === false;
+    if (hiddenForMe && !(env.review && f.type !== 'section' && hasStored(vals[f.key]))) return null;
     if (f.type === 'section') {
       return (
         <div key={path} className={cn('border-b border-line pb-1 pt-2', !compact && 'sm:col-span-2')} data-testid={`section-${f.key}`}>
@@ -184,7 +205,7 @@ function renderFields(fields: Field[], vals: Values, onChange: (v: Values) => vo
     const wide = ['longtext', 'repeat', 'signature', 'photo', 'file', 'geo'].includes(f.type) || f.ui?.width === 'full';
     return (
       <div key={path} className={cn('min-w-0', wide && !compact && 'sm:col-span-2')}>
-        <FieldControl f={f} path={path} value={f.type === 'calculated' ? env.ev.calculated[path] : vals[f.key]} onChange={(v) => onChange(setValue(vals, f.key, v))} env={env} compact={compact} />
+        <FieldControl f={f} path={path} value={f.type === 'calculated' && !env.review ? env.ev.calculated[path] : vals[f.key]} onChange={(v) => onChange(setValue(vals, f.key, v))} env={env} compact={compact} hiddenForMe={hiddenForMe} />
       </div>
     );
   });
@@ -197,17 +218,17 @@ const setValue = (vals: Values, key: string, v: unknown): Values => {
   return next;
 };
 
-function FieldControl({ f, path, value, onChange, env, compact }: { f: Field; path: string; value: unknown; onChange: (v: unknown) => void; env: Env; compact?: boolean }) {
+function FieldControl({ f, path, value, onChange, env, compact, hiddenForMe }: { f: Field; path: string; value: unknown; onChange: (v: unknown) => void; env: Env; compact?: boolean; hiddenForMe?: boolean }) {
   const id = `${env.idPrefix}-${path.replace(/\./g, '-')}`;
   const required = Boolean(env.ev.required[path]);
   const isLocked = env.locked.has('*') || env.locked.has(path.split('.')[0]);
   const numbered = env.autoNumberField !== null && path === env.autoNumberField;
   const readOnly = env.disabled || isLocked || numbered || Boolean(env.ev.readOnly[path]) || f.type === 'calculated';
   const errs = env.errorsAt.get(path) ?? [];
-  const show = env.showAll || env.touched.has(path) || errs.some((e) => e.code === 'UNIQUE');
+  const show = !env.review && (env.showAll || env.touched.has(path) || errs.some((e) => e.code === 'UNIQUE'));
   const error = show && errs.length ? errorText(errs[0]) : null;
   const label = L(f.labels, f.key);
-  const hint = [f.help ? L(f.help) : '', isLocked ? t('form.lockedAfterApproval') : '', numbered ? t('an.assigned') : ''].filter(Boolean).join(' ') || undefined;
+  const hint = [f.help ? L(f.help) : '', isLocked ? t('form.lockedAfterApproval') : '', numbered ? t('an.assigned') : '', hiddenForMe ? t('form.hiddenWhenFilling') : ''].filter(Boolean).join(' ') || undefined;
   const placeholder = f.placeholder ? L(f.placeholder) : undefined;
   const blur = () => env.touch(path);
   const common = { id, disabled: readOnly, onBlur: blur, 'data-testid': `field-${path}`, 'aria-required': required || undefined, invalid: Boolean(error) };
@@ -218,6 +239,18 @@ function FieldControl({ f, path, value, onChange, env, compact }: { f: Field; pa
   const optsState = src && !Array.isArray(f.options) ? (loaded === 'error' ? 'error' : loaded ? 'ready' : 'loading') : 'ready';
 
   let control: ReactNode;
+  // Review mode (H2): option fields read as text — the stored value, labelled once the options are known.
+  const optionField = ['dropdown', 'radio', 'multiselect', 'lookup'].includes(f.type);
+  if (env.review && optionField) {
+    const list = Array.isArray(value) ? (value as unknown[]).map(String) : hasStored(value) ? [String(value)] : [];
+    return (
+      <FieldBox label={<span id={`${id}-label`}>{label}</span>} hint={hint}>
+        <p className="min-h-9 py-2 text-sm text-ink-1" id={id} data-testid={`field-${path}`} aria-labelledby={`${id}-label`}>
+          {list.map((v) => opts.find((o) => o.value === v)?.label ?? v).join(', ') || '—'}
+        </p>
+      </FieldBox>
+    );
+  }
   switch (f.type) {
     case 'text':
     case 'qr':
@@ -235,7 +268,7 @@ function FieldControl({ f, path, value, onChange, env, compact }: { f: Field; pa
           value={value}
           integer={f.type === 'number'}
           step={f.step}
-          prefix={f.type === 'currency' ? String(f.ui?.currencySymbol ?? '₹') : undefined}
+          prefix={f.type === 'currency' ? String(f.ui?.currencySymbol ?? currencySymbol()) || undefined : undefined}
           placeholder={placeholder}
           onChange={onChange}
         />

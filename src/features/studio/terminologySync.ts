@@ -3,11 +3,13 @@
  * when a tenant portal opens, again when the window gets focus, every 60 s while the page is visible (also picking up a
  * language change) and right after the terminology editor saves. The answer replaces the terms only when the
  * organization's `configVersion` (or the language / organization) moved, so screens re-render only on a real change.
+ * A moved `configVersion` also invalidates the studio caches (definitions, option lists — code review M3).
  */
 import { useEffect } from 'react';
 import { getLocale } from '@/i18n';
 import { useServerTerms } from '@/store/serverTerms';
 import { terminologyApi } from './api';
+import { invalidateStudio } from './hooks';
 
 export const TERMS_POLL_MS = 60_000;
 const MIN_GAP_MS = 5_000;
@@ -28,6 +30,9 @@ export function refreshTerminology(tenantId: string, force = false): Promise<voi
       const cur = useServerTerms.getState().data;
       if (cur && cur.tenantId === tenantId && cur.language === r.language && cur.configVersion === r.configVersion && cur.version === r.version) return;
       useServerTerms.setState({ data: { tenantId, language: r.language, version: r.version, configVersion: r.configVersion, terms: r.terms } });
+      // Code review M3: another admin published an entity / form / workflow or edited masters — drop the cached
+      // definitions and option lists so open screens reload them (not on the first load of this organization).
+      if (cur && cur.tenantId === tenantId && cur.configVersion !== r.configVersion) invalidateStudio();
     })
     .catch(() => undefined) // the workspace terminology stays in use
     .finally(() => {

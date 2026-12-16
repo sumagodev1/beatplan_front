@@ -562,7 +562,7 @@ export function installMockAuth(server: MockServer, options: MockAuthOptions = {
       save();
       return {
         user: { id: e.id, name: e.fullName, mobile: e.mobile, email: e.email, employeeCode: e.employeeCode, profileConfirmedAt: null },
-        tenant: { id: t.id, name: t.name, orgCode: t.code, status: t.status },
+        tenant: { id: t.id, name: t.name, orgCode: t.code, status: t.status, timezone: ws.localization?.timezone ?? 'Asia/Kolkata' },
         channels: channelsOf(ws, e.id),
         roles: roleKeysOf(ws, e),
         // Phase 4 (§8): effective permissions, scope and the authorization version.

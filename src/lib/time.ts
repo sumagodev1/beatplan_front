@@ -191,12 +191,20 @@ export function fmtDuration(minutes?: number | null): string {
 }
 
 /* ---------------- organization calendar day (review M3) ---------------- */
-let orgTimeZone: string | null = null;
-/** The organization's IANA time zone (workspace localization); `null` = the browser's. */
+let workspaceTimeZone: string | null = null;
+let serverTimeZone: string | null = null;
+/** The organization's IANA time zone from the workspace localization (mock / sample data); `null` = the browser's. */
 export function setOrgTimeZone(tz: string | null | undefined) {
-  orgTimeZone = tz && isTimeZone(tz) ? tz : null;
+  workspaceTimeZone = tz && isTimeZone(tz) ? tz : null;
 }
-export const getOrgTimeZone = () => orgTimeZone;
+/**
+ * Phase 6 review H1: the tenant time zone the server sends with `/auth/me` — it wins over the workspace setting, so
+ * the web evaluates `today` on the same calendar day as the server. `null` on sign-out.
+ */
+export function setServerTimeZone(tz: string | null | undefined) {
+  serverTimeZone = tz && isTimeZone(tz) ? tz : null;
+}
+export const getOrgTimeZone = () => serverTimeZone ?? workspaceTimeZone;
 function isTimeZone(tz: string): boolean {
   try {
     new Intl.DateTimeFormat('en-CA', { timeZone: tz });
@@ -206,7 +214,7 @@ function isTimeZone(tz: string): boolean {
   }
 }
 /** YYYY-MM-DD of `now` in the organization's time zone (the server's "today" for effective dates and quotas). */
-export function orgDayOf(now: Date = new Date(), tz: string | null = orgTimeZone): string {
+export function orgDayOf(now: Date = new Date(), tz: string | null = getOrgTimeZone()): string {
   if (!tz) return toISODate(now);
   const parts = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(now);
   const v = (k: string) => parts.find((p) => p.type === k)?.value ?? '';

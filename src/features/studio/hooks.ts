@@ -10,6 +10,7 @@ import { useSession } from '@/store/session';
 import { usePerms } from '@/hooks';
 import { pickLabel } from '@/features/platform/errors';
 import { PERMS, type PermKey } from './perms';
+import { clearOptionCache } from '@/features/forms/optionCache';
 
 const cache = new Map<string, Promise<unknown>>();
 export const useStudioEpoch = create<{ epoch: number }>(() => ({ epoch: 0 }));
@@ -17,6 +18,7 @@ export const useStudioEpoch = create<{ epoch: number }>(() => ({ epoch: 0 }));
 /** After a write: forget cached studio reads and reload what is on screen. */
 export function invalidateStudio() {
   cache.clear();
+  clearOptionCache();
   useStudioEpoch.setState((s) => ({ epoch: s.epoch + 1 }));
 }
 

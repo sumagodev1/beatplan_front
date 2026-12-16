@@ -9,7 +9,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { CheckCheck, Clock3, Inbox as InboxIcon, MessageSquare, Undo2, UserRoundCheck, X } from 'lucide-react';
-import { hasMessage, t, type MessageKey } from '@/i18n';
+import { fmtDateTimeIn, hasMessage, t, type MessageKey } from '@/i18n';
 import { ApiError } from '@/api/errors';
 import { useAsync } from '@/auth/hooks';
 import { usePerms } from '@/hooks';
@@ -18,6 +18,7 @@ import { ActionError, ErrorState, LoadingState } from '@/features/platform/ui';
 import { errorMessage } from '@/features/platform/errors';
 import { FormRenderer } from '@/features/forms/FormRenderer';
 import { approvalsApi, recordsApi, type InboxBox } from '@/features/studio/api';
+import { loadOptions } from '@/features/studio/publish';
 import { labelOf } from '@/features/studio/hooks';
 import { UserPicker } from '@/features/studio/RecordsWorkspace';
 import { APPROVAL_STATUSES, type ApprovalAction, type ApprovalInboxItem, type ApprovalRequestDetail, type ApprovalStatus, type BulkResult } from '@/features/studio/schemas';
@@ -31,7 +32,9 @@ export type InboxPortal = 'ORG' | 'MANAGER';
 const INBOX_VIEW = 'approval.inbox.view';
 const ACT = 'approval.request.act';
 const BULK = 'approval.request.bulk_act';
-const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString() : '—');
+const when = (iso: string | null) => fmtDateTimeIn(iso);
+/** HTTP status of a bulk item error code (the bulk answer carries the code only — code review L6). */
+export const statusOfCode = (code: string): number => ({ VALIDATION_FAILED: 400, FORBIDDEN: 403, NOT_APPROVER: 403, NOT_FOUND: 404, CONFLICT: 409, QUOTA_EXCEEDED: 409 })[code] ?? 409;
 
 export function ApprovalsInbox({ portal }: { portal: InboxPortal }) {
   const perms = usePerms();
@@ -180,13 +183,15 @@ function InboxList({ box, query, canBulk, onOpen }: { box: InboxBox; query: Para
   );
 }
 
-function BulkDialog({ action, items, onClose }: { action: 'APPROVE' | 'REJECT'; items: ApprovalInboxItem[]; onClose: (changed: boolean) => void }) {
+export function BulkDialog({ action, items: itemsNow, onClose }: { action: 'APPROVE' | 'REJECT'; items: ApprovalInboxItem[]; onClose: (changed: boolean) => void }) {
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [result, setResult] = useState<BulkResult | null>(null);
-  // One operation id per item for the life of the dialog: a retry after a network error replays.
-  const ops = useMemo(() => new Map(items.map((i) => [i.id, uuid()])), [items]);
+  // Code review M5: the items (with their versions) and one operation id per item are frozen when the dialog opens —
+  // a re-render of the list never makes new ids, so a retry after a lost answer replays instead of failing.
+  const [items] = useState(itemsNow);
+  const [ops] = useState(() => new Map(itemsNow.map((i) => [i.id, uuid()])));
   const needComment = action === 'REJECT';
   const run = async () => {
     setBusy(true);
@@ -226,7 +231,7 @@ function BulkDialog({ action, items, onClose }: { action: 'APPROVE' | 'REJECT'; 
             <li key={r.requestId} className="flex flex-wrap items-center gap-2" data-ok={r.ok}>
               <Badge tone={r.ok ? 'green' : 'red'}>{r.ok ? statusText(r.status ?? 'PENDING') : t('ai.failed')}</Badge>
               <span className="font-medium text-ink-1">{title(r.requestId)}</span>
-              {r.error && <span className="text-ink-3">{errorMessage(new ApiError({ code: r.error.code, message: r.error.message, status: 409, details: r.error.reason ? { reason: r.error.reason } : undefined }))}</span>}
+              {r.error && <span className="text-ink-3">{errorMessage(new ApiError({ code: r.error.code, message: r.error.message, status: statusOfCode(r.error.code), details: r.error.reason ? { reason: r.error.reason } : undefined }))}</span>}
             </li>
           ))}
         </ul>
@@ -280,7 +285,8 @@ function RequestDrawer({ id, onClose, onChanged }: { id: string; onClose: () => 
             ) : r.form.schema ? (
               <div data-testid="ai-record">
                 {r.record.dataSource === 'SNAPSHOT' && <p className="mb-2 text-xs text-ink-3" data-testid="ai-record-snapshot">{t('ai.recordSnapshot')}</p>}
-                <FormRenderer schema={r.form.schema} values={r.record.data} onChange={() => undefined} disabled idPrefix="ai-rec" />
+                <p className="mb-2 text-xs text-ink-3">{t('ai.reviewHint')}</p>
+                <ReviewRecord r={r} />
               </div>
             ) : (
               <p className="text-sm text-ink-3">{t('ai.noForm')}</p>
@@ -336,6 +342,17 @@ function RequestDrawer({ id, onClose, onChanged }: { id: string; onClose: () => 
     </Drawer>
   );
 }
+
+/**
+ * Code review H2: the record as the requester submitted it — the record's own `$ctx` (entity, record, state), master
+ * options loaded, every stored value shown (also fields the approver's roles would hide) and stored calculated values.
+ */
+function ReviewRecord({ r }: { r: ApprovalRequestDetail }) {
+  const context = useMemo(() => ({ data: { entityKey: r.entityKey, recordId: r.record.id, state: r.record.stateKey } }), [r.entityKey, r.record.id, r.record.stateKey]);
+  if (!r.form.schema) return null;
+  return <FormRenderer schema={r.form.schema} values={r.record.data} onChange={noop} reviewMode loadOptions={loadOptions} context={context} idPrefix="ai-rec" />;
+}
+const noop = () => undefined;
 
 function ActionsBar({ r, onAct }: { r: ApprovalRequestDetail; onAct: (a: ApprovalAction) => void }) {
   const c = r.can;

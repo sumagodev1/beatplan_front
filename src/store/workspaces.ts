@@ -4,6 +4,7 @@
  * through mutateWs(), which enforces read-only states, records config versions and audit entries.
  */
 import { setOrgTimeZone } from '@/lib/time';
+import { setOrgCurrency } from '@/lib/format';
 import { create } from 'zustand';
 import { produce, type Draft } from 'immer';
 import type { AuditEntry, ConfigArea, Workspace } from '@/types';
@@ -134,6 +135,7 @@ export function useWorkspace(tenantId?: string): Workspace {
   const out = isLiveMode() ? (live ? liveWorkspace(live) : getWs(id)) : (ws ?? getWs(id));
   // Review M3: "today" of effective dates and quotas is the organization's calendar day (idempotent module setting).
   setOrgTimeZone(out.localization?.timezone);
+  setOrgCurrency(out.localization?.currency);
   return out;
 }
 

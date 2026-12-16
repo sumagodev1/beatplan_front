@@ -35,6 +35,7 @@ import { DefStatusBadge, Gate, LabelsFields, keyFromLabel, labelsBody, labelsDra
 import { ESCALATIONS, RULE_KEY_RE, type Route, type RuleDefinition, type RuleDetail, type RuleStep, type RuleSummary, type RuleTestResult } from './schemas';
 
 type TabKey = 'rules' | 'tester' | 'settings';
+/** Starting values of a new step in the editor (UI defaults the admin edits before saving — not business rules, L2). */
 const NEW_STEP: RuleStep = { route: { type: 'LEVELS_UP', levels: 1 }, mode: 'ANY', slaHours: 24, reminderHours: [], escalation: 'NEXT_LEVEL' };
 const BLANK: RuleDefinition = { triggerActions: [], condition: null, priority: 0, treeKey: 'ORG_REPORTING', steps: [NEW_STEP], delegationAllowed: true, selfApproval: 'FORBIDDEN' };
 

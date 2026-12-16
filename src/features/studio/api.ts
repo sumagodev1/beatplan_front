@@ -12,6 +12,7 @@ import { uuid } from '@/lib/utils';
 import { orgAdminApi } from '@/features/platform/api';
 import { rbacApi } from '@/features/rbac/api';
 import type { FormSchema } from '@/features/forms/engine';
+import type { components } from '@/api/generated/schema';
 import { CTX_ROLES_SOURCE } from '@/features/forms/ConditionEditor';
 import {
   approvalActionResultSchema,
@@ -48,6 +49,7 @@ import {
   workflowPublishResultSchema,
   workflowSummarySchema,
   recordWorkflowViewSchema,
+  approvalInboxCountSchema,
   type ApprovalAction,
   type ApprovalInboxItem,
   type ApprovalStatus,
@@ -209,15 +211,14 @@ const recordQuery = (q: RecordQuery) => {
   const { fields, ...rest } = q;
   return clean({ ...rest, ...Object.fromEntries(Object.entries(fields ?? {}).map(([k, v]) => [`f.${k}`, v])) });
 };
-export interface TransitionBody {
-  /** Transition action from the record's current state. */
-  transition: string;
-  operationId: string;
-  version: number;
-  comment?: string;
-  evidence?: { photos?: string[]; gps?: { lat: number; lng: number; accuracy?: number }; signature?: string };
-  formValues?: Record<string, unknown>;
-}
+/**
+ * Request bodies typed from the generated contract (code review M6): `evidence.gps` needs `accuracy` and `capturedAt`
+ * (§11.8.3), so a body the server would refuse does not compile.
+ */
+type Schemas = components['schemas'];
+export type TransitionBody = Schemas['TransitionRequest'];
+export type ApprovalActionBody = Schemas['ApprovalActionRequest'];
+export type ApprovalBulkBody = Schemas['ApprovalBulkRequest'];
 export const recordsApi = {
   entities: () => get('/entities', z.array(publishedEntitySchema)),
   entity: (key: string) => get(R(key), publishedEntitySchema),
@@ -270,12 +271,14 @@ export interface InboxQuery {
 export const approvalsApi = {
   inbox: (q: InboxQuery, cursor?: string | null, limit = 50): Promise<Page<ApprovalInboxItem>> =>
     tc().getPage('/approvals/inbox', { schema: z.array(approvalInboxItemSchema), query: clean({ ...q, overdue: q.overdue === undefined ? undefined : String(q.overdue) }), cursor, limit }),
+  /** §11.10.3 (code review M8): `{ mine, delegated ⊆ mine, overdue ⊆ mine }` for the nav badge — one aggregate query. */
+  inboxCount: () => get('/approvals/inbox/count', approvalInboxCountSchema),
   request: (id: string) => get(`/approvals/requests/${enc(id)}`, approvalRequestDetailSchema),
   /** One action on the request version the person looked at; the same operationId again is a replay. */
-  act: (id: string, body: { action: ApprovalAction; operationId: string; version: number; comment?: string; delegateToUserId?: string }) =>
+  act: (id: string, body: ApprovalActionBody & { action: ApprovalAction }) =>
     post(`/approvals/requests/${enc(id)}/actions`, body, approvalActionResultSchema),
   /** Per-item results (one transaction each, never all-or-nothing). */
-  bulk: (body: { action: 'APPROVE' | 'REJECT'; comment?: string; items: { requestId: string; version: number; operationId: string }[] }) => post('/approvals/bulk', body, bulkResultSchema),
+  bulk: (body: ApprovalBulkBody) => post('/approvals/bulk', body, bulkResultSchema),
   delegations: (who: 'mine' | 'all' = 'mine') => get('/approvals/delegations', z.array(delegationSchema), { who }),
   createDelegation: (body: { toUserId: string; fromUserId?: string; startsOn: string; endsOn: string; entityKeys?: string[]; reason: string }) => post('/approvals/delegations', body, delegationSchema),
   revokeDelegation: (id: string, body: { reason: string }) => post(`/approvals/delegations/${enc(id)}/revoke`, body, delegationSchema),

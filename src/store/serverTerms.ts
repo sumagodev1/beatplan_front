@@ -39,7 +39,10 @@ const SERVER_KEY: Partial<Record<TermKey, string>> = {
   claims: 'claims',
 };
 
-/** English plural of a term the catalogue has only in the singular ("Beat Plan" → "Beat Plans", "Delivery" → "Deliveries"). */
+/**
+ * UI fallback only (code review L2): used when the server catalogue has no plural key for a term; the server's
+ * `labels` win whenever they exist (GAPS: plural keys in the terminology catalogue).
+ * English plural of a term the catalogue has only in the singular ("Beat Plan" → "Beat Plans", "Delivery" → "Deliveries"). */
 export function pluralEn(word: string): string {
   if (/[^aeiou]y$/i.test(word)) return `${word.slice(0, -1)}ies`;
   if (/(s|x|z|ch|sh)$/i.test(word)) return `${word}es`;

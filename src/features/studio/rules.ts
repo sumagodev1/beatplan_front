@@ -94,6 +94,10 @@ export function workflowDiff(from: WorkflowDefinition | null, to: WorkflowDefini
 
 /** Contract ceiling of approval steps per rule (§11.9.5); the organization's plan limit `max_approval_levels` is lower. */
 export const MAX_RULE_STEPS = 15;
+/**
+ * UI fallback only (code review L2): the plan's `max_approval_levels` when the entitlement item is absent from an older
+ * answer — mirrors the server default; the server enforces the real limit (409 QUOTA_EXCEEDED).
+ */
 export const DEFAULT_APPROVAL_LEVELS = 5;
 
 /** `maxSteps`: the plan limit (`max_approval_levels`, default 5); steps above it → STEPS_LIMIT. */

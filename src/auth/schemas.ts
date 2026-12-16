@@ -140,7 +140,8 @@ export const tenantMeSchema = z.object({
     employeeCode: z.string().nullish(),
     profileConfirmedAt: z.string().nullish(),
   }),
-  tenant: z.object({ id: z.string(), name: z.string(), orgCode: z.string(), status: z.string() }),
+  /** §11.10.2: `timezone` (IANA) — the organization day for the form engine (optional for an older server). */
+  tenant: z.object({ id: z.string(), name: z.string(), orgCode: z.string(), status: z.string(), timezone: z.string().optional() }),
   channels: z.array(z.string()),
   roles: z.array(z.object({ key: z.string(), name: z.string(), dataScope: z.string().optional(), scopeMaxDepth: z.number().nullish() })),
   /** Phase 4 (§8): effective permissions, data scope and authorization version; absent on a Phase 3 backend. */
@@ -153,6 +154,10 @@ export const tenantMeSchema = z.object({
   hierarchy: z.object({ reporting: hierarchyPositionSchema.nullable(), territory: hierarchyPositionSchema.nullable() }).nullish(),
 });
 export type TenantMe = z.infer<typeof tenantMeSchema>;
+/** Phase 6 review H1 / §11.10.2: the organization's IANA time zone from `/auth/me` (null from an older server). */
+export function tenantTimeZoneOf(me: TenantMe): string | null {
+  return me.tenant.timezone || null;
+}
 
 export const sessionSchema = z.object({
   id: z.string(),

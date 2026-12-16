@@ -81,6 +81,7 @@ export function ErrorState({ error, onRetry, title, compact, missingAsPending }:
         }
       >
         {v.message}
+        {v.upgradeHint && <p className="mt-1" data-testid="upgrade-hint">{t('err.upgradeHint')}</p>}
       </Callout>
     </div>
   );
@@ -118,6 +119,7 @@ export function ActionError({ error }: { error: unknown }) {
       <span data-testid="action-error" data-code={v.code}>
         {v.message}
       </span>
+      {v.upgradeHint && <p className="mt-1" data-testid="upgrade-hint">{t('err.upgradeHint')}</p>}
       {v.fields && (
         <ul className="mt-1 list-disc pl-4">
           {Object.entries(v.fields).map(([k, m]) => (

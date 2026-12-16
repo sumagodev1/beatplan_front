@@ -505,6 +505,22 @@ export type DataJob = z.infer<typeof dataJobSchema>;
 
 export const entityCanSchema = z.object({ view: z.boolean(), create: z.boolean(), update: z.boolean(), delete: z.boolean(), export: z.boolean(), import: z.boolean() });
 /** GET /entities — active entities the caller may view, with the current definition. */
+export const publishedWorkflowStateSchema = z.object({
+  code: z.string(),
+  labels: labelsSchema,
+  category: z.string(),
+  color: nstr,
+  initial: z.boolean(),
+  terminal: z.boolean(),
+  retired: z.boolean(),
+});
+export const publishedWorkflowSchema = z.object({
+  key: z.string(),
+  version: z.number().int(),
+  states: z.array(publishedWorkflowStateSchema),
+  transitions: z.array(z.object({ action: z.string(), from: z.string(), to: z.string(), labels: labelsSchema })),
+});
+export type PublishedWorkflow = z.infer<typeof publishedWorkflowSchema>;
 export const publishedEntitySchema = z.object({
   key: z.string(),
   labels: labelsSchema,
@@ -513,6 +529,8 @@ export const publishedEntitySchema = z.object({
   version: z.number().int(),
   definition: entityDefinitionSchema,
   can: entityCanSchema,
+  /** §11.10.1: the published workflow's states and transition labels for record users (null = no workflow). */
+  workflow: publishedWorkflowSchema.nullish().transform((v) => v ?? null),
 });
 export type PublishedEntity = z.infer<typeof publishedEntitySchema>;
 
@@ -659,6 +677,8 @@ export const approvalActionResultSchema = z.object({
   version: z.number().int(),
 });
 export type ApprovalActionResult = z.infer<typeof approvalActionResultSchema>;
+/** §11.10.3 `ApprovalInboxCount`. */
+export const approvalInboxCountSchema = z.object({ mine: z.number().int(), delegated: z.number().int(), overdue: z.number().int() });
 export const bulkResultSchema = z.object({
   results: z.array(
     z.object({

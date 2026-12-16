@@ -11,7 +11,8 @@ import { switchTenant } from '@/hooks';
 import { getWs } from '@/store/workspaces';
 import { saveJSON } from '@/store/persist';
 import { createAuthRealm, type KeyValueStorage, type SignOutReason } from './realm';
-import { discoverResponseSchema, platformUserSchema, tenantMeSchema, type PlatformUser, type TenantMe } from './schemas';
+import { discoverResponseSchema, platformUserSchema, tenantMeSchema, tenantTimeZoneOf, type PlatformUser, type TenantMe } from './schemas';
+import { setServerTimeZone } from '@/lib/time';
 import { clearLiveSession, liveTenantOf, setLiveBranding, setLiveSession, useLiveTenant } from '@/store/liveTenant';
 import { installMockAuth, MOCK_DEV, type MockAuth } from './mock/mockAuth';
 import { claimTab } from './tabClaim';
@@ -127,6 +128,8 @@ tenantAuth.store.subscribe((s) => {
   const next = u?.permissions ? { userId: u.user.id, permissions: u.permissions, dataScope: u.dataScope, scopes: u.scopesByPermission, channels: u.channels, authzVersion: u.authzVersion, roleKeys: u.roles.map((r) => r.key).sort() } : null;
   const cur = useServerAuthz.getState().authz;
   if (JSON.stringify(cur) !== JSON.stringify(next)) useServerAuthz.setState({ authz: next });
+  // Phase 6 review H1: the organization's calendar day for the form engine comes from the server's time zone.
+  setServerTimeZone(u ? tenantTimeZoneOf(u) : null);
 });
 
 /**

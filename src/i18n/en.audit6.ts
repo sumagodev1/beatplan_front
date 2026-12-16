@@ -105,4 +105,13 @@ export const enAudit6 = {
   'ar.stepsFull': 'Your plan allows {n} approval levels per rule.',
   'fd.issue.STEPS_LIMIT': 'This rule has {used} approval steps; your plan allows {limit}. Remove a step or upgrade the plan.',
   'err.QUOTA_EXCEEDED.max_approval_levels': 'Your plan allows {limit} approval levels per rule; this rule has {used}. Remove a step or upgrade the plan.',
+
+  /* ---------- Phase 6 client code review fixes ---------- */
+  'err.upgradeHint': 'Ask your platform provider to add this module to your plan.',
+  'form.error.UNKNOWN': 'This value is not valid',
+  'form.hiddenWhenFilling': 'Hidden for you when filling in the form.',
+  'ai.reviewHint': 'Values as stored on the record. Fields hidden for you when filling in the form are shown here too.',
+  'rec.reloadRecord': 'Reload the record',
+  'rec.staleTitle': 'The record changed',
+  'cust.formDescription': 'Fields come from the {customer} definition of this workspace. Custom fields defined in the studio appear here when this form moves to the server (Phase 7).',
 } as const;

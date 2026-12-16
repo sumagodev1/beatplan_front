@@ -63,3 +63,19 @@ export function fmtBytesKb(kb: number): string {
   if (kb < 1024) return `${kb} KB`;
   return `${(kb / 1024).toFixed(1)} MB`;
 }
+
+/* ---------------- organization currency (Phase 6 review L2) ---------------- */
+let orgCurrency: string | null = null;
+/** The organization's ISO currency (workspace / tenant localization); set where the workspace is read. */
+export function setOrgCurrency(code: string | null | undefined) {
+  orgCurrency = code && /^[A-Z]{3}$/.test(code) ? code : null;
+}
+/** Symbol of a currency (default: the organization's) — for the currency field prefix. Unknown → the code. */
+export function currencySymbol(code: string | null = orgCurrency): string {
+  if (!code) return '';
+  try {
+    return new Intl.NumberFormat('en-IN', { style: 'currency', currency: code, currencyDisplay: 'narrowSymbol' }).formatToParts(0).find((p) => p.type === 'currency')?.value ?? code;
+  } catch {
+    return code;
+  }
+}

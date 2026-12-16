@@ -10,19 +10,21 @@ import { rememberUserName, useUserNames } from './userNames';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { Boxes, Download, FileUp, GitBranch, Link2, Pencil, Plus, Trash2 } from 'lucide-react';
-import { t } from '@/i18n';
+import { fmtDateTimeIn, t } from '@/i18n';
 import { ApiError } from '@/api/errors';
 import { useAsync } from '@/auth/hooks';
 import { Badge, Button, Callout, Card, DataTable, Dialog, Drawer, EmptyState, Field as FieldBox, FilterBar, IconButton, KeyValue, PageHeader, SearchInput, Select, Tabs, Textarea, Timeline, type Column } from '@/components/ui';
 import { ActionError, ErrorState, ExportButton, LoadingState, ReasonDialog, useDebounced, useDialog } from '@/features/platform/ui';
+import { errorMessage } from '@/features/platform/errors';
+import { cachedOptions, useOptionEpoch } from '@/features/forms/optionCache';
 import { FormRenderer, type ResolvedOption, type Values } from '@/features/forms/FormRenderer';
 import type { Field, FieldError, FormSchema } from '@/features/forms/engine';
 import { hierarchyApi } from '@/features/hierarchy/api';
 import { orgAdminApi } from '@/features/platform/api';
 import { toast } from '@/store/toast';
 import { uuid } from '@/lib/utils';
-import { formsApi, loadSourceOptions, recordsApi, workflowsApi, type RecordQuery } from './api';
-import { invalidateStudio, labelOf, useStudioCached, useStudioEpoch, useStudioPerms } from './hooks';
+import { formsApi, loadSourceOptions, recordsApi, type RecordQuery } from './api';
+import { invalidateStudio, labelOf, useStudioCached, useStudioEpoch } from './hooks';
 import { loadOptions } from './publish';
 import { displayValue, fieldLabel, fieldMap, sourcesOf, type OptionMaps } from './display';
 import type { AvailableTransition, DataJob, EntityRecord, PublishedEntity, RecordWorkflowView, RelationDef } from './schemas';
@@ -37,28 +39,29 @@ export function serverFieldErrors(e: unknown, prefix = ''): FieldError[] {
     .map((d) => ({ path: prefix && d.path!.startsWith(prefix) ? d.path!.slice(prefix.length) : d.path!, code: d.code as FieldError['code'], params: d.params }));
 }
 
+/** Option lists of the fields' sources, from the shared option cache (code review L4). */
 export function useOptionMaps(fields: readonly Field[]): OptionMaps {
   const sources = useMemo(() => sourcesOf(fields), [fields]);
   const [maps, setMaps] = useState<OptionMaps>({});
+  const epoch = useOptionEpoch((s) => s.epoch);
   useEffect(() => {
     let live = true;
-    for (const s of sources) loadOptions(s).then((rows: ResolvedOption[]) => live && setMaps((m) => ({ ...m, [s]: rows })), () => undefined);
+    for (const s of sources) cachedOptions(loadOptions, s).then((rows: ResolvedOption[]) => live && setMaps((m) => ({ ...m, [s]: rows })), () => undefined);
     return () => {
       live = false;
     };
-  }, [sources]);
+  }, [sources, epoch]);
   return maps;
 }
 
-/** State labels of the entity's workflow (studio read when allowed; else the codes). */
+/**
+ * State labels of the entity's workflow (code review M7, §11.10.1): the published workflow comes with the record-facing
+ * entity read, so every record user — not only configurators — sees labels, colours and categories (retired states of
+ * older versions included). No studio read.
+ */
 type StateInfo = { label: string; color: string | null; category?: string };
-function useStateLabels(workflowKey: string | null): Map<string, StateInfo> {
-  const perms = useStudioPerms();
-  const wf = useStudioCached(`wf:${workflowKey}`, () => workflowsApi.get(workflowKey!), Boolean(workflowKey) && perms.workflowManage);
-  return useMemo(() => {
-    const def = wf.data?.published ?? wf.data?.draft;
-    return new Map((def?.states ?? []).map((s) => [s.code, { label: labelOf(s.labels, s.code), color: s.color ?? null, category: s.category }]));
-  }, [wf.data]);
+function useStateLabels(entity: PublishedEntity): Map<string, StateInfo> {
+  return useMemo(() => new Map((entity.workflow?.states ?? []).map((s) => [s.code, { label: labelOf(s.labels, humanize(s.code)), color: s.color ?? null, category: s.category }])), [entity.workflow]);
 }
 
 export function StateBadge({ code, label, color }: { code: string | null; label?: string; color?: string | null }) {
@@ -92,7 +95,7 @@ function RecordsLoaded({ entity }: { entity: PublishedEntity }) {
   const fields = useMemo(() => fieldMap(def.schema as FormSchema), [def.schema]);
   const columns = useMemo(() => (def.listColumns.length ? def.listColumns : [...fields.keys()].slice(0, 4)).map((k) => fields.get(k)).filter((f): f is Field => Boolean(f)), [def.listColumns, fields]);
   const maps = useOptionMaps(columns);
-  const states = useStateLabels(def.workflowKey);
+  const states = useStateLabels(entity);
   const epoch = useStudioEpoch((s) => s.epoch);
   const [search, setSearch] = useState('');
   const q = useDebounced(search.trim(), 300);
@@ -111,7 +114,7 @@ function RecordsLoaded({ entity }: { entity: PublishedEntity }) {
       const p = await recordsApi.list(entity.key, query, cursor, 50);
       setExtra((x) => ({ items: [...(x?.items ?? []), ...p.items], cursor: p.nextCursor, hasMore: p.hasMore }));
     } catch (e) {
-      toast.error(String((e as Error).message));
+      toast.error(errorMessage(e));
     } finally {
       setMoreBusy(false);
     }
@@ -122,14 +125,14 @@ function RecordsLoaded({ entity }: { entity: PublishedEntity }) {
   const title = labelOf(entity.pluralLabels, entity.key);
   const stateOptions = useMemo(() => {
     const codes = new Set([...states.keys(), ...rows.map((r) => r.stateKey).filter((s): s is string => Boolean(s)), ...(state ? [state] : [])]);
-    return [{ value: '', label: t('rec.allStates') }, ...[...codes].map((c) => ({ value: c, label: states.get(c)?.label ?? c }))];
+    return [{ value: '', label: t('rec.allStates') }, ...[...codes].map((c) => ({ value: c, label: states.get(c)?.label ?? humanize(c) }))];
   }, [states, rows, state]);
   // Keyset pages in the server's order (newest first): no column sorting, which would only sort the loaded rows (L7).
   const cols: Column<EntityRecord>[] = [
     { key: 'title', header: t('rec.record'), cell: (r) => <span className="font-medium text-ink-1">{r.title || r.id.slice(0, 8)}</span>, sortable: false },
     ...columns.map((f) => ({ key: `f.${f.key}`, header: fieldLabel(f), cell: (r: EntityRecord) => displayValue(f, r.data[f.key], maps), sortable: false, hideBelow: 'md' as const })),
-    ...(def.workflowKey ? [{ key: 'state', header: t('rec.state'), cell: (r: EntityRecord) => <span className="inline-flex items-center gap-1"><StateBadge code={r.stateKey} label={states.get(r.stateKey ?? '')?.label} color={states.get(r.stateKey ?? '')?.color} />{r.pendingApprovalRequestId && <Badge tone="amber">{t('rec.awaitingApproval')}</Badge>}</span>, sortable: false }] : []),
-    { key: 'updatedAt', header: t('st.updated'), cell: (r) => new Date(r.updatedAt).toLocaleString(), sortable: false, hideBelow: 'lg' },
+    ...(def.workflowKey ? [{ key: 'state', header: t('rec.state'), cell: (r: EntityRecord) => <span className="inline-flex items-center gap-1"><StateBadge code={r.stateKey} label={states.get(r.stateKey ?? '')?.label ?? humanize(r.stateKey)} color={states.get(r.stateKey ?? '')?.color} />{r.pendingApprovalRequestId && <Badge tone="amber">{t('rec.awaitingApproval')}</Badge>}</span>, sortable: false }] : []),
+    { key: 'updatedAt', header: t('st.updated'), cell: (r) => fmtDateTimeIn(r.updatedAt), sortable: false, hideBelow: 'lg' },
   ];
   return (
     <>
@@ -299,8 +302,10 @@ function RecordDrawer({ entity, id, states, onClose, onEdit }: { entity: Publish
   const [tab, setTab] = useState<DrawerTab>(def.workflowKey ? 'workflow' : 'details');
   const del = useDialog();
   const r = rec.data;
-  // §11.8.2 edit policy: records in a locked state category (default DONE / CANCELLED) cannot be edited.
-  const lockedCats = def.editPolicy?.lockedCategories ?? ['DONE', 'CANCELLED'];
+  // §11.8.2 edit policy: records in a locked state category cannot be edited. The server sends the policy with the
+  // published definition; the fallback only mirrors the server default for an older definition (UI hint — the server
+  // refuses the edit either way, 409 RECORD_LOCKED).
+  const lockedCats = def.editPolicy?.lockedCategories ?? SERVER_DEFAULT_LOCKED_CATEGORIES;
   const category = r?.stateKey ? states.get(r.stateKey)?.category : undefined;
   const stateLocked = Boolean(category && (lockedCats as string[]).includes(category));
   const tabs = [
@@ -315,7 +320,7 @@ function RecordDrawer({ entity, id, states, onClose, onEdit }: { entity: Publish
       width="lg"
       title={r ? r.title || r.id.slice(0, 8) : t('rec.record')}
       description={labelOf(entity.labels, entity.key)}
-      headerExtra={r && def.workflowKey ? <StateBadge code={r.stateKey} label={states.get(r.stateKey ?? '')?.label} color={states.get(r.stateKey ?? '')?.color} /> : undefined}
+      headerExtra={r && def.workflowKey ? <StateBadge code={r.stateKey} label={states.get(r.stateKey ?? '')?.label ?? humanize(r.stateKey)} color={states.get(r.stateKey ?? '')?.color} /> : undefined}
       footer={
         r ? (
           <>
@@ -375,7 +380,7 @@ function RecordValues({ entity, record }: { entity: PublishedEntity; record: Ent
     <div className="space-y-3" data-testid="rec-values">
       {shown.length ? <KeyValue cols={2} items={shown.map((f) => ({ label: fieldLabel(f), value: displayValue(f, record.data[f.key], maps), full: f.type === 'longtext' || f.type === 'repeat' }))} /> : <p className="text-sm text-ink-3">{t('rec.noValues')}</p>}
       <p className="text-xs text-ink-3">
-        {t('rec.meta', { v: record.version, ev: record.entityVersion, at: new Date(record.updatedAt).toLocaleString() })}
+        {t('rec.meta', { v: record.version, ev: record.entityVersion, at: fmtDateTimeIn(record.updatedAt) })}
       </p>
     </div>
   );
@@ -391,7 +396,7 @@ function RecordWorkflow({ entity, record, states }: { entity: PublishedEntity; r
   if (view.error && !v) return <ErrorState error={view.error} onRetry={view.reload} compact />;
   if (!v) return <LoadingState />;
   const stateLabel = (code: string | null) => (code ? (states.get(code)?.label ?? (v.state?.code === code ? labelOf(v.state.labels, code) : humanize(code))) : '—');
-  const actionLabel = (a: string) => labelOf(v.available.find((x) => x.action === a)?.labels, '') || labels.action(entity.key, a);
+  const actionLabel = (a: string) => labelOf(v.available.find((x) => x.action === a)?.labels, '') || labelOf(entity.workflow?.transitions.find((x) => x.action === a)?.labels, '') || labels.action(entity.key, a);
   return (
     <div className="space-y-4" data-testid="rec-workflow">
       <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -425,7 +430,7 @@ function RecordWorkflow({ entity, record, states }: { entity: PublishedEntity; r
                 id: h.id,
                 title: `${actionLabel(h.action)} · ${stateLabel(h.fromState)} → ${stateLabel(h.toState)}`,
                 body: [t(`rec.outcome.${h.outcome}` as 'rec.outcome.APPLIED'), h.comment].filter(Boolean).join(' — '),
-                meta: `${h.actorName ?? '—'} · ${new Date(h.createdAt).toLocaleString()}`,
+                meta: `${h.actorName ?? '—'} · ${fmtDateTimeIn(h.createdAt)}`,
                 tone: h.outcome === 'REJECTED' || h.outcome === 'CANCELLED' ? 'red' : h.outcome === 'PENDING_APPROVAL' ? 'amber' : 'green',
               }))}
             />
@@ -503,14 +508,21 @@ export function TransitionDialog({ entity, record, view, transition, toLabel, on
     }
   };
   const missing = error instanceof ApiError && error.code === 'EVIDENCE_REQUIRED' ? ((error.details as { missing?: string[] })?.missing ?? []) : [];
+  // Code review L5: the record moved on (another edit, or it now waits for approval) — a retry with the version this
+  // dialog holds can only fail again, so offer a reload instead.
+  const stale = isStaleRecord(error);
+  const reload = () => {
+    invalidateStudio();
+    onClose();
+  };
   return (
     <ReasonlessDialog
       title={t('rec.runTitle', { action: labelOf(transition.labels, transition.action) })}
       busy={busy}
-      confirmLabel={transition.needsApproval ? t('rec.sendForApproval') : labelOf(transition.labels, transition.action)}
-      onClose={onClose}
-      onConfirm={() => void submit()}
-      confirmDisabled={mobileOnly}
+      confirmLabel={stale ? t('rec.reloadRecord') : transition.needsApproval ? t('rec.sendForApproval') : labelOf(transition.labels, transition.action)}
+      onClose={stale ? reload : onClose}
+      onConfirm={stale ? reload : () => void submit()}
+      confirmDisabled={mobileOnly && !stale}
     >
       <div className="space-y-3" data-testid="transition-dialog">
         <p className="text-sm text-ink-2">{t('rec.runBody', { from: view.state ? labelOf(view.state.labels, view.state.code) : '—', to: toLabel })}</p>
@@ -531,11 +543,25 @@ export function TransitionDialog({ entity, record, view, transition, toLabel, on
           </fieldset>
         )}
         {missing.length > 0 && <Callout tone="danger" title={t('err.EVIDENCE_REQUIRED')}>{missing.map((m) => t(`rec.ev.${m}` as 'rec.ev.photo')).join(', ')}</Callout>}
-        {!missing.length && !formErrors.length && <ActionError error={error} />}
+        {stale ? (
+          <div data-testid="transition-stale">
+            <Callout tone="warning" title={t('rec.staleTitle')}>{errorMessage(error)}</Callout>
+          </div>
+        ) : (
+          !missing.length && !formErrors.length && <ActionError error={error} />
+        )}
       </div>
     </ReasonlessDialog>
   );
 }
+
+/** 409 CONFLICT VERSION_CONFLICT / PENDING_APPROVAL: the dialog's record version is out of date. */
+export function isStaleRecord(e: unknown): boolean {
+  return e instanceof ApiError && e.code === 'CONFLICT' && ['VERSION_CONFLICT', 'PENDING_APPROVAL'].includes(String((e.details as { reason?: string } | undefined)?.reason));
+}
+
+/** Server default of `editPolicy.lockedCategories` (§11.8.2) — only for a definition published without a policy. */
+const SERVER_DEFAULT_LOCKED_CATEGORIES = ['DONE', 'CANCELLED'] as const;
 
 /** A dialog with Cancel / confirm (no audit reason: transitions carry their own comment). */
 function ReasonlessDialog({ title, confirmLabel, busy, onClose, onConfirm, confirmDisabled, children }: { title: string; confirmLabel: string; busy: boolean; onClose: () => void; onConfirm: () => void; confirmDisabled?: boolean; children: ReactNode }) {
@@ -590,7 +616,7 @@ function RecordRelations({ entity, record }: { entity: PublishedEntity; record: 
                             await recordsApi.removeRelation(entity.key, record.id, x.id);
                             invalidateStudio();
                           } catch (e) {
-                            toast.error(String((e as Error).message));
+                            toast.error(errorMessage(e));
                           }
                         }}
                       />

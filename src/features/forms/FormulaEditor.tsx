@@ -4,6 +4,7 @@
  * builder cannot show stays editable as JSON under "Advanced". Evaluated left to right, as typed (no precedence:
  * "a + b × c" means "(a + b) × c" — the sentence under the builder says so).
  */
+import { orgDayOf } from '@/lib/time';
 import { useId, useMemo, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { t, type MessageKey } from '@/i18n';
@@ -80,7 +81,8 @@ export function FormulaEditor({ value, onChange, vars, testId = 'designer-expres
     const data: Record<string, unknown> = {};
     for (const p of new Set(fieldsUsed)) data[p] = Number(sample[p] ?? '10');
     try {
-      const r = applyLogic(value, data);
+      // `today` is the organization's calendar day, as on the server (code review H1).
+      const r = applyLogic(value, data, { today: orgDayOf() });
       return typeof r === 'number' && Number.isFinite(r) ? String(Math.round(r * 1e6) / 1e6) : '—';
     } catch {
       return '—';

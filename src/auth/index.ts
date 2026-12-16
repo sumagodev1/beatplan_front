@@ -6,6 +6,7 @@ import { apiConfig, mockServer } from '@/api';
 import { usePlatform } from '@/store/platform';
 import { useSession } from '@/store/session';
 import { useServerAuthz } from '@/store/serverMe';
+import { useServerTerms } from '@/store/serverTerms';
 import { switchTenant } from '@/hooks';
 import { getWs } from '@/store/workspaces';
 import { saveJSON } from '@/store/persist';
@@ -121,8 +122,9 @@ export const tenantAuth = createAuthRealm<TenantMe>({
 /** Phase 4: mirror the server's effective authorization for the permission hooks (src/store/serverMe). */
 tenantAuth.store.subscribe((s) => {
   if (!isMockMode && s.status === 'anonymous' && useLiveTenant.getState().tenant) clearLiveSession();
+  if (s.status === 'anonymous' && useServerTerms.getState().data) useServerTerms.setState({ data: null });
   const u = s.status === 'authenticated' ? s.user : null;
-  const next = u?.permissions ? { userId: u.user.id, permissions: u.permissions, dataScope: u.dataScope, scopes: u.scopesByPermission, channels: u.channels, authzVersion: u.authzVersion } : null;
+  const next = u?.permissions ? { userId: u.user.id, permissions: u.permissions, dataScope: u.dataScope, scopes: u.scopesByPermission, channels: u.channels, authzVersion: u.authzVersion, roleKeys: u.roles.map((r) => r.key).sort() } : null;
   const cur = useServerAuthz.getState().authz;
   if (JSON.stringify(cur) !== JSON.stringify(next)) useServerAuthz.setState({ authz: next });
 });

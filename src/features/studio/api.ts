@@ -10,7 +10,9 @@ import type { Page } from '@/api/envelope';
 import { tenantAuth } from '@/auth';
 import { uuid } from '@/lib/utils';
 import { orgAdminApi } from '@/features/platform/api';
+import { rbacApi } from '@/features/rbac/api';
 import type { FormSchema } from '@/features/forms/engine';
+import { CTX_ROLES_SOURCE } from '@/features/forms/ConditionEditor';
 import {
   approvalActionResultSchema,
   approvalInboxItemSchema,
@@ -30,7 +32,9 @@ import {
   masterImportResultSchema,
   masterListDetailSchema,
   masterListSchema,
+  masterOptionsSchema,
   masterValueSchema,
+  meTerminologySchema,
   publishResultSchema,
   approvalSettingsSchema,
   publishedEntitySchema,
@@ -106,7 +110,17 @@ export const mastersApi = {
   importCsv: (key: string, body: { csv: string; dryRun: boolean; reason: string }) => post(`${M}/${enc(key)}/values/import`, body, masterImportResultSchema),
 };
 
+/**
+ * §11.9.1 master values for filling forms — any signed-in user (no masters.list.* permission): active values only,
+ * `parentCode` / `parentValueId` filter a dependent list. The `/admin/masters` endpoints above stay for the editor.
+ */
+export const masterOptionsApi = {
+  values: (key: string, q: { parentCode?: string; parentValueId?: string } = {}) => get(`/masters/${enc(key)}/values`, masterOptionsSchema, q),
+};
+
 export const terminologyApi = {
+  /** §11.9.2 effective terms of the signed-in person's organization in `lang` (any signed-in user). */
+  mine: (lang: 'en' | 'hi' | 'mr' = 'en') => get('/me/terminology', meTerminologySchema, { lang }),
   get: () => get('/admin/terminology', terminologySchema),
   /** The complete override set: a key absent or null falls back to the default. */
   put: (body: { terms: Record<string, PartialLabels | null>; reason: string; version: number }) => put('/admin/terminology', body, terminologySchema),
@@ -226,10 +240,18 @@ export const recordsApi = {
   transition: (key: string, id: string, body: TransitionBody) => post(`${R(key)}/records/${enc(id)}/transitions`, body, transitionResultSchema),
 };
 
-/** Options of a field source for the form renderer: `master:<list>` (active values) or `entity:<key>` (record titles). */
-export async function loadSourceOptions(source: string, search?: string): Promise<{ value: string; labels: Labels; color: string | null; parentValueId: string | null }[]> {
+/** Option source of the organization's roles (condition builder `$ctx.roles`): value = role key. */
+export const ROLES_SOURCE = CTX_ROLES_SOURCE;
+
+/**
+ * Options of a field source for the form renderer: `master:<list>` (active values through the any-user
+ * `GET /masters/:key/values`, §11.9.1; `parent` = the parent value's code), `entity:<key>` (record titles) or the
+ * organization's roles (ROLES_SOURCE, for conditions on `$ctx.roles`).
+ */
+export async function loadSourceOptions(source: string, search?: string): Promise<{ value: string; labels: Labels; color: string | null; parentValueId: string | null; parentCode?: string | null }[]> {
   const [kind, key] = source.split(':');
-  if (kind === 'master') return (await mastersApi.values(key)).filter((v) => v.active).map((v) => ({ value: v.code, labels: v.labels, color: v.color, parentValueId: v.parentValueId }));
+  if (kind === 'master') return (await masterOptionsApi.values(key)).values.map((v) => ({ value: v.code, labels: v.labels, color: v.color, parentValueId: v.parentValueId, parentCode: v.parentCode }));
+  if (source === ROLES_SOURCE) return (await rbacApi.roles()).filter((r) => r.status !== 'INACTIVE').map((r) => ({ value: r.key, labels: { en: r.name }, color: null, parentValueId: null }));
   // Core targets: people come from the users list (employee.record.view); customers have no list API before Phase 7.
   if (kind === 'entity' && key === 'user') return (await orgAdminApi.users({ search: search?.trim() || undefined, status: 'ACTIVE', pageSize: 100 })).rows.map((u) => ({ value: u.id, labels: { en: u.employeeCode ? `${u.name} (${u.employeeCode})` : u.name }, color: null, parentValueId: null }));
   if (kind === 'entity' && key === 'customer') return [];

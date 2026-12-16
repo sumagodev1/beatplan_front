@@ -30,6 +30,7 @@ import { useActor } from '@/features/rbac/hooks';
 import { serverNavToGroups, SURFACE_OF } from '@/features/rbac/navigation';
 import { useServerAuthz } from '@/store/serverMe';
 import { ReadOnlyNotice } from '@/features/platform/ui';
+import { useTerminologySync } from '@/features/studio/terminologySync';
 
 type WebPortal = Exclude<PortalKey, 'MOBILE'>;
 
@@ -50,6 +51,9 @@ export function PortalShell({ portal }: { portal: WebPortal }) {
   useEffect(() => (portal !== 'SUPER_ADMIN' && tenantSession ? authzWatch.start() : undefined), [portal, tenantSession]);
   const tenant = useTenant();
   const isSA = portal === 'SUPER_ADMIN';
+  // §11.9.2: the organization's terminology for useTerm, refreshed when its configuration version moves.
+  const sessionTenantId = tenantAuth.use((st) => (st.status === 'authenticated' ? (st.user?.tenant.id ?? '') : ''));
+  useTerminologySync(sessionTenantId, !isSA && tenantSession);
   useBrandColor(isSA ? DEFAULT_BRAND : tenant.branding.primary);
   const collapsed = useSession((s) => s.sidebarCollapsed);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -70,7 +74,9 @@ export function PortalShell({ portal }: { portal: WebPortal }) {
             <button type="button" onClick={() => setMobileOpen(false)} className="absolute top-3.5 right-3 rounded-md p-1 text-white/80 hover:bg-white/10 hover:text-white" aria-label="Close menu">
               <X size={18} />
             </button>
-            <Sidebar portal={portal} collapsed={false} drawer />
+            {/* Close on every link press, not only when the path changes: a navigation held by the unsaved-changes
+                guard ("Stay") must not leave the drawer open behind the dialog. */}
+            <Sidebar portal={portal} collapsed={false} drawer onNavigate={() => setMobileOpen(false)} />
           </aside>
         </div>
       )}
@@ -174,7 +180,7 @@ function useBadges(portal: WebPortal) {
   }, [portal, approvals, ws.notifications, ws.customers, ws.tasks, userId]);
 }
 
-function Sidebar({ portal, collapsed, drawer }: { portal: WebPortal; collapsed: boolean; drawer?: boolean }) {
+function Sidebar({ portal, collapsed, drawer, onNavigate }: { portal: WebPortal; collapsed: boolean; drawer?: boolean; onNavigate?: () => void }) {
   const tenant = useTenant();
   const term = useTerm();
   const { groups: nav, error: navError, reload: reloadNav } = useNav(portal);
@@ -186,7 +192,7 @@ function Sidebar({ portal, collapsed, drawer }: { portal: WebPortal; collapsed: 
   return (
     <>
       <div className={cn('flex h-16 shrink-0 items-center gap-2.5', collapsed ? 'justify-center px-2' : 'px-4')}>
-        <Link to={PORTAL_BASE[portal]} className="flex min-w-0 items-center gap-2.5 rounded-lg">
+        <Link to={PORTAL_BASE[portal]} onClick={onNavigate} className="flex min-w-0 items-center gap-2.5 rounded-lg">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-mint-strong text-[13px] font-bold text-hero">{isSA ? 'SB' : tenant.branding.logoText}</span>
           {!collapsed && (
             <span className="min-w-0">
@@ -223,6 +229,7 @@ function Sidebar({ portal, collapsed, drawer }: { portal: WebPortal; collapsed: 
                 <NavLink
                   key={it.key}
                   to={it.to}
+                  onClick={onNavigate}
                   end={it.end || (activeKey !== undefined && activeKey !== it.key)}
                   title={collapsed ? label : undefined}
                   className={({ isActive }) => {

@@ -6,6 +6,7 @@ import { ensureWorkspace, useWorkspace, useWriteBlock } from '@/store/workspaces
 import { isOrgAdmin, scopedCustomerIds, scopedEmployeeIds, userPermissions, userRoles, userScope } from '@/lib/rbac';
 import { injectTerms } from '@/lib/terminology';
 import { useServerAuthz } from '@/store/serverMe';
+import { applyServerTerms, useServerTerms } from '@/store/serverTerms';
 import { isLiveMode, useLiveTenant, type LiveUser } from '@/store/liveTenant';
 
 /** Role names of the signed-in person from `/auth/me` (live mode): labels only, permissions come from the server. */
@@ -112,10 +113,18 @@ export function useScope() {
   );
 }
 
-/** Tenant terminology (Outlet vs Doctor vs Site…). */
+/**
+ * Tenant terminology (Outlet vs Doctor vs Site…): the server's effective terms of the signed-in organization
+ * (`GET /me/terminology`, §11.9.2, loaded by the shell and refreshed when the configuration version moves) over the
+ * workspace's terminology; the workspace alone while they are not loaded (or for another organization).
+ */
 export function useTerm(): Terminology & { t: (text: string) => string } {
   const ws = useWorkspace();
-  return useMemo(() => ({ ...ws.terminology, t: (text: string) => injectTerms(text, ws.terminology) }), [ws.terminology]);
+  const server = useServerTerms((s) => s.data);
+  return useMemo(() => {
+    const terms = server && server.tenantId === ws.tenantId ? applyServerTerms(ws.terminology, server) : ws.terminology;
+    return { ...terms, t: (text: string) => injectTerms(text, terms) };
+  }, [ws.terminology, ws.tenantId, server]);
 }
 
 export function Can({ perm, children, fallback = null }: { perm: string | string[]; children: React.ReactNode; fallback?: React.ReactNode }) {

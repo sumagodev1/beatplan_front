@@ -13,6 +13,8 @@ export interface ServerAuthz {
   scopes?: Record<string, { dataScope: string; maxDepth: number | null }>;
   channels: string[];
   authzVersion?: number;
+  /** Role keys the person holds (`/auth/me` roles) — the form engine's `$ctx.roles` (§11.9.4). */
+  roleKeys?: string[];
 }
 
 export const useServerAuthz = create<{ authz: ServerAuthz | null }>(() => ({ authz: null }));

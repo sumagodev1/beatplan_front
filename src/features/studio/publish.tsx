@@ -201,4 +201,4 @@ export function useDesignerSources(): { sources: DesignerSources; loadOptions: O
     loadOptions,
   };
 }
-export const loadOptions: OptionLoader = (source) => loadSourceOptions(source).then((rows) => rows.map((r) => ({ value: r.value, label: labelOf(r.labels, r.value), color: r.color, parent: r.parentValueId })));
+export const loadOptions: OptionLoader = (source) => loadSourceOptions(source).then((rows) => rows.map((r) => ({ value: r.value, label: labelOf(r.labels, r.value), color: r.color, parent: r.parentCode ?? r.parentValueId })));

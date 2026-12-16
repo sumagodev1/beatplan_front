@@ -10,6 +10,8 @@ import { Badge, Button, Callout, Card, EmptyState, IconButton, Input, PageHeader
 import { ErrorState, LoadingState, ReasonDialog, useDialog } from '@/features/platform/ui';
 import { toast } from '@/store/toast';
 import { terminologyApi } from './api';
+import { refreshTerminology } from './terminologySync';
+import { tenantAuth } from '@/auth';
 import { invalidateStudio, labelOf, useStudioCached, useStudioPerms } from './hooks';
 import { Gate } from './ui';
 import type { Term } from './schemas';
@@ -144,6 +146,9 @@ export function TerminologyWorkspace() {
           save.close();
           setDraft(null);
           invalidateStudio();
+          // §11.9.2: the menus and screens follow the new terms at once (the save moved the config version).
+          const st = tenantAuth.store.getState();
+          if (st.user) void refreshTerminology(st.user.tenant.id, true);
           toast.success(t('st.saved'));
         }}
       />

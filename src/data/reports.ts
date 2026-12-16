@@ -55,4 +55,4 @@ export const REPORT_CATALOG: ReportDef[] = [
 ];
 
 export const REPORT_TITLE_NOTE =
-  'PRD v2.0 defines report IDs and counts only (21 Core RPT-01..21, 12 Industry RPT-30..41). Titles here are mapped from PRD module scope — confirm against Functional Summary v1.2.';
+  'The requirements define report IDs and counts only (21 Core RPT-01..21, 12 Industry RPT-30..41). Titles here are mapped from the module scope.';

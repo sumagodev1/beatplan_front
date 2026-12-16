@@ -4,7 +4,7 @@ import { Link, Navigate, useNavigate, useSearchParams } from 'react-router';
 import { ShieldCheck } from 'lucide-react';
 import { Button, Spinner } from '@/components/ui';
 import { t } from '@/i18n';
-import { fieldErrors, MOCK_DEV_HINTS, platformAuth, platformLoginForm, platformLoginResponseSchema, safeNext } from '@/auth';
+import { fieldErrors, isMockMode, MOCK_DEV_HINTS, platformAuth, platformLoginForm, platformLoginResponseSchema, safeNext } from '@/auth';
 import { useFocusFirstInvalid } from '@/auth/hooks';
 import { AuthErrorCallout, AuthLayout, DevCredentials, FooterLink, SignedOutNotice, TextField } from './AuthUi';
 
@@ -49,7 +49,7 @@ export default function PlatformLogin() {
       footer={
         <>
           <FooterLink to="/login">{t('auth.platform.orgLink')}</FooterLink>
-          <FooterLink to="/">{t('common.portalHome')}</FooterLink>
+          {isMockMode && <FooterLink to="/">{t('common.portalHome')}</FooterLink>}
         </>
       }
     >

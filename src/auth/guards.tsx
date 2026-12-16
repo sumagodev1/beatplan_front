@@ -9,7 +9,8 @@ import { Navigate, Outlet, useLocation } from 'react-router';
 import { useSession } from '@/store/session';
 import { ScreenLoader } from '@/components/layout/Screen';
 import { canOpenPortal, demoAccessAllowed, platformAuth, tenantAuth, tenantHome, type TenantPortal } from './index';
-import { guardDecision, loginRedirect } from './routing';
+import { guardDecision, loginRedirect, rootDecision } from './routing';
+import { apiConfig } from '@/api';
 
 export function RequirePlatformSession() {
   const status = platformAuth.use((s) => s.status);
@@ -40,5 +41,22 @@ export function RequirePortal({ portal, children }: { portal: TenantPortal; chil
   const status = tenantAuth.use((s) => s.status);
   const user = tenantAuth.use((s) => s.user);
   if (status === 'authenticated' && user && !canOpenPortal(user, portal)) return <Navigate to={tenantHome(user)} replace />;
+  return <>{children}</>;
+}
+
+/** "/" — the demo launcher in mock mode only; live mode goes to the user's home or the organization sign-in. */
+export function RootRoute({ demo }: { demo: ReactNode }) {
+  const tStatus = tenantAuth.use((s) => s.status);
+  const user = tenantAuth.use((s) => s.user);
+  const pStatus = platformAuth.use((s) => s.status);
+  const d = rootDecision(apiConfig.mode, { status: tStatus, home: tenantHome(user) }, { status: pStatus });
+  if (d === 'demo') return <>{demo}</>;
+  if (d === 'wait') return <ScreenLoader />;
+  return <Navigate to={d} replace />;
+}
+
+/** Sample-data screens (the mobile web demo): mock mode only; live mode sends people to the sign-in. */
+export function MockOnly({ children }: { children: ReactNode }) {
+  if (apiConfig.mode === 'live') return <Navigate to="/login" replace />;
   return <>{children}</>;
 }

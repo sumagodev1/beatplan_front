@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { guardDecision, loginRedirect } from './routing';
+import { guardDecision, loginRedirect, rootDecision } from './routing';
 import { acceptTenantUser, canOpenPortal, demoAccessAllowed, isMockMode, safeNext, tenantHome, tenantPortals } from './index';
 import type { TenantMe } from './schemas';
 
@@ -62,5 +62,25 @@ describe('route guards', () => {
     expect(tenantHome(withPerms(['portal.employee.access']))).toBe('/me');
     expect(tenantHome(withPerms(['portal.manager.access', 'portal.org.access']))).toBe('/org');
     expect(canOpenPortal(withPerms(['portal.manager.access']), 'ORG')).toBe(false);
+  });
+});
+
+describe('root "/" (live mode never shows the demo launcher)', () => {
+  const anon = { status: 'anonymous' as const, home: '/me' };
+  it('mock mode opens the demo launcher', () => {
+    expect(rootDecision('mock', anon, { status: 'anonymous' })).toBe('demo');
+    expect(rootDecision('mock', { status: 'authenticated', home: '/org' }, { status: 'anonymous' })).toBe('demo');
+  });
+  it('live mode: no session → organization sign-in', () => {
+    expect(rootDecision('live', anon, { status: 'anonymous' })).toBe('/login');
+  });
+  it('live mode: a tenant session → that user\'s home portal; a platform session → the console', () => {
+    expect(rootDecision('live', { status: 'authenticated', home: '/mgr' }, { status: 'anonymous' })).toBe('/mgr');
+    expect(rootDecision('live', { status: 'authenticated', home: '/org' }, { status: 'authenticated' })).toBe('/org');
+    expect(rootDecision('live', anon, { status: 'authenticated' })).toBe('/sa');
+  });
+  it('live mode: waits while a session is restored', () => {
+    expect(rootDecision('live', { status: 'loading', home: '/me' }, { status: 'anonymous' })).toBe('wait');
+    expect(rootDecision('live', anon, { status: 'loading' })).toBe('wait');
   });
 });

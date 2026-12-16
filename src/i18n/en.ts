@@ -19,7 +19,7 @@ const base = {
   'common.never': 'Never',
   'common.unknown': 'Unknown',
   'common.loadMore': 'Load more',
-  'common.portalHome': 'Back to portal home',
+  'common.portalHome': 'Back to the demo launcher',
   'common.required': 'Required',
   'common.confirm': 'Confirm',
   'common.closeDialog': 'Close dialog',
@@ -67,7 +67,7 @@ const base = {
   'auth.org.resendIn': 'Resend code in {time}',
   'auth.org.codeResent': 'A new code has been sent.',
   'auth.org.forgot': 'Forgot password?',
-  'auth.org.platformLink': 'Sumago team? Sign in to the platform console',
+  'auth.org.platformLink': 'Platform administrators',
   'auth.org.noOtherMethods': 'Your organization does not allow web sign-in. Contact your administrator.',
 
   'auth.platform.title': 'Platform console',

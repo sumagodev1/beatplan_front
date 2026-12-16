@@ -12,7 +12,7 @@ import PlatformLogin from '@/portals/public/auth/PlatformLogin';
 import OrgForgotPassword from '@/portals/public/auth/OrgForgotPassword';
 import PlatformForgotPassword from '@/portals/public/auth/PlatformForgotPassword';
 import PlatformResetPassword from '@/portals/public/auth/PlatformResetPassword';
-import { RequirePlatformSession, RequirePortal, RequireTenantSession } from '@/auth/guards';
+import { MockOnly, RequirePlatformSession, RequirePortal, RequireTenantSession, RootRoute } from '@/auth/guards';
 import NotFound from '@/portals/public/NotFound';
 import NoOrganization from '@/portals/public/NoOrganization';
 import { useEnsureTenant } from '@/hooks';
@@ -37,7 +37,7 @@ function RequireTenant() {
 }
 
 const router = createBrowserRouter([
-  { path: '/', element: <Landing /> },
+  { path: '/', element: <RootRoute demo={<Landing />} /> },
   { path: '/login', element: <OrgLogin /> },
   { path: '/login/forgot', element: <OrgForgotPassword /> },
   { path: '/login/:orgCode', element: <OrgLogin /> },
@@ -64,9 +64,11 @@ const router = createBrowserRouter([
   {
     path: '/m/*',
     element: (
-      <Suspense fallback={<ScreenLoader />}>
-        <MobileApp />
-      </Suspense>
+      <MockOnly>
+        <Suspense fallback={<ScreenLoader />}>
+          <MobileApp />
+        </Suspense>
+      </MockOnly>
     ),
   },
   { path: '*', element: <NotFound /> },

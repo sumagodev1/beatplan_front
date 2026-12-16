@@ -368,8 +368,8 @@ function PortalSwitcher({ portal }: { portal: WebPortal }) {
   const ws = useWorkspace();
   const userId = useSession((s) => s.userId);
   const pv = permissionView(ws, userId);
-  const items = (['SUPER_ADMIN', 'ORG', 'MANAGER', 'EMPLOYEE', 'MOBILE'] as PortalKey[]).map((p) => ({
-    label: PORTAL_LABEL[p] + (p === 'MOBILE' ? ' (prototype)' : ''),
+  const items = (['SUPER_ADMIN', 'ORG', 'MANAGER', 'EMPLOYEE', ...(isMockMode ? ['MOBILE'] : [])] as PortalKey[]).map((p) => ({
+    label: PORTAL_LABEL[p] + (p === 'MOBILE' ? ' (demo)' : ''),
     icon: p === 'MOBILE' ? Smartphone : p === portal ? Check : LayoutGrid,
     hint: p === 'SUPER_ADMIN' ? 'platform' : p !== 'MOBILE' && !pv.has(PORTAL_ACCESS_PERM[p as Exclude<PortalKey, 'SUPER_ADMIN'>]) ? 'no access' : undefined,
     onClick: () => navigate(PORTAL_BASE[p]),
@@ -607,7 +607,7 @@ function UserMenu({ portal }: { portal: WebPortal }) {
   const name = isSA ? (platformUser?.name ?? pu?.name ?? 'Platform admin') : me.fullName;
   const sub = isSA ? (platformUser?.email ?? pu?.email ?? '') : me.email;
   const demoMenuItems = [
-    { label: 'Mobile app prototype', icon: Smartphone, onClick: () => navigate('/m') },
+    { label: 'Mobile app demo', icon: Smartphone, onClick: () => navigate('/m') },
     { divider: true, label: '' },
     {
       label: 'Clear all data (start empty)',

@@ -6,7 +6,7 @@ import type { LucideIcon } from 'lucide-react';
 import {
   Activity, BarChart3, BookA, ListChecks, Bell, Boxes, Building2, CalendarCheck, CalendarDays, ClipboardCheck, Cpu, Database, FileBarChart,
   FileClock, FormInput, GitBranch, GitFork, Inbox, KeyRound, LayoutDashboard, LifeBuoy, ListTodo, Map, MapPin,
-  Megaphone, Network, Package, Palette, Plug, Receipt, Route, ScrollText, Settings, ShieldCheck, Smartphone, Sparkles,
+  Megaphone, Network, Package, Palette, Plug, Receipt, Route, ScrollText, Settings, ShieldCheck, SlidersHorizontal, Smartphone, Sparkles,
   Store, TrendingUp, UserCheck, UserCog, UserRound, Users, Workflow, Waypoints, Layers, Timer, Gauge, UserPlus,
 } from 'lucide-react';
 import type { Terminology } from '@/types';
@@ -127,6 +127,7 @@ export const ORG_NAV: NavGroup[] = [
     items: [
       { key: 'org-entities', label: 'Entity builder', to: '/org/studio/entities', icon: Database, perm: 'studio.entity.manage', module: 'dynamic_entities' },
       { key: 'org-forms', label: 'Form builder', to: '/org/studio/forms', icon: FormInput, perm: 'studio.form.manage', module: 'dynamic_entities' },
+      { key: 'org-custom-fields', label: 'Custom fields', to: '/org/studio/custom-fields', icon: SlidersHorizontal, perm: 'org.custom_field.manage' },
       { key: 'org-workflows', label: 'Workflow builder', to: '/org/studio/workflows', icon: Workflow, perm: 'studio.workflow.manage', module: 'dynamic_entities' },
       { key: 'org-rules', label: 'Approval rules', to: '/org/studio/approval-rules', icon: GitBranch, perm: 'approval.rule.manage', module: 'approvals' },
       { key: 'org-masters', label: 'Master lists', to: '/org/studio/masters', icon: ListChecks, perm: ['masters.list.view', 'masters.list.manage'] },

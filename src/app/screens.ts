@@ -60,6 +60,7 @@ export const ORG_ROUTES: ScreenRoute[] = [
   { path: 'hierarchy/restructure', title: 'Hierarchy restructuring', Component: lazy(() => import('@/portals/org/Restructure')), navKey: 'org-restructure', live: true },
   { path: 'studio/entities', title: 'Entity builder', Component: lazy(() => import('@/portals/org/EntityBuilder')), navKey: 'org-entities', live: true },
   { path: 'studio/forms', title: 'Form builder', Component: lazy(() => import('@/portals/org/FormBuilder')), navKey: 'org-forms', live: true },
+  { path: 'studio/custom-fields', title: 'Custom fields', Component: lazy(() => import('@/portals/org/CustomFields')), navKey: 'org-custom-fields', live: true },
   { path: 'studio/workflows', title: 'Workflow builder', Component: lazy(() => import('@/portals/org/WorkflowBuilder')), navKey: 'org-workflows', live: true },
   { path: 'studio/approval-rules', title: 'Approval rules', Component: lazy(() => import('@/portals/org/ApprovalRules')), navKey: 'org-rules', live: true },
   { path: 'studio/masters', title: 'Master lists', Component: lazy(() => import('@/portals/org/Masters')), navKey: 'org-masters', live: true },

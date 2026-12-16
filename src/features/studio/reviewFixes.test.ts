@@ -10,14 +10,15 @@ describe('H5: side effects mirror the strict server shapes', () => {
     expect(sideEffectProblems('notify', defaultConfig('notify'))).toEqual([]);
     expect(sideEffectProblems('startSla', defaultConfig('startSla'))).toEqual([]);
     expect(sideEffectProblems('createTask', defaultConfig('createTask'))).toEqual(['se.err.title']);
-    expect(sideEffectProblems('webhook', defaultConfig('webhook'))).toEqual(['se.err.endpoint']);
+    // webhooks are refused by the server until the endpoint registry (Phase 12)
+    expect(sideEffectProblems('webhook', defaultConfig('webhook'))).toEqual(['se.err.webhookUnavailable']);
   });
   it('refuses raw URLs, user ids, unknown keys and out-of-range hours', () => {
     expect(sideEffectProblems('webhook', { url: 'http://169.254.169.254' })).toContain('se.err.extra');
     expect(sideEffectProblems('createTask', { title: 'Check', assignTo: 'u-123' })).toContain('se.err.assignTo');
     expect(sideEffectProblems('startSla', { hours: 0 })).toEqual(['se.err.hours']);
     expect(sideEffectProblems('startSla', { hours: 1.5 })).toEqual(['se.err.hours']);
-    expect(sideEffectProblems('webhook', { endpointId: '6f1c1a0e-1b2c-4d5e-8f90-0a1b2c3d4e5f' })).toEqual([]);
+    expect(sideEffectProblems('webhook', { endpointId: '6f1c1a0e-1b2c-4d5e-8f90-0a1b2c3d4e5f' })).toEqual(['se.err.webhookUnavailable']);
   });
 });
 

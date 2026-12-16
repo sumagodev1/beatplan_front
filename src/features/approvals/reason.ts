@@ -21,7 +21,8 @@ export function reasonText(r: ApproverReason, nameOf: (id: string) => string = (
     case 'DELEGATED':
       return t('ap.why.DELEGATED', { name: p.fromUserId ? nameOf(s(p.fromUserId)) : '—' });
     case 'ESCALATED':
-      return p.to === 'ORG_ADMIN' ? t('ap.why.ESCALATED_ORG_ADMIN') : t('ap.why.ESCALATED', { node: s(p.nodeName) || '—' });
+      // §11.8.4: escalation to the organization's fallback approver roles is `to: FALLBACK` (was ORG_ADMIN).
+      return p.to === 'FALLBACK' || p.to === 'ORG_ADMIN' ? t('ap.why.ESCALATED_ORG_ADMIN') : t('ap.why.ESCALATED', { node: s(p.nodeName) || '—' });
     case 'REROUTED':
       return t('ap.why.REROUTED', { cause: msg(`ap.cause.${s(p.cause)}`, {}, s(p.cause)) });
     default:

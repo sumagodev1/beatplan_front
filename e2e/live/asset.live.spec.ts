@@ -166,7 +166,7 @@ test('the admin defines the workflow, entity, rule and grants the generated perm
   await rt.getByTestId('rt-owner').selectOption(fieldUserId);
   await rt.getByLabel(/^Purchase value/).fill('90000');
   await rt.getByTestId('rt-run').click();
-  await expect(admin.getByTestId('rt-matched')).toContainText(RULE);
+  await expect(admin.getByTestId('rt-matched')).toContainText('E2E high-value asset');
 });
 
 test('the admin creates a record owned by the field user and submits it for approval', async () => {

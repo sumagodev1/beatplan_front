@@ -184,11 +184,21 @@ export function diffSchemas(from: FormSchema | null | undefined, to: FormSchema)
   return { added: [...b.keys()].filter((k) => !a.has(k)), removed: [...a.keys()].filter((k) => !b.has(k)), changed };
 }
 /** Changes that can make stored records invalid (only when records exist). */
-export function breakingChanges(diff: DefinitionDiff, to: FormSchema, hasRecords: boolean): { key: string; reason: string }[] {
+export function breakingChanges(diff: DefinitionDiff, to: FormSchema, hasRecords: boolean, from?: FormSchema): { key: string; reason: string; params?: Record<string, unknown> }[] {
   if (!hasRecords) return [];
   const b = fieldIndex(to);
-  const out = diff.removed.map((key) => ({ key, reason: 'REMOVED' }));
+  const a = from ? fieldIndex(from) : new Map();
+  const out: { key: string; reason: string; params?: Record<string, unknown> }[] = diff.removed.map((key) => ({ key, reason: 'REMOVED' }));
   for (const c of diff.changed) {
+    // §11.8.2: removed option values name themselves
+    if (c.changes.includes('options')) {
+      const prevOpts: unknown = a.get(c.key)?.options;
+      const was: string[] = Array.isArray(prevOpts) ? prevOpts.map((o: { value: string }) => o.value) : [];
+      const opts = b.get(c.key)?.options;
+      const now = new Set(Array.isArray(opts) ? opts.map((o) => o.value) : []);
+      const gone = was.filter((v) => !now.has(v));
+      if (gone.length) out.push({ key: c.key, reason: 'OPTIONS_REMOVED', params: { values: gone } });
+    }
     if (c.changes.includes('type')) out.push({ key: c.key, reason: 'TYPE_CHANGED' });
     if (c.changes.includes('required') && b.get(c.key)?.required) out.push({ key: c.key, reason: 'NOW_REQUIRED' });
     if (c.changes.includes('unique') && b.get(c.key)?.unique) out.push({ key: c.key, reason: 'NOW_UNIQUE' });

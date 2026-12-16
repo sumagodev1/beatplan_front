@@ -278,6 +278,66 @@ describe('Asset exit scenario (mock)', () => {
     expect(entityRecordSchema.parse((await api.get(`/entities/asset/records/${rec.id}`)).data).entityVersion).toBe(1);
   });
 
+  it('§11.8 review fixes: snapshot / hidden record data, approved fields locked, edit policy, read-only, strict side effects, evidence ids, fallback settings, rule warnings', async () => {
+    await defineAsset();
+    grant(admin, ['entity.asset.view', 'entity.asset.create', 'entity.asset.update']);
+    grant(fieldUser, ['entity.asset.view', 'entity.asset.create', 'entity.asset.update']);
+    caller = { tenantId: 'ten_nova', userId: fieldUser };
+    const rec = entityRecordSchema.parse((await api.post('/entities/asset/records', { data: { assetTag: 'IT-0101', name: 'Laptop', category: 'IT', amount: 80000 } })).data);
+    expect(rec.lockedFields).toEqual([]);
+    // evidence: free text is refused (file ids + GPS with accuracy and capturedAt)
+    expect(await fail(api.post(`/entities/asset/records/${rec.id}/transitions`, { transition: 'submit', comment: 'x', operationId: crypto.randomUUID(), version: rec.version, evidence: { photos: ['upload:1/a.jpg'] } }))).toMatchObject({ code: 'VALIDATION_FAILED', details: [{ path: 'evidence.photos' }] });
+    expect(await fail(api.post(`/entities/asset/records/${rec.id}/transitions`, { transition: 'submit', comment: 'x', operationId: crypto.randomUUID(), version: rec.version, evidence: { gps: { lat: 1, lng: 2 } } }))).toMatchObject({ details: [{ path: 'evidence.gps.accuracy' }] });
+    const sub = transitionResultSchema.parse((await api.post(`/entities/asset/records/${rec.id}/transitions`, { transition: 'submit', comment: 'x', operationId: crypto.randomUUID(), version: rec.version, evidence: { gps: { lat: 18.5, lng: 73.8, accuracy: 12, capturedAt: '2026-12-16T10:00:00+05:30' } } })).data);
+    const act = transitionResultSchema.parse((await api.post(`/entities/asset/records/${rec.id}/transitions`, { transition: 'activate', operationId: crypto.randomUUID(), version: sub.record.version })).data);
+    const reqId = act.log.approvalRequestId!;
+    // the requester sees LIVE data while pending; a rule manager who is not a participant sees none
+    expect(approvalRequestDetailSchema.parse((await api.get(`/approvals/requests/${reqId}`)).data).record.dataSource).toBe('LIVE');
+    caller = { tenantId: 'ten_nova', userId: admin };
+    const hidden = approvalRequestDetailSchema.parse((await api.get(`/approvals/requests/${reqId}`)).data);
+    expect(hidden.record).toMatchObject({ dataSource: 'HIDDEN', data: {} });
+    caller = { tenantId: 'ten_nova', userId: manager };
+    await api.post(`/approvals/requests/${reqId}/actions`, { action: 'APPROVE', operationId: crypto.randomUUID(), version: 1 });
+    // decided: the approver sees the record as submitted
+    expect(approvalRequestDetailSchema.parse((await api.get(`/approvals/requests/${reqId}`)).data).record).toMatchObject({ dataSource: 'SNAPSHOT', data: { amount: 80000 } });
+    caller = { tenantId: 'ten_nova', userId: fieldUser };
+    const after = entityRecordSchema.parse((await api.get(`/entities/asset/records/${rec.id}`)).data);
+    // the rule read `amount`: approved values stay approved; ACTIVE is DONE → the record is locked by the edit policy
+    expect(after).toMatchObject({ stateKey: 'ACTIVE', lockedFields: ['amount'] });
+    expect(await fail(api.patch(`/entities/asset/records/${rec.id}`, { data: { name: 'x' }, version: after.version }))).toMatchObject({ code: 'CONFLICT', status: 409, details: { reason: 'RECORD_LOCKED', state: 'ACTIVE', category: 'DONE' } });
+
+    caller = { tenantId: 'ten_nova', userId: admin };
+    // read-only fields: a client-set value is a 400 READ_ONLY, never silently dropped
+    const d = entityDetailSchema.parse((await api.get(`${S}/entities/asset`)).data);
+    const ro = { schemaVersion: 1, fields: [...ASSET_SCHEMA.fields, { key: 'note', type: 'text' as const, readOnly: true, default: 'fixed' }] };
+    const d2 = entityDetailSchema.parse((await api.patch(`${S}/entities/asset`, { definition: { ...d.draft, schema: ro }, version: d.version, reason: R })).data);
+    const dry = publishResultSchema.parse((await api.post(`${S}/entities/asset/publish`, { version: d2.version, reason: R, dryRun: true })).data);
+    expect(dry.impact).toMatchObject({ records: 1, byVersion: [{ version: 1, records: 1 }], duplicates: [] });
+    await api.post(`${S}/entities/asset/publish`, { version: d2.version, reason: R });
+    expect(await fail(api.post('/entities/asset/records', { data: { assetTag: 'IT-0102', name: 'B', amount: 1, note: 'mine' } }))).toMatchObject({ code: 'VALIDATION_FAILED', details: [{ path: 'note', code: 'READ_ONLY' }] });
+
+    // side effects are strict per type; webhooks wait for the Phase 12 endpoint registry
+    const wf = workflowDetailSchema.parse((await api.get(`${S}/workflows/asset_flow`)).data);
+    const def = structuredClone(wf.published!);
+    def.transitions[0].sideEffects = [{ type: 'notify', config: { to: 'OWNER', template: 'workflow.state_changed' } }];
+    workflowDetailSchema.parse((await api.patch(`${S}/workflows/asset_flow`, { definition: def, version: wf.version, reason: R })).data);
+    def.transitions[0].sideEffects = [{ type: 'notify', config: { to: 'u-1', template: 'x.y' } }];
+    expect(await fail(api.patch(`${S}/workflows/asset_flow`, { definition: def, version: wf.version + 1, reason: R }))).toMatchObject({ details: [{ path: 'definition.transitions.0.sideEffects.0.config.to' }] });
+    def.transitions[0].sideEffects = [{ type: 'webhook', config: { endpointId: crypto.randomUUID() } }];
+    expect(await fail(api.patch(`${S}/workflows/asset_flow`, { definition: def, version: wf.version + 1, reason: R }))).toMatchObject({ details: [{ path: 'definition.transitions.0.sideEffects.0', code: 'WEBHOOK_NOT_AVAILABLE', params: { untilPhase: 12 } }] });
+
+    // fallback approvers are tenant data
+    expect((await api.get('/approvals/settings')).data).toEqual({ fallbackRoleKeys: ['ORG_ADMIN'], version: 0, updatedAt: null });
+    expect(await fail(api.put('/approvals/settings', { fallbackRoleKeys: ['NOPE'], version: 0, reason: R }))).toMatchObject({ details: [{ path: 'fallbackRoleKeys.0', code: 'ROLE_NOT_FOUND' }] });
+    expect((await api.put('/approvals/settings', { fallbackRoleKeys: ['ORG_ADMIN'], version: 0, reason: R })).data).toMatchObject({ version: 1 });
+    expect(await fail(api.put('/approvals/settings', { fallbackRoleKeys: ['ORG_ADMIN'], version: 0, reason: R }))).toMatchObject({ code: 'CONFLICT', details: { reason: 'VERSION_CONFLICT' } });
+
+    // rule warnings: a trigger the workflow does not have (non-blocking)
+    const rd = ruleDetailSchema.parse((await api.get(`${S}/approval-rules/asset_value`)).data);
+    const w = ruleDetailSchema.parse((await api.patch(`${S}/approval-rules/asset_value`, { definition: { ...rd.draft, triggerActions: ['activate', 'archive'] }, version: rd.version, reason: R })).data);
+    expect(w.warnings).toEqual([{ path: 'definition.triggerActions.1', code: 'UNKNOWN_ACTION', params: { action: 'archive' } }]);
+  });
+
   it('approvals: ALL step, bulk with per-item results, next step, return, cancel, delegations', async () => {
     await defineAsset();
     grant(fieldUser, ['entity.asset.view', 'entity.asset.create', 'entity.asset.update']);

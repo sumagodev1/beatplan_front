@@ -19,12 +19,12 @@ import { loadJSON, saveJSON } from '@/store/persist';
 import { usePlatform } from '@/store/platform';
 import { ensureWorkspace } from '@/store/workspaces';
 import { uuid } from '@/lib/utils';
-import { mockEnabledModules, mockTenantUsers } from '@/features/platform/mock';
+import { mockEnabledModules, mockLimit, mockTenantUsers } from '@/features/platform/mock';
 import { authzOf, mockAppendAudit, mockLiveRoles, mockRolesOf, mockSetGeneratedPermissions, setMockEntityNavSource, mockUsersWithRoleKey, mockVisibleUsers } from '@/features/rbac/mock';
 import { mockReportingChain } from '@/features/hierarchy/mock';
 import { SEED_PERMISSIONS } from '@/features/rbac/seed';
 import type { SeedPermission } from '@/features/rbac/seed';
-import { applyLogic, checkLogic, checkSchema, clean, fieldIndex, migrate, testLogic, uniqueFields, validate, walkFields, type FormSchema } from '@/features/forms/engine';
+import { applyLogic, checkLogic, checkSchema, clean, defaults, fieldIndex, migrate, optionSource, readOnlyViolations, referencedKeys, testLogic, uniqueFields, validate, walkFields, type FormSchema } from '@/features/forms/engine';
 
 type Values = Record<string, unknown>;
 import { csvObjects, toCsv } from './csv';
@@ -141,6 +141,8 @@ interface MRecord {
   workflowVersion: number | null;
   stateKey: string | null;
   pendingApprovalId: string | null;
+  /** §11.8.2 approval-locked fields (`'*'` = all). */
+  lockedFields?: string[];
   version: number;
   createdBy: string | null;
   createdAt: string;
@@ -206,6 +208,8 @@ interface MRequest {
   id: string;
   entityKey: string;
   recordId: string;
+  /** §11.8.4 record values as submitted (shown to participants once they are no longer deciding). */
+  snapshot?: Values;
   /** Record title at submit. */
   title: string;
   action: string;
@@ -279,6 +283,8 @@ export interface TStudio {
   customFields: MCustom[];
   jobs: MJob[];
   submissions: MSubmission[];
+  /** §11.8.4 approval settings (fallback / escalation approver roles). */
+  approvalSettings?: { fallbackRoleKeys: string[]; version: number; updatedAt: string | null };
   /** operationId → response (idempotent replays). */
   ops: Record<string, unknown>;
   configVersion: number;
@@ -431,8 +437,10 @@ function nearestPeople(tenantId: string, requesterId: string, minDepth: number, 
   }
   return [];
 }
+/** The organization's fallback approvers: people with the roles of the approval settings (default ORG_ADMIN). */
 function orgAdmins(tenantId: string, exclude: string[], ownerUserId: string): Resolved[] {
-  return [...new Set(mockUsersWithRoleKey(tenantId, 'ORG_ADMIN'))]
+  const roles = tenant(tenantId).approvalSettings?.fallbackRoleKeys ?? ['ORG_ADMIN'];
+  return [...new Set(roles.flatMap((k) => mockUsersWithRoleKey(tenantId, k)))]
     .sort()
     .filter((u) => !exclude.includes(u) && canDecide(tenantId, u, ownerUserId))
     .map((userId) => ({ userId, via: 'FALLBACK', reason: { code: 'FALLBACK_ORG_ADMIN', params: {} } }));
@@ -538,7 +546,7 @@ function runMaintenance(tenantId: string, t: TStudio) {
     step.escalationLevel++;
     let people: Resolved[] = [];
     if (s.escalation === 'NEXT_LEVEL') people = resolveStep(tenantId, def, s, r.requesterId, r.ownerUserId, step.escalationLevel).filter((p) => p.via !== 'FALLBACK').map((p) => ({ ...p, via: 'ESCALATED', reason: { code: 'ESCALATED', params: { to: 'NEXT_LEVEL', nodeId: p.reason.params.nodeId ?? null, nodeName: p.reason.params.nodeName ?? null } } }));
-    if (!people.length) people = orgAdmins(tenantId, exclude, r.ownerUserId).map((p) => ({ ...p, via: 'ESCALATED', reason: { code: 'ESCALATED', params: { to: 'ORG_ADMIN' } } }));
+    if (!people.length) people = orgAdmins(tenantId, exclude, r.ownerUserId).map((p) => ({ ...p, via: 'ESCALATED', reason: { code: 'ESCALATED', params: { to: 'FALLBACK' } } }));
     addApprovers(tenantId, t, r, def, step, people);
     step.dueAt = s.slaHours ? new Date(now().getTime() + s.slaHours * 3_600_000).toISOString() : null;
     r.actions.push({ id: uuid(), action: 'ESCALATE', stepIndex: r.currentStep, actorId: null, onBehalfOf: null, comment: null, details: { level: step.escalationLevel }, operationId: null, at: nowIso() });
@@ -734,11 +742,34 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
     workflowVersion: r.workflowVersion,
     stateKey: r.stateKey,
     pendingApprovalRequestId: r.pendingApprovalId,
+    lockedFields: r.lockedFields ?? [],
     version: r.version,
     createdBy: r.createdBy,
     createdAt: r.createdAt,
     updatedAt: r.updatedAt,
   });
+  /** §11.8.2 edit policy: a record whose state is in a locked category (default DONE / CANCELLED) → 409 RECORD_LOCKED. */
+  const checkEditable = (t: TStudio, r: MRecord) => {
+    const def = defOfRecord(t, r);
+    const st = wfVersionOf(t, r)?.states.find((x) => x.code === r.stateKey);
+    const cats: string[] = def?.editPolicy?.lockedCategories ?? ['DONE', 'CANCELLED'];
+    if (st && cats.includes(st.category)) throw err('CONFLICT', 'This record can no longer be edited', 409, { reason: 'RECORD_LOCKED', state: st.code, category: st.category });
+  };
+  /** Fields a rule's condition reads (`'*'` when the rule has no condition). */
+  const ruleFields = (def: RuleDefinition): string[] => (def.condition === undefined || def.condition === null ? ['*'] : [...referencedKeys(def.condition)].map((k) => k.replace(/^record\./, '').split('.')[0]));
+  /** Released when the record enters a state whose outgoing transitions are watched by an approval rule again. */
+  const releaseIfWatched = (t: TStudio, r: MRecord) => {
+    if (!r.lockedFields?.length) return;
+    const out = wfVersionOf(t, r)?.transitions.filter((x) => x.from === r.stateKey) ?? [];
+    const watched = t.rules.some((rule) => rule.entityKey === r.entityKey && rule.status === 'ACTIVE' && published(rule) && out.some((x) => published(rule)!.body.triggerActions.includes(x.action) || x.approvalRule === rule.key));
+    if (watched) r.lockedFields = [];
+  };
+  /** §11.8.1 READ_ONLY: client-set readOnly / readOnlyIf / approval-locked values → 400, never silently dropped. */
+  const checkReadOnly = (schema: FormSchema, changes: Values, stored: Values, r: MRecord | null, ctxData: Record<string, unknown>) => {
+    const locked = new Map((r?.lockedFields ?? []).map((k) => [k, 'APPROVED']));
+    const v = readOnlyViolations(schema, changes, stored, { today: todayIso(), data: ctxData }, locked);
+    if (v.length) throw valueErrors(v);
+  };
   const hist = (t: TStudio, h: Omit<MHist, 'id' | 'at' | 'submissionId' | 'approvalRequestId' | 'operationId' | 'evidence'> & Partial<Pick<MHist, 'submissionId' | 'approvalRequestId' | 'operationId' | 'evidence'>>): MHist => {
     const row: MHist = { id: uuid(), at: nowIso(), submissionId: null, approvalRequestId: null, operationId: null, evidence: {}, ...h };
     t.history.push(row);
@@ -855,7 +886,25 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
     version: r.version,
     updatedAt: r.updatedAt,
   });
-  const ruleDetail = (t: TStudio, r: MRule) => ({ ...ruleSummary(t, r), draft: r.draft, published: published(r)?.body ?? null, versions: [...r.versions].reverse().map((v) => ({ version: v.version, publishedAt: v.publishedAt, publishedBy: v.publishedBy, reason: v.reason })) });
+  /** §11.8.4 non-blocking warnings: trigger actions / condition fields the entity's current workflow / schema lack. */
+  const ruleWarnings = (t: TStudio, r: MRule) => {
+    const e = t.entities.find((x) => x.key === r.entityKey);
+    const def = e ? (published(e)?.body ?? e.draft) : null;
+    if (!def) return [];
+    const wf = def.workflowKey ? t.workflows.find((w) => w.key === def.workflowKey) : null;
+    const spec = wf ? (published(wf)?.body ?? wf.draft) : null;
+    const out: { path: string; code: string; params: Record<string, unknown> }[] = [];
+    if (spec) r.draft.triggerActions.forEach((a, i) => { if (!spec.transitions.some((x) => x.action === a)) out.push({ path: `definition.triggerActions.${i}`, code: 'UNKNOWN_ACTION', params: { action: a } }); });
+    if (r.draft.condition !== undefined && r.draft.condition !== null) {
+      const known = new Set(fieldIndex(def.schema).keys());
+      for (const k of referencedKeys(r.draft.condition)) {
+        const head = k.replace(/^record\./, '').split('.')[0];
+        if (!['state', 'requester', 'today', 'record', '$ctx'].includes(head) && !k.startsWith('$ctx') && !known.has(head)) out.push({ path: 'definition.condition', code: 'UNKNOWN_FIELD', params: { field: head } });
+      }
+    }
+    return out;
+  };
+  const ruleDetail = (t: TStudio, r: MRule) => ({ ...ruleSummary(t, r), warnings: ruleWarnings(t, r), draft: r.draft, published: published(r)?.body ?? null, versions: [...r.versions].reverse().map((v) => ({ version: v.version, publishedAt: v.publishedAt, publishedBy: v.publishedBy, reason: v.reason })) });
   const myPending = (r: MRequest, userId: string) => {
     const s = r.steps[r.currentStep];
     return s && s.status === 'PENDING' ? s.approvers.filter((a) => a.userId === userId && a.status === 'PENDING') : [];
@@ -881,7 +930,8 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       updatedAt: r.updatedAt,
     };
   };
-  const isParticipant = (r: MRequest, userId: string) => r.steps.some((s) => s.approvers.some((a) => a.userId === userId));
+  /** §11.8.4: REMOVED approver rows are not participants. */
+  const isParticipant = (r: MRequest, userId: string) => r.steps.some((s) => s.approvers.some((a) => a.userId === userId && a.status !== 'REMOVED'));
   const requestDetail = (c: Caller, r: MRequest) => {
     const rec = c.t.records.find((x) => x.id === r.recordId);
     const def = ruleDefOf(c.t, r);
@@ -889,12 +939,15 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
     const participant = r.requesterId === c.userId || isParticipant(r, c.userId);
     const canDecide_ = pending && myPending(r, c.userId).length > 0 && !(r.requesterId === c.userId && def.selfApproval === 'FORBIDDEN') && c.perms.has(ACT) && canDecide(c.tenantId, c.userId, r.ownerUserId);
     const schema = rec ? (defOfRecord(c.t, rec)?.schema ?? null) : null;
+    // §11.8.4: LIVE for the requester and current pending approvers while pending; SNAPSHOT for other participants;
+    // HIDDEN for rule managers who are not participants.
+    const dataSource: 'LIVE' | 'SNAPSHOT' | 'HIDDEN' = !participant ? 'HIDDEN' : pending && (r.requesterId === c.userId || myPending(r, c.userId).length > 0) ? 'LIVE' : 'SNAPSHOT';
     return {
       ...inboxItem(c, r),
       ruleVersion: r.ruleVersion,
       comment: r.comment,
       decidedAt: r.decidedAt,
-      record: { id: r.recordId, entityKey: r.entityKey, title: (rec && titleOf(c.t, rec)) || r.title, data: rec?.data ?? {}, stateKey: rec?.stateKey ?? null, version: rec?.version ?? 0, formKey: r.entityKey, formVersion: rec?.entityVersion ?? 0 },
+      record: { id: r.recordId, entityKey: r.entityKey, title: (rec && titleOf(c.t, rec)) || r.title, dataSource, data: dataSource === 'LIVE' ? (rec?.data ?? {}) : dataSource === 'SNAPSHOT' ? (r.snapshot ?? rec?.data ?? {}) : {}, stateKey: rec?.stateKey ?? null, version: rec?.version ?? 0, formKey: r.entityKey, formVersion: rec?.entityVersion ?? 0 },
       form: { key: r.entityKey, version: rec?.entityVersion ?? 0, schema },
       workflow: { key: r.workflowKey, version: r.workflowVersion },
       steps: r.steps.map((s) => ({
@@ -937,6 +990,9 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
         rec.version++;
         rec.updatedAt = nowIso();
       }
+      // §11.8.2: approved values stay approved — the fields the rule read are locked until the next approval.
+      if (status === 'APPROVED') rec.lockedFields = [...new Set([...(rec.lockedFields ?? []), ...ruleFields(ruleDefOf(c.t, r))])];
+      releaseIfWatched(c.t, rec);
       hist(c.t, { recordId: rec.id, action: r.action, fromState: from, toState: to, outcome: status, actorId: c.userId, comment, approvalRequestId: r.id, workflowVersion: rec.workflowVersion ?? r.workflowVersion ?? 0 });
     }
     audit(c, `approval.${status.toLowerCase()}`, 'approval_request', r.id, comment, { status, recordId: r.recordId, entityKey: r.entityKey, stepIndex: r.currentStep }, { status: 'PENDING' });
@@ -1083,6 +1139,18 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       versionConflict(b, l.version, 'list');
       const children = c.t.lists.filter((x) => x.parentListKey === l.key && !x.deleted).length;
       if (children) throw err('CONFLICT', 'Other lists depend on this list', 409, { reason: 'LIST_IN_USE', dependentLists: children });
+      // §11.8.5: a list used by a form / entity / custom-field schema cannot be deleted
+      const uses = (sch: FormSchema | null | undefined) => {
+        let hit = false;
+        if (sch) walkFields(sch.fields, (f) => { if (optionSource(f) === `master:${l.key}`) hit = true; });
+        return hit;
+      };
+      const usedBy = [
+        ...c.t.forms.filter((f) => uses(f.draft) || f.versions.some((v) => uses(v.body))).map((f) => ({ kind: 'form', key: f.key })),
+        ...c.t.entities.filter((e) => uses(e.draft.schema) || e.versions.some((v) => uses(v.body.schema))).map((e) => ({ kind: 'entity', key: e.key })),
+        ...c.t.customFields.filter((x) => x.versions.some((v) => uses(v.schema))).map((x) => ({ kind: 'customFields', key: x.target })),
+      ];
+      if (usedBy.length) throw err('CONFLICT', 'Forms or entities use this list', 409, { reason: 'LIST_IN_USE', usedBy });
       l.deleted = true;
       touch(l);
       bumpConfig(c);
@@ -1496,9 +1564,26 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       const prev = published(e);
       const records = liveRecords(c.t, e.key).length;
       const diff = diffSchemas(prev?.body.schema, draft.schema);
-      const breaking = breakingChanges(diff, draft.schema, records > 0);
-      const result = { dryRun, fromVersion: prev?.version ?? null, toVersion: (prev?.version ?? 0) + 1, diff, breaking, impact: { records, recordsOnOlderVersions: records } };
+      const breaking = breakingChanges(diff, draft.schema, records > 0, prev?.body.schema);
+      const live = liveRecords(c.t, e.key);
+      const byVersion = [...new Set(live.map((r) => r.entityVersion))].sort((x, y) => x - y).map((v) => ({ version: v, records: live.filter((r) => r.entityVersion === v).length }));
+      // §11.8.2: a field that becomes unique while records repeat a value → duplicates (publish refused, 409)
+      const wasUnique = new Set(prev ? uniqueFields(prev.body.schema) : []);
+      const duplicates = uniqueFields(draft.schema)
+        .filter((f) => !wasUnique.has(f))
+        .map((field) => {
+          const seen = new Map<string, number>();
+          for (const r of live) {
+            const n = uniqueNorm(r.data[field]);
+            if (n) seen.set(n, (seen.get(n) ?? 0) + 1);
+          }
+          return { field, values: [...seen].filter(([, n]) => n > 1).map(([v]) => v).slice(0, 20) };
+        })
+        .filter((d) => d.values.length);
+      const older = prev ? live.filter((r) => r.entityVersion < prev.version).length : 0;
+      const result = { dryRun, fromVersion: prev?.version ?? null, toVersion: (prev?.version ?? 0) + 1, diff, breaking, impact: { records, recordsOnOlderVersions: older, byVersion, duplicates } };
       if (dryRun) return result;
+      if (duplicates.length) throw err('CONFLICT', 'Repeated values block the unique constraint', 409, { reason: 'UNIQUE_DUPLICATES', duplicates });
       if (breaking.length && !acceptBreaking) throw err('CONFLICT', 'The new version has breaking changes; confirm them to publish', 409, { reason: 'BREAKING_CHANGES', breaking });
       newVersion(e, draft, c, reason);
       const first = e.status === 'DRAFT';
@@ -1697,7 +1782,10 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       const definition = parseWorkflowDefinition(b.definition, 'definition');
       const reason = reasonOf(b);
       if (c.t.workflows.some((w) => w.key === key)) throw err('DUPLICATE', 'A workflow with this key exists', 409, { key });
-      checkWorkflowOr400(c.t, definition);
+      // §11.8.3 max_workflows: distinct workflow keys (draft or published) of the organization.
+      const limit = mockLimit(c.tenantId, 'max_workflows');
+      if (limit !== null && c.t.workflows.length + 1 > limit) throw err('QUOTA_EXCEEDED', 'Your plan does not allow more workflows', 409, { key: 'max_workflows', limit, used: c.t.workflows.length });
+      checkWorkflowOr400(c.t, definition, key);
       const w: MWorkflow = { id: uuid(), key, labels, draft: definition, draftDirty: true, draftVersion: 1, versions: [], updatedAt: nowIso() };
       c.t.workflows.push(w);
       bumpConfig(c);
@@ -1715,7 +1803,7 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       const reason = reasonOf(b);
       const w = wfOr404(c.t, req.params.key);
       if (w.draftVersion !== b.version) throw err('CONFLICT', 'The workflow was changed by someone else. Reload and try again.', 409, { reason: 'VERSION_CONFLICT', currentVersion: w.draftVersion });
-      if (definition) checkWorkflowOr400(c.t, definition);
+      if (definition) checkWorkflowOr400(c.t, definition, w.key);
       const base = w.draft ?? published(w)?.body ?? null;
       w.draftDirty = (w.draft ? w.draftDirty : false) || Boolean(definition);
       w.draft = structuredClone(definition ?? base);
@@ -1737,7 +1825,7 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       const w = wfOr404(c.t, req.params.key);
       if (!w.draft) throw err('CONFLICT', 'Nothing to publish: save a draft first', 409, { reason: 'NO_DRAFT' });
       if (w.draftVersion !== b.version) throw err('CONFLICT', 'The workflow was changed by someone else. Reload and try again.', 409, { reason: 'VERSION_CONFLICT', currentVersion: w.draftVersion });
-      checkWorkflowOr400(c.t, w.draft);
+      checkWorkflowOr400(c.t, w.draft, w.key);
       const prev = published(w);
       const groups = new Map<string, { version: number; state: string | null; records: number }>();
       for (const r of c.t.records.filter((x) => x.workflowKey === w.key && !x.deleted)) {
@@ -1999,6 +2087,7 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       return idempotent(c, req, () => {
         const nodeId = checkNode(p.body, b.nodeId);
         const ownerUserId = checkOwner(c, p.body, e.key, b.ownerUserId);
+        if (b.data && typeof b.data === 'object' && !Array.isArray(b.data)) checkReadOnly(p.body.schema, b.data as Values, defaults(p.body.schema), null, { userId: c.userId, state: null });
         const data = prepare(c, p.body.schema, b.data, { userId: c.userId, state: null });
         checkUnique(c.t, e.key, p.body.schema, data);
         const r = insertRecord(c, e, p, data, nodeId, ownerUserId);
@@ -2020,6 +2109,9 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       if (typeof b.version !== 'number' || !Number.isInteger(b.version) || b.version < 1) throw invalid('version', 'Required');
       if (b.version !== r.version) throw err('CONFLICT', 'The record was changed by someone else. Reload and try again.', 409, { reason: 'VERSION_CONFLICT', currentVersion: r.version });
       if (r.pendingApprovalId) throw err('CONFLICT', 'The record is waiting for an approval', 409, { reason: 'PENDING_APPROVAL', approvalRequestId: r.pendingApprovalId });
+      checkEditable(c.t, r);
+      if (p.body.ownerMode === 'CREATOR' && b.ownerUserId !== undefined && b.ownerUserId !== null && b.ownerUserId !== r.ownerUserId) throw invalid('ownerUserId', 'NOT_ALLOWED', 'NOT_ALLOWED');
+      if (b.data && typeof b.data === 'object' && !Array.isArray(b.data)) checkReadOnly(p.body.schema, b.data as Values, r.data, r, { userId: c.userId, state: r.stateKey });
       const nodeId = b.nodeId === undefined ? undefined : checkNode(p.body, b.nodeId);
       const owner = b.ownerUserId === undefined || b.ownerUserId === null || b.ownerUserId === r.ownerUserId ? undefined : checkOwner(c, p.body, e.key, b.ownerUserId);
       const merged: Values = { ...r.data };
@@ -2048,6 +2140,7 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       strictKeys(b, ['version', 'reason']);
       if (typeof b.version !== 'number' || b.version !== r.version) throw err('CONFLICT', 'The record was changed by someone else. Reload and try again.', 409, { reason: 'VERSION_CONFLICT', currentVersion: r.version });
       if (r.pendingApprovalId) throw err('CONFLICT', 'The record is waiting for an approval', 409, { reason: 'PENDING_APPROVAL', approvalRequestId: r.pendingApprovalId });
+      checkEditable(c.t, r);
       r.deleted = true;
       r.version++;
       c.t.relations = c.t.relations.filter((x) => x.fromRecordId !== r.id && x.toId !== r.id);
@@ -2065,6 +2158,8 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       const c = need(req, [entityPerm(req.params.key, 'update')], 'dynamic_entities');
       const { p } = liveEntity(c.t, req.params.key);
       const r = recordOr404(c, req.params.key, req.params.id, 'update');
+      if (r.pendingApprovalId) throw err('CONFLICT', 'The record is waiting for an approval', 409, { reason: 'PENDING_APPROVAL', approvalRequestId: r.pendingApprovalId });
+      checkEditable(c.t, r);
       const b = body(req);
       strictKeys(b, ['relationKey', 'toId']);
       const def = p.body.relations.find((x) => x.key === str(b.relationKey));
@@ -2085,6 +2180,8 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       const c = need(req, [entityPerm(req.params.key, 'update')], 'dynamic_entities');
       liveEntity(c.t, req.params.key);
       const r = recordOr404(c, req.params.key, req.params.id, 'update');
+      if (r.pendingApprovalId) throw err('CONFLICT', 'The record is waiting for an approval', 409, { reason: 'PENDING_APPROVAL', approvalRequestId: r.pendingApprovalId });
+      checkEditable(c.t, r);
       const i = c.t.relations.findIndex((x) => x.id === req.params.relId && x.fromRecordId === r.id);
       if (i < 0) throw notFound('Relation');
       c.t.relations.splice(i, 1);
@@ -2148,7 +2245,9 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       if (r.pendingApprovalId) throw err('CONFLICT', 'The record is waiting for approval', 409, { reason: 'PENDING_APPROVAL', approvalRequestId: r.pendingApprovalId });
       const t = spec.transitions.find((x) => x.from === r.stateKey && x.action === action);
       if (!t) throw err('INVALID_TRANSITION', 'This action is not possible from the current state', 409, { reason: 'NOT_FROM_STATE', state: r.stateKey, action, available: spec.transitions.filter((x) => x.from === r.stateKey).map((x) => x.action) });
-      if (!transitionAllowed(c, req, r.entityKey, t)) throw err('FORBIDDEN', 'You may not run this action', 403, { permission: t.permissions?.length ? t.permissions : entityPerm(r.entityKey, 'update') });
+      if (!transitionAllowed(c, req, r.entityKey, t)) throw err('FORBIDDEN', 'You may not run this action', 403, { reason: 'NO_PERMISSION', permission: t.permissions?.[0] ?? entityPerm(r.entityKey, 'update') });
+      // §11.8.3: the record must be in the scope of the permission the transition uses (default entity.<key>.update).
+      if (!t.permissions?.length && !inScope(c, r, 'update')) throw err('FORBIDDEN', 'This record is outside your data scope', 403, { reason: 'OUT_OF_SCOPE' });
       if (!guardPasses(t.guard, r, c.userId)) throw err('INVALID_TRANSITION', 'The conditions for this action are not met', 409, { reason: 'GUARD_FAILED', action: t.action });
       const need_ = t.evidence ?? {};
       const missing: string[] = [];
@@ -2194,6 +2293,7 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
           version: 1,
           comment: comment || null,
           decidedAt: null,
+          snapshot: structuredClone(r.data),
           steps: match.def.steps.map((s, index) => ({ index, mode: s.mode, status: 'WAITING', startedAt: null, dueAt: null, escalationLevel: 0, approvers: [] })),
           actions: [],
           createdAt: nowIso(),
@@ -2212,6 +2312,7 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       }
       const from = r.stateKey;
       moveRecord(r, t.to);
+      releaseIfWatched(c.t, r);
       const log = hist(c.t, { ...base, toState: t.to, outcome: 'APPLIED' });
       audit(c, 'entity.record.transitioned', 'entity_record', r.id, comment || null, { state: t.to, action: t.action }, { state: from });
       save();
@@ -2284,6 +2385,27 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       });
       save();
       return { results };
+    })
+    .on('GET', '/approvals/settings', (req) => {
+      const c = need(req, PERMS.ruleManage, 'approvals');
+      return c.t.approvalSettings ?? { fallbackRoleKeys: ['ORG_ADMIN'], version: 0, updatedAt: null };
+    })
+    .on('PUT', '/approvals/settings', (req) => {
+      const c = need(req, PERMS.ruleManage, 'approvals');
+      const b = body(req);
+      strictKeys(b, ['fallbackRoleKeys', 'version', 'reason'], '');
+      const keys = b.fallbackRoleKeys;
+      if (!Array.isArray(keys) || keys.length < 1 || keys.length > 10 || keys.some((k) => typeof k !== 'string')) throw invalid('fallbackRoleKeys', '1–10 role keys');
+      const roles = new Set(mockLiveRoles(c.tenantId).map((r) => r.key));
+      const unknown = (keys as string[]).findIndex((k) => !roles.has(k));
+      if (unknown >= 0) throw err('VALIDATION_FAILED', 'Unknown role', 400, [{ path: `fallbackRoleKeys.${unknown}`, code: 'ROLE_NOT_FOUND' }]);
+      const reason = reasonOf(b);
+      const cur = c.t.approvalSettings ?? { fallbackRoleKeys: ['ORG_ADMIN'], version: 0, updatedAt: null };
+      if (b.version !== cur.version) throw err('CONFLICT', 'The settings were changed by someone else. Reload and try again.', 409, { reason: 'VERSION_CONFLICT', currentVersion: cur.version });
+      c.t.approvalSettings = { fallbackRoleKeys: [...new Set(keys as string[])], version: cur.version + 1, updatedAt: nowIso() };
+      audit(c, 'approval.settings_changed', 'approval_settings', null, reason, { fallbackRoleKeys: c.t.approvalSettings.fallbackRoleKeys }, { fallbackRoleKeys: cur.fallbackRoleKeys });
+      save();
+      return c.t.approvalSettings;
     })
     .on('GET', '/approvals/delegations', (req) => {
       const c = need(req, PERMS.delegationManage, 'approvals');
@@ -2509,10 +2631,7 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       let sideEffects: WfTransition['sideEffects'];
       if (t.sideEffects !== undefined) {
         if (!Array.isArray(t.sideEffects) || t.sideEffects.length > 10) throw invalid(`${p}.sideEffects`, 'Up to 10 side effects');
-        sideEffects = (t.sideEffects as Record<string, unknown>[]).map((x, j) => {
-          if (!x || !(SIDE_EFFECT_TYPES as readonly string[]).includes(x.type as string)) throw invalid(`${p}.sideEffects.${j}.type`, 'Invalid option');
-          return { type: x.type as SideEffect['type'], config: x.config && typeof x.config === 'object' ? (x.config as Record<string, unknown>) : {} };
-        });
+        sideEffects = (t.sideEffects as Record<string, unknown>[]).map((x, j) => parseSideEffect(x, `${p}.sideEffects.${j}`));
       }
       if (t.approvalRule !== undefined && (typeof t.approvalRule !== 'string' || t.approvalRule.length > 64)) throw invalid(`${p}.approvalRule`, 'Invalid');
       if (t.reasonRequired !== undefined && typeof t.reasonRequired !== 'boolean') throw invalid(`${p}.reasonRequired`, 'Expected a boolean');
@@ -2533,7 +2652,13 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
     return { states, transitions };
   }
   /** §11.5 publish / save checks + references → 400 VALIDATION_FAILED `definition.<path>`. */
-  function checkWorkflowOr400(t: TStudio, w: WorkflowDefinition) {
+  function checkWorkflowOr400(t: TStudio, w: WorkflowDefinition, key?: string) {
+    // §11.8.3: `visit` keeps the Phase 1 shape until Phase 7 — engine-only transition fields are refused on it.
+    if (key === 'visit') {
+      const engineOnly = ['permissions', 'guard', 'evidence', 'sideEffects', 'approvalRule', 'rejectTo'] as const;
+      const bad = w.transitions.flatMap((tr, i) => engineOnly.filter((f) => tr[f] !== undefined).map((f) => ({ path: `definition.transitions.${i}.${f}`, code: 'NOT_SUPPORTED_FOR_VISIT', params: { untilPhase: 7 } })));
+      if (bad.length) throw err('VALIDATION_FAILED', 'Not supported on the visit workflow yet', 400, bad);
+    }
     const issues = workflowIssues(w, {
       permissionExists: permissionExists(t),
       formExists: (k) => t.forms.some((f) => f.key === k && published(f)),
@@ -2541,19 +2666,53 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
     });
     if (issues.length) throw err('VALIDATION_FAILED', 'The workflow has errors', 400, issues.map((x) => ({ ...x, path: `definition.${x.path}` })));
   }
-  /** TransitionEvidence (strict): photos ≤ 10 file refs, gps, signature. */
-  function parseEvidence(v: unknown): { photos?: string[]; gps?: { lat: number; lng: number; accuracy?: number }; signature?: string } {
+  /**
+   * §11.8.3 side effects, strict per type: notify { to, template }, createTask { title, assignTo, dueInHours? },
+   * startSla { hours }, webhook { endpointId } — refused (WEBHOOK_NOT_AVAILABLE) until the Phase 12 endpoint registry.
+   */
+  function parseSideEffect(x: Record<string, unknown>, p: string): SideEffect {
+    if (!x || typeof x !== 'object' || Array.isArray(x)) throw invalid(p, 'Expected an object');
+    strictKeys(x, ['type', 'config'], p);
+    if (!(SIDE_EFFECT_TYPES as readonly string[]).includes(x.type as string)) throw invalid(`${p}.type`, 'Invalid option');
+    const type = x.type as SideEffect['type'];
+    if (type === 'webhook') throw err('VALIDATION_FAILED', 'Webhooks are not available yet', 400, [{ path: p, code: 'WEBHOOK_NOT_AVAILABLE', params: { untilPhase: 12 } }]);
+    const cfg = x.config;
+    if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) throw invalid(`${p}.config`, 'Expected an object');
+    const o = cfg as Record<string, unknown>;
+    const AUD = ['OWNER', 'ACTOR', 'MANAGER'];
+    const hours = (v: unknown) => typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 8760;
+    if (type === 'notify') {
+      strictKeys(o, ['to', 'template'], `${p}.config`);
+      if (!AUD.includes(o.to as string)) throw invalid(`${p}.config.to`, 'Invalid option');
+      if (typeof o.template !== 'string' || !/^[a-z][a-z0-9_.]{1,79}$/.test(o.template)) throw invalid(`${p}.config.template`, 'Invalid');
+    } else if (type === 'createTask') {
+      strictKeys(o, ['title', 'assignTo', 'dueInHours'], `${p}.config`);
+      if (typeof o.title !== 'string' || !o.title.trim() || o.title.length > 200) throw invalid(`${p}.config.title`, '1–200 characters');
+      if (!AUD.includes(o.assignTo as string)) throw invalid(`${p}.config.assignTo`, 'Invalid option');
+      if (o.dueInHours !== undefined && !hours(o.dueInHours)) throw invalid(`${p}.config.dueInHours`, '1–8760');
+    } else {
+      strictKeys(o, ['hours'], `${p}.config`);
+      if (!hours(o.hours)) throw invalid(`${p}.config.hours`, '1–8760');
+    }
+    return { type, config: o };
+  }
+  /** TransitionEvidence (strict): photos ≤ 10 file ids, gps (accuracy, capturedAt), signature file id. */
+  function parseEvidence(v: unknown): { photos?: string[]; gps?: { lat: number; lng: number; accuracy: number; capturedAt: string }; signature?: string } {
     if (v === undefined) return {};
     if (!v || typeof v !== 'object' || Array.isArray(v)) throw invalid('evidence', 'Expected an object');
     const e = v as Record<string, unknown>;
     const extra = Object.keys(e).filter((k) => !['photos', 'gps', 'signature'].includes(k));
     if (extra.length) throw invalid('evidence', `Unrecognized key: "${extra[0]}"`);
-    if (e.photos !== undefined && (!Array.isArray(e.photos) || e.photos.length > 10 || e.photos.some((x) => typeof x !== 'string' || !x || x.length > 500))) throw invalid('evidence.photos', 'Up to 10 file references');
+    // §11.8.3: photos / signature are file ids (uuid); gps needs accuracy and capturedAt (ISO with offset).
+    if (e.photos !== undefined && (!Array.isArray(e.photos) || e.photos.length < 1 || e.photos.length > 10 || e.photos.some((x) => typeof x !== 'string' || !UUID_RE.test(x)))) throw invalid('evidence.photos', '1–10 file ids');
     if (e.gps !== undefined) {
       const g = e.gps as Record<string, unknown>;
-      if (!g || typeof g.lat !== 'number' || typeof g.lng !== 'number' || Math.abs(g.lat) > 90 || Math.abs(g.lng) > 180) throw invalid('evidence.gps', 'Invalid location');
+      if (!g || typeof g !== 'object' || Object.keys(g).some((k) => !['lat', 'lng', 'accuracy', 'capturedAt'].includes(k))) throw invalid('evidence.gps', 'Invalid location');
+      if (typeof g.lat !== 'number' || typeof g.lng !== 'number' || Math.abs(g.lat) > 90 || Math.abs(g.lng) > 180) throw invalid('evidence.gps', 'Invalid location');
+      if (typeof g.accuracy !== 'number' || g.accuracy < 0) throw invalid('evidence.gps.accuracy', 'Required');
+      if (typeof g.capturedAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.test(g.capturedAt)) throw invalid('evidence.gps.capturedAt', 'ISO date-time with offset');
     }
-    if (e.signature !== undefined && (typeof e.signature !== 'string' || !e.signature || e.signature.length > 500)) throw invalid('evidence.signature', 'Invalid');
+    if (e.signature !== undefined && (typeof e.signature !== 'string' || !UUID_RE.test(e.signature))) throw invalid('evidence.signature', 'File id');
     return e as never;
   }
   /** Approval rule draft (pending §11.6): JSONLogic subset, steps, known entity. */

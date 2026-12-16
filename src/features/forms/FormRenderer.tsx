@@ -9,6 +9,7 @@ import { Eraser, LocateFixed, Minus, Plus, Star, Trash2, Upload } from 'lucide-r
 import { getLocale, hasMessage, t, type MessageKey } from '@/i18n';
 import { Button, Callout, Checkbox, Field as FieldBox, IconButton, Input, MultiSelect, Radio, Select, Spinner, Textarea } from '@/components/ui';
 import { cn, uuid } from '@/lib/utils';
+import { apiConfig } from '@/api';
 import { evaluate, labelIn, optionSource, type EngineContext, type Evaluation, type Field, type FieldError, type FieldOption, type FormSchema, type Labels } from './engine';
 
 export type Values = Record<string, unknown>;
@@ -37,6 +38,11 @@ export interface FormRendererProps {
   compact?: boolean;
   idPrefix?: string;
   onEvaluate?: (ev: Evaluation) => void;
+  /**
+   * Fields the server locked on this record (§11.8.2 `EntityRecord.lockedFields`, `'*'` = all): shown read-only with
+   * a "locked after approval" hint.
+   */
+  lockedFields?: readonly string[];
 }
 
 const L = (labels: Labels | undefined, fallback = '') => labelIn(labels, getLocale(), fallback);
@@ -45,7 +51,7 @@ const L = (labels: Labels | undefined, fallback = '') => labelIn(labels, getLoca
 export function errorText(e: FieldError): string {
   const p = (e.params ?? {}) as Record<string, unknown>;
   if (e.code === 'RULE' && p.message) return typeof p.message === 'string' ? p.message : L(p.message as Labels, t('form.error.RULE'));
-  const kind = (p.kind ?? p.expected) as string | undefined;
+  const kind = (p.kind ?? p.expected ?? p.reason) as string | undefined;
   const k = kind && hasMessage(`form.error.${e.code}.${kind}`) ? `form.error.${e.code}.${kind}` : `form.error.${e.code}`;
   const vars = Object.fromEntries(Object.entries(p).filter(([, v]) => typeof v === 'string' || typeof v === 'number')) as Record<string, string | number>;
   return hasMessage(k) ? t(k as MessageKey, vars) : e.code;
@@ -81,7 +87,7 @@ function useOptionSources(schema: FormSchema, loadOptions?: OptionLoader) {
   return map;
 }
 
-export function FormRenderer({ schema, values, onChange, context, loadOptions, showAllErrors, serverErrors, disabled, compact, idPrefix = 'f', onEvaluate }: FormRendererProps) {
+export function FormRenderer({ schema, values, onChange, context, loadOptions, showAllErrors, serverErrors, disabled, compact, idPrefix = 'f', onEvaluate, lockedFields }: FormRendererProps) {
   const options = useOptionSources(schema, loadOptions);
   const [touched, setTouched] = useState<Set<string>>(new Set());
   const ctx: EngineContext = useMemo(
@@ -105,7 +111,8 @@ export function FormRenderer({ schema, values, onChange, context, loadOptions, s
   const formErrors = [...ev.errors, ...(serverErrors ?? [])].filter((e) => !e.path || !hasField(schema.fields, e.path));
   const touch = (path: string) => setTouched((s) => (s.has(path) ? s : new Set(s).add(path)));
 
-  const env: Env = { ev, errorsAt, showAll: Boolean(showAllErrors), touched, touch, options, disabled: Boolean(disabled), idPrefix, values };
+  const locked = useMemo(() => new Set(lockedFields ?? []), [lockedFields]);
+  const env: Env = { ev, errorsAt, showAll: Boolean(showAllErrors), touched, touch, options, disabled: Boolean(disabled), idPrefix, values, locked };
   return (
     <div className={cn('grid gap-4', !compact && 'sm:grid-cols-2')} data-testid="form-renderer">
       {formErrors.length > 0 && (showAllErrors || serverErrors?.length) ? (
@@ -138,6 +145,7 @@ interface Env {
   disabled: boolean;
   idPrefix: string;
   values: Values;
+  locked: ReadonlySet<string>;
 }
 
 function renderFields(fields: Field[], vals: Values, onChange: (v: Values) => void, base: string, env: Env, compact?: boolean): ReactNode[] {
@@ -171,12 +179,13 @@ const setValue = (vals: Values, key: string, v: unknown): Values => {
 function FieldControl({ f, path, value, onChange, env, compact }: { f: Field; path: string; value: unknown; onChange: (v: unknown) => void; env: Env; compact?: boolean }) {
   const id = `${env.idPrefix}-${path.replace(/\./g, '-')}`;
   const required = Boolean(env.ev.required[path]);
-  const readOnly = env.disabled || Boolean(env.ev.readOnly[path]) || f.type === 'calculated';
+  const isLocked = env.locked.has('*') || env.locked.has(path.split('.')[0]);
+  const readOnly = env.disabled || isLocked || Boolean(env.ev.readOnly[path]) || f.type === 'calculated';
   const errs = env.errorsAt.get(path) ?? [];
   const show = env.showAll || env.touched.has(path) || errs.some((e) => e.code === 'UNIQUE');
   const error = show && errs.length ? errorText(errs[0]) : null;
   const label = L(f.labels, f.key);
-  const hint = f.help ? L(f.help) : undefined;
+  const hint = [f.help ? L(f.help) : '', isLocked ? t('form.lockedAfterApproval') : ''].filter(Boolean).join(' ') || undefined;
   const placeholder = f.placeholder ? L(f.placeholder) : undefined;
   const blur = () => env.touch(path);
   const common = { id, disabled: readOnly, onBlur: blur, 'data-testid': `field-${path}`, 'aria-required': required || undefined, invalid: Boolean(error) };
@@ -376,8 +385,8 @@ function Rating({ id, max, value, disabled, label, onChange, testId }: { id: str
 }
 
 /**
- * Photo / file references. The web stores a reference (`upload:<id>/<name>`) — file storage arrives with the media
- * service (GAPS); the engine checks count and reference length only.
+ * Photo / file references. In mock mode the web stores a local reference (`upload:<id>/<name>`); in live mode adding
+ * files waits for the upload API (Phase 9, GAPS) — the server takes file ids only (§11.8).
  */
 function Files({ id, f, value, disabled, onChange, testId }: { id: string; f: Field; value: unknown; disabled: boolean; onChange: (v: unknown) => void; testId: string }) {
   const list = Array.isArray(value) ? (value as string[]) : typeof value === 'string' ? [value] : [];
@@ -393,7 +402,11 @@ function Files({ id, f, value, disabled, onChange, testId }: { id: string; f: Fi
           </li>
         ))}
       </ul>
-      {!disabled && list.length < max && (
+      {!disabled && list.length < max && apiConfig.mode === 'live' && (
+        // Files are stored by id since §11.8 and the upload API arrives in Phase 9: no fake references on the server.
+        <p className="text-xs text-ink-3" data-testid={`${testId}-uploads-soon`}>{t('form.uploadsSoon')}</p>
+      )}
+      {!disabled && list.length < max && apiConfig.mode !== 'live' && (
         <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-line px-2.5 py-1.5 text-sm text-ink-2 hover:bg-surface-2 focus-within:ring-2 focus-within:ring-brand-600 focus-within:ring-offset-1">
           <Upload className="h-4 w-4" aria-hidden />
           {f.type === 'photo' ? t('form.addPhoto') : t('form.addFile')}

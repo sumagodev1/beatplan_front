@@ -1861,7 +1861,6 @@ export const SERVER_SEED: ServerSeed = {
         "studio.form.manage",
         "studio.workflow.manage",
         "approval.rule.manage",
-        "form.submission.view",
         "masters.list.view",
         "masters.list.manage",
         "terminology.term.manage",

@@ -1545,6 +1545,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/approvals/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Approval settings: fallback / escalation approver roles (default ORG_ADMIN) */
+        get: operations["ApprovalsController_settings"];
+        /** Change the fallback approver roles (existing role keys; version = settings version; audited, reason) */
+        put: operations["ApprovalsController_updateSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/approvals/delegations": {
         parameters: {
             query?: never;
@@ -4598,10 +4616,33 @@ export interface components {
         };
         WorkflowSideEffect: {
             /** @enum {string} */
-            type: "notify" | "createTask" | "startSla" | "webhook";
-            /** @default {} */
+            type: "notify";
             config: {
-                [key: string]: unknown;
+                /** @enum {string} */
+                to: "OWNER" | "ACTOR" | "MANAGER";
+                template: string;
+            };
+        } | {
+            /** @enum {string} */
+            type: "createTask";
+            config: {
+                title: string;
+                /** @enum {string} */
+                assignTo: "OWNER" | "ACTOR" | "MANAGER";
+                dueInHours?: number;
+            };
+        } | {
+            /** @enum {string} */
+            type: "startSla";
+            config: {
+                hours: number;
+            };
+        } | {
+            /** @enum {string} */
+            type: "webhook";
+            config: {
+                /** Format: uuid */
+                endpointId: string;
             };
         };
         WorkflowTransition: {
@@ -5947,6 +5988,9 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        EntityEditPolicy: {
+            lockedCategories: ("OPEN" | "IN_PROGRESS" | "DONE" | "CANCELLED")[];
+        };
         EntityDefinition: {
             schema: components["schemas"]["FormSchema"];
             titleTemplate?: string;
@@ -5972,6 +6016,7 @@ export interface components {
              * @enum {string}
              */
             ownerMode: "CREATOR" | "ASSIGNED";
+            editPolicy?: components["schemas"]["EntityEditPolicy"];
         };
         EntityCreateRequest: {
             key: string;
@@ -6060,10 +6105,21 @@ export interface components {
             breaking: {
                 key: string;
                 reason: string;
+                params?: {
+                    [key: string]: unknown;
+                };
             }[];
             impact: {
                 records: number;
                 recordsOnOlderVersions: number;
+                byVersion: {
+                    version: number;
+                    records: number;
+                }[];
+                duplicates: {
+                    field: string;
+                    values: string[];
+                }[];
             };
             entity?: components["schemas"]["EntitySummary"];
         };
@@ -6108,6 +6164,7 @@ export interface components {
             stateKey: string | null;
             /** Format: uuid */
             pendingApprovalRequestId: string | null;
+            lockedFields: string[];
             version: number;
             /** Format: uuid */
             createdBy: string | null;
@@ -6288,6 +6345,13 @@ export interface components {
             pendingRequests: number;
             version: number;
             updatedAt: string;
+            warnings: {
+                path: string;
+                code: string;
+                params?: {
+                    [key: string]: unknown;
+                };
+            }[];
             draft: components["schemas"]["ApprovalRuleDefinition"];
             published: components["schemas"]["ApprovalRuleDefinition"] | null;
             versions: {
@@ -6481,6 +6545,8 @@ export interface components {
                 id: string;
                 entityKey: string;
                 title: string;
+                /** @enum {string} */
+                dataSource: "LIVE" | "SNAPSHOT" | "HIDDEN";
                 data: {
                     [key: string]: unknown;
                 };
@@ -6592,6 +6658,16 @@ export interface components {
             createdAt: string;
         };
         ApprovalDelegationList: components["schemas"]["ApprovalDelegation"][];
+        ApprovalSettings: {
+            fallbackRoleKeys: string[];
+            version: number;
+            updatedAt: string | null;
+        };
+        ApprovalSettingsUpdateRequest: {
+            fallbackRoleKeys: string[];
+            version: number;
+            reason: string;
+        };
         ContrastWarning: {
             pair: string;
             ratio: number;
@@ -7479,8 +7555,11 @@ export interface components {
             gps?: {
                 lat: number;
                 lng: number;
-                accuracy?: number;
+                accuracy: number;
+                /** Format: date-time */
+                capturedAt: string;
             };
+            /** Format: uuid */
             signature?: string;
         };
         TransitionRequest: {
@@ -11808,6 +11887,76 @@ export interface operations {
                         /** @enum {boolean} */
                         success: true;
                         data: components["schemas"]["ApprovalBulkResult"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ApprovalsController_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["ApprovalSettings"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ApprovalsController_updateSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApprovalSettingsUpdateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["ApprovalSettings"];
                         meta: components["schemas"]["ResponseMeta"];
                     };
                 };

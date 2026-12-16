@@ -78,6 +78,7 @@ export const WORKFLOW_SEED: { key: string; labels: Labels; entityKey: string; bo
     key: 'visit',
     labels: L('Visit', 'विज़िट', 'भेट'),
     entityKey: 'visit',
+    // §11.8.3: the visit workflow keeps the Phase 1 shape until Phase 7 (no evidence / guards / side effects on it).
     body: wf(
       [
         { key: 'PLANNED', en: 'Planned', hi: 'नियोजित', mr: 'नियोजित', category: 'OPEN', color: C.open, initial: true },
@@ -88,12 +89,12 @@ export const WORKFLOW_SEED: { key: string; labels: Labels; entityKey: string; bo
         { key: 'RESCHEDULE_REQUESTED', en: 'Reschedule requested', hi: 'पुनर्निर्धारण अनुरोध', mr: 'पुन्हा वेळ विनंती', category: 'OPEN', color: C.amber },
       ],
       [
-        { key: 'check_in', en: 'Check in', hi: 'चेक-इन', mr: 'चेक-इन', from: ['PLANNED'], to: 'IN_PROGRESS', gps: true },
-        { key: 'complete', en: 'Complete', hi: 'पूर्ण करें', mr: 'पूर्ण करा', from: ['IN_PROGRESS'], to: 'COMPLETED', photo: true },
-        { key: 'mark_missed', en: 'Mark missed', hi: 'छूटी चिह्नित करें', mr: 'चुकली म्हणून नोंदवा', from: ['PLANNED'], to: 'MISSED', comment: true },
-        { key: 'request_reschedule', en: 'Request reschedule', hi: 'पुनर्निर्धारण माँगें', mr: 'पुन्हा वेळ मागा', from: ['PLANNED'], to: 'RESCHEDULE_REQUESTED', comment: true },
+        { key: 'check_in', en: 'Check in', hi: 'चेक-इन', mr: 'चेक-इन', from: ['PLANNED'], to: 'IN_PROGRESS' },
+        { key: 'complete', en: 'Complete', hi: 'पूर्ण करें', mr: 'पूर्ण करा', from: ['IN_PROGRESS'], to: 'COMPLETED' },
+        { key: 'mark_missed', en: 'Mark missed', hi: 'छूटी चिह्नित करें', mr: 'चुकली म्हणून नोंदवा', from: ['PLANNED'], to: 'MISSED' },
+        { key: 'request_reschedule', en: 'Request reschedule', hi: 'पुनर्निर्धारण माँगें', mr: 'पुन्हा वेळ मागा', from: ['PLANNED'], to: 'RESCHEDULE_REQUESTED' },
         { key: 'replan', en: 'Re-plan', hi: 'फिर से योजना', mr: 'पुन्हा नियोजन', from: ['RESCHEDULE_REQUESTED'], to: 'PLANNED' },
-        { key: 'cancel', en: 'Cancel', hi: 'रद्द करें', mr: 'रद्द करा', from: ['PLANNED', 'RESCHEDULE_REQUESTED'], to: 'CANCELLED', comment: true },
+        { key: 'cancel', en: 'Cancel', hi: 'रद्द करें', mr: 'रद्द करा', from: ['PLANNED', 'RESCHEDULE_REQUESTED'], to: 'CANCELLED' },
       ],
     ),
   },

@@ -120,7 +120,8 @@ export function renameKey(schema: FormSchema, from: string, to: string): FormSch
 const isGeneratedKey = (f: Field) => new RegExp(`^${f.type}\\d+$`).test(f.key);
 
 export function issueText(i: SchemaIssue): string {
-  const k = `fd.issue.${i.code}` as MessageKey;
+  const reason = typeof i.params?.reason === 'string' ? `fd.issue.${i.code}.${i.params.reason}` : null;
+  const k = (reason && t(reason as MessageKey) !== reason ? reason : `fd.issue.${i.code}`) as MessageKey;
   const params = Object.fromEntries(Object.entries(i.params ?? {}).map(([a, b]) => [a, String(b)]));
   return t(k) === k ? i.code : t(k, params);
 }

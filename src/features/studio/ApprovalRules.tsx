@@ -20,7 +20,7 @@ import { rbacApi } from '@/features/rbac/api';
 import { candidateText, reasonText, viaText } from '@/features/approvals/reason';
 import { toast } from '@/store/toast';
 import { cn } from '@/lib/utils';
-import { entitiesApi, rulesApi, workflowsApi } from './api';
+import { approvalsApi, entitiesApi, rulesApi, workflowsApi } from './api';
 import { invalidateStudio, labelOf, useStudioCached, useStudioPerms } from './hooks';
 import { ProblemList, loadOptions, problemDetails } from './publish';
 import { DiscardDialog, useUnsavedGuard } from './unsaved';
@@ -31,7 +31,7 @@ import { UserPicker } from './RecordsWorkspace';
 import { DefStatusBadge, Gate, LabelsFields, keyFromLabel, labelsBody, labelsDraft, type LabelsDraft } from './ui';
 import { ESCALATIONS, RULE_KEY_RE, type Route, type RuleDefinition, type RuleDetail, type RuleStep, type RuleSummary, type RuleTestResult } from './schemas';
 
-type TabKey = 'rules' | 'tester';
+type TabKey = 'rules' | 'tester' | 'settings';
 const NEW_STEP: RuleStep = { route: { type: 'LEVELS_UP', levels: 1 }, mode: 'ANY', slaHours: 24, reminderHours: [], escalation: 'NEXT_LEVEL' };
 const BLANK: RuleDefinition = { triggerActions: [], condition: null, priority: 0, treeKey: 'ORG_REPORTING', steps: [NEW_STEP], delegationAllowed: true, selfApproval: 'FORBIDDEN' };
 
@@ -51,19 +51,21 @@ function useEntityNames(): (key: string) => string {
 export function ApprovalRulesWorkspace() {
   const perms = useStudioPerms();
   const [params, setParams] = useSearchParams();
-  const tab = (params.get('tab') as TabKey) === 'tester' ? 'tester' : 'rules';
+  const raw = params.get('tab') as TabKey;
+  const tab: TabKey = raw === 'tester' || raw === 'settings' ? raw : 'rules';
   const testRule = params.get('testRule');
   const setTab = (k: TabKey) => setParams((p) => { const n = new URLSearchParams(p); n.set('tab', k); return n; }, { replace: true });
   const list = useStudioCached('rules', () => rulesApi.list(), perms.ruleManage);
   const items: TabItem<TabKey>[] = [
     { key: 'rules', label: t('ar.tab.rules'), count: list.data?.length },
     { key: 'tester', label: t('ar.tab.tester') },
+    { key: 'settings', label: t('ar.tab.settings') },
   ];
   return (
     <Gate allowed={perms.ruleManage} permission="approval.rule.manage">
       <PageHeader icon={GitBranch} title={t('ar.title')} description={t('ar.subtitle')} />
       <Tabs items={items} value={tab} onChange={setTab} className="mb-4" />
-      {tab === 'rules' ? <RulesTab list={list} /> : <RuleTester key={testRule ?? ''} rules={list.data ?? []} initialRule={testRule} />}
+      {tab === 'rules' ? <RulesTab list={list} /> : tab === 'settings' ? <ApprovalSettingsPanel /> : <RuleTester key={testRule ?? ''} rules={list.data ?? []} initialRule={testRule} />}
     </Gate>
   );
 }
@@ -168,6 +170,14 @@ function RuleEditorLoaded({ rule }: { rule: RuleDetail }) {
   const condLoader = useCallback((src: string) => loadOptions(src).then((rows) => rows.map((r) => ({ value: r.value, label: r.label }))), []);
   const actionName = (a: string) => ctx.actions.find((o) => o.value === a)?.label ?? a;
   const roleName = (k: string) => roles.data?.find((r) => r.key === k)?.name ?? k;
+  /** §11.8.4 non-blocking warnings: a trigger action / condition field the entity's current workflow / schema lacks. */
+  const warningText = (w: { code: string; params?: Record<string, unknown> }) => {
+    const p = w.params ?? {};
+    const name = String(p.action ?? p.field ?? p.key ?? '');
+    if (w.code === 'UNKNOWN_ACTION') return t('ar.warn.UNKNOWN_ACTION', { name: name ? actionName(name) : '—' });
+    if (w.code === 'UNKNOWN_FIELD') return t('ar.warn.UNKNOWN_FIELD', { name: name || '—' });
+    return w.code;
+  };
   /** Plain-language step ("Step 1: 1 level up · any one approves · 24 h"). */
   const stepText = (x: RuleStep, i: number) => {
     const r = x.route;
@@ -217,6 +227,17 @@ function RuleEditorLoaded({ rule }: { rule: RuleDetail }) {
         </div>
         {dirty && <p className="mt-2 text-xs text-amber-800">{t('fb.unsaved')}</p>}
         {issues.length > 0 && <Callout tone="warning" className="mt-2" title={t('ar.issues')}><ProblemList details={issues} testId="ar-issues" pathLabel={pathLabel} /></Callout>}
+        {rule.warnings.length > 0 && (
+          <div className="mt-2" data-testid="ar-warnings">
+            <Callout tone="info" title={t('ar.warnings')}>
+              <ul className="list-disc pl-4 text-xs">
+                {rule.warnings.map((w, i) => (
+                  <li key={i} title={w.path}>{warningText(w)}</li>
+                ))}
+              </ul>
+            </Callout>
+          </div>
+        )}
       </Card>
 
       <Card className="space-y-4">
@@ -592,5 +613,64 @@ function TestResult({ result, ruleName }: { result: RuleTestResult; ruleName: (k
         </section>
       )}
     </div>
+  );
+}
+
+/**
+ * §11.8.4 approval settings: the roles that approve when nobody else can (an empty step, the escalation "to the fallback
+ * approvers"). Default Org Admin. Changing them is audited (reason).
+ */
+function ApprovalSettingsPanel() {
+  const settings = useAsync(() => approvalsApi.settings(), []);
+  const roles = useAsync(() => rbacApi.roles(), []);
+  const [picked, setPicked] = useState<string[] | null>(null);
+  const dlg = useDialog();
+  if (settings.error && !settings.data) return <ErrorState error={settings.error} onRetry={settings.reload} />;
+  if (!settings.data || !roles.data) return <LoadingState />;
+  const current = picked ?? settings.data.fallbackRoleKeys;
+  const active = roles.data.filter((r) => r.status !== 'INACTIVE');
+  const dirty = JSON.stringify([...current].sort()) !== JSON.stringify([...settings.data.fallbackRoleKeys].sort());
+  const bad = current.length < 1 || current.length > 10;
+  const toggle = (k: string, on: boolean) => setPicked(on ? [...current, k] : current.filter((x) => x !== k));
+  return (
+    <Card className="max-w-2xl space-y-4" data-testid="ar-settings">
+      <div>
+        <h2 className="text-base font-semibold text-ink-1">{t('ar.settings.title')}</h2>
+        <p className="mt-1 text-sm text-ink-3">{t('ar.settings.body')}</p>
+      </div>
+      <fieldset>
+        <legend className="mb-2 text-[13px] font-medium text-ink-2">{t('ar.settings.roles')}</legend>
+        {active.length ? (
+          <div className="grid gap-2 sm:grid-cols-2" data-testid="ar-settings-roles">
+            {active.map((r) => (
+              <Checkbox key={r.key} checked={current.includes(r.key)} onChange={(c) => toggle(r.key, c)} label={r.name} />
+            ))}
+          </div>
+        ) : (
+          <EmptyState title={t('ar.settings.noRoles')} />
+        )}
+        {bad && <p className="mt-2 text-xs text-red-700" role="alert">{t('ar.settings.count')}</p>}
+      </fieldset>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant="primary" icon={Save} disabled={!dirty || bad} onClick={() => dlg.open(true)} data-testid="ar-settings-save">{t('st.save')}</Button>
+        {dirty && <Button variant="ghost" onClick={() => setPicked(null)}>{t('p.discard')}</Button>}
+        {settings.data.updatedAt && <span className="text-xs text-ink-3">{t('ar.settings.updated', { at: new Date(settings.data.updatedAt).toLocaleString() })}</span>}
+      </div>
+      <ReasonDialog
+        open={dlg.isOpen}
+        title={t('ar.settings.saveTitle')}
+        confirmLabel={t('st.save')}
+        onClose={dlg.close}
+        onConfirm={async (reason) => {
+          await approvalsApi.updateSettings({ fallbackRoleKeys: current, version: settings.data!.version, reason });
+          dlg.close();
+          setPicked(null);
+          toast.success(t('ar.settings.saved'));
+          settings.reload();
+        }}
+      >
+        <p className="text-sm text-ink-2">{t('ar.settings.saveBody', { roles: current.map((k) => active.find((r) => r.key === k)?.name ?? k).join(', ') })}</p>
+      </ReasonDialog>
+    </Card>
   );
 }

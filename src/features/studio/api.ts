@@ -32,6 +32,7 @@ import {
   masterListSchema,
   masterValueSchema,
   publishResultSchema,
+  approvalSettingsSchema,
   publishedEntitySchema,
   publishedFormSchema,
   ruleDetailSchema,
@@ -256,5 +257,8 @@ export const approvalsApi = {
   delegations: (who: 'mine' | 'all' = 'mine') => get('/approvals/delegations', z.array(delegationSchema), { who }),
   createDelegation: (body: { toUserId: string; fromUserId?: string; startsOn: string; endsOn: string; entityKeys?: string[]; reason: string }) => post('/approvals/delegations', body, delegationSchema),
   revokeDelegation: (id: string, body: { reason: string }) => post(`/approvals/delegations/${enc(id)}/revoke`, body, delegationSchema),
+  /** §11.8.4: fallback / escalation approver roles (approval.rule.manage). */
+  settings: () => get('/approvals/settings', approvalSettingsSchema),
+  updateSettings: (body: { fallbackRoleKeys: string[]; version: number; reason: string }) => put('/approvals/settings', body, approvalSettingsSchema),
 };
 

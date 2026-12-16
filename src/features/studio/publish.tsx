@@ -17,9 +17,10 @@ import { issueText, schemaPathLabel, type DesignerSources } from '@/features/for
 import { labelIn, type FormSchema, type SchemaIssue } from '@/features/forms/engine';
 import type { OptionLoader } from '@/features/forms/FormRenderer';
 
-const codeText = (prefix: string, code: string) => {
+const codeText = (prefix: string, code: string, params?: Record<string, unknown>) => {
   const k = `${prefix}.${code}` as MessageKey;
-  return t(k) === k ? code : t(k);
+  const vars = Object.fromEntries(Object.entries(params ?? {}).map(([a, b]) => [a, Array.isArray(b) ? b.join(', ') : typeof b === 'object' && b ? Object.entries(b).map(([x, y]) => `${x} ${String(y)}`).join(', ') : String(b)]));
+  return t(k) === k ? code : t(k, vars);
 };
 type Detail = { path?: string; code?: string; message?: string; params?: Record<string, unknown> };
 /** 400 VALIDATION_FAILED details of a definition (paths like `definition.schema.fields.0.type`). */
@@ -79,13 +80,25 @@ export function PublishDialog({ open, title, run, onClose, onPublished, schema }
   }, [open]);
   const problems = problemDetails(error);
   const needsAccept = Boolean(preview?.breaking.length);
-  const blocked = !preview || (needsAccept && !accept);
+  // a field that becomes unique while records repeat a value cannot be published (409 UNIQUE_DUPLICATES)
+  const blocked = !preview || (needsAccept && !accept) || Boolean(preview.impact.duplicates.length);
   const changed = preview?.diff.changed ?? [];
   /** Field key → its label in the draft (removed fields keep their key). */
-  const fieldName = (k: string) => {
-    const f = schema?.fields.flatMap((x) => [x, ...(x.fields ?? [])]).find((x) => x.key === k);
-    return f ? labelIn(f.labels, getLocale(), k) : k;
+  const fieldName = (k: string): string => {
+    // repeat children come as `<repeat>.<child>` (§11.8.2)
+    const [head, child] = k.split('.');
+    const f = schema?.fields.find((x) => x.key === head);
+    const name = f ? labelIn(f.labels, getLocale(), head) : head;
+    if (child === undefined) return name;
+    const c = f?.fields?.find((x) => x.key === child);
+    return `${name} › ${c ? labelIn(c.labels, getLocale(), child) : child}`;
   };
+  /** A change kind; `fields.<child>.<change>` is a change of a repeat's child field. */
+  const changeText = (key: string, x: string) => {
+    const m = /^fields\.([^.]+)\.(.+)$/.exec(x);
+    return m ? `${fieldName(`${key}.${m[1]}`).split(' › ').pop()}: ${codeText('pub.change', m[2])}` : codeText('pub.change', x);
+  };
+  const duplicates = preview?.impact.duplicates ?? [];
   return (
     <ReasonDialog
       open={open}
@@ -93,7 +106,7 @@ export function PublishDialog({ open, title, run, onClose, onPublished, schema }
       confirmLabel={t('pub.confirm')}
       onClose={onClose}
       canConfirm={!blocked}
-      missing={!preview ? [t('pub.fixProblems')] : needsAccept && !accept ? [t('pub.acceptBreaking')] : []}
+      missing={!preview ? [t('pub.fixProblems')] : preview.impact.duplicates.length ? [t('pub.duplicatesTitle')] : needsAccept && !accept ? [t('pub.acceptBreaking')] : []}
       onConfirm={async (reason) => {
         const r = await run({ reason, dryRun: false, acceptBreaking: needsAccept ? accept : undefined });
         onPublished(r);
@@ -122,15 +135,26 @@ export function PublishDialog({ open, title, run, onClose, onPublished, schema }
             {(preview.diff.added.length > 0 || preview.diff.removed.length > 0 || changed.length > 0) && (
               <ul className="space-y-0.5 text-xs text-ink-2" data-testid="publish-diff">
                 {preview.diff.added.map((k) => <li key={`a${k}`} title={k}>+ {fieldName(k)}</li>)}
-                {changed.map((c) => <li key={`c${c.key}`} title={c.key}>~ {fieldName(c.key)} ({c.changes.map((x) => codeText('pub.change', x)).join(', ')})</li>)}
+                {changed.map((c) => <li key={`c${c.key}`} title={c.key}>~ {fieldName(c.key)} ({c.changes.map((x) => changeText(c.key, x)).join(', ')})</li>)}
                 {preview.diff.removed.map((k) => <li key={`r${k}`} title={k}>− {fieldName(k)}</li>)}
               </ul>
             )}
             <Impact preview={preview} />
+            {duplicates.length > 0 && (
+              <Callout tone="danger" title={t('pub.duplicatesTitle')}>
+                <ul className="list-disc pl-4 text-xs" data-testid="publish-duplicates">
+                  {duplicates.map((d) => (
+                    <li key={d.field}>
+                      <span className="font-medium" title={d.field}>{fieldName(d.field)}</span> — {t('pub.duplicates', { values: d.values.join(', ') })}
+                    </li>
+                  ))}
+                </ul>
+              </Callout>
+            )}
             {needsAccept && (
               <Callout tone="warning" title={t('pub.breaking')}>
                 <ul className="list-disc pl-4 text-xs" data-testid="publish-breaking">
-                  {preview.breaking.map((b, i) => <li key={i}><span className="font-medium" title={b.key}>{fieldName(b.key)}</span> — {codeText('pub.code', b.reason)}</li>)}
+                  {preview.breaking.map((b, i) => <li key={i}><span className="font-medium" title={b.key}>{fieldName(b.key)}</span> — {codeText('pub.code', b.reason, b.params)}</li>)}
                 </ul>
                 <div className="mt-2">
                   <Checkbox checked={accept} onChange={setAccept} label={t('pub.acceptBreaking')} />
@@ -149,6 +173,7 @@ function Impact({ preview }: { preview: PublishResult }) {
   const lines: string[] = [];
   if (i.records !== undefined) lines.push(t('pub.records', { n: i.records }));
   if (i.recordsOnOlderVersions) lines.push(t('pub.inFlight', { n: i.recordsOnOlderVersions }));
+  if (i.byVersion.length > 1) lines.push(`${t('pub.byVersion')}: ${i.byVersion.map((v) => t('pub.versionCount', { v: v.version, n: v.records })).join(' · ')}`);
   if (i.submissions !== undefined) lines.push(t('pub.submissions', { n: i.submissions }));
   if (i.pendingRequests) lines.push(t('pub.pendingRequests', { n: i.pendingRequests }));
   return (

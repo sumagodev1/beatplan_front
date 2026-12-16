@@ -9,7 +9,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { CheckCheck, Clock3, Inbox as InboxIcon, MessageSquare, Undo2, UserRoundCheck, X } from 'lucide-react';
-import { t, type MessageKey } from '@/i18n';
+import { hasMessage, t, type MessageKey } from '@/i18n';
 import { ApiError } from '@/api/errors';
 import { useAsync } from '@/auth/hooks';
 import { usePerms } from '@/hooks';
@@ -275,8 +275,13 @@ function RequestDrawer({ id, onClose, onChanged }: { id: string; onClose: () => 
           <ActionsBar r={r} onAct={setAct} />
           <section aria-labelledby="ai-rec-h">
             <h3 id="ai-rec-h" className="mb-2 text-sm font-semibold text-ink-1">{t('ai.record')} <span className="font-normal text-ink-3" title={r.record.stateKey ?? undefined}>· {labels.state(r.entityKey, r.record.stateKey)}</span></h3>
-            {r.form.schema ? (
-              <div data-testid="ai-record"><FormRenderer schema={r.form.schema} values={r.record.data} onChange={() => undefined} disabled idPrefix="ai-rec" /></div>
+            {r.record.dataSource === 'HIDDEN' ? (
+              <p className="text-sm text-ink-3" data-testid="ai-record-hidden">{t('ai.recordHidden')}</p>
+            ) : r.form.schema ? (
+              <div data-testid="ai-record">
+                {r.record.dataSource === 'SNAPSHOT' && <p className="mb-2 text-xs text-ink-3" data-testid="ai-record-snapshot">{t('ai.recordSnapshot')}</p>}
+                <FormRenderer schema={r.form.schema} values={r.record.data} onChange={() => undefined} disabled idPrefix="ai-rec" />
+              </div>
             ) : (
               <p className="text-sm text-ink-3">{t('ai.noForm')}</p>
             )}
@@ -319,7 +324,7 @@ function RequestDrawer({ id, onClose, onChanged }: { id: string; onClose: () => 
                   id: h.id,
                   title: `${historyText(h.action)}${h.actor ? ` — ${h.actor.name}` : ` — ${t('ai.system')}`}`,
                   meta: `${when(h.createdAt)}${h.onBehalfOf ? ` · ${t('ai.onBehalf', { name: h.onBehalfOf.name })}` : ''}`,
-                  body: h.comment ?? undefined,
+                  body: [typeof h.details.reason === 'string' && hasMessage(`ap.cancel.${h.details.reason}`) ? t(`ap.cancel.${h.details.reason}` as MessageKey) : '', h.comment ?? ''].filter(Boolean).join(' — ') || undefined,
                   tone: h.action === 'APPROVE' ? 'green' : h.action === 'REJECT' ? 'red' : undefined,
                 }))}
               />

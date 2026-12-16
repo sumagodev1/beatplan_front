@@ -7,13 +7,24 @@
  * - webhook     { endpointId: <registered endpoint id> } — no raw URLs (the endpoint registry comes with
  *               integrations, Phase 12; until then the server refuses it with WEBHOOK_NOT_AVAILABLE).
  * Recipients are roles relative to the record, never user ids. Raw JSON stays available under "Advanced".
- * When the generated API types carry these schemas (gen:api), `SIDE_EFFECT_SHAPES` is the one place to align.
+ * Aligned with the generated `components['schemas']['WorkflowSideEffect']` (backend 3335ef9, §11.8.3): the type
+ * check below fails to compile when the server's shapes drift from `SIDE_EFFECT_SHAPES`.
  */
 import { useId, useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import { t, type MessageKey } from '@/i18n';
 import { Callout, Field, IconButton, Input, NumberInput, Select, Textarea } from '@/components/ui';
 import { SIDE_EFFECT_TYPES } from './schemas';
+import type { components } from '@/api/generated/schema';
+
+type ServerSideEffect = components['schemas']['WorkflowSideEffect'];
+type ServerKeys<T extends SideEffectType> = keyof Extract<ServerSideEffect, { type: T }>['config'];
+/** Compile-time drift check: every type and config key the server knows is in SIDE_EFFECT_SHAPES and back. */
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+const _typesMatch: Same<ServerSideEffect['type'], SideEffectType> = true;
+const _keysMatch: { [T in SideEffectType]: Same<ServerKeys<T>, (typeof SIDE_EFFECT_KEYS)[T][number]> } = { notify: true, createTask: true, startSla: true, webhook: true };
+void _typesMatch;
+void _keysMatch;
 
 export type SideEffectType = (typeof SIDE_EFFECT_TYPES)[number];
 export type SideEffectConfig = Record<string, unknown>;
@@ -24,12 +35,15 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const HOURS = { min: 1, max: 8760 };
 
 /** Keys each type accepts (the server's schemas are strict: anything else is refused). */
-export const SIDE_EFFECT_SHAPES: Record<SideEffectType, readonly string[]> = {
+const SIDE_EFFECT_KEYS = {
   notify: ['to', 'template'],
   createTask: ['title', 'assignTo', 'dueInHours'],
   startSla: ['hours'],
   webhook: ['endpointId'],
-};
+} as const;
+export const SIDE_EFFECT_SHAPES: Record<SideEffectType, readonly string[]> = SIDE_EFFECT_KEYS;
+/** The server refuses webhooks at save (WEBHOOK_NOT_AVAILABLE) until the endpoint registry (Phase 12). */
+export const webhooksAvailable = () => webhookEndpoints().length > 0;
 
 /**
  * Notification templates a side effect can use. Default template keys of the notification catalogue (seed data);
@@ -73,7 +87,8 @@ export function sideEffectProblems(type: SideEffectType, c: SideEffectConfig): M
   } else if (type === 'startSla') {
     if (!intIn(c.hours)) out.push('se.err.hours');
   } else if (type === 'webhook') {
-    if (typeof c.endpointId !== 'string' || !UUID_RE.test(c.endpointId)) out.push('se.err.endpoint');
+    if (!webhooksAvailable()) out.push('se.err.webhookUnavailable');
+    else if (typeof c.endpointId !== 'string' || !UUID_RE.test(c.endpointId)) out.push('se.err.endpoint');
   }
   return out;
 }
@@ -119,7 +134,7 @@ export function SideEffectEditor({ index, type, config, onChange, onRemove }: { 
             setRaw(JSON.stringify(next, null, 2));
             onChange({ type: v as SideEffectType, config: next });
           }}
-          options={SIDE_EFFECT_TYPES.map((x) => ({ value: x, label: t(`wb.effect.${x}` as MessageKey) }))}
+          options={SIDE_EFFECT_TYPES.map((x) => (x === 'webhook' && !webhooksAvailable() ? { value: x, label: t('se.webhookSoon'), disabled: type !== 'webhook' } : { value: x, label: t(`wb.effect.${x}` as MessageKey) }))}
           aria-label={t('wb.effectType', { n })}
           data-testid={`wb-effect-${index}-type`}
         />

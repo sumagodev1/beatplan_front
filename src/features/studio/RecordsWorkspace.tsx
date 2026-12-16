@@ -51,12 +51,13 @@ export function useOptionMaps(fields: readonly Field[]): OptionMaps {
 }
 
 /** State labels of the entity's workflow (studio read when allowed; else the codes). */
-function useStateLabels(workflowKey: string | null): Map<string, { label: string; color: string | null }> {
+type StateInfo = { label: string; color: string | null; category?: string };
+function useStateLabels(workflowKey: string | null): Map<string, StateInfo> {
   const perms = useStudioPerms();
   const wf = useStudioCached(`wf:${workflowKey}`, () => workflowsApi.get(workflowKey!), Boolean(workflowKey) && perms.workflowManage);
   return useMemo(() => {
     const def = wf.data?.published ?? wf.data?.draft;
-    return new Map((def?.states ?? []).map((s) => [s.code, { label: labelOf(s.labels, s.code), color: s.color ?? null }]));
+    return new Map((def?.states ?? []).map((s) => [s.code, { label: labelOf(s.labels, s.code), color: s.color ?? null, category: s.category }]));
   }, [wf.data]);
 }
 
@@ -229,7 +230,8 @@ function RecordEditor({ entity, record, onClose, onSaved }: { entity: PublishedE
       }
     >
       <div className="space-y-4" data-testid="rec-editor">
-        <FormRenderer schema={schema} values={values} onChange={setValues} loadOptions={loadOptions} showAllErrors={tried} serverErrors={errors} idPrefix="rec" onEvaluate={(ev) => setHasErrors(ev.errors.length > 0)} />
+        {record && record.lockedFields.length > 0 && <div data-testid="rec-locked-fields"><Callout tone="info">{record.lockedFields.includes('*') ? t('rec.lockedAll') : t('rec.lockedSome')}</Callout></div>}
+        <FormRenderer schema={schema} values={values} onChange={setValues} loadOptions={loadOptions} showAllErrors={tried} serverErrors={errors} idPrefix="rec" onEvaluate={(ev) => setHasErrors(ev.errors.length > 0)} lockedFields={record?.lockedFields} />
         {def.nodeTreeKey && <NodePicker treeKey={def.nodeTreeKey} value={nodeId} onChange={setNodeId} />}
         {def.ownerMode === 'ASSIGNED' && <UserPicker label={t('rec.owner')} value={ownerUserId} onChange={setOwner} testId="rec-owner" />}
         {tried && hasErrors && <Callout tone="danger">{t('rec.fixErrors')}</Callout>}
@@ -286,13 +288,17 @@ export function UserPicker({ label, value, onChange, testId }: { label: string; 
 
 /* ---------------- detail ---------------- */
 type DrawerTab = 'details' | 'workflow' | 'relations';
-function RecordDrawer({ entity, id, states, onClose, onEdit }: { entity: PublishedEntity; id: string; states: Map<string, { label: string; color: string | null }>; onClose: () => void; onEdit: (r: EntityRecord) => void }) {
+function RecordDrawer({ entity, id, states, onClose, onEdit }: { entity: PublishedEntity; id: string; states: Map<string, StateInfo>; onClose: () => void; onEdit: (r: EntityRecord) => void }) {
   const epoch = useStudioEpoch((s) => s.epoch);
   const rec = useAsync(() => recordsApi.get(entity.key, id), [entity.key, id, epoch]);
   const def = entity.definition;
   const [tab, setTab] = useState<DrawerTab>(def.workflowKey ? 'workflow' : 'details');
   const del = useDialog();
   const r = rec.data;
+  // §11.8.2 edit policy: records in a locked state category (default DONE / CANCELLED) cannot be edited.
+  const lockedCats = def.editPolicy?.lockedCategories ?? ['DONE', 'CANCELLED'];
+  const category = r?.stateKey ? states.get(r.stateKey)?.category : undefined;
+  const stateLocked = Boolean(category && (lockedCats as string[]).includes(category));
   const tabs = [
     { key: 'details' as const, label: t('rec.tab.details') },
     ...(def.workflowKey ? [{ key: 'workflow' as const, label: t('rec.tab.workflow') }] : []),
@@ -311,7 +317,7 @@ function RecordDrawer({ entity, id, states, onClose, onEdit }: { entity: Publish
           <>
             {entity.can.delete && <Button variant="danger" icon={Trash2} onClick={() => del.open(true)} data-testid="rec-delete">{t('st.delete')}</Button>}
             {entity.can.update && (
-              <Button icon={Pencil} disabled={Boolean(r.pendingApprovalRequestId)} title={r.pendingApprovalRequestId ? t('rec.lockedByApproval') : undefined} onClick={() => onEdit(r)} data-testid="rec-edit">{t('st.edit')}</Button>
+              <Button icon={Pencil} disabled={Boolean(r.pendingApprovalRequestId) || stateLocked} title={r.pendingApprovalRequestId ? t('rec.lockedByApproval') : stateLocked ? t('rec.lockedByState', { state: states.get(r.stateKey ?? '')?.label ?? r.stateKey ?? '' }) : undefined} onClick={() => onEdit(r)} data-testid="rec-edit">{t('st.edit')}</Button>
             )}
           </>
         ) : undefined
@@ -328,6 +334,7 @@ function RecordDrawer({ entity, id, states, onClose, onEdit }: { entity: Publish
               {t('rec.awaitingBody')} <Link className="font-medium underline" to={`/org/approvals?request=${r.pendingApprovalRequestId}`}>{t('rec.openRequest')}</Link>
             </Callout>
           )}
+          {stateLocked && entity.can.update && <div data-testid="rec-state-locked"><Callout tone="info">{t('rec.lockedByState', { state: states.get(r.stateKey ?? '')?.label ?? r.stateKey ?? '' })}</Callout></div>}
           {tabs.length > 1 && <Tabs items={tabs} value={tab} onChange={setTab} size="sm" />}
           {tab === 'details' && <RecordValues entity={entity} record={r} />}
           {tab === 'workflow' && <RecordWorkflow entity={entity} record={r} states={states} />}
@@ -371,7 +378,7 @@ function RecordValues({ entity, record }: { entity: PublishedEntity; record: Ent
 }
 
 /* ---------------- workflow ---------------- */
-function RecordWorkflow({ entity, record, states }: { entity: PublishedEntity; record: EntityRecord; states: Map<string, { label: string; color: string | null }> }) {
+function RecordWorkflow({ entity, record, states }: { entity: PublishedEntity; record: EntityRecord; states: Map<string, StateInfo> }) {
   const epoch = useStudioEpoch((s) => s.epoch);
   const view = useAsync(() => recordsApi.workflow(entity.key, record.id), [entity.key, record.id, record.version, epoch]);
   const [run, setRun] = useState<AvailableTransition | null>(null);
@@ -428,14 +435,15 @@ function RecordWorkflow({ entity, record, states }: { entity: PublishedEntity; r
   );
 }
 
-/** Evidence the transition asks for, rendered by the same form renderer (photo / geo / signature / comment). */
+/**
+ * Evidence the transition asks for, rendered by the same form renderer (geo / comment). Photos and signatures are
+ * file ids since §11.8.3 and the upload API comes in Phase 9, so on the web they are captured in the mobile app.
+ */
 function evidenceSchema(a: AvailableTransition): FormSchema {
   const ev = a.evidence;
   const L = (en: string) => ({ en });
   const fields: Field[] = [];
-  if (ev.photo) fields.push({ key: 'photos', type: 'photo', labels: L(t('rec.ev.photo')), required: true });
-  if (ev.gps) fields.push({ key: 'gps', type: 'geo', labels: L(t('rec.ev.gps')), required: true });
-  if (ev.signature) fields.push({ key: 'signature', type: 'signature', labels: L(t('rec.ev.signature')), required: true });
+  if (ev.gps) fields.push({ key: 'gps', type: 'geo', labels: L(t('rec.ev.gps')), help: L(t('rec.ev.gpsHint')), required: true });
   fields.push({ key: 'comment', type: 'longtext', labels: L(a.reasonRequired ? t('rec.ev.reason') : t('rec.ev.comment')), required: Boolean(ev.comment || a.reasonRequired), maxLength: 2000 });
   return { schemaVersion: 1, fields };
 }
@@ -444,7 +452,16 @@ export function TransitionDialog({ entity, record, view, transition, toLabel, on
   const schema = useMemo(() => evidenceSchema(transition), [transition]);
   const formKey = typeof transition.evidence.form === 'string' ? transition.evidence.form : null;
   const form = useAsync(formKey ? () => formsApi.published(formKey) : null, [formKey]);
-  const [ev, setEv] = useState<Values>({});
+  const [ev, setEvRaw] = useState<Values>({});
+  // When the location was taken (the server needs accuracy + capturedAt, §11.8.3).
+  const [gpsAt, setGpsAt] = useState<string | null>(null);
+  const setEv = (x: Values) => {
+    if (x.gps !== ev.gps) setGpsAt(x.gps ? new Date().toISOString() : null);
+    setEvRaw(x);
+  };
+  const mobileOnly = Boolean(transition.evidence.photo || transition.evidence.signature);
+  const gps = ev.gps as { lat: number; lng: number; accuracy?: number } | undefined;
+  const gpsNoAccuracy = Boolean(transition.evidence.gps && gps && typeof gps.accuracy !== 'number');
   const [fv, setFv] = useState<Values>({});
   const [evBad, setEvBad] = useState(false);
   const [fvBad, setFvBad] = useState(false);
@@ -456,16 +473,12 @@ export function TransitionDialog({ entity, record, view, transition, toLabel, on
   const [operationId] = useState(() => uuid());
   const submit = async () => {
     setTried(true);
-    if (evBad || (formKey && (fvBad || !form.data))) return;
+    if (mobileOnly || evBad || gpsNoAccuracy || (formKey && (fvBad || !form.data))) return;
     setBusy(true);
     setError(null);
     setFormErrors([]);
     try {
-      const evidence = {
-        ...(Array.isArray(ev.photos) && ev.photos.length ? { photos: ev.photos as string[] } : {}),
-        ...(ev.gps ? { gps: ev.gps as { lat: number; lng: number; accuracy?: number } } : {}),
-        ...(typeof ev.signature === 'string' && ev.signature ? { signature: ev.signature } : {}),
-      };
+      const evidence = gps && typeof gps.accuracy === 'number' ? { gps: { lat: gps.lat, lng: gps.lng, accuracy: gps.accuracy, capturedAt: gpsAt ?? new Date().toISOString() } } : {};
       const comment = typeof ev.comment === 'string' ? ev.comment.trim() : '';
       const res = await recordsApi.transition(entity.key, record.id, {
         transition: transition.action,
@@ -493,11 +506,20 @@ export function TransitionDialog({ entity, record, view, transition, toLabel, on
       confirmLabel={transition.needsApproval ? t('rec.sendForApproval') : labelOf(transition.labels, transition.action)}
       onClose={onClose}
       onConfirm={() => void submit()}
+      confirmDisabled={mobileOnly}
     >
       <div className="space-y-3" data-testid="transition-dialog">
         <p className="text-sm text-ink-2">{t('rec.runBody', { from: view.state ? labelOf(view.state.labels, view.state.code) : '—', to: toLabel })}</p>
         {transition.needsApproval && <Callout tone="info" title={t('rec.needsApproval')}>{t('rec.needsApprovalBody')}</Callout>}
+        {mobileOnly && (
+          <div data-testid="transition-mobile-only">
+            <Callout tone="warning" title={t('rec.ev.mobileOnlyTitle')}>
+              {t('rec.ev.mobileOnly', { what: [transition.evidence.photo ? t('rec.ev.photo') : '', transition.evidence.signature ? t('rec.ev.signature') : ''].filter(Boolean).join(', ') })}
+            </Callout>
+          </div>
+        )}
         <FormRenderer schema={schema} values={ev} onChange={setEv} showAllErrors={tried} idPrefix="ev" onEvaluate={(x) => setEvBad(x.errors.length > 0)} />
+        {tried && gpsNoAccuracy && <p className="text-sm text-red-700" role="alert" data-testid="transition-gps-accuracy">{t('rec.ev.gpsNeedsDevice')}</p>}
         {formKey && (
           <fieldset className="rounded-lg border border-line p-3" data-testid="transition-form">
             <legend className="px-1 text-sm font-medium text-ink-1">{form.data ? labelOf(form.data.labels, formKey) : t('rec.ev.form')}</legend>
@@ -512,7 +534,7 @@ export function TransitionDialog({ entity, record, view, transition, toLabel, on
 }
 
 /** A dialog with Cancel / confirm (no audit reason: transitions carry their own comment). */
-function ReasonlessDialog({ title, confirmLabel, busy, onClose, onConfirm, children }: { title: string; confirmLabel: string; busy: boolean; onClose: () => void; onConfirm: () => void; children: ReactNode }) {
+function ReasonlessDialog({ title, confirmLabel, busy, onClose, onConfirm, confirmDisabled, children }: { title: string; confirmLabel: string; busy: boolean; onClose: () => void; onConfirm: () => void; confirmDisabled?: boolean; children: ReactNode }) {
   return (
     <Dialog
       open
@@ -522,7 +544,7 @@ function ReasonlessDialog({ title, confirmLabel, busy, onClose, onConfirm, child
       footer={
         <>
           <Button variant="ghost" onClick={onClose} disabled={busy}>{t('common.cancel')}</Button>
-          <Button loading={busy} onClick={onConfirm} data-testid="transition-confirm">{confirmLabel}</Button>
+          <Button variant="primary" loading={busy} disabled={confirmDisabled} onClick={onConfirm} data-testid="transition-confirm">{confirmLabel}</Button>
         </>
       }
     >

@@ -128,6 +128,7 @@ export const relationDefSchema = z.object({
 });
 export type RelationDef = z.infer<typeof relationDefSchema>;
 
+export const stateCategorySchema = z.enum(['OPEN', 'IN_PROGRESS', 'DONE', 'CANCELLED']);
 /** EntityDefinition (draft and published versions). */
 export const entityDefinitionSchema = z.object({
   schema: formSchemaSchema,
@@ -144,6 +145,8 @@ export const entityDefinitionSchema = z.object({
     .enum(['CREATOR', 'ASSIGNED'])
     .nullish()
     .transform((v) => v ?? 'CREATOR'),
+  /** §11.8.2: records in these state categories cannot be edited (server default DONE, CANCELLED). */
+  editPolicy: z.object({ lockedCategories: z.array(stateCategorySchema) }).optional(),
 });
 export type EntityDefinition = z.infer<typeof entityDefinitionSchema>;
 
@@ -180,11 +183,14 @@ export const publishResultSchema = z.object({
   fromVersion: nnum,
   toVersion: z.number().int(),
   diff: definitionDiffSchema,
-  breaking: arr(z.object({ key: z.string(), reason: z.string() })),
+  breaking: arr(z.object({ key: z.string(), reason: z.string(), params: z.record(z.string(), z.unknown()).optional() })),
   impact: z
     .object({
       records: z.number().int().optional(),
       recordsOnOlderVersions: z.number().int().optional(),
+      /** §11.8.2: records per entity version, and repeated values of fields that become unique. */
+      byVersion: arr(z.object({ version: z.number().int(), records: z.number().int() })),
+      duplicates: arr(z.object({ field: z.string(), values: z.array(z.string()) })),
       submissions: z.number().int().optional(),
       pendingRequests: z.number().int().optional(),
       perState: arr(z.object({ stateKey: z.string(), count: z.number().int() })),
@@ -194,7 +200,6 @@ export const publishResultSchema = z.object({
 export type PublishResult = z.infer<typeof publishResultSchema>;
 
 /* ---------------- §4 / §11.5 workflow ---------------- */
-export const stateCategorySchema = z.enum(['OPEN', 'IN_PROGRESS', 'DONE', 'CANCELLED']);
 export type StateCategory = z.infer<typeof stateCategorySchema>;
 export const STATE_CODE_RE = /^[A-Z][A-Z0-9_]{0,63}$/;
 export const ACTION_RE = /^[a-z][a-z0-9_]{0,63}$/;
@@ -331,6 +336,7 @@ export const routeSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('USERS'), userIds: z.array(z.string()) }),
 ]);
 export type Route = z.infer<typeof routeSchema>;
+/** `ORG_ADMIN` = the organization's fallback approver roles (approval settings, default Org Admin). */
 export const ESCALATIONS = ['NEXT_LEVEL', 'ORG_ADMIN', 'NONE'] as const;
 export const ruleStepSchema = z.object({
   route: routeSchema,
@@ -372,7 +378,11 @@ export const ruleSummarySchema = z.object({
   updatedAt: z.string(),
 });
 export type RuleSummary = z.infer<typeof ruleSummarySchema>;
+export const ruleWarningSchema = z.object({ path: z.string(), code: z.string(), params: z.record(z.string(), z.unknown()).optional() });
+export type RuleWarning = z.infer<typeof ruleWarningSchema>;
 export const ruleDetailSchema = ruleSummarySchema.extend({
+  /** §11.8.4: non-blocking (trigger actions / condition fields the entity's workflow / schema do not have). */
+  warnings: arr(ruleWarningSchema),
   draft: ruleDefinitionSchema,
   published: ruleDefinitionSchema.nullable(),
   versions: z.array(z.object({ version: z.number().int(), publishedAt: z.string(), publishedBy: nstr, reason: nstr })),
@@ -410,6 +420,8 @@ export const entityRecordSchema = z.object({
   workflowVersion: nnum,
   stateKey: nstr,
   pendingApprovalRequestId: nstr,
+  /** §11.8.2: fields locked after an approval (`'*'` = every field). */
+  lockedFields: arr(z.string()),
   version: z.number().int(),
   createdBy: nstr,
   createdAt: z.string(),
@@ -569,7 +581,15 @@ export const approvalRequestDetailSchema = approvalInboxItemSchema.extend({
     id: z.string(),
     entityKey: z.string(),
     title: z.string(),
-    data: z.record(z.string(), z.unknown()),
+    /** §11.8.4: LIVE (current values), SNAPSHOT (as submitted), HIDDEN (no record data for you). */
+    dataSource: z
+      .enum(['LIVE', 'SNAPSHOT', 'HIDDEN'])
+      .nullish()
+      .transform((v) => v ?? 'LIVE'),
+    data: z
+      .record(z.string(), z.unknown())
+      .nullish()
+      .transform((v) => v ?? {}),
     stateKey: nstr,
     version: z.number().int(),
     formKey: z.string(),
@@ -616,6 +636,9 @@ export const delegationSchema = z.object({
   createdAt: z.string(),
 });
 export type Delegation = z.infer<typeof delegationSchema>;
+/** §11.8.4 GET / PUT /approvals/settings. */
+export const approvalSettingsSchema = z.object({ fallbackRoleKeys: z.array(z.string()), version: z.number().int(), updatedAt: nstr });
+export type ApprovalSettings = z.infer<typeof approvalSettingsSchema>;
 
 /* ---------------- custom fields of core objects (§11.3) ---------------- */
 export const CUSTOM_FIELD_TARGETS = ['customer', 'user', 'visit', 'task', 'claim', 'plan'] as const;

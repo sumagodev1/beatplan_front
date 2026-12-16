@@ -167,6 +167,8 @@ function WorkflowEditorLoaded({ def }: { def: WorkflowDetail }) {
     () => [
       ...workflowIssues(wf, { permissionExists: permKeys ? (k) => permKeys.has(k) || /^entity\.[a-z][a-z0-9_]*\.(view|create|update|delete|export|import)$/.test(k) : undefined, formExists: publishedForms ? (k) => publishedForms.has(k) : undefined, ruleExists: ruleKeys ? (k) => ruleKeys.has(k) : undefined }),
       ...wf.transitions.flatMap((tr, i) => (tr.sideEffects ?? []).flatMap((e, j) => sideEffectProblems(e.type, e.config).map((m) => ({ path: `transitions.${i}.sideEffects.${j}`, code: 'INVALID_SIDE_EFFECT', params: { problem: t(m) } })))),
+      // §11.9.6 state entry / exit actions: the same strict per-type configs.
+      ...wf.states.flatMap((st, i) => (['onEnter', 'onExit'] as const).flatMap((k) => (st[k] ?? []).flatMap((e, j) => sideEffectProblems(e.type, e.config).map((m) => ({ path: `states.${i}.${k}.${j}`, code: 'INVALID_SIDE_EFFECT', params: { problem: t(m) } }))))),
     ],
     [wf, permKeys, publishedForms, ruleKeys],
   );
@@ -459,6 +461,7 @@ function ListsPanel({ wf, sel, setSel, onAddTransition, stateName }: { wf: Workf
                 {labelOf(s.labels, s.code)} <span className="font-mono text-xs text-ink-3">{s.code}</span>
                 {s.initial && <Badge tone="blue">{t('wb.initial')}</Badge>}
                 {s.terminal && <Badge>{t('wb.terminal')}</Badge>}
+                {(s.onEnter?.length ?? 0) + (s.onExit?.length ?? 0) > 0 && <Badge tone="blue">{t('wb.effectsCount', { n: (s.onEnter?.length ?? 0) + (s.onExit?.length ?? 0) })}</Badge>}
               </button>
             </li>
           ))}
@@ -508,7 +511,28 @@ function StateInspector({ s, taken, onChange, onRemove }: { s: WfState; taken: S
       </Field>
       <Checkbox checked={Boolean(s.initial)} onChange={(v) => onChange({ initial: v || undefined })} label={t('wb.initialLabel')} />
       <Checkbox checked={Boolean(s.terminal)} onChange={(v) => onChange({ terminal: v || undefined })} label={t('wb.terminalLabel')} />
+      <p className="text-xs text-ink-3">{t('wb.stateEffectsHint')}</p>
+      <StateEffects which="onEnter" s={s} onChange={onChange} />
+      <StateEffects which="onExit" s={s} onChange={onChange} />
     </div>
+  );
+}
+
+/** §11.9.6 a state's entry / exit actions (≤ 10 each) with the per-type side-effect forms; empty list = omitted. */
+function StateEffects({ which, s, onChange }: { which: 'onEnter' | 'onExit'; s: WfState; onChange: (p: Partial<WfState>) => void }) {
+  const list = s[which] ?? [];
+  const set = (next: NonNullable<WfState['onEnter']>) => onChange({ [which]: next.length ? next : undefined } as Partial<WfState>);
+  const prefix = which === 'onEnter' ? 'wb-enter' : 'wb-exit';
+  return (
+    <fieldset className="space-y-2" data-testid={prefix}>
+      <legend className="mb-1 text-[13px] font-medium text-ink-2">{t(which === 'onEnter' ? 'wb.onEnter' : 'wb.onExit')}</legend>
+      {list.map((e, i) => (
+        <SideEffectEditor key={i} index={i} testIdPrefix={`${prefix}-effect`} type={e.type} config={e.config} onChange={(x) => set(list.map((y, j) => (j === i ? x : y)))} onRemove={() => set(list.filter((_, j) => j !== i))} />
+      ))}
+      <Button size="xs" variant="secondary" icon={Plus} disabled={list.length >= 10} onClick={() => set([...list, { type: 'notify', config: defaultConfig('notify') }])} data-testid={`${prefix}-add`}>
+        {t(which === 'onEnter' ? 'wb.addEnterEffect' : 'wb.addExitEffect')}
+      </Button>
+    </fieldset>
   );
 }
 
@@ -581,7 +605,11 @@ function WorkflowPublishDialog({ def, onClose }: { def: WorkflowDetail; onClose:
   const problems = problemDetails(error);
   const d = preview?.diff;
   const draft = def.draft ?? def.published;
-  const effectLines = (draft?.transitions ?? []).flatMap((tr) => (tr.sideEffects ?? []).map((e) => `${labelOf(tr.labels, tr.action)}: ${sideEffectSummary(e.type, e.config)}`));
+  const effectLines = [
+    ...(draft?.states ?? []).flatMap((st) => (st.onExit ?? []).map((e) => t('wb.exitSummary', { state: labelOf(st.labels, st.code), text: sideEffectSummary(e.type, e.config) }))),
+    ...(draft?.transitions ?? []).flatMap((tr) => (tr.sideEffects ?? []).map((e) => `${labelOf(tr.labels, tr.action)}: ${sideEffectSummary(e.type, e.config)}`)),
+    ...(draft?.states ?? []).flatMap((st) => (st.onEnter ?? []).map((e) => t('wb.enterSummary', { state: labelOf(st.labels, st.code), text: sideEffectSummary(e.type, e.config) }))),
+  ];
   return (
     <ReasonDialog
       open

@@ -190,6 +190,7 @@ function RecordEditor({ entity, record, onClose, onSaved }: { entity: PublishedE
   const [tried, setTried] = useState(false);
   const [idem] = useState(() => uuid());
   const name = labelOf(entity.labels, entity.key);
+  const recordCtx = useMemo(() => ({ data: { entityKey: entity.key, recordId: record?.id ?? null, state: record?.stateKey ?? null } }), [entity.key, record?.id, record?.stateKey]);
   const save = async () => {
     setTried(true);
     if (hasErrors) return;
@@ -204,7 +205,10 @@ function RecordEditor({ entity, record, onClose, onSaved }: { entity: PublishedE
         for (const k of Object.keys(record.data)) if (!(k in values) || values[k] === undefined) data[k] = null;
         saved = await recordsApi.update(entity.key, record.id, { data, ...(def.nodeTreeKey ? { nodeId: nodeId || null } : {}), ...(def.ownerMode === 'ASSIGNED' && ownerUserId ? { ownerUserId } : {}), version: record.version });
       } else {
-        saved = await recordsApi.create(entity.key, { data: values, ...(def.nodeTreeKey && nodeId ? { nodeId } : {}), ...(def.ownerMode === 'ASSIGNED' && ownerUserId ? { ownerUserId } : {}) }, idem);
+        // §11.9.3: the numbered field is the server's — never sent on create.
+        const data = { ...values };
+        if (def.autoNumber) delete data[def.autoNumber.field];
+        saved = await recordsApi.create(entity.key, { data, ...(def.nodeTreeKey && nodeId ? { nodeId } : {}), ...(def.ownerMode === 'ASSIGNED' && ownerUserId ? { ownerUserId } : {}) }, idem);
       }
       toast.success(record ? t('rec.updated') : t('rec.created'));
       onSaved(saved);
@@ -231,7 +235,7 @@ function RecordEditor({ entity, record, onClose, onSaved }: { entity: PublishedE
     >
       <div className="space-y-4" data-testid="rec-editor">
         {record && record.lockedFields.length > 0 && <div data-testid="rec-locked-fields"><Callout tone="info">{record.lockedFields.includes('*') ? t('rec.lockedAll') : t('rec.lockedSome')}</Callout></div>}
-        <FormRenderer schema={schema} values={values} onChange={setValues} loadOptions={loadOptions} showAllErrors={tried} serverErrors={errors} idPrefix="rec" onEvaluate={(ev) => setHasErrors(ev.errors.length > 0)} lockedFields={record?.lockedFields} />
+        <FormRenderer schema={schema} values={values} onChange={setValues} loadOptions={loadOptions} showAllErrors={tried} serverErrors={errors} idPrefix="rec" onEvaluate={(ev) => setHasErrors(ev.errors.length > 0)} lockedFields={record?.lockedFields} autoNumberField={def.autoNumber?.field} context={recordCtx} />
         {def.nodeTreeKey && <NodePicker treeKey={def.nodeTreeKey} value={nodeId} onChange={setNodeId} />}
         {def.ownerMode === 'ASSIGNED' && <UserPicker label={t('rec.owner')} value={ownerUserId} onChange={setOwner} testId="rec-owner" />}
         {tried && hasErrors && <Callout tone="danger">{t('rec.fixErrors')}</Callout>}

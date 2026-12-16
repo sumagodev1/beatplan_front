@@ -1,7 +1,7 @@
 /**
  * Organization → Approval rules (PHASE6_CONTRACT §5 / §11.6): rules per entity with triggers (the workflow's
  * transition actions), a JSONLogic condition over the record (+ state, requester, today), a priority (highest wins,
- * then key), 1–5 steps (N levels up / role at the nearest ancestor / named people; ANY or ALL; SLA, reminders,
+ * then key), 1–N steps (N = the plan's `max_approval_levels`, at most 15; N levels up / role at the nearest ancestor / named people; ANY or ALL; SLA, reminders,
  * escalation), delegation and the self-approval policy. Draft → publish (version n+1; pending requests keep theirs),
  * activate / deactivate, versions. The Rule tester runs the server's matching and routing on a sample record and
  * shows every candidate with its reason and who would approve each step now — with why.
@@ -25,7 +25,10 @@ import { invalidateStudio, labelOf, useStudioCached, useStudioPerms } from './ho
 import { ProblemList, loadOptions, problemDetails } from './publish';
 import { DiscardDialog, useUnsavedGuard } from './unsaved';
 import { useUserNames } from './userNames';
-import { validateRule } from './rules';
+import { DEFAULT_APPROVAL_LEVELS, MAX_RULE_STEPS, validateRule } from './rules';
+import { useOrgEntitlements } from '@/features/platform/orgEntitlements';
+import { ApiError } from '@/api/errors';
+import type { TenantEntitlements } from '@/features/platform/schemas';
 import { fieldLabel } from './display';
 import { UserPicker } from './RecordsWorkspace';
 import { DefStatusBadge, Gate, LabelsFields, keyFromLabel, labelsBody, labelsDraft, type LabelsDraft } from './ui';
@@ -34,6 +37,24 @@ import { ESCALATIONS, RULE_KEY_RE, type Route, type RuleDefinition, type RuleDet
 type TabKey = 'rules' | 'tester' | 'settings';
 const NEW_STEP: RuleStep = { route: { type: 'LEVELS_UP', levels: 1 }, mode: 'ANY', slaHours: 24, reminderHours: [], escalation: 'NEXT_LEVEL' };
 const BLANK: RuleDefinition = { triggerActions: [], condition: null, priority: 0, treeKey: 'ORG_REPORTING', steps: [NEW_STEP], delegationAllowed: true, selfApproval: 'FORBIDDEN' };
+
+/**
+ * §11.9.5 approval levels a rule may have: the plan limit `max_approval_levels` from the organization's entitlements
+ * (absent → 5, unlimited → the contract ceiling 15); null = not known here (the server still refuses with 409).
+ */
+export function planApprovalLevels(e: Pick<TenantEntitlements, 'items'> | null | undefined): number | null {
+  if (!e) return null;
+  const item = e.items.find((i) => i.key === 'max_approval_levels');
+  if (!item) return DEFAULT_APPROVAL_LEVELS;
+  if (item.limit === null) return MAX_RULE_STEPS;
+  return Math.min(Math.max(item.limit, 1), MAX_RULE_STEPS);
+}
+/** The limit a 409 QUOTA_EXCEEDED max_approval_levels answer names (null = another error). */
+export function quotaLevelsOf(e: unknown): number | null {
+  if (!(e instanceof ApiError) || e.code !== 'QUOTA_EXCEEDED') return null;
+  const d = (e.details ?? {}) as { key?: unknown; limit?: unknown };
+  return d.key === 'max_approval_levels' && typeof d.limit === 'number' ? d.limit : null;
+}
 
 /** The definition as the server takes it (no null condition). */
 function body(d: RuleDefinition): RuleDefinition {
@@ -158,7 +179,12 @@ function RuleEditorLoaded({ rule }: { rule: RuleDetail }) {
   const saveDlg = useDialog();
   const pubDlg = useDialog();
   const statusDlg = useDialog();
-  const issues = useMemo(() => validateRule(def), [def]);
+  const planLevels = planApprovalLevels(useOrgEntitlements((s) => s.data));
+  // A 409 QUOTA_EXCEEDED (max_approval_levels) teaches the limit when the entitlements are not readable here.
+  const [learnedLevels, setLearnedLevels] = useState<number | null>(null);
+  const maxSteps = Math.min(learnedLevels ?? planLevels ?? MAX_RULE_STEPS, MAX_RULE_STEPS);
+  const knownLimit = learnedLevels ?? planLevels;
+  const issues = useMemo(() => validateRule(def, maxSteps), [def, maxSteps]);
   const dirty = JSON.stringify(body(def)) !== JSON.stringify(body(rule.draft)) || JSON.stringify(labelsBody(labels)) !== JSON.stringify(labelsBody(labelsDraft(rule.labels)));
   const guard = useUnsavedGuard(dirty);
   const discard = useDialog();
@@ -278,9 +304,12 @@ function RuleEditorLoaded({ rule }: { rule: RuleDetail }) {
       <Card className="space-y-3">
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-semibold text-ink-1">{t('ar.steps')}</h3>
-          <Button size="xs" variant="secondary" icon={Plus} disabled={def.steps.length >= 5} onClick={() => set({ steps: [...def.steps, structuredClone(NEW_STEP)] })} data-testid="ar-add-step">{t('ar.addStep')}</Button>
+          <Button size="xs" variant="secondary" icon={Plus} disabled={def.steps.length >= maxSteps} title={def.steps.length >= maxSteps ? t('ar.stepsFull', { n: maxSteps }) : undefined} onClick={() => set({ steps: [...def.steps, structuredClone(NEW_STEP)] })} data-testid="ar-add-step">{t('ar.addStep')}</Button>
         </div>
         <p className="text-xs text-ink-3">{t('ar.stepsHint')}</p>
+        <p className={cn('text-xs', def.steps.length > maxSteps ? 'text-red-700' : 'text-ink-3')} data-testid="ar-steps-limit">
+          {knownLimit !== null ? t('ar.stepsLimit', { n: knownLimit, used: def.steps.length }) : t('ar.stepsLimitMax', { n: MAX_RULE_STEPS, used: def.steps.length })}
+        </p>
         <ol className="space-y-3">
           {def.steps.map((s, i) => (
             <StepEditor key={i} index={i} step={s} count={def.steps.length} names={names} roles={roles.data ?? []} onChange={(p) => setStep(i, p)} onRemove={() => set({ steps: def.steps.filter((_, j) => j !== i) })} onMove={(by) => moveStep(i, by)} />
@@ -310,6 +339,8 @@ function RuleEditorLoaded({ rule }: { rule: RuleDetail }) {
             await rulesApi.update(rule.key, { labels: labelsBody(labels), definition: body(def), version: rule.version, reason });
           } catch (e) {
             setSaveError(e);
+            const lim = quotaLevelsOf(e);
+            if (lim !== null) setLearnedLevels(lim);
             throw e;
           }
           saveDlg.close();
@@ -326,7 +357,13 @@ function RuleEditorLoaded({ rule }: { rule: RuleDetail }) {
         confirmLabel={t('pub.confirm')}
         onClose={pubDlg.close}
         onConfirm={async (reason) => {
-          await rulesApi.publish(rule.key, { version: rule.version, reason });
+          try {
+            await rulesApi.publish(rule.key, { version: rule.version, reason });
+          } catch (e) {
+            const lim = quotaLevelsOf(e);
+            if (lim !== null) setLearnedLevels(lim);
+            throw e;
+          }
           pubDlg.close();
           invalidateStudio();
           toast.success(t('fb.published'));

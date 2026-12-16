@@ -22,6 +22,7 @@ import { invalidateStudio, labelOf, useStudioCached, useStudioPerms } from './ho
 import { ProblemList, PublishDialog, problemDetails, useDesignerSources } from './publish';
 import { CORE_TARGETS, ENTITY_KEY_RE, SEARCHABLE_TYPES, definitionIssues } from './rules';
 import { fieldLabel } from './display';
+import { AutoNumberSettings } from './AutoNumberSettings';
 import { DiscardDialog, useUnsavedGuard } from './unsaved';
 import { DefStatusBadge, Gate, LabelsFields, keyFromLabel, labelsBody, labelsDraft, type LabelsDraft } from './ui';
 import type { EntityDefinition, EntityDetail, RelationDef } from './schemas';
@@ -112,6 +113,8 @@ function EntityEditorLoaded({ def }: { def: EntityDetail }) {
       return { ...x, def: { ...x.def, searchFields: x.def.searchFields.map(swap), listColumns: x.def.listColumns.map(swap), ...(x.def.titleTemplate ? { titleTemplate: x.def.titleTemplate.split(`{${from}}`).join(`{${to}}`) } : {}) } };
     });
   const discard = useDialog();
+  /** Problem location in words: a field of the schema, or "Automatic numbering" (§11.9.3 paths `[definition.]autoNumber.*`). */
+  const pathLabel = (p: string) => (/^(definition\.)?autoNumber\b/.test(p) ? t('eb.path.autoNumber') : schemaPathLabel(schema, p));
   const lockedKeys = useMemo(() => new Set(((def.published?.schema as FormSchema | null | undefined)?.fields ?? []).flatMap((f) => [f.key, ...(f.fields ?? []).map((c) => c.key)])), [def.published]);
   const unpublished = def.hasDraftChanges || !def.publishedVersion;
   const tabs = [
@@ -147,7 +150,7 @@ function EntityEditorLoaded({ def }: { def: EntityDetail }) {
         {dirty && <p className="mt-2 text-xs text-amber-800">{t('fb.unsaved')}</p>}
         {issues.length > 0 && tab !== 'fields' && (
           <Callout tone="warning" className="mt-2" title={t('eb.issues')}>
-            <ProblemList details={issues} testId="eb-issues" pathLabel={(p) => schemaPathLabel(schema, p)} onPick={() => setTab('fields')} />
+            <ProblemList details={issues} testId="eb-issues" pathLabel={pathLabel} onPick={(p) => setTab(/^(definition\.)?(schema|fields)/.test(p) ? 'fields' : 'settings')} />
           </Callout>
         )}
       </Card>
@@ -190,7 +193,7 @@ function EntityEditorLoaded({ def }: { def: EntityDetail }) {
         }}
       >
         <p className="text-sm text-ink-2">{t('eb.saveBody')}</p>
-        {problemDetails(saveError) && <Callout tone="danger" className="mt-2" title={t('pub.problems')}><ProblemList details={problemDetails(saveError)!} pathLabel={(p) => schemaPathLabel(schema, p)} /></Callout>}
+        {problemDetails(saveError) && <Callout tone="danger" className="mt-2" title={t('pub.problems')}><ProblemList details={problemDetails(saveError)!} pathLabel={pathLabel} /></Callout>}
       </ReasonDialog>
       <PublishDialog
         open={publish.isOpen}
@@ -261,6 +264,7 @@ function SettingsPanel({ draft, setDraft, setDef }: { draft: Draft; setDraft: (f
         </div>
         {!fields.length && <p className="text-xs text-ink-3">{t('eb.noFieldsYet')}</p>}
       </fieldset>
+      <AutoNumberSettings schema={draft.def.schema as FormSchema} value={d.autoNumber ?? null} onChange={(autoNumber) => setDef({ autoNumber })} entityName={draft.labels.en || draft.plural.en} />
       <div className="grid gap-3 sm:grid-cols-3">
         <Field label={t('eb.workflow')} hint={perms.workflowManage ? t('eb.workflowHint') : t('eb.workflowNoAccess')}>
           <Select

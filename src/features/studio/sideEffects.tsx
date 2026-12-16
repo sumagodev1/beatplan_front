@@ -108,7 +108,8 @@ export function sideEffectSummary(type: SideEffectType, c: SideEffectConfig): st
   }
 }
 
-export function SideEffectEditor({ index, type, config, onChange, onRemove }: { index: number; type: SideEffectType; config: SideEffectConfig; onChange: (e: { type: SideEffectType; config: SideEffectConfig }) => void; onRemove: () => void }) {
+/** `testIdPrefix`: one editor list per prefix on screen (transition side effects `wb-effect`, state entry / exit actions). */
+export function SideEffectEditor({ index, type, config, onChange, onRemove, testIdPrefix = 'wb-effect' }: { index: number; type: SideEffectType; config: SideEffectConfig; onChange: (e: { type: SideEffectType; config: SideEffectConfig }) => void; onRemove: () => void; testIdPrefix?: string }) {
   const n = index + 1;
   const [advanced, setAdvanced] = useState(false);
   const [raw, setRaw] = useState(() => JSON.stringify(config, null, 2));
@@ -125,7 +126,7 @@ export function SideEffectEditor({ index, type, config, onChange, onRemove }: { 
   const endpoints = webhookEndpoints();
   const templates = [...DEFAULT_TEMPLATES, ...(typeof config.template === 'string' && config.template && !(DEFAULT_TEMPLATES as readonly string[]).includes(config.template) ? [config.template] : [])];
   return (
-    <div className="space-y-2 rounded border border-line p-2" data-testid={`wb-effect-${index}`}>
+    <div className="space-y-2 rounded border border-line p-2" data-testid={`${testIdPrefix}-${index}`}>
       <div className="flex items-center gap-2">
         <Select
           value={type}
@@ -136,7 +137,7 @@ export function SideEffectEditor({ index, type, config, onChange, onRemove }: { 
           }}
           options={SIDE_EFFECT_TYPES.map((x) => (x === 'webhook' && !webhooksAvailable() ? { value: x, label: t('se.webhookSoon'), disabled: type !== 'webhook' } : { value: x, label: t(`wb.effect.${x}` as MessageKey) }))}
           aria-label={t('wb.effectType', { n })}
-          data-testid={`wb-effect-${index}-type`}
+          data-testid={`${testIdPrefix}-${index}-type`}
         />
         <IconButton icon={Trash2} size="sm" label={t('wb.removeEffect', { n })} onClick={onRemove} />
       </div>
@@ -145,20 +146,20 @@ export function SideEffectEditor({ index, type, config, onChange, onRemove }: { 
           {type === 'notify' && (
             <>
               <Field label={t('se.to')}>
-                <Select value={String(config.to ?? '')} onChange={(v) => set({ to: v })} options={audienceOpts} data-testid={`wb-effect-${index}-to`} />
+                <Select value={String(config.to ?? '')} onChange={(v) => set({ to: v })} options={audienceOpts} data-testid={`${testIdPrefix}-${index}-to`} />
               </Field>
               <Field label={t('se.template')} hint={t('se.templateHint')}>
-                <Select value={String(config.template ?? '')} onChange={(v) => set({ template: v })} placeholder="—" options={templates.map((k) => ({ value: k, label: t(`se.tpl.${k}` as MessageKey) === `se.tpl.${k}` ? k : t(`se.tpl.${k}` as MessageKey) }))} data-testid={`wb-effect-${index}-template`} />
+                <Select value={String(config.template ?? '')} onChange={(v) => set({ template: v })} placeholder="—" options={templates.map((k) => ({ value: k, label: t(`se.tpl.${k}` as MessageKey) === `se.tpl.${k}` ? k : t(`se.tpl.${k}` as MessageKey) }))} data-testid={`${testIdPrefix}-${index}-template`} />
               </Field>
             </>
           )}
           {type === 'createTask' && (
             <>
               <Field label={t('se.title')} className="sm:col-span-2" required>
-                <Input value={String(config.title ?? '')} maxLength={200} onChange={(e) => set({ title: e.target.value })} data-testid={`wb-effect-${index}-title`} />
+                <Input value={String(config.title ?? '')} maxLength={200} onChange={(e) => set({ title: e.target.value })} data-testid={`${testIdPrefix}-${index}-title`} />
               </Field>
               <Field label={t('se.assignTo')}>
-                <Select value={String(config.assignTo ?? '')} onChange={(v) => set({ assignTo: v })} options={audienceOpts} data-testid={`wb-effect-${index}-assign`} />
+                <Select value={String(config.assignTo ?? '')} onChange={(v) => set({ assignTo: v })} options={audienceOpts} data-testid={`${testIdPrefix}-${index}-assign`} />
               </Field>
               <Field label={t('se.dueIn')} hint={t('se.optional')}>
                 <NumberInput value={typeof config.dueInHours === 'number' ? config.dueInHours : null} min={HOURS.min} max={HOURS.max} unit="h" onChange={(v) => set({ dueInHours: v === null || v === undefined ? undefined : Math.trunc(v) })} aria-label={t('se.dueIn')} />
@@ -167,7 +168,7 @@ export function SideEffectEditor({ index, type, config, onChange, onRemove }: { 
           )}
           {type === 'startSla' && (
             <Field label={t('se.hours')} hint={t('se.hoursHint')}>
-              <NumberInput value={typeof config.hours === 'number' ? config.hours : null} min={HOURS.min} max={HOURS.max} unit="h" onChange={(v) => set({ hours: v === null || v === undefined ? undefined : Math.trunc(v) })} aria-label={t('se.hours')} data-testid={`wb-effect-${index}-hours`} />
+              <NumberInput value={typeof config.hours === 'number' ? config.hours : null} min={HOURS.min} max={HOURS.max} unit="h" onChange={(v) => set({ hours: v === null || v === undefined ? undefined : Math.trunc(v) })} aria-label={t('se.hours')} data-testid={`${testIdPrefix}-${index}-hours`} />
             </Field>
           )}
           {type === 'webhook' &&
@@ -202,17 +203,17 @@ export function SideEffectEditor({ index, type, config, onChange, onRemove }: { 
                 setBad(true);
               }
             }}
-            data-testid={`wb-effect-${index}-raw`}
+            data-testid={`${testIdPrefix}-${index}-raw`}
           />
           {bad && <p className="text-xs text-red-700">{t('wb.effectBad')}</p>}
         </div>
       )}
       {problems.length > 0 && (
-        <ul className="list-disc pl-4 text-xs text-amber-800" data-testid={`wb-effect-${index}-problems`}>
+        <ul className="list-disc pl-4 text-xs text-amber-800" data-testid={`${testIdPrefix}-${index}-problems`}>
           {problems.map((p) => <li key={p}>{t(p)}</li>)}
         </ul>
       )}
-      <button type="button" className="text-xs font-medium text-brand-700 hover:underline" onClick={() => setAdvanced((a) => !a)} data-testid={`wb-effect-${index}-advanced`}>
+      <button type="button" className="text-xs font-medium text-brand-700 hover:underline" onClick={() => setAdvanced((a) => !a)} data-testid={`${testIdPrefix}-${index}-advanced`}>
         {advanced ? t('se.simple') : t('se.advanced')}
       </button>
     </div>

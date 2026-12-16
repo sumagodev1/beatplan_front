@@ -10,7 +10,8 @@ import { getLocale, hasMessage, t, type MessageKey } from '@/i18n';
 import { Button, Callout, Checkbox, Field as FieldBox, IconButton, Input, MultiSelect, Radio, Select, Spinner, Textarea } from '@/components/ui';
 import { cn, uuid } from '@/lib/utils';
 import { apiConfig } from '@/api';
-import { evaluate, labelIn, optionSource, type EngineContext, type Evaluation, type Field, type FieldError, type FieldOption, type FormSchema, type Labels } from './engine';
+import { useServerAuthz } from '@/store/serverMe';
+import { buildContextData, evaluate, labelIn, optionSource, type EngineContext, type ExprContextData, type Evaluation, type Field, type FieldError, type FieldOption, type FormSchema, type Labels } from './engine';
 
 export type Values = Record<string, unknown>;
 export interface ResolvedOption {
@@ -43,6 +44,11 @@ export interface FormRendererProps {
    * a "locked after approval" hint.
    */
   lockedFields?: readonly string[];
+  /**
+   * §11.9.3 the entity's auto-numbered field: the server assigns it on create, so it is shown read-only ("assigned
+   * automatically") and never typed.
+   */
+  autoNumberField?: string | null;
 }
 
 const L = (labels: Labels | undefined, fallback = '') => labelIn(labels, getLocale(), fallback);
@@ -87,19 +93,33 @@ function useOptionSources(schema: FormSchema, loadOptions?: OptionLoader) {
   return map;
 }
 
-export function FormRenderer({ schema, values, onChange, context, loadOptions, showAllErrors, serverErrors, disabled, compact, idPrefix = 'f', onEvaluate, lockedFields }: FormRendererProps) {
+/**
+ * §11.9.4 the documented `$ctx` of the signed-in person on the web: user id, role keys (`/auth/me`), channel WEB.
+ * `context.data` (record state, entity, record id — or a preview's roles / channel) goes on top.
+ */
+export function useEngineContextData(extra?: Record<string, unknown>): Record<string, unknown> {
+  const authz = useServerAuthz((s) => s.authz);
+  return useMemo(
+    () => buildContextData({ userId: authz?.userId ?? null, roles: authz?.roleKeys ?? [], channel: 'WEB', ...(extra as Partial<ExprContextData> | undefined) }) as unknown as Record<string, unknown>,
+    [authz?.userId, authz?.roleKeys, extra],
+  );
+}
+
+export function FormRenderer({ schema, values, onChange, context, loadOptions, showAllErrors, serverErrors, disabled, compact, idPrefix = 'f', onEvaluate, lockedFields, autoNumberField }: FormRendererProps) {
   const options = useOptionSources(schema, loadOptions);
   const [touched, setTouched] = useState<Set<string>>(new Set());
+  const ctxData = useEngineContextData(context?.data);
   const ctx: EngineContext = useMemo(
     () => ({
       ...context,
+      data: ctxData,
       // Master values are checked only once loaded (undefined = not known here); entity ids are checked by the server.
       optionsFor: (src: string) => {
         const o = options[src];
         return src.startsWith('master:') && Array.isArray(o) ? o.map((x) => x.value) : undefined;
       },
     }),
-    [context, options],
+    [context, options, ctxData],
   );
   const ev = useMemo(() => evaluate(schema, values, ctx), [schema, values, ctx]);
   useEffect(() => onEvaluate?.(ev), [ev, onEvaluate]);
@@ -112,7 +132,7 @@ export function FormRenderer({ schema, values, onChange, context, loadOptions, s
   const touch = (path: string) => setTouched((s) => (s.has(path) ? s : new Set(s).add(path)));
 
   const locked = useMemo(() => new Set(lockedFields ?? []), [lockedFields]);
-  const env: Env = { ev, errorsAt, showAll: Boolean(showAllErrors), touched, touch, options, disabled: Boolean(disabled), idPrefix, values, locked };
+  const env: Env = { ev, errorsAt, showAll: Boolean(showAllErrors), touched, touch, options, disabled: Boolean(disabled), idPrefix, values, locked, autoNumberField: autoNumberField ?? null };
   return (
     <div className={cn('grid gap-4', !compact && 'sm:grid-cols-2')} data-testid="form-renderer">
       {formErrors.length > 0 && (showAllErrors || serverErrors?.length) ? (
@@ -146,6 +166,7 @@ interface Env {
   idPrefix: string;
   values: Values;
   locked: ReadonlySet<string>;
+  autoNumberField: string | null;
 }
 
 function renderFields(fields: Field[], vals: Values, onChange: (v: Values) => void, base: string, env: Env, compact?: boolean): ReactNode[] {
@@ -180,12 +201,13 @@ function FieldControl({ f, path, value, onChange, env, compact }: { f: Field; pa
   const id = `${env.idPrefix}-${path.replace(/\./g, '-')}`;
   const required = Boolean(env.ev.required[path]);
   const isLocked = env.locked.has('*') || env.locked.has(path.split('.')[0]);
-  const readOnly = env.disabled || isLocked || Boolean(env.ev.readOnly[path]) || f.type === 'calculated';
+  const numbered = env.autoNumberField !== null && path === env.autoNumberField;
+  const readOnly = env.disabled || isLocked || numbered || Boolean(env.ev.readOnly[path]) || f.type === 'calculated';
   const errs = env.errorsAt.get(path) ?? [];
   const show = env.showAll || env.touched.has(path) || errs.some((e) => e.code === 'UNIQUE');
   const error = show && errs.length ? errorText(errs[0]) : null;
   const label = L(f.labels, f.key);
-  const hint = [f.help ? L(f.help) : '', isLocked ? t('form.lockedAfterApproval') : ''].filter(Boolean).join(' ') || undefined;
+  const hint = [f.help ? L(f.help) : '', isLocked ? t('form.lockedAfterApproval') : '', numbered ? t('an.assigned') : ''].filter(Boolean).join(' ') || undefined;
   const placeholder = f.placeholder ? L(f.placeholder) : undefined;
   const blur = () => env.touch(path);
   const common = { id, disabled: readOnly, onBlur: blur, 'data-testid': `field-${path}`, 'aria-required': required || undefined, invalid: Boolean(error) };

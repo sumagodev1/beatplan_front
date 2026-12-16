@@ -251,7 +251,7 @@ export const enRecords = {
   'ar.self.ALLOWED': 'Allowed',
   'ar.delegationAllowed': 'Approvers may delegate',
   'ar.steps': 'Approval steps',
-  'ar.stepsHint': 'Up to 5 steps, one after the other. Nobody found for a step → the Org Admins approve.',
+  'ar.stepsHint': 'Steps run one after the other. Nobody found for a step → the Org Admins approve.',
   'ar.addStep': 'Add step',
   'ar.stepN': 'Step {n}',
   'ar.stepUp': 'Move step {n} up',

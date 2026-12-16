@@ -4,7 +4,7 @@
  * keyboard / button alternative), conditions (visual JSONLogic builder + raw JSON), form rules, engine schema issues
  * on the field they belong to, and a live preview (web and phone frame) rendered by the same engine.
  */
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, closestCenter, useDraggable, useDroppable, useSensor, useSensors, type Announcements, type DragEndEvent, type DragStartEvent, type ScreenReaderInstructions, type UniqueIdentifier } from '@dnd-kit/core';
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
@@ -16,7 +16,7 @@ import { getLocale, t, type MessageKey } from '@/i18n';
 import { Badge, Button, Callout, Card, Checkbox, Field as FieldBox, IconButton, Input, Segmented, Select, Switch, Tabs } from '@/components/ui';
 import { cn } from '@/lib/utils';
 import { checkSchema, labelIn, type Field, type FieldOption, type FieldType, type FormRule, type FormSchema, type Labels, type Logic, type SchemaIssue } from './engine';
-import { ConditionEditor, describeCondition, varKind, type ConditionOptionLoader, type ConditionVar } from './ConditionEditor';
+import { ConditionEditor, contextSummary, contextVars, CTX_ROLES_SOURCE, describeCondition, varKind, type ConditionOptionLoader, type ConditionVar } from './ConditionEditor';
 import { FormulaEditor } from './FormulaEditor';
 import { keyFromLabel } from './keys';
 import { FormRenderer, type OptionLoader, type Values } from './FormRenderer';
@@ -498,8 +498,14 @@ function CanvasRow({ id, f, i, summary, count, selected, sel, setSel, readOnly, 
   );
 }
 
-/** Condition variables for a field: the other value fields (siblings; in a repeat row also `$parent.<key>`). */
+/**
+ * Condition variables for a field: the other value fields (siblings; in a repeat row also `$parent.<key>`), then the
+ * person filling the form (`$ctx.roles`, `$ctx.channel`, §11.9.4).
+ */
 export function conditionVars(schema: FormSchema, sel: { i: number; j?: number }): ConditionVar[] {
+  return [...fieldVars(schema, sel), ...contextVars()];
+}
+function fieldVars(schema: FormSchema, sel: { i: number; j?: number }): ConditionVar[] {
   const toVar = (f: Field, prefix = ''): ConditionVar | null => {
     if (['section', 'repeat', 'photo', 'file', 'signature', 'geo'].includes(f.type)) return null;
     const options = Array.isArray(f.options) ? f.options.map((o) => ({ value: o.value, label: L(o.labels, o.value) })) : undefined;
@@ -520,8 +526,10 @@ export function conditionSummary(schema: FormSchema, sel: { i: number; j?: numbe
   const parts: string[] = [];
   for (const [k, msg] of [['visibleIf', 'fd.sum.visibleIf'], ['requiredIf', 'fd.sum.requiredIf'], ['readOnlyIf', 'fd.sum.readOnlyIf']] as const) {
     if (f[k] === undefined) continue;
-    const text = describeCondition(f[k], vars);
-    if (text) parts.push(t(msg, { text }));
+    const ctx = contextSummary(f[k], k, vars);
+    const text = ctx ? null : describeCondition(f[k], vars);
+    if (ctx) parts.push(ctx);
+    else if (text) parts.push(t(msg, { text }));
   }
   return parts.length ? parts.join(' · ') : null;
 }
@@ -668,11 +676,11 @@ function Inspector({ f, sel, schema, readOnly, sources, issues, onPatch, keyLock
           <Input value={f.default === undefined ? '' : String(f.default)} onChange={(e) => onPatch({ default: e.target.value === '' ? undefined : numeric ? num(e.target.value) : e.target.value })} />
         </FieldBox>
       )}
-      <ConditionEditor label={t('fd.visibleIf')} value={f.visibleIf as Logic | undefined} onChange={(l) => onPatch({ visibleIf: l ?? undefined })} vars={vars} loadOptions={loadOptions} testId={`${testId}-visibleIf`} />
+      <ConditionEditor label={t('fd.visibleIf')} value={f.visibleIf as Logic | undefined} onChange={(l) => onPatch({ visibleIf: l ?? undefined })} vars={vars} loadOptions={loadOptions} testId={`${testId}-visibleIf`} summaryFor="visibleIf" />
       {f.type !== 'section' && f.type !== 'calculated' && (
         <>
-          <ConditionEditor label={t('fd.requiredIf')} value={f.requiredIf as Logic | undefined} onChange={(l) => onPatch({ requiredIf: l ?? undefined })} vars={vars} loadOptions={loadOptions} testId={`${testId}-requiredIf`} />
-          <ConditionEditor label={t('fd.readOnlyIf')} value={f.readOnlyIf as Logic | undefined} onChange={(l) => onPatch({ readOnlyIf: l ?? undefined })} vars={vars} loadOptions={loadOptions} testId={`${testId}-readOnlyIf`} />
+          <ConditionEditor label={t('fd.requiredIf')} value={f.requiredIf as Logic | undefined} onChange={(l) => onPatch({ requiredIf: l ?? undefined })} vars={vars} loadOptions={loadOptions} testId={`${testId}-requiredIf`} summaryFor="requiredIf" />
+          <ConditionEditor label={t('fd.readOnlyIf')} value={f.readOnlyIf as Logic | undefined} onChange={(l) => onPatch({ readOnlyIf: l ?? undefined })} vars={vars} loadOptions={loadOptions} testId={`${testId}-readOnlyIf`} summaryFor="readOnlyIf" />
         </>
       )}
     </fieldset>
@@ -767,16 +775,32 @@ function Preview({ schema, loadOptions, testId }: { schema: FormSchema; loadOpti
   const [frame, setFrame] = useState<'web' | 'phone'>('web');
   const [values, setValues] = useState<Values>({});
   const [check, setCheck] = useState(false);
+  // §11.9.4: the phone frame previews `$ctx.channel` MOBILE; a role-bound form can be previewed as one role.
+  const usesRoles = useMemo(() => JSON.stringify(schema).includes('$ctx.roles'), [schema]);
+  const [asRole, setAsRole] = useState('');
+  const [roleOpts, setRoleOpts] = useState<{ value: string; label: string }[]>([]);
+  useEffect(() => {
+    if (!usesRoles || !loadOptions) return;
+    let live = true;
+    loadOptions(CTX_ROLES_SOURCE).then((rows) => live && setRoleOpts(rows.map((r) => ({ value: r.value, label: r.label }))), () => undefined);
+    return () => {
+      live = false;
+    };
+  }, [usesRoles, loadOptions]);
+  const context = useMemo(() => ({ data: { channel: frame === 'phone' ? 'MOBILE' : 'WEB', ...(asRole ? { roles: [asRole] } : {}) } }), [frame, asRole]);
   const broken = checkSchema(schema).length > 0;
   const body: ReactNode = broken ? (
     <Callout tone="warning">{t('fd.previewBroken')}</Callout>
   ) : (
-    <FormRenderer schema={schema} values={values} onChange={setValues} loadOptions={loadOptions} showAllErrors={check} compact={frame === 'phone'} idPrefix="preview" />
+    <FormRenderer schema={schema} values={values} onChange={setValues} loadOptions={loadOptions} showAllErrors={check} compact={frame === 'phone'} idPrefix="preview" context={context} />
   );
   return (
     <div className="mt-3" data-testid={`${testId}-preview`}>
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <Segmented size="sm" value={frame} onChange={setFrame} options={[{ key: 'web', label: t('fd.web'), icon: Monitor }, { key: 'phone', label: t('fd.phone'), icon: Smartphone }]} />
+        {usesRoles && (
+          <Select selectSize="sm" aria-label={t('fd.previewRole')} value={asRole} onChange={setAsRole} options={[{ value: '', label: t('fd.previewAsMe') }, ...roleOpts]} className="w-48" data-testid={`${testId}-preview-role`} />
+        )}
         <Button size="sm" variant="secondary" icon={Eye} onClick={() => setCheck(true)} data-testid={`${testId}-preview-check`}>
           {t('fd.previewCheck')}
         </Button>

@@ -5,7 +5,8 @@
  */
 import { useEffect, useId, useMemo, useState } from 'react';
 import { Code2, ListFilter, Plus, Trash2 } from 'lucide-react';
-import { t, type MessageKey } from '@/i18n';
+import { getLocale, t, type MessageKey } from '@/i18n';
+import { pluralEn } from '@/store/serverTerms';
 import { Button, IconButton, Input, Segmented, Select, Textarea } from '@/components/ui';
 import { checkLogic, type Logic } from './engine';
 
@@ -13,11 +14,27 @@ export interface ConditionVar {
   /** Path read by `var` (field key, `$ctx.actor.id`, …). */
   path: string;
   label: string;
-  /** Value kind: decides the operators and the value input. */
-  kind: 'text' | 'number' | 'bool' | 'choice' | 'multi' | 'date';
+  /** Value kind: decides the operators and the value input (`role` / `channel`: the `$ctx` of the person, §11.9.4). */
+  kind: 'text' | 'number' | 'bool' | 'choice' | 'multi' | 'date' | 'role' | 'channel';
   options?: { value: string; label: string }[];
   /** Option source (`master:<list>`) loaded on demand when `options` is not given. */
   optionSource?: string;
+}
+
+/** Option source of the organization's roles (value = role key) for `$ctx.roles` conditions. */
+export const CTX_ROLES_SOURCE = 'roles:all';
+export const CTX_ROLES = '$ctx.roles';
+export const CTX_CHANNEL = '$ctx.channel';
+
+/**
+ * §11.9.4 condition variables about the person filling the form: their roles (`{"in": [ROLE, {"var": "$ctx.roles"}]}`)
+ * and the app (`{"==": [{"var": "$ctx.channel"}, "MOBILE"]}`). The server and the phone build the same `$ctx`.
+ */
+export function contextVars(): ConditionVar[] {
+  return [
+    { path: CTX_ROLES, label: t('cond.ctx.roles'), kind: 'role', optionSource: CTX_ROLES_SOURCE },
+    { path: CTX_CHANNEL, label: t('cond.ctx.channel'), kind: 'channel', options: [{ value: 'WEB', label: t('cond.ctx.web') }, { value: 'MOBILE', label: t('cond.ctx.mobile') }] },
+  ];
 }
 
 /** Loads the options of an option source (the form designer's loader). */
@@ -33,7 +50,7 @@ export function varKind(type: string): ConditionVar['kind'] {
   return 'text';
 }
 
-type Op = '==' | '!=' | '>' | '>=' | '<' | '<=' | 'in' | 'empty' | 'filled';
+type Op = '==' | '!=' | '>' | '>=' | '<' | '<=' | 'in' | 'empty' | 'filled' | 'has' | 'hasNot';
 interface Clause {
   path: string;
   op: Op;
@@ -51,6 +68,8 @@ const OPS_BY_KIND: Record<ConditionVar['kind'], Op[]> = {
   bool: ['==', '!='],
   choice: ['==', '!=', 'empty', 'filled'],
   multi: ['in', 'empty', 'filled'],
+  role: ['has', 'hasNot'],
+  channel: ['==', '!='],
 };
 
 function literal(v: string, kind: ConditionVar['kind'] | undefined): unknown {
@@ -64,7 +83,8 @@ function toLogic(c: Clause, kind: ConditionVar['kind'] | undefined): Logic {
   const v = { var: c.path };
   if (c.op === 'empty') return { '!': v };
   if (c.op === 'filled') return { '!!': v };
-  if (c.op === 'in') return { in: [c.value, v] };
+  if (c.op === 'in' || c.op === 'has') return { in: [c.value, v] };
+  if (c.op === 'hasNot') return { '!': { in: [c.value, v] } };
   return { [c.op]: [v, literal(c.value, kind)] };
 }
 
@@ -87,7 +107,12 @@ export function parseCondition(logic: unknown): Model | null {
     if (Object.keys(n).length !== 1) return null;
     const isVar = (x: unknown): x is { var: string } => !!x && typeof x === 'object' && typeof (x as { var?: unknown }).var === 'string';
     if ((op === '!' || op === '!!') && isVar(arg)) return { path: arg.var, op: op === '!' ? 'empty' : 'filled', value: '' };
-    if (op === 'in' && Array.isArray(arg) && arg.length === 2 && typeof arg[0] === 'string' && isVar(arg[1])) return { path: arg[1].var, op: 'in', value: arg[0] };
+    if (op === 'in' && Array.isArray(arg) && arg.length === 2 && typeof arg[0] === 'string' && isVar(arg[1])) return { path: arg[1].var, op: arg[1].var === CTX_ROLES ? 'has' : 'in', value: arg[0] };
+    // "the person does not have role X": {"!": {"in": ["X", {"var": "$ctx.roles"}]}}
+    if (op === '!' && arg && typeof arg === 'object' && !Array.isArray(arg)) {
+      const inner = one(arg);
+      return inner && inner.op === 'has' ? { ...inner, op: 'hasNot' } : null;
+    }
     if (['==', '!=', '>', '>=', '<', '<='].includes(op as string) && Array.isArray(arg) && arg.length === 2 && isVar(arg[0]) && (arg[1] === null || ['string', 'number', 'boolean'].includes(typeof arg[1])))
       return { path: arg[0].var, op: op as Op, value: arg[1] === null ? '' : String(arg[1]) };
     return null;
@@ -120,6 +145,8 @@ export function describeCondition(logic: unknown, vars: ConditionVar[]): string 
   if (!m.clauses.length) return null;
   const parts = m.clauses.map((c) => {
     const v = vars.find((x) => x.path === c.path);
+    if (v?.kind === 'role') return t(c.op === 'hasNot' ? 'cond.ctx.notRole' : 'cond.ctx.isRole', { role: optionLabel(v, c.value) });
+    if (v?.kind === 'channel') return t(c.op === '!=' ? 'cond.ctx.notChannel' : 'cond.ctx.onChannel', { channel: optionLabel(v, c.value) });
     const name = v?.label ?? c.path;
     const op = t(`cond.op.${c.op}` as MessageKey);
     if (c.op === 'empty' || c.op === 'filled') return `${name} ${op}`;
@@ -129,7 +156,42 @@ export function describeCondition(logic: unknown, vars: ConditionVar[]): string 
   return parts.join(m.join === 'and' ? t('cond.summary.and') : t('cond.summary.or'));
 }
 
+/** Label of an option value: the var's options, else the last loaded options of its source, else the value. */
+function optionLabel(v: ConditionVar, value: string): string {
+  return (v.options ?? (v.optionSource ? loadedOptions.get(v.optionSource) : undefined))?.find((o) => o.value === value)?.label ?? (value || '—');
+}
+
+/**
+ * The plain-language form of a condition that only looks at the person (§11.9.4) — "Shown to Managers", "Only on
+ * mobile" — or null when it reads other fields too (then the general sentence is used).
+ * `which`: the field property the condition belongs to.
+ */
+export function contextSummary(logic: unknown, which: 'visibleIf' | 'requiredIf' | 'readOnlyIf', vars: ConditionVar[]): string | null {
+  const m = parseCondition(logic);
+  if (!m || !m.clauses.length) return null;
+  const byPath = (p: string) => vars.find((x) => x.path === p);
+  const roleVar = byPath(CTX_ROLES);
+  const chanVar = byPath(CTX_CHANNEL);
+  if (m.clauses.length === 1 && m.clauses[0].path === CTX_CHANNEL && chanVar && m.clauses[0].op === '==' && ['WEB', 'MOBILE'].includes(m.clauses[0].value)) {
+    const ch = m.clauses[0].value as 'WEB' | 'MOBILE';
+    return t(which === 'visibleIf' ? `fd.ctx.onlyOn.${ch}` : which === 'requiredIf' ? `fd.ctx.requiredOn.${ch}` : `fd.ctx.readOnlyOn.${ch}`);
+  }
+  if (!roleVar || !m.clauses.every((c) => c.path === CTX_ROLES)) return null;
+  const many = (c: Clause) => {
+    const name = optionLabel(roleVar, c.value);
+    return getLocale() === 'en' ? pluralEn(name) : name;
+  };
+  const names = m.clauses.map(many).join(t('cond.ctx.or'));
+  if (m.clauses.every((c) => c.op === 'has') && (m.join === 'or' || m.clauses.length === 1)) {
+    return t(which === 'visibleIf' ? 'fd.ctx.shownTo' : which === 'requiredIf' ? 'fd.ctx.requiredFor' : 'fd.ctx.readOnlyFor', { roles: names });
+  }
+  if (which === 'visibleIf' && m.clauses.every((c) => c.op === 'hasNot') && (m.join === 'and' || m.clauses.length === 1)) return t('fd.ctx.hiddenFrom', { roles: names });
+  return null;
+}
+
 const optionCache = new Map<string, Promise<{ value: string; label: string }[]>>();
+/** Options of each source once loaded (labels for summaries outside an open editor). */
+const loadedOptions = new Map<string, { value: string; label: string }[]>();
 /** Vars with an option source get their options (loaded once per source). */
 function useResolvedVars(vars: ConditionVar[], loadOptions?: ConditionOptionLoader): ConditionVar[] {
   const sources = useMemo(() => [...new Set(vars.filter((v) => !v.options?.length && v.optionSource).map((v) => v.optionSource!))], [vars]);
@@ -143,7 +205,10 @@ function useResolvedVars(vars: ConditionVar[], loadOptions?: ConditionOptionLoad
         optionCache.set(s, p);
         p.catch(() => optionCache.delete(s));
       }
-      optionCache.get(s)!.then((rows) => live && setLoaded((x) => ({ ...x, [s]: rows })), () => undefined);
+      optionCache.get(s)!.then((rows) => {
+        loadedOptions.set(s, rows);
+        if (live) setLoaded((x) => ({ ...x, [s]: rows }));
+      }, () => undefined);
     }
     return () => {
       live = false;
@@ -152,10 +217,11 @@ function useResolvedVars(vars: ConditionVar[], loadOptions?: ConditionOptionLoad
   return useMemo(() => vars.map((v) => (!v.options?.length && v.optionSource && loaded[v.optionSource] ? { ...v, options: loaded[v.optionSource] } : v)), [vars, loaded]);
 }
 
-export function ConditionEditor({ value, onChange, vars: rawVars, label, testId, loadOptions, hint }: { value: Logic | null | undefined; onChange: (v: Logic | null) => void; vars: ConditionVar[]; label: string; testId?: string; loadOptions?: ConditionOptionLoader; hint?: string }) {
+export function ConditionEditor({ value, onChange, vars: rawVars, label, testId, loadOptions, hint, summaryFor }: { value: Logic | null | undefined; onChange: (v: Logic | null) => void; vars: ConditionVar[]; label: string; testId?: string; loadOptions?: ConditionOptionLoader; hint?: string; summaryFor?: 'visibleIf' | 'requiredIf' | 'readOnlyIf' }) {
   const vars = useResolvedVars(rawVars, loadOptions);
   const parsed = useMemo(() => parseCondition(value), [value]);
   const summary = useMemo(() => describeCondition(value, vars), [value, vars]);
+  const ctxSummary = useMemo(() => (summaryFor ? contextSummary(value, summaryFor, vars) : null), [value, summaryFor, vars]);
   const [mode, setMode] = useState<'visual' | 'raw'>(parsed ? 'visual' : 'raw');
   const [raw, setRaw] = useState(isAlways(value) ? '' : JSON.stringify(value, null, 2));
   const [rawError, setRawError] = useState<string | null>(null);
@@ -190,7 +256,7 @@ export function ConditionEditor({ value, onChange, vars: rawVars, label, testId,
     <fieldset className="rounded-md border border-line p-2.5" data-testid={testId}>
       <legend className="px-1 text-[13px] font-medium text-ink-2">{label}</legend>
       <p className="mb-2 text-xs text-ink-2" data-testid={testId ? `${testId}-summary` : undefined}>
-        {summary ? t('cond.summary', { text: summary }) : t('cond.always')}
+        {ctxSummary ? `${ctxSummary}.` : summary ? t('cond.summary', { text: summary }) : t('cond.always')}
       </p>
       {hint && <p className="-mt-1 mb-2 text-xs text-ink-3">{hint}</p>}
       <div className="mb-2 flex items-center justify-between gap-2">

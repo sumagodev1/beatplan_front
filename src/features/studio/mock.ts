@@ -19,17 +19,17 @@ import { loadJSON, saveJSON } from '@/store/persist';
 import { usePlatform } from '@/store/platform';
 import { ensureWorkspace } from '@/store/workspaces';
 import { uuid } from '@/lib/utils';
-import { mockEnabledModules, mockLimit, mockTenantUsers } from '@/features/platform/mock';
+import { mockApprovalLevels, mockEnabledModules, mockLimit, mockTenantUsers } from '@/features/platform/mock';
 import { authzOf, mockAppendAudit, mockLiveRoles, mockRolesOf, mockSetGeneratedPermissions, setMockEntityNavSource, mockUsersWithRoleKey, mockVisibleUsers } from '@/features/rbac/mock';
 import { mockReportingChain } from '@/features/hierarchy/mock';
 import { SEED_PERMISSIONS } from '@/features/rbac/seed';
 import type { SeedPermission } from '@/features/rbac/seed';
-import { applyLogic, checkLogic, checkSchema, clean, defaults, fieldIndex, migrate, optionSource, readOnlyViolations, referencedKeys, testLogic, uniqueFields, validate, walkFields, type FormSchema } from '@/features/forms/engine';
+import { applyLogic, buildContextData, checkLogic, checkSchema, clean, defaults, evaluate, fieldIndex, migrate, optionSource, readOnlyViolations, referencedKeys, testLogic, uniqueFields, validate, walkFields, type FormSchema } from '@/features/forms/engine';
 
 type Values = Record<string, unknown>;
 import { csvObjects, toCsv } from './csv';
 import { MASTER_SEED, TERM_CATALOGUE, WORKFLOW_SEED, WS_TERM_KEYS } from './seed';
-import { breakingChanges, CODE_RE, CORE_TARGETS, definitionIssues, diffSchemas, ENTITY_KEY_RE, entityPermission, FORM_KEY_RE, fromCsvCell, GENERATED_ACTIONS, generatedChannel, recordTitle, SCALAR_TYPES, searchText, toCsvCell, uniqueNorm, workflowDiff, workflowIssues, initialStateOf, type Problem } from './rules';
+import { AUTO_NUMBER_PREFIX_RE, autoNumberPeriod, breakingChanges, CODE_RE, formatAutoNumber, CORE_TARGETS, definitionIssues, diffSchemas, ENTITY_KEY_RE, entityPermission, FORM_KEY_RE, fromCsvCell, GENERATED_ACTIONS, generatedChannel, recordTitle, SCALAR_TYPES, searchText, toCsvCell, uniqueNorm, workflowDiff, workflowIssues, initialStateOf, type Problem } from './rules';
 import { PERMS } from './perms';
 import { ACTION_RE, CUSTOM_FIELD_TARGETS, SIDE_EFFECT_TYPES, STATE_CODE_RE, WORKFLOW_KEY_RE, type CustomFieldTarget, type EntityDefinition, type Labels, APPROVAL_ACTIONS, APPROVAL_STATUSES, ESCALATIONS, RULE_KEY_RE, type RuleDefinition, type SideEffect, type StateCategory, type WfTransition, type WorkflowDefinition } from './schemas';
 
@@ -288,6 +288,8 @@ export interface TStudio {
   /** operationId → response (idempotent replays). */
   ops: Record<string, unknown>;
   configVersion: number;
+  /** §11.9.3 auto-number counters: `<entityKey>|<period>` → last value. */
+  counters?: Record<string, number>;
 }
 interface MockState {
   tenants: Record<string, TStudio>;
@@ -764,9 +766,17 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
     const watched = t.rules.some((rule) => rule.entityKey === r.entityKey && rule.status === 'ACTIVE' && published(rule) && out.some((x) => published(rule)!.body.triggerActions.includes(x.action) || x.approvalRule === rule.key));
     if (watched) r.lockedFields = [];
   };
+  /**
+   * §11.9.4 the one `$ctx` (engine buildContextData): the caller's role keys and the request channel come from the
+   * session, never from the client; state / entity / record from the record.
+   */
+  const ctxOf = (c: Caller, req: MockRequest, extra: { state?: string | null; entityKey?: string | null; recordId?: string | null } = {}) =>
+    buildContextData({ userId: c.userId, roles: authzOf(c.tenantId, c.userId).roles.map((r) => r.key), channel: requestChannel(req), ...extra }) as unknown as Record<string, unknown>;
   /** §11.8.1 READ_ONLY: client-set readOnly / readOnlyIf / approval-locked values → 400, never silently dropped. */
-  const checkReadOnly = (schema: FormSchema, changes: Values, stored: Values, r: MRecord | null, ctxData: Record<string, unknown>) => {
+  const checkReadOnly = (schema: FormSchema, changes: Values, stored: Values, r: MRecord | null, ctxData: Record<string, unknown>, def?: EntityDefinition | null) => {
     const locked = new Map((r?.lockedFields ?? []).map((k) => [k, 'APPROVED']));
+    // §11.9.3: the numbered field is the server's (a client value → READ_ONLY reason AUTO_NUMBER).
+    if (def?.autoNumber && !locked.has('*')) locked.set(def.autoNumber.field, 'AUTO_NUMBER');
     const v = readOnlyViolations(schema, changes, stored, { today: todayIso(), data: ctxData }, locked);
     if (v.length) throw valueErrors(v);
   };
@@ -823,6 +833,11 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
     const c = auth.tenantCaller(req);
     const mods = mockEnabledModules(c.tenantId);
     if (mods && !mods.has(module)) throw err('MODULE_NOT_ENABLED', 'This module is not enabled for your organization', 403, { module });
+    return { tenantId: c.tenantId, userId: c.userId, t: tenant(c.tenantId), perms: new Set(authzOf(c.tenantId, c.userId).permissions), name: userName(c.tenantId, c.userId) };
+  };
+  /** Any signed-in person of the organization, no permission and no module (§11.9 AuthenticatedOnly endpoints). */
+  const anyUser = (req: MockRequest): Caller => {
+    const c = auth.tenantCaller(req);
     return { tenantId: c.tenantId, userId: c.userId, t: tenant(c.tenantId), perms: new Set(authzOf(c.tenantId, c.userId).permissions), name: userName(c.tenantId, c.userId) };
   };
   const delegationDto = (c: Caller, d: MDelegation) => ({ id: d.id, from: ref(c, d.fromUserId)!, to: ref(c, d.toUserId)!, startsOn: d.startsOn, endsOn: d.endsOn, entityKeys: d.entityKeys, reason: d.reason, status: delegationStatus(d), createdAt: d.createdAt });
@@ -1361,6 +1376,44 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       return { id: v.id, code: v.code, deleted: true };
     })
 
+    /* ================= §11.9.1 master values for filling forms (any signed-in user) ================= */
+    .on('GET', '/masters/:key/values', (req) => {
+      const c = anyUser(req);
+      const extra = [...req.query.keys()].filter((k) => k !== 'parentCode' && k !== 'parentValueId');
+      if (extra.length) throw invalid(extra[0], `Unrecognized key: "${extra[0]}"`);
+      if (!LIST_KEY_RE.test(req.params.key)) throw notFound('List');
+      const l = listOr404(c.t, req.params.key);
+      const parentCode = req.query.get('parentCode');
+      const parentValueId = req.query.get('parentValueId');
+      const notAllowed = [...(parentCode !== null ? ['parentCode'] : []), ...(parentValueId !== null ? ['parentValueId'] : [])];
+      if (notAllowed.length && !l.parentListKey) throw err('VALIDATION_FAILED', 'This list has no parent list', 400, notAllowed.map((path) => ({ path, code: 'NOT_ALLOWED', message: 'not a dependent list' })));
+      const parents = l.parentListKey ? liveValues(c.t, l.parentListKey) : [];
+      const codeOf = (id: string | null) => (id ? (parents.find((x) => x.id === id)?.code ?? null) : null);
+      const parentId = parentCode !== null ? (parents.find((x) => x.code === parentCode)?.id ?? '\u0000') : null;
+      const values = liveValues(c.t, l.key)
+        .filter((v) => v.active && (parentValueId === null || v.parentValueId === parentValueId) && (parentId === null || v.parentValueId === parentId))
+        .map((v) => ({ id: v.id, code: v.code, labels: v.labels, color: v.color, metadata: v.metadata ?? {}, parentValueId: v.parentValueId, parentCode: codeOf(v.parentValueId), sortOrder: v.sortOrder }));
+      return { listKey: l.key, labels: l.labels, parentListKey: l.parentListKey, values };
+    })
+    /* ================= §11.9.2 terminology of the signed-in person ================= */
+    .on('GET', '/me/terminology', (req) => {
+      const c = anyUser(req);
+      const extra = [...req.query.keys()].filter((k) => k !== 'lang');
+      if (extra.length) throw invalid(extra[0], `Unrecognized key: "${extra[0]}"`);
+      const lang = req.query.get('lang') ?? 'en';
+      if (lang !== 'en' && lang !== 'hi' && lang !== 'mr') throw invalid('lang', 'en, hi or mr');
+      const view = termView(c.t);
+      const terms: Record<string, string> = {};
+      const labels: Record<string, Partial<Labels>> = {};
+      for (const x of view.terms) {
+        const o = x.labels ?? {};
+        const d = x.defaultLabels as Partial<Labels>;
+        terms[x.key] = o[lang] || d[lang] || o.en || d.en || x.key;
+        labels[x.key] = Object.fromEntries((['en', 'hi', 'mr'] as const).map((l) => [l, o[l] || d[l] || o.en || d.en || x.key]));
+      }
+      return { language: lang, fallbackLanguage: 'en', version: view.version, configVersion: c.t.configVersion, terms, labels };
+    })
+
     /* ================= §1 terminology ================= */
     .on('GET', '/admin/terminology', (req) => {
       const c = need(req, PERMS.terminologyView);
@@ -1446,7 +1499,7 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
   const checkDefinition = (t: TStudio, key: string, input: unknown): EntityDefinition => {
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw invalid('definition', 'Required');
     const d = input as Record<string, unknown>;
-    strictKeys(d, ['schema', 'titleTemplate', 'searchFields', 'listColumns', 'relations', 'workflowKey', 'nodeTreeKey', 'ownerMode'], 'definition');
+    strictKeys(d, ['schema', 'titleTemplate', 'searchFields', 'listColumns', 'relations', 'workflowKey', 'nodeTreeKey', 'ownerMode', 'editPolicy', 'autoNumber'], 'definition');
     const schema = checkSchemaOr400(t, d.schema, 'definition.schema');
     if (d.titleTemplate !== undefined && (typeof d.titleTemplate !== 'string' || d.titleTemplate.length > 200)) throw invalid('definition.titleTemplate', 'At most 200 characters');
     const relationsIn = d.relations ?? [];
@@ -1463,6 +1516,19 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
     });
     const ownerMode = d.ownerMode === undefined ? 'CREATOR' : d.ownerMode;
     if (ownerMode !== 'CREATOR' && ownerMode !== 'ASSIGNED') throw invalid('definition.ownerMode', 'CREATOR or ASSIGNED');
+    // §11.9.3 EntityAutoNumber (strict): field, pattern 1–60, prefix?, reset NEVER | YEARLY | MONTHLY.
+    let autoNumber: EntityDefinition['autoNumber'] = null;
+    if (d.autoNumber !== undefined && d.autoNumber !== null) {
+      const a = d.autoNumber as Record<string, unknown>;
+      if (typeof a !== 'object' || Array.isArray(a)) throw invalid('definition.autoNumber', 'Expected an object');
+      strictKeys(a, ['field', 'pattern', 'prefix', 'reset'], 'definition.autoNumber');
+      if (typeof a.field !== 'string' || !FIELD_KEY_RE.test(a.field)) throw invalid('definition.autoNumber.field', 'Invalid field key');
+      if (typeof a.pattern !== 'string' || a.pattern.length < 1 || a.pattern.length > 60) throw invalid('definition.autoNumber.pattern', '1–60 characters');
+      if (a.prefix !== undefined && (typeof a.prefix !== 'string' || !AUTO_NUMBER_PREFIX_RE.test(a.prefix))) throw invalid('definition.autoNumber.prefix', 'Invalid');
+      const reset = a.reset === undefined ? 'NEVER' : a.reset;
+      if (reset !== 'NEVER' && reset !== 'YEARLY' && reset !== 'MONTHLY') throw invalid('definition.autoNumber.reset', 'Invalid option');
+      autoNumber = { field: a.field, pattern: a.pattern, ...(a.prefix !== undefined ? { prefix: a.prefix as string } : {}), reset };
+    }
     const def: EntityDefinition = {
       schema,
       titleTemplate: typeof d.titleTemplate === 'string' ? d.titleTemplate : '',
@@ -1472,6 +1538,8 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       workflowKey: str(d.workflowKey) || null,
       nodeTreeKey: str(d.nodeTreeKey) || null,
       ownerMode,
+      ...(d.editPolicy !== undefined ? { editPolicy: d.editPolicy as EntityDefinition['editPolicy'] } : {}),
+      autoNumber,
     };
     const issues = definitionIssues(def).map((i) => ({ ...i, path: `definition.${i.path}` }));
     def.relations.forEach((r, i) => {
@@ -1483,7 +1551,7 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
     if (issues.length) throw issuesError('The entity definition has errors', issues);
     return def;
   };
-  const EMPTY_DEFINITION = (): EntityDefinition => ({ schema: { schemaVersion: 1, fields: [] }, titleTemplate: '', searchFields: [], listColumns: [], relations: [], workflowKey: null, nodeTreeKey: null, ownerMode: 'CREATOR' });
+  const EMPTY_DEFINITION = (): EntityDefinition => ({ schema: { schemaVersion: 1, fields: [] }, titleTemplate: '', searchFields: [], listColumns: [], relations: [], workflowKey: null, nodeTreeKey: null, ownerMode: 'CREATOR', autoNumber: null });
   const statusChange = (c: Caller, d: { status: Status; version: number; updatedAt: string; versions: unknown[] }, b: Record<string, unknown>, active: boolean) => {
     strictKeys(b, ['version', 'reason']);
     checkVersion(b, d.version);
@@ -1746,7 +1814,7 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
         if (!c.perms.has(entityPerm(f.entityKey ?? '', 'view'))) throw err('FORBIDDEN', 'You do not have access to this function', 403, { permission: entityPerm(f.entityKey ?? '', 'view') });
         recordOr404(c, f.entityKey ?? '', recordId);
       }
-      const data = prepare(c, v.body, b.values, { userId: c.userId });
+      const data = prepare(c, v.body, b.values, ctxOf(c, req));
       const s: MSubmission = { id: uuid(), formKey: f.key, formVersion: v.version, entityKey: f.entityKey, recordId, customerId: str(b.customerId) || null, data, submittedBy: c.userId, operationId, clientTime: str(b.clientTime) || null, createdAt: nowIso() };
       c.t.submissions.push(s);
       save();
@@ -2041,7 +2109,9 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
           if (v !== undefined) data[k] = v;
         }
         try {
-          const cleaned = prepare(c, p.body.schema, data, { userId: c.userId, state: null });
+          const anField = p.body.autoNumber?.field;
+          if (anField && data[anField] !== undefined && data[anField] !== '') throw err('VALIDATION_FAILED', 'Read-only', 400, [{ path: anField, code: 'READ_ONLY', params: { reason: 'AUTO_NUMBER' } }]);
+          const cleaned = prepare(c, p.body.schema, data, ctxOf(c, req, { entityKey: e.key }));
           checkUnique(c.t, e.key, p.body.schema, cleaned, undefined, seen);
           for (const field of uniqueFields(p.body.schema)) {
             const norm = uniqueNorm(cleaned[field]);
@@ -2087,8 +2157,8 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       return idempotent(c, req, () => {
         const nodeId = checkNode(p.body, b.nodeId);
         const ownerUserId = checkOwner(c, p.body, e.key, b.ownerUserId);
-        if (b.data && typeof b.data === 'object' && !Array.isArray(b.data)) checkReadOnly(p.body.schema, b.data as Values, defaults(p.body.schema), null, { userId: c.userId, state: null });
-        const data = prepare(c, p.body.schema, b.data, { userId: c.userId, state: null });
+        if (b.data && typeof b.data === 'object' && !Array.isArray(b.data)) checkReadOnly(p.body.schema, b.data as Values, defaults(p.body.schema), null, ctxOf(c, req, { entityKey: e.key }), p.body);
+        const data = prepare(c, p.body.schema, b.data, ctxOf(c, req, { entityKey: e.key }));
         checkUnique(c.t, e.key, p.body.schema, data);
         const r = insertRecord(c, e, p, data, nodeId, ownerUserId);
         save();
@@ -2111,7 +2181,7 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       if (r.pendingApprovalId) throw err('CONFLICT', 'The record is waiting for an approval', 409, { reason: 'PENDING_APPROVAL', approvalRequestId: r.pendingApprovalId });
       checkEditable(c.t, r);
       if (p.body.ownerMode === 'CREATOR' && b.ownerUserId !== undefined && b.ownerUserId !== null && b.ownerUserId !== r.ownerUserId) throw invalid('ownerUserId', 'NOT_ALLOWED', 'NOT_ALLOWED');
-      if (b.data && typeof b.data === 'object' && !Array.isArray(b.data)) checkReadOnly(p.body.schema, b.data as Values, r.data, r, { userId: c.userId, state: r.stateKey });
+      if (b.data && typeof b.data === 'object' && !Array.isArray(b.data)) checkReadOnly(p.body.schema, b.data as Values, r.data, r, ctxOf(c, req, { state: r.stateKey, entityKey: e.key, recordId: r.id }), p.body);
       const nodeId = b.nodeId === undefined ? undefined : checkNode(p.body, b.nodeId);
       const owner = b.ownerUserId === undefined || b.ownerUserId === null || b.ownerUserId === r.ownerUserId ? undefined : checkOwner(c, p.body, e.key, b.ownerUserId);
       const merged: Values = { ...r.data };
@@ -2119,8 +2189,17 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
         if (v === null) delete merged[k];
         else merged[k] = v;
       }
+      // §11.9.4: a top-level field hidden for the caller on the stored AND on the new values keeps its stored value.
+      const uctx = ctxOf(c, req, { state: r.stateKey, entityKey: e.key, recordId: r.id });
+      const evOld = evaluate(p.body.schema, r.data, { today: todayIso(), data: uctx });
+      const evNew = evaluate(p.body.schema, merged, { today: todayIso(), data: uctx });
+      const kept: Values = {};
+      for (const f of p.body.schema.fields) if (r.data[f.key] !== undefined && evOld.visible[f.key] === false && evNew.visible[f.key] === false) kept[f.key] = r.data[f.key];
+      // §11.9.3 the number stays (it is never recomputed on edit).
+      const an = p.body.autoNumber?.field;
+      if (an && r.data[an] !== undefined) kept[an] = r.data[an];
       // Edits follow the current published version (the record moves to it).
-      const data = prepare(c, p.body.schema, merged, { userId: c.userId, state: r.stateKey });
+      const data = { ...prepare(c, p.body.schema, merged, uctx), ...kept };
       checkUnique(c.t, e.key, p.body.schema, data, r.id);
       r.data = data;
       r.entityVersion = p.version;
@@ -2262,7 +2341,7 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
         const f = c.t.forms.find((x) => x.key === need_.form);
         const fp = f && published(f);
         if (!f || !fp) throw notFound('Form');
-        const values = prepare(c, fp.body, b.formValues, { userId: c.userId, state: r.stateKey });
+        const values = prepare(c, fp.body, b.formValues, ctxOf(c, req, { state: r.stateKey, entityKey: r.entityKey, recordId: r.id }));
         const sub: MSubmission = { id: uuid(), formKey: f.key, formVersion: fp.version, entityKey: r.entityKey, recordId: r.id, customerId: null, data: values, submittedBy: c.userId, operationId: uuid(), clientTime: null, createdAt: nowIso() };
         c.t.submissions.push(sub);
         submissionId = sub.id;
@@ -2570,7 +2649,25 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
     save();
     return out;
   }
+  /** Next number of the period; a number already held by a live record is skipped. */
+  function nextNumber(t: TStudio, entityKey: string, a: NonNullable<EntityDefinition['autoNumber']>): string {
+    const day = todayIso();
+    const k = `${entityKey}|${autoNumberPeriod(a.reset, day)}`;
+    t.counters ??= {};
+    let seq = t.counters[k] ?? 0;
+    let value = '';
+    for (let i = 0; i < 1000; i++) {
+      seq++;
+      value = formatAutoNumber(a, day, seq);
+      if (!t.records.some((r) => r.entityKey === entityKey && !r.deleted && r.data[a.field] === value)) break;
+    }
+    t.counters[k] = seq;
+    return value;
+  }
   function insertRecord(c: Caller, e: MEntity, p: MVersion<EntityDefinition>, data: Values, nodeId: string | null, ownerUserId: string | null): MRecord {
+    // §11.9.3: the server numbers the record after validation (counter per organization + entity + period).
+    const an = p.body.autoNumber;
+    if (an) data = { ...data, [an.field]: nextNumber(c.t, e.key, an) };
     const wf = p.body.workflowKey ? c.t.workflows.find((w) => w.key === p.body.workflowKey) : null;
     const wfp = wf ? published(wf) : null;
     const initial = wfp ? initialStateOf(wfp.body) : null;
@@ -2609,7 +2706,14 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       if (!['OPEN', 'IN_PROGRESS', 'DONE', 'CANCELLED'].includes(s.category as string)) throw invalid(`${p}.category`, 'Invalid option');
       if (s.color !== undefined && (typeof s.color !== 'string' || !COLOR_RE.test(s.color))) throw invalid(`${p}.color`, '#RRGGBB');
       for (const f of ['initial', 'terminal'] as const) if (s[f] !== undefined && typeof s[f] !== 'boolean') throw invalid(`${p}.${f}`, 'Expected a boolean');
-      return { code: s.code, category: s.category as StateCategory, labels: labelsBody(s.labels, `${p}.labels`), ...(s.color ? { color: s.color as string } : {}), ...(s.initial !== undefined ? { initial: s.initial as boolean } : {}), ...(s.terminal !== undefined ? { terminal: s.terminal as boolean } : {}) };
+      // §11.9.6 entry / exit actions: the strict side-effect types, ≤ 10 each.
+      const acts: { onEnter?: SideEffect[]; onExit?: SideEffect[] } = {};
+      for (const k of ['onEnter', 'onExit'] as const) {
+        if (s[k] === undefined) continue;
+        if (!Array.isArray(s[k]) || (s[k] as unknown[]).length > 10) throw invalid(`${p}.${k}`, 'Up to 10 actions');
+        acts[k] = (s[k] as Record<string, unknown>[]).map((x, j) => parseSideEffect(x, `${p}.${k}.${j}`));
+      }
+      return { code: s.code, category: s.category as StateCategory, labels: labelsBody(s.labels, `${p}.labels`), ...(s.color ? { color: s.color as string } : {}), ...(s.initial !== undefined ? { initial: s.initial as boolean } : {}), ...(s.terminal !== undefined ? { terminal: s.terminal as boolean } : {}), ...acts };
     });
     const transitions = (d.transitions as Record<string, unknown>[]).map((t, i): WfTransition => {
       const p = `${path}.transitions.${i}`;
@@ -2656,7 +2760,10 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
     // §11.8.3: `visit` keeps the Phase 1 shape until Phase 7 — engine-only transition fields are refused on it.
     if (key === 'visit') {
       const engineOnly = ['permissions', 'guard', 'evidence', 'sideEffects', 'approvalRule', 'rejectTo'] as const;
-      const bad = w.transitions.flatMap((tr, i) => engineOnly.filter((f) => tr[f] !== undefined).map((f) => ({ path: `definition.transitions.${i}.${f}`, code: 'NOT_SUPPORTED_FOR_VISIT', params: { untilPhase: 7 } })));
+      const bad = [
+        ...w.transitions.flatMap((tr, i) => engineOnly.filter((f) => tr[f] !== undefined).map((f) => ({ path: `definition.transitions.${i}.${f}`, code: 'NOT_SUPPORTED_FOR_VISIT', params: { untilPhase: 7 } }))),
+        ...w.states.flatMap((st, i) => (['onEnter', 'onExit'] as const).filter((f) => st[f] !== undefined).map((f) => ({ path: `definition.states.${i}.${f}`, code: 'NOT_SUPPORTED_FOR_VISIT', params: { untilPhase: 7 } }))),
+      ];
       if (bad.length) throw err('VALIDATION_FAILED', 'Not supported on the visit workflow yet', 400, bad);
     }
     const issues = workflowIssues(w, {
@@ -2730,7 +2837,7 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
     if (typeof priority !== 'number' || !Number.isInteger(priority) || priority < -1000 || priority > 1000) throw invalid(`${p}.priority`, '-1000 to 1000');
     const treeKey = o.treeKey === undefined ? 'ORG_REPORTING' : o.treeKey;
     if (typeof treeKey !== 'string' || treeKey.length > 64) throw invalid(`${p}.treeKey`, 'Invalid');
-    if (!Array.isArray(o.steps) || o.steps.length < 1 || o.steps.length > 5) throw invalid(`${p}.steps`, '1–5 steps');
+    if (!Array.isArray(o.steps) || o.steps.length < 1 || o.steps.length > 15) throw invalid(`${p}.steps`, '1–15 steps');
     const steps = (o.steps as unknown[]).map((raw, i) => {
       const sp = `${p}.steps.${i}`;
       if (!raw || typeof raw !== 'object') throw invalid(sp, 'Expected an object');
@@ -2769,6 +2876,9 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
   }
   /** Save / publish checks (§11.6): entity, condition subset, tree, named users / roles, ascending reminders. */
   function checkRule(c: Caller, entityKey: string, d: RuleDefinition) {
+    // §11.9.5 plan limit max_approval_levels (contract ceiling 15 is the 400 of parseRuleDefinition).
+    const limit = mockApprovalLevels(c.tenantId);
+    if (d.steps.length > limit) throw err('QUOTA_EXCEEDED', `Your plan allows ${limit} approval levels per rule`, 409, { key: 'max_approval_levels', limit, used: d.steps.length, path: 'definition.steps', upgradeHint: true });
     const issues: { path: string; code: string; params?: Record<string, unknown> }[] = [];
     if (!c.t.entities.some((e) => e.key === entityKey)) issues.push({ path: 'entityKey', code: 'ENTITY_NOT_FOUND', params: { entity: entityKey } });
     if (d.condition !== undefined && d.condition !== null) issues.push(...checkLogic(d.condition, 'definition.condition').map((x) => ({ path: x.path, code: x.code, params: x.params })));

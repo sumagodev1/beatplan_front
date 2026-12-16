@@ -37,7 +37,8 @@ describe('designer defaults', () => {
   });
   it('condition variables: siblings, and $parent.<key> inside a repeat row', () => {
     const s: FormSchema = { schemaVersion: 1, fields: [{ key: 'a', type: 'number' }, { key: 'r', type: 'repeat', fields: [{ key: 'x', type: 'text' }, { key: 'y', type: 'checkbox' }] }] };
-    expect(conditionVars(s, { i: 0 }).map((v) => v.path)).toEqual([]);
-    expect(conditionVars(s, { i: 1, j: 0 }).map((v) => v.path)).toEqual(['y', '$parent.a']);
+    // §11.9.4: the person filling the form ($ctx.roles, $ctx.channel) is always offered after the fields.
+    expect(conditionVars(s, { i: 0 }).map((v) => v.path)).toEqual(['$ctx.roles', '$ctx.channel']);
+    expect(conditionVars(s, { i: 1, j: 0 }).map((v) => v.path)).toEqual(['y', '$parent.a', '$ctx.roles', '$ctx.channel']);
   });
 });

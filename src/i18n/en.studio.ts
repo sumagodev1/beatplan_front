@@ -479,7 +479,7 @@ export const enStudio = {
   'fd.issue.NOT_ASCENDING': 'Put the reminder hours in increasing order.',
   'fd.issue.RANGE_INVALID': 'This number is outside the allowed range.',
   'fd.issue.RULE_NOT_FOUND': 'The approval rule “{rule}” does not exist.',
-  'fd.issue.STEPS_REQUIRED': 'A rule needs 1 to 5 approval steps.',
+  'fd.issue.STEPS_REQUIRED': 'A rule needs at least one approval step.',
   'fd.issue.TERMINAL_HAS_TRANSITIONS': '“{state}” is a final state, so no action can leave it.',
   'fd.issue.UNKNOWN_PERMISSION': 'The permission “{key}” does not exist.',
   'fd.issue.UNKNOWN_STATE': 'There is no state “{state}”.',

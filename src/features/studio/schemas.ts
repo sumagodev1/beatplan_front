@@ -96,6 +96,35 @@ export type Term = z.infer<typeof termSchema>;
 export const terminologySchema = z.object({ version: z.number().int(), terms: z.array(termSchema) });
 export type Terminology = z.infer<typeof terminologySchema>;
 
+/** §11.9.1 `GET /masters/:key/values` (any signed-in user): active values for filling a form. */
+export const masterOptionSchema = z.object({
+  id: z.string(),
+  code: z.string(),
+  labels: labelsSchema,
+  color: nstr,
+  metadata: z
+    .record(z.string(), z.unknown())
+    .nullish()
+    .transform((v) => v ?? {}),
+  parentValueId: nstr,
+  parentCode: nstr,
+  sortOrder: z.number().int(),
+});
+export type MasterOption = z.infer<typeof masterOptionSchema>;
+export const masterOptionsSchema = z.object({ listKey: z.string(), labels: labelsSchema, parentListKey: nstr, values: z.array(masterOptionSchema) });
+export type MasterOptions = z.infer<typeof masterOptionsSchema>;
+
+/** §11.9.2 `GET /me/terminology?lang=` (any signed-in user): effective term per key in `language` + every language. */
+export const meTerminologySchema = z.object({
+  language: z.enum(['en', 'hi', 'mr']),
+  fallbackLanguage: z.string().optional(),
+  version: z.number().int(),
+  configVersion: z.number().int(),
+  terms: z.record(z.string(), z.string()),
+  labels: z.record(z.string(), z.object({ en: z.string().nullish(), hi: z.string().nullish(), mr: z.string().nullish() })).optional(),
+});
+export type MeTerminology = z.infer<typeof meTerminologySchema>;
+
 /* ---------------- §2 entity engine (§11.3) ---------------- */
 const arr = <T extends z.ZodType>(s: T) =>
   z
@@ -128,6 +157,16 @@ export const relationDefSchema = z.object({
 });
 export type RelationDef = z.infer<typeof relationDefSchema>;
 
+export const AUTO_NUMBER_RESETS = ['NEVER', 'YEARLY', 'MONTHLY'] as const;
+/** EntityAutoNumber (§11.9.3): `{ field, pattern, prefix?, reset }`. */
+export const autoNumberSchema = z.object({
+  field: z.string(),
+  pattern: z.string(),
+  prefix: z.string().optional(),
+  reset: z.enum(AUTO_NUMBER_RESETS).default('NEVER'),
+});
+export type AutoNumber = z.infer<typeof autoNumberSchema>;
+
 export const stateCategorySchema = z.enum(['OPEN', 'IN_PROGRESS', 'DONE', 'CANCELLED']);
 /** EntityDefinition (draft and published versions). */
 export const entityDefinitionSchema = z.object({
@@ -147,6 +186,10 @@ export const entityDefinitionSchema = z.object({
     .transform((v) => v ?? 'CREATOR'),
   /** §11.8.2: records in these state categories cannot be edited (server default DONE, CANCELLED). */
   editPolicy: z.object({ lockedCategories: z.array(stateCategorySchema) }).optional(),
+  /** §11.9.3: the server numbers this field on create (null / absent = no numbering). */
+  autoNumber: autoNumberSchema
+    .nullish()
+    .transform((v) => v ?? null),
 });
 export type EntityDefinition = z.infer<typeof entityDefinitionSchema>;
 
@@ -212,6 +255,9 @@ export const wfStateSchema = z.object({
   color: z.string().optional(),
   initial: z.boolean().optional(),
   terminal: z.boolean().optional(),
+  /** §11.9.6 side effects queued when a record really enters / leaves this state (≤ 10 each). */
+  onEnter: z.array(z.lazy(() => sideEffectSchema)).optional(),
+  onExit: z.array(z.lazy(() => sideEffectSchema)).optional(),
 });
 export type WfState = z.infer<typeof wfStateSchema>;
 
@@ -358,7 +404,7 @@ export const ruleDefinitionSchema = z.object({
   condition: logic,
   priority: z.number().int().default(0),
   treeKey: z.string().default('ORG_REPORTING'),
-  steps: z.array(ruleStepSchema).min(1),
+  steps: z.array(ruleStepSchema).min(1).max(15),
   delegationAllowed: z.boolean().default(true),
   selfApproval: z.enum(['FORBIDDEN', 'ALLOWED']).default('FORBIDDEN'),
 });

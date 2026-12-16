@@ -512,7 +512,9 @@ test.describe('Phase 5 restructure wizard', () => {
     const n = await level.locator('option').count();
     await level.selectOption({ index: n - 1 });
     await page.getByTestId('rs-preview').click();
-    await expect(page.getByTestId('rs-warnings')).toContainText(/Customers are not linked to territory nodes yet/);
+    // §11.7.6: CUSTOMERS_MOVED only on the TERRITORY tree (customers and beats move with the removed nodes).
+    await expect(page.getByTestId('rs-next')).toBeVisible();
+    await expect(page.locator('[data-code="CUSTOMERS_MOVED"]')).toHaveCount(0);
     await page.getByTestId('rs-next').click();
     await page.getByLabel(/^Reason/).fill(REASON);
     await page.getByTestId('rs-apply').click();

@@ -595,6 +595,24 @@ interface OpResult {
   warnings: { code: string; message: string; params?: Record<string, unknown> }[];
   /** How the quota rows move (insert / remove of a level). */
   shift?: QuotaShift;
+  /** TERRITORY REMOVE_LEVEL / COLLAPSE: removed node → the node its customers and beats move to (§11.7.6). */
+  territoryMove?: Record<string, string | null>;
+}
+
+/** §11.7.6: customers and beats on removed TERRITORY nodes (registered by the org-core mock). */
+type TerritoryWorkHook = (tenantId: string, moves: Record<string, string | null>, apply: boolean, reason: string) => { customers: number; beats: number };
+let territoryWorkHook: TerritoryWorkHook = () => ({ customers: 0, beats: 0 });
+export function setMockTerritoryWorkHook(fn: TerritoryWorkHook) {
+  territoryWorkHook = fn;
+}
+/** Records the move of a TERRITORY restructure and warns CUSTOMERS_MOVED when customers / beats sit on removed nodes. */
+function territoryWork(tenantId: string, t: TState, treeKey: string, r: OpResult, removedIds: string[], rule: string) {
+  if (treeKey !== 'TERRITORY' || !removedIds.length) return;
+  const fixed = rule.startsWith('NODE:') ? rule.slice(5) : null;
+  const moves = Object.fromEntries(removedIds.map((id) => [id, fixed ?? t.nodes.find((n) => n.id === id)?.parentId ?? null]));
+  r.territoryMove = moves;
+  const work = territoryWorkHook(tenantId, moves, false, '');
+  if (work.customers || work.beats) r.warnings.push({ code: 'CUSTOMERS_MOVED', message: 'Customers and beats on the removed nodes move to the chosen node', params: { customers: rule, count: work.customers, beats: work.beats } });
 }
 
 function ctxOf(t: TState, treeKey: string): RestructureCtx {
@@ -724,6 +742,7 @@ function runOperation(tenantId: string, t: TState, treeKey: string, b: Restructu
         'reassign',
         false,
       );
+      territoryWork(tenantId, t, treeKey, r, at.map((n) => n.id), 'PARENT');
       reparentChildren(at);
       removeNodes(
         at.map((n) => n.id),
@@ -749,7 +768,7 @@ function runOperation(tenantId: string, t: TState, treeKey: string, b: Restructu
         'reassign.users',
         !isBottom,
       );
-      r.warnings.push({ code: 'CUSTOMERS_BY_NODE_PHASE7', message: 'Customers are linked to territory nodes from Phase 7; the rule is recorded for them', params: { customers: b.reassign.customers } });
+      territoryWork(tenantId, t, treeKey, r, at.map((n) => n.id), b.reassign.customers);
       reparentChildren(at);
       removeNodes(
         at.map((n) => n.id),
@@ -1873,6 +1892,7 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
       if (impact.quotaViolations.length) throw quotaError(impact.quotaViolations[0], impact.quotaViolations);
       const started = Date.now();
       const r = runOperation(c.tenantId, c.t, tr.key, rb);
+      if (r.territoryMove) territoryWorkHook(c.tenantId, r.territoryMove, true, reason);
       previews.delete(token);
       // Quota rows follow their level (insert / remove), so Super Admin positions change.
       if (r.shift) mockShiftLevelQuotas(c.tenantId, tr.key, r.shift.position, r.shift.op);

@@ -630,7 +630,7 @@ function PreviewView({ preview, onBack, onNext, onRefresh, busy }: { preview: Re
           <ul className="list-disc pl-4" data-testid="rs-warnings">
             {preview.impact.warnings.map((w, i) => (
               <li key={i} data-code={w.code}>
-                {hasMessage(`h.rs.warn.${w.code}`) ? t(`h.rs.warn.${w.code}` as MessageKey) : w.message}
+                {warningText(w)}
               </li>
             ))}
           </ul>
@@ -835,4 +835,13 @@ function AffectedList({ preview }: { preview: RestructurePreview }) {
       )}
     </div>
   );
+}
+
+/** A restructure warning in words; CUSTOMERS_MOVED (§11.7.6) names the counts and the target rule. */
+function warningText(w: { code: string; message?: string | null; params?: Record<string, unknown> | null }): string {
+  if (!hasMessage(`h.rs.warn.${w.code}`)) return w.message ?? w.code;
+  const p = w.params ?? {};
+  if (w.code === 'CUSTOMERS_MOVED')
+    return t('h.rs.warn.CUSTOMERS_MOVED', { count: Number(p.count ?? 0), beats: Number(p.beats ?? 0), target: t(String(p.customers ?? 'PARENT').startsWith('NODE:') ? 'h.rs.warn.CUSTOMERS_MOVED.NODE' : 'h.rs.warn.CUSTOMERS_MOVED.PARENT') });
+  return t(`h.rs.warn.${w.code}` as MessageKey);
 }

@@ -323,64 +323,75 @@ export const formSubmissionSchema = z.object({
 export type FormSubmission = z.infer<typeof formSubmissionSchema>;
 
 
-/* ---------------- §5 approval rules ---------------- */
+/* ---------------- §11.6 approval rules ---------------- */
+export const RULE_KEY_RE = /^[a-z][a-z0-9_]{1,63}$/;
 export const routeSchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('LEVELS_UP'), levels: z.number().int().min(1) }),
+  z.object({ type: z.literal('LEVELS_UP'), levels: z.number().int().min(1).max(15) }),
   z.object({ type: z.literal('ROLE_AT_ANCESTOR'), roleKey: z.string() }),
   z.object({ type: z.literal('USERS'), userIds: z.array(z.string()) }),
 ]);
 export type Route = z.infer<typeof routeSchema>;
+export const ESCALATIONS = ['NEXT_LEVEL', 'ORG_ADMIN', 'NONE'] as const;
 export const ruleStepSchema = z.object({
   route: routeSchema,
-  mode: z.enum(['ANY', 'ALL']),
+  mode: z.enum(['ANY', 'ALL']).default('ANY'),
   slaHours: nnum,
-});
-export type RuleStep = z.infer<typeof ruleStepSchema>;
-
-export const ruleBodySchema = z.object({
-  entityKey: z.string(),
-  /** Workflow transition key that triggers the rule (or an event key). */
-  trigger: z.string(),
-  condition: logic,
-  priority: z.number().int(),
-  steps: z.array(ruleStepSchema).min(1),
   reminderHours: z
     .array(z.number())
     .nullish()
     .transform((v) => v ?? []),
-  escalation: z.enum(['NONE', 'NEXT_LEVEL', 'ORG_ADMIN']),
-  allowDelegation: z.boolean(),
-  fallback: z.enum(['ORG_ADMIN', 'NONE']),
-  selfApproval: z.boolean(),
+  escalation: z.enum(ESCALATIONS).default('NEXT_LEVEL'),
 });
-export type RuleBody = z.infer<typeof ruleBodySchema>;
-
-export const approvalRuleSchema = z.object({
+export type RuleStep = z.infer<typeof ruleStepSchema>;
+/** ApprovalRuleDefinition (§11.6). */
+export const ruleDefinitionSchema = z.object({
+  triggerActions: z
+    .array(z.string())
+    .nullish()
+    .transform((v) => v ?? []),
+  condition: logic,
+  priority: z.number().int().default(0),
+  treeKey: z.string().default('ORG_REPORTING'),
+  steps: z.array(ruleStepSchema).min(1),
+  delegationAllowed: z.boolean().default(true),
+  selfApproval: z.enum(['FORBIDDEN', 'ALLOWED']).default('FORBIDDEN'),
+});
+export type RuleDefinition = z.infer<typeof ruleDefinitionSchema>;
+export const ruleSummarySchema = z.object({
+  id: z.string(),
   key: z.string(),
   labels: labelsSchema,
-  description: nstr,
+  entityKey: z.string(),
   status: versionedStatusSchema,
   publishedVersion: nnum,
   hasDraftChanges: z.boolean(),
-  draft: ruleBodySchema,
-  published: ruleBodySchema.nullable(),
-  versions: arr(versionRowSchema),
+  priority: z.number().int(),
+  triggerActions: z.array(z.string()),
+  pendingRequests: z.number().int(),
   version: z.number().int(),
   updatedAt: z.string(),
 });
-export type ApprovalRule = z.infer<typeof approvalRuleSchema>;
-
+export type RuleSummary = z.infer<typeof ruleSummarySchema>;
+export const ruleDetailSchema = ruleSummarySchema.extend({
+  draft: ruleDefinitionSchema,
+  published: ruleDefinitionSchema.nullable(),
+  versions: z.array(z.object({ version: z.number().int(), publishedAt: z.string(), publishedBy: nstr, reason: nstr })),
+});
+export type RuleDetail = z.infer<typeof ruleDetailSchema>;
+/** Why a person is an approver: code + params (the client writes the sentence). */
+export const approverReasonSchema = z.object({ code: z.string(), params: z.record(z.string(), z.unknown()).default({}) });
+export type ApproverReason = z.infer<typeof approverReasonSchema>;
+export const RULE_TEST_REASONS = ['MATCHED', 'TRIGGER_MISMATCH', 'CONDITION_FALSE', 'CONDITION_ERROR', 'LOWER_PRIORITY'] as const;
 export const ruleTestResultSchema = z.object({
-  matched: z
-    .object({ key: z.string(), labels: labelsSchema, version: z.number().int(), priority: z.number().int() })
-    .nullable(),
-  evaluated: z.array(z.object({ key: z.string(), matched: z.boolean(), reason: z.string() })),
+  matched: z.object({ ruleKey: z.string(), version: nnum, priority: z.number().int() }).nullable(),
+  candidates: z.array(z.object({ ruleKey: z.string(), matched: z.boolean(), reason: z.string() })),
+  requester: z.object({ id: z.string(), name: z.string(), nodeId: nstr, nodeName: nstr }),
   steps: z.array(
     z.object({
       index: z.number().int(),
       mode: z.enum(['ANY', 'ALL']),
-      approvers: z.array(z.object({ userId: z.string(), name: z.string(), why: z.string() })),
-      fallback: z.boolean(),
+      slaHours: nnum,
+      approvers: z.array(z.object({ userId: z.string(), name: z.string(), via: z.string(), reason: approverReasonSchema })),
     }),
   ),
 });
@@ -459,7 +470,7 @@ export const availableTransitionSchema = z.object({
 });
 export type AvailableTransition = z.infer<typeof availableTransitionSchema>;
 
-export const TRANSITION_OUTCOMES = ['APPLIED', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'CANCELLED'] as const;
+export const TRANSITION_OUTCOMES = ['APPLIED', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'RETURNED', 'CANCELLED'] as const;
 export const transitionLogSchema = z.object({
   id: z.string(),
   action: z.string(),
@@ -495,80 +506,108 @@ export const transitionResultSchema = z.object({
 });
 export type TransitionResult = z.infer<typeof transitionResultSchema>;
 
-/* ---------------- §5 approvals inbox ---------------- */
-export const approverSchema = z.object({
-  userId: z.string(),
-  name: z.string(),
-  why: nstr,
-  decision: z
-    .enum(['APPROVED', 'REJECTED', 'RETURNED'])
-    .nullish()
-    .transform((v) => v ?? null),
-  viaDelegationFrom: nstr,
-});
-export const approvalStepSchema = z.object({
-  index: z.number().int(),
-  mode: z.enum(['ANY', 'ALL']),
-  status: z.enum(['WAITING', 'PENDING', 'APPROVED', 'REJECTED', 'RETURNED', 'SKIPPED']),
-  approvers: z.array(approverSchema),
-  dueAt: nstr,
-});
-export type ApprovalStep = z.infer<typeof approvalStepSchema>;
-export const approvalActionSchema = z.object({
+/* ---------------- §11.6 approvals inbox ---------------- */
+export const APPROVAL_STATUSES = ['PENDING', 'APPROVED', 'REJECTED', 'RETURNED', 'CANCELLED'] as const;
+export type ApprovalStatus = (typeof APPROVAL_STATUSES)[number];
+const userRef = z.object({ id: z.string(), name: z.string() });
+export const approvalInboxItemSchema = z.object({
   id: z.string(),
-  type: z.enum(['APPROVE', 'REJECT', 'RETURN', 'DELEGATE', 'COMMENT', 'ESCALATE', 'REROUTE']),
-  actorName: nstr,
-  comment: nstr,
-  toName: nstr,
-  at: z.string(),
-});
-export const approvalRequestSchema = z.object({
-  id: z.string(),
+  title: z.string(),
   entityKey: z.string(),
-  entityLabels: labelsSchema,
   recordId: z.string(),
-  recordTitle: z.string(),
-  transitionKey: z.string(),
-  transitionLabels: labelsSchema,
+  action: z.string(),
+  fromState: nstr,
+  toState: nstr,
+  status: z.enum(APPROVAL_STATUSES),
+  requester: userRef,
   ruleKey: z.string(),
-  ruleVersion: z.number().int(),
-  requesterId: z.string(),
-  requesterName: z.string(),
-  status: z.enum(['PENDING', 'APPROVED', 'REJECTED', 'RETURNED', 'CANCELLED']),
-  currentStep: z.number().int(),
-  stepCount: z.number().int(),
-  dueAt: nstr,
-  overdue: z.boolean(),
-  /** Snapshot of the record's data when the request was raised. */
-  summary: z
-    .record(z.string(), z.unknown())
-    .nullish()
-    .transform((v) => v ?? {}),
-  /** The caller may act now (pending step lists them, directly or by delegation). */
-  canAct: z.boolean(),
+  step: z.object({ index: z.number().int(), count: z.number().int(), mode: z.enum(['ANY', 'ALL']), dueAt: nstr, overdue: z.boolean() }),
+  /** My pending part in the current step (null: not an approver now). */
+  mine: z.object({ via: z.string(), delegatedFrom: userRef.nullable() }).nullable(),
+  /** Request version: sent back with every action (409 REQUEST_CHANGED when it moved on). */
+  version: z.number().int(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
-export type ApprovalRequest = z.infer<typeof approvalRequestSchema>;
-export const approvalRequestDetailSchema = approvalRequestSchema.extend({
-  steps: z.array(approvalStepSchema),
-  actions: z.array(approvalActionSchema),
+export type ApprovalInboxItem = z.infer<typeof approvalInboxItemSchema>;
+export const approvalStepViewSchema = z.object({
+  index: z.number().int(),
+  mode: z.enum(['ANY', 'ALL']),
+  status: z.string(),
+  startedAt: nstr,
+  dueAt: nstr,
+  escalationLevel: z.number().int().default(0),
+  approvers: z.array(
+    z.object({ userId: z.string(), name: z.string(), status: z.string(), via: z.string(), delegatedFrom: userRef.nullable(), reason: approverReasonSchema, decidedAt: nstr }),
+  ),
+});
+export type ApprovalStepView = z.infer<typeof approvalStepViewSchema>;
+export const approvalHistorySchema = z.object({
+  id: z.string(),
+  action: z.string(),
+  stepIndex: nnum,
+  actor: userRef.nullable(),
+  onBehalfOf: userRef.nullable(),
+  comment: nstr,
+  details: z
+    .record(z.string(), z.unknown())
+    .nullish()
+    .transform((v) => v ?? {}),
+  createdAt: z.string(),
+});
+export type ApprovalHistory = z.infer<typeof approvalHistorySchema>;
+export const approvalRequestDetailSchema = approvalInboxItemSchema.extend({
+  ruleVersion: z.number().int(),
+  comment: nstr,
+  decidedAt: nstr,
+  record: z.object({
+    id: z.string(),
+    entityKey: z.string(),
+    title: z.string(),
+    data: z.record(z.string(), z.unknown()),
+    stateKey: nstr,
+    version: z.number().int(),
+    formKey: z.string(),
+    formVersion: z.number().int(),
+  }),
+  form: z.object({ key: z.string(), version: z.number().int(), schema: z.unknown().transform((v) => (v && typeof v === 'object' && Array.isArray((v as { fields?: unknown }).fields) ? (v as FormSchema) : null)) }),
+  workflow: z.object({ key: nstr, version: nnum }),
+  steps: z.array(approvalStepViewSchema),
+  history: z.array(approvalHistorySchema),
+  can: z.object({ approve: z.boolean(), reject: z.boolean(), return: z.boolean(), delegate: z.boolean(), comment: z.boolean(), cancel: z.boolean() }),
 });
 export type ApprovalRequestDetail = z.infer<typeof approvalRequestDetailSchema>;
+export const APPROVAL_ACTIONS = ['APPROVE', 'REJECT', 'RETURN', 'DELEGATE', 'COMMENT', 'CANCEL'] as const;
+export type ApprovalAction = (typeof APPROVAL_ACTIONS)[number];
+export const approvalActionResultSchema = z.object({
+  requestId: z.string(),
+  action: z.enum(APPROVAL_ACTIONS),
+  status: z.enum(APPROVAL_STATUSES),
+  stepIndex: z.number().int(),
+  replayed: z.boolean(),
+  version: z.number().int(),
+});
+export type ApprovalActionResult = z.infer<typeof approvalActionResultSchema>;
 export const bulkResultSchema = z.object({
-  results: z.array(z.object({ requestId: z.string(), ok: z.boolean(), code: nstr, message: nstr })),
+  results: z.array(
+    z.object({
+      requestId: z.string(),
+      ok: z.boolean(),
+      status: z.enum(APPROVAL_STATUSES).nullable(),
+      error: z.object({ code: z.string(), reason: nstr, message: z.string() }).nullable(),
+    }),
+  ),
 });
 export type BulkResult = z.infer<typeof bulkResultSchema>;
 export const delegationSchema = z.object({
   id: z.string(),
-  fromUserId: z.string(),
-  fromName: z.string(),
-  toUserId: z.string(),
-  toName: z.string(),
+  from: userRef,
+  to: userRef,
   startsOn: z.string(),
   endsOn: z.string(),
   entityKeys: z.array(z.string()),
-  active: z.boolean(),
+  reason: z.string(),
+  status: z.enum(['ACTIVE', 'SCHEDULED', 'EXPIRED', 'REVOKED']),
   createdAt: z.string(),
 });
 export type Delegation = z.infer<typeof delegationSchema>;

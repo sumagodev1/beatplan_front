@@ -12,9 +12,9 @@ import { uuid } from '@/lib/utils';
 import { orgAdminApi } from '@/features/platform/api';
 import type { FormSchema } from '@/features/forms/engine';
 import {
+  approvalActionResultSchema,
+  approvalInboxItemSchema,
   approvalRequestDetailSchema,
-  approvalRequestSchema,
-  approvalRuleSchema,
   bulkResultSchema,
   customFieldsViewSchema,
   dataJobSchema,
@@ -34,6 +34,8 @@ import {
   publishResultSchema,
   publishedEntitySchema,
   publishedFormSchema,
+  ruleDetailSchema,
+  ruleSummarySchema,
   ruleTestResultSchema,
   terminologySchema,
   transitionResultSchema,
@@ -41,13 +43,15 @@ import {
   workflowPublishResultSchema,
   workflowSummarySchema,
   recordWorkflowViewSchema,
-  type ApprovalRequest,
+  type ApprovalAction,
+  type ApprovalInboxItem,
+  type ApprovalStatus,
   type CustomFieldTarget,
   type EntityDefinition,
   type EntityRecord,
   type FormSubmission,
   type Labels,
-  type RuleBody,
+  type RuleDefinition,
   type WorkflowDefinition,
 } from './schemas';
 
@@ -155,15 +159,16 @@ export const workflowsApi = {
 
 /* Approval rules: pending §11.6 — same conventions as entities and forms. */
 export const rulesApi = {
-  list: () => get(`${S}/approval-rules`, z.array(approvalRuleSchema)),
-  get: (key: string) => get(`${S}/approval-rules/${enc(key)}`, approvalRuleSchema),
-  create: (body: { key: string; labels: Labels; description?: string | null; draft: RuleBody; reason: string }) => post(`${S}/approval-rules`, body, approvalRuleSchema),
-  update: (key: string, body: { labels?: Labels; description?: string | null; draft?: RuleBody } & Write) => patch(`${S}/approval-rules/${enc(key)}`, body, approvalRuleSchema),
-  publish: (key: string, body: PublishBody) => post(`${S}/approval-rules/${enc(key)}/publish`, body, publishResultSchema),
-  deactivate: (key: string, body: Write) => post(`${S}/approval-rules/${enc(key)}/deactivate`, body, approvalRuleSchema),
-  activate: (key: string, body: Write) => post(`${S}/approval-rules/${enc(key)}/activate`, body, approvalRuleSchema),
-  /** Rule tester: which rule matches a sample record and who would approve. */
-  test: (body: { entityKey: string; transition: string; record: Record<string, unknown>; requesterUserId: string; useDrafts?: boolean }) =>
+  list: () => get(`${S}/approval-rules`, z.array(ruleSummarySchema)),
+  get: (key: string) => get(`${S}/approval-rules/${enc(key)}`, ruleDetailSchema),
+  create: (body: { key: string; labels: Labels; entityKey: string; definition: RuleDefinition; reason: string }) => post(`${S}/approval-rules`, body, ruleDetailSchema),
+  update: (key: string, body: { labels?: Labels; definition?: RuleDefinition } & Write) => patch(`${S}/approval-rules/${enc(key)}`, body, ruleDetailSchema),
+  /** Publishes the draft as version n+1 (the first publish activates the rule). */
+  publish: (key: string, body: Write) => post(`${S}/approval-rules/${enc(key)}/publish`, body, ruleDetailSchema),
+  deactivate: (key: string, body: Write) => post(`${S}/approval-rules/${enc(key)}/deactivate`, body, ruleDetailSchema),
+  activate: (key: string, body: Write) => post(`${S}/approval-rules/${enc(key)}/activate`, body, ruleDetailSchema),
+  /** Rule tester: which rule matches a sample record and who would approve each step now (writes nothing). */
+  test: (body: { entityKey: string; transition: string; record: Record<string, unknown>; state?: string | null; requesterUserId: string; ownerUserId?: string; nodeId?: string; ruleKey?: string }) =>
     post(`${S}/approval-rules/test`, body, ruleTestResultSchema),
 };
 
@@ -231,17 +236,25 @@ export async function loadSourceOptions(source: string, search?: string): Promis
   return [];
 }
 
-/* ---------------- §5 approvals inbox ---------------- */
-export type InboxTab = 'mine' | 'delegated' | 'all' | 'raised' | 'done';
+/* ---------------- §11.6 approvals inbox ---------------- */
+export type InboxBox = 'mine' | 'delegated' | 'requested' | 'decided';
+export interface InboxQuery {
+  box: InboxBox;
+  entityKey?: string;
+  status?: ApprovalStatus;
+  overdue?: boolean;
+}
 export const approvalsApi = {
-  inbox: (q: { tab: InboxTab; entityKey?: string; search?: string; overdue?: boolean }, cursor?: string | null, limit = 50): Promise<Page<ApprovalRequest>> =>
-    tc().getPage('/approvals/inbox', { schema: z.array(approvalRequestSchema), query: clean({ ...q, overdue: q.overdue ? 'true' : undefined }), cursor, limit }),
+  inbox: (q: InboxQuery, cursor?: string | null, limit = 50): Promise<Page<ApprovalInboxItem>> =>
+    tc().getPage('/approvals/inbox', { schema: z.array(approvalInboxItemSchema), query: clean({ ...q, overdue: q.overdue === undefined ? undefined : String(q.overdue) }), cursor, limit }),
   request: (id: string) => get(`/approvals/requests/${enc(id)}`, approvalRequestDetailSchema),
-  act: (id: string, body: { action: 'APPROVE' | 'REJECT' | 'RETURN' | 'DELEGATE' | 'COMMENT'; comment?: string; toUserId?: string; operationId: string }) =>
-    post(`/approvals/requests/${enc(id)}/actions`, body, approvalRequestDetailSchema),
-  bulk: (body: { requestIds: string[]; action: 'APPROVE' | 'REJECT'; comment?: string; operationId: string }) => post('/approvals/bulk', body, bulkResultSchema),
-  delegations: () => get('/approvals/delegations', z.array(delegationSchema)),
-  createDelegation: (body: { toUserId: string; startsOn: string; endsOn: string; entityKeys: string[]; reason: string }) => post('/approvals/delegations', body, delegationSchema),
-  endDelegation: (id: string, body: { reason: string }) => del(`/approvals/delegations/${enc(id)}`, body, ok),
+  /** One action on the request version the person looked at; the same operationId again is a replay. */
+  act: (id: string, body: { action: ApprovalAction; operationId: string; version: number; comment?: string; delegateToUserId?: string }) =>
+    post(`/approvals/requests/${enc(id)}/actions`, body, approvalActionResultSchema),
+  /** Per-item results (one transaction each, never all-or-nothing). */
+  bulk: (body: { action: 'APPROVE' | 'REJECT'; comment?: string; items: { requestId: string; version: number; operationId: string }[] }) => post('/approvals/bulk', body, bulkResultSchema),
+  delegations: (who: 'mine' | 'all' = 'mine') => get('/approvals/delegations', z.array(delegationSchema), { who }),
+  createDelegation: (body: { toUserId: string; fromUserId?: string; startsOn: string; endsOn: string; entityKeys?: string[]; reason: string }) => post('/approvals/delegations', body, delegationSchema),
+  revokeDelegation: (id: string, body: { reason: string }) => post(`/approvals/delegations/${enc(id)}/revoke`, body, delegationSchema),
 };
 

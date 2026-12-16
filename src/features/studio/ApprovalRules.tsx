@@ -1,0 +1,525 @@
+/**
+ * Organization → Approval rules (PHASE6_CONTRACT §5 / §11.6): rules per entity with triggers (the workflow's
+ * transition actions), a JSONLogic condition over the record (+ state, requester, today), a priority (highest wins,
+ * then key), 1–5 steps (N levels up / role at the nearest ancestor / named people; ANY or ALL; SLA, reminders,
+ * escalation), delegation and the self-approval policy. Draft → publish (version n+1; pending requests keep theirs),
+ * activate / deactivate, versions. The Rule tester runs the server's matching and routing on a sample record and
+ * shows every candidate with its reason and who would approve each step now — with why.
+ */
+import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router';
+import { ArrowDown, ArrowUp, FlaskConical, GitBranch, History, Plus, Power, Rocket, Save, Trash2, Undo2 } from 'lucide-react';
+import { t, type MessageKey } from '@/i18n';
+import { useAsync } from '@/auth/hooks';
+import { Badge, Button, Callout, Card, Checkbox, EmptyState, Field, IconButton, Input, NumberInput, PageHeader, SearchInput, Select, Tabs, type TabItem } from '@/components/ui';
+import { ActionError, ErrorState, LoadingState, ReasonDialog, useDialog } from '@/features/platform/ui';
+import { ConditionEditor, type ConditionVar } from '@/features/forms/ConditionEditor';
+import { FormRenderer, type Values } from '@/features/forms/FormRenderer';
+import type { FormSchema, Logic } from '@/features/forms/engine';
+import { rbacApi } from '@/features/rbac/api';
+import { orgAdminApi } from '@/features/platform/api';
+import { candidateText, reasonText, viaText } from '@/features/approvals/reason';
+import { toast } from '@/store/toast';
+import { cn } from '@/lib/utils';
+import { entitiesApi, rulesApi, workflowsApi } from './api';
+import { invalidateStudio, labelOf, useStudioCached, useStudioPerms } from './hooks';
+import { ProblemList, problemDetails } from './publish';
+import { validateRule } from './rules';
+import { fieldLabel } from './display';
+import { UserPicker } from './RecordsWorkspace';
+import { DefStatusBadge, Gate, LabelsFields, keyFromLabel, labelsBody, labelsDraft, type LabelsDraft } from './ui';
+import { ESCALATIONS, RULE_KEY_RE, type Route, type RuleDefinition, type RuleDetail, type RuleStep, type RuleSummary, type RuleTestResult } from './schemas';
+
+type TabKey = 'rules' | 'tester';
+const NEW_STEP: RuleStep = { route: { type: 'LEVELS_UP', levels: 1 }, mode: 'ANY', slaHours: 24, reminderHours: [], escalation: 'NEXT_LEVEL' };
+const BLANK: RuleDefinition = { triggerActions: [], condition: null, priority: 0, treeKey: 'ORG_REPORTING', steps: [NEW_STEP], delegationAllowed: true, selfApproval: 'FORBIDDEN' };
+
+/** The definition as the server takes it (no null condition). */
+function body(d: RuleDefinition): RuleDefinition {
+  const { condition, ...rest } = d;
+  return (condition === null || condition === undefined ? rest : { ...rest, condition }) as RuleDefinition;
+}
+
+export function ApprovalRulesWorkspace() {
+  const perms = useStudioPerms();
+  const [params, setParams] = useSearchParams();
+  const tab = (params.get('tab') as TabKey) === 'tester' ? 'tester' : 'rules';
+  const setTab = (k: TabKey) => setParams((p) => { const n = new URLSearchParams(p); n.set('tab', k); return n; }, { replace: true });
+  const list = useStudioCached('rules', () => rulesApi.list(), perms.ruleManage);
+  const items: TabItem<TabKey>[] = [
+    { key: 'rules', label: t('ar.tab.rules'), count: list.data?.length },
+    { key: 'tester', label: t('ar.tab.tester') },
+  ];
+  return (
+    <Gate allowed={perms.ruleManage} permission="approval.rule.manage">
+      <PageHeader icon={GitBranch} title={t('ar.title')} description={t('ar.subtitle')} />
+      <Tabs items={items} value={tab} onChange={setTab} className="mb-4" />
+      {tab === 'rules' ? <RulesTab list={list} /> : <RuleTester rules={list.data ?? []} />}
+    </Gate>
+  );
+}
+
+function RulesTab({ list }: { list: ReturnType<typeof useStudioCached<RuleSummary[]>> }) {
+  const [params, setParams] = useSearchParams();
+  const [q, setQ] = useState('');
+  const create = useDialog();
+  const selected = params.get('rule') ?? list.data?.[0]?.key ?? null;
+  const select = (k: string) => setParams((p) => { const n = new URLSearchParams(p); n.set('rule', k); return n; }, { replace: true });
+  if (list.error && !list.data) return <ErrorState error={list.error} onRetry={list.reload} />;
+  if (!list.data) return <LoadingState />;
+  const needle = q.trim().toLowerCase();
+  const shown = list.data.filter((r) => !needle || r.key.includes(needle) || r.entityKey.includes(needle) || labelOf(r.labels, r.key).toLowerCase().includes(needle));
+  return (
+    <>
+      <div className="mb-3 flex justify-end">
+        <Button icon={Plus} onClick={() => create.open(true)} data-testid="ar-new">{t('ar.new')}</Button>
+      </div>
+      {!list.data.length ? (
+        <EmptyState icon={GitBranch} title={t('ar.none')} description={t('ar.noneBody')} />
+      ) : (
+        <div className="grid gap-4 2xl:grid-cols-[260px_minmax(0,1fr)]">
+          <Card padded={false} className="self-start">
+            <div className="border-b border-line p-3"><SearchInput value={q} onChange={setQ} placeholder={t('st.search')} /></div>
+            <ul className="flex max-h-[40vh] flex-wrap gap-1 overflow-y-auto p-1 2xl:block 2xl:max-h-[70vh]" aria-label={t('ar.title')} data-testid="ar-list">
+              {shown.map((r) => (
+                <li key={r.key}>
+                  <button type="button" onClick={() => select(r.key)} aria-current={r.key === selected ? 'true' : undefined} className={cn('w-full rounded-md px-2.5 py-2 text-left hover:bg-surface-2', r.key === selected && 'bg-brand-50')} data-testid={`ar-item-${r.key}`}>
+                    <span className="block truncate text-sm font-medium text-ink-1">{labelOf(r.labels, r.key)}</span>
+                    <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-ink-3">
+                      <DefStatusBadge status={r.status} />
+                      {r.hasDraftChanges && r.publishedVersion && <Badge tone="amber">{t('st.draft')}</Badge>}
+                      <span className="font-mono">{r.entityKey}</span>
+                      <span>{t('ar.priorityShort', { n: r.priority })}</span>
+                      {r.pendingRequests > 0 && <span>{t('ar.pending', { n: r.pendingRequests })}</span>}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </Card>
+          {selected && <RuleEditor key={selected} ruleKey={selected} />}
+        </div>
+      )}
+      {create.isOpen && <NewRuleDialog onClose={create.close} onCreated={(k) => { create.close(); select(k); }} />}
+    </>
+  );
+}
+
+/* ---------------- entity context: fields (condition vars) + workflow actions (triggers) ---------------- */
+function useEntityContext(entityKey: string | null) {
+  const perms = useStudioPerms();
+  const entity = useStudioCached(`entity:${entityKey}`, () => entitiesApi.get(entityKey!), Boolean(entityKey) && perms.entityManage);
+  const def = entity.data?.published ?? entity.data?.draft ?? null;
+  const wfKey = def?.workflowKey ?? null;
+  const wf = useStudioCached(`wf:${wfKey}`, () => workflowsApi.get(wfKey!), Boolean(wfKey) && perms.workflowManage);
+  return useMemo(() => {
+    const schema = (def?.schema ?? null) as FormSchema | null;
+    const spec = wf.data?.published ?? wf.data?.draft ?? null;
+    const states = (spec?.states ?? []).map((s) => ({ value: s.code, label: labelOf(s.labels, s.code) }));
+    const actions = [...new Set((spec?.transitions ?? []).map((x) => x.action))].map((a) => {
+      const tr = spec!.transitions.find((x) => x.action === a)!;
+      return { value: a, label: `${labelOf(tr.labels, a)} (${a})` };
+    });
+    const fieldVars: ConditionVar[] = (schema?.fields ?? [])
+      .filter((f) => f.type !== 'section' && f.type !== 'repeat')
+      .map((f) => ({ path: f.key, label: fieldLabel(f), kind: ['number', 'decimal', 'currency', 'rating'].includes(f.type) ? 'number' : f.type === 'checkbox' ? 'bool' : f.type === 'date' ? 'date' : 'text' }));
+    const vars: ConditionVar[] = [...fieldVars, { path: 'state', label: t('ar.var.state'), kind: states.length ? 'choice' : 'text', options: states }, { path: 'requester.id', label: t('ar.var.requester'), kind: 'text' }];
+    return { schema, states, actions, vars, workflowKey: wfKey, loading: entity.loading || wf.loading };
+  }, [def, wf.data, wfKey, entity.loading, wf.loading]);
+}
+
+function RuleEditor({ ruleKey }: { ruleKey: string }) {
+  const d = useStudioCached(`rule:${ruleKey}`, () => rulesApi.get(ruleKey));
+  if (d.error && !d.data) return <ErrorState error={d.error} onRetry={d.reload} />;
+  if (!d.data) return <LoadingState />;
+  return <RuleEditorLoaded key={d.data.version} rule={d.data} />;
+}
+
+function RuleEditorLoaded({ rule }: { rule: RuleDetail }) {
+  const [def, setDef] = useState<RuleDefinition>(() => structuredClone(rule.draft));
+  const [labels, setLabels] = useState<LabelsDraft>(labelsDraft(rule.labels));
+  const [saveError, setSaveError] = useState<unknown>(null);
+  const ctx = useEntityContext(rule.entityKey);
+  const saveDlg = useDialog();
+  const pubDlg = useDialog();
+  const statusDlg = useDialog();
+  const issues = useMemo(() => validateRule(def), [def]);
+  const dirty = JSON.stringify(body(def)) !== JSON.stringify(body(rule.draft)) || JSON.stringify(labelsBody(labels)) !== JSON.stringify(labelsBody(labelsDraft(rule.labels)));
+  const set = (p: Partial<RuleDefinition>) => setDef((x) => ({ ...x, ...p }));
+  const setStep = (i: number, p: Partial<RuleStep>) => set({ steps: def.steps.map((s, j) => (j === i ? { ...s, ...p } : s)) });
+  const moveStep = (i: number, by: -1 | 1) => {
+    const steps = [...def.steps];
+    [steps[i], steps[i + by]] = [steps[i + by], steps[i]];
+    set({ steps });
+  };
+  const triggerOpts = [...ctx.actions, ...def.triggerActions.filter((a) => !ctx.actions.some((o) => o.value === a)).map((a) => ({ value: a, label: a }))];
+  const [extraAction, setExtraAction] = useState('');
+  return (
+    <div className="min-w-0 space-y-3" data-testid="ar-editor">
+      <Card>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="text-lg font-semibold text-ink-1">{labelOf(rule.labels, rule.key)}</h2>
+            <p className="flex flex-wrap items-center gap-1.5 text-xs text-ink-3">
+              <span className="font-mono">{rule.key}</span>
+              <DefStatusBadge status={rule.status} />
+              {rule.publishedVersion ? <Badge>{t('st.version', { n: rule.publishedVersion })}</Badge> : null}
+              {rule.hasDraftChanges && <Badge tone="amber">{t('fb.unpublishedDraft')}</Badge>}
+              <span>{t('ar.forEntity', { entity: rule.entityKey })}</span>
+              {rule.pendingRequests > 0 && <span>{t('ar.pending', { n: rule.pendingRequests })}</span>}
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {dirty && <Button variant="ghost" icon={Undo2} onClick={() => { setDef(structuredClone(rule.draft)); setLabels(labelsDraft(rule.labels)); }}>{t('tm.discard')}</Button>}
+            <Button variant="secondary" icon={Save} disabled={!dirty || issues.length > 0} title={issues.length ? t('fb.fixFirst') : undefined} onClick={() => saveDlg.open(true)} data-testid="ar-save">{t('fb.saveDraft')}</Button>
+            <Button icon={Rocket} disabled={dirty || !rule.hasDraftChanges} title={dirty ? t('fb.saveFirst') : undefined} onClick={() => pubDlg.open(true)} data-testid="ar-publish">{t('pub.confirm')}</Button>
+            {rule.publishedVersion !== null && (
+              <Button variant="ghost" icon={Power} onClick={() => statusDlg.open(true)} data-testid="ar-toggle">{rule.status === 'ACTIVE' ? t('ms.deactivate') : t('ms.activate')}</Button>
+            )}
+          </div>
+        </div>
+        {dirty && <p className="mt-2 text-xs text-amber-800">{t('fb.unsaved')}</p>}
+        {issues.length > 0 && <Callout tone="warning" className="mt-2" title={t('ar.issues')}><ProblemList details={issues} testId="ar-issues" /></Callout>}
+      </Card>
+
+      <Card className="space-y-4">
+        <LabelsFields label={t('ar.name')} value={labels} onChange={setLabels} testId="ar-labels" />
+        <fieldset>
+          <legend className="mb-1 text-[13px] font-medium text-ink-2">{t('ar.triggers')}</legend>
+          <p className="mb-2 text-xs text-ink-3">{ctx.workflowKey ? t('ar.triggersHint', { wf: ctx.workflowKey }) : t('ar.noWorkflow')}</p>
+          <div className="flex flex-wrap gap-x-4 gap-y-1" data-testid="ar-triggers">
+            {triggerOpts.map((o) => (
+              <Checkbox key={o.value} checked={def.triggerActions.includes(o.value)} onChange={(v) => set({ triggerActions: v ? [...def.triggerActions, o.value] : def.triggerActions.filter((x) => x !== o.value) })} label={o.label} />
+            ))}
+          </div>
+          <div className="mt-2 flex gap-2">
+            <Input value={extraAction} onChange={(e) => setExtraAction(e.target.value.trim())} placeholder="activate" aria-label={t('ar.addAction')} className="max-w-56" data-testid="ar-action-input" />
+            <Button size="sm" variant="secondary" disabled={!/^[a-z][a-z0-9_]{0,63}$/.test(extraAction) || def.triggerActions.includes(extraAction)} onClick={() => { set({ triggerActions: [...def.triggerActions, extraAction] }); setExtraAction(''); }}>{t('st.add')}</Button>
+          </div>
+        </fieldset>
+        <ConditionEditor value={(def.condition ?? null) as Logic | null} onChange={(v) => set({ condition: v })} vars={ctx.vars} label={t('ar.condition')} testId="ar-condition" />
+        <p className="-mt-2 text-xs text-ink-3">{t('ar.conditionHint')}</p>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Field label={t('ar.priority')} hint={t('ar.priorityHint')}>
+            <NumberInput value={def.priority} onChange={(v) => set({ priority: Math.trunc(v ?? 0) })} min={-1000} max={1000} aria-label={t('ar.priority')} />
+          </Field>
+          <Field label={t('ar.selfApproval')}>
+            <Select value={def.selfApproval} onChange={(v) => set({ selfApproval: v as RuleDefinition['selfApproval'] })} options={[{ value: 'FORBIDDEN', label: t('ar.self.FORBIDDEN') }, { value: 'ALLOWED', label: t('ar.self.ALLOWED') }]} data-testid="ar-self" />
+          </Field>
+          <div className="pt-6"><Checkbox checked={def.delegationAllowed} onChange={(v) => set({ delegationAllowed: v })} label={t('ar.delegationAllowed')} /></div>
+        </div>
+      </Card>
+
+      <Card className="space-y-3">
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-semibold text-ink-1">{t('ar.steps')}</h3>
+          <Button size="xs" variant="secondary" icon={Plus} disabled={def.steps.length >= 5} onClick={() => set({ steps: [...def.steps, structuredClone(NEW_STEP)] })} data-testid="ar-add-step">{t('ar.addStep')}</Button>
+        </div>
+        <p className="text-xs text-ink-3">{t('ar.stepsHint')}</p>
+        <ol className="space-y-3">
+          {def.steps.map((s, i) => (
+            <StepEditor key={i} index={i} step={s} count={def.steps.length} onChange={(p) => setStep(i, p)} onRemove={() => set({ steps: def.steps.filter((_, j) => j !== i) })} onMove={(by) => moveStep(i, by)} />
+          ))}
+        </ol>
+      </Card>
+
+      {rule.versions.length > 0 && (
+        <Card>
+          <h3 className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-ink-1"><History className="h-4 w-4" aria-hidden />{t('fb.versions')}</h3>
+          <ul className="space-y-1 text-sm" data-testid="ar-versions">
+            {rule.versions.map((v) => (
+              <li key={v.version} className="flex flex-wrap gap-2 text-ink-2"><Badge>{t('st.version', { n: v.version })}</Badge><span>{new Date(v.publishedAt).toLocaleString()}</span>{v.reason && <span className="text-ink-3">— {v.reason}</span>}</li>
+            ))}
+          </ul>
+        </Card>
+      )}
+
+      <ReasonDialog
+        open={saveDlg.isOpen}
+        title={t('fb.saveDraft')}
+        confirmLabel={t('fb.saveDraft')}
+        onClose={() => { saveDlg.close(); setSaveError(null); }}
+        onConfirm={async (reason) => {
+          try {
+            await rulesApi.update(rule.key, { labels: labelsBody(labels), definition: body(def), version: rule.version, reason });
+          } catch (e) {
+            setSaveError(e);
+            throw e;
+          }
+          saveDlg.close();
+          invalidateStudio();
+          toast.success(t('fb.draftSaved'));
+        }}
+      >
+        <p className="text-sm text-ink-2">{t('ar.saveBody')}</p>
+        {problemDetails(saveError) && <Callout tone="danger" className="mt-2" title={t('pub.problems')}><ProblemList details={problemDetails(saveError)!} /></Callout>}
+      </ReasonDialog>
+      <ReasonDialog
+        open={pubDlg.isOpen}
+        title={t('ar.publishTitle', { name: labelOf(rule.labels, rule.key) })}
+        confirmLabel={t('pub.confirm')}
+        onClose={pubDlg.close}
+        onConfirm={async (reason) => {
+          await rulesApi.publish(rule.key, { version: rule.version, reason });
+          pubDlg.close();
+          invalidateStudio();
+          toast.success(t('fb.published'));
+        }}
+      >
+        <div className="space-y-1 text-sm text-ink-2" data-testid="ar-publish-preview">
+          <p>{rule.publishedVersion ? t('pub.fromTo', { from: rule.publishedVersion, n: rule.publishedVersion + 1 }) : t('pub.toVersion', { n: 1 })}</p>
+          <p>{rule.publishedVersion ? t('ar.publishKeeps', { n: rule.pendingRequests }) : t('ar.publishActivates')}</p>
+        </div>
+      </ReasonDialog>
+      <ReasonDialog
+        open={statusDlg.isOpen}
+        title={rule.status === 'ACTIVE' ? t('ms.deactivate') : t('ms.activate')}
+        confirmLabel={rule.status === 'ACTIVE' ? t('ms.deactivate') : t('ms.activate')}
+        onClose={statusDlg.close}
+        onConfirm={async (reason) => {
+          await (rule.status === 'ACTIVE' ? rulesApi.deactivate : rulesApi.activate)(rule.key, { version: rule.version, reason });
+          statusDlg.close();
+          invalidateStudio();
+          toast.success(t('st.saved'));
+        }}
+      >
+        <p className="text-sm text-ink-2">{rule.status === 'ACTIVE' ? t('ar.deactivateBody') : t('ar.activateBody')}</p>
+      </ReasonDialog>
+    </div>
+  );
+}
+
+function StepEditor({ index, step, count, onChange, onRemove, onMove }: { index: number; step: RuleStep; count: number; onChange: (p: Partial<RuleStep>) => void; onRemove: () => void; onMove: (by: -1 | 1) => void }) {
+  const roles = useAsync(() => rbacApi.roles(), []);
+  const [reminders, setReminders] = useState(step.reminderHours.join(', '));
+  const [userToAdd, setUserToAdd] = useState('');
+  const r = step.route;
+  const setRoute = (route: Route) => onChange({ route });
+  const users = useAsync(() => (r.type === 'USERS' && r.userIds.length ? orgAdminApi.users({ pageSize: 200 }) : Promise.resolve(null)), [r.type === 'USERS' ? r.userIds.join() : '']);
+  const nameOf = (id: string) => users.data?.rows.find((u) => u.id === id)?.name ?? id;
+  const n = index + 1;
+  return (
+    <li className="space-y-3 rounded-lg border border-line p-3" data-testid={`ar-step-${index}`}>
+      <div className="flex items-center justify-between">
+        <h4 className="text-sm font-semibold text-ink-1">{t('ar.stepN', { n })}</h4>
+        <div className="flex gap-1">
+          <IconButton icon={ArrowUp} size="sm" label={t('ar.stepUp', { n })} disabled={index === 0} onClick={() => onMove(-1)} />
+          <IconButton icon={ArrowDown} size="sm" label={t('ar.stepDown', { n })} disabled={index === count - 1} onClick={() => onMove(1)} />
+          <IconButton icon={Trash2} size="sm" label={t('ar.stepRemove', { n })} disabled={count === 1} onClick={onRemove} />
+        </div>
+      </div>
+      <div className="grid gap-3 md:grid-cols-3">
+        <Field label={t('ar.route')}>
+          <Select
+            value={r.type}
+            onChange={(v) => setRoute(v === 'LEVELS_UP' ? { type: 'LEVELS_UP', levels: 1 } : v === 'ROLE_AT_ANCESTOR' ? { type: 'ROLE_AT_ANCESTOR', roleKey: '' } : { type: 'USERS', userIds: [] })}
+            options={(['LEVELS_UP', 'ROLE_AT_ANCESTOR', 'USERS'] as const).map((x) => ({ value: x, label: t(`ar.route.${x}` as MessageKey) }))}
+            aria-label={t('ar.routeOf', { n })}
+            data-testid={`ar-step-${index}-route`}
+          />
+        </Field>
+        {r.type === 'LEVELS_UP' && (
+          <Field label={t('ar.levels')} hint={t('ar.levelsHint')}>
+            <NumberInput value={r.levels} min={1} max={15} onChange={(v) => setRoute({ type: 'LEVELS_UP', levels: Math.max(1, Math.trunc(v ?? 1)) })} aria-label={t('ar.levelsOf', { n })} />
+          </Field>
+        )}
+        {r.type === 'ROLE_AT_ANCESTOR' && (
+          <Field label={t('ar.role')} hint={t('ar.roleHint')}>
+            <Select value={r.roleKey} onChange={(v) => setRoute({ type: 'ROLE_AT_ANCESTOR', roleKey: v })} placeholder="—" options={(roles.data ?? []).filter((x) => x.status !== 'INACTIVE').map((x) => ({ value: x.key, label: x.name }))} aria-label={t('ar.roleOf', { n })} data-testid={`ar-step-${index}-role`} />
+          </Field>
+        )}
+        <Field label={t('ar.mode')}>
+          <Select value={step.mode} onChange={(v) => onChange({ mode: v as RuleStep['mode'] })} options={[{ value: 'ANY', label: t('ar.mode.ANY') }, { value: 'ALL', label: t('ar.mode.ALL') }]} aria-label={t('ar.modeOf', { n })} data-testid={`ar-step-${index}-mode`} />
+        </Field>
+      </div>
+      {r.type === 'USERS' && (
+        <div className="space-y-2">
+          <ul className="flex flex-wrap gap-1" aria-label={t('ar.usersOf', { n })}>
+            {r.userIds.map((id) => (
+              <li key={id}><Badge>{nameOf(id)} <button type="button" className="ml-1" aria-label={t('ar.removeUser', { name: nameOf(id) })} onClick={() => setRoute({ type: 'USERS', userIds: r.userIds.filter((x) => x !== id) })}>×</button></Badge></li>
+            ))}
+          </ul>
+          <div className="flex flex-wrap items-end gap-2">
+            <UserPicker label={t('ar.addUser')} value={userToAdd} onChange={setUserToAdd} testId={`ar-step-${index}-user`} />
+            <Button size="sm" variant="secondary" disabled={!userToAdd || r.userIds.includes(userToAdd) || r.userIds.length >= 20} onClick={() => { setRoute({ type: 'USERS', userIds: [...r.userIds, userToAdd] }); setUserToAdd(''); }} data-testid={`ar-step-${index}-user-add`}>{t('st.add')}</Button>
+          </div>
+        </div>
+      )}
+      <div className="grid gap-3 md:grid-cols-3">
+        <Field label={t('ar.sla')} hint={t('ar.slaHint')}>
+          <NumberInput value={step.slaHours} min={0.25} max={1440} step={0.25} unit="h" onChange={(v) => onChange({ slaHours: v })} aria-label={t('ar.slaOf', { n })} />
+        </Field>
+        <Field label={t('ar.reminders')} hint={t('ar.remindersHint')}>
+          <Input
+            value={reminders}
+            onChange={(e) => {
+              setReminders(e.target.value);
+              const parts = e.target.value.split(',').map((x) => x.trim()).filter(Boolean).map(Number);
+              if (parts.every((x) => Number.isFinite(x))) onChange({ reminderHours: parts });
+            }}
+            placeholder="4, 12"
+            aria-label={t('ar.remindersOf', { n })}
+          />
+        </Field>
+        <Field label={t('ar.escalation')}>
+          <Select value={step.escalation} onChange={(v) => onChange({ escalation: v as RuleStep['escalation'] })} options={ESCALATIONS.map((x) => ({ value: x, label: t(`ar.esc.${x}` as MessageKey) }))} aria-label={t('ar.escalationOf', { n })} />
+        </Field>
+      </div>
+    </li>
+  );
+}
+
+function NewRuleDialog({ onClose, onCreated }: { onClose: () => void; onCreated: (k: string) => void }) {
+  const perms = useStudioPerms();
+  const entities = useStudioCached('entities', () => entitiesApi.list(), perms.entityManage);
+  const [labels, setLabels] = useState<LabelsDraft>(labelsDraft());
+  const [key, setKey] = useState('');
+  const [touched, setTouched] = useState(false);
+  const [entityKey, setEntityKey] = useState('');
+  const eff = touched ? key : keyFromLabel(labels.en, 64);
+  const missing = [...(!labels.en.trim() ? [t('st.labels.en')] : []), ...(!RULE_KEY_RE.test(eff) ? [t('st.key')] : []), ...(!entityKey ? [t('ar.entity')] : [])];
+  return (
+    <ReasonDialog
+      open
+      title={t('ar.new')}
+      confirmLabel={t('st.add')}
+      onClose={onClose}
+      canConfirm={!missing.length}
+      missing={missing}
+      onConfirm={async (reason) => {
+        await rulesApi.create({ key: eff, labels: labelsBody(labels), entityKey, definition: body(BLANK), reason });
+        invalidateStudio();
+        toast.success(t('ar.created'));
+        onCreated(eff);
+      }}
+    >
+      <div className="space-y-3">
+        <LabelsFields value={labels} onChange={setLabels} testId="ar-new-labels" />
+        <Field label={t('st.key')} hint={t('st.key.hint')} required>
+          <Input value={eff} maxLength={64} onChange={(e) => { setTouched(true); setKey(e.target.value); }} data-testid="ar-new-key" />
+        </Field>
+        <Field label={t('ar.entity')} required>
+          {entities.error ? <ActionError error={entities.error} /> : (
+            <Select value={entityKey} onChange={setEntityKey} placeholder="—" options={(entities.data ?? []).map((e) => ({ value: e.key, label: `${labelOf(e.labels, e.key)} (${e.key})` }))} data-testid="ar-new-entity" />
+          )}
+        </Field>
+      </div>
+    </ReasonDialog>
+  );
+}
+
+/* ---------------- Rule tester ---------------- */
+function RuleTester({ rules }: { rules: RuleSummary[] }) {
+  const perms = useStudioPerms();
+  const entities = useStudioCached('entities', () => entitiesApi.list(), perms.entityManage);
+  const [entityKey, setEntityKey] = useState(rules[0]?.entityKey ?? '');
+  const [action, setAction] = useState('');
+  const [state, setState] = useState('');
+  const [requester, setRequester] = useState('');
+  const [owner, setOwner] = useState('');
+  const [ruleKey, setRuleKey] = useState('');
+  const [record, setRecord] = useState<Values>({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const [result, setResult] = useState<RuleTestResult | null>(null);
+  const ctx = useEntityContext(entityKey || null);
+  useEffect(() => {
+    setResult(null);
+    setRecord({});
+    setAction('');
+    setState('');
+  }, [entityKey]);
+  const entityOpts = [...new Set([...(entities.data ?? []).map((e) => e.key), ...rules.map((r) => r.entityKey)])].map((k) => ({ value: k, label: k }));
+  const run = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      setResult(await rulesApi.test({ entityKey, transition: action, record, ...(state ? { state } : {}), requesterUserId: requester, ...(owner ? { ownerUserId: owner } : {}), ...(ruleKey ? { ruleKey } : {}) }));
+    } catch (e) {
+      setError(e);
+      setResult(null);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      <Card className="space-y-3" data-testid="rt-form">
+        <h2 className="flex items-center gap-1.5 text-sm font-semibold text-ink-1"><FlaskConical className="h-4 w-4" aria-hidden />{t('rt.title')}</h2>
+        <p className="text-xs text-ink-3">{t('rt.hint')}</p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label={t('ar.entity')} required><Select value={entityKey} onChange={setEntityKey} placeholder="—" options={entityOpts} data-testid="rt-entity" /></Field>
+          <Field label={t('rt.action')} required>
+            {ctx.actions.length ? <Select value={action} onChange={setAction} placeholder="—" options={ctx.actions} data-testid="rt-action" /> : <Input value={action} onChange={(e) => setAction(e.target.value.trim())} data-testid="rt-action" />}
+          </Field>
+          <Field label={t('rt.state')}><Select value={state} onChange={setState} options={[{ value: '', label: t('rt.anyState') }, ...ctx.states]} data-testid="rt-state" /></Field>
+          <Field label={t('rt.rule')}><Select value={ruleKey} onChange={setRuleKey} options={[{ value: '', label: t('rt.published') }, ...rules.filter((r) => !entityKey || r.entityKey === entityKey).map((r) => ({ value: r.key, label: t('rt.draftOf', { name: labelOf(r.labels, r.key) }) }))]} data-testid="rt-rule" /></Field>
+        </div>
+        <UserPicker label={t('rt.requester')} value={requester} onChange={setRequester} testId="rt-requester" />
+        <UserPicker label={t('rt.owner')} value={owner} onChange={setOwner} testId="rt-owner" />
+        <div className="rounded-lg border border-line p-3">
+          <h3 className="mb-2 text-[13px] font-medium text-ink-2">{t('rt.sample')}</h3>
+          {ctx.schema ? <FormRenderer schema={ctx.schema} values={record} onChange={setRecord} idPrefix="rt" /> : <p className="text-sm text-ink-3">{entityKey ? (ctx.loading ? t('common.loading') : t('rt.noSchema')) : t('rt.pickEntity')}</p>}
+        </div>
+        <Button icon={FlaskConical} loading={busy} disabled={!entityKey || !action || !requester} onClick={run} data-testid="rt-run">{t('rt.run')}</Button>
+        {error ? <ActionError error={error} /> : null}
+      </Card>
+      <Card aria-live="polite" data-testid="rt-result">
+        {!result ? (
+          <EmptyState icon={FlaskConical} title={t('rt.noResult')} description={t('rt.noResultBody')} />
+        ) : (
+          <TestResult result={result} />
+        )}
+      </Card>
+    </div>
+  );
+}
+
+function TestResult({ result }: { result: RuleTestResult }) {
+  const names = new Map(result.steps.flatMap((s) => s.approvers.map((a) => [a.userId, a.name] as const)));
+  return (
+    <div className="space-y-4 text-sm">
+      {result.matched ? (
+        <div data-testid="rt-matched">
+          <Callout tone="info" title={t('rt.matched', { rule: result.matched.ruleKey })}>
+            {result.matched.version === null ? t('rt.matchedDraft', { p: result.matched.priority }) : t('rt.matchedVersion', { v: result.matched.version, p: result.matched.priority })}
+          </Callout>
+        </div>
+      ) : (
+        <div data-testid="rt-matched"><Callout tone="neutral" title={t('rt.noMatch')}>{t('rt.noMatchBody')}</Callout></div>
+      )}
+      <p className="text-ink-2" data-testid="rt-requester-node">{result.requester.nodeName ? t('rt.requesterAt', { name: result.requester.name, node: result.requester.nodeName }) : t('rt.requesterUnplaced', { name: result.requester.name })}</p>
+      {result.candidates.length > 0 && (
+        <section>
+          <h3 className="mb-1 font-medium text-ink-1">{t('rt.candidates')}</h3>
+          <ul className="space-y-1" data-testid="rt-candidates">
+            {result.candidates.map((c) => (
+              <li key={c.ruleKey} className="flex flex-wrap items-center gap-2">
+                <Badge tone={c.matched ? 'green' : 'neutral'}>{c.matched ? t('rt.yes') : t('rt.no')}</Badge>
+                <span className="font-mono">{c.ruleKey}</span>
+                <span className="text-ink-3">{candidateText(c.reason)}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {result.steps.length > 0 && (
+        <section>
+          <h3 className="mb-1 font-medium text-ink-1">{t('rt.approvers')}</h3>
+          <ol className="space-y-2" data-testid="rt-steps">
+            {result.steps.map((s) => (
+              <li key={s.index} className="rounded border border-line p-2">
+                <p className="mb-1 text-xs text-ink-3">{t('ar.stepN', { n: s.index + 1 })} · {t(`ar.mode.${s.mode}` as MessageKey)}{s.slaHours ? ` · ${t('rt.sla', { h: s.slaHours })}` : ''}</p>
+                <ul className="space-y-0.5">
+                  {s.approvers.map((a) => (
+                    <li key={`${a.userId}-${a.via}`}><span className="font-medium text-ink-1">{a.name || a.userId}</span> <Badge>{viaText(a.via)}</Badge> <span className="text-ink-3">— {reasonText(a.reason, (id) => names.get(id) ?? id)}</span></li>
+                  ))}
+                </ul>
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
+    </div>
+  );
+}

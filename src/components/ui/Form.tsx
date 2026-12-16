@@ -250,7 +250,7 @@ export function MultiSelect({ options, value, onChange, placeholder = 'Select…
         onClick={() => setOpen((o) => !o)}
         className={cn(control, 'flex min-h-9 flex-wrap items-center gap-1 py-1 pr-8 text-left')}
       >
-        {selected.length === 0 && <span className="text-ink-4">{placeholder}</span>}
+        {selected.length === 0 && <span className="text-ink-3">{placeholder}</span>}
         {selected.slice(0, maxChips).map((o) => (
           <span key={o.value} className="inline-flex items-center gap-1 rounded-md bg-mint px-1.5 py-0.5 text-xs text-ink-2">
             {o.label}

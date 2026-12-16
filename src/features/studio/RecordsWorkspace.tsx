@@ -35,7 +35,7 @@ export function serverFieldErrors(e: unknown, prefix = ''): FieldError[] {
     .map((d) => ({ path: prefix && d.path!.startsWith(prefix) ? d.path!.slice(prefix.length) : d.path!, code: d.code as FieldError['code'], params: d.params }));
 }
 
-function useOptionMaps(fields: readonly Field[]): OptionMaps {
+export function useOptionMaps(fields: readonly Field[]): OptionMaps {
   const sources = useMemo(() => sourcesOf(fields), [fields]);
   const [maps, setMaps] = useState<OptionMaps>({});
   useEffect(() => {
@@ -252,7 +252,7 @@ function NodePicker({ treeKey, value, onChange }: { treeKey: string; value: stri
   );
 }
 
-function UserPicker({ label, value, onChange, testId }: { label: string; value: string; onChange: (v: string) => void; testId?: string }) {
+export function UserPicker({ label, value, onChange, testId }: { label: string; value: string; onChange: (v: string) => void; testId?: string }) {
   const [q, setQ] = useState('');
   const dq = useDebounced(q.trim(), 300);
   const users = useAsync(() => orgAdminApi.users({ search: dq || undefined, status: 'ACTIVE', pageSize: 50 }), [dq]);

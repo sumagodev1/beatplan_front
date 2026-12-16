@@ -20,20 +20,20 @@ import { usePlatform } from '@/store/platform';
 import { ensureWorkspace } from '@/store/workspaces';
 import { uuid } from '@/lib/utils';
 import { mockEnabledModules, mockTenantUsers } from '@/features/platform/mock';
-import { authzOf, mockAppendAudit, mockRolesOf, mockSetGeneratedPermissions, setMockEntityNavSource, mockUsersWithRoleKey, mockVisibleUsers } from '@/features/rbac/mock';
+import { authzOf, mockAppendAudit, mockLiveRoles, mockRolesOf, mockSetGeneratedPermissions, setMockEntityNavSource, mockUsersWithRoleKey, mockVisibleUsers } from '@/features/rbac/mock';
 import { mockReportingChain } from '@/features/hierarchy/mock';
 import { SEED_PERMISSIONS } from '@/features/rbac/seed';
 import type { SeedPermission } from '@/features/rbac/seed';
-import { checkLogic, checkSchema, clean, fieldIndex, migrate, testLogic, uniqueFields, validate, walkFields, type FormSchema } from '@/features/forms/engine';
+import { applyLogic, checkLogic, checkSchema, clean, fieldIndex, migrate, testLogic, uniqueFields, validate, walkFields, type FormSchema } from '@/features/forms/engine';
 
 type Values = Record<string, unknown>;
 import { csvObjects, toCsv } from './csv';
 import { MASTER_SEED, TERM_CATALOGUE, WORKFLOW_SEED, WS_TERM_KEYS } from './seed';
-import { breakingChanges, CODE_RE, CORE_TARGETS, DEF_KEY_RE, definitionIssues, diffSchemas, ENTITY_KEY_RE, entityPermission, FORM_KEY_RE, fromCsvCell, GENERATED_ACTIONS, generatedChannel, recordTitle, SCALAR_TYPES, searchText, toCsvCell, uniqueNorm, validateRule, workflowDiff, workflowIssues, initialStateOf, type Problem } from './rules';
+import { breakingChanges, CODE_RE, CORE_TARGETS, definitionIssues, diffSchemas, ENTITY_KEY_RE, entityPermission, FORM_KEY_RE, fromCsvCell, GENERATED_ACTIONS, generatedChannel, recordTitle, SCALAR_TYPES, searchText, toCsvCell, uniqueNorm, workflowDiff, workflowIssues, initialStateOf, type Problem } from './rules';
 import { PERMS } from './perms';
-import { ACTION_RE, CUSTOM_FIELD_TARGETS, SIDE_EFFECT_TYPES, STATE_CODE_RE, WORKFLOW_KEY_RE, type CustomFieldTarget, type EntityDefinition, type Labels, type RuleBody, type SideEffect, type StateCategory, type WfTransition, type WorkflowDefinition } from './schemas';
+import { ACTION_RE, CUSTOM_FIELD_TARGETS, SIDE_EFFECT_TYPES, STATE_CODE_RE, WORKFLOW_KEY_RE, type CustomFieldTarget, type EntityDefinition, type Labels, APPROVAL_ACTIONS, APPROVAL_STATUSES, ESCALATIONS, RULE_KEY_RE, type RuleDefinition, type SideEffect, type StateCategory, type WfTransition, type WorkflowDefinition } from './schemas';
 
-const KEY = 'mockStudio.v2';
+const KEY = 'mockStudio.v3';
 const LIST_KEY_RE = /^[a-z][a-z0-9_]{1,63}$/;
 const COLOR_RE = /^#[0-9A-Fa-f]{6}$/;
 /** Export / import header of master values (beatplan_back MASTER_CSV_HEADER). */
@@ -48,19 +48,6 @@ interface MVersion<B> {
   reason: string;
 }
 type Status = 'DRAFT' | 'ACTIVE' | 'INACTIVE';
-/** Versioned definition: the draft always exists; `draftDirty` = saved changes not yet published. */
-interface MDef<B> {
-  id: string;
-  key: string;
-  labels: Labels;
-  description: string | null;
-  status: Status;
-  draft: B;
-  draftDirty: boolean;
-  versions: MVersion<B>[];
-  version: number;
-  updatedAt: string;
-}
 interface MEntity {
   id: string;
   key: string;
@@ -99,7 +86,18 @@ interface MWorkflow {
   versions: MVersion<WorkflowDefinition>[];
   updatedAt: string;
 }
-type MRule = MDef<RuleBody>;
+type MRule = {
+  id: string;
+  key: string;
+  labels: Labels;
+  entityKey: string;
+  status: Status;
+  draft: RuleDefinition;
+  draftDirty: boolean;
+  versions: MVersion<RuleDefinition>[];
+  version: number;
+  updatedAt: string;
+};
 interface MCustom {
   target: CustomFieldTarget;
   versions: { version: number; schema: FormSchema; publishedAt: string; reason: string }[];
@@ -164,7 +162,7 @@ interface MHist {
   action: string;
   fromState: string | null;
   toState: string | null;
-  outcome: 'APPLIED' | 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+  outcome: 'APPLIED' | 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED' | 'RETURNED' | 'CANCELLED';
   actorId: string | null;
   comment: string | null;
   evidence: Record<string, unknown>;
@@ -175,49 +173,59 @@ interface MHist {
   at: string;
 }
 interface MApprover {
+  id: string;
   userId: string;
-  why: string;
-  decision: 'APPROVED' | 'REJECTED' | 'RETURNED' | null;
-  viaDelegationFrom: string | null;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'RETURNED' | 'REMOVED' | 'SKIPPED';
+  via: string;
+  delegatedFrom: string | null;
+  reason: { code: string; params: Record<string, unknown> };
+  decidedAt: string | null;
 }
 interface MStep {
   index: number;
   mode: 'ANY' | 'ALL';
-  status: 'WAITING' | 'PENDING' | 'APPROVED' | 'REJECTED' | 'RETURNED' | 'SKIPPED';
-  approvers: MApprover[];
-  slaHours: number | null;
+  status: 'WAITING' | 'PENDING' | 'APPROVED' | 'REJECTED' | 'RETURNED' | 'CANCELLED';
   startedAt: string | null;
   dueAt: string | null;
-  escalated?: boolean;
+  escalationLevel: number;
+  approvers: MApprover[];
 }
+/** approval_actions (append-only). */
 interface MAction {
   id: string;
-  type: 'APPROVE' | 'REJECT' | 'RETURN' | 'DELEGATE' | 'COMMENT' | 'ESCALATE' | 'REROUTE';
+  action: string;
+  stepIndex: number;
   actorId: string | null;
+  onBehalfOf: string | null;
   comment: string | null;
-  toUserId: string | null;
+  details: Record<string, unknown>;
+  operationId: string | null;
   at: string;
 }
 interface MRequest {
   id: string;
   entityKey: string;
   recordId: string;
-  /** Transition action (from `fromState`). */
-  transitionKey: string;
+  /** Record title at submit. */
+  title: string;
+  action: string;
   fromState: string | null;
   toState: string;
-  rejectTo: string | null;
-  workflowVersion: number;
+  workflowKey: string | null;
+  workflowVersion: number | null;
   ruleKey: string;
   ruleVersion: number;
-  escalation: RuleBody['escalation'];
-  allowDelegation: boolean;
   requesterId: string;
+  /** Scope target approvers must cover. */
+  ownerUserId: string;
   status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'RETURNED' | 'CANCELLED';
   currentStep: number;
+  /** Bumped only when the step moves on or the request is decided. */
+  version: number;
+  comment: string | null;
+  decidedAt: string | null;
   steps: MStep[];
   actions: MAction[];
-  summary: Values;
   createdAt: string;
   updatedAt: string;
 }
@@ -228,7 +236,8 @@ interface MDelegation {
   startsOn: string;
   endsOn: string;
   entityKeys: string[];
-  active: boolean;
+  reason: string;
+  revokedAt: string | null;
   createdAt: string;
 }
 interface MJob {
@@ -382,17 +391,6 @@ const versionOf = (b: Record<string, unknown>): number => {
 const checkVersion = (b: Record<string, unknown>, current: number) => {
   if (versionOf(b) !== current) throw err('CONFLICT', 'Someone else changed this in the meantime. Reload and try again.', 409, { reason: 'VERSION_CONFLICT', currentVersion: current });
 };
-const problemsError = (problems: Problem[]) => {
-  const op = problems.find((p) => p.code === 'UNSUPPORTED_OPERATOR' || p.code === 'LOGIC_TOO_DEEP' || p.code === 'LOGIC_TOO_LARGE');
-  if (op) return err(op.code === 'UNSUPPORTED_OPERATOR' ? 'UNSUPPORTED_OPERATOR' : 'VALIDATION_FAILED', 'The condition uses something that is not supported', 400, [{ path: op.path, code: op.code, message: op.code, params: op.params }]);
-  return err('VALIDATION_FAILED', 'The definition is not valid', 400, problems.map((p) => ({ path: p.path, code: p.code, message: p.code, params: p.params })));
-};
-/** 400 UNSUPPORTED_OPERATOR / VALIDATION_FAILED when a JSONLogic value is outside the subset. */
-function assertLogic(logic: unknown, path: string) {
-  if (logic === null || logic === undefined) return;
-  const issues = checkLogic(logic, path);
-  if (issues.length) throw problemsError(issues);
-}
 
 /* ---------------- authorization ---------------- */
 export interface StudioMockAuth {
@@ -409,70 +407,146 @@ interface Caller {
   name: string | null;
 }
 
-/* ---------------- approval engine ---------------- */
-function activeDelegationsTo(t: TStudio, userId: string, entityKey: string) {
-  const d = todayIso();
-  return t.delegations.filter((x) => x.active && x.toUserId === userId && x.startsOn <= d && x.endsOn >= d && (!x.entityKeys.length || x.entityKeys.includes(entityKey)));
+/* ---------------- approval engine (§11.6; beatplan_back src/approvals) ---------------- */
+type Resolved = { userId: string; via: string; delegatedFrom?: string | null; reason: { code: string; params: Record<string, unknown> } };
+const ACT = 'approval.request.act';
+/** ACTIVE, holds approval.request.act, and its scope for that permission covers the record owner (CR-006). */
+function canDecide(tenantId: string, userId: string, ownerUserId: string): boolean {
+  if (!userActive(tenantId, userId)) return false;
+  if (!authzOf(tenantId, userId).permissions.includes(ACT)) return false;
+  const v = mockVisibleUsers(tenantId, userId, ACT);
+  return v === 'ALL' || v.has(ownerUserId);
 }
-
-/** Approvers of one step for a requester (who and why), before policy filters. */
-function routeStep(tenantId: string, step: RuleBody['steps'][number], requesterId: string): { userId: string; why: string }[] {
-  const chain = mockReportingChain(tenantId, requesterId);
-  if (step.route.type === 'USERS') return step.route.userIds.map((u) => ({ userId: u, why: 'USER' }));
-  if (step.route.type === 'LEVELS_UP') {
-    // Back traversal: the n-th ancestor node that has people (empty nodes are skipped).
-    const withPeople = chain.filter((c) => c.depth > 0 && c.people.some((p) => p.isPrimary && p.userId !== requesterId));
-    const hit = withPeople[step.route.levels - 1];
-    return hit ? hit.people.filter((p) => p.isPrimary).map((p) => ({ userId: p.userId, why: `LEVELS_UP:${step.route.type === 'LEVELS_UP' ? step.route.levels : 0}:${hit.nodeName}` })) : [];
-  }
-  const roleKey = step.route.roleKey;
-  for (const c of chain.filter((x) => x.depth > 0)) {
-    const holders = c.people.filter((p) => mockRolesOf(tenantId, p.userId).some((r) => r.key === roleKey));
-    if (holders.length) return holders.map((p) => ({ userId: p.userId, why: `ROLE_AT_ANCESTOR:${roleKey}:${c.nodeName}` }));
+/** The requester's primary node in the reporting tree (the mock has the one tree). */
+function primaryNode(tenantId: string, userId: string): { id: string; name: string } | null {
+  const own = mockReportingChain(tenantId, userId)[0];
+  return own ? { id: own.nodeId, name: own.nodeName } : null;
+}
+/** Back traversal: the nearest depth ≥ minDepth with at least one person who may decide. */
+function nearestPeople(tenantId: string, requesterId: string, minDepth: number, exclude: string[], ownerUserId: string, roleKey?: string) {
+  for (const c of mockReportingChain(tenantId, requesterId).filter((x) => x.depth >= minDepth)) {
+    const ids = [...new Set(c.people.map((p) => p.userId))].sort();
+    const ok = ids.filter((u) => !exclude.includes(u) && (!roleKey || mockRolesOf(tenantId, u).some((r) => r.key === roleKey)) && canDecide(tenantId, u, ownerUserId));
+    if (ok.length) return ok.map((userId) => ({ userId, depth: c.depth, nodeId: c.nodeId, nodeName: c.nodeName }));
   }
   return [];
 }
-
-/** Resolve every step: active approvers with the request in scope; self-approval removed unless allowed; fallback Org Admin. */
-function resolveSteps(tenantId: string, rule: RuleBody, requesterId: string): { index: number; mode: 'ANY' | 'ALL'; slaHours: number | null; approvers: { userId: string; why: string }[]; fallback: boolean }[] {
-  return rule.steps.map((s, index) => {
-    const seen = new Set<string>();
-    let approvers = routeStep(tenantId, s, requesterId).filter((a) => {
-      if (seen.has(a.userId)) return false;
-      seen.add(a.userId);
-      if (!userActive(tenantId, a.userId)) return false;
-      if (!rule.selfApproval && a.userId === requesterId) return false;
-      if (!authzOf(tenantId, a.userId).permissions.includes(PERMS.act[0])) return false;
-      const vis = mockVisibleUsers(tenantId, a.userId, PERMS.act[0]);
-      return vis === 'ALL' || vis.has(requesterId);
-    });
-    let fallback = false;
-    if (!approvers.length && rule.fallback === 'ORG_ADMIN') {
-      approvers = mockUsersWithRoleKey(tenantId, 'ORG_ADMIN')
-        .filter((u) => userActive(tenantId, u) && (rule.selfApproval || u !== requesterId))
-        .map((u) => ({ userId: u, why: 'FALLBACK_ORG_ADMIN' }));
-      fallback = true;
-    }
-    return { index, mode: s.mode, slaHours: s.slaHours, approvers, fallback };
-  });
+function orgAdmins(tenantId: string, exclude: string[], ownerUserId: string): Resolved[] {
+  return [...new Set(mockUsersWithRoleKey(tenantId, 'ORG_ADMIN'))]
+    .sort()
+    .filter((u) => !exclude.includes(u) && canDecide(tenantId, u, ownerUserId))
+    .map((userId) => ({ userId, via: 'FALLBACK', reason: { code: 'FALLBACK_ORG_ADMIN', params: {} } }));
 }
-
-/** Published, active rules of an entity + transition, by priority (lower first). The transition's bound rule is a candidate too. */
-function candidateRules(t: TStudio, entityKey: string, transitionKey: string, boundKey: string | null, drafts = false): { rule: MRule; body: RuleBody; version: number }[] {
-  const out: { rule: MRule; body: RuleBody; version: number }[] = [];
-  for (const r of t.rules) {
-    const body = drafts ? r.draft : published(r)?.body;
-    const version = published(r)?.version ?? 0;
-    if (!body || (!drafts && r.status !== 'ACTIVE')) continue;
-    if (body.entityKey !== entityKey) continue;
-    if (body.trigger !== transitionKey && r.key !== boundKey) continue;
-    out.push({ rule: r, body, version });
+/** Approvers of one step (route → nearest level; nobody → the Org Admins as FALLBACK). */
+function resolveStep(tenantId: string, def: RuleDefinition, step: RuleDefinition['steps'][number], requesterId: string, ownerUserId: string, extraLevels = 0): Resolved[] {
+  const exclude = def.selfApproval === 'FORBIDDEN' ? [requesterId] : [];
+  const r = step.route;
+  const placed = Boolean(primaryNode(tenantId, requesterId));
+  let out: Resolved[] = [];
+  if (r.type === 'LEVELS_UP' && placed) {
+    const levels = r.levels + extraLevels;
+    out = nearestPeople(tenantId, requesterId, levels, exclude, ownerUserId).map((p) => ({ userId: p.userId, via: 'ROUTE', reason: { code: 'LEVELS_UP', params: { levels, depth: p.depth, nodeId: p.nodeId, nodeName: p.nodeName } } }));
+  } else if (r.type === 'ROLE_AT_ANCESTOR' && placed) {
+    out = nearestPeople(tenantId, requesterId, 1 + extraLevels, exclude, ownerUserId, r.roleKey).map((p) => ({ userId: p.userId, via: 'ROUTE', reason: { code: 'ROLE_AT_ANCESTOR', params: { roleKey: r.roleKey, depth: p.depth, nodeId: p.nodeId, nodeName: p.nodeName } } }));
+  } else if (r.type === 'USERS') {
+    out = [...new Set(r.userIds)].filter((u) => !exclude.includes(u) && canDecide(tenantId, u, ownerUserId)).map((userId) => ({ userId, via: 'ROUTE', reason: { code: 'USERS', params: {} } }));
   }
-  return out.sort((a, b) => a.body.priority - b.body.priority || a.rule.key.localeCompare(b.rule.key));
+  return out.length ? out : orgAdmins(tenantId, exclude, ownerUserId);
+}
+const delegationStatus = (d: MDelegation, today = todayIso()) => (d.revokedAt ? 'REVOKED' : today < d.startsOn ? 'SCHEDULED' : today > d.endsOn ? 'EXPIRED' : 'ACTIVE');
+/** Active delegations (today, entity covered) of these approvers → delegate rows. */
+function delegatesOf(tenantId: string, t: TStudio, approverIds: string[], entityKey: string, exclude: string[], ownerUserId: string): Resolved[] {
+  const out: Resolved[] = [];
+  for (const d of [...t.delegations].sort((a, b) => a.createdAt.localeCompare(b.createdAt))) {
+    if (!approverIds.includes(d.fromUserId) || delegationStatus(d) !== 'ACTIVE' || (d.entityKeys.length && !d.entityKeys.includes(entityKey))) continue;
+    if (exclude.includes(d.toUserId) || approverIds.includes(d.toUserId)) continue;
+    if (out.some((o) => o.userId === d.toUserId && o.delegatedFrom === d.fromUserId)) continue;
+    if (!canDecide(tenantId, d.toUserId, ownerUserId)) continue;
+    out.push({ userId: d.toUserId, via: 'DELEGATED', delegatedFrom: d.fromUserId, reason: { code: 'DELEGATED', params: { fromUserId: d.fromUserId } } });
+  }
+  return out;
+}
+type MatchInput = { entityKey: string; action: string; boundRule: string | null; data: Values; state: string | null; requesterId: string };
+type Candidate = { rule: MRule; def: RuleDefinition; version: number | null };
+/** Candidates (ACTIVE published rules of the entity, or one rule's draft): highest priority wins, then key. */
+function evaluateRules(t: TStudio, m: MatchInput, draftOf?: string): { matched: Candidate | null; candidates: { ruleKey: string; matched: boolean; reason: string }[] } {
+  const rules = draftOf ? t.rules.filter((r) => r.key === draftOf) : t.rules.filter((r) => r.entityKey === m.entityKey && r.status === 'ACTIVE' && published(r));
+  const list: Candidate[] = rules
+    .map((r) => (draftOf ? { rule: r, def: r.draft, version: null } : { rule: r, def: published(r)!.body, version: published(r)!.version }))
+    .sort((a, b) => b.def.priority - a.def.priority || a.rule.key.localeCompare(b.rule.key));
+  const today = todayIso();
+  const data = { ...m.data, record: m.data, state: m.state, requester: { id: m.requesterId }, today };
+  const candidates: { ruleKey: string; matched: boolean; reason: string }[] = [];
+  let matched: Candidate | null = null;
+  for (const c of list) {
+    if (!(c.rule.entityKey === m.entityKey && (c.def.triggerActions.includes(m.action) || m.boundRule === c.rule.key))) {
+      candidates.push({ ruleKey: c.rule.key, matched: false, reason: 'TRIGGER_MISMATCH' });
+      continue;
+    }
+    let ok = true;
+    let reason = 'MATCHED';
+    if (c.def.condition !== undefined && c.def.condition !== null) {
+      try {
+        const v = applyLogic(c.def.condition, data, { today });
+        ok = Boolean(v) && !(Array.isArray(v) && v.length === 0);
+        if (!ok) reason = 'CONDITION_FALSE';
+      } catch {
+        ok = false;
+        reason = 'CONDITION_ERROR';
+      }
+    }
+    candidates.push({ ruleKey: c.rule.key, matched: ok && !matched, reason: ok && matched ? 'LOWER_PRIORITY' : reason });
+    if (ok && !matched) matched = c;
+  }
+  return { matched, candidates };
+}
+const ruleDefOf = (t: TStudio, r: MRequest): RuleDefinition => {
+  const rule = t.rules.find((x) => x.key === r.ruleKey);
+  return versionAt(rule ?? { versions: [] }, r.ruleVersion)?.body ?? rule!.draft;
+};
+/** Adds approver rows (+ their delegates when the rule allows); skips people already pending on the step. */
+function addApprovers(tenantId: string, t: TStudio, r: MRequest, def: RuleDefinition, step: MStep, people: Resolved[]) {
+  const exclude = def.selfApproval === 'FORBIDDEN' ? [r.requesterId] : [];
+  const have = new Set(step.approvers.filter((a) => a.status === 'PENDING').map((a) => `${a.userId}/${a.delegatedFrom ?? ''}`));
+  const dels = def.delegationAllowed ? delegatesOf(tenantId, t, people.map((p) => p.userId), r.entityKey, exclude, r.ownerUserId) : [];
+  for (const p of [...people, ...dels]) {
+    const k = `${p.userId}/${p.delegatedFrom ?? ''}`;
+    if (have.has(k) || exclude.includes(p.userId)) continue;
+    have.add(k);
+    step.approvers.push({ id: uuid(), userId: p.userId, status: 'PENDING', via: p.via, delegatedFrom: p.delegatedFrom ?? null, reason: p.reason, decidedAt: null });
+  }
+}
+function startStep(tenantId: string, t: TStudio, r: MRequest, def: RuleDefinition, index: number, resolved?: Resolved[]) {
+  const s = def.steps[index];
+  const step = r.steps[index];
+  step.status = 'PENDING';
+  step.startedAt = nowIso();
+  step.dueAt = s.slaHours ? new Date(now().getTime() + s.slaHours * 3_600_000).toISOString() : null;
+  addApprovers(tenantId, t, r, def, step, resolved ?? resolveStep(tenantId, def, s, r.requesterId, r.ownerUserId));
+}
+/** Escalation job (approvals.maintenance): a step past its SLA gets the next level up / the Org Admins once per period. */
+function runMaintenance(tenantId: string, t: TStudio) {
+  let changed = false;
+  for (const r of t.requests) {
+    if (r.status !== 'PENDING') continue;
+    const step = r.steps[r.currentStep];
+    if (!step || step.status !== 'PENDING' || !step.dueAt || step.dueAt > nowIso()) continue;
+    const def = ruleDefOf(t, r);
+    const s = def.steps[r.currentStep];
+    if (s.escalation === 'NONE') continue;
+    const exclude = def.selfApproval === 'FORBIDDEN' ? [r.requesterId] : [];
+    step.escalationLevel++;
+    let people: Resolved[] = [];
+    if (s.escalation === 'NEXT_LEVEL') people = resolveStep(tenantId, def, s, r.requesterId, r.ownerUserId, step.escalationLevel).filter((p) => p.via !== 'FALLBACK').map((p) => ({ ...p, via: 'ESCALATED', reason: { code: 'ESCALATED', params: { to: 'NEXT_LEVEL', nodeId: p.reason.params.nodeId ?? null, nodeName: p.reason.params.nodeName ?? null } } }));
+    if (!people.length) people = orgAdmins(tenantId, exclude, r.ownerUserId).map((p) => ({ ...p, via: 'ESCALATED', reason: { code: 'ESCALATED', params: { to: 'ORG_ADMIN' } } }));
+    addApprovers(tenantId, t, r, def, step, people);
+    step.dueAt = s.slaHours ? new Date(now().getTime() + s.slaHours * 3_600_000).toISOString() : null;
+    r.actions.push({ id: uuid(), action: 'ESCALATE', stepIndex: r.currentStep, actorId: null, onBehalfOf: null, comment: null, details: { level: step.escalationLevel }, operationId: null, at: nowIso() });
+    changed = true;
+  }
+  if (changed) save();
 }
 
-/** Data of guards and rule conditions: the record's values, plus `$ctx.actor` / `$ctx.context` (as the engine's `$ctx`). */
-const ruleScope = (data: Values, actorId: string, ctx: Record<string, unknown> = {}) => ({ ...data, $ctx: { actor: { id: actorId }, context: ctx } });
 /** §11.5 guard data: `{ record, state, actor: { id }, today }`; a throwing guard fails. */
 const guardPasses = (guard: unknown, r: { data: Values; stateKey: string | null }, actorId: string) => {
   if (guard === undefined || guard === null) return true;
@@ -482,46 +556,6 @@ const guardPasses = (guard: unknown, r: { data: Values; stateKey: string | null 
     return false;
   }
 };
-
-function startStep(r: MRequest, i: number) {
-  const s = r.steps[i];
-  s.status = 'PENDING';
-  s.startedAt = nowIso();
-  s.dueAt = s.slaHours ? new Date(now().getTime() + s.slaHours * 3_600_000).toISOString() : null;
-  r.currentStep = i;
-}
-
-/** The caller may act on the request's current step (directly or by delegation): returns the approver row. */
-function actingRow(t: TStudio, r: MRequest, userId: string): MApprover | null {
-  if (r.status !== 'PENDING') return null;
-  const s = r.steps[r.currentStep];
-  if (!s || s.status !== 'PENDING') return null;
-  const direct = s.approvers.find((a) => a.userId === userId && !a.decision);
-  if (direct) return direct;
-  if (!r.allowDelegation) return null;
-  for (const d of activeDelegationsTo(t, userId, r.entityKey)) {
-    const a = s.approvers.find((x) => x.userId === d.fromUserId && !x.decision);
-    if (a) return a;
-  }
-  return null;
-}
-
-/** SLA: overdue pending steps escalate once (next level → Org Admin; ORG_ADMIN → Org Admin), as the hourly job does. */
-function runSla(tenantId: string, t: TStudio) {
-  let changed = false;
-  for (const r of t.requests) {
-    if (r.status !== 'PENDING') continue;
-    const s = r.steps[r.currentStep];
-    if (!s?.dueAt || s.escalated || s.dueAt > nowIso() || r.escalation === 'NONE') continue;
-    s.escalated = true;
-    const admins = mockUsersWithRoleKey(tenantId, 'ORG_ADMIN').filter((u) => userActive(tenantId, u) && !s.approvers.some((a) => a.userId === u));
-    for (const u of admins) s.approvers.push({ userId: u, why: 'ESCALATED', decision: null, viaDelegationFrom: null });
-    r.actions.push({ id: uuid(), type: 'ESCALATE', actorId: null, comment: null, toUserId: admins[0] ?? null, at: nowIso() });
-    changed = true;
-  }
-  if (changed) save();
-}
-
 export function installStudioMock(server: MockServer, auth: StudioMockAuth, options: { persist?: boolean } = {}) {
   persist = options.persist ?? true;
   state = (persist && loadJSON<MockState>(KEY)) || { tenants: {} };
@@ -547,18 +581,6 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
     mockAppendAudit(c.tenantId, { action, entity, entityId, actorUserId: c.userId, actorName: c.name, reason, after: after ?? null, before: before ?? null });
   const bumpConfig = (c: Caller) => {
     c.t.configVersion++;
-  };
-  /** Idempotent replays by operationId (per caller). */
-  const once = <T>(c: Caller, opId: unknown, run: () => T): T => {
-    const id = str(opId);
-    if (!id) throw invalid('operationId', 'Required');
-    const k = `${c.userId}:${id}`;
-    if (k in c.t.ops) return c.t.ops[k] as T;
-    const out = run();
-    c.t.ops[k] = out;
-    const keys = Object.keys(c.t.ops);
-    if (keys.length > 2000) for (const x of keys.slice(0, keys.length - 2000)) delete c.t.ops[x];
-    return out;
   };
 
   /* ---------- DTOs ---------- */
@@ -617,7 +639,6 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
   });
   const formSummary = (t: TStudio, f: MForm) => ({ id: f.id, key: f.key, labels: f.labels, description: f.description, purpose: f.purpose, entityKey: f.entityKey, status: f.status, publishedVersion: published(f)?.version ?? null, hasDraftChanges: f.draftDirty, submissionCount: t.submissions.filter((x) => x.formKey === f.key).length, version: f.version, updatedAt: f.updatedAt });
   const formDetail = (t: TStudio, f: MForm) => ({ ...formSummary(t, f), draft: f.draft, published: published(f)?.body ?? null, versions: versionsDto(f) });
-  const defDto = <B>(d: MDef<B>) => ({ key: d.key, labels: d.labels, description: d.description, status: d.status, publishedVersion: published(d)?.version ?? null, hasDraftChanges: d.draftDirty, draft: d.draft, published: published(d)?.body ?? null, versions: versionsDto(d), version: d.version, updatedAt: d.updatedAt });
   const wfSummary = (t: TStudio, w: MWorkflow) => ({
     key: w.key,
     labels: w.labels,
@@ -766,11 +787,35 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
     const ch = requestChannel(req);
     return t.permissions.some((p) => c.perms.has(p) && ['BOTH', 'PLATFORM', ch].includes(permChannel(p)));
   };
-  /** The first matching approval rule (priority) for a transition (bound rule or entity + action). */
-  const approvalMatch = (c: Caller, r: MRecord, t: WfTransition) => {
-    const scope = ruleScope(r.data, c.userId);
-    return candidateRules(c.t, r.entityKey, t.action, t.approvalRule ?? null).find((x) => testLogic(x.body.condition, scope, { today: todayIso() })) ?? null;
+  /** Any signed-in person of the organization (box=requested, request detail / actions check participation themselves). */
+  const signedIn = (req: MockRequest, module: string): Caller => {
+    const c = auth.tenantCaller(req);
+    const mods = mockEnabledModules(c.tenantId);
+    if (mods && !mods.has(module)) throw err('MODULE_NOT_ENABLED', 'This module is not enabled for your organization', 403, { module });
+    return { tenantId: c.tenantId, userId: c.userId, t: tenant(c.tenantId), perms: new Set(authzOf(c.tenantId, c.userId).permissions), name: userName(c.tenantId, c.userId) };
   };
+  const delegationDto = (c: Caller, d: MDelegation) => ({ id: d.id, from: ref(c, d.fromUserId)!, to: ref(c, d.toUserId)!, startsOn: d.startsOn, endsOn: d.endsOn, entityKeys: d.entityKeys, reason: d.reason, status: delegationStatus(d), createdAt: d.createdAt });
+  const ruleStatus = (req: MockRequest, active: boolean) => {
+    const c = need(req, PERMS.ruleManage, 'approvals');
+    const b = body(req);
+    strictKeys(b, ['version', 'reason'], '');
+    const r = ruleOr404(c.t, req.params.key);
+    versionOf(b);
+    const reason = reasonOf(b);
+    checkVersion(b, r.version);
+    if (active && !published(r)) throw err('CONFLICT', 'Publish the rule first', 409, { reason: 'NOT_PUBLISHED' });
+    const status = active ? 'ACTIVE' : 'INACTIVE';
+    if (r.status === status) throw err('CONFLICT', `The rule is already ${status}`, 409, { reason: 'NO_CHANGE' });
+    r.status = status;
+    touch(r);
+    bumpConfig(c);
+    audit(c, `approval_rule.${active ? 'activated' : 'deactivated'}`, 'approval_rule', r.id, reason);
+    save();
+    return ruleDetail(c.t, r);
+  };
+  /** The approval rule that would turn this transition into a request (§11.6 matching). */
+  const approvalMatch = (c: Caller, r: MRecord, t: WfTransition) =>
+    evaluateRules(c.t, { entityKey: r.entityKey, action: t.action, boundRule: t.approvalRule ?? null, data: r.data, state: r.stateKey, requesterId: c.userId }).matched;
   const logDto = (c: Caller, h: MHist) => ({
     id: h.id,
     action: h.action,
@@ -794,112 +839,194 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
     r.updatedAt = nowIso();
   };
 
-  /* ---------- approval request DTOs ---------- */
-  const requestDto = (c: Caller, r: MRequest) => {
-    const e = c.t.entities.find((x) => x.key === r.entityKey);
-    const rec = c.t.records.find((x) => x.id === r.recordId);
-    const wf = rec ? wfVersionOf(c.t, rec) : null;
-    const tr = wf?.transitions.find((x) => x.action === r.transitionKey && x.from === r.fromState);
+  /* ---------- approval DTOs (§11.6) ---------- */
+  const ref = (c: Caller, id: string | null) => (id ? { id, name: userName(c.tenantId, id) ?? '' } : null);
+  const ruleSummary = (t: TStudio, r: MRule) => ({
+    id: r.id,
+    key: r.key,
+    labels: r.labels,
+    entityKey: r.entityKey,
+    status: r.status,
+    publishedVersion: published(r)?.version ?? null,
+    hasDraftChanges: r.draftDirty,
+    priority: r.draft.priority,
+    triggerActions: r.draft.triggerActions,
+    pendingRequests: t.requests.filter((x) => x.ruleKey === r.key && x.status === 'PENDING').length,
+    version: r.version,
+    updatedAt: r.updatedAt,
+  });
+  const ruleDetail = (t: TStudio, r: MRule) => ({ ...ruleSummary(t, r), draft: r.draft, published: published(r)?.body ?? null, versions: [...r.versions].reverse().map((v) => ({ version: v.version, publishedAt: v.publishedAt, publishedBy: v.publishedBy, reason: v.reason })) });
+  const myPending = (r: MRequest, userId: string) => {
     const s = r.steps[r.currentStep];
+    return s && s.status === 'PENDING' ? s.approvers.filter((a) => a.userId === userId && a.status === 'PENDING') : [];
+  };
+  const inboxItem = (c: Caller, r: MRequest) => {
+    const s = r.steps[r.currentStep];
+    const mine = myPending(r, c.userId)[0];
     return {
       id: r.id,
+      title: r.title,
       entityKey: r.entityKey,
-      entityLabels: e?.labels ?? { en: r.entityKey },
       recordId: r.recordId,
-      recordTitle: (rec && titleOf(c.t, rec)) || r.recordId,
-      transitionKey: r.transitionKey,
-      transitionLabels: tr?.labels ?? { en: r.transitionKey },
+      action: r.action,
+      fromState: r.fromState,
       toState: r.toState,
-      ruleKey: r.ruleKey,
-      ruleVersion: r.ruleVersion,
-      requesterId: r.requesterId,
-      requesterName: userName(c.tenantId, r.requesterId) ?? r.requesterId,
       status: r.status,
-      currentStep: r.currentStep,
-      stepCount: r.steps.length,
-      dueAt: r.status === 'PENDING' ? (s?.dueAt ?? null) : null,
-      overdue: r.status === 'PENDING' && Boolean(s?.dueAt && s.dueAt < nowIso()),
-      summary: r.summary,
-      canAct: Boolean(actingRow(c.t, r, c.userId)) && c.perms.has(PERMS.act[0]),
+      requester: ref(c, r.requesterId)!,
+      ruleKey: r.ruleKey,
+      step: { index: r.currentStep, count: r.steps.length, mode: s?.mode ?? 'ANY', dueAt: s?.dueAt ?? null, overdue: r.status === 'PENDING' && Boolean(s?.dueAt && s.dueAt < nowIso()) },
+      mine: mine ? { via: mine.via, delegatedFrom: ref(c, mine.delegatedFrom) } : null,
+      version: r.version,
       createdAt: r.createdAt,
       updatedAt: r.updatedAt,
     };
   };
-  const requestDetailDto = (c: Caller, r: MRequest) => ({
-    ...requestDto(c, r),
-    steps: r.steps.map((s) => ({
-      index: s.index,
-      mode: s.mode,
-      status: s.status,
-      dueAt: s.dueAt,
-      approvers: s.approvers.map((a) => ({ userId: a.userId, name: userName(c.tenantId, a.userId) ?? a.userId, why: a.why, decision: a.decision, viaDelegationFrom: a.viaDelegationFrom ? userName(c.tenantId, a.viaDelegationFrom) : null })),
-    })),
-    actions: r.actions.map((a) => ({ id: a.id, type: a.type, actorName: userName(c.tenantId, a.actorId), comment: a.comment, toName: userName(c.tenantId, a.toUserId), at: a.at })),
-  });
-  const requestVisible = (c: Caller, r: MRequest) => {
-    if (r.requesterId === c.userId || actingRow(c.t, r, c.userId) || r.steps.some((s) => s.approvers.some((a) => a.userId === c.userId)) || r.actions.some((a) => a.actorId === c.userId)) return true;
-    if (!c.perms.has(PERMS.inboxView[0])) return false;
-    const v = mockVisibleUsers(c.tenantId, c.userId, PERMS.inboxView[0]);
-    return v === 'ALL' || v.has(r.requesterId);
+  const isParticipant = (r: MRequest, userId: string) => r.steps.some((s) => s.approvers.some((a) => a.userId === userId));
+  const requestDetail = (c: Caller, r: MRequest) => {
+    const rec = c.t.records.find((x) => x.id === r.recordId);
+    const def = ruleDefOf(c.t, r);
+    const pending = r.status === 'PENDING';
+    const participant = r.requesterId === c.userId || isParticipant(r, c.userId);
+    const canDecide_ = pending && myPending(r, c.userId).length > 0 && !(r.requesterId === c.userId && def.selfApproval === 'FORBIDDEN') && c.perms.has(ACT) && canDecide(c.tenantId, c.userId, r.ownerUserId);
+    const schema = rec ? (defOfRecord(c.t, rec)?.schema ?? null) : null;
+    return {
+      ...inboxItem(c, r),
+      ruleVersion: r.ruleVersion,
+      comment: r.comment,
+      decidedAt: r.decidedAt,
+      record: { id: r.recordId, entityKey: r.entityKey, title: (rec && titleOf(c.t, rec)) || r.title, data: rec?.data ?? {}, stateKey: rec?.stateKey ?? null, version: rec?.version ?? 0, formKey: r.entityKey, formVersion: rec?.entityVersion ?? 0 },
+      form: { key: r.entityKey, version: rec?.entityVersion ?? 0, schema },
+      workflow: { key: r.workflowKey, version: r.workflowVersion },
+      steps: r.steps.map((s) => ({
+        index: s.index,
+        mode: s.mode,
+        status: s.status,
+        startedAt: s.startedAt,
+        dueAt: s.dueAt,
+        escalationLevel: s.escalationLevel,
+        approvers: s.approvers.map((a) => ({ userId: a.userId, name: userName(c.tenantId, a.userId) ?? '', status: a.status, via: a.via, delegatedFrom: ref(c, a.delegatedFrom), reason: a.reason, decidedAt: a.decidedAt })),
+      })),
+      history: [...r.actions].reverse().map((a) => ({ id: a.id, action: a.action, stepIndex: a.stepIndex, actor: ref(c, a.actorId), onBehalfOf: ref(c, a.onBehalfOf), comment: a.comment, details: a.details, createdAt: a.at })),
+      can: { approve: canDecide_, reject: canDecide_, return: canDecide_, delegate: canDecide_ && def.delegationAllowed, comment: pending && participant, cancel: pending && r.requesterId === c.userId },
+    };
   };
+  const forbiddenReason = (reason: string, message: string, extra: Record<string, unknown> = {}) => err('FORBIDDEN', message, 403, { reason, ...extra });
+  const logAction = (r: MRequest, action: string, actorId: string | null, comment: string | null, operationId: string | null, details: Record<string, unknown> = {}, onBehalfOf: string | null = null) =>
+    r.actions.push({ id: uuid(), action, stepIndex: r.currentStep, actorId, onBehalfOf, comment, details, operationId, at: nowIso() });
+  const actionResult = (r: MRequest, action: string, replayed = false) => ({ requestId: r.id, action, status: r.status, stepIndex: r.currentStep, replayed, version: r.version });
 
-  /** One decision on a request (shared by the single action and bulk). */
-  const decide = (c: Caller, r: MRequest, action: 'APPROVE' | 'REJECT' | 'RETURN' | 'DELEGATE' | 'COMMENT', comment: string, toUserId: string | null) => {
-    if (action === 'COMMENT') {
-      if (!comment) throw invalid('comment', 'Required');
-      r.actions.push({ id: uuid(), type: 'COMMENT', actorId: c.userId, comment, toUserId: null, at: nowIso() });
-      r.updatedAt = nowIso();
-      return;
-    }
-    if (r.status !== 'PENDING') throw err('CONFLICT', 'This request is already decided', 409, { reason: 'ALREADY_DECIDED', status: r.status });
-    const row = actingRow(c.t, r, c.userId);
-    if (!row) throw err('FORBIDDEN', 'You are not an approver of the current step', 403, { reason: 'NOT_APPROVER' });
-    if (!userActive(c.tenantId, c.userId)) throw err('FORBIDDEN', 'Inactive users cannot approve', 403, { reason: 'APPROVER_INACTIVE' });
-    if ((action === 'REJECT' || action === 'RETURN') && !comment) throw invalid('comment', 'A reason is required', 'REASON_REQUIRED');
-    const step = r.steps[r.currentStep];
-    const rec = c.t.records.find((x) => x.id === r.recordId)!;
-    if (action === 'DELEGATE') {
-      if (!r.allowDelegation) throw err('FORBIDDEN', 'Delegation is not allowed by the rule', 403, { reason: 'DELEGATION_NOT_ALLOWED' });
-      if (!toUserId || !userActive(c.tenantId, toUserId)) throw invalid('toUserId', 'Choose an active person');
-      if (toUserId === r.requesterId) throw invalid('toUserId', 'The requester cannot approve', 'SELF_APPROVAL');
-      if (step.approvers.some((a) => a.userId === toUserId)) throw invalid('toUserId', 'Already an approver of this step');
-      step.approvers = step.approvers.map((a) => (a === row ? { userId: toUserId, why: 'DELEGATED', decision: null, viaDelegationFrom: a.userId } : a));
-      r.actions.push({ id: uuid(), type: 'DELEGATE', actorId: c.userId, comment: comment || null, toUserId, at: nowIso() });
-      r.updatedAt = nowIso();
-      return;
-    }
-    row.decision = action === 'APPROVE' ? 'APPROVED' : action === 'REJECT' ? 'REJECTED' : 'RETURNED';
-    if (row.userId !== c.userId) row.viaDelegationFrom = row.userId;
-    r.actions.push({ id: uuid(), type: action, actorId: c.userId, comment: comment || null, toUserId: null, at: nowIso() });
+  /** Final decision: open steps / approvers closed, request decided (version + 1), the record resolved (§11.5). */
+  const finish = (c: Caller, r: MRequest, status: 'APPROVED' | 'REJECTED' | 'RETURNED' | 'CANCELLED', comment: string | null) => {
+    for (const s of r.steps) if (s.status === 'PENDING' || s.status === 'WAITING') s.status = status === 'APPROVED' ? 'APPROVED' : 'CANCELLED';
+    for (const s of r.steps) for (const a of s.approvers) if (a.status === 'PENDING') a.status = 'SKIPPED';
+    r.status = status;
+    r.decidedAt = nowIso();
+    r.version++;
     r.updatedAt = nowIso();
-    if (action !== 'APPROVE') {
-      step.status = action === 'REJECT' ? 'REJECTED' : 'RETURNED';
-      r.status = action === 'REJECT' ? 'REJECTED' : 'RETURNED';
-      r.steps.slice(r.currentStep + 1).forEach((s) => (s.status = 'SKIPPED'));
-      // §11.5 resolveApproval: REJECTED → rejectTo (default stays); a return keeps the state (logged as REJECTED).
+    const rec = c.t.records.find((x) => x.pendingApprovalId === r.id);
+    if (rec) {
+      const spec = wfVersionOf(c.t, rec);
+      const t = spec?.transitions.find((x) => x.from === r.fromState && x.action === r.action);
       const from = rec.stateKey;
-      const to = action === 'REJECT' && r.rejectTo ? r.rejectTo : rec.stateKey;
+      let to = rec.stateKey;
+      if (t && status === 'APPROVED') to = t.to;
+      if (t && status === 'REJECTED' && t.rejectTo) to = t.rejectTo;
       if (to !== from) moveRecord(rec, to!);
       else {
         rec.pendingApprovalId = null;
         rec.version++;
         rec.updatedAt = nowIso();
       }
-      hist(c.t, { recordId: rec.id, action: r.transitionKey, fromState: from, toState: to, outcome: 'REJECTED', actorId: c.userId, comment, approvalRequestId: r.id, workflowVersion: r.workflowVersion });
-      return;
+      hist(c.t, { recordId: rec.id, action: r.action, fromState: from, toState: to, outcome: status, actorId: c.userId, comment, approvalRequestId: r.id, workflowVersion: rec.workflowVersion ?? r.workflowVersion ?? 0 });
     }
-    const done = step.mode === 'ANY' || step.approvers.every((a) => a.decision === 'APPROVED');
-    if (!done) return;
+    audit(c, `approval.${status.toLowerCase()}`, 'approval_request', r.id, comment, { status, recordId: r.recordId, entityKey: r.entityKey, stepIndex: r.currentStep }, { status: 'PENDING' });
+  };
+
+  /** One action, checked in the server's order (§11.6). */
+  const act = (c: Caller, id: string, b: Record<string, unknown>) => {
+    const action = str(b.action);
+    if (!(APPROVAL_ACTIONS as readonly string[]).includes(action)) throw invalid('action', 'Invalid option');
+    const operationId = str(b.operationId);
+    if (!UUID_RE.test(operationId)) throw invalid('operationId', 'Invalid UUID');
+    if (typeof b.version !== 'number' || !Number.isInteger(b.version) || b.version < 1) throw invalid('version', 'Required');
+    const comment = typeof b.comment === 'string' ? b.comment.trim() : '';
+    const prior = c.t.requests.flatMap((r) => r.actions.map((a) => ({ r, a }))).find((x) => x.a.operationId === operationId);
+    if (prior) {
+      if (prior.r.id !== id || prior.a.actorId !== c.userId) throw err('CONFLICT', 'This operation id was already used', 409, { reason: 'OPERATION_ID_REUSED' });
+      return actionResult(prior.r, prior.a.action, true);
+    }
+    const r = c.t.requests.find((x) => x.id === id);
+    if (!r) throw notFound('Approval request');
+    const isRequester = r.requesterId === c.userId;
+    const participant = isRequester || isParticipant(r, c.userId);
+    if (!participant && !c.perms.has(PERMS.ruleManage[0])) throw notFound('Approval request');
+    if (r.status !== 'PENDING') throw err('CONFLICT', 'This request was already decided', 409, { reason: 'ALREADY_DECIDED', status: r.status, currentVersion: r.version });
+    if (r.version !== b.version) throw err('CONFLICT', 'The request moved on since you opened it. Reload and try again.', 409, { reason: 'REQUEST_CHANGED', currentVersion: r.version });
+    const def = ruleDefOf(c.t, r);
+    if (['REJECT', 'RETURN', 'DELEGATE', 'COMMENT'].includes(action) && !comment) throw err('VALIDATION_FAILED', 'Add a reason', 400, [{ path: 'comment', code: 'REQUIRED' }]);
+    if (action === 'CANCEL') {
+      if (!isRequester) throw forbiddenReason('NOT_REQUESTER', 'Only the requester can cancel');
+      logAction(r, 'CANCEL', c.userId, comment || null, operationId);
+      finish(c, r, 'CANCELLED', comment || null);
+      return actionResult(r, action);
+    }
+    if (action === 'COMMENT') {
+      if (!participant) throw forbiddenReason('NOT_APPROVER', 'You are not part of this request');
+      logAction(r, 'COMMENT', c.userId, comment, operationId);
+      r.updatedAt = nowIso();
+      return actionResult(r, action);
+    }
+    if (isRequester && def.selfApproval === 'FORBIDDEN') throw forbiddenReason('SELF_APPROVAL_FORBIDDEN', 'You cannot decide your own request');
+    if (!c.perms.has(ACT)) throw err('FORBIDDEN', 'You do not have access to this function', 403, { permission: ACT });
+    const step = r.steps[r.currentStep];
+    const rows = myPending(r, c.userId);
+    if (!step || !rows.length) throw forbiddenReason('NOT_APPROVER', 'You are not an approver of this step');
+    if (!canDecide(c.tenantId, c.userId, r.ownerUserId)) throw forbiddenReason('NOT_APPROVER', 'This record is outside your data scope', { scope: 'OUT_OF_SCOPE' });
+    const onBehalf = rows.find((x) => x.delegatedFrom)?.delegatedFrom ?? null;
+    if (action === 'DELEGATE') {
+      if (!def.delegationAllowed) throw err('CONFLICT', 'This rule does not allow delegation', 409, { reason: 'DELEGATION_NOT_ALLOWED' });
+      const to = str(b.delegateToUserId);
+      if (!to) throw err('VALIDATION_FAILED', 'Choose the person', 400, [{ path: 'delegateToUserId', code: 'REQUIRED' }]);
+      if (to === c.userId || (to === r.requesterId && def.selfApproval === 'FORBIDDEN') || !canDecide(c.tenantId, to, r.ownerUserId)) throw err('VALIDATION_FAILED', 'This person cannot approve this request', 400, [{ path: 'delegateToUserId', code: 'NOT_ELIGIBLE' }]);
+      const principal = rows[0].delegatedFrom ?? c.userId;
+      addApprovers(c.tenantId, c.t, r, { ...def, delegationAllowed: false }, step, [{ userId: to, via: 'DELEGATED', delegatedFrom: principal, reason: { code: 'DELEGATED', params: { fromUserId: c.userId } } }]);
+      logAction(r, 'DELEGATE', c.userId, comment, operationId, { toUserId: to }, onBehalf);
+      r.updatedAt = nowIso();
+      return actionResult(r, action);
+    }
+    const status = action === 'APPROVE' ? 'APPROVED' : action === 'REJECT' ? 'REJECTED' : 'RETURNED';
+    for (const a of rows) {
+      a.status = status;
+      a.decidedAt = nowIso();
+    }
+    logAction(r, action, c.userId, comment || null, operationId, {}, onBehalf);
+    if (action !== 'APPROVE') {
+      step.status = status;
+      finish(c, r, status as 'REJECTED' | 'RETURNED', comment || null);
+      return actionResult(r, action);
+    }
+    let done = step.mode === 'ANY';
+    if (!done) {
+      const live = step.approvers.filter((a) => a.status !== 'REMOVED' && a.status !== 'SKIPPED');
+      const principals = new Set(live.filter((a) => !a.delegatedFrom).map((a) => a.userId));
+      const satisfied = new Set(live.filter((a) => a.status === 'APPROVED').map((a) => a.delegatedFrom ?? a.userId));
+      done = [...principals].every((p) => satisfied.has(p));
+    }
+    if (!done) {
+      r.updatedAt = nowIso();
+      return actionResult(r, action);
+    }
     step.status = 'APPROVED';
+    for (const a of step.approvers) if (a.status === 'PENDING') a.status = 'SKIPPED';
     if (r.currentStep + 1 < r.steps.length) {
-      startStep(r, r.currentStep + 1);
-      return;
+      r.currentStep++;
+      r.version++;
+      r.updatedAt = nowIso();
+      startStep(c.tenantId, c.t, r, def, r.currentStep);
+      return actionResult(r, action);
     }
-    r.status = 'APPROVED';
-    rec.pendingApprovalId = null;
-    const from = rec.stateKey;
-    moveRecord(rec, r.toState);
-    hist(c.t, { recordId: rec.id, action: r.transitionKey, fromState: from, toState: r.toState, outcome: 'APPROVED', actorId: c.userId, comment: comment || null, approvalRequestId: r.id, workflowVersion: r.workflowVersion });
+    finish(c, r, 'APPROVED', comment || null);
+    return actionResult(r, action);
   };
 
   server
@@ -1634,105 +1761,114 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
     })
     .on('GET', '/admin/studio/approval-rules', (req) => {
       const c = need(req, PERMS.ruleManage, 'approvals');
-      return c.t.rules.map(defDto);
-    })
-    .on('GET', '/admin/studio/approval-rules/:key', (req) => {
-      const c = need(req, PERMS.ruleManage, 'approvals');
-      return defDto(ruleOr404(c.t, req.params.key));
+      return [...c.t.rules].sort((a, b) => a.entityKey.localeCompare(b.entityKey) || a.key.localeCompare(b.key)).map((r) => ruleSummary(c.t, r));
     })
     .on('POST', '/admin/studio/approval-rules/test', (req) => {
       const c = need(req, PERMS.ruleManage, 'approvals');
       const b = body(req);
+      strictKeys(b, ['entityKey', 'transition', 'record', 'state', 'requesterUserId', 'ownerUserId', 'nodeId', 'ruleKey'], '');
       const entityKey = str(b.entityKey);
       const transition = str(b.transition);
+      if (!ENTITY_KEY_RE.test(entityKey)) throw invalid('entityKey', 'Invalid key');
+      if (!transition || transition.length > 64) throw invalid('transition', 'Required');
       const requester = str(b.requesterUserId);
-      if (!entityKey) throw invalid('entityKey', 'Required');
-      if (!transition) throw invalid('transition', 'Required');
-      if (!mockTenantUsers(c.tenantId).some((u) => u.id === requester)) throw invalid('requesterUserId', 'Unknown user');
-      const record = (b.record && typeof b.record === 'object' ? b.record : {}) as Values;
-      const cands = candidateRules(c.t, entityKey, transition, null, b.useDrafts === true);
-      let matched: { rule: MRule; body: RuleBody; version: number } | null = null;
-      const evaluated = cands.map((x) => {
-        if (matched) return { key: x.rule.key, matched: false, reason: 'SHADOWED' };
-        const ok = testLogic(x.body.condition, ruleScope(record, requester), { today: todayIso() });
-        if (ok) matched = x;
-        return { key: x.rule.key, matched: ok, reason: ok ? 'MATCHED' : 'CONDITION_FALSE' };
-      });
-      const m = matched as { rule: MRule; body: RuleBody; version: number } | null;
+      if (!UUID_RE.test(requester) && !mockTenantUsers(c.tenantId).some((u) => u.id === requester)) throw invalid('requesterUserId', 'Invalid UUID');
+      if (!mockTenantUsers(c.tenantId).some((u) => u.id === requester)) throw err('VALIDATION_FAILED', 'Unknown requester', 400, [{ path: 'requesterUserId', code: 'NOT_FOUND' }]);
+      const owner = str(b.ownerUserId) || requester;
+      if (!mockTenantUsers(c.tenantId).some((u) => u.id === owner)) throw err('VALIDATION_FAILED', 'Unknown owner', 400, [{ path: 'ownerUserId', code: 'NOT_FOUND' }]);
+      const ruleKey = str(b.ruleKey) || undefined;
+      if (ruleKey) ruleOr404(c.t, ruleKey);
+      const state = str(b.state) || null;
+      const record = (b.record && typeof b.record === 'object' && !Array.isArray(b.record) ? b.record : {}) as Values;
+      // the rule bound by the entity's published workflow transition (for the tester)
+      const e = c.t.entities.find((x) => x.key === entityKey);
+      const wfKey = e && published(e)?.body.workflowKey;
+      const wf = wfKey ? c.t.workflows.find((w) => w.key === wfKey) : null;
+      const spec = wf ? published(wf)?.body : null;
+      const bound = spec?.transitions.find((x) => x.action === transition && (state === null || x.from === state))?.approvalRule ?? null;
+      const { matched, candidates } = evaluateRules(c.t, { entityKey, action: transition, boundRule: bound, data: record, state, requesterId: requester }, ruleKey);
+      const node = primaryNode(c.tenantId, requester);
+      const steps = matched
+        ? matched.def.steps.map((s, index) => {
+            const resolved = resolveStep(c.tenantId, matched.def, s, requester, owner);
+            const exclude = matched.def.selfApproval === 'FORBIDDEN' ? [requester] : [];
+            const all = matched.def.delegationAllowed ? [...resolved, ...delegatesOf(c.tenantId, c.t, resolved.map((x) => x.userId), entityKey, exclude, owner)] : resolved;
+            return { index, mode: s.mode, slaHours: s.slaHours ?? null, approvers: all.map((a) => ({ userId: a.userId, name: userName(c.tenantId, a.userId) ?? '', via: a.via, reason: a.reason })) };
+          })
+        : [];
       return {
-        matched: m ? { key: m.rule.key, labels: m.rule.labels, version: m.version, priority: m.body.priority } : null,
-        evaluated,
-        steps: m ? resolveSteps(c.tenantId, m.body, requester).map((s) => ({ index: s.index, mode: s.mode, fallback: s.fallback, approvers: s.approvers.map((a) => ({ userId: a.userId, name: userName(c.tenantId, a.userId) ?? a.userId, why: a.why })) })) : [],
+        matched: matched ? { ruleKey: matched.rule.key, version: matched.version, priority: matched.def.priority } : null,
+        candidates,
+        requester: { id: requester, name: userName(c.tenantId, requester) ?? '', nodeId: node?.id ?? null, nodeName: node?.name ?? null },
+        steps,
       };
+    })
+    .on('GET', '/admin/studio/approval-rules/:key', (req) => {
+      const c = need(req, PERMS.ruleManage, 'approvals');
+      return ruleDetail(c.t, ruleOr404(c.t, req.params.key));
     })
     .on('POST', '/admin/studio/approval-rules', (req) => {
       const c = need(req, PERMS.ruleManage, 'approvals');
       const b = body(req);
+      strictKeys(b, ['key', 'labels', 'entityKey', 'definition', 'reason'], '');
       const key = str(b.key);
-      if (!DEF_KEY_RE.test(key)) throw invalid('key', 'lower_snake_case, 2–40 characters');
+      if (!RULE_KEY_RE.test(key)) throw invalid('key', 'lower_snake_case, 2–64 characters');
+      const labels = labelsBody(b.labels, 'labels');
+      const entityKey = str(b.entityKey);
+      if (!ENTITY_KEY_RE.test(entityKey)) throw invalid('entityKey', 'Invalid key');
+      const definition = parseRuleDefinition(b.definition, 'definition');
       const reason = reasonOf(b);
-      if (c.t.rules.some((r) => r.key === key)) throw err('DUPLICATE', 'A rule with this key already exists', 409, { key });
-      const draft = checkRule(c, b.draft);
-      const r: MRule = { id: uuid(), key, labels: labelsBody(b.labels, 'labels'), description: str(b.description) || null, status: 'DRAFT', draft, draftDirty: true, versions: [], version: 1, updatedAt: nowIso() };
+      if (c.t.rules.some((r) => r.key === key)) throw err('DUPLICATE', 'A rule with this key exists', 409, { key });
+      checkRule(c, entityKey, definition);
+      const r: MRule = { id: uuid(), key, labels, entityKey, status: 'DRAFT', draft: definition, draftDirty: true, versions: [], version: 1, updatedAt: nowIso() };
       c.t.rules.push(r);
       bumpConfig(c);
-      audit(c, 'approval_rule.created', 'approval_rule', r.id, reason, { key });
+      audit(c, 'approval_rule.created', 'approval_rule', r.id, reason, { key, entityKey });
       save();
-      return defDto(r);
+      return ruleDetail(c.t, r);
     })
     .on('PATCH', '/admin/studio/approval-rules/:key', (req) => {
       const c = need(req, PERMS.ruleManage, 'approvals');
-      const r = ruleOr404(c.t, req.params.key);
       const b = body(req);
-      checkVersion(b, r.version);
+      strictKeys(b, ['labels', 'definition', 'version', 'reason'], '');
+      const r = ruleOr404(c.t, req.params.key);
+      const labels = b.labels !== undefined ? labelsBody(b.labels, 'labels') : null;
+      const definition = b.definition !== undefined ? parseRuleDefinition(b.definition, 'definition') : null;
+      versionOf(b);
       const reason = reasonOf(b);
-      if (b.labels !== undefined) r.labels = labelsBody(b.labels, 'labels');
-      if (b.description !== undefined) r.description = str(b.description) || null;
-      if (b.draft !== undefined) {
-        r.draft = checkRule(c, b.draft);
+      checkVersion(b, r.version);
+      if (definition) checkRule(c, r.entityKey, definition);
+      if (labels) r.labels = labels;
+      if (definition) {
+        r.draft = definition;
         r.draftDirty = true;
       }
       touch(r);
       bumpConfig(c);
-      audit(c, 'approval_rule.draft_saved', 'approval_rule', r.id, reason);
+      audit(c, 'approval_rule.draft_saved', 'approval_rule', r.id, reason, { draft: definition, labels });
       save();
-      return defDto(r);
+      return ruleDetail(c.t, r);
     })
     .on('POST', '/admin/studio/approval-rules/:key/publish', (req) => {
       const c = need(req, PERMS.ruleManage, 'approvals');
-      const r = ruleOr404(c.t, req.params.key);
       const b = body(req);
-      const { reason, dryRun } = publishBody(b);
+      strictKeys(b, ['version', 'reason'], '');
+      const r = ruleOr404(c.t, req.params.key);
+      versionOf(b);
+      const reason = reasonOf(b);
       checkVersion(b, r.version);
-      const draft = checkRule(c, r.draft);
-      const prev = published(r);
-      const result = { dryRun, fromVersion: prev?.version ?? null, toVersion: (prev?.version ?? 0) + 1, diff: { added: [], removed: [], changed: [] }, breaking: [], impact: { pendingRequests: c.t.requests.filter((x) => x.ruleKey === r.key && x.status === 'PENDING').length } };
-      if (dryRun) return result;
-      newVersion(r, draft, c, reason);
+      checkRule(c, r.entityKey, r.draft);
+      newVersion(r, structuredClone(r.draft), c, reason);
       if (r.status === 'DRAFT') r.status = 'ACTIVE';
       r.draftDirty = false;
       touch(r);
       bumpConfig(c);
-      audit(c, 'approval_rule.published', 'approval_rule', r.id, reason, { version: result.toVersion });
+      audit(c, 'approval_rule.published', 'approval_rule', r.id, reason, { version: published(r)!.version });
       save();
-      return { ...result, rule: defDto(r) };
+      return ruleDetail(c.t, r);
     })
-    .on('POST', '/admin/studio/approval-rules/:key/deactivate', (req) => {
-      const c = need(req, PERMS.ruleManage, 'approvals');
-      const r = ruleOr404(c.t, req.params.key);
-      const reason = statusChange(c, r, body(req), false);
-      audit(c, 'approval_rule.deactivated', 'approval_rule', r.id, reason);
-      save();
-      return defDto(r);
-    })
-    .on('POST', '/admin/studio/approval-rules/:key/activate', (req) => {
-      const c = need(req, PERMS.ruleManage, 'approvals');
-      const r = ruleOr404(c.t, req.params.key);
-      const reason = statusChange(c, r, body(req), true);
-      audit(c, 'approval_rule.activated', 'approval_rule', r.id, reason);
-      save();
-      return defDto(r);
-    })
+    .on('POST', '/admin/studio/approval-rules/:key/deactivate', (req) => ruleStatus(req, false))
+    .on('POST', '/admin/studio/approval-rules/:key/activate', (req) => ruleStatus(req, true))
 
     /* ================= §11.3 custom fields of core objects ================= */
     .on('GET', '/admin/custom-fields', (req) => {
@@ -2035,36 +2171,42 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       const base = { recordId: r.id, action: t.action, fromState: r.stateKey, actorId: c.userId, comment: comment || null, evidence: ev as Record<string, unknown>, submissionId, workflowVersion: r.workflowVersion, operationId };
       const match = approvalMatch(c, r, t);
       if (match) {
-        const steps = resolveSteps(c.tenantId, match.body, c.userId);
+        const owner = r.ownerUserId ?? c.userId;
+        // Nobody may decide → refuse instead of a request stuck forever.
+        const first = resolveStep(c.tenantId, match.def, match.def.steps[0], c.userId, owner);
+        if (!first.length) throw err('CONFLICT', 'Nobody can approve this request. Ask your administrator.', 409, { reason: 'NO_APPROVER', ruleKey: match.rule.key });
         const reqRow: MRequest = {
           id: uuid(),
           entityKey: r.entityKey,
           recordId: r.id,
-          transitionKey: t.action,
+          title: titleOf(c.t, r) || r.id,
+          action: t.action,
           fromState: r.stateKey,
           toState: t.to,
-          rejectTo: t.rejectTo ?? null,
+          workflowKey: r.workflowKey,
           workflowVersion: r.workflowVersion,
           ruleKey: match.rule.key,
-          ruleVersion: match.version,
-          escalation: match.body.escalation,
-          allowDelegation: match.body.allowDelegation,
+          ruleVersion: match.version ?? 0,
           requesterId: c.userId,
+          ownerUserId: owner,
           status: 'PENDING',
           currentStep: 0,
-          steps: steps.map((x) => ({ index: x.index, mode: x.mode, status: 'WAITING', approvers: x.approvers.map((a) => ({ ...a, decision: null, viaDelegationFrom: null })), slaHours: x.slaHours, startedAt: null, dueAt: null })),
-          actions: comment ? [{ id: uuid(), type: 'COMMENT', actorId: c.userId, comment, toUserId: null, at: nowIso() }] : [],
-          summary: structuredClone(r.data),
+          version: 1,
+          comment: comment || null,
+          decidedAt: null,
+          steps: match.def.steps.map((s, index) => ({ index, mode: s.mode, status: 'WAITING', startedAt: null, dueAt: null, escalationLevel: 0, approvers: [] })),
+          actions: [],
           createdAt: nowIso(),
           updatedAt: nowIso(),
         };
-        startStep(reqRow, 0);
         c.t.requests.push(reqRow);
+        logAction(reqRow, 'SUBMIT', c.userId, comment || null, null, { action: t.action });
+        startStep(c.tenantId, c.t, reqRow, match.def, 0, first);
         r.pendingApprovalId = reqRow.id;
         r.version++;
         r.updatedAt = nowIso();
         const log = hist(c.t, { ...base, toState: t.to, outcome: 'PENDING_APPROVAL', approvalRequestId: reqRow.id });
-        audit(c, 'approval_request.created', 'approval_request', reqRow.id, null, { ruleKey: match.rule.key, recordId: r.id });
+        audit(c, 'approval.requested', 'approval_request', reqRow.id, null, { ruleKey: reqRow.ruleKey, ruleVersion: reqRow.ruleVersion, recordId: r.id, action: t.action });
         save();
         return { outcome: 'PENDING_APPROVAL' as const, replayed: false, log: logDto(c, log), record: recordDto(c, r) };
       }
@@ -2076,117 +2218,135 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       return { outcome: 'APPLIED' as const, replayed: false, log: logDto(c, log), record: recordDto(c, r) };
     })
 
-    /* ================= §5 approvals inbox ================= */
+    /* ================= §11.6 approvals inbox ================= */
     .on('GET', '/approvals/inbox', (req) => {
-      const c = need(req, [...PERMS.inboxView, ...PERMS.act], 'approvals');
-      runSla(c.tenantId, c.t);
-      const tab = req.query.get('tab') ?? 'mine';
+      const box = req.query.get('box') ?? 'mine';
+      if (!['mine', 'delegated', 'requested', 'decided'].includes(box)) throw invalid('box', 'Invalid option');
+      const c = box === 'requested' ? signedIn(req, 'approvals') : need(req, PERMS.inboxView, 'approvals');
+      runMaintenance(c.tenantId, c.t);
       const entityKey = req.query.get('entityKey');
-      const search = (req.query.get('search') ?? '').toLowerCase();
-      const overdueOnly = req.query.get('overdue') === 'true';
-      if (tab === 'all' && !c.perms.has(PERMS.inboxView[0])) throw err('FORBIDDEN', 'You do not have access to this function', 403, { permission: PERMS.inboxView[0] });
+      const status = req.query.get('status');
+      if (status && !(APPROVAL_STATUSES as readonly string[]).includes(status)) throw invalid('status', 'Invalid option');
+      const overdue = req.query.get('overdue');
+      if (overdue && overdue !== 'true' && overdue !== 'false') throw invalid('overdue', 'Invalid option');
       const rows = c.t.requests
         .filter((r) => {
-          if (tab === 'mine') return r.status === 'PENDING' && Boolean(r.steps[r.currentStep]?.approvers.some((a) => a.userId === c.userId && !a.decision));
-          if (tab === 'delegated') return r.status === 'PENDING' && !r.steps[r.currentStep]?.approvers.some((a) => a.userId === c.userId && !a.decision) && Boolean(actingRow(c.t, r, c.userId));
-          if (tab === 'raised') return r.requesterId === c.userId;
-          if (tab === 'done') return r.actions.some((a) => a.actorId === c.userId && a.type !== 'COMMENT');
-          return requestVisible(c, r);
+          if (box === 'mine' || box === 'delegated') return r.status === 'PENDING' && myPending(r, c.userId).some((a) => box === 'mine' || a.delegatedFrom);
+          if (box === 'requested') return r.requesterId === c.userId;
+          return r.actions.some((a) => a.actorId === c.userId && ['APPROVE', 'REJECT', 'RETURN'].includes(a.action));
         })
-        .map((r) => requestDto(c, r))
-        .filter((r) => (!entityKey || r.entityKey === entityKey) && (!overdueOnly || r.overdue) && (!search || r.recordTitle.toLowerCase().includes(search) || r.requesterName.toLowerCase().includes(search)))
-        .sort((a, b) => (a.status === 'PENDING' ? 0 : 1) - (b.status === 'PENDING' ? 0 : 1) || b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
+        .filter((r) => !entityKey || r.entityKey === entityKey)
+        .filter((r) => !status || r.status === status)
+        .map((r) => inboxItem(c, r))
+        .filter((r) => !overdue || r.step.overdue === (overdue === 'true'))
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
       const limit = Math.min(Math.max(Number(req.query.get('limit')) || 50, 1), 200);
       const cursor = req.query.get('cursor');
       const start = cursor ? Number(atob(cursor)) || 0 : 0;
-      const page = rows.slice(start, start + limit);
-      return mockCursorPage(page, start + limit < rows.length ? btoa(String(start + limit)) : null);
+      return mockCursorPage(rows.slice(start, start + limit), start + limit < rows.length ? btoa(String(start + limit)) : null);
     })
     .on('GET', '/approvals/requests/:id', (req) => {
-      const c = need(req, [...PERMS.inboxView, ...PERMS.act], 'approvals');
+      const c = signedIn(req, 'approvals');
       const r = c.t.requests.find((x) => x.id === req.params.id);
-      if (!r || !requestVisible(c, r)) throw notFound('Approval request');
-      return requestDetailDto(c, r);
+      if (!r || !(r.requesterId === c.userId || isParticipant(r, c.userId) || c.perms.has(PERMS.ruleManage[0]))) throw notFound('Approval request');
+      return requestDetail(c, r);
     })
     .on('POST', '/approvals/requests/:id/actions', (req) => {
+      const c = signedIn(req, 'approvals');
       const b = body(req);
-      const action = str(b.action) as 'APPROVE' | 'REJECT' | 'RETURN' | 'DELEGATE' | 'COMMENT';
-      if (!['APPROVE', 'REJECT', 'RETURN', 'DELEGATE', 'COMMENT'].includes(action)) throw invalid('action', 'APPROVE, REJECT, RETURN, DELEGATE or COMMENT');
-      const c = need(req, action === 'COMMENT' ? [...PERMS.inboxView, ...PERMS.act] : PERMS.act, 'approvals');
-      const r = c.t.requests.find((x) => x.id === req.params.id);
-      if (!r || !requestVisible(c, r)) throw notFound('Approval request');
-      const out = once(c, b.operationId, () => {
-        decide(c, r, action, str(b.comment), str(b.toUserId) || null);
-        audit(c, `approval_request.${action.toLowerCase()}`, 'approval_request', r.id, str(b.comment) || null);
-        return requestDetailDto(c, r);
-      });
+      strictKeys(b, ['action', 'operationId', 'version', 'comment', 'delegateToUserId'], '');
+      const out = act(c, req.params.id, b);
+      if (!out.replayed && out.action !== 'COMMENT' && out.action !== 'DELEGATE') audit(c, `approval.${out.action.toLowerCase()}`, 'approval_request', out.requestId, str(b.comment) || null);
       save();
       return out;
     })
     .on('POST', '/approvals/bulk', (req) => {
       const c = need(req, PERMS.bulkAct, 'approvals');
-      if (!c.perms.has(PERMS.act[0])) throw err('FORBIDDEN', 'You do not have access to this function', 403, { permission: PERMS.act[0] });
+      if (!c.perms.has(ACT)) throw err('FORBIDDEN', 'You do not have access to this function', 403, { permission: ACT });
       const b = body(req);
+      strictKeys(b, ['action', 'comment', 'items'], '');
       const action = str(b.action);
-      if (action !== 'APPROVE' && action !== 'REJECT') throw invalid('action', 'APPROVE or REJECT');
-      const ids = Array.isArray(b.requestIds) ? (b.requestIds as unknown[]).map(String) : [];
-      if (!ids.length || ids.length > 100) throw invalid('requestIds', '1–100 requests');
-      const out = once(c, b.operationId, () => ({
-        results: ids.map((id) => {
-          const r = c.t.requests.find((x) => x.id === id);
-          try {
-            if (!r || !requestVisible(c, r)) throw notFound('Approval request');
-            decide(c, r, action as 'APPROVE' | 'REJECT', str(b.comment), null);
-            audit(c, `approval_request.${action.toLowerCase()}`, 'approval_request', r.id, str(b.comment) || null, { bulk: true });
-            return { requestId: id, ok: true, code: null, message: null };
-          } catch (e) {
-            const ae = e instanceof ApiError ? e : null;
-            const reason = ae && ae.details && typeof ae.details === 'object' && !Array.isArray(ae.details) ? (ae.details as { reason?: string }).reason : undefined;
-            return { requestId: id, ok: false, code: reason ?? ae?.code ?? 'UNKNOWN', message: ae?.message ?? 'Failed' };
-          }
-        }),
-      }));
+      if (action !== 'APPROVE' && action !== 'REJECT') throw invalid('action', 'Invalid option');
+      const items = Array.isArray(b.items) ? (b.items as Record<string, unknown>[]) : [];
+      if (!items.length || items.length > 100) throw invalid('items', '1–100 items');
+      const comment = str(b.comment);
+      if (action === 'REJECT' && !comment) throw err('VALIDATION_FAILED', 'Add a reason', 400, [{ path: 'comment', code: 'REQUIRED' }]);
+      const results = items.map((it) => {
+        const requestId = str(it?.requestId);
+        try {
+          const r = act(c, requestId, { action, operationId: it?.operationId, version: it?.version, ...(comment ? { comment } : {}) });
+          return { requestId, ok: true, status: r.status, error: null };
+        } catch (e) {
+          const ae = e instanceof ApiError ? e : null;
+          const d = ae?.details && typeof ae.details === 'object' && !Array.isArray(ae.details) ? (ae.details as { reason?: unknown }) : {};
+          return { requestId, ok: false, status: null, error: { code: ae?.code ?? 'INTERNAL_ERROR', reason: typeof d.reason === 'string' ? d.reason : null, message: ae?.message ?? 'Unexpected error' } };
+        }
+      });
       save();
-      return out;
+      return { results };
     })
     .on('GET', '/approvals/delegations', (req) => {
       const c = need(req, PERMS.delegationManage, 'approvals');
-      const all = c.perms.has(PERMS.inboxView[0]) && mockVisibleUsers(c.tenantId, c.userId, PERMS.delegationManage[0]) === 'ALL';
+      const who = req.query.get('who') ?? 'mine';
+      if (who !== 'mine' && who !== 'all') throw invalid('who', 'Invalid option');
+      if (who === 'all' && !c.perms.has(PERMS.ruleManage[0])) throw err('FORBIDDEN', 'You do not have access to this function', 403, { permission: PERMS.ruleManage[0] });
       return c.t.delegations
-        .filter((d) => all || d.fromUserId === c.userId || d.toUserId === c.userId)
-        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-        .map((d) => ({ id: d.id, fromUserId: d.fromUserId, fromName: userName(c.tenantId, d.fromUserId) ?? d.fromUserId, toUserId: d.toUserId, toName: userName(c.tenantId, d.toUserId) ?? d.toUserId, startsOn: d.startsOn, endsOn: d.endsOn, entityKeys: d.entityKeys, active: d.active && d.endsOn >= todayIso(), createdAt: d.createdAt }));
+        .filter((d) => who === 'all' || d.fromUserId === c.userId || d.toUserId === c.userId)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))
+        .slice(0, 500)
+        .map((d) => delegationDto(c, d));
     })
     .on('POST', '/approvals/delegations', (req) => {
       const c = need(req, PERMS.delegationManage, 'approvals');
       const b = body(req);
-      const reason = reasonOf(b);
+      strictKeys(b, ['toUserId', 'fromUserId', 'startsOn', 'endsOn', 'entityKeys', 'reason'], '');
       const to = str(b.toUserId);
-      if (!to || !userActive(c.tenantId, to)) throw invalid('toUserId', 'Choose an active person');
-      if (to === c.userId) throw invalid('toUserId', 'Choose someone else', 'SELF_DELEGATION');
-      if (!authzOf(c.tenantId, to).permissions.includes(PERMS.act[0])) throw invalid('toUserId', 'This person cannot approve requests', 'NOT_AN_APPROVER');
+      const from = str(b.fromUserId) || c.userId;
       const startsOn = str(b.startsOn);
       const endsOn = str(b.endsOn);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(startsOn)) throw invalid('startsOn', 'YYYY-MM-DD');
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(endsOn) || endsOn < startsOn) throw invalid('endsOn', 'On or after the start');
-      if (endsOn < todayIso()) throw invalid('endsOn', 'Must not be in the past');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(endsOn)) throw invalid('endsOn', 'YYYY-MM-DD');
       const entityKeys = Array.isArray(b.entityKeys) ? (b.entityKeys as unknown[]).map(String) : [];
-      if (c.t.delegations.some((d) => d.active && d.fromUserId === c.userId && d.startsOn <= endsOn && d.endsOn >= startsOn)) throw err('CONFLICT', 'You already have a delegation in this period', 409, { reason: 'OVERLAPPING_DELEGATION' });
-      const d: MDelegation = { id: uuid(), fromUserId: c.userId, toUserId: to, startsOn, endsOn, entityKeys, active: true, createdAt: nowIso() };
+      if (entityKeys.length > 50 || entityKeys.some((k) => !ENTITY_KEY_RE.test(k))) throw invalid('entityKeys', 'Invalid key');
+      const reason = reasonOf(b);
+      if (from !== c.userId && !c.perms.has(PERMS.ruleManage[0])) throw err('FORBIDDEN', 'Only rule managers delegate for someone else', 403, { permission: PERMS.ruleManage[0] });
+      if (endsOn < startsOn) throw err('VALIDATION_FAILED', 'The end is before the start', 400, [{ path: 'endsOn', code: 'BEFORE_START' }]);
+      if (to === from) throw err('VALIDATION_FAILED', 'Choose someone else', 400, [{ path: 'toUserId', code: 'SELF' }]);
+      if (!mockTenantUsers(c.tenantId).some((u) => u.id === from)) throw err('VALIDATION_FAILED', 'Unknown person', 400, [{ path: 'fromUserId', code: 'NOT_FOUND' }]);
+      if (!userActive(c.tenantId, to)) throw err('VALIDATION_FAILED', 'This person cannot approve', 400, [{ path: 'toUserId', code: 'NOT_ELIGIBLE' }]);
+      if (endsOn < todayIso()) throw err('VALIDATION_FAILED', 'The period is over', 400, [{ path: 'endsOn', code: 'IN_PAST' }]);
+      const overlap = c.t.delegations.find((d) => d.fromUserId === from && !d.revokedAt && d.startsOn <= endsOn && d.endsOn >= startsOn);
+      if (overlap) throw err('CONFLICT', 'A delegation already covers part of this period', 409, { reason: 'OVERLAP', delegationId: overlap.id });
+      const d: MDelegation = { id: uuid(), fromUserId: from, toUserId: to, startsOn, endsOn, entityKeys, reason, revokedAt: null, createdAt: nowIso() };
       c.t.delegations.push(d);
-      audit(c, 'approval_delegation.created', 'approval_delegation', d.id, reason, d);
+      audit(c, 'approval.delegation_created', 'approval_delegation', d.id, reason, { fromUserId: from, toUserId: to, startsOn, endsOn, entityKeys });
+      // started today → pending steps of the delegator get the delegate now
+      if (startsOn <= todayIso()) {
+        for (const r of c.t.requests) {
+          const step = r.steps[r.currentStep];
+          if (r.status !== 'PENDING' || step?.status !== 'PENDING' || !step.approvers.some((a) => a.userId === from && a.status === 'PENDING' && !a.delegatedFrom)) continue;
+          const def = ruleDefOf(c.t, r);
+          if (!def.delegationAllowed) continue;
+          const exclude = def.selfApproval === 'FORBIDDEN' ? [r.requesterId] : [];
+          addApprovers(c.tenantId, c.t, r, { ...def, delegationAllowed: false }, step, delegatesOf(c.tenantId, c.t, [from], r.entityKey, exclude, r.ownerUserId));
+        }
+      }
       save();
-      return { id: d.id, fromUserId: d.fromUserId, fromName: userName(c.tenantId, d.fromUserId) ?? d.fromUserId, toUserId: to, toName: userName(c.tenantId, to) ?? to, startsOn, endsOn, entityKeys, active: true, createdAt: d.createdAt };
+      return delegationDto(c, d);
     })
-    .on('DELETE', '/approvals/delegations/:id', (req) => {
+    .on('POST', '/approvals/delegations/:id/revoke', (req) => {
       const c = need(req, PERMS.delegationManage, 'approvals');
+      const b = body(req);
+      strictKeys(b, ['reason'], '');
+      const reason = reasonOf(b);
       const d = c.t.delegations.find((x) => x.id === req.params.id);
-      if (!d || (d.fromUserId !== c.userId && mockVisibleUsers(c.tenantId, c.userId, PERMS.delegationManage[0]) !== 'ALL')) throw notFound('Delegation');
-      const reason = reasonOf(body(req));
-      d.active = false;
-      audit(c, 'approval_delegation.ended', 'approval_delegation', d.id, reason);
+      if (!d || (d.fromUserId !== c.userId && !c.perms.has(PERMS.ruleManage[0]))) throw notFound('Delegation');
+      if (d.revokedAt) throw err('CONFLICT', 'Already revoked', 409, { reason: 'NO_CHANGE' });
+      d.revokedAt = nowIso();
+      for (const r of c.t.requests) for (const s of r.steps) for (const a of s.approvers) if (a.userId === d.toUserId && a.delegatedFrom === d.fromUserId && a.status === 'PENDING' && a.via === 'DELEGATED') a.status = 'REMOVED';
+      audit(c, 'approval.delegation_revoked', 'approval_delegation', d.id, reason, { revokedAt: d.revokedAt }, { revokedAt: null });
       save();
-      return { ok: true };
+      return delegationDto(c, d);
     });
 
   function publishedFormDto(f: MForm, v: MVersion<FormSchema>) {
@@ -2377,7 +2537,7 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
     const issues = workflowIssues(w, {
       permissionExists: permissionExists(t),
       formExists: (k) => t.forms.some((f) => f.key === k && published(f)),
-      ruleExists: (k) => t.rules.some((r) => r.key === k && published(r)),
+      ruleExists: (k) => t.rules.some((r) => r.key === k),
     });
     if (issues.length) throw err('VALIDATION_FAILED', 'The workflow has errors', 400, issues.map((x) => ({ ...x, path: `definition.${x.path}` })));
   }
@@ -2397,14 +2557,72 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
     return e as never;
   }
   /** Approval rule draft (pending §11.6): JSONLogic subset, steps, known entity. */
-  function checkRule(c: Caller, draft: unknown): RuleBody {
-    const r = draft as RuleBody;
-    if (!r || typeof r !== 'object' || !Array.isArray(r.steps)) throw invalid('draft.steps', 'Required');
-    assertLogic(r.condition, 'draft.condition');
-    const probs = validateRule(r);
-    if (probs.length) throw problemsError(probs.map((p) => ({ ...p, path: `draft.${p.path}` })));
-    if (!c.t.entities.some((e) => e.key === r.entityKey) && !WORKFLOW_SEED.some((w) => w.entityKey === r.entityKey)) throw invalid('draft.entityKey', 'Unknown entity', 'ENTITY_NOT_FOUND');
-    return r;
+  /** ApprovalRuleDefinition (beatplan_back src/contracts/approvals.ts): strict keys, defaults applied. */
+  function parseRuleDefinition(v: unknown, p: string): RuleDefinition {
+    if (!v || typeof v !== 'object' || Array.isArray(v)) throw invalid(p, 'Expected an object');
+    const o = v as Record<string, unknown>;
+    strictKeys(o, ['triggerActions', 'condition', 'priority', 'treeKey', 'steps', 'delegationAllowed', 'selfApproval'], `${p}.`);
+    const triggerActions = o.triggerActions === undefined ? [] : o.triggerActions;
+    if (!Array.isArray(triggerActions) || triggerActions.length > 20) throw invalid(`${p}.triggerActions`, 'At most 20 actions');
+    triggerActions.forEach((a, i) => {
+      if (typeof a !== 'string' || !ACTION_RE.test(a)) throw invalid(`${p}.triggerActions.${i}`, 'Invalid action');
+    });
+    const priority = o.priority === undefined ? 0 : o.priority;
+    if (typeof priority !== 'number' || !Number.isInteger(priority) || priority < -1000 || priority > 1000) throw invalid(`${p}.priority`, '-1000 to 1000');
+    const treeKey = o.treeKey === undefined ? 'ORG_REPORTING' : o.treeKey;
+    if (typeof treeKey !== 'string' || treeKey.length > 64) throw invalid(`${p}.treeKey`, 'Invalid');
+    if (!Array.isArray(o.steps) || o.steps.length < 1 || o.steps.length > 5) throw invalid(`${p}.steps`, '1–5 steps');
+    const steps = (o.steps as unknown[]).map((raw, i) => {
+      const sp = `${p}.steps.${i}`;
+      if (!raw || typeof raw !== 'object') throw invalid(sp, 'Expected an object');
+      const s = raw as Record<string, unknown>;
+      strictKeys(s, ['route', 'mode', 'slaHours', 'reminderHours', 'escalation'], `${sp}.`);
+      const route = s.route as Record<string, unknown> | undefined;
+      let r: RuleDefinition['steps'][number]['route'];
+      if (route?.type === 'LEVELS_UP') {
+        strictKeys(route, ['type', 'levels'], `${sp}.route.`);
+        if (typeof route.levels !== 'number' || !Number.isInteger(route.levels) || route.levels < 1 || route.levels > 15) throw invalid(`${sp}.route.levels`, '1–15');
+        r = { type: 'LEVELS_UP', levels: route.levels };
+      } else if (route?.type === 'ROLE_AT_ANCESTOR') {
+        strictKeys(route, ['type', 'roleKey'], `${sp}.route.`);
+        if (typeof route.roleKey !== 'string' || !route.roleKey || route.roleKey.length > 64) throw invalid(`${sp}.route.roleKey`, 'Required');
+        r = { type: 'ROLE_AT_ANCESTOR', roleKey: route.roleKey };
+      } else if (route?.type === 'USERS') {
+        strictKeys(route, ['type', 'userIds'], `${sp}.route.`);
+        if (!Array.isArray(route.userIds) || route.userIds.length < 1 || route.userIds.length > 20 || route.userIds.some((u) => typeof u !== 'string' || !u)) throw invalid(`${sp}.route.userIds`, '1–20 people');
+        r = { type: 'USERS', userIds: route.userIds as string[] };
+      } else throw invalid(`${sp}.route.type`, 'Invalid option');
+      const mode = s.mode === undefined ? 'ANY' : s.mode;
+      if (mode !== 'ANY' && mode !== 'ALL') throw invalid(`${sp}.mode`, 'Invalid option');
+      const sla = s.slaHours ?? null;
+      if (sla !== null && (typeof sla !== 'number' || sla < 0.25 || sla > 1440)) throw invalid(`${sp}.slaHours`, '0.25–1440');
+      const rem = s.reminderHours === undefined ? [] : s.reminderHours;
+      if (!Array.isArray(rem) || rem.length > 5 || rem.some((h) => typeof h !== 'number' || h < 0.25 || h > 1440)) throw invalid(`${sp}.reminderHours`, 'Up to 5 numbers, 0.25–1440');
+      const escalation = s.escalation === undefined ? 'NEXT_LEVEL' : s.escalation;
+      if (!(ESCALATIONS as readonly unknown[]).includes(escalation)) throw invalid(`${sp}.escalation`, 'Invalid option');
+      return { route: r, mode, slaHours: sla, reminderHours: rem as number[], escalation: escalation as (typeof ESCALATIONS)[number] };
+    });
+    const delegationAllowed = o.delegationAllowed === undefined ? true : o.delegationAllowed;
+    if (typeof delegationAllowed !== 'boolean') throw invalid(`${p}.delegationAllowed`, 'Expected a boolean');
+    const selfApproval = o.selfApproval === undefined ? 'FORBIDDEN' : o.selfApproval;
+    if (selfApproval !== 'FORBIDDEN' && selfApproval !== 'ALLOWED') throw invalid(`${p}.selfApproval`, 'Invalid option');
+    return { triggerActions: triggerActions as string[], ...(o.condition !== undefined && o.condition !== null ? { condition: o.condition } : {}), priority, treeKey, steps, delegationAllowed, selfApproval } as RuleDefinition;
+  }
+  /** Save / publish checks (§11.6): entity, condition subset, tree, named users / roles, ascending reminders. */
+  function checkRule(c: Caller, entityKey: string, d: RuleDefinition) {
+    const issues: { path: string; code: string; params?: Record<string, unknown> }[] = [];
+    if (!c.t.entities.some((e) => e.key === entityKey)) issues.push({ path: 'entityKey', code: 'ENTITY_NOT_FOUND', params: { entity: entityKey } });
+    if (d.condition !== undefined && d.condition !== null) issues.push(...checkLogic(d.condition, 'definition.condition').map((x) => ({ path: x.path, code: x.code, params: x.params })));
+    if (d.treeKey !== 'ORG_REPORTING') issues.push({ path: 'definition.treeKey', code: 'TREE_NOT_FOUND', params: { tree: d.treeKey } });
+    const users = new Set(mockTenantUsers(c.tenantId).map((u) => u.id));
+    const roles = new Set(mockLiveRoles(c.tenantId).map((r) => r.key));
+    d.steps.forEach((s, i) => {
+      const p = `definition.steps.${i}`;
+      if (s.route.type === 'USERS' && s.route.userIds.some((u) => !users.has(u))) issues.push({ path: `${p}.route.userIds`, code: 'USER_NOT_FOUND' });
+      if (s.route.type === 'ROLE_AT_ANCESTOR' && !roles.has(s.route.roleKey)) issues.push({ path: `${p}.route.roleKey`, code: 'ROLE_NOT_FOUND', params: { role: s.route.roleKey } });
+      if ([...s.reminderHours].sort((a, b) => a - b).join() !== s.reminderHours.join()) issues.push({ path: `${p}.reminderHours`, code: 'NOT_ASCENDING' });
+    });
+    if (issues.length) throw err('VALIDATION_FAILED', 'The rule has errors', 400, issues);
   }
 }
 

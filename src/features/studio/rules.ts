@@ -4,7 +4,7 @@
  * publish impact preview (§2), generated entity permissions (§2).
  */
 import { checkLogic, fieldIndex, type Field, type FormSchema } from '@/features/forms/engine';
-import type { EntityDefinition, RuleBody, WorkflowDefinition } from './schemas';
+import type { EntityDefinition, RuleDefinition, WorkflowDefinition } from './schemas';
 
 export const ENTITY_KEY_RE = /^[a-z][a-z0-9_]{1,39}$/;
 export const DEF_KEY_RE = /^[a-z][a-z0-9_]{1,39}$/;
@@ -92,17 +92,22 @@ export function workflowDiff(from: WorkflowDefinition | null, to: WorkflowDefini
   };
 }
 
-export function validateRule(body: RuleBody): Problem[] {
+export function validateRule(d: RuleDefinition): Problem[] {
   const out: Problem[] = [];
-  if (!body.entityKey) out.push({ code: 'REQUIRED', path: 'entityKey' });
-  if (!body.trigger) out.push({ code: 'REQUIRED', path: 'trigger' });
-  if (body.condition !== null && body.condition !== undefined) for (const c of checkLogic(body.condition, 'condition')) out.push({ code: c.code, path: c.path, params: c.params });
-  if (!body.steps.length) out.push({ code: 'STEPS_REQUIRED', path: 'steps' });
-  body.steps.forEach((s, i) => {
-    if (s.route.type === 'LEVELS_UP' && (!Number.isInteger(s.route.levels) || s.route.levels < 1 || s.route.levels > 10)) out.push({ code: 'RANGE_INVALID', path: `steps[${i}].route.levels` });
-    if (s.route.type === 'ROLE_AT_ANCESTOR' && !s.route.roleKey) out.push({ code: 'REQUIRED', path: `steps[${i}].route.roleKey` });
-    if (s.route.type === 'USERS' && !s.route.userIds.length) out.push({ code: 'REQUIRED', path: `steps[${i}].route.userIds` });
-    if (s.slaHours !== null && (s.slaHours <= 0 || s.slaHours > 720)) out.push({ code: 'RANGE_INVALID', path: `steps[${i}].slaHours` });
+  d.triggerActions.forEach((a, i) => {
+    if (!/^[a-z][a-z0-9_]{0,63}$/.test(a)) out.push({ code: 'INVALID_KEY', path: `definition.triggerActions.${i}` });
+  });
+  if (d.condition !== null && d.condition !== undefined) for (const c of checkLogic(d.condition, 'definition.condition')) out.push({ code: c.code, path: c.path, params: c.params });
+  if (!Number.isInteger(d.priority) || d.priority < -1000 || d.priority > 1000) out.push({ code: 'RANGE_INVALID', path: 'definition.priority' });
+  if (d.steps.length < 1 || d.steps.length > 5) out.push({ code: 'STEPS_REQUIRED', path: 'definition.steps' });
+  d.steps.forEach((s, i) => {
+    const p = `definition.steps.${i}`;
+    if (s.route.type === 'LEVELS_UP' && (!Number.isInteger(s.route.levels) || s.route.levels < 1 || s.route.levels > 15)) out.push({ code: 'RANGE_INVALID', path: `${p}.route.levels` });
+    if (s.route.type === 'ROLE_AT_ANCESTOR' && !s.route.roleKey) out.push({ code: 'REQUIRED', path: `${p}.route.roleKey` });
+    if (s.route.type === 'USERS' && (!s.route.userIds.length || s.route.userIds.length > 20)) out.push({ code: 'REQUIRED', path: `${p}.route.userIds` });
+    if (s.slaHours !== null && (s.slaHours < 0.25 || s.slaHours > 1440)) out.push({ code: 'RANGE_INVALID', path: `${p}.slaHours` });
+    if (s.reminderHours.length > 5 || s.reminderHours.some((h) => h < 0.25 || h > 1440)) out.push({ code: 'RANGE_INVALID', path: `${p}.reminderHours` });
+    else if ([...s.reminderHours].sort((a, b) => a - b).join() !== s.reminderHours.join()) out.push({ code: 'NOT_ASCENDING', path: `${p}.reminderHours` });
   });
   return out;
 }

@@ -15,9 +15,12 @@ import { installPlatformMock } from '@/features/platform/mock';
 import { installHierarchyMock, mockReportingChain } from '@/features/hierarchy/mock';
 import { installStudioMock, mockStudioState } from './mock';
 import {
+  approvalActionResultSchema,
+  approvalInboxItemSchema,
   approvalRequestDetailSchema,
-  approvalRequestSchema,
-  approvalRuleSchema,
+  bulkResultSchema,
+  delegationSchema,
+  ruleDetailSchema,
   customFieldsViewSchema,
   entityDetailSchema,
   entityRecordSchema,
@@ -56,6 +59,7 @@ const S = '/admin/studio';
 let admin = '';
 let fieldUser = '';
 let manager = '';
+let ruleDef: z.infer<typeof ruleDetailSchema>;
 const L = (en: string) => ({ en });
 
 const ASSET_SCHEMA: FormSchema = {
@@ -92,12 +96,18 @@ async function defineAssetSteps() {
       { from: 'SUBMITTED', to: 'ACTIVE', action: 'activate', labels: L('Activate'), approvalRule: 'asset_value' },
     ],
   };
-  const rule = approvalRuleSchema.parse(
-    (await api.post(`${S}/approval-rules`, { key: 'asset_value', labels: L('High-value asset'), reason: R, draft: { entityKey: 'asset', trigger: 'activate', condition: { '>': [{ var: 'amount' }, 50000] }, priority: 10, steps: [{ route: { type: 'LEVELS_UP', levels: 1 }, mode: 'ANY', slaHours: 24 }], reminderHours: [], escalation: 'NONE', allowDelegation: true, fallback: 'ORG_ADMIN', selfApproval: false } })).data,
-  );
-  // §11.5: the workflow's references are checked on save — the bound rule must be published first
+  // §11.6: the workflow's references are checked on save — the bound rule must exist
   expect(await fail(api.post(`${S}/workflows`, { key: 'asset_flow', labels: L('Asset flow'), definition, reason: R }))).toMatchObject({ code: 'VALIDATION_FAILED', details: [{ path: 'definition.transitions.1.approvalRule', code: 'RULE_NOT_FOUND' }] });
-  await api.post(`${S}/approval-rules/asset_value/publish`, { version: rule.version, reason: R });
+  // a rule names an existing entity
+  expect(await fail(api.post(`${S}/approval-rules`, { key: 'asset_value', labels: L('High-value asset'), entityKey: 'nope', reason: R, definition: { steps: [{ route: { type: 'LEVELS_UP', levels: 1 } }] } }))).toMatchObject({ code: 'VALIDATION_FAILED', details: [{ path: 'entityKey', code: 'ENTITY_NOT_FOUND' }] });
+  ruleDef = ruleDetailSchema.parse(
+    (await api.post(`${S}/approval-rules`, { key: 'asset_value', labels: L('High-value asset'), entityKey: 'asset', reason: R, definition: { triggerActions: ['activate'], condition: { '>': [{ var: 'amount' }, 50000] }, priority: 10, steps: [{ route: { type: 'LEVELS_UP', levels: 1 }, mode: 'ANY', slaHours: 24 }] } })).data,
+  );
+  expect(ruleDef).toMatchObject({ status: 'DRAFT', publishedVersion: null, hasDraftChanges: true, draft: { treeKey: 'ORG_REPORTING', delegationAllowed: true, selfApproval: 'FORBIDDEN', steps: [{ escalation: 'NEXT_LEVEL', reminderHours: [] }] } });
+  expect(await fail(api.post(`${S}/approval-rules/asset_value/activate`, { version: ruleDef.version, reason: R }))).toMatchObject({ code: 'CONFLICT', details: { reason: 'NOT_PUBLISHED' } });
+  expect(await fail(api.patch(`${S}/approval-rules/asset_value`, { definition: { steps: [{ route: { type: 'LEVELS_UP', levels: 1 }, reminderHours: [4, 2] }] }, version: ruleDef.version, reason: R }))).toMatchObject({ details: [{ path: 'definition.steps.0.reminderHours', code: 'NOT_ASCENDING' }] });
+  ruleDef = ruleDetailSchema.parse((await api.post(`${S}/approval-rules/asset_value/publish`, { version: ruleDef.version, reason: R })).data);
+  expect(ruleDef).toMatchObject({ status: 'ACTIVE', publishedVersion: 1, hasDraftChanges: false, versions: [{ version: 1 }] });
   const wf = workflowDetailSchema.parse((await api.post(`${S}/workflows`, { key: 'asset_flow', labels: L('Asset flow'), definition, reason: R })).data);
   expect(wf).toMatchObject({ publishedVersion: null, hasDraftChanges: true, version: 1, stateCount: 3, published: null });
   const dryWf = workflowPublishResultSchema.parse((await api.post(`${S}/workflows/asset_flow/publish`, { version: wf.version, reason: R, dryRun: true })).data);
@@ -208,9 +218,13 @@ describe('Asset exit scenario (mock)', () => {
     // rule tester (the configurator's tool)
     caller = { tenantId: 'ten_nova', userId: admin };
     const tr = ruleTestResultSchema.parse((await api.post(`${S}/approval-rules/test`, { entityKey: 'asset', transition: 'activate', record: { amount: 80000 }, requesterUserId: fieldUser })).data);
-    expect(tr.matched?.key).toBe('asset_value');
-    expect(tr.steps[0].approvers.map((a) => a.userId)).toContain(manager);
-    expect(ruleTestResultSchema.parse((await api.post(`${S}/approval-rules/test`, { entityKey: 'asset', transition: 'activate', record: { amount: 100 }, requesterUserId: fieldUser })).data).matched).toBeNull();
+    expect(tr.matched).toEqual({ ruleKey: 'asset_value', version: 1, priority: 10 });
+    expect(tr.candidates).toEqual([{ ruleKey: 'asset_value', matched: true, reason: 'MATCHED' }]);
+    expect(tr.requester.id).toBe(fieldUser);
+    expect(tr.steps[0].approvers).toContainEqual(expect.objectContaining({ userId: manager, via: 'ROUTE', reason: expect.objectContaining({ code: 'LEVELS_UP' }) }));
+    // the rule's draft can be tested before publishing; a condition that does not hold
+    expect(ruleTestResultSchema.parse((await api.post(`${S}/approval-rules/test`, { entityKey: 'asset', transition: 'activate', record: { amount: 80000 }, requesterUserId: fieldUser, ruleKey: 'asset_value' })).data).matched).toEqual({ ruleKey: 'asset_value', version: null, priority: 10 });
+    expect(ruleTestResultSchema.parse((await api.post(`${S}/approval-rules/test`, { entityKey: 'asset', transition: 'activate', record: { amount: 100 }, requesterUserId: fieldUser })).data)).toMatchObject({ matched: null, candidates: [{ ruleKey: 'asset_value', matched: false, reason: 'CONDITION_FALSE' }] });
 
     caller = { tenantId: 'ten_nova', userId: fieldUser };
     // activate above the threshold → approval request (record does not move yet)
@@ -221,15 +235,30 @@ describe('Asset exit scenario (mock)', () => {
     // editing waits for the approval
     expect(await fail(api.patch(`/entities/asset/records/${rec.id}`, { data: { name: 'x' }, version: act.record.version }))).toMatchObject({ code: 'CONFLICT', details: { reason: 'PENDING_APPROVAL' } });
     const reqId = act.log.approvalRequestId!;
-    // the admin raised it: self approval is refused; the fallback / chain approver acts
     const detail = approvalRequestDetailSchema.parse((await api.get(`/approvals/requests/${reqId}`)).data);
-    const approver = detail.steps[0].approvers[0].userId;
-    expect(approver).toBe(manager);
-    expect(await fail(api.post(`/approvals/requests/${reqId}/actions`, { action: 'APPROVE', operationId: crypto.randomUUID() }))).toMatchObject({ status: 403 });
-    caller = { tenantId: 'ten_nova', userId: approver };
-    const inbox = z.array(approvalRequestSchema).parse((await api.get('/approvals/inbox', { query: { tab: 'mine' } })).data);
-    expect(inbox.map((r) => r.id)).toContain(reqId);
-    approvalRequestDetailSchema.parse((await api.post(`/approvals/requests/${reqId}/actions`, { action: 'APPROVE', comment: 'ok', operationId: crypto.randomUUID() })).data);
+    expect(detail).toMatchObject({ status: 'PENDING', version: 1, action: 'activate', fromState: 'SUBMITTED', toState: 'ACTIVE', requester: { id: fieldUser }, record: { id: rec.id, formKey: 'asset', formVersion: 1 }, can: { approve: false, cancel: true }, history: [{ action: 'SUBMIT' }] });
+    expect(detail.form.schema?.fields.map((f) => f.key)).toContain('amount');
+    expect(detail.steps[0].approvers.map((a) => a.userId)).toContain(manager);
+    // the requester may not decide their own request
+    expect(await fail(api.post(`/approvals/requests/${reqId}/actions`, { action: 'APPROVE', operationId: crypto.randomUUID(), version: 1 }))).toMatchObject({ status: 403, code: 'FORBIDDEN', details: { reason: 'SELF_APPROVAL_FORBIDDEN' } });
+    // my requests (any signed-in user)
+    expect(z.array(approvalInboxItemSchema).parse((await api.get('/approvals/inbox', { query: { box: 'requested' } })).data).map((r) => r.id)).toEqual([reqId]);
+    caller = { tenantId: 'ten_nova', userId: manager };
+    const inbox = z.array(approvalInboxItemSchema).parse((await api.get('/approvals/inbox', { query: { box: 'mine' } })).data);
+    expect(inbox.find((r) => r.id === reqId)).toMatchObject({ mine: { via: 'ROUTE', delegatedFrom: null }, step: { index: 0, count: 1, mode: 'ANY', overdue: false } });
+    // reject / return need a comment; a stale version is refused
+    expect(await fail(api.post(`/approvals/requests/${reqId}/actions`, { action: 'REJECT', operationId: crypto.randomUUID(), version: 1 }))).toMatchObject({ code: 'VALIDATION_FAILED', details: [{ path: 'comment', code: 'REQUIRED' }] });
+    expect(await fail(api.post(`/approvals/requests/${reqId}/actions`, { action: 'APPROVE', operationId: crypto.randomUUID(), version: 2 }))).toMatchObject({ code: 'CONFLICT', details: { reason: 'REQUEST_CHANGED', currentVersion: 1 } });
+    // a comment does not change the version
+    approvalActionResultSchema.parse((await api.post(`/approvals/requests/${reqId}/actions`, { action: 'COMMENT', comment: 'checking the invoice', operationId: crypto.randomUUID(), version: 1 })).data);
+    const opA = crypto.randomUUID();
+    const res = approvalActionResultSchema.parse((await api.post(`/approvals/requests/${reqId}/actions`, { action: 'APPROVE', comment: 'ok', operationId: opA, version: 1 })).data);
+    expect(res).toMatchObject({ status: 'APPROVED', replayed: false, version: 2 });
+    expect(approvalActionResultSchema.parse((await api.post(`/approvals/requests/${reqId}/actions`, { action: 'APPROVE', operationId: opA, version: 1 })).data)).toMatchObject({ replayed: true, status: 'APPROVED' });
+    expect(await fail(api.post(`/approvals/requests/${reqId}/actions`, { action: 'APPROVE', operationId: crypto.randomUUID(), version: 2 }))).toMatchObject({ code: 'CONFLICT', details: { reason: 'ALREADY_DECIDED', status: 'APPROVED' } });
+    expect(z.array(approvalInboxItemSchema).parse((await api.get('/approvals/inbox', { query: { box: 'decided' } })).data).map((r) => r.id)).toContain(reqId);
+    const h = approvalRequestDetailSchema.parse((await api.get(`/approvals/requests/${reqId}`)).data).history.map((x) => x.action);
+    expect(h).toEqual(['APPROVE', 'COMMENT', 'SUBMIT']);
     caller = { tenantId: 'ten_nova', userId: fieldUser };
     const after = entityRecordSchema.parse((await api.get(`/entities/asset/records/${rec.id}`)).data);
     expect(after).toMatchObject({ stateKey: 'ACTIVE', pendingApprovalRequestId: null });
@@ -247,6 +276,70 @@ describe('Asset exit scenario (mock)', () => {
     expect(publishResultSchema.parse((await api.post(`${S}/entities/asset/publish`, { version: d2.version, reason: R, acceptBreaking: true })).data).toVersion).toBe(2);
     // records keep version 1 until edited
     expect(entityRecordSchema.parse((await api.get(`/entities/asset/records/${rec.id}`)).data).entityVersion).toBe(1);
+  });
+
+  it('approvals: ALL step, bulk with per-item results, next step, return, cancel, delegations', async () => {
+    await defineAsset();
+    grant(fieldUser, ['entity.asset.view', 'entity.asset.create', 'entity.asset.update']);
+    // bulk decisions and delegations are role permissions (the role editor grants them)
+    grant(manager, ['approval.inbox.view', 'approval.request.act', 'approval.request.bulk_act', 'approval.delegation.manage']);
+    grant(admin, ['approval.request.bulk_act']);
+    caller = { tenantId: 'ten_nova', userId: admin };
+    // two steps: the manager AND the admin, then one level up (no escalation)
+    const d2 = ruleDetailSchema.parse((await api.patch(`${S}/approval-rules/asset_value`, { definition: { ...ruleDef.draft, steps: [{ route: { type: 'USERS', userIds: [manager, admin] }, mode: 'ALL' }, { route: { type: 'LEVELS_UP', levels: 1 }, escalation: 'NONE' }] }, version: ruleDef.version, reason: R })).data);
+    expect(d2).toMatchObject({ hasDraftChanges: true, publishedVersion: 1 });
+    await api.post(`${S}/approval-rules/asset_value/publish`, { version: d2.version, reason: R });
+    caller = { tenantId: 'ten_nova', userId: fieldUser };
+    const ids: string[] = [];
+    for (const tag of ['IT-0101', 'IT-0102']) {
+      const rec = entityRecordSchema.parse((await api.post('/entities/asset/records', { data: { assetTag: tag, name: 'Server', amount: 90000 } })).data);
+      const sub = transitionResultSchema.parse((await api.post(`/entities/asset/records/${rec.id}/transitions`, { transition: 'submit', comment: 'x', operationId: crypto.randomUUID(), version: rec.version })).data);
+      const act = transitionResultSchema.parse((await api.post(`/entities/asset/records/${rec.id}/transitions`, { transition: 'activate', operationId: crypto.randomUUID(), version: sub.record.version })).data);
+      expect(act.outcome).toBe('PENDING_APPROVAL');
+      ids.push(act.log.approvalRequestId!);
+    }
+    const [a, b] = ids;
+    // the manager approves both in bulk: an ALL step waits for the admin (version unchanged)
+    caller = { tenantId: 'ten_nova', userId: manager };
+    const bulk1 = bulkResultSchema.parse((await api.post('/approvals/bulk', { action: 'APPROVE', items: ids.map((requestId) => ({ requestId, version: 1, operationId: crypto.randomUUID() })) })).data);
+    expect(bulk1.results).toEqual([{ requestId: a, ok: true, status: 'PENDING', error: null }, { requestId: b, ok: true, status: 'PENDING', error: null }]);
+    expect(await fail(api.post('/approvals/bulk', { action: 'REJECT', items: [{ requestId: a, version: 1, operationId: crypto.randomUUID() }] }))).toMatchObject({ details: [{ path: 'comment', code: 'REQUIRED' }] });
+    // the admin: one stale item fails alone (never all-or-nothing)
+    caller = { tenantId: 'ten_nova', userId: admin };
+    const bulk2 = bulkResultSchema.parse((await api.post('/approvals/bulk', { action: 'APPROVE', items: [{ requestId: a, version: 1, operationId: crypto.randomUUID() }, { requestId: b, version: 7, operationId: crypto.randomUUID() }] })).data);
+    expect(bulk2.results).toEqual([
+      { requestId: a, ok: true, status: 'PENDING', error: null },
+      { requestId: b, ok: false, status: null, error: expect.objectContaining({ code: 'CONFLICT', reason: 'REQUEST_CHANGED' }) },
+    ]);
+    const da = approvalRequestDetailSchema.parse((await api.get(`/approvals/requests/${a}`)).data);
+    expect(da).toMatchObject({ version: 2, step: { index: 1, count: 2 }, steps: [{ status: 'APPROVED' }, { status: 'PENDING' }] });
+    expect(da.steps[1].approvers.map((x) => x.userId)).toContain(manager);
+    // step 2: the manager returns it — the record stays and can be edited again
+    caller = { tenantId: 'ten_nova', userId: manager };
+    expect(approvalActionResultSchema.parse((await api.post(`/approvals/requests/${a}/actions`, { action: 'RETURN', comment: 'add the invoice', operationId: crypto.randomUUID(), version: 2 })).data)).toMatchObject({ status: 'RETURNED', version: 3 });
+    caller = { tenantId: 'ten_nova', userId: fieldUser };
+    const ra = approvalRequestDetailSchema.parse((await api.get(`/approvals/requests/${a}`)).data).record;
+    expect(ra).toMatchObject({ stateKey: 'SUBMITTED' });
+    expect(entityRecordSchema.parse((await api.get(`/entities/asset/records/${ra.id}`)).data).pendingApprovalRequestId).toBeNull();
+    expect(recordWorkflowViewSchema.parse((await api.get(`/entities/asset/records/${ra.id}/workflow`)).data).history[0]).toMatchObject({ outcome: 'RETURNED', toState: 'SUBMITTED' });
+    // the requester cancels the other one; only the requester may
+    caller = { tenantId: 'ten_nova', userId: manager };
+    expect(await fail(api.post(`/approvals/requests/${b}/actions`, { action: 'CANCEL', operationId: crypto.randomUUID(), version: 1 }))).toMatchObject({ code: 'FORBIDDEN', details: { reason: 'NOT_REQUESTER' } });
+    caller = { tenantId: 'ten_nova', userId: fieldUser };
+    expect(approvalActionResultSchema.parse((await api.post(`/approvals/requests/${b}/actions`, { action: 'CANCEL', operationId: crypto.randomUUID(), version: 1 })).data)).toMatchObject({ status: 'CANCELLED' });
+
+    // delegations
+    caller = { tenantId: 'ten_nova', userId: manager };
+    const today = new Date().toISOString().slice(0, 10);
+    expect(await fail(api.post('/approvals/delegations', { toUserId: manager, startsOn: today, endsOn: today, reason: R }))).toMatchObject({ details: [{ path: 'toUserId', code: 'SELF' }] });
+    expect(await fail(api.post('/approvals/delegations', { toUserId: admin, startsOn: '2999-01-02', endsOn: '2999-01-01', reason: R }))).toMatchObject({ details: [{ path: 'endsOn', code: 'BEFORE_START' }] });
+    const dl = delegationSchema.parse((await api.post('/approvals/delegations', { toUserId: admin, startsOn: today, endsOn: '2999-12-31', entityKeys: ['asset'], reason: R })).data);
+    expect(dl).toMatchObject({ from: { id: manager }, to: { id: admin }, status: 'ACTIVE', entityKeys: ['asset'] });
+    expect(await fail(api.post('/approvals/delegations', { toUserId: admin, startsOn: today, endsOn: today, reason: R }))).toMatchObject({ code: 'CONFLICT', details: { reason: 'OVERLAP', delegationId: dl.id } });
+    expect(z.array(delegationSchema).parse((await api.get('/approvals/delegations')).data).map((x) => x.id)).toEqual([dl.id]);
+    expect(await fail(api.get('/approvals/delegations', { query: { who: 'all' } }))).toMatchObject({ status: 403 });
+    expect(delegationSchema.parse((await api.post(`/approvals/delegations/${dl.id}/revoke`, { reason: R })).data).status).toBe('REVOKED');
+    expect(await fail(api.post(`/approvals/delegations/${dl.id}/revoke`, { reason: R }))).toMatchObject({ code: 'CONFLICT', details: { reason: 'NO_CHANGE' } });
   });
 
   it('a value under the threshold moves straight on; a stale version is refused', async () => {

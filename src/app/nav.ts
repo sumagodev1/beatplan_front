@@ -7,7 +7,7 @@ import {
   Activity, BarChart3, BookA, ListChecks, Bell, Boxes, Building2, CalendarCheck, CalendarDays, ClipboardCheck, Cpu, Database, FileBarChart,
   FileClock, FormInput, GitBranch, GitFork, Inbox, KeyRound, LayoutDashboard, LifeBuoy, ListTodo, Map, MapPin,
   Megaphone, Network, Package, Palette, Plug, Receipt, Route, ScrollText, Settings, ShieldCheck, Smartphone, Sparkles,
-  Store, TrendingUp, UserCog, UserRound, Users, Workflow, Waypoints, Layers, Timer, Gauge, UserPlus,
+  Store, TrendingUp, UserCheck, UserCog, UserRound, Users, Workflow, Waypoints, Layers, Timer, Gauge, UserPlus,
 } from 'lucide-react';
 import type { Terminology } from '@/types';
 import type { PortalKey } from '@/store/session';
@@ -86,6 +86,7 @@ export const ORG_NAV: NavGroup[] = [
     items: [
       { key: 'org-dash', label: 'Dashboard', to: '/org', icon: LayoutDashboard, end: true, perm: 'dashboard.org.view' },
       { key: 'org-approvals', label: 'Approvals', to: '/org/approvals', icon: Inbox, perm: ['approval.inbox.view', 'approval.request.act'], badge: 'approvals', module: 'approvals' },
+      { key: 'org-approval-delegations', label: 'Approval delegations', to: '/org/approvals/delegations', icon: UserCheck, perm: 'approval.delegation.manage', module: 'approvals' },
       { key: 'org-notifications', label: 'Notifications', to: '/org/notifications', icon: Bell, perm: ['notify.center.view', 'notify.template.manage', 'notify.channel.manage'], badge: 'notifications', module: 'notifications' },
     ],
   },

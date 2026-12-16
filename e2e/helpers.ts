@@ -102,6 +102,8 @@ export function fillParams(path: string, params: Record<string, string>): string
 export const SERIOUS = ['serious', 'critical'];
 
 export async function axeScan(page: Page) {
+  // Drawers and dialogs slide / fade in: contrast measured mid-animation is not what people see.
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running' || a.effect?.getComputedTiming().iterations === Infinity));
   // [data-a11y-preview]: live previews of an organization's own brand colours (contrast is reported in the UI instead).
   const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).exclude('[data-a11y-preview]').analyze();
   return results.violations.filter((v) => SERIOUS.includes(v.impact ?? ''));

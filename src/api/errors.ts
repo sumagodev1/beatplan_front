@@ -35,6 +35,9 @@ export const ERROR_CODES = [
   'ACCOUNT_LOCKED',
   'DEVICE_LIMIT_REACHED',
   'PASSWORD_POLICY_FAILED',
+  // Phase 7 (PHASE7_CONTRACT §11.5, §11.6)
+  'DUPLICATE_SUSPECTED',
+  'IMPACT_CONFIRMATION_REQUIRED',
 ] as const;
 
 export type KnownErrorCode = (typeof ERROR_CODES)[number];

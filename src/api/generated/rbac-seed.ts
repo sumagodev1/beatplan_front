@@ -4383,6 +4383,21 @@ export const SERVER_SEED: ServerSeed = {
       "labels": {
         "en": "Allow employee policy overrides"
       }
+    },
+    {
+      "path": "customer.duplicateNameThreshold",
+      "section": "customer",
+      "kind": "number",
+      "options": [],
+      "min": 0.5,
+      "max": 1,
+      "integer": false,
+      "unit": null,
+      "default": 0.8,
+      "orgOnly": false,
+      "labels": {
+        "en": "Duplicate name similarity"
+      }
     }
   ],
   "demoRoles": [

@@ -28,7 +28,7 @@ export function initialStateOf(w: WorkflowDefinition): string | null {
  * guard logic codes, then UNREACHABLE_STATE (only when nothing else is wrong). References (UNKNOWN_PERMISSION,
  * FORM_NOT_FOUND, RULE_NOT_FOUND) take the optional lookups.
  */
-export function workflowIssues(w: WorkflowDefinition, refs: { permissionExists?: (k: string) => boolean; formExists?: (k: string) => boolean; ruleExists?: (k: string) => boolean } = {}): Problem[] {
+export function workflowIssues(w: WorkflowDefinition, refs: { permissionExists?: (k: string) => boolean; formExists?: (k: string) => boolean; ruleExists?: (k: string) => boolean; openEntryStates?: boolean } = {}): Problem[] {
   const issues: Problem[] = [];
   const codes = new Set<string>();
   w.states.forEach((s, i) => {
@@ -50,7 +50,10 @@ export function workflowIssues(w: WorkflowDefinition, refs: { permissionExists?:
     if (t.guard !== undefined) for (const g of checkLogic(t.guard, `${p}.guard`)) issues.push({ path: g.path, code: g.code, params: g.params });
   });
   if (!issues.length && w.states.length) {
-    const seen = new Set([initialStateOf(w)!]);
+    // §11.7.4 visit workflow: OPEN states no transition leads to are entry states too (e.g. UNPLANNED).
+    const targets = new Set(w.transitions.map((t) => t.to));
+    const entries = refs.openEntryStates ? w.states.filter((s) => s.category === 'OPEN' && !targets.has(s.code)).map((s) => s.code) : [];
+    const seen = new Set([initialStateOf(w)!, ...entries]);
     const queue = [...seen];
     while (queue.length) {
       const s = queue.shift()!;

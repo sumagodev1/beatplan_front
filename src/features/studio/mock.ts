@@ -972,6 +972,22 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       version: r.version,
       createdAt: r.createdAt,
       updatedAt: r.updatedAt,
+      ...approvalLabels(c.t, r),
+    };
+  };
+  /** §11.7.3: display labels of the codes (`{}` when there is none — the client falls back to the key). */
+  const approvalLabels = (t: TStudio, r: MRequest) => {
+    const e = t.entities.find((x) => x.key === r.entityKey);
+    const wKey = e ? (published(e)?.body as { workflowKey?: string | null } | undefined)?.workflowKey : null;
+    const w = wKey ? t.workflows.find((x) => x.key === wKey) : undefined;
+    const body = w ? published(w)?.body : undefined;
+    const stateLabels = (code: string | null) => (code ? (body?.states.find((x) => x.code === code)?.labels ?? {}) : {});
+    return {
+      entityLabels: e?.labels ?? {},
+      actionLabels: body?.transitions.find((x) => x.action === r.action)?.labels ?? {},
+      fromStateLabels: stateLabels(r.fromState),
+      toStateLabels: stateLabels(r.toState),
+      ruleLabels: t.rules.find((x) => x.key === r.ruleKey)?.labels ?? {},
     };
   };
   /** §11.8.4: REMOVED approver rows are not participants. */
@@ -2643,7 +2659,13 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
     const search = (q.get('search') ?? '').trim().toLowerCase();
     if (search.length > 200) throw invalid('search', 'At most 200 characters');
     const tokens = search.split(/\s+/).filter(Boolean);
+    // §11.7.2: `ids=<uuid,…>` (≤ 100) — lookup titles by id; unknown / out-of-scope ids are dropped, a bad uuid is 400.
+    const idList = (q.get('ids') ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+    if (idList.length > 100) throw invalid('ids', 'At most 100 ids');
+    if (idList.some((x) => !/^[0-9a-f-]{8,}$/i.test(x))) throw invalid('ids', 'Not a uuid');
+    const idSet = idList.length ? new Set(idList) : null;
     return liveRecords(c.t, key)
+      .filter((r) => !idSet || idSet.has(r.id))
       .filter((r) => inScope(c, r, action))
       .filter((r) => (!q.get('state') || r.stateKey === q.get('state')) && (!q.get('ownerUserId') || r.ownerUserId === q.get('ownerUserId')) && (!q.get('nodeId') || r.nodeId === q.get('nodeId')))
       .filter((r) => filters.every(([k, v]) => uniqueNorm(r.data[k]) === uniqueNorm(v)))
@@ -2818,16 +2840,20 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
   }
   /** §11.5 publish / save checks + references → 400 VALIDATION_FAILED `definition.<path>`. */
   function checkWorkflowOr400(t: TStudio, w: WorkflowDefinition, key?: string) {
-    // §11.8.3: `visit` keeps the Phase 1 shape until Phase 7 — engine-only transition fields are refused on it.
+    // §11.7.4: the visit workflow runs in the sync push — permissions, guards, gps / comment evidence and reasonRequired
+    // apply; side effects, approvals, rejectTo, state hooks and photo / signature / form evidence wait for Phase 9.
     if (key === 'visit') {
-      const engineOnly = ['permissions', 'guard', 'evidence', 'sideEffects', 'approvalRule', 'rejectTo'] as const;
+      const engineOnly = ['sideEffects', 'approvalRule', 'rejectTo'] as const;
+      const later = ['photo', 'signature', 'form'] as const;
       const bad = [
-        ...w.transitions.flatMap((tr, i) => engineOnly.filter((f) => tr[f] !== undefined).map((f) => ({ path: `definition.transitions.${i}.${f}`, code: 'NOT_SUPPORTED_FOR_VISIT', params: { untilPhase: 7 } }))),
-        ...w.states.flatMap((st, i) => (['onEnter', 'onExit'] as const).filter((f) => st[f] !== undefined).map((f) => ({ path: `definition.states.${i}.${f}`, code: 'NOT_SUPPORTED_FOR_VISIT', params: { untilPhase: 7 } }))),
+        ...w.transitions.flatMap((tr, i) => engineOnly.filter((f) => tr[f] !== undefined).map((f) => ({ path: `definition.transitions.${i}.${f}`, code: 'NOT_SUPPORTED_FOR_VISIT', params: { untilPhase: 9 } }))),
+        ...w.transitions.flatMap((tr, i) => later.filter((f) => (tr.evidence as Record<string, unknown> | undefined)?.[f]).map((f) => ({ path: `definition.transitions.${i}.evidence.${f}`, code: 'NOT_SUPPORTED_FOR_VISIT', params: { untilPhase: 9 } }))),
+        ...w.states.flatMap((st, i) => (['onEnter', 'onExit'] as const).filter((f) => st[f] !== undefined).map((f) => ({ path: `definition.states.${i}.${f}`, code: 'NOT_SUPPORTED_FOR_VISIT', params: { untilPhase: 9 } }))),
       ];
       if (bad.length) throw err('VALIDATION_FAILED', 'Not supported on the visit workflow yet', 400, bad);
     }
     const issues = workflowIssues(w, {
+      openEntryStates: key === 'visit',
       permissionExists: permissionExists(t),
       formExists: (k) => t.forms.some((f) => f.key === k && published(f)),
       ruleExists: (k) => t.rules.some((r) => r.key === k),
@@ -2986,6 +3012,14 @@ function generatedPerms(e: MEntity): SeedPermission[] {
 export function mockMasterCodes(tenantId: string, listKey: string): Set<string> {
   const st = tenant(tenantId);
   return new Set(st.values.filter((v) => v.listKey === listKey && v.active && !v.deleted).map((v) => v.code));
+}
+
+/** Phase 7 hook: live values of a master list (sort order) with labels and metadata (e.g. customer_status `active`). */
+export function mockMasterValues(tenantId: string, listKey: string): { code: string; labels: Labels; active: boolean; metadata: Record<string, unknown> }[] {
+  return tenant(tenantId)
+    .values.filter((v) => v.listKey === listKey && !v.deleted)
+    .sort((a, b) => a.sortOrder - b.sortOrder || a.code.localeCompare(b.code))
+    .map((v) => ({ code: v.code, labels: v.labels, active: v.active, metadata: v.metadata }));
 }
 
 export function mockCustomFieldSchema(tenantId: string, target: CustomFieldTarget): FormSchema | null {

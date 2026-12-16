@@ -12,10 +12,10 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { z } from 'zod';
-import { requireSpecInCi } from '@/test/contractSpec';
+import { contractSpecPath, requireSpecInCi } from '@/test/contractSpec';
 import * as S from './schemas';
 
-const OPENAPI = resolve(__dirname, '../../../../beatplan_back/docs/openapi.json');
+const OPENAPI = contractSpecPath(resolve(__dirname, '../../../../beatplan_back/docs/openapi.json'));
 const available = existsSync(OPENAPI);
 requireSpecInCi(available, OPENAPI, 'Phase 6 contract');
 
@@ -47,13 +47,9 @@ const UUID = '7f1c2c50-6f0b-4d3e-9a39-2f0b6f0a1c11';
 /** Components the spec leaves open (`{}` / free items) get a valid value of what the server really sends. */
 const OPEN: Record<string, () => unknown> = { FormSchema: () => ({ schemaVersion: 1, fields: [{ key: 'name', type: 'text' }] }) };
 /** Properties the spec leaves untyped (`{}`) — sampled from the component the server actually returns (GAPS). */
-const UNTYPED: Record<string, Record<string, string>> = {
-  TransitionResult: { record: 'EntityRecord' },
-  EntityDetail: { draft: 'EntityDefinition', published: 'EntityDefinition' },
-  PublishedEntity: { definition: 'EntityDefinition' },
-  FormDetail: { draft: 'FormSchema', published: 'FormSchema' },
-  PublishedForm: { schema: 'FormSchema' },
-};
+// §11.7.5: TransitionResult.record, EntityDetail.draft/published, PublishedEntity.definition, FormDetail.draft/published
+// and PublishedForm.schema reference their named components now; nothing is untyped any more.
+const UNTYPED: Record<string, Record<string, string>> = {};
 function sample(raw: OA, nulls: boolean, depth = 0): unknown {
   const ref = raw.$ref?.split('/').pop();
   if (ref && OPEN[ref]) return nulls && raw.nullable ? null : OPEN[ref]();
@@ -126,12 +122,8 @@ const PAIRS: [string, z.ZodType][] = [
 ];
 
 /** Properties the web reads (optionally) before the server declares them. Keep empty unless a GAPS row says why. */
-const PENDING: Record<string, string[]> = {
-  // Display labels the mock sends with inbox items / request details; the server does not (GAPS) — the web falls
-  // back to the entity list, studio reads and readable codes (approvals/labels.ts).
-  ApprovalInboxItem: ['actionLabels', 'entityLabels', 'ruleLabels', 'toStateLabels'],
-  ApprovalRequestDetail: ['actionLabels', 'entityLabels', 'ruleLabels', 'toStateLabels'],
-};
+// §11.7.3: the inbox / request detail label fields are on the server now.
+const PENDING: Record<string, string[]> = {};
 
 const shapeKeys = (schema: z.ZodType): string[] | null => {
   let inner: unknown = schema;

@@ -1741,6 +1741,119 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
           }
         }
       ]
+    },
+    {
+      "key": "exit_reason",
+      "labels": {
+        "en": "Exit reason",
+        "hi": "नौकरी छोड़ने का कारण",
+        "mr": "नोकरी सोडण्याचे कारण"
+      },
+      "values": [
+        {
+          "code": "RESIGNED",
+          "sort": 1,
+          "labels": {
+            "en": "Resigned",
+            "hi": "इस्तीफ़ा",
+            "mr": "राजीनामा"
+          }
+        },
+        {
+          "code": "TERMINATED",
+          "sort": 2,
+          "labels": {
+            "en": "Terminated",
+            "hi": "सेवा समाप्त",
+            "mr": "सेवा समाप्त"
+          }
+        },
+        {
+          "code": "CONTRACT_ENDED",
+          "sort": 3,
+          "labels": {
+            "en": "Contract ended",
+            "hi": "अनुबंध समाप्त",
+            "mr": "करार संपला"
+          }
+        },
+        {
+          "code": "RETIRED",
+          "sort": 4,
+          "labels": {
+            "en": "Retired",
+            "hi": "सेवानिवृत्त",
+            "mr": "निवृत्त"
+          }
+        },
+        {
+          "code": "ABSCONDED",
+          "sort": 5,
+          "labels": {
+            "en": "Absconded",
+            "hi": "बिना सूचना अनुपस्थित",
+            "mr": "न कळवता गैरहजर"
+          }
+        },
+        {
+          "code": "OTHER",
+          "sort": 9,
+          "labels": {
+            "en": "Other",
+            "hi": "अन्य",
+            "mr": "इतर"
+          }
+        }
+      ]
+    },
+    {
+      "key": "customer_class",
+      "labels": {
+        "en": "Customer class",
+        "hi": "ग्राहक वर्ग",
+        "mr": "ग्राहक वर्ग"
+      },
+      "values": [
+        {
+          "code": "A",
+          "sort": 1,
+          "labels": {
+            "en": "A — key account",
+            "hi": "A — प्रमुख ग्राहक",
+            "mr": "A — प्रमुख ग्राहक"
+          },
+          "color": "#16A34A",
+          "metadata": {
+            "visitsPerMonth": 4
+          }
+        },
+        {
+          "code": "B",
+          "sort": 2,
+          "labels": {
+            "en": "B — regular",
+            "hi": "B — नियमित",
+            "mr": "B — नियमित"
+          },
+          "color": "#2563EB",
+          "metadata": {
+            "visitsPerMonth": 2
+          }
+        },
+        {
+          "code": "C",
+          "sort": 3,
+          "labels": {
+            "en": "C — occasional",
+            "hi": "C — कभी-कभी",
+            "mr": "C — अधूनमधून"
+          },
+          "color": "#6B7280",
+          "metadata": {
+            "visitsPerMonth": 1
+          }
+        }
+      ]
     }
   ],
   "terms": [

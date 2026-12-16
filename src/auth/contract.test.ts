@@ -6,13 +6,13 @@
  */
 // @vitest-environment node
 import { existsSync, readFileSync } from 'node:fs';
-import { requireSpecInCi } from '@/test/contractSpec';
+import { contractSpecPath, requireSpecInCi } from '@/test/contractSpec';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ERROR_CODES } from '@/api/errors';
 import { DEVICE_STATUSES, deviceSchema, discoverResponseSchema, loginHistorySchema, otpSentSchema, platformLoginResponseSchema, sessionSchema, tenantMeSchema, tokenResponseSchema } from './schemas';
 
-const OPENAPI = resolve(__dirname, '../../../beatplan_back/docs/openapi.json');
+const OPENAPI = contractSpecPath(resolve(__dirname, '../../../beatplan_back/docs/openapi.json'));
 const available = existsSync(OPENAPI);
 requireSpecInCi(available, OPENAPI, 'auth contract');
 

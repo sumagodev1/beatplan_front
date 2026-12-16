@@ -225,6 +225,12 @@ export const recordsApi = {
   list: (key: string, q: RecordQuery, cursor?: string | null, limit = 50): Promise<Page<EntityRecord>> =>
     tc().getPage(`${R(key)}/records`, { schema: z.array(entityRecordSchema), query: recordQuery(q), cursor, limit }),
   get: (key: string, id: string) => get(`${R(key)}/records/${enc(id)}`, entityRecordSchema),
+  /** §11.7.2: records by id (≤ 100; unknown / out-of-scope ids are dropped) — lookup titles beyond the first page. */
+  byIds: async (key: string, ids: string[]): Promise<EntityRecord[]> => {
+    const out: EntityRecord[] = [];
+    for (let i = 0; i < ids.length; i += 100) out.push(...(await tc().getPage(`${R(key)}/records`, { schema: z.array(entityRecordSchema), query: { ids: ids.slice(i, i + 100).join(',') }, limit: 100 })).items);
+    return out;
+  },
   /** `idempotencyKey`: one per create attempt, so a retried submit returns the first record. */
   create: async (key: string, body: { data: Record<string, unknown>; nodeId?: string | null; ownerUserId?: string | null }, idempotencyKey?: string) =>
     (await tc().post(`${R(key)}/records`, body, { schema: entityRecordSchema, idempotencyKey })).data,
@@ -259,6 +265,16 @@ export async function loadSourceOptions(source: string, search?: string): Promis
   if (kind === 'entity') return (await recordsApi.list(key, { search: search?.trim() || undefined }, null, 100)).items.map((r) => ({ value: r.id, labels: { en: r.title || r.id }, color: null, parentValueId: null }));
   return [];
 }
+
+/** §11.7.2: names of people by id (≤ 100 per call; only people inside the caller's employee.record.view scope). */
+export const userNameSchema = z.object({ id: z.string(), name: z.string(), employeeCode: z.string().nullish(), status: z.string() }).loose();
+export const userNamesApi = {
+  names: async (ids: string[]) => {
+    const out: z.infer<typeof userNameSchema>[] = [];
+    for (let i = 0; i < ids.length; i += 100) out.push(...(await get('/admin/users/names', z.array(userNameSchema), { ids: ids.slice(i, i + 100).join(',') })));
+    return out;
+  },
+};
 
 /* ---------------- §11.6 approvals inbox ---------------- */
 export type InboxBox = 'mine' | 'delegated' | 'requested' | 'decided';

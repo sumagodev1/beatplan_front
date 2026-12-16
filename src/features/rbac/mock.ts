@@ -1391,6 +1391,18 @@ export function installRbacMock(server: MockServer, auth: RbacMockAuth, options:
       const revokedSessions = commit(c.tenantId, [req.params.id]);
       return { ...userDetail(c.tenantId, req.params.id), revokedSessions };
     })
+    // §11.7.2: names by id (≤ 100), only people inside the caller's employee.record.view scope.
+    .on('GET', '/admin/users/names', (req) => {
+      const c = need(req, 'employee.record.view');
+      const ids = (req.query.get('ids') ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+      if (!ids.length || ids.length > 100) throw err('VALIDATION_FAILED', 'Invalid ids', 400, [{ path: 'ids', code: ids.length ? 'TOO_MANY' : 'REQUIRED' }]);
+      const vis = visibleUserIds(c.tenantId, c.userId, 'employee.record.view');
+      const rows = mockTenantUsers(c.tenantId);
+      return ids.flatMap((id) => {
+        const u = rows.find((x) => x.id === id);
+        return u && (vis === 'ALL' || vis.has(id)) ? [{ id: u.id, name: u.name, employeeCode: u.employeeCode ?? null, status: u.status }] : [];
+      });
+    })
     .on('GET', '/admin/users/:id', (req) => {
       const c = need(req, 'employee.record.view');
       scopedUser(c, req.params.id);
@@ -1555,4 +1567,9 @@ export function installRbacMock(server: MockServer, auth: RbacMockAuth, options:
         .map(node)
         .filter((n) => n.route !== null || n.children.length > 0);
     });
+}
+
+/** Phase 7 hook: the organization's effective policy (defaults + organization layer), flattened (`customer.duplicateRadiusM` …). */
+export function mockOrgPolicyValues(tenantId: string): Record<string, unknown> {
+  return flattenPolicy(mergePolicy({ defaults: defaultPolicy(), org: tenant(tenantId).orgPolicy, roles: [], user: null }).effective) as Record<string, unknown>;
 }

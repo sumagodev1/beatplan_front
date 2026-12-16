@@ -7,7 +7,7 @@
  */
 // @vitest-environment node
 import { existsSync, readFileSync } from 'node:fs';
-import { requireSpecInCi } from '@/test/contractSpec';
+import { contractSpecPath, requireSpecInCi } from '@/test/contractSpec';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { z } from 'zod';
@@ -17,7 +17,7 @@ import { SEED_GATES, SEED_NAV_KEYS_FOR_TEST, SEED_PERMISSIONS, SEED_POLICY_FIELD
 import { SERVER_SEED } from '@/api/generated/rbac-seed';
 import { saveableKeys, saveChannelEffect } from './roleEdit';
 
-const OPENAPI = resolve(__dirname, '../../../../beatplan_back/docs/openapi.json');
+const OPENAPI = contractSpecPath(resolve(__dirname, '../../../../beatplan_back/docs/openapi.json'));
 const available = existsSync(OPENAPI);
 requireSpecInCi(available, OPENAPI, 'Phase 4 contract');
 
@@ -230,8 +230,8 @@ describe('Phase 4 seed (backend platform data)', () => {
     const calc = Object.fromEntries(SEED_TEMPLATES.map((t) => [t.key, t.calculatedChannel]));
     expect(calc).toMatchObject({ FIELD_EMPLOYEE: 'MOBILE', MANAGER: 'BOTH', ORG_ADMIN: 'BOTH' });
   });
-  it('has the 43 policy fields of eight sections (tracking window, override layers) and 87 navigation items (Phase 7 org setup)', () => {
-    expect(SEED_POLICY_FIELDS).toHaveLength(43);
+  it('has the 44 policy fields of eight sections (tracking window, override layers) and 87 navigation items (Phase 7 org setup)', () => {
+    expect(SEED_POLICY_FIELDS).toHaveLength(44);
     expect([...new Set(SEED_POLICY_FIELDS.map((f) => f.section))]).toEqual([...S.POLICY_SECTION_KEYS]);
     expect(SEED_NAV_KEYS_FOR_TEST()).toHaveLength(87);
   });

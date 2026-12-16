@@ -1667,6 +1667,24 @@ export interface paths {
         patch: operations["OrgSetupController_updateSettings"];
         trace?: never;
     };
+    "/api/v1/admin/org-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Organization profile (name, legal name, address, contact, tax ID, website; branding read-only) */
+        get: operations["OrgSetupController_profile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update the organization profile (partial; version + reason; audited; bumps config_version) */
+        patch: operations["OrgSetupController_updateProfile"];
+        trace?: never;
+    };
     "/api/v1/admin/calendars": {
         parameters: {
             query?: never;
@@ -2078,6 +2096,125 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/employees/{id}/dependents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Open work of the person per group (wizard step 1): counts, allowed modes, defaults, samples */
+        get: operations["PeopleController_dependents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/employees/{id}/transfer/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Dry run of the transfer (same checks and result as commit; nothing saved) */
+        post: operations["PeopleController_transferPreview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/employees/{id}/transfer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Transfer: reporting position / territories (+ hierarchy.assignment.manage), team, calendar (+ org.calendar.manage) from effectiveFrom; open work handed over; pending approvals re-routed; history row. One transaction */
+        post: operations["PeopleController_transfer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/employees/{id}/exit/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Dry run of deactivate / exit (nothing saved) */
+        post: operations["PeopleController_exitPreview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/employees/{id}/exit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Deactivate (INACTIVE) or exit (EXITED: placements / territories / teams end on the last working day, needs hierarchy.assignment.manage); work handed over, approvals re-routed, sessions (and devices: device.record.revoke) revoked */
+        post: operations["PeopleController_exit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/employees/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Status changes, transfers and exits (newest first) */
+        get: operations["PeopleController_history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/employees/{id}/as-of": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Reporting position, territories, team and manager of the person on a given day (past reads) */
+        get: operations["PeopleController_asOf"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/teams": {
         parameters: {
             query?: never;
@@ -2197,6 +2334,23 @@ export interface paths {
         head?: never;
         /** Edit a user: name, e-mail, status (INACTIVE needs employee.record.deactivate, revokes sessions; reactivation → 409 QUOTA_EXCEEDED when the person's placements would break a hierarchy quota). reportsToUserId is derived from the hierarchy tree: sending it → 400 READ_ONLY_FIELD (use POST /admin/hierarchy/users/:id/transfer). Every edit (status changes included) needs `reason` (audit text, 1–500 chars) and `version` (400 VALIDATION_FAILED when missing; stale → 409 VERSION_CONFLICT). A deactivated user's sessions are revoked and answer 401 ACCOUNT_INACTIVE. Out of scope → 404 */
         patch: operations["AdminController_updateUser"];
+        trace?: never;
+    };
+    "/api/v1/admin/users/names": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Batched user names by id (`ids` = comma-separated, ≤ 100): {id, name, employeeCode, status} of the users in scope; others are left out */
+        get: operations["AdminController_userNames"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/admin/users/{id}/roles": {
@@ -3437,6 +3591,517 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/territories/boundaries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Boundaries of the TERRITORY nodes in the caller’s scope (map); filter by subtree / viewport */
+        get: operations["GeoController_boundaries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/territories/boundaries/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Import a GeoJSON FeatureCollection / KML (features → nodes by code or name; dryRun) */
+        post: operations["GeoController_importBoundaries"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/territories/locate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** TERRITORY nodes (deepest first) and active geofences containing a point */
+        get: operations["GeoController_locate"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/territories/{nodeId}/boundary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Boundary of a TERRITORY node (null when none) */
+        get: operations["GeoController_boundary"];
+        /** Save the boundary (GeoJSON / drawn / KML; closed rings, no self-intersection, ≤ geo.maxVertices) — warnings: OUTSIDE_PARENT, OVERLAPS_SIBLING */
+        put: operations["GeoController_putBoundary"];
+        post?: never;
+        delete: operations["GeoController_deleteBoundary"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/territories/{nodeId}/boundary/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Saved / removed versions of the node’s boundary (newest first) */
+        get: operations["GeoController_boundaryHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/geofences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GeoController_geofences"];
+        put?: never;
+        /** Create a geofence: CIRCLE (center + radius 50–5000 m) or POLYGON; linked to a customer or node */
+        post: operations["GeoController_createGeofence"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/geofences/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GeoController_geofence"];
+        put?: never;
+        post?: never;
+        delete: operations["GeoController_deleteGeofence"];
+        options?: never;
+        head?: never;
+        patch: operations["GeoController_updateGeofence"];
+        trace?: never;
+    };
+    "/api/v1/admin/customers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Customers in the caller’s scope (assigned employee visible; TERRITORY_SUBTREE: node too) */
+        get: operations["CustomersController_list"];
+        put?: never;
+        /** Create (code generated when empty). 409 DUPLICATE_SUSPECTED details.candidates → retry with duplicateOverride */
+        post: operations["CustomersController_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/customers/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** CSV / XLSX export of the customers in scope (list filters; ≤ 100 000 rows); audited */
+        get: operations["CustomersController_export"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/customers/export.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Alias of export?format=csv */
+        get: operations["CustomersController_exportCsv"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/customers/duplicates/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Duplicate candidates for a draft customer (same rules as create; nothing is stored) */
+        post: operations["CustomersController_check"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/customers/duplicates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Duplicate review queue (overridden warnings), newest first */
+        get: operations["CustomersController_duplicates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/customers/duplicates/{id}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resolve: NOT_DUPLICATE (keep both) or DEACTIVATE one of the pair (merge is out of scope) */
+        post: operations["CustomersController_resolve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/customers/reassign/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Impact of a bulk reassignment (future visits, beats, plan items; nothing changes) */
+        post: operations["CustomersController_reassignPreview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/customers/reassign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bulk reassignment to an employee and / or territory node (scope-checked; reason required) */
+        post: operations["CustomersController_reassign"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/customers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["CustomersController_detail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update (partial; contacts replace the list; customData merges per key) */
+        patch: operations["CustomersController_update"];
+        trace?: never;
+    };
+    "/api/v1/admin/customers/{id}/360": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Customer 360: profile, visits (recent / upcoming), linked records, assignments, timeline */
+        get: operations["CustomersController_view360"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/customers/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["CustomersController_history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/customers/{id}/deactivate/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Impact of deactivating (future visits, beats, plan items) */
+        post: operations["CustomersController_deactivatePreview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/customers/{id}/deactivate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Deactivate (history kept; drops out of beats / plans / duplicate checks) */
+        post: operations["CustomersController_deactivate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/customers/{id}/activate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["CustomersController_activate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/customers/{id}/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Verification decision (customer_verification workflow: APPROVE → DONE, REJECT → CANCELLED) */
+        post: operations["CustomersController_verify"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/beats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Beats in the caller’s scope (assignee visible; TERRITORY_SUBTREE: territory node too) */
+        get: operations["BeatsController_list"];
+        put?: never;
+        /** Create a beat (code generated when empty; optional ordered customers) */
+        post: operations["BeatsController_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/beats/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Beat with its ordered customers, assignments (all) and history */
+        get: operations["BeatsController_detail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update fields (active=false deactivates); 409 IMPACT_CONFIRMATION_REQUIRED without confirmImpact */
+        patch: operations["BeatsController_update"];
+        trace?: never;
+    };
+    "/api/v1/admin/beats/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Append-only change history of a beat (newest first) */
+        get: operations["BeatsController_history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/beats/{id}/impact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Impact preview of a change (UPDATE / SEQUENCE / ASSIGN / UNASSIGN / DEACTIVATE); nothing written */
+        post: operations["BeatsController_impact"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/beats/{id}/customers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Replace the ordered customer list (sequence = position) */
+        put: operations["BeatsController_setCustomers"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/beats/{id}/assignments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Assign the beat to an employee or a team from a date (no overlap for the same target) */
+        post: operations["BeatsController_assign"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/beats/{id}/assignments/{assignmentId}/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** End an assignment on a day (a future one is cancelled) */
+        post: operations["BeatsController_unassign"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mobile/beats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My beats assigned on `date` (default today), customers in sequence order */
+        get: operations["MobileBeatsController_mine"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/app-config": {
         parameters: {
             query?: never;
@@ -4109,7 +4774,7 @@ export interface components {
         };
         ErrorBody: {
             /** @enum {string} */
-            code: "UNAUTHENTICATED" | "TOKEN_EXPIRED" | "FORBIDDEN" | "CHANNEL_NOT_ALLOWED" | "SCOPE_VIOLATION" | "TENANT_SUSPENDED" | "SUBSCRIPTION_EXPIRED" | "ENTITLEMENT_NOT_AVAILABLE" | "MODULE_NOT_ENABLED" | "FEATURE_NOT_INCLUDED" | "USER_LIMIT_EXCEEDED" | "HIERARCHY_LIMIT_EXCEEDED" | "QUOTA_EXCEEDED" | "STORAGE_LIMIT_EXCEEDED" | "VALIDATION_FAILED" | "INVALID_TRANSITION" | "EVIDENCE_REQUIRED" | "CONFLICT" | "DUPLICATE" | "NOT_FOUND" | "RATE_LIMITED" | "FORCE_UPDATE_REQUIRED" | "MAINTENANCE_BLOCKED" | "DEVICE_NOT_ALLOWED" | "DEVICE_REVOKED" | "INTERNAL_ERROR" | "INVALID_CREDENTIALS" | "ACCOUNT_INACTIVE" | "ACCOUNT_LOCKED" | "DEVICE_LIMIT_REACHED" | "PASSWORD_POLICY_FAILED";
+            code: "UNAUTHENTICATED" | "TOKEN_EXPIRED" | "FORBIDDEN" | "CHANNEL_NOT_ALLOWED" | "SCOPE_VIOLATION" | "TENANT_SUSPENDED" | "SUBSCRIPTION_EXPIRED" | "ENTITLEMENT_NOT_AVAILABLE" | "MODULE_NOT_ENABLED" | "FEATURE_NOT_INCLUDED" | "USER_LIMIT_EXCEEDED" | "HIERARCHY_LIMIT_EXCEEDED" | "QUOTA_EXCEEDED" | "STORAGE_LIMIT_EXCEEDED" | "VALIDATION_FAILED" | "INVALID_TRANSITION" | "EVIDENCE_REQUIRED" | "CONFLICT" | "DUPLICATE" | "NOT_FOUND" | "RATE_LIMITED" | "FORCE_UPDATE_REQUIRED" | "MAINTENANCE_BLOCKED" | "DEVICE_NOT_ALLOWED" | "DEVICE_REVOKED" | "INTERNAL_ERROR" | "INVALID_CREDENTIALS" | "ACCOUNT_INACTIVE" | "ACCOUNT_LOCKED" | "DEVICE_LIMIT_REACHED" | "PASSWORD_POLICY_FAILED" | "DUPLICATE_SUSPECTED" | "IMPACT_CONFIRMATION_REQUIRED";
             message: string;
             details?: unknown;
             retryable: boolean;
@@ -4419,6 +5084,184 @@ export interface components {
                 name: string;
             } | null;
             correctionRequest: components["schemas"]["ProfileCorrection"] | null;
+        };
+        /** @enum {string} */
+        DependentGroup: "customers" | "beats" | "visits" | "records";
+        /** @enum {string} */
+        ReassignMode: "KEEP" | "REASSIGN" | "UNASSIGN";
+        Reassignment: {
+            group: components["schemas"]["DependentGroup"];
+            mode: components["schemas"]["ReassignMode"];
+            /** Format: uuid */
+            toUserId?: string | null;
+        };
+        EmployeeDependent: {
+            group: string;
+            count: number;
+            modes: string[];
+            defaultTransferMode: string;
+            defaultExitMode: string;
+            sample: {
+                id: string;
+                label: string;
+            }[];
+        };
+        EmployeeDependents: {
+            /** Format: uuid */
+            userId: string;
+            effectiveFrom: string;
+            groups: components["schemas"]["EmployeeDependent"][];
+        };
+        EmployeeTransferRequest: {
+            effectiveFrom?: string;
+            reporting?: {
+                /** Format: uuid */
+                toNodeId: string;
+                /** Format: uuid */
+                roleId?: string | null;
+            };
+            territories?: {
+                /** Format: uuid */
+                primaryNodeId: string | null;
+                /** @default [] */
+                additionalNodeIds: string[];
+            };
+            /** Format: uuid */
+            teamId?: string | null;
+            /** Format: uuid */
+            calendarId?: string | null;
+            /** @default [] */
+            reassignments: components["schemas"]["Reassignment"][];
+            reason: string;
+        };
+        EmployeeExitRequest: {
+            /** @enum {string} */
+            kind: "DEACTIVATE" | "EXIT";
+            lastWorkingDay?: string;
+            /** @default [] */
+            reassignments: components["schemas"]["Reassignment"][];
+            revokeDevices?: boolean;
+            /** @default false */
+            wipe: boolean;
+            exitReasonCode?: string;
+            reason: string;
+        };
+        EmployeeMoveResult: {
+            /** Format: uuid */
+            userId: string;
+            /** @enum {string} */
+            kind: "TRANSFER" | "DEACTIVATE" | "EXIT";
+            preview: boolean;
+            effectiveFrom: string;
+            before: {
+                status: string;
+                reporting: {
+                    /** Format: uuid */
+                    nodeId: string;
+                    code: string;
+                    name: string;
+                } | null;
+                territories: {
+                    /** Format: uuid */
+                    nodeId: string;
+                    code: string;
+                    name: string;
+                    isPrimary: boolean;
+                }[];
+                team: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                } | null;
+                /** Format: uuid */
+                calendarId: string | null;
+            };
+            after: {
+                status: string;
+                reporting: {
+                    /** Format: uuid */
+                    nodeId: string;
+                    code: string;
+                    name: string;
+                } | null;
+                territories: {
+                    /** Format: uuid */
+                    nodeId: string;
+                    code: string;
+                    name: string;
+                    isPrimary: boolean;
+                }[];
+                team: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                } | null;
+                /** Format: uuid */
+                calendarId: string | null;
+            };
+            reassignments: {
+                group: string;
+                mode: string;
+                /** Format: uuid */
+                toUserId: string | null;
+                count: number;
+            }[];
+            approvalsRerouted: number;
+            revokedSessions: number;
+            revokedDevices: number;
+            warnings: {
+                code: string;
+                params: {
+                    [key: string]: unknown;
+                };
+            }[];
+            /** Format: uuid */
+            historyId: string | null;
+        };
+        EmployeeHistoryEntry: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            type: "STATUS" | "TRANSFER" | "EXIT";
+            at: string;
+            effectiveOn: string;
+            actor: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            } | null;
+            reason: string | null;
+            fromStatus: string | null;
+            toStatus: string | null;
+            before: unknown;
+            after: unknown;
+            reassignments: unknown;
+        };
+        EmployeeHistory: components["schemas"]["EmployeeHistoryEntry"][];
+        EmployeeAsOf: {
+            /** Format: uuid */
+            userId: string;
+            asOf: string;
+            reporting: {
+                /** Format: uuid */
+                nodeId: string;
+                code: string;
+                name: string;
+            } | null;
+            territories: {
+                /** Format: uuid */
+                nodeId: string;
+                code: string;
+                name: string;
+                isPrimary: boolean;
+            }[];
+            team: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            } | null;
+            /** Format: uuid */
+            managerUserId: string | null;
         };
         HierarchyLevelSettings: {
             planningResponsibility?: boolean;
@@ -5424,6 +6267,7 @@ export interface components {
             privacyText: components["schemas"]["LanguageLabels"];
             planning: components["schemas"]["PlanningSettings"];
             employeeId: components["schemas"]["EmployeeIdSettings"];
+            customerCode: components["schemas"]["EmployeeIdSettings"];
             geo: components["schemas"]["GeoSettings"];
             version: number;
             updatedAt: string | null;
@@ -5453,6 +6297,13 @@ export interface components {
                 sameDayChange?: "ALLOWED" | "APPROVAL" | "BLOCKED";
             };
             employeeId?: {
+                enabled?: boolean;
+                pattern?: string;
+                prefix?: string | null;
+                /** @enum {string} */
+                reset?: "NEVER" | "YEARLY" | "MONTHLY";
+            };
+            customerCode?: {
                 enabled?: boolean;
                 pattern?: string;
                 prefix?: string | null;
@@ -5742,6 +6593,43 @@ export interface components {
         ImportRowList: components["schemas"]["ImportRow"][];
         ImportCommitRequest: {
             partial?: boolean;
+        };
+        OrgProfile: {
+            orgCode: string;
+            name: string;
+            legalName: string | null;
+            industry: string | null;
+            country: string;
+            timezone: string;
+            address: string | null;
+            contactName: string | null;
+            contactEmail: string | null;
+            contactPhone: string | null;
+            taxId: string | null;
+            website: string | null;
+            defaultLanguage: string;
+            branding: {
+                primaryColor: string;
+                secondaryColor: string | null;
+                logoUrl: string | null;
+                appName: string | null;
+            };
+            status: string;
+            version: number;
+        };
+        OrgProfileUpdateRequest: {
+            name?: string;
+            legalName?: string | null;
+            address?: string | null;
+            contactName?: string | null;
+            /** Format: email */
+            contactEmail?: string | null;
+            contactPhone?: string | null;
+            taxId?: string | null;
+            /** Format: uri */
+            website?: string | null;
+            version: number;
+            reason: string;
         };
         PermissionItem: {
             key: string;
@@ -7004,6 +7892,13 @@ export interface components {
             version: number;
             revokedSessions: number;
         };
+        UserNameList: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            employeeCode: string | null;
+            status: string;
+        }[];
         PlatformRoleRow: {
             key: string;
             name: string;
@@ -7257,6 +8152,7 @@ export interface components {
             ownerMode: "CREATOR" | "ASSIGNED";
             editPolicy?: components["schemas"]["EntityEditPolicy"];
             autoNumber?: components["schemas"]["EntityAutoNumber"] | null;
+            locationField?: string | null;
         };
         EntityCreateRequest: {
             key: string;
@@ -7316,8 +8212,8 @@ export interface components {
             recordCount: number;
             version: number;
             updatedAt: string;
-            draft: unknown;
-            published: unknown;
+            draft: components["schemas"]["EntityDefinition"];
+            published: components["schemas"]["EntityDefinition"] | null;
             versions: {
                 version: number;
                 publishedAt: string;
@@ -7405,6 +8301,12 @@ export interface components {
             /** Format: uuid */
             pendingApprovalRequestId: string | null;
             lockedFields: string[];
+            location: {
+                lat: number;
+                lng: number;
+                accuracyM: number | null;
+                capturedAt: string | null;
+            } | null;
             version: number;
             /** Format: uuid */
             createdBy: string | null;
@@ -7484,7 +8386,7 @@ export interface components {
             pluralLabels: components["schemas"]["LanguageLabels"];
             icon: string | null;
             version: number;
-            definition: unknown;
+            definition: components["schemas"]["EntityDefinition"];
             can: {
                 view: boolean;
                 create: boolean;
@@ -7715,6 +8617,11 @@ export interface components {
             version: number;
             createdAt: string;
             updatedAt: string;
+            entityLabels: components["schemas"]["LanguageLabels"];
+            actionLabels: components["schemas"]["LanguageLabels"];
+            fromStateLabels: components["schemas"]["LanguageLabels"];
+            toStateLabels: components["schemas"]["LanguageLabels"];
+            ruleLabels: components["schemas"]["LanguageLabels"];
         };
         ApprovalInboxList: components["schemas"]["ApprovalInboxItem"][];
         ApprovalInboxCount: {
@@ -7803,6 +8710,11 @@ export interface components {
             version: number;
             createdAt: string;
             updatedAt: string;
+            entityLabels: components["schemas"]["LanguageLabels"];
+            actionLabels: components["schemas"]["LanguageLabels"];
+            fromStateLabels: components["schemas"]["LanguageLabels"];
+            toStateLabels: components["schemas"]["LanguageLabels"];
+            ruleLabels: components["schemas"]["LanguageLabels"];
             ruleVersion: number;
             comment: string | null;
             decidedAt: string | null;
@@ -8209,6 +9121,15 @@ export interface components {
                 details?: {
                     permission?: string;
                     reason?: string;
+                    candidates?: {
+                        [key: string]: unknown;
+                    }[];
+                    issues?: {
+                        [key: string]: unknown;
+                    }[];
+                    field?: string;
+                    missing?: string[];
+                    anyOf?: string[];
                 };
             };
         };
@@ -8217,7 +9138,7 @@ export interface components {
         };
         SyncPullQuery: {
             /** @enum {string} */
-            dataset: "customers" | "visits" | "attendance" | "masters" | "terminology";
+            dataset: "customers" | "visits" | "attendance" | "masters" | "terminology" | "beats";
             cursor?: string;
         };
         PullChange: {
@@ -8249,6 +9170,43 @@ export interface components {
                 [key: string]: unknown;
             };
             version: number;
+            type?: string | null;
+            customerClass?: string | null;
+            priority?: string | null;
+            visitFrequency?: string | null;
+            visitEveryDays?: number | null;
+            /** Format: uuid */
+            parentCustomerId?: string | null;
+            /** Format: uuid */
+            territoryNodeId?: string | null;
+            territoryName?: string | null;
+            /** Format: uuid */
+            assignedUserId?: string | null;
+            status?: string;
+            verificationStatus?: string | null;
+            verificationLabels?: {
+                [key: string]: string;
+            } | null;
+            verificationCategory?: string | null;
+            taxId?: string | null;
+            email?: string | null;
+            addressLine2?: string | null;
+            city?: string | null;
+            district?: string | null;
+            state?: string | null;
+            pinCode?: string | null;
+            pincode?: string | null;
+            locationAccuracyM?: number | null;
+            locationCapturedAt?: string | null;
+            contacts?: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                designation: string | null;
+                phone: string | null;
+                email: string | null;
+                isPrimary: boolean;
+            }[];
         };
         VisitRecord: {
             /** Format: uuid */
@@ -8305,6 +9263,240 @@ export interface components {
                 [key: string]: string;
             };
         };
+        BeatAssignee: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "USER" | "TEAM";
+            /** Format: uuid */
+            targetId: string;
+            name: string | null;
+            effectiveFrom: string;
+            effectiveTo: string | null;
+            reason: string | null;
+        };
+        BeatRow: {
+            /** Format: uuid */
+            id: string;
+            code: string;
+            name: string;
+            labels: components["schemas"]["LanguageLabels"];
+            description: string | null;
+            /** Format: uuid */
+            territoryNodeId: string | null;
+            territoryName: string | null;
+            preferredDays: ("MON" | "TUE" | "WED" | "THU" | "FRI" | "SAT" | "SUN")[];
+            frequencyCode: string | null;
+            frequency: string | null;
+            priorityCode: string | null;
+            priority: string | null;
+            active: boolean;
+            customerCount: number;
+            assignees: components["schemas"]["BeatAssignee"][];
+            version: number;
+            createdAt: string;
+            updatedAt: string;
+        };
+        BeatList: components["schemas"]["BeatRow"][];
+        BeatCustomer: {
+            /** Format: uuid */
+            customerId: string;
+            sequence: number;
+            code: string | null;
+            name: string;
+            status: string;
+            lat: number | null;
+            lng: number | null;
+            /** Format: uuid */
+            assignedUserId: string | null;
+        };
+        BeatHistoryEntry: {
+            /** Format: uuid */
+            id: string;
+            at: string;
+            version: number;
+            action: string;
+            changes: {
+                [key: string]: unknown;
+            };
+            reason: string | null;
+            /** Format: uuid */
+            actorUserId: string | null;
+            actorName: string | null;
+        };
+        BeatDetail: {
+            /** Format: uuid */
+            id: string;
+            code: string;
+            name: string;
+            labels: components["schemas"]["LanguageLabels"];
+            description: string | null;
+            /** Format: uuid */
+            territoryNodeId: string | null;
+            territoryName: string | null;
+            preferredDays: ("MON" | "TUE" | "WED" | "THU" | "FRI" | "SAT" | "SUN")[];
+            frequencyCode: string | null;
+            frequency: string | null;
+            priorityCode: string | null;
+            priority: string | null;
+            active: boolean;
+            customerCount: number;
+            assignees: components["schemas"]["BeatAssignee"][];
+            version: number;
+            createdAt: string;
+            updatedAt: string;
+            customers: components["schemas"]["BeatCustomer"][];
+            assignmentHistory: components["schemas"]["BeatAssignee"][];
+            history: components["schemas"]["BeatHistoryEntry"][];
+        };
+        BeatCreateRequest: {
+            code?: string | null;
+            name: string;
+            labels?: components["schemas"]["LanguageLabels"];
+            description?: string | null;
+            /** Format: uuid */
+            territoryNodeId?: string | null;
+            preferredDays?: (number | string)[];
+            frequencyCode?: string | null;
+            frequency?: string | null;
+            priorityCode?: string | null;
+            priority?: string | null;
+            active?: boolean;
+            customerIds?: string[];
+            reason?: string;
+        };
+        BeatUpdateRequest: {
+            name?: string;
+            labels?: components["schemas"]["LanguageLabels"];
+            description?: string | null;
+            /** Format: uuid */
+            territoryNodeId?: string | null;
+            preferredDays?: (number | string)[];
+            frequencyCode?: string | null;
+            frequency?: string | null;
+            priorityCode?: string | null;
+            priority?: string | null;
+            active?: boolean;
+            code?: string;
+            version: number;
+            reason: string;
+            confirmImpact?: boolean;
+        };
+        BeatCustomersRequest: {
+            customerIds: string[];
+            version: number;
+            reason: string;
+            confirmImpact?: boolean;
+        };
+        BeatAssignRequest: {
+            /** @enum {string} */
+            kind: "USER" | "TEAM";
+            /** Format: uuid */
+            targetId: string;
+            /** Format: date */
+            effectiveFrom: string;
+            /** Format: date */
+            effectiveTo?: string | null;
+            version: number;
+            reason: string;
+            confirmImpact?: boolean;
+        };
+        BeatUnassignRequest: {
+            /** Format: date */
+            effectiveTo?: string;
+            version: number;
+            reason: string;
+            confirmImpact?: boolean;
+        };
+        BeatChange: {
+            /** @enum {string} */
+            op: "UPDATE";
+            patch: {
+                name?: string;
+                labels?: components["schemas"]["LanguageLabels"];
+                description?: string | null;
+                /** Format: uuid */
+                territoryNodeId?: string | null;
+                preferredDays?: (number | string)[];
+                frequencyCode?: string | null;
+                frequency?: string | null;
+                priorityCode?: string | null;
+                priority?: string | null;
+                active?: boolean;
+                code?: string;
+            };
+        } | {
+            /** @enum {string} */
+            op: "SEQUENCE";
+            customerIds: string[];
+        } | {
+            /** @enum {string} */
+            op: "ASSIGN";
+            /** @enum {string} */
+            kind: "USER" | "TEAM";
+            /** Format: uuid */
+            targetId: string;
+            /** Format: date */
+            effectiveFrom: string;
+            /** Format: date */
+            effectiveTo?: string | null;
+        } | {
+            /** @enum {string} */
+            op: "UNASSIGN";
+            /** Format: uuid */
+            assignmentId: string;
+            /** Format: date */
+            effectiveTo?: string;
+        } | {
+            /** @enum {string} */
+            op: "DEACTIVATE";
+        };
+        BeatImpact: {
+            futureVisits: number;
+            planItems: number;
+            beats: number;
+            customers: number;
+            customersAdded: number;
+            customersRemoved: number;
+            assigneesAffected: number;
+            affected: {
+                kind: string;
+                id: string;
+                label: string;
+            }[];
+        };
+        BeatRecord: {
+            /** Format: uuid */
+            id: string;
+            code: string;
+            name: string;
+            labels: components["schemas"]["LanguageLabels"];
+            /** Format: uuid */
+            territoryNodeId: string | null;
+            territoryName: string | null;
+            preferredDays: ("MON" | "TUE" | "WED" | "THU" | "FRI" | "SAT" | "SUN")[];
+            frequency: string | null;
+            frequencyCode: string | null;
+            priority: string | null;
+            priorityCode: string | null;
+            active: boolean;
+            customers: {
+                /** Format: uuid */
+                customerId: string;
+                sequence: number;
+            }[];
+            customerIds: string[];
+            assignment: {
+                effectiveFrom: string;
+                effectiveTo: string | null;
+                /** @enum {string} */
+                via: "EMPLOYEE" | "TEAM";
+            };
+            effectiveFrom: string;
+            effectiveTo: string | null;
+            version: number;
+        };
+        MobileBeats: components["schemas"]["BeatRecord"][];
         SupportGrantRequest: {
             /** Format: uuid */
             platformUserId?: string;
@@ -8707,8 +9899,8 @@ export interface components {
             submissionCount: number;
             version: number;
             updatedAt: string;
-            draft: unknown;
-            published: unknown;
+            draft: components["schemas"]["FormSchema"];
+            published: components["schemas"]["FormSchema"] | null;
             versions: {
                 version: number;
                 publishedAt: string;
@@ -8742,7 +9934,7 @@ export interface components {
             purpose: "custom" | "visit" | "task" | "claim" | "entity";
             entityKey: string | null;
             version: number;
-            schema: unknown;
+            schema: components["schemas"]["FormSchema"];
             publishedAt: string;
         };
         PublishedFormList: components["schemas"]["PublishedForm"][];
@@ -8924,7 +10116,560 @@ export interface components {
             outcome: "APPLIED" | "PENDING_APPROVAL";
             replayed: boolean;
             log: components["schemas"]["TransitionLogEntry"];
-            record: unknown;
+            record: components["schemas"]["EntityRecord"];
+        };
+        AreaGeometry: {
+            /** @enum {string} */
+            type: "Polygon" | "MultiPolygon";
+            coordinates: unknown[];
+        };
+        GeoBBox: {
+            minLat: number;
+            minLng: number;
+            maxLat: number;
+            maxLng: number;
+        };
+        TerritoryBoundary: {
+            /** Format: uuid */
+            nodeId: string;
+            nodeCode: string;
+            nodeName: string;
+            geometry: components["schemas"]["AreaGeometry"];
+            /** @enum {string} */
+            source: "GEOJSON" | "KML" | "DRAWN";
+            vertexCount: number;
+            areaKm2: number;
+            bbox: components["schemas"]["GeoBBox"];
+            version: number;
+            updatedAt: string;
+        };
+        TerritoryBoundaryList: components["schemas"]["TerritoryBoundary"][];
+        GeoWarning: {
+            code: string;
+            params: {
+                [key: string]: unknown;
+            };
+        };
+        BoundarySaveResult: {
+            /** Format: uuid */
+            nodeId: string;
+            nodeCode: string;
+            nodeName: string;
+            geometry: components["schemas"]["AreaGeometry"];
+            /** @enum {string} */
+            source: "GEOJSON" | "KML" | "DRAWN";
+            vertexCount: number;
+            areaKm2: number;
+            bbox: components["schemas"]["GeoBBox"];
+            version: number;
+            updatedAt: string;
+            warnings: components["schemas"]["GeoWarning"][];
+        };
+        BoundaryPutRequest: {
+            /** @enum {string} */
+            format: "GEOJSON" | "KML" | "DRAWN";
+            geometry?: unknown;
+            kml?: string;
+            version?: number;
+            reason: string;
+        };
+        BoundaryDeleteRequest: {
+            version: number;
+            reason: string;
+        };
+        BoundaryImportRequest: {
+            /** @enum {string} */
+            format: "GEOJSON" | "KML";
+            content: unknown;
+            /**
+             * @default code
+             * @enum {string}
+             */
+            matchBy: "code" | "name";
+            /** @default false */
+            dryRun: boolean;
+            reason: string;
+        };
+        BoundaryImportResult: {
+            dryRun: boolean;
+            features: number;
+            saved: number;
+            failed: number;
+            items: {
+                index: number;
+                key: string | null;
+                /** Format: uuid */
+                nodeId: string | null;
+                /** @enum {string} */
+                status: "SAVED" | "VALID" | "FAILED";
+                issues: components["schemas"]["GeoWarning"][];
+                warnings: components["schemas"]["GeoWarning"][];
+            }[];
+        };
+        LocateResult: {
+            lat: number;
+            lng: number;
+            nodes: {
+                /** Format: uuid */
+                nodeId: string;
+                code: string;
+                name: string;
+                depth: number;
+            }[];
+            geofences: {
+                /** Format: uuid */
+                id: string;
+                code: string;
+                name: string;
+                distanceM: number | null;
+            }[];
+        };
+        Geofence: {
+            /** Format: uuid */
+            id: string;
+            code: string;
+            name: string;
+            /** @enum {string} */
+            shape: "CIRCLE" | "POLYGON";
+            centerLat: number | null;
+            centerLng: number | null;
+            radiusM: number | null;
+            geometry: components["schemas"]["AreaGeometry"] | null;
+            bbox: components["schemas"]["GeoBBox"];
+            /** Format: uuid */
+            customerId: string | null;
+            /** Format: uuid */
+            territoryNodeId: string | null;
+            active: boolean;
+            version: number;
+            updatedAt: string;
+        };
+        GeofenceList: components["schemas"]["Geofence"][];
+        GeofenceCreateRequest: {
+            code: string;
+            name: string;
+            /** @enum {string} */
+            shape: "CIRCLE" | "POLYGON";
+            centerLat?: number;
+            centerLng?: number;
+            radiusM?: number;
+            geometry?: unknown;
+            /** Format: uuid */
+            customerId?: string | null;
+            /** Format: uuid */
+            territoryNodeId?: string | null;
+            /** @default true */
+            active: boolean;
+            reason: string;
+        };
+        GeofenceUpdateRequest: {
+            name?: string;
+            /** @enum {string} */
+            shape?: "CIRCLE" | "POLYGON";
+            centerLat?: number;
+            centerLng?: number;
+            radiusM?: number;
+            geometry?: unknown;
+            /** Format: uuid */
+            customerId?: string | null;
+            /** Format: uuid */
+            territoryNodeId?: string | null;
+            active?: boolean;
+            version: number;
+            reason: string;
+        };
+        DuplicateCandidate: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            code: string | null;
+            distanceM: number | null;
+            score: number;
+            matchedOn: ("phone" | "taxId" | "code" | "name")[];
+        };
+        CustomerContact: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            designation: string | null;
+            phone: string | null;
+            email: string | null;
+            isPrimary: boolean;
+        };
+        DuplicateOverride: {
+            reason: string;
+            remark?: string | null;
+            candidateIds?: string[];
+        };
+        CustomerRow: {
+            /** Format: uuid */
+            id: string;
+            code: string | null;
+            name: string;
+            type: string | null;
+            category: string | null;
+            customerClass: string | null;
+            priority: string | null;
+            visitFrequency: string | null;
+            visitEveryDays: number | null;
+            /** Format: uuid */
+            parentCustomerId: string | null;
+            /** Format: uuid */
+            territoryNodeId: string | null;
+            territoryName: string | null;
+            /** Format: uuid */
+            assignedUserId: string | null;
+            assignedUserName: string | null;
+            status: string;
+            statusLabels: components["schemas"]["LanguageLabels"] | null;
+            verificationStatus: string | null;
+            verificationLabels: components["schemas"]["LanguageLabels"] | null;
+            verificationCategory: string | null;
+            phone: string | null;
+            email: string | null;
+            taxId: string | null;
+            address: string | null;
+            addressLine2: string | null;
+            city: string | null;
+            district: string | null;
+            state: string | null;
+            pinCode: string | null;
+            pincode: string | null;
+            lat: number | null;
+            lng: number | null;
+            locationAccuracyM: number | null;
+            locationCapturedAt: string | null;
+            source: string | null;
+            version: number;
+            createdAt: string;
+            updatedAt: string;
+        };
+        CustomerList: components["schemas"]["CustomerRow"][];
+        CustomerDetail: {
+            /** Format: uuid */
+            id: string;
+            code: string | null;
+            name: string;
+            type: string | null;
+            category: string | null;
+            customerClass: string | null;
+            priority: string | null;
+            visitFrequency: string | null;
+            visitEveryDays: number | null;
+            /** Format: uuid */
+            parentCustomerId: string | null;
+            /** Format: uuid */
+            territoryNodeId: string | null;
+            territoryName: string | null;
+            /** Format: uuid */
+            assignedUserId: string | null;
+            assignedUserName: string | null;
+            status: string;
+            statusLabels: components["schemas"]["LanguageLabels"] | null;
+            verificationStatus: string | null;
+            verificationLabels: components["schemas"]["LanguageLabels"] | null;
+            verificationCategory: string | null;
+            phone: string | null;
+            email: string | null;
+            taxId: string | null;
+            address: string | null;
+            addressLine2: string | null;
+            city: string | null;
+            district: string | null;
+            state: string | null;
+            pinCode: string | null;
+            pincode: string | null;
+            lat: number | null;
+            lng: number | null;
+            locationAccuracyM: number | null;
+            locationCapturedAt: string | null;
+            source: string | null;
+            version: number;
+            createdAt: string;
+            updatedAt: string;
+            parentName: string | null;
+            contacts: components["schemas"]["CustomerContact"][];
+            customData: {
+                [key: string]: unknown;
+            };
+            beats: {
+                /** Format: uuid */
+                id: string;
+                code: string;
+                name: string;
+                sequence: number;
+            }[];
+            openDuplicates: number;
+        };
+        CustomerCreateRequest: {
+            code?: string | null;
+            name: string;
+            type?: string | null;
+            category?: string | null;
+            customerClass?: string | null;
+            priority?: string | null;
+            visitFrequency?: string | null;
+            visitEveryDays?: number | null;
+            /** Format: uuid */
+            parentCustomerId?: string | null;
+            /** Format: uuid */
+            territoryNodeId?: string | null;
+            /** Format: uuid */
+            assignedUserId?: string | null;
+            phone?: string | null;
+            email?: (string | null) | "";
+            taxId?: string | null;
+            address?: string | null;
+            addressLine2?: string | null;
+            city?: string | null;
+            district?: string | null;
+            state?: string | null;
+            pinCode?: string | null;
+            pincode?: string | null;
+            lat?: number | null;
+            lng?: number | null;
+            locationAccuracyM?: number | null;
+            /** Format: date-time */
+            locationCapturedAt?: string | null;
+            contacts?: {
+                /** Format: uuid */
+                id?: string;
+                name: string;
+                designation?: string | null;
+                phone?: string | null;
+                email?: (string | null) | "";
+                isPrimary?: boolean;
+            }[];
+            customData?: {
+                [key: string]: unknown;
+            };
+            duplicateOverride?: components["schemas"]["DuplicateOverride"] | null;
+            reason?: string;
+            operationId?: string;
+        };
+        CustomerUpdateRequest: {
+            code?: string | null;
+            name?: string;
+            type?: string | null;
+            category?: string | null;
+            customerClass?: string | null;
+            priority?: string | null;
+            visitFrequency?: string | null;
+            visitEveryDays?: number | null;
+            /** Format: uuid */
+            parentCustomerId?: string | null;
+            /** Format: uuid */
+            territoryNodeId?: string | null;
+            /** Format: uuid */
+            assignedUserId?: string | null;
+            phone?: string | null;
+            email?: (string | null) | "";
+            taxId?: string | null;
+            address?: string | null;
+            addressLine2?: string | null;
+            city?: string | null;
+            district?: string | null;
+            state?: string | null;
+            pinCode?: string | null;
+            pincode?: string | null;
+            lat?: number | null;
+            lng?: number | null;
+            locationAccuracyM?: number | null;
+            /** Format: date-time */
+            locationCapturedAt?: string | null;
+            contacts?: {
+                /** Format: uuid */
+                id?: string;
+                name: string;
+                designation?: string | null;
+                phone?: string | null;
+                email?: (string | null) | "";
+                isPrimary?: boolean;
+            }[];
+            customData?: {
+                [key: string]: unknown;
+            };
+            duplicateOverride?: components["schemas"]["DuplicateOverride"] | null;
+            version: number;
+            reason: string;
+        };
+        CustomerStatusRequest: {
+            version: number;
+            reason: string;
+            status?: string;
+        };
+        CustomerImpact: {
+            futureVisits: number;
+            planItems: number;
+            beats: number;
+            customers: number;
+            affected: {
+                kind: string;
+                id: string;
+                label: string;
+            }[];
+        };
+        CustomerVerifyRequest: {
+            /** @enum {string} */
+            decision: "APPROVE" | "REJECT";
+            reasonCode?: string | null;
+            comment?: string | null;
+            version?: number;
+        };
+        CustomerReassignRequest: {
+            customerIds: string[];
+            /** Format: uuid */
+            assignedUserId?: string | null;
+            /** Format: uuid */
+            territoryNodeId?: string | null;
+            reason?: string;
+        };
+        CustomerReassignPreview: {
+            futureVisits: number;
+            planItems: number;
+            beats: number;
+            customers: number;
+            affected: {
+                kind: string;
+                id: string;
+                label: string;
+            }[];
+            changing: number;
+            unchanged: number;
+        };
+        CustomerReassignResult: {
+            updated: number;
+            skipped: number;
+        };
+        CustomerHistoryEntry: {
+            /** Format: uuid */
+            id: string;
+            at: string;
+            version: number;
+            action: string;
+            changes: {
+                field: string;
+                from: unknown;
+                to: unknown;
+            }[];
+            reason: string | null;
+            source: string;
+            /** Format: uuid */
+            actorUserId: string | null;
+            actorName: string | null;
+        };
+        CustomerHistory: components["schemas"]["CustomerHistoryEntry"][];
+        CustomerAssignmentEntry: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            userId: string | null;
+            userName: string | null;
+            /** Format: uuid */
+            territoryNodeId: string | null;
+            territoryName: string | null;
+            validFrom: string;
+            validTo: string | null;
+            reason: string | null;
+        };
+        Customer360: {
+            customer: components["schemas"]["CustomerDetail"];
+            visits: {
+                recent: {
+                    /** Format: uuid */
+                    id: string;
+                    date: string;
+                    status: string;
+                    /** Format: uuid */
+                    employeeId: string;
+                    employeeName: string | null;
+                    outcome: string | null;
+                }[];
+                upcoming: {
+                    /** Format: uuid */
+                    id: string;
+                    date: string;
+                    status: string;
+                    /** Format: uuid */
+                    employeeId: string;
+                    employeeName: string | null;
+                    outcome: string | null;
+                }[];
+                total: number;
+            };
+            records: {
+                entityKey: string;
+                /** Format: uuid */
+                id: string;
+                title: string;
+                state: string | null;
+            }[];
+            assignments: components["schemas"]["CustomerAssignmentEntry"][];
+            timeline: {
+                id: string;
+                at: string;
+                /** @enum {string} */
+                kind: "HISTORY" | "VISIT";
+                title: string;
+                actorName: string | null;
+                detail: string | null;
+            }[];
+            modules: {
+                orders: boolean;
+                collections: boolean;
+            };
+        };
+        DuplicateReview: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            customerId: string;
+            customerName: string;
+            customerCode: string | null;
+            /** Format: uuid */
+            candidateId: string;
+            candidateName: string;
+            candidateCode: string | null;
+            matchedOn: string[];
+            score: number | null;
+            distanceM: number | null;
+            overrideReasonCode: string | null;
+            remark: string | null;
+            source: string;
+            status: string;
+            resolution: string | null;
+            /** Format: uuid */
+            deactivatedId: string | null;
+            resolutionReason: string | null;
+            createdAt: string;
+            createdByName: string | null;
+            resolvedAt: string | null;
+        };
+        DuplicateReviewList: components["schemas"]["DuplicateReview"][];
+        DuplicateResolveRequest: {
+            /** @enum {string} */
+            resolution: "NOT_DUPLICATE" | "DEACTIVATE";
+            /** Format: uuid */
+            deactivateCustomerId?: string | null;
+            reason: string;
+        };
+        DuplicateCheckRequest: {
+            /** Format: uuid */
+            id?: string;
+            name: string;
+            phone?: string | null;
+            taxId?: string | null;
+            code?: string | null;
+            lat?: number | null;
+            lng?: number | null;
+        };
+        DuplicateCheckResult: {
+            candidates: components["schemas"]["DuplicateCandidate"][];
+            rules: {
+                radiusM: number;
+                nameThreshold: number;
+                fuzzyName: boolean;
+            };
         };
         HealthResponse: {
             /** @enum {string} */
@@ -13559,6 +15304,76 @@ export interface operations {
             };
         };
     };
+    OrgSetupController_profile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["OrgProfile"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    OrgSetupController_updateProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrgProfileUpdateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["OrgProfile"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     OrgSetupController_calendars: {
         parameters: {
             query?: never;
@@ -14765,6 +16580,271 @@ export interface operations {
             };
         };
     };
+    PeopleController_dependents: {
+        parameters: {
+            query?: {
+                effectiveFrom?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["EmployeeDependents"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    PeopleController_transferPreview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmployeeTransferRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["EmployeeMoveResult"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    PeopleController_transfer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmployeeTransferRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["EmployeeMoveResult"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    PeopleController_exitPreview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmployeeExitRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["EmployeeMoveResult"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    PeopleController_exit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmployeeExitRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["EmployeeMoveResult"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    PeopleController_history: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["EmployeeHistory"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    PeopleController_asOf: {
+        parameters: {
+            query: {
+                date: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["EmployeeAsOf"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     PeopleController_teamList: {
         parameters: {
             query?: {
@@ -15163,6 +17243,41 @@ export interface operations {
                         /** @enum {boolean} */
                         success: true;
                         data: components["schemas"]["AdminUserDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    AdminController_userNames: {
+        parameters: {
+            query: {
+                ids: unknown;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["UserNameList"];
                         meta: components["schemas"]["ResponseMeta"];
                     };
                 };
@@ -18366,6 +20481,1355 @@ export interface operations {
             };
         };
     };
+    GeoController_boundaries: {
+        parameters: {
+            query?: {
+                /** @description minLng,minLat,maxLng,maxLat */
+                bbox?: unknown;
+                rootNodeId?: unknown;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["TerritoryBoundaryList"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    GeoController_importBoundaries: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BoundaryImportRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["BoundaryImportResult"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    GeoController_locate: {
+        parameters: {
+            query: {
+                lng: unknown;
+                lat: unknown;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["LocateResult"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    GeoController_boundary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                nodeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["TerritoryBoundary"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    GeoController_putBoundary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                nodeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BoundaryPutRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["BoundarySaveResult"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    GeoController_deleteBoundary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                nodeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BoundaryDeleteRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    GeoController_boundaryHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                nodeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    GeoController_geofences: {
+        parameters: {
+            query?: {
+                pageSize?: unknown;
+                page?: unknown;
+                active?: unknown;
+                territoryNodeId?: unknown;
+                customerId?: unknown;
+                search?: unknown;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["GeofenceList"];
+                        meta: components["schemas"]["ResponseMeta"];
+                        pagination?: components["schemas"]["Pagination"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    GeoController_createGeofence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GeofenceCreateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["Geofence"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    GeoController_geofence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["Geofence"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    GeoController_deleteGeofence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    GeoController_updateGeofence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GeofenceUpdateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["Geofence"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    CustomersController_list: {
+        parameters: {
+            query?: {
+                pageSize?: unknown;
+                page?: unknown;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["CustomerList"];
+                        meta: components["schemas"]["ResponseMeta"];
+                        pagination?: components["schemas"]["Pagination"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    CustomersController_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustomerCreateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["CustomerDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    CustomersController_export: {
+        parameters: {
+            query?: {
+                format?: "csv" | "xlsx";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    CustomersController_exportCsv: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    CustomersController_check: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DuplicateCheckRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["DuplicateCheckResult"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    CustomersController_duplicates: {
+        parameters: {
+            query?: {
+                customerId?: unknown;
+                status?: "OPEN" | "NOT_DUPLICATE" | "RESOLVED" | "ALL";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["DuplicateReviewList"];
+                        meta: components["schemas"]["ResponseMeta"];
+                        pagination?: components["schemas"]["Pagination"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    CustomersController_resolve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DuplicateResolveRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["DuplicateReview"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    CustomersController_reassignPreview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustomerReassignRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["CustomerReassignPreview"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    CustomersController_reassign: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustomerReassignRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["CustomerReassignResult"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    CustomersController_detail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["CustomerDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    CustomersController_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustomerUpdateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["CustomerDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    CustomersController_view360: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["Customer360"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    CustomersController_history: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["CustomerHistory"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    CustomersController_deactivatePreview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["CustomerImpact"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    CustomersController_deactivate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustomerStatusRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["CustomerDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    CustomersController_activate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustomerStatusRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["CustomerDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    CustomersController_verify: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustomerVerifyRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["CustomerDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    BeatsController_list: {
+        parameters: {
+            query?: {
+                pageSize?: unknown;
+                page?: unknown;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["BeatList"];
+                        meta: components["schemas"]["ResponseMeta"];
+                        pagination?: components["schemas"]["Pagination"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    BeatsController_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BeatCreateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["BeatDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    BeatsController_detail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["BeatDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    BeatsController_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BeatUpdateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["BeatDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    BeatsController_history: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    BeatsController_impact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BeatChange"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["BeatImpact"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    BeatsController_setCustomers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BeatCustomersRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["BeatDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    BeatsController_assign: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BeatAssignRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["BeatDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    BeatsController_unassign: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                assignmentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BeatUnassignRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["BeatDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    MobileBeatsController_mine: {
+        parameters: {
+            query?: {
+                date?: unknown;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["MobileBeats"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     AppConfigController_get: {
         parameters: {
             query?: never;
@@ -19389,7 +22853,7 @@ export interface operations {
         parameters: {
             query: {
                 cursor?: unknown;
-                dataset: "customers" | "visits" | "attendance" | "masters" | "terminology";
+                dataset: "customers" | "visits" | "attendance" | "masters" | "terminology" | "beats";
             };
             header?: never;
             path?: never;

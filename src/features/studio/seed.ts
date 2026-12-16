@@ -37,6 +37,11 @@ function wf(states: S[], transitions: T[]): WorkflowDefinition {
   };
 }
 
+/** Marks the given actions `reasonRequired`. */
+function wfReason(w: WorkflowDefinition, actions: string[]): WorkflowDefinition {
+  return { ...w, transitions: w.transitions.map((t) => (actions.includes(t.action) ? { ...t, reasonRequired: true } : t)) };
+}
+
 const C = { open: '#64748b', blue: '#2563eb', amber: '#d97706', green: '#16a34a', red: '#dc2626', violet: '#7c3aed' };
 
 /** F.3.3 default workflows (tenant-editable; consumers arrive in Phases 7–9). */
@@ -78,24 +83,28 @@ export const WORKFLOW_SEED: { key: string; labels: Labels; entityKey: string; bo
     key: 'visit',
     labels: L('Visit', 'विज़िट', 'भेट'),
     entityKey: 'visit',
-    // §11.8.3: the visit workflow keeps the Phase 1 shape until Phase 7 (no evidence / guards / side effects on it).
-    body: wf(
-      [
-        { key: 'PLANNED', en: 'Planned', hi: 'नियोजित', mr: 'नियोजित', category: 'OPEN', color: C.open, initial: true },
-        { key: 'IN_PROGRESS', en: 'In progress', hi: 'जारी', mr: 'सुरू आहे', category: 'IN_PROGRESS', color: C.blue },
-        { key: 'COMPLETED', en: 'Completed', hi: 'पूर्ण', mr: 'पूर्ण', category: 'DONE', color: C.green, terminal: true },
-        { key: 'MISSED', en: 'Missed', hi: 'छूट गई', mr: 'चुकलेली', category: 'CANCELLED', color: C.red, terminal: true },
-        { key: 'CANCELLED', en: 'Cancelled', hi: 'रद्द', mr: 'रद्द', category: 'CANCELLED', color: C.red, terminal: true },
-        { key: 'RESCHEDULE_REQUESTED', en: 'Reschedule requested', hi: 'पुनर्निर्धारण अनुरोध', mr: 'पुन्हा वेळ विनंती', category: 'OPEN', color: C.amber },
-      ],
-      [
-        { key: 'check_in', en: 'Check in', hi: 'चेक-इन', mr: 'चेक-इन', from: ['PLANNED'], to: 'IN_PROGRESS' },
-        { key: 'complete', en: 'Complete', hi: 'पूर्ण करें', mr: 'पूर्ण करा', from: ['IN_PROGRESS'], to: 'COMPLETED' },
-        { key: 'mark_missed', en: 'Mark missed', hi: 'छूटी चिह्नित करें', mr: 'चुकली म्हणून नोंदवा', from: ['PLANNED'], to: 'MISSED' },
-        { key: 'request_reschedule', en: 'Request reschedule', hi: 'पुनर्निर्धारण माँगें', mr: 'पुन्हा वेळ मागा', from: ['PLANNED'], to: 'RESCHEDULE_REQUESTED' },
-        { key: 'replan', en: 'Re-plan', hi: 'फिर से योजना', mr: 'पुन्हा नियोजन', from: ['RESCHEDULE_REQUESTED'], to: 'PLANNED' },
-        { key: 'cancel', en: 'Cancel', hi: 'रद्द करें', mr: 'रद्द करा', from: ['PLANNED', 'RESCHEDULE_REQUESTED'], to: 'CANCELLED' },
-      ],
+    // §11.7.4 visit workflow v2 (seed-catalogue VISIT_WORKFLOW): UNPLANNED is an entry state (no transition leads to
+    // it: a visit created on the spot); reschedule requests and cancellations need a reason.
+    body: wfReason(
+      wf(
+        [
+          { key: 'PLANNED', en: 'Planned', hi: 'नियोजित', mr: 'नियोजित', category: 'OPEN', color: C.open, initial: true },
+          { key: 'UNPLANNED', en: 'Unplanned', hi: 'अनियोजित', mr: 'अनियोजित', category: 'OPEN', color: C.violet },
+          { key: 'RESCHEDULE_REQUESTED', en: 'Reschedule requested', hi: 'पुनर्निर्धारण अनुरोध', mr: 'पुन्हा वेळ विनंती', category: 'OPEN', color: C.amber },
+          { key: 'IN_PROGRESS', en: 'In progress', hi: 'जारी', mr: 'सुरू आहे', category: 'IN_PROGRESS', color: C.blue },
+          { key: 'COMPLETED', en: 'Completed', hi: 'पूर्ण', mr: 'पूर्ण', category: 'DONE', color: C.green, terminal: true },
+          { key: 'MISSED', en: 'Missed', hi: 'छूट गई', mr: 'चुकलेली', category: 'CANCELLED', color: C.red, terminal: true },
+          { key: 'CANCELLED', en: 'Cancelled', hi: 'रद्द', mr: 'रद्द', category: 'CANCELLED', color: C.red, terminal: true },
+        ],
+        [
+          { key: 'check_in', en: 'Check in', hi: 'चेक-इन', mr: 'चेक-इन', from: ['PLANNED', 'UNPLANNED', 'RESCHEDULE_REQUESTED'], to: 'IN_PROGRESS' },
+          { key: 'complete', en: 'Complete', hi: 'पूर्ण करें', mr: 'पूर्ण करा', from: ['IN_PROGRESS'], to: 'COMPLETED' },
+          { key: 'mark_missed', en: 'Mark missed', hi: 'छूटी चिह्नित करें', mr: 'चुकली म्हणून नोंदवा', from: ['PLANNED'], to: 'MISSED' },
+          { key: 'request_reschedule', en: 'Request reschedule', hi: 'पुनर्निर्धारण माँगें', mr: 'पुन्हा वेळ मागा', from: ['PLANNED'], to: 'RESCHEDULE_REQUESTED' },
+          { key: 'cancel', en: 'Cancel', hi: 'रद्द करें', mr: 'रद्द करा', from: ['PLANNED', 'RESCHEDULE_REQUESTED'], to: 'CANCELLED' },
+        ],
+      ),
+      ['request_reschedule', 'cancel'],
     ),
   },
   {

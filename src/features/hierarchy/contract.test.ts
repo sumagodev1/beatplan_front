@@ -7,7 +7,7 @@
  */
 // @vitest-environment node
 import { existsSync, readFileSync } from 'node:fs';
-import { requireSpecInCi } from '@/test/contractSpec';
+import { contractSpecPath, requireSpecInCi } from '@/test/contractSpec';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { z } from 'zod';
@@ -16,7 +16,7 @@ import { hierarchyPositionSchema } from '@/auth/schemas';
 import { SEED_PERMISSIONS } from '@/features/rbac/seed';
 import { BACKDATE_PERMISSION } from './mock';
 
-const OPENAPI = resolve(__dirname, '../../../../beatplan_back/docs/openapi.json');
+const OPENAPI = contractSpecPath(resolve(__dirname, '../../../../beatplan_back/docs/openapi.json'));
 const available = existsSync(OPENAPI);
 requireSpecInCi(available, OPENAPI, 'Phase 5 contract');
 

@@ -30,6 +30,7 @@ import { applyLogic, buildContextData, checkLogic, checkSchema, clean, defaults,
 type Values = Record<string, unknown>;
 import { csvObjects, toCsv } from './csv';
 import { MASTER_SEED, TERM_CATALOGUE, WORKFLOW_SEED, WS_TERM_KEYS } from './seed';
+import { withP7Masters } from '@/features/orgcore/seed';
 import { AUTO_NUMBER_PREFIX_RE, autoNumberPeriod, breakingChanges, CODE_RE, formatAutoNumber, CORE_TARGETS, definitionIssues, diffSchemas, ENTITY_KEY_RE, entityPermission, FORM_KEY_RE, fromCsvCell, GENERATED_ACTIONS, generatedChannel, recordTitle, SCALAR_TYPES, searchText, toCsvCell, uniqueNorm, workflowDiff, workflowIssues, initialStateOf, type Problem } from './rules';
 import { PERMS } from './perms';
 import { ACTION_RE, CUSTOM_FIELD_TARGETS, SIDE_EFFECT_TYPES, STATE_CODE_RE, WORKFLOW_KEY_RE, type CustomFieldTarget, type EntityDefinition, type Labels, APPROVAL_ACTIONS, APPROVAL_STATUSES, ESCALATIONS, RULE_KEY_RE, type RuleDefinition, type SideEffect, type StateCategory, type WfTransition, type WorkflowDefinition } from './schemas';
@@ -321,6 +322,17 @@ export function mockStudioState(): MockState {
 }
 
 /* ---------------- seeding ---------------- */
+/** Adds the seeded master lists a tenant does not have yet (Phase 7 lists join tenants seeded before them). */
+function seedLists(t: TStudio, lists: readonly { key: string; labels: Labels; allowCustom?: boolean; values: { code: string; sort: number; labels: Labels; color?: string; metadata?: Record<string, unknown> }[] }[], at: string) {
+  lists.forEach((l, li) => {
+    if (t.lists.some((x) => x.key === l.key)) return;
+    t.lists.push({ id: uuid(), key: l.key, labels: l.labels, description: {}, isSystem: true, allowCustom: l.allowCustom ?? true, parentListKey: null, sortOrder: (li + 1) * 10, version: 1, updatedAt: at });
+    l.values.forEach((v) =>
+      t.values.push({ id: uuid(), listKey: l.key, code: v.code, labels: v.labels, color: v.color ?? null, metadata: v.metadata ?? {}, parentValueId: null, sortOrder: v.sort * 10, active: true, isSystem: true, version: 1, updatedAt: at }),
+    );
+  });
+}
+
 function seedTenant(tenantId: string): TStudio {
   const at = nowIso();
   const t: TStudio = {
@@ -342,12 +354,7 @@ function seedTenant(tenantId: string): TStudio {
     ops: {},
     configVersion: 1,
   };
-  MASTER_SEED.forEach((l, li) => {
-    t.lists.push({ id: uuid(), key: l.key, labels: l.labels, description: {}, isSystem: true, allowCustom: l.allowCustom ?? true, parentListKey: null, sortOrder: (li + 1) * 10, version: 1, updatedAt: at });
-    l.values.forEach((v) =>
-      t.values.push({ id: uuid(), listKey: l.key, code: v.code, labels: v.labels, color: v.color ?? null, metadata: v.metadata ?? {}, parentValueId: null, sortOrder: v.sort * 10, active: true, isSystem: true, version: 1, updatedAt: at }),
-    );
-  });
+  seedLists(t, withP7Masters(MASTER_SEED), at);
   for (const w of WORKFLOW_SEED)
     t.workflows.push({ id: uuid(), key: w.key, labels: w.labels, draft: null, draftDirty: false, draftVersion: 0, versions: [{ version: 1, body: structuredClone(w.body), publishedAt: at, publishedBy: null, reason: 'Default workflow' }], updatedAt: at });
   // A sample organization's terminology (Doctor, Outlet, Site …) becomes its overrides.
@@ -363,10 +370,17 @@ function seedTenant(tenantId: string): TStudio {
   return t;
 }
 
+const p7Checked = new Set<string>();
 function tenant(tenantId: string): TStudio {
   if (!state.tenants[tenantId]) {
     state.tenants[tenantId] = seedTenant(tenantId);
     save();
+  } else if (!p7Checked.has(tenantId)) {
+    // Phase 7 master lists for organizations seeded before them.
+    p7Checked.add(tenantId);
+    const before = state.tenants[tenantId].lists.length;
+    seedLists(state.tenants[tenantId], withP7Masters(MASTER_SEED), nowIso());
+    if (state.tenants[tenantId].lists.length !== before) save();
   }
   return state.tenants[tenantId];
 }
@@ -2965,4 +2979,16 @@ function generatedPerms(e: MEntity): SeedPermission[] {
     sensitive: a === 'delete' || a === 'export',
     sortOrder: 10_000 + i,
   }));
+}
+
+/** Phase 7 hook: the published custom-field schema of a core object (null = none yet). */
+/** Active codes of a master list of an organization (seeded on first use) — used by the Phase 7 mock. */
+export function mockMasterCodes(tenantId: string, listKey: string): Set<string> {
+  const st = tenant(tenantId);
+  return new Set(st.values.filter((v) => v.listKey === listKey && v.active && !v.deleted).map((v) => v.code));
+}
+
+export function mockCustomFieldSchema(tenantId: string, target: CustomFieldTarget): FormSchema | null {
+  const x = tenant(tenantId).customFields.find((y) => y.target === target);
+  return x?.versions[x.versions.length - 1]?.schema ?? null;
 }

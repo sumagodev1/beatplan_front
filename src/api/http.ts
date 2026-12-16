@@ -227,7 +227,10 @@ export class HttpClient {
     const defaults = typeof this.opts.defaultHeaders === 'function' ? this.opts.defaultHeaders() : (this.opts.defaultHeaders ?? {});
     const headers: Record<string, string> = { Accept: 'application/json', ...defaults, 'X-Request-Id': requestId, ...options.headers };
     const isForm = typeof FormData !== 'undefined' && options.body instanceof FormData;
-    if (options.body !== undefined && !isForm) headers['Content-Type'] = 'application/json';
+    // Raw uploads (CSV / XLSX imports): a Blob is sent as-is with the caller's Content-Type (else the blob's type).
+    const isRaw = typeof Blob !== 'undefined' && options.body instanceof Blob;
+    if (isRaw && !headers['Content-Type']) headers['Content-Type'] = (options.body as Blob).type || 'application/octet-stream';
+    if (options.body !== undefined && !isForm && !isRaw) headers['Content-Type'] = 'application/json';
     if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
     if (!options.anonymous && this.opts.auth) {
       const token = await this.opts.auth.getAccessToken();
@@ -251,7 +254,7 @@ export class HttpClient {
       res = await doFetch(url, {
         method,
         headers,
-        body: options.body === undefined ? undefined : isForm ? (options.body as FormData) : JSON.stringify(options.body),
+        body: options.body === undefined ? undefined : isForm ? (options.body as FormData) : isRaw ? (options.body as Blob) : JSON.stringify(options.body),
         signal: controller.signal,
       });
     } catch (e) {

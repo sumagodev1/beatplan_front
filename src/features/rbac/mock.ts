@@ -777,6 +777,19 @@ let entityNavSource: ((tenantId: string) => { key: string; pluralLabels: Record<
 export function setMockEntityNavSource(fn: typeof entityNavSource) {
   entityNavSource = fn;
 }
+/**
+ * Navigation rows a later phase adds before the vendored seed (`npm run gen:api`) carries them — e.g. the Phase 7
+ * rows of PHASE7_CONTRACT §11.1. A row whose key is already in the seed is ignored (the seed wins).
+ */
+const extraNavRows: SeedNavItem[] = [];
+export function addMockNavRows(rows: SeedNavItem[]) {
+  for (const r of rows) if (!extraNavRows.some((x) => x.key === r.key && x.surface === r.surface)) extraNavRows.push(r);
+}
+const navRowsWithExtras = () => {
+  const seed = seedNavigation();
+  const keys = new Set(seed.map((i) => `${i.surface}:${i.key}`));
+  return [...seed, ...extraNavRows.filter((r) => !keys.has(`${r.surface}:${r.key}`))];
+};
 /** beatplan_back NavigationService.entityRows: one item per active entity (WEB_ORG under org.records, MOBILE_DRAWER top level). */
 function entityNavRows(tenantId: string, surface: NavSurface): SeedNavItem[] {
   if (!entityNavSource || (surface !== 'WEB_ORG' && surface !== 'MOBILE_DRAWER')) return [];
@@ -1520,7 +1533,7 @@ export function installRbacMock(server: MockServer, auth: RbacMockAuth, options:
       // A surface is shown only while the caller holds its portal key.
       if (!perms.has(SURFACE_PORTAL_KEY[surface])) return [];
       const modules = mockEnabledModules(c.tenantId);
-      const items = [...seedNavigation().filter((i) => i.surface === surface), ...entityNavRows(c.tenantId, surface)];
+      const items = [...navRowsWithExtras().filter((i) => i.surface === surface), ...entityNavRows(c.tenantId, surface)];
       const visible = (i: SeedNavItem) => (!i.permissionKeys.length || i.permissionKeys.some((k) => perms.has(k))) && (!i.moduleKey || modules === null || modules.has(i.moduleKey));
       type Node = Omit<SeedNavItem, 'surface' | 'parentKey' | 'gateKey'> & { children: Node[] };
       const node = (i: SeedNavItem): Node => ({

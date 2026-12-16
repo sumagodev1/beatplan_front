@@ -185,6 +185,12 @@ export function mockUpdateTenantUser(tenantId: string, userId: string, patch: Pa
   save();
   return row;
 }
+/** Phase 7: a person created through /admin/employees (or an employee import) joins the Phase 3 user store. */
+export function mockAddTenantUser(tenantId: string, row: AdminUserRow): AdminUserRow {
+  usersOf(tenantId).push(row);
+  save();
+  return row;
+}
 /** Phase 4: the plan's user limit check on reactivation (409 USER_LIMIT_EXCEEDED like POST /admin/users). */
 export function mockAssertUserLimit(tenantId: string) {
   const limit = resolve(tenantId).get('max_users')?.limit ?? null;

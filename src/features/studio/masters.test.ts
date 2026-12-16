@@ -15,6 +15,7 @@ import { installStudioMock, MASTER_CSV_HEADER, mockStudioState } from './mock';
 import { parseCsv } from './csv';
 import { deletedSchema, masterImportResultSchema, masterListDetailSchema, masterListSchema, masterValueSchema, terminologySchema } from './schemas';
 import { MASTERS_SEED } from '@/api/generated/masters-seed';
+import { withP7Masters } from '@/features/orgcore/seed';
 
 const server = createMockServer();
 const api = createHttpClient({ baseUrl: '/api/v1', fetch: server.fetch, maxRetries: 0, defaultHeaders: { 'X-App-Platform': 'web' } });
@@ -48,7 +49,8 @@ beforeEach(() => {
 describe('masters mock (§1)', () => {
   it('seeds the server default lists with their codes, system flags and counts', async () => {
     const lists = z.array(masterListSchema).parse((await api.get(M)).data);
-    expect(lists.map((l) => l.key)).toEqual(MASTERS_SEED.masters.map((l) => l.key));
+    // Phase 7 lists the generated seed does not have yet are appended (src/features/orgcore/seed.ts).
+    expect(lists.map((l) => l.key)).toEqual(withP7Masters(MASTERS_SEED.masters).map((l) => l.key));
     const missed = masterListDetailSchema.parse((await api.get(`${M}/missed_reason`)).data);
     expect(missed.isSystem).toBe(true);
     expect(missed.values.map((v) => v.code)).toEqual(MASTERS_SEED.masters.find((l) => l.key === 'missed_reason')!.values.map((v) => v.code));

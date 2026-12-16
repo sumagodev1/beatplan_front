@@ -960,6 +960,57 @@ export function mockReportingChain(tenantId: string, userId: string): { nodeId: 
       people: t.assignments.filter((a) => a.nodeId === n.id && validOn(a, d)).map((a) => ({ userId: a.userId, roleId: a.roleId, isPrimary: a.isPrimary })),
     }));
 }
+/* ---------------- Phase 7 hooks (people, territory, customers, beats mock) ---------------- */
+/** Live nodes of a tree with their level name (the Phase 7 mock lists territories and places people with them). */
+export function mockTreeNodes(tenantId: string, treeKey: string): { id: string; name: string; code: string; parentId: string | null; levelName: string; status: string; version: number }[] {
+  if (!state.tenants[tenantId] && !installed) return [];
+  const t = tenant(tenantId);
+  return liveNodes(t, treeKey).map((n) => ({ id: n.id, name: n.name, code: n.code, parentId: n.parentId, levelName: t.levels.find((l) => l.id === n.levelId)?.labels.en ?? '', status: n.status, version: n.version }));
+}
+/** Node ids of the subtree under `nodeId` (itself included). */
+export function mockSubtreeNodeIds(tenantId: string, nodeId: string): Set<string> {
+  if (!state.tenants[tenantId] && !installed) return new Set([nodeId]);
+  return new Set(tenant(tenantId).closure.filter((r) => r.ancestorId === nodeId).map((r) => r.descendantId));
+}
+/** Marks a node as having a boundary (the Phase 7 mock keeps the GeoJSON). */
+export function mockSetNodeBoundary(tenantId: string, nodeId: string, has: boolean): number | null {
+  const n = tenant(tenantId).nodes.find((x) => x.id === nodeId && !x.deleted);
+  if (!n) return null;
+  n.hasBoundary = has;
+  n.version++;
+  save();
+  return n.version;
+}
+/** The person's primary node of a tree on a day (null = unplaced). */
+export function mockPrimaryNodeOf(tenantId: string, userId: string, treeKey: string, date = today()): string | null {
+  if (!state.tenants[tenantId] && !installed) return null;
+  return primaryOf(tenant(tenantId), userId, treeKey, date)?.nodeId ?? null;
+}
+/** Transfer: the current primary placement ends the day before `from`; a new one starts on `toNodeId` (history kept). */
+export function mockTransferPlacement(tenantId: string, userId: string, treeKey: string, toNodeId: string, from: string): void {
+  const t = tenant(tenantId);
+  const cur = t.assignments.filter((a) => a.userId === userId && a.treeKey === treeKey && a.isPrimary && (a.effectiveTo === null || a.effectiveTo >= from));
+  const roleId = cur[0]?.roleId ?? null;
+  for (const a of cur) {
+    a.effectiveTo = addDays(a.effectiveFrom > from ? a.effectiveFrom : from, -1);
+    a.version++;
+  }
+  t.assignments.push({ id: uuid(), treeKey, nodeId: toNodeId, userId, roleId, isPrimary: true, effectiveFrom: from, effectiveTo: null, version: 1 });
+  save();
+}
+/** Exit: every current / future placement of the person ends on `lastDay`. Returns how many were ended. */
+export function mockEndPlacements(tenantId: string, userId: string, lastDay: string): number {
+  if (!state.tenants[tenantId] && !installed) return 0;
+  const t = tenant(tenantId);
+  let n = 0;
+  for (const a of t.assignments.filter((x) => x.userId === userId && (x.effectiveTo === null || x.effectiveTo > lastDay))) {
+    a.effectiveTo = a.effectiveFrom > lastDay ? a.effectiveFrom : lastDay;
+    a.version++;
+    n++;
+  }
+  save();
+  return n;
+}
 let installed = false;
 
 export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth, options: { persist?: boolean } = {}) {

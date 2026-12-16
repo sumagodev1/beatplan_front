@@ -1528,6 +1528,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/approvals/inbox/count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Badge counts { mine, delegated, overdue } — the rows of box=mine, box=delegated and box=mine&overdue=true (approval.inbox.view; approvals module) */
+        get: operations["ApprovalsController_inboxCount"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/approvals/requests/{id}": {
         parameters: {
             query?: never;
@@ -4456,6 +4473,7 @@ export interface components {
                 name: string;
                 orgCode: string;
                 status: string;
+                timezone: string;
             };
             channels: ("WEB" | "MOBILE")[];
             roles: {
@@ -4715,6 +4733,7 @@ export interface components {
                 id: string;
                 name: string;
                 code: string;
+                timezone: string;
                 branding: {
                     primaryColor: string;
                     secondaryColor: string | null;
@@ -6265,6 +6284,26 @@ export interface components {
             createdAt: string;
             finishedAt: string | null;
         };
+        PublishedWorkflowState: {
+            code: string;
+            labels: components["schemas"]["LanguageLabels"];
+            category: string;
+            color: string | null;
+            initial: boolean;
+            terminal: boolean;
+            retired: boolean;
+        };
+        PublishedWorkflow: {
+            key: string;
+            version: number;
+            states: components["schemas"]["PublishedWorkflowState"][];
+            transitions: {
+                action: string;
+                from: string;
+                to: string;
+                labels: components["schemas"]["LanguageLabels"];
+            }[];
+        };
         PublishedEntity: {
             key: string;
             labels: components["schemas"]["LanguageLabels"];
@@ -6280,6 +6319,7 @@ export interface components {
                 export: boolean;
                 import: boolean;
             };
+            workflow: components["schemas"]["PublishedWorkflow"] | null;
         };
         PublishedEntityList: components["schemas"]["PublishedEntity"][];
         CustomFieldsPutRequest: {
@@ -6503,6 +6543,11 @@ export interface components {
             updatedAt: string;
         };
         ApprovalInboxList: components["schemas"]["ApprovalInboxItem"][];
+        ApprovalInboxCount: {
+            mine: number;
+            delegated: number;
+            overdue: number;
+        };
         ApprovalStepView: {
             index: number;
             /** @enum {string} */
@@ -11931,6 +11976,39 @@ export interface operations {
                         data: components["schemas"]["ApprovalInboxList"];
                         meta: components["schemas"]["ResponseMeta"];
                         pagination?: components["schemas"]["Pagination"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ApprovalsController_inboxCount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["ApprovalInboxCount"];
+                        meta: components["schemas"]["ResponseMeta"];
                     };
                 };
             };

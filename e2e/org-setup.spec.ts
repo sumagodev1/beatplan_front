@@ -72,6 +72,9 @@ test('employees: create with an automatic Employee ID, open the detail, transfer
   await page.getByTestId('p7-emp-name').fill('Kiran E2E');
   await page.getByTestId('p7-emp-mobile').fill('9812345670');
   await page.getByTestId('p7-emp-dept').selectOption('SALES');
+  await form.getByRole('button', { name: 'Choose roles' }).click();
+  await form.getByRole('listbox').getByRole('option', { name: 'Sales Executive' }).click();
+  await page.getByTestId('p7-emp-name').click();
   expect(await axeScan(page)).toEqual([]);
   await page.getByTestId('p7-emp-save').click();
   await expect(form).toBeHidden();
@@ -83,6 +86,7 @@ test('employees: create with an automatic Employee ID, open the detail, transfer
 
   await page.getByRole('tab', { name: /Territories/ }).click();
   await expect(page.getByTestId('p7-emp-territories')).toBeVisible();
+  expect(await axeScan(page)).toEqual([]);
   await page.getByRole('tab', { name: 'History' }).click();
   await expect(page.getByTestId('p7-emp-history')).toBeVisible();
 
@@ -113,7 +117,7 @@ test('teams and the import centre: template, upload with an error row, partial i
   await expectScreenReady(page);
   await expect(page.getByTestId('p7-import-columns')).toContainText('Name *');
   expect(await axeScan(page)).toEqual([]);
-  const csv = 'employee_code,name,mobile\nE2E001,Import Person,9833300001\nE2E002,Bad Mobile,123\n';
+  const csv = 'employee_code,name,mobile,roles\nE2E001,Import Person,9833300001,FIELD_EMPLOYEE\nE2E002,Bad Mobile,123,FIELD_EMPLOYEE\n';
   await page.getByTestId('p7-import-file').setInputFiles({ name: 'people.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
   await page.getByTestId('p7-import-upload').click();
   const job = page.getByTestId('p7-import-job');

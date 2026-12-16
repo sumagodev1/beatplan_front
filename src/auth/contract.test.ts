@@ -43,6 +43,7 @@ const samples = {
     authzVersion: 1,
     scopesByPermission: { 'role.record.view': { dataScope: 'ORG', maxDepth: null } },
     hierarchy: { reporting: { nodeId: uuid, nodeName: 'Pune', nodeCode: 'PUN', levelLabel: { en: 'Area' }, breadcrumb: [{ id: '6b0c1f8e-2d4a-4c1e-9f3a-1a2b3c4d5e6f', name: 'West', levelLabel: { en: 'Region' } }, { id: uuid, name: 'Pune', levelLabel: { en: 'Area' } }] }, territory: null },
+    employeeProfile: { departmentCode: 'SALES', designationCode: null, gradeCode: null, employmentTypeCode: null, joiningDate: null, team: null, territory: null, manager: null, correctionRequest: null },
   },
   SessionInfo: {
     id: uuid,

@@ -6,14 +6,14 @@ import { useState } from 'react';
 import { Plus, UserMinus, UserPlus, UsersRound } from 'lucide-react';
 import { t } from '@/i18n';
 import { useTerm } from '@/hooks';
-import { Badge, Button, Card, EmptyState, Field, Input, ListRow, PageHeader, Switch } from '@/components/ui';
+import { Badge, Button, Card, Checkbox, EmptyState, Field, Input, ListRow, PageHeader, Switch } from '@/components/ui';
 import { ErrorState, LoadingState, ReasonDialog, useDialog } from '@/features/platform/ui';
 import { DeniedState, ReadOnlyHint } from '@/features/rbac/ui';
 import { invalidateStudio, useStudioCached } from '@/features/studio/hooks';
 import { toast } from '@/store/toast';
 import { teamsApi } from './api';
 import type { Team, TeamMember } from './schemas';
-import { PersonSelect, todayIso, useP7 } from './ui';
+import { PersonSelect, TerritorySelect, todayIso, useP7 } from './ui';
 
 export default function TeamsPage() {
   const p = useP7();
@@ -51,7 +51,7 @@ export default function TeamsPage() {
             <ul aria-label={t('p7.teams.title')} data-testid="p7-team-list">
               {teams.data.map((x) => (
                 <li key={x.id}>
-                  <ListRow active={team?.id === x.id} onClick={() => setSel(x.id)} title={x.name} subtitle={`${x.code} · ${t('p7.teams.members', { n: x.memberCount })}${x.leadName ? ` · ${t('p7.teams.leadIs', { name: x.leadName })}` : ''}`} right={!x.active ? <Badge>{t('st.inactive')}</Badge> : undefined} />
+                  <ListRow active={team?.id === x.id} onClick={() => setSel(x.id)} title={x.name} subtitle={`${x.code} · ${t('p7.teams.members', { n: x.memberCount })}${x.lead?.name ? ` · ${t('p7.teams.leadIs', { name: x.lead.name })}` : ''}`} right={!x.active ? <Badge>{t('st.inactive')}</Badge> : undefined} />
                 </li>
               ))}
             </ul>
@@ -66,7 +66,7 @@ export default function TeamsPage() {
 
 function TeamPanel({ team, canEdit, onEdit }: { team: Team; canEdit: boolean; onEdit: () => void }) {
   const [all, setAll] = useState(false);
-  const members = useStudioCached(`p7-team-members:${team.id}:${all}`, () => teamsApi.members(team.id, { includeEnded: all }));
+  const members = useStudioCached(`p7-team-members:${team.id}:${all}`, () => teamsApi.members(team.id, { history: all }));
   const [adding, setAdding] = useState(false);
   const end = useDialog<TeamMember>();
   const [endDate, setEndDate] = useState(todayIso());
@@ -98,8 +98,9 @@ function TeamPanel({ team, canEdit, onEdit }: { team: Team; canEdit: boolean; on
           {members.data.map((m) => {
             const ended = m.effectiveTo !== null && m.effectiveTo < today;
             return (
-              <li key={m.id} className="flex flex-wrap items-center gap-2 border-b border-line py-2 last:border-0">
+              <li key={m.membershipId} className="flex flex-wrap items-center gap-2 border-b border-line py-2 last:border-0">
                 <span className="font-medium text-ink-1">{m.name}</span>
+                {m.isPrimary && <Badge tone="green">{t('p7.terr.primary')}</Badge>}
                 {m.employeeCode && <span className="font-mono text-xs text-ink-3">{m.employeeCode}</span>}
                 <span className="text-xs text-ink-3">{t('p7.dates', { from: m.effectiveFrom, to: m.effectiveTo ?? t('p7.open') })}</span>
                 {ended && <Badge>{t('p7.ended')}</Badge>}
@@ -120,14 +121,15 @@ function TeamPanel({ team, canEdit, onEdit }: { team: Team; canEdit: boolean; on
         confirmLabel={t('p7.teams.remove')}
         onClose={end.close}
         onConfirm={async (reason) => {
-          await teamsApi.endMember(team.id, end.item!.id, { effectiveTo: endDate, reason });
+          // §11.2: removal applies from `effectiveFrom` (the membership ends the day before).
+          await teamsApi.changeMembers(team.id, { remove: [end.item!.userId], effectiveFrom: endDate, reason });
           end.close();
           invalidateStudio();
           toast.success(t('p7.saved'));
         }}
       >
-        <Field label={t('p7.terr.lastDay')} required>
-          <Input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
+        <Field label={t('p7.teams.removeFrom')} required>
+          <Input type="date" value={endDate} min={todayIso()} onChange={(e) => setEndDate(e.target.value)} />
         </Field>
       </ReasonDialog>
     </Card>
@@ -137,6 +139,7 @@ function TeamPanel({ team, canEdit, onEdit }: { team: Team; canEdit: boolean; on
 function AddMemberDialog({ team, onClose }: { team: Team; onClose: () => void }) {
   const [user, setUser] = useState<string | null>(null);
   const [from, setFrom] = useState(todayIso());
+  const [primary, setPrimary] = useState(true);
   return (
     <ReasonDialog
       open
@@ -146,7 +149,7 @@ function AddMemberDialog({ team, onClose }: { team: Team; onClose: () => void })
       missing={[!user && t('p7.teams.person')].filter((x): x is string => Boolean(x))}
       onClose={onClose}
       onConfirm={async (reason) => {
-        await teamsApi.addMember(team.id, { userId: user!, effectiveFrom: from, reason });
+        await teamsApi.changeMembers(team.id, { add: [{ userId: user!, isPrimary: primary }], effectiveFrom: from, reason });
         invalidateStudio();
         toast.success(t('p7.saved'));
         onClose();
@@ -155,8 +158,9 @@ function AddMemberDialog({ team, onClose }: { team: Team; onClose: () => void })
       <div className="space-y-3">
         <PersonSelect label={t('p7.teams.person')} value={user} onChange={(id) => setUser(id)} allowNone={false} testId="p7-team-member-user" />
         <Field label={t('p7.terr.from')} required>
-          <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+          <Input type="date" value={from} min={todayIso()} onChange={(e) => setFrom(e.target.value)} />
         </Field>
+        <Checkbox checked={primary} onChange={setPrimary} label={t('p7.teams.primary')} description={t('p7.teams.primaryHint')} />
       </div>
     </ReasonDialog>
   );
@@ -165,7 +169,9 @@ function AddMemberDialog({ team, onClose }: { team: Team; onClose: () => void })
 function TeamDialog({ team, onClose, onSaved }: { team: Team | null; onClose: () => void; onSaved: (t: Team) => void }) {
   const [code, setCode] = useState(team?.code ?? '');
   const [name, setName] = useState(team?.name ?? '');
-  const [lead, setLead] = useState<string | null>(team?.leadUserId ?? null);
+  const term = useTerm();
+  const [lead, setLead] = useState<string | null>(team?.lead?.id ?? null);
+  const [node, setNode] = useState<{ id: string | null; name: string | null }>({ id: team?.territory?.nodeId ?? null, name: team?.territory?.name ?? null });
   const [active, setActive] = useState(team?.active ?? true);
   return (
     <ReasonDialog
@@ -176,7 +182,9 @@ function TeamDialog({ team, onClose, onSaved }: { team: Team | null; onClose: ()
       missing={[!code.trim() && t('p7.code'), !name.trim() && t('p7.name')].filter((x): x is string => Boolean(x))}
       onClose={onClose}
       onConfirm={async (reason) => {
-        const saved = team ? await teamsApi.update(team.id, { name, leadUserId: lead, active, version: team.version, reason }) : await teamsApi.create({ code, name, leadUserId: lead, reason });
+        const saved = team
+          ? await teamsApi.update(team.id, { name, leadUserId: lead, territoryNodeId: node.id, active, version: team.version, reason })
+          : await teamsApi.create({ code, name, leadUserId: lead, territoryNodeId: node.id, reason });
         invalidateStudio();
         toast.success(t('p7.saved'));
         onSaved(saved);
@@ -192,7 +200,8 @@ function TeamDialog({ team, onClose, onSaved }: { team: Team | null; onClose: ()
             <Input value={name} onChange={(e) => setName(e.target.value)} data-testid="p7-team-name" />
           </Field>
         </div>
-        <PersonSelect label={t('p7.teams.lead')} value={lead} name={team?.leadName} onChange={(id) => setLead(id)} testId="p7-team-lead" />
+        <PersonSelect label={t('p7.teams.lead')} value={lead} name={team?.lead?.name} onChange={(id) => setLead(id)} testId="p7-team-lead" />
+        <TerritorySelect label={term.territory} value={node.id} name={node.name} onChange={(id, name) => setNode({ id, name })} testId="p7-team-node" />
         {team && <Switch checked={active} onChange={setActive} label={t('st.active')} />}
       </div>
     </ReasonDialog>

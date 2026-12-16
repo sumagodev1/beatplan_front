@@ -131,11 +131,13 @@ interface MProfile {
   departmentCode: string | null;
   designationCode: string | null;
   gradeCode: string | null;
-  employmentType: string | null;
+  employmentTypeCode: string | null;
   joiningDate: string | null;
   calendarId: string | null;
   customData: Record<string, unknown>;
   profileConfirmedAt: string | null;
+  /** §11.2 ProfileCorrection asked from the mobile profile. */
+  correction?: { fields: string[]; note: string | null; requestedAt: string; status: 'OPEN' | 'RESOLVED'; resolvedAt: string | null; resolvedBy: string | null; resolution: string | null } | null;
   version: number;
 }
 type MHist = HistoryRow & { subjectId: string };
@@ -152,6 +154,8 @@ interface MTeam {
   code: string;
   name: string;
   leadUserId: string | null;
+  territoryNodeId?: string | null;
+  labels?: Record<string, string>;
   active: boolean;
   version: number;
 }
@@ -159,6 +163,7 @@ interface MMember {
   id: string;
   teamId: string;
   userId: string;
+  isPrimary?: boolean;
   effectiveFrom: string;
   effectiveTo: string | null;
 }
@@ -409,7 +414,7 @@ function seedTenant(tenantId: string): TOrg {
   }
   const deptCodes: Record<string, string> = { sales: 'SALES', marketing: 'MARKETING', operations: 'OPERATIONS', service: 'SERVICE', finance: 'FINANCE', hr: 'HR' };
   for (const e of ws.employees) {
-    t.profiles[e.id] = { departmentCode: deptCodes[(e.department ?? '').toLowerCase()] ?? null, designationCode: null, gradeCode: null, employmentType: 'PERMANENT', joiningDate: e.joinedOn ?? null, calendarId: null, customData: {}, profileConfirmedAt: null, version: 1 };
+    t.profiles[e.id] = { departmentCode: deptCodes[(e.department ?? '').toLowerCase()] ?? null, designationCode: null, gradeCode: null, employmentTypeCode: 'PERMANENT', joiningDate: e.joinedOn ?? null, calendarId: null, customData: {}, profileConfirmedAt: null, version: 1 };
     (e.territoryNodeIds ?? [])
       .filter((id) => terrNodes.has(id))
       .forEach((nodeId, i) => t.empTerritories.push({ id: uuid(), userId: e.id, nodeId, isPrimary: i === 0, effectiveFrom: e.joinedOn ?? '2020-01-01', effectiveTo: null }));
@@ -975,14 +980,28 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
     });
 
   /* ---------- §2 employees ---------- */
-  const profileOf = (t: TOrg, userId: string): MProfile => (t.profiles[userId] ??= { departmentCode: null, designationCode: null, gradeCode: null, employmentType: null, joiningDate: null, calendarId: null, customData: {}, profileConfirmedAt: null, version: 1 });
+  const profileOf = (t: TOrg, userId: string): MProfile => (t.profiles[userId] ??= { departmentCode: null, designationCode: null, gradeCode: null, employmentTypeCode: null, joiningDate: null, calendarId: null, customData: {}, profileConfirmedAt: null, version: 1 });
   const userRow = (tenantId: string, id: string) => mockTenantUsers(tenantId).find((u) => u.id === id);
   const currentTerritories = (t: TOrg, userId: string, d = today()) => t.empTerritories.filter((x) => x.userId === userId && validOn(x, d));
+  const nodeRef = (c: Caller, nodeId: string | null | undefined) => {
+    if (!nodeId) return null;
+    const n = nodeIndex(c.tenantId).get(nodeId);
+    return n ? { nodeId, code: n.code, name: n.name } : null;
+  };
+  const primaryTeam = (c: Caller, userId: string, d = today()) => {
+    const ms = c.t.members.filter((m) => m.userId === userId && validOn(m, d));
+    const m = ms.find((x) => x.isPrimary !== false) ?? ms[0];
+    const team = m ? c.t.teams.find((x) => x.id === m.teamId) : undefined;
+    return team ? { id: team.id, name: team.name } : null;
+  };
+  const territoryDto = (c: Caller, x: MEmpTerritory) => {
+    const n = nodeIndex(c.tenantId).get(x.nodeId);
+    return { assignmentId: x.id, nodeId: x.nodeId, code: n?.code ?? '', name: n?.name ?? x.nodeId, isPrimary: x.isPrimary, effectiveFrom: x.effectiveFrom, effectiveTo: x.effectiveTo, version: 1 };
+  };
+  /** §11.2 EmployeeRow. */
   const employeeRow = (c: Caller, u: ReturnType<typeof mockTenantUsers>[number]) => {
     const p = profileOf(c.t, u.id);
-    const nodes = nodeIndex(c.tenantId);
     const prim = currentTerritories(c.t, u.id).find((x) => x.isPrimary);
-    const d = today();
     return {
       id: u.id,
       employeeCode: u.employeeCode,
@@ -990,35 +1009,55 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
       mobile: u.mobile,
       email: u.email,
       status: u.status,
+      roleKeys: u.roleKeys,
       departmentCode: p.departmentCode,
       designationCode: p.designationCode,
       gradeCode: p.gradeCode,
-      employmentType: p.employmentType,
+      employmentTypeCode: p.employmentTypeCode,
       joiningDate: p.joiningDate,
-      primaryTerritory: prim ? { nodeId: prim.nodeId, name: nodes.get(prim.nodeId)?.name ?? null } : null,
-      teamNames: c.t.members.filter((m) => m.userId === u.id && validOn(m, d)).map((m) => c.t.teams.find((x) => x.id === m.teamId)?.name ?? '').filter(Boolean),
-      roleKeys: u.roleKeys,
-      managerName: null,
-      version: p.version,
+      team: primaryTeam(c, u.id),
+      territory: prim ? nodeRef(c, prim.nodeId) : null,
+      manager: null,
+      profileConfirmedAt: p.profileConfirmedAt,
+      correctionOpen: p.correction?.status === 'OPEN',
+      createdAt: u.createdAt ?? nowIso(),
     };
   };
+  /** §11.2 EmployeeDetail (+ status / transfer history, which module 3 adds). */
   const employeeDetail = (c: Caller, id: string) => {
     const u = userRow(c.tenantId, id);
     if (!u) throw notFound('Employee');
     const p = profileOf(c.t, id);
-    const nodes = nodeIndex(c.tenantId);
+    const d = today();
     return {
       ...employeeRow(c, u),
+      roles: u.roleKeys.map((k) => ({ id: k, key: k, name: k, status: 'ACTIVE' })),
+      channels: ['WEB', 'MOBILE'],
       customData: p.customData,
-      calendarId: p.calendarId,
-      profileConfirmedAt: p.profileConfirmedAt,
+      profile: { departmentCode: p.departmentCode, designationCode: p.designationCode, gradeCode: p.gradeCode, employmentTypeCode: p.employmentTypeCode, joiningDate: p.joiningDate, version: p.version },
+      correctionRequest: p.correction ?? null,
       territories: c.t.empTerritories
-        .filter((x) => x.userId === id)
+        .filter((x) => x.userId === id && (x.effectiveTo === null || x.effectiveTo >= d))
         .sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom))
-        .map((x) => ({ ...x, nodeName: nodes.get(x.nodeId)?.name ?? null })),
-      teams: c.t.members.filter((m) => m.userId === id).map((m) => ({ teamId: m.teamId, name: c.t.teams.find((x) => x.id === m.teamId)?.name ?? '', effectiveFrom: m.effectiveFrom, effectiveTo: m.effectiveTo })),
+        .map((x) => territoryDto(c, x)),
+      teams: c.t.members
+        .filter((m) => m.userId === id && (m.effectiveTo === null || m.effectiveTo >= d))
+        .map((m) => {
+          const team = c.t.teams.find((x) => x.id === m.teamId);
+          return { membershipId: m.id, teamId: m.teamId, code: team?.code ?? '', name: team?.name ?? '', isPrimary: m.isPrimary !== false, effectiveFrom: m.effectiveFrom, effectiveTo: m.effectiveTo };
+        }),
       statusHistory: c.t.history.filter((h) => h.subjectId === id && h.action.startsWith('status')).reverse(),
       transferHistory: c.t.history.filter((h) => h.subjectId === id && !h.action.startsWith('status')).reverse(),
+      version: p.version,
+    };
+  };
+  const territoriesView = (c: Caller, userId: string, withHistory: boolean) => {
+    const d = today();
+    const rows = c.t.empTerritories.filter((x) => x.userId === userId).sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom));
+    return {
+      userId,
+      current: rows.filter((x) => x.effectiveTo === null || x.effectiveTo >= d).map((x) => territoryDto(c, x)),
+      history: withHistory ? rows.filter((x) => x.effectiveTo !== null && x.effectiveTo < d).map((x) => territoryDto(c, x)) : [],
     };
   };
   const visibleEmployee = (c: Caller, id: string) => {
@@ -1026,6 +1065,14 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
     if (v !== 'ALL' && !v.has(id) && id !== c.userId) throw notFound('Employee');
   };
   const emailOk = (e: string | null) => !e || /^\S+@\S+\.\S+$/.test(e);
+  const formatCode = (t: TOrg, n: number) =>
+    t.settings.employeeId.pattern
+      .replace('{PREFIX}', t.settings.employeeId.prefix ?? '')
+      .replace(/\{SEQ(?::(\d))?\}/, (_, w: string | undefined) => String(n).padStart(Number(w ?? 4), '0'))
+      .replace('{YYYY}', today().slice(0, 4))
+      .replace('{YY}', today().slice(2, 4))
+      .replace('{MM}', today().slice(5, 7))
+      .replace('{DD}', today().slice(8, 10));
   const autoCode = (t: TOrg) => {
     const pattern = t.settings.employeeId.pattern.replace('{PREFIX}', t.settings.employeeId.prefix ?? '');
     const users = new Set(mockTenantUsers(Object.keys(state.tenants).find((k) => state.tenants[k] === t) ?? '').map((u) => u.employeeCode.toUpperCase()));
@@ -1036,16 +1083,49 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
     }
   };
   /** Profile fields of a create / update body (master codes checked). */
-  const profileFields = (c: Caller, b: Record<string, unknown>, p: MProfile) => {
-    if (b.departmentCode !== undefined) p.departmentCode = masterCode(c.tenantId, 'department', b.departmentCode, 'departmentCode');
-    if (b.designationCode !== undefined) p.designationCode = masterCode(c.tenantId, 'designation', b.designationCode, 'designationCode');
-    if (b.gradeCode !== undefined) p.gradeCode = masterCode(c.tenantId, 'grade', b.gradeCode, 'gradeCode');
-    if (b.employmentType !== undefined) p.employmentType = masterCode(c.tenantId, 'employment_type', b.employmentType, 'employmentType');
-    if (b.joiningDate !== undefined) p.joiningDate = b.joiningDate ? dateOf(b.joiningDate, 'joiningDate') : null;
+  const profileFields = (c: Caller, body0: Record<string, unknown>, p: MProfile) => {
+    // §11.2: profile fields are nested under `profile` (null clears); the import passes them flat.
+    const nested = body0.profile !== undefined;
+    if (nested && body0.profile === null) {
+      Object.assign(p, { departmentCode: null, designationCode: null, gradeCode: null, employmentTypeCode: null, joiningDate: null });
+      return;
+    }
+    const b = (nested ? body0.profile : body0) as Record<string, unknown>;
+    const pre = nested ? 'profile.' : '';
+    if (body0.calendarId !== undefined) b.calendarId = body0.calendarId;
+    if (b.departmentCode !== undefined) p.departmentCode = masterCode(c.tenantId, 'department', b.departmentCode, `${pre}departmentCode`);
+    if (b.designationCode !== undefined) p.designationCode = masterCode(c.tenantId, 'designation', b.designationCode, `${pre}designationCode`);
+    if (b.gradeCode !== undefined) p.gradeCode = masterCode(c.tenantId, 'grade', b.gradeCode, `${pre}gradeCode`);
+    if (b.employmentTypeCode !== undefined) p.employmentTypeCode = masterCode(c.tenantId, 'employment_type', b.employmentTypeCode, `${pre}employmentTypeCode`);
+    if (b.joiningDate !== undefined) p.joiningDate = b.joiningDate ? dateOf(b.joiningDate, `${pre}joiningDate`) : null;
     if (b.calendarId !== undefined) {
       const cal = nstr(b.calendarId);
       if (cal && !c.t.calendars.some((x) => x.id === cal && x.active)) throw invalid('calendarId', 'Unknown or inactive calendar');
       p.calendarId = cal;
+    }
+  };
+  /** §11.2 PUT territories semantics: a different primary = transfer (old row ends the day before); removed rows end the day before. */
+  const applyTerritories = (c: Caller, userId: string, primaryNodeId: string | null, additional: string[], from: string) => {
+    const nodes = nodeIndex(c.tenantId);
+    for (const id of [primaryNodeId, ...additional]) if (id && !nodes.has(id)) throw invalid('primaryNodeId', 'Unknown territory', 'NOT_FOUND');
+    if (additional.length > 20) throw invalid('additionalNodeIds', 'At most 20');
+    const want = new Map<string, boolean>();
+    if (primaryNodeId) want.set(primaryNodeId, true);
+    for (const id of additional) if (!want.has(id)) want.set(id, false);
+    const cur = c.t.empTerritories.filter((x) => x.userId === userId && (x.effectiveTo === null || x.effectiveTo >= from));
+    const end = (x: MEmpTerritory) => {
+      x.effectiveTo = addDays(from, -1);
+    };
+    for (const x of cur) {
+      const w = want.get(x.nodeId);
+      if (w === undefined || w !== x.isPrimary) {
+        end(x);
+        hist(c.t.history, c, userId, 'territory.ended', { fromValue: nodes.get(x.nodeId)?.name ?? x.nodeId, effectiveDate: addDays(from, -1) });
+      } else want.delete(x.nodeId);
+    }
+    for (const [nodeId, isPrimary] of want) {
+      c.t.empTerritories.push({ id: uuid(), userId, nodeId, isPrimary, effectiveFrom: from, effectiveTo: null });
+      hist(c.t.history, c, userId, 'territory.added', { toValue: nodes.get(nodeId)?.name ?? nodeId, effectiveDate: from, details: { isPrimary } });
     }
   };
   /** Creates (or, with `existingId`, updates) a person — shared by POST /admin/employees and the employee import. */
@@ -1058,8 +1138,8 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
     if (!existingId || b.mobile !== undefined) if (!/^[6-9]\d{9}$/.test(mobile)) throw invalid('mobile', 'A 10-digit mobile number');
     if (!emailOk(email)) throw invalid('email', 'Not an e-mail address');
     const active = users.filter((u) => u.id !== existingId && u.status !== 'EXITED' && u.status !== 'INACTIVE');
-    if (mobile && active.some((u) => u.mobile === mobile)) throw err('CONFLICT', 'This mobile number is used by another active person', 409, { reason: 'DUPLICATE_MOBILE', path: 'mobile' });
-    if (email && active.some((u) => u.email?.toLowerCase() === email.toLowerCase())) throw err('CONFLICT', 'This e-mail is used by another active person', 409, { reason: 'DUPLICATE_EMAIL', path: 'email' });
+    if (mobile && active.some((u) => u.mobile === mobile)) throw err('DUPLICATE', 'This mobile number is used by another active person', 409, { field: 'mobile', path: 'mobile' });
+    if (email && active.some((u) => u.email?.toLowerCase() === email.toLowerCase())) throw err('DUPLICATE', 'This e-mail is used by another active person', 409, { field: 'email', path: 'email' });
     const custom = b.customData !== undefined ? checkCustom(c.tenantId, 'user', b.customData) : undefined;
     if (existingId) {
       const u = users.find((x) => x.id === existingId)!;
@@ -1075,22 +1155,34 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
       return { id: u.id, created: false, before };
     }
     let code = str(b.employeeCode);
-    if (code && users.some((u) => u.employeeCode.toUpperCase() === code.toUpperCase())) throw err('CONFLICT', 'This employee ID is already used', 409, { reason: 'DUPLICATE_EMPLOYEE_CODE', path: 'employeeCode' });
+    if (code && users.some((u) => u.employeeCode.toUpperCase() === code.toUpperCase())) throw err('DUPLICATE', 'This employee ID is already used', 409, { field: 'employeeCode', path: 'employeeCode' });
+    if (!code && !c.t.settings.employeeId.enabled) throw invalid('employeeCode', 'Automatic employee IDs are off — enter the ID', 'REQUIRED');
     if (!code) code = autoCode(c.t);
-    const roles = Array.isArray(b.roleKeys) && b.roleKeys.length ? b.roleKeys.map(String) : ['FIELD_EMPLOYEE'];
+    if (!Array.isArray(b.roleKeys) || b.roleKeys.length < 1 || b.roleKeys.length > 10) throw invalid('roleKeys', 'Choose 1 to 10 roles');
+    const roles = b.roleKeys.map(String);
     const id = uuid();
     const p = profileOf(c.t, id);
     profileFields(c, b, p);
     p.customData = custom ?? checkCustom(c.tenantId, 'user', {});
-    mockAddTenantUser(c.tenantId, { id, employeeCode: code, name, mobile, email, status: 'INVITED', roleKeys: roles, level: null, lastLoginAt: null, createdAt: nowIso() });
-    hist(c.t.history, c, id, 'status.created', { toValue: 'INVITED', effectiveDate: p.joiningDate ?? today() });
+    mockAddTenantUser(c.tenantId, { id, employeeCode: code, name, mobile, email, status: 'ACTIVE', roleKeys: roles, level: null, lastLoginAt: null, createdAt: nowIso() });
+    hist(c.t.history, c, id, 'status.created', { toValue: 'ACTIVE', effectiveDate: p.joiningDate ?? today() });
+    // §11.2 create extras: primary / additional territories and a team, from today.
+    const terr = b.territories as { primaryNodeId?: string | null; additionalNodeIds?: string[] } | undefined;
+    if (terr) applyTerritories(c, id, terr.primaryNodeId ?? null, terr.additionalNodeIds ?? [], today());
+    if (b.teamId) {
+      const team = c.t.teams.find((x) => x.id === b.teamId && x.active);
+      if (!team) throw invalid('teamId', 'Unknown or inactive team', 'NOT_FOUND');
+      c.t.members.push({ id: uuid(), teamId: team.id, userId: id, isPrimary: true, effectiveFrom: today(), effectiveTo: null });
+    }
     return { id, created: true, before: null };
   };
   server
     .on('GET', '/admin/employees', (req) => {
       const c = need(req, 'employeeView');
-      const q = (req.query.get('q') ?? '').toLowerCase();
+      const q = (req.query.get('search') ?? '').toLowerCase();
       const status = req.query.get('status');
+      const grade = req.query.get('gradeCode');
+      const corr = req.query.get('correctionOpen') === 'true';
       const dept = req.query.get('departmentCode');
       const desig = req.query.get('designationCode');
       const team = req.query.get('teamId');
@@ -1103,12 +1195,18 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
         .filter((u) => !q || `${u.name} ${u.employeeCode} ${u.mobile} ${u.email ?? ''}`.toLowerCase().includes(q))
         .filter((u) => !status || u.status === status)
         .filter((u) => !dept || profileOf(c.t, u.id).departmentCode === dept)
+        .filter((u) => !grade || profileOf(c.t, u.id).gradeCode === grade)
+        .filter((u) => !corr || profileOf(c.t, u.id).correction?.status === 'OPEN')
         .filter((u) => !desig || profileOf(c.t, u.id).designationCode === desig)
         .filter((u) => !team || c.t.members.some((m) => m.teamId === team && m.userId === u.id && validOn(m, d)))
         .filter((u) => !nodes || currentTerritories(c.t, u.id, d).some((x) => nodes.has(x.nodeId)))
         .sort((a, b) => a.name.localeCompare(b.name))
         .map((u) => employeeRow(c, u));
       return mockPage(rows, Number(req.query.get('page') ?? 1), Math.min(100, Number(req.query.get('pageSize') ?? 25)));
+    })
+    .on('GET', '/admin/employees/next-code', (req) => {
+      const c = need(req, 'employeeCreate');
+      return { employeeCode: c.t.settings.employeeId.enabled ? formatCode(c.t, (c.t.seq.employee ?? 0) + 1) : null };
     })
     .on('GET', '/admin/employees/:id', (req) => {
       const c = need(req, 'employeeView');
@@ -1130,47 +1228,45 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
       const b = body(req);
       checkVersion(b, profileOf(c.t, req.params.id).version);
       const reason = reasonOf(b);
+      delete b.mobile; // §11.2: mobile, status and roles stay on the user endpoints
       const r = upsertEmployee(c, b, req.params.id);
       audit(c, 'employee.updated', 'user', r.id, reason, employeeDetail(c, r.id), r.before);
       save();
       return employeeDetail(c, r.id);
     })
-    .on('POST', '/admin/employees/:id/territories', (req) => {
+    .on('GET', '/admin/employees/:id/territories', (req) => {
+      const c = need(req, 'employeeView');
+      visibleEmployee(c, req.params.id);
+      if (!userRow(c.tenantId, req.params.id)) throw notFound('Employee');
+      return territoriesView(c, req.params.id, req.query.get('history') === 'true');
+    })
+    .on('PUT', '/admin/employees/:id/territories', (req) => {
       const c = need(req, 'employeeEdit');
       visibleEmployee(c, req.params.id);
       if (!userRow(c.tenantId, req.params.id)) throw notFound('Employee');
       const b = body(req);
       const reason = reasonOf(b);
-      const nodeId = str(b.nodeId);
-      if (!nodeIndex(c.tenantId).has(nodeId)) throw invalid('nodeId', 'Unknown territory');
-      const from = dateOf(b.effectiveFrom, 'effectiveFrom');
-      const isPrimary = b.isPrimary === true;
-      const cur = c.t.empTerritories.filter((x) => x.userId === req.params.id && (x.effectiveTo === null || x.effectiveTo >= from));
-      if (cur.some((x) => x.nodeId === nodeId)) throw err('CONFLICT', 'The person already has this territory', 409, { reason: 'DUPLICATE_TERRITORY' });
-      // A new primary ends the current primary the day before (history kept); additional territories stack.
-      if (isPrimary) for (const x of cur.filter((y) => y.isPrimary)) x.effectiveTo = addDays(from, -1) < x.effectiveFrom ? x.effectiveFrom : addDays(from, -1);
-      const row: MEmpTerritory = { id: uuid(), userId: req.params.id, nodeId, isPrimary, effectiveFrom: from, effectiveTo: null };
-      c.t.empTerritories.push(row);
-      hist(c.t.history, c, req.params.id, 'territory.added', { toValue: nodeIndex(c.tenantId).get(nodeId)?.name ?? nodeId, effectiveDate: from, reason, details: { isPrimary } });
-      audit(c, 'employee.territory_added', 'user', req.params.id, reason, row);
+      const from = b.effectiveFrom ? dateOf(b.effectiveFrom, 'effectiveFrom') : today();
+      if (from < today()) throw invalid('effectiveFrom', 'Today or later', 'IN_PAST');
+      const additional = Array.isArray(b.additionalNodeIds) ? b.additionalNodeIds.map(String) : [];
+      applyTerritories(c, req.params.id, nstr(b.primaryNodeId), additional, from);
+      audit(c, 'employee.territories_changed', 'user', req.params.id, reason, { primaryNodeId: b.primaryNodeId, additional, from });
       save();
-      return employeeDetail(c, req.params.id);
+      return territoriesView(c, req.params.id, false);
     })
-    .on('POST', '/admin/employees/:id/territories/:aid/end', (req) => {
+    .on('POST', '/admin/employees/:id/correction/resolve', (req) => {
       const c = need(req, 'employeeEdit');
       visibleEmployee(c, req.params.id);
-      const row = c.t.empTerritories.find((x) => x.id === req.params.aid && x.userId === req.params.id);
-      if (!row) throw notFound('Territory assignment');
+      const p = profileOf(c.t, req.params.id);
+      if (p.correction?.status !== 'OPEN') throw err('INVALID_TRANSITION', 'There is no open correction request', 409);
       const b = body(req);
       const reason = reasonOf(b);
-      const to = dateOf(b.effectiveTo, 'effectiveTo');
-      if (to < row.effectiveFrom) throw invalid('effectiveTo', 'Cannot end before it starts');
-      if (row.effectiveTo !== null && row.effectiveTo <= to) throw err('CONFLICT', 'This assignment has already ended', 409, { reason: 'ALREADY_ENDED' });
-      row.effectiveTo = to;
-      hist(c.t.history, c, req.params.id, 'territory.ended', { fromValue: nodeIndex(c.tenantId).get(row.nodeId)?.name ?? row.nodeId, effectiveDate: to, reason });
-      audit(c, 'employee.territory_ended', 'user', req.params.id, reason, row);
+      const resolution = str(b.resolution);
+      if (!resolution) throw invalid('resolution', 'Required');
+      p.correction = { ...p.correction, status: 'RESOLVED', resolvedAt: nowIso(), resolvedBy: c.userId, resolution };
+      audit(c, 'employee.correction_resolved', 'user', req.params.id, reason, p.correction);
       save();
-      return employeeDetail(c, req.params.id);
+      return p.correction;
     });
 
   /* ---------- transfer / exit wizards ---------- */
@@ -1323,17 +1419,45 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
       return { employee: employeeDetail(c, u.id), moved };
     });
 
-  /* ---------- teams ---------- */
-  const teamDto = (c: Caller, x: MTeam) => ({ ...x, leadName: userName(c.tenantId, x.leadUserId), memberCount: c.t.members.filter((m) => m.teamId === x.id && validOn(m, today())).length });
+  /* ---------- teams (§11.2) ---------- */
+  const teamDto = (c: Caller, x: MTeam) => ({
+    id: x.id,
+    code: x.code,
+    name: x.name,
+    labels: x.labels ?? { en: x.name },
+    lead: x.leadUserId ? { id: x.leadUserId, name: userName(c.tenantId, x.leadUserId) ?? x.leadUserId } : null,
+    territory: nodeRef(c, x.territoryNodeId),
+    active: x.active,
+    memberCount: c.t.members.filter((m) => m.teamId === x.id && validOn(m, today())).length,
+    version: x.version,
+  });
+  const memberDto = (c: Caller, m: MMember) => ({ membershipId: m.id, userId: m.userId, name: userName(c.tenantId, m.userId) ?? m.userId, employeeCode: userRow(c.tenantId, m.userId)?.employeeCode ?? '', isPrimary: m.isPrimary !== false, effectiveFrom: m.effectiveFrom, effectiveTo: m.effectiveTo });
   const checkLead = (c: Caller, v: unknown) => {
     const id = nstr(v);
     if (id && userRow(c.tenantId, id)?.status !== 'ACTIVE') throw invalid('leadUserId', 'The lead must be an active person');
     return id;
   };
+  const checkTeamNode = (c: Caller, v: unknown) => {
+    const id = nstr(v);
+    if (id && !nodeIndex(c.tenantId).has(id)) throw invalid('territoryNodeId', 'Unknown territory', 'NOT_FOUND');
+    return id;
+  };
   server
     .on('GET', '/admin/teams', (req) => {
       const c = need(req, 'teamView');
-      return c.t.teams.map((x) => teamDto(c, x)).sort((a, b) => a.name.localeCompare(b.name));
+      const q = (req.query.get('search') ?? '').toLowerCase();
+      const active = req.query.get('active');
+      return c.t.teams
+        .filter((x) => !q || `${x.code} ${x.name}`.toLowerCase().includes(q))
+        .filter((x) => !active || String(x.active) === active)
+        .map((x) => teamDto(c, x))
+        .sort((a, b) => a.name.localeCompare(b.name));
+    })
+    .on('GET', '/admin/teams/:id', (req) => {
+      const c = need(req, 'teamView');
+      const x = c.t.teams.find((y) => y.id === req.params.id);
+      if (!x) throw notFound('Team');
+      return teamDto(c, x);
     })
     .on('POST', '/admin/teams', (req) => {
       const c = need(req, 'teamManage');
@@ -1341,9 +1465,9 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
       const reason = reasonOf(b);
       const code = str(b.code).toUpperCase();
       if (!CODE_RE.test(code)) throw invalid('code', 'Letters, digits, - or _');
-      if (c.t.teams.some((x) => x.code === code)) throw err('CONFLICT', 'A team with this code exists', 409, { reason: 'DUPLICATE_CODE', path: 'code' });
+      if (c.t.teams.some((x) => x.code.toUpperCase() === code)) throw err('DUPLICATE', 'A team with this code exists', 409, { field: 'code', path: 'code' });
       if (!str(b.name)) throw invalid('name', 'Required');
-      const x: MTeam = { id: uuid(), code, name: str(b.name), leadUserId: checkLead(c, b.leadUserId), active: true, version: 1 };
+      const x: MTeam = { id: uuid(), code, name: str(b.name), labels: (b.labels as Record<string, string>) ?? undefined, leadUserId: checkLead(c, b.leadUserId), territoryNodeId: checkTeamNode(c, b.territoryNodeId), active: true, version: 1 };
       c.t.teams.push(x);
       audit(c, 'team.created', 'team', x.id, reason, x);
       save();
@@ -1361,8 +1485,14 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
         if (!str(b.name)) throw invalid('name', 'Required');
         x.name = str(b.name);
       }
+      if (b.labels !== undefined) x.labels = b.labels as Record<string, string>;
       if (b.leadUserId !== undefined) x.leadUserId = checkLead(c, b.leadUserId);
-      if (typeof b.active === 'boolean') x.active = b.active;
+      if (b.territoryNodeId !== undefined) x.territoryNodeId = checkTeamNode(c, b.territoryNodeId);
+      if (typeof b.active === 'boolean') {
+        // active=false ends today's memberships.
+        if (!b.active && x.active) for (const m of c.t.members.filter((y) => y.teamId === x.id && validOn(y, today()))) m.effectiveTo = today();
+        x.active = b.active;
+      }
       x.version++;
       audit(c, 'team.updated', 'team', x.id, reason, x, before);
       save();
@@ -1371,11 +1501,13 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
     .on('GET', '/admin/teams/:id/members', (req) => {
       const c = need(req, 'teamView');
       if (!c.t.teams.some((y) => y.id === req.params.id)) throw notFound('Team');
-      const all = req.query.get('includeEnded') === 'true';
+      const all = req.query.get('history') === 'true';
       const d = today();
+      const vis = mockVisibleUsers(c.tenantId, c.userId, PERMS7.employeeView);
       return c.t.members
         .filter((m) => m.teamId === req.params.id && (all || m.effectiveTo === null || m.effectiveTo >= d))
-        .map((m) => ({ ...m, name: userName(c.tenantId, m.userId) ?? m.userId, employeeCode: userRow(c.tenantId, m.userId)?.employeeCode ?? null }))
+        .filter((m) => vis === 'ALL' || vis.has(m.userId))
+        .map((m) => memberDto(c, m))
         .sort((a, b) => a.name.localeCompare(b.name));
     })
     .on('POST', '/admin/teams/:id/members', (req) => {
@@ -1384,30 +1516,35 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
       if (!x) throw notFound('Team');
       const b = body(req);
       const reason = reasonOf(b);
-      const userId = str(b.userId);
-      if (userRow(c.tenantId, userId)?.status !== 'ACTIVE' && userRow(c.tenantId, userId)?.status !== 'INVITED') throw invalid('userId', 'Choose an active person');
-      const from = dateOf(b.effectiveFrom, 'effectiveFrom');
-      if (c.t.members.some((m) => m.teamId === x.id && m.userId === userId && (m.effectiveTo === null || m.effectiveTo >= from))) throw err('CONFLICT', 'Already a member', 409, { reason: 'ALREADY_MEMBER' });
-      const m: MMember = { id: uuid(), teamId: x.id, userId, effectiveFrom: from, effectiveTo: null };
-      c.t.members.push(m);
-      hist(c.t.history, c, userId, 'team.joined', { toValue: x.name, effectiveDate: from, reason });
-      audit(c, 'team.member_added', 'team', x.id, reason, m);
+      const from = b.effectiveFrom ? dateOf(b.effectiveFrom, 'effectiveFrom') : today();
+      if (from < today()) throw invalid('effectiveFrom', 'Today or later', 'IN_PAST');
+      const add = Array.isArray(b.add) ? (b.add as { userId?: unknown; isPrimary?: unknown }[]) : [];
+      const remove = Array.isArray(b.remove) ? b.remove.map(String) : [];
+      if (!add.length && !remove.length) throw invalid('add', 'Add or remove at least one person');
+      let added = 0;
+      let removed = 0;
+      for (const userId of remove) {
+        for (const m of c.t.members.filter((y) => y.teamId === x.id && y.userId === userId && (y.effectiveTo === null || y.effectiveTo >= from))) {
+          m.effectiveTo = addDays(from, -1);
+          removed++;
+          hist(c.t.history, c, userId, 'team.left', { fromValue: x.name, effectiveDate: m.effectiveTo, reason });
+        }
+      }
+      add.forEach((a, i) => {
+        const userId = str(a.userId);
+        const st = userRow(c.tenantId, userId)?.status;
+        if (st !== 'ACTIVE' && st !== 'INVITED') throw invalid(`add.${i}.userId`, 'Choose an active person');
+        if (c.t.members.some((m) => m.teamId === x.id && m.userId === userId && (m.effectiveTo === null || m.effectiveTo >= from))) throw err('CONFLICT', 'Already a member', 409, { reason: 'ALREADY_MEMBER', path: `add.${i}.userId` });
+        const isPrimary = a.isPrimary !== false;
+        // One PRIMARY team per person: a new primary ends the other primary the day before.
+        if (isPrimary) for (const m of c.t.members.filter((y) => y.userId === userId && y.isPrimary !== false && (y.effectiveTo === null || y.effectiveTo >= from))) m.effectiveTo = addDays(from, -1);
+        c.t.members.push({ id: uuid(), teamId: x.id, userId, isPrimary, effectiveFrom: from, effectiveTo: null });
+        added++;
+        hist(c.t.history, c, userId, 'team.joined', { toValue: x.name, effectiveDate: from, reason });
+      });
+      audit(c, 'team.members_changed', 'team', x.id, reason, { added, removed, from });
       save();
-      return { ...m, name: userName(c.tenantId, userId) ?? userId, employeeCode: userRow(c.tenantId, userId)?.employeeCode ?? null };
-    })
-    .on('POST', '/admin/teams/:id/members/:mid/end', (req) => {
-      const c = need(req, 'teamManage');
-      const m = c.t.members.find((y) => y.id === req.params.mid && y.teamId === req.params.id);
-      if (!m) throw notFound('Membership');
-      const b = body(req);
-      const reason = reasonOf(b);
-      const to = dateOf(b.effectiveTo, 'effectiveTo');
-      if (to < m.effectiveFrom) throw invalid('effectiveTo', 'Cannot end before it starts');
-      m.effectiveTo = to;
-      hist(c.t.history, c, m.userId, 'team.left', { fromValue: c.t.teams.find((x) => x.id === m.teamId)?.name ?? null, effectiveDate: to, reason });
-      audit(c, 'team.member_ended', 'team', m.teamId, reason, m);
-      save();
-      return { ...m, name: userName(c.tenantId, m.userId) ?? m.userId, employeeCode: userRow(c.tenantId, m.userId)?.employeeCode ?? null };
+      return { teamId: x.id, added, removed };
     });
 
   /* ---------- §3 territory boundaries, geofences ---------- */
@@ -2190,7 +2327,7 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
   type Col = { key: string; required?: boolean; en: string; hi?: string; mr?: string; format?: string; example: string };
   const COLS: Record<ImportKind, Col[]> = {
     EMPLOYEE: [
-      { key: 'employee_code', en: 'Employee ID', example: 'EMP0101' },
+      { key: 'employee_code', required: true, en: 'Employee ID', example: 'EMP0101' },
       { key: 'name', required: true, en: 'Name', hi: 'नाम', mr: 'नाव', example: 'Asha Patil' },
       { key: 'mobile', required: true, en: 'Mobile', hi: 'मोबाइल', mr: 'मोबाइल', format: '10 digits', example: '9800000101' },
       { key: 'email', en: 'Email', example: 'asha@example.com' },
@@ -2199,8 +2336,11 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
       { key: 'grade', en: 'Grade', format: 'master:grade', example: 'G1' },
       { key: 'employment_type', en: 'Employment type', format: 'master:employment_type', example: 'PERMANENT' },
       { key: 'joining_date', en: 'Joining date', format: 'YYYY-MM-DD', example: '2026-04-01' },
-      { key: 'role_keys', en: 'Roles', format: 'space separated', example: 'FIELD_EMPLOYEE' },
+      { key: 'roles', required: true, en: 'Roles', format: 'role keys, comma separated', example: 'FIELD_EMPLOYEE' },
       { key: 'territory_code', en: 'Territory code', example: '' },
+      { key: 'reporting_node_code', en: 'Reporting node code', example: '' },
+      { key: 'team_code', en: 'Team code', example: '' },
+      { key: 'calendar_code', en: 'Calendar code', example: '' },
     ],
     CUSTOMER: [
       { key: 'code', en: 'Customer code', example: 'CUS-10001' },
@@ -2311,6 +2451,8 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
       code('grade', 'grade');
       code('employment_type', 'employment_type');
       terrByCode('territory_code');
+      if (data.team_code && !c.t.teams.some((x) => x.active && x.code.toUpperCase() === data.team_code.toUpperCase())) errors.push(rowErr('team_code', 'NOT_FOUND', 'No active team with this code'));
+      if (data.calendar_code && !c.t.calendars.some((x) => !x.deleted && x.active && x.code.toUpperCase() === data.calendar_code.toUpperCase())) errors.push(rowErr('calendar_code', 'NOT_FOUND', 'No active calendar with this code'));
       const users = mockTenantUsers(c.tenantId);
       const existing = data.employee_code ? users.find((u) => u.employeeCode.toUpperCase() === data.employee_code.toUpperCase()) : undefined;
       const other = users.find((u) => u.mobile === data.mobile && u.id !== existing?.id && u.status !== 'EXITED');
@@ -2379,8 +2521,13 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
     if (kind === 'EMPLOYEE') {
       const existing = d.employee_code ? mockTenantUsers(c.tenantId).find((u) => u.employeeCode.toUpperCase() === d.employee_code.toUpperCase()) : undefined;
       if (existing && prior?.fp === fp && prior.entityId === existing.id) return { status: 'UNCHANGED', entityId: existing.id };
-      const b = { employeeCode: d.employee_code || undefined, name: d.name, mobile: d.mobile, email: d.email || null, departmentCode: d.department || null, designationCode: d.designation || null, gradeCode: d.grade || null, employmentType: d.employment_type || null, joiningDate: d.joining_date ? importDate(d.joining_date) : null, roleKeys: d.role_keys ? d.role_keys.split(/[ ;|]+/) : undefined };
+      const b = { employeeCode: d.employee_code || undefined, name: d.name, mobile: d.mobile, email: d.email || null, departmentCode: d.department || null, designationCode: d.designation || null, gradeCode: d.grade || null, employmentTypeCode: d.employment_type || null, joiningDate: d.joining_date ? importDate(d.joining_date) : null, roleKeys: d.roles ? d.roles.split(/[ ,;|]+/).filter(Boolean) : undefined };
       const r = upsertEmployee(c, b, existing?.id);
+      const team = d.team_code ? c.t.teams.find((x) => x.active && x.code.toUpperCase() === d.team_code.toUpperCase()) : undefined;
+      if (team && !c.t.members.some((m) => m.teamId === team.id && m.userId === r.id && validOn(m, today()))) {
+        for (const m of c.t.members.filter((y) => y.userId === r.id && y.isPrimary !== false && validOn(y, today()))) m.effectiveTo = addDays(today(), -1);
+        c.t.members.push({ id: uuid(), teamId: team.id, userId: r.id, isPrimary: true, effectiveFrom: today(), effectiveTo: null });
+      }
       const node = terr('territory_code');
       if (node && !currentTerritories(c.t, r.id).some((x) => x.nodeId === node)) {
         for (const x of currentTerritories(c.t, r.id).filter((y) => y.isPrimary)) x.effectiveTo = addDays(today(), -1) < x.effectiveFrom ? x.effectiveFrom : addDays(today(), -1);

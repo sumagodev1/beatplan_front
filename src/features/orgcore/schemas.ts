@@ -159,11 +159,27 @@ export const importRowSchema = z
 export type ImportRow = z.infer<typeof importRowSchema>;
 
 /* ---------------- §2 people ---------------- */
-export const EMPLOYEE_STATUSES = ['ACTIVE', 'INVITED', 'INACTIVE', 'SUSPENDED', 'EXITED'] as const;
+export const EMPLOYEE_STATUSES = ['ACTIVE', 'INACTIVE', 'LOCKED', 'SUSPENDED', 'EXITED'] as const;
+/** §11.2 EmployeeTerritory: a TERRITORY-tree assignment (primary + additional, effective-dated). */
 export const employeeTerritorySchema = z
-  .object({ id, nodeId: s, nodeName: opt(s), isPrimary: z.boolean(), effectiveFrom: date, effectiveTo: opt(date) })
+  .object({ assignmentId: s, nodeId: s, code: s, name: s, isPrimary: z.boolean(), effectiveFrom: date, effectiveTo: opt(date), version: n.optional() })
   .loose();
 export type EmployeeTerritory = z.infer<typeof employeeTerritorySchema>;
+export const employeeTerritoriesViewSchema = z
+  .object({ userId: s, current: z.array(employeeTerritorySchema), history: z.array(employeeTerritorySchema).nullish().transform((v) => v ?? []) })
+  .loose();
+export type EmployeeTerritoriesView = z.infer<typeof employeeTerritoriesViewSchema>;
+export const employeeTeamSchema = z
+  .object({ membershipId: s, teamId: s, code: s, name: s, isPrimary: z.boolean(), effectiveFrom: date, effectiveTo: opt(date) })
+  .loose();
+export type EmployeeTeam = z.infer<typeof employeeTeamSchema>;
+const refSchema = z.object({ id: s, name: s }).loose();
+const nodeRefSchema = z.object({ nodeId: s, code: s, name: s }).loose();
+export const profileCorrectionSchema = z
+  .object({ fields: z.array(s), note: opt(s), requestedAt: s, status: z.enum(['OPEN', 'RESOLVED']), resolvedAt: opt(s), resolvedBy: opt(s), resolution: opt(s) })
+  .loose();
+export type ProfileCorrection = z.infer<typeof profileCorrectionSchema>;
+/** §11.2 EmployeeRow. */
 export const employeeRowSchema = z
   .object({
     id,
@@ -172,16 +188,18 @@ export const employeeRowSchema = z
     mobile: opt(s),
     email: opt(s),
     status: s,
+    roleKeys: z.array(s).nullish().transform((v) => v ?? []),
     departmentCode: opt(s),
     designationCode: opt(s),
     gradeCode: opt(s),
-    employmentType: opt(s),
+    employmentTypeCode: opt(s),
     joiningDate: opt(date),
-    primaryTerritory: opt(z.object({ nodeId: s, name: opt(s) }).loose()),
-    teamNames: z.array(s).nullish().transform((v) => v ?? []),
-    roleKeys: z.array(s).nullish().transform((v) => v ?? []),
-    managerName: opt(s),
-    version: n,
+    team: opt(refSchema),
+    territory: opt(nodeRefSchema),
+    manager: opt(refSchema),
+    profileConfirmedAt: opt(s),
+    correctionOpen: z.boolean().nullish().transform((v) => v ?? false),
+    createdAt: opt(s),
   })
   .loose();
 export type EmployeeRow = z.infer<typeof employeeRowSchema>;
@@ -189,18 +207,19 @@ const historyRowSchema = z
   .object({ id, at: s, action: s, fromValue: opt(s), toValue: opt(s), effectiveDate: opt(date), reason: opt(s), actorName: opt(s), details: z.record(s, z.unknown()).nullish() })
   .loose();
 export type HistoryRow = z.infer<typeof historyRowSchema>;
+/** §11.2 EmployeeDetail (status / transfer history arrive with module 3 — empty until then). */
 export const employeeDetailSchema = employeeRowSchema
   .extend({
+    roles: z.array(z.object({ id: s, key: s, name: s, status: opt(s) }).loose()).nullish().transform((v) => v ?? []),
+    channels: z.array(s).nullish().transform((v) => v ?? []),
     customData: z.record(s, z.unknown()).nullish().transform((v) => v ?? {}),
-    calendarId: opt(s),
-    profileConfirmedAt: opt(s),
+    profile: z.object({ version: n }).loose().nullish(),
+    correctionRequest: opt(profileCorrectionSchema),
     territories: z.array(employeeTerritorySchema).nullish().transform((v) => v ?? []),
-    teams: z
-      .array(z.object({ teamId: s, name: s, effectiveFrom: date, effectiveTo: opt(date) }).loose())
-      .nullish()
-      .transform((v) => v ?? []),
+    teams: z.array(employeeTeamSchema).nullish().transform((v) => v ?? []),
     statusHistory: z.array(historyRowSchema).nullish().transform((v) => v ?? []),
     transferHistory: z.array(historyRowSchema).nullish().transform((v) => v ?? []),
+    version: n,
   })
   .loose();
 export type EmployeeDetail = z.infer<typeof employeeDetailSchema>;
@@ -227,11 +246,14 @@ export const dependentsPreviewSchema = z
 export type DependentsPreview = z.infer<typeof dependentsPreviewSchema>;
 export const lifecycleResultSchema = z.object({ employee: employeeDetailSchema, moved: z.record(s, n).nullish() }).loose();
 
+/** §11.2 Team / TeamMember. */
 export const teamSchema = z
-  .object({ id, code: s, name: s, leadUserId: opt(s), leadName: opt(s), active: z.boolean(), memberCount: n, version: n })
+  .object({ id, code: s, name: s, labels: z.record(s, s).nullish(), lead: opt(refSchema), territory: opt(nodeRefSchema), active: z.boolean(), memberCount: n, version: n })
   .loose();
 export type Team = z.infer<typeof teamSchema>;
-export const teamMemberSchema = z.object({ id, userId: s, name: s, employeeCode: opt(s), effectiveFrom: date, effectiveTo: opt(date) }).loose();
+export const teamMemberSchema = z
+  .object({ membershipId: s, userId: s, name: s, employeeCode: opt(s), isPrimary: z.boolean(), effectiveFrom: date, effectiveTo: opt(date) })
+  .loose();
 export type TeamMember = z.infer<typeof teamMemberSchema>;
 
 /* ---------------- §3 territory ---------------- */

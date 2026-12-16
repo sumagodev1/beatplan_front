@@ -6,11 +6,11 @@
  */
 import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
-import { ArrowRightLeft, CalendarDays, History, KeyRound, LogOut, MapPin, Network, Pencil, Plus, Smartphone, UserRound } from 'lucide-react';
+import { ArrowRightLeft, CalendarDays, History, KeyRound, LogOut, MapPin, Network, Pencil, Plus, Smartphone, UserRound, X } from 'lucide-react';
 import { t, type MessageKey } from '@/i18n';
 import { useTerm } from '@/hooks';
-import { Badge, Button, Card, Checkbox, EmptyState, Field, Input, KeyValue, PageHeader, Select, Tabs, Timeline } from '@/components/ui';
-import { ErrorState, LoadingState, ReasonDialog, useDialog } from '@/features/platform/ui';
+import { Badge, Button, Callout, Card, EmptyState, Field, Input, KeyValue, PageHeader, Select, Tabs, Timeline } from '@/components/ui';
+import { ErrorState, LoadingState, ReasonDialog } from '@/features/platform/ui';
 import { isNotFound } from '@/features/platform/errors';
 import { DeniedState } from '@/features/rbac/ui';
 import { UserAccessPanel } from '@/features/rbac/UserAccess';
@@ -128,14 +128,16 @@ function ProfileTab({ e }: { e: EmployeeDetail }) {
             { label: t('p7.emp.department'), value: dept.label(e.departmentCode) },
             { label: t('p7.emp.designation'), value: desig.label(e.designationCode) },
             { label: t('p7.emp.grade'), value: grade.label(e.gradeCode) },
-            { label: t('p7.emp.employmentType'), value: emp.label(e.employmentType) },
+            { label: t('p7.emp.employmentType'), value: emp.label(e.employmentTypeCode) },
             { label: t('p7.emp.joining'), value: e.joiningDate ?? '—' },
-            { label: t('p7.emp.teams'), value: e.teamNames.join(', ') || '—' },
+            { label: t('p7.emp.teams'), value: e.teams.filter((x) => !x.effectiveTo || x.effectiveTo >= todayIso()).map((x) => x.name).join(', ') || '—' },
+            { label: t('p7.emp.manager'), value: e.manager?.name ?? '—' },
             { label: t('p7.emp.roles'), value: e.roleKeys.join(', ') || '—' },
             { label: t('p7.emp.profileConfirmed'), value: e.profileConfirmedAt ? new Date(e.profileConfirmedAt).toLocaleString() : t('p7.emp.notYet') },
           ]}
         />
       </Card>
+      {e.correctionRequest?.status === 'OPEN' && <CorrectionCard e={e} />}
       <EmployeeCalendarCard userId={e.id} canEdit={canCal && e.status !== 'EXITED'} />
       {cf.schema && (
         <Card data-testid="p7-emp-custom-view">
@@ -144,6 +146,50 @@ function ProfileTab({ e }: { e: EmployeeDetail }) {
         </Card>
       )}
     </div>
+  );
+}
+
+/** §11.2: a correction the person asked for from the mobile profile; an editor resolves it with a note. */
+function CorrectionCard({ e }: { e: EmployeeDetail }) {
+  const canEdit = useP7().employeeEdit;
+  const c = e.correctionRequest!;
+  const [open, setOpen] = useState(false);
+  const [resolution, setResolution] = useState('');
+  return (
+    <Callout
+      tone="warning"
+      title={t('p7.emp.correctionTitle')}
+      action={
+        canEdit && (
+          <Button size="sm" onClick={() => setOpen(true)} data-testid="p7-emp-correction-resolve">
+            {t('p7.emp.correctionResolve')}
+          </Button>
+        )
+      }
+    >
+      <span data-testid="p7-emp-correction">
+        {t('p7.emp.correctionBody', { fields: c.fields.join(', '), date: new Date(c.requestedAt).toLocaleDateString() })}
+        {c.note ? ` “${c.note}”` : ''}
+      </span>
+      <ReasonDialog
+        open={open}
+        title={t('p7.emp.correctionResolve')}
+        confirmLabel={t('p7.emp.correctionResolve')}
+        canConfirm={Boolean(resolution.trim())}
+        missing={[!resolution.trim() && t('p7.emp.correctionWhat')].filter((x): x is string => Boolean(x))}
+        onClose={() => setOpen(false)}
+        onConfirm={async (reason) => {
+          await employeesApi.resolveCorrection(e.id, { resolution: resolution.trim(), reason });
+          setOpen(false);
+          invalidateStudio();
+          toast.success(t('p7.saved'));
+        }}
+      >
+        <Field label={t('p7.emp.correctionWhat')} required>
+          <Input value={resolution} onChange={(ev) => setResolution(ev.target.value)} />
+        </Field>
+      </ReasonDialog>
+    </Callout>
   );
 }
 
@@ -211,22 +257,23 @@ function EmployeeCalendarCard({ userId, canEdit }: { userId: string; canEdit: bo
   );
 }
 
+/** §11.2: current + history from GET /territories; changes replace the set with PUT (primary + additional, effective-dated). */
 function TerritoriesTab({ e, canEdit }: { e: EmployeeDetail; canEdit: boolean }) {
   const term = useTerm();
-  const [adding, setAdding] = useState(false);
-  const end = useDialog<EmployeeTerritory>();
-  const [endDate, setEndDate] = useState(todayIso());
-  const today = todayIso();
-  const current = e.territories.filter((x) => !x.effectiveTo || x.effectiveTo >= today);
-  const past = e.territories.filter((x) => x.effectiveTo && x.effectiveTo < today);
+  const view = useStudioCached(`p7-emp-terr:${e.id}`, () => employeesApi.territories(e.id, true));
+  const [editing, setEditing] = useState<{ removeNodeId?: string } | null>(null);
+  if (view.error && !view.data) return <ErrorState error={view.error} onRetry={view.reload} />;
+  if (!view.data) return <LoadingState />;
+  const { current, history } = view.data;
   const row = (x: EmployeeTerritory, active: boolean) => (
-    <li key={x.id} className="flex flex-wrap items-center gap-2 border-b border-line py-2 last:border-0" data-testid={`p7-emp-terr-${x.nodeId}`}>
+    <li key={x.assignmentId} className="flex flex-wrap items-center gap-2 border-b border-line py-2 last:border-0" data-testid={`p7-emp-terr-${x.nodeId}`}>
       <MapPin size={14} aria-hidden className="text-brand-700" />
-      <span className="font-medium text-ink-1">{x.nodeName ?? x.nodeId}</span>
+      <span className="font-medium text-ink-1">{x.name}</span>
+      <span className="font-mono text-[12px] text-ink-3">{x.code}</span>
       {x.isPrimary && <Badge tone="green">{t('p7.terr.primary')}</Badge>}
       <span className="text-xs text-ink-3">{t('p7.dates', { from: x.effectiveFrom, to: x.effectiveTo ?? t('p7.open') })}</span>
       {active && canEdit && (
-        <Button size="xs" variant="ghost" className="ml-auto" onClick={() => end.open(x)} aria-label={t('p7.terr.endOf', { name: x.nodeName ?? '' })}>
+        <Button size="xs" variant="ghost" className="ml-auto" onClick={() => setEditing({ removeNodeId: x.nodeId })} aria-label={t('p7.terr.endOf', { name: x.name })}>
           {t('p7.terr.end')}
         </Button>
       )}
@@ -237,65 +284,79 @@ function TerritoriesTab({ e, canEdit }: { e: EmployeeDetail; canEdit: boolean })
       <div className="mb-2 flex items-center justify-between">
         <h2 className="text-base font-semibold text-ink-1">{t('p7.terr.current', { territories: term.territories })}</h2>
         {canEdit && (
-          <Button size="sm" icon={Plus} onClick={() => setAdding(true)} data-testid="p7-emp-terr-add">
-            {t('p7.terr.add', { territory: term.territory })}
+          <Button size="sm" icon={Pencil} onClick={() => setEditing({})} data-testid="p7-emp-terr-edit">
+            {t('p7.terr.change', { territories: term.territories.toLowerCase() })}
           </Button>
         )}
       </div>
       {current.length ? <ul>{current.map((x) => row(x, true))}</ul> : <EmptyState compact title={t('p7.terr.none', { territories: term.territories.toLowerCase() })} />}
-      {past.length > 0 && (
+      {history.length > 0 && (
         <>
           <h3 className="mt-4 mb-1 text-[13px] font-semibold text-ink-2">{t('p7.terr.past')}</h3>
-          <ul>{past.map((x) => row(x, false))}</ul>
+          <ul>{history.map((x) => row(x, false))}</ul>
         </>
       )}
-      {adding && <AddTerritoryDialog e={e} onClose={() => setAdding(false)} />}
-      <ReasonDialog
-        open={end.isOpen}
-        title={t('p7.terr.endOf', { name: end.item?.nodeName ?? '' })}
-        confirmLabel={t('p7.terr.end')}
-        onClose={end.close}
-        onConfirm={async (reason) => {
-          await employeesApi.endTerritory(e.id, end.item!.id, { effectiveTo: endDate, reason });
-          end.close();
-          invalidateStudio();
-          toast.success(t('p7.saved'));
-        }}
-      >
-        <Field label={t('p7.terr.lastDay')} required>
-          <Input type="date" value={endDate} onChange={(ev) => setEndDate(ev.target.value)} />
-        </Field>
-      </ReasonDialog>
+      {editing && <TerritoriesDialog e={e} current={current} removeNodeId={editing.removeNodeId} onClose={() => setEditing(null)} />}
     </Card>
   );
 }
 
-function AddTerritoryDialog({ e, onClose }: { e: EmployeeDetail; onClose: () => void }) {
+function TerritoriesDialog({ e, current, removeNodeId, onClose }: { e: EmployeeDetail; current: EmployeeTerritory[]; removeNodeId?: string; onClose: () => void }) {
   const term = useTerm();
-  const [node, setNode] = useState<{ id: string | null; name: string | null }>({ id: null, name: null });
-  const [primary, setPrimary] = useState(!e.territories.some((x) => x.isPrimary && (!x.effectiveTo || x.effectiveTo >= todayIso())));
+  const keep = current.filter((x) => x.nodeId !== removeNodeId);
+  const [primary, setPrimary] = useState<{ id: string | null; name: string | null }>(() => {
+    const x = keep.find((y) => y.isPrimary);
+    return { id: x?.nodeId ?? null, name: x?.name ?? null };
+  });
+  const [extra, setExtra] = useState<{ id: string; name: string }[]>(() => keep.filter((y) => !y.isPrimary).map((y) => ({ id: y.nodeId, name: y.name })));
+  const [adding, setAdding] = useState<{ id: string | null; name: string | null }>({ id: null, name: null });
   const [from, setFrom] = useState(todayIso());
   return (
     <ReasonDialog
       open
-      title={t('p7.terr.add', { territory: term.territory })}
-      confirmLabel={t('st.add')}
-      canConfirm={Boolean(node.id && from)}
-      missing={[!node.id && term.territory, !from && t('p7.terr.from')].filter((x): x is string => Boolean(x))}
+      title={removeNodeId ? t('p7.terr.endOf', { name: current.find((x) => x.nodeId === removeNodeId)?.name ?? '' }) : t('p7.terr.change', { territories: term.territories.toLowerCase() })}
+      confirmLabel={t('p7.save')}
+      canConfirm={Boolean(from) && extra.length <= 20}
       onClose={onClose}
       onConfirm={async (reason) => {
-        await employeesApi.addTerritory(e.id, { nodeId: node.id!, isPrimary: primary, effectiveFrom: from, reason });
+        await employeesApi.setTerritories(e.id, { primaryNodeId: primary.id, additionalNodeIds: extra.map((x) => x.id).filter((id) => id !== primary.id), effectiveFrom: from, reason });
         invalidateStudio();
         toast.success(t('p7.saved'));
         onClose();
       }}
     >
       <div className="space-y-3" data-testid="p7-terr-dialog">
-        <TerritorySelect label={term.territory} value={node.id} name={node.name} onChange={(id, name) => setNode({ id, name })} allowNone={false} testId="p7-terr-node" />
-        <Field label={t('p7.terr.from')} required>
-          <Input type="date" value={from} onChange={(ev) => setFrom(ev.target.value)} />
+        <TerritorySelect label={t('p7.emp.primaryTerritory', { territory: term.territory })} value={primary.id} name={primary.name} onChange={(id, name) => setPrimary({ id, name })} testId="p7-terr-primary" />
+        <fieldset>
+          <legend className="mb-1 text-[13px] font-medium text-ink-2">{t('p7.terr.additional')}</legend>
+          {extra.length === 0 && <p className="text-xs text-ink-3">{t('p7.none')}</p>}
+          <ul className="flex flex-wrap gap-2">
+            {extra.map((x) => (
+              <li key={x.id} className="flex items-center gap-1 rounded-full border border-line px-2 py-0.5 text-[13px]">
+                {x.name}
+                <Button size="xs" variant="ghost" icon={X} onClick={() => setExtra((l) => l.filter((y) => y.id !== x.id))} aria-label={t('p7.terr.removeOf', { name: x.name })} />
+              </li>
+            ))}
+          </ul>
+          <div className="mt-2 flex flex-wrap items-end gap-2">
+            <TerritorySelect label={t('p7.terr.addAdditional')} value={adding.id} name={adding.name} onChange={(id, name) => setAdding({ id, name })} testId="p7-terr-node" />
+            <Button
+              size="sm"
+              icon={Plus}
+              disabled={!adding.id || adding.id === primary.id || extra.some((x) => x.id === adding.id)}
+              onClick={() => {
+                setExtra((l) => [...l, { id: adding.id!, name: adding.name ?? adding.id! }]);
+                setAdding({ id: null, name: null });
+              }}
+              data-testid="p7-terr-add-extra"
+            >
+              {t('st.add')}
+            </Button>
+          </div>
+        </fieldset>
+        <Field label={t('p7.terr.from')} required hint={t('p7.terr.primaryHint')}>
+          <Input type="date" value={from} min={todayIso()} onChange={(ev) => setFrom(ev.target.value)} />
         </Field>
-        <Checkbox checked={primary} onChange={setPrimary} label={t('p7.terr.primary')} description={t('p7.terr.primaryHint')} />
       </div>
     </ReasonDialog>
   );
@@ -303,9 +364,11 @@ function AddTerritoryDialog({ e, onClose }: { e: EmployeeDetail; onClose: () => 
 
 function HistoryTab({ e }: { e: EmployeeDetail }) {
   const rows: HistoryRow[] = [...e.statusHistory, ...e.transferHistory].sort((a, b) => b.at.localeCompare(a.at));
-  if (!rows.length) return <EmptyState title={t('p7.hist.empty')} />;
   return (
     <Card data-testid="p7-emp-history">
+      {!rows.length ? (
+        <EmptyState compact title={t('p7.hist.empty')} />
+      ) : (
       <Timeline
         items={rows.map((h) => ({
           id: h.id,
@@ -314,6 +377,7 @@ function HistoryTab({ e }: { e: EmployeeDetail }) {
           body: [h.reason, h.actorName && t('p7.hist.by', { name: h.actorName })].filter(Boolean).join(' · '),
         }))}
       />
+      )}
     </Card>
   );
 }

@@ -28,11 +28,14 @@ import {
   duplicateReviewSchema,
   employeeDetailSchema,
   employeeRowSchema,
+  employeeTerritoriesViewSchema,
   impactSchema,
   importJobSchema,
   importRowSchema,
   lifecycleResultSchema,
   orgSettingsSchema,
+  teamMemberSchema,
+  teamSchema,
   territoryNodeSchema,
 } from './schemas';
 import { REPORTING_TREE, TERRITORY_TREE } from '@/features/hierarchy/schemas';
@@ -106,14 +109,31 @@ describe('organization settings and calendars (§1)', () => {
 });
 
 describe('employees (§2)', () => {
-  it('creates with an automatic employee ID, refuses a duplicate active mobile and unknown master codes', async () => {
-    const e = employeeDetailSchema.parse((await api.post('/admin/employees', { name: 'Test Person', mobile: '9811111111', departmentCode: 'SALES' })).data);
-    expect(e.employeeCode).toMatch(/^EMP\d{4}$/);
+  it('creates with an automatic employee ID (§11.2 body), refuses a duplicate mobile, unknown master codes and missing roles', async () => {
+    const next = (await api.get('/admin/employees/next-code')).data as { employeeCode: string | null };
+    const node = mockTreeNodes('ten_nova', TERRITORY_TREE)[1];
+    const e = employeeDetailSchema.parse((await api.post('/admin/employees', { name: 'Test Person', mobile: '9811111111', roleKeys: ['FIELD_EMPLOYEE'], profile: { departmentCode: 'SALES' }, territories: { primaryNodeId: node.id, additionalNodeIds: [] } })).data);
+    expect(e.employeeCode).toBe(next.employeeCode);
     expect(e.departmentCode).toBe('SALES');
-    expect(await fail(api.post('/admin/employees', { name: 'Other', mobile: '9811111111' }))).toMatchObject({ code: 'CONFLICT', status: 409 });
-    expect(await fail(api.post('/admin/employees', { name: 'Other', mobile: '9811111112', departmentCode: 'NOPE' }))).toMatchObject({ code: 'VALIDATION_FAILED' });
-    const page = await api.get('/admin/employees', { query: { q: 'Test Person' } });
+    expect(e.territory).toMatchObject({ nodeId: node.id, name: node.name });
+    expect(await fail(api.post('/admin/employees', { name: 'Other', mobile: '9811111111', roleKeys: ['FIELD_EMPLOYEE'] }))).toMatchObject({ code: 'DUPLICATE', status: 409, details: { field: 'mobile' } });
+    expect(await fail(api.post('/admin/employees', { name: 'Other', mobile: '9811111112', roleKeys: ['FIELD_EMPLOYEE'], profile: { departmentCode: 'NOPE' } }))).toMatchObject({ code: 'VALIDATION_FAILED' });
+    expect(await fail(api.post('/admin/employees', { name: 'Other', mobile: '9811111113' }))).toMatchObject({ code: 'VALIDATION_FAILED' });
+    const page = await api.get('/admin/employees', { query: { search: 'Test Person' } });
     expect(z.array(employeeRowSchema).parse(page.data).map((r) => r.id)).toEqual([e.id]);
+    // PUT territories: a different primary = transfer; the old row ends the day before and shows in history.
+    const other = mockTreeNodes('ten_nova', TERRITORY_TREE)[2];
+    const view = employeeTerritoriesViewSchema.parse((await api.put(`/admin/employees/${e.id}/territories`, { primaryNodeId: other.id, additionalNodeIds: [node.id], reason: R })).data);
+    expect(view.current.map((x) => [x.nodeId, x.isPrimary])).toEqual(expect.arrayContaining([[other.id, true], [node.id, false]]));
+    // Teams: one primary team at a time.
+    const t1 = teamSchema.parse((await api.post('/admin/teams', { code: 'T-ONE', name: 'One', reason: R })).data);
+    const t2 = teamSchema.parse((await api.post('/admin/teams', { code: 'T-TWO', name: 'Two', reason: R })).data);
+    expect(await fail(api.post('/admin/teams', { code: 't-one', name: 'Dup', reason: R }))).toMatchObject({ code: 'DUPLICATE', status: 409 });
+    expect((await api.post(`/admin/teams/${t1.id}/members`, { add: [{ userId: e.id }], reason: R })).data).toMatchObject({ added: 1, removed: 0 });
+    await api.post(`/admin/teams/${t2.id}/members`, { add: [{ userId: e.id, isPrimary: true }], reason: R });
+    const m1 = z.array(teamMemberSchema).parse((await api.get(`/admin/teams/${t1.id}/members`, { query: { history: 'true' } })).data);
+    expect(m1[0].effectiveTo).not.toBeNull();
+    expect(employeeRowSchema.parse((await api.get(`/admin/employees/${e.id}`)).data).team).toMatchObject({ id: t2.id });
   });
 
   it('transfer: preview lists dependents; commit moves customers and keeps the old structure in history', async () => {
@@ -167,9 +187,9 @@ describe('customers (§4)', () => {
     const far = customerDetailSchema.parse((await api.post('/admin/customers', { name: 'Shree Ganesh Medical Store', lat: 18.5228, lng: 73.85 })).data);
     expect(far.id).toBeTruthy();
     expect(await fail(api.post('/admin/customers', { ...base, phone: '9822222222', duplicateOverride: { reason: 'NOPE' } }))).toMatchObject({ code: 'VALIDATION_FAILED' });
-    const b = customerDetailSchema.parse((await api.post('/admin/customers', { ...base, duplicateOverride: { reason: 'DIFFERENT_BRANCH' } })).data);
+    const b = customerDetailSchema.parse((await api.post('/admin/customers', { ...base, duplicateOverride: { reason: 'NEW_BRANCH' } })).data);
     const queue = z.array(duplicateReviewSchema).parse((await api.get('/admin/customers/duplicates')).data);
-    expect(queue.find((d) => d.customerId === b.id)).toMatchObject({ candidateId: a.id, overrideReasonCode: 'DIFFERENT_BRANCH', status: 'OPEN' });
+    expect(queue.find((d) => d.customerId === b.id)).toMatchObject({ candidateId: a.id, overrideReasonCode: 'NEW_BRANCH', status: 'OPEN' });
     const resolved = duplicateReviewSchema.parse((await api.post(`/admin/customers/duplicates/${queue.find((d) => d.customerId === b.id)!.id}/resolve`, { resolution: 'NOT_DUPLICATE', reason: R })).data);
     expect(resolved.status).toBe('NOT_DUPLICATE');
   });
@@ -232,7 +252,7 @@ describe('territory (§3)', () => {
 });
 
 describe('imports (shared framework, §11.1)', () => {
-  const header = 'employee_code,name,mobile,email,department,designation,grade,employment_type,joining_date,role_keys,territory_code';
+  const header = 'employee_code,name,mobile,email,department,designation,grade,employment_type,joining_date,roles,territory_code';
   const csvBlob = (text: string) => new Blob([text], { type: 'text/csv' });
   const upload = async (kind: string, text: string, q: Record<string, string> = {}) => importJobSchema.parse((await api.post(`/admin/imports/${kind}`, csvBlob(text), { query: { fileName: 'file.csv', ...q }, headers: { 'Content-Type': 'text/csv' } })).data);
   const job = async (id: string) => importJobSchema.parse((await api.get(`/admin/imports/${id}`)).data);
@@ -240,7 +260,7 @@ describe('imports (shared framework, §11.1)', () => {
   afterAll(() => setMockImportDelay(null));
 
   it('upload → QUEUED → PREVIEW_READY; partial commit → DONE; error report; idempotent re-import (UPDATED / UNCHANGED)', async () => {
-    const csv = `${header}\nIMP001,Import One,9833333331,,SALES,,,,01/04/2026,,\nIMP002,Import Two,123,,,,,,,,\n`;
+    const csv = `${header}\nIMP001,Import One,9833333331,,SALES,,,,01/04/2026,FIELD_EMPLOYEE,\nIMP002,Import Two,123,,,,,,,FIELD_EMPLOYEE,\n`;
     const q = await upload('EMPLOYEE', csv);
     expect(q.status).toBe('QUEUED');
     expect(await job(q.id)).toMatchObject({ status: 'PREVIEW_READY', totalRows: 2, validRows: 1, invalidRows: 1 });
@@ -254,10 +274,10 @@ describe('imports (shared framework, §11.1)', () => {
     const lines = parseCsv(await (report.data as unknown as { blob: Blob }).blob.text());
     expect(lines[0].slice(0, 5)).toEqual(['row', 'key', 'column', 'code', 'message']);
     expect(lines[1].slice(0, 4)).toEqual(['3', 'IMP002', 'mobile', 'INVALID_MOBILE']);
-    const again = await upload('EMPLOYEE', `${header}\nIMP001,Import One Renamed,9833333331,,,,,,,,\n`, { mode: 'COMMIT' });
+    const again = await upload('EMPLOYEE', `${header}\nIMP001,Import One Renamed,9833333331,,,,,,,FIELD_EMPLOYEE,\n`, { mode: 'COMMIT' });
     expect(await job(again.id)).toMatchObject({ status: 'DONE', updatedCount: 1, createdCount: 0 });
     expect(mockTenantUsers('ten_nova').filter((u) => u.employeeCode === 'IMP001').map((u) => u.name)).toEqual(['Import One Renamed']);
-    const same = await upload('EMPLOYEE', `${header}\nIMP001,Import One Renamed,9833333331,,,,,,,,\n`, { mode: 'COMMIT' });
+    const same = await upload('EMPLOYEE', `${header}\nIMP001,Import One Renamed,9833333331,,,,,,,FIELD_EMPLOYEE,\n`, { mode: 'COMMIT' });
     expect(await job(same.id)).toMatchObject({ status: 'DONE', unchangedCount: 1 });
   });
 

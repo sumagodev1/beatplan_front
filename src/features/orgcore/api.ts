@@ -22,6 +22,8 @@ import {
   duplicateReviewSchema,
   employeeDetailSchema,
   employeeRowSchema,
+  employeeTerritoriesViewSchema,
+  profileCorrectionSchema,
   geofenceSchema,
   holidaySchema,
   impactSchema,
@@ -141,36 +143,54 @@ export const importsApi = {
 
 /* ---------------- §2 people ---------------- */
 export interface EmployeeQuery {
-  q?: string;
+  search?: string;
   status?: string;
   departmentCode?: string;
   designationCode?: string;
+  gradeCode?: string;
   teamId?: string;
   territoryNodeId?: string;
+  roleId?: string;
+  correctionOpen?: 'true';
   page?: number;
   pageSize?: number;
 }
-export type EmployeeInput = {
+/** §11.2 profile fields (master codes; null clears on update). */
+export type EmployeeProfileInput = {
+  departmentCode?: string | null;
+  designationCode?: string | null;
+  gradeCode?: string | null;
+  employmentTypeCode?: string | null;
+  joiningDate?: string | null;
+};
+/** §11.2 EmployeeCreateRequest. */
+export type EmployeeCreate = {
   employeeCode?: string | null;
   name: string;
   mobile: string;
   email?: string | null;
-  departmentCode?: string | null;
-  designationCode?: string | null;
-  gradeCode?: string | null;
-  employmentType?: string | null;
-  joiningDate?: string | null;
-  roleKeys?: string[];
+  roleKeys: string[];
+  profile?: EmployeeProfileInput;
+  placement?: { nodeId: string; roleId?: string | null; effectiveFrom?: string };
+  territories?: { primaryNodeId: string | null; additionalNodeIds: string[] };
+  teamId?: string;
+  calendarId?: string;
   customData?: Record<string, unknown>;
+  reason?: string;
 };
+/** §11.2 EmployeeUpdateRequest (mobile, status and roles stay on the user endpoints). */
+export type EmployeeUpdate = { name?: string; email?: string | null; profile?: EmployeeProfileInput | null; customData?: Record<string, unknown> } & Write;
 export type Reassignment = Record<string, { option: ReassignOption; targetUserId?: string | null; targetNodeId?: string | null }>;
 export const employeesApi = {
   list: (q: EmployeeQuery = {}) => paged('/admin/employees', employeeRowSchema, q),
+  nextCode: () => get('/admin/employees/next-code', z.object({ employeeCode: z.string().nullable() }).loose()),
   get: (id: string) => get(`/admin/employees/${enc(id)}`, employeeDetailSchema),
-  create: (body: EmployeeInput & { reason?: string }) => post('/admin/employees', body, employeeDetailSchema),
-  update: (id: string, body: Partial<EmployeeInput> & Write) => patch(`/admin/employees/${enc(id)}`, body, employeeDetailSchema),
-  addTerritory: (id: string, body: { nodeId: string; isPrimary: boolean; effectiveFrom: string; reason: string }) => post(`/admin/employees/${enc(id)}/territories`, body, employeeDetailSchema),
-  endTerritory: (id: string, assignmentId: string, body: { effectiveTo: string; reason: string }) => post(`/admin/employees/${enc(id)}/territories/${enc(assignmentId)}/end`, body, employeeDetailSchema),
+  create: (body: EmployeeCreate) => post('/admin/employees', body, employeeDetailSchema),
+  update: (id: string, body: EmployeeUpdate) => patch(`/admin/employees/${enc(id)}`, body, employeeDetailSchema),
+  territories: (id: string, history = true) => get(`/admin/employees/${enc(id)}/territories`, employeeTerritoriesViewSchema, { history: history ? 'true' : undefined }),
+  setTerritories: (id: string, body: { primaryNodeId: string | null; additionalNodeIds: string[]; effectiveFrom?: string; reason: string }) => put(`/admin/employees/${enc(id)}/territories`, body, employeeTerritoriesViewSchema),
+  resolveCorrection: (id: string, body: { resolution: string; reason: string }) => post(`/admin/employees/${enc(id)}/correction/resolve`, body, profileCorrectionSchema),
+  // Module 3 (transfer / exit wizards) — §11 not published yet; shapes from §0–§10.
   transferPreview: (id: string, body: { toNodeId: string; effectiveFrom: string }) => post(`/admin/employees/${enc(id)}/transfer/preview`, body, dependentsPreviewSchema),
   transfer: (id: string, body: { toNodeId: string; effectiveFrom: string; reassign: Reassignment; reason: string }) => post(`/admin/employees/${enc(id)}/transfer`, body, lifecycleResultSchema),
   exitPreview: (id: string, body: { effectiveDate: string }) => post(`/admin/employees/${enc(id)}/exit/preview`, body, dependentsPreviewSchema),
@@ -178,12 +198,12 @@ export const employeesApi = {
 };
 
 export const teamsApi = {
-  list: () => get('/admin/teams', z.array(teamSchema)),
-  create: (body: { code: string; name: string; leadUserId?: string | null; reason: string }) => post('/admin/teams', body, teamSchema),
-  update: (id: string, body: { name?: string; leadUserId?: string | null; active?: boolean } & Write) => patch(`/admin/teams/${enc(id)}`, body, teamSchema),
-  members: (id: string, q: { includeEnded?: boolean } = {}) => get(`/admin/teams/${enc(id)}/members`, z.array(teamMemberSchema), { includeEnded: q.includeEnded ? 'true' : undefined }),
-  addMember: (id: string, body: { userId: string; effectiveFrom: string; reason: string }) => post(`/admin/teams/${enc(id)}/members`, body, teamMemberSchema),
-  endMember: (id: string, memberId: string, body: { effectiveTo: string; reason: string }) => post(`/admin/teams/${enc(id)}/members/${enc(memberId)}/end`, body, teamMemberSchema),
+  list: (q: { search?: string; active?: 'true' | 'false' } = {}) => get('/admin/teams', z.array(teamSchema), q),
+  get: (id: string) => get(`/admin/teams/${enc(id)}`, teamSchema),
+  create: (body: { code: string; name: string; labels?: Record<string, string>; leadUserId?: string | null; territoryNodeId?: string | null; reason: string }) => post('/admin/teams', body, teamSchema),
+  update: (id: string, body: { name?: string; labels?: Record<string, string>; leadUserId?: string | null; territoryNodeId?: string | null; active?: boolean } & Write) => patch(`/admin/teams/${enc(id)}`, body, teamSchema),
+  members: (id: string, q: { history?: boolean } = {}) => get(`/admin/teams/${enc(id)}/members`, z.array(teamMemberSchema), { history: q.history ? 'true' : undefined }),
+  changeMembers: (id: string, body: { add?: { userId: string; isPrimary?: boolean }[]; remove?: string[]; effectiveFrom?: string; reason: string }) => post(`/admin/teams/${enc(id)}/members`, body, z.object({ teamId: z.string(), added: z.number(), removed: z.number() }).loose()),
 };
 
 /* ---------------- §3 territory ---------------- */

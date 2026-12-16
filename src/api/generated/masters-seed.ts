@@ -1166,6 +1166,581 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
           }
         }
       ]
+    },
+    {
+      "key": "department",
+      "labels": {
+        "en": "Department",
+        "hi": "विभाग",
+        "mr": "विभाग"
+      },
+      "values": [
+        {
+          "code": "SALES",
+          "sort": 1,
+          "labels": {
+            "en": "Sales",
+            "hi": "बिक्री",
+            "mr": "विक्री"
+          }
+        },
+        {
+          "code": "MARKETING",
+          "sort": 2,
+          "labels": {
+            "en": "Marketing",
+            "hi": "मार्केटिंग",
+            "mr": "मार्केटिंग"
+          }
+        },
+        {
+          "code": "OPERATIONS",
+          "sort": 3,
+          "labels": {
+            "en": "Operations",
+            "hi": "संचालन",
+            "mr": "कामकाज"
+          }
+        },
+        {
+          "code": "SERVICE",
+          "sort": 4,
+          "labels": {
+            "en": "Service",
+            "hi": "सेवा",
+            "mr": "सेवा"
+          }
+        },
+        {
+          "code": "HR",
+          "sort": 5,
+          "labels": {
+            "en": "Human resources",
+            "hi": "मानव संसाधन",
+            "mr": "मनुष्यबळ"
+          }
+        },
+        {
+          "code": "FINANCE",
+          "sort": 6,
+          "labels": {
+            "en": "Finance",
+            "hi": "वित्त",
+            "mr": "वित्त"
+          }
+        },
+        {
+          "code": "ADMIN",
+          "sort": 7,
+          "labels": {
+            "en": "Administration",
+            "hi": "प्रशासन",
+            "mr": "प्रशासन"
+          }
+        }
+      ]
+    },
+    {
+      "key": "designation",
+      "labels": {
+        "en": "Designation",
+        "hi": "पदनाम",
+        "mr": "पदनाम"
+      },
+      "values": [
+        {
+          "code": "SALES_EXECUTIVE",
+          "sort": 1,
+          "labels": {
+            "en": "Sales executive",
+            "hi": "सेल्स एग्जीक्यूटिव",
+            "mr": "सेल्स एक्झिक्युटिव्ह"
+          }
+        },
+        {
+          "code": "SENIOR_SALES_EXECUTIVE",
+          "sort": 2,
+          "labels": {
+            "en": "Senior sales executive",
+            "hi": "सीनियर सेल्स एग्जीक्यूटिव",
+            "mr": "वरिष्ठ सेल्स एक्झिक्युटिव्ह"
+          }
+        },
+        {
+          "code": "MERCHANDISER",
+          "sort": 3,
+          "labels": {
+            "en": "Merchandiser",
+            "hi": "मर्चेंडाइज़र",
+            "mr": "मर्चेंडायझर"
+          }
+        },
+        {
+          "code": "TEAM_LEADER",
+          "sort": 4,
+          "labels": {
+            "en": "Team leader",
+            "hi": "टीम लीडर",
+            "mr": "टीम लीडर"
+          }
+        },
+        {
+          "code": "AREA_MANAGER",
+          "sort": 5,
+          "labels": {
+            "en": "Area sales manager",
+            "hi": "एरिया सेल्स मैनेजर",
+            "mr": "एरिया सेल्स व्यवस्थापक"
+          }
+        },
+        {
+          "code": "REGIONAL_MANAGER",
+          "sort": 6,
+          "labels": {
+            "en": "Regional manager",
+            "hi": "क्षेत्रीय प्रबंधक",
+            "mr": "प्रादेशिक व्यवस्थापक"
+          }
+        },
+        {
+          "code": "ZONAL_HEAD",
+          "sort": 7,
+          "labels": {
+            "en": "Zonal head",
+            "hi": "ज़ोनल हेड",
+            "mr": "विभाग प्रमुख"
+          }
+        },
+        {
+          "code": "HR_EXECUTIVE",
+          "sort": 8,
+          "labels": {
+            "en": "HR executive",
+            "hi": "एचआर एग्जीक्यूटिव",
+            "mr": "एचआर एक्झिक्युटिव्ह"
+          }
+        },
+        {
+          "code": "ADMINISTRATOR",
+          "sort": 9,
+          "labels": {
+            "en": "Administrator",
+            "hi": "प्रशासक",
+            "mr": "प्रशासक"
+          }
+        }
+      ]
+    },
+    {
+      "key": "grade",
+      "labels": {
+        "en": "Grade",
+        "hi": "ग्रेड",
+        "mr": "श्रेणी"
+      },
+      "values": [
+        {
+          "code": "G1",
+          "sort": 1,
+          "labels": {
+            "en": "Grade 1",
+            "hi": "ग्रेड 1",
+            "mr": "श्रेणी 1"
+          }
+        },
+        {
+          "code": "G2",
+          "sort": 2,
+          "labels": {
+            "en": "Grade 2",
+            "hi": "ग्रेड 2",
+            "mr": "श्रेणी 2"
+          }
+        },
+        {
+          "code": "G3",
+          "sort": 3,
+          "labels": {
+            "en": "Grade 3",
+            "hi": "ग्रेड 3",
+            "mr": "श्रेणी 3"
+          }
+        },
+        {
+          "code": "G4",
+          "sort": 4,
+          "labels": {
+            "en": "Grade 4",
+            "hi": "ग्रेड 4",
+            "mr": "श्रेणी 4"
+          }
+        },
+        {
+          "code": "G5",
+          "sort": 5,
+          "labels": {
+            "en": "Grade 5",
+            "hi": "ग्रेड 5",
+            "mr": "श्रेणी 5"
+          }
+        }
+      ]
+    },
+    {
+      "key": "employment_type",
+      "labels": {
+        "en": "Employment type",
+        "hi": "रोज़गार का प्रकार",
+        "mr": "रोजगाराचा प्रकार"
+      },
+      "values": [
+        {
+          "code": "PERMANENT",
+          "sort": 1,
+          "labels": {
+            "en": "Permanent",
+            "hi": "स्थायी",
+            "mr": "कायम"
+          }
+        },
+        {
+          "code": "PROBATION",
+          "sort": 2,
+          "labels": {
+            "en": "Probation",
+            "hi": "परिवीक्षा",
+            "mr": "परिविक्षा"
+          }
+        },
+        {
+          "code": "CONTRACT",
+          "sort": 3,
+          "labels": {
+            "en": "Contract",
+            "hi": "अनुबंध",
+            "mr": "करार"
+          }
+        },
+        {
+          "code": "INTERN",
+          "sort": 4,
+          "labels": {
+            "en": "Intern",
+            "hi": "इंटर्न",
+            "mr": "इंटर्न"
+          }
+        }
+      ]
+    },
+    {
+      "key": "holiday_type",
+      "labels": {
+        "en": "Holiday type",
+        "hi": "छुट्टी का प्रकार",
+        "mr": "सुट्टीचा प्रकार"
+      },
+      "values": [
+        {
+          "code": "NATIONAL",
+          "sort": 1,
+          "labels": {
+            "en": "National holiday",
+            "hi": "राष्ट्रीय अवकाश",
+            "mr": "राष्ट्रीय सुट्टी"
+          },
+          "color": "#DC2626"
+        },
+        {
+          "code": "FESTIVAL",
+          "sort": 2,
+          "labels": {
+            "en": "Festival",
+            "hi": "त्योहार",
+            "mr": "सण"
+          },
+          "color": "#EA580C"
+        },
+        {
+          "code": "REGIONAL",
+          "sort": 3,
+          "labels": {
+            "en": "Regional holiday",
+            "hi": "क्षेत्रीय अवकाश",
+            "mr": "प्रादेशिक सुट्टी"
+          },
+          "color": "#2563EB"
+        },
+        {
+          "code": "COMPANY",
+          "sort": 4,
+          "labels": {
+            "en": "Company holiday",
+            "hi": "कंपनी अवकाश",
+            "mr": "कंपनी सुट्टी"
+          },
+          "color": "#0F766E"
+        }
+      ]
+    },
+    {
+      "key": "customer_type",
+      "labels": {
+        "en": "Customer type",
+        "hi": "ग्राहक का प्रकार",
+        "mr": "ग्राहकाचा प्रकार"
+      },
+      "values": [
+        {
+          "code": "RETAILER",
+          "sort": 1,
+          "labels": {
+            "en": "Retailer",
+            "hi": "रिटेलर",
+            "mr": "किरकोळ विक्रेता"
+          }
+        },
+        {
+          "code": "WHOLESALER",
+          "sort": 2,
+          "labels": {
+            "en": "Wholesaler",
+            "hi": "थोक विक्रेता",
+            "mr": "घाऊक विक्रेता"
+          }
+        },
+        {
+          "code": "DISTRIBUTOR",
+          "sort": 3,
+          "labels": {
+            "en": "Distributor",
+            "hi": "वितरक",
+            "mr": "वितरक"
+          }
+        },
+        {
+          "code": "MODERN_TRADE",
+          "sort": 4,
+          "labels": {
+            "en": "Modern trade",
+            "hi": "मॉडर्न ट्रेड",
+            "mr": "मॉडर्न ट्रेड"
+          }
+        },
+        {
+          "code": "INSTITUTION",
+          "sort": 5,
+          "labels": {
+            "en": "Institution",
+            "hi": "संस्थान",
+            "mr": "संस्था"
+          }
+        },
+        {
+          "code": "OTHER",
+          "sort": 9,
+          "labels": {
+            "en": "Other",
+            "hi": "अन्य",
+            "mr": "इतर"
+          }
+        }
+      ]
+    },
+    {
+      "key": "priority",
+      "labels": {
+        "en": "Priority",
+        "hi": "प्राथमिकता",
+        "mr": "प्राधान्य"
+      },
+      "values": [
+        {
+          "code": "HIGH",
+          "sort": 1,
+          "labels": {
+            "en": "High",
+            "hi": "उच्च",
+            "mr": "उच्च"
+          },
+          "color": "#DC2626"
+        },
+        {
+          "code": "MEDIUM",
+          "sort": 2,
+          "labels": {
+            "en": "Medium",
+            "hi": "मध्यम",
+            "mr": "मध्यम"
+          },
+          "color": "#D97706"
+        },
+        {
+          "code": "LOW",
+          "sort": 3,
+          "labels": {
+            "en": "Low",
+            "hi": "निम्न",
+            "mr": "कमी"
+          },
+          "color": "#16A34A"
+        }
+      ]
+    },
+    {
+      "key": "customer_status",
+      "labels": {
+        "en": "Customer status",
+        "hi": "ग्राहक स्थिति",
+        "mr": "ग्राहक स्थिती"
+      },
+      "values": [
+        {
+          "code": "ACTIVE",
+          "sort": 1,
+          "labels": {
+            "en": "Active",
+            "hi": "सक्रिय",
+            "mr": "सक्रिय"
+          },
+          "color": "#16A34A",
+          "metadata": {
+            "active": true
+          }
+        },
+        {
+          "code": "INACTIVE",
+          "sort": 2,
+          "labels": {
+            "en": "Inactive",
+            "hi": "निष्क्रिय",
+            "mr": "निष्क्रिय"
+          },
+          "color": "#6B7280",
+          "metadata": {
+            "active": false
+          }
+        },
+        {
+          "code": "CLOSED",
+          "sort": 3,
+          "labels": {
+            "en": "Closed / shut down",
+            "hi": "बंद",
+            "mr": "बंद"
+          },
+          "color": "#991B1B",
+          "metadata": {
+            "active": false
+          }
+        }
+      ]
+    },
+    {
+      "key": "verification_reason",
+      "labels": {
+        "en": "Verification rejection reason",
+        "hi": "सत्यापन अस्वीकृति का कारण",
+        "mr": "पडताळणी नाकारण्याचे कारण"
+      },
+      "values": [
+        {
+          "code": "DUPLICATE",
+          "sort": 1,
+          "labels": {
+            "en": "Duplicate of an existing customer",
+            "hi": "मौजूदा ग्राहक का डुप्लिकेट",
+            "mr": "विद्यमान ग्राहकाची प्रत"
+          }
+        },
+        {
+          "code": "WRONG_LOCATION",
+          "sort": 2,
+          "labels": {
+            "en": "Wrong location",
+            "hi": "गलत स्थान",
+            "mr": "चुकीचे स्थान"
+          }
+        },
+        {
+          "code": "INCOMPLETE",
+          "sort": 3,
+          "labels": {
+            "en": "Incomplete details",
+            "hi": "अधूरी जानकारी",
+            "mr": "अपूर्ण माहिती"
+          }
+        },
+        {
+          "code": "NOT_ELIGIBLE",
+          "sort": 4,
+          "labels": {
+            "en": "Not eligible",
+            "hi": "पात्र नहीं",
+            "mr": "पात्र नाही"
+          }
+        },
+        {
+          "code": "OTHER",
+          "sort": 9,
+          "labels": {
+            "en": "Other",
+            "hi": "अन्य",
+            "mr": "इतर"
+          },
+          "metadata": {
+            "remarkRequired": true
+          }
+        }
+      ]
+    },
+    {
+      "key": "duplicate_override_reason",
+      "labels": {
+        "en": "Duplicate override reason",
+        "hi": "डुप्लिकेट अनदेखी का कारण",
+        "mr": "प्रत दुर्लक्षित करण्याचे कारण"
+      },
+      "values": [
+        {
+          "code": "DIFFERENT_BUSINESS",
+          "sort": 1,
+          "labels": {
+            "en": "Different business at the same place",
+            "hi": "एक ही जगह अलग व्यवसाय",
+            "mr": "एकाच ठिकाणी वेगळा व्यवसाय"
+          }
+        },
+        {
+          "code": "NEW_BRANCH",
+          "sort": 2,
+          "labels": {
+            "en": "New branch of the same owner",
+            "hi": "उसी मालिक की नई शाखा",
+            "mr": "त्याच मालकाची नवी शाखा"
+          }
+        },
+        {
+          "code": "SHARED_PHONE",
+          "sort": 3,
+          "labels": {
+            "en": "Shared phone number",
+            "hi": "साझा फ़ोन नंबर",
+            "mr": "सामायिक फोन नंबर"
+          }
+        },
+        {
+          "code": "OTHER",
+          "sort": 9,
+          "labels": {
+            "en": "Other",
+            "hi": "अन्य",
+            "mr": "इतर"
+          },
+          "metadata": {
+            "remarkRequired": true
+          }
+        }
+      ]
     }
   ],
   "terms": [

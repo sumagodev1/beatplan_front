@@ -1649,15 +1649,701 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/app-config": {
+    "/api/v1/admin/org-settings": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Mobile release policy for the calling platform (public). Values come from app_versions (Super Admin data). */
-        get: operations["AppConfigController_get"];
+        /** Organization settings (localisation, units, working week, privacy text, planning, IDs) */
+        get: operations["OrgSetupController_settings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update settings (partial; version + reason; bumps config_version) */
+        patch: operations["OrgSetupController_updateSettings"];
+        trace?: never;
+    };
+    "/api/v1/admin/calendars": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Calendars with shifts and weekly offs (default first) */
+        get: operations["OrgSetupController_calendars"];
+        put?: never;
+        /** Create a calendar (code unique; isDefault clears the previous default) */
+        post: operations["OrgSetupController_createCalendar"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/calendars/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["OrgSetupController_calendar"];
+        put?: never;
+        post?: never;
+        /** Soft-delete (409 DEFAULT_CALENDAR / CALENDAR_IN_USE when employees use it today or later) */
+        delete: operations["OrgSetupController_deleteCalendar"];
+        options?: never;
+        head?: never;
+        /** Update name / labels / active, or make default (409 DEFAULT_CALENDAR on deactivating it) */
+        patch: operations["OrgSetupController_updateCalendar"];
+        trace?: never;
+    };
+    "/api/v1/admin/calendars/{id}/weekly-offs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Replace the weekly offs (weekday + weeks of the month; calendar version + reason) */
+        put: operations["OrgSetupController_weeklyOffs"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/calendars/{id}/days": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Working-day resolution from..to (≤ 366 days): weekly off + holidays per day */
+        get: operations["OrgSetupController_days"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/calendars/{id}/shifts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add a shift (end before start = crosses midnight; the first shift is the default) */
+        post: operations["OrgSetupController_createShift"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/calendars/{id}/shifts/{shiftId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Soft-delete a shift (409 DEFAULT_SHIFT for the default one) */
+        delete: operations["OrgSetupController_deleteShift"];
+        options?: never;
+        head?: never;
+        patch: operations["OrgSetupController_updateShift"];
+        trace?: never;
+    };
+    "/api/v1/admin/holidays": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Holidays from..to (default: this year; ≤ 3 years); calendarId includes organization-wide */
+        get: operations["OrgSetupController_holidays"];
+        put?: never;
+        /** Add a holiday (type = master holiday_type; 409 DUPLICATE for the same date + name + scope) */
+        post: operations["OrgSetupController_createHoliday"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/holidays/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["OrgSetupController_deleteHoliday"];
+        options?: never;
+        head?: never;
+        patch: operations["OrgSetupController_updateHoliday"];
+        trace?: never;
+    };
+    "/api/v1/admin/employees/{userId}/calendar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The employee's calendar today (override or default) and the override history */
+        get: operations["OrgSetupController_employeeCalendar"];
+        /** Set the calendar from a day (today or later; null = organization default) */
+        put: operations["OrgSetupController_putEmployeeCalendar"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/imports/templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Import templates the caller may use (columns, key column, version, max rows) */
+        get: operations["ImportsController_templates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/imports/templates/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ImportsController_template"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/imports/templates/{kind}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Template file (header = column keys + one example row); format=csv (default) | xlsx */
+        get: operations["ImportsController_templateFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/imports/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Upload a file as the raw body (Content-Type text/csv or the .xlsx type; ≤ 30 MB). The header must match the template (400 IMPORT_TEMPLATE_MISMATCH). Returns the QUEUED job (202); poll GET /admin/imports/{id}. */
+        post: operations["ImportsController_upload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Import job history (kinds the caller may import), newest first */
+        get: operations["ImportsController_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/imports/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Job status + counts + progress (processedRows) */
+        get: operations["ImportsController_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/imports/{id}/rows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Rows (preview / outcome) by row number; status filter; cursor = last rowNo */
+        get: operations["ImportsController_rows"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/imports/{id}/errors.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Error report CSV: row, key, column, code, message, then the original cells (audited) */
+        get: operations["ImportsController_errors"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/imports/{id}/commit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** PREVIEW_READY → import valid rows (re-validated); partial=false = all-or-nothing */
+        post: operations["ImportsController_commit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/imports/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel a QUEUED or PREVIEW_READY job (409 INVALID_TRANSITION otherwise) */
+        post: operations["ImportsController_cancel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/employees": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Employees in the caller’s employee.record.view scope (filters; paged) */
+        get: operations["PeopleController_list"];
+        put?: never;
+        /** Create an employee: user (POST /admin/users rules) + profile + placement + territories + team + calendar in one transaction; employeeCode empty = automatic (org settings employeeId) */
+        post: operations["PeopleController_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/employees/next-code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Preview of the next automatic employee code (null when automatic IDs are off) */
+        get: operations["PeopleController_nextCode"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/employees/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PeopleController_detail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Edit name, e-mail, profile and custom fields (users.version + reason). Status / roles: users API */
+        patch: operations["PeopleController_update"];
+        trace?: never;
+    };
+    "/api/v1/admin/employees/{id}/territories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PeopleController_territories"];
+        /** Set primary + additional TERRITORY nodes from a day (hierarchy assignment rules; changed rows end the day before) */
+        put: operations["PeopleController_putTerritories"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/employees/{id}/correction/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Close the employee’s open profile correction request (after fixing the data) */
+        post: operations["PeopleController_resolveCorrection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/teams": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PeopleController_teamList"];
+        put?: never;
+        post: operations["PeopleController_createTeam"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/teams/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PeopleController_team"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Edit a team (version + reason); active=false ends today’s memberships */
+        patch: operations["PeopleController_updateTeam"];
+        trace?: never;
+    };
+    "/api/v1/admin/teams/{id}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Members (in the caller’s employee.record.view scope); history=true includes ended rows */
+        get: operations["PeopleController_members"];
+        put?: never;
+        /** Add / remove members from a day (one primary team per person; ended rows kept) */
+        post: operations["PeopleController_members2"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/entitlements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Own plan: enabled modules, limits with usage, level quotas (read-only for the Org Admin) */
+        get: operations["AdminController_entitlements"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Users of the organization (paged; search by name, code, mobile) */
+        get: operations["AdminController_listUsers"];
+        put?: never;
+        /** Create a user (quota-checked: 409 USER_LIMIT_EXCEEDED over the plan user limit, 409 HIERARCHY_LIMIT_EXCEEDED deeper than the plan, 409 QUOTA_EXCEEDED over the level quota) */
+        post: operations["AdminController_createUser"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users/export.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** CSV export of the users the caller may see (data scope), list filters apply (> EXPORT_MAX_ROWS → 400 TOO_MANY_ROWS); audited user.exported */
+        get: operations["AdminController_exportUsers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** User detail: roles (with status), union of confirmed channels, data scope, effective permissions */
+        get: operations["AdminController_getUser"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Edit a user: name, e-mail, status (INACTIVE needs employee.record.deactivate, revokes sessions; reactivation → 409 QUOTA_EXCEEDED when the person's placements would break a hierarchy quota). reportsToUserId is derived from the hierarchy tree: sending it → 400 READ_ONLY_FIELD (use POST /admin/hierarchy/users/:id/transfer). Every edit (status changes included) needs `reason` (audit text, 1–500 chars) and `version` (400 VALIDATION_FAILED when missing; stale → 409 VERSION_CONFLICT). A deactivated user's sessions are revoked and answer 401 ACCOUNT_INACTIVE. Out of scope → 404 */
+        patch: operations["AdminController_updateUser"];
+        trace?: never;
+    };
+    "/api/v1/admin/users/{id}/roles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Replace the roles of a user (≥1 ACTIVE / RECONFIRMATION_REQUIRED role; version → 409 VERSION_CONFLICT; removing your own last role.record.manage role → 409 SELF_LOCKOUT; giving permissions you lack without role.record.manage → 403). Sessions on a channel the user lost are revoked (count returned) */
+        put: operations["AdminController_setRoles"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Devices of the organization (paged) */
+        get: operations["AdminController_devices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/devices/{id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Revoke a device (optional remote wipe); its sessions are revoked immediately */
+        post: operations["AdminController_revokeDevice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/devices/{id}/reactivate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Allow a revoked device again (e.g. a lost phone was found); clears the wipe order, respects the device limit */
+        post: operations["AdminController_reactivateDevice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users/{id}/login-history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Login history of a user (paged) */
+        get: operations["AdminController_loginHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Active sessions of the organization (optionally one user) */
+        get: operations["AdminController_sessions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/sessions/{id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Revoke a session */
+        post: operations["AdminController_revokeSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/audit-logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Audit trail of the organization (newest first, paged; action = prefix; from inclusive / to exclusive). Data scope of audit.log.view: ORG = every row; narrower = rows whose actor or subject user is in scope */
+        get: operations["AdminController_auditLogList"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/audit-logs/export.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** CSV export of the audit trail (same filters and scope; needs audit.log.export too; > EXPORT_MAX_ROWS → 400 TOO_MANY_ROWS); audited audit.exported */
+        get: operations["AdminController_auditLogExport"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1882,280 +2568,6 @@ export interface paths {
         post?: never;
         /** Revoke one of your own sessions */
         delete: operations["AuthController_revokeSession"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/mobile/devices/register": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Register this installation and bind the session to it (MOBILE only; body deviceId must equal X-Device-Id; a session bound to another device is refused) */
-        post: operations["DevicesController_register"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/mobile/devices/heartbeat": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Device heartbeat (launch / resume): device facts in, status + configurationVersion out */
-        post: operations["DevicesController_heartbeat"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/mobile/profile/confirm": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /** One-time profile confirmation after first login (MB-05) */
-        patch: operations["DevicesController_confirmProfile"];
-        trace?: never;
-    };
-    "/api/v1/admin/entitlements": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Own plan: enabled modules, limits with usage, level quotas (read-only for the Org Admin) */
-        get: operations["AdminController_entitlements"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/users": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Users of the organization (paged; search by name, code, mobile) */
-        get: operations["AdminController_listUsers"];
-        put?: never;
-        /** Create a user (quota-checked: 409 USER_LIMIT_EXCEEDED over the plan user limit, 409 HIERARCHY_LIMIT_EXCEEDED deeper than the plan, 409 QUOTA_EXCEEDED over the level quota) */
-        post: operations["AdminController_createUser"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/users/export.csv": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** CSV export of the users the caller may see (data scope), list filters apply (> EXPORT_MAX_ROWS → 400 TOO_MANY_ROWS); audited user.exported */
-        get: operations["AdminController_exportUsers"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/users/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** User detail: roles (with status), union of confirmed channels, data scope, effective permissions */
-        get: operations["AdminController_getUser"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /** Edit a user: name, e-mail, status (INACTIVE needs employee.record.deactivate, revokes sessions; reactivation → 409 QUOTA_EXCEEDED when the person's placements would break a hierarchy quota). reportsToUserId is derived from the hierarchy tree: sending it → 400 READ_ONLY_FIELD (use POST /admin/hierarchy/users/:id/transfer). Every edit (status changes included) needs `reason` (audit text, 1–500 chars) and `version` (400 VALIDATION_FAILED when missing; stale → 409 VERSION_CONFLICT). A deactivated user's sessions are revoked and answer 401 ACCOUNT_INACTIVE. Out of scope → 404 */
-        patch: operations["AdminController_updateUser"];
-        trace?: never;
-    };
-    "/api/v1/admin/users/{id}/roles": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** Replace the roles of a user (≥1 ACTIVE / RECONFIRMATION_REQUIRED role; version → 409 VERSION_CONFLICT; removing your own last role.record.manage role → 409 SELF_LOCKOUT; giving permissions you lack without role.record.manage → 403). Sessions on a channel the user lost are revoked (count returned) */
-        put: operations["AdminController_setRoles"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/devices": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Devices of the organization (paged) */
-        get: operations["AdminController_devices"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/devices/{id}/revoke": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Revoke a device (optional remote wipe); its sessions are revoked immediately */
-        post: operations["AdminController_revokeDevice"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/devices/{id}/reactivate": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Allow a revoked device again (e.g. a lost phone was found); clears the wipe order, respects the device limit */
-        post: operations["AdminController_reactivateDevice"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/users/{id}/login-history": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Login history of a user (paged) */
-        get: operations["AdminController_loginHistory"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/sessions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Active sessions of the organization (optionally one user) */
-        get: operations["AdminController_sessions"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/sessions/{id}/revoke": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Revoke a session */
-        post: operations["AdminController_revokeSession"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/audit-logs": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Audit trail of the organization (newest first, paged; action = prefix; from inclusive / to exclusive). Data scope of audit.log.view: ORG = every row; narrower = rows whose actor or subject user is in scope */
-        get: operations["AdminController_auditLogList"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/audit-logs/export.csv": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** CSV export of the audit trail (same filters and scope; needs audit.log.export too; > EXPORT_MAX_ROWS → 400 TOO_MANY_ROWS); audited audit.exported */
-        get: operations["AdminController_auditLogExport"];
-        put?: never;
-        post?: never;
-        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -3025,6 +3437,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/app-config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Mobile release policy for the calling platform (public). Values come from app_versions (Super Admin data). */
+        get: operations["AppConfigController_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mobile/devices/register": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Register this installation and bind the session to it (MOBILE only; body deviceId must equal X-Device-Id; a session bound to another device is refused) */
+        post: operations["DevicesController_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mobile/devices/heartbeat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Device heartbeat (launch / resume): device facts in, status + configurationVersion out */
+        post: operations["DevicesController_heartbeat"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mobile/profile/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** One-time profile confirmation after first login (MB-05) */
+        patch: operations["DevicesController_confirmProfile"];
+        trace?: never;
+    };
     "/api/v1/platform/auth/login": {
         parameters: {
             query?: never;
@@ -3641,6 +4121,304 @@ export interface components {
             meta: {
                 requestId: string;
             };
+        };
+        EmployeeProfileFields: {
+            departmentCode: string | null;
+            designationCode: string | null;
+            gradeCode: string | null;
+            employmentTypeCode: string | null;
+            joiningDate: string | null;
+        };
+        ProfileCorrection: {
+            fields: string[];
+            note: string | null;
+            requestedAt: string;
+            /** @enum {string} */
+            status: "OPEN" | "RESOLVED";
+            resolvedAt: string | null;
+            /** Format: uuid */
+            resolvedBy: string | null;
+            resolution: string | null;
+        };
+        EmployeeRow: {
+            /** Format: uuid */
+            id: string;
+            employeeCode: string;
+            name: string;
+            mobile: string;
+            email: string | null;
+            status: string;
+            roleKeys: string[];
+            departmentCode: string | null;
+            designationCode: string | null;
+            gradeCode: string | null;
+            employmentTypeCode: string | null;
+            joiningDate: string | null;
+            team: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            } | null;
+            territory: {
+                /** Format: uuid */
+                nodeId: string;
+                code: string;
+                name: string;
+            } | null;
+            manager: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            } | null;
+            profileConfirmedAt: string | null;
+            correctionOpen: boolean;
+            createdAt: string;
+        };
+        EmployeeList: components["schemas"]["EmployeeRow"][];
+        EmployeeTerritory: {
+            /** Format: uuid */
+            assignmentId: string;
+            /** Format: uuid */
+            nodeId: string;
+            code: string;
+            name: string;
+            isPrimary: boolean;
+            effectiveFrom: string;
+            effectiveTo: string | null;
+            version: number;
+        };
+        EmployeeTeam: {
+            /** Format: uuid */
+            membershipId: string;
+            /** Format: uuid */
+            teamId: string;
+            code: string;
+            name: string;
+            isPrimary: boolean;
+            effectiveFrom: string;
+            effectiveTo: string | null;
+        };
+        EmployeeDetail: {
+            /** Format: uuid */
+            id: string;
+            employeeCode: string;
+            name: string;
+            mobile: string;
+            email: string | null;
+            status: string;
+            roleKeys: string[];
+            departmentCode: string | null;
+            designationCode: string | null;
+            gradeCode: string | null;
+            employmentTypeCode: string | null;
+            joiningDate: string | null;
+            team: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            } | null;
+            territory: {
+                /** Format: uuid */
+                nodeId: string;
+                code: string;
+                name: string;
+            } | null;
+            manager: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            } | null;
+            profileConfirmedAt: string | null;
+            correctionOpen: boolean;
+            createdAt: string;
+            roles: {
+                /** Format: uuid */
+                id: string;
+                key: string;
+                name: string;
+                status: string;
+            }[];
+            channels: ("WEB" | "MOBILE")[];
+            customData: {
+                [key: string]: unknown;
+            };
+            profile: {
+                departmentCode: string | null;
+                designationCode: string | null;
+                gradeCode: string | null;
+                employmentTypeCode: string | null;
+                joiningDate: string | null;
+                version: number;
+            };
+            correctionRequest: components["schemas"]["ProfileCorrection"] | null;
+            territories: components["schemas"]["EmployeeTerritory"][];
+            teams: components["schemas"]["EmployeeTeam"][];
+            version: number;
+        };
+        EmployeeCreateRequest: {
+            employeeCode?: string;
+            name: string;
+            mobile: string;
+            /** Format: email */
+            email?: string;
+            roleKeys: string[];
+            profile?: {
+                departmentCode?: string | null;
+                designationCode?: string | null;
+                gradeCode?: string | null;
+                employmentTypeCode?: string | null;
+                joiningDate?: string | null;
+            };
+            placement?: {
+                /** Format: uuid */
+                nodeId: string;
+                /** Format: uuid */
+                roleId?: string | null;
+                effectiveFrom?: string;
+            };
+            territories?: {
+                /** Format: uuid */
+                primaryNodeId: string | null;
+                /** @default [] */
+                additionalNodeIds: string[];
+            };
+            /** Format: uuid */
+            teamId?: string;
+            /** Format: uuid */
+            calendarId?: string;
+            customData?: {
+                [key: string]: unknown;
+            };
+            reason?: string;
+        };
+        EmployeeUpdateRequest: {
+            name?: string;
+            /** Format: email */
+            email?: string | null;
+            profile?: {
+                departmentCode?: string | null;
+                designationCode?: string | null;
+                gradeCode?: string | null;
+                employmentTypeCode?: string | null;
+                joiningDate?: string | null;
+            };
+            customData?: {
+                [key: string]: unknown;
+            };
+            version: number;
+            reason: string;
+        };
+        EmployeeTerritoriesPutRequest: {
+            /** Format: uuid */
+            primaryNodeId: string | null;
+            additionalNodeIds: string[];
+            effectiveFrom?: string;
+            reason: string;
+        };
+        EmployeeTerritoriesView: {
+            /** Format: uuid */
+            userId: string;
+            current: components["schemas"]["EmployeeTerritory"][];
+            history: components["schemas"]["EmployeeTerritory"][];
+        };
+        CorrectionResolveRequest: {
+            resolution: string;
+            reason: string;
+        };
+        NextEmployeeCode: {
+            employeeCode: string | null;
+        };
+        Team: {
+            /** Format: uuid */
+            id: string;
+            code: string;
+            name: string;
+            labels: components["schemas"]["LanguageLabels"];
+            lead: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            } | null;
+            territory: {
+                /** Format: uuid */
+                nodeId: string;
+                code: string;
+                name: string;
+            } | null;
+            active: boolean;
+            memberCount: number;
+            version: number;
+        };
+        TeamList: components["schemas"]["Team"][];
+        TeamCreateRequest: {
+            code: string;
+            name: string;
+            labels?: components["schemas"]["LanguageLabels"];
+            /** Format: uuid */
+            leadUserId?: string | null;
+            /** Format: uuid */
+            territoryNodeId?: string | null;
+            reason: string;
+        };
+        TeamUpdateRequest: {
+            name?: string;
+            labels?: components["schemas"]["LanguageLabels"];
+            /** Format: uuid */
+            leadUserId?: string | null;
+            /** Format: uuid */
+            territoryNodeId?: string | null;
+            active?: boolean;
+            version: number;
+            reason: string;
+        };
+        TeamMember: {
+            /** Format: uuid */
+            membershipId: string;
+            /** Format: uuid */
+            userId: string;
+            name: string;
+            employeeCode: string;
+            isPrimary: boolean;
+            effectiveFrom: string;
+            effectiveTo: string | null;
+        };
+        TeamMemberList: components["schemas"]["TeamMember"][];
+        TeamMembersRequest: {
+            /** @default [] */
+            add: {
+                /** Format: uuid */
+                userId: string;
+                /** @default true */
+                isPrimary: boolean;
+            }[];
+            /** @default [] */
+            remove: string[];
+            effectiveFrom?: string;
+            reason: string;
+        };
+        MeEmployeeProfile: {
+            departmentCode: string | null;
+            designationCode: string | null;
+            gradeCode: string | null;
+            employmentTypeCode: string | null;
+            joiningDate: string | null;
+            team: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            } | null;
+            territory: {
+                /** Format: uuid */
+                nodeId: string;
+                code: string;
+                name: string;
+            } | null;
+            manager: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            } | null;
+            correctionRequest: components["schemas"]["ProfileCorrection"] | null;
         };
         HierarchyLevelSettings: {
             planningResponsibility?: boolean;
@@ -4489,6 +5267,7 @@ export interface components {
             scopesByPermission: components["schemas"]["ScopesByPermission"];
             authzVersion: number;
             hierarchy: components["schemas"]["UserHierarchySummary"];
+            employeeProfile: components["schemas"]["MeEmployeeProfile"];
         };
         SessionInfo: {
             /** Format: uuid */
@@ -4536,9 +5315,14 @@ export interface components {
         ProfileConfirmRequest: {
             name?: string;
             email?: string;
+            correction?: {
+                fields: string[];
+                note?: string | null;
+            };
         };
         ProfileConfirmResponse: {
             profileConfirmedAt: string;
+            correctionRequest: components["schemas"]["ProfileCorrection"] | null;
         };
         AdminDevice: {
             /** Format: uuid */
@@ -4609,6 +5393,356 @@ export interface components {
             userAgent: string | null;
         };
         AdminSessionList: components["schemas"]["AdminSession"][];
+        PlanningSettings: {
+            daysAhead: number;
+            lockTime: string;
+            /** @enum {string} */
+            sameDayChange: "ALLOWED" | "APPROVAL" | "BLOCKED";
+        };
+        EmployeeIdSettings: {
+            enabled: boolean;
+            pattern: string;
+            prefix: string | null;
+            /** @enum {string} */
+            reset: "NEVER" | "YEARLY" | "MONTHLY";
+        };
+        GeoSettings: {
+            maxVertices: number;
+        };
+        OrgSettings: {
+            timezone: string;
+            languages: ("en" | "hi" | "mr")[];
+            /** @enum {string} */
+            defaultLanguage: "en" | "hi" | "mr";
+            currency: string;
+            dateFormat: string;
+            timeFormat: string;
+            /** @enum {string} */
+            distanceUnit: "KM" | "MI";
+            weekStart: number;
+            workingDays: number[];
+            privacyText: components["schemas"]["LanguageLabels"];
+            planning: components["schemas"]["PlanningSettings"];
+            employeeId: components["schemas"]["EmployeeIdSettings"];
+            geo: components["schemas"]["GeoSettings"];
+            version: number;
+            updatedAt: string | null;
+        };
+        OrgSettingsUpdateRequest: {
+            languages?: ("en" | "hi" | "mr")[];
+            /** @enum {string} */
+            defaultLanguage?: "en" | "hi" | "mr";
+            currency?: string;
+            /** @enum {string} */
+            dateFormat?: "DD/MM/YYYY" | "MM/DD/YYYY" | "YYYY-MM-DD" | "DD-MM-YYYY" | "DD MMM YYYY";
+            /** @enum {string} */
+            timeFormat?: "HH:mm" | "hh:mm A";
+            /** @enum {string} */
+            distanceUnit?: "KM" | "MI";
+            weekStart?: number;
+            workingDays?: number[];
+            privacyText?: {
+                en?: string;
+                hi?: string;
+                mr?: string;
+            };
+            planning?: {
+                daysAhead?: number;
+                lockTime?: string;
+                /** @enum {string} */
+                sameDayChange?: "ALLOWED" | "APPROVAL" | "BLOCKED";
+            };
+            employeeId?: {
+                enabled?: boolean;
+                pattern?: string;
+                prefix?: string | null;
+                /** @enum {string} */
+                reset?: "NEVER" | "YEARLY" | "MONTHLY";
+            };
+            geo?: {
+                maxVertices?: number;
+            };
+            version: number;
+            reason: string;
+        };
+        Shift: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            calendarId: string;
+            code: string;
+            name: string;
+            labels: components["schemas"]["LanguageLabels"];
+            startTime: string;
+            endTime: string;
+            graceMinutes: number;
+            breakMinutes: number;
+            isDefault: boolean;
+            active: boolean;
+            version: number;
+        };
+        WeeklyOff: {
+            weekday: number;
+            weeks: number[];
+            halfDay: boolean;
+        };
+        Calendar: {
+            /** Format: uuid */
+            id: string;
+            code: string;
+            name: string;
+            labels: components["schemas"]["LanguageLabels"];
+            isDefault: boolean;
+            active: boolean;
+            version: number;
+            shifts: components["schemas"]["Shift"][];
+            weeklyOffs: components["schemas"]["WeeklyOff"][];
+            employeeOverrides: number;
+            updatedAt: string;
+        };
+        CalendarList: components["schemas"]["Calendar"][];
+        CalendarCreateRequest: {
+            code: string;
+            name: string;
+            labels?: components["schemas"]["LanguageLabels"];
+            isDefault?: boolean;
+            weeklyOffs?: components["schemas"]["WeeklyOff"][];
+            reason: string;
+        };
+        CalendarUpdateRequest: {
+            name?: string;
+            labels?: components["schemas"]["LanguageLabels"];
+            /** @enum {boolean} */
+            isDefault?: true;
+            active?: boolean;
+            version: number;
+            reason: string;
+        };
+        WeeklyOffsPutRequest: {
+            items: components["schemas"]["WeeklyOff"][];
+            version: number;
+            reason: string;
+        };
+        ShiftCreateRequest: {
+            code: string;
+            name: string;
+            labels?: components["schemas"]["LanguageLabels"];
+            startTime: string;
+            endTime: string;
+            graceMinutes?: number;
+            breakMinutes?: number;
+            isDefault?: boolean;
+            reason: string;
+        };
+        ShiftUpdateRequest: {
+            name?: string;
+            labels?: components["schemas"]["LanguageLabels"];
+            startTime?: string;
+            endTime?: string;
+            graceMinutes?: number;
+            breakMinutes?: number;
+            /** @enum {boolean} */
+            isDefault?: true;
+            active?: boolean;
+            version: number;
+            reason: string;
+        };
+        VersionedReasonBody: {
+            version: number;
+            reason: string;
+        };
+        Holiday: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            calendarId: string | null;
+            /** Format: uuid */
+            territoryNodeId: string | null;
+            territoryNodeName: string | null;
+            date: string;
+            name: string;
+            labels: components["schemas"]["LanguageLabels"];
+            typeCode: string;
+            optional: boolean;
+            version: number;
+        };
+        HolidayList: components["schemas"]["Holiday"][];
+        HolidayCreateRequest: {
+            date: string;
+            name: string;
+            labels?: components["schemas"]["LanguageLabels"];
+            typeCode: string;
+            optional?: boolean;
+            /** Format: uuid */
+            calendarId?: string | null;
+            /** Format: uuid */
+            territoryNodeId?: string | null;
+            reason: string;
+        };
+        HolidayUpdateRequest: {
+            date?: string;
+            name?: string;
+            labels?: components["schemas"]["LanguageLabels"];
+            typeCode?: string;
+            optional?: boolean;
+            /** Format: uuid */
+            calendarId?: string | null;
+            /** Format: uuid */
+            territoryNodeId?: string | null;
+            version: number;
+            reason: string;
+        };
+        CalendarDay: {
+            date: string;
+            weekday: number;
+            working: boolean;
+            /** @enum {string|null} */
+            weeklyOff: "FULL" | "HALF" | null;
+            holidays: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                labels: components["schemas"]["LanguageLabels"];
+                typeCode: string;
+                optional: boolean;
+            }[];
+        };
+        CalendarDayList: components["schemas"]["CalendarDay"][];
+        EmployeeCalendarRow: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            calendarId: string;
+            calendarCode: string;
+            calendarName: string;
+            effectiveFrom: string;
+            effectiveTo: string | null;
+        };
+        EmployeeCalendarView: {
+            /** Format: uuid */
+            userId: string;
+            current: {
+                /** Format: uuid */
+                calendarId: string;
+                code: string;
+                name: string;
+                /** @enum {string} */
+                source: "OVERRIDE" | "DEFAULT";
+            } | null;
+            history: components["schemas"]["EmployeeCalendarRow"][];
+        };
+        EmployeeCalendarPutRequest: {
+            /** Format: uuid */
+            calendarId: string | null;
+            effectiveFrom: string;
+            reason: string;
+        };
+        BootstrapOrgSettings: {
+            timezone: string;
+            languages: ("en" | "hi" | "mr")[];
+            /** @enum {string} */
+            defaultLanguage: "en" | "hi" | "mr";
+            currency: string;
+            dateFormat: string;
+            timeFormat: string;
+            /** @enum {string} */
+            distanceUnit: "KM" | "MI";
+            weekStart: number;
+            workingDays: number[];
+            privacyText: components["schemas"]["LanguageLabels"];
+        };
+        BootstrapCalendar: {
+            /** Format: uuid */
+            id: string;
+            code: string;
+            name: string;
+            labels: components["schemas"]["LanguageLabels"];
+            shifts: components["schemas"]["Shift"][];
+            weeklyOffs: components["schemas"]["WeeklyOff"][];
+            holidays: {
+                /** Format: uuid */
+                id: string;
+                date: string;
+                name: string;
+                labels: components["schemas"]["LanguageLabels"];
+                typeCode: string;
+                optional: boolean;
+            }[];
+        };
+        /** @enum {string} */
+        ImportKind: "EMPLOYEE" | "CUSTOMER" | "HOLIDAY" | "BEAT";
+        /** @enum {string} */
+        ImportRowStatus: "PENDING" | "VALID" | "INVALID" | "CREATED" | "UPDATED" | "UNCHANGED" | "FAILED";
+        ImportColumn: {
+            key: string;
+            required: boolean;
+            labels: components["schemas"]["LanguageLabels"];
+            format: string | null;
+            example: string;
+        };
+        ImportTemplate: {
+            kind: components["schemas"]["ImportKind"];
+            version: number;
+            columns: components["schemas"]["ImportColumn"][];
+            keyColumn: string;
+            maxRows: number;
+            permission: string;
+        };
+        ImportTemplateList: components["schemas"]["ImportTemplate"][];
+        ImportJob: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["ImportKind"];
+            templateVersion: number;
+            fileName: string;
+            fileHash: string;
+            /** @enum {string} */
+            format: "CSV" | "XLSX";
+            /** @enum {string} */
+            mode: "PREVIEW" | "COMMIT";
+            /** @enum {string} */
+            status: "QUEUED" | "VALIDATING" | "PREVIEW_READY" | "IMPORTING" | "DONE" | "FAILED" | "CANCELLED";
+            partial: boolean;
+            totalRows: number;
+            validRows: number;
+            invalidRows: number;
+            createdCount: number;
+            updatedCount: number;
+            unchangedCount: number;
+            failedCount: number;
+            processedRows: number;
+            error: string | null;
+            createdBy: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            };
+            createdAt: string;
+            startedAt: string | null;
+            validatedAt: string | null;
+            finishedAt: string | null;
+        };
+        ImportJobList: components["schemas"]["ImportJob"][];
+        ImportRowError: {
+            column: string | null;
+            code: string;
+            message: string;
+        };
+        ImportRow: {
+            rowNo: number;
+            status: components["schemas"]["ImportRowStatus"];
+            data: {
+                [key: string]: string;
+            };
+            errors: components["schemas"]["ImportRowError"][];
+            rowKey: string | null;
+            /** Format: uuid */
+            entityId: string | null;
+        };
+        ImportRowList: components["schemas"]["ImportRow"][];
+        ImportCommitRequest: {
+            partial?: boolean;
+        };
         PermissionItem: {
             key: string;
             labels: components["schemas"]["LanguageLabels"];
@@ -4769,6 +5903,8 @@ export interface components {
                 visit: components["schemas"]["WorkflowDefinition"];
             };
             hierarchy: components["schemas"]["UserHierarchySummary"];
+            orgSettings: components["schemas"]["BootstrapOrgSettings"];
+            calendar: components["schemas"]["BootstrapCalendar"] | null;
         };
         BrandingInput: {
             primaryColor: string;
@@ -4819,6 +5955,44 @@ export interface components {
                     };
                 }[];
             }[];
+            orgSetup?: {
+                /** @default {} */
+                settings: {
+                    [key: string]: unknown;
+                };
+                /** @default [] */
+                calendars: {
+                    code: string;
+                    name: string;
+                    /** @default {} */
+                    labels: components["schemas"]["LanguageLabels"];
+                    /** @default false */
+                    isDefault: boolean;
+                    /** @default [] */
+                    shifts: {
+                        code: string;
+                        name: string;
+                        /** @default {} */
+                        labels: components["schemas"]["LanguageLabels"];
+                        startTime: string;
+                        endTime: string;
+                        /** @default 0 */
+                        graceMinutes: number;
+                        /** @default 0 */
+                        breakMinutes: number;
+                        /** @default false */
+                        isDefault: boolean;
+                    }[];
+                    /** @default [] */
+                    weeklyOffs: {
+                        weekday: number;
+                        /** @default [] */
+                        weeks: number[];
+                        /** @default false */
+                        halfDay: boolean;
+                    }[];
+                }[];
+            };
             /** @default [] */
             workflows: {
                 key: string;
@@ -12315,416 +13489,7 @@ export interface operations {
             };
         };
     };
-    AppConfigController_get: {
-        parameters: {
-            query?: never;
-            header: {
-                "X-App-Platform": "android" | "ios";
-                /** @description Integer build (versionCode / CFBundleVersion) */
-                "X-App-Build"?: string;
-                "X-Organization-Code"?: string;
-                "X-App-Version"?: string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        /** @enum {boolean} */
-                        success: true;
-                        data: components["schemas"]["AppConfigResponse"];
-                        meta: components["schemas"]["ResponseMeta"];
-                    };
-                };
-            };
-            /** @description Standard error envelope */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-        };
-    };
-    AuthController_discover: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["DiscoverRequest"];
-            };
-        };
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        /** @enum {boolean} */
-                        success: true;
-                        data: components["schemas"]["DiscoverResponse"];
-                        meta: components["schemas"]["ResponseMeta"];
-                    };
-                };
-            };
-            /** @description Standard error envelope */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-        };
-    };
-    AuthController_requestOtp: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["OtpRequest"];
-            };
-        };
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        /** @enum {boolean} */
-                        success: true;
-                        data: components["schemas"]["OtpRequestResponse"];
-                        meta: components["schemas"]["ResponseMeta"];
-                    };
-                };
-            };
-            /** @description Standard error envelope */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-        };
-    };
-    AuthController_resendOtp: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["OtpResendRequest"];
-            };
-        };
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        /** @enum {boolean} */
-                        success: true;
-                        data: components["schemas"]["OtpRequestResponse"];
-                        meta: components["schemas"]["ResponseMeta"];
-                    };
-                };
-            };
-            /** @description Standard error envelope */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-        };
-    };
-    AuthController_verifyOtp: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["OtpVerifyRequest"];
-            };
-        };
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        /** @enum {boolean} */
-                        success: true;
-                        data: components["schemas"]["TokenResponse"];
-                        meta: components["schemas"]["ResponseMeta"];
-                    };
-                };
-            };
-            /** @description Standard error envelope */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-        };
-    };
-    AuthController_passwordLogin: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PasswordLoginRequest"];
-            };
-        };
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        /** @enum {boolean} */
-                        success: true;
-                        data: components["schemas"]["TokenResponse"];
-                        meta: components["schemas"]["ResponseMeta"];
-                    };
-                };
-            };
-            /** @description Standard error envelope */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-        };
-    };
-    AuthController_forgotPassword: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PasswordForgotRequest"];
-            };
-        };
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        /** @enum {boolean} */
-                        success: true;
-                        data: components["schemas"]["OtpRequestResponse"];
-                        meta: components["schemas"]["ResponseMeta"];
-                    };
-                };
-            };
-            /** @description Standard error envelope */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-        };
-    };
-    AuthController_resetPassword: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PasswordResetRequest"];
-            };
-        };
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        /** @enum {boolean} */
-                        success: true;
-                        data: components["schemas"]["PasswordResetResponse"];
-                        meta: components["schemas"]["ResponseMeta"];
-                    };
-                };
-            };
-            /** @description Standard error envelope */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-        };
-    };
-    AuthController_refresh: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RefreshRequest"];
-            };
-        };
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        /** @enum {boolean} */
-                        success: true;
-                        data: components["schemas"]["TokenResponse"];
-                        meta: components["schemas"]["ResponseMeta"];
-                    };
-                };
-            };
-            /** @description Standard error envelope */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-        };
-    };
-    AuthController_logout: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["LogoutRequest"];
-            };
-        };
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        /** @enum {boolean} */
-                        success: true;
-                        data: components["schemas"]["LogoutResponse"];
-                        meta: components["schemas"]["ResponseMeta"];
-                    };
-                };
-            };
-            /** @description Standard error envelope */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-        };
-    };
-    AuthController_changePassword: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PasswordChangeRequest"];
-            };
-        };
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        /** @enum {boolean} */
-                        success: true;
-                        data: components["schemas"]["PasswordChangeResponse"];
-                        meta: components["schemas"]["ResponseMeta"];
-                    };
-                };
-            };
-            /** @description Standard error envelope */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-        };
-    };
-    AuthController_me: {
+    OrgSetupController_settings: {
         parameters: {
             query?: never;
             header?: never;
@@ -12741,7 +13506,7 @@ export interface operations {
                     "application/json": {
                         /** @enum {boolean} */
                         success: true;
-                        data: components["schemas"]["MeResponse"];
+                        data: components["schemas"]["OrgSettings"];
                         meta: components["schemas"]["ResponseMeta"];
                     };
                 };
@@ -12757,7 +13522,44 @@ export interface operations {
             };
         };
     };
-    AuthController_sessions: {
+    OrgSetupController_updateSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrgSettingsUpdateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["OrgSettings"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    OrgSetupController_calendars: {
         parameters: {
             query?: never;
             header?: never;
@@ -12774,7 +13576,7 @@ export interface operations {
                     "application/json": {
                         /** @enum {boolean} */
                         success: true;
-                        data: components["schemas"]["SessionList"];
+                        data: components["schemas"]["CalendarList"];
                         meta: components["schemas"]["ResponseMeta"];
                     };
                 };
@@ -12790,7 +13592,44 @@ export interface operations {
             };
         };
     };
-    AuthController_revokeSession: {
+    OrgSetupController_createCalendar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CalendarCreateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["Calendar"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    OrgSetupController_calendar: {
         parameters: {
             query?: never;
             header?: never;
@@ -12809,7 +13648,7 @@ export interface operations {
                     "application/json": {
                         /** @enum {boolean} */
                         success: true;
-                        data: components["schemas"]["RevokedResponse"];
+                        data: components["schemas"]["Calendar"];
                         meta: components["schemas"]["ResponseMeta"];
                     };
                 };
@@ -12825,16 +13664,41 @@ export interface operations {
             };
         };
     };
-    DevicesController_register: {
+    OrgSetupController_deleteCalendar: {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["DeviceRegisterRequest"];
+                "application/json": components["schemas"]["VersionedReasonBody"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    OrgSetupController_updateCalendar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CalendarUpdateRequest"];
             };
         };
         responses: {
@@ -12846,7 +13710,7 @@ export interface operations {
                     "application/json": {
                         /** @enum {boolean} */
                         success: true;
-                        data: components["schemas"]["DeviceRegisterResponse"];
+                        data: components["schemas"]["Calendar"];
                         meta: components["schemas"]["ResponseMeta"];
                     };
                 };
@@ -12862,16 +13726,18 @@ export interface operations {
             };
         };
     };
-    DevicesController_heartbeat: {
+    OrgSetupController_weeklyOffs: {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["DeviceHeartbeatRequest"];
+                "application/json": components["schemas"]["WeeklyOffsPutRequest"];
             };
         };
         responses: {
@@ -12883,7 +13749,7 @@ export interface operations {
                     "application/json": {
                         /** @enum {boolean} */
                         success: true;
-                        data: components["schemas"]["DeviceHeartbeatResponse"];
+                        data: components["schemas"]["Calendar"];
                         meta: components["schemas"]["ResponseMeta"];
                     };
                 };
@@ -12899,18 +13765,20 @@ export interface operations {
             };
         };
     };
-    DevicesController_confirmProfile: {
+    OrgSetupController_days: {
         parameters: {
-            query?: never;
+            query: {
+                territoryNodeId?: unknown;
+                to: unknown;
+                from: unknown;
+            };
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ProfileConfirmRequest"];
-            };
-        };
+        requestBody?: never;
         responses: {
             200: {
                 headers: {
@@ -12920,7 +13788,7 @@ export interface operations {
                     "application/json": {
                         /** @enum {boolean} */
                         success: true;
-                        data: components["schemas"]["ProfileConfirmResponse"];
+                        data: components["schemas"]["CalendarDayList"];
                         meta: components["schemas"]["ResponseMeta"];
                     };
                 };
@@ -12933,6 +13801,1174 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
+            };
+        };
+    };
+    OrgSetupController_createShift: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShiftCreateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["Shift"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    OrgSetupController_deleteShift: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                shiftId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VersionedReasonBody"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    OrgSetupController_updateShift: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                shiftId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShiftUpdateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["Shift"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    OrgSetupController_holidays: {
+        parameters: {
+            query?: {
+                typeCode?: unknown;
+                territoryNodeId?: unknown;
+                calendarId?: unknown;
+                to?: unknown;
+                from?: unknown;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["HolidayList"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    OrgSetupController_createHoliday: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HolidayCreateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["Holiday"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    OrgSetupController_deleteHoliday: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VersionedReasonBody"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    OrgSetupController_updateHoliday: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HolidayUpdateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["Holiday"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    OrgSetupController_employeeCalendar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["EmployeeCalendarView"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    OrgSetupController_putEmployeeCalendar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmployeeCalendarPutRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["EmployeeCalendarView"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ImportsController_templates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["ImportTemplateList"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ImportsController_template: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["ImportTemplate"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ImportsController_templateFile: {
+        parameters: {
+            query?: {
+                format?: "csv" | "xlsx";
+            };
+            header?: never;
+            path: {
+                kind: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ImportsController_upload: {
+        parameters: {
+            query: {
+                partial?: "true" | "false";
+                mode?: "PREVIEW" | "COMMIT";
+                fileName: unknown;
+            };
+            header?: never;
+            path: {
+                kind: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "text/csv": string;
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["ImportJob"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ImportsController_list: {
+        parameters: {
+            query?: {
+                pageSize?: unknown;
+                page?: unknown;
+                kind?: unknown;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["ImportJobList"];
+                        meta: components["schemas"]["ResponseMeta"];
+                        pagination?: components["schemas"]["Pagination"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ImportsController_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["ImportJob"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ImportsController_rows: {
+        parameters: {
+            query?: {
+                limit?: unknown;
+                cursor?: unknown;
+                status?: unknown;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["ImportRowList"];
+                        meta: components["schemas"]["ResponseMeta"];
+                        pagination?: components["schemas"]["Pagination"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ImportsController_errors: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ImportsController_commit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportCommitRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["ImportJob"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ImportsController_cancel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["ImportJob"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    PeopleController_list: {
+        parameters: {
+            query?: {
+                pageSize?: unknown;
+                page?: unknown;
+                correctionOpen?: unknown;
+                roleId?: unknown;
+                /** @description Primary or additional territory in this subtree today */
+                territoryNodeId?: unknown;
+                teamId?: unknown;
+                gradeCode?: unknown;
+                designationCode?: unknown;
+                departmentCode?: unknown;
+                status?: unknown;
+                search?: unknown;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["EmployeeList"];
+                        meta: components["schemas"]["ResponseMeta"];
+                        pagination?: components["schemas"]["Pagination"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    PeopleController_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmployeeCreateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["EmployeeDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    PeopleController_nextCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["NextEmployeeCode"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    PeopleController_detail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["EmployeeDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    PeopleController_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmployeeUpdateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["EmployeeDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    PeopleController_territories: {
+        parameters: {
+            query?: {
+                /** @description true = closed rows too */
+                history?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["EmployeeTerritoriesView"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    PeopleController_putTerritories: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmployeeTerritoriesPutRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["EmployeeTerritoriesView"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    PeopleController_resolveCorrection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CorrectionResolveRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["ProfileCorrection"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    PeopleController_teamList: {
+        parameters: {
+            query?: {
+                active?: unknown;
+                search?: unknown;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["TeamList"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    PeopleController_createTeam: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamCreateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["Team"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    PeopleController_team: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["Team"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    PeopleController_updateTeam: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamUpdateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["Team"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    PeopleController_members: {
+        parameters: {
+            query?: {
+                history?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["TeamMemberList"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    PeopleController_members2: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamMembersRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -13475,6 +15511,477 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    AuthController_discover: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DiscoverRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["DiscoverResponse"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    AuthController_requestOtp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OtpRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["OtpRequestResponse"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    AuthController_resendOtp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OtpResendRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["OtpRequestResponse"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    AuthController_verifyOtp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OtpVerifyRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["TokenResponse"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    AuthController_passwordLogin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordLoginRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["TokenResponse"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    AuthController_forgotPassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordForgotRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["OtpRequestResponse"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    AuthController_resetPassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordResetRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["PasswordResetResponse"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    AuthController_refresh: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RefreshRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["TokenResponse"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    AuthController_logout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LogoutRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["LogoutResponse"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    AuthController_changePassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordChangeRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["PasswordChangeResponse"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    AuthController_me: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["MeResponse"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    AuthController_sessions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["SessionList"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    AuthController_revokeSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["RevokedResponse"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
             };
         };
     };
@@ -15844,6 +18351,156 @@ export interface operations {
                         /** @enum {boolean} */
                         success: true;
                         data: components["schemas"]["RollbackResponse"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    AppConfigController_get: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-App-Platform": "android" | "ios";
+                /** @description Integer build (versionCode / CFBundleVersion) */
+                "X-App-Build"?: string;
+                "X-Organization-Code"?: string;
+                "X-App-Version"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["AppConfigResponse"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    DevicesController_register: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceRegisterRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["DeviceRegisterResponse"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    DevicesController_heartbeat: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceHeartbeatRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["DeviceHeartbeatResponse"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    DevicesController_confirmProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProfileConfirmRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["ProfileConfirmResponse"];
                         meta: components["schemas"]["ResponseMeta"];
                     };
                 };

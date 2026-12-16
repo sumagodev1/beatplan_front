@@ -254,9 +254,10 @@ export function MultiSelect({ options, value, onChange, placeholder = 'Select…
         {selected.slice(0, maxChips).map((o) => (
           <span key={o.value} className="inline-flex items-center gap-1 rounded-md bg-mint px-1.5 py-0.5 text-xs text-ink-2">
             {o.label}
+            {/* Mouse shortcut only (aria-hidden): keyboard and screen-reader users deselect in the listbox — an interactive
+                element inside the trigger button would be nested-interactive (axe). */}
             <span
-              role="button"
-              tabIndex={-1}
+              aria-hidden
               onClick={(e) => {
                 e.stopPropagation();
                 toggle(o.value);

@@ -61,6 +61,7 @@ import {
   seedNavigation,
   type NavSurface,
   type SeedNavItem,
+  type SeedPermission,
 } from './seed';
 import type { PartialPolicy } from './schemas';
 import { ROLE_MANAGE, roleGrantBlock, userManageBlock, type GrantBlock } from './grants';
@@ -133,6 +134,10 @@ interface MAudit {
 }
 
 interface TState {
+  /** Phase 6: tenant permission catalogue extension (generated `entity.<key>.*` permissions). */
+  generated?: SeedPermission[];
+  /** Generated keys of deactivated entities: kept on roles, granted to nobody, hidden from the catalogue. */
+  inactiveGenerated?: string[];
   roles: MRole[];
   users: Record<string, MUser>;
   history: MHistory[];
@@ -178,11 +183,21 @@ export function mockRbacState(): MockRbacState {
 
 /* ---------------- catalogue ---------------- */
 const PERMISSION_BY_KEY = new Map(SEED_PERMISSIONS.map((p) => [p.key, p]));
+/** Platform catalogue + the organization's generated permissions (PHASE6_CONTRACT §2 `tenant_permissions`). */
+function permOf(tenantId: string, key: string): SeedPermission | undefined {
+  return PERMISSION_BY_KEY.get(key) ?? state.tenants[tenantId]?.generated?.find((p) => p.key === key);
+}
+const tenantPermissions = (tenantId: string): SeedPermission[] => {
+  const off = new Set(state.tenants[tenantId]?.inactiveGenerated ?? []);
+  return [...SEED_PERMISSIONS, ...(state.tenants[tenantId]?.generated ?? []).filter((p) => !off.has(p.key))];
+};
+/** Group of the generated permissions in GET /admin/permissions. */
+export const GENERATED_GROUP = { key: 'records', labels: { en: 'Records (custom entities)', hi: 'रिकॉर्ड (कस्टम एंटिटी)', mr: 'नोंदी (सानुकूल घटक)' }, sortOrder: 1000 };
 
 function selectableIn(tenantId: string): (key: string) => boolean {
   const modules = mockEnabledModules(tenantId);
   return (key: string) => {
-    const p = PERMISSION_BY_KEY.get(key);
+    const p = permOf(tenantId, key);
     if (!p || p.channel === 'PLATFORM') return false;
     return !p.moduleKey || modules === null || modules.has(p.moduleKey);
   };
@@ -190,18 +205,18 @@ function selectableIn(tenantId: string): (key: string) => boolean {
 
 function calcChannel(tenantId: string, keys: string[]): RoleChannel {
   const sel = selectableIn(tenantId);
-  return channelOf(keys.filter((k) => PERMISSION_BY_KEY.has(k)).map((k) => ({ channel: PERMISSION_BY_KEY.get(k)!.channel, selectable: sel(k) })));
+  return channelOf(keys.filter((k) => permOf(tenantId, k)).map((k) => ({ channel: permOf(tenantId, k)!.channel, selectable: sel(k) })));
 }
 
 function catalogueOf(tenantId: string) {
   const sel = selectableIn(tenantId);
   return {
     catalogueVersion: CATALOGUE_VERSION,
-    groups: SEED_GROUPS.filter((g) => SEED_PERMISSIONS.some((p) => p.groupKey === g.key && p.channel !== 'PLATFORM')).map((g) => ({
+    groups: [...SEED_GROUPS, GENERATED_GROUP].filter((g) => tenantPermissions(tenantId).some((p) => p.groupKey === g.key && p.channel !== 'PLATFORM')).map((g) => ({
       key: g.key,
       labels: g.labels,
       sortOrder: g.sortOrder,
-      permissions: SEED_PERMISSIONS.filter((p) => p.groupKey === g.key && p.channel !== 'PLATFORM').map((p) => ({
+      permissions: tenantPermissions(tenantId).filter((p) => p.groupKey === g.key && p.channel !== 'PLATFORM').map((p) => ({
         key: p.key,
         labels: p.labels,
         descriptionLabels: {},
@@ -425,7 +440,8 @@ function grantingRoles(tenantId: string, userId: string): MRole[] {
 export function authzOf(tenantId: string, userId: string): MockAuthz & { scopesByPermission: Record<string, { dataScope: string; maxDepth: number | null }> } {
   const t = tenant(tenantId);
   const roles = grantingRoles(tenantId, userId);
-  const permissions = [...new Set(roles.flatMap((r) => r.permissionKeys))].sort();
+  const off = new Set(t.inactiveGenerated ?? []);
+  const permissions = [...new Set(roles.flatMap((r) => r.permissionKeys))].filter((k) => !off.has(k)).sort();
   // CR-006: per permission the broadest scope among the granting roles holding it.
   const scopes = scopesOf(roles.map((r) => ({ permissionKeys: r.permissionKeys, dataScope: r.dataScope, scopeMaxDepth: depthOf(r) })));
   return {
@@ -489,6 +505,20 @@ export function mockBumpAuthz(tenantId: string, userIds: Iterable<string> = []) 
   t.authzVersion++;
   for (const id of userIds) if (t.users[id]) t.users[id].version++;
   save();
+}
+/**
+ * E2E hook (dev only, through window.__bp): the role editor's effect without its screens — adds keys to every granting
+ * role of the user (as a role edit would) and bumps authorization.
+ */
+export function mockGrantToUserRoles(tenantId: string, userId: string, keys: string[]) {
+  const t = tenant(tenantId);
+  const ids = new Set(grantingRoles(tenantId, userId).map((r) => r.id));
+  for (const r of t.roles.filter((x) => ids.has(x.id))) {
+    r.permissionKeys = [...new Set([...r.permissionKeys, ...keys])].sort();
+    r.calculatedChannel = calcChannel(tenantId, r.permissionKeys);
+    r.version++;
+  }
+  mockBumpAuthz(tenantId, Object.keys(t.users));
 }
 /** Phase 5: the granting roles of a user (names for assignment rows / unplaced list) and the organization's live roles. */
 export function mockRolesOf(tenantId: string, userId: string): { id: string; key: string; name: string }[] {
@@ -591,7 +621,7 @@ function mirror(tenantId: string) {
           if (i >= 0) d.roles.splice(i, 1);
           continue;
         }
-        const extra = i >= 0 ? d.roles[i].permissions.filter((k) => !PERMISSION_BY_KEY.has(k)) : [];
+        const extra = i >= 0 ? d.roles[i].permissions.filter((k) => !permOf(tenantId, k)) : [];
         const next: Partial<WsRole> = {
           name: r.name,
           description: r.description ?? '',
@@ -716,6 +746,72 @@ function userDetail(tenantId: string, userId: string) {
 /* ---------------- install ---------------- */
 const SCOPES: DataScope[] = ['OWN', 'REPORTING_SUBTREE', 'TERRITORY_SUBTREE', 'ORG'];
 
+/* ---------------- Phase 6 hooks (studio mock) ---------------- */
+/**
+ * PHASE6_CONTRACT §2 / §11.3: publishing an entity adds its generated permissions to the organization's catalogue —
+ * granted to NO role automatically (Org Admin included; the role editor grants them). `active: false` (entity
+ * deactivated) keeps them on roles but marks them inactive (nobody holds them); `perms: null` removes them everywhere.
+ * Bumps authorization like any role change.
+ */
+export function mockSetGeneratedPermissions(tenantId: string, entityKey: string, perms: SeedPermission[] | null, active = true) {
+  const t = tenant(tenantId);
+  const prefix = `entity.${entityKey}.`;
+  const before = (t.generated ?? []).filter((p) => p.key.startsWith(prefix)).map((p) => p.key);
+  t.generated = [...(t.generated ?? []).filter((p) => !p.key.startsWith(prefix)), ...(perms ?? [])];
+  const keys = new Set((perms ?? []).map((p) => p.key));
+  t.inactiveGenerated = [...(t.inactiveGenerated ?? []).filter((k) => !k.startsWith(prefix)), ...(active ? [] : [...keys])];
+  const removed = before.filter((k) => !keys.has(k));
+  for (const r of t.roles) {
+    const next = r.permissionKeys.filter((k) => !removed.includes(k)).sort();
+    if (next.join('|') !== r.permissionKeys.join('|')) {
+      r.permissionKeys = next;
+      r.calculatedChannel = calcChannel(tenantId, next);
+    }
+  }
+  t.authzVersion++;
+  for (const u of Object.values(t.users)) u.version++;
+  save();
+}
+/** Phase 6 hook (studio mock): ACTIVE organization entities, for their generated Records navigation items. */
+let entityNavSource: ((tenantId: string) => { key: string; pluralLabels: Record<string, string>; icon: string | null }[]) | null = null;
+export function setMockEntityNavSource(fn: typeof entityNavSource) {
+  entityNavSource = fn;
+}
+/** beatplan_back NavigationService.entityRows: one item per active entity (WEB_ORG under org.records, MOBILE_DRAWER top level). */
+function entityNavRows(tenantId: string, surface: NavSurface): SeedNavItem[] {
+  if (!entityNavSource || (surface !== 'WEB_ORG' && surface !== 'MOBILE_DRAWER')) return [];
+  const web = surface === 'WEB_ORG';
+  return [...entityNavSource(tenantId)]
+    .sort((a, b) => a.key.localeCompare(b.key))
+    .map((e, i) => ({
+      key: web ? `org-records-${e.key}` : `records-${e.key}`,
+      surface,
+      parentKey: web ? 'org.records' : null,
+      labels: e.pluralLabels as unknown as SeedNavItem['labels'],
+      icon: e.icon ?? 'Database',
+      route: web ? `/org/records/${e.key}` : `records/${e.key}`,
+      order: 1000 + (i + 1) * 10,
+      permissionKeys: [`entity.${e.key}.view`],
+      moduleKey: 'dynamic_entities',
+      gateKey: null,
+    }));
+}
+/** Users the actor may see for these permissions (ORG = every user). */
+export function mockVisibleUsers(tenantId: string, actorId: string, permission: string | readonly string[]): Set<string> | 'ALL' {
+  return visibleUserIds(tenantId, actorId, permission);
+}
+/** Users holding a granting role with this key (e.g. ORG_ADMIN for the approval fallback). */
+export function mockUsersWithRoleKey(tenantId: string, roleKey: string): string[] {
+  return allUserIds(tenantId).filter((u) => grantingRoles(tenantId, u).some((r) => r.key === roleKey || r.templateKey === roleKey));
+}
+/** Appends a tenant audit row (newest first) as the server's AuditService does for every write. */
+export function mockAppendAudit(tenantId: string, row: { action: string; entity: string; entityId?: string | null; actorUserId?: string | null; actorName?: string | null; reason?: string | null; before?: unknown; after?: unknown; metadata?: unknown }) {
+  const t = tenant(tenantId);
+  (t.audit ??= []).unshift({ id: uuid(), entityId: null, actorUserId: null, actorName: null, channel: 'WEB', reason: null, ip: '127.0.0.1', before: null, after: null, metadata: null, createdAt: nowIso(), ...row });
+  if (t.audit.length > 500) t.audit.length = 500;
+  save();
+}
+
 export function installRbacMock(server: MockServer, auth: RbacMockAuth, options: { persist?: boolean } = {}) {
   persist = options.persist ?? true;
   state = (persist && loadJSON<MockRbacState>(KEY)) || { tenants: {} };
@@ -744,7 +840,7 @@ export function installRbacMock(server: MockServer, auth: RbacMockAuth, options:
     const az = authzOf(c.tenantId, c.userId);
     for (const k of keys) {
       if (!az.permissions.includes(k)) throw err('FORBIDDEN', 'You do not have access to this function', 403, { permission: k });
-      const p = PERMISSION_BY_KEY.get(k);
+      const p = permOf(c.tenantId, k);
       if (p && !channelAllows(p.channel, req)) throw err('CHANNEL_NOT_ALLOWED', 'This function is not available on this channel', 403, { permission: k });
     }
     const t = tenant(c.tenantId);
@@ -779,7 +875,7 @@ export function installRbacMock(server: MockServer, auth: RbacMockAuth, options:
     const sel = selectableIn(tenantId);
     const issues: { path: string; message: string }[] = [];
     keys.forEach((k, i) => {
-      const p = typeof k === 'string' ? PERMISSION_BY_KEY.get(k) : undefined;
+      const p = typeof k === 'string' ? permOf(tenantId, k) : undefined;
       if (!p || p.channel === 'PLATFORM' || PLATFORM_PERMISSION_KEYS.includes(String(k))) issues.push({ path: `permissionKeys.${i}`, message: `unknown or not assignable: ${String(k)}` });
       else if (!sel(p.key)) issues.push({ path: `permissionKeys.${i}`, message: `MODULE_NOT_ENABLED: ${p.key}` });
     });
@@ -954,7 +1050,7 @@ export function installRbacMock(server: MockServer, auth: RbacMockAuth, options:
       const c = need(req, 'role.record.view');
       const byName = [...liveRoles(c.t)].sort((a, b) => a.name.localeCompare(b.name) || a.key.localeCompare(b.key));
       return {
-        permissions: SEED_PERMISSIONS.filter((p) => p.channel !== 'PLATFORM').map((p) => p.key),
+        permissions: tenantPermissions(c.tenantId).filter((p) => p.channel !== 'PLATFORM').map((p) => p.key),
         roles: byName.map((r) => ({ id: r.id, key: r.key, name: r.name, status: r.status, permissionKeys: [...r.permissionKeys].sort() })),
       };
     })
@@ -1424,7 +1520,7 @@ export function installRbacMock(server: MockServer, auth: RbacMockAuth, options:
       // A surface is shown only while the caller holds its portal key.
       if (!perms.has(SURFACE_PORTAL_KEY[surface])) return [];
       const modules = mockEnabledModules(c.tenantId);
-      const items = seedNavigation().filter((i) => i.surface === surface);
+      const items = [...seedNavigation().filter((i) => i.surface === surface), ...entityNavRows(c.tenantId, surface)];
       const visible = (i: SeedNavItem) => (!i.permissionKeys.length || i.permissionKeys.some((k) => perms.has(k))) && (!i.moduleKey || modules === null || modules.has(i.moduleKey));
       type Node = Omit<SeedNavItem, 'surface' | 'parentKey' | 'gateKey'> & { children: Node[] };
       const node = (i: SeedNavItem): Node => ({

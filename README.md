@@ -2,7 +2,7 @@
 
 Frontend implementation of **Sumago Beatplan PRD v2.0**: a metadata-driven, multi-tenant workforce and field-force management platform. Each company configures its own industry blueprint, hierarchy, roles, permissions, entities, forms, workflows and approval rules without a separate custom application.
 
-> **Status (Phase 5 done on branch `phase-05-hierarchy`, merge and tag `phase-05` pending, 2026-12-15).** In `live` mode the whole **Super Admin console** (`/sa/*`) and these organization portal screens run on the real `beatplan_back` API: users, user detail and access (with "Position in tree"), roles, role editor, access matrix, policies, effective policy, audit log, subscription, devices, sessions, profile and, since Phase 5, the **hierarchy builder**, **node assignments**, **restructuring** and **territories** (tree). The organization / manager / employee shell starts from the server (identity, permissions, branding, modules and menu); in live mode it never loads or stores sample data, and screens not yet on the API show a neutral "This area is being connected" state. They move to the real API area by area in Phases 6–7 (see `../docs/GAPS.md`). In `mock` mode (default) every screen still runs on the local sample workspace saved in `localStorage`. GPS, maps, push, payments and third-party integrations are simulated and labelled **Simulated** in the UI.
+> **Status (Phase 6 done on branch `phase-06-forms`, merge and tag `phase-06` pending, 2026-12-16).** In `live` mode the whole **Super Admin console** (`/sa/*`) and these organization portal screens run on the real `beatplan_back` API: users, user detail and access (with "Position in tree"), roles, role editor, access matrix, policies, effective policy, audit log, subscription, devices, sessions, profile, the Phase 5 **hierarchy** screens and, since Phase 6, the **Studio** (entities, forms, form submissions, workflows, approval rules and settings, masters, terminology, custom fields), **records** of custom entities and the **approvals** inbox and delegations. Tenant terminology comes from the server for every signed-in user. The organization / manager / employee shell starts from the server (identity, permissions, branding, modules and menu); in live mode it never loads or stores sample data, and screens not yet on the API (customers, beats, attendance, visits, tasks, claims, reports) show a neutral "This area is being connected" state. They move to the real API in Phases 7–9 (see `../docs/GAPS.md`). In `mock` mode (default) every screen still runs on the local sample workspace saved in `localStorage`. GPS, maps, push, payments and third-party integrations are simulated and labelled **Simulated** in the UI.
 
 ## Requirements
 
@@ -30,14 +30,14 @@ npm run test:e2e         # Playwright smoke + axe accessibility, desktop 1280×8
 # Optional live smoke against a running backend (credentials only from the environment, never the repo):
 E2E_LIVE=1 E2E_SA_EMAIL=superadmin@beatplan.local E2E_SA_PASSWORD='<password>' \
   E2E_API_URL=http://localhost:3000 npx playwright test --project=live
-npm run gen:api          # OpenAPI → src/api/generated/schema.d.ts (no-op until ../beatplan_back/docs/openapi.json exists)
+npm run gen:api          # OpenAPI → src/api/generated/schema.d.ts, authz seed → rbac-seed.ts, form engine → src/generated/form-engine/
 npm run gen:api:check    # fails if the committed generated files differ from what gen:api would write
 npm run format           # Prettier (config in .prettierrc.json; existing files are not reformatted yet)
 ```
 
 The E2E run starts its own Vite dev server on port 5179. It loads the sample data once, then opens every route in `src/app/screens.ts`. Review screenshots go to `test-results/ui-review/<project>/` and accessibility findings go to `test-results/a11y/`. Known accessibility issues are listed in [docs/A11Y_REPORT.md](docs/A11Y_REPORT.md).
 
-API layer: `src/api/` is the typed HTTP client for the backend. The Super Admin console, sign-in, sessions and the organization portal's people-and-access screens use it in live mode; the other portal screens follow in Phases 5–7. Copy `.env.example` to `.env.local` to configure it:
+API layer: `src/api/` is the typed HTTP client for the backend. The Super Admin console, sign-in, sessions and the organization portal's people-and-access screens use it in live mode; since Phase 6 also the Studio, records and approvals; the other portal screens follow in Phases 7–9. Copy `.env.example` to `.env.local` to configure it:
 
 - `VITE_API_MODE=mock` (default) uses an in-browser mock server; `live` calls `VITE_API_BASE_URL`.
 - It implements the standard envelope (`{success,data,meta}` and `{success:false,error}`) and the stable error codes.
@@ -47,13 +47,13 @@ API layer: `src/api/` is the typed HTTP client for the backend. The Super Admin 
 
 Environment variables (`.env.example`): `VITE_API_MODE` (`mock` | `live`), `VITE_API_BASE_URL` (default `http://localhost:3000/api/v1`), `VITE_API_TIMEOUT_MS`, `VITE_API_MAX_RETRIES`. Optional `VITE_PROXY_TARGET` (for example `http://localhost:3000`) makes the Vite dev server forward `/api` to that backend, so live mode can use `VITE_API_BASE_URL=/api/v1` without CORS set-up.
 
-`npm run gen:api` also writes `src/api/generated/rbac-seed.ts` from `../beatplan_back/docs/authz-seed.json` (permission catalogue, role templates, menus, policy fields), so the mock answers with the server's keys and channels. Optional `VITE_CACHE_DIR` gives a second dev server its own Vite cache.
+`npm run gen:api` also writes `src/api/generated/rbac-seed.ts` from `../beatplan_back/docs/authz-seed.json` (permission catalogue, role templates, menus, policy fields), so the mock answers with the server's keys and channels. It also copies the shared **form engine** (`../beatplan_back/packages/form-engine/src/index.ts` and `fixtures/*.json`, version 1.2.1) verbatim into `src/generated/form-engine/` (override the source with `FORM_ENGINE=path`); the web uses it only through `src/features/forms/engine.ts`, and `src/features/forms/conformance.test.ts` runs all 17 shared fixture files. Never edit the copy by hand — see `../docs/generated/FORM_ENGINE.md`. Optional `VITE_CACHE_DIR` gives a second dev server its own Vite cache.
 
 Playwright variables (all optional): `E2E_PORT` (mock dev server, default 5179); for the opt-in `live` project `E2E_LIVE=1`, `E2E_API_URL` (backend, default `http://localhost:3000`), `E2E_SA_EMAIL` / `E2E_SA_PASSWORD` (a Super Admin account on that backend), `E2E_LIVE_PORT` (default 5182); `E2E_ORG_IDENTIFIER` / `E2E_ORG_PASSWORD` / `E2E_ORG_CODE` (an Org Admin, for the Phase 4 organization checks `e2e/live/org.live.spec.ts`). Without `E2E_LIVE=1` the live tests are skipped.
 
-After a backend contract change run `npm run gen:api`; the generated types in `src/api/generated/schema.d.ts` are committed, and the contract tests (`src/auth/contract.test.ts`, `src/features/platform/contract.test.ts`, `src/features/rbac/contract.test.ts`, `src/features/hierarchy/contract.test.ts`, `src/api/generated/drift.test.ts`) check the hand-written schemas against `../beatplan_back/docs/openapi.json`. On a developer machine they are skipped when the backend checkout is not next to this repository; with **`CI=true`** (or `CI=1`) a missing backend spec **fails** them instead (`src/test/contractSpec.ts`), so a broken CI checkout can never turn the contract checks green by skipping. That is why a normal local run reports 5 skipped tests.
+After a backend contract change run `npm run gen:api`; the generated types in `src/api/generated/schema.d.ts` are committed, and the contract tests (`src/auth/contract.test.ts`, `src/features/platform/contract.test.ts`, `src/features/rbac/contract.test.ts`, `src/features/hierarchy/contract.test.ts`, `src/features/studio/contract.test.ts`, `src/api/generated/drift.test.ts`) check the hand-written schemas against `../beatplan_back/docs/openapi.json`. On a developer machine they are skipped when the backend checkout is not next to this repository; with **`CI=true`** (or `CI=1`) a missing backend spec **fails** them instead (`src/test/contractSpec.ts`), so a broken CI checkout can never turn the contract checks green by skipping. That is why a normal local run reports 6 skipped tests.
 
-Test status at the end of Phase 5 (2026-12-15): 883 Vitest tests pass (+5 contract checks that run only with `CI=true`); 537 Playwright tests pass (including axe accessibility checks; 19 opt-in live tests are skipped in the normal run); the live specs `e2e/live/*.live.spec.ts` pass 19/19 against the real backend. (End of Phase 4: 741 Vitest, 479 Playwright, live org spec 8/8. End of Phase 3: 544 Vitest, 449 Playwright, live smoke 3/3.)
+Test status at the end of Phase 6 (2026-12-16): 1214 Vitest tests pass (+6 contract checks that run only with `CI=true`); 583 Playwright tests pass (including axe accessibility checks; opt-in live tests are skipped in the normal run); the live specs `e2e/live/*.live.spec.ts` (incl. the Phase 6 `asset.live.spec.ts` and `audit6.live.spec.ts`) pass 31 against the real backend. (End of Phase 5: 883 Vitest, 537 Playwright, live 19/19. End of Phase 4: 741 Vitest, 479 Playwright, live org spec 8/8.)
 
 Example live run of the organization checks (credentials only from the environment, never the repo):
 
@@ -63,7 +63,23 @@ E2E_LIVE=1 E2E_API_URL=http://localhost:3000 E2E_ORG_CODE=DEMO E2E_ORG_IDENTIFIE
 # Phase 5 hierarchy checks (DEMO trees from the backend seed; creates and deletes its own test node):
 E2E_LIVE=1 E2E_API_URL=http://localhost:3000 E2E_ORG_CODE=DEMO E2E_ORG_IDENTIFIER=admin@demo.local \
   E2E_ORG_PASSWORD='<password>' npx playwright test --project=live e2e/live/hierarchy.live.spec.ts
+# Phase 6 checks (Asset entity + form + workflow + approval rule; masters for a create-only role, auto-numbering,
+# manager terminology, approval level limit). Needs the Phase 6 migrations and a fresh seed on the backend:
+E2E_LIVE=1 E2E_API_URL=http://localhost:3000 E2E_ORG_CODE=DEMO E2E_ORG_IDENTIFIER=admin@demo.local \
+  E2E_ORG_PASSWORD='<password>' npx playwright test --project=live e2e/live/asset.live.spec.ts e2e/live/audit6.live.spec.ts
 ```
+
+## Studio, records and approvals (Phase 6)
+
+Plain-language description of the shared form engine: [`../docs/generated/FORM_ENGINE.md`](../docs/generated/FORM_ENGINE.md). Code: `src/features/studio/` (API client, records workspace, approvals), `src/features/forms/` (form builder / schema designer, renderer, engine wrapper), screens under `/org/studio/*`, `/org/records/:key`, `/org/approvals`.
+
+- **Entities** (`/org/studio/entities`): define a business object (e.g. Asset) with its fields, form, workflow, edit policy and **auto-numbering** (pattern such as `AST-{YYYY}-{SEQ:5}`); save draft → publish (breaking changes and duplicate unique values are explained before publishing).
+- **Form builder** (`/org/studio/forms`): drag-and-drop palette, inspector, plain-language condition builder (including "only for these roles" and "only on web / phone"), formula builder, live web and phone preview with the same engine the server uses. **Form submissions** (`/org/studio/submissions`): list, detail with the version that was filled, and "Fill form" for custom forms.
+- **Workflow designer** (`/org/studio/workflows`): states and moves on a canvas (automatic top-to-bottom layout, minimap, full screen, keyboard), who may make each move, conditions, evidence (GPS, photo, signature, comment), side effects and state entry / exit actions.
+- **Approval rules** (`/org/studio/approval-rules`): conditions (e.g. amount above 50,000), routing up the tree, to a role at an ancestor or to named people, steps up to the plan limit, ANY / ALL, SLA and reminders, **Rule tester**; a **Settings** tab for fallback approver roles.
+- **Masters**, **Terminology** and **Custom fields** (`/org/studio/masters`, `/terminology`, `/custom-fields`). Form dropdowns read master values through `GET /masters/:key/values`, so anyone allowed to fill a form can use them.
+- **Records** (`/org/records/:key`): list, search, filters, create / edit with the published form, locked fields and records explained, workflow moves with evidence, CSV import and export.
+- **Approvals** (`/org/approvals`): one inbox (waiting for me, delegated, my requests, decided) with a **count badge** of requests waiting for you, the record shown read-only as submitted, approve / reject / return with a reason, bulk actions, and **delegations** (`/org/approvals/delegations`).
 
 ## Hierarchy (Phase 5)
 
@@ -174,5 +190,7 @@ See [docs/SCREEN_CHECKLIST.md](docs/SCREEN_CHECKLIST.md) for the PRD-to-screen m
 - **Exports.** XLSX and PDF exports, message sending, webhook delivery and device wipe are simulated. CSV downloads are real.
 - **Mobile app.** `/m` is a responsive web prototype of the React Native app, not a native build. The language chosen in the app is saved, but the app's own labels are not translated (notification templates are multi-language). Plans are created and submitted in the web portals; the phone executes them.
 - **Localization.** The organization's date-format setting is saved and previewed in Settings, but screens use one shared date format.
+- **File uploads.** Photo, file and signature fields and evidence wait for the upload API (Phase 9); in live mode the web says "use the mobile app" instead of storing a reference.
+- **Records for managers / employees.** Custom-entity records are an Org-portal screen until Phase 10; managers act on them through the approvals inbox.
 - **Bulk import** reads CSV; Excel files need to be saved as CSV first.
 - **Drag and drop** in the form designer and beat-plan sequencing also has move-up/down buttons for touch screens; the task board's drag between columns needs a mouse (status can be changed from the task drawer).

@@ -14,6 +14,7 @@ import {
   discoverByEmailForm,
   discoverResponseSchema,
   fieldErrors,
+  isMockMode,
   MOCK_DEV_HINTS,
   otpRequestForm,
   otpSentSchema,
@@ -185,7 +186,7 @@ export default function OrgLogin() {
       footer={
         <>
           <FooterLink to="/sa/login">{t('auth.org.platformLink')}</FooterLink>
-          <FooterLink to="/">{t('common.portalHome')}</FooterLink>
+          {isMockMode && <FooterLink to="/">{t('common.portalHome')}</FooterLink>}
         </>
       }
     >

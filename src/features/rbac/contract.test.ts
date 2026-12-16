@@ -225,15 +225,15 @@ describe('Phase 4 seed (backend platform data)', () => {
     expect(SEED_PERMISSIONS.find((p) => p.key === 'customer.field.create')?.channel).toBe('MOBILE');
     expect(SEED_PERMISSIONS.filter((p) => p.channel === 'PLATFORM').map((p) => p.key)).toContain('platform.tenant.manage');
   });
-  it('lists 8 tenant templates (Super Admin / Partner Admin are platform-only); Field Employee is Mobile only', () => {
-    expect(SEED_TEMPLATES.filter((t) => !t.platformOnly)).toHaveLength(8);
+  it('lists 9 tenant templates (Super Admin / Partner Admin are platform-only; Phase 6 Configurator); Field Employee is Mobile only', () => {
+    expect(SEED_TEMPLATES.filter((t) => !t.platformOnly)).toHaveLength(9);
     const calc = Object.fromEntries(SEED_TEMPLATES.map((t) => [t.key, t.calculatedChannel]));
     expect(calc).toMatchObject({ FIELD_EMPLOYEE: 'MOBILE', MANAGER: 'BOTH', ORG_ADMIN: 'BOTH' });
   });
-  it('has the 43 policy fields of eight sections (tracking window, override layers) and 72 navigation items', () => {
+  it('has the 43 policy fields of eight sections (tracking window, override layers) and 79 navigation items (Phase 6 studio)', () => {
     expect(SEED_POLICY_FIELDS).toHaveLength(43);
     expect([...new Set(SEED_POLICY_FIELDS.map((f) => f.section))]).toEqual([...S.POLICY_SECTION_KEYS]);
-    expect(SEED_NAV_KEYS_FOR_TEST()).toHaveLength(72);
+    expect(SEED_NAV_KEYS_FOR_TEST()).toHaveLength(79);
   });
 });
 

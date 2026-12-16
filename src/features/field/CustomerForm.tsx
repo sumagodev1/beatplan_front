@@ -2,6 +2,7 @@
  * Customer create / edit dialog (dynamic customer entity) and the onboarding verification panel.
  * Shared by the customer list and Customer 360.
  */
+import { t } from '@/i18n';
 import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, CheckCircle2, MapPin, Pencil, UserPlus, XCircle } from 'lucide-react';
 import type { Customer, LatLng, Workspace } from '@/types';
@@ -196,7 +197,7 @@ export function CustomerFormDialog({ ws, open, onClose, customerId, onSaved }: {
       size="2xl"
       icon={editing ? Pencil : UserPlus}
       title={editing ? `Edit ${term.customer.toLowerCase()}` : `New ${term.customer.toLowerCase()}`}
-      description={`Fields come from the ${term.customer.toLowerCase()} entity definition (Dynamic Entity Engine) — add fields in Entity builder and they appear here.`}
+      description={t('cust.formDescription', { customer: term.customer.toLowerCase() })}
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>

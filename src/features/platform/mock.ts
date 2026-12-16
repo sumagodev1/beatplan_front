@@ -72,6 +72,8 @@ const CATALOGUE: [string, Kind, string, string, string?][] = [
   ['storage_gb', 'LIMIT', 'LIMIT', 'Storage', 'GB'],
   ['max_devices_per_user', 'LIMIT', 'LIMIT', 'Devices per user', 'devices'],
   ['api_calls_per_day', 'LIMIT', 'LIMIT', 'API / webhook calls per day', 'calls'],
+  ['max_workflows', 'LIMIT', 'LIMIT', 'Workflows', 'workflows'],
+  ['max_approval_levels', 'LIMIT', 'LIMIT', 'Approval levels per rule', 'levels'],
   ['custom_domain', 'FEATURE', 'FEATURE', 'Custom domains'],
   ['white_label', 'FEATURE', 'FEATURE', 'White-label branding'],
   ['data_export', 'FEATURE', 'FEATURE', 'Data export'],
@@ -88,7 +90,7 @@ const PLAN_SEED: { key: string; name: string; tier: number; desc: string; module
     desc: 'Core users, beat plans, visits, attendance, basic hierarchy quotas',
     modules: STARTER,
     features: ['data_export'],
-    limits: { max_users: 25, max_hierarchy_levels: 3, storage_gb: 5, max_devices_per_user: 1, api_calls_per_day: 0 },
+    limits: { max_users: 25, max_hierarchy_levels: 3, storage_gb: 5, max_devices_per_user: 1, api_calls_per_day: 0, max_workflows: 0, max_approval_levels: 5 },
     monthly: 2999,
   },
   {
@@ -98,7 +100,7 @@ const PLAN_SEED: { key: string; name: string; tier: number; desc: string; module
     desc: 'Starter + GPS, targets, tasks, expenses and approvals',
     modules: GROWTH,
     features: ['data_export'],
-    limits: { max_users: 100, max_hierarchy_levels: 5, storage_gb: 25, max_devices_per_user: 2, api_calls_per_day: 10000 },
+    limits: { max_users: 100, max_hierarchy_levels: 5, storage_gb: 25, max_devices_per_user: 2, api_calls_per_day: 10000, max_workflows: 0, max_approval_levels: 5 },
     monthly: 7999,
   },
   {
@@ -108,7 +110,7 @@ const PLAN_SEED: { key: string; name: string; tier: number; desc: string; module
     desc: 'Growth + dynamic entities / workflows, report builder, webhooks / API hub',
     modules: PRO,
     features: ['data_export', 'white_label'],
-    limits: { max_users: 500, max_hierarchy_levels: 8, storage_gb: 100, max_devices_per_user: 2, api_calls_per_day: 100000 },
+    limits: { max_users: 500, max_hierarchy_levels: 8, storage_gb: 100, max_devices_per_user: 2, api_calls_per_day: 100000, max_workflows: 30, max_approval_levels: 5 },
     monthly: 19999,
   },
   {
@@ -118,7 +120,7 @@ const PLAN_SEED: { key: string; name: string; tier: number; desc: string; module
     desc: 'Professional + custom domains, SSO, industry extensions, unlimited quotas',
     modules: ENT,
     features: ['data_export', 'white_label', 'custom_domain'],
-    limits: { max_users: null, max_hierarchy_levels: 15, storage_gb: null, max_devices_per_user: 3, api_calls_per_day: null },
+    limits: { max_users: null, max_hierarchy_levels: 15, storage_gb: null, max_devices_per_user: 3, api_calls_per_day: null, max_workflows: null, max_approval_levels: 5 },
     monthly: 49999,
   },
 ];
@@ -221,6 +223,22 @@ export interface MockPlacement {
 let placementHook: ((req: MockRequest, tenantId: string, userId: string, placement: MockPlacement) => void) | null = null;
 export function setMockPlacementHook(hook: typeof placementHook) {
   placementHook = hook;
+}
+/** A LIMIT entitlement of the organization (null = unlimited; a key the stored catalogue lacks = unlimited). */
+export function mockLimit(tenantId: string, key: string): number | null {
+  syncSampleTenants();
+  if (!state.tenants.some((x) => x.id === tenantId)) return null;
+  const r = resolve(tenantId).get(key);
+  return r ? r.limit : null;
+}
+/** §11.9.5 approval levels per rule: plan limit `max_approval_levels` (missing → 5, unlimited → 15, at most 15). */
+export function mockApprovalLevels(tenantId: string): number {
+  syncSampleTenants();
+  if (!state.tenants.some((x) => x.id === tenantId)) return 5;
+  const r = resolve(tenantId).get('max_approval_levels');
+  if (!r || r.limit === undefined) return 5;
+  if (r.limit === null) return 15;
+  return Math.min(Math.max(r.limit, 1), 15);
 }
 /** Phase 5: entitlement `max_hierarchy_levels` (levels per tree; null = unlimited). */
 export function mockMaxHierarchyLevels(tenantId: string): number | null {

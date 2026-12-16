@@ -12,6 +12,19 @@
   --brand-deep: #0a3c39;
   --brand-mint: #ebf7f6;
   --brand-mint-strong: #d8eeed;
+  /* Workflow state categories (Phase 6): open / in progress / done / cancelled. */
+  --color-state-open: #526765;
+  --color-state-progress: var(--brand);
+  --color-state-done: #15803d;
+  --color-state-cancelled: #dc2626;
+}
+
+/* Workflow graph (@xyflow/react): a visible keyboard focus on states and transitions. */
+.wb-flow .react-flow__node:focus-visible,
+.wb-flow .react-flow__edge:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 3px;
+  border-radius: 0.6rem;
 }
 
 @theme inline {

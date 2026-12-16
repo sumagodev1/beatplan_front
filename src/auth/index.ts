@@ -6,11 +6,13 @@ import { apiConfig, mockServer } from '@/api';
 import { usePlatform } from '@/store/platform';
 import { useSession } from '@/store/session';
 import { useServerAuthz } from '@/store/serverMe';
+import { useServerTerms } from '@/store/serverTerms';
 import { switchTenant } from '@/hooks';
 import { getWs } from '@/store/workspaces';
 import { saveJSON } from '@/store/persist';
 import { createAuthRealm, type KeyValueStorage, type SignOutReason } from './realm';
-import { discoverResponseSchema, platformUserSchema, tenantMeSchema, type PlatformUser, type TenantMe } from './schemas';
+import { discoverResponseSchema, platformUserSchema, tenantMeSchema, tenantTimeZoneOf, type PlatformUser, type TenantMe } from './schemas';
+import { setServerTimeZone } from '@/lib/time';
 import { clearLiveSession, liveTenantOf, setLiveBranding, setLiveSession, useLiveTenant } from '@/store/liveTenant';
 import { installMockAuth, MOCK_DEV, type MockAuth } from './mock/mockAuth';
 import { claimTab } from './tabClaim';
@@ -41,6 +43,8 @@ if (mockAuth) {
   // Review L8: loaded on demand, so live builds never load it; requests wait until its routes are installed.
   const auth = mockAuth;
   mockServer.gate(import('@/features/hierarchy/mock').then((m) => m.installHierarchyMock(mockServer, auth)));
+  // Phase 6: masters, terminology, studio (entities / forms / workflows / approval rules), records and approvals.
+  mockServer.gate(import('@/features/studio/mock').then((m) => m.installStudioMock(mockServer, auth)));
 }
 
 const memory = new Map<string, string>();
@@ -119,10 +123,13 @@ export const tenantAuth = createAuthRealm<TenantMe>({
 /** Phase 4: mirror the server's effective authorization for the permission hooks (src/store/serverMe). */
 tenantAuth.store.subscribe((s) => {
   if (!isMockMode && s.status === 'anonymous' && useLiveTenant.getState().tenant) clearLiveSession();
+  if (s.status === 'anonymous' && useServerTerms.getState().data) useServerTerms.setState({ data: null });
   const u = s.status === 'authenticated' ? s.user : null;
-  const next = u?.permissions ? { userId: u.user.id, permissions: u.permissions, dataScope: u.dataScope, scopes: u.scopesByPermission, channels: u.channels, authzVersion: u.authzVersion } : null;
+  const next = u?.permissions ? { userId: u.user.id, permissions: u.permissions, dataScope: u.dataScope, scopes: u.scopesByPermission, channels: u.channels, authzVersion: u.authzVersion, roleKeys: u.roles.map((r) => r.key).sort() } : null;
   const cur = useServerAuthz.getState().authz;
   if (JSON.stringify(cur) !== JSON.stringify(next)) useServerAuthz.setState({ authz: next });
+  // Phase 6 review H1: the organization's calendar day for the form engine comes from the server's time zone.
+  setServerTimeZone(u ? tenantTimeZoneOf(u) : null);
 });
 
 /**

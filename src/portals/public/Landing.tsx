@@ -49,7 +49,7 @@ const PORTALS = [
     key: 'MOBILE',
     to: '/m',
     icon: Smartphone,
-    title: 'Mobile app (UI prototype)',
+    title: 'Mobile app (web demo)',
     who: 'White-label Android / iOS field app',
     points: ['Org-code login, OTP & biometric unlock UI', 'Check-in, beat execution, dynamic visit forms', 'Offline sync queue & conflict handling'],
   },
@@ -100,7 +100,7 @@ export default function Landing() {
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-600 text-[13px] font-bold text-brand-contrast">SB</span>
           <span className="truncate text-sm font-semibold">Sumago Beatplan</span>
           <span className="hidden sm:inline-flex">
-            <Badge tone="neutral">UI prototype · PRD v2.0</Badge>
+            <Badge tone="amber">Demo launcher · sample data</Badge>
           </span>
           <div className="ml-auto flex shrink-0 items-center gap-2">
             <Button size="sm" variant="ghost" icon={LogIn} onClick={() => navigate('/login')}>
@@ -113,9 +113,9 @@ export default function Landing() {
 
       <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
         <section className="mb-8 max-w-3xl">
-          <h1 className="text-2xl leading-8 font-semibold tracking-tight">Dynamic multi-tenant workforce & field-force platform</h1>
+          <h1 className="text-2xl leading-8 font-semibold tracking-tight">Demo launcher</h1>
           <p className="mt-2 text-[15px] text-ink-2">
-            One product that each company configures for its own industry — hierarchy, roles, permissions, entities, forms, workflows and approval rules are metadata, not code. Pick a portal below to explore it.
+            One product that each company configures for its own industry — hierarchy, roles, permissions, entities, forms, workflows and approval rules are metadata, not code. This launcher runs on sample data in this browser (demo mode) — pick a portal below to explore it.
           </p>
         </section>
 
@@ -226,7 +226,7 @@ export default function Landing() {
             <FlaskConical size={16} className="mt-0.5 shrink-0 text-ink-3" />
             <p>
               This is a frontend-only demonstration. There is no backend, database, real authentication, GPS, OTP, biometrics, push, payments or third-party integration — those actions are simulated in local state and labelled “Simulated”.
-              Changes are kept in this browser's local storage. The mobile app is a web UI prototype shown in a device frame, not a native build.
+              Changes are kept in this browser's local storage. The mobile app here is a web demo shown in a device frame, not a native build.
             </p>
           </div>
           <div className="flex flex-col items-end gap-2">

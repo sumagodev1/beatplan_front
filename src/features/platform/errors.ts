@@ -114,7 +114,10 @@ export function fieldMessage(message: string): string {
   if (hit && hasMessage(hit.key)) return t(hit.key);
   // Phase 5: coded field messages (`CODE` or `CODE: detail`) with a translation under err.field.<CODE>.
   const m = /^([A-Z][A-Z_]+)(?::\s*(.*)|$)/.exec(message);
-  return m && hasMessage(`err.field.${m[1]}`) ? t(`err.field.${m[1]}` as MessageKey, { detail: m[2] ?? '' }) : message;
+  if (m && hasMessage(`err.field.${m[1]}`)) return t(`err.field.${m[1]}` as MessageKey, { detail: m[2] ?? '' });
+  // §11.8.5: coded details `[{ path, code, params? }]` without a message use the form-engine wording.
+  if (m && !m[2] && hasMessage(`form.error.${m[1]}`)) return t(`form.error.${m[1]}` as MessageKey);
+  return message;
 }
 
 /** Raw field issues `[{ path, message }]` of a VALIDATION_FAILED (first issue per path). */
@@ -124,7 +127,7 @@ function rawFields(details: unknown): Record<string, string> | undefined {
   for (const d of details) {
     if (d && typeof d === 'object' && 'path' in d) {
       const path = Array.isArray((d as Details).path) ? ((d as Details).path as unknown[]).join('.') : String((d as Details).path);
-      if (!out[path]) out[path] = String((d as Details).message ?? '');
+      if (!out[path]) out[path] = String((d as Details).message ?? (d as Details).code ?? '');
     }
   }
   return Object.keys(out).length ? out : undefined;
@@ -190,6 +193,8 @@ export function platformErrorView(e: unknown): PlatformErrorView {
         const later = typeof d.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d.day) && d.day > localToday() ? ` ${t('err.QUOTA_EXCEEDED.onDay', { day: fmtDate(d.day) })}` : '';
         return { code: e.code, title: title(e.code), message: base + later, upgradeHint: true };
       }
+      // Phase 6: studio quotas name the entitlement (`details.key`: max_custom_entities / max_forms / max_workflows).
+      if (typeof d.key === 'string' && hasMessage(`err.QUOTA_EXCEEDED.${d.key}`)) return { code: e.code, title: title(e.code), message: t(key(`err.QUOTA_EXCEEDED.${d.key}`), { limit: label(limit ?? null), used: label(d.used) }), upgradeHint: true };
       return { code: e.code, title: title(e.code), message: t('err.QUOTA_EXCEEDED', { level: label(d.levelOrder), limit: label(limit ?? null), used: label(d.used) }), upgradeHint: true };
     }
     case 'STORAGE_LIMIT_EXCEEDED':
@@ -224,6 +229,8 @@ export function platformErrorView(e: unknown): PlatformErrorView {
       }
       // Phase 5: back-dating names its permission (details.path = the date field).
       if (d.permission === 'org.hierarchy.backdate' && hasMessage('err.FORBIDDEN.BACKDATE')) return { code: e.code, title: title(e.code), message: t(key('err.FORBIDDEN.BACKDATE')) };
+      // §11.8.3: a transition refused for a missing permission names it.
+      if (d.reason === 'NO_PERMISSION' && typeof d.permission === 'string') return { code: e.code, title: title(e.code), message: t('err.FORBIDDEN.permission', { name: permissionNamer(d.permission) }) };
       if (typeof d.reason === 'string' && hasMessage(`err.FORBIDDEN.${d.reason}`)) return { code: e.code, title: title(e.code), message: t(key(`err.FORBIDDEN.${d.reason}`)) };
       if (typeof d.permission === 'string') return { code: e.code, title: title(e.code), message: t('err.FORBIDDEN.permission', { name: permissionNamer(d.permission) }) };
       return { code: e.code, title: title(e.code), message: t('err.FORBIDDEN') };

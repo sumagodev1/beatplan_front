@@ -3,8 +3,12 @@ import type { LucideIcon } from 'lucide-react';
 import { ArrowDownRight, ArrowUpRight, Info } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
-export function Card({ children, className, padded = true, as: As = 'section' }: { children: ReactNode; className?: string; padded?: boolean; as?: 'section' | 'div' | 'article' }) {
-  return <As className={cn('rounded-2xl border border-line/70 bg-surface shadow-card', padded && 'p-5', className)}>{children}</As>;
+export function Card({ children, className, padded = true, as: As = 'section', 'data-testid': testId }: { children: ReactNode; className?: string; padded?: boolean; as?: 'section' | 'div' | 'article'; 'data-testid'?: string }) {
+  return (
+    <As className={cn('rounded-2xl border border-line/70 bg-surface shadow-card', padded && 'p-5', className)} data-testid={testId}>
+      {children}
+    </As>
+  );
 }
 
 /** Dark brand feature card (white text) — hero summaries and promotional panels. */

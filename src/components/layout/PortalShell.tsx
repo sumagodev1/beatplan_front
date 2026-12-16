@@ -8,8 +8,7 @@ import type { Tenant } from '@/types';
 import { cn } from '@/lib/utils';
 import { brandVars, DEFAULT_BRAND } from '@/lib/theme';
 import { fmtDate, relativeTime } from '@/lib/time';
-import { pendingFor } from '@/lib/approvals';
-import { isOrgAdmin } from '@/lib/rbac';
+import { useApprovalsInboxCount } from '@/features/approvals/badge';
 import { useSession, type PortalKey } from '@/store/session';
 import { usePlatform } from '@/store/platform';
 import { mutateWs, useWorkspace } from '@/store/workspaces';
@@ -19,7 +18,7 @@ import { authzWatch, isMockMode, platformAuth, signOutPlatform, signOutTenant, t
 import { t, tn } from '@/i18n';
 import { apiConfig } from '@/api';
 import { PORTAL_BASE, PORTAL_LABEL, allPersonasOf, permissionView, personasOf, resolveLink, switchTenant, switchUser, useMe, usePerms, useTenant, useTerm } from '@/hooks';
-import { entityNavGroup, filterNav, navGroupLabel, navItemForPath, navLabel, PORTAL_ACCESS_PERM, PORTAL_NAV, type NavGroup } from '@/app/nav';
+import { filterNav, recordsGateGroup, navGroupLabel, navItemForPath, navLabel, PORTAL_ACCESS_PERM, PORTAL_NAV, type NavGroup } from '@/app/nav';
 import { isLivePath, routeGate } from '@/app/routeGate';
 import { Avatar, Badge, Button, EmptyState, IconButton, Menu, Popover, StatusBadge } from '@/components/ui';
 import { useAsync } from '@/auth/hooks';
@@ -31,6 +30,7 @@ import { useActor } from '@/features/rbac/hooks';
 import { serverNavToGroups, SURFACE_OF } from '@/features/rbac/navigation';
 import { useServerAuthz } from '@/store/serverMe';
 import { ReadOnlyNotice } from '@/features/platform/ui';
+import { useTerminologySync } from '@/features/studio/terminologySync';
 
 type WebPortal = Exclude<PortalKey, 'MOBILE'>;
 
@@ -51,6 +51,9 @@ export function PortalShell({ portal }: { portal: WebPortal }) {
   useEffect(() => (portal !== 'SUPER_ADMIN' && tenantSession ? authzWatch.start() : undefined), [portal, tenantSession]);
   const tenant = useTenant();
   const isSA = portal === 'SUPER_ADMIN';
+  // §11.9.2: the organization's terminology for useTerm, refreshed when its configuration version moves.
+  const sessionTenantId = tenantAuth.use((st) => (st.status === 'authenticated' ? (st.user?.tenant.id ?? '') : ''));
+  useTerminologySync(sessionTenantId, !isSA && tenantSession);
   useBrandColor(isSA ? DEFAULT_BRAND : tenant.branding.primary);
   const collapsed = useSession((s) => s.sidebarCollapsed);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -71,12 +74,14 @@ export function PortalShell({ portal }: { portal: WebPortal }) {
             <button type="button" onClick={() => setMobileOpen(false)} className="absolute top-3.5 right-3 rounded-md p-1 text-white/80 hover:bg-white/10 hover:text-white" aria-label="Close menu">
               <X size={18} />
             </button>
-            <Sidebar portal={portal} collapsed={false} drawer />
+            {/* Close on every link press, not only when the path changes: a navigation held by the unsaved-changes
+                guard ("Stay") must not leave the drawer open behind the dialog. */}
+            <Sidebar portal={portal} collapsed={false} drawer onNavigate={() => setMobileOpen(false)} />
           </aside>
         </div>
       )}
       <div className="flex min-w-0 flex-1 flex-col">
-        <Topbar portal={portal} onMenu={() => setMobileOpen(true)} />
+        <Topbar portal={portal} menuOpen={mobileOpen} onMenu={() => setMobileOpen(true)} />
         <Banners portal={portal} />
         <main className="min-h-0 min-w-0 flex-1 overflow-x-clip overflow-y-auto">
           <div className="mx-auto w-full max-w-[1480px] px-4 py-5 sm:px-6 lg:px-8">
@@ -145,40 +150,43 @@ function useNav(portal: WebPortal): { groups: NavGroup[] | null; error: unknown;
         .filter((g) => g.items.length > 0);
     }
     const fromServer = Boolean(serverData && !server.error);
-    let groups = fromServer ? serverNavToGroups(serverData!, PORTAL_NAV[portal]) : PORTAL_NAV[portal];
-    if (portal === 'ORG') {
-      const rec = entityNavGroup(ws.entities);
-      // Configurable records come right after the overview group.
-      if (rec) groups = [...groups.slice(0, 1), filterNav([rec], perms.has)[0], ...groups.slice(1)].filter(Boolean) as NavGroup[];
-    }
+    const groups = fromServer ? serverNavToGroups(serverData!, PORTAL_NAV[portal]) : PORTAL_NAV[portal];
+    // Phase 6: Records of studio entities come from the server menu (org.records → org-records-<key>).
     return fromServer ? groups.filter((g) => g.items.length > 0) : filterNav(groups, perms.has, (m) => moduleEnabled(modules, m));
     };
     return narrow(buildGroups());
-  }, [portal, perms, ws.entities, modules, serverData, server.error, actor]);
+  }, [portal, perms, modules, serverData, server.error, actor]);
   return { groups, error: !isMockMode && !serverData ? server.error : null, reload: server.reload };
 }
 
-function useBadges(portal: WebPortal) {
+function useBadges(portal: WebPortal, nav: NavGroup[] | null) {
   const ws = useWorkspace();
   const userId = useSession((s) => s.userId);
+  const perms = usePerms();
+  // Approvals (code review M8): the engine inbox count, only for people who may read the inbox and only when the menu
+  // (already filtered by modules — server menu or built-in one) offers the approvals inbox.
+  const inboxInMenu = Boolean(nav?.some((g) => g.items.some((i) => i.badge === 'approvals')));
+  const inboxOn = (portal === 'ORG' || portal === 'MANAGER') && perms.has('approval.inbox.view') && inboxInMenu;
+  const approvals = useApprovalsInboxCount(inboxOn);
   return useMemo(() => {
-    // Live mode: counts come from the API in later phases — never from sample records.
-    if (portal === 'SUPER_ADMIN' || !isMockMode) return {} as Record<string, number>;
-    const admin = isOrgAdmin(ws, userId);
+    const out: Record<string, number> = {};
+    if (approvals !== null) out.approvals = approvals;
+    // Live mode: the other counts come from the API in later phases — never from sample records.
+    if (portal === 'SUPER_ADMIN' || !isMockMode) return out;
     return {
-      approvals: admin && portal === 'ORG' ? ws.approvals.filter((a) => a.status === 'PENDING').length : pendingFor(ws, userId).length,
+      ...out,
       notifications: ws.notifications.filter((n) => n.userId === userId && !n.read).length,
       pendingCustomers: ws.customers.filter((c) => c.status === 'PENDING_VERIFICATION').length,
       tasks: ws.tasks.filter((t) => t.assigneeId === userId && ['OPEN', 'ACCEPTED', 'IN_PROGRESS', 'RETURNED'].includes(t.status)).length,
     } as Record<string, number>;
-  }, [portal, ws.approvals, ws.notifications, ws.customers, ws.tasks, ws.roles, userId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [portal, approvals, ws.notifications, ws.customers, ws.tasks, userId]);
 }
 
-function Sidebar({ portal, collapsed, drawer }: { portal: WebPortal; collapsed: boolean; drawer?: boolean }) {
+function Sidebar({ portal, collapsed, drawer, onNavigate }: { portal: WebPortal; collapsed: boolean; drawer?: boolean; onNavigate?: () => void }) {
   const tenant = useTenant();
   const term = useTerm();
   const { groups: nav, error: navError, reload: reloadNav } = useNav(portal);
-  const badges = useBadges(portal);
+  const badges = useBadges(portal, nav);
   const isSA = portal === 'SUPER_ADMIN';
   const location = useLocation();
   // The most specific item wins (e.g. "Onboard organization" on /sa/tenants/new, not also "Organizations").
@@ -186,7 +194,7 @@ function Sidebar({ portal, collapsed, drawer }: { portal: WebPortal; collapsed: 
   return (
     <>
       <div className={cn('flex h-16 shrink-0 items-center gap-2.5', collapsed ? 'justify-center px-2' : 'px-4')}>
-        <Link to={PORTAL_BASE[portal]} className="flex min-w-0 items-center gap-2.5 rounded-lg">
+        <Link to={PORTAL_BASE[portal]} onClick={onNavigate} className="flex min-w-0 items-center gap-2.5 rounded-lg">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-mint-strong text-[13px] font-bold text-hero">{isSA ? 'SB' : tenant.branding.logoText}</span>
           {!collapsed && (
             <span className="min-w-0">
@@ -223,6 +231,7 @@ function Sidebar({ portal, collapsed, drawer }: { portal: WebPortal; collapsed: 
                 <NavLink
                   key={it.key}
                   to={it.to}
+                  onClick={onNavigate}
                   end={it.end || (activeKey !== undefined && activeKey !== it.key)}
                   title={collapsed ? label : undefined}
                   className={({ isActive }) => {
@@ -271,11 +280,11 @@ function Sidebar({ portal, collapsed, drawer }: { portal: WebPortal; collapsed: 
   );
 }
 
-function Topbar({ portal, onMenu }: { portal: WebPortal; onMenu: () => void }) {
+function Topbar({ portal, menuOpen, onMenu }: { portal: WebPortal; menuOpen: boolean; onMenu: () => void }) {
   const isSA = portal === 'SUPER_ADMIN';
   return (
     <header className="flex h-16 shrink-0 items-center gap-2 border-b border-line bg-surface/90 px-3 backdrop-blur sm:px-5">
-      <IconButton icon={MenuIcon} label="Open menu" onClick={onMenu} className="lg:hidden" />
+      <IconButton icon={MenuIcon} label="Open menu" aria-expanded={menuOpen} onClick={onMenu} className="lg:hidden" />
       <div className="min-w-0 flex-1 overflow-hidden">{isSA ? <PlatformContext /> : isMockMode ? <TenantSwitcher /> : <LiveOrgContext />}</div>
       <div className="flex shrink-0 items-center gap-0.5 sm:gap-1.5">
         <PortalSwitcher portal={portal} />
@@ -372,8 +381,8 @@ function PortalSwitcher({ portal }: { portal: WebPortal }) {
   const ws = useWorkspace();
   const userId = useSession((s) => s.userId);
   const pv = permissionView(ws, userId);
-  const items = (['SUPER_ADMIN', 'ORG', 'MANAGER', 'EMPLOYEE', 'MOBILE'] as PortalKey[]).map((p) => ({
-    label: PORTAL_LABEL[p] + (p === 'MOBILE' ? ' (prototype)' : ''),
+  const items = (['SUPER_ADMIN', 'ORG', 'MANAGER', 'EMPLOYEE', ...(isMockMode ? ['MOBILE'] : [])] as PortalKey[]).map((p) => ({
+    label: PORTAL_LABEL[p] + (p === 'MOBILE' ? ' (demo)' : ''),
     icon: p === 'MOBILE' ? Smartphone : p === portal ? Check : LayoutGrid,
     hint: p === 'SUPER_ADMIN' ? 'platform' : p !== 'MOBILE' && !pv.has(PORTAL_ACCESS_PERM[p as Exclude<PortalKey, 'SUPER_ADMIN'>]) ? 'no access' : undefined,
     onClick: () => navigate(PORTAL_BASE[p]),
@@ -611,7 +620,7 @@ function UserMenu({ portal }: { portal: WebPortal }) {
   const name = isSA ? (platformUser?.name ?? pu?.name ?? 'Platform admin') : me.fullName;
   const sub = isSA ? (platformUser?.email ?? pu?.email ?? '') : me.email;
   const demoMenuItems = [
-    { label: 'Mobile app prototype', icon: Smartphone, onClick: () => navigate('/m') },
+    { label: 'Mobile app demo', icon: Smartphone, onClick: () => navigate('/m') },
     { divider: true, label: '' },
     {
       label: 'Clear all data (start empty)',
@@ -730,7 +739,7 @@ function TenantGuard({ portal, children }: { portal: Exclude<WebPortal, 'SUPER_A
     );
   }
 
-  const groups = portal === 'ORG' ? [...PORTAL_NAV.ORG, ...(entityNavGroup(ws.entities) ? [entityNavGroup(ws.entities)!] : [])] : PORTAL_NAV[portal];
+  const groups = portal === 'ORG' ? [...PORTAL_NAV.ORG, ...recordsGateGroup(location.pathname)] : PORTAL_NAV[portal];
   const gate = routeGate(portal, groups, location.pathname);
   const item = gate.item;
   // UI review H1: the first page this person may open (the dashboard may itself be the refused page).

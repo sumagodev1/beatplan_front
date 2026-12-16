@@ -8,6 +8,10 @@ test.describe('portal hub', () => {
     await expect(page.locator('h1').first()).toBeVisible();
     await expect(page.getByText('Sample data loaded')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Load sample data' })).toBeVisible();
+    // mock / demo mode only: clearly a demo launcher on sample data, never "prototype" wording
+    await expect(page.getByRole('heading', { name: 'Demo launcher' })).toBeVisible();
+    await expect(page.getByText('Demo launcher · sample data')).toBeVisible();
+    expect(await page.locator('body').innerText()).not.toMatch(/prototype|PRD v2/i);
     await reviewShot(page, info, 'hub');
     expect(errors()).toEqual([]);
   });
@@ -16,6 +20,7 @@ test.describe('portal hub', () => {
     const errors = trackErrors(page);
     await page.goto('/login');
     await expect(page.locator('h1, h2').first()).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Platform administrators' })).toHaveAttribute('href', '/sa/login');
     await reviewShot(page, info, 'login');
     expect(errors()).toEqual([]);
   });
@@ -44,7 +49,7 @@ test.describe('portal roots', () => {
     });
   }
 
-  test('/m mobile prototype renders', async ({ page }, info) => {
+  test('/m mobile web demo renders', async ({ page }, info) => {
     await actAs(page, 'EMPLOYEE');
     const errors = trackErrors(page);
     await page.goto('/m');

@@ -4,12 +4,12 @@
  */
 import type { LucideIcon } from 'lucide-react';
 import {
-  Activity, BarChart3, Bell, Boxes, Building2, CalendarCheck, CalendarDays, ClipboardCheck, Cpu, Database, FileBarChart,
+  Activity, BarChart3, BookA, ListChecks, Bell, Boxes, Building2, CalendarCheck, CalendarDays, ClipboardCheck, Cpu, Database, FileBarChart,
   FileClock, FormInput, GitBranch, GitFork, Inbox, KeyRound, LayoutDashboard, LifeBuoy, ListTodo, Map, MapPin,
-  Megaphone, Network, Package, Palette, Plug, Receipt, Route, ScrollText, Settings, ShieldCheck, Smartphone, Sparkles,
-  Store, TrendingUp, UserCog, UserRound, Users, Workflow, Waypoints, Layers, Timer, Gauge, UserPlus,
+  Megaphone, Network, Package, Palette, Plug, Receipt, Route, ScrollText, Settings, ShieldCheck, SlidersHorizontal, Smartphone, Sparkles,
+  Store, TrendingUp, UserCheck, UserCog, UserRound, Users, Workflow, Waypoints, Layers, Timer, Gauge, UserPlus,
 } from 'lucide-react';
-import type { EntityDef, Terminology } from '@/types';
+import type { Terminology } from '@/types';
 import type { PortalKey } from '@/store/session';
 import { hasMessage, t } from '@/i18n';
 import { portalAccessKey } from '@/features/rbac/surfaces';
@@ -86,6 +86,7 @@ export const ORG_NAV: NavGroup[] = [
     items: [
       { key: 'org-dash', label: 'Dashboard', to: '/org', icon: LayoutDashboard, end: true, perm: 'dashboard.org.view' },
       { key: 'org-approvals', label: 'Approvals', to: '/org/approvals', icon: Inbox, perm: ['approval.inbox.view', 'approval.request.act'], badge: 'approvals', module: 'approvals' },
+      { key: 'org-approval-delegations', label: 'Approval delegations', to: '/org/approvals/delegations', icon: UserCheck, perm: 'approval.delegation.manage', module: 'approvals' },
       { key: 'org-notifications', label: 'Notifications', to: '/org/notifications', icon: Bell, perm: ['notify.center.view', 'notify.template.manage', 'notify.channel.manage'], badge: 'notifications', module: 'notifications' },
     ],
   },
@@ -126,8 +127,12 @@ export const ORG_NAV: NavGroup[] = [
     items: [
       { key: 'org-entities', label: 'Entity builder', to: '/org/studio/entities', icon: Database, perm: 'studio.entity.manage', module: 'dynamic_entities' },
       { key: 'org-forms', label: 'Form builder', to: '/org/studio/forms', icon: FormInput, perm: 'studio.form.manage', module: 'dynamic_entities' },
+      { key: 'org-form-submissions', label: 'Form submissions', to: '/org/studio/submissions', icon: ClipboardCheck, perm: ['form.submission.view', 'form.submission.create'], module: 'dynamic_entities' },
+      { key: 'org-custom-fields', label: 'Custom fields', to: '/org/studio/custom-fields', icon: SlidersHorizontal, perm: 'org.custom_field.manage' },
       { key: 'org-workflows', label: 'Workflow builder', to: '/org/studio/workflows', icon: Workflow, perm: 'studio.workflow.manage', module: 'dynamic_entities' },
       { key: 'org-rules', label: 'Approval rules', to: '/org/studio/approval-rules', icon: GitBranch, perm: 'approval.rule.manage', module: 'approvals' },
+      { key: 'org-masters', label: 'Master lists', to: '/org/studio/masters', icon: ListChecks, perm: ['masters.list.view', 'masters.list.manage'] },
+      { key: 'org-terminology', label: 'Terminology', to: '/org/studio/terminology', icon: BookA, perm: 'terminology.term.manage' },
     ],
   },
   {
@@ -151,13 +156,14 @@ export const ORG_NAV: NavGroup[] = [
 ];
 
 /** Dynamic entities appear as menu items automatically (metadata-driven navigation). */
-export function entityNavGroup(entities: EntityDef[]): NavGroup | null {
-  const custom = entities.filter((e) => !e.isSystem && e.isActive);
-  if (!custom.length) return null;
-  return {
-    label: 'Records',
-    items: custom.map((e) => ({ key: `org-rec-${e.key}`, label: e.pluralName || e.displayName, to: `/org/records/${e.key}`, icon: Boxes, perm: `entity.${e.key}.view` })),
-  };
+/**
+ * Gate of a studio entity's records page (/org/records/:key): the item the server menu generates for an active entity
+ * (beatplan_back NavigationService.entityRows) — permission entity.<key>.view, module dynamic_entities.
+ */
+export function recordsGateGroup(pathname: string): NavGroup[] {
+  const m = /^\/org\/records\/([a-z][a-z0-9_]{1,63})\/?$/.exec(pathname);
+  if (!m) return [];
+  return [{ label: 'Records', items: [{ key: `org-records-${m[1]}`, label: m[1], to: `/org/records/${m[1]}`, icon: Boxes, perm: `entity.${m[1]}.view`, module: 'dynamic_entities' }] }];
 }
 
 export const MGR_NAV: NavGroup[] = [

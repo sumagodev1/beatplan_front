@@ -90,7 +90,7 @@ export function PunchDialog({ open, kind, onClose }: { open: boolean; kind: 'IN'
       size="lg"
       icon={kind === 'IN' ? LogIn : LogOut}
       title={kind === 'IN' ? 'Web check-in' : 'Web check-out'}
-      description="Verification steps below are simulated in this prototype — no camera or GPS is accessed."
+      description="Verification steps below are simulated in this demo — no camera or GPS is accessed."
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>

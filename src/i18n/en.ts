@@ -3,6 +3,9 @@ import { enPlatform } from './en.platform';
 import { enCloseout } from './en.closeout';
 import { enRbac } from './en.rbac';
 import { enHierarchy } from './en.hierarchy';
+import { enStudio } from './en.studio';
+import { enRecords } from './en.records';
+import { enAudit6 } from './en.audit6';
 
 const base = {
   'time.seconds': '{s} s',
@@ -17,7 +20,7 @@ const base = {
   'common.never': 'Never',
   'common.unknown': 'Unknown',
   'common.loadMore': 'Load more',
-  'common.portalHome': 'Back to portal home',
+  'common.portalHome': 'Back to the demo launcher',
   'common.required': 'Required',
   'common.confirm': 'Confirm',
   'common.closeDialog': 'Close dialog',
@@ -65,7 +68,7 @@ const base = {
   'auth.org.resendIn': 'Resend code in {time}',
   'auth.org.codeResent': 'A new code has been sent.',
   'auth.org.forgot': 'Forgot password?',
-  'auth.org.platformLink': 'Sumago team? Sign in to the platform console',
+  'auth.org.platformLink': 'Platform administrators',
   'auth.org.noOtherMethods': 'Your organization does not allow web sign-in. Contact your administrator.',
 
   'auth.platform.title': 'Platform console',
@@ -377,6 +380,6 @@ const base = {
 } as const;
 
 /** Phase 3 (Super Admin, subscriptions, entitlements) messages live in en.platform.ts. */
-export const en = { ...base, ...enPlatform, ...enCloseout, ...enRbac, ...enHierarchy } as const;
+export const en = { ...base, ...enPlatform, ...enCloseout, ...enRbac, ...enHierarchy, ...enStudio, ...enRecords, ...enAudit6 } as const;
 
 export type MessageKey = keyof typeof en;

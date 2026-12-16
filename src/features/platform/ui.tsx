@@ -81,6 +81,7 @@ export function ErrorState({ error, onRetry, title, compact, missingAsPending }:
         }
       >
         {v.message}
+        {v.upgradeHint && <p className="mt-1" data-testid="upgrade-hint">{t('err.upgradeHint')}</p>}
       </Callout>
     </div>
   );
@@ -118,6 +119,7 @@ export function ActionError({ error }: { error: unknown }) {
       <span data-testid="action-error" data-code={v.code}>
         {v.message}
       </span>
+      {v.upgradeHint && <p className="mt-1" data-testid="upgrade-hint">{t('err.upgradeHint')}</p>}
       {v.fields && (
         <ul className="mt-1 list-disc pl-4">
           {Object.entries(v.fields).map(([k, m]) => (
@@ -338,6 +340,8 @@ export interface ReasonDialogProps {
   /** Minimum reason length (the backend requires 1, support access 10). */
   minReason?: number;
   reasonLabel?: string;
+  /** Pre-filled reason (e.g. "Draft update" for draft saves: the audit still gets one, typing it is optional). */
+  defaultReason?: string;
   children?: ReactNode;
   /** Extra validation of the dialog's own fields; false = not ready (the click explains why instead of submitting). */
   canConfirm?: boolean;
@@ -352,8 +356,8 @@ export interface ReasonDialogProps {
  * Confirm dialog that collects the audit reason. The confirm button stays enabled: pressing it with missing or invalid
  * fields lists them, marks the reason field and moves focus to the first problem instead of submitting.
  */
-export function ReasonDialog({ open, title, description, confirmLabel, tone = 'primary', minReason = 1, reasonLabel, children, canConfirm = true, missing, onClose, onConfirm }: ReasonDialogProps) {
-  const [reason, setReason] = useState('');
+export function ReasonDialog({ open, title, description, confirmLabel, tone = 'primary', minReason = 1, reasonLabel, defaultReason = '', children, canConfirm = true, missing, onClose, onConfirm }: ReasonDialogProps) {
+  const [reason, setReason] = useState(defaultReason);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [checked, setChecked] = useState(false);
@@ -378,7 +382,7 @@ export function ReasonDialog({ open, title, description, confirmLabel, tone = 'p
     setError(null);
     try {
       await onConfirm(reason.trim());
-      setReason('');
+      setReason(defaultReason);
       setChecked(false);
     } catch (e) {
       setError(e);
@@ -388,7 +392,7 @@ export function ReasonDialog({ open, title, description, confirmLabel, tone = 'p
   };
   const close = () => {
     if (busy) return;
-    setReason('');
+    setReason(defaultReason);
     setError(null);
     setChecked(false);
     onClose();

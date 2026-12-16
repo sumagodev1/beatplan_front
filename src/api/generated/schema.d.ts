@@ -835,6 +835,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/masters/{key}/values": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Active values of a list for filling a form (any signed-in user). parentValueId / parentCode filter a dependent list; unknown / deleted list → 404 */
+        get: operations["MasterOptionsController_values"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/terminology": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Effective terms for the signed-in user: label per key in `lang` (fallback en, then the key) plus all languages; version + configVersion (refetch when config_version changes) */
+        get: operations["MeTerminologyController_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/studio/entities": {
         parameters: {
             query?: never;
@@ -4598,15 +4632,6 @@ export interface components {
             tabs: components["schemas"]["NavigationItem"][];
             drawer: components["schemas"]["NavigationItem"][];
         };
-        WorkflowState: {
-            code: string;
-            /** @enum {string} */
-            category: "OPEN" | "IN_PROGRESS" | "DONE" | "CANCELLED";
-            labels: components["schemas"]["LanguageLabels"];
-            color?: string;
-            initial?: boolean;
-            terminal?: boolean;
-        };
         WorkflowEvidence: {
             photo?: boolean;
             gps?: boolean;
@@ -4644,6 +4669,17 @@ export interface components {
                 /** Format: uuid */
                 endpointId: string;
             };
+        };
+        WorkflowState: {
+            code: string;
+            /** @enum {string} */
+            category: "OPEN" | "IN_PROGRESS" | "DONE" | "CANCELLED";
+            labels: components["schemas"]["LanguageLabels"];
+            color?: string;
+            initial?: boolean;
+            terminal?: boolean;
+            onEnter?: components["schemas"]["WorkflowSideEffect"][];
+            onExit?: components["schemas"]["WorkflowSideEffect"][];
         };
         WorkflowTransition: {
             from: string;
@@ -5991,6 +6027,16 @@ export interface components {
         EntityEditPolicy: {
             lockedCategories: ("OPEN" | "IN_PROGRESS" | "DONE" | "CANCELLED")[];
         };
+        EntityAutoNumber: {
+            field: string;
+            pattern: string;
+            prefix?: string;
+            /**
+             * @default NEVER
+             * @enum {string}
+             */
+            reset: "NEVER" | "YEARLY" | "MONTHLY";
+        };
         EntityDefinition: {
             schema: components["schemas"]["FormSchema"];
             titleTemplate?: string;
@@ -6017,6 +6063,7 @@ export interface components {
              */
             ownerMode: "CREATOR" | "ASSIGNED";
             editPolicy?: components["schemas"]["EntityEditPolicy"];
+            autoNumber?: components["schemas"]["EntityAutoNumber"] | null;
         };
         EntityCreateRequest: {
             key: string;
@@ -7312,6 +7359,26 @@ export interface components {
             values: components["schemas"]["MasterValue"][];
         };
         MasterValueList: components["schemas"]["MasterValue"][];
+        MasterOption: {
+            /** Format: uuid */
+            id: string;
+            code: string;
+            labels: components["schemas"]["LanguageLabels"];
+            color: string | null;
+            metadata: {
+                [key: string]: unknown;
+            };
+            /** Format: uuid */
+            parentValueId: string | null;
+            parentCode: string | null;
+            sortOrder: number;
+        };
+        MasterOptions: {
+            listKey: string;
+            labels: components["schemas"]["LanguageLabels"];
+            parentListKey: string | null;
+            values: components["schemas"]["MasterOption"][];
+        };
         MasterImportResult: {
             dryRun: boolean;
             rows: number;
@@ -7335,6 +7402,20 @@ export interface components {
         TerminologyResponse: {
             version: number;
             terms: components["schemas"]["TerminologyTerm"][];
+        };
+        MeTerminologyResponse: {
+            /** @enum {string} */
+            language: "en" | "hi" | "mr";
+            /** @enum {string} */
+            fallbackLanguage: "en";
+            version: number;
+            configVersion: number;
+            terms: {
+                [key: string]: string;
+            };
+            labels: {
+                [key: string]: components["schemas"]["LanguageLabels"];
+            };
         };
         TerminologyPutRequest: {
             terms: {
@@ -9925,6 +10006,79 @@ export interface operations {
                         /** @enum {boolean} */
                         success: true;
                         data: components["schemas"]["TerminologyResponse"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    MasterOptionsController_values: {
+        parameters: {
+            query?: {
+                parentCode?: unknown;
+                parentValueId?: unknown;
+            };
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["MasterOptions"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    MeTerminologyController_get: {
+        parameters: {
+            query?: {
+                lang?: "en" | "hi" | "mr";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["MeTerminologyResponse"];
                         meta: components["schemas"]["ResponseMeta"];
                     };
                 };

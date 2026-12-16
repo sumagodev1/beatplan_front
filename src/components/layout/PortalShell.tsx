@@ -81,7 +81,7 @@ export function PortalShell({ portal }: { portal: WebPortal }) {
         </div>
       )}
       <div className="flex min-w-0 flex-1 flex-col">
-        <Topbar portal={portal} onMenu={() => setMobileOpen(true)} />
+        <Topbar portal={portal} menuOpen={mobileOpen} onMenu={() => setMobileOpen(true)} />
         <Banners portal={portal} />
         <main className="min-h-0 min-w-0 flex-1 overflow-x-clip overflow-y-auto">
           <div className="mx-auto w-full max-w-[1480px] px-4 py-5 sm:px-6 lg:px-8">
@@ -278,11 +278,11 @@ function Sidebar({ portal, collapsed, drawer, onNavigate }: { portal: WebPortal;
   );
 }
 
-function Topbar({ portal, onMenu }: { portal: WebPortal; onMenu: () => void }) {
+function Topbar({ portal, menuOpen, onMenu }: { portal: WebPortal; menuOpen: boolean; onMenu: () => void }) {
   const isSA = portal === 'SUPER_ADMIN';
   return (
     <header className="flex h-16 shrink-0 items-center gap-2 border-b border-line bg-surface/90 px-3 backdrop-blur sm:px-5">
-      <IconButton icon={MenuIcon} label="Open menu" onClick={onMenu} className="lg:hidden" />
+      <IconButton icon={MenuIcon} label="Open menu" aria-expanded={menuOpen} onClick={onMenu} className="lg:hidden" />
       <div className="min-w-0 flex-1 overflow-hidden">{isSA ? <PlatformContext /> : isMockMode ? <TenantSwitcher /> : <LiveOrgContext />}</div>
       <div className="flex shrink-0 items-center gap-0.5 sm:gap-1.5">
         <PortalSwitcher portal={portal} />

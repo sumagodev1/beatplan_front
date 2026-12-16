@@ -57,8 +57,12 @@ test.describe('UI review fixes', () => {
     await expect(stay).toBeVisible();
     await stay.click();
     await expect(page).toHaveURL(/studio\/forms/);
-    // the narrow layout's menu is still open over the page
-    if (narrow) await page.getByRole('button', { name: 'Close menu' }).click();
+    // narrow layout: "Stay" leaves the menu closed (no drawer left behind the page)
+    if (narrow) {
+      await expect(page.getByRole('button', { name: 'Close menu' })).toHaveCount(0);
+      await expect(menu).toBeVisible();
+      await expect(menu).toHaveAttribute('aria-expanded', 'false');
+    }
     // the shared discard dialog
     await page.getByTestId('fb-discard').click();
     await page.getByTestId('discard-confirm').click();

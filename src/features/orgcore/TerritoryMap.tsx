@@ -238,7 +238,7 @@ function NodeWorkspace({ nodes, sel, canEdit, canFence, onSaved }: { nodes: Terr
             <label className="mb-1 block text-[13px] font-medium text-ink-2" htmlFor="p7-map-file-input">
               {t('p7.map.fileLabel')}
             </label>
-            <input id="p7-map-file-input" type="file" accept=".geojson,.json,.kml,application/geo+json,application/vnd.google-earth.kml+xml" onChange={(e) => e.target.files?.[0] && void importFile(e.target.files[0])} data-testid="p7-map-file-input" className="text-[13px]" />
+            <input id="p7-map-file-input" type="file" accept=".geojson,.json,.kml,application/geo+json,application/vnd.google-earth.kml+xml" onChange={(e) => e.target.files?.[0] && void importFile(e.target.files[0])} data-testid="p7-map-file-input" className="block min-h-8 text-[13px]" />
             <p className="mt-1 text-xs text-ink-3">{t('p7.map.fileHint')}</p>
           </div>
         )}

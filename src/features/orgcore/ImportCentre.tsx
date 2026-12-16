@@ -111,11 +111,11 @@ export function ImportWizard({ kind, onCompleted, testId = 'import' }: { kind: I
         <li className="rounded-xl border border-line p-3">
           <p className="text-[13px] font-semibold text-ink-1">{t('p7.import.step2')}</p>
           {!job ? (
-            <div className="mt-2 space-y-2">
+            <div className="mt-2 space-y-3">
               <label htmlFor={`${testId}-file`} className="block text-xs text-ink-3">
                 {t('p7.import.fileHint')}
               </label>
-              <input id={`${testId}-file`} type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="text-[13px]" data-testid={`${testId}-file`} />
+              <input id={`${testId}-file`} type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="block min-h-8 text-[13px]" data-testid={`${testId}-file`} />
               <Checkbox checked={partial} onChange={setPartial} label={t('p7.import.partial')} description={t('p7.import.partialHint')} />
               <Button variant="primary" size="sm" icon={Upload} disabled={!file} loading={busy} onClick={upload} data-testid={`${testId}-upload`}>
                 {t('p7.import.validate')}
@@ -190,7 +190,7 @@ function JobPanel({ job, onChange, onRefresh, onNew, testId }: { job: ImportJob;
   ];
   const problems = job.invalidRows + job.failedCount;
   return (
-    <Card data-testid={`${testId}-job`} data-status={job.status}>
+    <section data-testid={`${testId}-job`} data-status={job.status} aria-label={t('p7.import.step3')} className="rounded-xl border border-line bg-surface p-4">
       <div className="flex flex-wrap items-center gap-2">
         <FileSpreadsheet size={16} aria-hidden className="text-brand-700" />
         <h3 className="mr-auto text-[15px] font-semibold text-ink-1">{t('p7.import.step3')}</h3>
@@ -274,7 +274,7 @@ function JobPanel({ job, onChange, onRefresh, onNew, testId }: { job: ImportJob;
           {t('p7.import.another')}
         </Button>
       )}
-    </Card>
+    </section>
   );
 }
 

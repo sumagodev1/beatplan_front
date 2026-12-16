@@ -42,7 +42,7 @@ test.describe('Entity builder and records', () => {
     await page.getByRole('tab', { name: 'Settings' }).click();
     await page.getByTestId('eb-search-fields').getByText('Serial').click();
     await page.getByTestId('eb-list-columns').getByText('Serial').click();
-    await page.getByTestId('eb-title-template').fill('{text1}');
+    await page.getByTestId('eb-title-template').fill('{serial}');
     expect(await axeScan(page)).toEqual([]);
     await page.getByTestId('eb-save').click();
     await confirm(page.getByRole('dialog', { name: 'Save draft' }), 'Save draft');

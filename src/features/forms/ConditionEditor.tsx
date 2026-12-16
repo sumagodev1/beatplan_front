@@ -3,7 +3,7 @@
  * `{field} {operator} {value}` joined by "all" / "any" — plus a raw JSON view for anything else. Expressions are
  * checked with the engine's `checkLogic` (operator allow-list, size and depth limits) before they are accepted.
  */
-import { useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { Code2, ListFilter, Plus, Trash2 } from 'lucide-react';
 import { t, type MessageKey } from '@/i18n';
 import { Button, IconButton, Input, Segmented, Select, Textarea } from '@/components/ui';
@@ -16,6 +16,21 @@ export interface ConditionVar {
   /** Value kind: decides the operators and the value input. */
   kind: 'text' | 'number' | 'bool' | 'choice' | 'multi' | 'date';
   options?: { value: string; label: string }[];
+  /** Option source (`master:<list>`) loaded on demand when `options` is not given. */
+  optionSource?: string;
+}
+
+/** Loads the options of an option source (the form designer's loader). */
+export type ConditionOptionLoader = (source: string) => Promise<{ value: string; label: string }[]>;
+
+/** Field type → condition value kind (number, yes / no, one choice, several choices, date, text). */
+export function varKind(type: string): ConditionVar['kind'] {
+  if (['number', 'decimal', 'currency', 'rating', 'calculated'].includes(type)) return 'number';
+  if (type === 'checkbox') return 'bool';
+  if (['dropdown', 'radio'].includes(type)) return 'choice';
+  if (type === 'multiselect') return 'multi';
+  if (['date', 'datetime'].includes(type)) return 'date';
+  return 'text';
 }
 
 type Op = '==' | '!=' | '>' | '>=' | '<' | '<=' | 'in' | 'empty' | 'filled';
@@ -53,9 +68,19 @@ function toLogic(c: Clause, kind: ConditionVar['kind'] | undefined): Logic {
   return { [c.op]: [v, literal(c.value, kind)] };
 }
 
+/** `true` / `{"==":[1,1]}`: the literal "always" some definitions carry (form rules used to start with it). */
+export function isAlways(logic: unknown): boolean {
+  if (logic === null || logic === undefined || logic === true) return true;
+  if (!logic || typeof logic !== 'object' || Array.isArray(logic)) return false;
+  const e = Object.entries(logic as Record<string, unknown>);
+  if (e.length !== 1) return false;
+  const [op, arg] = e[0];
+  return (op === '==' || op === '===') && Array.isArray(arg) && arg.length === 2 && arg[0] === arg[1] && (typeof arg[0] === 'number' || typeof arg[0] === 'string' || typeof arg[0] === 'boolean');
+}
+
 /** JSONLogic → model, or null when the expression is not of the visual shape (edit it raw). */
 export function parseCondition(logic: unknown): Model | null {
-  if (logic === null || logic === undefined) return { join: 'and', clauses: [] };
+  if (isAlways(logic)) return { join: 'and', clauses: [] };
   const one = (n: unknown): Clause | null => {
     if (!n || typeof n !== 'object' || Array.isArray(n)) return null;
     const [op, arg] = Object.entries(n as Record<string, unknown>)[0] ?? [];
@@ -85,10 +110,54 @@ export function buildCondition(m: Model, vars: ConditionVar[]): Logic | null {
   return { [m.join]: parts };
 }
 
-export function ConditionEditor({ value, onChange, vars, label, testId }: { value: Logic | null | undefined; onChange: (v: Logic | null) => void; vars: ConditionVar[]; label: string; testId?: string }) {
+/**
+ * Plain-language sentence of a condition ("Category is Vehicle and Amount is more than 5000"); null = always. Field
+ * and option codes become their labels. A condition outside the builder's shape reads "a custom condition".
+ */
+export function describeCondition(logic: unknown, vars: ConditionVar[]): string | null {
+  const m = parseCondition(logic);
+  if (!m) return t('cond.summary.custom');
+  if (!m.clauses.length) return null;
+  const parts = m.clauses.map((c) => {
+    const v = vars.find((x) => x.path === c.path);
+    const name = v?.label ?? c.path;
+    const op = t(`cond.op.${c.op}` as MessageKey);
+    if (c.op === 'empty' || c.op === 'filled') return `${name} ${op}`;
+    const value = v?.kind === 'bool' ? (c.value === 'true' ? t('cond.yes') : t('cond.no')) : (v?.options?.find((o) => o.value === c.value)?.label ?? (c.value === '' ? '—' : c.value));
+    return `${name} ${op} ${value}`;
+  });
+  return parts.join(m.join === 'and' ? t('cond.summary.and') : t('cond.summary.or'));
+}
+
+const optionCache = new Map<string, Promise<{ value: string; label: string }[]>>();
+/** Vars with an option source get their options (loaded once per source). */
+function useResolvedVars(vars: ConditionVar[], loadOptions?: ConditionOptionLoader): ConditionVar[] {
+  const sources = useMemo(() => [...new Set(vars.filter((v) => !v.options?.length && v.optionSource).map((v) => v.optionSource!))], [vars]);
+  const [loaded, setLoaded] = useState<Record<string, { value: string; label: string }[]>>({});
+  useEffect(() => {
+    if (!loadOptions) return;
+    let live = true;
+    for (const s of sources) {
+      if (!optionCache.has(s)) {
+        const p = loadOptions(s);
+        optionCache.set(s, p);
+        p.catch(() => optionCache.delete(s));
+      }
+      optionCache.get(s)!.then((rows) => live && setLoaded((x) => ({ ...x, [s]: rows })), () => undefined);
+    }
+    return () => {
+      live = false;
+    };
+  }, [sources, loadOptions]);
+  return useMemo(() => vars.map((v) => (!v.options?.length && v.optionSource && loaded[v.optionSource] ? { ...v, options: loaded[v.optionSource] } : v)), [vars, loaded]);
+}
+
+export function ConditionEditor({ value, onChange, vars: rawVars, label, testId, loadOptions, hint }: { value: Logic | null | undefined; onChange: (v: Logic | null) => void; vars: ConditionVar[]; label: string; testId?: string; loadOptions?: ConditionOptionLoader; hint?: string }) {
+  const vars = useResolvedVars(rawVars, loadOptions);
   const parsed = useMemo(() => parseCondition(value), [value]);
+  const summary = useMemo(() => describeCondition(value, vars), [value, vars]);
   const [mode, setMode] = useState<'visual' | 'raw'>(parsed ? 'visual' : 'raw');
-  const [raw, setRaw] = useState(value === null || value === undefined ? '' : JSON.stringify(value, null, 2));
+  const [raw, setRaw] = useState(isAlways(value) ? '' : JSON.stringify(value, null, 2));
   const [rawError, setRawError] = useState<string | null>(null);
   const id = useId();
   const model = parsed ?? { join: 'and' as const, clauses: [] };
@@ -120,6 +189,10 @@ export function ConditionEditor({ value, onChange, vars, label, testId }: { valu
   return (
     <fieldset className="rounded-md border border-line p-2.5" data-testid={testId}>
       <legend className="px-1 text-[13px] font-medium text-ink-2">{label}</legend>
+      <p className="mb-2 text-xs text-ink-2" data-testid={testId ? `${testId}-summary` : undefined}>
+        {summary ? t('cond.summary', { text: summary }) : t('cond.always')}
+      </p>
+      {hint && <p className="-mt-1 mb-2 text-xs text-ink-3">{hint}</p>}
       <div className="mb-2 flex items-center justify-between gap-2">
         {parsed ? (
           <Segmented
@@ -140,7 +213,6 @@ export function ConditionEditor({ value, onChange, vars, label, testId }: { valu
       </div>
       {mode === 'visual' && parsed ? (
         <div className="space-y-2">
-          {!model.clauses.length && <p className="text-xs text-ink-3">{t('cond.always')}</p>}
           {model.clauses.map((c, i) => {
             const v = vars.find((x) => x.path === c.path);
             const ops = OPS_BY_KIND[v?.kind ?? 'text'];

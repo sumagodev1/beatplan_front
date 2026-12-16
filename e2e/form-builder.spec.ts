@@ -45,8 +45,11 @@ test.describe('Form builder', () => {
     const drag = page.getByRole('button', { name: 'Drag Long text onto the canvas' });
     await drag.dragTo(page.getByTestId('fb-designer-canvas'));
     await expect(page.getByTestId('canvas-longtext1')).toBeVisible();
-    await page.getByTestId('canvas-longtext1').getByRole('button', { name: /^Long text 1 longtext1/ }).click();
+    await page.getByTestId('canvas-longtext1').getByRole('button', { name: /^Long text 1/ }).click();
     await inspector.getByTestId('fb-designer-label-en').fill('Damage notes');
+    // unpublished keys follow the English label (M5)
+    await expect(page.getByTestId('canvas-damage_notes')).toBeVisible();
+    await expect(page.getByTestId('canvas-condition')).toBeVisible();
     // visible only when Condition is DAMAGED (visual builder)
     await inspector.getByTestId('fb-designer-visibleIf-add').click();
     const clause = inspector.getByTestId('fb-designer-visibleIf-clause-0');
@@ -73,7 +76,7 @@ test.describe('Form builder', () => {
     await page.getByTestId('fb-publish').click();
     const pub = page.getByRole('dialog', { name: /Publish Site inspection/ });
     await expect(pub.getByTestId('publish-preview')).toContainText('Publishes version 1');
-    await expect(pub.getByTestId('publish-diff')).toContainText('+ dropdown1');
+    await expect(pub.getByTestId('publish-diff')).toContainText('+ Condition');
     await confirm(pub, 'Publish');
     await expect(page.getByTestId('fb-versions')).toContainText('Version 1');
     expect(errors()).toEqual([]);

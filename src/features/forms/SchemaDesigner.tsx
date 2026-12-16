@@ -5,7 +5,7 @@
  * on the field they belong to, and a live preview (web and phone frame) rendered by the same engine.
  */
 import { useMemo, useRef, useState, type ReactNode } from 'react';
-import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, closestCenter, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from '@dnd-kit/core';
+import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, closestCenter, useDraggable, useDroppable, useSensor, useSensors, type Announcements, type DragEndEvent, type DragStartEvent, type ScreenReaderInstructions, type UniqueIdentifier } from '@dnd-kit/core';
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import {
@@ -13,10 +13,12 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { getLocale, t, type MessageKey } from '@/i18n';
-import { Badge, Button, Callout, Card, Checkbox, Field as FieldBox, IconButton, Input, Segmented, Select, Switch, Tabs, Textarea } from '@/components/ui';
+import { Badge, Button, Callout, Card, Checkbox, Field as FieldBox, IconButton, Input, Segmented, Select, Switch, Tabs } from '@/components/ui';
 import { cn } from '@/lib/utils';
 import { checkSchema, labelIn, type Field, type FieldOption, type FieldType, type FormRule, type FormSchema, type Labels, type Logic, type SchemaIssue } from './engine';
-import { ConditionEditor, type ConditionVar } from './ConditionEditor';
+import { ConditionEditor, describeCondition, varKind, type ConditionOptionLoader, type ConditionVar } from './ConditionEditor';
+import { FormulaEditor } from './FormulaEditor';
+import { keyFromLabel } from './keys';
 import { FormRenderer, type OptionLoader, type Values } from './FormRenderer';
 
 const KEY_RE = /^[a-z][a-zA-Z0-9_]{0,63}$/;
@@ -75,13 +77,59 @@ function issuePos(path: string): { i: number; j?: number } | null {
   return m ? { i: Number(m[1]), j: m[2] === undefined ? undefined : Number(m[2]) } : null;
 }
 
+/** Label of the field an engine path points to (`fields.3…`, `definition.schema.fields.2.fields.0…`), or null. */
+export function schemaPathLabel(schema: FormSchema | null | undefined, path: string): string | null {
+  const m = /(?:^|\.)fields\.(\d+)(?:\.fields\.(\d+))?/.exec(path);
+  if (!m || !schema) return null;
+  const f = schema.fields[Number(m[1])];
+  if (!f) return null;
+  const c = m[2] === undefined ? undefined : f.fields?.[Number(m[2])];
+  return c ? `${L(f.labels, f.key)} › ${L(c.labels, c.key)}` : L(f.labels, f.key);
+}
+
+/** Every `{var}` reference to `from` (also `$parent.from`, `from.x`), sections and rule targets follow a renamed key. */
+export function renameKey(schema: FormSchema, from: string, to: string): FormSchema {
+  const walk = (n: unknown): unknown => {
+    if (Array.isArray(n)) return n.map(walk);
+    if (!n || typeof n !== 'object') return n;
+    const o = n as Record<string, unknown>;
+    if (Object.keys(o).length === 1 && typeof o.var === 'string') {
+      const v = o.var;
+      const fix = (p: string) => (p === from ? to : p.startsWith(`${from}.`) ? `${to}${p.slice(from.length)}` : p);
+      return { var: v.startsWith('$parent.') ? `$parent.${fix(v.slice(8))}` : fix(v) };
+    }
+    return Object.fromEntries(Object.entries(o).map(([k, x]) => [k, walk(x)]));
+  };
+  const fixField = (f: Field): Field => ({
+    ...f,
+    ...(f.visibleIf !== undefined ? { visibleIf: walk(f.visibleIf) } : {}),
+    ...(f.requiredIf !== undefined ? { requiredIf: walk(f.requiredIf) } : {}),
+    ...(f.readOnlyIf !== undefined ? { readOnlyIf: walk(f.readOnlyIf) } : {}),
+    ...(f.expression !== undefined ? { expression: walk(f.expression) } : {}),
+    ...(f.section === from ? { section: to } : {}),
+    ...(f.fields ? { fields: f.fields.map(fixField) } : {}),
+  });
+  return {
+    ...schema,
+    fields: schema.fields.map(fixField),
+    ...(schema.rules ? { rules: schema.rules.map((r) => ({ ...r, condition: walk(r.condition), ...(r.fields ? { fields: r.fields.map((k) => (k === from ? to : k)) } : {}) })) } : {}),
+  };
+}
+
+/** A key the designer made itself (`text3`, `dropdown1`): it follows the English label until published. */
+const isGeneratedKey = (f: Field) => new RegExp(`^${f.type}\\d+$`).test(f.key);
+
 export function issueText(i: SchemaIssue): string {
   const k = `fd.issue.${i.code}` as MessageKey;
   const params = Object.fromEntries(Object.entries(i.params ?? {}).map(([a, b]) => [a, String(b)]));
   return t(k) === k ? i.code : t(k, params);
 }
 
-export function SchemaDesigner({ value, onChange, readOnly, sources, loadOptions, testId = 'designer' }: { value: FormSchema; onChange: (s: FormSchema) => void; readOnly?: boolean; sources: DesignerSources; loadOptions?: OptionLoader; testId?: string }) {
+/**
+ * `lockedKeys`: keys of fields that are already published — they never change by themselves (answers are stored
+ * under them). Other keys follow the English label until someone edits the key by hand.
+ */
+export function SchemaDesigner({ value, onChange, readOnly, sources, loadOptions, lockedKeys, onKeyRename, testId = 'designer' }: { value: FormSchema; onChange: (s: FormSchema) => void; readOnly?: boolean; sources: DesignerSources; loadOptions?: OptionLoader; lockedKeys?: ReadonlySet<string>; onKeyRename?: (from: string, to: string) => void; testId?: string }) {
   const [sel, setSel] = useState<Sel>(value.fields.length ? { i: 0 } : null);
   const [tab, setTab] = useState<'design' | 'rules' | 'preview'>('design');
   const uids = useRef<string[]>([]);
@@ -95,6 +143,28 @@ export function SchemaDesigner({ value, onChange, readOnly, sources, loadOptions
   });
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
   const [dragType, setDragType] = useState<FieldType | null>(null);
+  /** Field keys someone typed by hand: they no longer follow the label. */
+  const manualKeys = useRef(new Set<string>());
+  const condLoader: ConditionOptionLoader | undefined = useMemo(() => (loadOptions ? (src: string) => loadOptions(src).then((rows) => rows.map((r) => ({ value: r.value, label: r.label }))) : undefined), [loadOptions]);
+  // Screen-reader announcements of drag and drop, in the user's language and with field labels (not internal ids).
+  const dragName = (id: UniqueIdentifier) => {
+    const s = String(id);
+    if (s.startsWith('palette:')) return t('fd.dnd.newField', { type: typeName(s.slice(8)) });
+    const i = uids.current.indexOf(s);
+    return i >= 0 ? L(value.fields[i].labels, value.fields[i].key) : t('fd.canvas');
+  };
+  const overText = (id: UniqueIdentifier | undefined) => {
+    if (id === undefined) return null;
+    const i = uids.current.indexOf(String(id));
+    return i >= 0 ? t('fd.dnd.position', { n: i + 1, count: value.fields.length }) : t('fd.dnd.endOfForm');
+  };
+  const announcements: Announcements = {
+    onDragStart: ({ active }) => t('fd.dnd.picked', { name: dragName(active.id) }),
+    onDragOver: ({ active, over }) => (over ? t('fd.dnd.over', { name: dragName(active.id), where: overText(over.id) ?? '' }) : t('fd.dnd.outside', { name: dragName(active.id) })),
+    onDragEnd: ({ active, over }) => (over ? t('fd.dnd.dropped', { name: dragName(active.id), where: overText(over.id) ?? '' }) : t('fd.dnd.cancelled', { name: dragName(active.id) })),
+    onDragCancel: ({ active }) => t('fd.dnd.cancelled', { name: dragName(active.id) }),
+  };
+  const instructions: ScreenReaderInstructions = { draggable: t('fd.dnd.instructions') };
 
   const setFields = (fields: Field[], ids?: string[]) => {
     if (ids) uids.current = ids;
@@ -111,12 +181,31 @@ export function SchemaDesigner({ value, onChange, readOnly, sources, loadOptions
     setSel({ i: pos });
   };
   const update = (s: NonNullable<Sel>, patch: Partial<Field> | null) => {
+    const cur = s.j === undefined ? value.fields[s.i] : value.fields[s.i]?.fields?.[s.j];
+    if (!cur || !patch) return;
+    const p = { ...patch };
+    const taken = keysOf(value.fields);
+    taken.delete(cur.key);
+    // The key follows the English label while it is unpublished and not edited by hand.
+    if (p.key === undefined && p.labels && p.labels.en !== cur.labels?.en && !lockedKeys?.has(cur.key) && !manualKeys.current.has(cur.key) && (isGeneratedKey(cur) || cur.key === keyFromLabel(cur.labels?.en ?? ''))) {
+      let k = keyFromLabel(p.labels.en ?? '');
+      if (k) {
+        const stem = k;
+        for (let n = 2; taken.has(k); n++) k = `${stem}_${n}`.slice(0, 64);
+        p.key = k;
+      }
+    } else if (p.key !== undefined && p.key !== cur.key) manualKeys.current.add(p.key);
     const fields = value.fields.map((f, i) => {
       if (i !== s.i) return f;
-      if (s.j === undefined) return patch ? clean({ ...f, ...patch }) : f;
-      return { ...f, fields: (f.fields ?? []).map((c, j) => (j === s.j && patch ? clean({ ...c, ...patch }) : c)) };
+      if (s.j === undefined) return clean({ ...f, ...p });
+      return { ...f, fields: (f.fields ?? []).map((c, j) => (j === s.j ? clean({ ...c, ...p }) : c)) };
     });
-    setFields(fields);
+    const next = { ...value, fields };
+    // references (conditions, formulas, sections, rules) follow a renamed key, unless another field has it
+    const renamed = Boolean(p.key && p.key !== cur.key && KEY_RE.test(p.key) && !taken.has(p.key));
+    onChange(renamed ? renameKey(next, cur.key, p.key!) : next);
+    // settings outside the schema that name the key (entity title / search / list columns) follow too
+    if (renamed && s.j === undefined) onKeyRename?.(cur.key, p.key!);
   };
   const remove = (s: NonNullable<Sel>) => {
     if (s.j !== undefined) {
@@ -172,16 +261,27 @@ export function SchemaDesigner({ value, onChange, readOnly, sources, loadOptions
       {issues.length > 0 && tab !== 'preview' && (
         <Callout tone="warning" className="mt-3" title={t('fd.issues', { n: issues.length })}>
           <ul className="list-disc pl-4 text-xs" data-testid={`${testId}-issues`}>
-            {issues.slice(0, 8).map((x, k) => (
-              <li key={k}>
-                <span className="font-mono">{x.path || '—'}</span>: {issueText(x)}
-              </li>
-            ))}
+            {issues.slice(0, 8).map((x, k) => {
+              const pos = issuePos(x.path);
+              const name = schemaPathLabel(value, x.path);
+              return (
+                <li key={k} title={x.path || undefined}>
+                  {pos && name ? (
+                    <button type="button" className="font-medium text-brand-700 underline-offset-2 hover:underline" onClick={() => { setTab('design'); setSel(pos); }} data-testid={`${testId}-issue-link-${k}`}>
+                      {name}
+                    </button>
+                  ) : (
+                    <span className="font-medium">{x.path.startsWith('rules') ? t('fd.tab.rules') : t('fd.wholeForm')}</span>
+                  )}
+                  : {issueText(x)}
+                </li>
+              );
+            })}
           </ul>
         </Callout>
       )}
       {tab === 'design' && (
-        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragStart={onDragStart} onDragEnd={onDragEnd}>
+        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragStart={onDragStart} onDragEnd={onDragEnd} accessibility={{ announcements, screenReaderInstructions: instructions }}>
           <div className="mt-3 grid gap-3 md:grid-cols-[minmax(0,1fr)_320px] 2xl:grid-cols-[180px_minmax(0,1fr)_360px]">
             {!readOnly && (
               <Card className="md:col-span-2 2xl:col-span-1 2xl:self-start" padded={false}>
@@ -197,6 +297,7 @@ export function SchemaDesigner({ value, onChange, readOnly, sources, loadOptions
             <Canvas
               ids={uids.current}
               fields={value.fields}
+              schema={value}
               sel={sel}
               setSel={setSel}
               readOnly={readOnly}
@@ -218,9 +319,9 @@ export function SchemaDesigner({ value, onChange, readOnly, sources, loadOptions
               }}
               testId={testId}
             />
-            <Card className="min-w-0 md:self-start" data-testid={`${testId}-inspector`}>
+            <Card className="min-w-0 md:sticky md:top-4 md:max-h-[calc(100vh-2rem)] md:self-start md:overflow-y-auto" data-testid={`${testId}-inspector`}>
               {selected && sel ? (
-                <Inspector key={`${sel.i}-${sel.j ?? ''}-${uids.current[sel.i]}`} f={selected} sel={sel} schema={value} readOnly={readOnly} sources={sources} issues={issuesAt(sel.i, sel.j)} onPatch={(p) => update(sel, p)} testId={testId} />
+                <Inspector key={`${sel.i}-${sel.j ?? ''}-${uids.current[sel.i]}`} f={selected} sel={sel} schema={value} readOnly={readOnly} sources={sources} issues={issuesAt(sel.i, sel.j)} onPatch={(p) => update(sel, p)} keyLocked={Boolean(lockedKeys?.has(selected.key))} loadOptions={condLoader} testId={testId} />
               ) : (
                 <p className="text-sm text-ink-3">{value.fields.length ? t('fd.pickField') : t('fd.empty')}</p>
               )}
@@ -229,7 +330,7 @@ export function SchemaDesigner({ value, onChange, readOnly, sources, loadOptions
           <DragOverlay>{dragType ? <div className="rounded-md border border-brand-300 bg-surface px-3 py-2 text-sm shadow-lg">{typeName(dragType)}</div> : null}</DragOverlay>
         </DndContext>
       )}
-      {tab === 'rules' && <RulesEditor schema={value} readOnly={readOnly} onChange={(rules) => onChange({ ...value, rules: rules.length ? rules : undefined })} testId={testId} />}
+      {tab === 'rules' && <RulesEditor schema={value} readOnly={readOnly} loadOptions={condLoader} onChange={(rules) => onChange({ ...value, rules: rules.length ? rules : undefined })} testId={testId} />}
       {tab === 'preview' && <Preview schema={value} loadOptions={loadOptions} testId={testId} />}
     </div>
   );
@@ -260,9 +361,10 @@ function PaletteItem({ type, icon: Icon, onAdd }: { type: FieldType; icon: Lucid
   );
 }
 
-function Canvas({ ids, fields, sel, setSel, readOnly, issuesAt, onMove, onRemove, onDuplicate, onAddChild, onMoveChild, testId }: {
+function Canvas({ ids, fields, schema, sel, setSel, readOnly, issuesAt, onMove, onRemove, onDuplicate, onAddChild, onMoveChild, testId }: {
   ids: string[];
   fields: Field[];
+  schema: FormSchema;
   sel: Sel;
   setSel: (s: Sel) => void;
   readOnly?: boolean;
@@ -283,7 +385,7 @@ function Canvas({ ids, fields, sel, setSel, readOnly, issuesAt, onMove, onRemove
         <SortableContext items={ids} strategy={verticalListSortingStrategy}>
           <ul className="space-y-1.5" aria-label={t('fd.canvas')}>
             {fields.map((f, i) => (
-              <CanvasRow key={ids[i]} id={ids[i]} f={f} i={i} count={fields.length} selected={sel?.i === i && sel.j === undefined} sel={sel} setSel={setSel} readOnly={readOnly} issues={issuesAt(i).length} childIssues={(j) => issuesAt(i, j).length} onMove={onMove} onRemove={onRemove} onDuplicate={onDuplicate} onAddChild={onAddChild} onMoveChild={onMoveChild} />
+              <CanvasRow key={ids[i]} id={ids[i]} f={f} i={i} summary={conditionSummary(schema, { i })} count={fields.length} selected={sel?.i === i && sel.j === undefined} sel={sel} setSel={setSel} readOnly={readOnly} issues={issuesAt(i).length} childIssues={(j) => issuesAt(i, j).length} onMove={onMove} onRemove={onRemove} onDuplicate={onDuplicate} onAddChild={onAddChild} onMoveChild={onMoveChild} />
             ))}
           </ul>
         </SortableContext>
@@ -292,10 +394,11 @@ function Canvas({ ids, fields, sel, setSel, readOnly, issuesAt, onMove, onRemove
   );
 }
 
-function CanvasRow({ id, f, i, count, selected, sel, setSel, readOnly, issues, childIssues, onMove, onRemove, onDuplicate, onAddChild, onMoveChild }: {
+function CanvasRow({ id, f, i, summary, count, selected, sel, setSel, readOnly, issues, childIssues, onMove, onRemove, onDuplicate, onAddChild, onMoveChild }: {
   id: string;
   f: Field;
   i: number;
+  summary: string | null;
   count: number;
   selected: boolean;
   sel: Sel;
@@ -328,11 +431,17 @@ function CanvasRow({ id, f, i, count, selected, sel, setSel, readOnly, issues, c
               {name}
               {f.required && <span className="text-red-600"> *</span>}
             </span>
-            <span className="block truncate font-mono text-[11px] text-ink-3">
-              {f.key} · {typeName(f.type)}
+            <span className="block truncate text-[11px] text-ink-3">
+              {typeName(f.type)}
+              {summary && <span className="text-violet-700"> · {summary}</span>}
             </span>
           </span>
-          {(f.visibleIf !== undefined || f.requiredIf !== undefined) && <Badge tone="violet">{t('fd.conditional')}</Badge>}
+          {summary && (
+            <span title={summary} className="inline-flex">
+              <Badge tone="violet">{t('fd.conditional')}</Badge>
+              <span className="sr-only">{summary}</span>
+            </span>
+          )}
           {issues > 0 && (
             <Badge tone="amber" icon={<AlertTriangle className="h-3 w-3" aria-hidden />}>
               {issues}
@@ -392,9 +501,8 @@ function CanvasRow({ id, f, i, count, selected, sel, setSel, readOnly, issues, c
 export function conditionVars(schema: FormSchema, sel: { i: number; j?: number }): ConditionVar[] {
   const toVar = (f: Field, prefix = ''): ConditionVar | null => {
     if (['section', 'repeat', 'photo', 'file', 'signature', 'geo'].includes(f.type)) return null;
-    const kind: ConditionVar['kind'] = ['number', 'decimal', 'currency', 'rating', 'calculated'].includes(f.type) ? 'number' : f.type === 'checkbox' ? 'bool' : ['dropdown', 'radio'].includes(f.type) ? 'choice' : f.type === 'multiselect' ? 'multi' : ['date', 'datetime'].includes(f.type) ? 'date' : 'text';
     const options = Array.isArray(f.options) ? f.options.map((o) => ({ value: o.value, label: L(o.labels, o.value) })) : undefined;
-    return { path: `${prefix}${f.key}`, label: `${prefix ? '↑ ' : ''}${L(f.labels, f.key)}`, kind, options };
+    return { path: `${prefix}${f.key}`, label: `${prefix ? '↑ ' : ''}${L(f.labels, f.key)}`, kind: varKind(f.type), options, optionSource: typeof f.options === 'string' ? f.options : undefined };
   };
   if (sel.j === undefined) return schema.fields.filter((_, i) => i !== sel.i).map((f) => toVar(f)).filter((v): v is ConditionVar => v !== null);
   const parent = schema.fields[sel.i];
@@ -403,7 +511,21 @@ export function conditionVars(schema: FormSchema, sel: { i: number; j?: number }
   return [...siblings, ...up].filter((v): v is ConditionVar => v !== null);
 }
 
-function Inspector({ f, sel, schema, readOnly, sources, issues, onPatch, testId }: { f: Field; sel: { i: number; j?: number }; schema: FormSchema; readOnly?: boolean; sources: DesignerSources; issues: SchemaIssue[]; onPatch: (p: Partial<Field>) => void; testId: string }) {
+/** "Shown when Category is Vehicle · Required when …" of a field (null when it has no condition). */
+export function conditionSummary(schema: FormSchema, sel: { i: number; j?: number }): string | null {
+  const f = sel.j === undefined ? schema.fields[sel.i] : schema.fields[sel.i]?.fields?.[sel.j];
+  if (!f) return null;
+  const vars = conditionVars(schema, sel);
+  const parts: string[] = [];
+  for (const [k, msg] of [['visibleIf', 'fd.sum.visibleIf'], ['requiredIf', 'fd.sum.requiredIf'], ['readOnlyIf', 'fd.sum.readOnlyIf']] as const) {
+    if (f[k] === undefined) continue;
+    const text = describeCondition(f[k], vars);
+    if (text) parts.push(t(msg, { text }));
+  }
+  return parts.length ? parts.join(' · ') : null;
+}
+
+function Inspector({ f, sel, schema, readOnly, sources, issues, onPatch, keyLocked, loadOptions, testId }: { f: Field; sel: { i: number; j?: number }; schema: FormSchema; readOnly?: boolean; sources: DesignerSources; issues: SchemaIssue[]; onPatch: (p: Partial<Field>) => void; keyLocked: boolean; loadOptions?: ConditionOptionLoader; testId: string }) {
   const vars = conditionVars(schema, sel);
   const numeric = ['number', 'decimal', 'currency', 'rating'].includes(f.type);
   const dated = ['date', 'time', 'datetime'].includes(f.type);
@@ -431,9 +553,6 @@ function Inspector({ f, sel, schema, readOnly, sources, issues, onPatch, testId 
           ))}
         </Callout>
       )}
-      <FieldBox label={t('fd.key')} hint={t('fd.keyHint')} error={KEY_RE.test(f.key) ? null : t('fd.keyInvalid')}>
-        <Input value={f.key} maxLength={64} onChange={(e) => onPatch({ key: e.target.value })} className="font-mono" data-testid={`${testId}-key`} />
-      </FieldBox>
       <div className="grid gap-2 sm:grid-cols-3 md:grid-cols-1 2xl:grid-cols-3">
         {(['en', 'hi', 'mr'] as const).map((lang) => (
           <FieldBox key={lang} label={`${t('fd.label')} · ${t(`st.labels.${lang}` as MessageKey)}`} required={lang === 'en'}>
@@ -441,6 +560,14 @@ function Inspector({ f, sel, schema, readOnly, sources, issues, onPatch, testId 
           </FieldBox>
         ))}
       </div>
+      <details className="rounded-md border border-line px-2.5 py-1.5" open={!KEY_RE.test(f.key) || undefined} data-testid={`${testId}-key-advanced`}>
+        <summary className="cursor-pointer text-xs text-ink-3">
+          {t('fd.keyAdvanced')} <span className="font-mono text-ink-2">{f.key}</span>
+        </summary>
+        <FieldBox className="mt-2" label={t('fd.key')} hint={keyLocked ? t('fd.keyLockedHint') : t('fd.keyHint')} error={KEY_RE.test(f.key) ? null : t('fd.keyInvalid')}>
+          <Input value={f.key} maxLength={64} onChange={(e) => onPatch({ key: e.target.value })} className="font-mono" data-testid={`${testId}-key`} />
+        </FieldBox>
+      </details>
       {f.type !== 'section' && (
         <FieldBox label={t('fd.help')}>
           <Input value={f.help?.en ?? ''} maxLength={300} onChange={(e) => lbl('help', 'en', e.target.value)} />
@@ -529,7 +656,7 @@ function Inspector({ f, sel, schema, readOnly, sources, issues, onPatch, testId 
           <Switch checked={Boolean(f.lookup?.multiple)} onChange={(v) => onPatch({ lookup: { ...f.lookup, multiple: v || undefined } })} label={t('fd.multiple')} />
         </div>
       )}
-      {f.type === 'calculated' && <ExpressionEditor value={f.expression} onChange={(expression) => onPatch({ expression: expression ?? undefined })} vars={vars} />}
+      {f.type === 'calculated' && <FormulaEditor value={f.expression} onChange={(expression) => onPatch({ expression: expression ?? undefined })} vars={vars} />}
       {sectionKeys.length > 0 && sel.j === undefined && f.type !== 'section' && (
         <FieldBox label={t('fd.section')}>
           <Select value={f.section ?? ''} onChange={(v) => onPatch({ section: v || undefined })} placeholder={t('fd.noSection')} options={sectionKeys} />
@@ -540,11 +667,11 @@ function Inspector({ f, sel, schema, readOnly, sources, issues, onPatch, testId 
           <Input value={f.default === undefined ? '' : String(f.default)} onChange={(e) => onPatch({ default: e.target.value === '' ? undefined : numeric ? num(e.target.value) : e.target.value })} />
         </FieldBox>
       )}
-      <ConditionEditor key={`v-${f.key}`} label={t('fd.visibleIf')} value={f.visibleIf as Logic | undefined} onChange={(l) => onPatch({ visibleIf: l ?? undefined })} vars={vars} testId={`${testId}-visibleIf`} />
+      <ConditionEditor label={t('fd.visibleIf')} value={f.visibleIf as Logic | undefined} onChange={(l) => onPatch({ visibleIf: l ?? undefined })} vars={vars} loadOptions={loadOptions} testId={`${testId}-visibleIf`} />
       {f.type !== 'section' && f.type !== 'calculated' && (
         <>
-          <ConditionEditor key={`r-${f.key}`} label={t('fd.requiredIf')} value={f.requiredIf as Logic | undefined} onChange={(l) => onPatch({ requiredIf: l ?? undefined })} vars={vars} testId={`${testId}-requiredIf`} />
-          <ConditionEditor key={`o-${f.key}`} label={t('fd.readOnlyIf')} value={f.readOnlyIf as Logic | undefined} onChange={(l) => onPatch({ readOnlyIf: l ?? undefined })} vars={vars} testId={`${testId}-readOnlyIf`} />
+          <ConditionEditor label={t('fd.requiredIf')} value={f.requiredIf as Logic | undefined} onChange={(l) => onPatch({ requiredIf: l ?? undefined })} vars={vars} loadOptions={loadOptions} testId={`${testId}-requiredIf`} />
+          <ConditionEditor label={t('fd.readOnlyIf')} value={f.readOnlyIf as Logic | undefined} onChange={(l) => onPatch({ readOnlyIf: l ?? undefined })} vars={vars} loadOptions={loadOptions} testId={`${testId}-readOnlyIf`} />
         </>
       )}
     </fieldset>
@@ -590,31 +717,15 @@ function OptionsEditor({ f, sources, onPatch, testId }: { f: Field; sources: Des
   );
 }
 
-function ExpressionEditor({ value, onChange, vars }: { value: Logic | undefined; onChange: (l: Logic | null) => void; vars: ConditionVar[] }) {
-  const [text, setText] = useState(value === undefined ? '' : JSON.stringify(value));
-  const [err, setErr] = useState<string | null>(null);
-  return (
-    <FieldBox label={t('fd.expression')} hint={t('fd.expressionHint', { vars: vars.filter((v) => v.kind === 'number').map((v) => v.path).slice(0, 4).join(', ') || '—' })} error={err}>
-      <Textarea
-        rows={3}
-        className="font-mono text-xs"
-        value={text}
-        onChange={(e) => {
-          setText(e.target.value);
-          try {
-            onChange(JSON.parse(e.target.value) as Logic);
-            setErr(null);
-          } catch {
-            setErr(t('cond.invalidJson'));
-          }
-        }}
-        data-testid="designer-expression"
-      />
-    </FieldBox>
-  );
-}
+/** "Always true": the engine needs a condition on every rule; the builder shows it as "no condition". */
+const ALWAYS: Logic = { '==': [1, 1] };
+const nextRuleKey = (rules: FormRule[]) => {
+  let n = rules.length + 1;
+  while (rules.some((r) => r.key === `rule${n}`)) n++;
+  return `rule${n}`;
+};
 
-function RulesEditor({ schema, readOnly, onChange, testId }: { schema: FormSchema; readOnly?: boolean; onChange: (r: FormRule[]) => void; testId: string }) {
+function RulesEditor({ schema, readOnly, onChange, loadOptions, testId }: { schema: FormSchema; readOnly?: boolean; onChange: (r: FormRule[]) => void; loadOptions?: ConditionOptionLoader; testId: string }) {
   const rules = schema.rules ?? [];
   const vars = conditionVars(schema, { i: -1 });
   const set = (i: number, patch: Partial<FormRule>) => onChange(rules.map((r, k) => (k === i ? { ...r, ...patch } : r)));
@@ -635,7 +746,7 @@ function RulesEditor({ schema, readOnly, onChange, testId }: { schema: FormSchem
               </FieldBox>
               <IconButton icon={Trash2} label={t('fd.removeRule', { n: i + 1 })} onClick={() => onChange(rules.filter((_, k) => k !== i))} />
             </div>
-            <ConditionEditor label={t('fd.ruleCondition')} value={r.condition} onChange={(l) => set(i, { condition: l ?? { '==': [1, 1] } })} vars={vars} />
+            <ConditionEditor label={t('fd.ruleCondition')} value={r.condition} onChange={(l) => set(i, { condition: l ?? ALWAYS })} vars={vars} loadOptions={loadOptions} testId={`${testId}-rule-${i}`} />
             <FieldBox label={t('fd.ruleMessage')}>
               <Input value={typeof r.message === 'string' ? r.message : (r.message?.en ?? '')} maxLength={200} onChange={(e) => set(i, { message: { ...(typeof r.message === 'object' ? r.message : {}), en: e.target.value } })} />
             </FieldBox>
@@ -643,7 +754,7 @@ function RulesEditor({ schema, readOnly, onChange, testId }: { schema: FormSchem
         </Card>
       ))}
       {!readOnly && (
-        <Button variant="secondary" size="sm" icon={Plus} onClick={() => onChange([...rules, { key: `rule${rules.length + 1}`, condition: { '==': [1, 1] }, message: { en: '' } }])} data-testid={`${testId}-add-rule`}>
+        <Button variant="secondary" size="sm" icon={Plus} onClick={() => onChange([...rules, { key: nextRuleKey(rules), condition: ALWAYS, message: { en: '' } }])} data-testid={`${testId}-add-rule`}>
           {t('fd.addRule')}
         </Button>
       )}

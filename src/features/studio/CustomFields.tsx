@@ -4,7 +4,7 @@
  * append-only version (optimistic version, reason). Customer and user are wired into their write paths now; the other
  * targets can be prepared and say so.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { Rocket, SlidersHorizontal, Undo2 } from 'lucide-react';
 import { t, type MessageKey } from '@/i18n';
@@ -17,6 +17,7 @@ import { customFieldsApi } from './api';
 import { invalidateStudio, useStudioCached, useStudioPerms } from './hooks';
 import { useDesignerSources } from './publish';
 import { Gate } from './ui';
+import { DiscardDialog, useUnsavedGuard } from './unsaved';
 import { CUSTOM_FIELD_TARGETS, type CustomFieldTarget, type CustomFieldsView } from './schemas';
 
 const PERM = 'org.custom_field.manage';
@@ -52,12 +53,9 @@ function TargetEditor({ view }: { view: CustomFieldsView }) {
   const publish = useDialog();
   const dirty = useMemo(() => JSON.stringify(schema) !== JSON.stringify(view.schema), [schema, view.schema]);
   const issues = useMemo(() => checkSchema(schema), [schema]);
-  useEffect(() => {
-    if (!dirty) return;
-    const h = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener('beforeunload', h);
-    return () => window.removeEventListener('beforeunload', h);
-  }, [dirty]);
+  const guard = useUnsavedGuard(dirty);
+  const discard = useDialog();
+  const lockedKeys = useMemo(() => new Set(view.version ? view.schema.fields.flatMap((f) => [f.key, ...(f.fields ?? []).map((c) => c.key)]) : []), [view]);
   const name = t(`cf.target.${view.target}` as MessageKey);
   return (
     <div className="min-w-0 space-y-3" data-testid="cf-editor" data-target={view.target}>
@@ -72,14 +70,16 @@ function TargetEditor({ view }: { view: CustomFieldsView }) {
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            {dirty && <Button variant="ghost" icon={Undo2} onClick={() => setSchema(view.schema)}>{t('tm.discard')}</Button>}
-            <Button icon={Rocket} disabled={!dirty || issues.length > 0} title={issues.length ? t('fb.fixFirst') : undefined} onClick={() => publish.open(true)} data-testid="cf-publish">{t('pub.confirm')}</Button>
+            {dirty && <Button variant="ghost" icon={Undo2} onClick={() => discard.open(true)} data-testid="cf-discard">{t('tm.discard')}</Button>}
+            <Button variant="primary" icon={Rocket} disabled={!dirty || issues.length > 0} title={issues.length ? t('fb.fixFirst') : undefined} onClick={() => publish.open(true)} data-testid="cf-publish">{t('pub.confirm')}</Button>
           </div>
         </div>
         {!view.wired && <div className="mt-2"><Callout tone="info">{t('cf.notWiredBody', { target: name })}</Callout></div>}
         {dirty && <p className="mt-2 text-xs text-amber-800">{t('fb.unsaved')}</p>}
       </Card>
-      <SchemaDesigner value={schema} onChange={setSchema} sources={sources} loadOptions={loadOptions} testId="cf-designer" />
+      <SchemaDesigner value={schema} onChange={setSchema} sources={sources} loadOptions={loadOptions} lockedKeys={lockedKeys} testId="cf-designer" />
+      <DiscardDialog open={discard.isOpen} onClose={discard.close} onDiscard={() => setSchema(view.schema)} />
+      {guard}
       <ReasonDialog
         open={publish.isOpen}
         title={t('cf.publishTitle', { target: name })}

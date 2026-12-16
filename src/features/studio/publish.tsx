@@ -6,15 +6,15 @@
  */
 import { useEffect, useState } from 'react';
 import { Rocket } from 'lucide-react';
-import { t, type MessageKey } from '@/i18n';
+import { getLocale, t, type MessageKey } from '@/i18n';
 import { ApiError } from '@/api/errors';
 import { Badge, Callout, Checkbox } from '@/components/ui';
 import { ActionError, LoadingState, ReasonDialog } from '@/features/platform/ui';
 import { entitiesApi, loadSourceOptions, mastersApi } from './api';
 import { labelOf, useStudioCached, useStudioPerms } from './hooks';
 import type { PublishResult } from './schemas';
-import { issueText, type DesignerSources } from '@/features/forms/SchemaDesigner';
-import type { SchemaIssue } from '@/features/forms/engine';
+import { issueText, schemaPathLabel, type DesignerSources } from '@/features/forms/SchemaDesigner';
+import { labelIn, type FormSchema, type SchemaIssue } from '@/features/forms/engine';
 import type { OptionLoader } from '@/features/forms/FormRenderer';
 
 const codeText = (prefix: string, code: string) => {
@@ -27,21 +27,38 @@ export function problemDetails(e: unknown): Detail[] | null {
   if (!(e instanceof ApiError) || e.code !== 'VALIDATION_FAILED' || !Array.isArray(e.details)) return null;
   return e.details as Detail[];
 }
-export function ProblemList({ details, testId }: { details: Detail[]; testId?: string }) {
+/**
+ * Problems in plain language: what is wrong, on which field / state / step (its label, not the engine path — the
+ * path stays in the tooltip). `onPick` turns the name into a link that selects the item.
+ */
+export function ProblemList({ details, testId, pathLabel, onPick }: { details: Detail[]; testId?: string; pathLabel?: (path: string) => string | null; onPick?: (path: string) => void }) {
   return (
     <ul className="list-disc pl-4 text-xs" data-testid={testId}>
-      {details.map((d, i) => (
-        <li key={i}>
-          {d.code ? issueText({ path: d.path ?? '', code: d.code, params: d.params } as SchemaIssue) : d.message} {d.path && <span className="font-mono text-ink-3">— {d.path}</span>}
-        </li>
-      ))}
+      {details.map((d, i) => {
+        const name = d.path ? (pathLabel?.(d.path) ?? null) : null;
+        const text = d.code ? issueText({ path: d.path ?? '', code: d.code, params: d.params } as SchemaIssue) : d.message;
+        return (
+          <li key={i} title={d.path || undefined}>
+            {name &&
+              (onPick ? (
+                <button type="button" className="font-medium text-brand-700 underline-offset-2 hover:underline" onClick={() => onPick(d.path!)}>
+                  {name}
+                </button>
+              ) : (
+                <span className="font-medium">{name}</span>
+              ))}
+            {name ? ': ' : ''}
+            {text}
+          </li>
+        );
+      })}
     </ul>
   );
 }
 
 export type PublishRun = (body: { reason: string; dryRun: boolean; acceptBreaking?: boolean }) => Promise<PublishResult>;
 
-export function PublishDialog({ open, title, run, onClose, onPublished }: { open: boolean; title: string; run: PublishRun; onClose: () => void; onPublished: (r: PublishResult) => void }) {
+export function PublishDialog({ open, title, run, onClose, onPublished, schema }: { open: boolean; title: string; run: PublishRun; onClose: () => void; onPublished: (r: PublishResult) => void; schema?: FormSchema | null }) {
   const [preview, setPreview] = useState<PublishResult | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [accept, setAccept] = useState(false);
@@ -64,6 +81,11 @@ export function PublishDialog({ open, title, run, onClose, onPublished }: { open
   const needsAccept = Boolean(preview?.breaking.length);
   const blocked = !preview || (needsAccept && !accept);
   const changed = preview?.diff.changed ?? [];
+  /** Field key → its label in the draft (removed fields keep their key). */
+  const fieldName = (k: string) => {
+    const f = schema?.fields.flatMap((x) => [x, ...(x.fields ?? [])]).find((x) => x.key === k);
+    return f ? labelIn(f.labels, getLocale(), k) : k;
+  };
   return (
     <ReasonDialog
       open={open}
@@ -80,7 +102,7 @@ export function PublishDialog({ open, title, run, onClose, onPublished }: { open
       <div data-testid="publish-preview">
         {problems ? (
           <Callout tone="danger" title={t('pub.problems')}>
-            <ProblemList details={problems} testId="publish-problems" />
+            <ProblemList details={problems} testId="publish-problems" pathLabel={(p) => schemaPathLabel(schema, p)} />
           </Callout>
         ) : error ? (
           <ActionError error={error} />
@@ -98,17 +120,17 @@ export function PublishDialog({ open, title, run, onClose, onPublished }: { open
               <li><Badge tone="red">{t('pub.removed', { n: preview.diff.removed.length })}</Badge></li>
             </ul>
             {(preview.diff.added.length > 0 || preview.diff.removed.length > 0 || changed.length > 0) && (
-              <ul className="space-y-0.5 font-mono text-xs text-ink-2" data-testid="publish-diff">
-                {preview.diff.added.map((k) => <li key={`a${k}`}>+ {k}</li>)}
-                {changed.map((c) => <li key={`c${c.key}`}>~ {c.key} ({c.changes.map((x) => codeText('pub.change', x)).join(', ')})</li>)}
-                {preview.diff.removed.map((k) => <li key={`r${k}`}>− {k}</li>)}
+              <ul className="space-y-0.5 text-xs text-ink-2" data-testid="publish-diff">
+                {preview.diff.added.map((k) => <li key={`a${k}`} title={k}>+ {fieldName(k)}</li>)}
+                {changed.map((c) => <li key={`c${c.key}`} title={c.key}>~ {fieldName(c.key)} ({c.changes.map((x) => codeText('pub.change', x)).join(', ')})</li>)}
+                {preview.diff.removed.map((k) => <li key={`r${k}`} title={k}>− {fieldName(k)}</li>)}
               </ul>
             )}
             <Impact preview={preview} />
             {needsAccept && (
               <Callout tone="warning" title={t('pub.breaking')}>
                 <ul className="list-disc pl-4 text-xs" data-testid="publish-breaking">
-                  {preview.breaking.map((b, i) => <li key={i}><span className="font-mono">{b.key}</span> — {codeText('pub.code', b.reason)}</li>)}
+                  {preview.breaking.map((b, i) => <li key={i}><span className="font-medium" title={b.key}>{fieldName(b.key)}</span> — {codeText('pub.code', b.reason)}</li>)}
                 </ul>
                 <div className="mt-2">
                   <Checkbox checked={accept} onChange={setAccept} label={t('pub.acceptBreaking')} />

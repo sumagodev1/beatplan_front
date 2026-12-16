@@ -336,19 +336,37 @@ function ReadList({ values, opts }: { values: string[]; opts: ResolvedOption[] }
   return <p className="text-sm text-ink-1">{values.map((v) => opts.find((o) => o.value === v)?.label ?? v).join(', ') || '—'}</p>;
 }
 
+/** Stars as one radio group: one tab stop (roving tabindex), arrow keys / Home / End move and choose. */
 function Rating({ id, max, value, disabled, label, onChange, testId }: { id: string; max: number; value: number; disabled: boolean; label: string; onChange: (v: number) => void; testId: string }) {
+  const group = useRef<HTMLDivElement>(null);
+  const pick = (n: number) => {
+    const v = Math.min(max, Math.max(1, n));
+    onChange(v);
+    requestAnimationFrame(() => group.current?.querySelector<HTMLButtonElement>(`[data-star="${v}"]`)?.focus());
+  };
+  const onKey = (e: React.KeyboardEvent) => {
+    const k = e.key;
+    if (k === 'ArrowRight' || k === 'ArrowUp') pick((value || 0) + 1);
+    else if (k === 'ArrowLeft' || k === 'ArrowDown') pick((value || 2) - 1);
+    else if (k === 'Home') pick(1);
+    else if (k === 'End') pick(max);
+    else return;
+    e.preventDefault();
+  };
   return (
-    <div role="radiogroup" aria-label={label} className="flex gap-1" id={id} data-testid={testId}>
+    <div ref={group} role="radiogroup" aria-label={label} className="flex gap-1" id={id} data-testid={testId} onKeyDown={disabled ? undefined : onKey}>
       {Array.from({ length: max }, (_, i) => i + 1).map((n) => (
         <button
           key={n}
           type="button"
           role="radio"
+          data-star={n}
           aria-checked={value === n}
           aria-label={t('form.ratingOf', { n, max })}
+          tabIndex={value === n || (!value && n === 1) ? 0 : -1}
           disabled={disabled}
           onClick={() => onChange(value === n ? 0 : n)}
-          className="rounded p-0.5 text-amber-500 disabled:opacity-60"
+          className="rounded p-0.5 text-amber-500 focus-visible:outline-2 focus-visible:outline-brand-600 disabled:opacity-60"
         >
           <Star className={cn('h-5 w-5', n <= value ? 'fill-current' : 'fill-none')} aria-hidden />
         </button>
@@ -376,7 +394,7 @@ function Files({ id, f, value, disabled, onChange, testId }: { id: string; f: Fi
         ))}
       </ul>
       {!disabled && list.length < max && (
-        <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-line px-2.5 py-1.5 text-sm text-ink-2 hover:bg-surface-2">
+        <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-line px-2.5 py-1.5 text-sm text-ink-2 hover:bg-surface-2 focus-within:ring-2 focus-within:ring-brand-600 focus-within:ring-offset-1">
           <Upload className="h-4 w-4" aria-hidden />
           {f.type === 'photo' ? t('form.addPhoto') : t('form.addFile')}
           <input
@@ -414,6 +432,19 @@ function SignaturePad({ id, value, disabled, label, onChange, testId }: { id: st
       img.src = value;
     }
   }, [value]);
+  // Keyboard / assistive-technology way to sign: the typed name is drawn on the pad.
+  const [typed, setTyped] = useState('');
+  const signTyped = () => {
+    const c = ref.current;
+    const g = c?.getContext('2d');
+    if (!c || !g || !typed.trim()) return;
+    g.clearRect(0, 0, c.width, c.height);
+    g.fillStyle = '#111827';
+    g.font = 'italic 36px "Segoe Script", "Brush Script MT", cursive';
+    g.textBaseline = 'middle';
+    g.fillText(typed.trim(), 16, c.height / 2, c.width - 32);
+    onChange(c.toDataURL('image/png'));
+  };
   const pos = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
     return { x: ((e.clientX - r.left) * e.currentTarget.width) / r.width, y: ((e.clientY - r.top) * e.currentTarget.height) / r.height };
@@ -453,9 +484,20 @@ function SignaturePad({ id, value, disabled, label, onChange, testId }: { id: st
         }}
       />
       {!disabled && (
-        <Button variant="ghost" size="xs" icon={Eraser} className="mt-1" onClick={() => onChange(undefined)}>
+        <Button variant="ghost" size="xs" icon={Eraser} className="mt-1" onClick={() => { setTyped(''); onChange(undefined); }}>
           {t('form.clearSignature')}
         </Button>
+      )}
+      {!disabled && (
+        <div className="mt-1 flex max-w-md flex-wrap items-end gap-2">
+          <label className="min-w-0 flex-1 text-xs text-ink-3">
+            {t('form.typeToSign')}
+            <Input value={typed} maxLength={80} onChange={(e) => setTyped(e.target.value)} className="mt-0.5" data-testid={`${testId}-typed`} />
+          </label>
+          <Button variant="secondary" size="sm" disabled={!typed.trim()} onClick={signTyped} data-testid={`${testId}-typed-sign`}>
+            {t('form.signTyped')}
+          </Button>
+        </div>
       )}
     </div>
   );

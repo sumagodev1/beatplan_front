@@ -6,7 +6,7 @@
  * explicit confirmation) → deactivate / activate. The first publish generates the entity's permissions
  * (`entity.<key>.*`), which the role editor grants — never automatically.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Database, ExternalLink, History, KeyRound, Plus, Power, Rocket, Save, Trash2, Undo2 } from 'lucide-react';
 import { t, type MessageKey } from '@/i18n';
@@ -15,13 +15,14 @@ import { ErrorState, LoadingState, ReasonDialog, useDialog } from '@/features/pl
 import { toast } from '@/store/toast';
 import { cn } from '@/lib/utils';
 import { DynIcon, ICON_CHOICES } from '@/lib/icons';
-import { SchemaDesigner } from '@/features/forms/SchemaDesigner';
+import { SchemaDesigner, schemaPathLabel } from '@/features/forms/SchemaDesigner';
 import { checkSchema, emptySchema, type FormSchema } from '@/features/forms/engine';
 import { entitiesApi, workflowsApi, type EntityDefinitionInput } from './api';
 import { invalidateStudio, labelOf, useStudioCached, useStudioPerms } from './hooks';
 import { ProblemList, PublishDialog, problemDetails, useDesignerSources } from './publish';
 import { CORE_TARGETS, ENTITY_KEY_RE, SEARCHABLE_TYPES, definitionIssues } from './rules';
 import { fieldLabel } from './display';
+import { DiscardDialog, useUnsavedGuard } from './unsaved';
 import { DefStatusBadge, Gate, LabelsFields, keyFromLabel, labelsBody, labelsDraft, type LabelsDraft } from './ui';
 import type { EntityDefinition, EntityDetail, RelationDef } from './schemas';
 
@@ -104,12 +105,14 @@ function EntityEditorLoaded({ def }: { def: EntityDetail }) {
   const schema = draft.def.schema as FormSchema;
   const issues = useMemo(() => [...checkSchema(schema), ...definitionIssues(draft.def)], [schema, draft.def]);
   const setDef = (p: Partial<EntityDefinition>) => setDraft((x) => ({ ...x, def: { ...x.def, ...p } }));
-  useEffect(() => {
-    if (!dirty) return;
-    const h = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener('beforeunload', h);
-    return () => window.removeEventListener('beforeunload', h);
-  }, [dirty]);
+  const guard = useUnsavedGuard(dirty);
+  const renameInSettings = (from: string, to: string) =>
+    setDraft((x) => {
+      const swap = (k: string) => (k === from ? to : k);
+      return { ...x, def: { ...x.def, searchFields: x.def.searchFields.map(swap), listColumns: x.def.listColumns.map(swap), ...(x.def.titleTemplate ? { titleTemplate: x.def.titleTemplate.split(`{${from}}`).join(`{${to}}`) } : {}) } };
+    });
+  const discard = useDialog();
+  const lockedKeys = useMemo(() => new Set(((def.published?.schema as FormSchema | null | undefined)?.fields ?? []).flatMap((f) => [f.key, ...(f.fields ?? []).map((c) => c.key)])), [def.published]);
   const unpublished = def.hasDraftChanges || !def.publishedVersion;
   const tabs = [
     { key: 'fields' as const, label: t('eb.tab.fields') },
@@ -133,23 +136,23 @@ function EntityEditorLoaded({ def }: { def: EntityDetail }) {
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            {dirty && <Button variant="ghost" icon={Undo2} onClick={() => setDraft(base)} data-testid="eb-discard">{t('tm.discard')}</Button>}
+            {dirty && <Button variant="ghost" icon={Undo2} onClick={() => discard.open(true)} data-testid="eb-discard">{t('tm.discard')}</Button>}
             {def.publishedVersion && (
               <Button variant="secondary" icon={Power} disabled={dirty} onClick={() => toggle.open(true)} data-testid="eb-toggle">{def.status === 'INACTIVE' ? t('ms.activate') : t('ms.deactivate')}</Button>
             )}
             <Button variant="secondary" icon={Save} disabled={!dirty || issues.length > 0} title={issues.length ? t('fb.fixFirst') : undefined} onClick={() => saveDlg.open(true)} data-testid="eb-save">{t('fb.saveDraft')}</Button>
-            <Button icon={Rocket} disabled={dirty || !unpublished || issues.length > 0} title={dirty ? t('fb.saveFirst') : undefined} onClick={() => publish.open(true)} data-testid="eb-publish">{t('pub.confirm')}</Button>
+            <Button variant="primary" icon={Rocket} disabled={dirty || !unpublished || issues.length > 0} title={dirty ? t('fb.saveFirst') : undefined} onClick={() => publish.open(true)} data-testid="eb-publish">{t('pub.confirm')}</Button>
           </div>
         </div>
         {dirty && <p className="mt-2 text-xs text-amber-800">{t('fb.unsaved')}</p>}
         {issues.length > 0 && tab !== 'fields' && (
           <Callout tone="warning" className="mt-2" title={t('eb.issues')}>
-            <ProblemList details={issues} testId="eb-issues" />
+            <ProblemList details={issues} testId="eb-issues" pathLabel={(p) => schemaPathLabel(schema, p)} onPick={() => setTab('fields')} />
           </Callout>
         )}
       </Card>
       <Tabs items={tabs} value={tab} onChange={setTab} />
-      {tab === 'fields' && <SchemaDesigner value={schema} onChange={(s) => setDef({ schema: s })} sources={sources} loadOptions={loadOptions} testId="eb-designer" />}
+      {tab === 'fields' && <SchemaDesigner value={schema} onChange={(s) => setDef({ schema: s })} sources={sources} loadOptions={loadOptions} lockedKeys={lockedKeys} onKeyRename={renameInSettings} testId="eb-designer" />}
       {tab === 'settings' && <SettingsPanel draft={draft} setDraft={setDraft} setDef={setDef} />}
       {tab === 'relations' && <RelationsPanel relations={draft.def.relations} onChange={(relations) => setDef({ relations })} sources={sources.entities} />}
       {tab === 'permissions' && <PermissionsPanel def={def} />}
@@ -171,6 +174,7 @@ function EntityEditorLoaded({ def }: { def: EntityDetail }) {
         open={saveDlg.isOpen}
         title={t('fb.saveDraft')}
         confirmLabel={t('fb.saveDraft')}
+        defaultReason={t('st.draftReason')}
         onClose={() => { saveDlg.close(); setSaveError(null); }}
         onConfirm={async (reason) => {
           try {
@@ -186,12 +190,13 @@ function EntityEditorLoaded({ def }: { def: EntityDetail }) {
         }}
       >
         <p className="text-sm text-ink-2">{t('eb.saveBody')}</p>
-        {problemDetails(saveError) && <Callout tone="danger" className="mt-2" title={t('pub.problems')}><ProblemList details={problemDetails(saveError)!} /></Callout>}
+        {problemDetails(saveError) && <Callout tone="danger" className="mt-2" title={t('pub.problems')}><ProblemList details={problemDetails(saveError)!} pathLabel={(p) => schemaPathLabel(schema, p)} /></Callout>}
       </ReasonDialog>
       <PublishDialog
         open={publish.isOpen}
         title={t('eb.publishTitle', { name: labelOf(def.labels, def.key) })}
         run={(b) => entitiesApi.publish(def.key, { ...b, version: def.version })}
+        schema={(def.draft.schema ?? null) as FormSchema | null}
         onClose={publish.close}
         onPublished={() => {
           publish.close();
@@ -199,6 +204,8 @@ function EntityEditorLoaded({ def }: { def: EntityDetail }) {
           toast.success(def.publishedVersion ? t('fb.published') : t('eb.firstPublished'));
         }}
       />
+      <DiscardDialog open={discard.isOpen} onClose={discard.close} onDiscard={() => setDraft(base)} />
+      {guard}
       <ReasonDialog
         open={toggle.isOpen}
         tone={def.status === 'INACTIVE' ? 'primary' : 'danger'}

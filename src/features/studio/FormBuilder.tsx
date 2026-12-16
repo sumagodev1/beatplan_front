@@ -3,11 +3,11 @@
  * the schema designer (palette → canvas → inspector, conditions, rules, live web / phone preview), draft save with
  * optimistic version, publish with impact preview and the version history.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { FormInput, History, Plus, Rocket, Save, Undo2 } from 'lucide-react';
 import { t, type MessageKey } from '@/i18n';
-import { Badge, Button, Callout, Card, EmptyState, Field, Input, PageHeader, SearchInput, Select } from '@/components/ui';
+import { Badge, Button, Card, EmptyState, Field, Input, PageHeader, SearchInput, Select } from '@/components/ui';
 import { ErrorState, LoadingState, ReasonDialog, useDialog } from '@/features/platform/ui';
 import { toast } from '@/store/toast';
 import { cn } from '@/lib/utils';
@@ -16,6 +16,7 @@ import { checkSchema, emptySchema, type FormSchema } from '@/features/forms/engi
 import { entitiesApi, formsApi } from './api';
 import { invalidateStudio, labelOf, useStudioCached, useStudioPerms } from './hooks';
 import { PublishDialog, useDesignerSources } from './publish';
+import { DiscardDialog, useUnsavedGuard } from './unsaved';
 import { DefStatusBadge, Gate, LabelsFields, keyFromLabel, labelsBody, labelsDraft, type LabelsDraft } from './ui';
 import type { FormDetail } from './schemas';
 
@@ -86,12 +87,8 @@ function FormEditorLoaded({ def }: { def: FormDetail }) {
   const discard = useDialog();
   const dirty = useMemo(() => JSON.stringify(schema) !== JSON.stringify(base), [schema, base]);
   const issues = useMemo(() => checkSchema(schema), [schema]);
-  useEffect(() => {
-    if (!dirty) return;
-    const h = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener('beforeunload', h);
-    return () => window.removeEventListener('beforeunload', h);
-  }, [dirty]);
+  const guard = useUnsavedGuard(dirty);
+  const lockedKeys = useMemo(() => new Set((def.published?.fields ?? []).flatMap((f) => [f.key, ...(f.fields ?? []).map((c) => c.key)])), [def.published]);
   return (
     <div className="min-w-0 space-y-3" data-testid="fb-editor">
       <Card>
@@ -107,14 +104,14 @@ function FormEditorLoaded({ def }: { def: FormDetail }) {
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            {dirty && <Button variant="ghost" icon={Undo2} onClick={() => discard.open(true)}>{t('tm.discard')}</Button>}
+            {dirty && <Button variant="ghost" icon={Undo2} onClick={() => discard.open(true)} data-testid="fb-discard">{t('tm.discard')}</Button>}
             <Button variant="secondary" icon={Save} disabled={!dirty || issues.length > 0} title={issues.length ? t('fb.fixFirst') : undefined} onClick={() => saveDlg.open(true)} data-testid="fb-save">{t('fb.saveDraft')}</Button>
-            <Button icon={Rocket} disabled={dirty || !(def.hasDraftChanges || !def.publishedVersion) || issues.length > 0} title={dirty ? t('fb.saveFirst') : undefined} onClick={() => publish.open(true)} data-testid="fb-publish">{t('pub.confirm')}</Button>
+            <Button variant="primary" icon={Rocket} disabled={dirty || !(def.hasDraftChanges || !def.publishedVersion) || issues.length > 0} title={dirty ? t('fb.saveFirst') : undefined} onClick={() => publish.open(true)} data-testid="fb-publish">{t('pub.confirm')}</Button>
           </div>
         </div>
         {dirty && <p className="mt-2 text-xs text-amber-800">{t('fb.unsaved')}</p>}
       </Card>
-      <SchemaDesigner value={schema} onChange={setSchema} sources={sources} loadOptions={loadOptions} testId="fb-designer" />
+      <SchemaDesigner value={schema} onChange={setSchema} sources={sources} loadOptions={loadOptions} lockedKeys={lockedKeys} testId="fb-designer" />
       {def.versions.length > 0 && (
         <Card>
           <h3 className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-ink-1"><History className="h-4 w-4" aria-hidden />{t('fb.versions')}</h3>
@@ -133,6 +130,7 @@ function FormEditorLoaded({ def }: { def: FormDetail }) {
         open={publish.isOpen}
         title={t('fb.publishTitle', { name: labelOf(def.labels, def.key) })}
         run={(b) => formsApi.publish(def.key, { ...b, version: def.version })}
+        schema={def.draft ?? def.published}
         onClose={publish.close}
         onPublished={() => {
           publish.close();
@@ -144,6 +142,7 @@ function FormEditorLoaded({ def }: { def: FormDetail }) {
         open={saveDlg.isOpen}
         title={t('fb.saveDraft')}
         confirmLabel={t('fb.saveDraft')}
+        defaultReason={t('st.draftReason')}
         onClose={saveDlg.close}
         onConfirm={async (reason) => {
           await formsApi.update(def.key, { schema, version: def.version, reason });
@@ -154,11 +153,8 @@ function FormEditorLoaded({ def }: { def: FormDetail }) {
       >
         <p className="text-sm text-ink-2">{t('fb.saveBody')}</p>
       </ReasonDialog>
-      {discard.isOpen && (
-        <Callout tone="warning" action={<div className="flex gap-2"><Button size="sm" variant="ghost" onClick={discard.close}>{t('common.cancel')}</Button><Button size="sm" onClick={() => { setSchema(base); discard.close(); }}>{t('tm.discard')}</Button></div>}>
-          {t('fb.discardBody')}
-        </Callout>
-      )}
+      <DiscardDialog open={discard.isOpen} onClose={discard.close} onDiscard={() => setSchema(base)} />
+      {guard}
     </div>
   );
 }

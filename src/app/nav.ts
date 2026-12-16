@@ -127,6 +127,7 @@ export const ORG_NAV: NavGroup[] = [
     items: [
       { key: 'org-entities', label: 'Entity builder', to: '/org/studio/entities', icon: Database, perm: 'studio.entity.manage', module: 'dynamic_entities' },
       { key: 'org-forms', label: 'Form builder', to: '/org/studio/forms', icon: FormInput, perm: 'studio.form.manage', module: 'dynamic_entities' },
+      { key: 'org-form-submissions', label: 'Form submissions', to: '/org/studio/submissions', icon: ClipboardCheck, perm: ['form.submission.view', 'form.submission.create'], module: 'dynamic_entities' },
       { key: 'org-custom-fields', label: 'Custom fields', to: '/org/studio/custom-fields', icon: SlidersHorizontal, perm: 'org.custom_field.manage' },
       { key: 'org-workflows', label: 'Workflow builder', to: '/org/studio/workflows', icon: Workflow, perm: 'studio.workflow.manage', module: 'dynamic_entities' },
       { key: 'org-rules', label: 'Approval rules', to: '/org/studio/approval-rules', icon: GitBranch, perm: 'approval.rule.manage', module: 'approvals' },

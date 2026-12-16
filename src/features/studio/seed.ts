@@ -4,7 +4,7 @@
  * keys follow the server's naming (`customer_category`, `missed_reason`, …).
  */
 import { MASTERS_SEED } from '@/api/generated/masters-seed';
-import type { Labels, StateCategory, WorkflowBody } from './schemas';
+import type { Labels, StateCategory, WorkflowDefinition } from './schemas';
 
 const L = (en: string, hi: string, mr: string): Labels => ({ en, hi, mr });
 
@@ -21,30 +21,26 @@ export const WS_TERM_KEYS: Record<string, string> = { beatPlan: 'beat_plan' };
 type S = { key: string; en: string; hi: string; mr: string; category: StateCategory; color: string; initial?: boolean; terminal?: boolean };
 type T = { key: string; en: string; hi: string; mr: string; from: string[]; to: string; comment?: boolean; photo?: boolean; gps?: boolean };
 
-function wf(states: S[], transitions: T[]): WorkflowBody {
-  const layout: WorkflowBody['layout'] = {};
-  states.forEach((s, i) => (layout[s.key] = { x: (i % 4) * 230, y: Math.floor(i / 4) * 150 }));
+/** §11.5 shape: one transition per `from` state + action (the same action from several states = several transitions). */
+function wf(states: S[], transitions: T[]): WorkflowDefinition {
   return {
-    states: states.map((s) => ({ key: s.key, labels: L(s.en, s.hi, s.mr), color: s.color, category: s.category, initial: Boolean(s.initial), terminal: Boolean(s.terminal) })),
-    transitions: transitions.map((t) => ({
-      key: t.key,
-      labels: L(t.en, t.hi, t.mr),
-      from: t.from,
-      to: t.to,
-      permissions: [],
-      guard: null,
-      evidence: { photo: Boolean(t.photo), gps: Boolean(t.gps), signature: false, comment: Boolean(t.comment), formKey: null },
-      sideEffects: [],
-      approvalRuleKey: null,
-    })),
-    layout,
+    states: states.map((s) => ({ code: s.key, category: s.category, labels: L(s.en, s.hi, s.mr), color: s.color, ...(s.initial ? { initial: true } : {}), ...(s.terminal ? { terminal: true } : {}) })),
+    transitions: transitions.flatMap((t) =>
+      t.from.map((from) => ({
+        from,
+        to: t.to,
+        action: t.key,
+        labels: L(t.en, t.hi, t.mr),
+        ...(t.photo || t.gps || t.comment ? { evidence: { ...(t.photo ? { photo: true } : {}), ...(t.gps ? { gps: true } : {}), ...(t.comment ? { comment: true } : {}) } } : {}),
+      })),
+    ),
   };
 }
 
 const C = { open: '#64748b', blue: '#2563eb', amber: '#d97706', green: '#16a34a', red: '#dc2626', violet: '#7c3aed' };
 
 /** F.3.3 default workflows (tenant-editable; consumers arrive in Phases 7–9). */
-export const WORKFLOW_SEED: { key: string; labels: Labels; entityKey: string; body: WorkflowBody }[] = [
+export const WORKFLOW_SEED: { key: string; labels: Labels; entityKey: string; body: WorkflowDefinition }[] = [
   {
     key: 'beat_plan',
     labels: L('Beat plan', 'बीट योजना', 'बीट योजना'),

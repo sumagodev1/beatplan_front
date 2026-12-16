@@ -20,7 +20,7 @@ import { usePlatform } from '@/store/platform';
 import { ensureWorkspace } from '@/store/workspaces';
 import { uuid } from '@/lib/utils';
 import { mockEnabledModules, mockTenantUsers } from '@/features/platform/mock';
-import { authzOf, mockAppendAudit, mockRolesOf, mockSetGeneratedPermissions, mockUsersWithRoleKey, mockVisibleUsers } from '@/features/rbac/mock';
+import { authzOf, mockAppendAudit, mockRolesOf, mockSetGeneratedPermissions, setMockEntityNavSource, mockUsersWithRoleKey, mockVisibleUsers } from '@/features/rbac/mock';
 import { mockReportingChain } from '@/features/hierarchy/mock';
 import { SEED_PERMISSIONS } from '@/features/rbac/seed';
 import type { SeedPermission } from '@/features/rbac/seed';
@@ -29,9 +29,9 @@ import { checkLogic, checkSchema, clean, fieldIndex, migrate, testLogic, uniqueF
 type Values = Record<string, unknown>;
 import { csvObjects, toCsv } from './csv';
 import { MASTER_SEED, TERM_CATALOGUE, WORKFLOW_SEED, WS_TERM_KEYS } from './seed';
-import { breakingChanges, CODE_RE, CORE_TARGETS, DEF_KEY_RE, definitionIssues, diffSchemas, ENTITY_KEY_RE, entityPermission, FORM_KEY_RE, fromCsvCell, GENERATED_ACTIONS, generatedChannel, recordTitle, SCALAR_TYPES, searchText, toCsvCell, uniqueNorm, validateRule, validateWorkflow, type Problem } from './rules';
+import { breakingChanges, CODE_RE, CORE_TARGETS, DEF_KEY_RE, definitionIssues, diffSchemas, ENTITY_KEY_RE, entityPermission, FORM_KEY_RE, fromCsvCell, GENERATED_ACTIONS, generatedChannel, recordTitle, SCALAR_TYPES, searchText, toCsvCell, uniqueNorm, validateRule, workflowDiff, workflowIssues, initialStateOf, type Problem } from './rules';
 import { PERMS } from './perms';
-import { CUSTOM_FIELD_TARGETS, type CustomFieldTarget, type EntityDefinition, type Labels, type RuleBody, type WorkflowBody } from './schemas';
+import { ACTION_RE, CUSTOM_FIELD_TARGETS, SIDE_EFFECT_TYPES, STATE_CODE_RE, WORKFLOW_KEY_RE, type CustomFieldTarget, type EntityDefinition, type Labels, type RuleBody, type SideEffect, type StateCategory, type WfTransition, type WorkflowDefinition } from './schemas';
 
 const KEY = 'mockStudio.v2';
 const LIST_KEY_RE = /^[a-z][a-z0-9_]{1,63}$/;
@@ -88,9 +88,16 @@ interface MForm {
   version: number;
   updatedAt: string;
 }
-interface MWorkflow extends MDef<WorkflowBody> {
-  entityKey: string | null;
-  isSystem: boolean;
+/** §11.5: a draft per key (null until the first save; `draftVersion` 0 = none) and immutable published versions. */
+interface MWorkflow {
+  id: string;
+  key: string;
+  labels: Labels;
+  draft: WorkflowDefinition | null;
+  draftDirty: boolean;
+  draftVersion: number;
+  versions: MVersion<WorkflowDefinition>[];
+  updatedAt: string;
 }
 type MRule = MDef<RuleBody>;
 interface MCustom {
@@ -150,16 +157,21 @@ interface MRel {
   target: string;
   createdAt: string;
 }
+/** workflow_transitions_log (§11.5, append-only). */
 interface MHist {
   id: string;
   recordId: string;
-  transitionKey: string | null;
+  action: string;
   fromState: string | null;
   toState: string | null;
-  outcome: 'CREATED' | 'UPDATED' | 'MOVED' | 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED' | 'RETURNED';
+  outcome: 'APPLIED' | 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
   actorId: string | null;
   comment: string | null;
   evidence: Record<string, unknown>;
+  submissionId: string | null;
+  approvalRequestId: string | null;
+  workflowVersion: number;
+  operationId: string | null;
   at: string;
 }
 interface MApprover {
@@ -190,8 +202,12 @@ interface MRequest {
   id: string;
   entityKey: string;
   recordId: string;
+  /** Transition action (from `fromState`). */
   transitionKey: string;
+  fromState: string | null;
   toState: string;
+  rejectTo: string | null;
+  workflowVersion: number;
   ruleKey: string;
   ruleVersion: number;
   escalation: RuleBody['escalation'];
@@ -314,7 +330,7 @@ function seedTenant(tenantId: string): TStudio {
     );
   });
   for (const w of WORKFLOW_SEED)
-    t.workflows.push({ id: uuid(), key: w.key, labels: w.labels, description: null, entityKey: w.entityKey, isSystem: true, status: 'ACTIVE', draft: structuredClone(w.body), draftDirty: false, versions: [{ version: 1, body: w.body, publishedAt: at, publishedBy: null, reason: 'Default workflow' }], version: 1, updatedAt: at });
+    t.workflows.push({ id: uuid(), key: w.key, labels: w.labels, draft: null, draftDirty: false, draftVersion: 0, versions: [{ version: 1, body: structuredClone(w.body), publishedAt: at, publishedBy: null, reason: 'Default workflow' }], updatedAt: at });
   // A sample organization's terminology (Doctor, Outlet, Site …) becomes its overrides.
   const sample = usePlatform.getState().tenants.find((x) => x.id === tenantId);
   if (sample?.workspaceProfile) {
@@ -457,6 +473,15 @@ function candidateRules(t: TStudio, entityKey: string, transitionKey: string, bo
 
 /** Data of guards and rule conditions: the record's values, plus `$ctx.actor` / `$ctx.context` (as the engine's `$ctx`). */
 const ruleScope = (data: Values, actorId: string, ctx: Record<string, unknown> = {}) => ({ ...data, $ctx: { actor: { id: actorId }, context: ctx } });
+/** §11.5 guard data: `{ record, state, actor: { id }, today }`; a throwing guard fails. */
+const guardPasses = (guard: unknown, r: { data: Values; stateKey: string | null }, actorId: string) => {
+  if (guard === undefined || guard === null) return true;
+  try {
+    return testLogic(guard, { record: r.data, state: r.stateKey, actor: { id: actorId }, today: todayIso() }, { today: todayIso() });
+  } catch {
+    return false;
+  }
+};
 
 function startStep(r: MRequest, i: number) {
   const s = r.steps[i];
@@ -500,6 +525,7 @@ function runSla(tenantId: string, t: TStudio) {
 export function installStudioMock(server: MockServer, auth: StudioMockAuth, options: { persist?: boolean } = {}) {
   persist = options.persist ?? true;
   state = (persist && loadJSON<MockState>(KEY)) || { tenants: {} };
+  setMockEntityNavSource((tenantId) => tenant(tenantId).entities.filter((e) => e.status === 'ACTIVE').map((e) => ({ key: e.key, pluralLabels: e.pluralLabels, icon: e.icon })));
 
   const permChannel = (k: string) => PERM.get(k)?.channel ?? (k.startsWith('entity.') ? generatedChannel(k.split('.')[2] as never) : 'WEB');
   /** Any of the keys (server: permission → channel), then the module. */
@@ -592,7 +618,17 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
   const formSummary = (t: TStudio, f: MForm) => ({ id: f.id, key: f.key, labels: f.labels, description: f.description, purpose: f.purpose, entityKey: f.entityKey, status: f.status, publishedVersion: published(f)?.version ?? null, hasDraftChanges: f.draftDirty, submissionCount: t.submissions.filter((x) => x.formKey === f.key).length, version: f.version, updatedAt: f.updatedAt });
   const formDetail = (t: TStudio, f: MForm) => ({ ...formSummary(t, f), draft: f.draft, published: published(f)?.body ?? null, versions: versionsDto(f) });
   const defDto = <B>(d: MDef<B>) => ({ key: d.key, labels: d.labels, description: d.description, status: d.status, publishedVersion: published(d)?.version ?? null, hasDraftChanges: d.draftDirty, draft: d.draft, published: published(d)?.body ?? null, versions: versionsDto(d), version: d.version, updatedAt: d.updatedAt });
-  const wfDto = (w: MWorkflow) => ({ ...defDto(w), entityKey: w.entityKey, isSystem: w.isSystem });
+  const wfSummary = (t: TStudio, w: MWorkflow) => ({
+    key: w.key,
+    labels: w.labels,
+    publishedVersion: published(w)?.version ?? null,
+    hasDraftChanges: w.draft ? w.draftDirty : false,
+    version: w.draftVersion,
+    stateCount: (w.draft ?? published(w)?.body)?.states.length ?? 0,
+    usedBy: t.entities.filter((e) => e.draft.workflowKey === w.key).map((e) => e.key).sort(),
+    updatedAt: w.updatedAt,
+  });
+  const wfDetail = (t: TStudio, w: MWorkflow) => ({ ...wfSummary(t, w), draft: w.draft, published: published(w)?.body ?? null, versions: [...w.versions].reverse().map((v) => ({ version: v.version, publishedAt: v.publishedAt, publishedBy: v.publishedBy, reason: v.reason || null })) });
   const EMPTY_SCHEMA: FormSchema = { schemaVersion: 1, fields: [] };
   const WIRED = new Set<CustomFieldTarget>(['customer', 'user']);
   const customView = (x: MCustom) => {
@@ -682,7 +718,11 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
     createdAt: r.createdAt,
     updatedAt: r.updatedAt,
   });
-  const hist = (t: TStudio, h: Omit<MHist, 'id' | 'at'>) => t.history.push({ id: uuid(), at: nowIso(), ...h });
+  const hist = (t: TStudio, h: Omit<MHist, 'id' | 'at' | 'submissionId' | 'approvalRequestId' | 'operationId' | 'evidence'> & Partial<Pick<MHist, 'submissionId' | 'approvalRequestId' | 'operationId' | 'evidence'>>): MHist => {
+    const row: MHist = { id: uuid(), at: nowIso(), submissionId: null, approvalRequestId: null, operationId: null, evidence: {}, ...h };
+    t.history.push(row);
+    return row;
+  };
   const valueErrors = (errors: { path: string; code: string; params?: unknown }[]) => err('VALIDATION_FAILED', 'Some values are not valid', 400, errors.map((e) => ({ path: e.path, code: e.code, params: e.params ?? {} })));
 
   /**
@@ -720,22 +760,36 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
     if (taken.length) throw err('VALIDATION_FAILED', 'Some values are already used', 400, taken.map((f) => ({ path: f, code: 'UNIQUE', params: {} })));
   };
 
-  /** Transitions of a record's workflow version available from its state, with guard result for the caller. */
-  const availableTransitions = (c: Caller, r: MRecord) => {
-    const wf = wfVersionOf(c.t, r);
-    if (!wf || r.pendingApprovalId) return [];
-    return wf.transitions
-      .filter((x) => x.from.includes(r.stateKey ?? ''))
-      .filter((x) => !x.permissions.length || x.permissions.some((p) => c.perms.has(p)))
-      .map((x) => {
-        const guardOk = x.guard === null || x.guard === undefined || testLogic(x.guard, ruleScope(r.data, c.userId), { today: todayIso() });
-        const approval = Boolean(x.approvalRuleKey) || c.t.rules.some((rl) => rl.status === 'ACTIVE' && published(rl)?.body.entityKey === r.entityKey && published(rl)?.body.trigger === x.key);
-        return { key: x.key, labels: x.labels, to: x.to, evidence: x.evidence, approval, allowed: guardOk, blockedReason: guardOk ? null : 'GUARD_FAILED' };
-      });
+  /** §11.5 transition permission: any-of its keys (with the channel), else entity.<key>.update. */
+  const transitionAllowed = (c: Caller, req: MockRequest, entityKey: string, t: WfTransition) => {
+    if (!t.permissions?.length) return c.perms.has(entityPerm(entityKey, 'update'));
+    const ch = requestChannel(req);
+    return t.permissions.some((p) => c.perms.has(p) && ['BOTH', 'PLATFORM', ch].includes(permChannel(p)));
   };
+  /** The first matching approval rule (priority) for a transition (bound rule or entity + action). */
+  const approvalMatch = (c: Caller, r: MRecord, t: WfTransition) => {
+    const scope = ruleScope(r.data, c.userId);
+    return candidateRules(c.t, r.entityKey, t.action, t.approvalRule ?? null).find((x) => testLogic(x.body.condition, scope, { today: todayIso() })) ?? null;
+  };
+  const logDto = (c: Caller, h: MHist) => ({
+    id: h.id,
+    action: h.action,
+    fromState: h.fromState,
+    toState: h.toState,
+    outcome: h.outcome,
+    actorUserId: h.actorId,
+    actorName: userName(c.tenantId, h.actorId),
+    comment: h.comment,
+    evidence: h.evidence,
+    submissionId: h.submissionId,
+    approvalRequestId: h.approvalRequestId,
+    workflowVersion: h.workflowVersion,
+    createdAt: h.at,
+  });
 
   const moveRecord = (r: MRecord, to: string) => {
     r.stateKey = to;
+    r.pendingApprovalId = null;
     r.version++;
     r.updatedAt = nowIso();
   };
@@ -745,7 +799,7 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
     const e = c.t.entities.find((x) => x.key === r.entityKey);
     const rec = c.t.records.find((x) => x.id === r.recordId);
     const wf = rec ? wfVersionOf(c.t, rec) : null;
-    const tr = wf?.transitions.find((x) => x.key === r.transitionKey);
+    const tr = wf?.transitions.find((x) => x.action === r.transitionKey && x.from === r.fromState);
     const s = r.steps[r.currentStep];
     return {
       id: r.id,
@@ -755,6 +809,7 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       recordTitle: (rec && titleOf(c.t, rec)) || r.recordId,
       transitionKey: r.transitionKey,
       transitionLabels: tr?.labels ?? { en: r.transitionKey },
+      toState: r.toState,
       ruleKey: r.ruleKey,
       ruleVersion: r.ruleVersion,
       requesterId: r.requesterId,
@@ -821,10 +876,16 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       step.status = action === 'REJECT' ? 'REJECTED' : 'RETURNED';
       r.status = action === 'REJECT' ? 'REJECTED' : 'RETURNED';
       r.steps.slice(r.currentStep + 1).forEach((s) => (s.status = 'SKIPPED'));
-      rec.pendingApprovalId = null;
-      rec.version++;
-      rec.updatedAt = nowIso();
-      hist(c.t, { recordId: rec.id, transitionKey: r.transitionKey, fromState: rec.stateKey, toState: rec.stateKey, outcome: action === 'REJECT' ? 'REJECTED' : 'RETURNED', actorId: c.userId, comment, evidence: {} });
+      // §11.5 resolveApproval: REJECTED → rejectTo (default stays); a return keeps the state (logged as REJECTED).
+      const from = rec.stateKey;
+      const to = action === 'REJECT' && r.rejectTo ? r.rejectTo : rec.stateKey;
+      if (to !== from) moveRecord(rec, to!);
+      else {
+        rec.pendingApprovalId = null;
+        rec.version++;
+        rec.updatedAt = nowIso();
+      }
+      hist(c.t, { recordId: rec.id, action: r.transitionKey, fromState: from, toState: to, outcome: 'REJECTED', actorId: c.userId, comment, approvalRequestId: r.id, workflowVersion: r.workflowVersion });
       return;
     }
     const done = step.mode === 'ANY' || step.approvers.every((a) => a.decision === 'APPROVED');
@@ -838,7 +899,7 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
     rec.pendingApprovalId = null;
     const from = rec.stateKey;
     moveRecord(rec, r.toState);
-    hist(c.t, { recordId: rec.id, transitionKey: r.transitionKey, fromState: from, toState: r.toState, outcome: 'APPROVED', actorId: c.userId, comment: comment || null, evidence: {} });
+    hist(c.t, { recordId: rec.id, action: r.transitionKey, fromState: from, toState: r.toState, outcome: 'APPROVED', actorId: c.userId, comment: comment || null, approvalRequestId: r.id, workflowVersion: r.workflowVersion });
   };
 
   server
@@ -1223,7 +1284,7 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       if (!t.entities.some((e) => e.key === r.target)) issues.push({ path: `definition.relations.${i}.target`, code: 'ENTITY_NOT_FOUND', params: { entity: r.target } });
     });
     if (def.nodeTreeKey && !TREES.has(def.nodeTreeKey)) issues.push({ path: 'definition.nodeTreeKey', code: 'TREE_NOT_FOUND', params: { tree: def.nodeTreeKey } });
-    if (def.workflowKey && !t.workflows.some((w) => w.key === def.workflowKey)) issues.push({ path: 'definition.workflowKey', code: 'WORKFLOW_NOT_FOUND', params: { workflow: def.workflowKey } });
+    if (def.workflowKey && !t.workflows.some((w) => w.key === def.workflowKey && published(w))) issues.push({ path: 'definition.workflowKey', code: 'WORKFLOW_NOT_FOUND', params: { workflow: def.workflowKey } });
     if (issues.length) throw issuesError('The entity definition has errors', issues);
     return def;
   };
@@ -1327,7 +1388,7 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       const c = need(req, PERMS.entityManage, 'dynamic_entities');
       const e = entityOr404(c.t, req.params.key);
       const reason = statusChange(c, e, body(req), false);
-      mockSetGeneratedPermissions(c.tenantId, e.key, []);
+      mockSetGeneratedPermissions(c.tenantId, e.key, generatedPerms(e), false);
       audit(c, 'entity.deactivated', 'dynamic_entity', e.id, reason);
       save();
       return entityDetail(c.t, e);
@@ -1490,91 +1551,86 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       return keysetPage(rows, q, (s) => submissionDto(c, s), (s) => s.createdAt);
     })
 
-    /* ================= workflows / approval rules (pending §11.5 / §11.6) ================= */
+    /* ================= §11.5 workflows ================= */
     .on('GET', '/admin/studio/workflows', (req) => {
       const c = need(req, PERMS.workflowManage, 'dynamic_entities');
-      return c.t.workflows.map(wfDto);
+      return [...c.t.workflows].sort((x, y) => x.key.localeCompare(y.key)).map((w) => wfSummary(c.t, w));
     })
     .on('GET', '/admin/studio/workflows/:key', (req) => {
       const c = need(req, PERMS.workflowManage, 'dynamic_entities');
-      return wfDto(wfOr404(c.t, req.params.key));
+      return wfDetail(c.t, wfOr404(c.t, req.params.key));
     })
     .on('POST', '/admin/studio/workflows', (req) => {
       const c = need(req, PERMS.workflowManage, 'dynamic_entities');
       const b = body(req);
+      strictKeys(b, ['key', 'labels', 'definition', 'reason'], '');
       const key = str(b.key);
-      if (!DEF_KEY_RE.test(key)) throw invalid('key', 'lower_snake_case, 2–40 characters');
+      if (!WORKFLOW_KEY_RE.test(key)) throw invalid('key', 'lower_snake_case, 2–64 characters');
+      const labels = labelsBody(b.labels, 'labels');
+      const definition = parseWorkflowDefinition(b.definition, 'definition');
       const reason = reasonOf(b);
-      if (c.t.workflows.some((w) => w.key === key)) throw err('DUPLICATE', 'A workflow with this key already exists', 409, { key });
-      const from = str(b.cloneFrom);
-      const src = from ? wfOr404(c.t, from) : null;
-      const draft: WorkflowBody = src
-        ? structuredClone(src.draft)
-        : { states: [{ key: 'NEW', labels: { en: 'New' }, color: '#64748b', category: 'OPEN', initial: true, terminal: false }], transitions: [], layout: { NEW: { x: 0, y: 0 } } };
-      const w: MWorkflow = { id: uuid(), key, labels: labelsBody(b.labels, 'labels'), description: str(b.description) || null, entityKey: str(b.entityKey) || null, isSystem: false, status: 'DRAFT', draft, draftDirty: true, versions: [], version: 1, updatedAt: nowIso() };
+      if (c.t.workflows.some((w) => w.key === key)) throw err('DUPLICATE', 'A workflow with this key exists', 409, { key });
+      checkWorkflowOr400(c.t, definition);
+      const w: MWorkflow = { id: uuid(), key, labels, draft: definition, draftDirty: true, draftVersion: 1, versions: [], updatedAt: nowIso() };
       c.t.workflows.push(w);
       bumpConfig(c);
-      audit(c, 'workflow.created', 'workflow_definition', w.id, reason, { key });
+      audit(c, 'workflow.created', 'workflow', null, reason, { key });
       save();
-      return wfDto(w);
+      return wfDetail(c.t, w);
     })
     .on('PATCH', '/admin/studio/workflows/:key', (req) => {
       const c = need(req, PERMS.workflowManage, 'dynamic_entities');
-      const w = wfOr404(c.t, req.params.key);
       const b = body(req);
-      checkVersion(b, w.version);
+      strictKeys(b, ['labels', 'definition', 'version', 'reason'], '');
+      const labels = b.labels !== undefined ? labelsBody(b.labels, 'labels') : undefined;
+      const definition = b.definition !== undefined ? parseWorkflowDefinition(b.definition, 'definition') : undefined;
+      if (typeof b.version !== 'number' || !Number.isInteger(b.version) || b.version < 0) throw invalid('version', 'Required');
       const reason = reasonOf(b);
-      if (b.labels !== undefined) w.labels = labelsBody(b.labels, 'labels');
-      if (b.description !== undefined) w.description = str(b.description) || null;
-      if (b.draft !== undefined) {
-        const d = b.draft as WorkflowBody;
-        if (!d || !Array.isArray(d.states) || !Array.isArray(d.transitions)) throw invalid('draft', 'states and transitions are required');
-        d.transitions.forEach((t, i) => assertLogic(t.guard, `draft.transitions.${i}.guard`));
-        w.draft = { states: d.states, transitions: d.transitions, layout: d.layout ?? {} };
-        w.draftDirty = true;
-      }
-      touch(w);
+      const w = wfOr404(c.t, req.params.key);
+      if (w.draftVersion !== b.version) throw err('CONFLICT', 'The workflow was changed by someone else. Reload and try again.', 409, { reason: 'VERSION_CONFLICT', currentVersion: w.draftVersion });
+      if (definition) checkWorkflowOr400(c.t, definition);
+      const base = w.draft ?? published(w)?.body ?? null;
+      w.draftDirty = (w.draft ? w.draftDirty : false) || Boolean(definition);
+      w.draft = structuredClone(definition ?? base);
+      w.draftVersion = w.draftVersion + 1;
+      if (labels) w.labels = labels;
+      w.updatedAt = nowIso();
       bumpConfig(c);
-      audit(c, 'workflow.draft_saved', 'workflow_definition', w.id, reason);
+      audit(c, 'workflow.draft_saved', 'workflow', null, reason, { key: w.key, labels, definition });
       save();
-      return wfDto(w);
+      return wfDetail(c.t, w);
     })
     .on('POST', '/admin/studio/workflows/:key/publish', (req) => {
       const c = need(req, PERMS.workflowManage, 'dynamic_entities');
-      const w = wfOr404(c.t, req.params.key);
       const b = body(req);
-      const { reason, dryRun, acceptBreaking } = publishBody(b, ['acceptBreaking']);
-      checkVersion(b, w.version);
-      const problems = validateWorkflow(w.draft, { permissionExists: permissionExists(c.t), formExists: (k) => c.t.forms.some((f) => f.key === k && published(f)), ruleExists: (k) => c.t.rules.some((r) => r.key === k) });
-      if (problems.length) throw issuesError('The workflow has errors', problems.map((p) => ({ ...p, path: `draft.${p.path}` })));
+      strictKeys(b, ['version', 'reason', 'dryRun'], '');
+      if (typeof b.version !== 'number' || !Number.isInteger(b.version) || b.version < 1) throw invalid('version', 'Required');
+      const reason = reasonOf(b);
+      const dryRun = b.dryRun === true;
+      const w = wfOr404(c.t, req.params.key);
+      if (!w.draft) throw err('CONFLICT', 'Nothing to publish: save a draft first', 409, { reason: 'NO_DRAFT' });
+      if (w.draftVersion !== b.version) throw err('CONFLICT', 'The workflow was changed by someone else. Reload and try again.', 409, { reason: 'VERSION_CONFLICT', currentVersion: w.draftVersion });
+      checkWorkflowOr400(c.t, w.draft);
       const prev = published(w);
-      const recs = c.t.records.filter((r) => r.workflowKey === w.key && !r.deleted);
-      const perState = (prev?.body.states ?? []).map((s) => ({ stateKey: s.key, count: recs.filter((r) => r.stateKey === s.key).length }));
-      const before = new Set(prev?.body.states.map((s) => s.key) ?? []);
-      const after = new Set(w.draft.states.map((s) => s.key));
-      const removed = [...before].filter((k) => !after.has(k));
-      const breaking = removed.filter((k) => perState.find((p) => p.stateKey === k)?.count).map((key) => ({ key, reason: 'STATE_REMOVED_IN_USE' }));
-      const changed = w.draft.states.filter((s) => before.has(s.key) && JSON.stringify(s) !== JSON.stringify(prev?.body.states.find((x) => x.key === s.key))).map((s) => ({ key: s.key, changes: ['state'] }));
-      const result = { dryRun, fromVersion: prev?.version ?? null, toVersion: (prev?.version ?? 0) + 1, diff: { added: [...after].filter((k) => !before.has(k)), removed, changed }, breaking, impact: { records: recs.length, recordsOnOlderVersions: recs.length, perState } };
+      const groups = new Map<string, { version: number; state: string | null; records: number }>();
+      for (const r of c.t.records.filter((x) => x.workflowKey === w.key && !x.deleted)) {
+        const k = `${r.workflowVersion ?? 0}/${r.stateKey}`;
+        const g = groups.get(k) ?? { version: r.workflowVersion ?? 0, state: r.stateKey, records: 0 };
+        g.records++;
+        groups.set(k, g);
+      }
+      const byVersionState = [...groups.values()];
+      const toVersion = (w.versions[w.versions.length - 1]?.version ?? 0) + 1;
+      const result = { dryRun, fromVersion: prev?.version ?? null, toVersion, diff: workflowDiff(prev?.body ?? null, w.draft), impact: { records: byVersionState.reduce((n, g) => n + g.records, 0), byVersionState } };
       if (dryRun) return result;
-      if (breaking.length && !acceptBreaking) throw err('CONFLICT', 'The new version has breaking changes; confirm them to publish', 409, { reason: 'BREAKING_CHANGES', breaking });
-      newVersion(w, w.draft, c, reason);
-      if (w.status === 'DRAFT') w.status = 'ACTIVE';
+      w.versions.push({ version: toVersion, body: structuredClone(w.draft), publishedAt: nowIso(), publishedBy: c.userId, reason });
       w.draftDirty = false;
-      touch(w);
+      w.draftVersion++;
+      w.updatedAt = nowIso();
       bumpConfig(c);
-      audit(c, 'workflow.published', 'workflow_definition', w.id, reason, { version: result.toVersion });
+      audit(c, 'workflow.published', 'workflow', null, reason, { key: w.key, version: toVersion, diff: result.diff });
       save();
-      return { ...result, workflow: wfDto(w) };
-    })
-    .on('GET', '/workflows/:key/published', (req) => {
-      const c = auth.tenantCaller(req);
-      const t = tenant(c.tenantId);
-      const w = t.workflows.find((x) => x.key === req.params.key);
-      const want = req.query.get('version');
-      const v = w && (want ? versionAt(w, Number(want)) : published(w));
-      if (!w || !v) throw notFound('Workflow');
-      return { key: w.key, labels: w.labels, version: v.version, states: v.body.states, transitions: v.body.transitions };
+      return { ...result, workflow: wfSummary(c.t, w) };
     })
     .on('GET', '/admin/studio/approval-rules', (req) => {
       const c = need(req, PERMS.ruleManage, 'approvals');
@@ -1844,7 +1900,6 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       if (owner) r.ownerUserId = owner;
       r.version++;
       r.updatedAt = nowIso();
-      hist(c.t, { recordId: r.id, transitionKey: null, fromState: r.stateKey, toState: r.stateKey, outcome: 'UPDATED', actorId: c.userId, comment: null, evidence: {} });
       audit(c, 'entity_record.updated', `entity_record:${e.key}`, r.id, null);
       save();
       return recordDto(c, r);
@@ -1902,96 +1957,123 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       return { ok: true };
     })
 
-    /* ================= workflow runtime on records (pending §11.5) ================= */
-    .on('GET', '/entities/:key/records/:id/transitions', (req) => {
+    /* ================= §11.5 workflow runtime on records ================= */
+    .on('GET', '/entities/:key/records/:id/workflow', (req) => {
       const c = need(req, [entityPerm(req.params.key, 'view')], 'dynamic_entities');
+      liveEntity(c.t, req.params.key);
       const r = recordOr404(c, req.params.key, req.params.id);
-      return c.perms.has(entityPerm(r.entityKey, 'update')) && inScope(c, r, 'update') ? availableTransitions(c, r) : [];
-    })
-    .on('GET', '/entities/:key/records/:id/history', (req) => {
-      const c = need(req, [entityPerm(req.params.key, 'view')], 'dynamic_entities');
-      const r = recordOr404(c, req.params.key, req.params.id);
-      return c.t.history
+      const history = c.t.history
         .filter((h) => h.recordId === r.id)
         .sort((a, b) => b.at.localeCompare(a.at))
-        .map((h) => ({ id: h.id, transitionKey: h.transitionKey, fromState: h.fromState, toState: h.toState, outcome: h.outcome, actorName: userName(c.tenantId, h.actorId), comment: h.comment, evidence: h.evidence, at: h.at }));
+        .slice(0, 200)
+        .map((h) => logDto(c, h));
+      const spec = wfVersionOf(c.t, r);
+      if (!r.workflowKey || !r.workflowVersion || !spec) return { workflowKey: null, workflowVersion: null, state: null, pendingApprovalRequestId: r.pendingApprovalId, available: [], history };
+      const st = spec.states.find((x) => x.code === r.stateKey);
+      const available = r.pendingApprovalId
+        ? []
+        : spec.transitions
+            .filter((t) => t.from === r.stateKey && transitionAllowed(c, req, r.entityKey, t) && guardPasses(t.guard, r, c.userId))
+            .map((t) => ({ action: t.action, to: t.to, labels: t.labels ?? {}, evidence: t.evidence ?? {}, reasonRequired: Boolean(t.reasonRequired), needsApproval: Boolean(approvalMatch(c, r, t)) }));
+      return {
+        workflowKey: r.workflowKey,
+        workflowVersion: r.workflowVersion,
+        state: st ? { code: st.code, labels: st.labels, category: st.category, color: st.color ?? null } : null,
+        pendingApprovalRequestId: r.pendingApprovalId,
+        available,
+        history,
+      };
     })
     .on('POST', '/entities/:key/records/:id/transitions', (req) => {
-      const c = need(req, [entityPerm(req.params.key, 'update')], 'dynamic_entities');
+      const c = need(req, [entityPerm(req.params.key, 'view')], 'dynamic_entities');
+      liveEntity(c.t, req.params.key);
       const b = body(req);
-      const out = once(c, b.operationId, () => {
-        const r = recordOr404(c, req.params.key, req.params.id, 'update');
-        checkVersion(b, r.version);
-        if (r.pendingApprovalId) throw err('CONFLICT', 'The record is waiting for an approval', 409, { reason: 'PENDING_APPROVAL', approvalRequestId: r.pendingApprovalId });
-        const wf = wfVersionOf(c.t, r);
-        const key = str(b.transition);
-        const tr = wf?.transitions.find((x) => x.key === key && x.from.includes(r.stateKey ?? ''));
-        if (!tr) throw err('INVALID_TRANSITION', 'This step is not possible from the current state', 409, { transition: key, state: r.stateKey });
-        if (tr.permissions.length && !tr.permissions.some((p) => c.perms.has(p))) throw err('FORBIDDEN', 'You do not have access to this step', 403, { permission: tr.permissions[0] });
-        if (tr.guard !== null && tr.guard !== undefined && !testLogic(tr.guard, ruleScope(r.data, c.userId), { today: todayIso() }))
-          throw err('INVALID_TRANSITION', 'The conditions for this step are not met', 409, { reason: 'GUARD_FAILED', transition: key });
-        const ev = (b.evidence ?? {}) as { photo?: unknown; gps?: { lat?: unknown; lng?: unknown }; signature?: unknown };
-        const comment = str(b.comment);
-        const missing: string[] = [];
-        if (tr.evidence.comment && !comment) missing.push('comment');
-        if (tr.evidence.photo && !str(ev.photo)) missing.push('photo');
-        if (tr.evidence.signature && !str(ev.signature)) missing.push('signature');
-        if (tr.evidence.gps && !(ev.gps && typeof ev.gps.lat === 'number' && typeof ev.gps.lng === 'number')) missing.push('gps');
-        let formValues: Values | null = null;
-        if (tr.evidence.formKey) {
-          const f = c.t.forms.find((x) => x.key === tr.evidence.formKey);
-          const fp = f && published(f);
-          if (!fp) throw err('CONFLICT', 'The evidence form is not published', 409, { reason: 'FORM_NOT_PUBLISHED' });
-          try {
-            formValues = prepare(c, fp.body, b.formValues ?? {}, { userId: c.userId, state: r.stateKey });
-          } catch (ex) {
-            if (ex instanceof ApiError && Array.isArray(ex.details)) throw valueErrors((ex.details as { path: string; code: string; params?: unknown }[]).map((d) => ({ ...d, path: `formValues.${d.path}` })));
-            throw ex;
-          }
-        }
-        if (missing.length) throw err('EVIDENCE_REQUIRED', 'Evidence is required for this step', 400, missing.map((m) => ({ path: m === 'comment' ? 'comment' : `evidence.${m}`, code: 'REQUIRED' })));
-        const evidence = { ...(str(ev.photo) && { photo: str(ev.photo) }), ...(ev.gps && { gps: ev.gps }), ...(str(ev.signature) && { signature: str(ev.signature) }), ...(formValues && { formKey: tr.evidence.formKey, form: formValues }) };
-        // Approval binding: the first matching rule (priority) turns the step into a request.
-        const scope = ruleScope(r.data, c.userId);
-        const match = candidateRules(c.t, r.entityKey, tr.key, tr.approvalRuleKey).find((x) => testLogic(x.body.condition, scope, { today: todayIso() }));
-        if (match) {
-          const steps = resolveSteps(c.tenantId, match.body, c.userId);
-          const reqRow: MRequest = {
-            id: uuid(),
-            entityKey: r.entityKey,
-            recordId: r.id,
-            transitionKey: tr.key,
-            toState: tr.to,
-            ruleKey: match.rule.key,
-            ruleVersion: match.version,
-            escalation: match.body.escalation,
-            allowDelegation: match.body.allowDelegation,
-            requesterId: c.userId,
-            status: 'PENDING',
-            currentStep: 0,
-            steps: steps.map((s) => ({ index: s.index, mode: s.mode, status: 'WAITING', approvers: s.approvers.map((a) => ({ ...a, decision: null, viaDelegationFrom: null })), slaHours: s.slaHours, startedAt: null, dueAt: null })),
-            actions: comment ? [{ id: uuid(), type: 'COMMENT', actorId: c.userId, comment, toUserId: null, at: nowIso() }] : [],
-            summary: structuredClone(r.data),
-            createdAt: nowIso(),
-            updatedAt: nowIso(),
-          };
-          startStep(reqRow, 0);
-          c.t.requests.push(reqRow);
-          r.pendingApprovalId = reqRow.id;
-          r.version++;
-          r.updatedAt = nowIso();
-          hist(c.t, { recordId: r.id, transitionKey: tr.key, fromState: r.stateKey, toState: tr.to, outcome: 'PENDING_APPROVAL', actorId: c.userId, comment: comment || null, evidence });
-          audit(c, 'approval_request.created', 'approval_request', reqRow.id, null, { ruleKey: match.rule.key, recordId: r.id });
-          return { outcome: 'PENDING_APPROVAL' as const, approvalRequestId: reqRow.id, record: recordDto(c, r) };
-        }
-        const from = r.stateKey;
-        moveRecord(r, tr.to);
-        hist(c.t, { recordId: r.id, transitionKey: tr.key, fromState: from, toState: tr.to, outcome: 'MOVED', actorId: c.userId, comment: comment || null, evidence });
-        audit(c, 'entity_record.transitioned', `entity_record:${r.entityKey}`, r.id, comment || null, { from, to: tr.to, transition: tr.key });
-        return { outcome: 'MOVED' as const, approvalRequestId: null, record: recordDto(c, r) };
-      });
+      strictKeys(b, ['transition', 'operationId', 'version', 'comment', 'evidence', 'formValues'], '');
+      const action = str(b.transition);
+      if (!action || action.length > 64) throw invalid('transition', 'Required');
+      const operationId = str(b.operationId);
+      if (!UUID_RE.test(operationId)) throw invalid('operationId', 'Invalid UUID');
+      if (typeof b.version !== 'number' || !Number.isInteger(b.version) || b.version < 1) throw invalid('version', 'Required');
+      const comment = typeof b.comment === 'string' ? b.comment.trim() : '';
+      if (comment.length > 2000) throw invalid('comment', 'At most 2000 characters');
+      const ev = parseEvidence(b.evidence);
+      if (b.formValues !== undefined && (!b.formValues || typeof b.formValues !== 'object' || Array.isArray(b.formValues))) throw invalid('formValues', 'Expected an object');
+      // Same operationId → the first result (another record / user → 409).
+      const prior = c.t.history.find((h) => h.operationId === operationId);
+      if (prior) {
+        if (prior.recordId !== req.params.id || prior.actorId !== c.userId) throw err('CONFLICT', 'This operation id was already used', 409, { reason: 'OPERATION_ID_REUSED' });
+        const r = recordOr404(c, req.params.key, req.params.id);
+        return { outcome: prior.outcome, replayed: true, log: logDto(c, prior), record: recordDto(c, r) };
+      }
+      const r = recordOr404(c, req.params.key, req.params.id);
+      const spec = wfVersionOf(c.t, r);
+      if (!r.workflowKey || !r.workflowVersion || !spec) throw err('INVALID_TRANSITION', 'This record has no workflow', 409, { reason: 'NO_WORKFLOW' });
+      if (r.version !== b.version) throw err('CONFLICT', 'The record was changed by someone else. Reload and try again.', 409, { reason: 'VERSION_CONFLICT', currentVersion: r.version });
+      if (r.pendingApprovalId) throw err('CONFLICT', 'The record is waiting for approval', 409, { reason: 'PENDING_APPROVAL', approvalRequestId: r.pendingApprovalId });
+      const t = spec.transitions.find((x) => x.from === r.stateKey && x.action === action);
+      if (!t) throw err('INVALID_TRANSITION', 'This action is not possible from the current state', 409, { reason: 'NOT_FROM_STATE', state: r.stateKey, action, available: spec.transitions.filter((x) => x.from === r.stateKey).map((x) => x.action) });
+      if (!transitionAllowed(c, req, r.entityKey, t)) throw err('FORBIDDEN', 'You may not run this action', 403, { permission: t.permissions?.length ? t.permissions : entityPerm(r.entityKey, 'update') });
+      if (!guardPasses(t.guard, r, c.userId)) throw err('INVALID_TRANSITION', 'The conditions for this action are not met', 409, { reason: 'GUARD_FAILED', action: t.action });
+      const need_ = t.evidence ?? {};
+      const missing: string[] = [];
+      if (need_.photo && !ev.photos?.length) missing.push('photo');
+      if (need_.gps && !ev.gps) missing.push('gps');
+      if (need_.signature && !ev.signature) missing.push('signature');
+      if ((need_.comment || t.reasonRequired) && !comment) missing.push('comment');
+      if (need_.form && b.formValues === undefined) missing.push('form');
+      if (missing.length) throw err('EVIDENCE_REQUIRED', 'Add the required evidence', 422, { missing, form: need_.form ?? null });
+      let submissionId: string | null = null;
+      if (need_.form) {
+        const f = c.t.forms.find((x) => x.key === need_.form);
+        const fp = f && published(f);
+        if (!f || !fp) throw notFound('Form');
+        const values = prepare(c, fp.body, b.formValues, { userId: c.userId, state: r.stateKey });
+        const sub: MSubmission = { id: uuid(), formKey: f.key, formVersion: fp.version, entityKey: r.entityKey, recordId: r.id, customerId: null, data: values, submittedBy: c.userId, operationId: uuid(), clientTime: null, createdAt: nowIso() };
+        c.t.submissions.push(sub);
+        submissionId = sub.id;
+      }
+      const base = { recordId: r.id, action: t.action, fromState: r.stateKey, actorId: c.userId, comment: comment || null, evidence: ev as Record<string, unknown>, submissionId, workflowVersion: r.workflowVersion, operationId };
+      const match = approvalMatch(c, r, t);
+      if (match) {
+        const steps = resolveSteps(c.tenantId, match.body, c.userId);
+        const reqRow: MRequest = {
+          id: uuid(),
+          entityKey: r.entityKey,
+          recordId: r.id,
+          transitionKey: t.action,
+          fromState: r.stateKey,
+          toState: t.to,
+          rejectTo: t.rejectTo ?? null,
+          workflowVersion: r.workflowVersion,
+          ruleKey: match.rule.key,
+          ruleVersion: match.version,
+          escalation: match.body.escalation,
+          allowDelegation: match.body.allowDelegation,
+          requesterId: c.userId,
+          status: 'PENDING',
+          currentStep: 0,
+          steps: steps.map((x) => ({ index: x.index, mode: x.mode, status: 'WAITING', approvers: x.approvers.map((a) => ({ ...a, decision: null, viaDelegationFrom: null })), slaHours: x.slaHours, startedAt: null, dueAt: null })),
+          actions: comment ? [{ id: uuid(), type: 'COMMENT', actorId: c.userId, comment, toUserId: null, at: nowIso() }] : [],
+          summary: structuredClone(r.data),
+          createdAt: nowIso(),
+          updatedAt: nowIso(),
+        };
+        startStep(reqRow, 0);
+        c.t.requests.push(reqRow);
+        r.pendingApprovalId = reqRow.id;
+        r.version++;
+        r.updatedAt = nowIso();
+        const log = hist(c.t, { ...base, toState: t.to, outcome: 'PENDING_APPROVAL', approvalRequestId: reqRow.id });
+        audit(c, 'approval_request.created', 'approval_request', reqRow.id, null, { ruleKey: match.rule.key, recordId: r.id });
+        save();
+        return { outcome: 'PENDING_APPROVAL' as const, replayed: false, log: logDto(c, log), record: recordDto(c, r) };
+      }
+      const from = r.stateKey;
+      moveRecord(r, t.to);
+      const log = hist(c.t, { ...base, toState: t.to, outcome: 'APPLIED' });
+      audit(c, 'entity.record.transitioned', 'entity_record', r.id, comment || null, { state: t.to, action: t.action }, { state: from });
       save();
-      return out;
+      return { outcome: 'APPLIED' as const, replayed: false, log: logDto(c, log), record: recordDto(c, r) };
     })
 
     /* ================= §5 approvals inbox ================= */
@@ -2209,7 +2291,7 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
   function insertRecord(c: Caller, e: MEntity, p: MVersion<EntityDefinition>, data: Values, nodeId: string | null, ownerUserId: string | null): MRecord {
     const wf = p.body.workflowKey ? c.t.workflows.find((w) => w.key === p.body.workflowKey) : null;
     const wfp = wf ? published(wf) : null;
-    const initial = wfp?.body.states.find((s) => s.initial) ?? null;
+    const initial = wfp ? initialStateOf(wfp.body) : null;
     const r: MRecord = {
       id: uuid(),
       entityKey: e.key,
@@ -2219,7 +2301,7 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       ownerUserId: ownerUserId ?? c.userId,
       workflowKey: wfp ? wf!.key : null,
       workflowVersion: wfp?.version ?? null,
-      stateKey: initial?.key ?? null,
+      stateKey: initial,
       pendingApprovalId: null,
       version: 1,
       createdBy: c.userId,
@@ -2227,9 +2309,92 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       updatedAt: nowIso(),
     };
     c.t.records.push(r);
-    hist(c.t, { recordId: r.id, transitionKey: null, fromState: null, toState: r.stateKey, outcome: 'CREATED', actorId: c.userId, comment: null, evidence: {} });
     audit(c, 'entity_record.created', `entity_record:${e.key}`, r.id, null);
     return r;
+  }
+  /** §11.5 definition shape (zod in the server): codes, actions, categories, colours, evidence, side effects, sizes. */
+  function parseWorkflowDefinition(v: unknown, path: string): WorkflowDefinition {
+    if (!v || typeof v !== 'object' || Array.isArray(v)) throw invalid(path, 'Required');
+    const d = v as Record<string, unknown>;
+    if (!Array.isArray(d.states) || !d.states.length) throw invalid(`${path}.states`, 'At least one state');
+    if (d.states.length > 50) throw invalid(`${path}.states`, 'At most 50 states');
+    if (!Array.isArray(d.transitions)) throw invalid(`${path}.transitions`, 'Required');
+    if (d.transitions.length > 200) throw invalid(`${path}.transitions`, 'At most 200 transitions');
+    const states = (d.states as Record<string, unknown>[]).map((s, i) => {
+      const p = `${path}.states.${i}`;
+      if (!s || typeof s !== 'object') throw invalid(p, 'Expected an object');
+      if (typeof s.code !== 'string' || !STATE_CODE_RE.test(s.code)) throw invalid(`${p}.code`, 'UPPER_SNAKE_CASE');
+      if (!['OPEN', 'IN_PROGRESS', 'DONE', 'CANCELLED'].includes(s.category as string)) throw invalid(`${p}.category`, 'Invalid option');
+      if (s.color !== undefined && (typeof s.color !== 'string' || !COLOR_RE.test(s.color))) throw invalid(`${p}.color`, '#RRGGBB');
+      for (const f of ['initial', 'terminal'] as const) if (s[f] !== undefined && typeof s[f] !== 'boolean') throw invalid(`${p}.${f}`, 'Expected a boolean');
+      return { code: s.code, category: s.category as StateCategory, labels: labelsBody(s.labels, `${p}.labels`), ...(s.color ? { color: s.color as string } : {}), ...(s.initial !== undefined ? { initial: s.initial as boolean } : {}), ...(s.terminal !== undefined ? { terminal: s.terminal as boolean } : {}) };
+    });
+    const transitions = (d.transitions as Record<string, unknown>[]).map((t, i): WfTransition => {
+      const p = `${path}.transitions.${i}`;
+      if (!t || typeof t !== 'object') throw invalid(p, 'Expected an object');
+      for (const f of ['from', 'to'] as const) if (typeof t[f] !== 'string' || !STATE_CODE_RE.test(t[f] as string)) throw invalid(`${p}.${f}`, 'UPPER_SNAKE_CASE');
+      if (typeof t.action !== 'string' || !ACTION_RE.test(t.action)) throw invalid(`${p}.action`, 'lower_snake_case');
+      if (t.rejectTo !== undefined && (typeof t.rejectTo !== 'string' || !STATE_CODE_RE.test(t.rejectTo))) throw invalid(`${p}.rejectTo`, 'UPPER_SNAKE_CASE');
+      if (t.permissions !== undefined && (!Array.isArray(t.permissions) || t.permissions.length > 20 || t.permissions.some((x) => typeof x !== 'string' || x.length > 120))) throw invalid(`${p}.permissions`, 'Up to 20 permission keys');
+      let evidence: WfTransition['evidence'];
+      if (t.evidence !== undefined) {
+        const e = t.evidence as Record<string, unknown>;
+        if (!e || typeof e !== 'object' || Array.isArray(e)) throw invalid(`${p}.evidence`, 'Expected an object');
+        const extra = Object.keys(e).filter((k) => !['photo', 'gps', 'signature', 'comment', 'form'].includes(k));
+        if (extra.length) throw invalid(`${p}.evidence`, `Unrecognized key: "${extra[0]}"`);
+        for (const k of ['photo', 'gps', 'signature', 'comment'] as const) if (e[k] !== undefined && typeof e[k] !== 'boolean') throw invalid(`${p}.evidence.${k}`, 'Expected a boolean');
+        if (e.form !== undefined && (typeof e.form !== 'string' || e.form.length > 64)) throw invalid(`${p}.evidence.form`, 'Invalid');
+        evidence = e as WfTransition['evidence'];
+      }
+      let sideEffects: WfTransition['sideEffects'];
+      if (t.sideEffects !== undefined) {
+        if (!Array.isArray(t.sideEffects) || t.sideEffects.length > 10) throw invalid(`${p}.sideEffects`, 'Up to 10 side effects');
+        sideEffects = (t.sideEffects as Record<string, unknown>[]).map((x, j) => {
+          if (!x || !(SIDE_EFFECT_TYPES as readonly string[]).includes(x.type as string)) throw invalid(`${p}.sideEffects.${j}.type`, 'Invalid option');
+          return { type: x.type as SideEffect['type'], config: x.config && typeof x.config === 'object' ? (x.config as Record<string, unknown>) : {} };
+        });
+      }
+      if (t.approvalRule !== undefined && (typeof t.approvalRule !== 'string' || t.approvalRule.length > 64)) throw invalid(`${p}.approvalRule`, 'Invalid');
+      if (t.reasonRequired !== undefined && typeof t.reasonRequired !== 'boolean') throw invalid(`${p}.reasonRequired`, 'Expected a boolean');
+      return {
+        from: t.from as string,
+        to: t.to as string,
+        action: t.action,
+        ...(t.labels !== undefined ? { labels: labelsBody(t.labels, `${p}.labels`) } : {}),
+        ...(t.permissions !== undefined ? { permissions: t.permissions as string[] } : {}),
+        ...(t.guard !== undefined ? { guard: t.guard } : {}),
+        ...(evidence ? { evidence } : {}),
+        ...(t.reasonRequired !== undefined ? { reasonRequired: t.reasonRequired as boolean } : {}),
+        ...(sideEffects ? { sideEffects } : {}),
+        ...(t.approvalRule !== undefined ? { approvalRule: t.approvalRule as string } : {}),
+        ...(t.rejectTo !== undefined ? { rejectTo: t.rejectTo as string } : {}),
+      };
+    });
+    return { states, transitions };
+  }
+  /** §11.5 publish / save checks + references → 400 VALIDATION_FAILED `definition.<path>`. */
+  function checkWorkflowOr400(t: TStudio, w: WorkflowDefinition) {
+    const issues = workflowIssues(w, {
+      permissionExists: permissionExists(t),
+      formExists: (k) => t.forms.some((f) => f.key === k && published(f)),
+      ruleExists: (k) => t.rules.some((r) => r.key === k && published(r)),
+    });
+    if (issues.length) throw err('VALIDATION_FAILED', 'The workflow has errors', 400, issues.map((x) => ({ ...x, path: `definition.${x.path}` })));
+  }
+  /** TransitionEvidence (strict): photos ≤ 10 file refs, gps, signature. */
+  function parseEvidence(v: unknown): { photos?: string[]; gps?: { lat: number; lng: number; accuracy?: number }; signature?: string } {
+    if (v === undefined) return {};
+    if (!v || typeof v !== 'object' || Array.isArray(v)) throw invalid('evidence', 'Expected an object');
+    const e = v as Record<string, unknown>;
+    const extra = Object.keys(e).filter((k) => !['photos', 'gps', 'signature'].includes(k));
+    if (extra.length) throw invalid('evidence', `Unrecognized key: "${extra[0]}"`);
+    if (e.photos !== undefined && (!Array.isArray(e.photos) || e.photos.length > 10 || e.photos.some((x) => typeof x !== 'string' || !x || x.length > 500))) throw invalid('evidence.photos', 'Up to 10 file references');
+    if (e.gps !== undefined) {
+      const g = e.gps as Record<string, unknown>;
+      if (!g || typeof g.lat !== 'number' || typeof g.lng !== 'number' || Math.abs(g.lat) > 90 || Math.abs(g.lng) > 180) throw invalid('evidence.gps', 'Invalid location');
+    }
+    if (e.signature !== undefined && (typeof e.signature !== 'string' || !e.signature || e.signature.length > 500)) throw invalid('evidence.signature', 'Invalid');
+    return e as never;
   }
   /** Approval rule draft (pending §11.6): JSONLogic subset, steps, known entity. */
   function checkRule(c: Caller, draft: unknown): RuleBody {

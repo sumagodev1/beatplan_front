@@ -106,3 +106,9 @@ export async function axeScan(page: Page) {
   const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).exclude('[data-a11y-preview]').analyze();
   return results.violations.filter((v) => SERIOUS.includes(v.impact ?? ''));
 }
+
+/** Toasts fade in over the page: close them before an axe scan (contrast is measured mid-animation otherwise). */
+export async function dismissToasts(page: Page) {
+  for (const b of await page.getByRole('button', { name: 'Dismiss notification' }).all()) await b.click().catch(() => undefined);
+  await expect(page.getByRole('button', { name: 'Dismiss notification' })).toHaveCount(0);
+}

@@ -4,7 +4,7 @@
  * publish impact preview (§2), generated entity permissions (§2).
  */
 import { checkLogic, fieldIndex, type Field, type FormSchema } from '@/features/forms/engine';
-import type { EntityDefinition, RuleBody, WorkflowBody } from './schemas';
+import type { EntityDefinition, RuleBody, WorkflowDefinition } from './schemas';
 
 export const ENTITY_KEY_RE = /^[a-z][a-z0-9_]{1,39}$/;
 export const DEF_KEY_RE = /^[a-z][a-z0-9_]{1,39}$/;
@@ -17,51 +17,79 @@ export interface Problem {
   params?: Record<string, unknown>;
 }
 
-/** §4 publish validation: one initial state, every state reachable, terminal states without outgoing transitions, known references. */
-export function validateWorkflow(body: WorkflowBody, ctx: { permissionExists?: (k: string) => boolean; formExists?: (k: string) => boolean; ruleExists?: (k: string) => boolean } = {}): Problem[] {
-  const out: Problem[] = [];
-  const keys = new Set<string>();
-  if (!body.states.length) out.push({ code: 'NO_STATES', path: 'states' });
-  body.states.forEach((s, i) => {
-    if (!STATE_KEY_RE.test(s.key)) out.push({ code: 'KEY_INVALID', path: `states[${i}].key`, params: { key: s.key } });
-    if (keys.has(s.key)) out.push({ code: 'KEY_DUPLICATE', path: `states[${i}].key`, params: { key: s.key } });
-    keys.add(s.key);
-    if (!s.labels.en.trim()) out.push({ code: 'LABEL_REQUIRED', path: `states[${i}].labels` });
+/** §11.5 initial state: the one marked initial, else the first. */
+export function initialStateOf(w: WorkflowDefinition): string | null {
+  return (w.states.find((s) => s.initial) ?? w.states[0])?.code ?? null;
+}
+
+/**
+ * §11.5 publish checks — mirror of beatplan_back src/workflows/workflow-spec.ts `workflowIssues` (paths without the
+ * `definition.` prefix): DUPLICATE_KEY, MULTIPLE_INITIAL, UNKNOWN_STATE, TERMINAL_HAS_TRANSITIONS, DUPLICATE_TRANSITION,
+ * guard logic codes, then UNREACHABLE_STATE (only when nothing else is wrong). References (UNKNOWN_PERMISSION,
+ * FORM_NOT_FOUND, RULE_NOT_FOUND) take the optional lookups.
+ */
+export function workflowIssues(w: WorkflowDefinition, refs: { permissionExists?: (k: string) => boolean; formExists?: (k: string) => boolean; ruleExists?: (k: string) => boolean } = {}): Problem[] {
+  const issues: Problem[] = [];
+  const codes = new Set<string>();
+  w.states.forEach((s, i) => {
+    if (codes.has(s.code)) issues.push({ path: `states.${i}.code`, code: 'DUPLICATE_KEY', params: { key: s.code } });
+    codes.add(s.code);
   });
-  const initial = body.states.filter((s) => s.initial);
-  if (body.states.length && initial.length !== 1) out.push({ code: initial.length ? 'MULTIPLE_INITIAL' : 'NO_INITIAL', path: 'states' });
-  const tkeys = new Set<string>();
-  body.transitions.forEach((t, i) => {
-    const p = `transitions[${i}]`;
-    if (!/^[a-z][a-z0-9_]{0,39}$/.test(t.key)) out.push({ code: 'KEY_INVALID', path: `${p}.key`, params: { key: t.key } });
-    if (tkeys.has(t.key)) out.push({ code: 'KEY_DUPLICATE', path: `${p}.key`, params: { key: t.key } });
-    tkeys.add(t.key);
-    if (!t.labels.en.trim()) out.push({ code: 'LABEL_REQUIRED', path: `${p}.labels` });
-    if (!t.from.length) out.push({ code: 'FROM_REQUIRED', path: `${p}.from` });
-    for (const f of t.from) if (!keys.has(f)) out.push({ code: 'UNKNOWN_STATE', path: `${p}.from`, params: { state: f } });
-    if (!keys.has(t.to)) out.push({ code: 'UNKNOWN_STATE', path: `${p}.to`, params: { state: t.to } });
-    for (const f of t.from) if (body.states.find((s) => s.key === f)?.terminal) out.push({ code: 'TERMINAL_HAS_OUTGOING', path: `${p}.from`, params: { state: f } });
-    if (t.guard !== null && t.guard !== undefined) for (const c of checkLogic(t.guard, `${p}.guard`)) out.push({ code: c.code, path: c.path, params: c.params });
-    for (const k of t.permissions) if (ctx.permissionExists && !ctx.permissionExists(k)) out.push({ code: 'UNKNOWN_PERMISSION', path: `${p}.permissions`, params: { key: k } });
-    if (t.evidence.formKey && ctx.formExists && !ctx.formExists(t.evidence.formKey)) out.push({ code: 'UNKNOWN_FORM', path: `${p}.evidence.formKey`, params: { key: t.evidence.formKey } });
-    if (t.approvalRuleKey && ctx.ruleExists && !ctx.ruleExists(t.approvalRuleKey)) out.push({ code: 'UNKNOWN_RULE', path: `${p}.approvalRuleKey`, params: { key: t.approvalRuleKey } });
+  if (w.states.filter((s) => s.initial).length > 1) issues.push({ path: 'states', code: 'MULTIPLE_INITIAL' });
+  const terminal = new Set(w.states.filter((s) => s.terminal).map((s) => s.code));
+  const pairs = new Set<string>();
+  w.transitions.forEach((t, i) => {
+    const p = `transitions.${i}`;
+    if (!codes.has(t.from)) issues.push({ path: `${p}.from`, code: 'UNKNOWN_STATE', params: { state: t.from } });
+    if (!codes.has(t.to)) issues.push({ path: `${p}.to`, code: 'UNKNOWN_STATE', params: { state: t.to } });
+    if (t.rejectTo && !codes.has(t.rejectTo)) issues.push({ path: `${p}.rejectTo`, code: 'UNKNOWN_STATE', params: { state: t.rejectTo } });
+    if (terminal.has(t.from)) issues.push({ path: `${p}.from`, code: 'TERMINAL_HAS_TRANSITIONS', params: { state: t.from } });
+    const pair = `${t.from}/${t.action}`;
+    if (pairs.has(pair)) issues.push({ path: `${p}.action`, code: 'DUPLICATE_TRANSITION', params: { from: t.from, action: t.action } });
+    pairs.add(pair);
+    if (t.guard !== undefined) for (const g of checkLogic(t.guard, `${p}.guard`)) issues.push({ path: g.path, code: g.code, params: g.params });
   });
-  if (initial.length === 1) {
-    const reach = new Set([initial[0].key]);
-    let grew = true;
-    while (grew) {
-      grew = false;
-      for (const t of body.transitions)
-        if (t.from.some((f) => reach.has(f)) && !reach.has(t.to)) {
-          reach.add(t.to);
-          grew = true;
+  if (!issues.length && w.states.length) {
+    const seen = new Set([initialStateOf(w)!]);
+    const queue = [...seen];
+    while (queue.length) {
+      const s = queue.shift()!;
+      for (const t of w.transitions) {
+        if (t.from !== s) continue;
+        for (const n of [t.to, t.rejectTo]) {
+          if (n && !seen.has(n)) {
+            seen.add(n);
+            queue.push(n);
+          }
         }
+      }
     }
-    body.states.forEach((s, i) => {
-      if (!reach.has(s.key)) out.push({ code: 'UNREACHABLE_STATE', path: `states[${i}]`, params: { state: s.key } });
+    w.states.forEach((s, i) => {
+      if (!seen.has(s.code)) issues.push({ path: `states.${i}.code`, code: 'UNREACHABLE_STATE', params: { state: s.code } });
     });
   }
-  return out;
+  w.transitions.forEach((t, i) => {
+    (t.permissions ?? []).forEach((k, j) => {
+      if (refs.permissionExists && !refs.permissionExists(k)) issues.push({ path: `transitions.${i}.permissions.${j}`, code: 'UNKNOWN_PERMISSION', params: { key: k } });
+    });
+    if (t.evidence?.form && refs.formExists && !refs.formExists(t.evidence.form)) issues.push({ path: `transitions.${i}.evidence.form`, code: 'FORM_NOT_FOUND', params: { form: t.evidence.form } });
+    if (t.approvalRule && refs.ruleExists && !refs.ruleExists(t.approvalRule)) issues.push({ path: `transitions.${i}.approvalRule`, code: 'RULE_NOT_FOUND', params: { rule: t.approvalRule } });
+  });
+  return issues;
+}
+
+/** §11.5 studio diff: states / transitions (`FROM/action→TO`) added and removed. */
+export function workflowDiff(from: WorkflowDefinition | null, to: WorkflowDefinition) {
+  const sa = new Set(from?.states.map((s) => s.code) ?? []);
+  const sb = new Set(to.states.map((s) => s.code));
+  const ta = new Set(from?.transitions.map((t) => `${t.from}/${t.action}→${t.to}`) ?? []);
+  const tb = new Set(to.transitions.map((t) => `${t.from}/${t.action}→${t.to}`));
+  return {
+    statesAdded: [...sb].filter((s) => !sa.has(s)),
+    statesRemoved: [...sa].filter((s) => !sb.has(s)),
+    transitionsAdded: [...tb].filter((t) => !ta.has(t)),
+    transitionsRemoved: [...ta].filter((t) => !tb.has(t)),
+  };
 }
 
 export function validateRule(body: RuleBody): Problem[] {

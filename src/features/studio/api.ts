@@ -9,12 +9,12 @@ import type { DownloadResult, QueryValue } from '@/api';
 import type { Page } from '@/api/envelope';
 import { tenantAuth } from '@/auth';
 import { uuid } from '@/lib/utils';
+import { orgAdminApi } from '@/features/platform/api';
 import type { FormSchema } from '@/features/forms/engine';
 import {
   approvalRequestDetailSchema,
   approvalRequestSchema,
   approvalRuleSchema,
-  availableTransitionSchema,
   bulkResultSchema,
   customFieldsViewSchema,
   dataJobSchema,
@@ -27,7 +27,6 @@ import {
   formDetailSchema,
   formSubmissionSchema,
   formSummarySchema,
-  historyEntrySchema,
   masterImportResultSchema,
   masterListDetailSchema,
   masterListSchema,
@@ -35,11 +34,13 @@ import {
   publishResultSchema,
   publishedEntitySchema,
   publishedFormSchema,
-  publishedWorkflowSchema,
   ruleTestResultSchema,
   terminologySchema,
   transitionResultSchema,
-  workflowDefSchema,
+  workflowDetailSchema,
+  workflowPublishResultSchema,
+  workflowSummarySchema,
+  recordWorkflowViewSchema,
   type ApprovalRequest,
   type CustomFieldTarget,
   type EntityDefinition,
@@ -47,7 +48,7 @@ import {
   type FormSubmission,
   type Labels,
   type RuleBody,
-  type WorkflowBody,
+  type WorkflowDefinition,
 } from './schemas';
 
 const enc = encodeURIComponent;
@@ -111,7 +112,7 @@ const S = '/admin/studio';
 
 /** Definition writes: optimistic row version + audit reason. */
 type Write = { version: number; reason: string };
-type PublishBody = Write & { dryRun?: boolean };
+type PublishBody = Write & { dryRun?: boolean; acceptBreaking?: boolean };
 /** Entity definition as sent (server applies defaults). */
 export type EntityDefinitionInput = Omit<EntityDefinition, 'titleTemplate'> & { titleTemplate?: string };
 
@@ -143,17 +144,16 @@ export const formsApi = {
   submission: (id: string) => get(`/forms/submissions/${enc(id)}`, formSubmissionSchema),
 };
 
-/* Workflows and approval rules: pending §11.5 / §11.6 — same conventions as entities and forms. */
+/* Workflows (§11.5): a draft per key (version 0 = none yet), immutable published versions. */
 export const workflowsApi = {
-  list: () => get(`${S}/workflows`, z.array(workflowDefSchema)),
-  get: (key: string) => get(`${S}/workflows/${enc(key)}`, workflowDefSchema),
-  create: (body: { key: string; labels: Labels; description?: string | null; entityKey?: string | null; cloneFrom?: string | null; reason: string }) => post(`${S}/workflows`, body, workflowDefSchema),
-  update: (key: string, body: { labels?: Labels; description?: string | null; draft?: WorkflowBody } & Write) => patch(`${S}/workflows/${enc(key)}`, body, workflowDefSchema),
-  publish: (key: string, body: PublishBody) => post(`${S}/workflows/${enc(key)}/publish`, body, publishResultSchema),
-  /** Runtime: one published version (record screens). */
-  published: (key: string, version?: number | null) => get(`/workflows/${enc(key)}/published`, publishedWorkflowSchema, { version: version ?? undefined }),
+  list: () => get(`${S}/workflows`, z.array(workflowSummarySchema)),
+  get: (key: string) => get(`${S}/workflows/${enc(key)}`, workflowDetailSchema),
+  create: (body: { key: string; labels: Labels; definition: WorkflowDefinition; reason: string }) => post(`${S}/workflows`, body, workflowDetailSchema),
+  update: (key: string, body: { labels?: Labels; definition?: WorkflowDefinition } & Write) => patch(`${S}/workflows/${enc(key)}`, body, workflowDetailSchema),
+  publish: (key: string, body: { version: number; reason: string; dryRun?: boolean }) => post(`${S}/workflows/${enc(key)}/publish`, body, workflowPublishResultSchema),
 };
 
+/* Approval rules: pending §11.6 — same conventions as entities and forms. */
 export const rulesApi = {
   list: () => get(`${S}/approval-rules`, z.array(approvalRuleSchema)),
   get: (key: string) => get(`${S}/approval-rules/${enc(key)}`, approvalRuleSchema),
@@ -189,13 +189,24 @@ const recordQuery = (q: RecordQuery) => {
   const { fields, ...rest } = q;
   return clean({ ...rest, ...Object.fromEntries(Object.entries(fields ?? {}).map(([k, v]) => [`f.${k}`, v])) });
 };
+export interface TransitionBody {
+  /** Transition action from the record's current state. */
+  transition: string;
+  operationId: string;
+  version: number;
+  comment?: string;
+  evidence?: { photos?: string[]; gps?: { lat: number; lng: number; accuracy?: number }; signature?: string };
+  formValues?: Record<string, unknown>;
+}
 export const recordsApi = {
   entities: () => get('/entities', z.array(publishedEntitySchema)),
   entity: (key: string) => get(R(key), publishedEntitySchema),
   list: (key: string, q: RecordQuery, cursor?: string | null, limit = 50): Promise<Page<EntityRecord>> =>
     tc().getPage(`${R(key)}/records`, { schema: z.array(entityRecordSchema), query: recordQuery(q), cursor, limit }),
   get: (key: string, id: string) => get(`${R(key)}/records/${enc(id)}`, entityRecordSchema),
-  create: (key: string, body: { data: Record<string, unknown>; nodeId?: string | null; ownerUserId?: string | null }) => post(`${R(key)}/records`, body, entityRecordSchema),
+  /** `idempotencyKey`: one per create attempt, so a retried submit returns the first record. */
+  create: async (key: string, body: { data: Record<string, unknown>; nodeId?: string | null; ownerUserId?: string | null }, idempotencyKey?: string) =>
+    (await tc().post(`${R(key)}/records`, body, { schema: entityRecordSchema, idempotencyKey })).data,
   update: (key: string, id: string, body: { data?: Record<string, unknown>; nodeId?: string | null; ownerUserId?: string | null; version: number }) => patch(`${R(key)}/records/${enc(id)}`, body, entityRecordSchema),
   remove: (key: string, id: string, body: { version: number; reason?: string }) => del(`${R(key)}/records/${enc(id)}`, body, deletedSchema),
   relations: (key: string, id: string) => get(`${R(key)}/records/${enc(id)}/relations`, z.array(entityRelationSchema)),
@@ -204,21 +215,19 @@ export const recordsApi = {
   exportCsv: (key: string, q: RecordQuery) => download(`${R(key)}/records/export.csv`, recordQuery(q)),
   import: (key: string, body: { csv: string; dryRun: boolean }) => post(`${R(key)}/imports`, body, dataJobSchema),
   importJob: (key: string, id: string) => get(`${R(key)}/imports/${enc(id)}`, dataJobSchema),
-  /* Workflow runtime (pending §11.5). */
-  transitions: (key: string, id: string) => get(`${R(key)}/records/${enc(id)}/transitions`, z.array(availableTransitionSchema)),
-  history: (key: string, id: string) => get(`${R(key)}/records/${enc(id)}/history`, z.array(historyEntrySchema)),
-  transition: (
-    key: string,
-    id: string,
-    body: { transition: string; comment?: string; evidence?: { photo?: string; gps?: { lat: number; lng: number; accuracy?: number }; signature?: string }; formValues?: Record<string, unknown>; operationId: string; version: number },
-  ) => post(`${R(key)}/records/${enc(id)}/transitions`, body, transitionResultSchema),
+  /* Workflow runtime (§11.5). */
+  workflow: (key: string, id: string) => get(`${R(key)}/records/${enc(id)}/workflow`, recordWorkflowViewSchema),
+  transition: (key: string, id: string, body: TransitionBody) => post(`${R(key)}/records/${enc(id)}/transitions`, body, transitionResultSchema),
 };
 
 /** Options of a field source for the form renderer: `master:<list>` (active values) or `entity:<key>` (record titles). */
 export async function loadSourceOptions(source: string, search?: string): Promise<{ value: string; labels: Labels; color: string | null; parentValueId: string | null }[]> {
   const [kind, key] = source.split(':');
   if (kind === 'master') return (await mastersApi.values(key)).filter((v) => v.active).map((v) => ({ value: v.code, labels: v.labels, color: v.color, parentValueId: v.parentValueId }));
-  if (kind === 'entity') return (await recordsApi.list(key, { search: search?.trim() || undefined }, null, 200)).items.map((r) => ({ value: r.id, labels: { en: r.title || r.id }, color: null, parentValueId: null }));
+  // Core targets: people come from the users list (employee.record.view); customers have no list API before Phase 7.
+  if (kind === 'entity' && key === 'user') return (await orgAdminApi.users({ search: search?.trim() || undefined, status: 'ACTIVE', pageSize: 100 })).rows.map((u) => ({ value: u.id, labels: { en: u.employeeCode ? `${u.name} (${u.employeeCode})` : u.name }, color: null, parentValueId: null }));
+  if (kind === 'entity' && key === 'customer') return [];
+  if (kind === 'entity') return (await recordsApi.list(key, { search: search?.trim() || undefined }, null, 100)).items.map((r) => ({ value: r.id, labels: { en: r.title || r.id }, color: null, parentValueId: null }));
   return [];
 }
 

@@ -9,7 +9,7 @@ import {
   Megaphone, Network, Package, Palette, Plug, Receipt, Route, ScrollText, Settings, ShieldCheck, Smartphone, Sparkles,
   Store, TrendingUp, UserCog, UserRound, Users, Workflow, Waypoints, Layers, Timer, Gauge, UserPlus,
 } from 'lucide-react';
-import type { EntityDef, Terminology } from '@/types';
+import type { Terminology } from '@/types';
 import type { PortalKey } from '@/store/session';
 import { hasMessage, t } from '@/i18n';
 import { portalAccessKey } from '@/features/rbac/surfaces';
@@ -153,13 +153,14 @@ export const ORG_NAV: NavGroup[] = [
 ];
 
 /** Dynamic entities appear as menu items automatically (metadata-driven navigation). */
-export function entityNavGroup(entities: EntityDef[]): NavGroup | null {
-  const custom = entities.filter((e) => !e.isSystem && e.isActive);
-  if (!custom.length) return null;
-  return {
-    label: 'Records',
-    items: custom.map((e) => ({ key: `org-rec-${e.key}`, label: e.pluralName || e.displayName, to: `/org/records/${e.key}`, icon: Boxes, perm: `entity.${e.key}.view` })),
-  };
+/**
+ * Gate of a studio entity's records page (/org/records/:key): the item the server menu generates for an active entity
+ * (beatplan_back NavigationService.entityRows) — permission entity.<key>.view, module dynamic_entities.
+ */
+export function recordsGateGroup(pathname: string): NavGroup[] {
+  const m = /^\/org\/records\/([a-z][a-z0-9_]{1,63})\/?$/.exec(pathname);
+  if (!m) return [];
+  return [{ label: 'Records', items: [{ key: `org-records-${m[1]}`, label: m[1], to: `/org/records/${m[1]}`, icon: Boxes, perm: `entity.${m[1]}.view`, module: 'dynamic_entities' }] }];
 }
 
 export const MGR_NAV: NavGroup[] = [

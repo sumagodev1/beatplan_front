@@ -25,10 +25,12 @@ import {
   formSubmissionSchema,
   publishResultSchema,
   publishedEntitySchema,
-  publishedWorkflowSchema,
+  recordWorkflowViewSchema,
   ruleTestResultSchema,
   transitionResultSchema,
-  workflowDefSchema,
+  workflowDetailSchema,
+  workflowPublishResultSchema,
+  workflowSummarySchema,
 } from './schemas';
 import type { FormSchema } from '@/features/forms/engine';
 
@@ -79,22 +81,28 @@ async function defineAssetSteps() {
 
   const e0 = entityDetailSchema.parse((await api.post(`${S}/entities`, { key: 'asset', labels: L('Asset'), pluralLabels: L('Assets'), reason: R })).data);
   expect(e0.status).toBe('DRAFT');
-  const wf = workflowDefSchema.parse(
-    (await api.post(`${S}/workflows`, { key: 'asset_flow', labels: L('Asset flow'), entityKey: 'asset', reason: R })).data,
-  );
-  const body = {
+  const definition = {
     states: [
-      { key: 'DRAFT', labels: L('Draft'), color: '#64748b', category: 'OPEN', initial: true, terminal: false },
-      { key: 'SUBMITTED', labels: L('Submitted'), color: '#2563eb', category: 'IN_PROGRESS', initial: false, terminal: false },
-      { key: 'ACTIVE', labels: L('Active'), color: '#16a34a', category: 'DONE', initial: false, terminal: true },
+      { code: 'DRAFT', labels: L('Draft'), color: '#64748b', category: 'OPEN', initial: true },
+      { code: 'SUBMITTED', labels: L('Submitted'), color: '#2563eb', category: 'IN_PROGRESS' },
+      { code: 'ACTIVE', labels: L('Active'), color: '#16a34a', category: 'DONE', terminal: true },
     ],
     transitions: [
-      { key: 'submit', labels: L('Submit'), from: ['DRAFT'], to: 'SUBMITTED', permissions: [], guard: null, evidence: { photo: false, gps: false, signature: false, comment: true, formKey: null }, sideEffects: [], approvalRuleKey: null },
-      { key: 'activate', labels: L('Activate'), from: ['SUBMITTED'], to: 'ACTIVE', permissions: [], guard: null, evidence: { photo: false, gps: false, signature: false, comment: false, formKey: null }, sideEffects: [], approvalRuleKey: 'asset_value' },
+      { from: 'DRAFT', to: 'SUBMITTED', action: 'submit', labels: L('Submit'), evidence: { comment: true } },
+      { from: 'SUBMITTED', to: 'ACTIVE', action: 'activate', labels: L('Activate'), approvalRule: 'asset_value' },
     ],
-    layout: {},
   };
-  const w1 = workflowDefSchema.parse((await api.patch(`${S}/workflows/asset_flow`, { draft: body, version: wf.version, reason: R })).data);
+  const rule = approvalRuleSchema.parse(
+    (await api.post(`${S}/approval-rules`, { key: 'asset_value', labels: L('High-value asset'), reason: R, draft: { entityKey: 'asset', trigger: 'activate', condition: { '>': [{ var: 'amount' }, 50000] }, priority: 10, steps: [{ route: { type: 'LEVELS_UP', levels: 1 }, mode: 'ANY', slaHours: 24 }], reminderHours: [], escalation: 'NONE', allowDelegation: true, fallback: 'ORG_ADMIN', selfApproval: false } })).data,
+  );
+  // §11.5: the workflow's references are checked on save — the bound rule must be published first
+  expect(await fail(api.post(`${S}/workflows`, { key: 'asset_flow', labels: L('Asset flow'), definition, reason: R }))).toMatchObject({ code: 'VALIDATION_FAILED', details: [{ path: 'definition.transitions.1.approvalRule', code: 'RULE_NOT_FOUND' }] });
+  await api.post(`${S}/approval-rules/asset_value/publish`, { version: rule.version, reason: R });
+  const wf = workflowDetailSchema.parse((await api.post(`${S}/workflows`, { key: 'asset_flow', labels: L('Asset flow'), definition, reason: R })).data);
+  expect(wf).toMatchObject({ publishedVersion: null, hasDraftChanges: true, version: 1, stateCount: 3, published: null });
+  const dryWf = workflowPublishResultSchema.parse((await api.post(`${S}/workflows/asset_flow/publish`, { version: wf.version, reason: R, dryRun: true })).data);
+  expect(dryWf).toMatchObject({ dryRun: true, fromVersion: null, toVersion: 1, diff: { statesAdded: ['DRAFT', 'SUBMITTED', 'ACTIVE'], transitionsAdded: ['DRAFT/submit→SUBMITTED', 'SUBMITTED/activate→ACTIVE'] }, impact: { records: 0 } });
+  await api.post(`${S}/workflows/asset_flow/publish`, { version: wf.version, reason: R });
   // the server's checks: unknown field in the search fields, a master list that does not exist
   expect(await fail(api.patch(`${S}/entities/asset`, { definition: { schema: ASSET_SCHEMA, searchFields: ['nope'] }, version: e0.version, reason: R }))).toMatchObject({ code: 'VALIDATION_FAILED', details: [{ path: 'definition.searchFields.0', code: 'UNKNOWN_FIELD' }] });
   expect(await fail(api.patch(`${S}/entities/asset`, { definition: { schema: { schemaVersion: 1, fields: [{ key: 'c', type: 'dropdown', options: 'master:nope' }] } }, version: e0.version, reason: R }))).toMatchObject({ details: [{ path: 'definition.schema.fields', code: 'MASTER_NOT_FOUND' }] });
@@ -102,13 +110,6 @@ async function defineAssetSteps() {
     (await api.patch(`${S}/entities/asset`, { definition: { schema: ASSET_SCHEMA, searchFields: ['assetTag', 'name'], listColumns: ['category', 'amount'], titleTemplate: '{assetTag} — {name}', workflowKey: 'asset_flow' }, version: e0.version, reason: R })).data,
   );
   expect(ent).toMatchObject({ hasDraftChanges: true, draft: { ownerMode: 'CREATOR', relations: [] } });
-  const rule = approvalRuleSchema.parse(
-    (await api.post(`${S}/approval-rules`, { key: 'asset_value', labels: L('High-value asset'), reason: R, draft: { entityKey: 'asset', trigger: 'activate', condition: { '>': [{ var: 'amount' }, 50000] }, priority: 10, steps: [{ route: { type: 'LEVELS_UP', levels: 1 }, mode: 'ANY', slaHours: 24 }], reminderHours: [], escalation: 'NONE', allowDelegation: true, fallback: 'ORG_ADMIN', selfApproval: false } })).data,
-  );
-  // publish: workflow (needs the rule to exist), rule, entity — each with an impact preview first
-  expect(publishResultSchema.parse((await api.post(`${S}/workflows/asset_flow/publish`, { version: w1.version, reason: R, dryRun: true })).data).toVersion).toBe(1);
-  await api.post(`${S}/workflows/asset_flow/publish`, { version: w1.version, reason: R });
-  await api.post(`${S}/approval-rules/asset_value/publish`, { version: rule.version, reason: R });
   const prev = publishResultSchema.parse((await api.post(`${S}/entities/asset/publish`, { version: ent.version, reason: R, dryRun: true })).data);
   expect(prev).toMatchObject({ dryRun: true, fromVersion: null, toVersion: 1, breaking: [], impact: { records: 0 } });
   expect(prev.diff.added).toEqual(['assetTag', 'name', 'category', 'registration', 'amount']);
@@ -118,6 +119,12 @@ async function defineAssetSteps() {
   const form = formDetailSchema.parse((await api.post(`${S}/forms`, { key: 'asset_inspection', labels: L('Asset inspection'), purpose: 'entity', entityKey: 'asset', schema: { schemaVersion: 1, fields: [{ key: 'ok', type: 'checkbox', required: true }] }, reason: R })).data);
   expect(form).toMatchObject({ key: 'asset_inspection', status: 'DRAFT', hasDraftChanges: true });
   await api.post(`${S}/forms/asset_inspection/publish`, { version: form.version, reason: R });
+}
+
+/** A role edit: adds keys to every role of the user (the role editor in the RBAC screens). */
+function grant(userId: string, keys: string[]) {
+  const ids = new Set(mockRolesOf('ten_nova', userId).map((r) => r.id));
+  for (const r of mockRbacState().tenants.ten_nova.roles.filter((x) => ids.has(x.id))) r.permissionKeys = [...new Set([...r.permissionKeys, ...keys])];
 }
 
 beforeAll(() => {
@@ -145,17 +152,17 @@ describe('Asset exit scenario (mock)', () => {
   it('define → create → submit → approve (amount above the threshold)', async () => {
     expect(fieldUser && manager).toBeTruthy();
     await defineAsset();
-    // generated permissions: the Org Admin holds entity.asset.*
-    expect(mockAuthzOf('ten_nova', admin).permissions).toEqual(expect.arrayContaining(['entity.asset.view', 'entity.asset.create']));
-    // the field user may create and move assets (a role edit in the RBAC screens)
-    const ids = new Set(mockRolesOf('ten_nova', fieldUser).map((r) => r.id));
-    for (const r of mockRbacState().tenants.ten_nova.roles.filter((x) => ids.has(x.id))) r.permissionKeys = [...new Set([...r.permissionKeys, 'entity.asset.view', 'entity.asset.create', 'entity.asset.update'])];
+    // generated permissions are granted to no role automatically (Org Admin included)
+    expect(mockAuthzOf('ten_nova', admin).permissions).not.toContain('entity.asset.view');
+    caller = { tenantId: 'ten_nova', userId: admin };
+    expect(await fail(api.get('/entities/asset/records'))).toMatchObject({ status: 403 });
+    // the role editor grants them: the admin and the field user may create and move assets
+    grant(admin, ['entity.asset.view', 'entity.asset.create', 'entity.asset.update']);
+    grant(fieldUser, ['entity.asset.view', 'entity.asset.create', 'entity.asset.update']);
     caller = { tenantId: 'ten_nova', userId: fieldUser };
     const rt = publishedEntitySchema.parse((await api.get('/entities/asset')).data);
     expect(rt.can).toMatchObject({ view: true, create: true, update: true, delete: false });
     expect(rt.definition.workflowKey).toBe('asset_flow');
-    const wfp = publishedWorkflowSchema.parse((await api.get('/workflows/asset_flow/published')).data);
-    expect(wfp.states.map((x) => x.key)).toEqual(['DRAFT', 'SUBMITTED', 'ACTIVE']);
 
     // validation: regex, required-if (engine codes, bare field paths), unknown body keys
     const bad = await fail(api.post('/entities/asset/records', { data: { assetTag: 'bad', name: 'Laptop', category: 'VEHICLE', amount: 10 } }));
@@ -182,10 +189,21 @@ describe('Asset exit scenario (mock)', () => {
     expect(formSubmissionSchema.parse((await api.post('/forms/asset_inspection/submissions', { operationId: opS, values: { ok: false }, recordId: rec.id })).data).id).toBe(s1.id);
     caller = { tenantId: 'ten_nova', userId: fieldUser };
 
-    // submit: comment evidence required
-    expect(await fail(api.post(`/entities/asset/records/${rec.id}/transitions`, { transition: 'submit', operationId: crypto.randomUUID(), version: rec.version }))).toMatchObject({ code: 'EVIDENCE_REQUIRED' });
-    const sub = transitionResultSchema.parse((await api.post(`/entities/asset/records/${rec.id}/transitions`, { transition: 'submit', comment: 'please', operationId: crypto.randomUUID(), version: rec.version })).data);
-    expect(sub).toMatchObject({ outcome: 'MOVED', record: { stateKey: 'SUBMITTED' } });
+    // the record's workflow: state, what the caller may run now, history
+    const v0 = recordWorkflowViewSchema.parse((await api.get(`/entities/asset/records/${rec.id}/workflow`)).data);
+    expect(v0).toMatchObject({ workflowKey: 'asset_flow', workflowVersion: 1, state: { code: 'DRAFT', category: 'OPEN' }, available: [{ action: 'submit', to: 'SUBMITTED', evidence: { comment: true }, needsApproval: false }], history: [] });
+    // the wrong action, then missing evidence (422 with what is missing)
+    expect(await fail(api.post(`/entities/asset/records/${rec.id}/transitions`, { transition: 'activate', operationId: crypto.randomUUID(), version: rec.version }))).toMatchObject({ code: 'INVALID_TRANSITION', status: 409, details: { reason: 'NOT_FROM_STATE', state: 'DRAFT', available: ['submit'] } });
+    expect(await fail(api.post(`/entities/asset/records/${rec.id}/transitions`, { transition: 'submit', operationId: crypto.randomUUID(), version: rec.version }))).toMatchObject({ code: 'EVIDENCE_REQUIRED', status: 422, details: { missing: ['comment'], form: null } });
+    const opT = crypto.randomUUID();
+    const sub = transitionResultSchema.parse((await api.post(`/entities/asset/records/${rec.id}/transitions`, { transition: 'submit', comment: 'please', operationId: opT, version: rec.version })).data);
+    expect(sub).toMatchObject({ outcome: 'APPLIED', replayed: false, log: { action: 'submit', fromState: 'DRAFT', toState: 'SUBMITTED', outcome: 'APPLIED', comment: 'please' }, record: { stateKey: 'SUBMITTED' } });
+    // same operationId → the first result; by another user → 409
+    expect(transitionResultSchema.parse((await api.post(`/entities/asset/records/${rec.id}/transitions`, { transition: 'submit', comment: 'please', operationId: opT, version: rec.version })).data)).toMatchObject({ replayed: true, log: { id: sub.log.id } });
+    caller = { tenantId: 'ten_nova', userId: admin };
+    expect(await fail(api.post(`/entities/asset/records/${rec.id}/transitions`, { transition: 'submit', operationId: opT, version: rec.version }))).toMatchObject({ code: 'CONFLICT', details: { reason: 'OPERATION_ID_REUSED' } });
+    caller = { tenantId: 'ten_nova', userId: fieldUser };
+    expect(recordWorkflowViewSchema.parse((await api.get(`/entities/asset/records/${rec.id}/workflow`)).data).available).toEqual([expect.objectContaining({ action: 'activate', needsApproval: true })]);
 
     // rule tester (the configurator's tool)
     caller = { tenantId: 'ten_nova', userId: admin };
@@ -198,10 +216,11 @@ describe('Asset exit scenario (mock)', () => {
     // activate above the threshold → approval request (record does not move yet)
     const act = transitionResultSchema.parse((await api.post(`/entities/asset/records/${rec.id}/transitions`, { transition: 'activate', operationId: crypto.randomUUID(), version: sub.record.version })).data);
     expect(act.outcome).toBe('PENDING_APPROVAL');
-    expect(act.record).toMatchObject({ stateKey: 'SUBMITTED', pendingApprovalRequestId: act.approvalRequestId });
+    expect(act.record).toMatchObject({ stateKey: 'SUBMITTED', pendingApprovalRequestId: act.log.approvalRequestId });
+    expect(recordWorkflowViewSchema.parse((await api.get(`/entities/asset/records/${rec.id}/workflow`)).data)).toMatchObject({ available: [], pendingApprovalRequestId: act.log.approvalRequestId });
     // editing waits for the approval
     expect(await fail(api.patch(`/entities/asset/records/${rec.id}`, { data: { name: 'x' }, version: act.record.version }))).toMatchObject({ code: 'CONFLICT', details: { reason: 'PENDING_APPROVAL' } });
-    const reqId = act.approvalRequestId!;
+    const reqId = act.log.approvalRequestId!;
     // the admin raised it: self approval is refused; the fallback / chain approver acts
     const detail = approvalRequestDetailSchema.parse((await api.get(`/approvals/requests/${reqId}`)).data);
     const approver = detail.steps[0].approvers[0].userId;
@@ -214,6 +233,8 @@ describe('Asset exit scenario (mock)', () => {
     caller = { tenantId: 'ten_nova', userId: fieldUser };
     const after = entityRecordSchema.parse((await api.get(`/entities/asset/records/${rec.id}`)).data);
     expect(after).toMatchObject({ stateKey: 'ACTIVE', pendingApprovalRequestId: null });
+    const hist = recordWorkflowViewSchema.parse((await api.get(`/entities/asset/records/${rec.id}/workflow`)).data).history;
+    expect(hist.map((h) => `${h.action}:${h.outcome}:${h.toState}`)).toEqual(['activate:APPROVED:ACTIVE', 'activate:PENDING_APPROVAL:ACTIVE', 'submit:APPLIED:SUBMITTED']);
 
     // a breaking change needs acceptBreaking once records exist
     caller = { tenantId: 'ten_nova', userId: admin };
@@ -230,11 +251,43 @@ describe('Asset exit scenario (mock)', () => {
 
   it('a value under the threshold moves straight on; a stale version is refused', async () => {
     await defineAsset();
+    grant(admin, ['entity.asset.view', 'entity.asset.create', 'entity.asset.update']);
     const rec = entityRecordSchema.parse((await api.post('/entities/asset/records', { data: { assetTag: 'IT-0002', name: 'Mouse', amount: 900 } })).data);
     const sub = transitionResultSchema.parse((await api.post(`/entities/asset/records/${rec.id}/transitions`, { transition: 'submit', comment: 'x', operationId: crypto.randomUUID(), version: rec.version })).data);
     expect(await fail(api.post(`/entities/asset/records/${rec.id}/transitions`, { transition: 'activate', operationId: crypto.randomUUID(), version: rec.version }))).toMatchObject({ code: 'CONFLICT' });
     const act = transitionResultSchema.parse((await api.post(`/entities/asset/records/${rec.id}/transitions`, { transition: 'activate', operationId: crypto.randomUUID(), version: sub.record.version })).data);
-    expect([act.outcome, act.record.stateKey]).toEqual(['MOVED', 'ACTIVE']);
+    expect([act.outcome, act.record.stateKey]).toEqual(['APPLIED', 'ACTIVE']);
+  });
+
+  it('workflow studio: draft versions, publish checks, impact per version + state, deactivated entity keys', async () => {
+    await defineAsset();
+    grant(admin, ['entity.asset.view', 'entity.asset.create', 'entity.asset.update']);
+    await api.post('/entities/asset/records', { data: { assetTag: 'IT-0003', name: 'Desk', amount: 10 } });
+    const list = z.array(workflowSummarySchema).parse((await api.get(`${S}/workflows`)).data);
+    expect(list.find((w) => w.key === 'asset_flow')).toMatchObject({ publishedVersion: 1, hasDraftChanges: false, version: 2, usedBy: ['asset'] });
+    // seeded F.3.3 workflows (published, no draft)
+    expect(list.find((w) => w.key === 'beat_plan')).toMatchObject({ publishedVersion: 1, version: 0, hasDraftChanges: false });
+    expect(await fail(api.post(`${S}/workflows/beat_plan/publish`, { version: 1, reason: R }))).toMatchObject({ code: 'CONFLICT', details: { reason: 'NO_DRAFT' } });
+    const d = workflowDetailSchema.parse((await api.get(`${S}/workflows/asset_flow`)).data);
+    const unreachable = { ...d.draft!, states: [...d.draft!.states, { code: 'LOST', labels: L('Lost'), category: 'CANCELLED' }] };
+    expect(await fail(api.patch(`${S}/workflows/asset_flow`, { definition: unreachable, version: d.version, reason: R }))).toMatchObject({ details: [{ path: 'definition.states.3.code', code: 'UNREACHABLE_STATE' }] });
+    const dup = { ...d.draft!, transitions: [...d.draft!.transitions, { from: 'DRAFT', to: 'ACTIVE', action: 'submit' }, { from: 'ACTIVE', to: 'DRAFT', action: 'reopen' }] };
+    expect(((await fail(api.patch(`${S}/workflows/asset_flow`, { definition: dup, version: d.version, reason: R }))).details as { code: string }[]).map((x) => x.code)).toEqual(['DUPLICATE_TRANSITION', 'TERMINAL_HAS_TRANSITIONS']);
+    expect(await fail(api.patch(`${S}/workflows/asset_flow`, { definition: { states: [{ code: 'bad', labels: L('x'), category: 'OPEN' }], transitions: [] }, version: d.version, reason: R }))).toMatchObject({ details: [{ path: 'definition.states.0.code' }] });
+    expect(await fail(api.patch(`${S}/workflows/asset_flow`, { labels: L('x'), version: d.version - 1, reason: R }))).toMatchObject({ code: 'CONFLICT', details: { reason: 'VERSION_CONFLICT', currentVersion: d.version } });
+    const next = { ...d.draft!, states: [...d.draft!.states, { code: 'RETIRED', labels: L('Retired'), category: 'CANCELLED', terminal: true }], transitions: [...d.draft!.transitions, { from: 'SUBMITTED', to: 'RETIRED', action: 'retire', reasonRequired: true }] };
+    const d2 = workflowDetailSchema.parse((await api.patch(`${S}/workflows/asset_flow`, { definition: next, version: d.version, reason: R })).data);
+    expect(d2).toMatchObject({ hasDraftChanges: true, version: d.version + 1 });
+    const dry = workflowPublishResultSchema.parse((await api.post(`${S}/workflows/asset_flow/publish`, { version: d2.version, reason: R, dryRun: true })).data);
+    expect(dry).toMatchObject({ fromVersion: 1, toVersion: 2, diff: { statesAdded: ['RETIRED'], statesRemoved: [], transitionsAdded: ['SUBMITTED/retire→RETIRED'] }, impact: { records: 1, byVersionState: [{ version: 1, state: 'DRAFT', records: 1 }] } });
+    // deactivating the entity: its keys stay on roles but nobody holds them
+    const e = entityDetailSchema.parse((await api.get(`${S}/entities/asset`)).data);
+    await api.post(`${S}/entities/asset/deactivate`, { version: e.version, reason: R });
+    expect(mockAuthzOf('ten_nova', admin).permissions).not.toContain('entity.asset.view');
+    expect(mockRolesOf('ten_nova', admin).some((r) => mockRbacState().tenants.ten_nova.roles.find((x) => x.id === r.id)?.permissionKeys.includes('entity.asset.view'))).toBe(true);
+    const e2 = entityDetailSchema.parse((await api.get(`${S}/entities/asset`)).data);
+    await api.post(`${S}/entities/asset/activate`, { version: e2.version, reason: R });
+    expect(mockAuthzOf('ten_nova', admin).permissions).toContain('entity.asset.view');
   });
 
   it('custom fields of a core object: versioned PUT, checked schema, client read', async () => {

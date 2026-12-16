@@ -5,6 +5,7 @@ import { ensureWorkspace, getWs } from '@/store/workspaces';
 import { usePlatform } from '@/store/platform';
 import { personasOf, switchTenant } from '@/hooks';
 import { mockPlatformState } from '@/features/platform/mock';
+import { mockGrantToUserRoles } from '@/features/rbac/mock';
 import { tenantAuth } from '@/auth';
 
 function persistNow() {
@@ -39,6 +40,11 @@ export function installDevtools() {
      * A tenant-API call outside the UI (e2e: another admin changes this person's authorization on the server; the
      * page is not told, so only the /auth/me freshness rules can pick it up).
      */
+    /** Mock only: grant permission keys to the roles of a user (default: the current one) — the role editor's effect. */
+    mockGrant(keys: string[], userId?: string) {
+      const s = useSession.getState();
+      mockGrantToUserRoles(s.tenantId, userId ?? s.userId, keys);
+    },
     tenantApi: (method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown) =>
       (method === 'GET'
         ? tenantAuth.client.get(path)

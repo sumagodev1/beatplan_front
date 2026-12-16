@@ -193,89 +193,85 @@ export const publishResultSchema = z.object({
 });
 export type PublishResult = z.infer<typeof publishResultSchema>;
 
-/* ---------------- §4 workflow ---------------- */
+/* ---------------- §4 / §11.5 workflow ---------------- */
 export const stateCategorySchema = z.enum(['OPEN', 'IN_PROGRESS', 'DONE', 'CANCELLED']);
 export type StateCategory = z.infer<typeof stateCategorySchema>;
+export const STATE_CODE_RE = /^[A-Z][A-Z0-9_]{0,63}$/;
+export const ACTION_RE = /^[a-z][a-z0-9_]{0,63}$/;
+export const WORKFLOW_KEY_RE = /^[a-z][a-z0-9_]{1,63}$/;
+/** WorkflowState (§11.5): optional fields are omitted, never null (the server refuses null). */
 export const wfStateSchema = z.object({
-  key: z.string(),
-  labels: labelsSchema,
-  color: z
-    .string()
-    .nullish()
-    .transform((v) => v ?? '#64748b'),
+  code: z.string(),
   category: stateCategorySchema,
-  initial: z.boolean(),
-  terminal: z.boolean(),
+  labels: labelsSchema,
+  color: z.string().optional(),
+  initial: z.boolean().optional(),
+  terminal: z.boolean().optional(),
 });
 export type WfState = z.infer<typeof wfStateSchema>;
 
+export const SIDE_EFFECT_TYPES = ['notify', 'createTask', 'startSla', 'webhook'] as const;
 export const sideEffectSchema = z.object({
-  type: z.enum(['notify', 'createTask', 'startSla', 'webhook']),
-  config: z
-    .record(z.string(), z.unknown())
-    .nullish()
-    .transform((v) => v ?? {}),
+  type: z.enum(SIDE_EFFECT_TYPES),
+  config: z.record(z.string(), z.unknown()).default({}),
 });
 export type SideEffect = z.infer<typeof sideEffectSchema>;
 
 export const evidenceSchema = z.object({
-  photo: z.boolean().default(false),
-  gps: z.boolean().default(false),
-  signature: z.boolean().default(false),
-  comment: z.boolean().default(false),
-  formKey: nstr,
+  photo: z.boolean().optional(),
+  gps: z.boolean().optional(),
+  signature: z.boolean().optional(),
+  comment: z.boolean().optional(),
+  /** Published form key whose values must be sent (formValues). */
+  form: z.string().optional(),
 });
 export type Evidence = z.infer<typeof evidenceSchema>;
 
 export const wfTransitionSchema = z.object({
-  key: z.string(),
-  labels: labelsSchema,
-  from: z.array(z.string()),
+  from: z.string(),
   to: z.string(),
-  permissions: z
-    .array(z.string())
-    .nullish()
-    .transform((v) => v ?? []),
-  guard: logic,
-  evidence: evidenceSchema.nullish().transform((v) => v ?? { photo: false, gps: false, signature: false, comment: false, formKey: null }),
-  sideEffects: z
-    .array(sideEffectSchema)
-    .nullish()
-    .transform((v) => v ?? []),
-  approvalRuleKey: nstr,
+  action: z.string(),
+  labels: labelsSchema.optional(),
+  /** Any-of permission keys; none = entity.<key>.update. */
+  permissions: z.array(z.string()).optional(),
+  guard: z.unknown().optional(),
+  evidence: evidenceSchema.optional(),
+  reasonRequired: z.boolean().optional(),
+  sideEffects: z.array(sideEffectSchema).optional(),
+  approvalRule: z.string().optional(),
+  rejectTo: z.string().optional(),
 });
 export type WfTransition = z.infer<typeof wfTransitionSchema>;
 
-export const workflowBodySchema = z.object({
-  states: z.array(wfStateSchema),
-  transitions: z.array(wfTransitionSchema),
-  /** Designer positions (stateKey → x/y); no meaning for the engine. */
-  layout: z
-    .record(z.string(), z.object({ x: z.number(), y: z.number() }))
-    .nullish()
-    .transform((v) => v ?? {}),
-});
-export type WorkflowBody = z.infer<typeof workflowBodySchema>;
+export const workflowDefinitionSchema = z.object({ states: z.array(wfStateSchema), transitions: z.array(wfTransitionSchema) });
+export type WorkflowDefinition = z.infer<typeof workflowDefinitionSchema>;
 
-export const workflowDefSchema = z.object({
+export const workflowSummarySchema = z.object({
   key: z.string(),
   labels: labelsSchema,
-  description: nstr,
-  entityKey: nstr,
-  isSystem: z.boolean(),
-  status: versionedStatusSchema,
   publishedVersion: nnum,
   hasDraftChanges: z.boolean(),
-  draft: workflowBodySchema,
-  published: workflowBodySchema.nullable(),
-  versions: arr(versionRowSchema),
+  /** Draft version for PATCH / publish (0 = no draft yet). */
   version: z.number().int(),
+  stateCount: z.number().int(),
+  usedBy: z.array(z.string()),
   updatedAt: z.string(),
 });
-export type WorkflowDef = z.infer<typeof workflowDefSchema>;
-/** Published workflow for record screens (states / transitions of one version). */
-export const publishedWorkflowSchema = z.object({ key: z.string(), labels: labelsSchema, version: z.number().int(), states: z.array(wfStateSchema), transitions: z.array(wfTransitionSchema) });
-export type PublishedWorkflow = z.infer<typeof publishedWorkflowSchema>;
+export type WorkflowSummary = z.infer<typeof workflowSummarySchema>;
+export const workflowDetailSchema = workflowSummarySchema.extend({
+  draft: workflowDefinitionSchema.nullable(),
+  published: workflowDefinitionSchema.nullable(),
+  versions: z.array(z.object({ version: z.number().int(), publishedAt: z.string(), publishedBy: nstr, reason: nstr })),
+});
+export type WorkflowDetail = z.infer<typeof workflowDetailSchema>;
+export const workflowPublishResultSchema = z.object({
+  dryRun: z.boolean(),
+  fromVersion: nnum,
+  toVersion: z.number().int(),
+  diff: z.object({ statesAdded: z.array(z.string()), statesRemoved: z.array(z.string()), transitionsAdded: z.array(z.string()), transitionsRemoved: z.array(z.string()) }),
+  impact: z.object({ records: z.number().int(), byVersionState: z.array(z.object({ version: z.number().int(), state: nstr, records: z.number().int() })) }),
+});
+export type WorkflowPublishResult = z.infer<typeof workflowPublishResultSchema>;
 
 /* ---------------- §3 forms (§11.4) ---------------- */
 export const formSummarySchema = z.object({
@@ -451,43 +447,53 @@ export const publishedEntitySchema = z.object({
 });
 export type PublishedEntity = z.infer<typeof publishedEntitySchema>;
 
-/* Workflow runtime on records (pending §11.5 — mock shapes from §4). */
+/* Workflow runtime on records (§11.5). */
 export const availableTransitionSchema = z.object({
-  key: z.string(),
-  labels: labelsSchema,
+  action: z.string(),
   to: z.string(),
-  evidence: evidenceSchema,
-  /** An approval rule applies: the record may wait for approval instead of moving. */
-  approval: z.boolean(),
-  /** False when the guard currently fails (shown disabled with the reason). */
-  allowed: z.boolean(),
-  blockedReason: nstr,
+  labels: partialLabelsSchema,
+  evidence: evidenceSchema.loose(),
+  reasonRequired: z.boolean(),
+  /** An approval rule applies: the record waits for approval instead of moving. */
+  needsApproval: z.boolean(),
 });
 export type AvailableTransition = z.infer<typeof availableTransitionSchema>;
 
-export const historyEntrySchema = z.object({
+export const TRANSITION_OUTCOMES = ['APPLIED', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'CANCELLED'] as const;
+export const transitionLogSchema = z.object({
   id: z.string(),
-  transitionKey: nstr,
+  action: z.string(),
   fromState: nstr,
   toState: nstr,
-  outcome: z.enum(['CREATED', 'UPDATED', 'MOVED', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'RETURNED']),
+  outcome: z.enum(TRANSITION_OUTCOMES),
+  actorUserId: nstr,
   actorName: nstr,
   comment: nstr,
-  evidence: z
-    .record(z.string(), z.unknown())
-    .nullish()
-    .transform((v) => v ?? {}),
-  at: z.string(),
+  evidence: z.record(z.string(), z.unknown()),
+  submissionId: nstr,
+  approvalRequestId: nstr,
+  workflowVersion: z.number().int(),
+  createdAt: z.string(),
 });
-export type HistoryEntry = z.infer<typeof historyEntrySchema>;
+export type TransitionLog = z.infer<typeof transitionLogSchema>;
+
+export const recordWorkflowViewSchema = z.object({
+  workflowKey: nstr,
+  workflowVersion: nnum,
+  state: z.object({ code: z.string(), labels: partialLabelsSchema, category: z.string(), color: nstr }).nullable(),
+  pendingApprovalRequestId: nstr,
+  available: z.array(availableTransitionSchema),
+  history: z.array(transitionLogSchema),
+});
+export type RecordWorkflowView = z.infer<typeof recordWorkflowViewSchema>;
 
 export const transitionResultSchema = z.object({
-  outcome: z.enum(['MOVED', 'PENDING_APPROVAL']),
-  approvalRequestId: nstr,
+  outcome: z.enum(['APPLIED', 'PENDING_APPROVAL']),
+  replayed: z.boolean(),
+  log: transitionLogSchema,
   record: entityRecordSchema,
 });
 export type TransitionResult = z.infer<typeof transitionResultSchema>;
-
 
 /* ---------------- §5 approvals inbox ---------------- */
 export const approverSchema = z.object({

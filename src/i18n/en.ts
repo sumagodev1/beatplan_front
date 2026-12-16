@@ -4,6 +4,7 @@ import { enCloseout } from './en.closeout';
 import { enRbac } from './en.rbac';
 import { enHierarchy } from './en.hierarchy';
 import { enStudio } from './en.studio';
+import { enRecords } from './en.records';
 
 const base = {
   'time.seconds': '{s} s',
@@ -378,6 +379,6 @@ const base = {
 } as const;
 
 /** Phase 3 (Super Admin, subscriptions, entitlements) messages live in en.platform.ts. */
-export const en = { ...base, ...enPlatform, ...enCloseout, ...enRbac, ...enHierarchy, ...enStudio } as const;
+export const en = { ...base, ...enPlatform, ...enCloseout, ...enRbac, ...enHierarchy, ...enStudio, ...enRecords } as const;
 
 export type MessageKey = keyof typeof en;

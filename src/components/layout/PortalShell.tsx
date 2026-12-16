@@ -19,7 +19,7 @@ import { authzWatch, isMockMode, platformAuth, signOutPlatform, signOutTenant, t
 import { t, tn } from '@/i18n';
 import { apiConfig } from '@/api';
 import { PORTAL_BASE, PORTAL_LABEL, allPersonasOf, permissionView, personasOf, resolveLink, switchTenant, switchUser, useMe, usePerms, useTenant, useTerm } from '@/hooks';
-import { entityNavGroup, filterNav, navGroupLabel, navItemForPath, navLabel, PORTAL_ACCESS_PERM, PORTAL_NAV, type NavGroup } from '@/app/nav';
+import { filterNav, recordsGateGroup, navGroupLabel, navItemForPath, navLabel, PORTAL_ACCESS_PERM, PORTAL_NAV, type NavGroup } from '@/app/nav';
 import { isLivePath, routeGate } from '@/app/routeGate';
 import { Avatar, Badge, Button, EmptyState, IconButton, Menu, Popover, StatusBadge } from '@/components/ui';
 import { useAsync } from '@/auth/hooks';
@@ -145,16 +145,12 @@ function useNav(portal: WebPortal): { groups: NavGroup[] | null; error: unknown;
         .filter((g) => g.items.length > 0);
     }
     const fromServer = Boolean(serverData && !server.error);
-    let groups = fromServer ? serverNavToGroups(serverData!, PORTAL_NAV[portal]) : PORTAL_NAV[portal];
-    if (portal === 'ORG') {
-      const rec = entityNavGroup(ws.entities);
-      // Configurable records come right after the overview group.
-      if (rec) groups = [...groups.slice(0, 1), filterNav([rec], perms.has)[0], ...groups.slice(1)].filter(Boolean) as NavGroup[];
-    }
+    const groups = fromServer ? serverNavToGroups(serverData!, PORTAL_NAV[portal]) : PORTAL_NAV[portal];
+    // Phase 6: Records of studio entities come from the server menu (org.records → org-records-<key>).
     return fromServer ? groups.filter((g) => g.items.length > 0) : filterNav(groups, perms.has, (m) => moduleEnabled(modules, m));
     };
     return narrow(buildGroups());
-  }, [portal, perms, ws.entities, modules, serverData, server.error, actor]);
+  }, [portal, perms, modules, serverData, server.error, actor]);
   return { groups, error: !isMockMode && !serverData ? server.error : null, reload: server.reload };
 }
 
@@ -730,7 +726,7 @@ function TenantGuard({ portal, children }: { portal: Exclude<WebPortal, 'SUPER_A
     );
   }
 
-  const groups = portal === 'ORG' ? [...PORTAL_NAV.ORG, ...(entityNavGroup(ws.entities) ? [entityNavGroup(ws.entities)!] : [])] : PORTAL_NAV[portal];
+  const groups = portal === 'ORG' ? [...PORTAL_NAV.ORG, ...recordsGateGroup(location.pathname)] : PORTAL_NAV[portal];
   const gate = routeGate(portal, groups, location.pathname);
   const item = gate.item;
   // UI review H1: the first page this person may open (the dashboard may itself be the refused page).

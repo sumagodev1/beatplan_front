@@ -234,6 +234,8 @@ export const diffChangeSchema = z.object({
   name: z.string(),
   from: nstr,
   to: nstr,
+  /** ASSIGNMENT_CLOSED / ASSIGNMENT_OPENED: the person (Phase 6 addendum). */
+  userId: nstr,
 });
 export type DiffChange = z.infer<typeof diffChangeSchema>;
 export const levelRefSchema = z.object({ id: nstr, key: z.string(), labels: labelsSchema });

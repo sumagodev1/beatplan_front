@@ -591,7 +591,7 @@ interface OpResult {
   moved: string[];
   closed: MAssign[];
   opened: MAssign[];
-  changes: DiffChange[];
+  changes: (Omit<DiffChange, 'userId'> & { userId?: string | null })[];
   warnings: { code: string; message: string; params?: Record<string, unknown> }[];
   /** How the quota rows move (insert / remove of a level). */
   shift?: QuotaShift;
@@ -764,8 +764,8 @@ function runOperation(tenantId: string, t: TState, treeKey: string, b: Restructu
     }
   }
   // As the server: node ids in from / to; an opened row has no id yet.
-  for (const a of r.closed) r.changes.push({ type: 'ASSIGNMENT_CLOSED', id: a.id, name: userName(tenantId, a.userId).name, from: a.nodeId, to: null });
-  for (const a of r.opened) r.changes.push({ type: 'ASSIGNMENT_OPENED', id: null, name: userName(tenantId, a.userId).name, from: null, to: a.nodeId });
+  for (const a of r.closed) r.changes.push({ type: 'ASSIGNMENT_CLOSED', id: a.id, name: userName(tenantId, a.userId).name, from: a.nodeId, to: null, userId: a.userId });
+  for (const a of r.opened) r.changes.push({ type: 'ASSIGNMENT_OPENED', id: null, name: userName(tenantId, a.userId).name, from: null, to: a.nodeId, userId: a.userId });
   return r;
 }
 

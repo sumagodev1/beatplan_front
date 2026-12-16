@@ -109,6 +109,9 @@ export async function axeScan(page: Page) {
 
 /** Toasts fade in over the page: close them before an axe scan (contrast is measured mid-animation otherwise). */
 export async function dismissToasts(page: Page) {
-  for (const b of await page.getByRole('button', { name: 'Dismiss notification' }).all()) await b.click().catch(() => undefined);
-  await expect(page.getByRole('button', { name: 'Dismiss notification' })).toHaveCount(0);
+  const btn = page.getByRole('button', { name: 'Dismiss notification' });
+  await expect(async () => {
+    while ((await btn.count()) > 0) await btn.first().click({ timeout: 1000 }).catch(() => undefined);
+    await expect(btn).toHaveCount(0, { timeout: 500 });
+  }).toPass({ timeout: 10_000 });
 }

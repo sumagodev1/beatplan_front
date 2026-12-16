@@ -1373,6 +1373,213 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/studio/approval-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Approval rules with status, published version, draft state and pending requests */
+        get: operations["ApprovalRulesController_list"];
+        put?: never;
+        /** Create a rule draft (checked: entity, condition JSONLogic, users, roles, tree) */
+        post: operations["ApprovalRulesController_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/studio/approval-rules/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Rule tester (no side effects): matched rule, every candidate with its reason, approvers per step and why */
+        post: operations["ApprovalRulesController_test"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/studio/approval-rules/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Rule with draft, published definition and versions */
+        get: operations["ApprovalRulesController_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Save the draft (version = rule version) */
+        patch: operations["ApprovalRulesController_update"];
+        trace?: never;
+    };
+    "/api/v1/admin/studio/approval-rules/{key}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Publish the draft as a new version (first publish activates); pending requests keep theirs */
+        post: operations["ApprovalRulesController_publish"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/studio/approval-rules/{key}/activate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Activate a published rule */
+        post: operations["ApprovalRulesController_activate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/studio/approval-rules/{key}/deactivate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Deactivate a rule (no new requests; pending requests continue) */
+        post: operations["ApprovalRulesController_deactivate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/approvals/inbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inbox, newest first (keyset cursor). box = mine (default: waiting for my decision, incl. delegated) | delegated | requested (own requests, any user) | decided; mine / delegated / decided need approval.inbox.view */
+        get: operations["ApprovalsController_inbox"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/approvals/requests/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Request detail: record summary + form key / version / schema, steps with approvers and why, history, can */
+        get: operations["ApprovalsController_detail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/approvals/requests/{id}/actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** APPROVE / REJECT / RETURN / DELEGATE (approval.request.act, approver of the current step, record in scope) · COMMENT (participants) · CANCEL (requester). Idempotent on operationId; version = request version */
+        post: operations["ApprovalsController_act"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/approvals/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve / reject up to 100 requests; one result per item (never all-or-nothing) */
+        post: operations["ApprovalsController_bulk"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/approvals/delegations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Delegations from / to me (who=mine), or all (who=all, approval.rule.manage) */
+        get: operations["ApprovalsController_delegations"];
+        put?: never;
+        /** Delegate my approvals for a period (fromUserId for someone else: approval.rule.manage); no overlaps */
+        post: operations["ApprovalsController_createDelegation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/approvals/delegations/{id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Revoke a delegation (pending delegate rows are removed) */
+        post: operations["ApprovalsController_revokeDelegation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/app-config": {
         parameters: {
             query?: never;
@@ -3754,6 +3961,8 @@ export interface components {
             name: string;
             from: string | null;
             to: string | null;
+            /** Format: uuid */
+            userId?: string | null;
         };
         HierarchyRestructurePreview: {
             /** Format: uuid */
@@ -5983,6 +6192,406 @@ export interface components {
             wired: boolean;
         };
         CustomFieldsList: components["schemas"]["CustomFieldsView"][];
+        ApprovalRoute: {
+            /** @enum {string} */
+            type: "LEVELS_UP";
+            levels: number;
+        } | {
+            /** @enum {string} */
+            type: "ROLE_AT_ANCESTOR";
+            roleKey: string;
+        } | {
+            /** @enum {string} */
+            type: "USERS";
+            userIds: string[];
+        };
+        ApprovalStepDef: {
+            route: components["schemas"]["ApprovalRoute"];
+            /**
+             * @default ANY
+             * @enum {string}
+             */
+            mode: "ANY" | "ALL";
+            slaHours?: number | null;
+            /** @default [] */
+            reminderHours: number[];
+            /**
+             * @default NEXT_LEVEL
+             * @enum {string}
+             */
+            escalation: "NEXT_LEVEL" | "ORG_ADMIN" | "NONE";
+        };
+        ApprovalRuleDefinition: {
+            /** @default [] */
+            triggerActions: string[];
+            condition?: unknown;
+            /** @default 0 */
+            priority: number;
+            /** @default ORG_REPORTING */
+            treeKey: string;
+            steps: components["schemas"]["ApprovalStepDef"][];
+            /** @default true */
+            delegationAllowed: boolean;
+            /**
+             * @default FORBIDDEN
+             * @enum {string}
+             */
+            selfApproval: "FORBIDDEN" | "ALLOWED";
+        };
+        ApprovalRuleCreateRequest: {
+            key: string;
+            labels: components["schemas"]["LanguageLabels"];
+            entityKey: string;
+            definition: components["schemas"]["ApprovalRuleDefinition"];
+            reason: string;
+        };
+        ApprovalRuleUpdateRequest: {
+            labels?: components["schemas"]["LanguageLabels"];
+            definition?: components["schemas"]["ApprovalRuleDefinition"];
+            version: number;
+            reason: string;
+        };
+        ApprovalRulePublishRequest: {
+            version: number;
+            reason: string;
+        };
+        ApprovalRuleStatusRequest: components["schemas"]["ApprovalRulePublishRequest"];
+        ApprovalRuleSummary: {
+            /** Format: uuid */
+            id: string;
+            key: string;
+            labels: components["schemas"]["LanguageLabels"];
+            entityKey: string;
+            /** @enum {string} */
+            status: "DRAFT" | "ACTIVE" | "INACTIVE";
+            publishedVersion: number | null;
+            hasDraftChanges: boolean;
+            priority: number;
+            triggerActions: string[];
+            pendingRequests: number;
+            version: number;
+            updatedAt: string;
+        };
+        ApprovalRuleSummaryList: components["schemas"]["ApprovalRuleSummary"][];
+        ApprovalRuleDetail: {
+            /** Format: uuid */
+            id: string;
+            key: string;
+            labels: components["schemas"]["LanguageLabels"];
+            entityKey: string;
+            /** @enum {string} */
+            status: "DRAFT" | "ACTIVE" | "INACTIVE";
+            publishedVersion: number | null;
+            hasDraftChanges: boolean;
+            priority: number;
+            triggerActions: string[];
+            pendingRequests: number;
+            version: number;
+            updatedAt: string;
+            draft: components["schemas"]["ApprovalRuleDefinition"];
+            published: components["schemas"]["ApprovalRuleDefinition"] | null;
+            versions: {
+                version: number;
+                publishedAt: string;
+                /** Format: uuid */
+                publishedBy: string | null;
+                reason: string;
+            }[];
+        };
+        ApproverReason: {
+            code: string;
+            params: {
+                [key: string]: unknown;
+            };
+        };
+        ApprovalRuleTestRequest: {
+            entityKey: string;
+            transition: string;
+            /** @default {} */
+            record: {
+                [key: string]: unknown;
+            };
+            state?: string | null;
+            /** Format: uuid */
+            requesterUserId: string;
+            /** Format: uuid */
+            ownerUserId?: string;
+            /** Format: uuid */
+            nodeId?: string;
+            ruleKey?: string;
+        };
+        ApprovalRuleTestResult: {
+            matched: {
+                ruleKey: string;
+                version: number | null;
+                priority: number;
+            } | null;
+            candidates: {
+                ruleKey: string;
+                matched: boolean;
+                reason: string;
+            }[];
+            requester: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                /** Format: uuid */
+                nodeId: string | null;
+                nodeName: string | null;
+            };
+            steps: {
+                index: number;
+                /** @enum {string} */
+                mode: "ANY" | "ALL";
+                slaHours: number | null;
+                approvers: {
+                    /** Format: uuid */
+                    userId: string;
+                    name: string;
+                    via: string;
+                    reason: components["schemas"]["ApproverReason"];
+                }[];
+            }[];
+        };
+        ApprovalInboxItem: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            entityKey: string;
+            /** Format: uuid */
+            recordId: string;
+            action: string;
+            fromState: string | null;
+            toState: string | null;
+            /** @enum {string} */
+            status: "PENDING" | "APPROVED" | "REJECTED" | "RETURNED" | "CANCELLED";
+            requester: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            };
+            ruleKey: string;
+            step: {
+                index: number;
+                count: number;
+                /** @enum {string} */
+                mode: "ANY" | "ALL";
+                dueAt: string | null;
+                overdue: boolean;
+            };
+            mine: {
+                via: string;
+                delegatedFrom: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                } | null;
+            } | null;
+            version: number;
+            createdAt: string;
+            updatedAt: string;
+        };
+        ApprovalInboxList: components["schemas"]["ApprovalInboxItem"][];
+        ApprovalStepView: {
+            index: number;
+            /** @enum {string} */
+            mode: "ANY" | "ALL";
+            status: string;
+            startedAt: string | null;
+            dueAt: string | null;
+            escalationLevel: number;
+            approvers: {
+                /** Format: uuid */
+                userId: string;
+                name: string;
+                status: string;
+                via: string;
+                delegatedFrom: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                } | null;
+                reason: components["schemas"]["ApproverReason"];
+                decidedAt: string | null;
+            }[];
+        };
+        ApprovalHistoryEntry: {
+            /** Format: uuid */
+            id: string;
+            action: string;
+            stepIndex: number | null;
+            actor: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            } | null;
+            onBehalfOf: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            } | null;
+            comment: string | null;
+            details: {
+                [key: string]: unknown;
+            };
+            createdAt: string;
+        };
+        ApprovalRequestDetail: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            entityKey: string;
+            /** Format: uuid */
+            recordId: string;
+            action: string;
+            fromState: string | null;
+            toState: string | null;
+            /** @enum {string} */
+            status: "PENDING" | "APPROVED" | "REJECTED" | "RETURNED" | "CANCELLED";
+            requester: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            };
+            ruleKey: string;
+            step: {
+                index: number;
+                count: number;
+                /** @enum {string} */
+                mode: "ANY" | "ALL";
+                dueAt: string | null;
+                overdue: boolean;
+            };
+            mine: {
+                via: string;
+                delegatedFrom: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                } | null;
+            } | null;
+            version: number;
+            createdAt: string;
+            updatedAt: string;
+            ruleVersion: number;
+            comment: string | null;
+            decidedAt: string | null;
+            record: {
+                /** Format: uuid */
+                id: string;
+                entityKey: string;
+                title: string;
+                data: {
+                    [key: string]: unknown;
+                };
+                stateKey: string | null;
+                version: number;
+                formKey: string;
+                formVersion: number;
+            };
+            form: {
+                key: string;
+                version: number;
+                schema: unknown;
+            };
+            workflow: {
+                key: string | null;
+                version: number | null;
+            };
+            steps: components["schemas"]["ApprovalStepView"][];
+            history: components["schemas"]["ApprovalHistoryEntry"][];
+            can: {
+                approve: boolean;
+                reject: boolean;
+                return: boolean;
+                delegate: boolean;
+                comment: boolean;
+                cancel: boolean;
+            };
+        };
+        ApprovalActionRequest: {
+            /** @enum {string} */
+            action: "APPROVE" | "REJECT" | "RETURN" | "DELEGATE" | "COMMENT" | "CANCEL";
+            /** Format: uuid */
+            operationId: string;
+            version: number;
+            comment?: string;
+            /** Format: uuid */
+            delegateToUserId?: string;
+        };
+        ApprovalActionResult: {
+            /** Format: uuid */
+            requestId: string;
+            /** @enum {string} */
+            action: "APPROVE" | "REJECT" | "RETURN" | "DELEGATE" | "COMMENT" | "CANCEL";
+            /** @enum {string} */
+            status: "PENDING" | "APPROVED" | "REJECTED" | "RETURNED" | "CANCELLED";
+            stepIndex: number;
+            replayed: boolean;
+            version: number;
+        };
+        ApprovalBulkRequest: {
+            /** @enum {string} */
+            action: "APPROVE" | "REJECT";
+            comment?: string;
+            items: {
+                /** Format: uuid */
+                requestId: string;
+                version: number;
+                /** Format: uuid */
+                operationId: string;
+            }[];
+        };
+        ApprovalBulkResult: {
+            results: {
+                /** Format: uuid */
+                requestId: string;
+                ok: boolean;
+                /** @enum {string|null} */
+                status: "PENDING" | "APPROVED" | "REJECTED" | "RETURNED" | "CANCELLED" | null;
+                error: {
+                    code: string;
+                    reason: string | null;
+                    message: string;
+                } | null;
+            }[];
+        };
+        ApprovalDelegationCreateRequest: {
+            /** Format: uuid */
+            toUserId: string;
+            /** Format: uuid */
+            fromUserId?: string;
+            startsOn: string;
+            endsOn: string;
+            /** @default [] */
+            entityKeys: string[];
+            reason: string;
+        };
+        ApprovalDelegationRevokeRequest: {
+            reason: string;
+        };
+        ApprovalDelegation: {
+            /** Format: uuid */
+            id: string;
+            from: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            };
+            to: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            };
+            startsOn: string;
+            endsOn: string;
+            entityKeys: string[];
+            reason: string;
+            /** @enum {string} */
+            status: "ACTIVE" | "SCHEDULED" | "EXPIRED" | "REVOKED";
+            createdAt: string;
+        };
+        ApprovalDelegationList: components["schemas"]["ApprovalDelegation"][];
         ContrastWarning: {
             pair: string;
             ratio: number;
@@ -6344,6 +6953,7 @@ export interface components {
             };
             /** Format: uuid */
             parentValueId?: string | null;
+            parentCode?: string | null;
         };
         TerminologyRecord: {
             /** Format: uuid */
@@ -6901,7 +7511,7 @@ export interface components {
             fromState: string | null;
             toState: string | null;
             /** @enum {string} */
-            outcome: "APPLIED" | "PENDING_APPROVAL" | "APPROVED" | "REJECTED" | "CANCELLED";
+            outcome: "APPLIED" | "PENDING_APPROVAL" | "APPROVED" | "REJECTED" | "RETURNED" | "CANCELLED";
             /** Format: uuid */
             actorUserId: string | null;
             actorName: string | null;
@@ -10748,6 +11358,567 @@ export interface operations {
                         /** @enum {boolean} */
                         success: true;
                         data: components["schemas"]["TransitionResult"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ApprovalRulesController_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["ApprovalRuleSummaryList"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ApprovalRulesController_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApprovalRuleCreateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["ApprovalRuleDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ApprovalRulesController_test: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApprovalRuleTestRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["ApprovalRuleTestResult"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ApprovalRulesController_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["ApprovalRuleDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ApprovalRulesController_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApprovalRuleUpdateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["ApprovalRuleDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ApprovalRulesController_publish: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApprovalRulePublishRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["ApprovalRuleDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ApprovalRulesController_activate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApprovalRuleStatusRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["ApprovalRuleDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ApprovalRulesController_deactivate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApprovalRuleStatusRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["ApprovalRuleDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ApprovalsController_inbox: {
+        parameters: {
+            query?: {
+                limit?: unknown;
+                cursor?: unknown;
+                overdue?: "true" | "false";
+                status?: "PENDING" | "APPROVED" | "REJECTED" | "RETURNED" | "CANCELLED";
+                entityKey?: unknown;
+                box?: "mine" | "delegated" | "requested" | "decided";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["ApprovalInboxList"];
+                        meta: components["schemas"]["ResponseMeta"];
+                        pagination?: components["schemas"]["Pagination"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ApprovalsController_detail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["ApprovalRequestDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ApprovalsController_act: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApprovalActionRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["ApprovalActionResult"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ApprovalsController_bulk: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApprovalBulkRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["ApprovalBulkResult"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ApprovalsController_delegations: {
+        parameters: {
+            query?: {
+                who?: "mine" | "all";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["ApprovalDelegationList"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ApprovalsController_createDelegation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApprovalDelegationCreateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["ApprovalDelegation"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ApprovalsController_revokeDelegation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApprovalDelegationRevokeRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["ApprovalDelegation"];
                         meta: components["schemas"]["ResponseMeta"];
                     };
                 };

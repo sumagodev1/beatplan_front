@@ -12,6 +12,7 @@ import { enP7beats } from './en.p7beats';
 import { enP7map } from './en.p7map';
 import { enP7cust } from './en.p7cust';
 import { enRoutes } from './en.routes';
+import { enP8 } from './en.p8';
 
 const base = {
   'time.seconds': '{s} s',
@@ -387,6 +388,6 @@ const base = {
 } as const;
 
 /** Phase 3 (Super Admin, subscriptions, entitlements) messages live in en.platform.ts. */
-export const en = { ...base, ...enPlatform, ...enCloseout, ...enRbac, ...enHierarchy, ...enStudio, ...enRecords, ...enAudit6, ...enOrgcore, ...enP7ui, ...enP7beats, ...enP7map, ...enP7cust, ...enRoutes } as const;
+export const en = { ...base, ...enPlatform, ...enCloseout, ...enRbac, ...enHierarchy, ...enStudio, ...enRecords, ...enAudit6, ...enOrgcore, ...enP7ui, ...enP7beats, ...enP7map, ...enP7cust, ...enRoutes, ...enP8 } as const;
 
 export type MessageKey = keyof typeof en;

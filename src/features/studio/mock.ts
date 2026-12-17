@@ -586,6 +586,24 @@ const guardPasses = (guard: unknown, r: { data: Values; stateKey: string | null 
     return false;
   }
 };
+/**
+ * Phase 8 hook: approval requests of core objects kept by a later mock (plans, plan change requests — PHASE8_CONTRACT
+ * §2). POST /approvals/requests/:id/actions hands such a request to its owner, which answers with the same
+ * `ApprovalActionResult`.
+ */
+export interface MockExternalApprovals {
+  owns(tenantId: string, requestId: string): boolean;
+  act(req: MockRequest, requestId: string): unknown;
+  /** Inbox rows (ApprovalInboxItem) of the caller for a box; merged with the engine's own. */
+  inbox?(req: MockRequest, box: string): { id: string; createdAt: string; entityKey: string; status: string; step: { overdue: boolean } }[];
+  /** ApprovalRequestDetail of an owned request. */
+  detail?(req: MockRequest, requestId: string): unknown;
+}
+let externalApprovals: MockExternalApprovals | null = null;
+export function setMockExternalApprovals(x: MockExternalApprovals | null) {
+  externalApprovals = x;
+}
+
 export function installStudioMock(server: MockServer, auth: StudioMockAuth, options: { persist?: boolean } = {}) {
   persist = options.persist ?? true;
   state = (persist && loadJSON<MockState>(KEY)) || { tenants: {} };
@@ -2484,7 +2502,8 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
         })
         .filter((r) => !entityKey || r.entityKey === entityKey)
         .filter((r) => !status || r.status === status)
-        .map((r) => inboxItem(c, r))
+        .map((r) => inboxItem(c, r) as { id: string; createdAt: string; entityKey: string; status: string; step: { overdue: boolean } })
+        .concat((externalApprovals?.inbox?.(req, box) ?? []).filter((r) => (!entityKey || r.entityKey === entityKey) && (!status || r.status === status)))
         .filter((r) => !overdue || r.step.overdue === (overdue === 'true'))
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
       const limit = Math.min(Math.max(Number(req.query.get('limit')) || 50, 1), 200);
@@ -2493,12 +2512,17 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       return mockCursorPage(rows.slice(start, start + limit), start + limit < rows.length ? btoa(String(start + limit)) : null);
     })
     .on('GET', '/approvals/requests/:id', (req) => {
+      const ext = externalApprovals;
+      if (ext?.detail && ext.owns(auth.tenantCaller(req).tenantId, req.params.id)) return ext.detail(req, req.params.id);
       const c = signedIn(req, 'approvals');
       const r = c.t.requests.find((x) => x.id === req.params.id);
       if (!r || !(r.requesterId === c.userId || isParticipant(r, c.userId) || c.perms.has(PERMS.ruleManage[0]))) throw notFound('Approval request');
       return requestDetail(c, r);
     })
     .on('POST', '/approvals/requests/:id/actions', (req) => {
+      // Phase 8: plan / change-request approvals live in the planning mock (same endpoint, same body and result).
+      const ext = externalApprovals;
+      if (ext && ext.owns(auth.tenantCaller(req).tenantId, req.params.id)) return ext.act(req, req.params.id);
       const c = signedIn(req, 'approvals');
       const b = body(req);
       strictKeys(b, ['action', 'operationId', 'version', 'comment', 'delegateToUserId'], '');

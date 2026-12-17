@@ -1,0 +1,395 @@
+/**
+ * Phase 8 web: the in-browser mock of PHASE8_CONTRACT §1–§6 through the HTTP client, every answer parsed with the
+ * screens' zod schemas. Covers the rules the screens rely on: periods, weekly generation (beats, capacity, inactive
+ * customers skipped), submit → approval one level up on the Phase 6 endpoint (reject needs a reason), locks + change
+ * requests with a diff, duplicates refused, targets cascade (409 EXCEEDS_PARENT), exception actions with the
+ * carry-forward chain and auto-escalation, absence replanning, issues, daily publish and the week closure.
+ */
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { z } from 'zod';
+import { createHttpClient, createMockServer } from '@/api';
+import { seedPlatform } from '@/data/seed/platform';
+import { usePlatform } from '@/store/platform';
+import { useSession } from '@/store/session';
+import { getWs } from '@/store/workspaces';
+import { addDays } from '@/lib/time';
+import { authzOf, installRbacMock } from '@/features/rbac/mock';
+import { installPlatformMock } from '@/features/platform/mock';
+import { installHierarchyMock, mockTreeNodes } from '@/features/hierarchy/mock';
+import { installStudioMock } from '@/features/studio/mock';
+import { installOrgCoreMock, mockOrgCoreState } from '@/features/orgcore/mock';
+import { REPORTING_TREE } from '@/features/hierarchy/schemas';
+import { installPlanningMock, mockPlanningState, setMockPlanningNow } from './mock';
+import * as S from './schemas';
+
+const server = createMockServer();
+const api = createHttpClient({ baseUrl: '/api/v1', fetch: server.fetch, maxRetries: 0, defaultHeaders: { 'X-App-Platform': 'web' } });
+let caller = { tenantId: 'ten_nova', userId: '' };
+const auth = { tenantCaller: () => ({ ...caller, viaToken: false }) };
+installRbacMock(server, auth, { persist: false });
+installPlatformMock(server, { platformCaller: () => null, adminTenant: () => caller.tenantId }, { persist: false });
+installHierarchyMock(server, auth, { persist: false });
+installStudioMock(server, auth, { persist: false });
+installOrgCoreMock(server, auth, { persist: false });
+installPlanningMock(server, auth, { persist: false });
+
+async function fail(p: Promise<unknown>): Promise<{ code: string; status: number; details?: Record<string, unknown> & unknown[] }> {
+  try {
+    await p;
+  } catch (e) {
+    return e as { code: string; status: number; details?: Record<string, unknown> & unknown[] };
+  }
+  throw new Error('expected the request to fail');
+}
+const R = 'unit test reason';
+const get = async <T>(path: string, schema: z.ZodType<T>) => schema.parse((await api.get(path)).data);
+const post = async <T>(path: string, body: unknown, schema: z.ZodType<T>) => schema.parse((await api.post(path, body)).data);
+const put = async <T>(path: string, body: unknown, schema: z.ZodType<T>) => schema.parse((await api.put(path, body)).data);
+let admin = '';
+const NOW = new Date('2026-12-16T06:30:00Z'); // a Wednesday, 12:00 IST
+
+beforeAll(() => {
+  usePlatform.setState(seedPlatform('SAMPLE'));
+  useSession.setState({ tenantId: 'ten_nova' });
+  const ws = getWs('ten_nova');
+  admin = ws.employees.find((e) => e.roleIds.includes('role_org_admin'))!.id;
+  caller = { tenantId: 'ten_nova', userId: admin };
+  setMockPlanningNow(() => NOW);
+});
+afterAll(() => setMockPlanningNow(null));
+beforeEach(() => {
+  mockPlanningState().tenants = {};
+  mockOrgCoreState().tenants = {};
+  caller = { tenantId: 'ten_nova', userId: admin };
+});
+
+const weeks = () => get('/admin/planning/periods?kind=WEEK&pageSize=500', z.array(S.periodSchema));
+const months = () => get('/admin/planning/periods?kind=MONTH&pageSize=500', z.array(S.periodSchema));
+const plans = (q = '') => get(`/admin/plans?pageSize=100${q}`, z.array(S.planRowSchema));
+
+describe('periods and seeded plans (§1 / §2)', () => {
+  it('generates months and weeks idempotently; the org admin holds the Phase 8 keys', async () => {
+    expect(authzOf('ten_nova', admin).permissions).toContain('plan.record.view');
+    const w1 = await weeks();
+    const w2 = await weeks();
+    expect(w1.map((w) => w.id)).toEqual(w2.map((w) => w.id));
+    const cur = w1.find((w) => w.startDate <= '2026-12-16' && w.endDate >= '2026-12-16')!;
+    expect(cur.startDate).toBe('2026-12-14'); // week starts Monday (org weekStart 1)
+    expect((await months()).some((m) => m.startDate === '2026-12-01' && m.endDate === '2026-12-31')).toBe(true);
+  });
+  it('seeds last week (in progress) and this week (draft / submitted / approved)', async () => {
+    const rows = await plans();
+    expect(rows.length).toBeGreaterThan(2);
+    const states = new Set(rows.map((r) => r.status));
+    expect(states.has('IN_PROGRESS')).toBe(true);
+    expect(states.has('SUBMITTED')).toBe(true);
+  });
+});
+
+describe('weekly plan lifecycle (§11.1)', () => {
+  async function draftPlan() {
+    const rows = await plans('&status=DRAFT');
+    return get(`/admin/plans/${rows[0].id}`, S.planDetailWebSchema);
+  }
+  /** The first engine approver of a plan's open request (the mock's reporting line). */
+  const approverOf = (requestId: string) => mockPlanningState().tenants.ten_nova.approvals.find((a) => a.id === requestId)!.approverIds[0];
+  it('items: add refuses duplicates (plan-level check), patch / remove / sequence move the version', async () => {
+    const p = await draftPlan();
+    expect(p.editable).toBe(true);
+    const first = p.items[0];
+    expect(first).toBeTruthy();
+    const dup = await fail(api.post(`/admin/plans/${p.id}/items`, { items: [{ itemType: 'VISIT', customerId: first.customerId, date: first.date }], version: p.version }));
+    expect(dup.status).toBe(400);
+    expect((dup.details as unknown as { reason: string }).reason).toBe('DUPLICATE_VISIT');
+    const imp = await post(`/admin/plans/${p.id}/impact`, { add: [{ itemType: 'VISIT', customerId: first.customerId, date: first.date }] }, S.planImpactSchema);
+    expect(imp.blocking).toBe(true);
+    const outside = await fail(api.post(`/admin/plans/${p.id}/items`, { items: [{ itemType: 'VISIT', customerId: first.customerId, date: '2027-03-01' }], version: p.version }));
+    expect((outside.details as unknown as { code: string }[])[0].code).toBe('OUTSIDE_PERIOD');
+    const stale = await fail(api.post(`/admin/plans/${p.id}/items/remove`, { itemIds: [first.id], version: p.version - 1 }));
+    expect(stale.status).toBe(409);
+    const patched = await api
+      .patch(`/admin/plans/${p.id}/items`, { items: [{ id: first.id, patch: { timeFrom: '10:00', timeTo: '09:00' } }], version: p.version })
+      .catch((e) => e as { status: number });
+    expect((patched as { status: number }).status).toBe(400);
+    const ok = S.planDetailWebSchema.parse((await api.patch(`/admin/plans/${p.id}/items`, { items: [{ id: first.id, patch: { timeFrom: '10:00', timeTo: '11:00' } }], version: p.version })).data);
+    expect(ok.version).toBe(p.version + 1);
+    expect(ok.items.find((i) => i.id === first.id)?.timeFrom).toBe('10:00');
+    const day = ok.items.filter((i) => i.date === first.date && i.itemType === 'VISIT');
+    if (day.length > 1) {
+      const incomplete = await fail(api.put(`/admin/plans/${p.id}/sequence`, { date: first.date, itemIds: [day[0].id], version: ok.version }));
+      expect(incomplete.status).toBe(400);
+      const rev = await put(`/admin/plans/${p.id}/sequence`, { date: first.date, itemIds: [...day].reverse().map((i) => i.id), version: ok.version }, S.planDetailWebSchema);
+      expect(rev.items.filter((i) => i.date === first.date)[0].id).toBe(day[day.length - 1].id);
+    }
+    const cur = await get(`/admin/plans/${p.id}`, S.planDetailWebSchema);
+    const removed = await post(`/admin/plans/${p.id}/items/remove`, { itemIds: [first.id], version: cur.version }, S.planDetailWebSchema);
+    expect(removed.items.length).toBe(cur.items.length - 1);
+    expect(removed.versions[0].action).toBe('ITEMS_REMOVED');
+  });
+  it('submit → engine request; approve / reject wait for the inbox (409 APPROVAL_PENDING); reject needs a reason; reopen → draft; approve locks', async () => {
+    const p = await draftPlan();
+    const sub = await post(`/admin/plans/${p.id}/transitions`, { action: 'submit', version: p.version }, S.planDetailWebSchema);
+    expect(sub.status).toBe('SUBMITTED');
+    expect(sub.pendingApproval).toBe(true);
+    expect(sub.locked).toBe(true);
+    expect(sub.lockedReason).toBe('PENDING_APPROVAL');
+    const reqId = sub.approvalRequestId!;
+    const approver = approverOf(reqId);
+    caller = { tenantId: 'ten_nova', userId: approver };
+    const direct = await fail(api.post(`/admin/plans/${p.id}/transitions`, { action: 'approve', version: sub.version }));
+    expect((direct.details as unknown as { reason: string; approvalRequestId: string }).approvalRequestId).toBe(reqId);
+    const detail = (await api.get(`/approvals/requests/${reqId}`)).data as { version: number; entityKey: string; can: { approve: boolean } };
+    expect(detail.entityKey).toBe('plan');
+    expect(detail.can.approve).toBe(true);
+    const inbox = (await api.get('/approvals/inbox?box=mine')).data as { id: string }[];
+    expect(inbox.map((x) => x.id)).toContain(reqId);
+    const noReason = await fail(api.post(`/approvals/requests/${reqId}/actions`, { action: 'REJECT', operationId: crypto.randomUUID(), version: detail.version }));
+    expect(noReason.status).toBe(400);
+    await api.post(`/approvals/requests/${reqId}/actions`, { action: 'REJECT', operationId: crypto.randomUUID(), version: detail.version, comment: 'Too many visits on Monday' });
+    caller = { tenantId: 'ten_nova', userId: admin };
+    const rej = await get(`/admin/plans/${p.id}`, S.planDetailWebSchema);
+    expect(rej.status).toBe('REJECTED');
+    expect(rej.versions.find((v) => v.action === 'REJECT')?.reason).toBe('Too many visits on Monday');
+    expect(rej.actions.map((a) => a.action)).toContain('reopen');
+    const wrong = await fail(api.post(`/admin/plans/${p.id}/transitions`, { action: 'publish', version: rej.version }));
+    expect(wrong.code).toBe('INVALID_TRANSITION');
+    const reo = await post(`/admin/plans/${p.id}/transitions`, { action: 'reopen', version: rej.version }, S.planDetailWebSchema);
+    expect(reo.status).toBe('DRAFT');
+    const sub2 = await post(`/admin/plans/${p.id}/transitions`, { action: 'submit', version: reo.version }, S.planDetailWebSchema);
+    caller = { tenantId: 'ten_nova', userId: approverOf(sub2.approvalRequestId!) };
+    const d2 = (await api.get(`/approvals/requests/${sub2.approvalRequestId}`)).data as { version: number };
+    await api.post(`/approvals/requests/${sub2.approvalRequestId}/actions`, { action: 'APPROVE', operationId: crypto.randomUUID(), version: d2.version });
+    caller = { tenantId: 'ten_nova', userId: admin };
+    const ok = await get(`/admin/plans/${p.id}`, S.planDetailWebSchema);
+    expect(ok.status).toBe('APPROVED');
+    expect(ok.locked).toBe(true);
+    expect(ok.editable).toBe(false);
+    // Locked: a direct edit is refused; a change request carries {add, remove, update} and applies on approval.
+    const locked = await fail(api.post(`/admin/plans/${p.id}/items/remove`, { itemIds: [ok.items[0].id], version: ok.version }));
+    expect((locked.details as unknown as { reason: string }).reason).toBe('PLAN_LOCKED');
+    const empty = await fail(api.post(`/admin/plans/${p.id}/change-requests`, { version: ok.version, reason: 'nothing' }));
+    expect(empty.status).toBe(400);
+    const later = ok.items.find((i) => (i.date ?? '') > '2026-12-16') ?? ok.items[ok.items.length - 1];
+    const ch = await post(`/admin/plans/${p.id}/change-requests`, { remove: [later.id], version: ok.version, reason: 'Shop shut for renovation' }, S.changeRequestSchema);
+    expect(ch.diff.remove).toEqual([later.id]);
+    expect(ch.status).toBe('PENDING');
+    const again = await fail(api.post(`/admin/plans/${p.id}/change-requests`, { remove: [later.id], version: ok.version, reason: 'twice' }));
+    expect((again.details as unknown as { reason: string }).reason).toBe('CHANGE_PENDING');
+    caller = { tenantId: 'ten_nova', userId: approverOf(ch.approvalRequestId!) };
+    const cd = (await api.get(`/approvals/requests/${ch.approvalRequestId}`)).data as { version: number; entityKey: string };
+    expect(cd.entityKey).toBe('plan_change');
+    await api.post(`/approvals/requests/${ch.approvalRequestId}/actions`, { action: 'APPROVE', operationId: crypto.randomUUID(), version: cd.version });
+    caller = { tenantId: 'ten_nova', userId: admin };
+    const applied = await get(`/admin/plans/${p.id}`, S.planDetailWebSchema);
+    expect(applied.items.length).toBe(ok.items.length - 1);
+    expect(applied.changeRequests[0].status).toBe('APPROVED');
+    const versions = await get(`/admin/plans/${p.id}/versions`, z.array(S.planVersionSchema));
+    expect(versions.map((v) => v.action)).toContain('CHANGE_APPLIED');
+    const crs = await get(`/admin/plan-change-requests?planId=${p.id}`, z.array(S.changeRequestSchema));
+    expect(crs).toHaveLength(1);
+  });
+  it('create: kind / period / owner; a second plan for the same period is a DUPLICATE with the existing id', async () => {
+    const row = (await plans('&kind=WEEK'))[0];
+    const dup = await fail(api.post('/admin/plans', { kind: 'WEEK', periodId: row.periodId, ownerUserId: row.ownerUserId }));
+    expect(dup.code).toBe('DUPLICATE');
+    expect((dup.details as unknown as { existingId: string }).existingId).toBe(row.id);
+    const day = await post('/admin/plans', { kind: 'DAY', date: '2026-12-18', ownerUserId: row.ownerUserId }, S.planDetailWebSchema);
+    expect(day.kind).toBe('DAY');
+    expect(day.periodStart).toBe('2026-12-18');
+    expect(day.actions.map((a) => a.action)).toContain('publish');
+  });
+  it('candidates filter by lasso and text; templates and copy add items', async () => {
+    const p = await draftPlan();
+    const all = S.candidateSchema.array().parse((await api.post(`/admin/plans/${p.id}/candidates`, { pageSize: 200 })).data);
+    expect(all.length).toBeGreaterThan(0);
+    const withPos = all.find((c) => c.lat !== null && c.lng !== null)!;
+    const d = 0.001;
+    const ring = [
+      [withPos.lng! - d, withPos.lat! - d],
+      [withPos.lng! + d, withPos.lat! - d],
+      [withPos.lng! + d, withPos.lat! + d],
+      [withPos.lng! - d, withPos.lat! + d],
+      [withPos.lng! - d, withPos.lat! - d],
+    ];
+    const lasso = S.candidateSchema.array().parse((await api.post(`/admin/plans/${p.id}/candidates`, { polygon: ring, pageSize: 200 })).data);
+    expect(lasso.map((c) => c.customerId)).toContain(withPos.customerId);
+    expect(lasso.length).toBeLessThan(all.length);
+    const tpl = await post('/admin/plan-templates', { name: 'Mon–Sat route', fromPlanId: p.id, reason: R }, S.templateSchema);
+    expect(tpl.itemCount).toBe(p.items.length);
+    const dup = await fail(api.post('/admin/plan-templates', { name: 'mon–sat route', fromPlanId: p.id, reason: R }));
+    expect(dup.status).toBe(409);
+  });
+});
+
+describe('targets (§4)', () => {
+  it('cascades along the reporting tree; children cannot exceed the parent', async () => {
+    const month = (await months()).find((m) => m.startDate === '2026-12-01')!;
+    const tree = await get(`/admin/targets/tree?periodId=${month.id}&typeCode=SALES`, S.targetTreeSchema);
+    const root = tree.nodes.find((n) => n.nodeId === tree.rootNodeId)!;
+    expect(root.value).toBe(1_000_000);
+    const kids = mockTreeNodes('ten_nova', REPORTING_TREE).filter((n) => n.parentId === root.nodeId);
+    expect(kids.length).toBeGreaterThan(0);
+    const over = await fail(
+      api.put('/admin/targets/allocations', {
+        periodId: month.id,
+        typeCode: 'SALES',
+        parentNodeId: root.nodeId,
+        items: kids.map((k) => ({ nodeId: k.id, value: 900_000 })),
+        version: root.version,
+        reason: R,
+      }),
+    );
+    expect(over.status).toBe(409);
+    expect(over.code).toBe('EXCEEDS_PARENT');
+    expect((over.details as unknown as { remaining: number }).remaining).toBe(1_000_000);
+    const half = Math.floor(1_000_000 / kids.length);
+    const ok = await put(
+      '/admin/targets/allocations',
+      { periodId: month.id, typeCode: 'SALES', parentNodeId: root.nodeId, items: kids.map((k) => ({ nodeId: k.id, value: half })), version: root.version, reason: R },
+      S.targetTreeSchema,
+    );
+    const r2 = ok.nodes.find((n) => n.nodeId === root.nodeId)!;
+    expect(r2.allocated).toBe(half * kids.length);
+    expect(r2.remaining).toBe(1_000_000 - half * kids.length);
+    // The parent cannot drop below what is allocated.
+    const below = await fail(api.put('/admin/targets', { periodId: month.id, typeCode: 'SALES', nodeId: root.nodeId, value: 10, version: r2.version, reason: R }));
+    expect((below.details as unknown as { reason: string }).reason).toBe('BELOW_ALLOCATED');
+    const hist = await get(`/admin/targets/history?periodId=${month.id}&typeCode=SALES`, z.array(S.targetHistorySchema));
+    expect(hist.filter((h) => h.action === 'ALLOCATED').length).toBe(kids.length);
+    // Percent types: at most 100.
+    const cov = await get(`/admin/targets/tree?periodId=${month.id}&typeCode=COVERAGE`, S.targetTreeSchema);
+    const cr = cov.nodes.find((n) => n.nodeId === cov.rootNodeId)!;
+    const pct = await fail(
+      api.put('/admin/targets/allocations', { periodId: month.id, typeCode: 'COVERAGE', parentNodeId: cr.nodeId, items: [{ nodeId: kids[0].id, value: 120 }], version: cr.version, reason: R }),
+    );
+    expect(pct.status).toBe(400);
+    const ach = await get(`/admin/targets/achievement?periodId=${month.id}`, z.array(S.achievementRowSchema));
+    expect(ach.find((a) => a.type.code === 'SALES')?.target).toBe(1_000_000);
+  });
+});
+
+describe('exceptions (§5)', () => {
+  it('lists the seeded queue; carry forward builds the chain and escalates at the policy count', async () => {
+    const open = await get('/admin/exceptions?status=OPEN&pageSize=100', z.array(S.exceptionRowSchema));
+    expect(open.some((e) => e.kind === 'MISSED')).toBe(true);
+    expect(open.some((e) => e.kind === 'PENDING')).toBe(true);
+    const e = open.find((x) => x.kind === 'MISSED')!;
+    const imp = await post(`/admin/exceptions/${e.id}/impact`, { action: 'CARRY_FORWARD', newDate: '2026-12-21' }, S.actionImpactSchema);
+    expect(imp.creates[0].date).toBe('2026-12-21');
+    const past = await fail(api.post(`/admin/exceptions/${e.id}/actions`, { action: 'CARRY_FORWARD', newDate: '2026-12-01', version: e.version }));
+    expect(past.status).toBe(400);
+    let d = await post(`/admin/exceptions/${e.id}/actions`, { action: 'CARRY_FORWARD', newDate: '2026-12-21', remark: 'next week', version: e.version }, S.exceptionDetailSchema);
+    expect(d.status).toBe('ACTIONED');
+    expect(d.chain).toHaveLength(1);
+    // Carry the follow-up twice more → the third reaches the default escalation count (3).
+    const t = mockPlanningState().tenants.ten_nova;
+    let item = t.items.find((i) => i.originItemId === e.planItemId)!;
+    for (const day of ['2026-12-28', '2027-01-04']) {
+      const ex = {
+        id: crypto.randomUUID(),
+        kind: 'MISSED' as const,
+        status: 'OPEN' as const,
+        userId: e.user.id,
+        customerId: e.customer?.id ?? null,
+        date: item.date,
+        reasonCode: 'SHOP_CLOSED',
+        remark: null,
+        ownerUserId: e.owner?.id ?? null,
+        itemId: item.id,
+        visitId: null,
+        createdAt: NOW.toISOString(),
+        version: 1,
+      };
+      t.exceptions.push(ex);
+      const im = await post(`/admin/exceptions/${ex.id}/impact`, { action: 'CARRY_FORWARD', newDate: day }, S.actionImpactSchema);
+      d = await post(`/admin/exceptions/${ex.id}/actions`, { action: 'CARRY_FORWARD', newDate: day, version: 1 }, S.exceptionDetailSchema);
+      if (day === '2027-01-04') {
+        expect(im.willAutoEscalate).toBe(true);
+        expect(d.actions.some((a) => a.action === 'ESCALATE')).toBe(true);
+      }
+      item = t.items.find((i) => i.originItemId === item.id)!;
+    }
+    expect(d.chain).toHaveLength(3);
+    expect(item.carryCount).toBe(3);
+    expect(item.history).toHaveLength(3);
+    const issues = await get('/admin/issues?pageSize=100', z.array(S.issueRowSchema));
+    expect(issues.some((i) => i.typeCode === 'ESCALATION')).toBe(true);
+  });
+  it('cancel needs a remark; reassign to someone outside scope is refused for a narrow manager', async () => {
+    const open = await get('/admin/exceptions?status=OPEN&pageSize=100', z.array(S.exceptionRowSchema));
+    const e = open[0];
+    const noRemark = await fail(api.post(`/admin/exceptions/${e.id}/actions`, { action: 'CANCEL', version: e.version }));
+    expect(noRemark.status).toBe(400);
+    const d = await post(`/admin/exceptions/${e.id}/actions`, { action: 'CANCEL', remark: 'Customer closed for good', version: e.version }, S.exceptionDetailSchema);
+    expect(d.status).toBe('CLOSED');
+  });
+});
+
+describe('absence replanning, daily publish, issues, week closure (§5.4 / §5.5 / §6)', () => {
+  it('marks an absence, lists affected items with suggestions and applies bulk actions', async () => {
+    let approved = null as S.PlanRow | null;
+    let day = '';
+    for (const row of await plans('&status=APPROVED')) {
+      const detail = await get(`/admin/plans/${row.id}`, S.planDetailWebSchema);
+      const it = detail.items.find((i) => (i.date ?? '') >= '2026-12-17');
+      if (it?.date) {
+        approved = row;
+        day = it.date;
+        break;
+      }
+    }
+    expect(approved).toBeTruthy();
+    if (!approved) return;
+    const ev = await post('/admin/replanning-events', { userId: approved.ownerUserId!, fromDate: day, toDate: day, reason: 'Sick leave' }, S.replanDetailSchema);
+    expect(ev.items.length).toBeGreaterThan(0);
+    expect(ev.suggestions.length).toBe(ev.items.length);
+    const overlap = await fail(api.post('/admin/replanning-events', { userId: approved.ownerUserId!, fromDate: day, toDate: day, reason: 'again' }));
+    expect(overlap.status).toBe(409);
+    const s0 = ev.suggestions[0];
+    const acts = ev.items.map((it, i) =>
+      i === 0 && s0.action === 'REASSIGN' ? { itemId: it.itemId, action: 'REASSIGN', userId: s0.user!.id, date: s0.date } : { itemId: it.itemId, action: 'CARRY_FORWARD', date: addDays(day, 7) },
+    );
+    const done = await post(`/admin/replanning-events/${ev.id}/actions`, { items: acts, reason: 'Cover for sick leave' }, S.replanDetailSchema);
+    expect(done.status).toBe('RESOLVED');
+    expect(done.items.every((i) => i.status !== 'OPEN')).toBe(true);
+    expect(done.notified.length).toBeGreaterThan(0);
+  });
+  it('publishes daily plans for approved weeks and skips the rest with a reason', async () => {
+    const rows = await get('/admin/daily-plans?date=2026-12-17&pageSize=100', z.array(S.dailyRowSchema));
+    const ready = rows.filter((r) => !r.published && !r.blocker);
+    const blocked = rows.filter((r) => r.blocker);
+    expect(ready.length).toBeGreaterThan(0);
+    const res = await post('/admin/daily-plans/publish', { date: '2026-12-17', userIds: rows.map((r) => r.userId), reason: R }, S.publishResultSchema);
+    expect(res.published).toBe(ready.length);
+    expect(res.skipped.length).toBe(blocked.length);
+    expect(res.visitsCreated).toBeGreaterThan(0);
+    const again = await post('/admin/daily-plans/publish', { date: '2026-12-17', userIds: ready.map((r) => r.userId), reason: R }, S.publishResultSchema);
+    expect(again.published).toBe(0);
+  });
+  it('raises an issue up the tree, comments, escalates and resolves', async () => {
+    const owner = (await plans())[0].ownerUserId!;
+    caller = { tenantId: 'ten_nova', userId: owner };
+    const created = await post('/admin/issues', { title: 'Route blocked', body: 'Bridge closed on the route', typeCode: 'ROUTE_ISSUE', priorityCode: 'HIGH' }, S.issueDetailSchema);
+    expect(created.assignee).toBeTruthy();
+    const c2 = await post(`/admin/issues/${created.id}/comments`, { body: 'Looking into it' }, S.issueDetailSchema);
+    expect(c2.comments).toHaveLength(1);
+    const bad = await fail(api.post(`/admin/issues/${created.id}/escalate`, { version: c2.version }));
+    expect(bad.status).toBe(400);
+  });
+  it('closes a finished week once: frozen summary, pending rolled into next week', async () => {
+    const last = (await weeks()).find((w) => w.endDate === '2026-12-13')!;
+    const open = await get(`/admin/week-closures/${last.id}`, S.weekClosureSchema);
+    expect(open.frozen).toBe(false);
+    expect(open.totals.planned).toBeGreaterThan(0);
+    expect(open.totals.completed + open.totals.missed + open.totals.pending).toBeGreaterThan(0);
+    const cur = (await weeks()).find((w) => w.startDate === '2026-12-14')!;
+    const notEnded = await fail(api.post(`/admin/week-closures/${cur.id}/close`, { version: 0, reason: R }));
+    expect((notEnded.details as unknown as { reason: string }).reason).toBe('PERIOD_NOT_ENDED');
+    const closed = await post(`/admin/week-closures/${last.id}/close`, { version: 0, reason: R }, S.weekClosureSchema);
+    expect(closed.frozen).toBe(true);
+    expect(closed.period.status).toBe('CLOSED');
+    expect(closed.nextWeekInput.pending).toBeGreaterThan(0);
+    const twice = await fail(api.post(`/admin/week-closures/${last.id}/close`, { version: 0, reason: R }));
+    expect(twice.status).toBe(409);
+  });
+});

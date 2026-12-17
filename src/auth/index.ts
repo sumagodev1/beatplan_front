@@ -47,6 +47,8 @@ if (mockAuth) {
   mockServer.gate(import('@/features/studio/mock').then((m) => m.installStudioMock(mockServer, auth)));
   // Phase 7: organization setup, people, territory, customers, beats (after the studio mock: it reads masters / custom fields).
   mockServer.gate(import('@/features/orgcore/mock').then((m) => m.installOrgCoreMock(mockServer, auth)));
+  // Phase 8: planning, targets, exceptions (after the org-core mock: it reads customers, beats and calendars).
+  mockServer.gate(import('@/features/planning/mock').then((m) => m.installPlanningMock(mockServer, auth)));
 }
 
 const memory = new Map<string, string>();

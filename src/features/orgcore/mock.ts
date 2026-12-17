@@ -641,6 +641,11 @@ function nextDays(from: string, days: readonly Weekday[], count: number): string
   return out;
 }
 
+/** Phase 8: the organization's org-core state (seeded on first use) — plans read customers, beats and calendars. */
+export function mockOrgCoreTenant(tenantId: string): TOrg {
+  return tenant(tenantId);
+}
+
 function tenant(tenantId: string): TOrg {
   if (!state.tenants[tenantId]) {
     state.tenants[tenantId] = seedTenant(tenantId);

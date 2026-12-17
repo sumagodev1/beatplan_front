@@ -62,8 +62,8 @@ function Overview({ ws }: { ws: Workspace }) {
   const [createOpen, setCreateOpen] = useState(false);
   const [visitId, setVisitId] = useState<string | null>(null);
   const [missStop, setMissStop] = useState<{ plan: BeatPlan; stop: BeatStop } | null>(null);
-  const canCreate = perms.has('bpl.plan.create');
-  const canSubmit = perms.has('bpl.plan.submit');
+  const canCreate = perms.has('plan.record.create');
+  const canSubmit = perms.has('plan.record.submit');
 
   const myPlans = useMemo(() => ws.beatPlans.filter((p) => p.employeeId === me.id && !p.isTemplate).sort((a, b) => b.startDate.localeCompare(a.startDate)), [ws.beatPlans, me.id]);
   const current = myPlans.find((p) => p.startDate <= addDays(week, 6) && p.endDate >= week && ['APPROVED', 'IN_PROGRESS', 'COMPLETED'].includes(p.status)) ?? myPlans.find((p) => p.startDate <= addDays(week, 6) && p.endDate >= week);
@@ -103,7 +103,7 @@ function Overview({ ws }: { ws: Workspace }) {
         title={`My ${term.beatPlan.toLowerCase()}`}
         description={`Today's stops, this week's and next week's ${term.beatPlans.toLowerCase()}. Draft a plan, submit it for approval and track planned vs actual.`}
         actions={
-          <Button variant="primary" icon={Plus} onClick={() => setCreateOpen(true)} disabled={!canCreate} title={canCreate ? undefined : 'Requires bpl.plan.create'}>
+          <Button variant="primary" icon={Plus} onClick={() => setCreateOpen(true)} disabled={!canCreate} title={canCreate ? undefined : 'Requires plan.record.create'}>
             New plan
           </Button>
         }
@@ -203,7 +203,7 @@ function PlanCard({ ws, label, plan, onOpen, onSubmit, canSubmit, onCreate }: { 
             {editable ? 'Edit' : 'Open'}
           </Button>
           {editable && (
-            <Button size="sm" variant="primary" icon={Send} onClick={() => onSubmit(plan)} disabled={!canSubmit || errors.length > 0} title={!canSubmit ? 'Requires bpl.plan.submit' : errors[0]?.text}>
+            <Button size="sm" variant="primary" icon={Send} onClick={() => onSubmit(plan)} disabled={!canSubmit || errors.length > 0} title={!canSubmit ? 'Requires plan.record.submit' : errors[0]?.text}>
               Submit
             </Button>
           )}

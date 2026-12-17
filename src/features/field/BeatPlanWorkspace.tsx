@@ -67,12 +67,12 @@ export function BeatPlanWorkspace({ planId, mode, breadcrumbs, basePath }: { pla
   const actor = { id: me.id, name: me.fullName };
   const owner = plan.employeeId === me.id;
   const editableState = isPlanEditable(plan);
-  const canEditRights = mode === 'ORG' ? perms.has('bpl.plan.create') : owner && perms.has('bpl.plan.create');
+  const canEditRights = mode === 'ORG' ? perms.has('plan.record.create') : owner && perms.has('plan.record.create');
   const editable = editableState && canEditRights && !block;
-  const canSubmit = editable && !plan.isTemplate && (perms.has('bpl.plan.submit') || perms.isOrgAdmin);
+  const canSubmit = editable && !plan.isTemplate && (perms.has('plan.record.submit') || perms.isOrgAdmin);
   const pending = pendingApprovalFor(ws, 'BEAT_PLAN', plan.id);
   const latestApproval = approvalFor(ws, 'BEAT_PLAN', plan.id);
-  const mayDecide = !!pending && canAct(ws, pending, me.id) && (perms.has('bpl.plan.approve') || perms.isOrgAdmin);
+  const mayDecide = !!pending && canAct(ws, pending, me.id) && (perms.has('plan.record.approve') || perms.isOrgAdmin);
   const pol = resolvePolicy(ws, plan.employeeId).effective.beat;
   const lock = lockInstant(plan, pol.lockTime, pol.lockDaysBefore);
   const issues = validatePlan(ws, plan);
@@ -139,7 +139,7 @@ export function BeatPlanWorkspace({ planId, mode, breadcrumbs, basePath }: { pla
     run((d) => requestPlanChange(d, actor, plan.id, r), { action: 'beat_plan.change_requested', after: { reason: r } }, 'Plan reopened as draft');
   };
 
-  const editBlockedReason = block ?? (!editableState ? `A ${plan.status.toLowerCase().replace('_', ' ')} plan is locked for editing` : !canEditRights ? 'You do not have permission bpl.plan.create for this plan' : null);
+  const editBlockedReason = block ?? (!editableState ? `A ${plan.status.toLowerCase().replace('_', ' ')} plan is locked for editing` : !canEditRights ? 'You do not have permission plan.record.create for this plan' : null);
 
   return (
     <>
@@ -160,17 +160,17 @@ export function BeatPlanWorkspace({ planId, mode, breadcrumbs, basePath }: { pla
         }
         actions={
           <>
-            {mode === 'ORG' && (perms.has('bpl.plan.create') || perms.isOrgAdmin) && (
+            {mode === 'ORG' && (perms.has('plan.record.create') || perms.isOrgAdmin) && (
               <Button size="sm" icon={Copy} onClick={() => setDialog('copy')} disabled={!!block}>
                 Copy
               </Button>
             )}
             {mode === 'ORG' && plan.status !== 'COMPLETED' && !plan.isTemplate && (
               <>
-                <Button size="sm" icon={UserRoundCog} onClick={() => setDialog('reassign')} disabled={!!block || !perms.has('bpl.plan.reassign')} title={perms.has('bpl.plan.reassign') ? undefined : 'Requires bpl.plan.reassign'}>
+                <Button size="sm" icon={UserRoundCog} onClick={() => setDialog('reassign')} disabled={!!block || !perms.has('exception.record.action')} title={perms.has('exception.record.action') ? undefined : 'Requires exception.record.action'}>
                   Reassign
                 </Button>
-                <Button size="sm" icon={CalendarClock} onClick={() => setDialog('reschedule')} disabled={!!block || !perms.has('bpl.plan.reassign')} title={perms.has('bpl.plan.reassign') ? undefined : 'Requires bpl.plan.reassign'}>
+                <Button size="sm" icon={CalendarClock} onClick={() => setDialog('reschedule')} disabled={!!block || !perms.has('exception.record.action')} title={perms.has('exception.record.action') ? undefined : 'Requires exception.record.action'}>
                   Reschedule
                 </Button>
               </>

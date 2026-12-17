@@ -33,7 +33,7 @@ export default function BeatPlanApprovalPage() {
   };
   const [checked, setChecked] = useState<string[]>([]);
   const [visitId, setVisitId] = useState<string | null>(null);
-  const canApprove = perms.has('bpl.plan.approve');
+  const canApprove = perms.has('plan.record.approve');
 
   const teamPlans = useMemo(() => ws.beatPlans.filter((p) => !p.isTemplate && scope.employeeIds.has(p.employeeId) && p.employeeId !== me.id), [ws.beatPlans, scope.employeeIds, me.id]);
   const queue = useMemo(() => teamPlans.filter((p) => p.status === 'SUBMITTED').sort((a, b) => (a.submittedAt ?? '').localeCompare(b.submittedAt ?? '')), [teamPlans]);
@@ -107,7 +107,7 @@ export default function BeatPlanApprovalPage() {
           description="Oldest first"
           actions={
             mine.length > 0 && (
-              <Button size="xs" variant="primary" icon={CheckCheck} disabled={!checked.length || !canApprove} onClick={bulkApprove} title={canApprove ? undefined : 'Requires bpl.plan.approve'}>
+              <Button size="xs" variant="primary" icon={CheckCheck} disabled={!checked.length || !canApprove} onClick={bulkApprove} title={canApprove ? undefined : 'Requires plan.record.approve'}>
                 Approve {checked.length || ''}
               </Button>
             )

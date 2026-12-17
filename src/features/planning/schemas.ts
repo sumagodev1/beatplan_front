@@ -1,0 +1,568 @@
+/**
+ * Response shapes of the Phase 8 API (PHASE8_CONTRACT §1–§6; §11 wins where it differs): planning periods, plans with
+ * items / versions / change requests, builder support (candidates, templates, recurrences, impact), daily publish,
+ * targets with allocations and achievement, exceptions with actions and carry-forward chains, absence replanning,
+ * issues and the week closure. Objects are `loose()` and optional fields `nullish()` so additive server fields never
+ * break the screens; the in-browser mock (./mock) answers with exactly these shapes.
+ */
+import { z } from 'zod';
+
+const n = z.number();
+const s = z.string();
+const opt = <T extends z.ZodType>(t: T) => t.nullish().transform((v) => v ?? null);
+export const labelsSchema = z.object({ en: s.optional(), hi: s.optional(), mr: s.optional() }).loose();
+export type Labels = z.infer<typeof labelsSchema>;
+const labels = labelsSchema.nullish().transform((v) => v ?? {});
+export const userRefSchema = z.object({ id: s, name: s }).loose();
+export type UserRef = z.infer<typeof userRefSchema>;
+const userRef = opt(userRefSchema);
+
+/* ---------------- §11.1 planning periods ---------------- */
+export const PERIOD_KINDS = ['MONTH', 'WEEK', 'DAY'] as const;
+export type PeriodKind = (typeof PERIOD_KINDS)[number];
+export const periodSchema = z
+  .object({
+    id: s,
+    kind: z.enum(PERIOD_KINDS),
+    startDate: s,
+    endDate: s,
+    parentId: opt(s),
+    status: z.enum(['OPEN', 'CLOSED']),
+    label: s,
+    closedAt: opt(s),
+    /** User id of who closed it. */
+    closedBy: opt(s),
+    version: n,
+  })
+  .loose();
+export type Period = z.infer<typeof periodSchema>;
+
+/* ---------------- §11.1 plans ---------------- */
+/** Plan kinds are the period kinds (monthly / weekly / daily plan). */
+export const PLAN_KINDS = PERIOD_KINDS;
+export type PlanKind = PeriodKind;
+/** Item origin (§11.1): how the item came into the plan; carried / pending / reassigned items keep their history. */
+export const ITEM_SOURCES = ['GENERATED', 'MANUAL', 'CARRY_FORWARD', 'PENDING', 'REASSIGNED', 'RESCHEDULED', 'RECURRENCE', 'TEMPLATE', 'COPY', 'DUE'] as const;
+export type ItemSource = (typeof ITEM_SOURCES)[number];
+export const ITEM_TYPES = ['VISIT', 'COMMITMENT', 'ACTIVITY'] as const;
+export type ItemType = (typeof ITEM_TYPES)[number];
+export const ITEM_STATES = ['PLANNED', 'EXECUTED', 'MISSED', 'PENDING', 'CARRIED_FORWARD', 'REASSIGNED', 'RESCHEDULED', 'CANCELLED'] as const;
+export type ItemState = (typeof ITEM_STATES)[number];
+export const LOCK_REASONS = ['PENDING_APPROVAL', 'SUBMITTED', 'APPROVED', 'LOCK_TIME', 'PERIOD_ENDED', 'COMPLETED', 'CANCELLED'] as const;
+/** A workflow state as the screens show it (plan / issue workflow): key + labels + category (tone). */
+export const stateSchema = z.object({ key: s, labels, category: s }).loose();
+export type WfState = z.infer<typeof stateSchema>;
+/** A workflow move the caller may make now (§11.1 `actions`). */
+export const planActionSchema = z.object({ action: s, to: s, labels: labelsSchema, reasonRequired: z.boolean() }).loose();
+export type PlanAction = z.infer<typeof planActionSchema>;
+
+const planRowShape = {
+  id: s,
+  kind: z.enum(PERIOD_KINDS),
+  periodId: s,
+  periodStart: s,
+  periodEnd: s,
+  nodeId: opt(s),
+  nodeName: opt(s),
+  ownerUserId: opt(s),
+  ownerName: opt(s),
+  parentPlanId: opt(s),
+  title: s,
+  status: s,
+  statusLabels: labelsSchema,
+  statusCategory: s,
+  workflowVersion: n,
+  /** Items change only through a change request (`lockedReason` says why). */
+  locked: z.boolean(),
+  lockedReason: opt(s),
+  itemCount: n,
+  visitCount: n,
+  submittedAt: opt(s),
+  approvedAt: opt(s),
+  publishedAt: opt(s),
+  /** The plan's request on the approvals engine; `pendingApproval` = decide it in the approvals inbox. */
+  approvalRequestId: opt(s),
+  pendingApproval: z.boolean(),
+  version: n,
+  createdAt: s,
+  updatedAt: s,
+};
+export const planRowSchema = z.object(planRowShape).loose();
+export type PlanRow = z.infer<typeof planRowSchema>;
+/** The plan's workflow state as a badge reads it. */
+export const planState = (p: Pick<PlanRow, 'status' | 'statusLabels' | 'statusCategory'>): WfState => ({ key: p.status, labels: p.statusLabels, category: p.statusCategory });
+
+export const originMoveSchema = z
+  .object({ action: opt(s), fromDate: opt(s), toDate: opt(s), fromUserId: opt(s), toUserId: opt(s), fromUserName: opt(s), toUserName: opt(s), reason: opt(s), at: opt(s) })
+  .loose();
+export type OriginMove = z.infer<typeof originMoveSchema>;
+/** Where a carried / pending / reassigned item started, and every move since (§11.1). */
+export const planItemOriginSchema = z
+  .object({ itemId: s, date: opt(s), userId: opt(s), userName: opt(s), planId: s, reasonCode: opt(s), carryForwardCount: n, moves: z.array(originMoveSchema) })
+  .loose();
+export type PlanItemOrigin = z.infer<typeof planItemOriginSchema>;
+export const planItemSchema = z
+  .object({
+    id: s,
+    planId: s,
+    itemType: z.enum(ITEM_TYPES),
+    userId: opt(s),
+    userName: opt(s),
+    customerId: opt(s),
+    customerCode: opt(s),
+    customerName: opt(s),
+    customerLat: opt(n),
+    customerLng: opt(n),
+    beatId: opt(s),
+    beatCode: opt(s),
+    date: opt(s),
+    endDate: opt(s),
+    sequence: opt(n),
+    timeFrom: opt(s),
+    timeTo: opt(s),
+    purposeCode: opt(s),
+    priorityCode: opt(s),
+    expectedOutcome: opt(s),
+    taskRef: opt(s),
+    targetRef: opt(s),
+    metricCode: opt(s),
+    value: opt(n),
+    /** Commitments / activities (monthly plans: campaigns, strategic activities). */
+    title: opt(s),
+    source: z.enum(ITEM_SOURCES),
+    originItemId: opt(s),
+    sourceItemId: opt(s),
+    state: z.enum(ITEM_STATES),
+    visitId: opt(s),
+    visitStatus: opt(s),
+    origin: opt(planItemOriginSchema),
+    version: n,
+  })
+  .loose();
+export type PlanItem = z.infer<typeof planItemSchema>;
+
+export const planVersionSchema = z.object({ version: n, action: s, status: s, reason: opt(s), actorUserId: opt(s), actorName: opt(s), at: s, itemCount: n }).loose();
+export type PlanVersion = z.infer<typeof planVersionSchema>;
+
+export const CHANGE_STATUSES = ['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'] as const;
+/** §11.1 change diff: items to add (PlanItemInput), item ids to remove, patches of items. */
+export const changeDiffSchema = z
+  .object({
+    add: z
+      .array(z.record(z.string(), z.unknown()))
+      .nullish()
+      .transform((v) => v ?? []),
+    remove: z
+      .array(s)
+      .nullish()
+      .transform((v) => v ?? []),
+    update: z
+      .array(z.object({ id: s, patch: z.record(z.string(), z.unknown()) }).loose())
+      .nullish()
+      .transform((v) => v ?? []),
+  })
+  .loose();
+export type ChangeDiff = z.infer<typeof changeDiffSchema>;
+export const changeRequestSchema = z
+  .object({
+    id: s,
+    planId: s,
+    planKind: z.enum(PERIOD_KINDS),
+    planTitle: s,
+    ownerUserId: opt(s),
+    ownerName: opt(s),
+    status: z.enum(CHANGE_STATUSES),
+    reason: s,
+    diff: changeDiffSchema,
+    requestedBy: s,
+    requestedByName: opt(s),
+    approvalRequestId: opt(s),
+    decidedBy: opt(s),
+    decidedAt: opt(s),
+    decisionComment: opt(s),
+    planVersion: n,
+    appliedVersion: opt(n),
+    version: n,
+    createdAt: s,
+  })
+  .loose();
+export type ChangeRequest = z.infer<typeof changeRequestSchema>;
+
+export const planDetailSchema = z
+  .object({
+    ...planRowShape,
+    notes: opt(s),
+    customData: z
+      .record(z.string(), z.unknown())
+      .nullish()
+      .transform((v) => v ?? {}),
+    items: z.array(planItemSchema),
+    actions: z.array(planActionSchema),
+    /** Items may be changed directly; otherwise a change request is needed. */
+    editable: z.boolean(),
+    changeRequests: z.array(changeRequestSchema),
+    versions: z.array(planVersionSchema),
+  })
+  .loose();
+export type PlanDetail = z.infer<typeof planDetailSchema>;
+/**
+ * What the builder reads beyond §11.1 (the daily limit, blocked days): optional — absent on the server today, the
+ * builder then uses the policy default and the impact preview (GAPS "Phase 8 builder calendar context").
+ */
+export const planDetailWebSchema = planDetailSchema
+  .extend({
+    maxVisitsPerDay: n.nullish().transform((v) => v ?? null),
+    allowDuplicateVisits: z
+      .boolean()
+      .nullish()
+      .transform((v) => v ?? null),
+    blockedDays: z
+      .array(z.object({ date: s, kind: s, label: opt(s) }).loose())
+      .nullish()
+      .transform((v) => v ?? []),
+  })
+  .loose();
+export type PlanDetailWeb = z.infer<typeof planDetailWebSchema>;
+
+/** Item fields the web sends (PlanItemInput / PlanItemPatch). */
+export interface PlanItemInput {
+  itemType?: ItemType;
+  customerId?: string | null;
+  beatId?: string | null;
+  date?: string | null;
+  endDate?: string | null;
+  sequence?: number | null;
+  timeFrom?: string | null;
+  timeTo?: string | null;
+  purposeCode?: string | null;
+  priorityCode?: string | null;
+  expectedOutcome?: string | null;
+  metricCode?: string | null;
+  value?: number | null;
+  title?: string | null;
+}
+export type PlanItemPatch = Omit<PlanItemInput, 'itemType'>;
+
+/** Impact preview before save / submit / a change request (provisional — not in §11.1). `blocking` = the server refuses. */
+export const planImpactSchema = z
+  .object({
+    blocking: z.boolean(),
+    capacity: z.array(z.object({ date: s, planned: n, max: n, over: z.boolean() }).loose()),
+    duplicates: z.array(z.object({ date: s, customerId: s, customerName: opt(s), count: n }).loose()),
+    conflicts: z.array(z.object({ date: s, kind: s, label: opt(s), items: n }).loose()),
+    inactiveCustomers: z
+      .array(z.object({ customerId: s, customerName: opt(s) }).loose())
+      .nullish()
+      .transform((v) => v ?? []),
+    exceedsParent: opt(z.object({ parentPlanId: s, allowed: n, requested: n }).loose()),
+    added: n,
+    removed: n,
+    moved: n,
+  })
+  .loose();
+export type PlanImpact = z.infer<typeof planImpactSchema>;
+
+export const candidateSchema = z
+  .object({
+    customerId: s,
+    name: s,
+    code: opt(s),
+    territoryNodeId: opt(s),
+    territoryName: opt(s),
+    categoryCode: opt(s),
+    classCode: opt(s),
+    lat: opt(n),
+    lng: opt(n),
+    lastVisitDate: opt(s),
+    nextDueDate: opt(s),
+    dueForVisit: z.boolean(),
+    beatIds: z
+      .array(s)
+      .nullish()
+      .transform((v) => v ?? []),
+    inPlan: z.boolean(),
+  })
+  .loose();
+export type Candidate = z.infer<typeof candidateSchema>;
+
+export const templateSchema = z
+  .object({
+    id: s,
+    name: s,
+    owner: userRef,
+    itemCount: n,
+    weekdays: z
+      .array(s)
+      .nullish()
+      .transform((v) => v ?? []),
+    createdAt: s,
+    createdBy: userRef,
+    version: n,
+  })
+  .loose();
+export type PlanTemplate = z.infer<typeof templateSchema>;
+
+export const RECURRENCE_KINDS = ['WEEKLY', 'EVERY_N_WEEKS', 'MONTHLY_DAY'] as const;
+export type RecurrenceKind = (typeof RECURRENCE_KINDS)[number];
+export const recurrenceSchema = z
+  .object({
+    id: s,
+    name: s,
+    owner: userRef,
+    kind: z.enum(RECURRENCE_KINDS),
+    weekdays: z
+      .array(s)
+      .nullish()
+      .transform((v) => v ?? []),
+    interval: n.nullish().transform((v) => v ?? 1),
+    dayOfMonth: opt(n),
+    customerIds: z.array(s),
+    startDate: s,
+    endDate: opt(s),
+    active: z.boolean(),
+    nextDates: z
+      .array(s)
+      .nullish()
+      .transform((v) => v ?? []),
+    version: n,
+  })
+  .loose();
+export type Recurrence = z.infer<typeof recurrenceSchema>;
+
+/* ---------------- daily publish ---------------- */
+export const dailyRowSchema = z
+  .object({
+    userId: s,
+    userName: s,
+    date: s,
+    weeklyPlanId: opt(s),
+    weeklyStatus: opt(stateSchema),
+    itemCount: n,
+    carriedIn: n,
+    published: z.boolean(),
+    publishedAt: opt(s),
+    publishedBy: userRef,
+    visitsCreated: n,
+    /** Why it cannot be published now (no approved weekly plan, absent, after the lock …); null = ready. */
+    blocker: opt(s),
+  })
+  .loose();
+export type DailyRow = z.infer<typeof dailyRowSchema>;
+export const publishResultSchema = z
+  .object({
+    published: n,
+    visitsCreated: n,
+    skipped: z.array(z.object({ userId: s, reason: s }).loose()),
+  })
+  .loose();
+export type PublishResult = z.infer<typeof publishResultSchema>;
+export const dailyLockSchema = z.object({ date: s, lockTime: s, locked: z.boolean(), sameDayChange: s }).loose();
+
+/* ---------------- §4 targets ---------------- */
+export const targetTypeSchema = z.object({ code: s, labels, unit: z.enum(['CURRENCY', 'COUNT', 'PERCENT']), aggregation: z.enum(['SUM', 'AVG']) }).loose();
+export type TargetType = z.infer<typeof targetTypeSchema>;
+export const kpiSchema = z.object({ target: n, planned: n, actual: n, gap: n, achievementPct: opt(n) }).loose();
+export type Kpi = z.infer<typeof kpiSchema>;
+export const targetNodeSchema = z
+  .object({
+    nodeId: s,
+    name: s,
+    levelName: opt(s),
+    parentNodeId: opt(s),
+    /** People placed at the node (an employee leaf allocates to the person). */
+    people: z
+      .array(userRefSchema)
+      .nullish()
+      .transform((v) => v ?? []),
+    hasChildren: z.boolean(),
+    targetId: opt(s),
+    value: opt(n),
+    allocated: n,
+    remaining: opt(n),
+    status: opt(z.enum(['DRAFT', 'PUBLISHED'])),
+    version: n,
+    kpi: kpiSchema,
+  })
+  .loose();
+export type TargetNode = z.infer<typeof targetNodeSchema>;
+export const targetTreeSchema = z.object({ periodId: s, type: targetTypeSchema, rootNodeId: opt(s), nodes: z.array(targetNodeSchema), canEditRoot: z.boolean() }).loose();
+export type TargetTree = z.infer<typeof targetTreeSchema>;
+export const targetHistorySchema = z.object({ id: s, at: s, nodeName: s, action: s, fromValue: opt(n), toValue: opt(n), version: n, reason: opt(s), actor: userRef }).loose();
+export type TargetHistory = z.infer<typeof targetHistorySchema>;
+export const achievementRowSchema = z.object({ type: targetTypeSchema }).extend(kpiSchema.shape).loose();
+export type AchievementRow = z.infer<typeof achievementRowSchema>;
+
+/* ---------------- §5 exceptions ---------------- */
+export const EXCEPTION_KINDS = ['MISSED', 'PENDING', 'ABSENCE', 'PRESENT_NO_VISIT'] as const;
+export type ExceptionKind = (typeof EXCEPTION_KINDS)[number];
+export const EXCEPTION_STATUSES = ['OPEN', 'ACTIONED', 'CLOSED'] as const;
+export const EXCEPTION_ACTIONS = ['RESCHEDULE', 'REASSIGN', 'CARRY_FORWARD', 'CANCEL', 'ESCALATE'] as const;
+export type ExceptionAction = (typeof EXCEPTION_ACTIONS)[number];
+export const exceptionRowSchema = z
+  .object({
+    id: s,
+    kind: z.enum(EXCEPTION_KINDS),
+    status: z.enum(EXCEPTION_STATUSES),
+    user: userRefSchema,
+    customer: userRef,
+    date: s,
+    reasonCode: opt(s),
+    remark: opt(s),
+    owner: userRef,
+    planItemId: opt(s),
+    visitId: opt(s),
+    carryCount: n,
+    lastAction: opt(z.object({ action: s, at: s, actor: userRef }).loose()),
+    createdAt: s,
+    version: n,
+  })
+  .loose();
+export type ExceptionRow = z.infer<typeof exceptionRowSchema>;
+export const exceptionCountsSchema = z.object({ byKind: z.record(s, n), byStatus: z.record(s, n), mine: n }).loose();
+export const actionImpactSchema = z
+  .object({
+    action: s,
+    creates: z.array(z.object({ date: s, user: userRef, customerName: opt(s) }).loose()),
+    cancels: n,
+    capacity: opt(z.object({ date: s, planned: n, max: n }).loose()),
+    duplicate: z.boolean(),
+    escalatesTo: userRef,
+    /** This carry-forward reaches the escalation count (policy `planning.carryForwardEscalateAfter`). */
+    willAutoEscalate: z.boolean(),
+    warnings: z.array(s),
+  })
+  .loose();
+export type ActionImpact = z.infer<typeof actionImpactSchema>;
+export const carryRecordSchema = z
+  .object({
+    id: s,
+    seq: n,
+    originalDate: s,
+    originalUser: userRef,
+    customer: userRef,
+    reasonCode: opt(s),
+    decision: s,
+    newDate: opt(s),
+    newUser: userRef,
+    remark: opt(s),
+    actor: userRef,
+    at: s,
+  })
+  .loose();
+export type CarryRecord = z.infer<typeof carryRecordSchema>;
+export const exceptionDetailSchema = exceptionRowSchema
+  .extend({
+    actions: z.array(z.object({ id: s, action: s, at: s, actor: userRef, newDate: opt(s), newUser: userRef, remark: opt(s) }).loose()),
+    chain: z.array(carryRecordSchema),
+  })
+  .loose();
+export type ExceptionDetail = z.infer<typeof exceptionDetailSchema>;
+export const bulkActionResultSchema = z.object({ results: z.array(z.object({ id: s, ok: z.boolean(), error: opt(z.object({ code: s, message: s }).loose()) }).loose()) }).loose();
+
+/* ---------------- §5.4 absence replanning ---------------- */
+export const REPLAN_ITEM_STATUSES = ['OPEN', 'REASSIGNED', 'RESCHEDULED', 'CARRIED_FORWARD', 'CANCELLED'] as const;
+export const replanItemSchema = z
+  .object({
+    itemId: s,
+    customer: userRef,
+    date: s,
+    beatName: opt(s),
+    priorityCode: opt(s),
+    status: z.enum(REPLAN_ITEM_STATUSES),
+    newUser: userRef,
+    newDate: opt(s),
+  })
+  .loose();
+export type ReplanItem = z.infer<typeof replanItemSchema>;
+export const availabilitySchema = z.object({ user: userRefSchema, days: z.array(z.object({ date: s, planned: n, capacity: n, available: z.boolean() }).loose()) }).loose();
+export type Availability = z.infer<typeof availabilitySchema>;
+export const suggestionSchema = z.object({ itemId: s, action: z.enum(['REASSIGN', 'RESCHEDULE', 'CARRY_FORWARD']), user: userRef, date: opt(s), why: s }).loose();
+export type Suggestion = z.infer<typeof suggestionSchema>;
+export const replanEventSchema = z
+  .object({
+    id: s,
+    user: userRefSchema,
+    fromDate: s,
+    toDate: s,
+    reason: s,
+    trigger: s,
+    status: z.enum(['OPEN', 'RESOLVED']),
+    owner: userRef,
+    affectedCount: n,
+    openCount: n,
+    createdAt: s,
+  })
+  .loose();
+export type ReplanEvent = z.infer<typeof replanEventSchema>;
+export const replanDetailSchema = replanEventSchema
+  .extend({ items: z.array(replanItemSchema), availability: z.array(availabilitySchema), suggestions: z.array(suggestionSchema), notified: z.array(userRefSchema) })
+  .loose();
+export type ReplanDetail = z.infer<typeof replanDetailSchema>;
+
+/* ---------------- §5.5 issues ---------------- */
+export const ISSUE_STATUSES = ['OPEN', 'IN_PROGRESS', 'RESOLVED', 'CLOSED'] as const;
+export const issueRowSchema = z
+  .object({
+    id: s,
+    number: s,
+    title: s,
+    typeCode: opt(s),
+    priorityCode: opt(s),
+    status: stateSchema,
+    raisedBy: userRefSchema,
+    assignee: userRef,
+    customer: userRef,
+    escalationLevel: n,
+    dueAt: opt(s),
+    overdue: z.boolean(),
+    commentCount: n,
+    createdAt: s,
+    updatedAt: s,
+    version: n,
+  })
+  .loose();
+export type IssueRow = z.infer<typeof issueRowSchema>;
+export const issueDetailSchema = issueRowSchema
+  .extend({
+    body: s,
+    comments: z.array(z.object({ id: s, author: userRefSchema, body: s, at: s, kind: s }).loose()),
+    escalations: z.array(z.object({ at: s, from: userRef, to: userRef, reason: opt(s), auto: z.boolean() }).loose()),
+    actions: z.array(planActionSchema),
+  })
+  .loose();
+export type IssueDetail = z.infer<typeof issueDetailSchema>;
+
+/* ---------------- §6 week closure ---------------- */
+export const closureLineSchema = z
+  .object({
+    user: userRef,
+    nodeId: opt(s),
+    nodeName: opt(s),
+    planned: n,
+    completed: n,
+    missed: n,
+    pending: n,
+    carriedForward: n,
+    sales: n,
+    collection: n,
+    coveragePct: opt(n),
+    productivePct: opt(n),
+    achievementPct: opt(n),
+    gap: n,
+  })
+  .loose();
+export type ClosureLine = z.infer<typeof closureLineSchema>;
+export const weekClosureSchema = z
+  .object({
+    period: periodSchema,
+    frozen: z.boolean(),
+    /** Who closed the week (name; `period.closedBy` is the id). */
+    closedByName: opt(s),
+    currency: s,
+    rows: z.array(closureLineSchema),
+    totals: closureLineSchema,
+    nextWeekInput: z.object({ carriedForward: n, pending: n }).loose(),
+    version: n,
+  })
+  .loose();
+export type WeekClosure = z.infer<typeof weekClosureSchema>;

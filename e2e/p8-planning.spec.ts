@@ -1,0 +1,167 @@
+/**
+ * Phase 8 web screens (PHASE8_CONTRACT §8; plan shapes §11.1) against the in-browser mock: every planning screen
+ * renders its states and is axe-clean (wcag22aa); the plan builder edits a draft with the keyboard alternatives
+ * (move up / down, move to day, candidates by filter instead of the lasso), previews the impact and saves through the
+ * §11.1 item endpoints; a manager decides a submitted plan on the approvals engine; targets explain EXCEEDS_PARENT
+ * before saving; an exception action is previewed; an issue gets a reply; daily publish and the week closure open.
+ */
+import { expect, test, type Page } from '@playwright/test';
+import { actAs, axeScan, dismissToasts, expectScreenReady, trackErrors } from './helpers';
+
+type Bp = { tenantApi(m: string, p: string, b?: unknown): Promise<unknown> };
+type Row = { id: string; status: string; kind: string; ownerUserId: string | null; itemCount: number; version: number; approvalRequestId: string | null };
+type Detail = Row & { items: { id: string; date: string | null; customerName: string | null }[] };
+
+async function api<T>(page: Page, method: string, path: string, body?: unknown): Promise<T> {
+  const call = () => page.evaluate(([m, p, b]) => (window as unknown as { __bp: Bp }).__bp.tenantApi(m as string, p as string, b), [method, path, body] as const) as Promise<T>;
+  try {
+    return await call();
+  } catch {
+    await page.waitForLoadState('networkidle');
+    await page.waitForFunction(() => '__bp' in window);
+    return call();
+  }
+}
+
+async function clean(page: Page) {
+  await dismissToasts(page);
+  expect(await axeScan(page)).toEqual([]);
+}
+
+test('planning screens render and are axe-clean (org portal)', async ({ page }) => {
+  const errors = trackErrors(page);
+  await actAs(page, 'ORG');
+  for (const path of [
+    '/org/beat-plans',
+    '/org/beat-plans?tab=changes',
+    '/org/beat-plans/daily',
+    '/org/week-closure',
+    '/org/targets',
+    '/org/targets?tab=achievement',
+    '/org/exceptions',
+    '/org/exceptions/replanning',
+    '/org/issues',
+  ]) {
+    await page.goto(path);
+    await expectScreenReady(page);
+    await clean(page);
+  }
+  expect(errors()).toEqual([]);
+});
+
+test('manager portal opens the same planning screens', async ({ page }) => {
+  await actAs(page, 'MANAGER');
+  for (const path of ['/mgr/plan-builder', '/mgr/daily-plans', '/mgr/targets', '/mgr/exceptions', '/mgr/replanning', '/mgr/issues', '/mgr/week-closure']) {
+    await page.goto(path);
+    await expectScreenReady(page);
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  }
+});
+
+test('plan builder: keyboard reorder and move, candidates by filter, impact preview, save, submit', async ({ page }) => {
+  const errors = trackErrors(page);
+  await actAs(page, 'ORG');
+  await page.goto('/org/beat-plans');
+  await expectScreenReady(page);
+  const drafts = await api<Row[]>(page, 'GET', '/admin/plans?kind=WEEK&status=DRAFT&pageSize=50');
+  const draft = drafts.find((r) => r.itemCount >= 2);
+  expect(draft, 'a seeded draft weekly plan with 2+ items').toBeTruthy();
+  const before = await api<Detail>(page, 'GET', `/admin/plans/${draft!.id}`);
+
+  await page.goto(`/org/beat-plans/${draft!.id}`);
+  await expectScreenReady(page);
+  await expect(page.getByTestId('p8-builder-status')).toContainText(/draft/i);
+  await clean(page);
+
+  // Pick a day with two or more stops.
+  const counts = new Map<string, number>();
+  for (const i of before.items) if (i.date) counts.set(i.date, (counts.get(i.date) ?? 0) + 1);
+  const day = [...counts.entries()].find(([, n]) => n >= 2)?.[0] ?? [...counts.keys()][0];
+  await page.getByTestId(`p8-day-${day}`).click();
+  const list = page.getByTestId('p8-builder-items');
+  const firstName = (await list.locator('li').first().locator('.font-medium').first().textContent())?.trim() ?? '';
+  // Keyboard alternative to dragging: move the first stop down.
+  if ((counts.get(day) ?? 0) >= 2) {
+    await page.getByTestId('p8-item-down-1').click();
+    await expect(list.locator('li').nth(1)).toContainText(firstName);
+  }
+  await expect(page.getByTestId('p8-builder-dirty')).toBeVisible();
+
+  // Candidates by filter (the keyboard alternative to the lasso): due for a visit, then add one.
+  await page.getByTestId('p8-cand-due').click();
+  const cand = page
+    .getByTestId('p8-cand-list')
+    .locator('li')
+    .filter({ has: page.locator('input[type="checkbox"]:not([disabled])') })
+    .first();
+  if (await cand.count()) {
+    await cand.locator('input[type="checkbox"]').check();
+    await page.getByTestId('p8-cand-add').click();
+  }
+
+  // Save: impact preview first, then the §11.1 item writes.
+  await page.getByTestId('p8-builder-save').click();
+  await expect(page.getByTestId('p8-impact')).toBeVisible();
+  await expect(page.getByTestId('p8-impact-counts')).toBeVisible();
+  await clean(page);
+  await page.getByRole('dialog').getByRole('button', { name: /^Save/ }).click();
+  await expect(page.getByTestId('p8-builder-dirty')).toHaveCount(0);
+  const after = await api<Detail & { versions: { action: string }[] }>(page, 'GET', `/admin/plans/${draft!.id}`);
+  expect(after.version).toBeGreaterThan(before.version);
+  expect(after.versions.map((v) => v.action)).toEqual(expect.arrayContaining(['SEQUENCED']));
+
+  // Submit for approval.
+  await page.getByTestId('p8-builder-submit').click();
+  await expect(page.getByTestId('p8-impact')).toBeVisible();
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: /Submit/ })
+    .click();
+  await expect(page.getByTestId('p8-builder-status')).toContainText(/submitted/i);
+  expect(errors()).toEqual([]);
+});
+
+test('targets: over-allocation is explained before saving (EXCEEDS_PARENT)', async ({ page }) => {
+  await actAs(page, 'ORG');
+  await page.goto('/org/targets');
+  await expectScreenReady(page);
+  await expect(page.getByTestId('p8-target-focus')).toBeVisible();
+  const inputs = page.getByTestId('p8-target-children').getByRole('spinbutton');
+  if ((await inputs.count()) === 0) test.skip(true, 'the seeded root has no children to allocate to');
+  await inputs.first().fill('999999999');
+  await expect(page.getByTestId('p8-target-exceeds')).toBeVisible();
+  await clean(page);
+});
+
+test('exceptions: an action is previewed before it runs', async ({ page }) => {
+  await actAs(page, 'ORG');
+  await page.goto('/org/exceptions');
+  await expectScreenReady(page);
+  const row = page.getByRole('row').nth(1);
+  await row.click();
+  await expect(page.getByTestId('p8-exc-detail')).toBeVisible();
+  await clean(page);
+  const carry = page.getByTestId('p8-exc-act-CARRY_FORWARD');
+  if (await carry.count()) {
+    await carry.click();
+    await expect(page.getByTestId('p8-exc-action')).toBeVisible();
+    await page.getByTestId('p8-exc-preview').click();
+    await expect(page.getByTestId('p8-exc-impact')).toBeVisible();
+    await clean(page);
+  }
+});
+
+test('issues: open a thread and reply', async ({ page }) => {
+  await actAs(page, 'ORG');
+  await page.goto('/org/issues?box=all');
+  await expectScreenReady(page);
+  const first = page.getByRole('row').nth(1);
+  await expect(first, 'the seeded stock-out issue').toBeVisible();
+  await first.click();
+  await expectScreenReady(page);
+  await expect(page.getByTestId('p8-issue-thread')).toBeVisible();
+  await page.getByTestId('p8-issue-comment').fill('Checked with the distributor — on it.');
+  await page.getByTestId('p8-issue-send').click();
+  await expect(page.getByTestId('p8-issue-thread')).toContainText('Checked with the distributor');
+  await clean(page);
+});

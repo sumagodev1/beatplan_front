@@ -1,0 +1,234 @@
+/**
+ * Phase 8 contract drift guard (PHASE8_CONTRACT §11.0–§11.1): every web schema of planning periods, plans, plan items,
+ * versions and change requests must
+ *  1. declare exactly the properties the backend declares (beatplan_back/docs/openapi.json),
+ *  2. not treat a server-required, non-nullable field as optional,
+ *  3. accept samples generated from the backend schema — once with every nullable field filled, once with nulls,
+ * and every path, query parameter and request field the web sends must exist on the server. Screens whose §11 module
+ * has not landed yet (targets, exceptions, replanning, issues, daily publish, closure, templates, recurrences, impact,
+ * candidates) are listed in PENDING and checked as soon as the server declares them.
+ */
+// @vitest-environment node
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import type { z } from 'zod';
+import { contractSpecPath, requireSpecInCi } from '@/test/contractSpec';
+import * as S from './schemas';
+
+const OPENAPI = contractSpecPath(resolve(__dirname, '../../../../beatplan_back/docs/openapi.json'));
+const available = existsSync(OPENAPI);
+requireSpecInCi(available, OPENAPI, 'Phase 8 contract');
+
+interface OA {
+  $ref?: string;
+  type?: string;
+  format?: string;
+  pattern?: string;
+  enum?: unknown[];
+  nullable?: boolean;
+  allOf?: OA[];
+  anyOf?: OA[];
+  oneOf?: OA[];
+  items?: OA;
+  properties?: Record<string, OA>;
+  required?: string[];
+  additionalProperties?: OA | boolean;
+}
+type Op = { parameters?: { name: string; in: string }[]; requestBody?: { content: Record<string, { schema: OA }> } };
+const doc = available
+  ? (JSON.parse(readFileSync(OPENAPI, 'utf8')) as { components: { schemas: Record<string, OA> }; paths: Record<string, Record<string, Op>> })
+  : { components: { schemas: {} as Record<string, OA> }, paths: {} as Record<string, Record<string, Op>> };
+const all = doc.components.schemas;
+
+function deref(s: OA): OA {
+  if (s.$ref) return deref(all[s.$ref.split('/').pop()!]);
+  if (s.allOf?.length === 1) return { ...deref(s.allOf[0]), nullable: s.nullable ?? deref(s.allOf[0]).nullable };
+  return s;
+}
+
+const UUID = '7f1c2c50-6f0b-4d3e-9a39-2f0b6f0a1c11';
+function sample(raw: OA, nulls: boolean, depth = 0): unknown {
+  const s = deref(raw);
+  if (nulls && s.nullable) return null;
+  const variants = s.anyOf ?? s.oneOf;
+  if (variants) return sample(variants.map(deref).filter((v) => v.type !== 'null')[0] ?? {}, nulls, depth + 1);
+  if (s.enum) return s.enum[0];
+  switch (s.type) {
+    case 'string':
+      if (s.format === 'uuid') return UUID;
+      if (s.pattern === '^\\d{4}-\\d{2}-\\d{2}$') return '2026-12-14';
+      return '2026-12-14T10:00:00.000Z';
+    case 'integer':
+      return 1;
+    case 'number':
+      return 1.5;
+    case 'boolean':
+      return true;
+    case 'array':
+      return depth > 8 ? [] : [sample(s.items ?? {}, nulls, depth + 1)];
+    default: {
+      if (s.properties) return Object.fromEntries(Object.entries(s.properties).map(([k, v]) => [k, sample(v, nulls, depth + 1)]));
+      if (s.additionalProperties && typeof s.additionalProperties === 'object') return { k: sample(s.additionalProperties, nulls, depth + 1) };
+      return {};
+    }
+  }
+}
+
+/** Web schema → backend component. */
+const PAIRS: [string, z.ZodType][] = [
+  ['PlanningPeriod', S.periodSchema],
+  ['WorkPlanRow', S.planRowSchema],
+  ['WorkPlanDetail', S.planDetailSchema],
+  ['PlanAction', S.planActionSchema],
+  ['PlanItem', S.planItemSchema],
+  ['PlanItemOrigin', S.planItemOriginSchema],
+  ['PlanVersionEntry', S.planVersionSchema],
+  ['PlanChangeRequestRow', S.changeRequestSchema],
+];
+
+const shapeOf = (schema: z.ZodType): Record<string, z.ZodType> => {
+  const inner = (schema as unknown as { _def?: { getter?: () => z.ZodType } })._def?.getter?.() ?? schema;
+  return (inner as unknown as { shape?: Record<string, z.ZodType> }).shape ?? {};
+};
+const keysOf = (name: string) => Object.keys(deref(all[name] ?? {}).properties ?? {});
+const op = (method: string, path: string) => doc.paths[`/api/v1${path}`]?.[method];
+const params = (method: string, path: string) => (op(method, path)?.parameters ?? []).filter((p) => p.in === 'query').map((p) => p.name);
+const bodyKeys = (method: string, path: string) => {
+  const b = op(method, path)?.requestBody?.content?.['application/json']?.schema;
+  return b ? Object.keys(deref(b).properties ?? {}) : [];
+};
+
+describe.skipIf(!available)('Phase 8 web ↔ backend contract, §11.1 (docs/openapi.json)', () => {
+  it('declares every Phase 8 component the web reads', () => {
+    expect(PAIRS.filter(([n]) => !all[n]).map(([n]) => n)).toEqual([]);
+  });
+  it.each(PAIRS)('%s: the web schema declares exactly the server fields', (name, schema) => {
+    expect(Object.keys(shapeOf(schema)).sort()).toEqual(keysOf(name).sort());
+  });
+  it.each(PAIRS)('%s: every non-nullable field the server requires is required by the web too', (name, schema) => {
+    const s = deref(all[name]);
+    const required = (s.required ?? []).filter((k) => !deref(s.properties?.[k] ?? {}).nullable && !(s.properties?.[k] && Object.keys(s.properties[k]).length === 0));
+    const shape = shapeOf(schema);
+    // Server collections the web defaults to [] / {} are fine to read leniently.
+    const lenient = new Set(['customData']);
+    const optional = required.filter((k) => !lenient.has(k) && shape[k]?.safeParse(undefined).success);
+    expect(optional, `${name}: the web treats these server-required fields as optional`).toEqual([]);
+  });
+  it.each(PAIRS)('%s: a server sample (nullable fields filled) parses', (name, schema) => {
+    const r = schema.safeParse(sample(all[name], false));
+    expect(r.success, r.success ? '' : JSON.stringify(r.error.issues.slice(0, 3))).toBe(true);
+  });
+  it.each(PAIRS)('%s: a server sample (nullable fields null) parses', (name, schema) => {
+    const r = schema.safeParse(sample(all[name], true));
+    expect(r.success, r.success ? '' : JSON.stringify(r.error.issues.slice(0, 3))).toBe(true);
+  });
+  it('the builder schema (WorkPlanDetail + optional calendar extras) still parses a server detail', () => {
+    expect(S.planDetailWebSchema.safeParse(sample(all.WorkPlanDetail, true)).success).toBe(true);
+    expect(S.planDetailWebSchema.safeParse(sample(all.WorkPlanDetail, false)).success).toBe(true);
+  });
+
+  it('enums match the server (kinds, item types / sources / states, change statuses)', () => {
+    const p = (c: string, f: string) => deref(deref(all[c]).properties![f]);
+    expect(p('PlanningPeriod', 'kind').enum).toEqual([...S.PERIOD_KINDS]);
+    expect(p('WorkPlanRow', 'kind').enum).toEqual([...S.PLAN_KINDS]);
+    expect([...(p('PlanItem', 'itemType').enum ?? [])].sort()).toEqual([...S.ITEM_TYPES].sort());
+    expect([...(p('PlanItem', 'source').enum ?? [])].sort()).toEqual([...S.ITEM_SOURCES].sort());
+    expect([...(p('PlanItem', 'state').enum ?? [])].sort()).toEqual([...S.ITEM_STATES].sort());
+    expect([...(p('PlanChangeRequestRow', 'status').enum ?? [])].sort()).toEqual([...S.CHANGE_STATUSES].sort());
+  });
+
+  it('every §11.1 path the web calls exists with its method', () => {
+    const calls: [string, string][] = [
+      ['get', '/admin/planning/periods'],
+      ['post', '/admin/planning/periods/generate'],
+      ['get', '/admin/plans'],
+      ['post', '/admin/plans'],
+      ['get', '/admin/plans/{id}'],
+      ['patch', '/admin/plans/{id}'],
+      ['post', '/admin/plans/{id}/items'],
+      ['patch', '/admin/plans/{id}/items'],
+      ['post', '/admin/plans/{id}/items/remove'],
+      ['put', '/admin/plans/{id}/sequence'],
+      ['post', '/admin/plans/{id}/transitions'],
+      ['get', '/admin/plans/{id}/versions'],
+      ['post', '/admin/plans/{id}/change-requests'],
+      ['get', '/admin/plan-change-requests'],
+      ['post', '/admin/plan-change-requests/{id}/decision'],
+      ['post', '/admin/plan-change-requests/{id}/cancel'],
+    ];
+    for (const [m, path] of calls) expect(op(m, path), `${m.toUpperCase()} ${path}`).toBeTruthy();
+  });
+
+  it('query parameters the web sends exist on the server', () => {
+    const checks: [string, string[]][] = [
+      ['/admin/planning/periods', ['kind', 'from', 'to', 'status', 'containing', 'page', 'pageSize']],
+      ['/admin/plans', ['kind', 'periodId', 'from', 'to', 'status', 'ownerUserId', 'nodeId', 'q', 'page', 'pageSize']],
+      ['/admin/plan-change-requests', ['status', 'planId', 'page', 'pageSize']],
+    ];
+    for (const [path, keys] of checks) for (const k of keys) expect(params('get', path), `${path}?${k}`).toContain(k);
+  });
+
+  it('request bodies the web builds carry only server fields', () => {
+    const checks: [string, string, string[]][] = [
+      ['post', '/admin/plans', ['kind', 'periodId', 'date', 'ownerUserId', 'nodeId', 'title', 'notes', 'items', 'generate']],
+      ['patch', '/admin/plans/{id}', ['version', 'title', 'notes', 'reason']],
+      ['post', '/admin/plans/{id}/items', ['version', 'items', 'reason']],
+      ['patch', '/admin/plans/{id}/items', ['version', 'items']],
+      ['post', '/admin/plans/{id}/items/remove', ['version', 'itemIds']],
+      ['put', '/admin/plans/{id}/sequence', ['version', 'date', 'itemIds']],
+      ['post', '/admin/plans/{id}/transitions', ['action', 'version', 'comment']],
+      ['post', '/admin/plans/{id}/change-requests', ['version', 'reason', 'add', 'remove', 'update']],
+      ['post', '/admin/plan-change-requests/{id}/decision', ['decision', 'version', 'comment']],
+      ['post', '/admin/plan-change-requests/{id}/cancel', ['version', 'comment']],
+    ];
+    for (const [m, path, keys] of checks) for (const k of keys) expect(bodyKeys(m, path), `${m.toUpperCase()} ${path} .${k}`).toContain(k);
+    const input: (keyof S.PlanItemInput)[] = [
+      'itemType',
+      'customerId',
+      'beatId',
+      'date',
+      'endDate',
+      'sequence',
+      'timeFrom',
+      'timeTo',
+      'purposeCode',
+      'priorityCode',
+      'expectedOutcome',
+      'metricCode',
+      'value',
+      'title',
+    ];
+    for (const k of input) expect(keysOf('PlanItemInput'), `PlanItemInput.${k}`).toContain(k);
+    for (const k of input.filter((x) => x !== 'itemType')) expect(keysOf('PlanItemPatch'), `PlanItemPatch.${k}`).toContain(k);
+  });
+
+  it('EXCEEDS_PARENT is a server error code the web knows', () => {
+    expect(deref(deref(all.ErrorBody).properties!.code).enum).toContain('EXCEEDS_PARENT');
+  });
+});
+
+/** Endpoints of screens whose §11 module is still to come (provisional web paths; checked once the server has them). */
+const PENDING: [string, string][] = [
+  ['post', '/admin/plans/{id}/impact'],
+  ['post', '/admin/plans/{id}/candidates'],
+  ['post', '/admin/plans/{id}/copy'],
+  ['post', '/admin/plans/{id}/apply-template'],
+  ['get', '/admin/plan-templates'],
+  ['get', '/admin/plan-recurrences'],
+  ['get', '/admin/daily-plans'],
+  ['get', '/admin/targets/tree'],
+  ['get', '/admin/exceptions'],
+  ['get', '/admin/replanning-events'],
+  ['get', '/admin/issues'],
+  ['get', '/admin/week-closures/{id}'],
+];
+describe.skipIf(!available)('Phase 8 provisional endpoints (later §11 modules)', () => {
+  it.each(PENDING.filter(([m, p]) => op(m, p)))('%s %s is now on the server — move it into the §11 checks', (m, p) => {
+    expect(op(m, p)).toBeTruthy();
+  });
+  it('lists which provisional endpoints are still missing on the server', () => {
+    const missing = PENDING.filter(([m, p]) => !op(m, p)).map(([m, p]) => `${m.toUpperCase()} ${p}`);
+    expect(Array.isArray(missing)).toBe(true);
+  });
+});

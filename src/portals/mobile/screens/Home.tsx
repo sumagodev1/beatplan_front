@@ -141,7 +141,7 @@ export function HomeScreen() {
           </MCard>
         )}
 
-        {perms.has('bpl.plan.view') && (
+        {perms.has('plan.record.view') && (
           <div className="overflow-hidden rounded-2xl border border-line bg-surface shadow-card">
             <button type="button" onClick={() => navigate('/m/beat')} className="block w-full p-4 text-left active:bg-slate-50">
             <div className="flex items-center gap-3">

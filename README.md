@@ -2,7 +2,7 @@
 
 Frontend implementation of **Sumago Beatplan PRD v2.0**: a metadata-driven, multi-tenant workforce and field-force management platform. Each company configures its own industry blueprint, hierarchy, roles, permissions, entities, forms, workflows and approval rules without a separate custom application.
 
-> **Status (Phase 6 done on branch `phase-06-forms`, merge and tag `phase-06` pending, 2026-12-16).** In `live` mode the whole **Super Admin console** (`/sa/*`) and these organization portal screens run on the real `beatplan_back` API: users, user detail and access (with "Position in tree"), roles, role editor, access matrix, policies, effective policy, audit log, subscription, devices, sessions, profile, the Phase 5 **hierarchy** screens and, since Phase 6, the **Studio** (entities, forms, form submissions, workflows, approval rules and settings, masters, terminology, custom fields), **records** of custom entities and the **approvals** inbox and delegations. Tenant terminology comes from the server for every signed-in user. The organization / manager / employee shell starts from the server (identity, permissions, branding, modules and menu); in live mode it never loads or stores sample data, and screens not yet on the API (customers, beats, attendance, visits, tasks, claims, reports) show a neutral "This area is being connected" state. They move to the real API in Phases 7–9 (see `../docs/GAPS.md`). In `mock` mode (default) every screen still runs on the local sample workspace saved in `localStorage`. GPS, maps, push, payments and third-party integrations are simulated and labelled **Simulated** in the UI.
+> **Status (Phase 7 done on branch `phase-07-org`, merge and tag `phase-07` pending, 2026-12-17).** In `live` mode the whole **Super Admin console** (`/sa/*`) and these organization portal screens run on the real `beatplan_back` API: users, user detail and access (with "Position in tree"), roles, role editor, access matrix, policies, effective policy, audit log, subscription, devices, sessions, profile, the Phase 5 **hierarchy** screens, the Phase 6 **Studio** (entities, forms, form submissions, workflows, approval rules and settings, masters, terminology, custom fields), **records** and the **approvals** inbox and delegations and, since Phase 7, **organization setup** (settings incl. numbering and Modules, calendars and holidays), **employees** (list, detail with history, devices, sign-in and role history, transfer / exit wizards), departments & designations, teams, the **import centre**, **territories** (map, boundaries, geofences), **customers** (list, Customer 360 with notes, verification and duplicate queues) and **beats**. Tenant terminology comes from the server for every signed-in user. The organization / manager / employee shell starts from the server (identity, permissions, branding, modules and menu); in live mode it never loads or stores sample data, and screens not yet on the API (beat plans, targets, attendance, visits, tasks, claims, tracking, reports) show a neutral "This area is being connected" state. They move to the real API in Phases 8, 9 and 11 (see `../docs/GAPS.md`). In `mock` mode (default) every screen still runs on the local sample workspace saved in `localStorage`. GPS, maps, push, payments and third-party integrations are simulated and labelled **Simulated** in the UI.
 
 ## Requirements
 
@@ -37,7 +37,7 @@ npm run format           # Prettier (config in .prettierrc.json; existing files 
 
 The E2E run starts its own Vite dev server on port 5179. It loads the sample data once, then opens every route in `src/app/screens.ts`. Review screenshots go to `test-results/ui-review/<project>/` and accessibility findings go to `test-results/a11y/`. Known accessibility issues are listed in [docs/A11Y_REPORT.md](docs/A11Y_REPORT.md).
 
-API layer: `src/api/` is the typed HTTP client for the backend. The Super Admin console, sign-in, sessions and the organization portal's people-and-access screens use it in live mode; since Phase 6 also the Studio, records and approvals; the other portal screens follow in Phases 7–9. Copy `.env.example` to `.env.local` to configure it:
+API layer: `src/api/` is the typed HTTP client for the backend. The Super Admin console, sign-in, sessions and the organization portal's people-and-access screens use it in live mode; since Phase 6 also the Studio, records and approvals; since Phase 7 organization setup, people, imports, territories, customers and beats; the other portal screens follow in Phases 8, 9 and 11. Copy `.env.example` to `.env.local` to configure it:
 
 - `VITE_API_MODE=mock` (default) uses an in-browser mock server; `live` calls `VITE_API_BASE_URL`.
 - It implements the standard envelope (`{success,data,meta}` and `{success:false,error}`) and the stable error codes.
@@ -53,7 +53,7 @@ Playwright variables (all optional): `E2E_PORT` (mock dev server, default 5179);
 
 After a backend contract change run `npm run gen:api`; the generated types in `src/api/generated/schema.d.ts` are committed, and the contract tests (`src/auth/contract.test.ts`, `src/features/platform/contract.test.ts`, `src/features/rbac/contract.test.ts`, `src/features/hierarchy/contract.test.ts`, `src/features/studio/contract.test.ts`, `src/api/generated/drift.test.ts`) check the hand-written schemas against `../beatplan_back/docs/openapi.json`. On a developer machine they are skipped when the backend checkout is not next to this repository; with **`CI=true`** (or `CI=1`) a missing backend spec **fails** them instead (`src/test/contractSpec.ts`), so a broken CI checkout can never turn the contract checks green by skipping. That is why a normal local run reports 6 skipped tests.
 
-Test status at the end of Phase 6 (2026-12-16): 1214 Vitest tests pass (+6 contract checks that run only with `CI=true`); 583 Playwright tests pass (including axe accessibility checks; opt-in live tests are skipped in the normal run); the live specs `e2e/live/*.live.spec.ts` (incl. the Phase 6 `asset.live.spec.ts` and `audit6.live.spec.ts`) pass 31 against the real backend. (End of Phase 5: 883 Vitest, 537 Playwright, live 19/19. End of Phase 4: 741 Vitest, 479 Playwright, live org spec 8/8.)
+Test status at the end of Phase 7 (2026-12-17, final runs on `phase-07-org` `c4d20c8`): 1574 Vitest tests pass (+7 contract checks that run only with `CI=true`); 641 Playwright tests pass (including axe accessibility checks at desktop and tablet width; opt-in live tests are skipped in the normal run); the live specs `e2e/live/*.live.spec.ts` (incl. the Phase 7 `orgsetup.live.spec.ts`: settings, modules, next codes, role history, notes, verification queue, boundaries) run against the real backend. API regenerated from backend `d7a8cff`. (End of Phase 6: 1214 Vitest, 583 Playwright, live 31. End of Phase 5: 883 Vitest, 537 Playwright, live 19/19.)
 
 Example live run of the organization checks (credentials only from the environment, never the repo):
 
@@ -67,7 +67,22 @@ E2E_LIVE=1 E2E_API_URL=http://localhost:3000 E2E_ORG_CODE=DEMO E2E_ORG_IDENTIFIE
 # manager terminology, approval level limit). Needs the Phase 6 migrations and a fresh seed on the backend:
 E2E_LIVE=1 E2E_API_URL=http://localhost:3000 E2E_ORG_CODE=DEMO E2E_ORG_IDENTIFIER=admin@demo.local \
   E2E_ORG_PASSWORD='<password>' npx playwright test --project=live e2e/live/asset.live.spec.ts e2e/live/audit6.live.spec.ts
+# Phase 7 checks (organization setup, employees, imports, territories, customers, beats). Needs the Phase 7
+# migrations and a fresh seed on the backend:
+E2E_LIVE=1 E2E_API_URL=http://localhost:3000 E2E_ORG_CODE=DEMO E2E_ORG_IDENTIFIER=admin@demo.local \
+  E2E_ORG_PASSWORD='<password>' npx playwright test --project=live e2e/live/orgsetup.live.spec.ts
 ```
+
+## Organization setup, people, territory, customers, beats (Phase 7)
+
+Screens live under `src/features/orgcore/` (portal routes in `src/portals/org/*` re-export them); every response is checked with a Zod schema in `orgcore/api.ts`. In plain words (details: `../docs/generated/ORG_SETUP_ENGINE.md`):
+
+- **Settings**: localisation, planning horizon, numbering (employee ID, customer code, beat code) with presets and the server's next code, organization profile, **Modules** (`/org/settings/modules`: switch modules of the plan off / on with a reason, edit module settings), **Calendars** (shifts, weekly offs, holidays, CSV / Excel holiday import).
+- **Employees** (`/org/employees`): list, create with custom fields, detail with profile, territories, team, calendar, history, devices and sign-in history, role history; **transfer** and **deactivate / exit** wizards with preview and hand-over of customers, visits, beats and records. **Departments & designations**, **Teams**.
+- **Import centre** (`/org/imports`): download the template, upload CSV / XLSX, watch the background check, read the error report, commit or cancel; past jobs open from the history.
+- **Territories**: map with boundaries (draw, type coordinates, import GeoJSON / KML with a dry run), geofences.
+- **Customers**: server-paged list, create / edit with duplicate check (use existing or create with a reason), Customer 360 (profile, visits, assignments, timeline, notes), verification and duplicate queues, bulk reassign with preview, export, deactivate with an impact preview.
+- **Beats**: ordered customers (drag and drop or move up / down buttons), preferred days, frequency, assignment to a person or team for dated periods; every change shows its impact first.
 
 ## Studio, records and approvals (Phase 6)
 

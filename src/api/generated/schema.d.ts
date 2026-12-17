@@ -9670,7 +9670,7 @@ export interface components {
             /** Format: uuid */
             customerId: string;
             plannedDate: string;
-            sequence: number;
+            sequence: number | null;
             status: string;
             outcome: string | null;
             notes: string | null;

@@ -2075,6 +2075,15 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
         "hi": "टैक्स आईडी",
         "mr": "कर क्रमांक"
       }
+    },
+    {
+      "key": "pin_code",
+      "group": "field",
+      "labels": {
+        "en": "Postal code",
+        "hi": "पिन कोड",
+        "mr": "पिन कोड"
+      }
     }
   ]
 };

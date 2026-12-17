@@ -230,8 +230,8 @@ describe('Phase 4 seed (backend platform data)', () => {
     const calc = Object.fromEntries(SEED_TEMPLATES.map((t) => [t.key, t.calculatedChannel]));
     expect(calc).toMatchObject({ FIELD_EMPLOYEE: 'MOBILE', MANAGER: 'BOTH', ORG_ADMIN: 'BOTH' });
   });
-  it('has the 44 policy fields of eight sections (tracking window, override layers) and 88 navigation items (Phase 7 org setup + org-modules §11.9.2)', () => {
-    expect(SEED_POLICY_FIELDS).toHaveLength(44);
+  it('has the 46 policy fields of eight sections (tracking window, override layers) and 88 navigation items (customer weakAccuracyM + maxContacts §11.9.8; Phase 7 org setup + org-modules §11.9.2)', () => {
+    expect(SEED_POLICY_FIELDS).toHaveLength(46);
     expect([...new Set(SEED_POLICY_FIELDS.map((f) => f.section))]).toEqual([...S.POLICY_SECTION_KEYS]);
     expect(SEED_NAV_KEYS_FOR_TEST()).toHaveLength(88);
   });

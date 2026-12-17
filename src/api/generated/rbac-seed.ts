@@ -4444,6 +4444,36 @@ export const SERVER_SEED: ServerSeed = {
       "labels": {
         "en": "Duplicate name similarity"
       }
+    },
+    {
+      "path": "customer.weakAccuracyM",
+      "section": "customer",
+      "kind": "number",
+      "options": [],
+      "min": 5,
+      "max": 5000,
+      "integer": true,
+      "unit": "m",
+      "default": 100,
+      "orgOnly": false,
+      "labels": {
+        "en": "Weak GPS accuracy warning above"
+      }
+    },
+    {
+      "path": "customer.maxContacts",
+      "section": "customer",
+      "kind": "number",
+      "options": [],
+      "min": 1,
+      "max": 20,
+      "integer": true,
+      "unit": null,
+      "default": 5,
+      "orgOnly": false,
+      "labels": {
+        "en": "Contacts per customer"
+      }
     }
   ],
   "demoRoles": [

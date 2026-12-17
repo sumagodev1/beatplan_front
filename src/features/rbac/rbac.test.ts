@@ -358,11 +358,11 @@ describe('RBAC mock — users (§4, §5)', () => {
     expect(platformErrorView(loop).message).toMatch(/reporting loop/);
   });
 
-  it('organization policy: own values, effective values with sources and the 44 field definitions; PUT replaces', async () => {
+  it('organization policy: own values, effective values with sources and the 46 field definitions; PUT replaces', async () => {
     type Org = { policy: Record<string, Record<string, unknown>>; effective: Record<string, Record<string, unknown>>; sources: Record<string, string>; fields: { path: string }[]; version: number };
     const org = (await api.get<Org>('/admin/policies')).data;
-    expect(org.fields).toHaveLength(44);
-    expect(Object.keys(org.sources)).toHaveLength(44);
+    expect(org.fields).toHaveLength(46);
+    expect(Object.keys(org.sources)).toHaveLength(46);
     const put = (await api.put<Org>('/admin/policies', { policy: { beat: { maxStopsPerDay: 20 } }, reason: 'unit test', version: org.version })).data;
     expect(put.policy).toEqual({ beat: { maxStopsPerDay: 20 } });
     expect(put.sources['beat.maxStopsPerDay']).toBe('ORG');

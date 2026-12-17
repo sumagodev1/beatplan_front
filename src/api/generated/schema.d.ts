@@ -4809,6 +4809,142 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/exceptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Missed / pending / absence / present-no-visit exceptions in my scope (or owned by me) */
+        get: operations["ExceptionsController_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/carry-forwards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Carry-forward / reschedule / reassign history (original → new day / employee) */
+        get: operations["ExceptionsController_carryForwards"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/exceptions/bulk-actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** One action on many exceptions; one result per exception (others go on when one fails) */
+        post: operations["ExceptionsController_bulk"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/exceptions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Exception with its actions and the carry-forward chain of the work */
+        get: operations["ExceptionsController_detail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/exceptions/{id}/actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reschedule / reassign / carry forward / cancel / escalate / close an exception */
+        post: operations["ExceptionsController_act"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mobile/exceptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My team's open exceptions (exception.record.view | action) */
+        get: operations["MobileExceptionsController_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mobile/exceptions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Exception with actions and carry-forward chain */
+        get: operations["MobileExceptionsController_detail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mobile/exceptions/{id}/actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reschedule / reassign / carry forward / cancel / escalate (exception.record.action) */
+        post: operations["MobileExceptionsController_act"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/app-config": {
         parameters: {
             query?: never;
@@ -12391,6 +12527,145 @@ export interface components {
             version: number;
         };
         KpiDefinitionList: components["schemas"]["KpiDefinitionRow"][];
+        ExceptionActionEntry: {
+            id: string;
+            action: string;
+            params: {
+                [key: string]: unknown;
+            };
+            newPlanItemId: string | null;
+            newVisitId: string | null;
+            newUserId: string | null;
+            newDate: string | null;
+            reason: string | null;
+            remark: string | null;
+            actorUserId: string | null;
+            actorName: string | null;
+            at: string;
+        };
+        CarryForwardRecordRow: {
+            id: string;
+            originItemId: string;
+            fromItemId: string;
+            toItemId: string | null;
+            exceptionId: string | null;
+            decision: string;
+            customerId: string | null;
+            customerName: string | null;
+            originalUserId: string;
+            originalUserName: string | null;
+            originalDate: string;
+            originalWeek: string | null;
+            newUserId: string;
+            newUserName: string | null;
+            newDate: string;
+            newWeek: string | null;
+            reasonCode: string | null;
+            remark: string | null;
+            chainCount: number;
+            actorUserId: string | null;
+            at: string;
+        };
+        CarryForwardRecordList: components["schemas"]["CarryForwardRecordRow"][];
+        ExceptionRow: {
+            id: string;
+            /** @enum {string} */
+            kind: "MISSED" | "PENDING" | "ABSENCE" | "PRESENT_NO_VISIT";
+            /** @enum {string} */
+            status: "OPEN" | "ACTIONED" | "CLOSED";
+            userId: string;
+            userName: string | null;
+            customerId: string | null;
+            customerName: string | null;
+            visitId: string | null;
+            planItemId: string | null;
+            date: string;
+            reasonCode: string | null;
+            remark: string | null;
+            ownerUserId: string | null;
+            ownerName: string | null;
+            escalationLevel: number;
+            source: string;
+            replanningEventId: string | null;
+            carryForwardCount: number;
+            pendingAction: {
+                [key: string]: unknown;
+            } | null;
+            approvalRequestId: string | null;
+            lastAction: string | null;
+            version: number;
+            createdAt: string;
+            updatedAt: string;
+        };
+        ExceptionList: components["schemas"]["ExceptionRow"][];
+        ExceptionDetail: {
+            id: string;
+            /** @enum {string} */
+            kind: "MISSED" | "PENDING" | "ABSENCE" | "PRESENT_NO_VISIT";
+            /** @enum {string} */
+            status: "OPEN" | "ACTIONED" | "CLOSED";
+            userId: string;
+            userName: string | null;
+            customerId: string | null;
+            customerName: string | null;
+            visitId: string | null;
+            planItemId: string | null;
+            date: string;
+            reasonCode: string | null;
+            remark: string | null;
+            ownerUserId: string | null;
+            ownerName: string | null;
+            escalationLevel: number;
+            source: string;
+            replanningEventId: string | null;
+            carryForwardCount: number;
+            pendingAction: {
+                [key: string]: unknown;
+            } | null;
+            approvalRequestId: string | null;
+            lastAction: string | null;
+            version: number;
+            createdAt: string;
+            updatedAt: string;
+            actions: components["schemas"]["ExceptionActionEntry"][];
+            chain: components["schemas"]["CarryForwardRecordRow"][];
+        };
+        ExceptionActionRequest: {
+            version: number;
+            /** @enum {string} */
+            action: "RESCHEDULE" | "REASSIGN" | "CARRY_FORWARD" | "CANCEL" | "ESCALATE" | "CLOSE";
+            /** Format: date */
+            date?: string;
+            /** Format: uuid */
+            userId?: string;
+            reason?: string;
+            remark?: string;
+        };
+        ExceptionBulkActionRequest: {
+            items: {
+                /** Format: uuid */
+                id: string;
+                version: number;
+            }[];
+            /** @enum {string} */
+            action: "RESCHEDULE" | "REASSIGN" | "CARRY_FORWARD" | "CANCEL" | "ESCALATE" | "CLOSE";
+            /** Format: date */
+            date?: string;
+            /** Format: uuid */
+            userId?: string;
+            reason?: string;
+            remark?: string;
+        };
+        ExceptionBulkActionResult: {
+            id: string;
+            ok: boolean;
+            exception: components["schemas"]["ExceptionRow"] | null;
+            error: {
+                code: string;
+                message: string;
+                details?: unknown;
+            } | null;
+        }[];
         HealthResponse: {
             /** @enum {string} */
             status: "ok";
@@ -25527,6 +25802,323 @@ export interface operations {
                         /** @enum {boolean} */
                         success: true;
                         data: components["schemas"]["MobileTargets"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ExceptionsController_list: {
+        parameters: {
+            query?: {
+                kind?: "MISSED" | "PENDING" | "ABSENCE" | "PRESENT_NO_VISIT";
+                status?: "OPEN" | "ACTIONED" | "CLOSED";
+                userId?: string;
+                ownerUserId?: string;
+                mine?: "true" | "false";
+                from?: string;
+                to?: string;
+                replanningEventId?: string;
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["ExceptionList"];
+                        meta: components["schemas"]["ResponseMeta"];
+                        pagination?: components["schemas"]["Pagination"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ExceptionsController_carryForwards: {
+        parameters: {
+            query?: {
+                userId?: string;
+                customerId?: string;
+                originItemId?: string;
+                from?: string;
+                to?: string;
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["CarryForwardRecordList"];
+                        meta: components["schemas"]["ResponseMeta"];
+                        pagination?: components["schemas"]["Pagination"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ExceptionsController_bulk: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExceptionBulkActionRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["ExceptionBulkActionResult"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ExceptionsController_detail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["ExceptionDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ExceptionsController_act: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExceptionActionRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["ExceptionDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    MobileExceptionsController_list: {
+        parameters: {
+            query?: {
+                kind?: "MISSED" | "PENDING" | "ABSENCE" | "PRESENT_NO_VISIT";
+                status?: "OPEN" | "ACTIONED" | "CLOSED";
+                userId?: string;
+                ownerUserId?: string;
+                mine?: "true" | "false";
+                from?: string;
+                to?: string;
+                replanningEventId?: string;
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["ExceptionList"];
+                        meta: components["schemas"]["ResponseMeta"];
+                        pagination?: components["schemas"]["Pagination"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    MobileExceptionsController_detail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["ExceptionDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    MobileExceptionsController_act: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExceptionActionRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["ExceptionDetail"];
                         meta: components["schemas"]["ResponseMeta"];
                     };
                 };

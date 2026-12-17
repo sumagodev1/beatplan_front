@@ -175,7 +175,12 @@ test('exceptions: an action is previewed before it runs', async ({ page }) => {
     await expect(page.getByTestId('p8-exc-action')).toBeVisible();
     await page.getByTestId('p8-exc-preview').click();
     await expect(page.getByTestId('p8-exc-impact')).toBeVisible();
+    await expect(page.getByTestId('p8-exc-impact-carry')).toBeVisible();
     await clean(page);
+    await page.getByTestId('p8-exc-confirm').click();
+    await expect(page.getByTestId('p8-exc-action')).toBeHidden();
+    await expect(page.getByTestId('p8-exc-chain'), 'the carry-forward chain records the move').toBeVisible();
+    await expect(page.getByTestId('p8-exc-act-CARRY_FORWARD'), 'an actioned exception has no more actions').toHaveCount(0);
   }
 });
 

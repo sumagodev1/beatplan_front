@@ -308,19 +308,29 @@ describe('targets (§11.3)', () => {
   });
 });
 
-describe('exceptions (§5)', () => {
-  it('lists the seeded queue; carry forward builds the chain and escalates at the policy count', async () => {
-    const open = await get('/admin/exceptions?status=OPEN&pageSize=100', z.array(S.exceptionRowSchema));
+describe('exceptions (§11.4)', () => {
+  const list = () => get('/admin/exceptions?status=OPEN&pageSize=100', z.array(S.exceptionRowSchema));
+  it('lists open work first; carry forward builds the chain, marks the item and escalates at the policy count', async () => {
+    const all = await get('/admin/exceptions?pageSize=100', z.array(S.exceptionRowSchema));
+    const firstClosed = all.findIndex((x) => x.status !== 'OPEN');
+    expect(firstClosed === -1 || all.slice(firstClosed).every((x) => x.status !== 'OPEN')).toBe(true);
+    const open = await list();
     expect(open.some((e) => e.kind === 'MISSED')).toBe(true);
     expect(open.some((e) => e.kind === 'PENDING')).toBe(true);
-    const e = open.find((x) => x.kind === 'MISSED')!;
-    const imp = await post(`/admin/exceptions/${e.id}/impact`, { action: 'CARRY_FORWARD', newDate: '2026-12-21' }, S.actionImpactSchema);
-    expect(imp.creates[0].date).toBe('2026-12-21');
-    const past = await fail(api.post(`/admin/exceptions/${e.id}/actions`, { action: 'CARRY_FORWARD', newDate: '2026-12-01', version: e.version }));
+    const e = open.find((x) => x.kind === 'MISSED' && x.planItemId)!;
+    const past = await fail(api.post(`/admin/exceptions/${e.id}/actions`, { action: 'CARRY_FORWARD', date: '2026-12-01', version: e.version }));
     expect(past.status).toBe(400);
-    let d = await post(`/admin/exceptions/${e.id}/actions`, { action: 'CARRY_FORWARD', newDate: '2026-12-21', remark: 'next week', version: e.version }, S.exceptionDetailSchema);
+    expect(JSON.stringify(past.details)).toContain('PAST_DAY');
+    const oldKeys = await fail(api.post(`/admin/exceptions/${e.id}/actions`, { action: 'CARRY_FORWARD', newDate: '2026-12-21', version: e.version }));
+    expect(oldKeys.status).toBe(400);
+    let d = await post(`/admin/exceptions/${e.id}/actions`, { action: 'CARRY_FORWARD', date: '2026-12-21', remark: 'next week', version: e.version }, S.exceptionDetailSchema);
     expect(d.status).toBe('ACTIONED');
     expect(d.chain).toHaveLength(1);
+    expect(d.chain[0]).toMatchObject({ decision: 'CARRY_FORWARD', originItemId: e.planItemId, fromItemId: e.planItemId, newDate: '2026-12-21', chainCount: 1 });
+    expect(d.chain[0].toItemId).toBeTruthy();
+    expect(d.carryForwardCount).toBe(1);
+    const again = await fail(api.post(`/admin/exceptions/${e.id}/actions`, { action: 'CANCEL', reason: 'X', version: d.version }));
+    expect(again).toMatchObject({ status: 409, code: 'INVALID_TRANSITION' });
     // Carry the follow-up twice more → the third reaches the default escalation count (3).
     const t = mockPlanningState().tenants.ten_nova;
     let item = t.items.find((i) => i.originItemId === e.planItemId)!;
@@ -329,39 +339,78 @@ describe('exceptions (§5)', () => {
         id: crypto.randomUUID(),
         kind: 'MISSED' as const,
         status: 'OPEN' as const,
-        userId: e.user.id,
-        customerId: e.customer?.id ?? null,
+        userId: e.userId,
+        customerId: e.customerId,
         date: item.date,
         reasonCode: 'SHOP_CLOSED',
         remark: null,
-        ownerUserId: e.owner?.id ?? null,
+        ownerUserId: e.ownerUserId,
         itemId: item.id,
         visitId: null,
         createdAt: NOW.toISOString(),
         version: 1,
       };
       t.exceptions.push(ex);
-      const im = await post(`/admin/exceptions/${ex.id}/impact`, { action: 'CARRY_FORWARD', newDate: day }, S.actionImpactSchema);
-      d = await post(`/admin/exceptions/${ex.id}/actions`, { action: 'CARRY_FORWARD', newDate: day, version: 1 }, S.exceptionDetailSchema);
-      if (day === '2027-01-04') {
-        expect(im.willAutoEscalate).toBe(true);
-        expect(d.actions.some((a) => a.action === 'ESCALATE')).toBe(true);
-      }
+      d = await post(`/admin/exceptions/${ex.id}/actions`, { action: 'CARRY_FORWARD', date: day, version: 1 }, S.exceptionDetailSchema);
       item = t.items.find((i) => i.originItemId === item.id)!;
     }
     expect(d.chain).toHaveLength(3);
-    expect(item.carryCount).toBe(3);
-    expect(item.history).toHaveLength(3);
-    const issues = await get('/admin/issues?pageSize=100', z.array(S.issueRowSchema));
-    expect(issues.some((i) => i.typeCode === 'ESCALATION')).toBe(true);
+    expect(d.chain.map((c) => c.chainCount)).toEqual([1, 2, 3]);
+    expect(d.carryForwardCount).toBe(3);
+    const auto = d.actions.find((a) => a.action === 'ESCALATE');
+    expect(auto?.params).toMatchObject({ auto: true });
+    expect(auto?.reason).toBe('CARRY_FORWARD_LIMIT');
+    // The follow-up item carries its origin; the first item is CARRIED_FORWARD.
+    const plan = await get(`/admin/plans/${item.planId}`, S.planDetailWebSchema);
+    const last = plan.items.find((i) => i.id === item.id)!;
+    expect(last.originItemId).toBe(e.planItemId);
+    expect(last.source).toBe('CARRY_FORWARD');
+    expect(last.origin?.carryForwardCount).toBe(3);
+    expect(last.origin?.moves.map((m) => m.toDate)).toEqual(['2026-12-21', '2026-12-28', '2027-01-04']);
+    const firstPlan = await get(`/admin/plans/${t.items.find((i) => i.id === e.planItemId)!.planId}`, S.planDetailWebSchema);
+    expect(firstPlan.items.find((i) => i.id === e.planItemId)?.state).toBe('CARRIED_FORWARD');
+    const recs = await get(`/admin/carry-forwards?originItemId=${e.planItemId}`, z.array(S.carryRecordSchema));
+    expect(recs.map((r) => r.chainCount).sort()).toEqual([1, 2, 3]);
   });
-  it('cancel needs a remark; reassign to someone outside scope is refused for a narrow manager', async () => {
-    const open = await get('/admin/exceptions?status=OPEN&pageSize=100', z.array(S.exceptionRowSchema));
+  it('cancel / close need a reason; reassign refuses the same person; escalate moves the owner up; bulk reports per row', async () => {
+    const open = (await list()).filter((x) => x.planItemId);
     const e = open[0];
-    const noRemark = await fail(api.post(`/admin/exceptions/${e.id}/actions`, { action: 'CANCEL', version: e.version }));
-    expect(noRemark.status).toBe(400);
-    const d = await post(`/admin/exceptions/${e.id}/actions`, { action: 'CANCEL', remark: 'Customer closed for good', version: e.version }, S.exceptionDetailSchema);
-    expect(d.status).toBe('CLOSED');
+    const noReason = await fail(api.post(`/admin/exceptions/${e.id}/actions`, { action: 'CANCEL', version: e.version }));
+    expect(noReason.status).toBe(400);
+    const same = await fail(api.post(`/admin/exceptions/${e.id}/actions`, { action: 'REASSIGN', userId: e.userId, version: e.version }));
+    expect(JSON.stringify(same.details)).toContain('SAME_USER');
+    const d = await post(`/admin/exceptions/${e.id}/actions`, { action: 'CANCEL', reason: 'SHOP_CLOSED', remark: 'Closed for good', version: e.version }, S.exceptionDetailSchema);
+    expect(d.status).toBe('ACTIONED');
+    const t = mockPlanningState().tenants.ten_nova;
+    const plan = await get(`/admin/plans/${t.items.find((i) => i.id === e.planItemId)!.planId}`, S.planDetailWebSchema);
+    expect(plan.items.find((i) => i.id === e.planItemId)?.state).toBe('CANCELLED');
+    const [a, b] = open.slice(1);
+    const esc = await api.post(`/admin/exceptions/${a.id}/actions`, { action: 'ESCALATE', version: a.version }).then(
+      (r) => ({ ok: true as const, x: S.exceptionDetailSchema.parse(r.data) }),
+      (er: { status: number }) => ({ ok: false as const, status: er.status }),
+    );
+    if (!esc.ok) expect(esc.status).toBe(409);
+    else {
+      expect(esc.x.status).toBe('OPEN');
+      expect(esc.x.escalationLevel).toBe(1);
+      expect(esc.x.ownerUserId).not.toBe(a.ownerUserId);
+    }
+    const bulk = await post(
+      '/admin/exceptions/bulk-actions',
+      {
+        action: 'CLOSE',
+        reason: 'Duplicate entry',
+        items: [
+          { id: b.id, version: b.version },
+          { id: crypto.randomUUID(), version: 1 },
+        ],
+      },
+      S.bulkActionResultSchema,
+    );
+    expect(bulk[0]).toMatchObject({ ok: true, error: null });
+    expect(bulk[0].exception?.status).toBe('CLOSED');
+    expect(bulk[1]).toMatchObject({ ok: false, exception: null });
+    expect(bulk[1].error?.code).toBe('NOT_FOUND');
   });
 });
 

@@ -1,12 +1,12 @@
 /**
- * Phase 8 contract drift guard (PHASE8_CONTRACT §11.0–§11.3): every web schema of planning periods, plans, plan items,
+ * Phase 8 contract drift guard (PHASE8_CONTRACT §11.0–§11.4): every web schema of planning periods, plans, plan items,
  * versions, change requests, generation / bulk results, impact, candidates, templates, recurrences, daily plans and
- * targets (rows, allocations, history, achievement) must
+ * targets (rows, allocations, history, achievement) and exceptions (rows, actions, carry-forward chain, bulk results) must
  *  1. declare exactly the properties the backend declares (beatplan_back/docs/openapi.json),
  *  2. not treat a server-required, non-nullable field as optional,
  *  3. accept samples generated from the backend schema — once with every nullable field filled, once with nulls,
  * and every path, query parameter and request field the web sends must exist on the server. Screens whose §11 module
- * has not landed yet (exceptions, replanning, issues, closure) are listed in PENDING and checked as soon as the
+ * has not landed yet (replanning, issues, closure) are listed in PENDING and checked as soon as the
  * server declares them.
  */
 // @vitest-environment node
@@ -105,6 +105,11 @@ const PAIRS: [string, z.ZodType][] = [
   ['TargetDetail', S.targetDetailSchema],
   ['TargetHistoryEntry', S.targetHistorySchema],
   ['AchievementResult', S.achievementResultSchema],
+  // §11.4
+  ['ExceptionRow', S.exceptionRowSchema],
+  ['ExceptionActionEntry', S.exceptionActionEntrySchema],
+  ['CarryForwardRecordRow', S.carryRecordSchema],
+  ['ExceptionDetail', S.exceptionDetailSchema],
 ];
 
 const shapeOf = (schema: z.ZodType): Record<string, z.ZodType> => {
@@ -119,7 +124,7 @@ const bodyKeys = (method: string, path: string) => {
   return b ? Object.keys(deref(b).properties ?? {}) : [];
 };
 
-describe.skipIf(!available)('Phase 8 web ↔ backend contract, §11.1–§11.3 (docs/openapi.json)', () => {
+describe.skipIf(!available)('Phase 8 web ↔ backend contract, §11.1–§11.4 (docs/openapi.json)', () => {
   it('declares every Phase 8 component the web reads', () => {
     expect(PAIRS.filter(([n]) => !all[n]).map(([n]) => n)).toEqual([]);
   });
@@ -163,6 +168,9 @@ describe.skipIf(!available)('Phase 8 web ↔ backend contract, §11.1–§11.3 (
     expect([...(p('GenerationSkip', 'reason').enum ?? [])].sort()).toEqual([...S.SKIP_REASONS].sort());
     expect([...(p('PlanRecurrence', 'pattern').enum ?? [])].sort()).toEqual([...S.RECURRENCE_KINDS].sort());
     expect([...(p('TargetRow', 'status').enum ?? [])].sort()).toEqual([...S.TARGET_STATUSES].sort());
+    expect(p('ExceptionRow', 'kind').enum).toEqual([...S.EXCEPTION_KINDS]);
+    expect(p('ExceptionRow', 'status').enum).toEqual([...S.EXCEPTION_STATUSES]);
+    expect([...(p('ExceptionActionRequest', 'action').enum ?? [])].sort()).toEqual([...S.EXCEPTION_ACTIONS].sort());
   });
 
   it('every §11.1 path the web calls exists with its method', () => {
@@ -208,6 +216,11 @@ describe.skipIf(!available)('Phase 8 web ↔ backend contract, §11.1–§11.3 (
       ['post', '/admin/targets/{id}/transitions'],
       ['get', '/admin/targets/{id}/history'],
       ['get', '/admin/targets/achievement'],
+      // §11.4
+      ['get', '/admin/exceptions/{id}'],
+      ['post', '/admin/exceptions/{id}/actions'],
+      ['post', '/admin/exceptions/bulk-actions'],
+      ['get', '/admin/carry-forwards'],
     ];
     for (const [m, path] of calls) expect(op(m, path), `${m.toUpperCase()} ${path}`).toBeTruthy();
   });
@@ -222,6 +235,8 @@ describe.skipIf(!available)('Phase 8 web ↔ backend contract, §11.1–§11.3 (
       ['/admin/plan-recurrences', ['ownerUserId', 'customerId', 'active', 'page', 'pageSize']],
       ['/admin/targets', ['periodId', 'periodKind', 'date', 'nodeId', 'typeCode', 'status', 'page', 'pageSize']],
       ['/admin/targets/achievement', ['periodId', 'periodKind', 'date', 'nodeId', 'userId']],
+      ['/admin/exceptions', ['kind', 'status', 'userId', 'ownerUserId', 'mine', 'from', 'to', 'replanningEventId', 'page', 'pageSize']],
+      ['/admin/carry-forwards', ['userId', 'customerId', 'originItemId', 'from', 'to', 'page', 'pageSize']],
     ];
     for (const [path, keys] of checks) for (const k of keys) expect(params('get', path), `${path}?${k}`).toContain(k);
     expect(params('delete', '/admin/plan-templates/{id}')).toContain('version');
@@ -263,6 +278,8 @@ describe.skipIf(!available)('Phase 8 web ↔ backend contract, §11.1–§11.3 (
       ['patch', '/admin/targets/{id}', ['version', 'value', 'notes', 'reason']],
       ['put', '/admin/targets/{id}/allocations', ['version', 'parentAllocationId', 'allocations', 'reason']],
       ['post', '/admin/targets/{id}/transitions', ['action', 'version', 'comment']],
+      ['post', '/admin/exceptions/{id}/actions', ['version', 'action', 'date', 'userId', 'reason', 'remark']],
+      ['post', '/admin/exceptions/bulk-actions', ['items', 'action', 'date', 'userId', 'reason', 'remark']],
     ];
     for (const [m, path, keys] of checks) for (const k of keys) expect(bodyKeys(m, path), `${m.toUpperCase()} ${path} .${k}`).toContain(k);
     const input: (keyof S.PlanItemInput)[] = [
@@ -283,6 +300,16 @@ describe.skipIf(!available)('Phase 8 web ↔ backend contract, §11.1–§11.3 (
     ];
     for (const k of input) expect(keysOf('PlanItemInput'), `PlanItemInput.${k}`).toContain(k);
     for (const k of input.filter((x) => x !== 'itemType')) expect(keysOf('PlanItemPatch'), `PlanItemPatch.${k}`).toContain(k);
+  });
+
+  it('bulk exception results carry a row or an error per item', () => {
+    const r = S.bulkActionResultSchema.safeParse(sample(all.ExceptionBulkActionResult, false));
+    expect(r.success).toBe(true);
+    expect(S.bulkActionResultSchema.safeParse(sample(all.ExceptionBulkActionResult, true)).success).toBe(true);
+    const item = deref(deref(all.ExceptionBulkActionResult).items!);
+    expect(Object.keys(item.properties ?? {}).sort()).toEqual(['error', 'exception', 'id', 'ok']);
+    const bulkItem = deref(deref(deref(all.ExceptionBulkActionRequest).properties!.items).items!);
+    expect(Object.keys(bulkItem.properties ?? {}).sort()).toEqual(['id', 'version']);
   });
 
   it('EXCEEDS_PARENT is a server error code the web knows', () => {

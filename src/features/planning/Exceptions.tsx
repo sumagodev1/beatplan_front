@@ -1,9 +1,10 @@
 /**
- * Exceptions centre (PHASE8_CONTRACT §5, §8): queues by kind (missed, pending, absence, present without visits),
- * status and owner, server-paged and sorted. Each exception — or a selection — is rescheduled, reassigned, carried
- * forward, cancelled or escalated after an impact preview (the new visit, capacity, duplicates, blocked days, whether
- * this carry-forward reaches the escalation count). The detail shows the full carry-forward chain: pending work never
- * disappears and every step stays on record.
+ * Exceptions centre (PHASE8_CONTRACT §5, §8; shapes §11.4): queues by kind (missed, pending, absence, present without
+ * visits), status, person and owner, server-paged (open first, newest day first). Each open exception — or a selection —
+ * is rescheduled, reassigned, carried forward, cancelled, closed or escalated after a preview built from the target
+ * person's weekly plan (§11.2 impact: day capacity and working day; duplicates; the open visit cancelled; the
+ * carry-forward count). The detail shows the full carry-forward chain: pending work never disappears and every step
+ * stays on record. A carry-forward waiting for approval blocks other actions (409 APPROVAL_PENDING).
  */
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
@@ -12,38 +13,23 @@ import { AlertTriangle, CalendarClock, ListChecks, UserMinus } from 'lucide-reac
 import { t, type MessageKey } from '@/i18n';
 import { useTerm } from '@/hooks';
 import { useAsync } from '@/auth/hooks';
-import {
-  Badge,
-  Button,
-  Callout,
-  Checkbox,
-  DataTable,
-  Dialog,
-  Drawer,
-  EmptyState,
-  Field,
-  FilterBar,
-  Input,
-  KeyValue,
-  PageHeader,
-  SearchInput,
-  Select,
-  Tabs,
-  Textarea,
-  Timeline,
-  type Column,
-} from '@/components/ui';
-import { ActionError, ErrorState, LoadingState, Pager, useAttemptKey, useDebounced, usePaged, useUrlPage } from '@/features/platform/ui';
+import { Badge, Button, Callout, Checkbox, DataTable, Dialog, Drawer, EmptyState, Field, FilterBar, Input, KeyValue, PageHeader, Select, Tabs, Textarea, Timeline, type Column } from '@/components/ui';
+import { ActionError, ErrorState, LoadingState, Pager, useAttemptKey, usePaged, useUrlPage } from '@/features/platform/ui';
 import { DeniedState } from '@/features/rbac/ui';
 import { MasterSelect, PersonSelect, useMaster } from '@/features/orgcore/ui';
 import { toast } from '@/store/toast';
 import { orgDayOf } from '@/lib/time';
-import { EXCEPTION_SORTS, exceptionsApi, type ExceptionActionInput, type ExceptionSort } from './api';
-import { EXCEPTION_KINDS, type ActionImpact, type ExceptionAction, type ExceptionDetail, type ExceptionKind, type ExceptionRow } from './schemas';
-import { codeText, usePlanFormat, useP8, nameOf } from './ui';
+import { exceptionsApi, plansApi, type ExceptionActionInput } from './api';
+import { EXCEPTION_KINDS, type ExceptionAction, type ExceptionDetail, type ExceptionKind, type ExceptionRow } from './schemas';
+import { codeText, usePlanFormat, useP8 } from './ui';
 
 const KIND_TONE = { MISSED: 'red', PENDING: 'amber', ABSENCE: 'violet', PRESENT_NO_VISIT: 'sky' } as const;
-const isSort = (v: string): v is ExceptionSort => (EXCEPTION_SORTS as readonly string[]).includes(v);
+/** Open exceptions per kind, and those I own: page totals of the list (no counts endpoint in §11.4). */
+async function openCounts() {
+  const total = (q: Parameters<typeof exceptionsApi.list>[0]) => exceptionsApi.list({ ...q, status: 'OPEN', page: 1, pageSize: 1 }).then((r) => r.total ?? r.rows.length);
+  const [kinds, mine] = await Promise.all([Promise.all(EXCEPTION_KINDS.map((k) => total({ kind: k }))), total({ mine: true })]);
+  return { byKind: Object.fromEntries(EXCEPTION_KINDS.map((k, i) => [k, kinds[i]])) as Record<ExceptionKind, number>, mine };
+}
 
 export default function ExceptionsPage() {
   const paths = useP8Paths();
@@ -63,16 +49,11 @@ export default function ExceptionsPage() {
   const kind = (EXCEPTION_KINDS as readonly string[]).includes(f('kind')) ? (f('kind') as ExceptionKind) : '';
   const status = f('status') || 'OPEN';
   const mine = f('mine') === '1';
-  const [q, setQ] = useState(f('q'));
-  const dq = useDebounced(q.trim(), 300);
   const [userName, setUserName] = useState<string | null>(null);
-  const sort: ExceptionSort = isSort(f('sort')) ? (f('sort') as ExceptionSort) : '-date';
-  const counts = useAsync(p.exceptionView ? () => exceptionsApi.counts() : null, [p.exceptionView]);
+  const counts = useAsync(p.exceptionView ? openCounts : null, [p.exceptionView]);
   const list = usePaged(
-    p.exceptionView
-      ? (pg) => exceptionsApi.list({ kind: kind || undefined, status: status === 'ALL' ? undefined : status, mine, userId: f('user') || undefined, q: dq || undefined, sort, page: pg, pageSize: 25 })
-      : null,
-    [kind, status, mine, f('user'), dq, sort],
+    p.exceptionView ? (pg) => exceptionsApi.list({ kind: kind || undefined, status: status === 'ALL' ? undefined : status, mine, userId: f('user') || undefined, page: pg, pageSize: 25 }) : null,
+    [kind, status, mine, f('user')],
     [page, setPage],
   );
   const [selected, setSelected] = useState<string[]>([]);
@@ -85,29 +66,34 @@ export default function ExceptionsPage() {
   };
   const cols: Column<ExceptionRow>[] = useMemo(
     () => [
-      { key: 'date', header: t('p8.exc.date'), sortable: true, cell: (r) => fmt.date(r.date) },
+      { key: 'date', header: t('p8.exc.date'), cell: (r) => fmt.date(r.date) },
       { key: 'kind', header: t('p8.exc.kind'), cell: (r) => <Badge tone={KIND_TONE[r.kind]}>{t(`p8.exc.kind.${r.kind}` as MessageKey)}</Badge> },
-      { key: 'user', header: term.employee, sortable: true, cell: (r) => r.user.name },
-      { key: 'customer', header: term.customer, cell: (r) => nameOf(r.customer) },
+      { key: 'user', header: term.employee, cell: (r) => r.userName ?? '—' },
+      { key: 'customer', header: term.customer, cell: (r) => r.customerName ?? '—' },
       { key: 'reason', header: t('p8.exc.reason'), hideBelow: 'md', cell: (r) => <ReasonText code={r.reasonCode} remark={r.remark} /> },
       {
         key: 'carryCount',
         header: t('p8.exc.carried'),
-        sortable: true,
         align: 'right',
-        cell: (r) => (r.carryCount > 0 ? <Badge tone={r.carryCount >= 2 ? 'red' : 'amber'}>{r.carryCount}</Badge> : '0'),
+        cell: (r) => (r.carryForwardCount > 0 ? <Badge tone={r.carryForwardCount >= 2 ? 'red' : 'amber'}>{r.carryForwardCount}</Badge> : '0'),
       },
       {
         key: 'status',
         header: t('p8.exc.status'),
-        cell: (r) => <Badge tone={r.status === 'OPEN' ? 'amber' : r.status === 'ACTIONED' ? 'blue' : 'neutral'}>{t(`p8.exc.status.${r.status}` as MessageKey)}</Badge>,
+        cell: (r) => (
+          <span className="inline-flex flex-wrap gap-1">
+            <Badge tone={r.status === 'OPEN' ? 'amber' : r.status === 'ACTIONED' ? 'blue' : 'neutral'}>{t(`p8.exc.status.${r.status}` as MessageKey)}</Badge>
+            {r.pendingAction && <Badge tone="violet">{t('p8.exc.awaitingApproval')}</Badge>}
+            {r.escalationLevel > 0 && <Badge tone="red">{t('p8.exc.escalatedN', { n: r.escalationLevel })}</Badge>}
+          </span>
+        ),
       },
-      { key: 'owner', header: t('p8.exc.owner'), hideBelow: 'lg', cell: (r) => nameOf(r.owner) },
+      { key: 'owner', header: t('p8.exc.owner'), hideBelow: 'lg', cell: (r) => r.ownerName ?? '—' },
     ],
     [fmt, term],
   );
   if (!p.exceptionView) return <DeniedState error={{ code: 'FORBIDDEN', details: { permission: 'exception.record.view' } }} />;
-  const byKind = counts.data?.byKind ?? {};
+  const byKind: Partial<Record<ExceptionKind, number>> = counts.data?.byKind ?? {};
   return (
     <>
       <PageHeader
@@ -147,15 +133,6 @@ export default function ExceptionsPage() {
           ]}
           data-testid="p8-exc-status"
         />
-        <SearchInput
-          value={q}
-          onChange={(v) => {
-            setQ(v);
-            setF('q', v);
-          }}
-          placeholder={t('p8.exc.search')}
-          className="w-full sm:w-56"
-        />
         <Checkbox checked={mine} onChange={(on) => setF('mine', on ? '1' : '')} label={t('p8.exc.mine', { n: counts.data?.mine ?? 0 })} data-testid="p8-exc-mine" />
       </FilterBar>
       <div className="mb-3 max-w-xl">
@@ -174,7 +151,7 @@ export default function ExceptionsPage() {
       {p.exceptionAction && selected.length > 0 && (
         <div className="mb-2 flex flex-wrap items-center gap-2 rounded-lg bg-mint px-3 py-2" role="region" aria-label={t('p8.exc.bulkLabel')} data-testid="p8-exc-bulk">
           <span className="mr-auto text-[13px] font-medium">{t('p8.exc.selected', { n: selected.length })}</span>
-          {(['RESCHEDULE', 'REASSIGN', 'CARRY_FORWARD', 'CANCEL'] as const).map((a) => (
+          {(['RESCHEDULE', 'REASSIGN', 'CARRY_FORWARD', 'CANCEL', 'CLOSE'] as const).map((a) => (
             <Button key={a} size="xs" onClick={() => setBulk(a)} data-testid={`p8-exc-bulk-${a}`}>
               {t(`p8.exc.action.${a}` as MessageKey)}
             </Button>
@@ -197,17 +174,15 @@ export default function ExceptionsPage() {
             selectable={p.exceptionAction}
             selected={selected}
             onSelectedChange={setSelected}
-            sortMode="server"
-            sort={sort.startsWith('-') ? { key: sort.slice(1), dir: 'desc' } : { key: sort, dir: 'asc' }}
-            onSortChange={(s) => setF('sort', !s ? '' : s.key === 'date' ? (s.dir === 'desc' ? '' : 'date') : isSort(s.key) ? s.key : '')}
+            sortMode="none"
             onRowClick={(r) => setOpenId(r.id)}
-            rowLabel={(r) => t('p8.exc.open', { name: nameOf(r.customer), date: fmt.date(r.date) })}
+            rowLabel={(r) => t('p8.exc.open', { name: r.customerName ?? '—', date: fmt.date(r.date) })}
           />
           <Pager page={list.page} pageSize={list.data.pageSize} total={list.data.total} hasMore={list.data.hasMore} onPage={list.setPage} />
         </>
       )}
       {openId && <ExceptionDrawer id={openId} onClose={() => setOpenId(null)} onChanged={reloadAll} />}
-      {bulk && <ActionDialog ids={selected} action={bulk} onClose={() => setBulk(null)} onDone={reloadAll} />}
+      {bulk && <ActionDialog rows={(list.data?.rows ?? []).filter((r) => selected.includes(r.id))} action={bulk} onClose={() => setBulk(null)} onDone={reloadAll} />}
     </>
   );
 }
@@ -228,10 +203,11 @@ function ExceptionDrawer({ id, onClose, onChanged }: { id: string; onClose: () =
   const term = useTerm();
   const fmt = usePlanFormat();
   const res = useAsync(() => exceptionsApi.get(id), [id]);
+  const reasons = useMaster('missed_reason');
   const [action, setAction] = useState<ExceptionAction | null>(null);
   const e = res.data;
   return (
-    <Drawer open onClose={onClose} title={t('p8.exc.detail')} description={e ? `${nameOf(e.customer)} · ${fmt.date(e.date)}` : undefined} width="lg">
+    <Drawer open onClose={onClose} title={t('p8.exc.detail')} description={e ? `${e.customerName ?? '—'} · ${fmt.date(e.date)}` : undefined} width="lg">
       <div data-testid="p8-exc-detail">
         {res.error && !e ? (
           <ErrorState error={res.error} onRetry={res.reload} compact />
@@ -243,16 +219,22 @@ function ExceptionDrawer({ id, onClose, onChanged }: { id: string; onClose: () =
               items={[
                 { label: t('p8.exc.kind'), value: t(`p8.exc.kind.${e.kind}` as MessageKey) },
                 { label: t('p8.exc.status'), value: t(`p8.exc.status.${e.status}` as MessageKey) },
-                { label: term.employee, value: e.user.name },
-                { label: term.customer, value: nameOf(e.customer) },
+                { label: term.employee, value: e.userName ?? '—' },
+                { label: term.customer, value: e.customerName ?? '—' },
                 { label: t('p8.exc.reason'), value: <ReasonText code={e.reasonCode} remark={e.remark} /> },
-                { label: t('p8.exc.owner'), value: nameOf(e.owner) },
+                { label: t('p8.exc.owner'), value: e.escalationLevel > 0 ? `${e.ownerName ?? '—'} · ${t('p8.exc.escalatedN', { n: e.escalationLevel })}` : (e.ownerName ?? '—') },
+                { label: t('p8.exc.source'), value: codeText('p8.exc.sourceOf', e.source) },
               ]}
             />
-            {p.exceptionAction && e.status !== 'CLOSED' && (
+            {e.pendingAction && (
+              <Callout tone="info" data-testid="p8-exc-pending">
+                {t('p8.exc.pendingApproval', { action: codeText('p8.exc.action', String((e.pendingAction as { action?: unknown }).action ?? '')) })}
+              </Callout>
+            )}
+            {p.exceptionAction && e.status === 'OPEN' && !e.pendingAction && (
               <div className="flex flex-wrap gap-2" data-testid="p8-exc-actions">
-                {(['RESCHEDULE', 'REASSIGN', 'CARRY_FORWARD', 'CANCEL', 'ESCALATE'] as const).map((a) => (
-                  <Button key={a} size="sm" variant={a === 'CANCEL' ? 'ghost' : 'secondary'} onClick={() => setAction(a)} data-testid={`p8-exc-act-${a}`}>
+                {(e.planItemId ? (['RESCHEDULE', 'REASSIGN', 'CARRY_FORWARD', 'CANCEL', 'CLOSE', 'ESCALATE'] as const) : (['CLOSE', 'ESCALATE'] as const)).map((a) => (
+                  <Button key={a} size="sm" variant={a === 'CANCEL' || a === 'CLOSE' ? 'ghost' : 'secondary'} onClick={() => setAction(a)} data-testid={`p8-exc-act-${a}`}>
                     {t(`p8.exc.action.${a}` as MessageKey)}
                   </Button>
                 ))}
@@ -267,13 +249,19 @@ function ExceptionDrawer({ id, onClose, onChanged }: { id: string; onClose: () =
                   {e.chain.map((c) => (
                     <li key={c.id} className="rounded-lg border border-line p-2 text-[13px]">
                       <p className="font-medium text-ink-1">
-                        {t('p8.exc.chainStep', { n: c.seq })} · {codeText('p8.exc.action', c.decision)}
+                        {t('p8.exc.chainStep', { n: c.chainCount })} · {codeText('p8.exc.action', c.decision)}
+                        {!c.toItemId && (
+                          <Badge tone="amber" className="ml-1">
+                            {t('p8.exc.waitingWeek')}
+                          </Badge>
+                        )}
                       </p>
                       <p className="text-ink-2">
-                        {t('p8.exc.chainMove', { from: fmt.date(c.originalDate), fromUser: nameOf(c.originalUser), to: c.newDate ? fmt.date(c.newDate) : '—', toUser: nameOf(c.newUser) })}
+                        {t('p8.exc.chainMove', { from: fmt.date(c.originalDate), fromUser: c.originalUserName ?? '—', to: fmt.date(c.newDate), toUser: c.newUserName ?? '—' })}
                       </p>
                       <p className="text-xs text-ink-3">
-                        {fmt.dateTime(c.at)} · {nameOf(c.actor)}
+                        {fmt.dateTime(c.at)}
+                        {c.reasonCode ? ` · ${reasons.label(c.reasonCode)}` : ''}
                         {c.remark ? ` · ${c.remark}` : ''}
                       </p>
                     </li>
@@ -290,8 +278,8 @@ function ExceptionDrawer({ id, onClose, onChanged }: { id: string; onClose: () =
                   items={e.actions.map((a) => ({
                     id: a.id,
                     title: codeText('p8.exc.action', a.action),
-                    meta: `${fmt.dateTime(a.at)} · ${nameOf(a.actor)}`,
-                    body: [a.newDate ? fmt.date(a.newDate) : null, a.newUser?.name, a.remark].filter(Boolean).join(' · ') || undefined,
+                    meta: `${fmt.dateTime(a.at)} · ${a.actorName ?? (a.params && (a.params as { auto?: unknown }).auto ? t('p8.exc.automatic') : '—')}`,
+                    body: [a.newDate ? fmt.date(a.newDate) : null, a.reason ? reasons.label(a.reason) : null, a.remark].filter(Boolean).join(' · ') || undefined,
                   }))}
                 />
               )}
@@ -301,7 +289,7 @@ function ExceptionDrawer({ id, onClose, onChanged }: { id: string; onClose: () =
       </div>
       {action && e && (
         <ActionDialog
-          ids={[e.id]}
+          rows={[e]}
           detail={e}
           action={action}
           onClose={() => setAction(null)}
@@ -315,34 +303,78 @@ function ExceptionDrawer({ id, onClose, onChanged }: { id: string; onClose: () =
   );
 }
 
-/** One action for one exception (impact preview first) or for a selection (bulk; results per row). */
-function ActionDialog({ ids, detail, action, onClose, onDone }: { ids: string[]; detail?: ExceptionDetail; action: ExceptionAction; onClose: () => void; onDone: () => void }) {
+/** What an action would do, read from the target person's weekly plan (§11.2 impact) — the server re-checks it. */
+interface ActionPreview {
+  creates: { name: string; date: string; user: string } | null;
+  cancelsVisit: boolean;
+  capacity: { planned: number; max: number } | null;
+  nonWorking: string | null;
+  duplicate: boolean;
+  noWeekPlan: boolean;
+  carryNumber: number | null;
+  escalates: boolean;
+}
+async function previewOf(e: ExceptionDetail, input: ExceptionActionInput, userName: string | null): Promise<ActionPreview> {
+  const moves = input.action === 'RESCHEDULE' || input.action === 'REASSIGN' || input.action === 'CARRY_FORWARD';
+  const out: ActionPreview = {
+    creates: null,
+    cancelsVisit: Boolean(e.visitId) && (moves || input.action === 'CANCEL'),
+    capacity: null,
+    nonWorking: null,
+    duplicate: false,
+    noWeekPlan: false,
+    carryNumber: input.action === 'CARRY_FORWARD' ? e.carryForwardCount + 1 : null,
+    escalates: input.action === 'ESCALATE',
+  };
+  if (!moves) return out;
+  const user = input.userId ?? e.userId;
+  const date = input.date ?? (input.action === 'REASSIGN' ? (e.date >= orgDayOf() ? e.date : orgDayOf()) : orgDayOf());
+  out.creates = { name: e.customerName ?? '—', date, user: input.userId ? (userName ?? '—') : (e.userName ?? '—') };
+  const week = (await plansApi.list({ kind: 'WEEK', ownerUserId: user, from: date, to: date, pageSize: 5 })).rows.find((r) => r.statusCategory !== 'CANCELLED');
+  if (!week) {
+    out.noWeekPlan = true;
+    return out;
+  }
+  const [impact, detail] = await Promise.all([plansApi.impact(week.id), plansApi.get(week.id)]);
+  const day = impact.days.find((d) => d.date === date);
+  if (day) {
+    if (day.capacity !== null) out.capacity = { planned: day.planned + 1, max: day.capacity };
+    if (!day.working) out.nonWorking = day.reason ?? 'NOT_WORKING_DAY';
+  }
+  out.duplicate = Boolean(e.customerId) && detail.items.some((i) => i.date === date && i.customerId === e.customerId && i.state === 'PLANNED');
+  return out;
+}
+
+/** One action for one exception (preview first) or for a selection (bulk; results per row). */
+function ActionDialog({ rows, detail, action, onClose, onDone }: { rows: ExceptionRow[]; detail?: ExceptionDetail; action: ExceptionAction; onClose: () => void; onDone: () => void }) {
   const term = useTerm();
   const tomorrow = useMemo(() => {
     const d = new Date(`${orgDayOf()}T00:00:00Z`);
     d.setUTCDate(d.getUTCDate() + 1);
     return d.toISOString().slice(0, 10);
   }, []);
-  const [newDate, setNewDate] = useState(action === 'REASSIGN' ? '' : tomorrow);
+  const [date, setDate] = useState(action === 'REASSIGN' ? '' : tomorrow);
   const [user, setUser] = useState<{ id: string | null; name: string | null }>({ id: null, name: null });
   const [reasonCode, setReasonCode] = useState<string | null>(null);
   const [remark, setRemark] = useState('');
-  const [impact, setImpact] = useState<ActionImpact | null>(null);
+  const [preview, setPreview] = useState<ActionPreview | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [results, setResults] = useState<{ id: string; ok: boolean; message: string | null }[] | null>(null);
   const key = useAttemptKey();
   const needsDate = action === 'RESCHEDULE' || action === 'CARRY_FORWARD';
   const needsUser = action === 'REASSIGN';
-  const needsRemark = action === 'CANCEL';
-  const input: ExceptionActionInput = { action, newDate: newDate || null, newUserId: user.id, reasonCode, remark: remark.trim() || null };
-  const missing = (needsDate && !newDate) || (needsUser && !user.id) || (needsRemark && !remark.trim());
-  const single = ids.length === 1 && detail;
-  const preview = async () => {
+  const needsReason = action === 'CANCEL' || action === 'CLOSE';
+  const reason = reasonCode ?? (needsReason ? remark.trim() || null : null);
+  const input: ExceptionActionInput = { action, date: date || undefined, userId: user.id ?? undefined, reason: reason ?? undefined, remark: remark.trim() || undefined };
+  const missing = (needsDate && !date) || (needsUser && !user.id) || (needsReason && !reason);
+  const single = rows.length === 1 && detail;
+  const reset = () => setPreview(null);
+  const doPreview = async () => {
     setBusy(true);
     setError(null);
     try {
-      setImpact(await exceptionsApi.impact(ids[0], input));
+      setPreview(await previewOf(detail!, input, user.name));
     } catch (e) {
       setError(e);
     } finally {
@@ -354,13 +386,14 @@ function ActionDialog({ ids, detail, action, onClose, onDone }: { ids: string[];
     setError(null);
     try {
       if (single) {
-        await exceptionsApi.act(ids[0], { ...input, version: detail.version }, key({ id: ids[0], ...input }));
+        await exceptionsApi.act(detail.id, { ...input, version: detail.version }, key({ id: detail.id, ...input }));
         toast.success(t('p8.exc.done'));
         onDone();
         onClose();
       } else {
-        const r = await exceptionsApi.bulk({ ...input, ids }, key({ ids, ...input }));
-        setResults(r.results.map((x) => ({ id: x.id, ok: x.ok, message: x.error?.message ?? null })));
+        const body = { ...input, items: rows.map((r) => ({ id: r.id, version: r.version })) };
+        const r = await exceptionsApi.bulk(body, key(body));
+        setResults(r.map((x) => ({ id: x.id, ok: x.ok, message: x.error?.message ?? null })));
         onDone();
       }
     } catch (e) {
@@ -375,7 +408,7 @@ function ActionDialog({ ids, detail, action, onClose, onDone }: { ids: string[];
     <Dialog
       open
       onClose={() => !busy && onClose()}
-      title={ids.length > 1 ? t('p8.exc.bulkTitle', { action: title, n: ids.length }) : title}
+      title={rows.length > 1 ? t('p8.exc.bulkTitle', { action: title, n: rows.length }) : title}
       description={t(`p8.exc.actionHint.${action}` as MessageKey)}
       tone={action === 'CANCEL' ? 'danger' : 'default'}
       size="md"
@@ -389,12 +422,12 @@ function ActionDialog({ ids, detail, action, onClose, onDone }: { ids: string[];
             <Button variant="ghost" onClick={onClose} disabled={busy}>
               {t('common.cancel')}
             </Button>
-            {single && !impact ? (
-              <Button variant="primary" disabled={missing} loading={busy} onClick={() => void preview()} data-testid="p8-exc-preview">
+            {single && !preview ? (
+              <Button variant="primary" disabled={missing} loading={busy} onClick={() => void doPreview()} data-testid="p8-exc-preview">
                 {t('p8.exc.preview')}
               </Button>
             ) : (
-              <Button variant={action === 'CANCEL' ? 'danger' : 'primary'} disabled={missing || Boolean(impact?.duplicate)} loading={busy} onClick={() => void run()} data-testid="p8-exc-confirm">
+              <Button variant={action === 'CANCEL' ? 'danger' : 'primary'} disabled={missing || Boolean(preview?.duplicate)} loading={busy} onClick={() => void run()} data-testid="p8-exc-confirm">
                 {title}
               </Button>
             )}
@@ -423,10 +456,10 @@ function ActionDialog({ ids, detail, action, onClose, onDone }: { ids: string[];
                 <Input
                   type="date"
                   min={orgDayOf()}
-                  value={newDate}
+                  value={date}
                   onChange={(e) => {
-                    setNewDate(e.target.value);
-                    setImpact(null);
+                    setDate(e.target.value);
+                    reset();
                   }}
                   data-testid="p8-exc-date"
                 />
@@ -439,7 +472,7 @@ function ActionDialog({ ids, detail, action, onClose, onDone }: { ids: string[];
                 name={user.name}
                 onChange={(id, name) => {
                   setUser({ id, name });
-                  setImpact(null);
+                  reset();
                 }}
                 allowNone={!needsUser}
                 noneLabel={t('p8.exc.samePerson')}
@@ -450,26 +483,27 @@ function ActionDialog({ ids, detail, action, onClose, onDone }: { ids: string[];
               <MasterSelect
                 listKey="missed_reason"
                 label={t('p8.exc.reasonCode')}
+                required={needsReason && !remark.trim()}
                 value={reasonCode}
                 onChange={(v) => {
                   setReasonCode(v);
-                  setImpact(null);
+                  reset();
                 }}
               />
             )}
-            <Field label={needsRemark ? t('p8.exc.cancelReason') : t('p8.exc.remark')} required={needsRemark}>
+            <Field label={t('p8.exc.remark')} hint={needsReason ? t('p8.exc.reasonOrRemark') : undefined}>
               <Textarea
                 rows={2}
                 maxLength={500}
                 value={remark}
                 onChange={(e) => {
                   setRemark(e.target.value);
-                  setImpact(null);
+                  reset();
                 }}
                 data-testid="p8-exc-remark"
               />
             </Field>
-            {impact && <ActionImpactView impact={impact} />}
+            {preview && <PreviewView preview={preview} />}
             {!single && <p className="text-xs text-ink-3">{t('p8.exc.bulkHint')}</p>}
             <ActionError error={error} />
           </>
@@ -479,8 +513,9 @@ function ActionDialog({ ids, detail, action, onClose, onDone }: { ids: string[];
   );
 }
 
-function ActionImpactView({ impact }: { impact: ActionImpact }) {
+function PreviewView({ preview }: { preview: ActionPreview }) {
   const fmt = usePlanFormat();
+  const over = preview.capacity && preview.capacity.planned > preview.capacity.max;
   return (
     <div className="rounded-lg border border-line p-3 text-[13px]" data-testid="p8-exc-impact">
       <h3 className="mb-1 font-semibold text-ink-1">
@@ -488,31 +523,26 @@ function ActionImpactView({ impact }: { impact: ActionImpact }) {
         {t('p8.exc.impactTitle')}
       </h3>
       <ul className="space-y-1 text-ink-2">
-        {impact.creates.map((c, i) => (
-          <li key={i}>{t('p8.exc.impactCreates', { name: c.customerName ?? '—', date: fmt.date(c.date), user: nameOf(c.user) })}</li>
-        ))}
-        {impact.cancels > 0 && <li>{t('p8.exc.impactCancels', { n: impact.cancels })}</li>}
-        {impact.capacity && (
-          <li className={impact.capacity.planned > impact.capacity.max ? 'text-red-700' : ''}>
-            {t('p8.exc.impactCapacity', { date: fmt.date(impact.capacity.date), n: impact.capacity.planned, max: impact.capacity.max })}
+        {preview.creates && <li>{t('p8.exc.impactCreates', { name: preview.creates.name, date: fmt.date(preview.creates.date), user: preview.creates.user })}</li>}
+        {preview.cancelsVisit && <li>{t('p8.exc.impactCancelsVisit')}</li>}
+        {preview.capacity && (
+          <li className={over ? 'text-red-700' : ''} data-testid="p8-exc-impact-capacity">
+            {t('p8.exc.impactCapacity', { date: fmt.date(preview.creates?.date ?? ''), n: preview.capacity.planned, max: preview.capacity.max })}
           </li>
         )}
-        {impact.duplicate && (
+        {preview.nonWorking && <li className="text-amber-800">{t('p8.exc.impactNonWorking', { what: codeText('p8.blocked', preview.nonWorking) })}</li>}
+        {preview.duplicate && (
           <li className="text-red-700" data-testid="p8-exc-impact-duplicate">
             {t('err.CONFLICT.DUPLICATE_VISIT')}
           </li>
         )}
-        {impact.escalatesTo && <li>{t('p8.exc.impactEscalates', { name: impact.escalatesTo.name })}</li>}
-        {impact.willAutoEscalate && (
-          <li className="font-medium text-amber-800" data-testid="p8-exc-impact-auto">
-            {t('p8.exc.impactAutoEscalate')}
+        {preview.noWeekPlan && <li className="text-amber-800">{t('p8.exc.impactNoWeek')}</li>}
+        {preview.carryNumber !== null && (
+          <li className={preview.carryNumber >= 2 ? 'font-medium text-amber-800' : ''} data-testid="p8-exc-impact-carry">
+            {t('p8.exc.impactCarryN', { n: preview.carryNumber })}
           </li>
         )}
-        {impact.warnings.map((w) => (
-          <li key={w} className="text-amber-800">
-            {codeText('p8.exc.warn', w)}
-          </li>
-        ))}
+        {preview.escalates && <li>{t('p8.exc.impactEscalatesUp')}</li>}
       </ul>
     </div>
   );

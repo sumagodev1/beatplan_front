@@ -92,9 +92,7 @@ export type PlanRow = z.infer<typeof planRowSchema>;
 /** The plan's workflow state as a badge reads it. */
 export const planState = (p: Pick<PlanRow, 'status' | 'statusLabels' | 'statusCategory'>): WfState => ({ key: p.status, labels: p.statusLabels, category: p.statusCategory });
 
-export const originMoveSchema = z
-  .object({ action: opt(s), fromDate: opt(s), toDate: opt(s), fromUserId: opt(s), toUserId: opt(s), fromUserName: opt(s), toUserName: opt(s), reason: opt(s), at: opt(s) })
-  .loose();
+export const originMoveSchema = z.object({ action: s, fromDate: opt(s), toDate: opt(s), fromUserId: opt(s), toUserId: opt(s), reasonCode: opt(s), remark: opt(s), at: s }).loose();
 export type OriginMove = z.infer<typeof originMoveSchema>;
 /** Where a carried / pending / reassigned item started, and every move since (§11.1). */
 export const planItemOriginSchema = z
@@ -403,72 +401,91 @@ export const achievementResultSchema = z
   .loose();
 export type AchievementResult = z.infer<typeof achievementResultSchema>;
 
-/* ---------------- §5 exceptions ---------------- */
+/* ---------------- §11.4 exceptions ---------------- */
 export const EXCEPTION_KINDS = ['MISSED', 'PENDING', 'ABSENCE', 'PRESENT_NO_VISIT'] as const;
 export type ExceptionKind = (typeof EXCEPTION_KINDS)[number];
 export const EXCEPTION_STATUSES = ['OPEN', 'ACTIONED', 'CLOSED'] as const;
-export const EXCEPTION_ACTIONS = ['RESCHEDULE', 'REASSIGN', 'CARRY_FORWARD', 'CANCEL', 'ESCALATE'] as const;
+export const EXCEPTION_ACTIONS = ['RESCHEDULE', 'REASSIGN', 'CARRY_FORWARD', 'CANCEL', 'ESCALATE', 'CLOSE'] as const;
 export type ExceptionAction = (typeof EXCEPTION_ACTIONS)[number];
-export const exceptionRowSchema = z
+const exceptionRowShape = {
+  id: s,
+  kind: z.enum(EXCEPTION_KINDS),
+  status: z.enum(EXCEPTION_STATUSES),
+  userId: s,
+  userName: opt(s),
+  customerId: opt(s),
+  customerName: opt(s),
+  visitId: opt(s),
+  /** The weekly plan item (canonical). */
+  planItemId: opt(s),
+  date: s,
+  reasonCode: opt(s),
+  remark: opt(s),
+  ownerUserId: opt(s),
+  ownerName: opt(s),
+  escalationLevel: n,
+  source: s,
+  replanningEventId: opt(s),
+  /** CARRY_FORWARD moves of the chain so far. */
+  carryForwardCount: n,
+  /** A carry-forward waiting for approval (other actions → 409 APPROVAL_PENDING). */
+  pendingAction: opt(z.record(z.string(), z.unknown())),
+  approvalRequestId: opt(s),
+  lastAction: opt(s),
+  version: n,
+  createdAt: s,
+  updatedAt: s,
+};
+export const exceptionRowSchema = z.object(exceptionRowShape).loose();
+export type ExceptionRow = z.infer<typeof exceptionRowSchema>;
+export const exceptionActionEntrySchema = z
   .object({
     id: s,
-    kind: z.enum(EXCEPTION_KINDS),
-    status: z.enum(EXCEPTION_STATUSES),
-    user: userRefSchema,
-    customer: userRef,
-    date: s,
-    reasonCode: opt(s),
-    remark: opt(s),
-    owner: userRef,
-    planItemId: opt(s),
-    visitId: opt(s),
-    carryCount: n,
-    lastAction: opt(z.object({ action: s, at: s, actor: userRef }).loose()),
-    createdAt: s,
-    version: n,
-  })
-  .loose();
-export type ExceptionRow = z.infer<typeof exceptionRowSchema>;
-export const exceptionCountsSchema = z.object({ byKind: z.record(s, n), byStatus: z.record(s, n), mine: n }).loose();
-export const actionImpactSchema = z
-  .object({
     action: s,
-    creates: z.array(z.object({ date: s, user: userRef, customerName: opt(s) }).loose()),
-    cancels: n,
-    capacity: opt(z.object({ date: s, planned: n, max: n }).loose()),
-    duplicate: z.boolean(),
-    escalatesTo: userRef,
-    /** This carry-forward reaches the escalation count (policy `planning.carryForwardEscalateAfter`). */
-    willAutoEscalate: z.boolean(),
-    warnings: z.array(s),
+    params: z.record(z.string(), z.unknown()),
+    newPlanItemId: opt(s),
+    newVisitId: opt(s),
+    newUserId: opt(s),
+    newDate: opt(s),
+    reason: opt(s),
+    remark: opt(s),
+    actorUserId: opt(s),
+    actorName: opt(s),
+    at: s,
   })
   .loose();
-export type ActionImpact = z.infer<typeof actionImpactSchema>;
+/** One step of the carry-forward chain (append-only; `toItemId` null while the week has no plan yet). */
 export const carryRecordSchema = z
   .object({
     id: s,
-    seq: n,
-    originalDate: s,
-    originalUser: userRef,
-    customer: userRef,
-    reasonCode: opt(s),
+    originItemId: s,
+    fromItemId: s,
+    toItemId: opt(s),
+    exceptionId: opt(s),
     decision: s,
-    newDate: opt(s),
-    newUser: userRef,
+    customerId: opt(s),
+    customerName: opt(s),
+    originalUserId: s,
+    originalUserName: opt(s),
+    originalDate: s,
+    originalWeek: opt(s),
+    newUserId: s,
+    newUserName: opt(s),
+    newDate: s,
+    newWeek: opt(s),
+    reasonCode: opt(s),
     remark: opt(s),
-    actor: userRef,
+    chainCount: n,
+    actorUserId: opt(s),
     at: s,
   })
   .loose();
 export type CarryRecord = z.infer<typeof carryRecordSchema>;
-export const exceptionDetailSchema = exceptionRowSchema
-  .extend({
-    actions: z.array(z.object({ id: s, action: s, at: s, actor: userRef, newDate: opt(s), newUser: userRef, remark: opt(s) }).loose()),
-    chain: z.array(carryRecordSchema),
-  })
-  .loose();
+export const exceptionDetailSchema = z.object({ ...exceptionRowShape, actions: z.array(exceptionActionEntrySchema), chain: z.array(carryRecordSchema) }).loose();
 export type ExceptionDetail = z.infer<typeof exceptionDetailSchema>;
-export const bulkActionResultSchema = z.object({ results: z.array(z.object({ id: s, ok: z.boolean(), error: opt(z.object({ code: s, message: s }).loose()) }).loose()) }).loose();
+export const bulkActionResultSchema = z.array(
+  z.object({ id: s, ok: z.boolean(), exception: opt(exceptionRowSchema), error: opt(z.object({ code: s, message: s, details: z.unknown() }).loose()) }).loose(),
+);
 
 /* ---------------- §5.4 absence replanning ---------------- */
 export const REPLAN_ITEM_STATUSES = ['OPEN', 'REASSIGNED', 'RESCHEDULED', 'CARRIED_FORWARD', 'CANCELLED'] as const;

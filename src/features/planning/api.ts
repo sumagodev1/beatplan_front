@@ -10,14 +10,13 @@ import { newIdempotencyKey } from '@/api/http';
 import { tenantAuth } from '@/auth';
 import { toPage, type PageResult } from '@/features/platform/api';
 import {
-  actionImpactSchema,
   achievementResultSchema,
   bulkActionResultSchema,
+  carryRecordSchema,
   candidateSchema,
   changeRequestSchema,
   dailyGenerateResultSchema,
   dailyPublishResultSchema,
-  exceptionCountsSchema,
   exceptionDetailSchema,
   exceptionRowSchema,
   issueDetailSchema,
@@ -199,9 +198,7 @@ export const targetsApi = {
   achievement: (q: { periodId?: string; periodKind?: 'MONTH' | 'WEEK'; date?: string; nodeId?: string; userId?: string }) => get('/admin/targets/achievement', achievementResultSchema, q),
 };
 
-/* ---------------- §5 exceptions ---------------- */
-export const EXCEPTION_SORTS = ['-date', 'date', 'user', 'carryCount'] as const;
-export type ExceptionSort = (typeof EXCEPTION_SORTS)[number];
+/* ---------------- §11.4 exceptions ---------------- */
 export interface ExceptionQuery extends Paging {
   kind?: ExceptionKind;
   status?: string;
@@ -210,23 +207,22 @@ export interface ExceptionQuery extends Paging {
   userId?: string;
   from?: string;
   to?: string;
-  q?: string;
-  sort?: ExceptionSort;
+  replanningEventId?: string;
 }
 export interface ExceptionActionInput {
   action: ExceptionAction;
-  newDate?: string | null;
-  newUserId?: string | null;
-  reasonCode?: string | null;
-  remark?: string | null;
+  date?: string;
+  userId?: string;
+  /** missed_reason code or text (required for CANCEL / CLOSE). */
+  reason?: string;
+  remark?: string;
 }
 export const exceptionsApi = {
   list: (q: ExceptionQuery) => paged('/admin/exceptions', exceptionRowSchema, { ...q, mine: q.mine ? 'true' : undefined }),
-  counts: () => get('/admin/exceptions/counts', exceptionCountsSchema),
   get: (id: string) => get(`/admin/exceptions/${enc(id)}`, exceptionDetailSchema),
-  impact: (id: string, body: ExceptionActionInput) => post(`/admin/exceptions/${enc(id)}/impact`, body, actionImpactSchema),
-  act: (id: string, body: ExceptionActionInput & { version: number }, key?: string) => postIdem(`/admin/exceptions/${enc(id)}/actions`, body, exceptionDetailSchema, key),
-  bulk: (body: ExceptionActionInput & { ids: string[] }, key?: string) => postIdem('/admin/exceptions/bulk-actions', body, bulkActionResultSchema, key),
+  act: (id: string, body: ExceptionActionInput & Ver, key?: string) => postIdem(`/admin/exceptions/${enc(id)}/actions`, body, exceptionDetailSchema, key),
+  bulk: (body: ExceptionActionInput & { items: { id: string; version: number }[] }, key?: string) => postIdem('/admin/exceptions/bulk-actions', body, bulkActionResultSchema, key),
+  carryForwards: (q: { userId?: string; customerId?: string; originItemId?: string; from?: string; to?: string } & Paging) => paged('/admin/carry-forwards', carryRecordSchema, q),
 };
 
 /* ---------------- §5.4 replanning ---------------- */

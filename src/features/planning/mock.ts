@@ -286,6 +286,12 @@ interface MException {
   visitId: string | null;
   createdAt: string;
   version: number;
+  /** §11.4 (defaults: 0, SYNC / JOB / USER by kind, none, createdAt). */
+  escalationLevel?: number;
+  source?: string;
+  approvalRequestId?: string | null;
+  replanningEventId?: string | null;
+  updatedAt?: string;
 }
 interface MExAction {
   id: string;
@@ -296,9 +302,13 @@ interface MExAction {
   newDate: string | null;
   newUserId: string | null;
   remark: string | null;
+  reason?: string | null;
+  params?: Record<string, unknown>;
+  newItemId?: string | null;
 }
 interface MCarry {
   id: string;
+  exceptionId?: string | null;
   originItemId: string;
   itemId: string;
   newItemId: string | null;
@@ -683,7 +693,10 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
   };
   const visitOf = (t: TPlan, id: string | null) => (id ? (t.visits.find((v) => v.id === id) ?? null) : null);
   /** PlanItem.state from the item's visit / exception history (§11.1). */
-  const itemState = (t: TPlan, i: MItem) => {
+  const itemState = (t: TPlan, i: MItem): string => {
+    const moved = t.carries.find((r) => r.itemId === i.id);
+    if (moved) return moved.decision === 'REASSIGN' ? 'REASSIGNED' : moved.decision === 'RESCHEDULE' ? 'RESCHEDULED' : 'CARRIED_FORWARD';
+    if (t.exceptions.some((x) => x.itemId === i.id && t.exActions.some((a) => a.exceptionId === x.id && a.action === 'CANCEL'))) return 'CANCELLED';
     const v = visitOf(t, i.visitId);
     if (v?.status === 'COMPLETED') return 'EXECUTED';
     if (v?.status === 'MISSED') return 'MISSED';
@@ -724,33 +737,39 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       value: i.value,
       title: i.title,
       source: i.source,
-      originItemId: i.originItemId,
+      originItemId: rootItemId(c.t, i.originItemId),
       sourceItemId: i.sourceItemId ?? null,
       state: itemState(c.t, i),
       visitId: i.visitId,
       visitStatus: v?.status ?? null,
-      origin:
-        i.originItemId || i.history.length
-          ? {
-              itemId: i.originItemId ?? i.id,
-              date: i.history[0]?.date ?? null,
-              userId: null,
-              userName: i.history[0]?.userName ?? null,
-              planId: i.planId,
-              reasonCode: i.history[0]?.reason ?? null,
-              carryForwardCount: i.carryCount,
-              moves: i.history.map((h) => ({
-                action: h.decision ?? 'CARRY_FORWARD',
-                fromDate: h.date,
-                toDate: null,
-                fromUserId: null,
-                toUserId: null,
-                fromUserName: h.userName,
-                reason: h.reason,
-                at: null,
-              })),
-            }
-          : null,
+      origin: (() => {
+        if (!i.originItemId) return null;
+        const recs = chainRecs(c.t, i.id);
+        const first = c.t.items.find((x) => x.id === rootItemId(c.t, i.id));
+        const firstPlan = first ? c.t.plans.find((x) => x.id === first.planId) : undefined;
+        // The moves that led to this item (up to the record that created it).
+        const upto = recs.findIndex((r) => r.newItemId === i.id);
+        const moves = upto >= 0 ? recs.slice(0, upto + 1) : recs;
+        return {
+          itemId: first?.id ?? i.originItemId,
+          date: first?.date ?? null,
+          userId: firstPlan?.ownerUserId ?? null,
+          userName: userName(c.tenantId, firstPlan?.ownerUserId ?? null),
+          planId: first?.planId ?? i.planId,
+          reasonCode: moves[0]?.reasonCode ?? null,
+          carryForwardCount: moves.filter((r) => r.decision === 'CARRY_FORWARD').length,
+          moves: moves.map((r) => ({
+            action: r.decision,
+            fromDate: r.originalDate,
+            toDate: r.newDate,
+            fromUserId: r.originalUserId,
+            toUserId: r.newUserId,
+            reasonCode: r.reasonCode,
+            remark: r.remark,
+            at: r.at,
+          })),
+        };
+      })(),
       version: i.version,
     };
   };
@@ -2804,263 +2823,247 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
         }));
     });
 
-  /* ================= §5 exceptions ================= */
+  /* ================= §11.4 exceptions, actions, carry-forward ================= */
+  /** The first item of the work's chain (items link to the item they came from). */
+  const rootItemId = (t: TPlan, itemId: string | null) => {
+    if (!itemId) return null;
+    let id = itemId;
+    for (let k = 0; k < 100; k++) {
+      const it = t.items.find((i) => i.id === id);
+      if (!it?.originItemId) break;
+      id = it.originItemId;
+    }
+    return id;
+  };
+  const chainRecs = (t: TPlan, itemId: string | null) => {
+    const root = rootItemId(t, itemId);
+    return root ? t.carries.filter((r) => r.originItemId === root).sort((a, b) => a.at.localeCompare(b.at)) : [];
+  };
+  const carryCountOf = (t: TPlan, itemId: string | null) => chainRecs(t, itemId).filter((r) => r.decision === 'CARRY_FORWARD').length;
+  const carryRow = (c: Caller, r: MCarry, i: number) => ({
+    id: r.id,
+    originItemId: r.originItemId,
+    fromItemId: r.itemId,
+    toItemId: r.newItemId,
+    exceptionId: r.exceptionId ?? null,
+    decision: r.decision,
+    customerId: r.customerId,
+    customerName: customerOf(c.tenantId, r.customerId)?.name ?? null,
+    originalUserId: r.originalUserId,
+    originalUserName: userName(c.tenantId, r.originalUserId),
+    originalDate: r.originalDate,
+    originalWeek: weekOf(c.t, r.originalDate)?.id ?? null,
+    newUserId: r.newUserId ?? r.originalUserId,
+    newUserName: userName(c.tenantId, r.newUserId ?? r.originalUserId),
+    newDate: r.newDate ?? r.originalDate,
+    newWeek: r.newDate ? (weekOf(c.t, r.newDate)?.id ?? null) : null,
+    reasonCode: r.reasonCode,
+    remark: r.remark,
+    chainCount: i + 1,
+    actorUserId: r.actorId,
+    at: r.at,
+  });
   const exRow = (c: Caller, e: MException) => {
     const last = c.t.exActions.filter((a) => a.exceptionId === e.id).sort((a, b) => b.at.localeCompare(a.at))[0];
-    const item = c.t.items.find((i) => i.id === e.itemId);
     return {
       id: e.id,
       kind: e.kind,
       status: e.status,
-      user: ref(c.tenantId, e.userId)!,
-      customer: customerRef(c.tenantId, e.customerId),
+      userId: e.userId,
+      userName: userName(c.tenantId, e.userId),
+      customerId: e.customerId,
+      customerName: customerOf(c.tenantId, e.customerId)?.name ?? null,
+      visitId: e.visitId,
+      planItemId: e.itemId,
       date: e.date,
       reasonCode: e.reasonCode,
       remark: e.remark,
-      owner: ref(c.tenantId, e.ownerUserId),
-      planItemId: e.itemId,
-      visitId: e.visitId,
-      carryCount: item?.carryCount ?? 0,
-      lastAction: last ? { action: last.action, at: last.at, actor: ref(c.tenantId, last.actorId) } : null,
-      createdAt: e.createdAt,
+      ownerUserId: e.ownerUserId,
+      ownerName: userName(c.tenantId, e.ownerUserId),
+      escalationLevel: e.escalationLevel ?? 0,
+      source: e.source ?? (e.kind === 'MISSED' ? 'SYNC' : e.kind === 'PENDING' ? 'JOB' : 'USER'),
+      replanningEventId: e.replanningEventId ?? null,
+      carryForwardCount: carryCountOf(c.t, e.itemId),
+      pendingAction: null,
+      approvalRequestId: e.approvalRequestId ?? null,
+      lastAction: last?.action ?? null,
       version: e.version,
+      createdAt: e.createdAt,
+      updatedAt: e.updatedAt ?? e.createdAt,
     };
-  };
-  /** The carry-forward chain of an item: every record whose origin chain contains it (oldest first). */
-  const chainOf = (c: Caller, itemId: string | null) => {
-    if (!itemId) return [];
-    let root = c.t.items.find((i) => i.id === itemId);
-    while (root?.originItemId) root = c.t.items.find((i) => i.id === root!.originItemId) ?? undefined;
-    const rootId = root?.id ?? itemId;
-    return c.t.carries
-      .filter((r) => r.originItemId === rootId)
-      .sort((a, b) => a.at.localeCompare(b.at))
-      .map((r, i) => ({
-        id: r.id,
-        seq: i + 1,
-        originalDate: r.originalDate,
-        originalUser: ref(c.tenantId, r.originalUserId),
-        customer: customerRef(c.tenantId, r.customerId),
-        reasonCode: r.reasonCode,
-        decision: r.decision,
-        newDate: r.newDate,
-        newUser: ref(c.tenantId, r.newUserId),
-        remark: r.remark,
-        actor: ref(c.tenantId, r.actorId),
-        at: r.at,
-      }));
   };
   const exDetail = (c: Caller, e: MException) => ({
     ...exRow(c, e),
     actions: c.t.exActions
       .filter((a) => a.exceptionId === e.id)
       .sort((a, b) => a.at.localeCompare(b.at))
-      .map((a) => ({ id: a.id, action: a.action, at: a.at, actor: ref(c.tenantId, a.actorId), newDate: a.newDate, newUser: ref(c.tenantId, a.newUserId), remark: a.remark })),
-    chain: chainOf(c, e.itemId),
+      .map((a) => ({
+        id: a.id,
+        action: a.action,
+        params: a.params ?? {},
+        newPlanItemId: a.newItemId ?? null,
+        newVisitId: null,
+        newUserId: a.newUserId,
+        newDate: a.newDate,
+        reason: a.reason ?? null,
+        remark: a.remark,
+        actorUserId: a.actorId,
+        actorName: userName(c.tenantId, a.actorId),
+        at: a.at,
+      })),
+    chain: chainRecs(c.t, e.itemId).map((r, i) => carryRow(c, r, i)),
   });
-  const findEx = (c: Caller, id: string) => {
+  /** In scope: the employee in my data scope, or the exception owned by me (404 otherwise). */
+  const findEx = (c: Caller, id: string, s: Perm8 = 'exceptionView') => {
     const e = c.t.exceptions.find((x) => x.id === id);
-    if (!e || !sees(c, 'exceptionView', e.userId)) throw notFound('Exception');
+    if (!e || (!sees(c, s, e.userId) && e.ownerUserId !== c.userId)) throw notFound('Exception');
     return e;
   };
-  /** Checks an action's inputs and works out its effect (shared by the preview and the action). */
+  const MOVES = ['RESCHEDULE', 'REASSIGN', 'CARRY_FORWARD'];
+  /** Checks an action's inputs and works out its effect (capacity / duplicate refused when applied). */
   const planAction = (c: Caller, e: MException, b: Record<string, unknown>) => {
     const action = str(b.action);
-    if (!['RESCHEDULE', 'REASSIGN', 'CARRY_FORWARD', 'CANCEL', 'ESCALATE'].includes(action)) throw invalid('action', 'Invalid option');
-    if (!mockMasterCodes(c.tenantId, 'pending_visit_action').has(action)) throw invalid('action', 'This action is switched off', 'UNKNOWN_MASTER_CODE');
-    if (e.status === 'CLOSED') throw err('CONFLICT', 'This exception is closed', 409, { reason: 'EXCEPTION_CLOSED' });
+    if (![...MOVES, 'CANCEL', 'ESCALATE', 'CLOSE'].includes(action)) throw invalid('action', 'Invalid option');
+    if (e.status !== 'OPEN') throw err('INVALID_TRANSITION', 'The exception is not open', 409, { from: e.status, action });
+    if (e.approvalRequestId) throw err('CONFLICT', 'A decision is waiting for approval', 409, { reason: 'APPROVAL_PENDING', approvalRequestId: e.approvalRequestId });
     const remark = nstr(b.remark);
-    let newDate = b.newDate ? dateOf(b.newDate, 'newDate') : null;
-    let newUserId = nstr(b.newUserId);
-    if (['RESCHEDULE', 'CARRY_FORWARD'].includes(action) && !newDate) throw invalid('newDate', 'Required');
+    const reason = nstr(b.reason);
+    let date = b.date ? dateOf(b.date, 'date') : null;
+    let userId = nstr(b.userId);
+    if ((MOVES.includes(action) || action === 'CANCEL') && !e.itemId) throw invalid('action', 'Nothing planned to move', 'NO_PLAN_ITEM');
+    if (['RESCHEDULE', 'CARRY_FORWARD'].includes(action) && !date) throw invalid('date', 'Give the new day', 'REQUIRED');
+    if (action === 'RESCHEDULE' && userId && userId !== e.userId) throw invalid('userId', 'Reschedule keeps the employee; use reassign', 'NOT_ALLOWED');
     if (action === 'REASSIGN') {
-      if (!newUserId) throw invalid('newUserId', 'Required');
-      newDate ??= e.date >= today() ? e.date : today();
+      if (!userId) throw invalid('userId', 'Choose the employee', 'REQUIRED');
+      if (userId === e.userId) throw invalid('userId', 'Choose another employee', 'SAME_USER');
+      date ??= e.date >= today() ? e.date : today();
     }
-    if (newDate && newDate < today()) throw invalid('newDate', 'Today or later', 'DATE_IN_PAST');
-    if (newUserId && (!mockTenantUsers(c.tenantId).some((u) => u.id === newUserId && u.status === 'ACTIVE') || !sees(c, 'exceptionAction', newUserId)))
-      throw err('FORBIDDEN', 'This person is outside your data scope', 403, { reason: 'OUT_OF_SCOPE' });
-    if (action === 'CARRY_FORWARD') newUserId ??= e.userId;
-    if (action === 'RESCHEDULE') newUserId = e.userId;
-    if (action === 'CANCEL' && !remark) throw invalid('remark', 'A reason is required');
-    const reasonMeta = mockMasterValues(c.tenantId, 'missed_reason').find((v) => v.code === e.reasonCode)?.metadata;
-    void reasonMeta;
+    if (date && date < today()) throw invalid('date', 'The new day is in the past', 'PAST_DAY');
+    if (userId && MOVES.includes(action) && action !== 'RESCHEDULE' && userId !== e.userId) {
+      const u = mockTenantUsers(c.tenantId).find((x) => x.id === userId);
+      if (!u || !sees(c, 'exceptionAction', userId)) throw notFound('User');
+      if (u.status !== 'ACTIVE') throw invalid('userId', 'The employee is not active', 'INACTIVE');
+    }
+    if (action === 'CARRY_FORWARD') userId ??= e.userId;
+    if (action === 'RESCHEDULE') userId = e.userId;
+    if ((action === 'CANCEL' || action === 'CLOSE') && !reason) throw invalid('reason', 'Give a reason', 'REQUIRED');
     const item = c.t.items.find((i) => i.id === e.itemId);
     const pol = policy(c.tenantId);
-    const creates =
-      newDate && newUserId && ['RESCHEDULE', 'REASSIGN', 'CARRY_FORWARD'].includes(action)
-        ? [{ date: newDate, user: ref(c.tenantId, newUserId), customerName: customerOf(c.tenantId, e.customerId)?.name ?? null }]
-        : [];
-    let capacity = null;
+    let over: { planned: number; max: number } | null = null;
     let duplicate = false;
-    const warnings: string[] = [];
-    if (newDate && newUserId && creates.length) {
-      const week = weekOf(c.t, newDate);
-      const plan = week ? c.t.plans.find((p) => p.kind === 'WEEK' && p.ownerUserId === newUserId && p.periodId === week.id) : undefined;
-      const same = plan ? itemsOf(c.t, plan.id).filter((i) => i.date === newDate) : [];
-      capacity = { date: newDate, planned: same.length + 1, max: pol.maxVisitsPerDay };
-      duplicate = Boolean(e.customerId && same.some((i) => i.customerId === e.customerId));
-      if (capacity.planned > capacity.max) warnings.push('CAPACITY');
-      if (blockedOf(c.tenantId, newDate)) warnings.push(blockedOf(c.tenantId, newDate)!.kind);
-      if (absentOn(c.t, newUserId, newDate)) warnings.push('ABSENCE');
-      if (plan && !editable(plan)) warnings.push('PLAN_LOCKED');
+    if (date && userId && MOVES.includes(action)) {
+      const week = weekOf(c.t, date);
+      const plan = week ? c.t.plans.find((p) => p.kind === 'WEEK' && p.ownerUserId === userId && p.periodId === week.id && p.status !== 'CANCELLED') : undefined;
+      const same = plan ? itemsOf(c.t, plan.id).filter((i) => i.date === date && itemState(c.t, i) === 'PLANNED') : [];
+      if (same.length + 1 > pol.maxVisitsPerDay) over = { planned: same.length + 1, max: pol.maxVisitsPerDay };
+      duplicate = !pol.allowDuplicateVisits && Boolean(e.customerId && same.some((i) => i.customerId === e.customerId));
     }
     const escalateTo = action === 'ESCALATE' ? (managersOf(c.tenantId, e.ownerUserId ?? e.userId)[0] ?? null) : null;
-    if (action === 'ESCALATE' && !escalateTo) throw err('CONFLICT', 'There is nobody above to escalate to', 409, { reason: 'NO_ESCALATION_TARGET' });
-    const willAutoEscalate = action === 'CARRY_FORWARD' && (item?.carryCount ?? 0) + 1 >= pol.carryForwardEscalateAfter;
-    return {
-      action,
-      newDate,
-      newUserId,
-      remark,
-      item,
-      creates,
-      capacity,
-      duplicate: duplicate && !pol.allowDuplicateVisits,
-      warnings,
-      escalateTo,
-      willAutoEscalate,
-      cancels: action === 'CANCEL' && e.visitId && visitOf(c.t, e.visitId)?.status === 'OPEN' ? 1 : 0,
-    };
+    if (action === 'ESCALATE' && !escalateTo) throw err('CONFLICT', 'There is nobody above to escalate to', 409, { reason: 'NO_HIGHER_MANAGER' });
+    const limit = pol.carryForwardEscalateAfter;
+    const willAutoEscalate = action === 'CARRY_FORWARD' && limit > 0 && carryCountOf(c.t, e.itemId) + 1 >= limit;
+    return { action, date, userId, reason, remark, item, over, duplicate, escalateTo, willAutoEscalate };
+  };
+  const escalate = (c: Caller, e: MException, to: string | null, at: string, reason: string | null, params: Record<string, unknown>, actorId: string | null) => {
+    c.t.exActions.push({ id: uuid(), exceptionId: e.id, action: 'ESCALATE', at, actorId, newDate: null, newUserId: to, remark: null, reason, params });
+    if (to) {
+      e.ownerUserId = to;
+      e.escalationLevel = (e.escalationLevel ?? 0) + 1;
+    }
   };
   /** Applies an action: follow-up item (and visit when that day is published), carry-forward record, history. */
   const applyAction = (c: Caller, e: MException, x: ReturnType<typeof planAction>) => {
-    if (x.duplicate) throw err('CONFLICT', 'The customer is already planned that day', 409, { reason: 'DUPLICATE_VISIT', date: x.newDate });
+    if (x.duplicate) throw invalid('items', 'The customer is already planned that day', 'DUPLICATE_VISIT');
+    if (x.over) throw invalid('items', 'More visits than the daily capacity', 'CAPACITY_EXCEEDED');
     const at = nowIso();
     let newItemId: string | null = null;
-    if (x.creates.length && x.newDate && x.newUserId) {
-      const plan = weeklyPlanFor(c, x.newUserId, x.newDate);
-      const seq = itemsOf(c.t, plan.id).filter((i) => i.date === x.newDate).length + 1;
+    const moves = MOVES.includes(x.action);
+    if (moves && x.date && x.userId) {
+      const plan = weeklyPlanFor(c, x.userId, x.date);
+      const seq = itemsOf(c.t, plan.id).filter((i) => i.date === x.date).length + 1;
       const origin = x.item;
       const step = { date: e.date, userName: userName(c.tenantId, e.userId), reason: e.reasonCode, decision: x.action };
       const it = newItem(plan.id, {
         customerId: e.customerId,
         beatId: origin?.beatId ?? null,
-        date: x.newDate,
+        date: x.date,
         sequence: seq,
         purposeCode: origin?.purposeCode ?? null,
         priorityCode: origin?.priorityCode ?? null,
-        source: x.action === 'REASSIGN' ? 'REASSIGNED' : x.action === 'CARRY_FORWARD' ? 'CARRY_FORWARD' : 'PENDING',
+        source: x.action === 'REASSIGN' ? 'REASSIGNED' : x.action === 'CARRY_FORWARD' ? 'CARRY_FORWARD' : 'RESCHEDULED',
         originItemId: origin?.id ?? null,
-        carryCount: (origin?.carryCount ?? 0) + (x.action === 'CARRY_FORWARD' ? 1 : 0),
+        carryCount: carryCountOf(c.t, origin?.id ?? null) + (x.action === 'CARRY_FORWARD' ? 1 : 0),
         history: [...(origin?.history ?? []), step],
       });
       c.t.items.push(it);
       newItemId = it.id;
-      if (c.t.published[`${x.newUserId}:${x.newDate}`] && it.customerId) {
-        const v: MVisit = {
-          id: uuid(),
-          itemId: it.id,
-          userId: x.newUserId,
-          customerId: it.customerId,
-          date: x.newDate,
-          sequence: seq,
-          status: 'OPEN',
-          productive: false,
-          orderValue: 0,
-          collection: 0,
-        };
+      if (c.t.published[`${x.userId}:${x.date}`] && it.customerId) {
+        const v: MVisit = { id: uuid(), itemId: it.id, userId: x.userId, customerId: it.customerId, date: x.date, sequence: seq, status: 'OPEN', productive: false, orderValue: 0, collection: 0 };
         c.t.visits.push(v);
         it.visitId = v.id;
       }
       plan.version++;
       plan.updatedAt = at;
+      if (x.item)
+        c.t.carries.push({
+          id: uuid(),
+          exceptionId: e.id,
+          originItemId: rootItemId(c.t, x.item.id) ?? x.item.id,
+          itemId: x.item.id,
+          newItemId,
+          originalDate: e.date,
+          originalUserId: e.userId,
+          customerId: e.customerId,
+          reasonCode: x.reason ?? e.reasonCode,
+          decision: x.action,
+          newDate: x.date,
+          newUserId: x.userId,
+          remark: x.remark,
+          actorId: c.userId,
+          at,
+        });
     }
-    if (['RESCHEDULE', 'REASSIGN', 'CARRY_FORWARD'].includes(x.action) && x.item) {
-      let root = x.item;
-      while (root.originItemId) root = c.t.items.find((i) => i.id === root.originItemId) ?? root;
-      const rootRef = root.originItemId ? x.item : root;
-      c.t.carries.push({
-        id: uuid(),
-        originItemId: rootRef.id,
-        itemId: x.item.id,
-        newItemId,
-        originalDate: e.date,
-        originalUserId: e.userId,
-        customerId: e.customerId,
-        reasonCode: e.reasonCode,
-        decision: x.action,
-        newDate: x.newDate,
-        newUserId: x.newUserId,
-        remark: x.remark,
-        actorId: c.userId,
-        at,
-      });
-    }
-    if (x.action === 'CANCEL' && e.visitId) {
+    // The open visit (not checked in) is cancelled through the visit workflow.
+    if ((moves || x.action === 'CANCEL') && e.visitId) {
       const v = visitOf(c.t, e.visitId);
       if (v && v.status === 'OPEN') v.status = 'CANCELLED';
     }
-    c.t.exActions.push({ id: uuid(), exceptionId: e.id, action: x.action, at, actorId: c.userId, newDate: x.newDate, newUserId: x.newUserId, remark: x.remark });
-    if (x.action === 'ESCALATE') e.ownerUserId = x.escalateTo;
-    else e.status = x.action === 'CANCEL' ? 'CLOSED' : 'ACTIONED';
-    e.version++;
-    // §5.3: repeated carry-forward escalates (exception ESCALATE + an issue to the next manager up).
-    if (x.willAutoEscalate) {
-      const to = managersOf(c.tenantId, e.ownerUserId ?? e.userId)[0] ?? null;
-      c.t.exActions.push({ id: uuid(), exceptionId: e.id, action: 'ESCALATE', at, actorId: null, newDate: null, newUserId: to, remark: 'AUTO_CARRY_FORWARD_LIMIT' });
-      if (to) {
-        const cname = customerOf(c.tenantId, e.customerId)?.name ?? '';
-        c.t.issues.push({
-          id: uuid(),
-          number: `ISS-${String(nextSeq(c.t, 'issue')).padStart(4, '0')}`,
-          title: `Carried forward ${(x.item?.carryCount ?? 0) + 1} times: ${cname}`,
-          body: `The visit to ${cname} has been carried forward ${(x.item?.carryCount ?? 0) + 1} times.`,
-          typeCode: 'ESCALATION',
-          priorityCode: 'HIGH',
-          status: 'OPEN',
-          raisedBy: c.userId,
-          assigneeId: to,
-          customerId: e.customerId,
-          escalationLevel: 1,
-          dueAt: new Date(nowFn().getTime() + policy(c.tenantId).issueSlaHours * 3_600_000).toISOString(),
-          comments: [],
-          escalations: [{ at, fromId: null, toId: to, reason: 'AUTO_CARRY_FORWARD_LIMIT', auto: true }],
-          createdAt: at,
-          updatedAt: at,
-          version: 1,
-        });
-      }
+    if (x.action === 'ESCALATE') escalate(c, e, x.escalateTo, at, x.reason, {}, c.userId);
+    else {
+      c.t.exActions.push({
+        id: uuid(),
+        exceptionId: e.id,
+        action: x.action,
+        at,
+        actorId: c.userId,
+        newDate: x.date,
+        newUserId: moves ? x.userId : null,
+        remark: x.remark,
+        reason: x.reason,
+        params: {},
+        newItemId,
+      });
+      e.status = x.action === 'CLOSE' ? 'CLOSED' : 'ACTIONED';
     }
+    // §11.4: repeated carry-forward escalates automatically (policy planning.carryForwardEscalateAfter).
+    if (x.willAutoEscalate) escalate(c, e, managersOf(c.tenantId, e.ownerUserId ?? e.userId)[0] ?? null, at, 'CARRY_FORWARD_LIMIT', { auto: true }, null);
+    e.version++;
+    e.updatedAt = at;
     return newItemId;
   };
-  const impactDto = (c: Caller, x: ReturnType<typeof planAction>) => ({
-    action: x.action,
-    creates: x.creates,
-    cancels: x.cancels,
-    capacity: x.capacity,
-    duplicate: x.duplicate,
-    escalatesTo: ref(c.tenantId, x.escalateTo),
-    willAutoEscalate: x.willAutoEscalate,
-    warnings: x.warnings,
-  });
-  const EX_SORTS = new Set(['-date', 'date', 'user', 'carryCount']);
+  const EX_KINDS = ['MISSED', 'PENDING', 'ABSENCE', 'PRESENT_NO_VISIT'];
+  const EX_STATUSES = ['OPEN', 'ACTIONED', 'CLOSED'];
   server
-    .on('GET', '/admin/exceptions/counts', (req) => {
-      const c = need(req, 'beat_planning', 'exceptionView');
-      const vis = visible(c, 'exceptionView');
-      const mine = c.t.exceptions.filter((e) => vis === 'ALL' || vis.has(e.userId));
-      const byKind: Record<string, number> = {};
-      const byStatus: Record<string, number> = {};
-      for (const e of mine) {
-        if (e.status === 'OPEN') byKind[e.kind] = (byKind[e.kind] ?? 0) + 1;
-        byStatus[e.status] = (byStatus[e.status] ?? 0) + 1;
-      }
-      return { byKind, byStatus, mine: mine.filter((e) => e.status === 'OPEN' && e.ownerUserId === c.userId).length };
-    })
     .on('GET', '/admin/exceptions', (req) => {
-      const c = need(req, 'beat_planning', 'exceptionView');
+      const c = need(req, 'beat_planning', 'exceptionView', 'exceptionAction');
       const q = req.query;
-      const sort = q.get('sort') ?? '-date';
-      if (!EX_SORTS.has(sort)) throw invalid('sort', 'Invalid option');
       const kind = q.get('kind');
-      if (kind && !['MISSED', 'PENDING', 'ABSENCE', 'PRESENT_NO_VISIT'].includes(kind)) throw invalid('kind', 'Invalid option');
+      if (kind && !EX_KINDS.includes(kind)) throw invalid('kind', 'Invalid option');
       const status = q.get('status');
-      if (status && !['OPEN', 'ACTIONED', 'CLOSED'].includes(status)) throw invalid('status', 'Invalid option');
+      if (status && !EX_STATUSES.includes(status)) throw invalid('status', 'Invalid option');
       const vis = visible(c, 'exceptionView');
-      const text = (q.get('q') ?? '').toLowerCase();
       const rows = c.t.exceptions
-        .filter((e) => vis === 'ALL' || vis.has(e.userId))
+        .filter((e) => vis === 'ALL' || vis.has(e.userId) || e.ownerUserId === c.userId)
         .filter((e) => !kind || e.kind === kind)
         .filter((e) => !status || e.status === status)
         .filter((e) => !q.get('ownerUserId') || e.ownerUserId === q.get('ownerUserId'))
@@ -3068,60 +3071,69 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
         .filter((e) => !q.get('userId') || e.userId === q.get('userId'))
         .filter((e) => !q.get('from') || e.date >= q.get('from')!)
         .filter((e) => !q.get('to') || e.date <= q.get('to')!)
-        .map((e) => exRow(c, e))
-        .filter((r) => !text || `${r.user.name} ${r.customer?.name ?? ''}`.toLowerCase().includes(text));
-      const cmp: Record<string, (a: (typeof rows)[number], b: (typeof rows)[number]) => number> = {
-        '-date': (a, b) => b.date.localeCompare(a.date),
-        date: (a, b) => a.date.localeCompare(b.date),
-        user: (a, b) => a.user.name.localeCompare(b.user.name),
-        carryCount: (a, b) => b.carryCount - a.carryCount,
-      };
-      rows.sort((a, b) => cmp[sort](a, b) || a.id.localeCompare(b.id));
+        .filter((e) => !q.get('replanningEventId') || e.replanningEventId === q.get('replanningEventId'))
+        .sort((a, b) => Number(b.status === 'OPEN') - Number(a.status === 'OPEN') || b.date.localeCompare(a.date) || a.id.localeCompare(b.id))
+        .map((e) => exRow(c, e));
       return mockPage(rows, Math.max(1, Number(q.get('page')) || 1), Math.min(100, Math.max(1, Number(q.get('pageSize')) || 25)));
     })
     .on('GET', '/admin/exceptions/:id', (req) => {
-      const c = need(req, 'beat_planning', 'exceptionView');
+      const c = need(req, 'beat_planning', 'exceptionView', 'exceptionAction');
       return exDetail(c, findEx(c, req.params.id));
-    })
-    .on('POST', '/admin/exceptions/:id/impact', (req) => {
-      const c = need(req, 'beat_planning', 'exceptionAction');
-      const e = findEx(c, req.params.id);
-      return impactDto(c, planAction(c, e, body(req)));
     })
     .on('POST', '/admin/exceptions/:id/actions', (req) => {
       const c = need(req, 'beat_planning', 'exceptionAction');
-      const e = findEx(c, req.params.id);
+      const e = findEx(c, req.params.id, 'exceptionAction');
       const b = body(req);
-      strictKeys(b, ['action', 'newDate', 'newUserId', 'reasonCode', 'remark', 'version']);
+      strictKeys(b, ['version', 'action', 'date', 'userId', 'reason', 'remark']);
       checkVersion(b, e.version);
-      if (!sees(c, 'exceptionAction', e.userId)) throw err('FORBIDDEN', 'Outside your data scope', 403, { reason: 'OUT_OF_SCOPE' });
       const x = planAction(c, e, b);
       applyAction(c, e, x);
-      audit(c, `exception.${x.action.toLowerCase()}`, 'exception_event', e.id, x.remark, { newDate: x.newDate, newUserId: x.newUserId });
+      audit(c, `exception.${x.action.toLowerCase()}`, 'exception_event', e.id, x.reason ?? x.remark, { date: x.date, userId: x.userId });
       save();
       return exDetail(c, e);
     })
     .on('POST', '/admin/exceptions/bulk-actions', (req) => {
       const c = need(req, 'beat_planning', 'exceptionAction');
       const b = body(req);
-      strictKeys(b, ['ids', 'action', 'newDate', 'newUserId', 'reasonCode', 'remark']);
-      const ids = Array.isArray(b.ids) ? (b.ids as unknown[]).map(String) : [];
-      if (!ids.length || ids.length > 100) throw invalid('ids', '1–100 exceptions');
-      const results = ids.map((id) => {
+      strictKeys(b, ['items', 'action', 'date', 'userId', 'reason', 'remark']);
+      const items = Array.isArray(b.items) ? (b.items as { id?: unknown; version?: unknown }[]) : [];
+      if (!items.length || items.length > 500) throw invalid('items', '1–500 exceptions');
+      const { items: _drop, ...rest } = b;
+      void _drop;
+      const results = items.map((row) => {
+        const id = String(row?.id ?? '');
         try {
-          const e = findEx(c, id);
-          if (!sees(c, 'exceptionAction', e.userId)) throw err('FORBIDDEN', 'Outside your data scope', 403, { reason: 'OUT_OF_SCOPE' });
-          const x = planAction(c, e, b);
+          const e = findEx(c, id, 'exceptionAction');
+          checkVersion({ version: row?.version }, e.version);
+          const x = planAction(c, e, rest);
           applyAction(c, e, x);
-          audit(c, `exception.${x.action.toLowerCase()}`, 'exception_event', e.id, x.remark, { bulk: true });
-          return { id, ok: true, error: null };
+          audit(c, `exception.${x.action.toLowerCase()}`, 'exception_event', e.id, x.reason ?? x.remark, { bulk: true });
+          return { id, ok: true, exception: exRow(c, e), error: null };
         } catch (er) {
           const ae = er instanceof ApiError ? er : null;
-          return { id, ok: false, error: { code: ae?.code ?? 'INTERNAL_ERROR', message: ae?.message ?? 'Unexpected error' } };
+          return { id, ok: false, exception: null, error: { code: ae?.code ?? 'INTERNAL_ERROR', message: ae?.message ?? 'Unexpected error', details: ae?.details ?? null } };
         }
       });
       save();
-      return { results };
+      return results;
+    })
+    .on('GET', '/admin/carry-forwards', (req) => {
+      const c = need(req, 'beat_planning', 'exceptionView', 'exceptionAction', 'planView');
+      const q = req.query;
+      const vis = visible(c, has(c, 'exceptionView') ? 'exceptionView' : has(c, 'exceptionAction') ? 'exceptionAction' : 'planView');
+      const inScope = (u: string | null) => vis === 'ALL' || (u !== null && vis.has(u));
+      const byOrigin = new Map<string, MCarry[]>();
+      for (const r of [...c.t.carries].sort((a, b) => a.at.localeCompare(b.at))) byOrigin.set(r.originItemId, [...(byOrigin.get(r.originItemId) ?? []), r]);
+      const rows = [...byOrigin.values()]
+        .flatMap((list) => list.map((r, i) => carryRow(c, r, i)))
+        .filter((r) => inScope(r.originalUserId) || inScope(r.newUserId))
+        .filter((r) => !q.get('userId') || r.originalUserId === q.get('userId') || r.newUserId === q.get('userId'))
+        .filter((r) => !q.get('customerId') || r.customerId === q.get('customerId'))
+        .filter((r) => !q.get('originItemId') || r.originItemId === q.get('originItemId'))
+        .filter((r) => !q.get('from') || r.originalDate >= q.get('from')!)
+        .filter((r) => !q.get('to') || r.originalDate <= q.get('to')!)
+        .sort((a, b) => b.at.localeCompare(a.at) || a.id.localeCompare(b.id));
+      return mockPage(rows, Math.max(1, Number(q.get('page')) || 1), Math.min(100, Math.max(1, Number(q.get('pageSize')) || 25)));
     });
 
   /* ================= §5.4 absence replanning ================= */
@@ -3283,6 +3295,8 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
           visitId: null,
           createdAt: nowIso(),
           version: 1,
+          source: 'USER',
+          replanningEventId: r.id,
         });
       audit(c, 'replan.created', 'replanning_event', r.id, reason, { userId, fromDate, toDate, affected: affected.length });
       save();
@@ -3340,18 +3354,20 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
             visitId: x.it.visitId,
             createdAt: nowIso(),
             version: 1,
+            source: 'SYSTEM',
+            replanningEventId: r.id,
           };
           c.t.exceptions.push(e);
         }
-        const pa = planAction(c, e, { action: x.action, newDate: x.date, newUserId: x.action === 'REASSIGN' ? x.userId : null, remark: x.action === 'CANCEL' ? reason : null });
+        const pa = planAction(c, e, { action: x.action, date: x.date, userId: x.action === 'REASSIGN' ? x.userId : null, reason: x.action === 'CANCEL' ? reason : null });
         applyAction(c, e, pa);
         // The absent person's own visit is no longer theirs to make.
         const v = visitOf(c.t, x.it.visitId);
         if (v && v.status === 'OPEN') v.status = 'CANCELLED';
         x.row.status = x.action === 'REASSIGN' ? 'REASSIGNED' : x.action === 'RESCHEDULE' ? 'RESCHEDULED' : x.action === 'CARRY_FORWARD' ? 'CARRIED_FORWARD' : 'CANCELLED';
-        x.row.newUserId = pa.newUserId;
-        x.row.newDate = pa.newDate;
-        if (pa.newUserId && !r.notified.includes(pa.newUserId)) r.notified.push(pa.newUserId);
+        x.row.newUserId = pa.userId;
+        x.row.newDate = pa.date;
+        if (pa.userId && !r.notified.includes(pa.userId)) r.notified.push(pa.userId);
       }
       if (r.items.every((y) => y.status !== 'OPEN')) r.status = 'RESOLVED';
       audit(c, 'replan.actioned', 'replanning_event', r.id, reason, { items: plans.length });
@@ -3565,7 +3581,7 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
     return {
       rows,
       totals: line(owners, null),
-      nextWeekInput: { carriedForward: nextItems.filter((i) => i.source === 'CARRY_FORWARD').length, pending: nextItems.filter((i) => i.source === 'PENDING').length },
+      nextWeekInput: { carriedForward: nextItems.filter((i) => i.source === 'CARRY_FORWARD').length, pending: nextItems.filter((i) => i.source === 'PENDING' || i.source === 'RESCHEDULED').length },
     };
   };
   const weekPeriod = (c: Caller, id: string) => {
@@ -3600,9 +3616,9 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       const from = next.startDate >= today() ? next.startDate : today();
       for (const e of c.t.exceptions.filter((x) => x.kind === 'PENDING' && x.status === 'OPEN' && x.date >= per.startDate && x.date <= per.endDate)) {
         // The first working day from next week's start where the person does not already visit the customer.
-        const day = datesOf(from, addDays(from, 13)).find((d) => !blockedOf(c.tenantId, d) && !absentOn(c.t, e.userId, d) && !planAction(c, e, { action: 'RESCHEDULE', newDate: d }).duplicate);
+        const day = datesOf(from, addDays(from, 13)).find((d) => !blockedOf(c.tenantId, d) && !absentOn(c.t, e.userId, d) && !planAction(c, e, { action: 'RESCHEDULE', date: d }).duplicate);
         if (!day) continue; // stays OPEN in the exceptions centre: pending work never disappears
-        applyAction(c, e, planAction(c, e, { action: 'RESCHEDULE', newDate: day }));
+        applyAction(c, e, planAction(c, e, { action: 'RESCHEDULE', date: day }));
       }
       for (const p of c.t.plans.filter((x) => x.kind === 'WEEK' && x.periodId === per.id && ['APPROVED', 'IN_PROGRESS'].includes(x.status))) {
         p.status = 'COMPLETED';

@@ -316,6 +316,18 @@ function systemRole(tenantId: string, templateKey: string, id?: string, name?: s
   };
 }
 
+/**
+ * Catalogue renames of the server (PHASE8_CONTRACT §11.0: the Phase 4 `bpl.plan.*` keys became the Phase 8 planning
+ * keys), applied to the sample organization's prototype roles when they are seeded.
+ */
+const LEGACY_RENAMES: Record<string, string[]> = {
+  'bpl.plan.view': ['plan.record.view'],
+  'bpl.plan.create': ['plan.record.create', 'plan.record.edit', 'plan.template.manage'],
+  'bpl.plan.submit': ['plan.record.submit', 'plan.change.request'],
+  'bpl.plan.approve': ['plan.record.approve', 'plan.change.approve'],
+  'bpl.plan.reassign': ['exception.record.action'],
+};
+
 function seedTenant(tenantId: string): TState {
   const t: TState = { roles: [], users: {}, history: [], orgPolicy: {}, orgPolicyVersion: 1, authzVersion: 1 };
   const ws = workspaceOf(tenantId);
@@ -331,7 +343,7 @@ function seedTenant(tenantId: string): TState {
         });
         return;
       }
-      const permissionKeys = [...new Set(r.permissions.filter((k) => PERMISSION_BY_KEY.has(k) && PERMISSION_BY_KEY.get(k)!.channel !== 'PLATFORM'))].sort();
+      const permissionKeys = [...new Set(r.permissions.flatMap((k) => LEGACY_RENAMES[k] ?? [k]).filter((k) => PERMISSION_BY_KEY.has(k) && PERMISSION_BY_KEY.get(k)!.channel !== 'PLATFORM'))].sort();
       const calc = calcChannel(tenantId, permissionKeys);
       const confirmed = legacyChannel(r.permissions);
       const status: RoleStatus = !r.isActive ? 'INACTIVE' : calc === 'NONE' ? 'DRAFT' : confirmed === calc ? 'ACTIVE' : 'RECONFIRMATION_REQUIRED';
@@ -437,9 +449,32 @@ function grantingRoles(tenantId: string, userId: string): MRole[] {
   return u.roleIds.map((id) => t.roles.find((r) => r.id === id)).filter((r): r is MRole => Boolean(r && !r.deleted && roleGrants(r.status)));
 }
 
+/**
+ * Keys a later phase grants to role templates before the vendored seed (`npm run gen:api`) carries them — e.g. the
+ * Phase 8 planning keys of PHASE8_CONTRACT §7. Applied per role by its template key, only for keys the vendored
+ * catalogue does not know yet (once the seed carries a key, the seed's templates and the role's own keys decide).
+ */
+const interimGrants: Record<string, string[]> = {};
+export function addMockTemplateGrants(grants: Record<string, readonly string[]>) {
+  for (const [tpl, keys] of Object.entries(grants)) interimGrants[tpl] = [...new Set([...(interimGrants[tpl] ?? []), ...keys])];
+}
+/** Interim keys implied by a key the role already holds (roles without a template, e.g. the sample organization's). */
+const impliedGrants: Record<string, string[]> = {};
+export function addMockImpliedGrants(grants: Record<string, readonly string[]>) {
+  for (const [held, keys] of Object.entries(grants)) impliedGrants[held] = [...new Set([...(impliedGrants[held] ?? []), ...keys])];
+}
+const SEED_KEYS = new Set(SEED_PERMISSIONS.map((p) => p.key));
+const withInterim = (r: MRole): MRole => {
+  const interim = (interimGrants[r.templateKey ?? r.key] ?? []).filter((k) => !SEED_KEYS.has(k));
+  // Implied keys only for roles without a template (the sample organization's): the template roles follow the seed.
+  const implied = r.templateKey || r.isSystem ? [] : r.permissionKeys.flatMap((k) => impliedGrants[k] ?? []).filter((k) => SEED_KEYS.has(k));
+  const extra = [...new Set([...interim, ...implied])].filter((k) => !r.permissionKeys.includes(k));
+  return extra.length ? { ...r, permissionKeys: [...r.permissionKeys, ...extra] } : r;
+};
+
 export function authzOf(tenantId: string, userId: string): MockAuthz & { scopesByPermission: Record<string, { dataScope: string; maxDepth: number | null }> } {
   const t = tenant(tenantId);
-  const roles = grantingRoles(tenantId, userId);
+  const roles = grantingRoles(tenantId, userId).map(withInterim);
   const off = new Set(t.inactiveGenerated ?? []);
   const permissions = [...new Set(roles.flatMap((r) => r.permissionKeys))].filter((k) => !off.has(k)).sort();
   // CR-006: per permission the broadest scope among the granting roles holding it.

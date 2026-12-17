@@ -69,6 +69,9 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "en": "Order taken",
             "hi": "ऑर्डर मिला",
             "mr": "ऑर्डर मिळाली"
+          },
+          "metadata": {
+            "productive": true
           }
         },
         {
@@ -78,6 +81,9 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "en": "Payment collected",
             "hi": "भुगतान प्राप्त",
             "mr": "पेमेंट मिळाले"
+          },
+          "metadata": {
+            "productive": true
           }
         },
         {
@@ -485,6 +491,11 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "en": "Sales",
             "hi": "बिक्री",
             "mr": "विक्री"
+          },
+          "metadata": {
+            "unit": "CURRENCY",
+            "aggregation": "SUM",
+            "kpiKey": "sales_value"
           }
         },
         {
@@ -494,6 +505,11 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "en": "Visit",
             "hi": "विज़िट",
             "mr": "भेट"
+          },
+          "metadata": {
+            "unit": "COUNT",
+            "aggregation": "SUM",
+            "kpiKey": "completed_visits"
           }
         },
         {
@@ -503,6 +519,11 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "en": "Collection",
             "hi": "वसूली",
             "mr": "वसुली"
+          },
+          "metadata": {
+            "unit": "CURRENCY",
+            "aggregation": "SUM",
+            "kpiKey": "collection_value"
           }
         },
         {
@@ -512,6 +533,11 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "en": "New customer",
             "hi": "नया ग्राहक",
             "mr": "नवीन ग्राहक"
+          },
+          "metadata": {
+            "unit": "COUNT",
+            "aggregation": "SUM",
+            "kpiKey": "new_customers"
           }
         },
         {
@@ -521,6 +547,11 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "en": "Coverage",
             "hi": "कवरेज",
             "mr": "व्याप्ती"
+          },
+          "metadata": {
+            "unit": "PERCENT",
+            "aggregation": "AVG",
+            "kpiKey": "coverage_pct"
           }
         },
         {
@@ -530,6 +561,11 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "en": "Activity",
             "hi": "गतिविधि",
             "mr": "उपक्रम"
+          },
+          "metadata": {
+            "unit": "COUNT",
+            "aggregation": "SUM",
+            "kpiKey": "activities_done"
           }
         }
       ]

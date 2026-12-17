@@ -240,6 +240,12 @@ export function platformErrorView(e: unknown): PlatformErrorView {
       // Phase 7: `details.field` names the taken value (customer / beat / geofence `code`).
       if (typeof d.field === 'string' && hasMessage(`err.DUPLICATE.${d.field}`)) return { code: e.code, title: title(e.code), message: t(key(`err.DUPLICATE.${d.field}`)) };
       return { code: e.code, title: title(e.code), message: t('err.DUPLICATE') };
+    case 'EXCEEDS_PARENT': {
+      // Phase 8 §11.0: `{ parentValue, allocated, remaining }` — say how much is left under the parent.
+      const remaining = num(d.remaining);
+      if (remaining !== undefined && num(d.parentValue) !== undefined) return { code: e.code, title: title(e.code), message: t('err.EXCEEDS_PARENT.detail', { parent: label(d.parentValue), remaining: label(Math.max(0, remaining)) }) };
+      return { code: e.code, title: title(e.code), message: t('err.EXCEEDS_PARENT') };
+    }
     case 'DUPLICATE_SUSPECTED':
     case 'IMPACT_CONFIRMATION_REQUIRED':
       return { code: e.code, title: title(e.code), message: t(key(`err.${e.code}`)) };

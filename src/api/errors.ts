@@ -38,6 +38,8 @@ export const ERROR_CODES = [
   // Phase 7 (PHASE7_CONTRACT §11.5, §11.6)
   'DUPLICATE_SUSPECTED',
   'IMPACT_CONFIRMATION_REQUIRED',
+  // Phase 8 (PHASE8_CONTRACT §11.0): a target / commitment above what its parent allows
+  'EXCEEDS_PARENT',
 ] as const;
 
 export type KnownErrorCode = (typeof ERROR_CODES)[number];

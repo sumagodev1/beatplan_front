@@ -4205,6 +4205,281 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/planning/periods": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Planning periods (MONTH / WEEK / DAY) by kind, range, status or containing day */
+        get: operations["PeriodsController_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/planning/periods/generate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create missing periods through a day (default: today + the organization planning horizon) */
+        post: operations["PeriodsController_generate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Plans in the caller’s scope (owner / node visible), by kind, period, status, owner, node */
+        get: operations["PlansController_list"];
+        put?: never;
+        /** Create a plan (employee WEEK / DAY, node MONTH); optional items or generation */
+        post: operations["PlansController_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/plans/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Plan with items, available actions, change requests and versions */
+        get: operations["PlansController_detail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Edit title / notes / custom fields of a draft plan */
+        patch: operations["PlansController_update"];
+        trace?: never;
+    };
+    "/api/v1/admin/plans/{id}/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add items to a draft plan (capacity / duplicates / period / customer checks) */
+        post: operations["PlansController_addItems"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Change items of a draft plan */
+        patch: operations["PlansController_updateItems"];
+        trace?: never;
+    };
+    "/api/v1/admin/plans/{id}/items/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Remove items of a draft plan (kept in history; items with a visit cannot be removed) */
+        post: operations["PlansController_removeItems"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/plans/{id}/sequence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Bulk sequence of one day’s visits (every visit item of the day, in order) */
+        put: operations["PlansController_sequence"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/plans/{id}/transitions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Workflow action (submit, withdraw, approve, reject, reopen, publish, start, complete, cancel) — the permission of the transition is checked */
+        post: operations["PlansController_transition"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/plans/{id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Append-only versions of a plan (newest first) */
+        get: operations["PlansController_versions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/plans/{id}/versions/{version}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One plan version with its snapshot (plan fields + items) */
+        get: operations["PlansController_version"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/plans/{id}/change-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Request a change of a locked plan (diff + reason) → approval → new plan version */
+        post: operations["PlansController_requestChange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/plan-change-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Change requests of plans in the caller’s scope (and their own) */
+        get: operations["PlanChangeRequestsController_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/plan-change-requests/{id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve (applies the diff as a new plan version) or reject a change request */
+        post: operations["PlanChangeRequestsController_decide"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/plan-change-requests/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The requester cancels a pending change request */
+        post: operations["PlanChangeRequestsController_cancel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mobile/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My weekly and daily plan covering `date` (default today), items with source + history */
+        get: operations["MobilePlansController_mine"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mobile/plans/{id}/change-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Propose a change to my approved plan (policy planning.fieldCanProposeChanges; online, approval inbox) */
+        post: operations["MobilePlansController_requestChange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/app-config": {
         parameters: {
             query?: never;
@@ -4877,7 +5152,7 @@ export interface components {
         };
         ErrorBody: {
             /** @enum {string} */
-            code: "UNAUTHENTICATED" | "TOKEN_EXPIRED" | "FORBIDDEN" | "CHANNEL_NOT_ALLOWED" | "SCOPE_VIOLATION" | "TENANT_SUSPENDED" | "SUBSCRIPTION_EXPIRED" | "ENTITLEMENT_NOT_AVAILABLE" | "MODULE_NOT_ENABLED" | "FEATURE_NOT_INCLUDED" | "USER_LIMIT_EXCEEDED" | "HIERARCHY_LIMIT_EXCEEDED" | "QUOTA_EXCEEDED" | "STORAGE_LIMIT_EXCEEDED" | "VALIDATION_FAILED" | "INVALID_TRANSITION" | "EVIDENCE_REQUIRED" | "CONFLICT" | "DUPLICATE" | "NOT_FOUND" | "RATE_LIMITED" | "FORCE_UPDATE_REQUIRED" | "MAINTENANCE_BLOCKED" | "DEVICE_NOT_ALLOWED" | "DEVICE_REVOKED" | "INTERNAL_ERROR" | "INVALID_CREDENTIALS" | "ACCOUNT_INACTIVE" | "ACCOUNT_LOCKED" | "DEVICE_LIMIT_REACHED" | "PASSWORD_POLICY_FAILED" | "DUPLICATE_SUSPECTED" | "IMPACT_CONFIRMATION_REQUIRED";
+            code: "UNAUTHENTICATED" | "TOKEN_EXPIRED" | "FORBIDDEN" | "CHANNEL_NOT_ALLOWED" | "SCOPE_VIOLATION" | "TENANT_SUSPENDED" | "SUBSCRIPTION_EXPIRED" | "ENTITLEMENT_NOT_AVAILABLE" | "MODULE_NOT_ENABLED" | "FEATURE_NOT_INCLUDED" | "USER_LIMIT_EXCEEDED" | "HIERARCHY_LIMIT_EXCEEDED" | "QUOTA_EXCEEDED" | "STORAGE_LIMIT_EXCEEDED" | "VALIDATION_FAILED" | "INVALID_TRANSITION" | "EVIDENCE_REQUIRED" | "CONFLICT" | "DUPLICATE" | "NOT_FOUND" | "RATE_LIMITED" | "FORCE_UPDATE_REQUIRED" | "MAINTENANCE_BLOCKED" | "DEVICE_NOT_ALLOWED" | "DEVICE_REVOKED" | "INTERNAL_ERROR" | "INVALID_CREDENTIALS" | "ACCOUNT_INACTIVE" | "ACCOUNT_LOCKED" | "DEVICE_LIMIT_REACHED" | "PASSWORD_POLICY_FAILED" | "DUPLICATE_SUSPECTED" | "IMPACT_CONFIRMATION_REQUIRED" | "EXCEEDS_PARENT";
             message: string;
             details?: unknown;
             retryable: boolean;
@@ -11029,6 +11304,396 @@ export interface components {
             category: string;
             sort: number;
         }[];
+        PlanningPeriod: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "MONTH" | "WEEK" | "DAY";
+            startDate: string;
+            endDate: string;
+            /** Format: uuid */
+            parentId: string | null;
+            /** @enum {string} */
+            status: "OPEN" | "CLOSED";
+            label: string;
+            closedAt: string | null;
+            /** Format: uuid */
+            closedBy: string | null;
+            version: number;
+        };
+        PlanningPeriodList: components["schemas"]["PlanningPeriod"][];
+        PeriodsGenerateRequest: {
+            /** Format: date */
+            through?: string;
+        };
+        PeriodsGenerateResult: {
+            created: number;
+            from: string;
+            through: string;
+        };
+        PlanItemOrigin: {
+            /** Format: uuid */
+            itemId: string;
+            date: string | null;
+            /** Format: uuid */
+            userId: string | null;
+            userName: string | null;
+            /** Format: uuid */
+            planId: string;
+            reasonCode: string | null;
+            carryForwardCount: number;
+            moves: {
+                action: string;
+                fromDate: string | null;
+                toDate: string | null;
+                /** Format: uuid */
+                fromUserId: string | null;
+                /** Format: uuid */
+                toUserId: string | null;
+                reasonCode: string | null;
+                remark: string | null;
+                at: string;
+            }[];
+        };
+        PlanItem: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            planId: string;
+            /** @enum {string} */
+            itemType: "VISIT" | "COMMITMENT" | "ACTIVITY";
+            /** Format: uuid */
+            userId: string | null;
+            userName: string | null;
+            /** Format: uuid */
+            customerId: string | null;
+            customerCode: string | null;
+            customerName: string | null;
+            customerLat: number | null;
+            customerLng: number | null;
+            /** Format: uuid */
+            beatId: string | null;
+            beatCode: string | null;
+            date: string | null;
+            endDate: string | null;
+            sequence: number | null;
+            timeFrom: string | null;
+            timeTo: string | null;
+            purposeCode: string | null;
+            priorityCode: string | null;
+            expectedOutcome: string | null;
+            taskRef: string | null;
+            /** Format: uuid */
+            targetRef: string | null;
+            metricCode: string | null;
+            value: number | null;
+            title: string | null;
+            /** @enum {string} */
+            source: "GENERATED" | "MANUAL" | "CARRY_FORWARD" | "PENDING" | "REASSIGNED" | "RESCHEDULED" | "RECURRENCE" | "TEMPLATE" | "COPY" | "DUE";
+            /** Format: uuid */
+            originItemId: string | null;
+            /** Format: uuid */
+            sourceItemId: string | null;
+            /** @enum {string} */
+            state: "PLANNED" | "EXECUTED" | "MISSED" | "PENDING" | "CARRIED_FORWARD" | "REASSIGNED" | "RESCHEDULED" | "CANCELLED";
+            /** Format: uuid */
+            visitId: string | null;
+            visitStatus: string | null;
+            origin: components["schemas"]["PlanItemOrigin"] | null;
+            version: number;
+        };
+        WorkPlanRow: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "MONTH" | "WEEK" | "DAY";
+            /** Format: uuid */
+            periodId: string;
+            periodStart: string;
+            periodEnd: string;
+            /** Format: uuid */
+            nodeId: string | null;
+            nodeName: string | null;
+            /** Format: uuid */
+            ownerUserId: string | null;
+            ownerName: string | null;
+            /** Format: uuid */
+            parentPlanId: string | null;
+            title: string;
+            status: string;
+            statusLabels: components["schemas"]["LanguageLabels"];
+            statusCategory: string;
+            workflowVersion: number;
+            locked: boolean;
+            lockedReason: string | null;
+            itemCount: number;
+            visitCount: number;
+            submittedAt: string | null;
+            approvedAt: string | null;
+            publishedAt: string | null;
+            /** Format: uuid */
+            approvalRequestId: string | null;
+            pendingApproval: boolean;
+            version: number;
+            createdAt: string;
+            updatedAt: string;
+        };
+        WorkPlanList: components["schemas"]["WorkPlanRow"][];
+        PlanAction: {
+            action: string;
+            to: string;
+            labels: components["schemas"]["LanguageLabels"];
+            reasonRequired: boolean;
+        };
+        PlanVersionEntry: {
+            version: number;
+            action: string;
+            status: string;
+            reason: string | null;
+            /** Format: uuid */
+            actorUserId: string | null;
+            actorName: string | null;
+            at: string;
+            itemCount: number;
+        };
+        PlanChangeRequestRow: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            planId: string;
+            /** @enum {string} */
+            planKind: "MONTH" | "WEEK" | "DAY";
+            planTitle: string;
+            /** Format: uuid */
+            ownerUserId: string | null;
+            ownerName: string | null;
+            /** @enum {string} */
+            status: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
+            reason: string;
+            diff: {
+                add: {
+                    [key: string]: unknown;
+                }[];
+                remove: string[];
+                update: {
+                    /** Format: uuid */
+                    id: string;
+                    patch: {
+                        [key: string]: unknown;
+                    };
+                }[];
+            };
+            /** Format: uuid */
+            requestedBy: string;
+            requestedByName: string | null;
+            /** Format: uuid */
+            approvalRequestId: string | null;
+            /** Format: uuid */
+            decidedBy: string | null;
+            decidedAt: string | null;
+            decisionComment: string | null;
+            planVersion: number;
+            appliedVersion: number | null;
+            version: number;
+            createdAt: string;
+        };
+        PlanChangeRequestList: components["schemas"]["PlanChangeRequestRow"][];
+        WorkPlanDetail: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "MONTH" | "WEEK" | "DAY";
+            /** Format: uuid */
+            periodId: string;
+            periodStart: string;
+            periodEnd: string;
+            /** Format: uuid */
+            nodeId: string | null;
+            nodeName: string | null;
+            /** Format: uuid */
+            ownerUserId: string | null;
+            ownerName: string | null;
+            /** Format: uuid */
+            parentPlanId: string | null;
+            title: string;
+            status: string;
+            statusLabels: components["schemas"]["LanguageLabels"];
+            statusCategory: string;
+            workflowVersion: number;
+            locked: boolean;
+            lockedReason: string | null;
+            itemCount: number;
+            visitCount: number;
+            submittedAt: string | null;
+            approvedAt: string | null;
+            publishedAt: string | null;
+            /** Format: uuid */
+            approvalRequestId: string | null;
+            pendingApproval: boolean;
+            version: number;
+            createdAt: string;
+            updatedAt: string;
+            notes: string | null;
+            customData: {
+                [key: string]: unknown;
+            };
+            items: components["schemas"]["PlanItem"][];
+            actions: components["schemas"]["PlanAction"][];
+            editable: boolean;
+            changeRequests: components["schemas"]["PlanChangeRequestRow"][];
+            versions: components["schemas"]["PlanVersionEntry"][];
+        };
+        PlanItemInput: {
+            /**
+             * @default VISIT
+             * @enum {string}
+             */
+            itemType: "VISIT" | "COMMITMENT" | "ACTIVITY";
+            /** Format: uuid */
+            customerId?: string | null;
+            /** Format: uuid */
+            beatId?: string | null;
+            /** Format: date */
+            date?: string | null;
+            /** Format: date */
+            endDate?: string | null;
+            sequence?: number | null;
+            timeFrom?: string | null;
+            timeTo?: string | null;
+            purposeCode?: string | null;
+            priorityCode?: string | null;
+            expectedOutcome?: string | null;
+            taskRef?: string | null;
+            /** Format: uuid */
+            targetRef?: string | null;
+            metricCode?: string | null;
+            value?: number | null;
+            title?: string | null;
+        };
+        WorkPlanCreateRequest: {
+            /** @enum {string} */
+            kind: "MONTH" | "WEEK" | "DAY";
+            /** Format: uuid */
+            periodId?: string;
+            /** Format: date */
+            date?: string;
+            /** Format: uuid */
+            ownerUserId?: string;
+            /** Format: uuid */
+            nodeId?: string;
+            title?: string;
+            notes?: string;
+            customData?: {
+                [key: string]: unknown;
+            };
+            items?: components["schemas"]["PlanItemInput"][];
+            generate?: boolean;
+        };
+        WorkPlanUpdateRequest: {
+            version: number;
+            title?: string;
+            notes?: string | null;
+            customData?: {
+                [key: string]: unknown;
+            };
+            reason?: string;
+        };
+        PlanItemsAddRequest: {
+            version: number;
+            items: components["schemas"]["PlanItemInput"][];
+            reason?: string;
+        };
+        PlanItemPatch: {
+            /** Format: uuid */
+            customerId?: string | null;
+            /** Format: uuid */
+            beatId?: string | null;
+            /** Format: date */
+            date?: string | null;
+            /** Format: date */
+            endDate?: string | null;
+            sequence?: number | null;
+            timeFrom?: string | null;
+            timeTo?: string | null;
+            purposeCode?: string | null;
+            priorityCode?: string | null;
+            expectedOutcome?: string | null;
+            taskRef?: string | null;
+            /** Format: uuid */
+            targetRef?: string | null;
+            metricCode?: string | null;
+            value?: number | null;
+            title?: string | null;
+        };
+        PlanItemsUpdateRequest: {
+            version: number;
+            items: {
+                /** Format: uuid */
+                id: string;
+                patch: components["schemas"]["PlanItemPatch"];
+            }[];
+            reason?: string;
+        };
+        PlanItemsRemoveRequest: {
+            version: number;
+            itemIds: string[];
+            reason?: string;
+        };
+        PlanSequenceRequest: {
+            version: number;
+            /** Format: date */
+            date: string;
+            itemIds: string[];
+        };
+        PlanTransitionRequest: {
+            action: string;
+            version: number;
+            comment?: string;
+        };
+        PlanVersionsResult: components["schemas"]["PlanVersionEntry"][];
+        PlanVersionSnapshot: {
+            version: number;
+            action: string;
+            status: string;
+            reason: string | null;
+            /** Format: uuid */
+            actorUserId: string | null;
+            actorName: string | null;
+            at: string;
+            itemCount: number;
+            snapshot: {
+                [key: string]: unknown;
+            };
+        };
+        PlanChangeRequestCreate: {
+            version: number;
+            reason: string;
+            /** @default [] */
+            add: components["schemas"]["PlanItemInput"][];
+            /** @default [] */
+            remove: string[];
+            /** @default [] */
+            update: {
+                /** Format: uuid */
+                id: string;
+                patch: components["schemas"]["PlanItemPatch"];
+            }[];
+        };
+        PlanChangeDecisionRequest: {
+            /** @enum {string} */
+            decision: "APPROVE" | "REJECT";
+            version: number;
+            comment?: string;
+        };
+        PlanChangeCancelRequest: {
+            version: number;
+            comment?: string;
+        };
+        MobilePlans: {
+            date: string;
+            week: components["schemas"]["WorkPlanDetail"] | null;
+            day: components["schemas"]["WorkPlanDetail"] | null;
+        };
         HealthResponse: {
             /** @enum {string} */
             status: "ok";
@@ -22512,6 +23177,737 @@ export interface operations {
                         /** @enum {boolean} */
                         success: true;
                         data: components["schemas"]["MobileBeats"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    PeriodsController_list: {
+        parameters: {
+            query?: {
+                kind?: "MONTH" | "WEEK" | "DAY";
+                from?: string;
+                to?: string;
+                status?: "OPEN" | "CLOSED";
+                containing?: string;
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["PlanningPeriodList"];
+                        meta: components["schemas"]["ResponseMeta"];
+                        pagination?: components["schemas"]["Pagination"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    PeriodsController_generate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PeriodsGenerateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["PeriodsGenerateResult"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    PlansController_list: {
+        parameters: {
+            query?: {
+                kind?: "MONTH" | "WEEK" | "DAY";
+                periodId?: string;
+                from?: string;
+                to?: string;
+                status?: string;
+                ownerUserId?: string;
+                nodeId?: string;
+                q?: string;
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["WorkPlanList"];
+                        meta: components["schemas"]["ResponseMeta"];
+                        pagination?: components["schemas"]["Pagination"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    PlansController_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkPlanCreateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["WorkPlanDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    PlansController_detail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["WorkPlanDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    PlansController_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkPlanUpdateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["WorkPlanDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    PlansController_addItems: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlanItemsAddRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["WorkPlanDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    PlansController_updateItems: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlanItemsUpdateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["WorkPlanDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    PlansController_removeItems: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlanItemsRemoveRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["WorkPlanDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    PlansController_sequence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlanSequenceRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["WorkPlanDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    PlansController_transition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlanTransitionRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["WorkPlanDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    PlansController_versions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["PlanVersionsResult"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    PlansController_version: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["PlanVersionSnapshot"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    PlansController_requestChange: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlanChangeRequestCreate"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["PlanChangeRequestRow"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    PlanChangeRequestsController_list: {
+        parameters: {
+            query?: {
+                status?: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
+                planId?: string;
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["PlanChangeRequestList"];
+                        meta: components["schemas"]["ResponseMeta"];
+                        pagination?: components["schemas"]["Pagination"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    PlanChangeRequestsController_decide: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlanChangeDecisionRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["PlanChangeRequestRow"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    PlanChangeRequestsController_cancel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlanChangeCancelRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["PlanChangeRequestRow"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    MobilePlansController_mine: {
+        parameters: {
+            query?: {
+                date?: unknown;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["MobilePlans"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    MobilePlansController_requestChange: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlanChangeRequestCreate"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["PlanChangeRequestRow"];
                         meta: components["schemas"]["ResponseMeta"];
                     };
                 };

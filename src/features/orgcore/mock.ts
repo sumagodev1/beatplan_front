@@ -2428,12 +2428,22 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
     const exact = (k: (typeof out)[number]) => (k.matchedOn.some((m) => m !== 'name') ? 0 : 1);
     return out.sort((a, b) => exact(a) - exact(b) || b.score - a.score || (a.distanceM ?? 1e12) - (b.distanceM ?? 1e12)).slice(0, 20);
   };
+  /** §11.8.1: candidates outside the caller's customer.record.view scope are redacted (the match still counts). */
+  const redactCandidates = (c: Caller, candidates: ReturnType<typeof duplicateCandidates>) => {
+    const scope = customerScope(c);
+    const visible = (id: string) => {
+      const y = c.t.customers.find((x) => x.id === id);
+      return Boolean(y && scope(y));
+    };
+    const out = candidates.map((k) => (visible(k.id) ? { ...k, outOfScope: false } : { id: null, name: null, code: null, distanceM: null, score: null, matchedOn: k.matchedOn, outOfScope: true }));
+    return { candidates: out, hiddenMatches: out.filter((k) => k.outOfScope).length };
+  };
   /** 409 DUPLICATE_SUSPECTED unless `duplicateOverride.reason` is a duplicate_override_reason code. */
   const duplicateGate = (c: Caller, b: Record<string, unknown>, x: DupProbe) => {
     const candidates = duplicateCandidates(c, x);
     if (!candidates.length) return { candidates, override: null as null | { reason: string; remark: string | null; candidateIds: string[] | null } };
     const o = b.duplicateOverride as { reason?: unknown; remark?: unknown; candidateIds?: unknown } | null | undefined;
-    if (!o) throw err('DUPLICATE_SUSPECTED', 'This looks like an existing customer', 409, { candidates });
+    if (!o) throw err('DUPLICATE_SUSPECTED', 'This looks like an existing customer', 409, redactCandidates(c, candidates));
     const reason = nstr(o.reason);
     if (!reason) throw vIssues([{ path: 'duplicateOverride.reason', code: 'REQUIRED' }]);
     if (!masterCodes(c.tenantId, 'duplicate_override_reason').has(reason)) throw vIssues([{ path: 'duplicateOverride.reason', code: 'NOT_IN_LIST', params: { list: 'duplicate_override_reason' } }]);
@@ -2678,6 +2688,10 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
         Math.min(200, Number(req.query.get('pageSize') ?? 25)),
       );
     })
+    .on('GET', '/admin/customers/verification-states', (req) => {
+      need(req, 'customerView');
+      return Object.entries(VERIFICATION).map(([code, v], i) => ({ code, labels: v.labels, category: v.category, sort: i + 1 }));
+    })
     .on('GET', '/admin/customers/export', exportCustomers)
     .on('GET', '/admin/customers/export.csv', exportCustomers)
     .on('POST', '/admin/customers/duplicates/check', (req) => {
@@ -2685,7 +2699,7 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
       const b = body(req);
       const name = str(b.name);
       if (!name) throw vIssues([{ path: 'name', code: 'REQUIRED' }]);
-      return { candidates: duplicateCandidates(c, { id: nstr(b.id), name, phone: nstr(b.phone), taxId: nstr(b.taxId), code: nstr(b.code), lat: numOrNull(b.lat), lng: numOrNull(b.lng) }), rules: dupRules(c) };
+      return { ...redactCandidates(c, duplicateCandidates(c, { id: nstr(b.id), name, phone: nstr(b.phone), taxId: nstr(b.taxId), code: nstr(b.code), lat: numOrNull(b.lat), lng: numOrNull(b.lng) })), rules: dupRules(c) };
     })
     .on('GET', '/admin/customers/duplicates', (req) => {
       const c = need(req, 'customerDuplicateReview');

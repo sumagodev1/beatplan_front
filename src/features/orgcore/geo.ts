@@ -278,3 +278,16 @@ export function nameSimilarity(a: string, b: string): number {
 /** Policy defaults (`customer.duplicateRadiusM`, `customer.duplicateNameThreshold`). */
 export const FUZZY_RADIUS_M = 200;
 export const DEFAULT_NAME_THRESHOLD = 0.8;
+
+/** The first outer ring of a shape as "lat, lng" lines (the closing point left out) — pre-fills "Type coordinates". */
+export function ringText(g: Geometry | null | undefined): string {
+  return openRing(g)
+    .map((p) => `${p.lat}, ${p.lng}`)
+    .join('\n');
+}
+/** The first outer ring without its closing point (the points the drawing tools edit). */
+export function openRing(g: Geometry | null | undefined): LatLng[] {
+  const ring = outerRings(g)[0] ?? [];
+  const last = ring[ring.length - 1];
+  return ring.length > 1 && last && last.lat === ring[0].lat && last.lng === ring[0].lng ? ring.slice(0, -1) : ring;
+}

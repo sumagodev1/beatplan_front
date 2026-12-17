@@ -39,7 +39,7 @@ export default function EmployeeDetailPage() {
   const [wizard, setWizard] = useState<'TRANSFER' | 'EXIT' | null>(null);
   if (!p.employeeView) return <DeniedState error={{ code: 'FORBIDDEN', details: { permission: 'employee.record.view' } }} />;
   if (res.error && !res.data) {
-    if (isNotFound(res.error)) return <EmptyState icon={UserRound} heading="h1" title={t('p7.emp.notFound', { employee: term.employee })} action={<Link to="/org/employees" className="text-brand-700 hover:underline">{t('p7.emp.back', { employees: term.employees.toLowerCase() })}</Link>} />;
+    if (isNotFound(res.error)) return <EmptyState icon={UserRound} heading="h1" title={t('p7.emp.notFound')} action={<Link to="/org/employees" className="text-brand-700 hover:underline">{t('p7.emp.back')}</Link>} />;
     return <ErrorState error={res.error} onRetry={res.reload} />;
   }
   if (!res.data) return <LoadingState />;
@@ -269,7 +269,7 @@ function EmployeeCalendarCard({ userId, canEdit }: { userId: string; canEdit: bo
 
 /** §11.2: current + history from GET /territories; changes replace the set with PUT (primary + additional, effective-dated). */
 function TerritoriesTab({ e, canEdit }: { e: EmployeeDetail; canEdit: boolean }) {
-  const term = useTerm();
+  useTerm(); // re-render when the terminology changes (messages use its placeholders)
   const view = useStudioCached(`p7-emp-terr:${e.id}`, () => employeesApi.territories(e.id, true));
   const [editing, setEditing] = useState<{ removeNodeId?: string } | null>(null);
   if (view.error && !view.data) return <ErrorState error={view.error} onRetry={view.reload} />;
@@ -292,14 +292,14 @@ function TerritoriesTab({ e, canEdit }: { e: EmployeeDetail; canEdit: boolean })
   return (
     <Card data-testid="p7-emp-territories">
       <div className="mb-2 flex items-center justify-between">
-        <h2 className="text-base font-semibold text-ink-1">{t('p7.terr.current', { territories: term.territories })}</h2>
+        <h2 className="text-base font-semibold text-ink-1">{t('p7.terr.current')}</h2>
         {canEdit && (
           <Button size="sm" icon={Pencil} onClick={() => setEditing({})} data-testid="p7-emp-terr-edit">
-            {t('p7.terr.change', { territories: term.territories.toLowerCase() })}
+            {t('p7.terr.change')}
           </Button>
         )}
       </div>
-      {current.length ? <ul>{current.map((x) => row(x, true))}</ul> : <EmptyState compact title={t('p7.terr.none', { territories: term.territories.toLowerCase() })} />}
+      {current.length ? <ul>{current.map((x) => row(x, true))}</ul> : <EmptyState compact title={t('p7.terr.none')} />}
       {history.length > 0 && (
         <>
           <h3 className="mt-4 mb-1 text-[13px] font-semibold text-ink-2">{t('p7.terr.past')}</h3>
@@ -312,7 +312,7 @@ function TerritoriesTab({ e, canEdit }: { e: EmployeeDetail; canEdit: boolean })
 }
 
 function TerritoriesDialog({ e, current, removeNodeId, onClose }: { e: EmployeeDetail; current: EmployeeTerritory[]; removeNodeId?: string; onClose: () => void }) {
-  const term = useTerm();
+  useTerm(); // re-render when the terminology changes (messages use its placeholders)
   const keep = current.filter((x) => x.nodeId !== removeNodeId);
   const [primary, setPrimary] = useState<{ id: string | null; name: string | null }>(() => {
     const x = keep.find((y) => y.isPrimary);
@@ -324,7 +324,7 @@ function TerritoriesDialog({ e, current, removeNodeId, onClose }: { e: EmployeeD
   return (
     <ReasonDialog
       open
-      title={removeNodeId ? t('p7.terr.endOf', { name: current.find((x) => x.nodeId === removeNodeId)?.name ?? '' }) : t('p7.terr.change', { territories: term.territories.toLowerCase() })}
+      title={removeNodeId ? t('p7.terr.endOf', { name: current.find((x) => x.nodeId === removeNodeId)?.name ?? '' }) : t('p7.terr.change')}
       confirmLabel={t('p7.save')}
       canConfirm={Boolean(from) && extra.length <= 20}
       onClose={onClose}
@@ -336,7 +336,7 @@ function TerritoriesDialog({ e, current, removeNodeId, onClose }: { e: EmployeeD
       }}
     >
       <div className="space-y-3" data-testid="p7-terr-dialog">
-        <TerritorySelect label={t('p7.emp.primaryTerritory', { territory: term.territory })} value={primary.id} name={primary.name} onChange={(id, name) => setPrimary({ id, name })} testId="p7-terr-primary" />
+        <TerritorySelect label={t('p7.emp.primaryTerritory')} value={primary.id} name={primary.name} onChange={(id, name) => setPrimary({ id, name })} testId="p7-terr-primary" />
         <fieldset>
           <legend className="mb-1 text-[13px] font-medium text-ink-2">{t('p7.terr.additional')}</legend>
           {extra.length === 0 && <p className="text-xs text-ink-3">{t('p7.none')}</p>}

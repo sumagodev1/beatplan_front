@@ -1,0 +1,22 @@
+/** Phase 7 UI review fixes — shared pieces (formats, tables, unsaved changes, imports, people, settings). Business nouns use the `{customer}` / `{Beat}` … terminology placeholders. */
+export const enP7ui = {
+  'fmt.am': 'AM',
+  'fmt.pm': 'PM',
+  'fmt.m': '{n} m',
+  'fmt.km': '{n} km',
+  'fmt.mi': '{n} mi',
+  'fmt.ft': '{n} ft',
+  'table.range': '{from}–{to} of {total}',
+  'table.page': 'Page {page} / {pages}',
+  'table.selectedN': '{n} selected · ',
+  'table.selectAllPage': 'Select all on page',
+  'table.selectRow': 'Select row',
+  'table.prevPage': 'Previous page',
+  'table.nextPage': 'Next page',
+  'table.sortBy': 'Sort by {column}',
+  'shell.skipToContent': 'Skip to main content',
+  'p7.unsavedDialog.title': 'Discard the changes?',
+  'p7.unsavedDialog.body': 'What you typed is not saved. Close anyway?',
+  'p7.unsavedDialog.keep': 'Keep editing',
+  'p7.unsavedDialog.discard': 'Discard',
+} as const;

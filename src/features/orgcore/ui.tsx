@@ -2,7 +2,7 @@
  * Shared pieces of the Phase 7 screens: permission view of ./perms, master-list selects and labels, territory / person
  * pickers (server search, no sample data), the impact-preview dialog and small formatting helpers.
  */
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { t, type MessageKey } from '@/i18n';
 import { Badge, Button, Dialog, Field, SearchInput, Select } from '@/components/ui';
@@ -14,6 +14,9 @@ import { labelOf, useStudioCached } from '@/features/studio/hooks';
 import { orgAdminApi } from '@/features/platform/api';
 import { hierarchyApi } from '@/features/hierarchy/api';
 import { TERRITORY_TREE } from '@/features/hierarchy/schemas';
+import { confirm } from '@/store/toast';
+import { DEFAULT_ORG_FORMAT, formatOrgDate, formatOrgDateTime, formatOrgDistance, formatOrgTime, type OrgFormatPrefs } from '@/lib/orgFormat';
+import { orgSettingsApi } from './api';
 import { PERMS7, type Perm7 } from './perms';
 import type { Impact } from './schemas';
 
@@ -22,6 +25,46 @@ export type P7Perms = Record<Perm7, boolean>;
 export function useP7(): P7Perms {
   const p = usePerms();
   return useMemo(() => Object.fromEntries(Object.entries(PERMS7).map(([k, keys]) => [k, keys.some((x) => p.has(x))])) as P7Perms, [p]);
+}
+
+/**
+ * The organization's date / time / distance formats (Localisation tab) as formatters (UI review M12): every Phase 7
+ * screen formats through this one hook. Without settings access (or while loading) the defaults apply.
+ */
+export function useOrgFormat() {
+  const p = useP7();
+  const res = useStudioCached('p7-settings', () => orgSettingsApi.get(), p.settingsView);
+  const s = res.data;
+  return useMemo(() => {
+    const prefs: OrgFormatPrefs = s ? { dateFormat: s.dateFormat, timeFormat: s.timeFormat, distanceUnit: s.distanceUnit, timeZone: s.timezone || null } : DEFAULT_ORG_FORMAT;
+    return {
+      prefs,
+      date: (v: string | null | undefined) => formatOrgDate(v, prefs),
+      time: (v: string | null | undefined) => formatOrgTime(v, prefs),
+      dateTime: (v: string | null | undefined) => formatOrgDateTime(v, prefs),
+      distance: (m: number | null | undefined) => formatOrgDistance(m, prefs),
+    };
+  }, [s]);
+}
+export type OrgFormat = ReturnType<typeof useOrgFormat>;
+
+/**
+ * Closing a dialog with typed data (Esc, backdrop, Cancel) asks first (UI review M7). Returns the guarded close for
+ * the dialog's `onClose` and Cancel button.
+ */
+export function useCloseGuard(dirty: boolean, onClose: () => void) {
+  const asking = useRef(false);
+  return async () => {
+    if (!dirty) return onClose();
+    if (asking.current) return;
+    asking.current = true;
+    try {
+      const ok = await confirm({ title: t('p7.unsavedDialog.title'), message: t('p7.unsavedDialog.body'), confirmLabel: t('p7.unsavedDialog.discard'), cancelLabel: t('p7.unsavedDialog.keep'), tone: 'danger' });
+      if (ok) onClose();
+    } finally {
+      asking.current = false;
+    }
+  };
 }
 
 /** Active values of a master list (any signed-in user may read them). */

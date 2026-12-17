@@ -2063,6 +2063,15 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
         "hi": "छुट्टी",
         "mr": "रजा"
       }
+    },
+    {
+      "key": "tax_id",
+      "group": "field",
+      "labels": {
+        "en": "Tax ID",
+        "hi": "टैक्स आईडी",
+        "mr": "कर क्रमांक"
+      }
     }
   ]
 };

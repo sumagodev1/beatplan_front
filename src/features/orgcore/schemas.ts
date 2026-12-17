@@ -464,10 +464,15 @@ export const customerDetailSchema = customerRowSchema
 export type CustomerDetail = z.infer<typeof customerDetailSchema>;
 /** `matchedOn` values (§11.5). */
 export const MATCHED_ON = ['phone', 'taxId', 'code', 'name'] as const;
+/**
+ * §11.8.1: a candidate outside the caller's scope comes back redacted — `id`, `name`, `code`, `distanceM`, `score`
+ * null and `outOfScope: true` (read through `isOutOfScope`, also when the flag is missing and the id is null).
+ */
 export const duplicateCandidateSchema = z
-  .object({ id: s, name: s, code: opt(s), distanceM: opt(n), score: n, matchedOn: z.array(s) })
+  .object({ id: s.nullable(), name: s.nullable(), code: opt(s), distanceM: opt(n), score: n.nullable(), matchedOn: z.array(s) })
   .loose();
-export type DuplicateCandidate = z.infer<typeof duplicateCandidateSchema>;
+export type DuplicateCandidate = z.infer<typeof duplicateCandidateSchema> & { outOfScope?: boolean | null };
+export const isOutOfScope = (c: { id?: string | null; outOfScope?: boolean | null }) => c.outOfScope === true || !c.id;
 export const duplicateCheckResultSchema = z
   .object({ candidates: z.array(duplicateCandidateSchema), rules: z.object({ radiusM: n, nameThreshold: n, fuzzyName: z.boolean() }).loose() })
   .loose();
@@ -479,8 +484,8 @@ export const duplicateReviewSchema = z
     customerId: s,
     customerName: s,
     customerCode: opt(s),
-    candidateId: s,
-    candidateName: s,
+    candidateId: s.nullable(),
+    candidateName: s.nullable(),
     candidateCode: opt(s),
     matchedOn: z.array(s),
     score: opt(n),
@@ -566,9 +571,10 @@ export const beatRowSchema = z
   .loose();
 export type BeatRow = z.infer<typeof beatRowSchema>;
 export const beatCustomerSchema = z
-  .object({ customerId: s, sequence: n, code: opt(s), name: s, status: s, lat: opt(n), lng: opt(n), assignedUserId: opt(s) })
+  .object({ customerId: s, sequence: n, code: opt(s), name: s.nullable(), status: s.nullable(), lat: opt(n), lng: opt(n), assignedUserId: opt(s) })
   .loose();
-export type BeatCustomer = z.infer<typeof beatCustomerSchema>;
+/** §11.8.6: a member outside the caller's scope is `{customerId, sequence, outOfScope: true}` with the rest null. */
+export type BeatCustomer = z.infer<typeof beatCustomerSchema> & { outOfScope?: boolean | null };
 export const beatHistoryEntrySchema = z
   .object({ id, at: s, version: n, action: s, changes: z.record(s, z.unknown()), reason: opt(s), actorUserId: opt(s), actorName: opt(s) })
   .loose();

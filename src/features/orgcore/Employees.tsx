@@ -82,7 +82,7 @@ export default function EmployeesPage() {
       <PageHeader
         icon={Users}
         title={term.employees}
-        description={t('p7.emp.subtitle', { employees: term.employees.toLowerCase() })}
+        description={t('p7.emp.subtitle')}
         actions={
           <div className="flex flex-wrap gap-2">
             {p.teamView && (
@@ -97,7 +97,7 @@ export default function EmployeesPage() {
             )}
             {p.employeeCreate && (
               <Button variant="primary" icon={Plus} onClick={() => setCreating(true)} data-testid="p7-emp-add">
-                {t('p7.emp.add', { employee: term.employee })}
+                {t('p7.emp.add')}
               </Button>
             )}
           </div>
@@ -119,7 +119,7 @@ export default function EmployeesPage() {
       ) : !list.data ? (
         <LoadingState />
       ) : list.data.rows.length === 0 ? (
-        <EmptyState icon={Users} title={t('p7.emp.empty', { employees: term.employees.toLowerCase() })} description={t('p7.emp.emptyHint')} />
+        <EmptyState icon={Users} title={t('p7.emp.empty')} description={t('p7.emp.emptyHint')} />
       ) : (
         <>
           <DataTable rows={list.data.rows} columns={cols} rowKey={(e) => e.id} pageSize={100} onRowClick={(e) => navigate(`/org/employees/${e.id}`)} rowLabel={(e) => t('p7.emp.open', { name: e.name })} />
@@ -140,7 +140,7 @@ export function useCustomSchema(target: 'user' | 'customer'): { schema: FormSche
 type FormState = Omit<EmployeeCreate, 'profile'> & EmployeeProfileInput;
 
 export function EmployeeFormDialog({ employee, onClose, onSaved }: { employee: EmployeeDetail | null; onClose: () => void; onSaved?: (e: EmployeeDetail) => void }) {
-  const term = useTerm();
+  useTerm(); // re-render when the terminology changes (messages use its placeholders)
   const p = useP7();
   const [v, setV] = useState<FormState>(() => ({
     employeeCode: employee?.employeeCode ?? '',
@@ -220,7 +220,7 @@ export function EmployeeFormDialog({ employee, onClose, onSaved }: { employee: E
       open
       size="lg"
       onClose={onClose}
-      title={employee ? t('p7.emp.editOf', { name: employee.name }) : t('p7.emp.add', { employee: term.employee })}
+      title={employee ? t('p7.emp.editOf', { name: employee.name }) : t('p7.emp.add')}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
@@ -259,7 +259,7 @@ export function EmployeeFormDialog({ employee, onClose, onSaved }: { employee: E
             <Field label={t('p7.emp.roles')} required error={show('roleKeys')} className="sm:col-span-2">
               <MultiSelect value={v.roleKeys} onChange={(x) => set({ roleKeys: x })} options={(roles.data ?? []).map((r) => ({ value: r.key, label: r.name }))} placeholder={t('p7.emp.pickRoles')} />
             </Field>
-            <TerritorySelect label={t('p7.emp.primaryTerritory', { territory: term.territory })} value={territory.id} name={territory.name} onChange={(id, name) => setTerritory({ id, name })} testId="p7-emp-form-node" />
+            <TerritorySelect label={t('p7.emp.primaryTerritory')} value={territory.id} name={territory.name} onChange={(id, name) => setTerritory({ id, name })} testId="p7-emp-form-node" />
             {p.teamView && (
               <Field label={t('p7.emp.team')}>
                 <Select value={teamId} onChange={setTeamId} options={(teams.data ?? []).filter((x) => x.active).map((x) => ({ value: x.id, label: x.name }))} placeholder={t('p7.none')} />

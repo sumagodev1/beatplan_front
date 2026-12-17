@@ -111,9 +111,9 @@ export const ORG_NAV: NavGroup[] = [
       { key: 'org-territory-map', label: (t) => `${t.territory} map`, to: '/org/territories/map', icon: Map, perm: 'territory.node.view' },
       // Phase 7 (PHASE7_CONTRACT §11.1 navigation; fallbacks until the vendored catalogue carries the new keys).
       { key: 'org-geofences', label: () => t('p7.nav.geofences'), to: '/org/territories/geofences', icon: CircleDot, perm: ['geofence.record.view', 'geofence.record.manage', 'territory.node.view'] },
-      { key: 'org-customer-verification', label: () => t('p7.nav.verification'), to: '/org/customers/verification', icon: BadgeCheck, perm: 'customer.record.verify', module: 'customers' },
-      { key: 'org-customer-duplicates', label: () => t('p7.nav.duplicates'), to: '/org/customers/duplicates', icon: Copy, perm: ['customer.duplicate.review', 'customer.record.verify'], module: 'customers' },
-      { key: 'org-beats', label: () => t('p7.beats.title'), to: '/org/beats', icon: Route, perm: ['beat.record.view', 'beat.record.manage', 'bpl.plan.view'], module: 'beat_planning' },
+      { key: 'org-customer-verification', label: (tm) => t('p7.nav.verification', { Customer: tm.customer }), to: '/org/customers/verification', icon: BadgeCheck, perm: 'customer.record.verify', module: 'customers' },
+      { key: 'org-customer-duplicates', label: (tm) => t('p7.nav.duplicates', { Customer: tm.customer }), to: '/org/customers/duplicates', icon: Copy, perm: ['customer.duplicate.review', 'customer.record.verify'], module: 'customers' },
+      { key: 'org-beats', label: (tm) => tm.beats, to: '/org/beats', icon: Route, perm: ['beat.record.view', 'beat.record.manage', 'bpl.plan.view'], module: 'beat_planning' },
     ],
   },
   {

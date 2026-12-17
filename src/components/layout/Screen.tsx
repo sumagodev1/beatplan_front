@@ -1,5 +1,6 @@
 import { Suspense, useEffect, type ComponentType } from 'react';
 import { Spinner } from '@/components/ui';
+import { useTerm } from '@/hooks';
 
 export function ScreenLoader() {
   return (
@@ -33,9 +34,11 @@ export function ScreenSkeleton() {
 
 /** Wraps a lazily loaded screen: sets the document title and shows a loader while the chunk loads. */
 export function Screen({ Component, title, suffix }: { Component: ComponentType; title: string; suffix: string }) {
+  // `{{term.customers}}` placeholders in route titles follow the organization's terminology (UI review H1).
+  const shown = useTerm().t(title);
   useEffect(() => {
-    document.title = `${title} · ${suffix}`;
-  }, [title, suffix]);
+    document.title = `${shown} · ${suffix}`;
+  }, [shown, suffix]);
   return (
     <Suspense fallback={<ScreenSkeleton />}>
       <Component />

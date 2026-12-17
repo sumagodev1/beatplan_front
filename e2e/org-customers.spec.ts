@@ -81,13 +81,18 @@ test('customers: verification queue and geofence list render with their states',
   await actAs(page, 'ORG');
   await page.goto('/org/customers/verification');
   await expectScreenReady(page);
-  await expect(page.getByRole('heading', { name: 'Customer verification', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: / verification$/, level: 1 })).toBeVisible();
   expect(await axeScan(page)).toEqual([]);
   const open = page.getByTestId('p7-ver-open').first();
   if (await open.isVisible()) {
     await open.click();
+    // UI review M20: what to check is shown before deciding.
+    await expect(page.getByTestId('p7-ver-summary')).toContainText('Added by');
+    await expect(page.getByTestId('p7-ver-summary')).toContainText('Location');
     await page.getByTestId('p7-ver-REJECT').check();
-    await expect(page.getByTestId('p7-ver-submit')).toBeDisabled();
+    // Rejecting without a reason is a field error (never a dead button).
+    await page.getByTestId('p7-ver-submit').click();
+    await expect(page.getByTestId('p7-ver-reason-error')).toBeVisible();
     expect(await axeScan(page)).toEqual([]);
     await page.getByTestId('p7-ver-APPROVE').check();
     await page.getByTestId('p7-ver-submit').click();
@@ -132,11 +137,13 @@ test('beats: create, add customers, reorder with the keyboard buttons through th
 
   // New beat, add a customer, assign a team member.
   await page.goto('/org/beats');
+  // The title follows the tenant's terminology ("Add Route" in the FMCG sample organization).
+  const addTitle = (await page.getByTestId('p7-beat-add').innerText()).trim();
   await page.getByTestId('p7-beat-add').click();
   await page.getByTestId('p7-beat-code').fill('E2E-BEAT');
   await page.getByTestId('p7-beat-name').fill('E2E beat');
   await page.getByTestId('p7-beat-days').getByLabel('Mon').check();
-  await (await reasonIn(page, /Add beat/)).getByRole('button', { name: 'Save' }).click();
+  await (await reasonIn(page, new RegExp(addTitle))).getByRole('button', { name: 'Save' }).click();
   await expect(page.getByRole('heading', { name: 'E2E beat', level: 1 })).toBeVisible();
   await dismissToasts(page);
   await page.getByRole('textbox', { name: /to add/ }).fill('st');

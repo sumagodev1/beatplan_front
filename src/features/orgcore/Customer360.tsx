@@ -3,13 +3,17 @@
  * beats (with sequence), recent and upcoming visits, linked records, the assignment history (who / which territory
  * held the customer, effective-dated), the timeline and the field-level change history. Actions: edit, verify / reject
  * (PENDING_VERIFICATION), deactivate with an impact preview (future visits, beats) and an optional inactive
- * customer_status, reactivate. "Active" is the customer_status master's metadata.active. Out-of-scope customers: 404.
+ * customer_status, reactivate. "Active" is the server's `active` (§11.8.4) or the customer_status master's
+ * metadata.active. Out-of-scope customers: 404. Everything shown is a label, never a code (UI review M11): visit
+ * statuses from the published visit workflow (when readable), outcomes from the visit_outcome master, linked-record
+ * states from their entity's published workflow, history values from the master lists / known names; dates and times
+ * use the organization's formats (M12).
  */
-import { useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { BadgeCheck, CalendarClock, History, ListTree, Pencil, Power, Store, UserRound } from 'lucide-react';
 import { t, type MessageKey } from '@/i18n';
-import { useTerm } from '@/hooks';
+import { usePerms, useTerm } from '@/hooks';
 import { Button, Card, DataTable, EmptyState, Field, Input, KeyValue, PageHeader, Select, Tabs, Timeline, type Column } from '@/components/ui';
 import { ErrorState, LoadingState, ReasonDialog } from '@/features/platform/ui';
 import { isNotFound } from '@/features/platform/errors';
@@ -17,18 +21,40 @@ import { DeniedState } from '@/features/rbac/ui';
 import { SimulatedMap } from '@/components/domain/SimulatedMap';
 import { FormRenderer } from '@/features/forms/FormRenderer';
 import { loadOptions } from '@/features/studio/publish';
-import { invalidateStudio, useStudioCached } from '@/features/studio/hooks';
+import { invalidateStudio, labelOf, useStudioCached } from '@/features/studio/hooks';
+import { recordsApi, workflowsApi } from '@/features/studio/api';
+import { humanize } from '@/lib/format';
 import { toast } from '@/store/toast';
 import { customersApi } from './api';
-import type { Customer360, CustomerAssignmentEntry, Impact } from './schemas';
-import { CustomerFormDialog } from './Customers';
+import type { Customer360, CustomerAssignmentEntry, CustomerHistoryEntry, Impact } from './schemas';
+import { CustomerFormDialog, rowActive, sourceLabel } from './Customers';
 import { useCustomSchema } from './Employees';
 import { VerifyDialog } from './CustomerQueues';
-import { CodePill, ImpactDialog, useMaster, useP7, verificationTone } from './ui';
+import { CodePill, ImpactDialog, useMaster, useOrgFormat, useP7, verificationTone, type OrgFormat } from './ui';
 
 const TABS = ['overview', 'visits', 'assignments', 'timeline', 'history'] as const;
 /** A customer history action / timeline title in words (falls back to the code). */
-const actionLabel = (a: string) => (t(`p7.chist.${a}` as MessageKey) === `p7.chist.${a}` ? a : t(`p7.chist.${a}` as MessageKey));
+const actionLabel = (a: string) => (t(`p7.chist.${a}` as MessageKey) === `p7.chist.${a}` ? humanize(a) : t(`p7.chist.${a}` as MessageKey));
+/** A message for `prefix + code` when one exists, else the code in readable words (never the raw code). */
+const keyed = (prefix: string, code: string | null | undefined) => {
+  if (!code) return '—';
+  const k = `${prefix}${code}` as MessageKey;
+  return t(k) === k ? humanize(code) : t(k);
+};
+/** A history field name in words. */
+const fieldLabel = (f: string) => keyed('p7.cust.field.', f);
+
+/** Visit status labels from the published `visit` workflow (Studio readers only; else the codes in words). */
+function useVisitStatusLabel() {
+  const perms = usePerms();
+  const canRead = perms.has('studio.workflow.manage');
+  const wf = useStudioCached('p7-wf:visit', () => workflowsApi.get('visit'), canRead);
+  const outcomes = useMaster('visit_outcome');
+  return useMemo(() => {
+    const states = new Map((wf.data?.published?.states ?? []).map((x) => [x.code, labelOf(x.labels, humanize(x.code))]));
+    return { status: (code: string | null | undefined) => (code ? (states.get(code) ?? humanize(code)) : '—'), outcome: (code: string | null | undefined) => (code ? outcomes.label(code) : '') };
+  }, [wf.data, outcomes]);
+}
 type Tab = (typeof TABS)[number];
 
 export default function Customer360Page() {
@@ -43,17 +69,20 @@ export default function Customer360Page() {
   const [deact, setDeact] = useState<{ impact: Impact | null; error: unknown } | null>(null);
   const [activating, setActivating] = useState(false);
   const [reason, setReason] = useState('');
+  const [reasonErr, setReasonErr] = useState(false);
+  const fmt = useOrgFormat();
   const [inactiveStatus, setInactiveStatus] = useState('');
   const [busy, setBusy] = useState(false);
   const st = useMaster('customer_status');
   if (!p.customerView) return <DeniedState error={{ code: 'FORBIDDEN', details: { permission: 'customer.record.view' } }} />;
   if (res.error && !res.data) {
-    if (isNotFound(res.error)) return <EmptyState icon={Store} heading="h1" title={t('p7.cust.notFound', { customer: term.customer })} action={<Link to="/org/customers" className="text-brand-700 hover:underline">{t('p7.cust.back', { customers: term.customers.toLowerCase() })}</Link>} />;
+    if (isNotFound(res.error)) return <EmptyState icon={Store} heading="h1" title={t('p7.cust.notFound')} action={<Link to="/org/customers" className="text-brand-700 underline underline-offset-2">{t('p7.cust.back')}</Link>} />;
     return <ErrorState error={res.error} onRetry={res.reload} />;
   }
   if (!res.data) return <LoadingState />;
   const v = res.data;
   const c = v.customer;
+  const active = rowActive(c, st.isActive);
   const openDeactivate = async () => {
     setDeact({ impact: null, error: null });
     try {
@@ -69,8 +98,14 @@ export default function Customer360Page() {
         title={c.name}
         badge={
           <span className="flex gap-1">
-            <CodePill code={c.status} labels={c.statusLabels} tone={st.isActive(c.status) ? 'green' : 'neutral'} testId="p7-c360-status" />
-            <CodePill code={c.verificationStatus} labels={c.verificationLabels} tone={verificationTone(c.verificationCategory)} testId="p7-c360-verification" />
+            <CodePill code={c.status} labels={c.statusLabels} tone={active ? 'green' : 'neutral'} testId="p7-c360-status" />
+            {c.verificationStatus ? (
+              <CodePill code={c.verificationStatus} labels={c.verificationLabels} tone={verificationTone(c.verificationCategory)} testId="p7-c360-verification" />
+            ) : (
+              <span className="text-xs text-ink-3" data-testid="p7-c360-verification">
+                {t('p7.cust.verificationNotRequired')}
+              </span>
+            )}
           </span>
         }
         description={[c.code, c.phone, c.territoryName].filter(Boolean).join(' · ')}
@@ -82,17 +117,17 @@ export default function Customer360Page() {
                 {t('p7.ver.review')}
               </Button>
             )}
-            {p.customerEdit && st.isActive(c.status) && (
+            {p.customerEdit && active && (
               <Button icon={Pencil} onClick={() => setEditing(true)} data-testid="p7-c360-edit">
                 {t('p7.edit')}
               </Button>
             )}
-            {p.customerDeactivate && st.isActive(c.status) && (
+            {p.customerDeactivate && active && (
               <Button variant="danger" icon={Power} onClick={openDeactivate} data-testid="p7-c360-deactivate">
                 {t('p7.cust.deactivate')}
               </Button>
             )}
-            {p.customerDeactivate && !st.isActive(c.status) && (
+            {p.customerDeactivate && !active && (
               <Button icon={Power} onClick={() => setActivating(true)} data-testid="p7-c360-activate">
                 {t('p7.cust.activate')}
               </Button>
@@ -117,13 +152,13 @@ export default function Customer360Page() {
         ]}
       />
       {tab === 'overview' && <Overview v={v} />}
-      {tab === 'visits' && <Visits v={v} />}
-      {tab === 'assignments' && <Assignments rows={v.assignments} />}
-      {tab === 'history' && <ChangeHistory customerId={c.id} />}
+      {tab === 'visits' && <Visits v={v} fmt={fmt} />}
+      {tab === 'assignments' && <Assignments rows={v.assignments} fmt={fmt} />}
+      {tab === 'history' && <ChangeHistory v={v} />}
       {tab === 'timeline' && (
         <Card data-testid="p7-c360-timeline">
           {v.timeline.length ? (
-            <Timeline items={v.timeline.map((x) => ({ id: x.id, title: x.kind === 'VISIT' ? t('p7.c360.visitOf', { status: x.title }) : actionLabel(x.title), meta: `${new Date(x.at).toLocaleString()}${x.actorName ? ` · ${x.actorName}` : ''}`, body: x.detail ?? undefined }))} />
+            <TimelineList v={v} fmt={fmt} />
           ) : (
             <EmptyState compact title={t('p7.hist.empty')} />
           )}
@@ -140,9 +175,17 @@ export default function Customer360Page() {
           loading={busy}
           confirmLabel={t('p7.cust.deactivate')}
           testId="p7-c360-deact-impact"
-          onClose={() => setDeact(null)}
+          onClose={() => {
+            setDeact(null);
+            setReasonErr(false);
+          }}
           onConfirm={async () => {
-            if (!reason.trim()) return;
+            // UI review M2: an empty reason is a field error, never a silent no-op.
+            if (!reason.trim()) {
+              setReasonErr(true);
+              document.querySelector<HTMLElement>('[data-testid="p7-c360-deact-reason"]')?.focus();
+              return;
+            }
             setBusy(true);
             try {
               await customersApi.deactivate(c.id, { version: c.version, reason, ...(inactiveStatus ? { status: inactiveStatus } : {}) });
@@ -161,7 +204,7 @@ export default function Customer360Page() {
               <Select value={inactiveStatus} onChange={setInactiveStatus} placeholder={t('p7.cust.defaultStatus')} options={st.optionsWhere(false)} data-testid="p7-c360-deact-status" />
             </Field>
           )}
-          <Field label={t('p7.reason')} required className="mt-3">
+          <Field label={t('p7.reason')} required className="mt-3" error={reasonErr && !reason.trim() ? t('p7.reasonRequired') : null}>
             <Input value={reason} onChange={(e) => setReason(e.target.value)} data-testid="p7-c360-deact-reason" />
           </Field>
         </ImpactDialog>
@@ -187,6 +230,11 @@ function Overview({ v }: { v: Customer360 }) {
   const term = useTerm();
   const m = { type: useMaster('customer_type'), cat: useMaster('customer_category'), cls: useMaster('customer_class'), pri: useMaster('priority'), freq: useMaster('visit_frequency') };
   const cf = useCustomSchema('customer');
+  const entities = useStudioCached('p7-c360-entities', () => recordsApi.entities(), v.records.some((r) => r.state));
+  const recordState = (entityKey: string, code: string) => {
+    const s = entities.data?.find((e) => e.key === entityKey)?.workflow?.states.find((x) => x.code === code);
+    return s ? labelOf(s.labels, humanize(code)) : humanize(code);
+  };
   const addr = [c.address, c.addressLine2, c.city, c.district, c.state, c.pinCode].filter(Boolean).join(', ');
   return (
     <div className="grid gap-4 xl:grid-cols-[1fr_380px]" data-testid="p7-c360-overview">
@@ -204,8 +252,8 @@ function Overview({ v }: { v: Customer360 }) {
               { label: term.territory, value: c.territoryName ?? '—' },
               { label: t('p7.cust.taxId'), value: c.taxId ?? '—' },
               { label: t('p7.emp.email'), value: c.email ?? '—' },
-              { label: t('p7.cust.parent'), value: c.parentCustomerId ? <Link to={`/org/customers/${c.parentCustomerId}`} className="text-brand-700 hover:underline">{c.parentName ?? c.parentCustomerId}</Link> : '—' },
-              { label: t('p7.cust.source'), value: t(`p7.cust.source.${c.source}` as MessageKey) },
+              { label: t('p7.cust.parent'), value: c.parentCustomerId ? <Link to={`/org/customers/${c.parentCustomerId}`} className="text-brand-700 underline underline-offset-2">{c.parentName ?? t('p7.cust.parent')}</Link> : '—' },
+              { label: t('p7.cust.source'), value: sourceLabel(c.source) },
               { label: t('p7.cust.address'), value: addr || '—', full: true },
             ]}
           />
@@ -238,10 +286,10 @@ function Overview({ v }: { v: Customer360 }) {
             <ul className="space-y-1 text-sm">
               {v.records.map((r) => (
                 <li key={`${r.entityKey}-${r.id}`}>
-                  <Link to={`/org/records/${r.entityKey}?record=${r.id}`} className="text-brand-700 hover:underline">
+                  <Link to={`/org/records/${r.entityKey}?record=${r.id}`} className="text-brand-700 underline underline-offset-2">
                     {r.title || r.id}
                   </Link>
-                  {r.state && <span className="text-ink-3"> · {r.state}</span>}
+                  {r.state && <span className="text-ink-3"> · {recordState(r.entityKey, r.state)}</span>}
                 </li>
               ))}
             </ul>
@@ -269,7 +317,7 @@ function Overview({ v }: { v: Customer360 }) {
             <ul className="space-y-1 text-sm">
               {c.beats.map((b) => (
                 <li key={b.id}>
-                  <Link to={`/org/beats/${b.id}`} className="text-brand-700 hover:underline">
+                  <Link to={`/org/beats/${b.id}`} className="text-brand-700 underline underline-offset-2">
                     {b.name}
                   </Link>
                   <span className="text-ink-3"> · {b.code} · {t('p7.beats.seqN', { n: b.sequence })}</span>
@@ -285,15 +333,16 @@ function Overview({ v }: { v: Customer360 }) {
   );
 }
 
-function Visits({ v }: { v: Customer360 }) {
+function Visits({ v, fmt }: { v: Customer360; fmt: OrgFormat }) {
+  const vl = useVisitStatusLabel();
   const list = (rows: Customer360['visits']['recent'], empty: string) =>
     rows.length ? (
       <ul className="divide-y divide-line text-sm">
         {rows.map((x) => (
           <li key={x.id} className="flex flex-wrap gap-2 py-1.5">
-            <span className="font-mono text-[13px]">{x.date}</span>
+            <span className="text-[13px] whitespace-nowrap tabular-nums">{fmt.date(x.date)}</span>
             <span className="text-ink-1">{x.employeeName ?? '—'}</span>
-            <span className="text-ink-3">{[x.status, x.outcome].filter(Boolean).join(' · ')}</span>
+            <span className="text-ink-3">{[vl.status(x.status), x.outcome ? t('p7.c360.outcome', { outcome: vl.outcome(x.outcome) }) : null].filter(Boolean).join(' · ')}</span>
           </li>
         ))}
       </ul>
@@ -315,13 +364,13 @@ function Visits({ v }: { v: Customer360 }) {
 }
 
 /** Effective-dated customer_assignments rows (newest first). */
-function Assignments({ rows }: { rows: CustomerAssignmentEntry[] }) {
+function Assignments({ rows, fmt }: { rows: CustomerAssignmentEntry[]; fmt: OrgFormat }) {
   const term = useTerm();
   const cols: Column<CustomerAssignmentEntry>[] = [
     { key: 'user', header: t('p7.cust.assigned'), cell: (a) => a.userName ?? '—' },
     { key: 'territory', header: term.territory, cell: (a) => a.territoryName ?? '—' },
-    { key: 'from', header: t('p7.c360.from'), cell: (a) => a.validFrom },
-    { key: 'to', header: t('p7.c360.to'), cell: (a) => a.validTo ?? t('p7.c360.open') },
+    { key: 'from', header: t('p7.c360.from'), cell: (a) => <span className="whitespace-nowrap">{fmt.date(a.validFrom)}</span> },
+    { key: 'to', header: t('p7.c360.to'), cell: (a) => (a.validTo ? <span className="whitespace-nowrap">{fmt.date(a.validTo)}</span> : t('p7.c360.open')) },
     { key: 'reason', header: t('p7.reason'), cell: (a) => a.reason ?? '—', hideBelow: 'md' },
   ];
   return (
@@ -331,10 +380,55 @@ function Assignments({ rows }: { rows: CustomerAssignmentEntry[] }) {
   );
 }
 
-/** Field-level change history (`GET /admin/customers/:id/history`, newest first). */
-function ChangeHistory({ customerId }: { customerId: string }) {
-  const res = useStudioCached(`p7-cust-hist:${customerId}`, () => customersApi.history(customerId));
-  const val = (x: unknown) => (x === null || x === undefined || x === '' ? '—' : typeof x === 'object' ? JSON.stringify(x) : String(x));
+/** The timeline (history actions and visits), newest first, with labels and the organization's date format. */
+function TimelineList({ v, fmt }: { v: Customer360; fmt: OrgFormat }) {
+  const vl = useVisitStatusLabel();
+  return <Timeline items={v.timeline.map((x) => ({ id: x.id, title: x.kind === 'VISIT' ? t('p7.c360.visitOf', { status: vl.status(x.title) }) : actionLabel(x.title), meta: `${fmt.dateTime(x.at)}${x.actorName ? ` · ${x.actorName}` : ''}`, body: x.detail ?? undefined }))} />;
+}
+
+/** Master list behind each coded customer field (history values show its label). */
+const MASTER_FIELDS: Record<string, string> = { type: 'customer_type', category: 'customer_category', customerClass: 'customer_class', priority: 'priority', visitFrequency: 'visit_frequency', status: 'customer_status' };
+
+/** Field-level change history (`GET /admin/customers/:id/history`, newest first), values in words. */
+function ChangeHistory({ v }: { v: Customer360 }) {
+  const c = v.customer;
+  const fmt = useOrgFormat();
+  const res = useStudioCached(`p7-cust-hist:${c.id}`, () => customersApi.history(c.id));
+  const masters: Record<string, ReturnType<typeof useMaster>> = {
+    type: useMaster('customer_type'),
+    category: useMaster('customer_category'),
+    customerClass: useMaster('customer_class'),
+    priority: useMaster('priority'),
+    visitFrequency: useMaster('visit_frequency'),
+    status: useMaster('customer_status'),
+  };
+  const ver = useStudioCached('p7-cust-ver-states', () => customersApi.verificationStates());
+  // Names the screen already knows for the ids a change may carry (people, territories, the parent).
+  const names = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const a of v.assignments) {
+      if (a.userId && a.userName) m.set(a.userId, a.userName);
+      if (a.territoryNodeId && a.territoryName) m.set(a.territoryNodeId, a.territoryName);
+    }
+    if (c.assignedUserId && c.assignedUserName) m.set(c.assignedUserId, c.assignedUserName);
+    if (c.territoryNodeId && c.territoryName) m.set(c.territoryNodeId, c.territoryName);
+    if (c.parentCustomerId && c.parentName) m.set(c.parentCustomerId, c.parentName);
+    return m;
+  }, [v, c]);
+  const val = (field: string, x: unknown): ReactNode => {
+    if (x === null || x === undefined || x === '') return '—';
+    if (typeof x === 'boolean') return x ? t('p7.c360.yes') : t('p7.c360.no');
+    if (Array.isArray(x)) return field === 'contacts' ? t('p7.c360.contactsN', { n: x.length }) : x.map((y) => (typeof y === 'object' && y ? ((y as { name?: string }).name ?? '…') : String(y))).join(', ');
+    if (typeof x === 'object') return t('p7.c360.fieldsChanged', { n: Object.keys(x as object).length });
+    const sv = String(x);
+    if (MASTER_FIELDS[field]) return masters[field].label(sv);
+    if (field === 'verificationStatus') {
+      const s = ver.data?.find((y) => y.code === sv);
+      return s ? labelOf(s.labels, humanize(sv)) : humanize(sv);
+    }
+    if (field === 'assignedUserId' || field === 'territoryNodeId' || field === 'parentId' || field === 'parentCustomerId') return names.get(sv) ?? t('p7.c360.unknownRef');
+    return sv;
+  };
   return (
     <Card data-testid="p7-c360-history">
       {res.error && !res.data ? (
@@ -345,15 +439,15 @@ function ChangeHistory({ customerId }: { customerId: string }) {
         <EmptyState compact title={t('p7.hist.empty')} />
       ) : (
         <Timeline
-          items={res.data.map((h) => ({
+          items={res.data.map((h: CustomerHistoryEntry) => ({
             id: h.id,
             title: actionLabel(h.action),
-            meta: `${new Date(h.at).toLocaleString()}${h.actorName ? ` · ${h.actorName}` : ''} · ${t(`p7.cust.source.${h.source}` as MessageKey) === `p7.cust.source.${h.source}` ? h.source : t(`p7.cust.source.${h.source}` as MessageKey)}`,
+            meta: [fmt.dateTime(h.at), h.actorName, sourceLabel(h.source)].filter(Boolean).join(' · '),
             body: (
               <div className="space-y-0.5 text-xs">
                 {h.changes.map((ch, i) => (
                   <p key={i}>
-                    <span className="text-ink-2">{t(`p7.cust.field.${ch.field}` as MessageKey) === `p7.cust.field.${ch.field}` ? ch.field : t(`p7.cust.field.${ch.field}` as MessageKey)}</span>: {val(ch.from)} → {val(ch.to)}
+                    <span className="text-ink-2">{fieldLabel(ch.field)}</span>: {val(ch.field, ch.from)} → {val(ch.field, ch.to)}
                   </p>
                 ))}
                 {h.reason && <p className="text-ink-3">{h.reason}</p>}

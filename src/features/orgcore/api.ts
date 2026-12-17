@@ -343,6 +343,9 @@ export type CustomerInput = {
   /** After a 409 DUPLICATE_SUSPECTED: save anyway with a `duplicate_override_reason` code (one review row per candidate). */
   duplicateOverride?: { reason: string; remark?: string | null; candidateIds?: string[] };
 };
+/** One state of the customer_verification workflow (`GET /admin/customers/verification-states`). */
+const customerVerificationStateSchema = z.object({ code: z.string(), labels: z.record(z.string(), z.string().nullish()).nullish().transform((v) => (v ?? {}) as Record<string, string>), category: z.string().nullish().transform((v) => v ?? null), sort: z.number().nullish() }).loose();
+export type CustomerVerificationState = z.infer<typeof customerVerificationStateSchema>;
 export type ReassignBody = { customerIds: string[]; assignedUserId?: string | null; territoryNodeId?: string | null };
 export const customersApi = {
   list: (q: CustomerQuery = {}) => paged('/admin/customers', customerRowSchema, q),
@@ -363,6 +366,17 @@ export const customersApi = {
   reassignPreview: (body: ReassignBody) => post('/admin/customers/reassign/preview', body, reassignPreviewSchema),
   reassign: (body: ReassignBody & { reason: string }, idempotencyKey?: string) => postIdem('/admin/customers/reassign', body, bulkResultSchema, idempotencyKey),
   export: (q: Omit<CustomerQuery, 'page' | 'pageSize'>, format: 'csv' | 'xlsx' = 'csv') => download('/admin/customers/export', { ...q, format }),
+  /**
+   * §11.8.4 states of the published customer_verification workflow (filters / badges). Adapter until the client is
+   * regenerated: validated here; an older server (404) or any error gives no states, so the screens hide the filter.
+   */
+  verificationStates: async (): Promise<CustomerVerificationState[]> => {
+    try {
+      return await get('/admin/customers/verification-states', z.array(customerVerificationStateSchema));
+    } catch {
+      return [];
+    }
+  },
 };
 
 /* ---------------- §11.6 beats ---------------- */

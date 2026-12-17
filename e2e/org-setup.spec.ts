@@ -153,7 +153,10 @@ test('territory map: typed boundary is validated and saved; a circle geofence is
   await page.getByTestId('p7-map-coords').fill('18.50, 73.80\n18.50, 73.90\n18.60, 73.90\n18.60, 73.80');
   await page.getByTestId('p7-map-coords-use').click();
   await expect(page.getByTestId('p7-map-draft')).toContainText('4 points');
+  // UI review M3: the server checks the shape (dry run) and the located customers left outside are counted first.
   await page.getByTestId('p7-map-save').click();
+  await expect(page.getByTestId('p7-map-check')).toContainText('The server accepts this shape.');
+  await page.getByTestId('p7-map-check-continue').click();
   await (await reason(page, /Save the boundary of/)).getByRole('button', { name: 'Save' }).click();
   await expect(page.getByTestId('p7-map-draft')).toBeHidden();
   await dismissToasts(page);

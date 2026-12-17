@@ -25,7 +25,7 @@ import { invalidateStudio, useStudioCached } from '@/features/studio/hooks';
 import { masterOptionsApi } from '@/features/studio/api';
 import { toast } from '@/store/toast';
 import { ApiError } from '@/api';
-import { beatsApi, customersApi, teamsApi, type BeatChange, type BeatInput } from './api';
+import { beatsApi, customersApi, searchActiveCustomers, teamsApi, type BeatChange, type BeatInput } from './api';
 import { WEEKDAYS, type BeatCustomer, type BeatDetail, type BeatRow, type CustomerRow, type Impact, type Weekday } from './schemas';
 import { ImpactDialog, MasterSelect, PersonSelect, TerritorySelect, todayIso, useCloseGuard, useMaster, useOrgFormat, useP7 } from './ui';
 
@@ -562,28 +562,37 @@ function AddCustomers({ beat, order, setOrder, saveIds }: { beat: BeatDetail; or
   const [bulkError, setBulkError] = useState<unknown>(null);
   const dq = useDebounced(adding.trim(), 250);
   const node = !allTerritories && beat.territoryNodeId ? beat.territoryNodeId : undefined;
-  // One active status code → filter on the server; several → the screen keeps the active ones (customer_status metadata.active).
+  // Code review L7: every active status code (customer_status metadata.active) is filtered on the server — one
+  // request per code (the list takes one `status`), merged by name — so the search shows up to 10 real matches.
   const activeCodes = st.optionsWhere(true).map((o) => o.value);
-  const status = activeCodes.length === 1 ? activeCodes[0] : undefined;
-  const found = useAsync(dq.length >= 2 ? () => customersApi.list({ q: dq, territoryNodeId: node, status, pageSize: 10 }) : null, [dq, node, status]);
+  const codesKey = activeCodes.join(',');
+  const found = useAsync(dq.length >= 2 ? () => searchActiveCustomers(activeCodes, { q: dq, territoryNodeId: node }, 10) : null, [dq, node, codesKey]);
   const onBeat = new Set(order.map((x) => x.customerId));
-  const rows = (found.data?.rows ?? []).filter((c) => !onBeat.has(c.id) && st.isActive(c.status));
+  const rows = (found.data ?? []).filter((c) => !onBeat.has(c.id));
   const addAll = async () => {
     if (!beat.territoryNodeId) return;
     setBulkBusy(true);
     setBulkError(null);
     try {
       const picked: CustomerRow[] = [];
+      const seen = new Set<string>();
       let capped = false;
-      for (let page = 1; ; page++) {
-        const res = await customersApi.list({ territoryNodeId: beat.territoryNodeId, unassigned: 'true', status, page, pageSize: 100 });
-        for (const c of res.rows) if (!onBeat.has(c.id) && st.isActive(c.status) && !picked.some((x) => x.id === c.id)) picked.push(c);
-        if (picked.length >= ADD_ALL_CAP) {
-          capped = picked.length > ADD_ALL_CAP || res.hasMore;
-          picked.length = Math.min(picked.length, ADD_ALL_CAP);
-          break;
+      // Code review L7: per active status code on the server; a Set keeps "add all" linear.
+      outer: for (const status of activeCodes.length ? activeCodes : [undefined]) {
+        for (let page = 1; ; page++) {
+          const res = await customersApi.list({ territoryNodeId: beat.territoryNodeId, unassigned: 'true', status, page, pageSize: 100 });
+          for (const c of res.rows)
+            if (!onBeat.has(c.id) && !seen.has(c.id) && st.isActive(c.status)) {
+              seen.add(c.id);
+              picked.push(c);
+            }
+          if (picked.length >= ADD_ALL_CAP) {
+            capped = picked.length > ADD_ALL_CAP || res.hasMore;
+            picked.length = Math.min(picked.length, ADD_ALL_CAP);
+            break outer;
+          }
+          if (!res.hasMore || res.rows.length === 0) break;
         }
-        if (!res.hasMore || res.rows.length === 0) break;
       }
       if (!picked.length) {
         toast.info(t('p7.beat.addAllNone'));

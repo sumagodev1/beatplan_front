@@ -5,7 +5,7 @@
  * (IMPORTING → DONE). Re-import is idempotent by the kind's key column (UPDATED / UNCHANGED, never a duplicate).
  * Used for employees, customers, holidays and beats.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { FileSpreadsheet, History, Upload, XCircle } from 'lucide-react';
 import { hasMessage, t, type MessageKey } from '@/i18n';
@@ -16,43 +16,20 @@ import { DeniedState } from '@/features/rbac/ui';
 import { labelOf, invalidateStudio, useStudioCached } from '@/features/studio/hooks';
 import { toast } from '@/store/toast';
 import { importsApi } from './api';
+import { IMPORT_BUSY, useImportJob as useJob } from './useImportJob';
 import { IMPORT_KINDS, type ImportKind } from './perms';
-import type { ImportJob, ImportRow, ImportStatus } from './schemas';
+import type { ImportJob, ImportRow } from './schemas';
 import { DownloadButton, useOrgFormat, useP7 } from './ui';
 
 export function useKindLabel() {
   const term = useTerm();
   return (kind: string) => (kind === 'EMPLOYEE' ? term.employees : kind === 'CUSTOMER' ? term.customers : kind === 'BEAT' ? term.beats : t('p7.import.kind.HOLIDAY'));
 }
-const BUSY: readonly ImportStatus[] = ['QUEUED', 'VALIDATING', 'IMPORTING'];
+const BUSY = IMPORT_BUSY;
 const statusLabel = (s: string) => t(`p7.import.status.${s}` as MessageKey);
 /** A failed job's `error` code in words (UI review M11); an unknown code falls back to the generic message. */
 const jobError = (code: string | null) => (code && hasMessage(`p7.import.error.${code}`) ? t(`p7.import.error.${code}` as MessageKey) : t('p7.import.failed'));
 const statusTone = (s: string) => (s === 'DONE' || s === 'CREATED' || s === 'VALID' ? 'green' : s === 'FAILED' || s === 'INVALID' ? 'red' : s === 'PREVIEW_READY' || s === 'UPDATED' ? 'blue' : 'neutral');
-
-/** Polls a job while the server works on it. */
-function useJob(id: string | null) {
-  const [job, setJob] = useState<ImportJob | null>(null);
-  const [error, setError] = useState<unknown>(null);
-  const [tick, setTick] = useState(0);
-  useEffect(() => {
-    if (!id) return;
-    let stop = false;
-    importsApi
-      .get(id)
-      .then((j) => {
-        if (stop) return;
-        setJob(j);
-        setError(null);
-        if (BUSY.includes(j.status)) setTimeout(() => !stop && setTick((x) => x + 1), 400);
-      })
-      .catch((e) => !stop && setError(e));
-    return () => {
-      stop = true;
-    };
-  }, [id, tick]);
-  return { job: id ? job : null, error, reload: () => setTick((x) => x + 1), set: setJob };
-}
 
 export function ImportWizard({ kind, onCompleted, testId = 'import' }: { kind: ImportKind; onCompleted?: (job: ImportJob) => void; testId?: string }) {
   const tpl = useStudioCached(`p7-import-tpl:${kind}`, () => importsApi.template(kind));
@@ -81,13 +58,19 @@ export function ImportWizard({ kind, onCompleted, testId = 'import' }: { kind: I
       setBusy(false);
     }
   };
-  const doneOnce = job?.status === 'DONE';
+  // Once per finished job (code review L12: the latest callback via a ref instead of a hand-picked dependency list).
+  const onCompletedRef = useRef(onCompleted);
+  const firedFor = useRef<string | null>(null);
   useEffect(() => {
-    if (doneOnce && job) {
+    onCompletedRef.current = onCompleted;
+  });
+  useEffect(() => {
+    if (job?.status === 'DONE' && firedFor.current !== job.id) {
+      firedFor.current = job.id;
       invalidateStudio();
-      onCompleted?.(job);
+      onCompletedRef.current?.(job);
     }
-  }, [doneOnce]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [job]);
   return (
     <div className="space-y-4" data-testid={testId}>
       <ol className="space-y-3">

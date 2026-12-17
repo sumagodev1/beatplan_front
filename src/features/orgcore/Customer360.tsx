@@ -2,7 +2,7 @@
  * OA-11 Customer 360 (PHASE7_CONTRACT §11.5) on the API: profile with custom fields and contacts, location on the map,
  * beats (with sequence), recent and upcoming visits, linked records, the assignment history (who / which territory
  * held the customer, effective-dated), the timeline and the field-level change history. Actions: edit, verify / reject
- * (PENDING_VERIFICATION), deactivate with an impact preview (future visits, beats) and an optional inactive
+ * (a waiting state of the verification workflow, by category), deactivate with an impact preview (future visits, beats) and an optional inactive
  * customer_status, reactivate. "Active" is the server's `active` (§11.8.4) or the customer_status master's
  * metadata.active. Out-of-scope customers: 404. Everything shown is a label, never a code (UI review M11): visit
  * statuses from the published visit workflow (when readable), outcomes from the visit_outcome master, linked-record
@@ -30,7 +30,7 @@ import type { Customer360, CustomerAssignmentEntry, CustomerHistoryEntry, Custom
 import { CustomerFormDialog, rowActive, sourceLabel } from './Customers';
 import { useCustomSchema } from './Employees';
 import { VerifyDialog } from './CustomerQueues';
-import { CodePill, ImpactDialog, useMaster, useOrgFormat, useP7, verificationTone, type OrgFormat } from './ui';
+import { CodePill, ImpactDialog, isPendingVerification, useMaster, useOrgFormat, useP7, verificationTone, type OrgFormat } from './ui';
 
 const TABS = ['overview', 'visits', 'assignments', 'notes', 'timeline', 'history'] as const;
 /** A customer history action / timeline title in words (falls back to the code). */
@@ -181,7 +181,7 @@ export default function Customer360Page() {
         breadcrumbs={[{ label: term.customers, to: '/org/customers' }, { label: c.name }]}
         actions={
           <div className="flex flex-wrap gap-2">
-            {p.customerVerify && c.verificationStatus === 'PENDING_VERIFICATION' && (
+            {p.customerVerify && isPendingVerification(c.verificationCategory) && (
               <Button variant="primary" icon={BadgeCheck} onClick={() => setVerifying(true)} data-testid="p7-c360-verify">
                 {t('p7.ver.review')}
               </Button>

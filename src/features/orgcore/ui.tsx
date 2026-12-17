@@ -248,6 +248,12 @@ export function CodePill({ code, labels, tone, testId }: { code: string | null |
   );
 }
 /** customer_verification workflow category → tone (OPEN / IN_PROGRESS amber, DONE green, CANCELLED red). */
+/**
+ * Workflow categories that mean "waiting for a decision" (code review M4): the verification queue and the 360's
+ * verify action go by the state's category, never by a fixed state code (the workflow is tenant data).
+ */
+export const PENDING_VERIFICATION_CATEGORIES: ReadonlySet<string> = new Set(['OPEN', 'IN_PROGRESS']);
+export const isPendingVerification = (category: string | null | undefined) => Boolean(category && PENDING_VERIFICATION_CATEGORIES.has(category));
 export const verificationTone = (category: string | null | undefined) => (category === 'DONE' ? 'green' : category === 'CANCELLED' ? 'red' : category ? 'amber' : 'neutral');
 
 export const todayIso = () => {

@@ -671,3 +671,10 @@ export const orgModulesSchema = z.object({ subscriptionActive: z.boolean(), poli
 export type OrgModules = z.infer<typeof orgModulesSchema>;
 export const orgNextCodesSchema = z.object({ employeeCode: opt(s), customerCode: opt(s), beatCode: opt(s) }).loose();
 export type OrgNextCodes = z.infer<typeof orgNextCodesSchema>;
+
+/**
+ * Circle geofence radius limits (code review L9): the contract constant of the backend (`GEOFENCE_RADIUS` in
+ * territory-geo.service.ts, answered as `400 OUT_OF_RANGE {min, max}`); one place for the form, its hint and the mock.
+ * contract.test.ts checks it against the backend source.
+ */
+export const GEOFENCE_RADIUS_M = { min: 50, max: 5000 } as const;

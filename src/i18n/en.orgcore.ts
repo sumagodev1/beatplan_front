@@ -422,7 +422,7 @@ export const enOrgcore = {
   'p7.fence.lat': 'Latitude',
   'p7.fence.lng': 'Longitude',
   'p7.fence.radius': 'Radius (m)',
-  'p7.fence.radiusHint': 'Between 50 and 5,000 metres.',
+  'p7.fence.radiusHint': 'Between {min} and {max} metres.',
   'p7.fence.pick': 'Pick the centre on the map',
   'p7.fence.picking': 'Click the map…',
 
@@ -538,6 +538,9 @@ export const enOrgcore = {
   'p7.ver.approved': '{name} verified.',
   'p7.ver.rejected': '{name} rejected.',
   'p7.ver.empty': 'Nothing waiting for verification',
+  'p7.ver.state': 'Verification step',
+  'p7.ver.noWorkflow': 'Verification is not set up',
+  'p7.ver.noWorkflowHint': 'The {customer} verification workflow has no waiting step. New {customers} are not held for verification.',
   'p7.ver.emptyHint': 'New {customers} that need a check appear here.',
 
   /* ---------- OA-08 geofences list ---------- */

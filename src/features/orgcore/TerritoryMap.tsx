@@ -30,7 +30,7 @@ import { invalidateStudio, useStudioCached } from '@/features/studio/hooks';
 import { toast } from '@/store/toast';
 import { customersApi, geofencesApi, territoryApi } from './api';
 import { checkGeometry, openRing, outerRings, parseBoundaryFile, parseCoordinateLines, pointInGeometry, polygonFromPoints, ringText, vertexCount, type Issue } from './geo';
-import type { Coded, Geofence, Geometry, LocateResult, TerritoryBoundaryListItem } from './schemas';
+import { GEOFENCE_RADIUS_M, type Coded, type Geofence, type Geometry, type LocateResult, type TerritoryBoundaryListItem } from './schemas';
 import { readFile, useOrgFormat, useP7 } from './ui';
 
 type Draft = { geometry: Geometry | null; source: 'DRAWN' | 'GEOJSON' | 'KML' | 'CLEAR'; kml?: string; issues: Issue[] };
@@ -68,12 +68,15 @@ export default function TerritoryMapPage() {
   const dq = useDebounced(q.trim(), 300);
   const nodesPage = useStudioCached(`p7-terr:${parentId ?? 'root'}:${dq}`, () => hierarchyApi.nodes(TERRITORY_TREE, { ...(parentId ? { parentId } : { root: true }), search: dq || undefined }, 1, 200), p.territoryView);
   const nodes = { ...nodesPage, data: nodesPage.data?.rows };
-  const bounds = useStudioCached(`p7-terr-bounds:${parentId ?? 'root'}`, () => territoryApi.boundaries(parentId ? { rootNodeId: parentId } : {}), p.territoryView);
+  // Code review M5: only the boundaries of the nodes drawn at this level are kept (paging followed, capped notice).
+  const levelIds = useMemo(() => new Set((nodesPage.data?.rows ?? []).map((n) => n.id)), [nodesPage.data]);
+  const levelKey = useMemo(() => [...levelIds].sort().join(','), [levelIds]);
+  const bounds = useStudioCached(`p7-terr-bounds:${parentId ?? 'root'}:${levelKey}`, () => territoryApi.boundaries({ ...(parentId ? { rootNodeId: parentId } : {}), nodeIds: levelIds }), p.territoryView && Boolean(nodesPage.data));
   // UI review L3: the path is the URL's `parent` node and its ancestors, so a reload or a shared link keeps it.
   const trailRes = useStudioCached(`p7-terr-trail:${parentId ?? ''}`, () => hierarchyApi.node(parentId!).then((n) => [...n.breadcrumb.map((c) => ({ id: c.id, name: c.name })), { id: n.id, name: n.name }]), p.territoryView && Boolean(parentId));
   const trail = parentId ? (trailRes.data ?? []) : [];
   const sel = nodes.data?.find((n) => n.id === selId) ?? null;
-  const byNode = useMemo(() => new Map((bounds.data ?? []).map((b) => [b.nodeId, b])), [bounds.data]);
+  const byNode = useMemo(() => new Map((bounds.data?.rows ?? []).map((b) => [b.nodeId, b])), [bounds.data]);
   if (!p.territoryView) return <DeniedState error={{ code: 'FORBIDDEN', details: { permission: 'territory.node.view' } }} />;
   const open = (n: HNode) => {
     setQ('');
@@ -133,6 +136,11 @@ export default function TerritoryMapPage() {
                   className="w-full"
                 />
               </div>
+              {bounds.data?.capped && (
+                <p className="border-b border-line px-3 py-1.5 text-xs text-amber-800" data-testid="p7-map-bounds-capped">
+                  {t('p7map.boundsCapped')}
+                </p>
+              )}
               {nodesPage.data && nodesPage.data.total > nodes.data.length && (
                 <p className="border-b border-line px-3 py-1.5 text-xs text-ink-3" data-testid="p7-map-level-capped">
                   {t('p7map.levelCapped', { shown: nodes.data.length, total: nodesPage.data.total })}
@@ -305,10 +313,19 @@ function NodeWorkspace({ nodes, byNode, sel, canEdit, canFence, canSeeFences, on
     ...(fence?.lat != null && fence.lng != null ? [{ id: 'fence-new', center: { lat: fence.lat, lng: fence.lng }, radiusM: fence.radiusM, color: MAP_COLORS.fence, dashed: true }] : []),
   ];
   const fencePolys: MapPolygon[] = (fences.data ?? []).filter((g) => g.shape === 'POLYGON' && g.geometry).flatMap((g) => outerRings(g.geometry).map((pts, i) => ({ id: `fence-${g.id}-${i}`, points: pts, color: g.active ? MAP_COLORS.fence : MAP_COLORS.fenceInactive, label: g.name, dashed: !g.active })));
-  const fit = useMemo(() => {
+  // The view is fitted again only when the selection, the draft or the loaded data change — not while points are
+  // dragged (code review L12: "adjust state when inputs change" instead of a memo with hand-picked deps).
+  const fitDeps = [sel?.id, draft, nodes.length, customers.data, byNode] as const;
+  const fitPoints = () => {
     const pts = [...polygons.flatMap((x) => x.points), ...markers.map((m) => m.pos)];
     return pts.length ? pts : undefined;
-  }, [sel?.id, draft, nodes.length, customers.data, byNode]); // eslint-disable-line react-hooks/exhaustive-deps
+  };
+  const [fitMemo, setFitMemo] = useState(() => ({ deps: fitDeps as readonly unknown[], pts: fitPoints() }));
+  let fit = fitMemo.pts;
+  if (fitDeps.some((d, i) => !Object.is(d, fitMemo.deps[i]))) {
+    fit = fitPoints();
+    setFitMemo({ deps: fitDeps, pts: fit });
+  }
   const legend: LegendItem[] = [
     ...(sel ? [{ key: 'sel', label: t('p7map.legend.selected'), color: MAP_COLORS.selected, shape: 'area' as const }] : []),
     { key: 'sib', label: t('p7map.legend.sibling'), color: MAP_COLORS.sibling, shape: 'dashed' },
@@ -813,7 +830,8 @@ function AreaFenceForm({ area, setArea, nodeId, onDone }: { area: AreaDraft; set
 type FenceDraft = { code: string; name: string; lat: number | null; lng: number | null; radiusM: number };
 function FenceForm({ fence, setFence, picking, onPick, nodeId, onDone }: { fence: FenceDraft; setFence: (f: FenceDraft) => void; picking: boolean; onPick: () => void; nodeId: string; onDone: () => void }) {
   const save = useDialog();
-  const ok = fence.code.trim() && fence.name.trim() && fence.lat !== null && fence.lng !== null && fence.radiusM >= 50 && fence.radiusM <= 5000;
+  const radiusHint = t('p7.fence.radiusHint', { min: GEOFENCE_RADIUS_M.min.toLocaleString('en-IN'), max: GEOFENCE_RADIUS_M.max.toLocaleString('en-IN') });
+  const ok = fence.code.trim() && fence.name.trim() && fence.lat !== null && fence.lng !== null && fence.radiusM >= GEOFENCE_RADIUS_M.min && fence.radiusM <= GEOFENCE_RADIUS_M.max;
   return (
     <div className="mb-3 rounded-xl border border-line p-3" data-testid="p7-fence-form">
       <div className="grid gap-2 sm:grid-cols-5">
@@ -829,8 +847,8 @@ function FenceForm({ fence, setFence, picking, onPick, nodeId, onDone }: { fence
         <Field label={t('p7.fence.lng')} required>
           <Input inputMode="decimal" value={fence.lng ?? ''} onChange={(e) => setFence({ ...fence, lng: e.target.value === '' ? null : Number(e.target.value) })} data-testid="p7-fence-lng" />
         </Field>
-        <Field label={t('p7.fence.radius')} required hint={t('p7.fence.radiusHint')} error={fence.radiusM < 50 || fence.radiusM > 5000 ? t('p7.fence.radiusHint') : null}>
-          <NumberInput value={fence.radiusM} min={50} max={5000} step={50} onChange={(v) => setFence({ ...fence, radiusM: v ?? 50 })} data-testid="p7-fence-radius" />
+        <Field label={t('p7.fence.radius')} required hint={radiusHint} error={fence.radiusM < GEOFENCE_RADIUS_M.min || fence.radiusM > GEOFENCE_RADIUS_M.max ? radiusHint : null}>
+          <NumberInput value={fence.radiusM} min={GEOFENCE_RADIUS_M.min} max={GEOFENCE_RADIUS_M.max} step={50} onChange={(v) => setFence({ ...fence, radiusM: v ?? GEOFENCE_RADIUS_M.min })} data-testid="p7-fence-radius" />
         </Field>
       </div>
       <div className="mt-2 flex flex-wrap gap-2">

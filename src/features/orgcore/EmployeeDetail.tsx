@@ -19,6 +19,7 @@ import { FormRenderer } from '@/features/forms/FormRenderer';
 import { loadOptions } from '@/features/studio/publish';
 import { invalidateStudio, useStudioCached } from '@/features/studio/hooks';
 import { toast } from '@/store/toast';
+import { humanize } from '@/lib/format';
 import { calendarsApi, employeeCalendarApi, employeesApi } from './api';
 import type { EmployeeAsOf, EmployeeDetail, EmployeeHistoryEntry, EmployeeTerritory, RoleHistoryEntry } from './schemas';
 import { EmployeeFormDialog, useCustomSchema } from './Employees';
@@ -117,6 +118,7 @@ export default function EmployeeDetailPage() {
 
 function ProfileTab({ e }: { e: EmployeeDetail }) {
   const canCal = useP7().calendarManage;
+  const fmt = useOrgFormat();
   const dept = useMaster('department');
   const desig = useMaster('designation');
   const grade = useMaster('grade');
@@ -137,7 +139,7 @@ function ProfileTab({ e }: { e: EmployeeDetail }) {
             { label: t('p7.emp.teams'), value: e.teams.filter((x) => !x.effectiveTo || x.effectiveTo >= todayIso()).map((x) => x.name).join(', ') || '—' },
             { label: t('p7.emp.manager'), value: e.manager?.name ?? '—' },
             { label: t('p7.emp.roles'), value: e.roleKeys.join(', ') || '—' },
-            { label: t('p7.emp.profileConfirmed'), value: e.profileConfirmedAt ? new Date(e.profileConfirmedAt).toLocaleString() : t('p7.emp.notYet') },
+            { label: t('p7.emp.profileConfirmed'), value: e.profileConfirmedAt ? fmt.dateTime(e.profileConfirmedAt) : t('p7.emp.notYet') },
           ]}
         />
       </Card>
@@ -153,9 +155,27 @@ function ProfileTab({ e }: { e: EmployeeDetail }) {
   );
 }
 
+/** Code review L4: the profile fields a correction can name (the mobile `/auth/me` wire names) in words. */
+const CORRECTION_FIELD_LABEL: Record<string, MessageKey> = {
+  mobile: 'p7.emp.mobile',
+  employeeCode: 'p7.emp.code',
+  departmentCode: 'p7.emp.department',
+  designationCode: 'p7.emp.designation',
+  gradeCode: 'p7.emp.grade',
+  employmentTypeCode: 'p7.emp.employmentType',
+  joiningDate: 'p7.emp.joining',
+  team: 'p7.emp.team',
+  territory: 'p7.emp.territories',
+  manager: 'p7.emp.manager',
+  name: 'p7.name',
+  email: 'p7.emp.email',
+};
+const correctionFieldLabel = (f: string) => (CORRECTION_FIELD_LABEL[f] ? t(CORRECTION_FIELD_LABEL[f]) : humanize(f));
+
 /** §11.2: a correction the person asked for from the mobile profile; an editor resolves it with a note. */
 function CorrectionCard({ e }: { e: EmployeeDetail }) {
   const canEdit = useP7().employeeEdit;
+  const fmt = useOrgFormat();
   const c = e.correctionRequest!;
   const [open, setOpen] = useState(false);
   const [resolution, setResolution] = useState('');
@@ -172,7 +192,7 @@ function CorrectionCard({ e }: { e: EmployeeDetail }) {
       }
     >
       <span data-testid="p7-emp-correction">
-        {t('p7.emp.correctionBody', { fields: c.fields.join(', '), date: new Date(c.requestedAt).toLocaleDateString() })}
+        {t('p7.emp.correctionBody', { fields: c.fields.map(correctionFieldLabel).join(', '), date: fmt.date(c.requestedAt) })}
         {c.note ? ` “${c.note}”` : ''}
       </span>
       <ReasonDialog
@@ -369,6 +389,7 @@ function TerritoriesDialog({ e, current, removeNodeId, onClose }: { e: EmployeeD
 /** §11.3 status / transfer / exit history (newest first) and "where was this person on a past day" (as-of). */
 function HistoryTab({ e }: { e: EmployeeDetail }) {
   const res = useStudioCached(`p7-emp-history:${e.id}`, () => employeesApi.history(e.id));
+  const fmt = useOrgFormat();
   const [asOfDate, setAsOfDate] = useState('');
   const [asOf, setAsOf] = useState<EmployeeAsOf | null>(null);
   const [asOfError, setAsOfError] = useState<unknown>(null);
@@ -428,7 +449,7 @@ function HistoryTab({ e }: { e: EmployeeDetail }) {
             items={res.data.map((h) => ({
               id: h.id,
               title: titleOf(h),
-              meta: `${new Date(h.at).toLocaleString()} · ${t('p7.hist.effective', { date: h.effectiveOn })}`,
+              meta: `${fmt.dateTime(h.at)} · ${t('p7.hist.effective', { date: fmt.date(h.effectiveOn) })}`,
               body: (
                 <div className="space-y-1">
                   {(h.before || h.after) && (

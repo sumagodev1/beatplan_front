@@ -9,7 +9,7 @@
  */
 // @vitest-environment node
 import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { z } from 'zod';
 import { contractSpecPath, requireSpecInCi } from '@/test/contractSpec';
@@ -174,6 +174,13 @@ describe.skipIf(!available)('Phase 7 web ↔ backend contract, modules 3–6 (do
     expect(Object.keys(shapeOf(S.roleHistoryEntrySchema)).sort()).toEqual(Object.keys(item.properties ?? {}).sort());
     expect(S.roleHistoryEntrySchema.safeParse(sample(item, true)).success).toBe(true);
     expect(S.roleHistoryEntrySchema.safeParse(sample(item, false)).success).toBe(true);
+  });
+  it('L9: the geofence radius limits are the backend constant (GEOFENCE_RADIUS)', () => {
+    const src = resolve(dirname(OPENAPI), '../src/geo/territory-geo.service.ts');
+    if (!existsSync(src)) return;
+    const m = /GEOFENCE_RADIUS\s*=\s*\{\s*min:\s*([\d_]+),\s*max:\s*([\d_]+)/.exec(readFileSync(src, 'utf8'));
+    expect(m, 'GEOFENCE_RADIUS not found in the backend').not.toBeNull();
+    expect({ min: Number(m![1].replace(/_/g, '')), max: Number(m![2].replace(/_/g, '')) }).toEqual(S.GEOFENCE_RADIUS_M);
   });
   it('§11.8.4 verification states parse', () => {
     const item = deref(deref(all.CustomerVerificationStates).items ?? {});

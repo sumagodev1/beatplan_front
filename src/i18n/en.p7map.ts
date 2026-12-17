@@ -16,6 +16,7 @@ export const enP7map = {
   'p7map.legend.points': 'Points being drawn (numbered)',
   /* level list */
   'p7map.levelSearch': 'Search {territories} at this level',
+  'p7map.boundsCapped': 'There are too many boundaries below this level to load at once; some shapes may be missing. Open a smaller area to see them all.',
   'p7map.levelCapped': 'Showing {shown} of {total}. Search to find the others.',
   'p7map.customersCapped': 'Showing {shown} of {total} {customers} on the map.',
   'p7map.source.unknown': 'Other source',

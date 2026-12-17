@@ -18,21 +18,18 @@ import { Link } from 'react-router';
 import { BadgeCheck, Columns2, Copy, EyeOff, Power } from 'lucide-react';
 import { t } from '@/i18n';
 import { useTerm } from '@/hooks';
-import { Button, Card, Checkbox, DataTable, Dialog, Drawer, EmptyState, Field, FilterBar, Input, KeyValue, PageHeader, Tabs, type Column } from '@/components/ui';
+import { Button, Card, Checkbox, DataTable, Dialog, Drawer, EmptyState, Field, FilterBar, Input, KeyValue, PageHeader, Select, Tabs, type Column } from '@/components/ui';
 import { ActionError, ErrorState, LoadingState, Pager, ReasonDialog, usePaged } from '@/features/platform/ui';
 import { platformErrorView } from '@/features/platform/errors';
 import { DeniedState } from '@/features/rbac/ui';
-import { invalidateStudio, useStudioCached } from '@/features/studio/hooks';
+import { invalidateStudio, labelOf, useStudioCached } from '@/features/studio/hooks';
 import { SimulatedMap } from '@/components/domain/SimulatedMap';
 import { useAsync } from '@/auth/hooks';
 import { toast } from '@/store/toast';
 import { customersApi } from './api';
 import type { CustomerDetail, CustomerRow, DuplicateReview, Impact } from './schemas';
-import { ImpactDialog, MasterSelect, PersonSelect, TerritorySelect, useMaster, useOrgFormat, useP7 } from './ui';
+import { ImpactDialog, isPendingVerification, MasterSelect, PersonSelect, TerritorySelect, useMaster, useOrgFormat, useP7 } from './ui';
 import { matchedOnLabel, sourceLabel } from './Customers';
-
-/** The verification state the queue lists (the contract's pending state, §11.5). */
-const PENDING = 'PENDING_VERIFICATION';
 
 type VerifyTarget = Pick<CustomerRow, 'id' | 'name' | 'version'> & Partial<CustomerRow>;
 
@@ -244,7 +241,13 @@ export function VerificationQueuePage() {
   const term = useTerm();
   const [node, setNode] = useState<{ id: string | null; name: string | null }>({ id: null, name: null });
   const [user, setUser] = useState<{ id: string | null; name: string | null }>({ id: null, name: null });
-  const list = usePaged(p.customerVerify ? (pg) => customersApi.list({ verificationStatus: PENDING, territoryNodeId: node.id ?? undefined, assignedUserId: user.id ?? undefined, page: pg, pageSize: 25 }) : null, [node.id, user.id]);
+  // Code review M4: the pending states are the workflow's OPEN / IN_PROGRESS-category states (tenant data), in
+  // workflow order; with several, the reviewer picks which one to work through.
+  const states = useStudioCached('p7-ver-states', () => customersApi.verificationStates(), p.customerVerify);
+  const pending = useMemo(() => (states.data ?? []).filter((s) => isPendingVerification(s.category)).sort((a, b) => a.sort - b.sort), [states.data]);
+  const [picked, setPicked] = useState<string | null>(null);
+  const stateCode = pending.some((s) => s.code === picked) ? picked : (pending[0]?.code ?? null);
+  const list = usePaged(p.customerVerify && stateCode ? (pg) => customersApi.list({ verificationStatus: stateCode, territoryNodeId: node.id ?? undefined, assignedUserId: user.id ?? undefined, page: pg, pageSize: 25 }) : null, [stateCode, node.id, user.id]);
   const [open, setOpen] = useState<CustomerRow | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulk, setBulk] = useState(false);
@@ -283,6 +286,11 @@ export function VerificationQueuePage() {
     <>
       <PageHeader icon={BadgeCheck} title={t('p7.nav.verification')} description={t('p7.ver.subtitle')} breadcrumbs={[{ label: term.customers, to: '/org/customers' }, { label: t('p7.nav.verification') }]} />
       <FilterBar className="mb-3 items-end">
+        {pending.length > 1 && (
+          <Field label={t('p7.ver.state')} className="w-full sm:w-56">
+            <Select value={stateCode ?? ''} onChange={(v) => { setPicked(v); setSelected(new Set()); }} options={pending.map((s) => ({ value: s.code, label: labelOf(s.labels, s.code) }))} data-testid="p7-ver-state" />
+          </Field>
+        )}
         <div className="w-full sm:w-72">
           <TerritorySelect label={term.territory} value={node.id} name={node.name} onChange={(id, name) => { setNode({ id, name }); setSelected(new Set()); }} testId="p7-ver-node" />
         </div>
@@ -295,7 +303,11 @@ export function VerificationQueuePage() {
           </Button>
         )}
       </FilterBar>
-      {list.error && !list.data ? (
+      {states.error && !states.data ? (
+        <ErrorState error={states.error} onRetry={states.reload} />
+      ) : states.data && !pending.length ? (
+        <EmptyState icon={BadgeCheck} title={t('p7.ver.noWorkflow')} description={t('p7.ver.noWorkflowHint')} />
+      ) : list.error && !list.data ? (
         <ErrorState error={list.error} onRetry={list.reload} />
       ) : !list.data ? (
         <LoadingState />

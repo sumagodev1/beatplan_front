@@ -58,6 +58,7 @@ import {
   beatDetailSchema,
   beatRowSchema,
   type ContactInput,
+  type CustomerRow,
   type Geometry,
   type ReassignMode,
   type Labels,
@@ -270,10 +271,23 @@ export const teamsApi = {
 export type BoundaryPut = { format: 'GEOJSON' | 'KML' | 'DRAWN'; geometry?: Geometry; kml?: string; version?: number; reason: string };
 export const territoryApi = {
   /** Boundaries of the TERRITORY tree in the caller's node scope (below `rootNodeId`, inside `bbox`), sorted by node code. */
-  boundaries: async (q: { rootNodeId?: string; bbox?: [number, number, number, number]; geometry?: 'full' | 'none' } = {}) => {
-    // §11.8.3: paged (max 500 a page); `geometry` is null unless asked for — the map always asks for the shapes.
-    const query = { rootNodeId: q.rootNodeId, bbox: q.bbox?.join(','), geometry: q.geometry ?? 'full', page: 1, pageSize: 500 };
-    return (await paged('/admin/territories/boundaries', territoryBoundaryListItemSchema, query)).rows;
+  /**
+   * §11.8.3 paged (max 500 a page); `geometry` is null unless asked for. Code review M5: follows `hasMore` up to
+   * `maxPages` and keeps only `nodeIds` (the nodes actually drawn) so a deep subtree does not stay in memory; `capped`
+   * = pages were left unread (the screen says some shapes may be missing). The API has no children-only filter yet
+   * (GAPS: depth / nodeIds filter).
+   */
+  boundaries: async (q: { rootNodeId?: string; bbox?: [number, number, number, number]; geometry?: 'full' | 'none'; nodeIds?: ReadonlySet<string>; maxPages?: number } = {}) => {
+    if (q.nodeIds && q.nodeIds.size === 0) return { rows: [], capped: false };
+    const maxPages = q.maxPages ?? 4;
+    const rows: z.infer<typeof territoryBoundaryListItemSchema>[] = [];
+    for (let page = 1; ; page++) {
+      const query = { rootNodeId: q.rootNodeId, bbox: q.bbox?.join(','), geometry: q.geometry ?? 'full', page, pageSize: 500 };
+      const res = await paged('/admin/territories/boundaries', territoryBoundaryListItemSchema, query);
+      rows.push(...(q.nodeIds ? res.rows.filter((r) => q.nodeIds!.has(r.nodeId)) : res.rows));
+      if (!res.hasMore || (q.nodeIds && q.nodeIds.size > 0 && rows.length >= q.nodeIds.size)) return { rows, capped: false };
+      if (page >= maxPages) return { rows, capped: true };
+    }
   },
   boundary: (nodeId: string) => get(`/admin/territories/${enc(nodeId)}/boundary`, territoryBoundarySchema.nullable()),
   setBoundary: (nodeId: string, body: BoundaryPut) => put(`/admin/territories/${enc(nodeId)}/boundary`, body, boundarySaveResultSchema),
@@ -374,7 +388,7 @@ export const customersApi = {
   get: (id: string) => get(`/admin/customers/${enc(id)}`, customerDetailSchema),
   view360: (id: string) => get(`/admin/customers/${enc(id)}/360`, customer360Schema),
   history: (id: string) => get(`/admin/customers/${enc(id)}/history`, z.array(customerHistoryEntrySchema)),
-  create: (body: CustomerInput & { reason?: string; operationId?: string }, idempotencyKey?: string) => postIdem('/admin/customers', body, customerDetailSchema, idempotencyKey),
+  create: (body: CustomerInput & { reason?: string }, idempotencyKey?: string) => postIdem('/admin/customers', body, customerDetailSchema, idempotencyKey),
   update: (id: string, body: Partial<CustomerInput> & Write) => patch(`/admin/customers/${enc(id)}`, body, customerDetailSchema),
   deactivatePreview: (id: string) => post(`/admin/customers/${enc(id)}/deactivate/preview`, {}, customerImpactSchema),
   /** `status` = a customer_status code (default: the first inactive / active one). */
@@ -439,3 +453,11 @@ export const beatsApi = {
   /** Default `effectiveTo` = today; an assignment that has not started is cancelled. */
   unassign: (id: string, assignmentId: string, body: { effectiveTo?: string } & Write & Confirm) => post(`/admin/beats/${enc(id)}/assignments/${enc(assignmentId)}/end`, body, beatDetailSchema),
 };
+
+/** Up to `limit` customers matching `q` in any of the active status codes (one server-filtered request per code). */
+export async function searchActiveCustomers(codes: readonly string[], q: { q: string; territoryNodeId?: string }, limit: number): Promise<CustomerRow[]> {
+  const lists = await Promise.all((codes.length ? codes : [undefined]).map((status) => customersApi.list({ ...q, status, pageSize: limit })));
+  const byId = new Map<string, CustomerRow>();
+  for (const l of lists) for (const c of l.rows) byId.set(c.id, c);
+  return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name)).slice(0, limit);
+}

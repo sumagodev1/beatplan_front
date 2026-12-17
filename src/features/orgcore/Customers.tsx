@@ -31,7 +31,6 @@ import { SimulatedMap } from '@/components/domain/SimulatedMap';
 import { useAsync } from '@/auth/hooks';
 import { toast } from '@/store/toast';
 import { ApiError } from '@/api';
-import { uuid } from '@/lib/utils';
 import { customersApi, type CustomerInput, type CustomerQuery, type ReassignBody } from './api';
 import { isOutOfScope, type ContactInput, type CustomerDetail, type CustomerRow, type DuplicateCandidate, type Impact } from './schemas';
 import { useCustomSchema } from './Employees';
@@ -387,7 +386,6 @@ export function CustomerFormDialog({ customer, onClose, onSaved }: { customer: C
   const [error, setError] = useState<unknown>(null);
   const [serverErrs, setServerErrs] = useState<FieldError[]>([]);
   const [dups, setDups] = useState<{ candidates: DuplicateCandidate[]; hiddenMatches: number } | null>(null);
-  const [opId] = useState(uuid);
   const formRef = useRef<HTMLDivElement>(null);
   const attemptKey = useAttemptKey();
   const cf = useCustomSchema('customer');
@@ -454,8 +452,9 @@ export function CustomerFormDialog({ customer, onClose, onSaved }: { customer: C
         ...(cf.schema ? { customData: custom } : {}),
         ...(override ? { duplicateOverride: override } : {}),
       };
-      const create = { ...body, operationId: opId };
-      const saved = customer ? await customersApi.update(customer.id, { ...body, code: undefined, version: customer.version, reason }) : await customersApi.create(create, attemptKey(create));
+      // Code review L8: the admin create is de-duplicated by the Idempotency-Key only (one key per attempt); the
+      // `operationId` body field is the mobile sync's and the admin API ignores it, so it is not sent.
+      const saved = customer ? await customersApi.update(customer.id, { ...body, code: undefined, version: customer.version, reason }) : await customersApi.create(body, attemptKey(body));
       invalidateStudio();
       toast.success(customer ? t('p7.saved') : t('p7.cust.created', { name: saved.name, code: saved.code ?? '' }));
       onSaved?.(saved);

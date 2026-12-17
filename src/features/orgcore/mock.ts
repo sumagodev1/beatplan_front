@@ -31,7 +31,7 @@ import { csvObjects, toCsv } from '@/features/studio/csv';
 import { PERMS7, IMPORT_KINDS, IMPORT_PERM, type ImportKind, type Perm7 } from './perms';
 import { areaKm2, bboxOf, checkGeometry, DEFAULT_MAX_VERTICES, DEFAULT_NAME_THRESHOLD, FUZZY_RADIUS_M, haversineM, nameSimilarity, normCode, normPhone, normTaxId, outerRings, parseBoundaryFile, pointInGeometry, polygonFromPoints, vertexCount } from './geo';
 import { formatIdPattern, idPatternValid } from './idPattern';
-import { DATE_FORMATS, TIME_FORMATS, WEEKDAYS, type Geometry, type HistoryRow, type ImportRow, type ImportStatus, type Labels, type Weekday } from './schemas';
+import { DATE_FORMATS, GEOFENCE_RADIUS_M, TIME_FORMATS, WEEKDAYS, type Geometry, type HistoryRow, type ImportRow, type ImportStatus, type Labels, type Weekday } from './schemas';
 
 const KEY = 'mockOrgCore.v3';
 const BACKGROUND_ROWS = 500;
@@ -2335,7 +2335,7 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
       if (!Number.isFinite(centerLat) || Math.abs(centerLat) > 90) throw vIssues([{ path: 'centerLat', code: 'OUT_OF_RANGE' }]);
       if (!Number.isFinite(centerLng) || Math.abs(centerLng) > 180) throw vIssues([{ path: 'centerLng', code: 'OUT_OF_RANGE' }]);
       radiusM = Number(b.radiusM ?? cur?.radiusM);
-      if (!Number.isInteger(radiusM) || radiusM < 50 || radiusM > 5000) throw vIssues([{ path: 'radiusM', code: 'OUT_OF_RANGE', params: { min: 50, max: 5000 } }]);
+      if (!Number.isInteger(radiusM) || radiusM < GEOFENCE_RADIUS_M.min || radiusM > GEOFENCE_RADIUS_M.max) throw vIssues([{ path: 'radiusM', code: 'OUT_OF_RANGE', params: { ...GEOFENCE_RADIUS_M } }]);
     } else geometry = areaOf(c, { geometry: b.geometry ?? cur?.geometry, format: 'GEOJSON' });
     return { name, shape, centerLat, centerLng, radiusM, geometry, customerId, territoryNodeId, active: typeof b.active === 'boolean' ? b.active : (cur?.active ?? true) };
   };

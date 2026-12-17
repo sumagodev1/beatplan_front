@@ -5,8 +5,8 @@
  *
  * Read-mostly: the Phase 7 screens (§11.1 settings / calendars / holidays / import templates, §11.2 employees / teams,
  * §11.3 history + transfer wizard dependents, §11.4 organization profile / territory map / geofences, §11.5 customers /
- * 360 / queues, §11.6 beats) load without an error state and show server data; one holiday with a unique name is
- * created and deleted again; the transfer wizard is opened up to its dependents step and closed (nothing committed).
+ * 360 / queues, §11.6 beats, §11.9 modules / role history / notes / next codes) load without an error state and show server data; one holiday with a unique name is
+ * created and deleted again; one Customer 360 note "Live check <run>" is added (notes are append-only); the transfer wizard is opened up to its dependents step and closed (nothing committed).
  * Credentials come from the environment only — never commit them.
  */
 import { expect, test, type Page } from '@playwright/test';
@@ -161,4 +161,44 @@ test('§11.8 review alignment against the final backend (read-only)', async () =
   await page.getByRole('tab', { name: 'Devices' }).click();
   await expect(page.getByTestId('p7-emp-devices')).toBeVisible();
   await expect(page.getByTestId('error-state')).toHaveCount(0);
+});
+
+test('§11.9 against the final backend (read-only except one note)', async () => {
+  const page = shared;
+  // Modules (§11.9.2): the menu route and the settings tab list the catalogue with plan / on-off state; nothing switched.
+  await visit(page, '/org/settings/modules');
+  await expect(page.getByTestId('p7-modules')).toBeVisible();
+  await expect(page.getByTestId('p7-mod-visits')).toBeVisible();
+  await visit(page, '/org/settings?tab=modules');
+  await expect(page.getByTestId('p7-modules')).toBeVisible();
+  // Next codes (§11.9.7): the numbering previews show the server's next code.
+  await visit(page, '/org/settings?tab=planning');
+  for (const kind of ['employeeId', 'customerCode', 'beatCode']) await expect(page.getByTestId(`p7-idgen-${kind}-preview`)).toBeVisible();
+  // Role history + as-of roles (§11.9.1).
+  await visit(page, '/org/employees');
+  await page.getByRole('table').getByRole('row').nth(1).click();
+  await expectScreenReady(page);
+  await page.getByRole('tab', { name: 'History' }).click();
+  await expect(page.getByTestId('p7-emp-role-history-row').first()).toBeVisible();
+  await page.getByTestId('p7-emp-asof-date').fill(new Date().toISOString().slice(0, 10));
+  await page.getByTestId('p7-emp-asof-go').click();
+  await expect(page.getByTestId('p7-emp-asof-roles')).not.toHaveText('—');
+  await expect(page.getByTestId('error-state')).toHaveCount(0);
+  // Customer 360 notes (§11.9.6): list loads; one note with a unique text is added (notes are append-only).
+  await visit(page, '/org/customers');
+  await page.getByRole('table').getByRole('row').nth(1).click();
+  await expectScreenReady(page);
+  await page.getByRole('tab', { name: /Notes/ }).click();
+  await expect(page.getByTestId('p7-c360-notes')).toBeVisible();
+  const add = page.getByTestId('p7-c360-note-text');
+  if (await add.isVisible()) {
+    await add.fill(`Live check ${RUN}`);
+    await page.getByTestId('p7-c360-note-add').click();
+    await expect(page.getByTestId('p7-c360-note-list')).toContainText(`Live check ${RUN}`);
+  }
+  await page.getByRole('tab', { name: 'Timeline' }).click();
+  await expect(page.getByTestId('p7-c360-timeline')).toBeVisible();
+  await expect(page.getByTestId('error-state')).toHaveCount(0);
+  // Verification queue by workflow category (code review M4).
+  await visit(page, '/org/customers/verification');
 });

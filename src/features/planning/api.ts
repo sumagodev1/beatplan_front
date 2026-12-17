@@ -42,6 +42,7 @@ import {
   type PlanItemPatch,
   type PlanKind,
   type RecurrenceKind,
+  type ReplanStatus,
 } from './schemas';
 
 const enc = encodeURIComponent;
@@ -225,29 +226,32 @@ export const exceptionsApi = {
   carryForwards: (q: { userId?: string; customerId?: string; originItemId?: string; from?: string; to?: string } & Paging) => paged('/admin/carry-forwards', carryRecordSchema, q),
 };
 
-/* ---------------- §5.4 replanning ---------------- */
-export interface ReplanActionInput {
-  itemId: string;
-  action: 'REASSIGN' | 'RESCHEDULE' | 'CARRY_FORWARD' | 'CANCEL';
-  userId?: string | null;
-  date?: string | null;
-}
+/* ---------------- §11.5 absence replanning (acting = exception bulk actions) ---------------- */
 export const replanApi = {
-  list: (q: { status?: 'OPEN' | 'RESOLVED' } & Paging) => paged('/admin/replanning-events', replanEventSchema, q),
-  create: (body: { userId: string; fromDate: string; toDate: string; reason: string }, key?: string) => postIdem('/admin/replanning-events', body, replanDetailSchema, key),
+  list: (q: { status?: ReplanStatus; userId?: string; from?: string; to?: string } & Paging) => paged('/admin/replanning-events', replanEventSchema, q),
+  create: (body: { userId: string; fromDate: string; toDate: string; reason?: string; remark?: string }, key?: string) => postIdem('/admin/replanning-events', body, replanDetailSchema, key),
   get: (id: string) => get(`/admin/replanning-events/${enc(id)}`, replanDetailSchema),
-  act: (id: string, body: { items: ReplanActionInput[]; reason: string }, key?: string) => postIdem(`/admin/replanning-events/${enc(id)}/actions`, body, replanDetailSchema, key),
+  transition: (id: string, body: { action: 'close' | 'cancel'; comment?: string } & Ver) => post(`/admin/replanning-events/${enc(id)}/transitions`, body, replanDetailSchema),
 };
 
-/* ---------------- §5.5 issues ---------------- */
+/* ---------------- §11.5 issues ---------------- */
+export interface IssueQuery extends Paging {
+  status?: string;
+  typeCode?: string;
+  ownerUserId?: string;
+  raisedByUserId?: string;
+  mine?: 'raised' | 'owned';
+  open?: boolean;
+  overdue?: boolean;
+}
 export const issuesApi = {
-  list: (q: { status?: string; box?: 'mine' | 'raised' | 'all'; overdue?: boolean; q?: string } & Paging) => paged('/admin/issues', issueRowSchema, { ...q, overdue: q.overdue ? 'true' : undefined }),
-  create: (body: { title: string; body: string; typeCode: string | null; priorityCode: string | null; customerId?: string | null; assigneeUserId?: string | null }, key?: string) =>
+  list: (q: IssueQuery) => paged('/admin/issues', issueRowSchema, { ...q, open: q.open ? 'true' : undefined, overdue: q.overdue ? 'true' : undefined }),
+  create: (body: { title: string; description?: string; typeCode?: string; toUserId?: string; customerId?: string; visitId?: string }, key?: string) =>
     postIdem('/admin/issues', body, issueDetailSchema, key),
   get: (id: string) => get(`/admin/issues/${enc(id)}`, issueDetailSchema),
   comment: (id: string, body: { body: string }, key?: string) => postIdem(`/admin/issues/${enc(id)}/comments`, body, issueDetailSchema, key),
-  transition: (id: string, body: { action: string; comment?: string | null; version: number }) => post(`/admin/issues/${enc(id)}/transitions`, body, issueDetailSchema),
-  escalate: (id: string, body: Write) => post(`/admin/issues/${enc(id)}/escalate`, body, issueDetailSchema),
+  transition: (id: string, body: { action: string; comment?: string } & Ver) => post(`/admin/issues/${enc(id)}/transitions`, body, issueDetailSchema),
+  escalate: (id: string, body: { comment?: string } & Ver) => post(`/admin/issues/${enc(id)}/escalate`, body, issueDetailSchema),
 };
 
 /* ---------------- §6 week closure ---------------- */

@@ -1,8 +1,10 @@
 /**
- * Absence replanning (PHASE8_CONTRACT §5.4, §8): the list of absence events and a wizard per event — (1) mark the
- * absence (person, days, reason), (2) the affected visits, (3) team availability per day (planned / capacity, absent),
- * (4) suggestions (same {beat} first, then the teammate with the most room, else carry forward) applied one by one or
- * in bulk, each line editable before it is applied. Applied lines are history, never deleted.
+ * Absence replanning (PHASE8_CONTRACT §5.4, §8; shapes §11.5): the list of absence events and a wizard per event —
+ * (1) mark the absence (person, days, reason): every planned weekly visit of those days becomes an ABSENCE exception,
+ * (2) the affected visits, (3) team availability per day (planned / capacity / free, unavailable), (4) suggestions
+ * (same {beat} that day, then the nearest teammate, then the most free capacity) applied one by one or in bulk, each
+ * line editable before it is applied. Lines are acted on with the exception actions (bulk, results per line);
+ * acted lines stay as history. The event is closed when done, or cancelled when the person is available after all.
  */
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
@@ -12,15 +14,17 @@ import { t, type MessageKey } from '@/i18n';
 import { useTerm } from '@/hooks';
 import { useAsync } from '@/auth/hooks';
 import { orgDayOf } from '@/lib/time';
-import { Badge, Button, Callout, Card, Checkbox, DataTable, EmptyState, Field, FilterBar, Input, PageHeader, Select, StepperBar, type Column } from '@/components/ui';
+import { Badge, Button, Callout, Card, Checkbox, DataTable, EmptyState, Field, FilterBar, Input, PageHeader, Select, StepperBar, Textarea, type Column } from '@/components/ui';
 import { ErrorState, LoadingState, Pager, ReasonDialog, useAttemptKey, usePaged, useUrlPage } from '@/features/platform/ui';
 import { isNotFound } from '@/features/platform/errors';
 import { DeniedState } from '@/features/rbac/ui';
-import { PersonSelect, useMaster } from '@/features/orgcore/ui';
+import { PersonSelect } from '@/features/orgcore/ui';
 import { toast } from '@/store/toast';
-import { replanApi, type ReplanActionInput } from './api';
-import type { ReplanDetail, ReplanEvent, ReplanItem } from './schemas';
-import { codeText, usePlanFormat, useP8, weekdayOf, nameOf } from './ui';
+import { exceptionsApi, replanApi, type ExceptionActionInput } from './api';
+import { REPLAN_STATUSES, type ExceptionRow, type ReplanDetail, type ReplanEvent, type ReplanStatus } from './schemas';
+import { ActionDialog, codeText, usePlanFormat, useP8, weekdayOf } from './ui';
+
+const STATUS_TONE = { OPEN: 'amber', DONE: 'green', CANCELLED: 'neutral' } as const;
 
 export function ReplanningListPage() {
   const paths = useP8Paths();
@@ -29,18 +33,19 @@ export function ReplanningListPage() {
   const fmt = usePlanFormat();
   const navigate = useNavigate();
   const [page, setPage] = useUrlPage();
-  const [status, setStatus] = useState<'OPEN' | 'RESOLVED' | ''>('OPEN');
+  const [status, setStatus] = useState<ReplanStatus | ''>('OPEN');
   const [creating, setCreating] = useState(false);
-  const list = usePaged(p.replanManage ? (pg) => replanApi.list({ status: status || undefined, page: pg, pageSize: 25 }) : null, [status, p.replanManage], [page, setPage]);
+  const canView = p.replanManage || p.exceptionView;
+  const list = usePaged(canView ? (pg) => replanApi.list({ status: status || undefined, page: pg, pageSize: 25 }) : null, [status, canView], [page, setPage]);
   const cols: Column<ReplanEvent>[] = [
-    { key: 'user', header: term.employee, cell: (r) => <span className="font-medium text-ink-1">{r.user.name}</span> },
+    { key: 'user', header: term.employee, cell: (r) => <span className="font-medium text-ink-1">{r.userName ?? '—'}</span> },
     { key: 'days', header: t('p8.replan.days'), cell: (r) => fmt.range(r.fromDate, r.toDate) },
-    { key: 'reason', header: t('p8.replan.reason'), hideBelow: 'md', cell: (r) => r.reason },
+    { key: 'reason', header: t('p8.replan.reason'), hideBelow: 'md', cell: (r) => r.reason ?? '—' },
     { key: 'trigger', header: t('p8.replan.trigger'), hideBelow: 'lg', cell: (r) => codeText('p8.replan.trigger', r.trigger) },
     { key: 'open', header: t('p8.replan.open'), align: 'right', cell: (r) => t('p8.replan.openOf', { open: r.openCount, n: r.affectedCount }) },
-    { key: 'status', header: t('p8.plan.status'), cell: (r) => <Badge tone={r.status === 'OPEN' ? 'amber' : 'green'}>{t(`p8.replan.status.${r.status}` as MessageKey)}</Badge> },
+    { key: 'status', header: t('p8.plan.status'), cell: (r) => <Badge tone={STATUS_TONE[r.status]}>{t(`p8.replan.status.${r.status}` as MessageKey)}</Badge> },
   ];
-  if (!p.replanManage) return <DeniedState error={{ code: 'FORBIDDEN', details: { permission: 'replan.record.manage' } }} />;
+  if (!canView) return <DeniedState error={{ code: 'FORBIDDEN', details: { permission: 'replan.record.manage' } }} />;
   return (
     <>
       <PageHeader
@@ -49,9 +54,11 @@ export function ReplanningListPage() {
         title={t('p8.replan.title')}
         description={t('p8.replan.subtitle')}
         actions={
-          <Button variant="primary" icon={Plus} onClick={() => setCreating(true)} data-testid="p8-replan-new">
-            {t('p8.replan.new')}
-          </Button>
+          p.replanManage && (
+            <Button variant="primary" icon={Plus} onClick={() => setCreating(true)} data-testid="p8-replan-new">
+              {t('p8.replan.new')}
+            </Button>
+          )
         }
       />
       <FilterBar>
@@ -60,12 +67,9 @@ export function ReplanningListPage() {
           className="w-40"
           aria-label={t('p8.plan.status')}
           value={status}
-          onChange={(v) => setStatus(v as 'OPEN' | 'RESOLVED' | '')}
+          onChange={(v) => setStatus(v as ReplanStatus | '')}
           placeholder={t('p8.allStatuses')}
-          options={[
-            { value: 'OPEN', label: t('p8.replan.status.OPEN') },
-            { value: 'RESOLVED', label: t('p8.replan.status.RESOLVED') },
-          ]}
+          options={REPLAN_STATUSES.map((s) => ({ value: s, label: t(`p8.replan.status.${s}` as MessageKey) }))}
         />
       </FilterBar>
       {list.error && !list.data ? (
@@ -83,7 +87,7 @@ export function ReplanningListPage() {
             sortMode="none"
             pageSize={100}
             onRowClick={(r) => navigate(paths.replanEvent(r.id))}
-            rowLabel={(r) => t('p8.replan.openEvent', { name: r.user.name })}
+            rowLabel={(r) => t('p8.replan.openEvent', { name: r.userName ?? '—' })}
           />
           <Pager page={list.page} pageSize={list.data.pageSize} total={list.data.total} hasMore={list.data.hasMore} onPage={list.setPage} />
         </>
@@ -100,7 +104,7 @@ function MarkAbsence({ onClose, onCreated }: { onClose: () => void; onCreated: (
   const [from, setFrom] = useState(today);
   const [to, setTo] = useState(today);
   const key = useAttemptKey();
-  const missing = [!user.id && term.employee, (!from || !to || to < from) && t('p8.replan.days')].filter((x): x is string => Boolean(x));
+  const missing = [!user.id && term.employee, (!from || !to || to < from || to < today) && t('p8.replan.days')].filter((x): x is string => Boolean(x));
   return (
     <ReasonDialog
       open
@@ -124,9 +128,10 @@ function MarkAbsence({ onClose, onCreated }: { onClose: () => void; onCreated: (
             <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} data-testid="p8-replan-from" />
           </Field>
           <Field label={t('p8.replan.to')} required error={to && from && to < from ? t('p8.replan.toBeforeFrom') : null}>
-            <Input type="date" min={from} value={to} onChange={(e) => setTo(e.target.value)} data-testid="p8-replan-to" />
+            <Input type="date" min={from > today ? from : today} value={to} onChange={(e) => setTo(e.target.value)} data-testid="p8-replan-to" />
           </Field>
         </div>
+        <p className="text-xs text-ink-3">{t('p8.replan.rangeHint')}</p>
       </div>
     </ReasonDialog>
   );
@@ -136,8 +141,9 @@ export function ReplanningEventPage() {
   const paths = useP8Paths();
   const { eventId = '' } = useParams();
   const p = useP8();
-  const res = useAsync(p.replanManage ? () => replanApi.get(eventId) : null, [eventId, p.replanManage]);
-  if (!p.replanManage) return <DeniedState error={{ code: 'FORBIDDEN', details: { permission: 'replan.record.manage' } }} />;
+  const canView = p.replanManage || p.exceptionView;
+  const res = useAsync(canView ? () => replanApi.get(eventId) : null, [eventId, canView]);
+  if (!canView) return <DeniedState error={{ code: 'FORBIDDEN', details: { permission: 'replan.record.manage' } }} />;
   if (res.error && !res.data) {
     if (isNotFound(res.error))
       return (
@@ -155,72 +161,130 @@ export function ReplanningEventPage() {
     return <ErrorState error={res.error} onRetry={res.reload} />;
   }
   if (!res.data) return <LoadingState />;
-  return <Wizard key={`${res.data.id}:${res.data.openCount}`} ev={res.data} reload={res.reload} />;
+  return <Wizard key={`${res.data.id}:${res.data.version}:${res.data.openCount}`} ev={res.data} reload={res.reload} />;
 }
 
-type Plan = { pick: boolean; action: ReplanActionInput['action']; userId: string | null; userName: string | null; date: string | null };
+type LineAction = 'REASSIGN' | 'RESCHEDULE' | 'CARRY_FORWARD' | 'CANCEL';
+type Line = { pick: boolean; action: LineAction; userId: string | null; date: string | null };
+type LineResult = { id: string; ok: boolean; message: string | null };
 
 function Wizard({ ev, reload }: { ev: ReplanDetail; reload: () => void }) {
   const paths = useP8Paths();
+  const p = useP8();
   const term = useTerm();
   const fmt = usePlanFormat();
-  const priority = useMaster('priority');
-  const [step, setStep] = useState(ev.openCount === 0 ? 2 : 0);
-  const open = ev.items.filter((i) => i.status === 'OPEN');
+  const canAct = p.replanManage && ev.status === 'OPEN';
+  const open = ev.affected.filter((e) => e.status === 'OPEN');
+  const done = ev.affected.filter((e) => e.status !== 'OPEN');
+  const [step, setStep] = useState(open.length === 0 ? 2 : 0);
   const initial = useMemo(
     () =>
       Object.fromEntries(
-        open.map((i) => {
-          const s = ev.suggestions.find((x) => x.itemId === i.itemId);
-          return [
-            i.itemId,
-            { pick: true, action: s?.action ?? 'CARRY_FORWARD', userId: s?.action === 'REASSIGN' ? (s.user?.id ?? null) : null, userName: s?.user?.name ?? null, date: s?.date ?? null } as Plan,
-          ];
+        open.map((e) => {
+          const s = ev.suggestions.find((x) => x.exceptionId === e.id);
+          return [e.id, s ? { pick: true, action: 'REASSIGN', userId: s.userId, date: s.date } : { pick: true, action: 'CARRY_FORWARD', userId: null, date: null }] as [string, Line];
         }),
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [ev],
   );
-  const [plan, setPlan] = useState<Record<string, Plan>>(initial);
+  const [plan, setPlan] = useState<Record<string, Line>>(initial);
   const [applying, setApplying] = useState(false);
-  const picked = open.filter((i) => plan[i.itemId]?.pick);
-  const incomplete = picked.filter((i) => {
-    const x = plan[i.itemId];
+  const [results, setResults] = useState<LineResult[] | null>(null);
+  const [closing, setClosing] = useState<'close' | 'cancel' | null>(null);
+  const picked = open.filter((e) => plan[e.id]?.pick);
+  const incomplete = picked.filter((e) => {
+    const x = plan[e.id];
     return (x.action === 'REASSIGN' && !x.userId) || ((x.action === 'RESCHEDULE' || x.action === 'CARRY_FORWARD') && !x.date);
   });
-  const mates = ev.availability.map((a) => a.user);
-  const set = (id: string, patch: Partial<Plan>) => setPlan((s) => ({ ...s, [id]: { ...s[id], ...patch } }));
+  const mates = ev.availability.map((a) => ({ id: a.userId, name: a.userName }));
+  const set = (id: string, patch: Partial<Line>) => setPlan((s) => ({ ...s, [id]: { ...s[id], ...patch } }));
   const steps = [t('p8.replan.step.affected'), t('p8.replan.step.team'), t('p8.replan.step.plan')];
+  const name = ev.userName ?? '—';
+  /** One bulk call per (action, person, day): each line keeps its own result. */
+  const apply = async (reason: string) => {
+    const groups = new Map<string, { input: ExceptionActionInput; rows: ExceptionRow[] }>();
+    for (const e of picked) {
+      const x = plan[e.id];
+      const input: ExceptionActionInput = {
+        action: x.action,
+        date: x.action === 'CANCEL' ? undefined : (x.date ?? undefined),
+        userId: x.action === 'REASSIGN' ? (x.userId ?? undefined) : undefined,
+        reason,
+      };
+      const k = `${input.action}|${input.userId ?? ''}|${input.date ?? ''}`;
+      const g = groups.get(k) ?? { input, rows: [] };
+      g.rows.push(e);
+      groups.set(k, g);
+    }
+    const out: LineResult[] = [];
+    for (const g of groups.values()) {
+      const r = await exceptionsApi.bulk({ ...g.input, items: g.rows.map((e) => ({ id: e.id, version: e.version })) });
+      out.push(...r.map((x) => ({ id: x.id, ok: x.ok, message: x.error?.message ?? null })));
+    }
+    const ok = out.filter((x) => x.ok).length;
+    if (ok === out.length) toast.success(t('p8.replan.applied', { n: ok }));
+    setResults(out.filter((x) => !x.ok).length ? out : null);
+    setApplying(false);
+    reload();
+  };
   return (
     <>
       <PageHeader
         icon={UserMinus}
-        breadcrumbs={[{ label: t('p8.exc.title'), to: paths.exceptions }, { label: t('p8.replan.title'), to: paths.replanning }, { label: ev.user.name }]}
-        title={t('p8.replan.eventTitle', { name: ev.user.name })}
-        description={`${fmt.range(ev.fromDate, ev.toDate)} · ${ev.reason}`}
-        badge={<Badge tone={ev.status === 'OPEN' ? 'amber' : 'green'}>{t(`p8.replan.status.${ev.status}` as MessageKey)}</Badge>}
+        breadcrumbs={[{ label: t('p8.exc.title'), to: paths.exceptions }, { label: t('p8.replan.title'), to: paths.replanning }, { label: name }]}
+        title={t('p8.replan.eventTitle', { name })}
+        description={[fmt.range(ev.fromDate, ev.toDate), ev.reason].filter(Boolean).join(' · ')}
+        badge={<Badge tone={STATUS_TONE[ev.status]}>{t(`p8.replan.status.${ev.status}` as MessageKey)}</Badge>}
+        actions={
+          canAct && (
+            <div className="flex flex-wrap gap-2">
+              <Button variant="ghost" onClick={() => setClosing('cancel')} data-testid="p8-replan-cancel">
+                {t('p8.replan.cancelEvent')}
+              </Button>
+              <Button onClick={() => setClosing('close')} data-testid="p8-replan-close">
+                {t('p8.replan.closeEvent')}
+              </Button>
+            </div>
+          )
+        }
       />
       <div className="mb-4">
         <StepperBar steps={steps} current={step} onStepClick={setStep} reachable={2} label={t('p8.replan.stepsLabel')} />
       </div>
-      {ev.notified.length > 0 && <p className="mb-3 text-xs text-ink-3">{t('p8.replan.notified', { names: ev.notified.map((u) => u.name).join(', ') })}</p>}
+      {results && (
+        <Callout tone="warning" className="mb-3" data-testid="p8-replan-results">
+          {t('p8.exc.bulkDone', { ok: results.filter((r) => r.ok).length, n: results.length })}
+          <ul className="mt-1 text-[13px]">
+            {results
+              .filter((r) => !r.ok)
+              .map((r) => {
+                const e = ev.affected.find((x) => x.id === r.id);
+                return (
+                  <li key={r.id}>
+                    {e ? `${e.customerName ?? '—'} · ${fmt.date(e.date)}: ` : ''}
+                    {r.message}
+                  </li>
+                );
+              })}
+          </ul>
+        </Callout>
+      )}
       {step === 0 && (
         <Card data-testid="p8-replan-affected">
-          <h2 className="mb-2 text-base font-semibold text-ink-1">{t('p8.replan.affected', { n: ev.items.length })}</h2>
-          {ev.items.length === 0 ? (
+          <h2 className="mb-2 text-base font-semibold text-ink-1">{t('p8.replan.affected', { n: ev.affected.length })}</h2>
+          {ev.affected.length === 0 ? (
             <EmptyState compact title={t('p8.replan.noneAffected')} />
           ) : (
             <DataTable
-              rows={ev.items}
-              rowKey={(i) => i.itemId}
+              rows={ev.affected}
+              rowKey={(e) => e.id}
               sortMode="none"
               pageSize={200}
               columns={[
-                { key: 'date', header: t('p8.exc.date'), cell: (i: ReplanItem) => `${weekdayOf(i.date)} ${fmt.date(i.date)}` },
-                { key: 'customer', header: term.customer, cell: (i: ReplanItem) => nameOf(i.customer) },
-                { key: 'beat', header: term.beat, hideBelow: 'md', cell: (i: ReplanItem) => i.beatName ?? '—' },
-                { key: 'priority', header: t('p8.item.priority'), hideBelow: 'md', cell: (i: ReplanItem) => priority.label(i.priorityCode) },
-                { key: 'status', header: t('p8.plan.status'), cell: (i: ReplanItem) => <ItemStatus item={i} /> },
+                { key: 'date', header: t('p8.exc.date'), cell: (e: ExceptionRow) => `${weekdayOf(e.date)} ${fmt.date(e.date)}` },
+                { key: 'customer', header: term.customer, cell: (e: ExceptionRow) => e.customerName ?? '—' },
+                { key: 'status', header: t('p8.plan.status'), cell: (e: ExceptionRow) => <LineStatus row={e} /> },
               ]}
             />
           )}
@@ -246,7 +310,7 @@ function Wizard({ ev, reload }: { ev: ReplanDetail; reload: () => void }) {
                       {term.employee}
                     </th>
                     {ev.availability[0].days.map((d) => (
-                      <th key={d.date} scope="col" className="py-1.5 pr-2 font-medium">
+                      <th key={d.date} scope="col" className="py-1.5 pr-2 font-medium whitespace-nowrap">
                         {weekdayOf(d.date)} {fmt.date(d.date)}
                       </th>
                     ))}
@@ -254,16 +318,18 @@ function Wizard({ ev, reload }: { ev: ReplanDetail; reload: () => void }) {
                 </thead>
                 <tbody>
                   {ev.availability.map((a) => (
-                    <tr key={a.user.id} className="border-b border-line last:border-0">
+                    <tr key={a.userId} className="border-b border-line last:border-0">
                       <th scope="row" className="py-1.5 pr-2 text-left font-medium text-ink-1">
-                        {a.user.name}
+                        {a.userName}
                       </th>
                       {a.days.map((d) => (
-                        <td key={d.date} className="py-1.5 pr-2">
+                        <td key={d.date} className="py-1.5 pr-2 whitespace-nowrap">
                           {!d.available ? (
                             <Badge tone="neutral">{t('p8.replan.unavailable')}</Badge>
                           ) : (
-                            <span className={d.planned >= d.capacity ? 'font-semibold text-red-700' : 'text-ink-2'}>{t('p8.builder.capacity', { n: d.planned, max: d.capacity })}</span>
+                            <span className={d.free <= 0 ? 'font-semibold text-red-700' : 'text-ink-2'} title={t('p8.replan.freeN', { n: d.free })}>
+                              {t('p8.builder.capacity', { n: d.planned, max: d.capacity })}
+                            </span>
                           )}
                         </td>
                       ))}
@@ -287,7 +353,7 @@ function Wizard({ ev, reload }: { ev: ReplanDetail; reload: () => void }) {
         <Card data-testid="p8-replan-plan">
           <div className="mb-2 flex flex-wrap items-center gap-2">
             <h2 className="mr-auto text-base font-semibold text-ink-1">{t('p8.replan.suggestions')}</h2>
-            {open.length > 0 && (
+            {canAct && open.length > 0 && (
               <>
                 <Button size="sm" variant="ghost" onClick={() => setPlan((s) => Object.fromEntries(Object.entries(s).map(([k, v]) => [k, { ...v, pick: true }])))}>
                   {t('p8.replan.pickAll')}
@@ -302,35 +368,52 @@ function Wizard({ ev, reload }: { ev: ReplanDetail; reload: () => void }) {
             <Callout tone="success">{t('p8.replan.allDone')}</Callout>
           ) : (
             <ul className="divide-y divide-line" data-testid="p8-replan-lines">
-              {open.map((i) => {
-                const x = plan[i.itemId];
-                const s = ev.suggestions.find((y) => y.itemId === i.itemId);
-                const name = nameOf(i.customer);
+              {open.map((e) => {
+                const x = plan[e.id];
+                const ideas = ev.suggestions.filter((y) => y.exceptionId === e.id);
+                const cname = e.customerName ?? '—';
                 return (
-                  <li key={i.itemId} className="grid gap-2 py-2 md:grid-cols-[auto_minmax(0,1fr)_minmax(0,2fr)]" data-testid="p8-replan-line">
-                    <Checkbox checked={x.pick} onChange={(v) => set(i.itemId, { pick: v })} aria-label={t('p8.replan.pick', { name })} />
+                  <li key={e.id} className="grid gap-2 py-2 md:grid-cols-[auto_minmax(0,1fr)_minmax(0,2fr)]" data-testid="p8-replan-line">
+                    <Checkbox checked={x.pick} disabled={!canAct} onChange={(v) => set(e.id, { pick: v })} aria-label={t('p8.replan.pick', { name: cname })} />
                     <div className="text-[13px]">
-                      <p className="font-medium text-ink-1">{name}</p>
+                      <p className="font-medium text-ink-1">{cname}</p>
                       <p className="text-ink-3">
-                        {weekdayOf(i.date)} {fmt.date(i.date)}
-                        {i.beatName ? ` · ${i.beatName}` : ''}
+                        {weekdayOf(e.date)} {fmt.date(e.date)}
                       </p>
-                      {s && <p className="text-xs text-ink-3">{codeText('p8.replan.why', s.why)}</p>}
+                      {ideas.length > 0 && (
+                        <ul className="mt-1 text-xs text-ink-3" aria-label={t('p8.replan.ideasOf', { name: cname })}>
+                          {ideas.map((s) => (
+                            <li key={s.userId}>
+                              <button
+                                type="button"
+                                className="inline-flex min-h-6 items-center text-left underline-offset-2 hover:underline disabled:no-underline"
+                                disabled={!canAct}
+                                onClick={() => set(e.id, { action: 'REASSIGN', userId: s.userId, date: s.date })}
+                              >
+                                {s.userName} · {codeText('p8.replan.basis', s.basis)}
+                                {s.distanceKm !== null ? ` · ${t('p8.replan.km', { n: s.distanceKm })}` : ''} · {t('p8.replan.freeN', { n: s.free })}
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
                     </div>
                     <div className="grid gap-2 sm:grid-cols-3">
                       <Select
                         selectSize="sm"
-                        aria-label={t('p8.replan.actionOf', { name })}
+                        aria-label={t('p8.replan.actionOf', { name: cname })}
                         value={x.action}
-                        onChange={(v) => set(i.itemId, { action: v as Plan['action'] })}
+                        disabled={!canAct}
+                        onChange={(v) => set(e.id, { action: v as LineAction })}
                         options={(['REASSIGN', 'RESCHEDULE', 'CARRY_FORWARD', 'CANCEL'] as const).map((a) => ({ value: a, label: t(`p8.exc.action.${a}` as MessageKey) }))}
                       />
                       {x.action === 'REASSIGN' && (
                         <Select
                           selectSize="sm"
-                          aria-label={t('p8.replan.toUserOf', { name })}
+                          aria-label={t('p8.replan.toUserOf', { name: cname })}
                           value={x.userId ?? ''}
-                          onChange={(v) => set(i.itemId, { userId: v || null, userName: mates.find((m) => m.id === v)?.name ?? null })}
+                          disabled={!canAct}
+                          onChange={(v) => set(e.id, { userId: v || null })}
                           placeholder={t('p7.choose')}
                           options={mates.map((m) => ({ value: m.id, label: m.name }))}
                         />
@@ -340,9 +423,10 @@ function Wizard({ ev, reload }: { ev: ReplanDetail; reload: () => void }) {
                           inputSize="sm"
                           type="date"
                           min={orgDayOf()}
-                          aria-label={t('p8.replan.dateOf', { name })}
+                          disabled={!canAct}
+                          aria-label={t('p8.replan.dateOf', { name: cname })}
                           value={x.date ?? ''}
-                          onChange={(e) => set(i.itemId, { date: e.target.value || null })}
+                          onChange={(ev2) => set(e.id, { date: ev2.target.value || null })}
                         />
                       )}
                     </div>
@@ -352,17 +436,15 @@ function Wizard({ ev, reload }: { ev: ReplanDetail; reload: () => void }) {
             </ul>
           )}
           {incomplete.length > 0 && <p className="mt-2 text-xs text-amber-800">{t('p8.replan.incomplete', { n: incomplete.length })}</p>}
-          {ev.items.some((i) => i.status !== 'OPEN') && (
+          {done.length > 0 && (
             <details className="mt-3 text-[13px]">
-              <summary className="cursor-pointer text-ink-2">{t('p8.replan.done', { n: ev.items.filter((i) => i.status !== 'OPEN').length })}</summary>
+              <summary className="cursor-pointer text-ink-2">{t('p8.replan.done', { n: done.length })}</summary>
               <ul className="mt-1 space-y-1" data-testid="p8-replan-history">
-                {ev.items
-                  .filter((i) => i.status !== 'OPEN')
-                  .map((i) => (
-                    <li key={i.itemId}>
-                      {nameOf(i.customer)} · <ItemStatus item={i} />
-                    </li>
-                  ))}
+                {done.map((e) => (
+                  <li key={e.id}>
+                    {e.customerName ?? '—'} · {fmt.date(e.date)} · <LineStatus row={e} />
+                  </li>
+                ))}
               </ul>
             </details>
           )}
@@ -382,24 +464,16 @@ function Wizard({ ev, reload }: { ev: ReplanDetail; reload: () => void }) {
           canConfirm={incomplete.length === 0}
           missing={incomplete.length ? [t('p8.replan.incomplete', { n: incomplete.length })] : undefined}
           onClose={() => setApplying(false)}
-          onConfirm={async (reason) => {
-            const items: ReplanActionInput[] = picked.map((i) => {
-              const x = plan[i.itemId];
-              return { itemId: i.itemId, action: x.action, userId: x.action === 'REASSIGN' ? x.userId : null, date: x.action === 'CANCEL' ? null : x.date };
-            });
-            await replanApi.act(ev.id, { items, reason });
-            toast.success(t('p8.replan.applied', { n: items.length }));
-            setApplying(false);
-            reload();
-          }}
+          onConfirm={apply}
         >
           <ul className="max-h-60 overflow-y-auto text-[13px]" data-testid="p8-replan-preview">
-            {picked.map((i) => {
-              const x = plan[i.itemId];
+            {picked.map((e) => {
+              const x = plan[e.id];
+              const to = x.action === 'REASSIGN' ? mates.find((m) => m.id === x.userId)?.name : null;
               return (
-                <li key={i.itemId}>
-                  {nameOf(i.customer)} — {t(`p8.exc.action.${x.action}` as MessageKey)}
-                  {x.action === 'REASSIGN' && x.userName ? ` → ${x.userName}` : ''}
+                <li key={e.id}>
+                  {e.customerName ?? '—'} — {t(`p8.exc.action.${x.action}` as MessageKey)}
+                  {to ? ` → ${to}` : ''}
                   {x.date && x.action !== 'CANCEL' ? ` · ${fmt.date(x.date)}` : ''}
                 </li>
               );
@@ -407,17 +481,44 @@ function Wizard({ ev, reload }: { ev: ReplanDetail; reload: () => void }) {
           </ul>
         </ReasonDialog>
       )}
+      {closing && <CloseEvent ev={ev} action={closing} onClose={() => setClosing(null)} onDone={reload} />}
     </>
   );
 }
 
-function ItemStatus({ item }: { item: ReplanItem }) {
-  const fmt = usePlanFormat();
-  if (item.status === 'OPEN') return <Badge tone="amber">{t('p8.replan.item.OPEN')}</Badge>;
+function CloseEvent({ ev, action, onClose, onDone }: { ev: ReplanDetail; action: 'close' | 'cancel'; onClose: () => void; onDone: () => void }) {
+  const [comment, setComment] = useState('');
+  const openCount = ev.affected.filter((e) => e.status === 'OPEN').length;
   return (
-    <span>
-      <Badge tone={item.status === 'CANCELLED' ? 'neutral' : 'green'}>{t(`p8.replan.item.${item.status}` as MessageKey)}</Badge>
-      <span className="ml-1 text-xs text-ink-3">{[item.newUser?.name, item.newDate ? fmt.date(item.newDate) : null].filter(Boolean).join(' · ')}</span>
-    </span>
+    <ActionDialog
+      title={action === 'close' ? t('p8.replan.closeEvent') : t('p8.replan.cancelEvent')}
+      description={action === 'close' ? t('p8.replan.closeHint') : t('p8.replan.cancelHint')}
+      confirmLabel={action === 'close' ? t('p8.replan.closeEvent') : t('p8.replan.cancelEvent')}
+      tone={action === 'cancel' ? 'danger' : 'primary'}
+      onClose={onClose}
+      onConfirm={async () => {
+        await replanApi.transition(ev.id, { action, version: ev.version, comment: comment.trim() || undefined });
+        toast.success(action === 'close' ? t('p8.replan.closed') : t('p8.replan.cancelled'));
+        onDone();
+      }}
+    >
+      <div className="space-y-2" data-testid="p8-replan-transition">
+        {openCount > 0 && (
+          <Callout tone={action === 'cancel' ? 'info' : 'warning'}>{action === 'cancel' ? t('p8.replan.cancelImpact', { n: openCount }) : t('p8.replan.closeImpact', { n: openCount })}</Callout>
+        )}
+        <Field label={t('p8.exc.remark')}>
+          <Textarea rows={2} maxLength={500} value={comment} onChange={(e) => setComment(e.target.value)} />
+        </Field>
+      </div>
+    </ActionDialog>
+  );
+}
+
+function LineStatus({ row }: { row: ExceptionRow }) {
+  if (row.status === 'OPEN') return <Badge tone="amber">{t('p8.replan.item.OPEN')}</Badge>;
+  return (
+    <Badge tone={row.lastAction === 'CANCEL' || row.status === 'CLOSED' ? 'neutral' : 'green'}>
+      {row.lastAction ? codeText('p8.exc.action', row.lastAction) : t(`p8.exc.status.${row.status}` as MessageKey)}
+    </Badge>
   );
 }

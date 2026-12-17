@@ -487,78 +487,74 @@ export const bulkActionResultSchema = z.array(
   z.object({ id: s, ok: z.boolean(), exception: opt(exceptionRowSchema), error: opt(z.object({ code: s, message: s, details: z.unknown() }).loose()) }).loose(),
 );
 
-/* ---------------- §5.4 absence replanning ---------------- */
-export const REPLAN_ITEM_STATUSES = ['OPEN', 'REASSIGNED', 'RESCHEDULED', 'CARRIED_FORWARD', 'CANCELLED'] as const;
-export const replanItemSchema = z
-  .object({
-    itemId: s,
-    customer: userRef,
-    date: s,
-    beatName: opt(s),
-    priorityCode: opt(s),
-    status: z.enum(REPLAN_ITEM_STATUSES),
-    newUser: userRef,
-    newDate: opt(s),
-  })
-  .loose();
-export type ReplanItem = z.infer<typeof replanItemSchema>;
-export const availabilitySchema = z.object({ user: userRefSchema, days: z.array(z.object({ date: s, planned: n, capacity: n, available: z.boolean() }).loose()) }).loose();
-export type Availability = z.infer<typeof availabilitySchema>;
-export const suggestionSchema = z.object({ itemId: s, action: z.enum(['REASSIGN', 'RESCHEDULE', 'CARRY_FORWARD']), user: userRef, date: opt(s), why: s }).loose();
-export type Suggestion = z.infer<typeof suggestionSchema>;
-export const replanEventSchema = z
-  .object({
-    id: s,
-    user: userRefSchema,
-    fromDate: s,
-    toDate: s,
-    reason: s,
-    trigger: s,
-    status: z.enum(['OPEN', 'RESOLVED']),
-    owner: userRef,
-    affectedCount: n,
-    openCount: n,
-    createdAt: s,
-  })
-  .loose();
+/* ---------------- §11.5 absence replanning ---------------- */
+export const REPLAN_STATUSES = ['OPEN', 'DONE', 'CANCELLED'] as const;
+export type ReplanStatus = (typeof REPLAN_STATUSES)[number];
+const replanRowShape = {
+  id: s,
+  userId: s,
+  userName: opt(s),
+  fromDate: s,
+  toDate: s,
+  trigger: s,
+  reason: opt(s),
+  remark: opt(s),
+  status: z.enum(REPLAN_STATUSES),
+  ownerUserId: opt(s),
+  ownerName: opt(s),
+  affectedCount: n,
+  openCount: n,
+  version: n,
+  createdAt: s,
+  updatedAt: s,
+  closedAt: opt(s),
+};
+export const replanEventSchema = z.object(replanRowShape).loose();
 export type ReplanEvent = z.infer<typeof replanEventSchema>;
-export const replanDetailSchema = replanEventSchema
-  .extend({ items: z.array(replanItemSchema), availability: z.array(availabilitySchema), suggestions: z.array(suggestionSchema), notified: z.array(userRefSchema) })
-  .loose();
+export const availabilitySchema = z.object({ userId: s, userName: s, days: z.array(z.object({ date: s, planned: n, capacity: n, free: n, available: z.boolean() }).loose()) }).loose();
+export type Availability = z.infer<typeof availabilitySchema>;
+export const SUGGESTION_BASES = ['SAME_BEAT', 'NEAREST', 'CAPACITY'] as const;
+export const suggestionSchema = z.object({ exceptionId: s, userId: s, userName: s, date: s, basis: z.enum(SUGGESTION_BASES), distanceKm: opt(n), free: n }).loose();
+export type Suggestion = z.infer<typeof suggestionSchema>;
+export const replanDetailSchema = z.object({ ...replanRowShape, affected: z.array(exceptionRowSchema), availability: z.array(availabilitySchema), suggestions: z.array(suggestionSchema) }).loose();
 export type ReplanDetail = z.infer<typeof replanDetailSchema>;
 
-/* ---------------- §5.5 issues ---------------- */
-export const ISSUE_STATUSES = ['OPEN', 'IN_PROGRESS', 'RESOLVED', 'CLOSED'] as const;
-export const issueRowSchema = z
-  .object({
-    id: s,
-    number: s,
-    title: s,
-    typeCode: opt(s),
-    priorityCode: opt(s),
-    status: stateSchema,
-    raisedBy: userRefSchema,
-    assignee: userRef,
-    customer: userRef,
-    escalationLevel: n,
-    dueAt: opt(s),
-    overdue: z.boolean(),
-    commentCount: n,
-    createdAt: s,
-    updatedAt: s,
-    version: n,
-  })
-  .loose();
+/* ---------------- §11.5 issues ---------------- */
+const personSchema = z.object({ id: s, name: s }).loose();
+const issueShape = {
+  id: s,
+  typeCode: opt(s),
+  title: s,
+  description: opt(s),
+  /** Workflow state code of the published `issue` workflow. */
+  status: s,
+  statusLabels: opt(labelsSchema),
+  statusCategory: opt(s),
+  /** null = raised by the system (e.g. repeated carry-forward). */
+  raisedBy: opt(personSchema),
+  owner: opt(personSchema),
+  customerId: opt(s),
+  visitId: opt(s),
+  exceptionId: opt(s),
+  escalationLevel: n,
+  slaDueAt: opt(s),
+  overdue: z.boolean(),
+  resolvedAt: opt(s),
+  commentCount: n,
+  version: n,
+  createdAt: s,
+  updatedAt: s,
+};
+export const issueRowSchema = z.object(issueShape).loose();
 export type IssueRow = z.infer<typeof issueRowSchema>;
-export const issueDetailSchema = issueRowSchema
-  .extend({
-    body: s,
-    comments: z.array(z.object({ id: s, author: userRefSchema, body: s, at: s, kind: s }).loose()),
-    escalations: z.array(z.object({ at: s, from: userRef, to: userRef, reason: opt(s), auto: z.boolean() }).loose()),
-    actions: z.array(planActionSchema),
-  })
-  .loose();
+export const ISSUE_COMMENT_KINDS = ['COMMENT', 'TRANSITION', 'ESCALATION', 'REMINDER'] as const;
+export const issueCommentSchema = z.object({ id: s, kind: s, author: opt(personSchema), body: s, metadata: z.record(z.string(), z.unknown()), createdAt: s }).loose();
+/** A move of the published `issue` workflow I may make now (labels may be null). */
+export const issueActionSchema = z.object({ action: s, to: s, labels: opt(labelsSchema), reasonRequired: z.boolean() }).loose();
+export const issueDetailSchema = z.object({ ...issueShape, actions: z.array(issueActionSchema), comments: z.array(issueCommentSchema) }).loose();
 export type IssueDetail = z.infer<typeof issueDetailSchema>;
+/** The issue's state as a workflow state for StateBadge. */
+export const issueState = (i: Pick<IssueRow, 'status' | 'statusLabels' | 'statusCategory'>): WfState => ({ key: i.status, labels: i.statusLabels ?? {}, category: i.statusCategory ?? 'OPEN' });
 
 /* ---------------- §6 week closure ---------------- */
 export const closureLineSchema = z

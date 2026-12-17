@@ -13,7 +13,7 @@
  * (`beat_planning` / `targets`); data scope follows the caller's grant for the route's keys; writes carry `version`
  * (409 VERSION_CONFLICT) and `reason` where the contract says so. Workflow states, missed reasons, target types and
  * policy defaults are seed data of this mock (the server reads them from its workflow / masters / policy tables).
- * State per organization lives in localStorage (`mockPlanning.v1`), seeded from the Phase 7 mock (customers, beats).
+ * State per organization lives in localStorage (`mockPlanning.v3`), seeded from the Phase 7 mock (customers, beats).
  */
 import { ApiError, mockPage, type MockRequest, type MockServer } from '@/api';
 import { loadJSON, saveJSON } from '@/store/persist';
@@ -28,7 +28,7 @@ import { mockOrgCoreTenant } from '@/features/orgcore/mock';
 import { PERMS8, P8_IMPLIED_GRANTS, type Perm8 } from './perms';
 import { inPolygon } from './geo';
 
-const KEY = 'mockPlanning.v2';
+const KEY = 'mockPlanning.v3';
 
 /* ---------------- seed data of this mock (server: workflow / masters / policy tables) ---------------- */
 const L = (en: string, hi: string, mr: string) => ({ en, hi, mr });
@@ -328,29 +328,33 @@ interface MReplan {
   userId: string;
   fromDate: string;
   toDate: string;
-  reason: string;
+  reason: string | null;
+  remark: string | null;
   trigger: string;
-  status: 'OPEN' | 'RESOLVED';
+  status: 'OPEN' | 'DONE' | 'CANCELLED';
   ownerUserId: string;
-  items: { itemId: string; status: 'OPEN' | 'REASSIGNED' | 'RESCHEDULED' | 'CARRIED_FORWARD' | 'CANCELLED'; newUserId: string | null; newDate: string | null }[];
-  notified: string[];
   createdAt: string;
+  updatedAt: string;
+  closedAt: string | null;
+  version: number;
 }
 interface MIssue {
   id: string;
-  number: string;
   title: string;
+  /** Description ('' = none). */
   body: string;
   typeCode: string | null;
-  priorityCode: string | null;
   status: string;
-  raisedBy: string;
+  /** null = raised by the system. */
+  raisedBy: string | null;
   assigneeId: string | null;
   customerId: string | null;
+  visitId?: string | null;
+  exceptionId?: string | null;
   escalationLevel: number;
   dueAt: string | null;
-  comments: { id: string; authorId: string; body: string; at: string; kind: string }[];
-  escalations: { at: string; fromId: string | null; toId: string | null; reason: string | null; auto: boolean }[];
+  resolvedAt?: string | null;
+  comments: { id: string; authorId: string | null; body: string; at: string; kind: string; metadata?: Record<string, unknown> }[];
   createdAt: string;
   updatedAt: string;
   version: number;
@@ -493,10 +497,6 @@ const users = (tenantId: string) => mockTenantUsers(tenantId).filter((u) => u.st
 const userName = (tenantId: string, id: string | null | undefined) => (id ? (mockTenantUsers(tenantId).find((u) => u.id === id)?.name ?? null) : null);
 const ref = (tenantId: string, id: string | null | undefined) => (id ? { id, name: userName(tenantId, id) ?? id } : null);
 const customerOf = (tenantId: string, id: string | null) => (id ? (core(tenantId)?.customers.find((c) => c.id === id && !c.deleted) ?? null) : null);
-const customerRef = (tenantId: string, id: string | null) => {
-  const c = customerOf(tenantId, id);
-  return c ? { id: c.id, name: c.name } : id ? { id, name: id } : null;
-};
 const isActiveCustomer = (tenantId: string, id: string | null) => {
   const c = customerOf(tenantId, id);
   if (!c) return false;
@@ -512,7 +512,7 @@ const blockedOf = (tenantId: string, d: string): { kind: string; label: string |
   if (h) return { kind: 'HOLIDAY', label: h.name };
   return null;
 };
-const absentOn = (t: TPlan, userId: string, d: string) => t.replans.some((r) => r.userId === userId && r.fromDate <= d && r.toDate >= d);
+const absentOn = (t: TPlan, userId: string, d: string) => t.replans.some((r) => r.status !== 'CANCELLED' && r.userId === userId && r.fromDate <= d && r.toDate >= d);
 /** Next manager up (back traversal on the reporting tree); fallback approver role holders when nobody is found. */
 const managersOf = (tenantId: string, userId: string, levels = 1): string[] => {
   const chain = mockReportingChain(tenantId, userId);
@@ -635,7 +635,6 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
   };
   const audit = (c: Caller, action: string, entity: string, entityId: string | null, reason: string | null, after?: unknown, before?: unknown) =>
     mockAppendAudit(c.tenantId, { action, entity, entityId, actorUserId: c.userId, actorName: c.name, reason, after: after ?? null, before: before ?? null });
-  const nextSeq = (t: TPlan, k: string) => (t.seq[k] = (t.seq[k] ?? 0) + 1);
 
   /* ---------- plans ---------- */
   const itemsOf = (t: TPlan, planId: string) => t.items.filter((i) => i.planId === planId && !i.removed).sort((a, b) => a.date.localeCompare(b.date) || a.sequence - b.sequence);
@@ -1471,11 +1470,9 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       const assignee = managersOf(tenantId, field[0].id)[0] ?? null;
       t.issues.push({
         id: uuid(),
-        number: `ISS-${String(nextSeq(t, 'issue')).padStart(4, '0')}`,
         title: 'Distributor stock-out on two items',
         body: 'Two fast-moving items were out of stock at the distributor all week.',
         typeCode: 'STOCK_ISSUE',
-        priorityCode: 'HIGH',
         status: 'OPEN',
         raisedBy: field[0].id,
         assigneeId: assignee,
@@ -1483,7 +1480,6 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
         escalationLevel: 0,
         dueAt: new Date(nowFn().getTime() + policy(tenantId).issueSlaHours * 3_600_000).toISOString(),
         comments: [],
-        escalations: [],
         createdAt: nowIso(),
         updatedAt: nowIso(),
         version: 1,
@@ -2824,6 +2820,8 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
     });
 
   /* ================= §11.4 exceptions, actions, carry-forward ================= */
+  /** Set by the §11.5 issues section below. */
+  let raiseSystemIssue: (c: Caller, e: MException, to: string) => void = () => undefined;
   /** The first item of the work's chain (items link to the item they came from). */
   const rootItemId = (t: TPlan, itemId: string | null) => {
     if (!itemId) return null;
@@ -3046,7 +3044,11 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       e.status = x.action === 'CLOSE' ? 'CLOSED' : 'ACTIONED';
     }
     // §11.4: repeated carry-forward escalates automatically (policy planning.carryForwardEscalateAfter).
-    if (x.willAutoEscalate) escalate(c, e, managersOf(c.tenantId, e.ownerUserId ?? e.userId)[0] ?? null, at, 'CARRY_FORWARD_LIMIT', { auto: true }, null);
+    if (x.willAutoEscalate) {
+      const to = managersOf(c.tenantId, e.ownerUserId ?? e.userId)[0] ?? null;
+      escalate(c, e, to, at, 'CARRY_FORWARD_LIMIT', { auto: true }, null);
+      if (to) raiseSystemIssue(c, e, to);
+    }
     e.version++;
     e.updatedAt = at;
     return newItemId;
@@ -3136,15 +3138,15 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       return mockPage(rows, Math.max(1, Number(q.get('page')) || 1), Math.min(100, Math.max(1, Number(q.get('pageSize')) || 25)));
     });
 
-  /* ================= §5.4 absence replanning ================= */
-  const replanItems = (c: Caller, userId: string, from: string, to: string) =>
+  /* ================= §11.5 absence replanning ================= */
+  /** Live PLANNED weekly VISIT items of the employee in the range, today onwards. */
+  const replanAffectedItems = (c: Caller, userId: string, from: string, to: string) =>
     c.t.items.filter((i) => {
-      if (i.removed || i.date < from || i.date > to || !i.customerId) return false;
+      if (i.removed || i.itemType !== 'VISIT' || !i.customerId || i.date < from || i.date > to || i.date < today()) return false;
       const p = c.t.plans.find((x) => x.id === i.planId);
-      if (p?.ownerUserId !== userId || p.kind !== 'WEEK') return false;
-      const v = visitOf(c.t, i.visitId);
-      return !v || v.status === 'OPEN';
+      return p?.ownerUserId === userId && p.kind === 'WEEK' && p.status !== 'CANCELLED' && itemState(c.t, i) === 'PLANNED';
     });
+  /** Teammates: same reporting manager, active, in my scope. */
   const teammates = (c: Caller, userId: string) => {
     const node = nodeOfUser(c.tenantId, userId);
     const parent = node ? mockTreeNodes(c.tenantId, REPORTING_TREE).find((n) => n.id === node)?.parentId : null;
@@ -3154,317 +3156,338 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
     const close = pool.filter((u) => team.has(u.id));
     return (close.length ? close : pool).slice(0, 12);
   };
-  const plannedOn = (c: Caller, userId: string, d: string) => {
+  const plannedItemsOn = (c: Caller, userId: string, d: string) => {
     const week = weekOf(c.t, d);
-    const plan = week ? c.t.plans.find((p) => p.kind === 'WEEK' && p.ownerUserId === userId && p.periodId === week.id) : undefined;
-    return plan ? itemsOf(c.t, plan.id).filter((i) => i.date === d).length : 0;
+    const plan = week ? c.t.plans.find((p) => p.kind === 'WEEK' && p.ownerUserId === userId && p.periodId === week.id && p.status !== 'CANCELLED') : undefined;
+    return plan ? itemsOf(c.t, plan.id).filter((i) => i.date === d && i.itemType === 'VISIT' && itemState(c.t, i) === 'PLANNED') : [];
   };
-  const replanDto = (c: Caller, r: MReplan) => {
-    const cap = policy(c.tenantId).maxVisitsPerDay;
-    const mates = teammates(c, r.userId);
-    const days = datesOf(r.fromDate, r.toDate);
-    const c7 = core(c.tenantId);
-    const items = r.items.map((x) => {
-      const it = c.t.items.find((i) => i.id === x.itemId)!;
-      return {
-        itemId: x.itemId,
-        customer: customerRef(c.tenantId, it.customerId),
-        date: it.date,
-        beatName: it.beatId ? (c7?.beats.find((b) => b.id === it.beatId)?.name ?? null) : null,
-        priorityCode: it.priorityCode,
-        status: x.status,
-        newUser: ref(c.tenantId, x.newUserId),
-        newDate: x.newDate,
-      };
-    });
-    const load = new Map(mates.map((u) => [u.id, new Map(days.map((d) => [d, plannedOn(c, u.id, d)]))]));
-    const suggestions = r.items
-      .filter((x) => x.status === 'OPEN')
-      .map((x) => {
-        const it = c.t.items.find((i) => i.id === x.itemId)!;
-        // Same beat first, then the teammate with the most room that day.
-        const sameBeat = it.beatId ? mates.find((u) => (c7?.beatAssignments ?? []).some((a) => a.beatId === it.beatId && a.kind === 'USER' && a.targetId === u.id)) : undefined;
-        const free = [...mates].filter((u) => !absentOn(c.t, u.id, it.date)).sort((a, b) => (load.get(a.id)?.get(it.date) ?? 0) - (load.get(b.id)?.get(it.date) ?? 0))[0];
-        const pick =
-          sameBeat && (load.get(sameBeat.id)?.get(it.date) ?? 0) < cap
-            ? { u: sameBeat, why: 'SAME_BEAT' }
-            : free && (load.get(free.id)?.get(it.date) ?? 0) < cap
-              ? { u: free, why: 'MOST_CAPACITY' }
-              : null;
-        if (pick) {
-          const m = load.get(pick.u.id);
-          m?.set(it.date, (m.get(it.date) ?? 0) + 1);
-          return { itemId: x.itemId, action: 'REASSIGN' as const, user: ref(c.tenantId, pick.u.id), date: it.date >= today() ? it.date : today(), why: pick.why };
-        }
-        return { itemId: x.itemId, action: 'CARRY_FORWARD' as const, user: ref(c.tenantId, r.userId), date: addDays(it.date, 7), why: 'NO_CAPACITY' };
-      });
+  const km = (a: { lat: number | null; lng: number | null } | null, b: { lat: number | null; lng: number | null } | null) => {
+    if (!a || !b || a.lat == null || a.lng == null || b.lat == null || b.lng == null) return null;
+    const r = Math.PI / 180;
+    const h = Math.sin(((b.lat - a.lat) * r) / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(((b.lng - a.lng) * r) / 2) ** 2;
+    return Math.round(2 * 6371 * Math.asin(Math.sqrt(h)) * 10) / 10;
+  };
+  const replanExceptions = (c: Caller, r: MReplan) => c.t.exceptions.filter((e) => e.replanningEventId === r.id && e.kind === 'ABSENCE').sort((a, b) => a.date.localeCompare(b.date));
+  const replanRow = (c: Caller, r: MReplan) => {
+    const ex = replanExceptions(c, r);
     return {
       id: r.id,
-      user: ref(c.tenantId, r.userId)!,
+      userId: r.userId,
+      userName: userName(c.tenantId, r.userId),
       fromDate: r.fromDate,
       toDate: r.toDate,
-      reason: r.reason,
       trigger: r.trigger,
+      reason: r.reason,
+      remark: r.remark,
       status: r.status,
-      owner: ref(c.tenantId, r.ownerUserId),
-      affectedCount: r.items.length,
-      openCount: r.items.filter((x) => x.status === 'OPEN').length,
+      ownerUserId: r.ownerUserId,
+      ownerName: userName(c.tenantId, r.ownerUserId),
+      affectedCount: ex.length,
+      openCount: ex.filter((e) => e.status === 'OPEN').length,
+      version: r.version,
       createdAt: r.createdAt,
-      items,
-      availability: mates.map((u) => ({
-        user: ref(c.tenantId, u.id)!,
-        days: days.map((d) => ({ date: d, planned: plannedOn(c, u.id, d), capacity: cap, available: !absentOn(c.t, u.id, d) && !blockedOf(c.tenantId, d) })),
-      })),
-      suggestions,
-      notified: r.notified.map((u) => ref(c.tenantId, u)!),
+      updatedAt: r.updatedAt,
+      closedAt: r.closedAt,
     };
   };
-  const findReplan = (c: Caller, id: string) => {
+  const replanDetail = (c: Caller, r: MReplan) => {
+    const cap = policy(c.tenantId).maxVisitsPerDay;
+    const ex = replanExceptions(c, r);
+    const mates = teammates(c, r.userId);
+    const first = ex[0]?.date ?? r.fromDate;
+    const days = datesOf(first < r.fromDate ? first : r.fromDate, addDays(r.toDate, 7));
+    const c7 = core(c.tenantId);
+    const load = (uid: string, d: string) => plannedItemsOn(c, uid, d).length;
+    const suggestions = ex
+      .filter((e) => e.status === 'OPEN')
+      .flatMap((e) => {
+        const it = c.t.items.find((i) => i.id === e.itemId);
+        const date = e.date >= today() ? e.date : today();
+        const ok = mates.filter((u) => !absentOn(c.t, u.id, date) && !blockedOf(c.tenantId, date) && load(u.id, date) < cap);
+        const out: { exceptionId: string; userId: string; userName: string; date: string; basis: 'SAME_BEAT' | 'NEAREST' | 'CAPACITY'; distanceKm: number | null; free: number }[] = [];
+        const add = (uid: string, basis: 'SAME_BEAT' | 'NEAREST' | 'CAPACITY', distanceKm: number | null) => {
+          if (out.length < 3 && !out.some((x) => x.userId === uid))
+            out.push({ exceptionId: e.id, userId: uid, userName: userName(c.tenantId, uid) ?? '', date, basis, distanceKm, free: cap - load(uid, date) });
+        };
+        // Same beat that day → nearest by km to the teammate's planned customers that day → most free capacity.
+        if (it?.beatId)
+          for (const u of ok)
+            if (plannedItemsOn(c, u.id, date).some((x) => x.beatId === it.beatId) || (c7?.beatAssignments ?? []).some((a) => a.beatId === it.beatId && a.kind === 'USER' && a.targetId === u.id))
+              add(u.id, 'SAME_BEAT', null);
+        const here = customerOf(c.tenantId, e.customerId);
+        ok.map((u) => ({ u, d: Math.min(...plannedItemsOn(c, u.id, date).map((x) => km(here, customerOf(c.tenantId, x.customerId)) ?? Infinity)) }))
+          .filter((x) => Number.isFinite(x.d))
+          .sort((a, b) => a.d - b.d)
+          .forEach((x) => add(x.u.id, 'NEAREST', x.d));
+        [...ok].sort((a, b) => load(a.id, date) - load(b.id, date)).forEach((u) => add(u.id, 'CAPACITY', null));
+        return out;
+      });
+    return {
+      ...replanRow(c, r),
+      affected: ex.map((e) => exRow(c, e)),
+      availability: mates.map((u) => ({
+        userId: u.id,
+        userName: userName(c.tenantId, u.id) ?? '',
+        days: days.map((d) => {
+          const planned = load(u.id, d);
+          return { date: d, planned, capacity: cap, free: Math.max(0, cap - planned), available: !absentOn(c.t, u.id, d) && !blockedOf(c.tenantId, d) };
+        }),
+      })),
+      suggestions,
+    };
+  };
+  const findReplan = (c: Caller, id: string, s: Perm8 = 'replanManage') => {
     const r = c.t.replans.find((x) => x.id === id);
-    if (!r || !sees(c, 'replanManage', r.userId)) throw notFound('Replanning event');
+    if (!r || (!sees(c, s, r.userId) && !sees(c, 'exceptionView', r.userId))) throw notFound('Replanning event');
     return r;
   };
   server
     .on('GET', '/admin/replanning-events', (req) => {
-      const c = need(req, 'beat_planning', 'replanManage');
-      const status = req.query.get('status');
+      const c = need(req, 'beat_planning', 'replanManage', 'exceptionView');
+      const q = req.query;
+      const status = q.get('status');
+      if (status && !['OPEN', 'DONE', 'CANCELLED'].includes(status)) throw invalid('status', 'Invalid option');
       const rows = c.t.replans
-        .filter((r) => sees(c, 'replanManage', r.userId) && (!status || r.status === status))
+        .filter((r) => sees(c, 'replanManage', r.userId) || sees(c, 'exceptionView', r.userId))
+        .filter((r) => !status || r.status === status)
+        .filter((r) => !q.get('userId') || r.userId === q.get('userId'))
+        .filter((r) => !q.get('from') || r.toDate >= q.get('from')!)
+        .filter((r) => !q.get('to') || r.fromDate <= q.get('to')!)
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-        .map((r) => {
-          const d = replanDto(c, r);
-          return {
-            id: d.id,
-            user: d.user,
-            fromDate: d.fromDate,
-            toDate: d.toDate,
-            reason: d.reason,
-            trigger: d.trigger,
-            status: d.status,
-            owner: d.owner,
-            affectedCount: d.affectedCount,
-            openCount: d.openCount,
-            createdAt: d.createdAt,
-          };
-        });
-      return mockPage(rows, Math.max(1, Number(req.query.get('page')) || 1), Math.min(100, Math.max(1, Number(req.query.get('pageSize')) || 25)));
+        .map((r) => replanRow(c, r));
+      return mockPage(rows, Math.max(1, Number(q.get('page')) || 1), Math.min(100, Math.max(1, Number(q.get('pageSize')) || 25)));
     })
     .on('POST', '/admin/replanning-events', (req) => {
       const c = need(req, 'beat_planning', 'replanManage');
       const b = body(req);
-      strictKeys(b, ['userId', 'fromDate', 'toDate', 'reason']);
+      strictKeys(b, ['userId', 'fromDate', 'toDate', 'reason', 'remark']);
       const userId = str(b.userId);
-      if (!userId || !mockTenantUsers(c.tenantId).some((u) => u.id === userId)) throw invalid('userId', 'Unknown person');
-      if (!sees(c, 'replanManage', userId)) throw err('FORBIDDEN', 'This person is outside your data scope', 403, { reason: 'OUT_OF_SCOPE' });
+      if (!userId || !mockTenantUsers(c.tenantId).some((u) => u.id === userId) || !sees(c, 'replanManage', userId)) throw notFound('User');
+      if (userId === c.userId) throw invalid('userId', 'Choose another employee', 'SAME_USER');
       const fromDate = dateOf(b.fromDate, 'fromDate');
       const toDate = dateOf(b.toDate, 'toDate');
-      if (toDate < fromDate) throw invalid('toDate', 'On or after the first day');
-      if (datesOf(fromDate, toDate).length > 31 || addDays(fromDate, 31) <= toDate) throw invalid('toDate', 'At most 31 days');
-      if (toDate < today()) throw invalid('toDate', 'The absence has already ended', 'DATE_IN_PAST');
-      if (c.t.replans.some((r) => r.userId === userId && r.fromDate <= toDate && r.toDate >= fromDate))
-        throw err('CONFLICT', 'This person is already marked absent in these days', 409, { reason: 'OVERLAPPING_ABSENCE' });
-      const reason = reasonOf(b);
-      ensurePeriods(c.tenantId, c.t, toDate);
-      const affected = replanItems(c, userId, fromDate, toDate);
+      if (toDate < fromDate) throw invalid('toDate', 'The last day is before the first', 'BEFORE_START');
+      if (toDate < today()) throw invalid('toDate', 'The days are in the past', 'PAST_DAY');
+      if (datesOf(fromDate, toDate).length > 31) throw invalid('toDate', 'At most 31 days', 'OUT_OF_RANGE');
+      const clash = c.t.replans.find((r) => r.status === 'OPEN' && r.userId === userId && r.fromDate <= toDate && r.toDate >= fromDate);
+      if (clash) throw err('DUPLICATE', 'This person already has an open absence on these days', 409, { existingId: clash.id });
+      const at = nowIso();
       const r: MReplan = {
         id: uuid(),
         userId,
         fromDate,
         toDate,
-        reason,
-        trigger: 'MANAGER_MARKED_ABSENT',
-        status: affected.length ? 'OPEN' : 'RESOLVED',
+        reason: nstr(b.reason),
+        remark: nstr(b.remark),
+        trigger: 'MANUAL',
+        status: 'OPEN',
         ownerUserId: c.userId,
-        items: affected.map((i) => ({ itemId: i.id, status: 'OPEN', newUserId: null, newDate: null })),
-        notified: [userId],
-        createdAt: nowIso(),
+        createdAt: at,
+        updatedAt: at,
+        closedAt: null,
+        version: 1,
       };
+      const affected = replanAffectedItems(c, userId, fromDate, toDate);
       c.t.replans.push(r);
-      for (const d of [...new Set(affected.map((i) => i.date))])
+      for (const it of affected)
         c.t.exceptions.push({
           id: uuid(),
           kind: 'ABSENCE',
-          status: 'ACTIONED',
+          status: 'OPEN',
           userId,
-          customerId: null,
-          date: d,
+          customerId: it.customerId,
+          date: it.date,
           reasonCode: null,
-          remark: reason,
+          remark: r.reason,
           ownerUserId: c.userId,
-          itemId: null,
-          visitId: null,
-          createdAt: nowIso(),
+          itemId: it.id,
+          visitId: it.visitId,
+          createdAt: at,
           version: 1,
           source: 'USER',
           replanningEventId: r.id,
         });
-      audit(c, 'replan.created', 'replanning_event', r.id, reason, { userId, fromDate, toDate, affected: affected.length });
+      audit(c, 'replan.created', 'replanning_event', r.id, r.reason, { userId, fromDate, toDate, affected: affected.length });
       save();
-      return replanDto(c, r);
+      return replanDetail(c, r);
     })
     .on('GET', '/admin/replanning-events/:id', (req) => {
-      const c = need(req, 'beat_planning', 'replanManage');
-      return replanDto(c, findReplan(c, req.params.id));
+      const c = need(req, 'beat_planning', 'replanManage', 'exceptionView');
+      return replanDetail(c, findReplan(c, req.params.id));
     })
-    .on('POST', '/admin/replanning-events/:id/actions', (req) => {
+    .on('POST', '/admin/replanning-events/:id/transitions', (req) => {
       const c = need(req, 'beat_planning', 'replanManage');
       const r = findReplan(c, req.params.id);
+      if (!sees(c, 'replanManage', r.userId)) throw notFound('Replanning event');
       const b = body(req);
-      strictKeys(b, ['items', 'reason']);
-      const reason = reasonOf(b);
-      const list = Array.isArray(b.items) ? (b.items as Record<string, unknown>[]) : [];
-      if (!list.length || list.length > 500) throw invalid('items', '1–500 items');
-      // Validate everything first (all-or-nothing per request).
-      const plans = list.map((x, i) => {
-        const row = r.items.find((y) => y.itemId === str(x?.itemId));
-        if (!row) throw invalid(`items.${i}.itemId`, 'Not an affected item');
-        if (row.status !== 'OPEN') throw err('CONFLICT', 'This item was already replanned', 409, { reason: 'ALREADY_REPLANNED', itemId: row.itemId });
-        const action = str(x?.action);
-        if (!['REASSIGN', 'RESCHEDULE', 'CARRY_FORWARD', 'CANCEL'].includes(action)) throw invalid(`items.${i}.action`, 'Invalid option');
-        const it = c.t.items.find((y) => y.id === row.itemId)!;
-        let date = x?.date ? dateOf(x.date, `items.${i}.date`) : null;
-        const userId = action === 'REASSIGN' ? nstr(x?.userId) : r.userId;
-        if (action === 'REASSIGN') {
-          if (!userId) throw invalid(`items.${i}.userId`, 'Required');
-          if (userId === r.userId) throw invalid(`items.${i}.userId`, 'Pick someone else');
-          if (!sees(c, 'replanManage', userId)) throw err('FORBIDDEN', 'This person is outside your data scope', 403, { reason: 'OUT_OF_SCOPE' });
-          if (absentOn(c.t, userId, date ?? it.date)) throw err('CONFLICT', 'This person is absent that day', 409, { reason: 'ASSIGNEE_ABSENT', itemId: row.itemId });
-          date ??= it.date >= today() ? it.date : today();
-        }
-        if ((action === 'RESCHEDULE' || action === 'CARRY_FORWARD') && !date) throw invalid(`items.${i}.date`, 'Required');
-        if (date && date < today()) throw invalid(`items.${i}.date`, 'Today or later', 'DATE_IN_PAST');
-        if (action === 'RESCHEDULE' && date && date >= r.fromDate && date <= r.toDate) throw invalid(`items.${i}.date`, 'A day outside the absence', 'DURING_ABSENCE');
-        return { row, it, action, date, userId };
-      });
-      for (const x of plans) {
-        // A pending exception on the item, actioned like the exceptions centre does (history + chain).
-        let e = c.t.exceptions.find((y) => y.itemId === x.it.id && y.status === 'OPEN');
-        if (!e) {
-          e = {
+      strictKeys(b, ['action', 'version', 'comment']);
+      const action = str(b.action);
+      if (!['close', 'cancel'].includes(action)) throw invalid('action', 'Invalid option');
+      checkVersion(b, r.version);
+      if (r.status !== 'OPEN') throw err('INVALID_TRANSITION', 'The event is not open', 409, { from: r.status, action });
+      const at = nowIso();
+      if (action === 'cancel')
+        for (const e of replanExceptions(c, r).filter((x) => x.status === 'OPEN')) {
+          c.t.exActions.push({
             id: uuid(),
-            kind: 'PENDING',
-            status: 'OPEN',
-            userId: r.userId,
-            customerId: x.it.customerId,
-            date: x.it.date,
-            reasonCode: null,
-            remark: r.reason,
-            ownerUserId: c.userId,
-            itemId: x.it.id,
-            visitId: x.it.visitId,
-            createdAt: nowIso(),
-            version: 1,
-            source: 'SYSTEM',
-            replanningEventId: r.id,
-          };
-          c.t.exceptions.push(e);
+            exceptionId: e.id,
+            action: 'CLOSE',
+            at,
+            actorId: c.userId,
+            newDate: null,
+            newUserId: null,
+            remark: nstr(b.comment),
+            reason: 'ABSENCE_CANCELLED',
+            params: {},
+          });
+          e.status = 'CLOSED';
+          e.version++;
+          e.updatedAt = at;
         }
-        const pa = planAction(c, e, { action: x.action, date: x.date, userId: x.action === 'REASSIGN' ? x.userId : null, reason: x.action === 'CANCEL' ? reason : null });
-        applyAction(c, e, pa);
-        // The absent person's own visit is no longer theirs to make.
-        const v = visitOf(c.t, x.it.visitId);
-        if (v && v.status === 'OPEN') v.status = 'CANCELLED';
-        x.row.status = x.action === 'REASSIGN' ? 'REASSIGNED' : x.action === 'RESCHEDULE' ? 'RESCHEDULED' : x.action === 'CARRY_FORWARD' ? 'CARRIED_FORWARD' : 'CANCELLED';
-        x.row.newUserId = pa.userId;
-        x.row.newDate = pa.date;
-        if (pa.userId && !r.notified.includes(pa.userId)) r.notified.push(pa.userId);
-      }
-      if (r.items.every((y) => y.status !== 'OPEN')) r.status = 'RESOLVED';
-      audit(c, 'replan.actioned', 'replanning_event', r.id, reason, { items: plans.length });
+      r.status = action === 'close' ? 'DONE' : 'CANCELLED';
+      r.closedAt = at;
+      r.updatedAt = at;
+      r.version++;
+      audit(c, `replan.${action}`, 'replanning_event', r.id, nstr(b.comment));
       save();
-      return replanDto(c, r);
+      return replanDetail(c, r);
     });
 
-  /* ================= §5.5 issues ================= */
+  /* ================= §11.5 issues ================= */
+  const person = (c: Caller, id: string | null | undefined) => (id ? { id, name: userName(c.tenantId, id) ?? '' } : null);
+  const issueDone = (x: MIssue) => ISSUE_STATES[x.status]?.category === 'DONE';
   const issueRow = (c: Caller, x: MIssue) => ({
     id: x.id,
-    number: x.number,
-    title: x.title,
     typeCode: x.typeCode,
-    priorityCode: x.priorityCode,
-    status: stateDto(x.status, ISSUE_STATES),
-    raisedBy: ref(c.tenantId, x.raisedBy)!,
-    assignee: ref(c.tenantId, x.assigneeId),
-    customer: customerRef(c.tenantId, x.customerId),
+    title: x.title,
+    description: x.body || null,
+    status: x.status,
+    statusLabels: ISSUE_STATES[x.status]?.labels ?? { en: x.status },
+    statusCategory: ISSUE_STATES[x.status]?.category ?? 'OPEN',
+    raisedBy: person(c, x.raisedBy),
+    owner: person(c, x.assigneeId),
+    customerId: x.customerId,
+    visitId: x.visitId ?? null,
+    exceptionId: x.exceptionId ?? null,
     escalationLevel: x.escalationLevel,
-    dueAt: x.dueAt,
-    overdue: Boolean(x.dueAt && x.dueAt < nowIso() && ISSUE_STATES[x.status]?.category !== 'DONE'),
+    slaDueAt: x.dueAt,
+    overdue: Boolean(x.dueAt && x.dueAt < nowIso() && !issueDone(x)),
+    resolvedAt: x.resolvedAt ?? null,
     commentCount: x.comments.length,
+    version: x.version,
     createdAt: x.createdAt,
     updatedAt: x.updatedAt,
-    version: x.version,
   });
-  const issueDetail = (c: Caller, x: MIssue) => ({
-    ...issueRow(c, x),
-    body: x.body,
-    comments: x.comments.map((m) => ({ id: m.id, author: ref(c.tenantId, m.authorId)!, body: m.body, at: m.at, kind: m.kind })),
-    escalations: x.escalations.map((e) => ({ at: e.at, from: ref(c.tenantId, e.fromId), to: ref(c.tenantId, e.toId), reason: e.reason, auto: e.auto })),
-    actions: ISSUE_MOVES.filter(
+  /** Workflow moves from the current state the caller may make (seed: start / resolve need respond; the raiser reopens / closes). */
+  const issueMoves = (c: Caller, x: MIssue) =>
+    ISSUE_MOVES.filter(
       (m) =>
         m.from.includes(x.status) &&
-        (m.who === 'ANY' ? x.assigneeId === c.userId || x.raisedBy === c.userId : m.who === 'ASSIGNEE' ? x.assigneeId === c.userId && has(c, 'issueRespond') : x.raisedBy === c.userId),
-    ).map((m) => ({ action: m.action, labels: m.labels, toState: m.to, commentRequired: Boolean(m.commentRequired) })),
+        (m.who === 'ANY'
+          ? x.assigneeId === c.userId || x.raisedBy === c.userId
+          : m.who === 'ASSIGNEE'
+            ? has(c, 'issueRespond') && (x.assigneeId === c.userId || sees(c, 'issueView', x.assigneeId))
+            : x.raisedBy === c.userId),
+    );
+  const issueDetail = (c: Caller, x: MIssue) => ({
+    ...issueRow(c, x),
+    actions: issueMoves(c, x).map((m) => ({ action: m.action, to: m.to, labels: m.labels, reasonRequired: Boolean(m.commentRequired) })),
+    comments: x.comments.map((m) => ({
+      id: m.id,
+      kind: m.kind.startsWith('STATUS') ? 'TRANSITION' : m.kind,
+      author: person(c, m.authorId),
+      body: m.body,
+      metadata: m.metadata ?? {},
+      createdAt: m.at,
+    })),
   });
-  const canSeeIssue = (c: Caller, x: MIssue) => x.raisedBy === c.userId || x.assigneeId === c.userId || (has(c, 'issueView') && sees(c, 'issueView', x.raisedBy));
+  const canSeeIssue = (c: Caller, x: MIssue) =>
+    x.raisedBy === c.userId ||
+    x.assigneeId === c.userId ||
+    (x.raisedBy !== null && sees(c, 'issueView', x.raisedBy) && has(c, 'issueView')) ||
+    (has(c, 'issueView') && sees(c, 'issueView', x.assigneeId));
   const findIssue = (c: Caller, id: string) => {
     const x = c.t.issues.find((y) => y.id === id);
     if (!x || !canSeeIssue(c, x)) throw notFound('Issue');
     return x;
   };
+  const slaFrom = (c: Caller) => {
+    const h = policy(c.tenantId).issueSlaHours;
+    return h > 0 ? new Date(nowFn().getTime() + h * 3_600_000).toISOString() : null;
+  };
+  /** §11.5: repeated carry-forward raises a system issue to the new owner. */
+  raiseSystemIssue = (c: Caller, e: MException, to: string) => {
+    const at = nowIso();
+    const cname = customerOf(c.tenantId, e.customerId)?.name ?? '';
+    c.t.issues.push({
+      id: uuid(),
+      title: `Carried forward repeatedly: ${cname}`,
+      body: `The visit to ${cname} reached the carry-forward limit.`,
+      typeCode: 'ESCALATION',
+      status: 'OPEN',
+      raisedBy: null,
+      assigneeId: to,
+      customerId: e.customerId,
+      exceptionId: e.id,
+      escalationLevel: 0,
+      dueAt: slaFrom(c),
+      comments: [],
+      createdAt: at,
+      updatedAt: at,
+      version: 1,
+    });
+  };
   server
     .on('GET', '/admin/issues', (req) => {
-      const c = need(req, 'beat_planning', 'issueView', 'issueCreate');
+      const c = need(req, 'beat_planning', 'issueView', 'issueCreate', 'issueRespond');
       const q = req.query;
-      const box = q.get('box') ?? 'all';
-      if (!['mine', 'raised', 'all'].includes(box)) throw invalid('box', 'Invalid option');
-      const status = q.get('status');
-      const text = (q.get('q') ?? '').toLowerCase();
+      const mine = q.get('mine');
+      if (mine && !['raised', 'owned'].includes(mine)) throw invalid('mine', 'Invalid option');
       const rows = c.t.issues
         .filter((x) => canSeeIssue(c, x))
-        .filter((x) => box === 'all' || (box === 'mine' ? x.assigneeId === c.userId : x.raisedBy === c.userId))
-        .filter((x) => !status || x.status === status)
+        .filter((x) => !mine || (mine === 'owned' ? x.assigneeId === c.userId : x.raisedBy === c.userId))
+        .filter((x) => !q.get('status') || x.status === q.get('status'))
+        .filter((x) => !q.get('typeCode') || x.typeCode === q.get('typeCode'))
+        .filter((x) => !q.get('ownerUserId') || x.assigneeId === q.get('ownerUserId'))
+        .filter((x) => !q.get('raisedByUserId') || x.raisedBy === q.get('raisedByUserId'))
+        .filter((x) => q.get('open') !== 'true' || !issueDone(x))
         .map((x) => issueRow(c, x))
         .filter((x) => q.get('overdue') !== 'true' || x.overdue)
-        .filter((x) => !text || `${x.number} ${x.title}`.toLowerCase().includes(text))
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
       return mockPage(rows, Math.max(1, Number(q.get('page')) || 1), Math.min(100, Math.max(1, Number(q.get('pageSize')) || 25)));
     })
     .on('POST', '/admin/issues', (req) => {
       const c = need(req, 'beat_planning', 'issueCreate');
       const b = body(req);
-      strictKeys(b, ['title', 'body', 'typeCode', 'priorityCode', 'customerId', 'assigneeUserId']);
+      strictKeys(b, ['title', 'description', 'typeCode', 'toUserId', 'customerId', 'visitId', 'operationId']);
       const title = str(b.title);
       if (!title || title.length > 200) throw invalid('title', '1–200 characters');
-      const text = str(b.body);
-      if (!text || text.length > 4000) throw invalid('body', '1–4000 characters');
+      const text = str(b.description);
+      if (text.length > 4000) throw invalid('description', 'At most 4000 characters');
       const typeCode = nstr(b.typeCode);
-      if (typeCode && !mockMasterCodes(c.tenantId, 'issue_type').has(typeCode)) throw invalid('typeCode', 'Unknown code', 'UNKNOWN_MASTER_CODE');
-      const priorityCode = nstr(b.priorityCode);
-      if (priorityCode && !mockMasterCodes(c.tenantId, 'priority').has(priorityCode)) throw invalid('priorityCode', 'Unknown code', 'UNKNOWN_MASTER_CODE');
+      if (typeCode && !mockMasterCodes(c.tenantId, 'issue_type').has(typeCode)) throw invalid('typeCode', 'Not in the list', 'NOT_IN_LIST');
       const customerId = nstr(b.customerId);
-      if (customerId && !customerOf(c.tenantId, customerId)) throw invalid('customerId', 'Unknown customer');
-      // Down the tree: someone in my scope; default: up one level (back traversal).
-      const down = nstr(b.assigneeUserId);
-      if (down && (down === c.userId || !sees(c, 'issueView', down) || !has(c, 'issueRespond')))
-        throw err('FORBIDDEN', 'You can only send issues to people below you', 403, { reason: 'OUT_OF_SCOPE' });
-      const assigneeId = down ?? managersOf(c.tenantId, c.userId)[0] ?? null;
-      if (!assigneeId) throw err('CONFLICT', 'There is nobody to send this issue to', 409, { reason: 'NO_ASSIGNEE' });
+      if (customerId && !customerOf(c.tenantId, customerId)) throw notFound('Customer');
+      // Up my reporting line, or (with respond) anyone in my scope; default: my reporting manager.
+      const to = nstr(b.toUserId);
+      if (to === c.userId) throw invalid('toUserId', 'Choose someone else', 'SAME_USER');
+      if (to && !managersOf(c.tenantId, c.userId, 20).includes(to) && !(has(c, 'issueRespond') && sees(c, 'issueView', to))) throw notFound('User');
+      const assigneeId = to ?? managersOf(c.tenantId, c.userId)[0] ?? null;
+      if (!assigneeId) throw err('CONFLICT', 'You have no reporting manager to send this to', 409, { reason: 'NO_MANAGER' });
       const at = nowIso();
       const x: MIssue = {
         id: uuid(),
-        number: `ISS-${String(nextSeq(c.t, 'issue')).padStart(4, '0')}`,
         title,
         body: text,
         typeCode,
-        priorityCode,
         status: 'OPEN',
         raisedBy: c.userId,
         assigneeId,
         customerId,
+        visitId: nstr(b.visitId),
         escalationLevel: 0,
-        dueAt: new Date(nowFn().getTime() + policy(c.tenantId).issueSlaHours * 3_600_000).toISOString(),
+        dueAt: slaFrom(c),
         comments: [],
-        escalations: [],
         createdAt: at,
         updatedAt: at,
         version: 1,
@@ -3475,18 +3498,16 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       return issueDetail(c, x);
     })
     .on('GET', '/admin/issues/:id', (req) => {
-      const c = need(req, 'beat_planning', 'issueView', 'issueCreate');
+      const c = need(req, 'beat_planning', 'issueView', 'issueCreate', 'issueRespond');
       return issueDetail(c, findIssue(c, req.params.id));
     })
     .on('POST', '/admin/issues/:id/comments', (req) => {
       const c = need(req, 'beat_planning', 'issueView', 'issueCreate', 'issueRespond');
       const x = findIssue(c, req.params.id);
       const b = body(req);
-      strictKeys(b, ['body']);
+      strictKeys(b, ['body', 'operationId']);
       const text = str(b.body);
       if (!text || text.length > 4000) throw invalid('body', '1–4000 characters');
-      if (ISSUE_STATES[x.status]?.category === 'DONE' && x.status === 'CLOSED') throw err('CONFLICT', 'This issue is closed', 409, { reason: 'ISSUE_CLOSED' });
-      if (x.raisedBy !== c.userId && x.assigneeId !== c.userId && !has(c, 'issueRespond')) throw err('FORBIDDEN', 'You may not reply to this issue', 403, { permission: PERMS8.issueRespond[0] });
       x.comments.push({ id: uuid(), authorId: c.userId, body: text, at: nowIso(), kind: 'COMMENT' });
       x.updatedAt = nowIso();
       x.version++;
@@ -3499,13 +3520,19 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       const b = body(req);
       strictKeys(b, ['action', 'comment', 'version']);
       checkVersion(b, x.version);
-      const d = issueDetail(c, x);
-      const m = d.actions.find((a) => a.action === str(b.action));
-      if (!m) throw err('INVALID_TRANSITION', 'This action is not available', 409, { reason: 'INVALID_TRANSITION', status: x.status });
+      const moves = issueMoves(c, x);
+      const m = moves.find((a) => a.action === str(b.action));
+      if (!m) throw err('INVALID_TRANSITION', 'This action is not available', 409, { from: x.status, action: str(b.action), allowed: moves.map((a) => a.action) });
       const comment = str(b.comment);
-      if (m.commentRequired && !comment) throw invalid('comment', 'A comment is required');
-      x.status = m.toState;
-      if (comment) x.comments.push({ id: uuid(), authorId: c.userId, body: comment, at: nowIso(), kind: `STATUS:${m.toState}` });
+      if (m.commentRequired && !comment) throw invalid('comment', 'A comment is required', 'REQUIRED');
+      const from = x.status;
+      x.status = m.to;
+      if (issueDone(x)) x.resolvedAt ??= nowIso();
+      else {
+        x.resolvedAt = null;
+        if (from !== 'OPEN' || m.action === 'reopen') x.dueAt = slaFrom(c);
+      }
+      x.comments.push({ id: uuid(), authorId: c.userId, body: comment, at: nowIso(), kind: 'TRANSITION', metadata: { from, to: m.to, action: m.action } });
       x.updatedAt = nowIso();
       x.version++;
       audit(c, `issue.${m.action}`, 'issue', x.id, comment || null, { status: x.status });
@@ -3513,23 +3540,21 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       return issueDetail(c, x);
     })
     .on('POST', '/admin/issues/:id/escalate', (req) => {
-      const c = need(req, 'beat_planning', 'issueView', 'issueCreate', 'issueRespond');
+      const c = need(req, 'beat_planning', 'issueRespond');
       const x = findIssue(c, req.params.id);
       const b = body(req);
-      strictKeys(b, ['reason', 'version']);
+      strictKeys(b, ['version', 'comment']);
       checkVersion(b, x.version);
-      const reason = reasonOf(b);
-      if (ISSUE_STATES[x.status]?.category === 'DONE') throw err('CONFLICT', 'This issue is already resolved', 409, { reason: 'ISSUE_DONE' });
-      if (x.assigneeId !== c.userId && x.raisedBy !== c.userId) throw err('FORBIDDEN', 'Only the person handling or raising it may escalate', 403, { reason: 'NOT_PARTICIPANT' });
+      const comment = str(b.comment);
       const to = managersOf(c.tenantId, x.assigneeId ?? c.userId)[0] ?? null;
-      if (!to || to === x.assigneeId) throw err('CONFLICT', 'There is nobody above to escalate to', 409, { reason: 'NO_ESCALATION_TARGET' });
-      x.escalations.push({ at: nowIso(), fromId: x.assigneeId, toId: to, reason, auto: false });
+      if (!to || to === x.assigneeId) throw err('CONFLICT', 'There is nobody above to escalate to', 409, { reason: 'NO_HIGHER_MANAGER' });
+      x.comments.push({ id: uuid(), authorId: c.userId, body: comment, at: nowIso(), kind: 'ESCALATION', metadata: { from: x.assigneeId, to, auto: false } });
       x.assigneeId = to;
       x.escalationLevel++;
-      x.dueAt = new Date(nowFn().getTime() + policy(c.tenantId).issueSlaHours * 3_600_000).toISOString();
+      x.dueAt = slaFrom(c);
       x.updatedAt = nowIso();
       x.version++;
-      audit(c, 'issue.escalated', 'issue', x.id, reason, { to });
+      audit(c, 'issue.escalated', 'issue', x.id, comment || null, { to });
       save();
       return issueDetail(c, x);
     });

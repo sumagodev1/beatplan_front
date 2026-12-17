@@ -1,9 +1,10 @@
 /**
- * Phase 8 web screens (PHASE8_CONTRACT §8; shapes §11.1–§11.2) against the in-browser mock: every planning screen
+ * Phase 8 web screens (PHASE8_CONTRACT §8; shapes §11.1–§11.5) against the in-browser mock: every planning screen
  * renders its states and is axe-clean (wcag22aa); the plan builder edits a draft with the keyboard alternatives
  * (move up / down, move to day, candidates by filter instead of the lasso), previews the impact and saves through the
  * §11.1 item endpoints; a manager decides a submitted plan on the approvals engine; targets explain EXCEEDS_PARENT
- * before saving; an exception action is previewed; an issue gets a reply;
+ * before saving; an exception carry-forward is previewed and applied; an absence is replanned with the wizard; an issue
+ * gets a reply;
  * daily plans are prepared from approved weeks and published (§11.2); the week closure opens.
  */
 import { expect, test, type Page } from '@playwright/test';
@@ -11,7 +12,7 @@ import { actAs, axeScan, dismissToasts, expectScreenReady, trackErrors } from '.
 
 type Bp = { tenantApi(m: string, p: string, b?: unknown): Promise<unknown> };
 type Row = { id: string; status: string; kind: string; ownerUserId: string | null; itemCount: number; version: number; approvalRequestId: string | null };
-type Detail = Row & { items: { id: string; date: string | null; customerName: string | null }[] };
+type Detail = Row & { items: { id: string; date: string | null; customerName: string | null; itemType?: string; state?: string }[] };
 
 async function api<T>(page: Page, method: string, path: string, body?: unknown): Promise<T> {
   const call = () => page.evaluate(([m, p, b]) => (window as unknown as { __bp: Bp }).__bp.tenantApi(m as string, p as string, b), [method, path, body] as const) as Promise<T>;
@@ -182,6 +183,56 @@ test('exceptions: an action is previewed before it runs', async ({ page }) => {
     await expect(page.getByTestId('p8-exc-chain'), 'the carry-forward chain records the move').toBeVisible();
     await expect(page.getByTestId('p8-exc-act-CARRY_FORWARD'), 'an actioned exception has no more actions').toHaveCount(0);
   }
+});
+
+test('absence replanning: the wizard shows affected visits, team room and suggestions, then applies them', async ({ page }) => {
+  await actAs(page, 'ORG');
+  await page.goto('/org/exceptions/replanning');
+  await expectScreenReady(page);
+  const today = new Date().toISOString().slice(0, 10);
+  let target: { userId: string; date: string } | null = null;
+  for (const row of (await api<Row[]>(page, 'GET', '/admin/plans?kind=WEEK&pageSize=100')).filter((x) => ['APPROVED', 'IN_PROGRESS'].includes(x.status))) {
+    const d = await api<Detail>(page, 'GET', `/admin/plans/${row.id}`);
+    const it = d.items.find((i) => (i.date ?? '') >= today && i.itemType === 'VISIT' && i.state === 'PLANNED');
+    if (it?.date && row.ownerUserId) {
+      target = { userId: row.ownerUserId, date: it.date };
+      break;
+    }
+  }
+  test.skip(!target, 'no approved weekly plan with a planned visit from today');
+  const ev = await api<{ id: string }>(page, 'POST', '/admin/replanning-events', { userId: target!.userId, fromDate: target!.date, toDate: target!.date, reason: 'Sick leave' });
+  await page.goto(`/org/exceptions/replanning/${ev.id}`);
+  await expectScreenReady(page);
+  await expect(page.getByTestId('p8-replan-affected')).toBeVisible();
+  await clean(page);
+  await page.getByTestId('p8-replan-next').click();
+  await expect(page.getByTestId('p8-replan-team')).toBeVisible();
+  await clean(page);
+  await page.getByTestId('p8-replan-next').click();
+  await expect(page.getByTestId('p8-replan-plan')).toBeVisible();
+  await expect(page.getByTestId('p8-replan-line').first()).toBeVisible();
+  // Every line needs a person or a date: carry each forward a week when no suggestion filled it.
+  const lines = page.getByTestId('p8-replan-line');
+  const next = new Date(`${target!.date}T00:00:00Z`);
+  next.setUTCDate(next.getUTCDate() + 7);
+  for (let i = 0; i < (await lines.count()); i++) {
+    const date = lines.nth(i).locator('input[type="date"]');
+    if ((await date.count()) && !(await date.inputValue())) await date.fill(next.toISOString().slice(0, 10));
+  }
+  await clean(page);
+  await page.getByTestId('p8-replan-apply').click();
+  await expect(page.getByTestId('p8-replan-preview')).toBeVisible();
+  await page.getByRole('dialog').getByRole('textbox').last().fill('Cover for sick leave');
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: /^Apply$/ })
+    .click();
+  await expect(page.getByTestId('p8-replan-preview')).toBeHidden();
+  await expect(page.getByTestId('p8-replan-history')).toBeAttached();
+  await page.getByTestId('p8-replan-close').click();
+  await page.getByTestId('action-confirm').click();
+  await expect(page.getByTestId('p8-replan-close')).toHaveCount(0);
+  await clean(page);
 });
 
 test('issues: open a thread and reply', async ({ page }) => {

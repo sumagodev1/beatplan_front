@@ -1,7 +1,8 @@
 /**
- * Issues (PHASE8_CONTRACT §5.5, §8): raised up the reporting tree (or down to a named person), a thread of comments
- * and workflow moves, escalation one level up (manual; automatic after the SLA), overdue flags. The list is
- * server-paged with boxes (assigned to me / raised by me / all I can see), status and overdue filters.
+ * Issues (PHASE8_CONTRACT §5.5, §8; shapes §11.5): raised up the reporting line (or to a named person), a thread of
+ * comments, workflow moves, escalations and SLA reminders (system entries have no author), escalation one level up
+ * (manual; automatic when overdue), overdue flags. The list is server-paged (latest change first) with boxes
+ * (with me / raised by me / all I can see), type, open-only and overdue filters.
  */
 import { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
@@ -10,16 +11,17 @@ import { ArrowUpCircle, MessageSquare, Plus, Send } from 'lucide-react';
 import { t, type MessageKey } from '@/i18n';
 import { useTerm } from '@/hooks';
 import { useAsync } from '@/auth/hooks';
-import { Badge, Button, Card, Checkbox, DataTable, EmptyState, Field, FilterBar, Input, KeyValue, PageHeader, SearchInput, Select, Tabs, Textarea, Timeline, type Column } from '@/components/ui';
-import { ActionError, ErrorState, LoadingState, Pager, ReasonDialog, useAttemptKey, useDebounced, usePaged, useUrlPage } from '@/features/platform/ui';
+import { Badge, Button, Card, Checkbox, DataTable, EmptyState, Field, FilterBar, Input, KeyValue, PageHeader, Tabs, Textarea, Timeline, type Column } from '@/components/ui';
+import { ActionError, ErrorState, LoadingState, Pager, ReasonDialog, useAttemptKey, usePaged, useUrlPage } from '@/features/platform/ui';
 import { isNotFound } from '@/features/platform/errors';
 import { DeniedState } from '@/features/rbac/ui';
 import { MasterSelect, PersonSelect, useMaster } from '@/features/orgcore/ui';
 import { labelOf } from '@/features/studio/hooks';
 import { toast } from '@/store/toast';
 import { issuesApi } from './api';
-import type { IssueDetail, IssueRow } from './schemas';
-import { codeText, StateBadge, usePlanFormat, useP8, nameOf } from './ui';
+import { issueState, type IssueDetail, type IssueRow } from './schemas';
+import { ActionDialog, codeText, StateBadge, usePlanFormat, useP8 } from './ui';
+import { customersApi } from '@/features/orgcore/api';
 
 type Box = 'mine' | 'raised' | 'all';
 
@@ -39,13 +41,22 @@ export function IssuesPage() {
     setParams(n, { replace: true });
   };
   const box = (['mine', 'raised', 'all'] as const).find((x) => x === f('box')) ?? 'mine';
-  const [q, setQ] = useState(f('q'));
-  const dq = useDebounced(q.trim(), 300);
   const [creating, setCreating] = useState(false);
   const types = useMaster('issue_type');
+  const openOnly = f('closed') !== '1';
   const list = usePaged(
-    p.issueView || p.issueCreate ? (pg) => issuesApi.list({ box, status: f('status') || undefined, overdue: f('overdue') === '1', q: dq || undefined, page: pg, pageSize: 25 }) : null,
-    [box, f('status'), f('overdue'), dq],
+    p.issueView || p.issueCreate
+      ? (pg) =>
+          issuesApi.list({
+            mine: box === 'mine' ? 'owned' : box === 'raised' ? 'raised' : undefined,
+            typeCode: f('type') || undefined,
+            open: openOnly,
+            overdue: f('overdue') === '1',
+            page: pg,
+            pageSize: 25,
+          })
+      : null,
+    [box, f('type'), openOnly, f('overdue')],
     [page, setPage],
   );
   const cols: Column<IssueRow>[] = [
@@ -55,22 +66,20 @@ export function IssuesPage() {
       cell: (r) => (
         <div>
           <p className="font-medium text-ink-1">{r.title}</p>
-          <p className="text-xs text-ink-3">
-            {r.number} · {types.label(r.typeCode)}
-          </p>
+          <p className="text-xs text-ink-3">{types.label(r.typeCode)}</p>
         </div>
       ),
     },
-    { key: 'status', header: t('p8.plan.status'), cell: (r) => <StateBadge state={r.status} /> },
-    { key: 'raisedBy', header: t('p8.issue.raisedBy'), hideBelow: 'md', cell: (r) => r.raisedBy.name },
-    { key: 'assignee', header: t('p8.issue.assignee'), cell: (r) => nameOf(r.assignee) },
+    { key: 'status', header: t('p8.plan.status'), cell: (r) => <StateBadge state={issueState(r)} /> },
+    { key: 'raisedBy', header: t('p8.issue.raisedBy'), hideBelow: 'md', cell: (r) => r.raisedBy?.name ?? t('p8.issue.system') },
+    { key: 'assignee', header: t('p8.issue.assignee'), cell: (r) => r.owner?.name ?? '—' },
     {
       key: 'due',
       header: t('p8.issue.due'),
       hideBelow: 'md',
       cell: (r) => (
         <span>
-          {fmt.dateTime(r.dueAt)}
+          {fmt.dateTime(r.slaDueAt)}
           {r.overdue && (
             <Badge tone="red" className="ml-1">
               {t('p8.issue.overdue')}
@@ -116,24 +125,10 @@ export function IssuesPage() {
         items={(['mine', 'raised', 'all'] as Box[]).map((b) => ({ key: b, label: t(`p8.issue.box.${b}` as MessageKey), hidden: b === 'all' && !p.issueView }))}
       />
       <FilterBar>
-        <Select
-          selectSize="sm"
-          className="w-40"
-          aria-label={t('p8.plan.status')}
-          value={f('status')}
-          onChange={(v) => setF('status', v)}
-          placeholder={t('p8.allStatuses')}
-          options={['OPEN', 'IN_PROGRESS', 'RESOLVED', 'CLOSED'].map((k) => ({ value: k, label: t(`p8.issueStatus.${k}` as MessageKey) }))}
-        />
-        <SearchInput
-          value={q}
-          onChange={(v) => {
-            setQ(v);
-            setF('q', v);
-          }}
-          placeholder={t('p8.issue.search')}
-          className="w-full sm:w-56"
-        />
+        <div className="w-48">
+          <MasterSelect listKey="issue_type" label={t('p8.issue.type')} value={f('type') || null} onChange={(v) => setF('type', v ?? '')} testId="p8-issue-filter-type" />
+        </div>
+        <Checkbox checked={openOnly} onChange={(on) => setF('closed', on ? '' : '1')} label={t('p8.issue.onlyOpen')} data-testid="p8-issue-open-only" />
         <Checkbox checked={f('overdue') === '1'} onChange={(on) => setF('overdue', on ? '1' : '')} label={t('p8.issue.onlyOverdue')} />
       </FilterBar>
       {list.error && !list.data ? (
@@ -165,23 +160,17 @@ function NewIssue({ onClose, onCreated }: { onClose: () => void; onCreated: (id:
   const [title, setTitle] = useState('');
   const [text, setText] = useState('');
   const [type, setType] = useState<string | null>(null);
-  const [priority, setPriority] = useState<string | null>(null);
   const [assignee, setAssignee] = useState<{ id: string | null; name: string | null }>({ id: null, name: null });
   const key = useAttemptKey();
-  const missing = [!title.trim() && t('p8.issue.title'), !text.trim() && t('p8.issue.body')].filter((x): x is string => Boolean(x));
   return (
-    <ReasonDialog
-      open
+    <ActionDialog
       title={t('p8.issue.new')}
       description={t('p8.issue.newHint')}
       confirmLabel={t('p8.issue.raise')}
-      minReason={0}
-      reasonLabel={t('p8.issue.internalNote')}
-      canConfirm={missing.length === 0}
-      missing={missing}
+      disabled={!title.trim()}
       onClose={onClose}
       onConfirm={async () => {
-        const body = { title: title.trim(), body: text.trim(), typeCode: type, priorityCode: priority, assigneeUserId: assignee.id };
+        const body = { title: title.trim(), description: text.trim() || undefined, typeCode: type ?? undefined, toUserId: assignee.id ?? undefined };
         const created = await issuesApi.create(body, key(body));
         toast.success(t('p8.issue.raised'));
         onCreated(created.id);
@@ -191,16 +180,13 @@ function NewIssue({ onClose, onCreated }: { onClose: () => void; onCreated: (id:
         <Field label={t('p8.issue.title')} required>
           <Input value={title} maxLength={160} onChange={(e) => setTitle(e.target.value)} data-testid="p8-issue-title" />
         </Field>
-        <Field label={t('p8.issue.body')} required>
+        <Field label={t('p8.issue.body')}>
           <Textarea rows={4} maxLength={4000} value={text} onChange={(e) => setText(e.target.value)} data-testid="p8-issue-body" />
         </Field>
-        <div className="grid gap-2 sm:grid-cols-2">
-          <MasterSelect listKey="issue_type" label={t('p8.issue.type')} value={type} onChange={setType} testId="p8-issue-type" />
-          <MasterSelect listKey="priority" label={t('p8.item.priority')} value={priority} onChange={setPriority} />
-        </div>
+        <MasterSelect listKey="issue_type" label={t('p8.issue.type')} value={type} onChange={setType} testId="p8-issue-type" />
         <PersonSelect label={t('p8.issue.sendTo')} value={assignee.id} name={assignee.name} onChange={(id, name) => setAssignee({ id, name })} noneLabel={t('p8.issue.sendUp')} />
       </div>
-    </ReasonDialog>
+    </ActionDialog>
   );
 }
 
@@ -236,7 +222,6 @@ function Thread({ issue, reload }: { issue: IssueDetail; reload: () => void }) {
   const fmt = usePlanFormat();
   const term = useTerm();
   const types = useMaster('issue_type');
-  const priorities = useMaster('priority');
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -258,25 +243,25 @@ function Thread({ issue, reload }: { issue: IssueDetail; reload: () => void }) {
       setBusy(false);
     }
   };
-  const done = issue.status.category === 'DONE' || issue.status.category === 'CANCELLED';
+  const done = issue.statusCategory === 'DONE' || issue.statusCategory === 'CANCELLED';
+  const who = (a: IssueDetail['raisedBy']) => a?.name ?? t('p8.issue.system');
   const timeline = [
-    { id: 'raised', at: issue.createdAt, title: t('p8.issue.raisedTimeline', { name: issue.raisedBy.name }), body: issue.body },
-    ...issue.comments.map((c) => ({ id: c.id, at: c.at, title: c.kind === 'COMMENT' ? c.author.name : `${c.author.name} · ${codeText('p8.issue.kind', c.kind.split(':')[0])}`, body: c.body })),
-    ...issue.escalations.map((e, i) => ({
-      id: `esc-${i}`,
-      at: e.at,
-      title: e.auto ? t('p8.issue.autoEscalated', { to: nameOf(e.to) }) : t('p8.issue.escalatedTo', { from: nameOf(e.from), to: nameOf(e.to) }),
-      body: e.reason ?? undefined,
+    { id: 'raised', at: issue.createdAt, title: t('p8.issue.raisedTimeline', { name: who(issue.raisedBy) }), body: issue.description ?? undefined },
+    ...issue.comments.map((c) => ({
+      id: c.id,
+      at: c.createdAt,
+      title: c.kind === 'COMMENT' ? who(c.author) : c.kind === 'ESCALATION' && c.metadata.auto ? t('p8.issue.autoEscalated') : `${who(c.author)} · ${codeText('p8.issue.kind', c.kind)}`,
+      body: c.body,
     })),
-  ].sort((a, b) => a.at.localeCompare(b.at));
+  ];
   return (
     <>
       <PageHeader
         icon={MessageSquare}
-        breadcrumbs={[{ label: t('p8.issue.pageTitle'), to: paths.issues }, { label: issue.number }]}
+        breadcrumbs={[{ label: t('p8.issue.pageTitle'), to: paths.issues }, { label: issue.title }]}
         title={issue.title}
-        description={issue.number}
-        badge={<StateBadge state={issue.status} testId="p8-issue-status" />}
+        description={types.label(issue.typeCode)}
+        badge={<StateBadge state={issueState(issue)} testId="p8-issue-status" />}
         actions={
           <div className="flex flex-wrap gap-2">
             {issue.actions.map((a) => (
@@ -284,7 +269,7 @@ function Thread({ issue, reload }: { issue: IssueDetail; reload: () => void }) {
                 {labelOf(a.labels, a.action)}
               </Button>
             ))}
-            {!done && (p.issueRespond || p.issueCreate) && (
+            {!done && p.issueRespond && (
               <Button size="sm" icon={ArrowUpCircle} onClick={() => setEscalating(true)} data-testid="p8-issue-escalate">
                 {t('p8.issue.escalate')}
               </Button>
@@ -315,15 +300,26 @@ function Thread({ issue, reload }: { issue: IssueDetail; reload: () => void }) {
             cols={1}
             items={[
               { label: t('p8.issue.type'), value: types.label(issue.typeCode) },
-              { label: t('p8.item.priority'), value: priorities.label(issue.priorityCode) },
-              { label: t('p8.issue.raisedBy'), value: issue.raisedBy.name },
-              { label: t('p8.issue.assignee'), value: nameOf(issue.assignee) },
-              { label: term.customer, value: nameOf(issue.customer) },
+              { label: t('p8.issue.raisedBy'), value: who(issue.raisedBy) },
+              { label: t('p8.issue.assignee'), value: issue.owner?.name ?? '—' },
+              ...(issue.customerId ? [{ label: term.customer, value: <CustomerName id={issue.customerId} /> }] : []),
+              ...(issue.exceptionId
+                ? [
+                    {
+                      label: t('p8.issue.linkedException'),
+                      value: (
+                        <Link to={paths.exceptions} className="text-brand-700 underline underline-offset-2">
+                          {t('p8.exc.title')}
+                        </Link>
+                      ),
+                    },
+                  ]
+                : []),
               {
                 label: t('p8.issue.due'),
                 value: (
                   <span>
-                    {fmt.dateTime(issue.dueAt)}
+                    {fmt.dateTime(issue.slaDueAt)}
                     {issue.overdue && (
                       <Badge tone="red" className="ml-1">
                         {t('p8.issue.overdue')}
@@ -333,6 +329,7 @@ function Thread({ issue, reload }: { issue: IssueDetail; reload: () => void }) {
                 ),
               },
               { label: t('p8.issue.level'), value: issue.escalationLevel > 0 ? t('p8.issue.levelN', { n: issue.escalationLevel }) : '—' },
+              ...(issue.resolvedAt ? [{ label: t('p8.issue.resolvedAt'), value: fmt.dateTime(issue.resolvedAt) }] : []),
             ]}
           />
         </Card>
@@ -343,10 +340,10 @@ function Thread({ issue, reload }: { issue: IssueDetail; reload: () => void }) {
           title={labelOf(move.labels, move.action)}
           confirmLabel={labelOf(move.labels, move.action)}
           reasonLabel={t('p8.builder.comment')}
-          minReason={move.commentRequired ? 1 : 0}
+          minReason={move.reasonRequired ? 1 : 0}
           onClose={() => setMove(null)}
           onConfirm={async (c) => {
-            await issuesApi.transition(issue.id, { action: move.action, comment: c || null, version: issue.version });
+            await issuesApi.transition(issue.id, { action: move.action, comment: c || undefined, version: issue.version });
             toast.success(t('p8.issue.moved'));
             setMove(null);
             reload();
@@ -359,9 +356,11 @@ function Thread({ issue, reload }: { issue: IssueDetail; reload: () => void }) {
           title={t('p8.issue.escalate')}
           description={t('p8.issue.escalateHint')}
           confirmLabel={t('p8.issue.escalate')}
+          reasonLabel={t('p8.builder.comment')}
+          minReason={0}
           onClose={() => setEscalating(false)}
-          onConfirm={async (reason) => {
-            await issuesApi.escalate(issue.id, { version: issue.version, reason });
+          onConfirm={async (comment) => {
+            await issuesApi.escalate(issue.id, { version: issue.version, comment: comment || undefined });
             toast.success(t('p8.issue.escalated'));
             setEscalating(false);
             reload();
@@ -370,4 +369,10 @@ function Thread({ issue, reload }: { issue: IssueDetail; reload: () => void }) {
       )}
     </>
   );
+}
+
+/** A customer's name from the customers list (the issue carries the id only). */
+function CustomerName({ id }: { id: string }) {
+  const res = useAsync(() => customersApi.get(id).then((c) => c.name), [id]);
+  return <>{res.data ?? '—'}</>;
 }

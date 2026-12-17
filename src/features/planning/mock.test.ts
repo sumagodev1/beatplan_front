@@ -414,13 +414,13 @@ describe('exceptions (§11.4)', () => {
   });
 });
 
-describe('absence replanning, daily publish, issues, week closure (§5.4 / §5.5 / §6)', () => {
-  it('marks an absence, lists affected items with suggestions and applies bulk actions', async () => {
+describe('absence replanning, daily publish, issues, week closure (§11.5 / §11.2 / §6)', () => {
+  it('§11.5 marks an absence: ABSENCE exceptions, availability, suggestions; acted with exception bulk actions; closed', async () => {
     let approved = null as S.PlanRow | null;
     let day = '';
     for (const row of await plans('&status=APPROVED')) {
       const detail = await get(`/admin/plans/${row.id}`, S.planDetailWebSchema);
-      const it = detail.items.find((i) => (i.date ?? '') >= '2026-12-17');
+      const it = detail.items.find((i) => (i.date ?? '') >= '2026-12-17' && i.itemType === 'VISIT' && i.state === 'PLANNED');
       if (it?.date) {
         approved = row;
         day = it.date;
@@ -429,19 +429,61 @@ describe('absence replanning, daily publish, issues, week closure (§5.4 / §5.5
     }
     expect(approved).toBeTruthy();
     if (!approved) return;
-    const ev = await post('/admin/replanning-events', { userId: approved.ownerUserId!, fromDate: day, toDate: day, reason: 'Sick leave' }, S.replanDetailSchema);
-    expect(ev.items.length).toBeGreaterThan(0);
-    expect(ev.suggestions.length).toBe(ev.items.length);
-    const overlap = await fail(api.post('/admin/replanning-events', { userId: approved.ownerUserId!, fromDate: day, toDate: day, reason: 'again' }));
-    expect(overlap.status).toBe(409);
-    const s0 = ev.suggestions[0];
-    const acts = ev.items.map((it, i) =>
-      i === 0 && s0.action === 'REASSIGN' ? { itemId: it.itemId, action: 'REASSIGN', userId: s0.user!.id, date: s0.date } : { itemId: it.itemId, action: 'CARRY_FORWARD', date: addDays(day, 7) },
+    const who = approved.ownerUserId!;
+    const back = await fail(api.post('/admin/replanning-events', { userId: who, fromDate: day, toDate: addDays(day, -1) }));
+    expect(JSON.stringify(back.details)).toContain('BEFORE_START');
+    const long = await fail(api.post('/admin/replanning-events', { userId: who, fromDate: day, toDate: addDays(day, 40) }));
+    expect(JSON.stringify(long.details)).toContain('OUT_OF_RANGE');
+    const ev = await post('/admin/replanning-events', { userId: who, fromDate: day, toDate: day, reason: 'Sick leave' }, S.replanDetailSchema);
+    expect(ev.status).toBe('OPEN');
+    expect(ev.affected.length).toBeGreaterThan(0);
+    expect(ev.affected.every((e) => e.kind === 'ABSENCE' && e.replanningEventId === ev.id && e.ownerUserId === caller.userId)).toBe(true);
+    expect(ev.openCount).toBe(ev.affected.length);
+    expect(ev.availability.every((a) => a.userId !== who)).toBe(true);
+    expect(ev.availability[0]?.days[0]).toMatchObject({ capacity: 20 });
+    expect(ev.suggestions.every((s) => ev.affected.some((e) => e.id === s.exceptionId))).toBe(true);
+    const overlap = await fail(api.post('/admin/replanning-events', { userId: who, fromDate: day, toDate: day }));
+    expect(overlap).toMatchObject({ status: 409, code: 'DUPLICATE' });
+    // The absence days are non-working for the employee's generation.
+    const listed = await get(`/admin/exceptions?replanningEventId=${ev.id}&pageSize=100`, z.array(S.exceptionRowSchema));
+    expect(listed.length).toBe(ev.affected.length);
+    const first = ev.affected[0];
+    const s0 = ev.suggestions.find((s) => s.exceptionId === first.id);
+    const res = await post(
+      '/admin/exceptions/bulk-actions',
+      s0
+        ? { action: 'REASSIGN', userId: s0.userId, date: s0.date, items: [{ id: first.id, version: first.version }] }
+        : { action: 'CARRY_FORWARD', date: addDays(day, 7), items: [{ id: first.id, version: first.version }] },
+      S.bulkActionResultSchema,
     );
-    const done = await post(`/admin/replanning-events/${ev.id}/actions`, { items: acts, reason: 'Cover for sick leave' }, S.replanDetailSchema);
-    expect(done.status).toBe('RESOLVED');
-    expect(done.items.every((i) => i.status !== 'OPEN')).toBe(true);
-    expect(done.notified.length).toBeGreaterThan(0);
+    expect(res[0].ok).toBe(true);
+    let after = await get(`/admin/replanning-events/${ev.id}`, S.replanDetailSchema);
+    expect(after.openCount).toBe(ev.openCount - 1);
+    const stale = await fail(api.post(`/admin/replanning-events/${ev.id}/transitions`, { action: 'close', version: after.version + 5 }));
+    expect(stale.status).toBe(409);
+    after = await post(`/admin/replanning-events/${ev.id}/transitions`, { action: 'close', version: after.version }, S.replanDetailSchema);
+    expect(after.status).toBe('DONE');
+    expect(after.closedAt).toBeTruthy();
+    const again = await fail(api.post(`/admin/replanning-events/${ev.id}/transitions`, { action: 'cancel', version: after.version }));
+    expect(again).toMatchObject({ status: 409, code: 'INVALID_TRANSITION' });
+    const rows = await get('/admin/replanning-events?status=DONE', z.array(S.replanEventSchema));
+    expect(rows.some((r) => r.id === ev.id)).toBe(true);
+  });
+  it('§11.5 cancelling an absence closes its open exceptions (ABSENCE_CANCELLED)', async () => {
+    await plans();
+    const t = mockPlanningState().tenants.ten_nova;
+    const it = t.items.find((i) => !i.removed && i.itemType === 'VISIT' && i.date >= '2026-12-18' && t.plans.find((p) => p.id === i.planId)?.kind === 'WEEK');
+    expect(it).toBeTruthy();
+    if (!it) return;
+    const who = t.plans.find((p) => p.id === it.planId)!.ownerUserId!;
+    const ev = await post('/admin/replanning-events', { userId: who, fromDate: it.date, toDate: it.date }, S.replanDetailSchema);
+    const done = await post(`/admin/replanning-events/${ev.id}/transitions`, { action: 'cancel', version: ev.version, comment: 'Back at work' }, S.replanDetailSchema);
+    expect(done.status).toBe('CANCELLED');
+    expect(done.affected.every((e) => e.status === 'CLOSED')).toBe(true);
+    if (done.affected[0]) {
+      const d = await get(`/admin/exceptions/${done.affected[0].id}`, S.exceptionDetailSchema);
+      expect(d.actions.at(-1)).toMatchObject({ action: 'CLOSE', reason: 'ABSENCE_CANCELLED' });
+    }
   });
   it('§11.2 daily: generate DAY plans from approved weeks (idempotent), publish creates visits, past days refused', async () => {
     const gen = await post('/admin/planning/daily/generate', { date: '2026-12-17' }, S.dailyGenerateResultSchema);
@@ -465,15 +507,40 @@ describe('absence replanning, daily publish, issues, week closure (§5.4 / §5.5
     const past = await fail(api.post('/admin/planning/daily/publish', { date: '2026-12-15' }));
     expect(past.status).toBe(400);
   });
-  it('raises an issue up the tree, comments, escalates and resolves', async () => {
+  it('§11.5 raises an issue to my manager, comments, moves through the workflow and escalates', async () => {
     const owner = (await plans())[0].ownerUserId!;
+    const asManager = { ...caller };
     caller = { tenantId: 'ten_nova', userId: owner };
-    const created = await post('/admin/issues', { title: 'Route blocked', body: 'Bridge closed on the route', typeCode: 'ROUTE_ISSUE', priorityCode: 'HIGH' }, S.issueDetailSchema);
-    expect(created.assignee).toBeTruthy();
-    const c2 = await post(`/admin/issues/${created.id}/comments`, { body: 'Looking into it' }, S.issueDetailSchema);
+    const badType = await fail(api.post('/admin/issues', { title: 'X', typeCode: 'NOPE' }));
+    expect(JSON.stringify(badType.details)).toContain('NOT_IN_LIST');
+    const self = await fail(api.post('/admin/issues', { title: 'X', toUserId: owner }));
+    expect(JSON.stringify(self.details)).toContain('SAME_USER');
+    const created = await post('/admin/issues', { title: 'Route blocked', description: 'Bridge closed on the route', typeCode: 'ROUTE_ISSUE' }, S.issueDetailSchema);
+    expect(created.raisedBy?.id).toBe(owner);
+    expect(created.owner).toBeTruthy();
+    expect(created.slaDueAt).toBeTruthy();
+    expect(created.statusCategory).toBe('OPEN');
+    const c2 = await post(`/admin/issues/${created.id}/comments`, { body: 'Any update?' }, S.issueDetailSchema);
     expect(c2.comments).toHaveLength(1);
-    const bad = await fail(api.post(`/admin/issues/${created.id}/escalate`, { version: c2.version }));
-    expect(bad.status).toBe(400);
+    expect(c2.comments[0]).toMatchObject({ kind: 'COMMENT', body: 'Any update?' });
+    const mine = await get('/admin/issues?mine=raised&open=true', z.array(S.issueRowSchema));
+    expect(mine.some((r) => r.id === created.id)).toBe(true);
+    // The owner (a manager with respond) works it.
+    caller = { tenantId: 'ten_nova', userId: created.owner!.id };
+    const d = await get(`/admin/issues/${created.id}`, S.issueDetailSchema);
+    const resolve = d.actions.find((a) => a.action === 'resolve');
+    if (resolve) {
+      expect(resolve.reasonRequired).toBe(true);
+      const noComment = await fail(api.post(`/admin/issues/${created.id}/transitions`, { action: 'resolve', version: d.version }));
+      expect(noComment.status).toBe(400);
+      const r = await post(`/admin/issues/${created.id}/transitions`, { action: 'resolve', version: d.version, comment: 'Detour planned' }, S.issueDetailSchema);
+      expect(r.statusCategory).toBe('DONE');
+      expect(r.resolvedAt).toBeTruthy();
+      expect(r.comments.at(-1)?.kind).toBe('TRANSITION');
+      const wrong = await fail(api.post(`/admin/issues/${created.id}/transitions`, { action: 'start', version: r.version }));
+      expect(wrong).toMatchObject({ status: 409, code: 'INVALID_TRANSITION' });
+    }
+    caller = asManager;
   });
   it('closes a finished week once: frozen summary, pending rolled into next week', async () => {
     const last = (await weeks()).find((w) => w.endDate === '2026-12-13')!;

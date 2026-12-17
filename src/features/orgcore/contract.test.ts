@@ -84,6 +84,7 @@ const PAIRS: [string, z.ZodType][] = [
   ['EmployeeAsOf', S.employeeAsOfSchema],
   // §11.4
   ['TerritoryBoundary', S.territoryBoundarySchema],
+  ['BoundaryDeleted', S.boundaryDeletedSchema],
   ['BoundarySaveResult', S.boundarySaveResultSchema],
   ['BoundaryImportResult', S.boundaryImportResultSchema],
   ['LocateResult', S.locateResultSchema],
@@ -156,6 +157,19 @@ describe.skipIf(!available)('Phase 7 web ↔ backend contract, modules 3–6 (do
     expect([...ops].sort()).toEqual(['ASSIGN', 'DEACTIVATE', 'SEQUENCE', 'UNASSIGN', 'UPDATE']);
   });
 
+  it('§11.8.3 boundary list items: the web item schema matches the server item, geometry nullable', () => {
+    const item = deref(deref(all.TerritoryBoundaryList).items ?? {});
+    expect(Object.keys(shapeOf(S.territoryBoundaryListItemSchema)).sort()).toEqual(Object.keys(item.properties ?? {}).sort());
+    expect(deref(item.properties!.geometry).nullable).toBe(true);
+    expect(S.territoryBoundaryListItemSchema.safeParse(sample(item, true)).success).toBe(true);
+    expect(S.territoryBoundaryListItemSchema.safeParse(sample(item, false)).success).toBe(true);
+  });
+  it('§11.8.4 verification states parse', () => {
+    const item = deref(deref(all.CustomerVerificationStates).items ?? {});
+    expect(Object.keys(shapeOf(S.customerVerificationStateSchema)).sort()).toEqual(Object.keys(item.properties ?? {}).sort());
+    expect(S.customerVerificationStateSchema.safeParse(sample(item, false)).success).toBe(true);
+  });
+
   it('every path the web calls exists with its method', () => {
     const calls: [string, string][] = [
       ['get', '/admin/employees/{id}/dependents'],
@@ -190,6 +204,7 @@ describe.skipIf(!available)('Phase 7 web ↔ backend contract, modules 3–6 (do
       ['post', '/admin/customers/{id}/activate'],
       ['post', '/admin/customers/{id}/verify'],
       ['post', '/admin/customers/duplicates/check'],
+      ['get', '/admin/customers/verification-states'],
       ['get', '/admin/customers/duplicates'],
       ['post', '/admin/customers/duplicates/{id}/resolve'],
       ['post', '/admin/customers/reassign/preview'],
@@ -212,13 +227,14 @@ describe.skipIf(!available)('Phase 7 web ↔ backend contract, modules 3–6 (do
     const checks: [string, string[]][] = [
       ['/admin/employees/{id}/dependents', ['effectiveFrom']],
       ['/admin/employees/{id}/as-of', ['date']],
-      ['/admin/territories/boundaries', ['rootNodeId', 'bbox']],
+      ['/admin/territories/boundaries', ['rootNodeId', 'bbox', 'geometry', 'page', 'pageSize']],
       ['/admin/territories/locate', ['lat', 'lng']],
       ['/admin/geofences', ['search', 'customerId', 'territoryNodeId', 'active', 'page', 'pageSize']],
-      ['/admin/customers', ['page', 'pageSize']],
+      // §11.8.4: every filter of CustomersQuery / BeatsQuery is documented.
+      ['/admin/customers', ['q', 'status', 'verificationStatus', 'type', 'category', 'customerClass', 'priority', 'territoryNodeId', 'assignedUserId', 'unassigned', 'beatId', 'sort', 'page', 'pageSize']],
       ['/admin/customers/duplicates', ['status', 'customerId']],
       ['/admin/customers/export', ['format']],
-      ['/admin/beats', ['page', 'pageSize']],
+      ['/admin/beats', ['q', 'active', 'territoryNodeId', 'assigneeId', 'customerId', 'page', 'pageSize']],
     ];
     for (const [path, keys] of checks) for (const k of keys) expect(params('get', path), `${path}?${k}`).toContain(k);
   });

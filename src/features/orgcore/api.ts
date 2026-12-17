@@ -26,6 +26,9 @@ import {
   orgProfileSchema,
   reassignPreviewSchema,
   territoryBoundarySchema,
+  territoryBoundaryListItemSchema,
+  customerVerificationStateSchema,
+  boundaryDeletedSchema,
   calendarSchema,
   employeeCalendarSchema,
   importTemplateSchema,
@@ -93,6 +96,8 @@ export interface OrgSettingsPatch {
   privacyText?: Labels;
   planning?: Partial<Pick<OrgSettings['planning'], 'daysAhead' | 'lockTime' | 'sameDayChange'>>;
   employeeId?: Partial<Pick<OrgSettings['employeeId'], 'enabled' | 'pattern' | 'prefix' | 'reset'>>;
+  customerCode?: Partial<Pick<OrgSettings['customerCode'], 'enabled' | 'pattern' | 'prefix' | 'reset'>>;
+  beatCode?: Partial<Pick<OrgSettings['beatCode'], 'enabled' | 'pattern' | 'prefix' | 'reset'>>;
   geo?: { maxVertices?: number };
 }
 export const orgSettingsApi = {
@@ -248,11 +253,14 @@ export const teamsApi = {
 export type BoundaryPut = { format: 'GEOJSON' | 'KML' | 'DRAWN'; geometry?: Geometry; kml?: string; version?: number; reason: string };
 export const territoryApi = {
   /** Boundaries of the TERRITORY tree in the caller's node scope (below `rootNodeId`, inside `bbox`), sorted by node code. */
-  boundaries: (q: { rootNodeId?: string; bbox?: [number, number, number, number] } = {}) =>
-    get('/admin/territories/boundaries', z.array(territoryBoundarySchema), { rootNodeId: q.rootNodeId, bbox: q.bbox?.join(',') }),
+  boundaries: async (q: { rootNodeId?: string; bbox?: [number, number, number, number]; geometry?: 'full' | 'none' } = {}) => {
+    // §11.8.3: paged (max 500 a page); `geometry` is null unless asked for — the map always asks for the shapes.
+    const query = { rootNodeId: q.rootNodeId, bbox: q.bbox?.join(','), geometry: q.geometry ?? 'full', page: 1, pageSize: 500 };
+    return (await paged('/admin/territories/boundaries', territoryBoundaryListItemSchema, query)).rows;
+  },
   boundary: (nodeId: string) => get(`/admin/territories/${enc(nodeId)}/boundary`, territoryBoundarySchema.nullable()),
   setBoundary: (nodeId: string, body: BoundaryPut) => put(`/admin/territories/${enc(nodeId)}/boundary`, body, boundarySaveResultSchema),
-  removeBoundary: (nodeId: string, body: Write) => del(`/admin/territories/${enc(nodeId)}/boundary`, body, z.object({ nodeId: z.string(), deleted: z.boolean() }).loose()),
+  removeBoundary: (nodeId: string, body: Write) => del(`/admin/territories/${enc(nodeId)}/boundary`, body, boundaryDeletedSchema),
   history: (nodeId: string) => get(`/admin/territories/${enc(nodeId)}/boundary/history`, z.array(boundaryHistoryEntrySchema)),
   /** Many boundaries from one file (≤ 500 features), matched to nodes by `code` (default) or name; `dryRun` validates only. */
   importBoundaries: (body: { format: 'GEOJSON' | 'KML'; content: string | object; matchBy?: 'code' | 'name'; dryRun: boolean; reason: string }) =>
@@ -343,9 +351,6 @@ export type CustomerInput = {
   /** After a 409 DUPLICATE_SUSPECTED: save anyway with a `duplicate_override_reason` code (one review row per candidate). */
   duplicateOverride?: { reason: string; remark?: string | null; candidateIds?: string[] };
 };
-/** One state of the customer_verification workflow (`GET /admin/customers/verification-states`). */
-const customerVerificationStateSchema = z.object({ code: z.string(), labels: z.record(z.string(), z.string().nullish()).nullish().transform((v) => (v ?? {}) as Record<string, string>), category: z.string().nullish().transform((v) => v ?? null), sort: z.number().nullish() }).loose();
-export type CustomerVerificationState = z.infer<typeof customerVerificationStateSchema>;
 export type ReassignBody = { customerIds: string[]; assignedUserId?: string | null; territoryNodeId?: string | null };
 export const customersApi = {
   list: (q: CustomerQuery = {}) => paged('/admin/customers', customerRowSchema, q),
@@ -366,17 +371,8 @@ export const customersApi = {
   reassignPreview: (body: ReassignBody) => post('/admin/customers/reassign/preview', body, reassignPreviewSchema),
   reassign: (body: ReassignBody & { reason: string }, idempotencyKey?: string) => postIdem('/admin/customers/reassign', body, bulkResultSchema, idempotencyKey),
   export: (q: Omit<CustomerQuery, 'page' | 'pageSize'>, format: 'csv' | 'xlsx' = 'csv') => download('/admin/customers/export', { ...q, format }),
-  /**
-   * §11.8.4 states of the published customer_verification workflow (filters / badges). Adapter until the client is
-   * regenerated: validated here; an older server (404) or any error gives no states, so the screens hide the filter.
-   */
-  verificationStates: async (): Promise<CustomerVerificationState[]> => {
-    try {
-      return await get('/admin/customers/verification-states', z.array(customerVerificationStateSchema));
-    } catch {
-      return [];
-    }
-  },
+  /** §11.8.4 states of the published customer_verification workflow (the verification filter; empty when none). */
+  verificationStates: () => get('/admin/customers/verification-states', z.array(customerVerificationStateSchema)),
 };
 
 /* ---------------- §11.6 beats ---------------- */

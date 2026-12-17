@@ -3,10 +3,13 @@
  * pickers (server search, no sample data), the impact-preview dialog and small formatting helpers.
  */
 import { useMemo, useRef, useState, type ReactNode } from 'react';
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle, Download } from 'lucide-react';
+import type { DownloadResult } from '@/api';
+import { platformErrorView } from '@/features/platform/errors';
+import { toast } from '@/store/toast';
 import { t, type MessageKey } from '@/i18n';
 import { Badge, Button, Dialog, Field, SearchInput, Select } from '@/components/ui';
-import { ActionError, useDebounced } from '@/features/platform/ui';
+import { ActionError, saveDownload, useDebounced } from '@/features/platform/ui';
 import { useAsync } from '@/auth/hooks';
 import { usePerms } from '@/hooks';
 import { masterOptionsApi } from '@/features/studio/api';
@@ -209,8 +212,14 @@ function ImpactStat({ label, value, hint, testId }: { label: string; value: numb
   );
 }
 
+/**
+ * Tone of an employee account status. Account statuses are the platform's fixed sign-in lifecycle (`users.status`,
+ * EMPLOYEE_STATUSES), not organization data (DECISIONS_LOG, UI review M14): business statuses — customer status,
+ * verification — take their tone from master metadata / workflow category (CodePill).
+ */
+const ACCOUNT_STATUS_TONE: Record<string, 'green' | 'amber' | 'red' | 'neutral'> = { ACTIVE: 'green', LOCKED: 'amber', SUSPENDED: 'amber', EXITED: 'red', INACTIVE: 'neutral' };
 export function StatusPill({ status }: { status: string }) {
-  const tone = status === 'ACTIVE' || status === 'VERIFIED' || status === 'COMPLETED' ? 'green' : status === 'PENDING' || status === 'PENDING_VERIFICATION' || status === 'INVITED' || status === 'RUNNING' || status === 'PREVIEW' || status === 'QUEUED' ? 'amber' : status === 'REJECTED' || status === 'FAILED' || status === 'EXITED' ? 'red' : 'neutral';
+  const tone = ACCOUNT_STATUS_TONE[status] ?? 'neutral';
   const k = `p7.status.${status}` as MessageKey;
   return (
     <Badge tone={tone} dot>
@@ -252,4 +261,34 @@ export function readFile(file: File): Promise<{ name: string; text?: string; bas
     if (xlsx) r.readAsDataURL(file);
     else r.readAsText(file);
   });
+}
+
+/** A download button with progress and an error toast (UI review M9): a failed or slow export is never a dead button. */
+export function DownloadButton({ run, fileName, label, variant, size, className, testId }: { run: () => Promise<DownloadResult>; fileName: string; label: string; variant?: 'secondary' | 'ghost'; size?: 'sm' | 'xs'; className?: string; testId?: string }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <Button
+      icon={Download}
+      variant={variant}
+      size={size}
+      className={className}
+      loading={busy}
+      data-testid={testId}
+      onClick={async () => {
+        if (busy) return;
+        setBusy(true);
+        try {
+          saveDownload(await run(), fileName);
+          toast.success(t('p7.cust.exportDone'));
+        } catch (e) {
+          const v = platformErrorView(e);
+          toast.error(v.title, v.message);
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      {label}
+    </Button>
+  );
 }

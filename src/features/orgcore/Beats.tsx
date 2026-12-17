@@ -505,6 +505,11 @@ function CustomersTab({ beat, order, setOrder, dirty, canEdit, start }: { beat: 
           )}
         </div>
         {canEdit && <p className="mb-2 text-xs text-ink-3">{t('p7.beat.sequenceHint')}</p>}
+        {beat.hiddenCustomers > 0 && (
+          <p className="mb-2 text-xs text-ink-3" data-testid="p7-beat-hidden-count">
+            {t('p7.beat.hiddenCount', { n: beat.hiddenCustomers })}
+          </p>
+        )}
         {canEdit && dirty && <p className="mb-2 text-xs font-medium text-amber-800">{t('p7.unsaved')}</p>}
         {order.length === 0 ? (
           <EmptyState compact title={t('p7.beat.noCustomers')} />
@@ -534,7 +539,7 @@ function CustomersTab({ beat, order, setOrder, dirty, canEdit, start }: { beat: 
   );
 }
 
-const toMember = (c: CustomerRow, seq: number): BeatCustomer => ({ customerId: c.id, sequence: seq, name: c.name, code: c.code ?? null, status: c.status, lat: c.lat, lng: c.lng, assignedUserId: c.assignedUserId });
+const toMember = (c: CustomerRow, seq: number): BeatCustomer => ({ customerId: c.id, sequence: seq, name: c.name, code: c.code ?? null, status: c.status, lat: c.lat, lng: c.lng, assignedUserId: c.assignedUserId, outOfScope: false });
 
 /**
  * Finding customers to add (UI review H5): searches the beat's territory (with an "all territories" switch), shows

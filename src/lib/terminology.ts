@@ -20,6 +20,7 @@ export const DEFAULT_TERMINOLOGY: Terminology = {
   manager: 'Manager',
   claim: 'Claim',
   claims: 'Claims',
+  taxId: 'Tax ID',
 };
 
 export const TERM_LABELS: Record<TermKey, string> = {
@@ -42,6 +43,7 @@ export const TERM_LABELS: Record<TermKey, string> = {
   manager: 'Manager',
   claim: 'Expense claim (singular)',
   claims: 'Expense claims (plural)',
+  taxId: 'Tax ID (customer field)',
 };
 
 /** Merge blueprint terminology over defaults, deriving plurals/compounds that the blueprint left out. */

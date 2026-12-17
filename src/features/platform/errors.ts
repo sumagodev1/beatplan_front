@@ -259,6 +259,11 @@ export function platformErrorView(e: unknown): PlatformErrorView {
       if (d.permission === 'org.hierarchy.backdate' && hasMessage('err.FORBIDDEN.BACKDATE')) return { code: e.code, title: title(e.code), message: t(key('err.FORBIDDEN.BACKDATE')) };
       // §11.8.3: a transition refused for a missing permission names it.
       if (d.reason === 'NO_PERMISSION' && typeof d.permission === 'string') return { code: e.code, title: title(e.code), message: t('err.FORBIDDEN.permission', { name: permissionNamer(d.permission) }) };
+      // §11.8.5: transfer / exit hand-over refused per dependent group ({permission, group[, reason: ITEMS_OUT_OF_SCOPE]}).
+      if (typeof d.group === 'string') {
+        const group = paramValues({ group: d.group }).group;
+        return { code: e.code, title: title(e.code), message: t(d.reason === 'ITEMS_OUT_OF_SCOPE' ? 'err.FORBIDDEN.ITEMS_OUT_OF_SCOPE' : 'err.FORBIDDEN.group', { group }) };
+      }
       if (typeof d.reason === 'string' && hasMessage(`err.FORBIDDEN.${d.reason}`)) return { code: e.code, title: title(e.code), message: t(key(`err.FORBIDDEN.${d.reason}`)) };
       if (typeof d.permission === 'string') return { code: e.code, title: title(e.code), message: t('err.FORBIDDEN.permission', { name: permissionNamer(d.permission) }) };
       return { code: e.code, title: title(e.code), message: t('err.FORBIDDEN') };

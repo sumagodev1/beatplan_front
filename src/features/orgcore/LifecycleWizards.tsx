@@ -9,7 +9,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowRightLeft, LogOut } from 'lucide-react';
 import { t, type MessageKey } from '@/i18n';
-import { Button, Callout, Dialog, Field, Input, Select, StepperBar } from '@/components/ui';
+import { Button, Callout, Checkbox, Dialog, Field, Input, Select, StepperBar } from '@/components/ui';
 import { ActionError, useAttemptKey } from '@/features/platform/ui';
 import { REPORTING_TREE, TERRITORY_TREE } from '@/features/hierarchy/schemas';
 import { invalidateStudio } from '@/features/studio/hooks';
@@ -19,6 +19,8 @@ import { isReassignMode, type Coded, type EmployeeDependent, type EmployeeDetail
 import { MasterSelect, PersonSelect, TerritorySelect, todayIso } from './ui';
 
 type Mode = 'TRANSFER' | 'EXIT';
+/** §11.8.5: dependent groups that change hands immediately (a future `effectiveFrom` is refused for them). */
+const HANDS_OVER_AT_ONCE = new Set(['customers', 'records']);
 type ExitKind = EmployeeExit['kind'];
 const known = (key: string, fallback: string) => (t(key as MessageKey) === key ? fallback : t(key as MessageKey));
 export const groupLabel = (k: string) => known(`p7.dep.${k}`, k);
@@ -195,10 +197,7 @@ export function LifecycleWizard({ mode, employee, onClose, onDone }: { mode: Mod
           {step === 0 && transfer && (
             <>
               <TerritorySelect treeKey={REPORTING_TREE} label={t('p7.life.toNode')} value={toNode.id} name={toNode.name} onChange={(id, name) => setToNode({ id, name })} testId="p7-life-node" />
-              <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" checked={changeTerritory} onChange={(e) => setChangeTerritory(e.target.checked)} className="accent-[var(--brand)]" data-testid="p7-life-change-territory" />
-                {t('p7.life.changeTerritory')}
-              </label>
+              <Checkbox checked={changeTerritory} onChange={setChangeTerritory} label={t('p7.life.changeTerritory')} data-testid="p7-life-change-territory" />
               {changeTerritory && <TerritorySelect treeKey={TERRITORY_TREE} label={t('p7.life.toTerritory')} value={territory.id} name={territory.name} onChange={(id, name) => setTerritory({ id, name })} testId="p7-life-territory" />}
               <Field label={t('p7.life.team')} hint={t('p7.life.teamHint')}>
                 <Select value={teamChoice} onChange={setTeamChoice} options={[{ value: '', label: t('p7.life.teamKeep') }, { value: '-', label: t('p7.life.teamLeave') }, ...teams.map((x) => ({ value: x.id, label: x.name }))]} data-testid="p7-life-team" />
@@ -226,16 +225,8 @@ export function LifecycleWizard({ mode, employee, onClose, onDone }: { mode: Mod
                 <Input type="date" value={date} max={todayIso()} onChange={(e) => setDate(e.target.value)} data-testid="p7-life-date" />
               </Field>
               <MasterSelect listKey="exit_reason" label={t('p7.life.exitReason')} value={exitReason} onChange={setExitReason} testId="p7-life-exit-reason" />
-              <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" checked={revokeDevices} onChange={(e) => setRevokeDevices(e.target.checked)} className="accent-[var(--brand)]" data-testid="p7-life-revoke" />
-                {t('p7.life.revokeDevices')}
-              </label>
-              {revokeDevices && (
-                <label className="flex items-center gap-2 text-sm">
-                  <input type="checkbox" checked={wipe} onChange={(e) => setWipe(e.target.checked)} className="accent-[var(--brand)]" data-testid="p7-life-wipe" />
-                  {t('p7.life.wipe')}
-                </label>
-              )}
+              <Checkbox checked={revokeDevices} onChange={setRevokeDevices} label={t('p7.life.revokeDevices')} data-testid="p7-life-revoke" />
+              {revokeDevices && <Checkbox checked={wipe} onChange={setWipe} label={t('p7.life.wipe')} data-testid="p7-life-wipe" />}
               <Callout tone="warning">{kind === 'EXIT' ? t('p7.life.exitWarning') : t('p7.life.deactivateWarning')}</Callout>
             </>
           )}
@@ -275,6 +266,18 @@ export function LifecycleWizard({ mode, employee, onClose, onDone }: { mode: Mod
                         <p className="mt-1 text-xs text-ink-3">
                           {g.sample.map((x) => x.label).join(' · ')}
                           {g.count > g.sample.length ? ' …' : ''}
+                        </p>
+                      )}
+                      {/* UI review M19: work kept with a person who is leaving is called out, with hand-over recommended. */}
+                      {!transfer && kind === 'EXIT' && !auto && ch?.mode === 'KEEP' && g.count > 0 && (
+                        <div className="mt-2" data-testid={`p7-life-${g.group}-keep-warning`}>
+                          <Callout tone="warning">{t('p7.life.keepOnExit', { count: g.count, group: groupLabel(g.group).toLowerCase(), handOver: modeLabel('REASSIGN') })}</Callout>
+                        </div>
+                      )}
+                      {/* §11.8.5: customers and records change hands at once — a future transfer date cannot move them. */}
+                      {transfer && date > todayIso() && HANDS_OVER_AT_ONCE.has(g.group) && !auto && (ch?.mode === 'REASSIGN' || ch?.mode === 'UNASSIGN') && g.count > 0 && (
+                        <p className="mt-2 text-xs text-amber-800" data-testid={`p7-life-${g.group}-future`}>
+                          {t('err.field.FUTURE_HANDOVER_NOT_SUPPORTED', { group: groupLabel(g.group).toLowerCase() })}
                         </p>
                       )}
                       {!auto && ch?.mode === 'REASSIGN' && g.count > 0 && (

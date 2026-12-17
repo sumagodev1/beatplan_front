@@ -30,7 +30,7 @@ import { invalidateStudio, useStudioCached } from '@/features/studio/hooks';
 import { toast } from '@/store/toast';
 import { customersApi, geofencesApi, territoryApi } from './api';
 import { checkGeometry, openRing, outerRings, parseBoundaryFile, parseCoordinateLines, pointInGeometry, polygonFromPoints, ringText, vertexCount, type Issue } from './geo';
-import type { Coded, Geofence, Geometry, LocateResult, TerritoryBoundary } from './schemas';
+import type { Coded, Geofence, Geometry, LocateResult, TerritoryBoundaryListItem } from './schemas';
 import { readFile, useOrgFormat, useP7 } from './ui';
 
 type Draft = { geometry: Geometry | null; source: 'DRAWN' | 'GEOJSON' | 'KML' | 'CLEAR'; kml?: string; issues: Issue[] };
@@ -254,7 +254,7 @@ function PointList({ points, onRemove, testId }: { points: LatLng[]; onRemove: (
   );
 }
 
-function NodeWorkspace({ nodes, byNode, sel, canEdit, canFence, canSeeFences, onSaved }: { nodes: HNode[]; byNode: Map<string, TerritoryBoundary>; sel: HNode | null; canEdit: boolean; canFence: boolean; canSeeFences: boolean; onSaved: () => void }) {
+function NodeWorkspace({ nodes, byNode, sel, canEdit, canFence, canSeeFences, onSaved }: { nodes: HNode[]; byNode: Map<string, TerritoryBoundaryListItem>; sel: HNode | null; canEdit: boolean; canFence: boolean; canSeeFences: boolean; onSaved: () => void }) {
   useTerm(); // re-render when the terminology changes (messages use its placeholders)
   const fmt = useOrgFormat();
   const [mode, setMode] = useState<'VIEW' | 'DRAW' | 'TYPE' | 'FILE'>('VIEW');

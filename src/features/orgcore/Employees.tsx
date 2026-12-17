@@ -23,6 +23,7 @@ import { toast } from '@/store/toast';
 import { ApiError } from '@/api';
 import { orgAdminApi } from '@/features/platform/api';
 import { employeesApi, teamsApi, type EmployeeCreate, type EmployeeProfileInput } from './api';
+import { MOBILE } from '@/features/platform/schemas';
 import { EMPLOYEE_STATUSES, type EmployeeDetail, type EmployeeRow } from './schemas';
 import { MasterSelect, StatusPill, TerritorySelect, useMaster, useP7 } from './ui';
 
@@ -91,7 +92,7 @@ export default function EmployeesPage() {
               </Button>
             )}
             {p.employeeImport && (
-              <Button icon={Upload} onClick={() => navigate('/org/imports')} data-testid="p7-emp-import">
+              <Button icon={Upload} onClick={() => navigate('/org/imports?kind=EMPLOYEE')} data-testid="p7-emp-import">
                 {t('p7.import.title')}
               </Button>
             )}
@@ -173,7 +174,7 @@ export function EmployeeFormDialog({ employee, onClose, onSaved }: { employee: E
   const fieldError = useMemo(() => {
     const e: Record<string, string> = {};
     if (!v.name.trim()) e.name = t('common.required');
-    if (!employee && !/^[6-9]\d{9}$/.test(v.mobile)) e.mobile = t('p7.emp.mobileHint');
+    if (!employee && !MOBILE.test(v.mobile)) e.mobile = t('p7.emp.mobileHint');
     if (!employee && v.roleKeys.length === 0) e.roleKeys = t('common.required');
     if (autoOff && !v.employeeCode?.trim()) e.employeeCode = t('common.required');
     if (v.email && !/^\S+@\S+\.\S+$/.test(v.email)) e.email = t('p7.emp.emailHint');

@@ -6,25 +6,28 @@
  * Used for employees, customers, holidays and beats.
  */
 import { useEffect, useState } from 'react';
-import { Download, FileSpreadsheet, History, Upload, XCircle } from 'lucide-react';
-import { t, type MessageKey } from '@/i18n';
+import { useSearchParams } from 'react-router';
+import { FileSpreadsheet, History, Upload, XCircle } from 'lucide-react';
+import { hasMessage, t, type MessageKey } from '@/i18n';
 import { useTerm } from '@/hooks';
-import { Badge, Button, Callout, Card, Checkbox, DataTable, EmptyState, PageHeader, Progress, Tabs, type Column } from '@/components/ui';
-import { ActionError, ErrorState, LoadingState, Pager, saveDownload, usePaged } from '@/features/platform/ui';
+import { Badge, Button, Callout, Card, Checkbox, DataTable, Dialog, EmptyState, PageHeader, Progress, Tabs, type Column } from '@/components/ui';
+import { ActionError, ErrorState, LoadingState, Pager, usePaged } from '@/features/platform/ui';
 import { DeniedState } from '@/features/rbac/ui';
 import { labelOf, invalidateStudio, useStudioCached } from '@/features/studio/hooks';
 import { toast } from '@/store/toast';
 import { importsApi } from './api';
 import { IMPORT_KINDS, type ImportKind } from './perms';
 import type { ImportJob, ImportRow, ImportStatus } from './schemas';
-import { useP7 } from './ui';
+import { DownloadButton, useOrgFormat, useP7 } from './ui';
 
 export function useKindLabel() {
   const term = useTerm();
-  return (kind: string) => (kind === 'EMPLOYEE' ? term.employees : kind === 'CUSTOMER' ? term.customers : kind === 'BEAT' ? t('p7.beats.title') : t('p7.import.kind.HOLIDAY'));
+  return (kind: string) => (kind === 'EMPLOYEE' ? term.employees : kind === 'CUSTOMER' ? term.customers : kind === 'BEAT' ? term.beats : t('p7.import.kind.HOLIDAY'));
 }
 const BUSY: readonly ImportStatus[] = ['QUEUED', 'VALIDATING', 'IMPORTING'];
 const statusLabel = (s: string) => t(`p7.import.status.${s}` as MessageKey);
+/** A failed job's `error` code in words (UI review M11); an unknown code falls back to the generic message. */
+const jobError = (code: string | null) => (code && hasMessage(`p7.import.error.${code}`) ? t(`p7.import.error.${code}` as MessageKey) : t('p7.import.failed'));
 const statusTone = (s: string) => (s === 'DONE' || s === 'CREATED' || s === 'VALID' ? 'green' : s === 'FAILED' || s === 'INVALID' ? 'red' : s === 'PREVIEW_READY' || s === 'UPDATED' ? 'blue' : 'neutral');
 
 /** Polls a job while the server works on it. */
@@ -102,9 +105,8 @@ export function ImportWizard({ kind, onCompleted, testId = 'import' }: { kind: I
                   {tpl.data.columns.map((c) => `${labelOf(c.labels, c.key)}${c.required ? ' *' : ''}`).join(' · ')}
                 </p>
               )}
-              <Button size="sm" className="mt-2" icon={Download} onClick={async () => saveDownload(await importsApi.templateFile(kind, 'csv'), `${kind.toLowerCase()}-template.csv`)} data-testid={`${testId}-template`}>
-                {t('p7.import.template')}
-              </Button>
+              {tpl.data && <p className="mt-1 text-xs text-ink-3">{t('p7.import.updateNote', { key: tpl.data.keyColumn })}</p>}
+              <DownloadButton size="sm" className="mt-2" run={() => importsApi.templateFile(kind, 'csv')} fileName={`${kind.toLowerCase()}-template.csv`} label={t('p7.import.template')} testId={`${testId}-template`} />
             </>
           )}
         </li>
@@ -133,7 +135,7 @@ export function ImportWizard({ kind, onCompleted, testId = 'import' }: { kind: I
   );
 }
 
-function JobPanel({ job, onChange, onRefresh, onNew, testId }: { job: ImportJob; onChange: (j: ImportJob) => void; onRefresh: () => void; onNew: () => void; testId: string }) {
+export function JobPanel({ job, onChange, onRefresh, onNew, testId }: { job: ImportJob; onChange: (j: ImportJob) => void; onRefresh: () => void; onNew: () => void; testId: string }) {
   const [view, setView] = useState<'INVALID' | 'ALL'>('INVALID');
   const [cursor, setCursor] = useState<number[]>([0]);
   const [partial, setPartial] = useState(job.partial);
@@ -210,7 +212,12 @@ function JobPanel({ job, onChange, onRefresh, onNew, testId }: { job: ImportJob;
             : t('p7.import.counts', { total: job.totalRows, valid: job.validRows, invalid: job.invalidRows })}
         </p>
       )}
-      {job.status === 'FAILED' && <Callout tone="danger" className="mt-2">{job.error === 'INVALID_ROWS' ? t('p7.import.failedInvalid') : (job.error ?? t('p7.import.failed'))}</Callout>}
+      {job.committedBy && (
+        <p className="mt-1 text-xs text-ink-3" data-testid={`${testId}-committed-by`}>
+          {t('p7.import.committedBy', { name: job.committedBy.name || '—' })}
+        </p>
+      )}
+      {job.status === 'FAILED' && <Callout tone="danger" className="mt-2">{job.error === 'INVALID_ROWS' ? t('p7.import.failedInvalid') : jobError(job.error)}</Callout>}
       {!working && (
         <>
           <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -227,9 +234,7 @@ function JobPanel({ job, onChange, onRefresh, onNew, testId }: { job: ImportJob;
               ]}
             />
             {problems > 0 && (
-              <Button size="sm" variant="ghost" icon={Download} className="ml-auto" onClick={async () => saveDownload(await importsApi.errorReport(job.id), `${job.kind.toLowerCase()}-errors.csv`)} data-testid={`${testId}-errors`}>
-                {t('p7.import.errorReport')}
-              </Button>
+              <DownloadButton size="sm" variant="ghost" className="ml-auto" run={() => importsApi.errorReport(job.id)} fileName={`${job.kind.toLowerCase()}-errors.csv`} label={t('p7.import.errorReport')} testId={`${testId}-errors`} />
             )}
           </div>
           <div className="mt-2">
@@ -278,23 +283,46 @@ function JobPanel({ job, onChange, onRefresh, onNew, testId }: { job: ImportJob;
   );
 }
 
+/** A past job opened from the history (UI review M10): its rows and errors, and commit / cancel while it waits. */
+function HistoryJob({ id, onClose }: { id: string; onClose: () => void }) {
+  const live = useJob(id);
+  return (
+    <Dialog open onClose={onClose} title={live.job?.fileName ?? t('p7.import.step3')} size="xl">
+      {live.error !== null && !live.job ? <ErrorState error={live.error} onRetry={live.reload} compact /> : !live.job ? <LoadingState /> : <JobPanel job={live.job} onChange={live.set} onRefresh={live.reload} onNew={onClose} testId="p7-import-history-job" />}
+    </Dialog>
+  );
+}
+
 export function ImportHistory({ kind }: { kind?: ImportKind }) {
   const kindLabel = useKindLabel();
-  const list = usePaged((pg) => importsApi.list({ kind, page: pg, pageSize: 20 }), [kind]);
+  const fmt = useOrgFormat();
+  const [open, setOpen] = useState<string | null>(null);
+  const list = usePaged((pg) => importsApi.list({ kind, page: pg, pageSize: 20 }), [kind, open]);
   const cols: Column<ImportJob>[] = [
-    { key: 'when', header: t('p7.import.when'), cell: (j) => new Date(j.createdAt).toLocaleString() },
+    { key: 'when', header: t('p7.import.when'), cell: (j) => fmt.dateTime(j.createdAt) },
     { key: 'kind', header: t('p7.import.kind'), cell: (j) => kindLabel(j.kind) },
     { key: 'file', header: t('p7.import.file'), cell: (j) => <span className="break-all">{j.fileName}</span> },
     { key: 'by', header: t('p7.import.by'), cell: (j) => j.createdBy.name || '—', hideBelow: 'md' },
     { key: 'status', header: t('p7.status'), cell: (j) => <Badge tone={statusTone(j.status)}>{statusLabel(j.status)}</Badge> },
     { key: 'counts', header: t('p7.import.rows'), cell: (j) => t('p7.import.short', { created: j.createdCount, updated: j.updatedCount, failed: j.invalidRows + j.failedCount }), hideBelow: 'md' },
+    {
+      key: 'open',
+      header: '',
+      sortable: false,
+      cell: (j) => (
+        <Button size="xs" variant="ghost" onClick={() => setOpen(j.id)} aria-label={`${t('p7.import.open')}: ${j.fileName}`} data-testid="p7-import-history-open">
+          {t('p7.import.open')}
+        </Button>
+      ),
+    },
   ];
   if (list.error && !list.data) return <ErrorState error={list.error} onRetry={list.reload} />;
   if (!list.data) return <LoadingState />;
   if (!list.data.rows.length) return <EmptyState compact icon={History} title={t('p7.import.noHistory')} />;
   return (
     <div data-testid="p7-import-history">
-      <DataTable rows={list.data.rows} columns={cols} rowKey={(j) => j.id} pageSize={100} />
+      <DataTable rows={list.data.rows} columns={cols} rowKey={(j) => j.id} pageSize={100} sortMode="none" onRowClick={(j) => setOpen(j.id)} />
+      {open && <HistoryJob id={open} onClose={() => setOpen(null)} />}
       <Pager page={list.page} pageSize={list.data.pageSize} total={list.data.total} hasMore={list.data.hasMore} onPage={list.setPage} />
     </div>
   );
@@ -305,7 +333,15 @@ export default function ImportCentrePage() {
   const p = useP7();
   const kindLabel = useKindLabel();
   const allowed = IMPORT_KINDS.filter((k) => (k === 'EMPLOYEE' ? p.employeeImport : k === 'CUSTOMER' ? p.customerImport : k === 'HOLIDAY' ? p.calendarManage : p.beatManage));
-  const [kind, setKind] = useState<ImportKind | 'HISTORY'>(allowed[0] ?? 'HISTORY');
+  // UI review H3: the tab is in the URL (`?kind=CUSTOMER`), so "Bulk import" on a list opens that list's importer.
+  const [params, setParams] = useSearchParams();
+  const asked = params.get('kind');
+  const kind: ImportKind | 'HISTORY' = asked === 'HISTORY' || (allowed as string[]).includes(asked ?? '') ? (asked as ImportKind | 'HISTORY') : (allowed[0] ?? 'HISTORY');
+  const setKind = (k: ImportKind | 'HISTORY') => setParams((p) => {
+    const next = new URLSearchParams(p);
+    next.set('kind', k);
+    return next;
+  }, { replace: true });
   if (!allowed.length) return <DeniedState error={{ code: 'FORBIDDEN', details: { permission: 'employee.record.import' } }} />;
   return (
     <>

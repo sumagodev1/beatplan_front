@@ -14,13 +14,12 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import { ArrowRightLeft, Copy, Download, EyeOff, MapPin, Plus, SlidersHorizontal, Store, Trash2, Upload, X } from 'lucide-react';
+import { ArrowRightLeft, Copy, EyeOff, MapPin, Plus, SlidersHorizontal, Store, Trash2, Upload, X } from 'lucide-react';
 import { t, type MessageKey } from '@/i18n';
 import { humanize } from '@/lib/format';
 import { useTerm } from '@/hooks';
 import { Button, Callout, Checkbox, DataTable, Dialog, EmptyState, Field, FilterBar, Input, PageHeader, SearchInput, Select, type Column } from '@/components/ui';
-import { ActionError, ErrorState, LoadingState, Pager, saveDownload, useAttemptKey, useDebounced, usePaged, useUrlPage } from '@/features/platform/ui';
-import { platformErrorView } from '@/features/platform/errors';
+import { ActionError, ErrorState, LoadingState, Pager, useAttemptKey, useDebounced, usePaged, useUrlPage } from '@/features/platform/ui';
 import { DeniedState } from '@/features/rbac/ui';
 import { FormRenderer } from '@/features/forms/FormRenderer';
 import type { FieldError } from '@/features/forms/engine';
@@ -31,12 +30,12 @@ import { masterOptionsApi } from '@/features/studio/api';
 import { SimulatedMap } from '@/components/domain/SimulatedMap';
 import { useAsync } from '@/auth/hooks';
 import { toast } from '@/store/toast';
-import { ApiError, type DownloadResult } from '@/api';
+import { ApiError } from '@/api';
 import { uuid } from '@/lib/utils';
 import { customersApi, type CustomerInput, type CustomerQuery, type ReassignBody } from './api';
 import { isOutOfScope, type ContactInput, type CustomerDetail, type CustomerRow, type DuplicateCandidate, type Impact } from './schemas';
 import { useCustomSchema } from './Employees';
-import { CodePill, ImpactDialog, MasterSelect, PersonSelect, TerritorySelect, useCloseGuard, useMaster, useOrgFormat, useP7, verificationTone } from './ui';
+import { CodePill, DownloadButton, ImpactDialog, MasterSelect, PersonSelect, TerritorySelect, useCloseGuard, useMaster, useOrgFormat, useP7, verificationTone } from './ui';
 
 /** Sort keys the server orders by (fixed direction each: name / code ascending, last change newest first). */
 const SORTS = { name: 'asc', code: 'asc', updatedAt: 'desc' } as const;
@@ -58,34 +57,6 @@ function useVerificationStates(enabled = true) {
     const states = [...(res.data ?? [])].sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0));
     return { states, options: states.map((s) => ({ value: s.code, label: labelOf(s.labels, s.code) })) };
   }, [res.data]);
-}
-
-/** A download button with progress and an error toast (UI review M9): a failed or slow export is never a dead button. */
-export function DownloadButton({ run, fileName, label, variant, testId }: { run: () => Promise<DownloadResult>; fileName: string; label: string; variant?: 'secondary' | 'ghost'; testId?: string }) {
-  const [busy, setBusy] = useState(false);
-  return (
-    <Button
-      icon={Download}
-      variant={variant}
-      loading={busy}
-      data-testid={testId}
-      onClick={async () => {
-        if (busy) return;
-        setBusy(true);
-        try {
-          saveDownload(await run(), fileName);
-          toast.success(t('p7.cust.exportDone'));
-        } catch (e) {
-          const v = platformErrorView(e);
-          toast.error(v.title, v.message);
-        } finally {
-          setBusy(false);
-        }
-      }}
-    >
-      {label}
-    </Button>
-  );
 }
 
 export default function CustomersPage() {

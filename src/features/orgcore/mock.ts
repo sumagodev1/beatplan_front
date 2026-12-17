@@ -29,6 +29,7 @@ import { validate as validateForm } from '@/features/forms/engine';
 import { csvObjects, toCsv } from '@/features/studio/csv';
 import { PERMS7, IMPORT_KINDS, IMPORT_PERM, type ImportKind, type Perm7 } from './perms';
 import { areaKm2, bboxOf, checkGeometry, DEFAULT_MAX_VERTICES, DEFAULT_NAME_THRESHOLD, FUZZY_RADIUS_M, haversineM, nameSimilarity, normCode, normPhone, normTaxId, outerRings, parseBoundaryFile, pointInGeometry, polygonFromPoints, vertexCount } from './geo';
+import { formatIdPattern, idPatternValid } from './idPattern';
 import { DATE_FORMATS, TIME_FORMATS, WEEKDAYS, type Geometry, type HistoryRow, type ImportRow, type ImportStatus, type Labels, type Weekday } from './schemas';
 
 const KEY = 'mockOrgCore.v3';
@@ -62,6 +63,9 @@ interface MSettings {
   privacyText: Labels;
   planning: { daysAhead: number; lockTime: string; sameDayChange: 'ALLOWED' | 'APPROVAL' | 'BLOCKED' };
   employeeId: { enabled: boolean; pattern: string; prefix: string | null; reset: 'NEVER' | 'YEARLY' | 'MONTHLY' };
+  customerCode: { enabled: boolean; pattern: string; prefix: string | null; reset: 'NEVER' | 'YEARLY' | 'MONTHLY' };
+  /** §11.8.6 beat code numbering (same shape as customerCode). */
+  beatCode: { enabled: boolean; pattern: string; prefix: string | null; reset: 'NEVER' | 'YEARLY' | 'MONTHLY' };
   geo: { maxVertices: number };
   version: number;
   updatedAt: string | null;
@@ -127,6 +131,8 @@ interface MJob {
   validatedAt: string | null;
   finishedAt: string | null;
   createdBy: { id: string; name: string };
+  /** §11.8.2: who committed the job (null until committed). */
+  committedBy?: { id: string; name: string } | null;
 }
 interface MProfile {
   departmentCode: string | null;
@@ -461,6 +467,8 @@ const DEFAULT_SETTINGS = (): MSettings => ({
   privacyText: {},
   planning: { daysAhead: 7, lockTime: '09:00', sameDayChange: 'APPROVAL' },
   employeeId: { enabled: true, pattern: '{PREFIX}{SEQ:4}', prefix: 'EMP', reset: 'NEVER' },
+  customerCode: { enabled: true, pattern: '{PREFIX}-{SEQ:5}', prefix: 'CUS', reset: 'NEVER' },
+  beatCode: { enabled: true, pattern: '{PREFIX}-{SEQ:4}', prefix: 'BEAT', reset: 'NEVER' },
   geo: { maxVertices: DEFAULT_MAX_VERTICES },
   version: 0,
   updatedAt: null,
@@ -653,6 +661,10 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
   addMockNavRows(P7_NAV_ROWS);
 
   const userName = (tenantId: string, id: string | null | undefined) => (id ? (mockTenantUsers(tenantId).find((u) => u.id === id)?.name ?? null) : null);
+  /** §11.8.1 duplicate-check probe limit (backend defaults: 30 calls per 60 s). */
+  const PROBE_MAX = 30;
+  const PROBE_TTL_MS = 60_000;
+  const probeHits = new Map<string, number[]>();
   const need = (req: MockRequest, ...sets: Perm7[]): Caller => {
     const c = auth.tenantCaller(req);
     const perms = new Set(authzOf(c.tenantId, c.userId).permissions);
@@ -731,7 +743,7 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
     }
     return { customers: custs.length, beats: beats.length };
   });
-  const SETTINGS_KEYS = new Set(['languages', 'defaultLanguage', 'currency', 'dateFormat', 'timeFormat', 'distanceUnit', 'weekStart', 'workingDays', 'privacyText', 'planning', 'employeeId', 'geo', 'version', 'reason']);
+  const SETTINGS_KEYS = new Set(['languages', 'defaultLanguage', 'currency', 'dateFormat', 'timeFormat', 'distanceUnit', 'weekStart', 'workingDays', 'privacyText', 'planning', 'employeeId', 'customerCode', 'beatCode', 'geo', 'version', 'reason']);
   server
     .on('GET', '/admin/org-settings', (req) => settingsDto(need(req, 'settingsView')))
     .on('PATCH', '/admin/org-settings', (req) => {
@@ -799,21 +811,22 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
           next.planning.sameDayChange = str(p.sameDayChange) as MSettings['planning']['sameDayChange'];
         }
       }
-      if (b.employeeId && typeof b.employeeId === 'object') {
-        const p = b.employeeId as Record<string, unknown>;
-        if (p.enabled !== undefined) next.employeeId.enabled = p.enabled === true;
+      for (const key of ['employeeId', 'customerCode', 'beatCode'] as const) {
+        if (!b[key] || typeof b[key] !== 'object') continue;
+        const p = b[key] as Record<string, unknown>;
+        if (p.enabled !== undefined) next[key].enabled = p.enabled === true;
         if (p.pattern !== undefined) {
           const pat = str(p.pattern);
-          if (!pat || pat.length > 64 || !/\{SEQ:\d\}/.test(pat)) throw invalid('employeeId.pattern', 'The pattern needs a {SEQ:n} token');
-          next.employeeId.pattern = pat;
+          if (!idPatternValid(pat)) throw invalid(`${key}.pattern`, 'The pattern needs a {SEQ:n} token');
+          next[key].pattern = pat;
         }
         if (p.prefix !== undefined) {
-          if (str(p.prefix).length > 16) throw invalid('employeeId.prefix', 'At most 16 characters');
-          next.employeeId.prefix = nstr(p.prefix);
+          if (str(p.prefix).length > 16) throw invalid(`${key}.prefix`, 'At most 16 characters');
+          next[key].prefix = nstr(p.prefix);
         }
         if (p.reset !== undefined) {
-          if (!['NEVER', 'YEARLY', 'MONTHLY'].includes(str(p.reset))) throw invalid('employeeId.reset', 'NEVER, YEARLY or MONTHLY');
-          next.employeeId.reset = str(p.reset) as MSettings['employeeId']['reset'];
+          if (!['NEVER', 'YEARLY', 'MONTHLY'].includes(str(p.reset))) throw invalid(`${key}.reset`, 'NEVER, YEARLY or MONTHLY');
+          next[key].reset = str(p.reset) as MSettings['employeeId']['reset'];
         }
       }
       if (b.geo && typeof b.geo === 'object') {
@@ -2020,12 +2033,17 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
       const bb = (req.query.get('bbox') ?? '').split(',').map(Number);
       const box = bb.length === 4 && bb.every(Number.isFinite) ? { minLng: bb[0], minLat: bb[1], maxLng: bb[2], maxLat: bb[3] } : null;
       const inScope = territoryScope(c);
-      return Object.keys(c.t.boundaries)
+      // §11.8.3: paged (default 100, max 500); geometry only with `geometry=full`, or by default with bbox / rootNodeId.
+      const g = req.query.get('geometry');
+      const full = g === 'full' || (g !== 'none' && Boolean(root || box));
+      const rows = Object.keys(c.t.boundaries)
         .filter((id) => inScope(id) && (!sub || sub.has(id)))
         .map((id) => boundaryDto(c, id))
         .filter((x): x is NonNullable<typeof x> => x !== null)
         .filter((x) => !box || !(x.bbox.maxLng < box.minLng || x.bbox.minLng > box.maxLng || x.bbox.maxLat < box.minLat || x.bbox.minLat > box.maxLat))
-        .sort((a, b) => a.nodeCode.localeCompare(b.nodeCode));
+        .sort((a, b) => a.nodeCode.localeCompare(b.nodeCode))
+        .map((x) => (full ? x : { ...x, geometry: null }));
+      return mockPage(rows, Number(req.query.get('page') ?? 1), Math.min(500, Number(req.query.get('pageSize') ?? 100)));
     })
     .on('POST', '/admin/territories/boundaries/import', (req) => {
       const c = need(req, 'territoryManage');
@@ -2372,6 +2390,7 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
       version: x.version,
       createdAt: x.createdAt,
       updatedAt: x.updatedAt,
+      active: statusActive(c, x.status),
     };
   };
   const customerDetail = (c: Caller, x: MCustomer) => ({
@@ -2557,9 +2576,9 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
     return { ...fields, customData: b.customData !== undefined ? checkCustom(c.tenantId, 'customer', b.customData) : (cur?.customData ?? checkCustom(c.tenantId, 'customer', {})) };
   };
   const nextCustomerCode = (c: Caller) => {
-    const cfg = (c.t.settings as unknown as { customerCode?: { prefix?: string } }).customerCode;
+    const cfg = c.t.settings.customerCode;
     let code = '';
-    do code = `${cfg?.prefix || 'CUS'}-${String(nextSeq(c.t, 'customer')).padStart(5, '0')}`;
+    do code = formatIdPattern(cfg.pattern, cfg.prefix, nextSeq(c.t, 'customer'), today()).toUpperCase();
     while (c.t.customers.some((y) => normCode(y.code) === code));
     return code;
   };
@@ -2606,7 +2625,10 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
   };
   const dupDto = (c: Caller, d: MDup) => {
     const cu = (id: string) => c.t.customers.find((x) => x.id === id);
-    return { ...d, customerName: cu(d.customerId)?.name ?? '', customerCode: cu(d.customerId)?.code ?? '', candidateName: cu(d.candidateId)?.name ?? '', candidateCode: cu(d.candidateId)?.code ?? '', createdByName: userName(c.tenantId, d.createdBy) };
+    // §11.8.1: the other customer outside the caller's scope is redacted (id / name / code null).
+    const other = cu(d.candidateId);
+    const visible = Boolean(other && customerScope(c)(other));
+    return { ...d, customerName: cu(d.customerId)?.name ?? '', customerCode: cu(d.customerId)?.code ?? '', candidateId: visible ? d.candidateId : null, candidateName: visible ? (other?.name ?? null) : null, candidateCode: visible ? (other?.code ?? null) : null, candidateOutOfScope: !visible, createdByName: userName(c.tenantId, d.createdBy) };
   };
   const EXPORT_COLS = ['customer_code', 'name', 'type', 'category', 'class', 'priority', 'visit_frequency', 'visit_every_days', 'status', 'phone', 'email', 'tax_id', 'address', 'address_line2', 'city', 'district', 'state', 'pin_code', 'lat', 'lng', 'territory_code', 'assigned_employee_code'];
   const exportCustomers = (req: MockRequest) => {
@@ -2695,8 +2717,14 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
     .on('GET', '/admin/customers/export', exportCustomers)
     .on('GET', '/admin/customers/export.csv', exportCustomers)
     .on('POST', '/admin/customers/duplicates/check', (req) => {
-      const c = need(req, 'customerView');
+      // §11.8.1: create or edit (not view), rate-limited per session (PROBE_RATE_LIMIT_MAX in PROBE_RATE_LIMIT_TTL_SECONDS).
+      const c = need(req, 'customerCreate', 'customerEdit');
+      const now = Date.now();
+      const hits = (probeHits.get(c.userId) ?? []).filter((at) => now - at < PROBE_TTL_MS);
+      if (hits.length >= PROBE_MAX) throw err('RATE_LIMITED', 'Too many requests. Please wait a moment and try again.', 429, { retryAfterSeconds: Math.ceil((PROBE_TTL_MS - (now - hits[0])) / 1000) });
+      probeHits.set(c.userId, [...hits, now]);
       const b = body(req);
+      if (nstr(b.id)) customerOr404(c, str(b.id));
       const name = str(b.name);
       if (!name) throw vIssues([{ path: 'name', code: 'REQUIRED' }]);
       return { ...redactCandidates(c, duplicateCandidates(c, { id: nstr(b.id), name, phone: nstr(b.phone), taxId: nstr(b.taxId), code: nstr(b.code), lat: numOrNull(b.lat), lng: numOrNull(b.lng) })), rules: dupRules(c) };
@@ -2971,21 +2999,28 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
       .slice()
       .reverse()
       .map(({ beatId: _b, ...h }) => (void _b, { ...h, actorName: userName(c.tenantId, h.actorUserId) }));
-  const beatDetail = (c: Caller, b: MBeat) => ({
-    ...beatRow(c, b),
-    customers: c.t.beatCustomers
-      .filter((x) => x.beatId === b.id)
+  const beatDetail = (c: Caller, b: MBeat) => {
+    const inScope = customerScope(c);
+    // §11.8.6: members outside the caller's customer scope keep their place but every other field is null.
+    const customers = c.t.beatCustomers
+      .filter((x) => x.beatId === b.id && !c.t.customers.find((y) => y.id === x.customerId)?.deleted)
       .sort((a, z) => a.sequence - z.sequence)
       .map((x) => {
         const cu = c.t.customers.find((y) => y.id === x.customerId);
-        return { customerId: x.customerId, sequence: x.sequence, code: cu?.code ?? '', name: cu?.name ?? x.customerId, status: cu?.status ?? '', lat: cu?.lat ?? null, lng: cu?.lng ?? null, assignedUserId: cu?.assignedUserId ?? null };
-      }),
+        if (!cu || !inScope(cu)) return { customerId: x.customerId, sequence: x.sequence, code: null, name: null, status: null, lat: null, lng: null, assignedUserId: null, outOfScope: true };
+        return { customerId: x.customerId, sequence: x.sequence, code: cu.code ?? null, name: cu.name, status: cu.status, lat: cu.lat ?? null, lng: cu.lng ?? null, assignedUserId: cu.assignedUserId ?? null, outOfScope: false };
+      });
+    return {
+    ...beatRow(c, b),
+    customers,
+    hiddenCustomers: customers.filter((x) => x.outOfScope).length,
     assignmentHistory: c.t.beatAssignments
       .filter((a) => a.beatId === b.id)
       .sort((a, z) => z.effectiveFrom.localeCompare(a.effectiveFrom))
       .map((a) => assigneeDto(c, a)),
     history: beatHistoryDto(c, b.id),
-  });
+    };
+  };
   const WEEKDAY_ISO: Weekday[] = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
   const beatFields = (c: Caller, b: Record<string, unknown>, cur?: MBeat) => {
     const issues: Iss[] = [];
@@ -3097,7 +3132,7 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
   };
   const nextBeatCode = (c: Caller) => {
     let code = '';
-    do code = `BEAT-${String(nextSeq(c.t, 'beat')).padStart(4, '0')}`;
+    do code = formatIdPattern(c.t.settings.beatCode.pattern, c.t.settings.beatCode.prefix, nextSeq(c.t, 'beat'), today()).toUpperCase();
     while (c.t.beats.some((y) => y.code.toUpperCase() === code));
     return code;
   };
@@ -3137,6 +3172,8 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
         const b = body(req);
         const reason = nstr(b.reason);
         const fields = beatFields(c, b);
+        // §11.8.6: with automatic beat codes off a code is required.
+        if (!str(b.code) && !c.t.settings.beatCode.enabled) throw vIssues([{ path: 'code', code: 'REQUIRED' }]);
         const code = str(b.code) ? str(b.code).toUpperCase() : nextBeatCode(c);
         if (c.t.beats.some((x) => x.code.toUpperCase() === code)) throw err('DUPLICATE', 'A beat with this code exists', 409, { field: 'code' });
         const ids = b.customerIds !== undefined ? beatCustomerIds(c, b.customerIds) : [];
@@ -3334,6 +3371,7 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
     void _s;
     return {
       ...rest,
+      committedBy: j.committedBy ?? null,
       templateVersion: TEMPLATE_VERSION,
       totalRows: j.rows.length,
       validRows: pending ? 0 : count('VALID', 'CREATED', 'UPDATED', 'UNCHANGED'),
@@ -3733,10 +3771,12 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
       if (!['PREVIEW', 'COMMIT'].includes(mode)) throw invalid('mode', 'PREVIEW or COMMIT');
       const partial = (req.query.get('partial') ?? 'true') !== 'false';
       const ctype = req.headers.get('Content-Type') ?? '';
+      // §11.8.2: text/csv, application/csv or the .xlsx type only (application/octet-stream is refused).
+      if (!/^(text\/csv|application\/csv|application\/vnd\.openxmlformats-officedocument\.spreadsheetml\.sheet)\b/i.test(ctype)) throw err('VALIDATION_FAILED', 'Upload a CSV or XLSX file', 415, [{ path: 'file', code: 'INVALID_FORMAT' }]);
       const isXlsx = /spreadsheetml/.test(ctype) || /\.xlsx$/i.test(fileName);
       if (isXlsx) throw err('XLSX_INVALID', 'The demo server reads CSV files only; the real server also reads XLSX. Save the sheet as CSV.', 400, { fileName });
       const raw = req.body instanceof Blob ? await req.body.text() : typeof req.body === 'string' ? req.body : '';
-      if (raw.length > 30 * 1024 * 1024) throw err('FILE_TOO_LARGE', 'At most 30 MB', 413, { limit: 30 * 1024 * 1024 });
+      if (raw.length > 30 * 1024 * 1024) throw err('VALIDATION_FAILED', 'The file is larger than 30 MB', 413, [{ path: 'file', code: 'FILE_TOO_LARGE', params: { maxBytes: 30 * 1024 * 1024 } }]);
       if (!raw.replace(/^\uFEFF/, '').trim()) throw err('FILE_EMPTY', 'The file is empty', 400);
       const { header, rows } = csvObjects(raw.replace(/^\uFEFF/, ''));
       const m = mapHeader(kind, header);
@@ -3807,6 +3847,7 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
       if (typeof b.partial === 'boolean') j.partial = b.partial;
       j.mode = 'COMMIT';
       j.status = 'QUEUED';
+      j.committedBy = { id: c.userId, name: c.name ?? '' };
       audit(c, 'import.committed', 'import_job', j.id, null, { partial: j.partial });
       const queued = jobDto(j);
       runImport(c, j);

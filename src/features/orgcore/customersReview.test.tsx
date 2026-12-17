@@ -20,14 +20,15 @@ vi.mock('@/features/studio/api', async (orig) => {
   return { ...real, masterOptionsApi: { ...real.masterOptionsApi, values: async () => ({ values: [{ id: 'r1', code: 'BRANCH', labels: { en: 'Another branch' }, color: null, metadata: {}, parentValueId: null, parentCode: null, sortOrder: 1 }] }) } };
 });
 
-const { DuplicateDialog, DownloadButton } = await import('./Customers');
+const { DuplicateDialog } = await import('./Customers');
+const { DownloadButton } = await import('./ui');
 
 afterEach(() => {
   getCustomer.mockReset();
   useToasts.setState({ items: [] });
 });
 
-const visible: DuplicateCandidate = { id: 'c1', name: 'Shree Stores', code: 'C-1', matchedOn: ['phone'], distanceM: 120, score: 1 } as DuplicateCandidate;
+const visible: DuplicateCandidate = { id: 'c1', name: 'Shree Stores', code: 'C-1', matchedOn: ['phone'], distanceM: 120, score: 1, outOfScope: false } as DuplicateCandidate;
 const hidden = { id: null, name: null, code: null, matchedOn: ['taxId'], distanceM: null, score: null, outOfScope: true } as unknown as DuplicateCandidate;
 
 describe('M15: duplicate dialog', () => {

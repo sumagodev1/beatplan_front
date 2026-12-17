@@ -37,6 +37,7 @@ const SERVER_KEY: Partial<Record<TermKey, string>> = {
   manager: 'manager',
   claim: 'claim',
   claims: 'claims',
+  taxId: 'tax_id',
 };
 
 /**

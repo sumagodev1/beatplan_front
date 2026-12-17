@@ -27,6 +27,8 @@ export const DATE_FORMATS = ['DD/MM/YYYY', 'MM/DD/YYYY', 'YYYY-MM-DD', 'DD-MM-YY
 export const TIME_FORMATS = ['HH:mm', 'hh:mm A'] as const;
 export const SAME_DAY = ['ALLOWED', 'APPROVAL', 'BLOCKED'] as const;
 export const ID_RESETS = ['NEVER', 'YEARLY', 'MONTHLY'] as const;
+/** Numbering settings (employee ID, customer code, beat code): pattern tokens {PREFIX} {YYYY} {YY} {MM} {DD} {SEQ:n}. */
+const idSettingsSchema = z.object({ enabled: z.boolean(), pattern: s, prefix: opt(s), reset: z.enum(ID_RESETS) }).loose();
 export const orgSettingsSchema = z
   .object({
     timezone: s,
@@ -40,7 +42,10 @@ export const orgSettingsSchema = z
     workingDays: z.array(n),
     privacyText: labels,
     planning: z.object({ daysAhead: n, lockTime: s, sameDayChange: z.enum(SAME_DAY) }).loose(),
-    employeeId: z.object({ enabled: z.boolean(), pattern: s, prefix: opt(s), reset: z.enum(ID_RESETS) }).loose(),
+    employeeId: idSettingsSchema,
+    customerCode: idSettingsSchema,
+    /** §11.8.6 beat code numbering (`enabled:false` → a beat needs a code). */
+    beatCode: idSettingsSchema,
     geo: z.object({ maxVertices: n }).loose(),
     version: n,
     updatedAt: opt(s),
@@ -139,6 +144,8 @@ export const importJobSchema = z
     processedRows: n,
     error: opt(s),
     createdBy: z.object({ id: s, name: s }).loose(),
+    /** §11.8.2: who committed the import (the uploader stays `createdBy`). */
+    committedBy: z.object({ id: s, name: s }).loose().nullable(),
     createdAt: s,
     startedAt: opt(s),
     validatedAt: opt(s),
@@ -329,6 +336,10 @@ export const territoryBoundarySchema = z
   })
   .loose();
 export type TerritoryBoundary = z.infer<typeof territoryBoundarySchema>;
+/** §11.8.3 list item (`GET /admin/territories/boundaries`): `geometry` is null unless asked for (`geometry=full`, `bbox` or `rootNodeId`). */
+export const territoryBoundaryListItemSchema = territoryBoundarySchema.extend({ geometry: areaSchema.nullable() });
+export type TerritoryBoundaryListItem = z.infer<typeof territoryBoundaryListItemSchema>;
+export const boundaryDeletedSchema = z.object({ nodeId: s, deleted: z.boolean() }).loose();
 /** PUT boundary answer: the saved boundary + never-blocking warnings (OUTSIDE_PARENT, OVERLAPS_SIBLING). */
 export const boundarySaveResultSchema = territoryBoundarySchema.extend({ warnings: z.array(codedSchema) });
 export type BoundarySaveResult = z.infer<typeof boundarySaveResultSchema>;
@@ -404,8 +415,9 @@ export type OrgProfile = z.infer<typeof orgProfileSchema>;
 export const ORG_TAX_ID_RE = /^[A-Z0-9/-]{4,30}$/;
 
 /* ---------------- §11.5 customers ---------------- */
-/** Workflow states of `customer_verification` (null = verification not required). */
-export const VERIFICATION_STATUSES = ['PENDING_VERIFICATION', 'VERIFIED', 'REJECTED'] as const;
+/** §11.8.4 one state of the published customer_verification workflow (`GET /admin/customers/verification-states`). */
+export const customerVerificationStateSchema = z.object({ code: s, labels, category: s, sort: n }).loose();
+export type CustomerVerificationState = z.infer<typeof customerVerificationStateSchema>;
 export const customerRowSchema = z
   .object({
     id,
@@ -445,6 +457,8 @@ export const customerRowSchema = z
     version: n,
     createdAt: s,
     updatedAt: s,
+    /** §11.8.4: the status counts as active (customer_status metadata.active), computed by the server. */
+    active: z.boolean(),
   })
   .loose();
 export type CustomerRow = z.infer<typeof customerRowSchema>;
@@ -469,12 +483,12 @@ export const MATCHED_ON = ['phone', 'taxId', 'code', 'name'] as const;
  * null and `outOfScope: true` (read through `isOutOfScope`, also when the flag is missing and the id is null).
  */
 export const duplicateCandidateSchema = z
-  .object({ id: s.nullable(), name: s.nullable(), code: opt(s), distanceM: opt(n), score: n.nullable(), matchedOn: z.array(s) })
+  .object({ id: s.nullable(), name: s.nullable(), code: opt(s), distanceM: opt(n), score: n.nullable(), matchedOn: z.array(s), outOfScope: z.boolean() })
   .loose();
-export type DuplicateCandidate = z.infer<typeof duplicateCandidateSchema> & { outOfScope?: boolean | null };
+export type DuplicateCandidate = z.infer<typeof duplicateCandidateSchema>;
 export const isOutOfScope = (c: { id?: string | null; outOfScope?: boolean | null }) => c.outOfScope === true || !c.id;
 export const duplicateCheckResultSchema = z
-  .object({ candidates: z.array(duplicateCandidateSchema), rules: z.object({ radiusM: n, nameThreshold: n, fuzzyName: z.boolean() }).loose() })
+  .object({ candidates: z.array(duplicateCandidateSchema), hiddenMatches: n, rules: z.object({ radiusM: n, nameThreshold: n, fuzzyName: z.boolean() }).loose() })
   .loose();
 export type DuplicateCheckResult = z.infer<typeof duplicateCheckResultSchema>;
 export const DUPLICATE_STATUSES = ['OPEN', 'NOT_DUPLICATE', 'RESOLVED'] as const;
@@ -487,6 +501,8 @@ export const duplicateReviewSchema = z
     candidateId: s.nullable(),
     candidateName: s.nullable(),
     candidateCode: opt(s),
+    /** §11.8.1: the other customer is outside the caller's scope (id / name / code null). */
+    candidateOutOfScope: z.boolean(),
     matchedOn: z.array(s),
     score: opt(n),
     distanceM: opt(n),
@@ -571,10 +587,10 @@ export const beatRowSchema = z
   .loose();
 export type BeatRow = z.infer<typeof beatRowSchema>;
 export const beatCustomerSchema = z
-  .object({ customerId: s, sequence: n, code: opt(s), name: s.nullable(), status: s.nullable(), lat: opt(n), lng: opt(n), assignedUserId: opt(s) })
+  .object({ customerId: s, sequence: n, code: opt(s), name: s.nullable(), status: s.nullable(), lat: opt(n), lng: opt(n), assignedUserId: opt(s), outOfScope: z.boolean() })
   .loose();
 /** §11.8.6: a member outside the caller's scope is `{customerId, sequence, outOfScope: true}` with the rest null. */
-export type BeatCustomer = z.infer<typeof beatCustomerSchema> & { outOfScope?: boolean | null };
+export type BeatCustomer = z.infer<typeof beatCustomerSchema>;
 export const beatHistoryEntrySchema = z
   .object({ id, at: s, version: n, action: s, changes: z.record(s, z.unknown()), reason: opt(s), actorUserId: opt(s), actorName: opt(s) })
   .loose();
@@ -584,6 +600,8 @@ export const beatDetailSchema = beatRowSchema
     customers: z.array(beatCustomerSchema),
     assignmentHistory: z.array(beatAssigneeSchema),
     history: z.array(beatHistoryEntrySchema),
+    /** §11.8.6: members outside the caller's customer scope (sent as `outOfScope` entries). */
+    hiddenCustomers: n,
   })
   .loose();
 export type BeatDetail = z.infer<typeof beatDetailSchema>;

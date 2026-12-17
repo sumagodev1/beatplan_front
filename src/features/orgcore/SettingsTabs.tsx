@@ -5,7 +5,7 @@
  * calendars (shifts with grace / break minutes, weekly offs with alternate-week and half-day patterns, holidays —
  * manual and CSV / XLSX import through the shared import framework). Every save is versioned and carries a reason.
  */
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { CalendarDays, Plus, Save, Star, Trash2, Upload } from 'lucide-react';
 import { t, type MessageKey } from '@/i18n';
 import { Badge, Button, Callout, Card, Checkbox, DataTable, Dialog, EmptyState, Field, Input, NumberInput, Select, Switch, Tabs, Textarea, type Column } from '@/components/ui';
@@ -13,20 +13,47 @@ import { ErrorState, LoadingState, ReasonDialog, useDialog } from '@/features/pl
 import { ReadOnlyHint } from '@/features/rbac/ui';
 import { invalidateStudio, labelOf, useStudioCached } from '@/features/studio/hooks';
 import { toast } from '@/store/toast';
-import { calendarsApi, holidaysApi, orgProfileApi, orgSettingsApi, type OrgProfilePatch, type OrgSettingsPatch } from './api';
+import { PLATFORM_LANGUAGES, type PlatformLanguage } from '@/i18n/languages';
+import { calendarsApi, employeesApi, holidaysApi, orgProfileApi, orgSettingsApi, type OrgProfilePatch, type OrgSettingsPatch } from './api';
+import { formatIdPattern, ID_PATTERN_PRESETS, idPatternValid } from './idPattern';
 import { DATE_FORMATS, ID_RESETS, ORG_TAX_ID_RE, ISO_DAYS, SAME_DAY, TIME_FORMATS, type Calendar, type Holiday, type OrgSettings, type Shift, type WeeklyOff } from './schemas';
 import { MasterSelect, TerritorySelect, useMaster, useP7 } from './ui';
 import { ImportWizard } from './ImportCentre';
 
 export const dayLabel = (d: number) => t(`p7.iso.${d}` as MessageKey);
-const LANGS = ['en', 'hi', 'mr'] as const;
+const LANGS = PLATFORM_LANGUAGES;
 const langLabel = (l: string) => t(`p7.lang.${l}` as MessageKey);
+
+const SECTIONS = ['planning', 'employeeId', 'customerCode', 'beatCode', 'geo', 'privacyText'] as const;
+/**
+ * Unsaved drafts per settings tab (UI review M7): switching tabs unmounts the form, so the draft is kept here and
+ * comes back with the tab until it is saved or discarded. Leaving the page (or reloading) with a draft asks first.
+ */
+const drafts = new Map<string, OrgSettingsPatch>();
+const anyDraft = () => [...drafts.values()].some((d) => Object.keys(d).length > 0);
+function useLeaveGuard(active: boolean) {
+  useEffect(() => {
+    if (!active) return;
+    const onUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+    };
+    window.addEventListener('beforeunload', onUnload);
+    return () => window.removeEventListener('beforeunload', onUnload);
+  }, [active]);
+}
 
 /** Loads the settings and hands a draft to the tab; save asks for a reason and sends only the changed sections. */
 function SettingsForm({ testId, children }: { testId: string; children: (s: OrgSettings, set: (p: OrgSettingsPatch) => void) => ReactNode }) {
   const res = useStudioCached('p7-settings', () => orgSettingsApi.get());
   const p = useP7();
-  const [draft, setDraft] = useState<OrgSettingsPatch>({});
+  const [draft, setDraftState] = useState<OrgSettingsPatch>(() => drafts.get(testId) ?? {});
+  const setDraft = (f: OrgSettingsPatch | ((d: OrgSettingsPatch) => OrgSettingsPatch)) =>
+    setDraftState((d) => {
+      const next = typeof f === 'function' ? f(d) : f;
+      drafts.set(testId, next);
+      return next;
+    });
+  useLeaveGuard(Object.keys(draft).length > 0 || anyDraft());
   const save = useDialog();
   if (res.error && !res.data) return <ErrorState error={res.error} onRetry={res.reload} />;
   if (!res.data) return <LoadingState />;
@@ -36,13 +63,15 @@ function SettingsForm({ testId, children }: { testId: string; children: (s: OrgS
     ...(draft as Partial<OrgSettings>),
     planning: { ...s.planning, ...draft.planning },
     employeeId: { ...s.employeeId, ...draft.employeeId },
+    customerCode: { ...s.customerCode, ...draft.customerCode },
+    beatCode: { ...s.beatCode, ...draft.beatCode },
     geo: { ...s.geo, ...draft.geo },
     privacyText: { ...s.privacyText, ...draft.privacyText },
   };
   const set = (patch: OrgSettingsPatch) =>
     setDraft((d) => {
       const next: OrgSettingsPatch = { ...d, ...patch };
-      for (const k of ['planning', 'employeeId', 'geo', 'privacyText'] as const) if (patch[k]) (next as Record<string, unknown>)[k] = { ...d[k], ...patch[k] };
+      for (const k of SECTIONS) if (patch[k]) (next as Record<string, unknown>)[k] = { ...d[k], ...patch[k] };
       return next;
     });
   const dirty = Object.keys(draft).length > 0;
@@ -81,7 +110,7 @@ function SettingsForm({ testId, children }: { testId: string; children: (s: OrgS
 }
 
 export function LocalisationTab() {
-  const [lang, setLang] = useState<(typeof LANGS)[number]>('en');
+  const [lang, setLang] = useState<PlatformLanguage>('en');
   return (
     <SettingsForm testId="p7-localisation">
       {(s, set) => (
@@ -110,15 +139,26 @@ export function LocalisationTab() {
             <legend className="mb-1 text-[13px] font-medium text-ink-2">{t('p7.loc.languages')}</legend>
             <div className="flex flex-wrap gap-4">
               {LANGS.map((l) => (
-                <Checkbox key={l} checked={s.languages.includes(l)} onChange={(on) => set({ languages: on ? [...s.languages, l] : s.languages.filter((x) => x !== l) })} label={langLabel(l)} />
+                <Checkbox
+                  key={l}
+                  checked={s.languages.includes(l)}
+                  // The last language cannot be unticked; unticking the default moves the default to the first one left (UI review L13).
+                  disabled={s.languages.length === 1 && s.languages.includes(l)}
+                  onChange={(on) => {
+                    const languages = on ? LANGS.filter((x) => x === l || s.languages.includes(x)) : s.languages.filter((x) => x !== l);
+                    set(languages.includes(s.defaultLanguage) ? { languages } : { languages, defaultLanguage: languages[0] });
+                  }}
+                  label={langLabel(l)}
+                />
               ))}
             </div>
-            <Field label={t('p7.loc.defaultLanguage')} className="mt-2 max-w-xs">
+            <Field label={t('p7.loc.defaultLanguage')} hint={t('p7.loc.defaultLanguageHint')} className="mt-2 max-w-xs">
               <Select value={s.defaultLanguage} onChange={(v) => set({ defaultLanguage: v })} options={s.languages.map((l) => ({ value: l, label: langLabel(l) }))} />
             </Field>
           </fieldset>
           <fieldset>
             <legend className="mb-1 text-[13px] font-medium text-ink-2">{t('p7.loc.workingDays')}</legend>
+            <p className="mb-2 text-xs text-ink-3">{t('p7.loc.workingDaysHint')}</p>
             <div className="flex flex-wrap gap-4" data-testid="p7-loc-working-days">
               {ISO_DAYS.map((d) => (
                 <Checkbox key={d} checked={s.workingDays.includes(d)} onChange={(on) => set({ workingDays: on ? [...s.workingDays, d].sort() : s.workingDays.filter((x) => x !== d) })} label={dayLabel(d)} />
@@ -159,19 +199,9 @@ export function PlanningTab() {
               <Select value={s.planning.sameDayChange} onChange={(v) => set({ planning: { sameDayChange: v as OrgSettings['planning']['sameDayChange'] } })} options={SAME_DAY.map((k) => ({ value: k, label: t(`p7.plan.sameDay.${k}` as MessageKey) }))} data-testid="p7-plan-sameday" />
             </Field>
           </div>
-          <h3 className="pt-2 text-[15px] font-semibold text-ink-1">{t('p7.idgen.heading')}</h3>
-          <Switch checked={s.employeeId.enabled} onChange={(v) => set({ employeeId: { enabled: v } })} label={t('p7.idgen.enabled')} description={t('p7.idgen.enabledHint')} />
-          <div className="grid gap-3 md:grid-cols-3">
-            <Field label={t('p7.idgen.pattern')} hint={t('p7.idgen.patternHint')}>
-              <Input value={s.employeeId.pattern} onChange={(e) => set({ employeeId: { pattern: e.target.value } })} data-testid="p7-idgen-pattern" />
-            </Field>
-            <Field label={t('p7.idgen.prefix')}>
-              <Input value={s.employeeId.prefix ?? ''} maxLength={16} onChange={(e) => set({ employeeId: { prefix: e.target.value || null } })} />
-            </Field>
-            <Field label={t('p7.idgen.reset')}>
-              <Select value={s.employeeId.reset} onChange={(v) => set({ employeeId: { reset: v as OrgSettings['employeeId']['reset'] } })} options={ID_RESETS.map((k) => ({ value: k, label: t(`p7.idgen.reset.${k}` as MessageKey) }))} />
-            </Field>
-          </div>
+          <IdPatternSection kind="employeeId" s={s} set={set} />
+          <IdPatternSection kind="customerCode" s={s} set={set} />
+          <IdPatternSection kind="beatCode" s={s} set={set} />
           <h3 className="pt-2 text-[15px] font-semibold text-ink-1">{t('p7.geo.heading')}</h3>
           <Field label={t('p7.geo.maxVertices')} hint={t('p7.geo.maxVerticesHint')} className="max-w-xs">
             <NumberInput value={s.geo.maxVertices} min={4} max={20000} step={100} onChange={(v) => set({ geo: { maxVertices: v ?? 4 } })} />
@@ -179,6 +209,56 @@ export function PlanningTab() {
         </>
       )}
     </SettingsForm>
+  );
+}
+
+type IdKind = 'employeeId' | 'customerCode' | 'beatCode';
+const ID_TEXT: Record<IdKind, { heading: MessageKey; enabled: MessageKey; enabledHint: MessageKey }> = {
+  employeeId: { heading: 'p7.idgen.heading', enabled: 'p7.idgen.enabled', enabledHint: 'p7.idgen.enabledHint' },
+  customerCode: { heading: 'p7.idgen.customerHeading', enabled: 'p7.idgen.customerEnabled', enabledHint: 'p7.idgen.customerEnabledHint' },
+  beatCode: { heading: 'p7.idgen.beatHeading', enabled: 'p7.idgen.beatEnabled', enabledHint: 'p7.idgen.beatEnabledHint' },
+};
+const todayIso = () => new Date().toISOString().slice(0, 10);
+/**
+ * One numbering setting (employee ID, customer code, beat code — §11.8.6 adds the beat code): on / off, pattern with
+ * ready-made presets, prefix, counter reset, and a live example of the next code (UI review M16). For the employee
+ * ID the server's actual next code is shown while the saved pattern is unchanged.
+ */
+function IdPatternSection({ kind, s, set }: { kind: IdKind; s: OrgSettings; set: (p: OrgSettingsPatch) => void }) {
+  const cfg = s[kind];
+  const text = ID_TEXT[kind];
+  const saved = useStudioCached('p7-settings', () => orgSettingsApi.get()).data?.[kind];
+  const unchanged = Boolean(saved && saved.pattern === cfg.pattern && (saved.prefix ?? '') === (cfg.prefix ?? '') && saved.reset === cfg.reset);
+  const next = useStudioCached('p7-emp-next-code', () => employeesApi.nextCode(), kind === 'employeeId' && cfg.enabled && unchanged);
+  const valid = idPatternValid(cfg.pattern);
+  const example = valid ? formatIdPattern(cfg.pattern, cfg.prefix, 1, todayIso()).toUpperCase() : null;
+  const serverNext = kind === 'employeeId' && unchanged ? next.data?.employeeCode : null;
+  const patch = (p: Partial<OrgSettings[IdKind]>) => set({ [kind]: p } as OrgSettingsPatch);
+  const presetOptions = [...new Set([...ID_PATTERN_PRESETS, cfg.pattern])].map((v) => ({ value: v, label: valid || v !== cfg.pattern ? `${v} → ${formatIdPattern(v, cfg.prefix, 1, todayIso()).toUpperCase()}` : v }));
+  return (
+    <section className="space-y-3 pt-2" data-testid={`p7-idgen-${kind}`}>
+      <h3 className="text-[15px] font-semibold text-ink-1">{t(text.heading)}</h3>
+      <Switch checked={cfg.enabled} onChange={(v) => patch({ enabled: v })} label={t(text.enabled)} description={t(text.enabledHint)} />
+      <div className="grid gap-3 md:grid-cols-4">
+        <Field label={t('p7.idgen.preset')}>
+          <Select value={cfg.pattern} onChange={(v) => patch({ pattern: v })} options={presetOptions} data-testid={`p7-idgen-${kind}-preset`} />
+        </Field>
+        <Field label={t('p7.idgen.pattern')} hint={t('p7.idgen.patternHint')} error={valid ? undefined : t('p7.idgen.patternInvalid')}>
+          <Input value={cfg.pattern} maxLength={64} onChange={(e) => patch({ pattern: e.target.value })} data-testid={kind === 'employeeId' ? 'p7-idgen-pattern' : `p7-idgen-${kind}-pattern`} />
+        </Field>
+        <Field label={t('p7.idgen.prefix')}>
+          <Input value={cfg.prefix ?? ''} maxLength={16} onChange={(e) => patch({ prefix: e.target.value || null })} data-testid={`p7-idgen-${kind}-prefix`} />
+        </Field>
+        <Field label={t('p7.idgen.reset')}>
+          <Select value={cfg.reset} onChange={(v) => patch({ reset: v as OrgSettings[IdKind]['reset'] })} options={ID_RESETS.map((k) => ({ value: k, label: t(`p7.idgen.reset.${k}` as MessageKey) }))} />
+        </Field>
+      </div>
+      {example && (
+        <p className="text-[13px] text-ink-2" data-testid={`p7-idgen-${kind}-preview`} aria-live="polite">
+          {serverNext ? t('p7.idgen.next', { code: serverNext }) : t('p7.idgen.example', { code: example })}
+        </p>
+      )}
+    </section>
   );
 }
 

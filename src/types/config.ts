@@ -24,7 +24,9 @@ export type TermKey =
   | 'orders'
   | 'manager'
   | 'claim'
-  | 'claims';
+  | 'claims'
+  /** §11.8.10 catalogue term `tax_id` (label of the customer tax ID field, e.g. "GSTIN"). */
+  | 'taxId';
 export type Terminology = Record<TermKey, string>;
 
 /* ---------------- Policies (Org → Role → Employee cascade) ---------------- */

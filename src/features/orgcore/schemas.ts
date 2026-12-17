@@ -371,7 +371,7 @@ export const boundaryDeletedSchema = z.object({ nodeId: s, deleted: z.boolean() 
 export const boundarySaveResultSchema = territoryBoundarySchema.extend({ warnings: z.array(codedSchema) });
 export type BoundarySaveResult = z.infer<typeof boundarySaveResultSchema>;
 export const boundaryHistoryEntrySchema = z
-  .object({ id, version: n, action: z.enum(['SAVED', 'REMOVED']), vertexCount: n, reason: opt(s), actorUserId: opt(s), at: s, geometry: opt(areaSchema) })
+  .object({ id, version: n, action: z.enum(['SAVED', 'REMOVED']), vertexCount: opt(n), reason: opt(s), actorUserId: opt(s), at: s, geometry: opt(areaSchema) })
   .loose();
 export type BoundaryHistoryEntry = z.infer<typeof boundaryHistoryEntrySchema>;
 export const boundaryImportResultSchema = z
@@ -585,9 +585,12 @@ export type CustomerHistoryEntry = z.infer<typeof customerHistoryEntrySchema>;
 const affectedSchema = z.array(z.object({ kind: s, id: s, label: s }).loose());
 /** §11.5 CustomerImpact (deactivation; the reassignment preview adds `changing` / `unchanged`). */
 export const impactSchema = z.object({ futureVisits: n, planItems: n, beats: n, customers: n, affected: affectedSchema }).loose();
-export type Impact = z.infer<typeof impactSchema> & { cancellableVisits?: number } & Partial<Pick<BeatImpact, 'customersAdded' | 'customersRemoved' | 'assigneesAffected'>> & { changing?: number; unchanged?: number };
-/** §11.9.5 customer deactivation / reassignment impact: `cancellableVisits` = future visits the deactivation cancels. */
-export const customerImpactSchema = impactSchema.extend({ cancellableVisits: n });
+export type Impact = z.infer<typeof impactSchema> & { cancellableVisits?: number; keptVisits?: number } & Partial<Pick<BeatImpact, 'customersAdded' | 'customersRemoved' | 'assigneesAffected'>> & { changing?: number; unchanged?: number };
+/**
+ * §11.9.5 / §11.9.9 customer deactivation / reassignment impact: `cancellableVisits` = future visits the caller's
+ * deactivation cancels; `keptVisits` = open planned visits it keeps (no cancel step, permission, guard or scope).
+ */
+export const customerImpactSchema = impactSchema.extend({ cancellableVisits: n, keptVisits: n });
 export type CustomerImpact = z.infer<typeof customerImpactSchema>;
 export const reassignPreviewSchema = customerImpactSchema.extend({ changing: n, unchanged: n });
 /** §11.9.5 deactivate / activate answer: the customer + what happened to its future work. */

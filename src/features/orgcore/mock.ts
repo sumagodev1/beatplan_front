@@ -336,7 +336,7 @@ interface MBoundaryHist {
   nodeId: string;
   version: number;
   action: 'SAVED' | 'REMOVED';
-  vertexCount: number;
+  vertexCount: number | null;
   reason: string | null;
   actorUserId: string | null;
   at: string;
@@ -1957,10 +1957,25 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
       visibleEmployee(c, req.params.id);
       if (!userRow(c.tenantId, req.params.id)) throw notFound('Employee');
       const ref = (id: string | null) => (id ? { id, name: userName(c.tenantId, id) ?? id } : null);
+      const full = c.perms.has('role.record.view') || c.perms.has('employee.record.edit');
       return rolePeriods(c, req.params.id)
         .sort((a, b) => b.validFrom.localeCompare(a.validFrom) || a.key.localeCompare(b.key))
         .slice(0, 1000)
-        .map((r) => ({ id: r.id, roleId: r.roleId, key: r.key, name: r.name, validFrom: r.validFrom, validTo: r.validTo, source: r.source, reason: r.reason, actor: ref(r.actorId), endedSource: r.endedSource, endedReason: r.endedReason, endedBy: ref(r.endedBy) }));
+        .map((r) => ({
+          id: r.id,
+          roleId: r.roleId,
+          key: r.key,
+          name: r.name,
+          validFrom: r.validFrom,
+          validTo: r.validTo,
+          source: r.source,
+          // §11.9.9 (SEC2-L1): why and by whom only for role.record.view / employee.record.edit holders.
+          reason: full ? r.reason : null,
+          actor: full ? ref(r.actorId) : null,
+          endedSource: r.endedSource,
+          endedReason: full ? r.endedReason : null,
+          endedBy: full ? ref(r.endedBy) : null,
+        }));
     });
 
   /* ---------- teams (§11.2) ---------- */
@@ -2284,7 +2299,7 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
       checkVersion(b, cur.version);
       const reason = reasonOf(b);
       delete c.t.boundaries[n.id];
-      c.t.boundaryHistory.push({ id: uuid(), nodeId: n.id, version: cur.version + 1, action: 'REMOVED', vertexCount: 0, reason, actorUserId: c.userId, at: nowIso(), geometry: null });
+      c.t.boundaryHistory.push({ id: uuid(), nodeId: n.id, version: cur.version + 1, action: 'REMOVED', vertexCount: null, reason, actorUserId: c.userId, at: nowIso(), geometry: null });
       mockSetNodeBoundary(c.tenantId, n.id, false);
       audit(c, 'territory.boundary_removed', 'hierarchy_node', n.id, reason, null, { version: cur.version, vertexCount: vertexCount(cur.geometry) });
       save();
@@ -2772,6 +2787,17 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
   /** §11.9.5 visits a deactivation cancels: OPEN-category (PLANNED) today or later; in-progress ones are kept. */
   const FUTURE_OPEN = new Set(['PLANNED', 'IN_PROGRESS']);
   const cancellable = (v: MVisit) => v.status === 'PLANNED';
+  /**
+   * §11.9.9 (SEC2-M2) open (PLANNED) visits the caller's deactivation cancels — the owner must be inside the caller's
+   * visit.record.view / customer.record.deactivate scope; the rest are kept. In-progress visits are never counted.
+   */
+  const visitFate = (c: Caller, visits: MVisit[]) => {
+    const vis = mockVisibleUsers(c.tenantId, c.userId, ['visit.record.view', 'customer.record.deactivate']);
+    const mine = (v: MVisit) => vis === 'ALL' || v.employeeId === null || v.employeeId === c.userId || vis.has(v.employeeId);
+    const open = visits.filter(cancellable);
+    const cancel = open.filter(mine);
+    return { cancel, kept: open.length - cancel.length };
+  };
   const dupDto = (c: Caller, d: MDup) => {
     const cu = (id: string) => c.t.customers.find((x) => x.id === id);
     // §11.8.1: the other customer outside the caller's scope is redacted (id / name / code null).
@@ -2817,12 +2843,10 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
     }
     if (wasActive && !nowActive) {
       // Future open visits are cancelled; in-progress ones are kept. Activating again reopens nothing.
-      for (const v of c.t.visits.filter((y) => y.customerId === x.id && y.date >= d && FUTURE_OPEN.has(y.status))) {
-        if (cancellable(v)) {
-          v.status = 'CANCELLED';
-          cancelled++;
-        } else kept++;
-      }
+      const fate = visitFate(c, c.t.visits.filter((y) => y.customerId === x.id && y.date >= d && FUTURE_OPEN.has(y.status)));
+      for (const v of fate.cancel) v.status = 'CANCELLED';
+      cancelled = fate.cancel.length;
+      kept = fate.kept;
     }
     customerHist(c, x, nowActive ? 'ACTIVATED' : 'DEACTIVATED', [{ field: 'status', from: was, to: status }], reason);
     audit(c, nowActive ? 'customer.activated' : 'customer.deactivated', 'customer', x.id, reason, { status, beats: beats.length, futureVisits: cancelled }, { status: was });
@@ -2917,7 +2941,9 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
     .on('POST', '/admin/customers/reassign/preview', (req) => {
       const c = need(req, 'customerReassign');
       const r = reassignTargets(c, body(req));
-      return { ...customerImpact(c, new Set(r.changing.map((x) => x.id))), changing: r.changing.length, unchanged: r.list.length - r.changing.length };
+      const ids = new Set(r.changing.map((x) => x.id));
+      const fate = visitFate(c, c.t.visits.filter((v) => ids.has(v.customerId) && v.date >= today() && FUTURE_OPEN.has(v.status)));
+      return { ...customerImpact(c, ids), cancellableVisits: fate.cancel.length, keptVisits: fate.kept, changing: r.changing.length, unchanged: r.list.length - r.changing.length };
     })
     .on('POST', '/admin/customers/reassign', (req) => {
       const c = need(req, 'customerReassign');
@@ -3065,7 +3091,8 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
       const impact = customerImpact(c, new Set([x.id]));
       const d = today();
       const future = c.t.visits.filter((v) => v.customerId === x.id && v.date >= d && FUTURE_OPEN.has(v.status));
-      return { ...impact, futureVisits: future.length, cancellableVisits: future.filter(cancellable).length };
+      const fate = visitFate(c, future);
+      return { ...impact, futureVisits: future.length, cancellableVisits: fate.cancel.length, keptVisits: fate.kept };
     })
     .on('POST', '/admin/customers/:id/deactivate', (req) => {
       const c = need(req, 'customerDeactivate');
@@ -3640,6 +3667,9 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
       else if ((lat !== null && (!Number.isFinite(lat) || Math.abs(lat) > 90)) || (lng !== null && (!Number.isFinite(lng) || Math.abs(lng) > 180))) errors.push(rowErr('lat', 'OUT_OF_RANGE', 'Latitude −90…90, longitude −180…180'));
       if (data.assigned_employee_code && !employeeByCode(c, data.assigned_employee_code)) errors.push(rowErr('assigned_employee_code', 'NOT_FOUND', 'No active person with this employee ID'));
       const existing = data.customer_code ? customerByCode(c, data.customer_code) : undefined;
+      // §11.9.9 (SEC2-M1): an update moving a customer between active and inactive needs customer.record.deactivate on it.
+      if (existing && data.status && masterCodes(c.tenantId, 'customer_status').has(data.status) && statusActive(c, existing.status) !== statusActive(c, data.status) && !(has(c, 'customerDeactivate') && customerScope(c)(existing)))
+        errors.push(rowErr('status', 'FORBIDDEN', 'You may not activate or deactivate this customer'));
       if (!errors.length && !existing && !(data.duplicate_override_reason && masterCodes(c.tenantId, 'duplicate_override_reason').has(data.duplicate_override_reason))) {
         // New rows: duplicate check against the organization and the earlier rows of the file.
         const pos = lat !== null ? { lat, lng: lng! } : geocode(data.pin_code, data.city);

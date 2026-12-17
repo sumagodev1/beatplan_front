@@ -638,7 +638,9 @@ function NodeWorkspace({ nodes, byNode, sel, canEdit, canFence, canSeeFences, on
             <ul className="text-[13px]">
               {history.data.map((h) => (
                 <li key={h.id} className="border-b border-line py-1.5 last:border-0">
-                  <span className="font-medium text-ink-1">{t(`p7.map.hist.${h.action}` as MessageKey, { v: h.version, n: h.vertexCount })}</span>
+                  <span className="font-medium text-ink-1">{t(`p7.map.hist.${h.action}` as MessageKey, { v: h.version })}</span>
+                  {/* TE7-4: REMOVED rows carry no vertex count (null) — the action already says "removed". */}
+                  {h.vertexCount !== null && <span className="text-ink-3"> · {t('p7.map.vertices', { n: h.vertexCount })}</span>}
                   <span className="text-ink-3"> · {fmt.dateTime(h.at)}</span>
                   {h.reason && <span className="text-ink-3"> · {h.reason}</span>}
                 </li>

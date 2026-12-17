@@ -194,6 +194,9 @@ describe('employees (§2)', () => {
     // As on the server: a STATUS row (ACTIVE → EXITED) and an EXIT row (before / after snapshots).
     expect(hist.find((h) => h.type === 'STATUS')).toMatchObject({ toStatus: 'EXITED' });
     expect(hist.find((h) => h.type === 'EXIT')?.after?.status).toBe('EXITED');
+    // §11.9.9 (SEC2-L3): an exited person's roles never change again.
+    const u = z.object({ version: z.number(), roles: z.array(z.object({ id: z.string() }).loose()) }).loose().parse((await api.get(`/admin/users/${person.id}`)).data);
+    expect(await fail(api.put(`/admin/users/${person.id}/roles`, { roleIds: u.roles.map((r) => r.id), version: u.version, reason: R }))).toMatchObject({ status: 409, code: 'INVALID_TRANSITION', details: { reason: 'USER_EXITED' } });
     expect(await fail(api.post(`/admin/employees/${caller.userId}/exit`, { kind: 'DEACTIVATE', reassignments: [], reason: R }))).toMatchObject({ code: 'INVALID_TRANSITION', details: { reason: 'SELF' } });
   });
 });
@@ -234,7 +237,7 @@ describe('customers (§11.5)', () => {
     const cur = customerDetailSchema.parse((await api.get(`/admin/customers/${member.customerId}`)).data);
     const off = customerStatusResultSchema.parse((await api.post(`/admin/customers/${member.customerId}/deactivate`, { version: cur.version, reason: R })).data);
     expect(off.status).toBe('INACTIVE');
-    expect(off.effects).toEqual({ visitsCancelled: impact.cancellableVisits, visitsKept: impact.futureVisits - impact.cancellableVisits, beatsUpdated: impact.beats });
+    expect(off.effects).toEqual({ visitsCancelled: impact.cancellableVisits, visitsKept: impact.keptVisits, beatsUpdated: impact.beats });
     const after = beatDetailSchema.parse((await api.get(`/admin/beats/${beat.id}`)).data);
     expect(after.customers.find((x) => x.customerId === member.customerId)?.active).toBe(false);
     expect(after.customers.filter((x) => x.customerId !== member.customerId && !x.outOfScope).every((x) => x.active === true)).toBe(true);

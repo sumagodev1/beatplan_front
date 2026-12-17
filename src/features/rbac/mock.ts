@@ -1378,6 +1378,8 @@ export function installRbacMock(server: MockServer, auth: RbacMockAuth, options:
       const ids = Array.isArray(b.roleIds) ? [...new Set(b.roleIds.map(String))] : [];
       if (!ids.length) throw invalid('roleIds', 'Choose at least one role');
       checkVersion(b, u.version);
+      // §11.9.9 (SEC2-L3): an exited person's grants ended with the exit; their roles never change again.
+      if (mockTenantUsers(c.tenantId).find((x) => x.id === req.params.id)?.status === 'EXITED') throw err('INVALID_TRANSITION', 'The roles of an exited person cannot be changed', 409, { reason: 'USER_EXITED', status: 'EXITED' });
       const issues = ids.flatMap((id, i) => {
         const r = c.t.roles.find((x) => x.id === id && !x.deleted);
         if (!r) return [{ path: `roleIds.${i}`, message: 'unknown role' }];

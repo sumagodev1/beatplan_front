@@ -202,7 +202,7 @@ export default function OrgLogin() {
           ) : (
             <TextField label={t('auth.org.codeLabel')} hint={t('auth.org.codeHint')} value={orgCode} onChange={(v) => setOrgCode(v.toUpperCase())} error={errors.orgCode} placeholder={t('auth.org.codePlaceholder')} className="font-mono uppercase" autoComplete="organization" autoFocus maxLength={32} />
           )}
-          <AuthErrorCallout error={apiError} />
+          <AuthErrorCallout error={apiError} rateLimited="auth.err.RATE_LIMITED.orgLookup" />
           <Button type="submit" variant="primary" block icon={Building2} loading={busy}>
             {t('auth.org.continue')}
           </Button>

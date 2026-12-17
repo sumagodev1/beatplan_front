@@ -57,11 +57,16 @@ function useVisitStatusLabel() {
 }
 type Tab = (typeof TABS)[number];
 
-/** §11.9.5 what a status change did to future work, in words ("2 visits cancelled · 1 kept · 1 beat updated"). */
+/** §11.9.5 / §11.9.9 what a status change did to future work, in words ("2 future visits cancelled · 1 visits kept (you can't cancel them)"). */
 export function effectsText(r: CustomerStatusResult): string | undefined {
   const e = r.effects;
   if (!e || e.visitsCancelled + e.visitsKept + e.beatsUpdated === 0) return undefined;
-  return t('p7.cust.effects', { cancelled: e.visitsCancelled, kept: e.visitsKept, beats: e.beatsUpdated });
+  const parts = [
+    e.visitsCancelled > 0 && t('p7.cust.effects.cancelled', { n: e.visitsCancelled }),
+    e.visitsKept > 0 && t('p7.cust.effects.kept', { n: e.visitsKept }),
+    e.beatsUpdated > 0 && t('p7.cust.effects.beats', { n: e.beatsUpdated }),
+  ];
+  return parts.filter(Boolean).join(' · ');
 }
 
 /** §11.9.6 append-only notes: newest first; adding needs `customer.note.create` or record edit (1–2000 characters). */

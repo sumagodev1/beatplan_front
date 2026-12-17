@@ -145,6 +145,7 @@ const base = {
   'auth.err.RATE_LIMITED.title': 'Please wait',
   'auth.err.RATE_LIMITED': 'Too many requests. Try again in {time}.',
   'auth.err.RATE_LIMITED.now': 'Too many requests. Wait a moment and try again.',
+  'auth.err.RATE_LIMITED.orgLookup': 'Too many organization look-ups from this network. Wait a minute, then check the code and try again.',
   'auth.err.NETWORK.title': 'Cannot reach the server',
   'auth.err.NETWORK': 'Check your connection and try again.',
   'auth.err.NOT_FOUND': 'No organization found. Check the code or e-mail and try again.',

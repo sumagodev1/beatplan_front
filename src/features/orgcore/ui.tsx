@@ -188,7 +188,13 @@ export function ImpactDialog({ open, title, impact, loading, error, onClose, onC
             {/* §11.9.5: of the future visits, those a customer deactivation cancels (the rest — in progress or without a cancel step — are kept). */}
             {typeof impact.cancellableVisits === 'number' && impact.futureVisits > 0 && (
               <p className="mt-3 text-sm text-ink-2" data-testid={`${testId}-cancellable`}>
-                {t('p7.impact.cancellable', { n: impact.cancellableVisits, kept: impact.futureVisits - impact.cancellableVisits })}
+                {t('p7.impact.cancellable', { n: impact.cancellableVisits })}
+              </p>
+            )}
+            {/* §11.9.9: open visits this caller's deactivation cannot cancel (no cancel step, permission, guard or scope). */}
+            {(impact.keptVisits ?? 0) > 0 && (
+              <p className="mt-1 text-sm text-amber-800" data-testid={`${testId}-kept`}>
+                {t('p7.impact.kept', { n: impact.keptVisits ?? 0 })}
               </p>
             )}
             {impact.futureVisits + impact.planItems > 0 ? <p className="mt-3 text-sm text-amber-800">{t('p7.impact.changesPlanned')}</p> : <p className="mt-3 text-sm text-ink-3">{t('p7.impact.none')}</p>}

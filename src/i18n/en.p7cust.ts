@@ -65,5 +65,7 @@ export const enP7cust = {
   'p7.c360.noteTooLong': 'At most 2,000 characters.',
   'p7.c360.noNotes': 'No notes yet.',
   'p7.c360.noteEntry': 'Note',
-  'p7.cust.effects': '{cancelled} future visits cancelled · {kept} kept · {beats} {beat} lists updated',
+  'p7.cust.effects.cancelled': '{n} future visits cancelled',
+  'p7.cust.effects.kept': "{n} visits kept (you can't cancel them)",
+  'p7.cust.effects.beats': '{n} {beat} lists updated',
 } as const;

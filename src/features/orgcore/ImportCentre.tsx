@@ -21,6 +21,16 @@ import { IMPORT_KINDS, type ImportKind } from './perms';
 import type { ImportJob, ImportRow } from './schemas';
 import { DownloadButton, useOrgFormat, useP7 } from './ui';
 
+/**
+ * A row problem in words: `p7.import.rowError.<CODE>.<column>`, else `p7.import.rowError.<CODE>`, else the server's
+ * message (§11.9.9: `{column: status, code: FORBIDDEN}` = an active ↔ inactive move without customer.record.deactivate).
+ */
+function rowErrorText(e: { column?: string | null; code?: string | null; message?: string | null }): string {
+  if (e.code && e.column && hasMessage(`p7.import.rowError.${e.code}.${e.column}`)) return t(`p7.import.rowError.${e.code}.${e.column}` as MessageKey);
+  if (e.code && hasMessage(`p7.import.rowError.${e.code}`)) return t(`p7.import.rowError.${e.code}` as MessageKey);
+  return e.message ?? e.code ?? '—';
+}
+
 export function useKindLabel() {
   const term = useTerm();
   return (kind: string) => (kind === 'EMPLOYEE' ? term.employees : kind === 'CUSTOMER' ? term.customers : kind === 'BEAT' ? term.beats : t('p7.import.kind.HOLIDAY'));
@@ -164,7 +174,7 @@ export function JobPanel({ job, onChange, onRefresh, onNew, testId }: { job: Imp
             {r.errors.map((e, i) => (
               <li key={i}>
                 {e.column && <span className="font-mono">{e.column}: </span>}
-                {e.message}
+                {rowErrorText(e)}
               </li>
             ))}
           </ul>

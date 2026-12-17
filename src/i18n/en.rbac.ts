@@ -105,6 +105,7 @@ export const enRbac = {
   'err.FORBIDDEN.SELF_OVERRIDE': 'You cannot set policy exceptions for yourself. Ask another admin who can manage policies.',
   'err.FORBIDDEN.NO_PERMISSION_DECLARED': 'This function is not open to anyone yet. Please report it to support.',
   'err.CONFLICT.LAST_ROLE_MANAGER': 'This would leave nobody in your organization who can manage roles. Give another active person a role that manages roles first.',
+  'err.INVALID_TRANSITION.USER_EXITED': 'This person has exited, so their roles can no longer be changed.',
   'err.INVALID_TRANSITION.USER_STATUS': 'A person who is {from} cannot be set to {to} here.',
   'err.field.unknownUser': 'This person does not exist or is outside your data scope.',
   'err.field.inactiveUser': 'This person is not active. Choose an active manager.',

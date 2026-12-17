@@ -371,12 +371,9 @@ describe.skipIf(!available)('Phase 7 web ↔ backend contract, modules 1–2 (te
   it('BoundaryHistoryEntry declares exactly the server fields', () => {
     expect(Object.keys(shapeOf(S.boundaryHistoryEntrySchema)).sort()).toEqual(keysOf('BoundaryHistoryEntry').sort());
   });
-  // BUG TE7-4 (open): the server writes REMOVED boundary history rows without a vertex count
-  // (beatplan_back/src/geo/territory-geo.service.ts:303-312; column nullable, OpenAPI `vertexCount: integer | null`), but the
-  // web schema requires a number (src/features/orgcore/schemas.ts:374). GET /admin/territories/:nodeId/boundary/history
-  // is parsed as one array (api.ts:295), so once a boundary has been removed the whole history fails to load.
-  // Remove `.fails` once vertexCount is nullable on the web.
-  it.fails('BUG TE7-4: a REMOVED boundary history row from the server parses on the web', () => {
+  // TE7-4 (fixed): the server writes REMOVED boundary history rows without a vertex count
+  // (beatplan_back/src/geo/territory-geo.service.ts:303-312; OpenAPI `vertexCount: integer | null`); the web accepts null.
+  it('TE7-4: a REMOVED boundary history row from the server parses on the web', () => {
     const removed = {
       id: '00000000-0000-4000-8000-000000000001',
       version: 3,

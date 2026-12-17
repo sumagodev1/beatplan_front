@@ -10609,7 +10609,7 @@ export interface components {
         };
         SyncPullQuery: {
             /** @enum {string} */
-            dataset: "customers" | "visits" | "attendance" | "masters" | "terminology" | "beats";
+            dataset: "customers" | "visits" | "attendance" | "masters" | "terminology" | "beats" | "plans";
             cursor?: string;
         };
         PullChange: {
@@ -23638,6 +23638,7 @@ export interface operations {
                 search?: string;
                 q?: string;
                 status?: string;
+                active?: "true" | "false";
                 verificationStatus?: string;
                 type?: string;
                 category?: string;
@@ -28455,7 +28456,7 @@ export interface operations {
         parameters: {
             query: {
                 cursor?: unknown;
-                dataset: "customers" | "visits" | "attendance" | "masters" | "terminology" | "beats";
+                dataset: "customers" | "visits" | "attendance" | "masters" | "terminology" | "beats" | "plans";
             };
             header?: never;
             path?: never;

@@ -44,7 +44,21 @@ interface Draft {
   /** Names of those people, from the server's REASSIGNMENT_REQUIRED details (review M8: no request per person). */
   targetNames: Record<string, string>;
 }
-const EMPTY: Draft = { op: null, labelEn: '', labelHi: '', labelMr: '', key: '', keyTouched: false, aboveLevelId: '', levelId: '', grouping: [], customers: 'PARENT', customersNodeName: null, targets: {}, targetNames: {} };
+const EMPTY: Draft = {
+  op: null,
+  labelEn: '',
+  labelHi: '',
+  labelMr: '',
+  key: '',
+  keyTouched: false,
+  aboveLevelId: '',
+  levelId: '',
+  grouping: [],
+  customers: 'PARENT',
+  customersNodeName: null,
+  targets: {},
+  targetNames: {},
+};
 
 export function RestructureWizard() {
   const perms = useHierarchyPerms();
@@ -88,7 +102,13 @@ export function RestructureWizard() {
     const groups = [...byParent.entries()].map(([pid, kids], i) => {
       const p = parentById.get(pid);
       // Review L16: the default name is an i18n template (word order differs by language).
-      return { newNode: { code: `${(p?.code ?? 'G').slice(0, 30)}-${keyFromLabel(label).slice(0, 4) || 'N'}${i + 1}`.slice(0, 64), name: t('h.rs.group.defaultName', { parent: p?.name ?? '—', level: label }) }, childNodeIds: kids.map((k) => k.id) };
+      return {
+        newNode: {
+          code: `${(p?.code ?? 'G').slice(0, 30)}-${keyFromLabel(label).slice(0, 4) || 'N'}${i + 1}`.slice(0, 64),
+          name: t('h.rs.group.defaultName', { parent: p?.name ?? '—', level: label }),
+        },
+        childNodeIds: kids.map((k) => k.id),
+      };
     });
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setD((x) => ({ ...x, grouping: groups }));
@@ -117,10 +137,17 @@ export function RestructureWizard() {
         : d.op === 'COLLAPSE_MIDDLE_LEVEL'
           ? { operation: d.op, levelId: d.levelId, ...(Object.keys(d.targets).length ? { reassign: reassignUsers(d.targets) } : {}), reason: '' }
           : { operation: d.op, levelId: d.levelId, reassign: { users: reassignUsers(d.targets), customers: d.customers, openItems: 'PARENT' }, reason: '' };
-  const ctx = { levels: active.map((l) => ({ id: l.id, key: l.key, levelOrder: l.levelOrder, active: true })), nodes: (candidates.data ?? []).map((n) => ({ id: n.id, levelId: n.levelId, parentId: n.parentId, code: n.code, status: n.status })) };
+  const ctx = {
+    levels: active.map((l) => ({ id: l.id, key: l.key, levelOrder: l.levelOrder, active: true })),
+    nodes: (candidates.data ?? []).map((n) => ({ id: n.id, levelId: n.levelId, parentId: n.parentId, code: n.code, status: n.status })),
+  };
   // Client-side: everything except rules that need the whole tree (the server checks those).
   const missingTargets = Object.values(d.targets).some((x) => !x);
-  const issues: Issue[] = body ? validateRestructure(body, ctx, { requireReason: false }).filter((i) => !(d.op === 'REMOVE_LEVEL' && i.path === 'reassign.customers' && (d.customers === 'PARENT' || d.customers.startsWith('NODE:')))) : [];
+  const issues: Issue[] = body
+    ? validateRestructure(body, ctx, { requireReason: false }).filter(
+        (i) => !(d.op === 'REMOVE_LEVEL' && i.path === 'reassign.customers' && (d.customers === 'PARENT' || d.customers.startsWith('NODE:'))),
+      )
+    : [];
   // The server binds a preview token to the body without its reason (review H3) and requires a reason on preview too:
   // the preview carries a neutral reason, apply sends the reviewed token with the person's reason. A tree that moved
   // since then is refused by the server (409 STALE_PREVIEW) and the wizard offers to preview again.
@@ -147,7 +174,11 @@ export function RestructureWizard() {
       // §11: people on removed nodes need an explicit new node each → ask for them (keep the ones already chosen).
       const need = reassignmentNeeded(e);
       if (need.length) {
-        setD((x) => ({ ...x, targets: Object.fromEntries(need.map(({ userId }) => [userId, x.targets[userId] ?? null])), targetNames: { ...x.targetNames, ...Object.fromEntries(need.filter((n) => n.name).map((n) => [n.userId, n.name!])) } }));
+        setD((x) => ({
+          ...x,
+          targets: Object.fromEntries(need.map(({ userId }) => [userId, x.targets[userId] ?? null])),
+          targetNames: { ...x.targetNames, ...Object.fromEntries(need.filter((n) => n.name).map((n) => [n.userId, n.name!])) },
+        }));
         setPreviewError(null);
         return;
       }
@@ -265,7 +296,15 @@ export function RestructureWizard() {
                   <Input id="rs-key" value={d.key} onChange={(e) => patch({ key: e.target.value.toUpperCase(), keyTouched: true })} maxLength={64} />
                 </Field>
               </div>
-              {d.op === 'INSERT_MIDDLE_LEVEL' && d.aboveLevelId && <GroupingEditor draft={d} candidates={candidates.data ?? null} parents={parentsOfCandidates.data ?? null} error={candidates.error ?? parentsOfCandidates.error} onChange={(g) => patch({ grouping: g })} />}
+              {d.op === 'INSERT_MIDDLE_LEVEL' && d.aboveLevelId && (
+                <GroupingEditor
+                  draft={d}
+                  candidates={candidates.data ?? null}
+                  parents={parentsOfCandidates.data ?? null}
+                  error={candidates.error ?? parentsOfCandidates.error}
+                  onChange={(g) => patch({ grouping: g })}
+                />
+              )}
             </div>
           )}
           {(d.op === 'COLLAPSE_MIDDLE_LEVEL' || d.op === 'REMOVE_LEVEL') && (
@@ -276,7 +315,10 @@ export function RestructureWizard() {
                   value={d.levelId}
                   onChange={(v) => patch({ levelId: v, targets: {}, targetNames: {} })}
                   placeholder={t('h.rs.chooseLevel')}
-                  options={(d.op === 'COLLAPSE_MIDDLE_LEVEL' ? active.slice(1, -1) : active.length > 1 ? active : []).map((l) => ({ value: l.id, label: `${t('h.level.short', { n: l.position })} · ${levelName(l)}` }))}
+                  options={(d.op === 'COLLAPSE_MIDDLE_LEVEL' ? active.slice(1, -1) : active.length > 1 ? active : []).map((l) => ({
+                    value: l.id,
+                    label: `${t('h.level.short', { n: l.position })} · ${levelName(l)}`,
+                  }))}
                 />
               </Field>
               {d.op === 'REMOVE_LEVEL' && (
@@ -346,9 +388,7 @@ export function RestructureWizard() {
         </Card>
       )}
 
-      {step === 2 && preview && (
-        <PreviewView preview={preview} onBack={() => setStep(1)} onNext={() => setStep(3)} onRefresh={() => void runPreview()} busy={busy} />
-      )}
+      {step === 2 && preview && <PreviewView preview={preview} onBack={() => setStep(1)} onNext={() => setStep(3)} onRefresh={() => void runPreview()} busy={busy} />}
 
       {step === 3 && preview && (
         <Card>
@@ -357,8 +397,21 @@ export function RestructureWizard() {
           <Callout tone="info" className="mb-3">
             <span data-testid="rs-recap">{recapText(d.op!, preview)}</span>
           </Callout>
-          <Field label={t('p.reason')} required htmlFor="rs-reason" error={checked && reason.trim().length < REASON_MIN ? t('p.reasonMin', { n: REASON_MIN }) : null} hint={t('p.reasonMin', { n: REASON_MIN })}>
-            <Textarea id="rs-reason" value={reason} onChange={(e) => setReason(e.target.value)} rows={3} maxLength={500} aria-invalid={checked && reason.trim().length < REASON_MIN ? true : undefined} />
+          <Field
+            label={t('p.reason')}
+            required
+            htmlFor="rs-reason"
+            error={checked && reason.trim().length < REASON_MIN ? t('p.reasonMin', { n: REASON_MIN }) : null}
+            hint={t('p.reasonMin', { n: REASON_MIN })}
+          >
+            <Textarea
+              id="rs-reason"
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              rows={3}
+              maxLength={500}
+              aria-invalid={checked && reason.trim().length < REASON_MIN ? true : undefined}
+            />
           </Field>
           {stale ? (
             <Callout
@@ -398,10 +451,16 @@ export function RestructureWizard() {
           </div>
           <ImpactGrid impact={result.impact} />
           <div className="mt-4 flex flex-wrap gap-2">
-            <Link to={`/org/hierarchy?tree=${encodeURIComponent(result.treeKey)}`} className="inline-flex h-8 items-center rounded-full bg-brand-600 px-3 text-[13px] font-medium text-brand-contrast hover:bg-brand-700">
+            <Link
+              to={`/org/hierarchy?tree=${encodeURIComponent(result.treeKey)}`}
+              className="inline-flex h-8 items-center rounded-full bg-brand-600 px-3 text-[13px] font-medium text-brand-contrast hover:bg-brand-700"
+            >
               {t('h.rs.done.open')}
             </Link>
-            <Link to={`/org/hierarchy?tree=${encodeURIComponent(result.treeKey)}&tab=history`} className="inline-flex h-8 items-center rounded-full px-3 text-[13px] font-medium text-brand-700 ring-1 ring-line hover:bg-mint">
+            <Link
+              to={`/org/hierarchy?tree=${encodeURIComponent(result.treeKey)}&tab=history`}
+              className="inline-flex h-8 items-center rounded-full px-3 text-[13px] font-medium text-brand-700 ring-1 ring-line hover:bg-mint"
+            >
               {t('h.rs.done.history')}
             </Link>
             <Button variant="ghost" onClick={restart}>
@@ -478,14 +537,26 @@ const PLAIN: Record<string, MessageKey> = {
 };
 function issueText(message: string): string {
   if (PLAIN[message]) return t(PLAIN[message]);
-  if (message.startsWith('Use \'PARENT\'')) return t('h.rs.issue.customers');
+  if (message.startsWith("Use 'PARENT'")) return t('h.rs.issue.customers');
   const code = /^([A-Z][A-Z_]+)(?::\s*(.*))?$/.exec(message);
   if (!code) return message;
   const key = `err.field.${code[1]}`;
   return hasMessage(key) ? t(key as MessageKey, { detail: code[2] ?? '' }) : message;
 }
 
-function GroupingEditor({ draft, candidates, parents, error, onChange }: { draft: Draft; candidates: LevelLoad | null; parents: LevelLoad | null; error: unknown; onChange: (g: InsertGrouping[]) => void }) {
+function GroupingEditor({
+  draft,
+  candidates,
+  parents,
+  error,
+  onChange,
+}: {
+  draft: Draft;
+  candidates: LevelLoad | null;
+  parents: LevelLoad | null;
+  error: unknown;
+  onChange: (g: InsertGrouping[]) => void;
+}) {
   const [openAll, setOpenAll] = useState<Set<number>>(() => new Set());
   // Review M9: indexes built once per change (no per-chip scans over all groups / parents).
   const idx = useMemo(() => {
@@ -517,10 +588,20 @@ function GroupingEditor({ draft, candidates, parents, error, onChange }: { draft
   if (!candidates.length) return <EmptyState title={t('h.rs.group.noChildren')} compact />;
   const parentName = (id: string | null) => (id ? idx.parentById.get(id)?.name : undefined) ?? '—';
   const setGroup = (i: number, p: Partial<InsertGrouping['newNode']>) => onChange(draft.grouping.map((g, j) => (j === i ? { ...g, newNode: { ...g.newNode, ...p } } : g)));
-  const moveChild = (childId: string, to: number) => onChange(draft.grouping.map((g, j) => ({ ...g, childNodeIds: j === to ? [...g.childNodeIds.filter((x) => x !== childId), childId] : g.childNodeIds.filter((x) => x !== childId) })));
+  const moveChild = (childId: string, to: number) =>
+    onChange(draft.grouping.map((g, j) => ({ ...g, childNodeIds: j === to ? [...g.childNodeIds.filter((x) => x !== childId), childId] : g.childNodeIds.filter((x) => x !== childId) })));
   const addGroup = (parentId: string | null) => {
     const n = draft.grouping.length + 1;
-    onChange([...draft.grouping, { newNode: { code: `${keyFromLabel(draft.labelEn || 'NEW').slice(0, 8)}-${n}`, name: t('h.rs.group.defaultNameN', { parent: parentName(parentId), level: draft.labelEn || t('h.rs.newLevelDefault'), n }) }, childNodeIds: [] }]);
+    onChange([
+      ...draft.grouping,
+      {
+        newNode: {
+          code: `${keyFromLabel(draft.labelEn || 'NEW').slice(0, 8)}-${n}`,
+          name: t('h.rs.group.defaultNameN', { parent: parentName(parentId), level: draft.labelEn || t('h.rs.newLevelDefault'), n }),
+        },
+        childNodeIds: [],
+      },
+    ]);
   };
   const SHOWN = 60;
   return (
@@ -550,7 +631,12 @@ function GroupingEditor({ draft, candidates, parents, error, onChange }: { draft
                   <li key={cid} className="inline-flex items-center gap-1 rounded-full bg-mint px-2 py-0.5 text-[12px]">
                     {c?.name ?? cid}
                     {choices.length > 1 && (
-                      <select aria-label={t('h.rs.group.moveChild', { name: c?.name ?? cid })} value={i} onChange={(e) => moveChild(cid, Number(e.target.value))} className="rounded bg-transparent text-[11px]">
+                      <select
+                        aria-label={t('h.rs.group.moveChild', { name: c?.name ?? cid })}
+                        value={i}
+                        onChange={(e) => moveChild(cid, Number(e.target.value))}
+                        className="rounded bg-transparent text-[11px]"
+                      >
                         {choices.map((j) => (
                           <option key={j} value={j}>
                             {t('h.rs.group.n', { n: j + 1 })}
@@ -564,7 +650,19 @@ function GroupingEditor({ draft, candidates, parents, error, onChange }: { draft
               {!g.childNodeIds.length && <li className="text-[12px] text-amber-800">{t('h.rs.group.empty')}</li>}
             </ul>
             {g.childNodeIds.length > SHOWN && (
-              <Button size="xs" variant="link" className="mt-1" onClick={() => setOpenAll((x) => { const n = new Set(x); if (all) n.delete(i); else n.add(i); return n; })}>
+              <Button
+                size="xs"
+                variant="link"
+                className="mt-1"
+                onClick={() =>
+                  setOpenAll((x) => {
+                    const n = new Set(x);
+                    if (all) n.delete(i);
+                    else n.add(i);
+                    return n;
+                  })
+                }
+              >
                 {all ? t('h.rs.group.showFewer') : t('h.rs.group.showAll', { n: g.childNodeIds.length })}
               </Button>
             )}
@@ -700,9 +798,15 @@ const reassignUsers = (targets: Record<string, HNode | null>) =>
 /** userIds of a 400 REASSIGNMENT_REQUIRED (`details: [{ path: 'reassign.users', userIds }]`). */
 function reassignmentNeeded(e: unknown): { userId: string; name?: string }[] {
   if (!isApiError(e, 'VALIDATION_FAILED') || !Array.isArray(e.details)) return [];
-  const hit = (e.details as { reason?: unknown; message?: unknown; userIds?: unknown; names?: unknown }[]).find((x) => x.reason === 'REASSIGNMENT_REQUIRED' || String(x.message ?? '').startsWith('REASSIGNMENT_REQUIRED'));
+  const hit = (e.details as { reason?: unknown; message?: unknown; userIds?: unknown; names?: unknown }[]).find(
+    (x) => x.reason === 'REASSIGNMENT_REQUIRED' || String(x.message ?? '').startsWith('REASSIGNMENT_REQUIRED'),
+  );
   if (!Array.isArray(hit?.userIds)) return [];
-  const names = new Map((Array.isArray(hit.names) ? (hit.names as { userId?: unknown; name?: unknown }[]) : []).filter((n) => typeof n.userId === 'string' && typeof n.name === 'string' && n.name).map((n) => [n.userId as string, n.name as string]));
+  const names = new Map(
+    (Array.isArray(hit.names) ? (hit.names as { userId?: unknown; name?: unknown }[]) : [])
+      .filter((n) => typeof n.userId === 'string' && typeof n.name === 'string' && n.name)
+      .map((n) => [n.userId as string, n.name as string]),
+  );
   return (hit.userIds as string[]).map((userId) => ({ userId, name: names.get(userId) }));
 }
 
@@ -738,7 +842,10 @@ function TargetsEditor({
   const pickable = [...levels.values()].filter((l) => l.id !== levelId);
   const [q, setQ] = useState('');
   const search = useDebounced(q.trim(), 250);
-  const list = useAsync(() => hierarchyApi.nodes(treeKey, { search: search || undefined, levelId: pickable.length === 1 ? pickable[0].id : undefined, status: 'ACTIVE' }, 1, 100), [treeKey, search, pickable.length === 1 ? pickable[0].id : '']);
+  const list = useAsync(
+    () => hierarchyApi.nodes(treeKey, { search: search || undefined, levelId: pickable.length === 1 ? pickable[0].id : undefined, status: 'ACTIVE' }, 1, 100),
+    [treeKey, search, pickable.length === 1 ? pickable[0].id : ''],
+  );
   const rows = list.data?.rows ?? [];
   const chosen = Object.values(targets).filter((x): x is HNode => Boolean(x));
   const options = [...new Map([...rows, ...chosen].map((n) => [n.id, n])).values()];
@@ -793,7 +900,20 @@ function TargetsEditor({
 function useNodeNames(preview: RestructurePreview, ids: (string | null)[]): (id: string) => string {
   const known = useMemo(() => new Map(preview.diff.changes.filter((c) => c.type.startsWith('NODE_') && c.id).map((c) => [c.id!, c.name])), [preview]);
   const missing = [...new Set(ids.filter((x): x is string => Boolean(x) && UUID.test(x!) && !known.has(x!)))];
-  const fetched = useAsync(missing.length ? () => Promise.all(missing.map((id) => hierarchyApi.node(id).then((n) => [id, n.name] as const, () => [id, null] as const))) : null, [missing.join(',')]);
+  const fetched = useAsync(
+    missing.length
+      ? () =>
+          Promise.all(
+            missing.map((id) =>
+              hierarchyApi.node(id).then(
+                (n) => [id, n.name] as const,
+                () => [id, null] as const,
+              ),
+            ),
+          )
+      : null,
+    [missing.join(',')],
+  );
   const more = new Map((fetched.data ?? []).filter((x): x is readonly [string, string] => x[1] !== null));
   return (id) => known.get(id) ?? more.get(id) ?? (UUID.test(id) ? (fetched.loading ? '…' : t('h.rs.people.unknownNode')) : id);
 }
@@ -820,7 +940,10 @@ function AffectedList({ preview }: { preview: RestructurePreview }) {
     }
   }
   const removed = preview.diff.changes.filter((c) => c.type === 'NODE_REMOVED');
-  const nodeName = useNodeNames(preview, people.slice(0, 20).flatMap((p) => [p.from, p.to]));
+  const nodeName = useNodeNames(
+    preview,
+    people.slice(0, 20).flatMap((p) => [p.from, p.to]),
+  );
   if (!people.length && !removed.length) return null;
   const MAX = 20;
   const list = people;
@@ -867,6 +990,13 @@ function warningText(w: { code: string; message?: string | null; params?: Record
   if (!hasMessage(`h.rs.warn.${w.code}`)) return w.message ?? w.code;
   const p = w.params ?? {};
   if (w.code === 'CUSTOMERS_MOVED')
-    return t('h.rs.warn.CUSTOMERS_MOVED', { count: Number(p.count ?? 0), beats: Number(p.beats ?? 0), target: t(String(p.customers ?? 'PARENT').startsWith('NODE:') ? 'h.rs.warn.CUSTOMERS_MOVED.NODE' : 'h.rs.warn.CUSTOMERS_MOVED.PARENT') });
+    return t('h.rs.warn.CUSTOMERS_MOVED', {
+      count: Number(p.count ?? 0),
+      beats: Number(p.beats ?? 0),
+      target: t(String(p.customers ?? 'PARENT').startsWith('NODE:') ? 'h.rs.warn.CUSTOMERS_MOVED.NODE' : 'h.rs.warn.CUSTOMERS_MOVED.PARENT'),
+    });
+  // Phase 8 §11.7: planning work (node month plans, node targets) of removed nodes.
+  if (w.code === 'PLANNING_WORK_MOVED') return t('h.rs.warn.PLANNING_WORK_MOVED', { plans: Number(p.plans ?? 0), targets: Number(p.targets ?? 0) });
+  if (w.code === 'PLANNING_WORK_KEPT') return t('h.rs.warn.PLANNING_WORK_KEPT', { kept: Number(p.kept ?? 0) });
   return t(`h.rs.warn.${w.code}` as MessageKey);
 }

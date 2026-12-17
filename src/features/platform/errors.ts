@@ -109,33 +109,50 @@ const FIELD_CODES: { test: (m: string) => boolean; key: string }[] = [
   { test: (m) => m.startsWith('unknown or not assignable'), key: 'err.VALIDATION_FAILED.UNKNOWN_PERMISSION' },
   { test: (m) => m === 'empty', key: 'err.VALIDATION_FAILED.EMPTY_ACTIVE_ROLE' },
 ];
-export function fieldMessage(message: string): string {
+/** Issue params as message values: arrays joined; `group` (transfer / exit dependent groups) in words. */
+function paramValues(params: Record<string, unknown> | undefined): Record<string, string | number> {
+  const out: Record<string, string | number> = {};
+  for (const [k, v] of Object.entries(params ?? {})) {
+    if (k === 'group' && typeof v === 'string' && hasMessage(`p7.dep.${v}`)) out[k] = t(`p7.dep.${v}` as MessageKey);
+    else out[k] = typeof v === 'number' ? v : Array.isArray(v) ? v.join(', ') : v === null || v === undefined ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v);
+  }
+  return out;
+}
+/**
+ * A field issue in words. `params` (§11.8 `[{path, code, params}]`) fill the message's placeholders; `path` lets a code
+ * have a path-specific wording under `err.field.<CODE>.<first path segment>` (e.g. REASSIGNMENT_REQUIRED on
+ * `reassignments` of the transfer wizard vs. the hierarchy restructure).
+ */
+export function fieldMessage(message: string, params?: Record<string, unknown>, path?: string): string {
   const hit = FIELD_CODES.find((c) => c.test(message));
   if (hit && hasMessage(hit.key)) return t(hit.key);
   // Phase 5: coded field messages (`CODE` or `CODE: detail`) with a translation under err.field.<CODE>.
   const m = /^([A-Z][A-Z_]+)(?::\s*(.*)|$)/.exec(message);
-  if (m && hasMessage(`err.field.${m[1]}`)) return t(`err.field.${m[1]}` as MessageKey, { detail: m[2] ?? '' });
+  const head = path ? path.split('.')[0] : '';
+  if (m && head && hasMessage(`err.field.${m[1]}.${head}`)) return t(`err.field.${m[1]}.${head}` as MessageKey, { detail: m[2] ?? '', ...paramValues(params) });
+  if (m && hasMessage(`err.field.${m[1]}`)) return t(`err.field.${m[1]}` as MessageKey, { detail: m[2] ?? '', ...paramValues(params) });
   // §11.8.5: coded details `[{ path, code, params? }]` without a message use the form-engine wording.
   if (m && !m[2] && hasMessage(`form.error.${m[1]}`)) return t(`form.error.${m[1]}` as MessageKey);
   return message;
 }
 
-/** Raw field issues `[{ path, message }]` of a VALIDATION_FAILED (first issue per path). */
-function rawFields(details: unknown): Record<string, string> | undefined {
+/** Raw field issues `[{ path, message | code, params? }]` of a VALIDATION_FAILED (first issue per path). */
+function rawIssues(details: unknown): Record<string, { text: string; params?: Record<string, unknown> }> | undefined {
   if (!Array.isArray(details)) return undefined;
-  const out: Record<string, string> = {};
+  const out: Record<string, { text: string; params?: Record<string, unknown> }> = {};
   for (const d of details) {
     if (d && typeof d === 'object' && 'path' in d) {
       const path = Array.isArray((d as Details).path) ? ((d as Details).path as unknown[]).join('.') : String((d as Details).path);
-      if (!out[path]) out[path] = String((d as Details).message ?? (d as Details).code ?? '');
+      const params = (d as Details).params;
+      if (!out[path]) out[path] = { text: String((d as Details).message ?? (d as Details).code ?? ''), params: params && typeof params === 'object' ? (params as Record<string, unknown>) : undefined };
     }
   }
   return Object.keys(out).length ? out : undefined;
 }
 
 function validationFields(details: unknown): Record<string, string> | undefined {
-  const raw = rawFields(details);
-  return raw ? Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, fieldMessage(v)])) : undefined;
+  const raw = rawIssues(details);
+  return raw ? Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, fieldMessage(v.text, v.params, k)])) : undefined;
 }
 
 /** `details.reason` of an error, whether details is an object or a list of field issues. */
@@ -204,8 +221,14 @@ export function platformErrorView(e: unknown): PlatformErrorView {
       const reason = String(d.reason ?? '');
       if (hasMessage(`err.INVALID_TRANSITION.${reason}`)) return { code: e.code, title: title(e.code), message: t(key(`err.INVALID_TRANSITION.${reason}`)) };
       // PATCH /admin/users/:id status: only ACTIVE ↔ INACTIVE (EXITED / LOCKED / SUSPENDED have their own flows).
-      if (!reason && !d.action && typeof d.from === 'string' && (d.to === 'ACTIVE' || d.to === 'INACTIVE') && hasMessage(`rbac.userStatus.${d.from}`))
+      if (!reason && !d.action && typeof d.from === 'string' && typeof d.to === 'string' && hasMessage(`rbac.userStatus.${d.from}`) && hasMessage(`rbac.userStatus.${d.to}`))
         return { code: e.code, title: title(e.code), message: t('err.INVALID_TRANSITION.USER_STATUS', { from: t(key(`rbac.userStatus.${d.from}`)), to: t(key(`rbac.userStatus.${d.to}`)) }) };
+      // Phase 7 (§11.3 / §11.5): `{from}` only — a transfer of a person who is not active, a verification decision on a
+      // customer that is not waiting for one.
+      if (!reason && !d.action && d.to === undefined && 'from' in d) {
+        const from = typeof d.from === 'string' ? (hasMessage(`rbac.userStatus.${d.from}`) ? t(key(`rbac.userStatus.${d.from}`)) : hasMessage(`p7.status.${d.from}`) ? t(key(`p7.status.${d.from}`)) : d.from) : t('err.INVALID_TRANSITION.fromNone');
+        return { code: e.code, title: title(e.code), message: t('err.INVALID_TRANSITION.FROM', { from }) };
+      }
       return { code: e.code, title: title(e.code), message: t('err.INVALID_TRANSITION') };
     }
     case 'CONFLICT': {
@@ -214,7 +237,12 @@ export function platformErrorView(e: unknown): PlatformErrorView {
       return { code: e.code, title: title(e.code), message: hasMessage(`err.CONFLICT.${reason}`) ? t(key(`err.CONFLICT.${reason}`)) : t('err.CONFLICT') };
     }
     case 'DUPLICATE':
+      // Phase 7: `details.field` names the taken value (customer / beat / geofence `code`).
+      if (typeof d.field === 'string' && hasMessage(`err.DUPLICATE.${d.field}`)) return { code: e.code, title: title(e.code), message: t(key(`err.DUPLICATE.${d.field}`)) };
       return { code: e.code, title: title(e.code), message: t('err.DUPLICATE') };
+    case 'DUPLICATE_SUSPECTED':
+    case 'IMPACT_CONFIRMATION_REQUIRED':
+      return { code: e.code, title: title(e.code), message: t(key(`err.${e.code}`)) };
     case 'NOT_FOUND':
       return { code: e.code, title: title(e.code), message: t('err.NOT_FOUND') };
     case 'FORBIDDEN':
@@ -231,6 +259,11 @@ export function platformErrorView(e: unknown): PlatformErrorView {
       if (d.permission === 'org.hierarchy.backdate' && hasMessage('err.FORBIDDEN.BACKDATE')) return { code: e.code, title: title(e.code), message: t(key('err.FORBIDDEN.BACKDATE')) };
       // §11.8.3: a transition refused for a missing permission names it.
       if (d.reason === 'NO_PERMISSION' && typeof d.permission === 'string') return { code: e.code, title: title(e.code), message: t('err.FORBIDDEN.permission', { name: permissionNamer(d.permission) }) };
+      // §11.8.5: transfer / exit hand-over refused per dependent group ({permission, group[, reason: ITEMS_OUT_OF_SCOPE]}).
+      if (typeof d.group === 'string') {
+        const group = paramValues({ group: d.group }).group;
+        return { code: e.code, title: title(e.code), message: t(d.reason === 'ITEMS_OUT_OF_SCOPE' ? 'err.FORBIDDEN.ITEMS_OUT_OF_SCOPE' : 'err.FORBIDDEN.group', { group }) };
+      }
       if (typeof d.reason === 'string' && hasMessage(`err.FORBIDDEN.${d.reason}`)) return { code: e.code, title: title(e.code), message: t(key(`err.FORBIDDEN.${d.reason}`)) };
       if (typeof d.permission === 'string') return { code: e.code, title: title(e.code), message: t('err.FORBIDDEN.permission', { name: permissionNamer(d.permission) }) };
       return { code: e.code, title: title(e.code), message: t('err.FORBIDDEN') };
@@ -246,8 +279,8 @@ export function platformErrorView(e: unknown): PlatformErrorView {
         const fields = validationFields(e.details);
         if (reason && hasMessage(`err.VALIDATION_FAILED.${reason}`)) return { code: e.code, title: title(e.code), message: t(key(`err.VALIDATION_FAILED.${reason}`)), fields };
         // A single coded field issue explains the whole error (reportsTo unknown / inactive, module not in the plan …).
-        const raw = rawFields(e.details);
-        const coded = raw && Object.values(raw).map(fieldMessage).find((m, i) => m !== Object.values(raw)[i]);
+        const raw = rawIssues(e.details);
+        const coded = raw && Object.entries(raw).map(([k, v]) => [v.text, fieldMessage(v.text, v.params, k)]).find(([a, b]) => a !== b)?.[1];
         if (coded) return { code: e.code, title: title(e.code), message: coded, fields };
         return { code: e.code, title: title(e.code), message: t('err.VALIDATION_FAILED'), fields };
       }

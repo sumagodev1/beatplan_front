@@ -83,9 +83,11 @@ export function Checkbox({
   className,
   indeterminate,
   'aria-label': ariaLabel,
+  'data-testid': testId,
 }: {
   checked: boolean;
   onChange: (v: boolean) => void;
+  'data-testid'?: string;
   label?: ReactNode;
   description?: ReactNode;
   disabled?: boolean;
@@ -98,9 +100,10 @@ export function Checkbox({
     if (ref.current) ref.current.indeterminate = Boolean(indeterminate && !checked);
   }, [indeterminate, checked]);
   return (
-    <label className={cn('inline-flex items-start gap-2 text-sm', disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer', className)}>
+    <label className={cn('inline-flex min-h-6 items-start gap-2 text-sm', disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer', className)}>
       <input
         ref={ref}
+        data-testid={testId}
         type="checkbox"
         checked={checked}
         disabled={disabled}
@@ -254,9 +257,10 @@ export function MultiSelect({ options, value, onChange, placeholder = 'Select…
         {selected.slice(0, maxChips).map((o) => (
           <span key={o.value} className="inline-flex items-center gap-1 rounded-md bg-mint px-1.5 py-0.5 text-xs text-ink-2">
             {o.label}
+            {/* Mouse shortcut only (aria-hidden): keyboard and screen-reader users deselect in the listbox — an interactive
+                element inside the trigger button would be nested-interactive (axe). */}
             <span
-              role="button"
-              tabIndex={-1}
+              aria-hidden
               onClick={(e) => {
                 e.stopPropagation();
                 toggle(o.value);

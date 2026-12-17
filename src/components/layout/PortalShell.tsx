@@ -62,6 +62,10 @@ export function PortalShell({ portal }: { portal: WebPortal }) {
 
   return (
     <div className="flex h-full min-h-0">
+      {/* UI review L5: keyboard users jump past the sidebar to the page. */}
+      <a href="#main" className="sr-only z-[60] rounded-lg bg-surface px-3 py-2 text-sm font-medium text-brand-700 shadow-pop focus:not-sr-only focus:fixed focus:top-2 focus:left-2" data-testid="skip-to-content">
+        {t('shell.skipToContent')}
+      </a>
       {/* desktop sidebar */}
       <aside className={cn('on-dark hidden shrink-0 bg-hero text-white transition-[width] duration-150 lg:flex lg:flex-col', collapsed ? 'w-[68px]' : 'w-[252px]')}>
         <Sidebar portal={portal} collapsed={collapsed} />
@@ -83,7 +87,7 @@ export function PortalShell({ portal }: { portal: WebPortal }) {
       <div className="flex min-w-0 flex-1 flex-col">
         <Topbar portal={portal} menuOpen={mobileOpen} onMenu={() => setMobileOpen(true)} />
         <Banners portal={portal} />
-        <main className="min-h-0 min-w-0 flex-1 overflow-x-clip overflow-y-auto">
+        <main id="main" tabIndex={-1} className="min-h-0 min-w-0 flex-1 overflow-x-clip overflow-y-auto focus:outline-none">
           <div className="mx-auto w-full max-w-[1480px] px-4 py-5 sm:px-6 lg:px-8">
             {isSA ? (
               <>

@@ -37,7 +37,7 @@ export const MOCK_DEV = {
 } as const;
 
 /** `refreshGrace`: a retried refresh with the just-rotated token within this window is not reuse (C5). */
-export const MOCK_POLICY = { maxFailures: 5, lockSeconds: 15 * 60, accessTtl: 15 * 60, otpResend: 30, otpTtl: 5 * 60, resetTtl: 30 * 60, refreshGrace: 30 };
+export const MOCK_POLICY = { maxFailures: 5, lockSeconds: 15 * 60, accessTtl: 15 * 60, otpResend: 30, otpTtl: 5 * 60, resetTtl: 30 * 60, refreshGrace: 30, lookupIpMax: 60, lookupTtl: 60 };
 
 type Realm = 'platform' | 'tenant';
 type Channel = 'WEB' | 'MOBILE';
@@ -164,6 +164,7 @@ export function installMockAuth(server: MockServer, options: MockAuthOptions = {
     if (persist) saveJSON(KEY, state);
   };
   const iso = (ms = now()) => new Date(ms).toISOString();
+  const lookups: number[] = [];
   const token = (p: string) => `${p}_${uid('t')}${Math.random().toString(36).slice(2, 12)}`;
   const userAgent = () => (typeof navigator !== 'undefined' ? navigator.userAgent : 'unknown');
   const ipFor = (seed: string) => `10.20.${hashString(seed) % 200}.${(hashString(`${seed}x`) % 250) + 2}`;
@@ -494,6 +495,12 @@ export function installMockAuth(server: MockServer, options: MockAuthOptions = {
 
     /* ---- tenant auth ---- */
     .on('POST', '/auth/discover', (req) => {
+      // §11.9.9 (SEC2-M3): per-IP ceiling over all look-ups (the browser is one IP); the server's throttler answers a
+      // bare 429 RATE_LIMITED without retryAfterSeconds.
+      const t0 = now();
+      lookups.splice(0, lookups.length, ...lookups.filter((x) => x > t0 - MOCK_POLICY.lookupTtl * 1000));
+      if (lookups.length >= MOCK_POLICY.lookupIpMax) throw fail('RATE_LIMITED', 'Too many requests, slow down', 429);
+      lookups.push(t0);
       const b = body<{ orgCode: string; email: string }>(req);
       const t = b.email ? tenantByEmail(str(b.email)) : tenantByCode(str(b.orgCode));
       if (!t) throw fail('NOT_FOUND', 'Organization not found', 404);

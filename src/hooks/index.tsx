@@ -5,6 +5,7 @@ import { NO_TENANT, usePlatform } from '@/store/platform';
 import { ensureWorkspace, useWorkspace, useWriteBlock } from '@/store/workspaces';
 import { isOrgAdmin, scopedCustomerIds, scopedEmployeeIds, userPermissions, userRoles, userScope } from '@/lib/rbac';
 import { injectTerms } from '@/lib/terminology';
+import { setTermVars } from '@/i18n';
 import { useServerAuthz } from '@/store/serverMe';
 import { applyServerTerms, useServerTerms } from '@/store/serverTerms';
 import { isLiveMode, useLiveTenant, type LiveUser } from '@/store/liveTenant';
@@ -123,6 +124,8 @@ export function useTerm(): Terminology & { t: (text: string) => string } {
   const server = useServerTerms((s) => s.data);
   return useMemo(() => {
     const terms = server && server.tenantId === ws.tenantId ? applyServerTerms(ws.terminology, server) : ws.terminology;
+    // UI review H1: `{customer}` / `{Beats}` … placeholders of every message follow the organization's terms.
+    setTermVars(terms);
     return { ...terms, t: (text: string) => injectTerms(text, terms) };
   }, [ws.terminology, ws.tenantId, server]);
 }

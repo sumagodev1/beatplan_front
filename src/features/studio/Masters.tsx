@@ -24,7 +24,11 @@ import { tokenColor } from '@/lib/tokens';
 const LIST_KEY_RE = /^[a-z][a-z0-9_]{1,63}$/;
 const CODE_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
 
-export function MastersWorkspace() {
+/**
+ * `only`: show just these lists (e.g. Departments & designations — department, designation, grade), with their own
+ * title; creating new lists stays on the full Master lists screen.
+ */
+export function MastersWorkspace({ only, title, description }: { only?: readonly string[]; title?: string; description?: string } = {}) {
   const perms = useStudioPerms();
   const [params, setParams] = useSearchParams();
   const selected = params.get('list');
@@ -39,17 +43,17 @@ export function MastersWorkspace() {
   const newList = useDialog();
   const shown = useMemo(() => {
     const s = q.trim().toLowerCase();
-    return (lists.data ?? []).filter((l) => !s || l.key.includes(s) || labelOf(l.labels, l.key).toLowerCase().includes(s));
-  }, [lists.data, q]);
-  const current = selected ?? lists.data?.[0]?.key ?? null;
+    return (lists.data ?? []).filter((l) => (!only || only.includes(l.key)) && (!s || l.key.includes(s) || labelOf(l.labels, l.key).toLowerCase().includes(s)));
+  }, [lists.data, q, only]);
+  const current = (selected && (!only || only.includes(selected)) ? selected : null) ?? (only ? (shown[0]?.key ?? null) : (lists.data?.[0]?.key ?? null));
 
   return (
     <Gate allowed={perms.mastersView} permission="masters.list.view">
       <PageHeader
         icon={ListChecks}
-        title={t('ms.title')}
-        description={t('ms.subtitle')}
-        actions={perms.mastersManage && (
+        title={title ?? t('ms.title')}
+        description={description ?? t('ms.subtitle')}
+        actions={perms.mastersManage && !only && (
           <Button icon={Plus} onClick={() => newList.open(true)} data-testid="ms-new-list">
             {t('ms.newList')}
           </Button>

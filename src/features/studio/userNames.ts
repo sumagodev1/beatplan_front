@@ -1,16 +1,14 @@
 /**
  * Names of people by id (UI review H2): approval rule steps store user ids; the editor shows names. One shared cache:
- * the first lookup reads one page of the organization's users (pageSize 100, the API maximum), the ids still unknown
- * are read one by one (GET /admin/users/:id). People picked in a user picker are remembered right away.
+ * unknown ids are read in batches of 100 through `GET /admin/users/names` (§11.7.2; only people in the caller's
+ * scope come back). People picked in a user picker are remembered right away.
  */
 import { useEffect, useState } from 'react';
-import { orgAdminApi } from '@/features/platform/api';
-import { rbacApi } from '@/features/rbac/api';
+import { userNamesApi } from './api';
 import { useSession } from '@/store/session';
 
 const names = new Map<string, string>();
 const pending = new Map<string, Promise<void>>();
-let firstPage: Promise<void> | null = null;
 let cacheTenant: string | null = null;
 
 export function rememberUserName(id: string, name: string) {
@@ -22,32 +20,19 @@ function resetFor(tenant: string | null) {
   cacheTenant = tenant;
   names.clear();
   pending.clear();
-  firstPage = null;
 }
 
 async function resolve(ids: string[]): Promise<void> {
-  if (!firstPage) {
-    firstPage = orgAdminApi
-      .users({ pageSize: 100 })
-      .then((p) => p.rows.forEach((u) => rememberUserName(u.id, u.employeeCode ? `${u.name} (${u.employeeCode})` : u.name)))
+  const todo = [...new Set(ids)].filter((id) => !names.has(id) && !pending.has(id));
+  for (let i = 0; i < todo.length; i += 100) {
+    const batch = todo.slice(i, i + 100);
+    const p = userNamesApi
+      .names(batch)
+      .then((rows) => rows.forEach((u) => rememberUserName(u.id, u.employeeCode ? `${u.name} (${u.employeeCode})` : u.name)))
       .catch(() => undefined);
+    for (const id of batch) pending.set(id, p);
   }
-  await firstPage;
-  await Promise.all(
-    ids
-      .filter((id) => !names.has(id))
-      .map((id) => {
-        if (!pending.has(id))
-          pending.set(
-            id,
-            rbacApi
-              .user(id)
-              .then((u) => rememberUserName(u.id, u.employeeCode ? `${u.name} (${u.employeeCode})` : u.name))
-              .catch(() => undefined),
-          );
-        return pending.get(id)!;
-      }),
-  );
+  await Promise.all(ids.map((id) => pending.get(id)).filter(Boolean));
 }
 
 /** id → name for the given ids (unknown ids stay out of the map until they resolve). */

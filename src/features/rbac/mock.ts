@@ -777,6 +777,19 @@ let entityNavSource: ((tenantId: string) => { key: string; pluralLabels: Record<
 export function setMockEntityNavSource(fn: typeof entityNavSource) {
   entityNavSource = fn;
 }
+/**
+ * Navigation rows a later phase adds before the vendored seed (`npm run gen:api`) carries them — e.g. the Phase 7
+ * rows of PHASE7_CONTRACT §11.1. A row whose key is already in the seed is ignored (the seed wins).
+ */
+const extraNavRows: SeedNavItem[] = [];
+export function addMockNavRows(rows: SeedNavItem[]) {
+  for (const r of rows) if (!extraNavRows.some((x) => x.key === r.key && x.surface === r.surface)) extraNavRows.push(r);
+}
+const navRowsWithExtras = () => {
+  const seed = seedNavigation();
+  const keys = new Set(seed.map((i) => `${i.surface}:${i.key}`));
+  return [...seed, ...extraNavRows.filter((r) => !keys.has(`${r.surface}:${r.key}`))];
+};
 /** beatplan_back NavigationService.entityRows: one item per active entity (WEB_ORG under org.records, MOBILE_DRAWER top level). */
 function entityNavRows(tenantId: string, surface: NavSurface): SeedNavItem[] {
   if (!entityNavSource || (surface !== 'WEB_ORG' && surface !== 'MOBILE_DRAWER')) return [];
@@ -810,6 +823,29 @@ export function mockAppendAudit(tenantId: string, row: { action: string; entity:
   (t.audit ??= []).unshift({ id: uuid(), entityId: null, actorUserId: null, actorName: null, channel: 'WEB', reason: null, ip: '127.0.0.1', before: null, after: null, metadata: null, createdAt: nowIso(), ...row });
   if (t.audit.length > 500) t.audit.length = 500;
   save();
+}
+
+/** §11.9.2 the organization policy layer (flat `section.field` paths) and its version, for module settings. */
+export function mockOrgPolicyDoc(tenantId: string): { values: Record<string, unknown>; version: number } {
+  const t = tenant(tenantId);
+  return { values: flattenPolicy(t.orgPolicy) as Record<string, unknown>, version: t.orgPolicyVersion };
+}
+/**
+ * §11.9.2 merges flat values into the organization policy (validated like PUT /admin/policies; stale `version` → 409).
+ * Returns the validation issues with their `policy.` prefix replaced by `settings.` (module settings paths).
+ */
+export function mockMergeOrgPolicy(tenantId: string, flat: Record<string, unknown>, version: number, actor: { id: string; name: string | null }, reason: string) {
+  const t = tenant(tenantId);
+  if (version !== t.orgPolicyVersion) throw new ApiError({ code: 'CONFLICT', message: 'The policy changed in the meantime', status: 409, details: { reason: 'VERSION_CONFLICT', currentVersion: t.orgPolicyVersion } });
+  const merged = { ...(flattenPolicy(t.orgPolicy) as Record<string, unknown>), ...flat };
+  const issues = validatePolicy(unflattenPolicy(merged), P4_POLICY_FIELDS);
+  if (issues.length) throw new ApiError({ code: 'VALIDATION_FAILED', message: 'Invalid settings', status: 400, details: issues.map((i) => ({ ...i, path: i.path.replace(/^policy\./, 'settings.') })) });
+  const before = t.orgPolicy;
+  t.orgPolicy = unflattenPolicy(merged);
+  t.orgPolicyVersion++;
+  t.authzVersion++;
+  mockAppendAudit(tenantId, { action: 'policy.org_updated', entity: 'tenant', entityId: tenantId, actorUserId: actor.id, actorName: actor.name, reason, before, after: t.orgPolicy });
+  return t.orgPolicyVersion;
 }
 
 export function installRbacMock(server: MockServer, auth: RbacMockAuth, options: { persist?: boolean } = {}) {
@@ -1342,6 +1378,8 @@ export function installRbacMock(server: MockServer, auth: RbacMockAuth, options:
       const ids = Array.isArray(b.roleIds) ? [...new Set(b.roleIds.map(String))] : [];
       if (!ids.length) throw invalid('roleIds', 'Choose at least one role');
       checkVersion(b, u.version);
+      // §11.9.9 (SEC2-L3): an exited person's grants ended with the exit; their roles never change again.
+      if (mockTenantUsers(c.tenantId).find((x) => x.id === req.params.id)?.status === 'EXITED') throw err('INVALID_TRANSITION', 'The roles of an exited person cannot be changed', 409, { reason: 'USER_EXITED', status: 'EXITED' });
       const issues = ids.flatMap((id, i) => {
         const r = c.t.roles.find((x) => x.id === id && !x.deleted);
         if (!r) return [{ path: `roleIds.${i}`, message: 'unknown role' }];
@@ -1377,6 +1415,18 @@ export function installRbacMock(server: MockServer, auth: RbacMockAuth, options:
       });
       const revokedSessions = commit(c.tenantId, [req.params.id]);
       return { ...userDetail(c.tenantId, req.params.id), revokedSessions };
+    })
+    // §11.7.2: names by id (≤ 100), only people inside the caller's employee.record.view scope.
+    .on('GET', '/admin/users/names', (req) => {
+      const c = need(req, 'employee.record.view');
+      const ids = (req.query.get('ids') ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+      if (!ids.length || ids.length > 100) throw err('VALIDATION_FAILED', 'Invalid ids', 400, [{ path: 'ids', code: ids.length ? 'TOO_MANY' : 'REQUIRED' }]);
+      const vis = visibleUserIds(c.tenantId, c.userId, 'employee.record.view');
+      const rows = mockTenantUsers(c.tenantId);
+      return ids.flatMap((id) => {
+        const u = rows.find((x) => x.id === id);
+        return u && (vis === 'ALL' || vis.has(id)) ? [{ id: u.id, name: u.name, employeeCode: u.employeeCode ?? null, status: u.status }] : [];
+      });
     })
     .on('GET', '/admin/users/:id', (req) => {
       const c = need(req, 'employee.record.view');
@@ -1520,7 +1570,7 @@ export function installRbacMock(server: MockServer, auth: RbacMockAuth, options:
       // A surface is shown only while the caller holds its portal key.
       if (!perms.has(SURFACE_PORTAL_KEY[surface])) return [];
       const modules = mockEnabledModules(c.tenantId);
-      const items = [...seedNavigation().filter((i) => i.surface === surface), ...entityNavRows(c.tenantId, surface)];
+      const items = [...navRowsWithExtras().filter((i) => i.surface === surface), ...entityNavRows(c.tenantId, surface)];
       const visible = (i: SeedNavItem) => (!i.permissionKeys.length || i.permissionKeys.some((k) => perms.has(k))) && (!i.moduleKey || modules === null || modules.has(i.moduleKey));
       type Node = Omit<SeedNavItem, 'surface' | 'parentKey' | 'gateKey'> & { children: Node[] };
       const node = (i: SeedNavItem): Node => ({
@@ -1542,4 +1592,9 @@ export function installRbacMock(server: MockServer, auth: RbacMockAuth, options:
         .map(node)
         .filter((n) => n.route !== null || n.children.length > 0);
     });
+}
+
+/** Phase 7 hook: the organization's effective policy (defaults + organization layer), flattened (`customer.duplicateRadiusM` …). */
+export function mockOrgPolicyValues(tenantId: string): Record<string, unknown> {
+  return flattenPolicy(mergePolicy({ defaults: defaultPolicy(), org: tenant(tenantId).orgPolicy, roles: [], user: null }).effective) as Record<string, unknown>;
 }

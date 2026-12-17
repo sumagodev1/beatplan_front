@@ -475,7 +475,8 @@ describe('hierarchy mock: restructure preview → apply', () => {
     const bottom = after[after.length - 1];
     const body = { operation: 'REMOVE_LEVEL', levelId: bottom.id, reassign: { users: [], customers: 'PARENT', openItems: 'PARENT' }, reason: R };
     const p2 = await preview(body);
-    expect(p2.impact.warnings.map((w) => w.code)).toEqual(['CUSTOMERS_BY_NODE_PHASE7']);
+    // §11.7.6: CUSTOMERS_MOVED only on the TERRITORY tree when customers / beats sit on the removed nodes.
+    expect(p2.impact.warnings.map((w) => w.code)).toEqual([]);
     expect(p2.diff.truncated).toBe(false);
     await apply({ ...body, previewToken: p2.previewToken });
     expect((await api.post(`${H}/trees/ORG_REPORTING/integrity-check`, {})).data).toMatchObject({ ok: true, repaired: false });

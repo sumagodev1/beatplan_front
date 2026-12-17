@@ -595,6 +595,24 @@ interface OpResult {
   warnings: { code: string; message: string; params?: Record<string, unknown> }[];
   /** How the quota rows move (insert / remove of a level). */
   shift?: QuotaShift;
+  /** TERRITORY REMOVE_LEVEL / COLLAPSE: removed node → the node its customers and beats move to (§11.7.6). */
+  territoryMove?: Record<string, string | null>;
+}
+
+/** §11.7.6: customers and beats on removed TERRITORY nodes (registered by the org-core mock). */
+type TerritoryWorkHook = (tenantId: string, moves: Record<string, string | null>, apply: boolean, reason: string) => { customers: number; beats: number };
+let territoryWorkHook: TerritoryWorkHook = () => ({ customers: 0, beats: 0 });
+export function setMockTerritoryWorkHook(fn: TerritoryWorkHook) {
+  territoryWorkHook = fn;
+}
+/** Records the move of a TERRITORY restructure and warns CUSTOMERS_MOVED when customers / beats sit on removed nodes. */
+function territoryWork(tenantId: string, t: TState, treeKey: string, r: OpResult, removedIds: string[], rule: string) {
+  if (treeKey !== 'TERRITORY' || !removedIds.length) return;
+  const fixed = rule.startsWith('NODE:') ? rule.slice(5) : null;
+  const moves = Object.fromEntries(removedIds.map((id) => [id, fixed ?? t.nodes.find((n) => n.id === id)?.parentId ?? null]));
+  r.territoryMove = moves;
+  const work = territoryWorkHook(tenantId, moves, false, '');
+  if (work.customers || work.beats) r.warnings.push({ code: 'CUSTOMERS_MOVED', message: 'Customers and beats on the removed nodes move to the chosen node', params: { customers: rule, count: work.customers, beats: work.beats } });
 }
 
 function ctxOf(t: TState, treeKey: string): RestructureCtx {
@@ -724,6 +742,7 @@ function runOperation(tenantId: string, t: TState, treeKey: string, b: Restructu
         'reassign',
         false,
       );
+      territoryWork(tenantId, t, treeKey, r, at.map((n) => n.id), 'PARENT');
       reparentChildren(at);
       removeNodes(
         at.map((n) => n.id),
@@ -749,7 +768,7 @@ function runOperation(tenantId: string, t: TState, treeKey: string, b: Restructu
         'reassign.users',
         !isBottom,
       );
-      r.warnings.push({ code: 'CUSTOMERS_BY_NODE_PHASE7', message: 'Customers are linked to territory nodes from Phase 7; the rule is recorded for them', params: { customers: b.reassign.customers } });
+      territoryWork(tenantId, t, treeKey, r, at.map((n) => n.id), b.reassign.customers);
       reparentChildren(at);
       removeNodes(
         at.map((n) => n.id),
@@ -959,6 +978,57 @@ export function mockReportingChain(tenantId: string, userId: string): { nodeId: 
       depth: i,
       people: t.assignments.filter((a) => a.nodeId === n.id && validOn(a, d)).map((a) => ({ userId: a.userId, roleId: a.roleId, isPrimary: a.isPrimary })),
     }));
+}
+/* ---------------- Phase 7 hooks (people, territory, customers, beats mock) ---------------- */
+/** Live nodes of a tree with their level name (the Phase 7 mock lists territories and places people with them). */
+export function mockTreeNodes(tenantId: string, treeKey: string): { id: string; name: string; code: string; parentId: string | null; levelName: string; status: string; version: number }[] {
+  if (!state.tenants[tenantId] && !installed) return [];
+  const t = tenant(tenantId);
+  return liveNodes(t, treeKey).map((n) => ({ id: n.id, name: n.name, code: n.code, parentId: n.parentId, levelName: t.levels.find((l) => l.id === n.levelId)?.labels.en ?? '', status: n.status, version: n.version }));
+}
+/** Node ids of the subtree under `nodeId` (itself included). */
+export function mockSubtreeNodeIds(tenantId: string, nodeId: string): Set<string> {
+  if (!state.tenants[tenantId] && !installed) return new Set([nodeId]);
+  return new Set(tenant(tenantId).closure.filter((r) => r.ancestorId === nodeId).map((r) => r.descendantId));
+}
+/** Marks a node as having a boundary (the Phase 7 mock keeps the GeoJSON). */
+export function mockSetNodeBoundary(tenantId: string, nodeId: string, has: boolean): number | null {
+  const n = tenant(tenantId).nodes.find((x) => x.id === nodeId && !x.deleted);
+  if (!n) return null;
+  n.hasBoundary = has;
+  n.version++;
+  save();
+  return n.version;
+}
+/** The person's primary node of a tree on a day (null = unplaced). */
+export function mockPrimaryNodeOf(tenantId: string, userId: string, treeKey: string, date = today()): string | null {
+  if (!state.tenants[tenantId] && !installed) return null;
+  return primaryOf(tenant(tenantId), userId, treeKey, date)?.nodeId ?? null;
+}
+/** Transfer: the current primary placement ends the day before `from`; a new one starts on `toNodeId` (history kept). */
+export function mockTransferPlacement(tenantId: string, userId: string, treeKey: string, toNodeId: string, from: string): void {
+  const t = tenant(tenantId);
+  const cur = t.assignments.filter((a) => a.userId === userId && a.treeKey === treeKey && a.isPrimary && (a.effectiveTo === null || a.effectiveTo >= from));
+  const roleId = cur[0]?.roleId ?? null;
+  for (const a of cur) {
+    a.effectiveTo = addDays(a.effectiveFrom > from ? a.effectiveFrom : from, -1);
+    a.version++;
+  }
+  t.assignments.push({ id: uuid(), treeKey, nodeId: toNodeId, userId, roleId, isPrimary: true, effectiveFrom: from, effectiveTo: null, version: 1 });
+  save();
+}
+/** Exit: every current / future placement of the person ends on `lastDay`. Returns how many were ended. */
+export function mockEndPlacements(tenantId: string, userId: string, lastDay: string): number {
+  if (!state.tenants[tenantId] && !installed) return 0;
+  const t = tenant(tenantId);
+  let n = 0;
+  for (const a of t.assignments.filter((x) => x.userId === userId && (x.effectiveTo === null || x.effectiveTo > lastDay))) {
+    a.effectiveTo = a.effectiveFrom > lastDay ? a.effectiveFrom : lastDay;
+    a.version++;
+    n++;
+  }
+  save();
+  return n;
 }
 let installed = false;
 
@@ -1822,6 +1892,7 @@ export function installHierarchyMock(server: MockServer, auth: HierarchyMockAuth
       if (impact.quotaViolations.length) throw quotaError(impact.quotaViolations[0], impact.quotaViolations);
       const started = Date.now();
       const r = runOperation(c.tenantId, c.t, tr.key, rb);
+      if (r.territoryMove) territoryWorkHook(c.tenantId, r.territoryMove, true, reason);
       previews.delete(token);
       // Quota rows follow their level (insert / remove), so Super Admin positions change.
       if (r.shift) mockShiftLevelQuotas(c.tenantId, tr.key, r.shift.position, r.shift.op);

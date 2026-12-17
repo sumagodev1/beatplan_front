@@ -8,6 +8,7 @@ import {
   FileClock, FormInput, GitBranch, GitFork, Inbox, KeyRound, LayoutDashboard, LifeBuoy, ListTodo, Map, MapPin,
   Megaphone, Network, Package, Palette, Plug, Receipt, Route, ScrollText, Settings, ShieldCheck, SlidersHorizontal, Smartphone, Sparkles,
   Store, TrendingUp, UserCheck, UserCog, UserRound, Users, Workflow, Waypoints, Layers, Timer, Gauge, UserPlus,
+  BadgeCheck, Briefcase, ToggleRight, CircleDot, Copy, Upload, UsersRound,
 } from 'lucide-react';
 import type { Terminology } from '@/types';
 import type { PortalKey } from '@/store/session';
@@ -108,12 +109,21 @@ export const ORG_NAV: NavGroup[] = [
       // Either permission opens it (PHASE5_CONTRACT §11.1 navigation seed: hierarchy.node.view OR territory.node.view).
       { key: 'org-territories', label: (t) => t.territories, to: '/org/territories', icon: Waypoints, perm: ['hierarchy.node.view', 'territory.node.view'], end: true },
       { key: 'org-territory-map', label: (t) => `${t.territory} map`, to: '/org/territories/map', icon: Map, perm: 'territory.node.view' },
+      // Phase 7 (PHASE7_CONTRACT §11.1 navigation; fallbacks until the vendored catalogue carries the new keys).
+      { key: 'org-geofences', label: () => t('p7.nav.geofences'), to: '/org/territories/geofences', icon: CircleDot, perm: ['geofence.record.view', 'geofence.record.manage', 'territory.node.view'] },
+      { key: 'org-customer-verification', label: (tm) => t('p7.nav.verification', { Customer: tm.customer }), to: '/org/customers/verification', icon: BadgeCheck, perm: 'customer.record.verify', module: 'customers' },
+      { key: 'org-customer-duplicates', label: (tm) => t('p7.nav.duplicates', { Customer: tm.customer }), to: '/org/customers/duplicates', icon: Copy, perm: ['customer.duplicate.review', 'customer.record.verify'], module: 'customers' },
+      { key: 'org-beats', label: (tm) => tm.beats, to: '/org/beats', icon: Route, perm: ['beat.record.view', 'beat.record.manage', 'bpl.plan.view'], module: 'beat_planning' },
     ],
   },
   {
     label: 'People & hierarchy',
     items: [
       { key: 'org-employees', label: (t) => t.employees, to: '/org/employees', icon: Users, perm: 'employee.record.view' },
+      { key: 'org-teams', label: () => t('p7.teams.title'), to: '/org/teams', icon: UsersRound, perm: ['team.record.view', 'team.record.manage', 'employee.record.view'] },
+      // P7-S4 (OA-08): departments, designations and grades are master lists; this entry opens just those.
+      { key: 'org-departments', label: () => t('p7.depts.title'), to: '/org/departments', icon: Briefcase, perm: ['masters.list.view', 'masters.list.manage'] },
+      { key: 'org-imports', label: () => t('p7.import.title'), to: '/org/imports', icon: Upload, perm: ['employee.record.import', 'customer.record.import', 'org.calendar.manage', 'beat.record.manage', 'customer.record.create'] },
       { key: 'org-hierarchy', label: () => t('nav.org.hierarchy'), to: '/org/hierarchy', icon: Network, perm: 'hierarchy.node.view', end: true },
       { key: 'org-assign', label: () => t('nav.org.assign'), to: '/org/hierarchy/assignments', icon: UserCog, perm: ['hierarchy.assignment.manage', 'hierarchy.node.view'] },
       { key: 'org-restructure', label: () => t('nav.org.restructure'), to: '/org/hierarchy/restructure', icon: GitFork, perm: 'hierarchy.restructure.execute', orgScope: 'hierarchy.restructure.execute' },
@@ -147,6 +157,8 @@ export const ORG_NAV: NavGroup[] = [
     items: [
       { key: 'org-subscription', label: 'Subscription & usage', to: '/org/subscription', icon: Gauge, perm: ['org.profile.view', 'org.profile.manage'] },
       { key: 'org-users', label: 'Users & licences', to: '/org/users', icon: UserPlus, perm: 'employee.record.view' },
+      { key: 'org-calendars', label: () => t('p7.nav.calendars'), to: '/org/settings/calendars', icon: CalendarDays, perm: ['org.calendar.view', 'org.calendar.manage'] },
+      { key: 'org-modules', label: () => t('p7.mod.title'), to: '/org/settings/modules', icon: ToggleRight, perm: 'org.module.manage' },
       { key: 'org-settings', label: 'Organization settings', to: '/org/settings', icon: Settings, perm: ['org.profile.view', 'org.profile.manage', 'org.policy.manage'] },
       { key: 'org-integrations', label: 'Webhooks & API', to: '/org/integrations', icon: Plug, perm: ['integration.webhook.manage', 'integration.apikey.manage'], module: 'integrations' },
       { key: 'org-audit', label: 'Audit logs', to: '/org/audit', icon: ScrollText, perm: 'audit.log.view' },

@@ -70,12 +70,14 @@ export function routeTable(): PortalRoutes[] {
   ];
 }
 
-type Bp = { ws(): Record<string, { id?: string; key?: string; code?: string; isSystem?: boolean; isActive?: boolean }[]>; tenants(): [string, string, string][] };
+type Bp = { ws(): Record<string, { id?: string; key?: string; code?: string; isSystem?: boolean; isActive?: boolean }[]>; tenants(): [string, string, string][]; tenantApi(m: string, p: string, b?: unknown): Promise<unknown> };
 
 /** Concrete values for `:param` segments, taken from the live sample workspace. */
 export async function routeParams(page: Page): Promise<Record<string, string>> {
-  return page.evaluate(() => {
+  return page.evaluate(async () => {
     const bp = (window as unknown as { __bp: Bp }).__bp;
+    // Phase 7 beats live in the org-core mock (not the prototype workspace): the first beat from the API.
+    const beats = (await bp.tenantApi('GET', '/admin/beats').catch(() => [])) as { id: string }[];
     const ws = bp.ws();
     const entity = ws.entities.find((e) => !e.isSystem && e.isActive) ?? ws.entities[0];
     return {
@@ -86,6 +88,7 @@ export async function routeParams(page: Page): Promise<Record<string, string>> {
       roleId: ws.roles[0].id!,
       customerId: ws.customers[0].id!,
       planId: ws.beatPlans[0].id!,
+      beatId: beats[0]?.id ?? 'none',
       entityKey: entity.key!,
       reportCode: 'RPT-01',
     };

@@ -6,13 +6,13 @@
  */
 // @vitest-environment node
 import { existsSync, readFileSync } from 'node:fs';
-import { requireSpecInCi } from '@/test/contractSpec';
+import { contractSpecPath, requireSpecInCi } from '@/test/contractSpec';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ERROR_CODES } from '@/api/errors';
 import { DEVICE_STATUSES, deviceSchema, discoverResponseSchema, loginHistorySchema, otpSentSchema, platformLoginResponseSchema, sessionSchema, tenantMeSchema, tokenResponseSchema } from './schemas';
 
-const OPENAPI = resolve(__dirname, '../../../beatplan_back/docs/openapi.json');
+const OPENAPI = contractSpecPath(resolve(__dirname, '../../../beatplan_back/docs/openapi.json'));
 const available = existsSync(OPENAPI);
 requireSpecInCi(available, OPENAPI, 'auth contract');
 
@@ -43,6 +43,7 @@ const samples = {
     authzVersion: 1,
     scopesByPermission: { 'role.record.view': { dataScope: 'ORG', maxDepth: null } },
     hierarchy: { reporting: { nodeId: uuid, nodeName: 'Pune', nodeCode: 'PUN', levelLabel: { en: 'Area' }, breadcrumb: [{ id: '6b0c1f8e-2d4a-4c1e-9f3a-1a2b3c4d5e6f', name: 'West', levelLabel: { en: 'Region' } }, { id: uuid, name: 'Pune', levelLabel: { en: 'Area' } }] }, territory: null },
+    employeeProfile: { departmentCode: 'SALES', designationCode: null, gradeCode: null, employmentTypeCode: null, joiningDate: null, team: null, territory: null, manager: null, correctionRequest: null },
   },
   SessionInfo: {
     id: uuid,

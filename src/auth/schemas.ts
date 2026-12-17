@@ -152,6 +152,8 @@ export const tenantMeSchema = z.object({
   scopesByPermission: z.record(z.string(), z.object({ dataScope: z.string(), maxDepth: z.number().nullable() })).optional(),
   /** Phase 5 (PHASE5_CONTRACT §8): the caller's primary positions (read by the mobile header; optional on the web). */
   hierarchy: z.object({ reporting: hierarchyPositionSchema.nullable(), territory: hierarchyPositionSchema.nullable() }).nullish(),
+  /** Phase 7 (PHASE7_CONTRACT §11.2): the caller's employee profile (codes → labels via masters; read by the mobile app). */
+  employeeProfile: z.record(z.string(), z.unknown()).nullish(),
 });
 export type TenantMe = z.infer<typeof tenantMeSchema>;
 /** Phase 6 review H1 / §11.10.2: the organization's IANA time zone from `/auth/me` (null from an older server). */

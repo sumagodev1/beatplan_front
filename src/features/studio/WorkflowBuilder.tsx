@@ -165,7 +165,7 @@ function WorkflowEditorLoaded({ def }: { def: WorkflowDetail }) {
   const ruleKeys = useMemo(() => (rules.data ? new Set(rules.data.map((r) => r.key)) : null), [rules.data]);
   const issues = useMemo(
     () => [
-      ...workflowIssues(wf, { permissionExists: permKeys ? (k) => permKeys.has(k) || /^entity\.[a-z][a-z0-9_]*\.(view|create|update|delete|export|import)$/.test(k) : undefined, formExists: publishedForms ? (k) => publishedForms.has(k) : undefined, ruleExists: ruleKeys ? (k) => ruleKeys.has(k) : undefined }),
+      ...workflowIssues(wf, { openEntryStates: def.key === 'visit', permissionExists: permKeys ? (k) => permKeys.has(k) || /^entity\.[a-z][a-z0-9_]*\.(view|create|update|delete|export|import)$/.test(k) : undefined, formExists: publishedForms ? (k) => publishedForms.has(k) : undefined, ruleExists: ruleKeys ? (k) => ruleKeys.has(k) : undefined }),
       ...wf.transitions.flatMap((tr, i) => (tr.sideEffects ?? []).flatMap((e, j) => sideEffectProblems(e.type, e.config).map((m) => ({ path: `transitions.${i}.sideEffects.${j}`, code: 'INVALID_SIDE_EFFECT', params: { problem: t(m) } })))),
       // §11.9.6 state entry / exit actions: the same strict per-type configs.
       ...wf.states.flatMap((st, i) => (['onEnter', 'onExit'] as const).flatMap((k) => (st[k] ?? []).flatMap((e, j) => sideEffectProblems(e.type, e.config).map((m) => ({ path: `states.${i}.${k}.${j}`, code: 'INVALID_SIDE_EFFECT', params: { problem: t(m) } }))))),

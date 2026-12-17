@@ -1439,6 +1439,214 @@ export const SERVER_SEED: ServerSeed = {
       "channel": "WEB",
       "sensitive": true,
       "sortOrder": 970
+    },
+    {
+      "key": "org.calendar.view",
+      "groupKey": "org",
+      "moduleKey": null,
+      "labels": {
+        "en": "View calendars & holidays",
+        "hi": "कैलेंडर और छुट्टियाँ देखें",
+        "mr": "दिनदर्शिका आणि सुट्ट्या पाहणे"
+      },
+      "channel": "WEB",
+      "sensitive": false,
+      "sortOrder": 980
+    },
+    {
+      "key": "employee.record.transfer",
+      "groupKey": "employee",
+      "moduleKey": null,
+      "labels": {
+        "en": "Transfer employees",
+        "hi": "कर्मचारी स्थानांतरित करें",
+        "mr": "कर्मचारी बदली करणे"
+      },
+      "channel": "WEB",
+      "sensitive": true,
+      "sortOrder": 990
+    },
+    {
+      "key": "team.record.view",
+      "groupKey": "employee",
+      "moduleKey": null,
+      "labels": {
+        "en": "View teams",
+        "hi": "टीमें देखें",
+        "mr": "टीम पाहणे"
+      },
+      "channel": "WEB",
+      "sensitive": false,
+      "sortOrder": 1000
+    },
+    {
+      "key": "team.record.manage",
+      "groupKey": "employee",
+      "moduleKey": null,
+      "labels": {
+        "en": "Manage teams",
+        "hi": "टीमें प्रबंधित करें",
+        "mr": "टीम व्यवस्थापित करणे"
+      },
+      "channel": "WEB",
+      "sensitive": false,
+      "sortOrder": 1010
+    },
+    {
+      "key": "customer.record.import",
+      "groupKey": "customer",
+      "moduleKey": "customers",
+      "labels": {
+        "en": "Bulk import customers",
+        "hi": "ग्राहक बल्क इम्पोर्ट",
+        "mr": "ग्राहक एकत्रित आयात"
+      },
+      "channel": "WEB",
+      "sensitive": true,
+      "sortOrder": 1020
+    },
+    {
+      "key": "customer.record.reassign",
+      "groupKey": "customer",
+      "moduleKey": "customers",
+      "labels": {
+        "en": "Reassign customers",
+        "hi": "ग्राहक पुनः सौंपें",
+        "mr": "ग्राहक पुन्हा सोपवणे"
+      },
+      "channel": "WEB",
+      "sensitive": false,
+      "sortOrder": 1030
+    },
+    {
+      "key": "customer.record.deactivate",
+      "groupKey": "customer",
+      "moduleKey": "customers",
+      "labels": {
+        "en": "Deactivate customers",
+        "hi": "ग्राहक निष्क्रिय करें",
+        "mr": "ग्राहक निष्क्रिय करणे"
+      },
+      "channel": "WEB",
+      "sensitive": true,
+      "sortOrder": 1040
+    },
+    {
+      "key": "customer.duplicate.review",
+      "groupKey": "customer",
+      "moduleKey": "customers",
+      "labels": {
+        "en": "Review duplicate customers",
+        "hi": "डुप्लिकेट ग्राहकों की समीक्षा",
+        "mr": "प्रत ग्राहकांचे पुनरावलोकन"
+      },
+      "channel": "WEB",
+      "sensitive": false,
+      "sortOrder": 1050
+    },
+    {
+      "key": "territory.boundary.manage",
+      "groupKey": "customer",
+      "moduleKey": null,
+      "labels": {
+        "en": "Draw / import territory boundaries",
+        "hi": "क्षेत्र सीमाएँ बनाएँ / इम्पोर्ट करें",
+        "mr": "क्षेत्र सीमा काढणे / आयात करणे"
+      },
+      "channel": "WEB",
+      "sensitive": true,
+      "sortOrder": 1060
+    },
+    {
+      "key": "geofence.record.view",
+      "groupKey": "customer",
+      "moduleKey": null,
+      "labels": {
+        "en": "View geofences",
+        "hi": "जियोफ़ेंस देखें",
+        "mr": "जिओफेन्स पाहणे"
+      },
+      "channel": "BOTH",
+      "sensitive": false,
+      "sortOrder": 1070
+    },
+    {
+      "key": "geofence.record.manage",
+      "groupKey": "customer",
+      "moduleKey": null,
+      "labels": {
+        "en": "Manage geofences",
+        "hi": "जियोफ़ेंस प्रबंधित करें",
+        "mr": "जिओफेन्स व्यवस्थापित करणे"
+      },
+      "channel": "WEB",
+      "sensitive": false,
+      "sortOrder": 1080
+    },
+    {
+      "key": "beat.record.view",
+      "groupKey": "bpl",
+      "moduleKey": "beat_planning",
+      "labels": {
+        "en": "View beats",
+        "hi": "बीट देखें",
+        "mr": "बीट पाहणे"
+      },
+      "channel": "BOTH",
+      "sensitive": false,
+      "sortOrder": 1090
+    },
+    {
+      "key": "beat.record.manage",
+      "groupKey": "bpl",
+      "moduleKey": "beat_planning",
+      "labels": {
+        "en": "Create & edit beats",
+        "hi": "बीट बनाएँ और संपादित करें",
+        "mr": "बीट तयार व संपादित करणे"
+      },
+      "channel": "WEB",
+      "sensitive": false,
+      "sortOrder": 1100
+    },
+    {
+      "key": "beat.assignment.manage",
+      "groupKey": "bpl",
+      "moduleKey": "beat_planning",
+      "labels": {
+        "en": "Assign beats",
+        "hi": "बीट सौंपें",
+        "mr": "बीट सोपवणे"
+      },
+      "channel": "WEB",
+      "sensitive": false,
+      "sortOrder": 1110
+    },
+    {
+      "key": "org.module.manage",
+      "groupKey": "org",
+      "moduleKey": null,
+      "labels": {
+        "en": "Switch modules on / off within the subscription",
+        "hi": "सदस्यता के भीतर मॉड्यूल चालू / बंद करें",
+        "mr": "सदस्यतेमधील मॉड्यूल चालू / बंद करणे"
+      },
+      "channel": "WEB",
+      "sensitive": true,
+      "sortOrder": 1120
+    },
+    {
+      "key": "customer.note.create",
+      "groupKey": "customer",
+      "moduleKey": "customers",
+      "labels": {
+        "en": "Add customer notes",
+        "hi": "ग्राहक नोट जोड़ें",
+        "mr": "ग्राहक टीप जोडणे"
+      },
+      "channel": "WEB",
+      "sensitive": false,
+      "sortOrder": 1130
     }
   ],
   "templates": [
@@ -1580,7 +1788,23 @@ export const SERVER_SEED: ServerSeed = {
         "integration.webhook.manage",
         "integration.apikey.manage",
         "audit.log.view",
-        "audit.log.export"
+        "audit.log.export",
+        "org.calendar.view",
+        "employee.record.transfer",
+        "team.record.view",
+        "team.record.manage",
+        "customer.record.import",
+        "customer.record.reassign",
+        "customer.record.deactivate",
+        "customer.duplicate.review",
+        "territory.boundary.manage",
+        "geofence.record.view",
+        "geofence.record.manage",
+        "beat.record.view",
+        "beat.record.manage",
+        "beat.assignment.manage",
+        "org.module.manage",
+        "customer.note.create"
       ],
       "platformOnly": false
     },
@@ -1625,6 +1849,11 @@ export const SERVER_SEED: ServerSeed = {
         "notify.center.view",
         "hierarchy.node.view",
         "territory.node.view",
+        "beat.record.view",
+        "team.record.view",
+        "geofence.record.view",
+        "customer.record.verify",
+        "org.calendar.view",
         "portal.org.access",
         "dashboard.org.view",
         "report.standard.view",
@@ -1676,6 +1905,11 @@ export const SERVER_SEED: ServerSeed = {
         "notify.center.view",
         "hierarchy.node.view",
         "territory.node.view",
+        "beat.record.view",
+        "team.record.view",
+        "geofence.record.view",
+        "customer.record.verify",
+        "org.calendar.view",
         "report.standard.view",
         "portal.mobile.access"
       ],
@@ -1722,6 +1956,11 @@ export const SERVER_SEED: ServerSeed = {
         "notify.center.view",
         "hierarchy.node.view",
         "territory.node.view",
+        "beat.record.view",
+        "team.record.view",
+        "geofence.record.view",
+        "customer.record.verify",
+        "org.calendar.view",
         "portal.mobile.access",
         "att.record.mark",
         "visit.record.create",
@@ -1835,7 +2074,9 @@ export const SERVER_SEED: ServerSeed = {
         "device.record.view",
         "hierarchy.node.view",
         "report.standard.view",
-        "audit.log.view"
+        "audit.log.view",
+        "team.record.view",
+        "org.calendar.view"
       ],
       "platformOnly": false
     },
@@ -1907,6 +2148,10 @@ export const SERVER_SEED: ServerSeed = {
     ],
     "mobile.attendance.mark": [
       "att.record.mark"
+    ],
+    "mobile.beats": [
+      "beat.record.view",
+      "visit.record.create"
     ],
     "hierarchy.tree.TERRITORY.view": [
       "hierarchy.node.view",
@@ -2238,6 +2483,80 @@ export const SERVER_SEED: ServerSeed = {
       "moduleKey": null
     },
     {
+      "key": "org-geofences",
+      "surface": "WEB_ORG",
+      "parentKey": "org.customers",
+      "labels": {
+        "en": "Geofences",
+        "hi": "जियोफ़ेंस",
+        "mr": "जिओफेन्स"
+      },
+      "icon": "CircleDot",
+      "route": "/org/territories/geofences",
+      "order": 40,
+      "permissionKeys": [
+        "geofence.record.view",
+        "geofence.record.manage"
+      ],
+      "gateKey": null,
+      "moduleKey": null
+    },
+    {
+      "key": "org-customer-verification",
+      "surface": "WEB_ORG",
+      "parentKey": "org.customers",
+      "labels": {
+        "en": "Customer verification",
+        "hi": "ग्राहक सत्यापन",
+        "mr": "ग्राहक पडताळणी"
+      },
+      "icon": "BadgeCheck",
+      "route": "/org/customers/verification",
+      "order": 50,
+      "permissionKeys": [
+        "customer.record.verify"
+      ],
+      "gateKey": null,
+      "moduleKey": "customers"
+    },
+    {
+      "key": "org-customer-duplicates",
+      "surface": "WEB_ORG",
+      "parentKey": "org.customers",
+      "labels": {
+        "en": "Duplicate review",
+        "hi": "डुप्लिकेट समीक्षा",
+        "mr": "प्रत पुनरावलोकन"
+      },
+      "icon": "Copy",
+      "route": "/org/customers/duplicates",
+      "order": 60,
+      "permissionKeys": [
+        "customer.duplicate.review"
+      ],
+      "gateKey": null,
+      "moduleKey": "customers"
+    },
+    {
+      "key": "org-beats",
+      "surface": "WEB_ORG",
+      "parentKey": "org.customers",
+      "labels": {
+        "en": "Beats",
+        "hi": "बीट",
+        "mr": "बीट"
+      },
+      "icon": "Route",
+      "route": "/org/beats",
+      "order": 70,
+      "permissionKeys": [
+        "beat.record.view",
+        "beat.record.manage"
+      ],
+      "gateKey": null,
+      "moduleKey": "beat_planning"
+    },
+    {
       "key": "org.people",
       "surface": "WEB_ORG",
       "parentKey": null,
@@ -2272,6 +2591,46 @@ export const SERVER_SEED: ServerSeed = {
       "moduleKey": null
     },
     {
+      "key": "org-teams",
+      "surface": "WEB_ORG",
+      "parentKey": "org.people",
+      "labels": {
+        "en": "Teams",
+        "hi": "टीमें",
+        "mr": "टीम"
+      },
+      "icon": "UsersRound",
+      "route": "/org/teams",
+      "order": 20,
+      "permissionKeys": [
+        "team.record.view",
+        "team.record.manage"
+      ],
+      "gateKey": null,
+      "moduleKey": null
+    },
+    {
+      "key": "org-imports",
+      "surface": "WEB_ORG",
+      "parentKey": "org.people",
+      "labels": {
+        "en": "Bulk import",
+        "hi": "बल्क इम्पोर्ट",
+        "mr": "एकत्रित आयात"
+      },
+      "icon": "Upload",
+      "route": "/org/imports",
+      "order": 30,
+      "permissionKeys": [
+        "employee.record.import",
+        "customer.record.import",
+        "org.calendar.manage",
+        "beat.record.manage"
+      ],
+      "gateKey": null,
+      "moduleKey": null
+    },
+    {
       "key": "org-hierarchy",
       "surface": "WEB_ORG",
       "parentKey": "org.people",
@@ -2282,7 +2641,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "Network",
       "route": "/org/hierarchy",
-      "order": 20,
+      "order": 40,
       "permissionKeys": [
         "hierarchy.node.view"
       ],
@@ -2300,7 +2659,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "UserCog",
       "route": "/org/hierarchy/assignments",
-      "order": 30,
+      "order": 50,
       "permissionKeys": [
         "hierarchy.assignment.manage",
         "hierarchy.node.view"
@@ -2319,7 +2678,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "GitFork",
       "route": "/org/hierarchy/restructure",
-      "order": 40,
+      "order": 60,
       "permissionKeys": [
         "hierarchy.restructure.execute"
       ],
@@ -2337,7 +2696,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "ShieldCheck",
       "route": "/org/roles",
-      "order": 50,
+      "order": 70,
       "permissionKeys": [
         "role.record.view"
       ],
@@ -2355,7 +2714,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "KeyRound",
       "route": "/org/permissions",
-      "order": 60,
+      "order": 80,
       "permissionKeys": [
         "role.record.view"
       ],
@@ -2373,7 +2732,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "Cpu",
       "route": "/org/devices",
-      "order": 70,
+      "order": 90,
       "permissionKeys": [
         "device.record.view"
       ],
@@ -2664,6 +3023,25 @@ export const SERVER_SEED: ServerSeed = {
       "moduleKey": null
     },
     {
+      "key": "org-calendars",
+      "surface": "WEB_ORG",
+      "parentKey": "org.admin",
+      "labels": {
+        "en": "Calendars, shifts & holidays",
+        "hi": "कैलेंडर, शिफ्ट और छुट्टियाँ",
+        "mr": "दिनदर्शिका, शिफ्ट आणि सुट्ट्या"
+      },
+      "icon": "CalendarDays",
+      "route": "/org/settings/calendars",
+      "order": 30,
+      "permissionKeys": [
+        "org.calendar.view",
+        "org.calendar.manage"
+      ],
+      "gateKey": null,
+      "moduleKey": null
+    },
+    {
       "key": "org-settings",
       "surface": "WEB_ORG",
       "parentKey": "org.admin",
@@ -2674,11 +3052,29 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "Settings",
       "route": "/org/settings",
-      "order": 30,
+      "order": 40,
       "permissionKeys": [
         "org.profile.view",
         "org.profile.manage",
         "org.policy.manage"
+      ],
+      "gateKey": null,
+      "moduleKey": null
+    },
+    {
+      "key": "org-modules",
+      "surface": "WEB_ORG",
+      "parentKey": "org.admin",
+      "labels": {
+        "en": "Module settings",
+        "hi": "मॉड्यूल सेटिंग",
+        "mr": "मॉड्यूल सेटिंग्ज"
+      },
+      "icon": "ToggleRight",
+      "route": "/org/settings/modules",
+      "order": 50,
+      "permissionKeys": [
+        "org.module.manage"
       ],
       "gateKey": null,
       "moduleKey": null
@@ -2694,7 +3090,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "Plug",
       "route": "/org/integrations",
-      "order": 40,
+      "order": 60,
       "permissionKeys": [
         "integration.webhook.manage",
         "integration.apikey.manage"
@@ -2713,7 +3109,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "ScrollText",
       "route": "/org/audit",
-      "order": 50,
+      "order": 70,
       "permissionKeys": [
         "audit.log.view"
       ],
@@ -2731,7 +3127,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "FileClock",
       "route": "/org/config-history",
-      "order": 60,
+      "order": 80,
       "permissionKeys": [
         "config.version.view"
       ],
@@ -3269,6 +3665,25 @@ export const SERVER_SEED: ServerSeed = {
       "moduleKey": "approvals"
     },
     {
+      "key": "beats",
+      "surface": "MOBILE_DRAWER",
+      "parentKey": null,
+      "labels": {
+        "en": "My beats",
+        "hi": "मेरे बीट",
+        "mr": "माझे बीट"
+      },
+      "icon": "map",
+      "route": "beats",
+      "order": 40,
+      "permissionKeys": [
+        "beat.record.view",
+        "visit.record.create"
+      ],
+      "gateKey": "mobile.beats",
+      "moduleKey": "beat_planning"
+    },
+    {
       "key": "language",
       "surface": "MOBILE_DRAWER",
       "parentKey": null,
@@ -3279,7 +3694,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "language",
       "route": "language",
-      "order": 40,
+      "order": 50,
       "permissionKeys": [],
       "gateKey": null,
       "moduleKey": null
@@ -3295,7 +3710,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "shield",
       "route": "security",
-      "order": 50,
+      "order": 60,
       "permissionKeys": [],
       "gateKey": null,
       "moduleKey": null
@@ -3311,7 +3726,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "download",
       "route": "updates",
-      "order": 60,
+      "order": 70,
       "permissionKeys": [],
       "gateKey": null,
       "moduleKey": null
@@ -3327,7 +3742,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "info",
       "route": "about",
-      "order": 70,
+      "order": 80,
       "permissionKeys": [],
       "gateKey": null,
       "moduleKey": null
@@ -3343,7 +3758,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "logout",
       "route": "logout",
-      "order": 80,
+      "order": 90,
       "permissionKeys": [],
       "gateKey": null,
       "moduleKey": null
@@ -4014,6 +4429,51 @@ export const SERVER_SEED: ServerSeed = {
       "labels": {
         "en": "Allow employee policy overrides"
       }
+    },
+    {
+      "path": "customer.duplicateNameThreshold",
+      "section": "customer",
+      "kind": "number",
+      "options": [],
+      "min": 0.5,
+      "max": 1,
+      "integer": false,
+      "unit": null,
+      "default": 0.8,
+      "orgOnly": false,
+      "labels": {
+        "en": "Duplicate name similarity"
+      }
+    },
+    {
+      "path": "customer.weakAccuracyM",
+      "section": "customer",
+      "kind": "number",
+      "options": [],
+      "min": 5,
+      "max": 5000,
+      "integer": true,
+      "unit": "m",
+      "default": 100,
+      "orgOnly": false,
+      "labels": {
+        "en": "Weak GPS accuracy warning above"
+      }
+    },
+    {
+      "path": "customer.maxContacts",
+      "section": "customer",
+      "kind": "number",
+      "options": [],
+      "min": 1,
+      "max": 20,
+      "integer": true,
+      "unit": null,
+      "default": 5,
+      "orgOnly": false,
+      "labels": {
+        "en": "Contacts per customer"
+      }
     }
   ],
   "demoRoles": [
@@ -4157,6 +4617,10 @@ export const SERVER_SEED: ServerSeed = {
         "employee.record.edit",
         "employee.record.deactivate",
         "employee.record.import",
+        "employee.record.transfer",
+        "team.record.view",
+        "team.record.manage",
+        "org.calendar.view",
         "att.record.view",
         "att.correction.approve",
         "leave.request.approve",

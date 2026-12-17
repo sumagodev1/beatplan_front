@@ -4,6 +4,7 @@
  * Business nouns still go through tenant terminology (`useTerm`).
  */
 import { en, type MessageKey } from './en';
+import { DEFAULT_TERMINOLOGY } from '@/lib/terminology';
 
 export type { MessageKey };
 export type Messages = Record<MessageKey, string>;
@@ -34,10 +35,29 @@ export function hasMessage(key: string): key is MessageKey {
   return Object.prototype.hasOwnProperty.call(en, key);
 }
 
+/**
+ * Tenant terminology placeholders available to every message (UI review H1): for each term key (`customer`,
+ * `customers`, `beat`, `beats`, `territory`, `territories`, `employee`, `employees`, …) `{customer}` is the term in
+ * lower case (mid-sentence) and `{Customer}` the term as the organization wrote it (titles, buttons). `useTerm()`
+ * keeps them current; variables passed to `t()` win over them.
+ */
+let termVars: Vars = {};
+export function setTermVars(terms: Record<string, unknown>) {
+  const next: Vars = {};
+  for (const [k, v] of Object.entries(terms)) {
+    if (typeof v !== 'string' || !v) continue;
+    next[k.charAt(0).toUpperCase() + k.slice(1)] = v;
+    next[k] = v.toLocaleLowerCase();
+  }
+  termVars = next;
+}
+export const getTermVars = (): Readonly<Vars> => termVars;
+setTermVars(DEFAULT_TERMINOLOGY);
+
 /** Translate a message key (falls back to English, then to the key itself). */
 export function t(key: MessageKey, vars?: Vars): string {
   const msg = bundles[locale]?.[key] ?? en[key] ?? key;
-  return interpolate(msg, vars);
+  return interpolate(msg, vars ? { ...termVars, ...vars } : termVars);
 }
 
 /**

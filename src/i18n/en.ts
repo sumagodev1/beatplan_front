@@ -6,6 +6,12 @@ import { enHierarchy } from './en.hierarchy';
 import { enStudio } from './en.studio';
 import { enRecords } from './en.records';
 import { enAudit6 } from './en.audit6';
+import { enOrgcore } from './en.orgcore';
+import { enP7ui } from './en.p7ui';
+import { enP7beats } from './en.p7beats';
+import { enP7map } from './en.p7map';
+import { enP7cust } from './en.p7cust';
+import { enRoutes } from './en.routes';
 
 const base = {
   'time.seconds': '{s} s',
@@ -139,6 +145,7 @@ const base = {
   'auth.err.RATE_LIMITED.title': 'Please wait',
   'auth.err.RATE_LIMITED': 'Too many requests. Try again in {time}.',
   'auth.err.RATE_LIMITED.now': 'Too many requests. Wait a moment and try again.',
+  'auth.err.RATE_LIMITED.orgLookup': 'Too many organization look-ups from this network. Wait a minute, then check the code and try again.',
   'auth.err.NETWORK.title': 'Cannot reach the server',
   'auth.err.NETWORK': 'Check your connection and try again.',
   'auth.err.NOT_FOUND': 'No organization found. Check the code or e-mail and try again.',
@@ -380,6 +387,6 @@ const base = {
 } as const;
 
 /** Phase 3 (Super Admin, subscriptions, entitlements) messages live in en.platform.ts. */
-export const en = { ...base, ...enPlatform, ...enCloseout, ...enRbac, ...enHierarchy, ...enStudio, ...enRecords, ...enAudit6 } as const;
+export const en = { ...base, ...enPlatform, ...enCloseout, ...enRbac, ...enHierarchy, ...enStudio, ...enRecords, ...enAudit6, ...enOrgcore, ...enP7ui, ...enP7beats, ...enP7map, ...enP7cust, ...enRoutes } as const;
 
 export type MessageKey = keyof typeof en;

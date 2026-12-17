@@ -99,8 +99,13 @@ export function FooterLink({ to, children }: { to: string; children: ReactNode }
 }
 
 /** Error callout with a live countdown for ACCOUNT_LOCKED / RATE_LIMITED. */
-export function AuthErrorCallout({ error, realm = 'tenant', onCountdown, notFound }: { error: unknown; realm?: 'platform' | 'tenant'; onCountdown?: (active: boolean) => void; notFound?: MessageKey }) {
-  const view: AuthErrorView | null = useMemo(() => (error ? authErrorView(error, realm, notFound) : null), [error, realm, notFound]);
+export function AuthErrorCallout({ error, realm = 'tenant', onCountdown, notFound, rateLimited }: { error: unknown; realm?: 'platform' | 'tenant'; onCountdown?: (active: boolean) => void; notFound?: MessageKey; rateLimited?: MessageKey }) {
+  const view: AuthErrorView | null = useMemo(() => {
+    if (!error) return null;
+    const v = authErrorView(error, realm, notFound);
+    // A screen-specific wording for a bare 429 (no countdown), e.g. the organization look-up's per-IP limit.
+    return rateLimited && v.code === 'RATE_LIMITED' && v.retryAfterSeconds === undefined ? { ...v, message: t(rateLimited) } : v;
+  }, [error, realm, notFound, rateLimited]);
   const cd = useCountdown();
   const { start } = cd;
   useEffect(() => {

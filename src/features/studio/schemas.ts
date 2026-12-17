@@ -468,6 +468,8 @@ export const entityRecordSchema = z.object({
   pendingApprovalRequestId: nstr,
   /** §11.8.2: fields locked after an approval (`'*'` = every field). */
   lockedFields: arr(z.string()),
+  /** §11.7.1: the definition's location field (`locationField`, else the first geo field), stored for near-me filters. */
+  location: z.object({ lat: z.number(), lng: z.number(), accuracyM: z.number().nullish(), capturedAt: z.string().nullish() }).nullish(),
   version: z.number().int(),
   createdBy: nstr,
   createdAt: z.string(),
@@ -604,9 +606,10 @@ export const approvalInboxItemSchema = z.object({
   version: z.number().int(),
   createdAt: z.string(),
   updatedAt: z.string(),
-  /** Optional names the server may send with the codes (UI review M9); the client resolves them itself otherwise. */
+  /** §11.7.3: names of the codes (`{}` when none — the client falls back to its own lookup / the key). */
   entityLabels: partialLabelsSchema.nullish(),
   actionLabels: partialLabelsSchema.nullish(),
+  fromStateLabels: partialLabelsSchema.nullish(),
   toStateLabels: partialLabelsSchema.nullish(),
   ruleLabels: partialLabelsSchema.nullish(),
 });

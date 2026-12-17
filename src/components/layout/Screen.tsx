@@ -1,5 +1,7 @@
 import { Suspense, useEffect, type ComponentType } from 'react';
 import { Spinner } from '@/components/ui';
+import { useTerm } from '@/hooks';
+import { hasMessage, t, type MessageKey } from '@/i18n';
 
 export function ScreenLoader() {
   return (
@@ -33,9 +35,12 @@ export function ScreenSkeleton() {
 
 /** Wraps a lazily loaded screen: sets the document title and shows a loader while the chunk loads. */
 export function Screen({ Component, title, suffix }: { Component: ComponentType; title: string; suffix: string }) {
+  // `{{term.customers}}` placeholders in route titles follow the organization's terminology (UI review H1).
+  // Code review L11: titles are message keys (`route.<portal>.<path>`); a terminology-only title stays as written.
+  const shown = useTerm().t(hasMessage(title) ? t(title as MessageKey) : title);
   useEffect(() => {
-    document.title = `${title} · ${suffix}`;
-  }, [title, suffix]);
+    document.title = `${shown} · ${suffix}`;
+  }, [shown, suffix]);
   return (
     <Suspense fallback={<ScreenSkeleton />}>
       <Component />

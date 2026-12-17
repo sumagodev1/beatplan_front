@@ -185,6 +185,12 @@ export function mockUpdateTenantUser(tenantId: string, userId: string, patch: Pa
   save();
   return row;
 }
+/** Phase 7: a person created through /admin/employees (or an employee import) joins the Phase 3 user store. */
+export function mockAddTenantUser(tenantId: string, row: AdminUserRow): AdminUserRow {
+  usersOf(tenantId).push(row);
+  save();
+  return row;
+}
 /** Phase 4: the plan's user limit check on reactivation (409 USER_LIMIT_EXCEEDED like POST /admin/users). */
 export function mockAssertUserLimit(tenantId: string) {
   const limit = resolve(tenantId).get('max_users')?.limit ?? null;
@@ -193,9 +199,33 @@ export function mockAssertUserLimit(tenantId: string) {
 }
 /** Phase 4: enabled modules of an organization (null = unknown organization → nothing hidden). */
 export function mockEnabledModules(tenantId: string): Set<string> | null {
+  const sub = mockSubscriptionModules(tenantId);
+  if (!sub) return null;
+  // §11.9.2 modules the organization switched off are hidden like modules outside the plan.
+  for (const k of orgModulesOff(tenantId)) sub.delete(k);
+  return sub;
+}
+/** The modules of the subscription, ignoring the organization's own switches (null = unknown tenant). */
+export function mockSubscriptionModules(tenantId: string): Set<string> | null {
   syncSampleTenants();
   if (!state.tenants.some((x) => x.id === tenantId)) return null;
   return new Set(entitlementsOf(tenantId).modules);
+}
+/** Whether the organization has an active (or trial) subscription. */
+export function mockSubscriptionActive(tenantId: string): boolean {
+  return Boolean(activeSub(tenantId));
+}
+/** Every MODULE of the catalogue, in catalogue order (§11.9.2 GET /admin/modules). */
+export function mockModuleCatalogue(): { key: string; labels: Record<string, string>; category: string; policySections: string[] }[] {
+  syncSampleTenants();
+  return state.features.filter((f) => f.kind === 'MODULE').map((f) => ({ key: f.key, labels: { ...f.labels }, category: f.category, policySections: MODULE_POLICY_SECTIONS[f.key] ?? [] }));
+}
+/** feature_catalogue.policy_sections (backend seed-catalogue.ts): the policy sections a module's settings are made of. */
+const MODULE_POLICY_SECTIONS: Record<string, string[]> = { beat_planning: ['beat'], visits: ['visit'], attendance: ['attendance'], customers: ['customer'], gps_tracking: ['gps'], notifications: ['notification'] };
+let orgModulesOff: (tenantId: string) => Iterable<string> = () => [];
+/** The org-core mock tells which modules an organization switched off (tenant_module_settings). */
+export function setMockOrgModulesOff(fn: ((tenantId: string) => Iterable<string>) | null) {
+  orgModulesOff = fn ?? (() => []);
 }
 /** Phase 5: the organization's hierarchy quotas per tree and level position (tenant_hierarchy_quotas, set by the Super Admin). */
 export function mockLevelQuotas(tenantId: string): Omit<LevelQuotaRow, 'usersAtLevel'>[] {
@@ -473,6 +503,24 @@ export function mockTenantBranding(tenantId: string): { branding: Branding; coun
   syncSampleTenants();
   const tn = state.tenants.find((x) => x.id === tenantId);
   return tn ? { branding: tn.branding, country: tn.country } : null;
+}
+
+type TenantProfileFields = Pick<MTenant, 'code' | 'name' | 'legalName' | 'industry' | 'country' | 'timezone' | 'status' | 'contactName' | 'contactEmail' | 'contactPhone' | 'address' | 'branding'>;
+/** Phase 7 hook (GET /admin/org-profile): the organization record the organization's own admin may read. */
+export function mockTenantRecord(tenantId: string): TenantProfileFields | null {
+  syncSampleTenants();
+  const tn = state.tenants.find((x) => x.id === tenantId);
+  return tn ? { code: tn.code, name: tn.name, legalName: tn.legalName, industry: tn.industry, country: tn.country, timezone: tn.timezone, status: tn.status, contactName: tn.contactName, contactEmail: tn.contactEmail, contactPhone: tn.contactPhone, address: tn.address, branding: tn.branding } : null;
+}
+/** Phase 7 hook (PATCH /admin/org-profile): the fields the organization edits itself; bumps config_version. */
+export function mockUpdateTenantRecord(tenantId: string, patch: Partial<Pick<MTenant, 'name' | 'legalName' | 'address' | 'contactName' | 'contactEmail' | 'contactPhone'>>) {
+  syncSampleTenants();
+  const tn = state.tenants.find((x) => x.id === tenantId);
+  if (!tn) return;
+  Object.assign(tn, patch);
+  tn.configVersion++;
+  tn.updatedAt = new Date().toISOString();
+  save();
 }
 
 /** Test / devtools hook. */

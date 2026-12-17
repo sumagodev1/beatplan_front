@@ -2,10 +2,16 @@
  * SimulatedMap — an SVG map canvas for the frontend demo. The PRD leaves the maps provider as an
  * open decision (public OSM tiles are not suitable for production), so the demo projects lat/lng
  * onto a neutral, procedurally drawn street grid and labels itself "Simulated map".
+ *
+ * Colours are CSS variables (`--map-*`, defaults below, themable per portal) — callers use `MAP_COLORS` — and every
+ * kind of feature also differs by shape or line pattern (solid / dashed / dotted, dot / ring / numbered stop), so the
+ * map never relies on colour alone (WCAG 1.4.1); `MapLegend` explains them. Draggable markers (`draggable` +
+ * `onDrag`) let callers edit vertices.
  */
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Crosshair, Minus, Plus } from 'lucide-react';
 import type { LatLng } from '@/types';
+import { t } from '@/i18n';
 import { createRng } from '@/lib/random';
 import { cn, hashString } from '@/lib/utils';
 
@@ -24,6 +30,9 @@ export interface MapMarker {
   faded?: boolean;
   onClick?: () => void;
   title?: string;
+  /** The marker can be dragged; `onDrag` gets the new position while dragging. */
+  draggable?: boolean;
+  onDrag?: (pos: LatLng) => void;
 }
 
 export interface MapPath {
@@ -42,6 +51,8 @@ export interface MapPolygon {
   label?: string;
   selected?: boolean;
   dashed?: boolean;
+  /** Dotted outline (drafts / unsaved shapes). */
+  dotted?: boolean;
   onClick?: () => void;
 }
 
@@ -74,6 +85,62 @@ export interface SimulatedMapProps {
 
 const W = 1000;
 
+/** Map colour tokens (CSS variables set on the map container; override `--map-*` to re-theme). */
+export const MAP_COLORS = {
+  territory: 'var(--map-territory)',
+  selected: 'var(--map-selected)',
+  sibling: 'var(--map-sibling)',
+  draft: 'var(--map-draft)',
+  customer: 'var(--map-customer)',
+  fence: 'var(--map-fence)',
+  fenceInactive: 'var(--map-fence-inactive)',
+  route: 'var(--map-route)',
+  marker: 'var(--map-marker)',
+} as const;
+const MAP_VARS = {
+  '--map-bg': 'var(--color-slate-100, #eef2f6)',
+  '--map-water': 'color-mix(in oklab, var(--color-sky-200, #bae6fd) 70%, white)',
+  '--map-block': 'var(--color-slate-200, #e6eaf0)',
+  '--map-street': 'var(--color-surface, #ffffff)',
+  '--map-label': 'var(--color-ink-2, #334155)',
+  '--map-halo': 'var(--color-surface, #ffffff)',
+  '--map-territory': 'var(--color-blue-600, #2563eb)',
+  '--map-selected': 'var(--color-brand-600, #0f5c57)',
+  '--map-sibling': 'var(--color-ink-4, #64748b)',
+  '--map-draft': 'var(--color-amber-700, #b45309)',
+  '--map-customer': 'var(--color-teal-700, #0f766e)',
+  '--map-fence': 'var(--color-violet-600, #7c3aed)',
+  '--map-fence-inactive': 'var(--color-slate-400, #94a3b8)',
+  '--map-route': 'var(--color-blue-600, #2563eb)',
+  '--map-marker': 'var(--color-blue-600, #2563eb)',
+  '--map-focus': 'var(--color-ink, #101828)',
+} as CSSProperties;
+
+export type LegendItem = { key: string; label: string; color: string; shape: 'area' | 'dashed' | 'dotted' | 'ring' | 'dot' | 'stop' };
+/** Swatches explaining the map's feature kinds by shape / pattern and colour (pass as `legend`). */
+export function MapLegend({ items, testId = 'map-legend' }: { items: LegendItem[]; testId?: string }) {
+  return (
+    <ul className="flex flex-wrap gap-x-3 gap-y-1" aria-label={t('map.legend')} data-testid={testId} style={MAP_VARS}>
+      {items.map((i) => (
+        <li key={i.key} className="flex items-center gap-1.5 text-ink-2">
+          <svg width="18" height="14" viewBox="0 0 18 14" aria-hidden>
+            {i.shape === 'dot' ? (
+              <circle cx="9" cy="7" r="3.5" style={{ fill: i.color }} />
+            ) : i.shape === 'stop' ? (
+              <circle cx="9" cy="7" r="5.5" style={{ fill: i.color, stroke: 'white' }} strokeWidth={1} />
+            ) : i.shape === 'ring' ? (
+              <circle cx="9" cy="7" r="5.5" style={{ fill: i.color, fillOpacity: 0.12, stroke: i.color }} strokeWidth={1.5} />
+            ) : (
+              <rect x="1.5" y="1.5" width="15" height="11" rx="1.5" style={{ fill: i.color, fillOpacity: i.shape === 'area' ? 0.25 : 0.08, stroke: i.color }} strokeWidth={i.shape === 'area' ? 2 : 1.5} strokeDasharray={i.shape === 'dashed' ? '4 2.5' : i.shape === 'dotted' ? '1.5 2' : undefined} />
+            )}
+          </svg>
+          {i.label}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function SimulatedMap({ markers = [], paths = [], polygons = [], circles = [], height = 420, className, fit, showLabels, seed = 'map', overlay, legend, onMapClick, compact }: SimulatedMapProps) {
   const svgRef = useRef<SVGSVGElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
@@ -95,6 +162,7 @@ export function SimulatedMap({ markers = [], paths = [], polygons = [], circles 
     return () => ro.disconnect();
   }, []);
   const drag = useRef<{ x: number; y: number; vx: number; vy: number; moved: boolean } | null>(null);
+  const markerDrag = useRef<MapMarker | null>(null);
 
   const allPts = useMemo(() => {
     if (fit && fit.length) return fit;
@@ -136,8 +204,10 @@ export function SimulatedMap({ markers = [], paths = [], polygons = [], circles 
     const aspect = box ? Math.min(3, Math.max(0.2, box.h / box.w)) : Math.min(1.1, Math.max(0.45, spanY / spanX));
     const H = Math.round(W * aspect);
     const pad = 0.1;
-    const scale = Math.min((W * (1 - 2 * pad)) / spanX, (H * (1 - 2 * pad)) / spanY);
-    const offX = (W - spanX * scale) / 2;
+    // UI review L2: keep the right edge clear of the zoom controls (~52 px on screen).
+    const controls = box ? (52 * W) / box.w : W * 0.05;
+    const scale = Math.min((W * (1 - 2 * pad) - controls) / spanX, (H * (1 - 2 * pad)) / spanY);
+    const offX = (W - controls - spanX * scale) / 2;
     const offY = (H - spanY * scale) / 2;
     const toXY = (p: LatLng): [number, number] => [offX + (p.lng - minLng) * cosLat * scale, H - (offY + (p.lat - minLat) * scale)];
     const fromXY = (x: number, y: number): LatLng => ({ lng: minLng + (x - offX) / (cosLat * scale), lat: minLat + (H - y - offY) / scale });
@@ -189,7 +259,7 @@ export function SimulatedMap({ markers = [], paths = [], polygons = [], circles 
   const mr = ((compact ? 7 : 9) * u) / Math.sqrt(k);
 
   return (
-    <div ref={boxRef} className={cn('relative isolate overflow-hidden rounded-xl border border-line bg-[#eef2f6]', className)} style={{ height }}>
+    <div ref={boxRef} className={cn('relative isolate overflow-hidden rounded-xl border border-line', className)} style={{ ...MAP_VARS, height, background: 'var(--map-bg)' }}>
       <svg
         ref={svgRef}
         viewBox={`0 0 ${W} ${proj.H}`}
@@ -203,6 +273,12 @@ export function SimulatedMap({ markers = [], paths = [], polygons = [], circles 
           drag.current = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, moved: false };
         }}
         onPointerMove={(e) => {
+          const md = markerDrag.current;
+          if (md) {
+            const p = svgPoint(e.clientX, e.clientY);
+            md.onDrag?.(proj.fromXY((p.x - view.x) / view.k, (p.y - view.y) / view.k));
+            return;
+          }
           const d = drag.current;
           if (!d) return;
           const r = svgRef.current!.getBoundingClientRect();
@@ -213,6 +289,10 @@ export function SimulatedMap({ markers = [], paths = [], polygons = [], circles 
           if (d.moved) setView((v) => ({ ...v, x: d.vx + dx, y: d.vy + dy }));
         }}
         onPointerUp={(e) => {
+          if (markerDrag.current) {
+            markerDrag.current = null;
+            return;
+          }
           const d = drag.current;
           drag.current = null;
           if (d && !d.moved && onMapClick) {
@@ -220,31 +300,34 @@ export function SimulatedMap({ markers = [], paths = [], polygons = [], circles 
             onMapClick(proj.fromXY((p.x - view.x) / view.k, (p.y - view.y) / view.k));
           }
         }}
-        onPointerLeave={() => (drag.current = null)}
+        onPointerLeave={() => {
+          drag.current = null;
+          markerDrag.current = null;
+        }}
         role="img"
-        aria-label="Simulated map"
+        aria-label={t('map.aria')}
       >
         <g transform={`translate(${view.x} ${view.y}) scale(${k})`}>
           {/* background */}
-          <rect x={-W} y={-proj.H} width={W * 3} height={proj.H * 3} fill="#eef2f6" />
-          {streets.water && <path d={streets.water} stroke="#cfe1f3" strokeWidth={60} fill="none" strokeLinecap="round" />}
+          <rect x={-W} y={-proj.H} width={W * 3} height={proj.H * 3} style={{ fill: 'var(--map-bg)' }} />
+          {streets.water && <path d={streets.water} style={{ stroke: 'var(--map-water)' }} strokeWidth={60} fill="none" strokeLinecap="round" />}
           {streets.blocks.map((b, i) => (
-            <rect key={i} x={b.x} y={b.y} width={b.w} height={b.h} rx={4} fill="#e6eaf0" />
+            <rect key={i} x={b.x} y={b.y} width={b.w} height={b.h} rx={4} style={{ fill: 'var(--map-block)' }} />
           ))}
           {streets.lines.map((l, i) => (
-            <path key={i} d={l.d} stroke="#ffffff" strokeWidth={l.w} fill="none" strokeLinecap="round" />
+            <path key={i} d={l.d} style={{ stroke: 'var(--map-street)' }} strokeWidth={l.w} fill="none" strokeLinecap="round" />
           ))}
 
           {/* polygons (territories / geofences) */}
           {polygons.map((pg) => {
             const pts = pg.points.map((p) => proj.toXY(p).join(',')).join(' ');
-            const c = pg.color ?? '#2563eb';
+            const c = pg.color ?? MAP_COLORS.territory;
             const [cx, cy] = proj.toXY({ lat: pg.points.reduce((a, p) => a + p.lat, 0) / pg.points.length, lng: pg.points.reduce((a, p) => a + p.lng, 0) / pg.points.length });
             return (
               <g key={pg.id} onClick={pg.onClick} className={pg.onClick ? 'cursor-pointer' : undefined}>
-                <polygon points={pts} fill={c} fillOpacity={pg.selected ? 0.2 : 0.08} stroke={c} strokeWidth={(pg.selected ? 2.5 : 1.5) / ku} strokeDasharray={pg.dashed ? `${6 / ku} ${4 / ku}` : undefined} />
+                <polygon points={pts} style={{ fill: c, stroke: c }} fillOpacity={pg.selected ? 0.2 : 0.08} strokeWidth={(pg.selected ? 2.5 : 1.5) / ku} strokeDasharray={pg.dotted ? `${1.5 / ku} ${3 / ku}` : pg.dashed ? `${6 / ku} ${4 / ku}` : undefined} strokeLinecap={pg.dotted ? 'round' : undefined} />
                 {pg.label && (showLabels || pg.selected) && (
-                  <text x={cx} y={cy} textAnchor="middle" fontSize={12 * u / Math.sqrt(k)} fontWeight={600} fill="#334155" stroke="#fff" strokeWidth={3 * u / Math.sqrt(k)} paintOrder="stroke">
+                  <text x={cx} y={cy} textAnchor="middle" fontSize={12 * u / Math.sqrt(k)} fontWeight={600} style={{ fill: 'var(--map-label)', stroke: 'var(--map-halo)' }} strokeWidth={3 * u / Math.sqrt(k)} paintOrder="stroke">
                     {pg.label}
                   </text>
                 )}
@@ -254,12 +337,12 @@ export function SimulatedMap({ markers = [], paths = [], polygons = [], circles 
 
           {circles.map((c) => {
             const [x, y] = proj.toXY(c.center);
-            const col = c.color ?? '#0284c7';
+            const col = c.color ?? MAP_COLORS.fence;
             return (
               <g key={c.id}>
-                <circle cx={x} cy={y} r={proj.metresToPx(c.radiusM)} fill={col} fillOpacity={0.08} stroke={col} strokeWidth={1.5 / ku} strokeDasharray={c.dashed ? `${5 / ku} ${4 / ku}` : undefined} />
+                <circle cx={x} cy={y} r={proj.metresToPx(c.radiusM)} style={{ fill: col, stroke: col }} fillOpacity={0.08} strokeWidth={1.5 / ku} strokeDasharray={c.dashed ? `${5 / ku} ${4 / ku}` : undefined} />
                 {c.label && showLabels && (
-                  <text x={x} y={y - proj.metresToPx(c.radiusM) - 4 / ku} textAnchor="middle" fontSize={11 * u / Math.sqrt(k)} fill="#475467" stroke="#fff" strokeWidth={3 * u / Math.sqrt(k)} paintOrder="stroke">
+                  <text x={x} y={y - proj.metresToPx(c.radiusM) - 4 / ku} textAnchor="middle" fontSize={11 * u / Math.sqrt(k)} style={{ fill: 'var(--map-label)', stroke: 'var(--map-halo)' }} strokeWidth={3 * u / Math.sqrt(k)} paintOrder="stroke">
                     {c.label}
                   </text>
                 )}
@@ -272,7 +355,7 @@ export function SimulatedMap({ markers = [], paths = [], polygons = [], circles 
               key={p.id}
               points={p.points.map((pt) => proj.toXY(pt).join(',')).join(' ')}
               fill="none"
-              stroke={p.color ?? '#2563eb'}
+              style={{ stroke: p.color ?? MAP_COLORS.route }}
               strokeOpacity={p.opacity ?? 0.9}
               strokeWidth={(p.width ?? 2.5) / ku}
               strokeLinejoin="round"
@@ -283,33 +366,46 @@ export function SimulatedMap({ markers = [], paths = [], polygons = [], circles 
 
           {markers.map((m) => {
             const [x, y] = proj.toXY(m.pos);
-            const col = m.color ?? '#2563eb';
+            const col = m.color ?? MAP_COLORS.marker;
             const r = m.kind === 'point' ? mr * 0.45 : m.kind === 'customer' || m.kind === 'stop' ? mr * 0.85 : mr;
             return (
-              <g key={m.id} onClick={m.onClick} className={m.onClick ? 'cursor-pointer' : undefined} opacity={m.faded ? 0.45 : 1}>
+              <g
+                key={m.id}
+                onClick={m.onClick}
+                className={m.draggable ? 'cursor-move' : m.onClick ? 'cursor-pointer' : undefined}
+                opacity={m.faded ? 0.45 : 1}
+                onPointerDown={
+                  m.draggable
+                    ? (e) => {
+                        e.stopPropagation();
+                        markerDrag.current = m;
+                      }
+                    : undefined
+                }
+              >
                 {m.title && <title>{m.title}</title>}
-                {m.accuracyM ? <circle cx={x} cy={y} r={Math.max(r, proj.metresToPx(m.accuracyM))} fill={col} fillOpacity={0.1} stroke={col} strokeOpacity={0.3} strokeWidth={1 / ku} /> : null}
+                {m.accuracyM ? <circle cx={x} cy={y} r={Math.max(r, proj.metresToPx(m.accuracyM))} style={{ fill: col, stroke: col }} fillOpacity={0.1} strokeOpacity={0.3} strokeWidth={1 / ku} /> : null}
                 {m.pulse && (
-                  <circle cx={x} cy={y} r={r} fill={col} opacity={0.35}>
+                  <circle cx={x} cy={y} r={r} style={{ fill: col }} opacity={0.35}>
                     <animate attributeName="r" from={r} to={r * 2.6} dur="1.8s" repeatCount="indefinite" />
                     <animate attributeName="opacity" from="0.35" to="0" dur="1.8s" repeatCount="indefinite" />
                   </circle>
                 )}
                 {m.kind === 'office' ? (
-                  <rect x={x - r} y={y - r} width={r * 2} height={r * 2} rx={3 / ku} fill={col} stroke="#fff" strokeWidth={2 / ku} />
+                  <rect x={x - r} y={y - r} width={r * 2} height={r * 2} rx={3 / ku} style={{ fill: col, stroke: 'var(--map-halo)' }} strokeWidth={2 / ku} />
                 ) : m.kind === 'pin' ? (
-                  <path d={`M ${x} ${y} l ${-r * 0.9} ${-r * 1.6} a ${r} ${r} 0 1 1 ${r * 1.8} 0 z`} fill={col} stroke="#fff" strokeWidth={1.5 / ku} />
+                  <path d={`M ${x} ${y} l ${-r * 0.9} ${-r * 1.6} a ${r} ${r} 0 1 1 ${r * 1.8} 0 z`} style={{ fill: col, stroke: 'var(--map-halo)' }} strokeWidth={1.5 / ku} />
                 ) : (
-                  <circle cx={x} cy={y} r={r} fill={m.kind === 'customer' ? '#fff' : col} stroke={m.kind === 'customer' ? col : '#fff'} strokeWidth={(m.kind === 'customer' ? 2.5 : 2) / ku} />
+                  <circle cx={x} cy={y} r={r} style={{ fill: m.kind === 'customer' ? 'var(--map-halo)' : col, stroke: m.kind === 'customer' ? col : 'var(--map-halo)' }} strokeWidth={(m.kind === 'customer' ? 2.5 : 2) / ku} />
                 )}
-                {m.selected && <circle cx={x} cy={y} r={r + 4 / ku} fill="none" stroke="#101828" strokeWidth={2 / ku} />}
+                {m.selected && <circle cx={x} cy={y} r={r + 4 / ku} fill="none" style={{ stroke: 'var(--map-focus)' }} strokeWidth={2 / ku} />}
                 {m.text && m.kind !== 'pin' && (
-                  <text x={x} y={y + r * 0.36} textAnchor="middle" fontSize={r * 1.0} fontWeight={700} fill={m.kind === 'customer' ? col : '#fff'} pointerEvents="none">
+                  <text x={x} y={y + r * 0.36} textAnchor="middle" fontSize={r * 1.0} fontWeight={700} style={{ fill: m.kind === 'customer' ? col : 'var(--map-halo)' }} pointerEvents="none">
                     {m.text}
                   </text>
                 )}
                 {m.label && (showLabels || m.selected) && (
-                  <text x={x} y={y - r - 5 / ku} textAnchor="middle" fontSize={11.5 * u / Math.sqrt(k)} fontWeight={600} fill="#1d2939" stroke="#fff" strokeWidth={3 * u / Math.sqrt(k)} paintOrder="stroke" pointerEvents="none">
+                  <text x={x} y={y - r - 5 / ku} textAnchor="middle" fontSize={11.5 * u / Math.sqrt(k)} fontWeight={600} style={{ fill: 'var(--map-label)', stroke: 'var(--map-halo)' }} strokeWidth={3 * u / Math.sqrt(k)} paintOrder="stroke" pointerEvents="none">
                     {m.label}
                   </text>
                 )}
@@ -320,19 +416,19 @@ export function SimulatedMap({ markers = [], paths = [], polygons = [], circles 
       </svg>
 
       <div className="absolute top-2 right-2 flex flex-col overflow-hidden rounded-lg border border-line bg-surface shadow-card">
-        <button type="button" onClick={() => zoom(1.4)} className="p-1.5 text-ink-2 hover:bg-slate-50" aria-label="Zoom in">
+        <button type="button" onClick={() => zoom(1.4)} className="p-1.5 text-ink-2 hover:bg-slate-50" aria-label={t('map.zoomIn')}>
           <Plus size={15} />
         </button>
-        <button type="button" onClick={() => zoom(1 / 1.4)} className="border-t border-line p-1.5 text-ink-2 hover:bg-slate-50" aria-label="Zoom out">
+        <button type="button" onClick={() => zoom(1 / 1.4)} className="border-t border-line p-1.5 text-ink-2 hover:bg-slate-50" aria-label={t('map.zoomOut')}>
           <Minus size={15} />
         </button>
-        <button type="button" onClick={() => setView({ k: 1, x: 0, y: 0 })} className="border-t border-line p-1.5 text-ink-2 hover:bg-slate-50" aria-label="Reset view">
+        <button type="button" onClick={() => setView({ k: 1, x: 0, y: 0 })} className="border-t border-line p-1.5 text-ink-2 hover:bg-slate-50" aria-label={t('map.resetView')}>
           <Crosshair size={15} />
         </button>
       </div>
       {overlay}
       {legend && <div className="absolute bottom-2 left-2 max-w-[70%] rounded-lg border border-line bg-surface/95 px-2.5 py-1.5 text-xs shadow-card">{legend}</div>}
-      <div className="pointer-events-none absolute right-2 bottom-2 rounded bg-white/85 px-1.5 py-0.5 text-[10px] font-medium text-slate-500">Simulated map · provider TBD</div>
+      <div className="pointer-events-none absolute right-2 bottom-2 rounded bg-white/85 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">{t('map.provider')}</div>
     </div>
   );
 }

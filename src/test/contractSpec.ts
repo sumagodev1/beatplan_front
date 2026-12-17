@@ -14,3 +14,10 @@ export function requireSpecInCi(available: boolean, path: string, suite: string)
     });
   });
 }
+
+/**
+ * The backend OpenAPI document the contract tests read: `OPENAPI_SPEC` when set (e.g. a copy of the backend's last
+ * committed docs/openapi.json while its working tree holds unfinished work — the same override `npm run gen:api` uses),
+ * else ../beatplan_back/docs/openapi.json next to this repository.
+ */
+export const contractSpecPath = (fallback: string): string => process.env.OPENAPI_SPEC || fallback;

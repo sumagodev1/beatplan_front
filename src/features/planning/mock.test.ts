@@ -101,8 +101,10 @@ describe('weekly plan lifecycle (§11.1)', () => {
     const dup = await fail(api.post(`/admin/plans/${p.id}/items`, { items: [{ itemType: 'VISIT', customerId: first.customerId, date: first.date }], version: p.version }));
     expect(dup.status).toBe(400);
     expect((dup.details as unknown as { reason: string }).reason).toBe('DUPLICATE_VISIT');
-    const imp = await post(`/admin/plans/${p.id}/impact`, { add: [{ itemType: 'VISIT', customerId: first.customerId, date: first.date }] }, S.planImpactSchema);
-    expect(imp.blocking).toBe(true);
+    const imp = await get(`/admin/plans/${p.id}/impact`, S.planImpactSchema);
+    expect(imp.days).toHaveLength(7);
+    expect(imp.days.every((d) => typeof d.working === 'boolean')).toBe(true);
+    expect(imp.duplicates).toHaveLength(0);
     const outside = await fail(api.post(`/admin/plans/${p.id}/items`, { items: [{ itemType: 'VISIT', customerId: first.customerId, date: '2027-03-01' }], version: p.version }));
     expect((outside.details as unknown as { code: string }[])[0].code).toBe('OUTSIDE_PERIOD');
     const stale = await fail(api.post(`/admin/plans/${p.id}/items/remove`, { itemIds: [first.id], version: p.version - 1 }));
@@ -198,26 +200,55 @@ describe('weekly plan lifecycle (§11.1)', () => {
     expect(day.periodStart).toBe('2026-12-18');
     expect(day.actions.map((a) => a.action)).toContain('publish');
   });
-  it('candidates filter by lasso and text; templates and copy add items', async () => {
+  it('§11.2 candidates (GET, lasso as lng,lat;…), generate / copy / template report skips, recurrences validate', async () => {
     const p = await draftPlan();
-    const all = S.candidateSchema.array().parse((await api.post(`/admin/plans/${p.id}/candidates`, { pageSize: 200 })).data);
+    const all = await get(`/admin/plans/${p.id}/candidates?pageSize=500`, z.array(S.candidateSchema));
     expect(all.length).toBeGreaterThan(0);
+    expect(all.some((c) => c.plannedDates.length > 0)).toBe(true);
     const withPos = all.find((c) => c.lat !== null && c.lng !== null)!;
     const d = 0.001;
-    const ring = [
+    const poly = [
       [withPos.lng! - d, withPos.lat! - d],
       [withPos.lng! + d, withPos.lat! - d],
       [withPos.lng! + d, withPos.lat! + d],
       [withPos.lng! - d, withPos.lat! + d],
-      [withPos.lng! - d, withPos.lat! - d],
-    ];
-    const lasso = S.candidateSchema.array().parse((await api.post(`/admin/plans/${p.id}/candidates`, { polygon: ring, pageSize: 200 })).data);
+    ]
+      .map((x) => x.join(','))
+      .join(';');
+    const lasso = await get(`/admin/plans/${p.id}/candidates?pageSize=500&polygon=${encodeURIComponent(poly)}`, z.array(S.candidateSchema));
     expect(lasso.map((c) => c.customerId)).toContain(withPos.customerId);
     expect(lasso.length).toBeLessThan(all.length);
-    const tpl = await post('/admin/plan-templates', { name: 'Mon–Sat route', fromPlanId: p.id, reason: R }, S.templateSchema);
-    expect(tpl.itemCount).toBe(p.items.length);
-    const dup = await fail(api.post('/admin/plan-templates', { name: 'mon–sat route', fromPlanId: p.id, reason: R }));
-    expect(dup.status).toBe(409);
+    const bad = await fail(api.get(`/admin/plans/${p.id}/candidates?polygon=1,2;3,4`));
+    expect(bad.status).toBe(400);
+    // Generation is idempotent: a second run adds nothing.
+    const g1 = await post(`/admin/plans/${p.id}/generate`, { version: p.version }, S.planBulkResultSchema);
+    const g2 = await post(`/admin/plans/${p.id}/generate`, { version: g1.plan.version }, S.planBulkResultSchema);
+    expect(g2.added).toBe(0);
+    expect(g2.plan.versions[0].action).toBe('GENERATED');
+    // Template from the plan, applied back: every row is a duplicate, reported as skipped.
+    const tpl = await post('/admin/plan-templates', { name: 'Mon–Sat route', fromPlanId: p.id }, S.templateSchema);
+    expect(tpl.itemCount).toBe(g2.plan.items.filter((i) => i.itemType === 'VISIT' && i.customerId).length);
+    const none = await fail(api.post('/admin/plan-templates', { name: 'Empty' }));
+    expect(none.status).toBe(400);
+    const applied = await post(`/admin/plans/${p.id}/apply-template`, { templateId: tpl.id, version: g2.plan.version }, S.planBulkResultSchema);
+    expect(applied.added).toBe(0);
+    expect(applied.skipped.every((x) => ['DUPLICATE', 'NON_WORKING', 'CAPACITY', 'INACTIVE'].includes(x.reason))).toBe(true);
+    expect(applied.skipped.length).toBe(tpl.itemCount);
+    const listed = await get('/admin/plan-templates', z.array(S.templateSchema));
+    expect(listed.map((x) => x.id)).toContain(tpl.id);
+    const self = await fail(api.post(`/admin/plans/${p.id}/copy`, { sourcePlanId: p.id, version: applied.plan.version }));
+    expect((self.details as unknown as { code: string }[])[0]?.code ?? (self.details as unknown as { reason: string }).reason).toBe('SAME_PLAN');
+    // Recurrences: one customer, pattern fields required by pattern.
+    const owner = p.ownerUserId!;
+    const cust = all[0].customerId;
+    const noDay = await fail(api.post('/admin/plan-recurrences', { ownerUserId: owner, customerId: cust, pattern: 'WEEKLY', startDate: p.periodStart }));
+    expect(noDay.status).toBe(400);
+    const rec = await post('/admin/plan-recurrences', { ownerUserId: owner, customerId: cust, pattern: 'MONTHLY_DAY', dayOfMonth: 31, startDate: p.periodStart }, S.recurrenceSchema);
+    expect(rec.dayOfMonth).toBe(31);
+    const paused = S.recurrenceSchema.parse((await api.patch(`/admin/plan-recurrences/${rec.id}`, { active: false, version: rec.version })).data);
+    expect(paused.active).toBe(false);
+    await api.delete(`/admin/plan-recurrences/${rec.id}`, { query: { version: paused.version } });
+    expect((await get('/admin/plan-recurrences', z.array(S.recurrenceSchema))).map((r) => r.id)).not.toContain(rec.id);
   });
 });
 
@@ -354,17 +385,27 @@ describe('absence replanning, daily publish, issues, week closure (§5.4 / §5.5
     expect(done.items.every((i) => i.status !== 'OPEN')).toBe(true);
     expect(done.notified.length).toBeGreaterThan(0);
   });
-  it('publishes daily plans for approved weeks and skips the rest with a reason', async () => {
-    const rows = await get('/admin/daily-plans?date=2026-12-17&pageSize=100', z.array(S.dailyRowSchema));
-    const ready = rows.filter((r) => !r.published && !r.blocker);
-    const blocked = rows.filter((r) => r.blocker);
-    expect(ready.length).toBeGreaterThan(0);
-    const res = await post('/admin/daily-plans/publish', { date: '2026-12-17', userIds: rows.map((r) => r.userId), reason: R }, S.publishResultSchema);
-    expect(res.published).toBe(ready.length);
-    expect(res.skipped.length).toBe(blocked.length);
-    expect(res.visitsCreated).toBeGreaterThan(0);
-    const again = await post('/admin/daily-plans/publish', { date: '2026-12-17', userIds: ready.map((r) => r.userId), reason: R }, S.publishResultSchema);
-    expect(again.published).toBe(0);
+  it('§11.2 daily: generate DAY plans from approved weeks (idempotent), publish creates visits, past days refused', async () => {
+    const gen = await post('/admin/planning/daily/generate', { date: '2026-12-17' }, S.dailyGenerateResultSchema);
+    expect(gen.plans).toBeGreaterThan(0);
+    expect(gen.items).toBeGreaterThan(0);
+    const again = await post('/admin/planning/daily/generate', { date: '2026-12-17' }, S.dailyGenerateResultSchema);
+    expect(again.plans).toBe(0);
+    const [day] = await get('/admin/planning/periods?kind=DAY&containing=2026-12-17', z.array(S.periodSchema));
+    const rows = await plans(`&kind=DAY&periodId=${day.id}`);
+    expect(rows.length).toBe(gen.plans);
+    expect(rows.every((r) => r.parentPlanId && !r.publishedAt)).toBe(true);
+    const pub = await post('/admin/planning/daily/publish', { date: '2026-12-17', planIds: [rows[0].id] }, S.dailyPublishResultSchema);
+    expect(pub.plans).toBe(1);
+    expect(pub.planIds).toEqual([rows[0].id]);
+    expect(pub.visits).toBeGreaterThan(0);
+    const detail = await get(`/admin/plans/${rows[0].id}`, S.planDetailWebSchema);
+    expect(detail.publishedAt).toBeTruthy();
+    expect(detail.items.filter((i) => i.itemType === 'VISIT').every((i) => i.visitId)).toBe(true);
+    const twice = await post('/admin/planning/daily/publish', { date: '2026-12-17', planIds: [rows[0].id] }, S.dailyPublishResultSchema);
+    expect(twice.plans).toBe(0);
+    const past = await fail(api.post('/admin/planning/daily/publish', { date: '2026-12-15' }));
+    expect(past.status).toBe(400);
   });
   it('raises an issue up the tree, comments, escalates and resolves', async () => {
     const owner = (await plans())[0].ownerUserId!;

@@ -1,12 +1,12 @@
 /**
- * Phase 8 contract drift guard (PHASE8_CONTRACT §11.0–§11.1): every web schema of planning periods, plans, plan items,
- * versions and change requests must
+ * Phase 8 contract drift guard (PHASE8_CONTRACT §11.0–§11.2): every web schema of planning periods, plans, plan items,
+ * versions, change requests, generation / bulk results, impact, candidates, templates, recurrences and daily plans must
  *  1. declare exactly the properties the backend declares (beatplan_back/docs/openapi.json),
  *  2. not treat a server-required, non-nullable field as optional,
  *  3. accept samples generated from the backend schema — once with every nullable field filled, once with nulls,
  * and every path, query parameter and request field the web sends must exist on the server. Screens whose §11 module
- * has not landed yet (targets, exceptions, replanning, issues, daily publish, closure, templates, recurrences, impact,
- * candidates) are listed in PENDING and checked as soon as the server declares them.
+ * has not landed yet (targets, exceptions, replanning, issues, closure) are listed in PENDING and checked as soon as the
+ * server declares them.
  */
 // @vitest-environment node
 import { existsSync, readFileSync } from 'node:fs';
@@ -85,6 +85,17 @@ const PAIRS: [string, z.ZodType][] = [
   ['PlanItemOrigin', S.planItemOriginSchema],
   ['PlanVersionEntry', S.planVersionSchema],
   ['PlanChangeRequestRow', S.changeRequestSchema],
+  // §11.2
+  ['GenerationSkip', S.generationSkipSchema],
+  ['PlanGenerateResult', S.planBulkResultSchema],
+  ['PlanBulkResult', S.planBulkResultSchema],
+  ['PlanImpact', S.planImpactSchema],
+  ['PlanCandidate', S.candidateSchema],
+  ['PlanTemplateItem', S.templateItemSchema],
+  ['PlanTemplate', S.templateSchema],
+  ['PlanRecurrence', S.recurrenceSchema],
+  ['DailyGenerateResult', S.dailyGenerateResultSchema],
+  ['DailyPublishResult', S.dailyPublishResultSchema],
 ];
 
 const shapeOf = (schema: z.ZodType): Record<string, z.ZodType> => {
@@ -99,7 +110,7 @@ const bodyKeys = (method: string, path: string) => {
   return b ? Object.keys(deref(b).properties ?? {}) : [];
 };
 
-describe.skipIf(!available)('Phase 8 web ↔ backend contract, §11.1 (docs/openapi.json)', () => {
+describe.skipIf(!available)('Phase 8 web ↔ backend contract, §11.1–§11.2 (docs/openapi.json)', () => {
   it('declares every Phase 8 component the web reads', () => {
     expect(PAIRS.filter(([n]) => !all[n]).map(([n]) => n)).toEqual([]);
   });
@@ -123,7 +134,11 @@ describe.skipIf(!available)('Phase 8 web ↔ backend contract, §11.1 (docs/open
     const r = schema.safeParse(sample(all[name], true));
     expect(r.success, r.success ? '' : JSON.stringify(r.error.issues.slice(0, 3))).toBe(true);
   });
-  it('the builder schema (WorkPlanDetail + optional calendar extras) still parses a server detail', () => {
+  it('PlanImpact day rows match the server fields', () => {
+    const day = deref(deref(deref(all.PlanImpact).properties!.days).items!);
+    expect(Object.keys(day.properties ?? {}).sort()).toEqual(['capacity', 'date', 'overCapacity', 'planned', 'reason', 'working']);
+  });
+  it('the builder schema still parses a server detail', () => {
     expect(S.planDetailWebSchema.safeParse(sample(all.WorkPlanDetail, true)).success).toBe(true);
     expect(S.planDetailWebSchema.safeParse(sample(all.WorkPlanDetail, false)).success).toBe(true);
   });
@@ -136,6 +151,8 @@ describe.skipIf(!available)('Phase 8 web ↔ backend contract, §11.1 (docs/open
     expect([...(p('PlanItem', 'source').enum ?? [])].sort()).toEqual([...S.ITEM_SOURCES].sort());
     expect([...(p('PlanItem', 'state').enum ?? [])].sort()).toEqual([...S.ITEM_STATES].sort());
     expect([...(p('PlanChangeRequestRow', 'status').enum ?? [])].sort()).toEqual([...S.CHANGE_STATUSES].sort());
+    expect([...(p('GenerationSkip', 'reason').enum ?? [])].sort()).toEqual([...S.SKIP_REASONS].sort());
+    expect([...(p('PlanRecurrence', 'pattern').enum ?? [])].sort()).toEqual([...S.RECURRENCE_KINDS].sort());
   });
 
   it('every §11.1 path the web calls exists with its method', () => {
@@ -156,6 +173,22 @@ describe.skipIf(!available)('Phase 8 web ↔ backend contract, §11.1 (docs/open
       ['get', '/admin/plan-change-requests'],
       ['post', '/admin/plan-change-requests/{id}/decision'],
       ['post', '/admin/plan-change-requests/{id}/cancel'],
+      // §11.2
+      ['post', '/admin/plans/{id}/generate'],
+      ['get', '/admin/plans/{id}/impact'],
+      ['get', '/admin/plans/{id}/candidates'],
+      ['post', '/admin/plans/{id}/copy'],
+      ['post', '/admin/plans/{id}/apply-template'],
+      ['get', '/admin/plan-templates'],
+      ['post', '/admin/plan-templates'],
+      ['patch', '/admin/plan-templates/{id}'],
+      ['delete', '/admin/plan-templates/{id}'],
+      ['get', '/admin/plan-recurrences'],
+      ['post', '/admin/plan-recurrences'],
+      ['patch', '/admin/plan-recurrences/{id}'],
+      ['delete', '/admin/plan-recurrences/{id}'],
+      ['post', '/admin/planning/daily/generate'],
+      ['post', '/admin/planning/daily/publish'],
     ];
     for (const [m, path] of calls) expect(op(m, path), `${m.toUpperCase()} ${path}`).toBeTruthy();
   });
@@ -165,8 +198,13 @@ describe.skipIf(!available)('Phase 8 web ↔ backend contract, §11.1 (docs/open
       ['/admin/planning/periods', ['kind', 'from', 'to', 'status', 'containing', 'page', 'pageSize']],
       ['/admin/plans', ['kind', 'periodId', 'from', 'to', 'status', 'ownerUserId', 'nodeId', 'q', 'page', 'pageSize']],
       ['/admin/plan-change-requests', ['status', 'planId', 'page', 'pageSize']],
+      ['/admin/plans/{id}/candidates', ['date', 'q', 'beatId', 'territoryNodeId', 'category', 'customerClass', 'dueOnly', 'bbox', 'polygon', 'page', 'pageSize']],
+      ['/admin/plan-templates', ['ownerUserId', 'q', 'page', 'pageSize']],
+      ['/admin/plan-recurrences', ['ownerUserId', 'customerId', 'active', 'page', 'pageSize']],
     ];
     for (const [path, keys] of checks) for (const k of keys) expect(params('get', path), `${path}?${k}`).toContain(k);
+    expect(params('delete', '/admin/plan-templates/{id}')).toContain('version');
+    expect(params('delete', '/admin/plan-recurrences/{id}')).toContain('version');
   });
 
   it('request bodies the web builds carry only server fields', () => {
@@ -181,6 +219,23 @@ describe.skipIf(!available)('Phase 8 web ↔ backend contract, §11.1 (docs/open
       ['post', '/admin/plans/{id}/change-requests', ['version', 'reason', 'add', 'remove', 'update']],
       ['post', '/admin/plan-change-requests/{id}/decision', ['decision', 'version', 'comment']],
       ['post', '/admin/plan-change-requests/{id}/cancel', ['version', 'comment']],
+      ['post', '/admin/plans/{id}/generate', ['version']],
+      ['post', '/admin/plans/{id}/copy', ['version', 'sourcePlanId', 'reason']],
+      ['post', '/admin/plans/{id}/apply-template', ['version', 'templateId']],
+      ['post', '/admin/plan-templates', ['name', 'labels', 'ownerUserId', 'items', 'fromPlanId']],
+      ['patch', '/admin/plan-templates/{id}', ['version', 'name', 'labels', 'items']],
+      [
+        'post',
+        '/admin/plan-recurrences',
+        ['ownerUserId', 'customerId', 'pattern', 'weekday', 'intervalWeeks', 'dayOfMonth', 'startDate', 'endDate', 'purposeCode', 'priorityCode', 'timeFrom', 'timeTo'],
+      ],
+      [
+        'patch',
+        '/admin/plan-recurrences/{id}',
+        ['version', 'active', 'pattern', 'weekday', 'intervalWeeks', 'dayOfMonth', 'startDate', 'endDate', 'purposeCode', 'priorityCode', 'timeFrom', 'timeTo'],
+      ],
+      ['post', '/admin/planning/daily/generate', ['date', 'ownerUserIds']],
+      ['post', '/admin/planning/daily/publish', ['date', 'planIds', 'ownerUserIds']],
     ];
     for (const [m, path, keys] of checks) for (const k of keys) expect(bodyKeys(m, path), `${m.toUpperCase()} ${path} .${k}`).toContain(k);
     const input: (keyof S.PlanItemInput)[] = [
@@ -210,13 +265,6 @@ describe.skipIf(!available)('Phase 8 web ↔ backend contract, §11.1 (docs/open
 
 /** Endpoints of screens whose §11 module is still to come (provisional web paths; checked once the server has them). */
 const PENDING: [string, string][] = [
-  ['post', '/admin/plans/{id}/impact'],
-  ['post', '/admin/plans/{id}/candidates'],
-  ['post', '/admin/plans/{id}/copy'],
-  ['post', '/admin/plans/{id}/apply-template'],
-  ['get', '/admin/plan-templates'],
-  ['get', '/admin/plan-recurrences'],
-  ['get', '/admin/daily-plans'],
   ['get', '/admin/targets/tree'],
   ['get', '/admin/exceptions'],
   ['get', '/admin/replanning-events'],

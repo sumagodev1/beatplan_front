@@ -15,8 +15,8 @@ import {
   bulkActionResultSchema,
   candidateSchema,
   changeRequestSchema,
-  dailyLockSchema,
-  dailyRowSchema,
+  dailyGenerateResultSchema,
+  dailyPublishResultSchema,
   exceptionCountsSchema,
   exceptionDetailSchema,
   exceptionRowSchema,
@@ -27,7 +27,7 @@ import {
   planImpactSchema,
   planRowSchema,
   planVersionSchema,
-  publishResultSchema,
+  planBulkResultSchema,
   recurrenceSchema,
   replanDetailSchema,
   replanEventSchema,
@@ -55,20 +55,16 @@ const patch = async <T>(path: string, body: unknown, schema: ZodType<T>): Promis
 /** A write the server de-duplicates by `Idempotency-Key` (one key per user attempt: `useAttemptKey`). */
 const postIdem = async <T>(path: string, body: unknown, schema: ZodType<T>, key: string = newIdempotencyKey()): Promise<T> =>
   (await tc().post(path, body, { schema, headers: { 'Idempotency-Key': key } })).data;
-const del = async <T>(path: string, body: unknown, schema: ZodType<T>): Promise<T> => (await tc().delete(path, { body, schema })).data;
 async function paged<T>(path: string, row: ZodType<T>, q: Record<string, unknown> & { page?: number; pageSize?: number }): Promise<PageResult<T>> {
   const page = q.page ?? 1;
   const pageSize = q.pageSize ?? 25;
   const res = await tc().get(path, { schema: z.array(row), query: clean({ ...q, page, pageSize }) });
   return toPage(res.data, res.pagination, page, pageSize);
 }
-async function pagedPost<T>(path: string, row: ZodType<T>, body: Record<string, unknown> & { page?: number; pageSize?: number }): Promise<PageResult<T>> {
-  const page = body.page ?? 1;
-  const pageSize = body.pageSize ?? 25;
-  const res = await tc().post(path, { ...body, page, pageSize }, { schema: z.array(row) });
-  return toPage(res.data, res.pagination, page, pageSize);
-}
-const deleted = z.object({ id: z.string(), deleted: z.boolean() }).loose();
+/** Soft delete with `?version=` (§11.2 templates / recurrences). */
+const delVersion = async (path: string, version: number): Promise<void> => {
+  await tc().delete(path, { query: { version } });
+};
 type Write = { version: number; reason: string };
 type Paging = { page?: number; pageSize?: number };
 
@@ -90,14 +86,16 @@ export interface PlanQuery extends Paging {
   nodeId?: string;
   q?: string;
 }
+/** §11.2 candidates query; `polygon` is the map lasso ([lng, lat] points, 3–200), sent as `lng,lat;lng,lat;…`. */
 export interface CandidateQuery extends Paging {
+  date?: string;
   territoryNodeId?: string;
-  categoryCode?: string;
-  classCode?: string;
-  dueForVisit?: boolean;
+  category?: string;
+  customerClass?: string;
+  dueOnly?: boolean;
   beatId?: string;
   q?: string;
-  /** Map lasso: a closed ring of points ([lng, lat]). */
+  bbox?: [number, number, number, number];
   polygon?: [number, number][];
 }
 type Ver = { version: number };
@@ -118,34 +116,56 @@ export const plansApi = {
   versions: (id: string) => get(`/admin/plans/${enc(id)}/versions`, z.array(planVersionSchema)),
   requestChange: (id: string, body: { reason: string; add?: PlanItemInput[]; remove?: string[]; update?: { id: string; patch: PlanItemPatch }[] } & Ver) =>
     post(`/admin/plans/${enc(id)}/change-requests`, body, changeRequestSchema),
-  /* provisional builder support (not in §11.1 yet) */
-  impact: (id: string, body: { add?: PlanItemInput[]; remove?: string[]; update?: { id: string; patch: PlanItemPatch }[] }) => post(`/admin/plans/${enc(id)}/impact`, body, planImpactSchema),
-  candidates: (id: string, q: CandidateQuery) => pagedPost(`/admin/plans/${enc(id)}/candidates`, candidateSchema, { ...q }),
-  copyFrom: (id: string, body: { sourcePlanId: string } & Write) => post(`/admin/plans/${enc(id)}/copy`, body, planDetailWebSchema),
-  applyTemplate: (id: string, body: { templateId: string } & Write) => post(`/admin/plans/${enc(id)}/apply-template`, body, planDetailWebSchema),
+  /* §11.2 builder support */
+  generate: (id: string, body: Ver, key?: string) => postIdem(`/admin/plans/${enc(id)}/generate`, body, planBulkResultSchema, key),
+  impact: (id: string) => get(`/admin/plans/${enc(id)}/impact`, planImpactSchema),
+  candidates: (id: string, q: CandidateQuery) =>
+    paged(`/admin/plans/${enc(id)}/candidates`, candidateSchema, {
+      ...q,
+      bbox: q.bbox?.join(','),
+      polygon: q.polygon?.map(([lng, lat]) => `${lng},${lat}`).join(';'),
+    }),
+  copyFrom: (id: string, body: { sourcePlanId: string; reason?: string } & Ver) => post(`/admin/plans/${enc(id)}/copy`, body, planBulkResultSchema),
+  applyTemplate: (id: string, body: { templateId: string } & Ver) => post(`/admin/plans/${enc(id)}/apply-template`, body, planBulkResultSchema),
 };
 
+export interface TemplateItemInput {
+  weekday: number;
+  customerId: string;
+  sequence?: number | null;
+  purposeCode?: string | null;
+  priorityCode?: string | null;
+  timeFrom?: string | null;
+  timeTo?: string | null;
+  expectedOutcome?: string | null;
+}
 export const templatesApi = {
-  list: (q: { ownerUserId?: string } = {}) => get('/admin/plan-templates', z.array(templateSchema), q),
-  create: (body: { name: string; fromPlanId: string; reason: string }) => post('/admin/plan-templates', body, templateSchema),
-  remove: (id: string, body: Write) => del(`/admin/plan-templates/${enc(id)}`, body, deleted),
+  list: (q: { ownerUserId?: string; q?: string } & Paging = {}) => paged('/admin/plan-templates', templateSchema, { pageSize: 100, ...q }),
+  create: (body: { name: string; labels?: Record<string, string>; ownerUserId?: string | null; items?: TemplateItemInput[]; fromPlanId?: string }) =>
+    post('/admin/plan-templates', body, templateSchema),
+  update: (id: string, body: { name?: string; labels?: Record<string, string>; items?: TemplateItemInput[] } & Ver) => patch(`/admin/plan-templates/${enc(id)}`, body, templateSchema),
+  remove: (id: string, version: number) => delVersion(`/admin/plan-templates/${enc(id)}`, version),
 };
 
 export interface RecurrenceInput {
-  name: string;
   ownerUserId: string;
-  kind: RecurrenceKind;
-  weekdays: string[];
-  interval: number;
-  dayOfMonth: number | null;
-  customerIds: string[];
+  customerId: string;
+  pattern: RecurrenceKind;
+  weekday?: number | null;
+  intervalWeeks?: number | null;
+  dayOfMonth?: number | null;
   startDate: string;
-  endDate: string | null;
+  endDate?: string | null;
+  purposeCode?: string | null;
+  priorityCode?: string | null;
+  timeFrom?: string | null;
+  timeTo?: string | null;
 }
 export const recurrencesApi = {
-  list: (q: { ownerUserId?: string } = {}) => get('/admin/plan-recurrences', z.array(recurrenceSchema), q),
-  create: (body: RecurrenceInput & { reason: string }) => post('/admin/plan-recurrences', body, recurrenceSchema),
-  update: (id: string, body: { active: boolean } & Write) => patch(`/admin/plan-recurrences/${enc(id)}`, body, recurrenceSchema),
+  list: (q: { ownerUserId?: string; customerId?: string; active?: boolean } & Paging = {}) => paged('/admin/plan-recurrences', recurrenceSchema, { pageSize: 100, ...q }),
+  create: (body: RecurrenceInput) => post('/admin/plan-recurrences', body, recurrenceSchema),
+  update: (id: string, body: Partial<Omit<RecurrenceInput, 'ownerUserId' | 'customerId'>> & { active?: boolean } & Ver) => patch(`/admin/plan-recurrences/${enc(id)}`, body, recurrenceSchema),
+  remove: (id: string, version: number) => delVersion(`/admin/plan-recurrences/${enc(id)}`, version),
 };
 
 export const changeRequestsApi = {
@@ -154,11 +174,11 @@ export const changeRequestsApi = {
   cancel: (id: string, body: { comment?: string } & Ver) => post(`/admin/plan-change-requests/${enc(id)}/cancel`, body, changeRequestSchema),
 };
 
-/* ---------------- daily publish ---------------- */
+/* ---------------- §11.2 daily plans ---------------- */
 export const dailyApi = {
-  list: (q: { date: string; nodeId?: string; q?: string; status?: 'READY' | 'PUBLISHED' | 'BLOCKED' } & Paging) => paged('/admin/daily-plans', dailyRowSchema, q),
-  lock: (date: string) => get('/admin/daily-plans/lock', dailyLockSchema, { date }),
-  publish: (body: { date: string; userIds: string[]; reason: string }, key?: string) => postIdem('/admin/daily-plans/publish', body, publishResultSchema, key),
+  /** DAY plans of a date are ordinary plans: GET /admin/plans?kind=DAY&periodId=<day period>. */
+  generate: (body: { date: string; ownerUserIds?: string[] }, key?: string) => postIdem('/admin/planning/daily/generate', body, dailyGenerateResultSchema, key),
+  publish: (body: { date: string; planIds?: string[]; ownerUserIds?: string[] }, key?: string) => postIdem('/admin/planning/daily/publish', body, dailyPublishResultSchema, key),
 };
 
 /* ---------------- §4 targets ---------------- */

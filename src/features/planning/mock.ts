@@ -99,6 +99,8 @@ interface MItem {
   id: string;
   planId: string;
   itemType: 'VISIT' | 'COMMITMENT' | 'ACTIVITY';
+  /** DAY plan items: the weekly item they were copied from (§11.2). */
+  sourceItemId?: string | null;
   endDate: string | null;
   metricCode: string | null;
   value: number | null;
@@ -167,35 +169,43 @@ interface MVersion {
 interface MTemplate {
   id: string;
   name: string;
+  labels: Record<string, string>;
   ownerUserId: string | null;
+  /** §11.2 PlanTemplateItem. */
   items: {
     weekday: number;
-    sequence: number;
-    customerId: string | null;
-    title: string | null;
+    customerId: string;
+    sequence: number | null;
     purposeCode: string | null;
     priorityCode: string | null;
     timeFrom: string | null;
     timeTo: string | null;
+    expectedOutcome: string | null;
   }[];
   createdAt: string;
+  updatedAt: string;
   createdBy: string;
   version: number;
   deleted?: boolean;
 }
+/** §11.2 PlanRecurrence: one customer, one pattern. */
 interface MRecurrence {
   id: string;
-  name: string;
   ownerUserId: string;
-  kind: 'WEEKLY' | 'EVERY_N_WEEKS' | 'MONTHLY_DAY';
-  weekdays: string[];
-  interval: number;
+  customerId: string;
+  pattern: 'WEEKLY' | 'EVERY_N_WEEKS' | 'MONTHLY_DAY';
+  weekday: number | null;
+  intervalWeeks: number | null;
   dayOfMonth: number | null;
-  customerIds: string[];
   startDate: string;
   endDate: string | null;
+  purposeCode: string | null;
+  priorityCode: string | null;
+  timeFrom: string | null;
+  timeTo: string | null;
   active: boolean;
   version: number;
+  deleted?: boolean;
 }
 interface MChange {
   id: string;
@@ -368,10 +378,6 @@ export function mockPlanningState(): MockState {
 }
 const nowIso = () => nowFn().toISOString();
 const today = () => orgDayOf(nowFn());
-const nowHm = () => {
-  const d = nowFn();
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-};
 const err = (code: string, message: string, status: number, details?: unknown) => new ApiError({ code, message, status, details });
 const invalid = (path: string, message: string, code?: string) => err('VALIDATION_FAILED', 'Invalid request', 400, [{ path, message, ...(code ? { code } : {}) }]);
 const notFound = (what: string) => err('NOT_FOUND', `${what} not found`, 404);
@@ -705,7 +711,7 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       title: i.title,
       source: i.source,
       originItemId: i.originItemId,
-      sourceItemId: i.originItemId,
+      sourceItemId: i.sourceItemId ?? null,
       state: itemState(c.t, i),
       visitId: i.visitId,
       visitStatus: v?.status ?? null,
@@ -787,17 +793,39 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
     t.versions.push({ planId: p.id, status: p.status, version: p.version, at: nowIso(), action, actorId, itemCount: itemsOf(t, p.id).length, comment });
 
   /** Weekly generation (§2): beats (assignment windows, preferred day), frequency due, calendar, absence, capacity, recurrences. */
-  function generateWeekly(tenantId: string, t: TPlan, p: MPlan) {
+  type Skip = { customerId: string; date: string; reason: 'CAPACITY' | 'DUPLICATE' | 'NON_WORKING' | 'NOT_DUE' | 'INACTIVE' | 'NOT_REACHABLE' | 'OUTSIDE_PERIOD' };
+  /** §11.2 weekly generation: owner's beats on each day + active recurrences; skips are reported, never silent. */
+  function generateWeekly(tenantId: string, t: TPlan, p: MPlan, opts: { fromToday?: boolean } = {}): { added: number; skipped: Skip[] } {
     const per = periodOf(t, p.periodId)!;
     const owner = p.ownerUserId;
-    if (!owner) return;
+    const skipped: Skip[] = [];
+    let added = 0;
+    if (!owner) return { added, skipped };
     const c7 = core(tenantId);
     const cap = policy(tenantId).maxVisitsPerDay;
     const teamIds = new Set((c7?.members ?? []).filter((m) => m.userId === owner && m.effectiveTo === null).map((m) => m.teamId));
-    for (const d of datesOf(per.startDate, per.endDate)) {
-      if (blockedOf(tenantId, d) || absentOn(t, owner, d)) continue;
+    const has = (d: string, cid: string) => t.items.some((i) => i.planId === p.id && !i.removed && i.date === d && i.customerId === cid);
+    const place = (d: string, cid: string, x: Partial<MItem>, source: string) => {
+      if (has(d, cid)) return;
+      const seq = itemsOf(t, p.id).filter((i) => i.date === d).length;
+      if (!isActiveCustomer(tenantId, cid)) return void skipped.push({ customerId: cid, date: d, reason: 'INACTIVE' });
+      if (seq >= cap) return void skipped.push({ customerId: cid, date: d, reason: 'CAPACITY' });
+      t.items.push(newItem(p.id, { ...x, customerId: cid, date: d, sequence: seq + 1, source }));
+      added++;
+    };
+    const days = datesOf(per.startDate, per.endDate).filter((d) => !opts.fromToday || d >= today());
+    // Recurrences rank before beats.
+    for (const r of t.recurrences.filter((x) => x.active && !x.deleted && x.ownerUserId === owner)) {
+      for (const d of recurrenceDates(r, days[0] ?? per.startDate, per.endDate).filter((d) => days.includes(d))) {
+        if (blockedOf(tenantId, d) || absentOn(t, owner, d)) {
+          skipped.push({ customerId: r.customerId, date: d, reason: 'NON_WORKING' });
+          continue;
+        }
+        place(d, r.customerId, { purposeCode: r.purposeCode, priorityCode: r.priorityCode, timeFrom: r.timeFrom, timeTo: r.timeTo }, 'RECURRENCE');
+      }
+    }
+    for (const d of days) {
       const wd = WD[isoDow(d) - 1];
-      let seq = itemsOf(t, p.id).filter((i) => i.date === d).length;
       const beats = (c7?.beats ?? []).filter(
         (b) =>
           b.active &&
@@ -810,28 +838,19 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
               (a.effectiveTo === null || a.effectiveTo >= d),
           ),
       );
+      const off = blockedOf(tenantId, d) || absentOn(t, owner, d);
       for (const b of beats) {
         const members = (c7?.beatCustomers ?? []).filter((x) => x.beatId === b.id).sort((x, y) => x.sequence - y.sequence);
         for (const m of members) {
-          if (seq >= cap) break;
-          if (!isActiveCustomer(tenantId, m.customerId)) continue; // GAPS P7-S2: generation skips inactive customers
-          if (t.items.some((i) => i.planId === p.id && !i.removed && i.date === d && i.customerId === m.customerId)) continue;
-          t.items.push(newItem(p.id, { customerId: m.customerId, beatId: b.id, date: d, sequence: ++seq, priorityCode: b.priorityCode, source: 'GENERATED' }));
+          if (off) {
+            skipped.push({ customerId: m.customerId, date: d, reason: 'NON_WORKING' });
+            continue;
+          }
+          place(d, m.customerId, { beatId: b.id, priorityCode: b.priorityCode }, 'GENERATED');
         }
       }
     }
-    // Recurring rules of the owner.
-    for (const r of t.recurrences.filter((x) => x.active && x.ownerUserId === owner)) {
-      for (const d of recurrenceDates(r, per.startDate, per.endDate)) {
-        if (blockedOf(tenantId, d) || absentOn(t, owner, d)) continue;
-        let seq = itemsOf(t, p.id).filter((i) => i.date === d).length;
-        for (const cid of r.customerIds) {
-          if (seq >= cap || !isActiveCustomer(tenantId, cid)) continue;
-          if (t.items.some((i) => i.planId === p.id && !i.removed && i.date === d && i.customerId === cid)) continue;
-          t.items.push(newItem(p.id, { customerId: cid, date: d, sequence: ++seq, source: 'RECURRENCE' }));
-        }
-      }
-    }
+    return { added, skipped };
   }
   const newItem = (planId: string, x: Partial<MItem> & { date: string; sequence: number; source: string }): MItem => ({
     id: uuid(),
@@ -858,11 +877,14 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
   function recurrenceDates(r: MRecurrence, from: string, to: string): string[] {
     return datesOf(from, to).filter((d) => {
       if (d < r.startDate || (r.endDate && d > r.endDate)) return false;
-      if (r.kind === 'MONTHLY_DAY') return Number(d.slice(8)) === r.dayOfMonth;
-      if (!r.weekdays.includes(WD[isoDow(d) - 1])) return false;
-      if (r.kind === 'EVERY_N_WEEKS') {
+      if (r.pattern === 'MONTHLY_DAY') {
+        const last = Number(monthEnd(d).slice(8));
+        return Number(d.slice(8)) === Math.min(r.dayOfMonth ?? 1, last);
+      }
+      if (isoDow(d) !== r.weekday) return false;
+      if (r.pattern === 'EVERY_N_WEEKS') {
         const weeks = Math.floor((Date.parse(d) - Date.parse(r.startDate)) / (7 * 86_400_000));
-        return weeks % Math.max(1, r.interval) === 0;
+        return weeks % Math.max(1, r.intervalWeeks ?? 1) === 0;
       }
       return true;
     });
@@ -1690,7 +1712,10 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
         if (a) a.status = 'CANCELLED';
         p.approvalId = null;
       }
-      if (action === 'publish') p.publishedAt = nowIso();
+      if (action === 'publish') {
+        p.publishedAt = nowIso();
+        if (p.kind === 'DAY') publishDay(c, p);
+      }
       p.status = move.to;
       if (action === 'reopen') p.rejectionComment = null;
       bump(c, p, action.toUpperCase(), comment);
@@ -1705,40 +1730,81 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
         .sort((a, b) => b.version - a.version || b.at.localeCompare(a.at))
         .map((v) => versionDto(c, v));
     })
-    /* ----- provisional builder support (not in §11.1 yet: impact, candidates, copy, templates) ----- */
-    .on('POST', '/admin/plans/:id/impact', (req) => {
+    /* ----- §11.2 builder support ----- */
+    .on('GET', '/admin/plans/:id/impact', (req) => {
       const c = need(req, 'beat_planning', 'planView');
       const p = findPlan(c, req.params.id);
-      const b = body(req);
-      strictKeys(b, ['add', 'remove', 'update']);
-      const res = afterChange(c, p, b.add ?? [], b.remove ?? [], b.update ?? []);
-      return impactOf(c, p, res.next);
+      const per = periodOf(c.t, p.periodId)!;
+      const items = itemsOf(c.t, p.id);
+      const cap = policy(c.tenantId).maxVisitsPerDay;
+      const reasonOn = (d: string) => {
+        const b = blockedOf(c.tenantId, d);
+        if (b) return b.kind === 'HOLIDAY' ? 'HOLIDAY' : 'WEEKLY_OFF';
+        if (p.ownerUserId && absentOn(c.t, p.ownerUserId, d)) return 'ABSENCE';
+        return null;
+      };
+      const days = datesOf(per.startDate, per.endDate).map((d) => {
+        const planned = items.filter((i) => i.date === d && i.itemType === 'VISIT').length;
+        const reason = reasonOn(d);
+        return { date: d, working: reason === null, reason, planned, capacity: cap, overCapacity: planned > cap };
+      });
+      const duplicates: { date: string; customerId: string; itemIds: string[] }[] = [];
+      for (const d of days) {
+        const byCustomer = new Map<string, string[]>();
+        for (const i of items.filter((x) => x.date === d.date && x.customerId)) byCustomer.set(i.customerId!, [...(byCustomer.get(i.customerId!) ?? []), i.id]);
+        for (const [customerId, itemIds] of byCustomer) if (itemIds.length > 1) duplicates.push({ date: d.date, customerId, itemIds });
+      }
+      const nonWorkingConflicts = items.flatMap((i) => {
+        const r = reasonOn(i.date);
+        return r ? [{ itemId: i.id, date: i.date, reason: r }] : [];
+      });
+      const inactiveCustomers = items.filter((i) => i.customerId && !isActiveCustomer(c.tenantId, i.customerId)).map((i) => ({ itemId: i.id, customerId: i.customerId! }));
+      const capacity = days.filter((d) => d.planned > 0).map((d) => ({ date: d.date, planned: d.planned, max: cap }));
+      return { planId: p.id, ok: !days.some((d) => d.overCapacity) && !duplicates.length && !inactiveCustomers.length, days, capacity, duplicates, nonWorkingConflicts, inactiveCustomers };
     })
-    .on('POST', '/admin/plans/:id/candidates', (req) => {
-      const c = need(req, 'beat_planning', 'planEdit', 'planCreate', 'changeRequest');
+    .on('POST', '/admin/plans/:id/generate', (req) => {
+      const c = need(req, 'beat_planning', 'planEdit');
       const p = findPlan(c, req.params.id);
       const b = body(req);
+      strictKeys(b, ['version']);
+      checkVersion(b, p.version);
+      mustEdit(c, p);
+      if (p.kind !== 'WEEK') throw invalid('kind', 'Weekly plans only', 'NOT_ALLOWED');
+      const res = generateWeekly(c.tenantId, c.t, p, { fromToday: true });
+      bump(c, p, 'GENERATED', null);
+      save();
+      return { added: res.added, skipped: res.skipped, plan: planDetail(c, p) };
+    })
+    .on('GET', '/admin/plans/:id/candidates', (req) => {
+      const c = need(req, 'beat_planning', 'planEdit', 'planCreate', 'planView');
+      const p = findPlan(c, req.params.id);
+      const q = req.query;
       const per = periodOf(c.t, p.periodId)!;
-      const inPlan = new Set(itemsOf(c.t, p.id).map((i) => i.customerId));
-      const territory = nstr(b.territoryNodeId);
+      const planned = new Map<string, string[]>();
+      for (const i of itemsOf(c.t, p.id)) if (i.customerId) planned.set(i.customerId, [...(planned.get(i.customerId) ?? []), i.date]);
+      const territory = q.get('territoryNodeId');
       const terrIds = territory ? mockSubtreeNodeIds(c.tenantId, territory) : null;
-      const beat = nstr(b.beatId);
+      const beat = q.get('beatId');
       const c7 = core(c.tenantId);
       const beatMembers = beat ? new Set((c7?.beatCustomers ?? []).filter((x) => x.beatId === beat).map((x) => x.customerId)) : null;
-      const text = str(b.q).toLowerCase();
-      const poly = Array.isArray(b.polygon) ? (b.polygon as [number, number][]) : null;
-      if (poly && (poly.length < 4 || poly.length > 500)) throw invalid('polygon', '4–500 points (a closed ring)');
+      const text = (q.get('q') ?? '').trim().toLowerCase();
+      const polyRaw = q.get('polygon');
+      const poly = polyRaw ? polyRaw.split(';').map((pt) => pt.split(',').map(Number) as [number, number]) : null;
+      if (poly && (poly.length < 3 || poly.length > 200 || poly.some((x) => x.length !== 2 || x.some((n) => !Number.isFinite(n))))) throw invalid('polygon', '3–200 points lng,lat;…');
+      const ring = poly ? [...poly, poly[0]] : null;
+      const bbox = q.get('bbox')?.split(',').map(Number) ?? null;
       const vis = visible(c, 'planView');
       const classes = new Map(mockMasterValues(c.tenantId, 'customer_class').map((v) => [v.code, v.metadata]));
       const rows = (c7?.customers ?? [])
         .filter((x) => !x.deleted && isActiveCustomer(c.tenantId, x.id))
         .filter((x) => vis === 'ALL' || !x.assignedUserId || vis.has(x.assignedUserId))
         .filter((x) => !terrIds || (x.territoryNodeId !== null && terrIds.has(x.territoryNodeId)))
-        .filter((x) => !nstr(b.categoryCode) || x.category === nstr(b.categoryCode))
-        .filter((x) => !nstr(b.classCode) || x.customerClass === nstr(b.classCode))
+        .filter((x) => !q.get('category') || x.category === q.get('category'))
+        .filter((x) => !q.get('customerClass') || x.customerClass === q.get('customerClass'))
         .filter((x) => !beatMembers || beatMembers.has(x.id))
         .filter((x) => !text || `${x.name} ${x.code} ${x.city ?? ''}`.toLowerCase().includes(text))
-        .filter((x) => !poly || (x.lat !== null && x.lng !== null && inPolygon({ lat: x.lat, lng: x.lng }, poly)))
+        .filter((x) => !ring || (x.lat !== null && x.lng !== null && inPolygon({ lat: x.lat, lng: x.lng }, ring)))
+        .filter((x) => !bbox || bbox.length !== 4 || (x.lat !== null && x.lng !== null && x.lng >= bbox[0] && x.lat >= bbox[1] && x.lng <= bbox[2] && x.lat <= bbox[3]))
         .map((x) => {
           const last =
             c.t.visits
@@ -1751,106 +1817,90 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
           const nextDue = last && every ? addDays(last, every) : null;
           return {
             customerId: x.id,
-            name: x.name,
             code: x.code,
-            territoryNodeId: x.territoryNodeId,
-            territoryName: x.territoryNodeId ? (mockTreeNodes(c.tenantId, 'TERRITORY').find((n) => n.id === x.territoryNodeId)?.name ?? null) : null,
-            categoryCode: x.category,
-            classCode: x.customerClass,
+            name: x.name,
             lat: x.lat,
             lng: x.lng,
+            category: x.category,
+            customerClass: x.customerClass,
+            territoryNodeId: x.territoryNodeId,
+            beatIds: (c7?.beatCustomers ?? []).filter((m) => m.customerId === x.id).map((m) => m.beatId),
+            everyNDays: every,
             lastVisitDate: last,
             nextDueDate: nextDue,
-            dueForVisit: every !== null && (!last || (nextDue !== null && nextDue <= per.endDate)),
-            beatIds: (c7?.beatCustomers ?? []).filter((m) => m.customerId === x.id).map((m) => m.beatId),
-            inPlan: inPlan.has(x.id),
+            due: every !== null && (!last || (nextDue !== null && nextDue <= per.endDate)),
+            plannedDates: [...new Set(planned.get(x.id) ?? [])].sort(),
           };
         })
-        .filter((x) => b.dueForVisit !== true || x.dueForVisit)
-        .sort((a, z) => Number(z.dueForVisit) - Number(a.dueForVisit) || a.name.localeCompare(z.name));
-      return mockPage(rows, Math.max(1, Number(b.page) || 1), Math.min(200, Math.max(1, Number(b.pageSize) || 50)));
+        .filter((x) => q.get('dueOnly') !== 'true' || x.due)
+        .sort((a, z) => Number(z.due) - Number(a.due) || a.name.localeCompare(z.name));
+      return mockPage(rows, Math.max(1, Number(q.get('page')) || 1), Math.min(500, Math.max(1, Number(q.get('pageSize')) || 50)));
     })
     .on('POST', '/admin/plans/:id/copy', (req) => {
-      const c = need(req, 'beat_planning', 'planEdit', 'planCreate');
+      const c = need(req, 'beat_planning', 'planEdit');
       const p = findPlan(c, req.params.id);
       const b = body(req);
       strictKeys(b, ['sourcePlanId', 'version', 'reason']);
       checkVersion(b, p.version);
-      if (!editable(p)) throw err('CONFLICT', 'This plan is locked', 409, { reason: 'PLAN_LOCKED' });
-      const reason = reasonOf(b);
+      mustEdit(c, p);
+      if (p.kind === 'MONTH') throw invalid('kind', 'Weekly or daily plans only', 'NOT_ALLOWED');
       const src = findPlan(c, str(b.sourcePlanId));
-      if (src.id === p.id) throw invalid('sourcePlanId', 'Pick another plan');
+      if (src.id === p.id) throw invalid('sourcePlanId', 'Pick another plan', 'SAME_PLAN');
+      if (src.kind !== p.kind) throw invalid('sourcePlanId', 'A plan of the same kind', 'KIND_MISMATCH');
       const per = periodOf(c.t, p.periodId)!;
       const days = datesOf(per.startDate, per.endDate);
-      const cap = policy(c.tenantId).maxVisitsPerDay;
-      let copied = 0;
-      for (const i of itemsOf(c.t, src.id)) {
-        const d = days.find((x) => isoDow(x) === isoDow(i.date));
-        if (!d || (i.customerId && !isActiveCustomer(c.tenantId, i.customerId))) continue;
-        const same = itemsOf(c.t, p.id).filter((x) => x.date === d);
-        if (same.length >= cap || (i.customerId && same.some((x) => x.customerId === i.customerId))) continue;
-        c.t.items.push(
-          newItem(p.id, {
-            customerId: i.customerId,
-            title: i.title,
-            beatId: i.beatId,
-            date: d,
-            sequence: same.length + 1,
-            timeFrom: i.timeFrom,
-            timeTo: i.timeTo,
-            purposeCode: i.purposeCode,
-            priorityCode: i.priorityCode,
-            expectedOutcome: i.expectedOutcome,
-            source: 'COPY',
+      const res = bulkAdd(
+        c,
+        p,
+        itemsOf(c.t, src.id)
+          .filter((i) => i.itemType === 'VISIT' && i.customerId)
+          .flatMap((i) => {
+            const d = days.find((x) => isoDow(x) === isoDow(i.date));
+            return d
+              ? [
+                  {
+                    date: d,
+                    customerId: i.customerId!,
+                    x: { beatId: i.beatId, timeFrom: i.timeFrom, timeTo: i.timeTo, purposeCode: i.purposeCode, priorityCode: i.priorityCode, expectedOutcome: i.expectedOutcome },
+                  },
+                ]
+              : [];
           }),
-        );
-        copied++;
-      }
-      p.version++;
-      p.updatedAt = nowIso();
-      addVersion(c.t, p, 'COPIED', c.userId, reason);
-      audit(c, 'plan.copied', 'plan', p.id, reason, { sourcePlanId: src.id, copied });
+        'COPY',
+      );
+      bump(c, p, 'COPIED', nstr(b.reason));
       save();
-      return planDetail(c, p);
+      return { added: res.added, skipped: res.skipped, plan: planDetail(c, p) };
     })
     .on('POST', '/admin/plans/:id/apply-template', (req) => {
-      const c = need(req, 'beat_planning', 'planEdit', 'planCreate');
+      const c = need(req, 'beat_planning', 'planEdit');
       const p = findPlan(c, req.params.id);
       const b = body(req);
-      strictKeys(b, ['templateId', 'version', 'reason']);
+      strictKeys(b, ['templateId', 'version']);
       checkVersion(b, p.version);
-      if (!editable(p)) throw err('CONFLICT', 'This plan is locked', 409, { reason: 'PLAN_LOCKED' });
-      const reason = reasonOf(b);
+      mustEdit(c, p);
+      if (p.kind === 'MONTH') throw invalid('kind', 'Weekly or daily plans only', 'NOT_ALLOWED');
       const tpl = c.t.templates.find((x) => x.id === str(b.templateId) && !x.deleted);
       if (!tpl) throw notFound('Template');
       const per = periodOf(c.t, p.periodId)!;
-      const cap = policy(c.tenantId).maxVisitsPerDay;
-      for (const d of datesOf(per.startDate, per.endDate)) {
-        if (blockedOf(c.tenantId, d)) continue;
-        for (const ti of tpl.items.filter((x) => x.weekday === isoDow(d)).sort((x, y) => x.sequence - y.sequence)) {
-          const same = itemsOf(c.t, p.id).filter((x) => x.date === d);
-          if (same.length >= cap || (ti.customerId && (same.some((x) => x.customerId === ti.customerId) || !isActiveCustomer(c.tenantId, ti.customerId)))) continue;
-          c.t.items.push(
-            newItem(p.id, {
-              customerId: ti.customerId,
-              title: ti.title,
+      const res = bulkAdd(
+        c,
+        p,
+        datesOf(per.startDate, per.endDate).flatMap((d) =>
+          tpl.items
+            .filter((x) => x.weekday === isoDow(d))
+            .sort((x, y) => (x.sequence ?? 99) - (y.sequence ?? 99))
+            .map((ti) => ({
               date: d,
-              sequence: same.length + 1,
-              purposeCode: ti.purposeCode,
-              priorityCode: ti.priorityCode,
-              timeFrom: ti.timeFrom,
-              timeTo: ti.timeTo,
-              source: 'TEMPLATE',
-            }),
-          );
-        }
-      }
-      p.version++;
-      p.updatedAt = nowIso();
-      addVersion(c.t, p, 'TEMPLATE_APPLIED', c.userId, reason);
-      audit(c, 'plan.template_applied', 'plan', p.id, reason, { templateId: tpl.id });
+              customerId: ti.customerId,
+              x: { purposeCode: ti.purposeCode, priorityCode: ti.priorityCode, timeFrom: ti.timeFrom, timeTo: ti.timeTo, expectedOutcome: ti.expectedOutcome },
+            })),
+        ),
+        'TEMPLATE',
+      );
+      bump(c, p, 'TEMPLATE_APPLIED', null);
       save();
-      return planDetail(c, p);
+      return { added: res.added, skipped: res.skipped, plan: planDetail(c, p) };
     });
 
   /* ================= §11.1 change requests ================= */
@@ -1982,244 +2032,359 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
     });
 
   /* ---------- templates + recurrences ---------- */
-  const templateDto = (c: Caller, x: MTemplate) => ({
+  /* ================= §11.2 templates + recurrences ================= */
+  /** Copy / template rows into a plan: skips (capacity, duplicate, non-working, inactive, outside) are reported. */
+  function bulkAdd(c: Caller, p: MPlan, rows: { date: string; customerId: string; x: Partial<MItem> }[], source: string) {
+    const per = periodOf(c.t, p.periodId)!;
+    const cap = policy(c.tenantId).maxVisitsPerDay;
+    const skipped: Skip[] = [];
+    let added = 0;
+    for (const r of rows) {
+      const skip = (reason: Skip['reason']) => skipped.push({ customerId: r.customerId, date: r.date, reason });
+      if (r.date < per.startDate || r.date > per.endDate) {
+        skip('OUTSIDE_PERIOD');
+        continue;
+      }
+      if (blockedOf(c.tenantId, r.date) || (p.ownerUserId && absentOn(c.t, p.ownerUserId, r.date))) {
+        skip('NON_WORKING');
+        continue;
+      }
+      if (!isActiveCustomer(c.tenantId, r.customerId)) {
+        skip('INACTIVE');
+        continue;
+      }
+      const same = itemsOf(c.t, p.id).filter((x) => x.date === r.date);
+      if (!policy(c.tenantId).allowDuplicateVisits && same.some((x) => x.customerId === r.customerId)) {
+        skip('DUPLICATE');
+        continue;
+      }
+      if (same.length >= cap) {
+        skip('CAPACITY');
+        continue;
+      }
+      c.t.items.push(newItem(p.id, { ...r.x, customerId: r.customerId, date: r.date, sequence: same.length + 1, source }));
+      added++;
+    }
+    return { added, skipped };
+  }
+  const templateDto = (x: MTemplate) => ({
     id: x.id,
     name: x.name,
-    owner: ref(c.tenantId, x.ownerUserId),
+    labels: x.labels,
+    kind: 'WEEK',
+    ownerUserId: x.ownerUserId,
+    items: x.items,
     itemCount: x.items.length,
-    weekdays: [...new Set(x.items.map((i) => WD[i.weekday - 1]))],
-    createdAt: x.createdAt,
-    createdBy: ref(c.tenantId, x.createdBy),
+    createdBy: x.createdBy,
     version: x.version,
+    createdAt: x.createdAt,
+    updatedAt: x.updatedAt,
   });
-  const recurrenceDto = (c: Caller, r: MRecurrence) => {
-    const from = r.startDate > today() ? r.startDate : today();
-    return { ...r, owner: ref(c.tenantId, r.ownerUserId), nextDates: r.active ? recurrenceDates(r, from, addDays(from, 61)).slice(0, 5) : [] };
+  const recurrenceDto = (c: Caller, r: MRecurrence) => ({
+    id: r.id,
+    ownerUserId: r.ownerUserId,
+    ownerName: userName(c.tenantId, r.ownerUserId),
+    customerId: r.customerId,
+    customerName: customerOf(c.tenantId, r.customerId)?.name ?? null,
+    pattern: r.pattern,
+    weekday: r.weekday,
+    intervalWeeks: r.intervalWeeks,
+    dayOfMonth: r.dayOfMonth,
+    startDate: r.startDate,
+    endDate: r.endDate,
+    purposeCode: r.purposeCode,
+    priorityCode: r.priorityCode,
+    timeFrom: r.timeFrom,
+    timeTo: r.timeTo,
+    active: r.active,
+    version: r.version,
+  });
+  const templateItems = (raw: unknown): MTemplate['items'] => {
+    if (!Array.isArray(raw)) throw invalid('items', 'A list is required', 'REQUIRED');
+    return raw.map((x, i) => {
+      const o = (x ?? {}) as Record<string, unknown>;
+      const weekday = Number(o.weekday);
+      if (!Number.isInteger(weekday) || weekday < 1 || weekday > 7) throw invalid(`items.${i}.weekday`, '1–7');
+      const customerId = str(o.customerId);
+      if (!customerId) throw invalid(`items.${i}.customerId`, 'Required', 'REQUIRED');
+      return {
+        weekday,
+        customerId,
+        sequence: typeof o.sequence === 'number' ? o.sequence : null,
+        purposeCode: nstr(o.purposeCode),
+        priorityCode: nstr(o.priorityCode),
+        timeFrom: nstr(o.timeFrom),
+        timeTo: nstr(o.timeTo),
+        expectedOutcome: nstr(o.expectedOutcome),
+      };
+    });
+  };
+  const findTemplate = (c: Caller, id: string) => {
+    const x = c.t.templates.find((y) => y.id === id && !y.deleted);
+    if (!x || (x.ownerUserId && !sees(c, 'planView', x.ownerUserId) && x.createdBy !== c.userId)) throw notFound('Template');
+    return x;
   };
   server
     .on('GET', '/admin/plan-templates', (req) => {
-      const c = need(req, 'beat_planning', 'planView');
-      const owner = req.query.get('ownerUserId');
-      return c.t.templates
-        .filter((x) => !x.deleted && (!owner || x.ownerUserId === owner || x.ownerUserId === null))
+      const c = need(req, 'beat_planning', 'templateManage', 'planEdit', 'planCreate');
+      const q = req.query;
+      const owner = q.get('ownerUserId');
+      const text = (q.get('q') ?? '').toLowerCase();
+      const rows = c.t.templates
+        .filter((x) => !x.deleted && (x.createdBy === c.userId || !x.ownerUserId || sees(c, 'planView', x.ownerUserId)))
+        .filter((x) => !owner || x.ownerUserId === owner || x.ownerUserId === null)
+        .filter((x) => !text || x.name.toLowerCase().includes(text))
         .sort((a, b) => a.name.localeCompare(b.name))
-        .map((x) => templateDto(c, x));
+        .map(templateDto);
+      return mockPage(rows, Math.max(1, Number(q.get('page')) || 1), Math.min(200, Math.max(1, Number(q.get('pageSize')) || 50)));
     })
     .on('POST', '/admin/plan-templates', (req) => {
       const c = need(req, 'beat_planning', 'templateManage');
       const b = body(req);
-      strictKeys(b, ['name', 'fromPlanId', 'reason']);
+      strictKeys(b, ['name', 'labels', 'ownerUserId', 'items', 'fromPlanId']);
       const name = str(b.name);
       if (!name || name.length > 120) throw invalid('name', '1–120 characters');
-      const reason = reasonOf(b);
-      if (c.t.templates.some((x) => !x.deleted && x.name.toLowerCase() === name.toLowerCase())) throw err('CONFLICT', 'A template with this name exists', 409, { reason: 'DUPLICATE_NAME' });
-      const p = findPlan(c, str(b.fromPlanId));
-      const x: MTemplate = {
-        id: uuid(),
-        name,
-        ownerUserId: p.ownerUserId,
-        items: itemsOf(c.t, p.id).map((i) => ({
-          weekday: isoDow(i.date),
-          sequence: i.sequence,
-          customerId: i.customerId,
-          title: i.title,
-          purposeCode: i.purposeCode,
-          priorityCode: i.priorityCode,
-          timeFrom: i.timeFrom,
-          timeTo: i.timeTo,
-        })),
-        createdAt: nowIso(),
-        createdBy: c.userId,
-        version: 1,
-      };
+      let items: MTemplate['items'];
+      let ownerUserId = nstr(b.ownerUserId);
+      if (b.fromPlanId) {
+        const p = findPlan(c, str(b.fromPlanId));
+        ownerUserId = ownerUserId ?? p.ownerUserId;
+        items = itemsOf(c.t, p.id)
+          .filter((i) => i.itemType === 'VISIT' && i.customerId)
+          .map((i) => ({
+            weekday: isoDow(i.date),
+            customerId: i.customerId!,
+            sequence: i.sequence,
+            purposeCode: i.purposeCode,
+            priorityCode: i.priorityCode,
+            timeFrom: i.timeFrom,
+            timeTo: i.timeTo,
+            expectedOutcome: i.expectedOutcome,
+          }));
+      } else if (b.items !== undefined) items = templateItems(b.items);
+      else throw invalid('items', 'Items or a plan to copy', 'REQUIRED');
+      const x: MTemplate = { id: uuid(), name, labels: { en: name }, ownerUserId, items, createdAt: nowIso(), updatedAt: nowIso(), createdBy: c.userId, version: 1 };
       c.t.templates.push(x);
-      audit(c, 'plan.template_created', 'plan_template', x.id, reason, { name });
+      audit(c, 'plan.template_created', 'plan_template', x.id, null, { name });
       save();
-      return templateDto(c, x);
+      return templateDto(x);
+    })
+    .on('PATCH', '/admin/plan-templates/:id', (req) => {
+      const c = need(req, 'beat_planning', 'templateManage');
+      const x = findTemplate(c, req.params.id);
+      const b = body(req);
+      strictKeys(b, ['version', 'name', 'labels', 'items']);
+      checkVersion(b, x.version);
+      if (b.name !== undefined) x.name = str(b.name) || x.name;
+      if (b.items !== undefined) x.items = templateItems(b.items);
+      x.version++;
+      x.updatedAt = nowIso();
+      save();
+      return templateDto(x);
     })
     .on('DELETE', '/admin/plan-templates/:id', (req) => {
       const c = need(req, 'beat_planning', 'templateManage');
-      const x = c.t.templates.find((y) => y.id === req.params.id && !y.deleted);
-      if (!x) throw notFound('Template');
-      const b = body(req);
-      checkVersion(b, x.version);
-      const reason = reasonOf(b);
+      const x = findTemplate(c, req.params.id);
+      if (Number(req.query.get('version')) !== x.version)
+        throw err('CONFLICT', 'Someone else changed this in the meantime. Reload and try again.', 409, { reason: 'VERSION_CONFLICT', currentVersion: x.version });
       x.deleted = true;
-      audit(c, 'plan.template_deleted', 'plan_template', x.id, reason);
+      audit(c, 'plan.template_deleted', 'plan_template', x.id, null);
       save();
       return { id: x.id, deleted: true };
     })
     .on('GET', '/admin/plan-recurrences', (req) => {
-      const c = need(req, 'beat_planning', 'planView');
-      const owner = req.query.get('ownerUserId');
-      return c.t.recurrences.filter((r) => (!owner || r.ownerUserId === owner) && sees(c, 'planView', r.ownerUserId)).map((r) => recurrenceDto(c, r));
+      const c = need(req, 'beat_planning', 'templateManage', 'planEdit', 'planView');
+      const q = req.query;
+      const rows = c.t.recurrences
+        .filter((r) => !r.deleted && sees(c, 'planView', r.ownerUserId))
+        .filter((r) => !q.get('ownerUserId') || r.ownerUserId === q.get('ownerUserId'))
+        .filter((r) => !q.get('customerId') || r.customerId === q.get('customerId'))
+        .filter((r) => !q.get('active') || String(r.active) === q.get('active'))
+        .map((r) => recurrenceDto(c, r));
+      return mockPage(rows, Math.max(1, Number(q.get('page')) || 1), Math.min(200, Math.max(1, Number(q.get('pageSize')) || 50)));
     })
     .on('POST', '/admin/plan-recurrences', (req) => {
-      const c = need(req, 'beat_planning', 'templateManage', 'planCreate');
+      const c = need(req, 'beat_planning', 'templateManage');
       const b = body(req);
-      strictKeys(b, ['name', 'ownerUserId', 'kind', 'weekdays', 'interval', 'dayOfMonth', 'customerIds', 'startDate', 'endDate', 'reason']);
-      const name = str(b.name);
-      if (!name) throw invalid('name', 'Required');
-      const ownerUserId = str(b.ownerUserId);
-      if (!ownerUserId || !sees(c, 'planView', ownerUserId)) throw invalid('ownerUserId', 'A person in your scope');
-      const kind = str(b.kind);
-      if (!['WEEKLY', 'EVERY_N_WEEKS', 'MONTHLY_DAY'].includes(kind)) throw invalid('kind', 'Invalid option');
-      const weekdays = Array.isArray(b.weekdays) ? (b.weekdays as unknown[]).map(String) : [];
-      if (kind !== 'MONTHLY_DAY' && (!weekdays.length || weekdays.some((w) => !WD.includes(w)))) throw invalid('weekdays', 'Pick at least one weekday');
-      const interval = kind === 'EVERY_N_WEEKS' ? Number(b.interval) : 1;
-      if (!Number.isInteger(interval) || interval < 1 || interval > 8) throw invalid('interval', '1–8 weeks');
-      const dayOfMonth = kind === 'MONTHLY_DAY' ? Number(b.dayOfMonth) : null;
-      if (kind === 'MONTHLY_DAY' && (!Number.isInteger(dayOfMonth) || dayOfMonth! < 1 || dayOfMonth! > 28)) throw invalid('dayOfMonth', '1–28');
-      const customerIds = Array.isArray(b.customerIds) ? (b.customerIds as unknown[]).map(String) : [];
-      if (!customerIds.length || customerIds.length > 50) throw invalid('customerIds', '1–50 customers');
-      customerIds.forEach((id, i) => {
-        if (!customerOf(c.tenantId, id)) throw invalid(`customerIds.${i}`, 'Unknown customer');
-      });
-      const startDate = dateOf(b.startDate, 'startDate');
-      const endDate = b.endDate ? dateOf(b.endDate, 'endDate') : null;
-      if (endDate && endDate < startDate) throw invalid('endDate', 'On or after the start');
-      const reason = reasonOf(b);
-      const r: MRecurrence = {
-        id: uuid(),
-        name,
-        ownerUserId,
-        kind: kind as MRecurrence['kind'],
-        weekdays: kind === 'MONTHLY_DAY' ? [] : weekdays,
-        interval,
-        dayOfMonth,
-        customerIds,
-        startDate,
-        endDate,
-        active: true,
-        version: 1,
-      };
+      strictKeys(b, ['ownerUserId', 'customerId', 'pattern', 'weekday', 'intervalWeeks', 'dayOfMonth', 'startDate', 'endDate', 'purposeCode', 'priorityCode', 'timeFrom', 'timeTo']);
+      const r = recurrenceFrom(c, b, null);
       c.t.recurrences.push(r);
-      audit(c, 'plan.recurrence_created', 'plan_recurrence', r.id, reason, { kind });
+      audit(c, 'plan.recurrence_created', 'plan_recurrence', r.id, null, { pattern: r.pattern });
       save();
       return recurrenceDto(c, r);
     })
     .on('PATCH', '/admin/plan-recurrences/:id', (req) => {
-      const c = need(req, 'beat_planning', 'templateManage', 'planCreate');
-      const r = c.t.recurrences.find((x) => x.id === req.params.id);
+      const c = need(req, 'beat_planning', 'templateManage');
+      const r = c.t.recurrences.find((x) => x.id === req.params.id && !x.deleted);
       if (!r || !sees(c, 'planView', r.ownerUserId)) throw notFound('Recurrence');
       const b = body(req);
-      strictKeys(b, ['active', 'version', 'reason']);
+      strictKeys(b, ['pattern', 'weekday', 'intervalWeeks', 'dayOfMonth', 'startDate', 'endDate', 'purposeCode', 'priorityCode', 'timeFrom', 'timeTo', 'version', 'active']);
       checkVersion(b, r.version);
-      const reason = reasonOf(b);
-      if (typeof b.active !== 'boolean') throw invalid('active', 'Required');
-      r.active = b.active;
-      r.version++;
-      audit(c, 'plan.recurrence_updated', 'plan_recurrence', r.id, reason, { active: r.active });
+      const next = recurrenceFrom(c, { ...recurrenceDto(c, r), ...b }, r);
+      Object.assign(r, next, { id: r.id, version: r.version + 1, active: typeof b.active === 'boolean' ? b.active : r.active });
+      audit(c, 'plan.recurrence_updated', 'plan_recurrence', r.id, null, { active: r.active });
       save();
       return recurrenceDto(c, r);
+    })
+    .on('DELETE', '/admin/plan-recurrences/:id', (req) => {
+      const c = need(req, 'beat_planning', 'templateManage');
+      const r = c.t.recurrences.find((x) => x.id === req.params.id && !x.deleted);
+      if (!r || !sees(c, 'planView', r.ownerUserId)) throw notFound('Recurrence');
+      if (Number(req.query.get('version')) !== r.version)
+        throw err('CONFLICT', 'Someone else changed this in the meantime. Reload and try again.', 409, { reason: 'VERSION_CONFLICT', currentVersion: r.version });
+      r.deleted = true;
+      save();
+      return { id: r.id, deleted: true };
     });
-
-  /* ================= daily publish ================= */
-  const lockOf = (c: Caller, date: string) => {
-    const s = orgPlanning(c.tenantId);
-    const locked = date < today() || (date === today() && nowHm() >= s.lockTime);
-    return { date, lockTime: s.lockTime, locked, sameDayChange: s.sameDayChange };
-  };
-  const dailyRow = (c: Caller, userId: string, date: string) => {
-    const week = weekOf(c.t, date);
-    const plan = week ? c.t.plans.find((p) => p.kind === 'WEEK' && p.ownerUserId === userId && p.periodId === week.id) : undefined;
-    const items = plan ? itemsOf(c.t, plan.id).filter((i) => i.date === date) : [];
-    const pub = c.t.published[`${userId}:${date}`];
-    const lock = lockOf(c, date);
-    const blocker = pub
-      ? null
-      : absentOn(c.t, userId, date)
-        ? 'ABSENT'
-        : !plan || !['APPROVED', 'IN_PROGRESS'].includes(plan.status)
-          ? 'NO_APPROVED_PLAN'
-          : !items.length
-            ? 'NO_ITEMS'
-            : date < today()
-              ? 'PAST_DATE'
-              : lock.locked && lock.sameDayChange === 'BLOCKED'
-                ? 'LOCKED'
-                : null;
+  function recurrenceFrom(c: Caller, b: Record<string, unknown>, cur: MRecurrence | null): MRecurrence {
+    const ownerUserId = str(b.ownerUserId);
+    if (!ownerUserId || !sees(c, 'planView', ownerUserId)) throw invalid('ownerUserId', 'A person in your scope', 'NOT_FOUND');
+    const customerId = str(b.customerId);
+    if (!customerOf(c.tenantId, customerId)) throw invalid('customerId', 'Not found', 'NOT_FOUND');
+    if (!isActiveCustomer(c.tenantId, customerId)) throw invalid('customerId', 'Inactive', 'INACTIVE');
+    const pattern = str(b.pattern) as MRecurrence['pattern'];
+    if (!['WEEKLY', 'EVERY_N_WEEKS', 'MONTHLY_DAY'].includes(pattern)) throw invalid('pattern', 'Invalid option');
+    const weekday = b.weekday === null || b.weekday === undefined ? null : Number(b.weekday);
+    if (pattern !== 'MONTHLY_DAY' && !(weekday && weekday >= 1 && weekday <= 7)) throw invalid('weekday', 'Required', 'REQUIRED');
+    const intervalWeeks = b.intervalWeeks === null || b.intervalWeeks === undefined ? null : Number(b.intervalWeeks);
+    if (pattern === 'EVERY_N_WEEKS' && !(intervalWeeks && intervalWeeks >= 2 && intervalWeeks <= 8)) throw invalid('intervalWeeks', 'Required', 'REQUIRED');
+    const dayOfMonth = b.dayOfMonth === null || b.dayOfMonth === undefined ? null : Number(b.dayOfMonth);
+    if (pattern === 'MONTHLY_DAY' && !(dayOfMonth && dayOfMonth >= 1 && dayOfMonth <= 31)) throw invalid('dayOfMonth', 'Required', 'REQUIRED');
+    const startDate = dateOf(b.startDate, 'startDate');
+    const endDate = b.endDate ? dateOf(b.endDate, 'endDate') : null;
+    if (endDate && endDate < startDate) throw invalid('endDate', 'On or after the start', 'BEFORE_START');
     return {
-      userId,
-      userName: userName(c.tenantId, userId) ?? userId,
-      date,
-      weeklyPlanId: plan?.id ?? null,
-      weeklyStatus: plan ? stateDto(plan.status) : null,
-      itemCount: items.length,
-      carriedIn: items.filter((i) => ['CARRY_FORWARD', 'PENDING', 'REASSIGNED'].includes(i.source)).length,
-      published: Boolean(pub),
-      publishedAt: pub?.at ?? null,
-      publishedBy: ref(c.tenantId, pub?.by),
-      visitsCreated: items.filter((i) => i.visitId).length,
-      blocker,
+      id: cur?.id ?? uuid(),
+      ownerUserId,
+      customerId,
+      pattern,
+      weekday: pattern === 'MONTHLY_DAY' ? null : weekday,
+      intervalWeeks: pattern === 'EVERY_N_WEEKS' ? intervalWeeks : null,
+      dayOfMonth: pattern === 'MONTHLY_DAY' ? dayOfMonth : null,
+      startDate,
+      endDate,
+      purposeCode: nstr(b.purposeCode),
+      priorityCode: nstr(b.priorityCode),
+      timeFrom: nstr(b.timeFrom),
+      timeTo: nstr(b.timeTo),
+      active: cur?.active ?? true,
+      version: cur?.version ?? 1,
     };
+  }
+
+  /* ================= §11.2 daily plans ================= */
+  /** DAY plans of a date: one per owner with an approved / running weekly plan that has PLANNED items that day. */
+  const generateDaily = (c: Caller, date: string, owners: string[] | null) => {
+    ensurePeriods(c.tenantId, c.t, date);
+    const week = weekOf(c.t, date);
+    const day = dayPeriod(c.t, date);
+    let plans = 0;
+    let items = 0;
+    let started = 0;
+    if (!week) return { plans, items, started };
+    for (const w of c.t.plans.filter((p) => p.kind === 'WEEK' && p.periodId === week.id && ['APPROVED', 'IN_PROGRESS'].includes(p.status) && p.ownerUserId)) {
+      if (owners && !owners.includes(w.ownerUserId!)) continue;
+      if (!sees(c, 'planView', w.ownerUserId)) continue;
+      const src = itemsOf(c.t, w.id).filter((i) => i.date === date && i.itemType !== 'COMMITMENT' && itemState(c.t, i) === 'PLANNED' && (!i.customerId || isActiveCustomer(c.tenantId, i.customerId)));
+      if (!src.length) continue;
+      if (c.t.plans.some((p) => p.kind === 'DAY' && p.periodId === day.id && p.ownerUserId === w.ownerUserId && p.status !== 'CANCELLED')) continue;
+      const p: MPlan = {
+        id: uuid(),
+        kind: 'DAY',
+        title: `${userName(c.tenantId, w.ownerUserId) ?? ''} · ${date}`,
+        notes: null,
+        publishedAt: null,
+        parentPlanId: w.id,
+        periodId: day.id,
+        nodeId: w.nodeId,
+        ownerUserId: w.ownerUserId,
+        status: 'DRAFT',
+        version: 1,
+        lockedAt: null,
+        submittedAt: null,
+        approvedAt: null,
+        updatedAt: nowIso(),
+        createdBy: c.userId,
+        approvalId: null,
+        rejectionComment: null,
+      };
+      c.t.plans.push(p);
+      for (const i of src) c.t.items.push({ ...i, id: uuid(), planId: p.id, sourceItemId: i.id, version: 1 });
+      addVersion(c.t, p, 'GENERATED', c.userId, null);
+      plans++;
+      items += src.length;
+      if (w.status === 'APPROVED' && week.startDate <= today()) {
+        w.status = 'IN_PROGRESS';
+        bump(c, w, 'START', null);
+        started++;
+      }
+    }
+    return { plans, items, started };
+  };
+  /** Publishing a DAY plan: a visit per PLANNED visit item (linked to the weekly item too). */
+  const publishDay = (c: Caller, p: MPlan) => {
+    let visits = 0;
+    for (const it of itemsOf(c.t, p.id).filter((i) => i.itemType === 'VISIT' && i.customerId && !i.visitId)) {
+      const weekly = it.sourceItemId ? c.t.items.find((x) => x.id === it.sourceItemId) : undefined;
+      const existing = weekly?.visitId ? c.t.visits.find((v) => v.id === weekly.visitId) : undefined;
+      const v: MVisit = existing ?? {
+        id: uuid(),
+        itemId: weekly?.id ?? it.id,
+        userId: p.ownerUserId!,
+        customerId: it.customerId,
+        date: it.date,
+        sequence: it.sequence,
+        status: 'OPEN',
+        productive: false,
+        orderValue: 0,
+        collection: 0,
+      };
+      if (!existing) {
+        c.t.visits.push(v);
+        visits++;
+      }
+      it.visitId = v.id;
+      if (weekly) weekly.visitId = v.id;
+    }
+    c.t.published[`${p.ownerUserId}:${periodOf(c.t, p.periodId)!.startDate}`] = { at: nowIso(), by: c.userId };
+    return visits;
   };
   server
-    .on('GET', '/admin/daily-plans/lock', (req) => {
-      const c = need(req, 'beat_planning', 'planView', 'planPublish');
-      return lockOf(c, dateOf(req.query.get('date'), 'date'));
+    .on('POST', '/admin/planning/daily/generate', (req) => {
+      const c = need(req, 'beat_planning', 'planCreate');
+      const b = body(req);
+      strictKeys(b, ['date', 'ownerUserIds']);
+      const date = dateOf(b.date, 'date');
+      const owners = Array.isArray(b.ownerUserIds) ? b.ownerUserIds.map(String) : null;
+      for (const o of owners ?? []) if (!sees(c, 'planView', o)) throw notFound('User');
+      const res = generateDaily(c, date, owners);
+      save();
+      return res;
     })
-    .on('GET', '/admin/daily-plans', (req) => {
-      const c = need(req, 'beat_planning', 'planPublish', 'planView');
-      const q = req.query;
-      const date = dateOf(q.get('date'), 'date');
-      ensurePeriods(c.tenantId, c.t, date);
-      const vis = visible(c, has(c, 'planPublish') ? 'planPublish' : 'planView');
-      const nodeUsers = q.get('nodeId') ? usersInSubtree(c.tenantId, q.get('nodeId')!) : null;
-      const text = (q.get('q') ?? '').toLowerCase();
-      const status = q.get('status');
-      const rows = fieldUsers(c.tenantId)
-        .filter((u) => vis === 'ALL' || vis.has(u.id))
-        .filter((u) => !nodeUsers || nodeUsers.has(u.id))
-        .filter((u) => !text || u.name.toLowerCase().includes(text))
-        .map((u) => dailyRow(c, u.id, date))
-        .filter((r) => !status || (status === 'PUBLISHED' ? r.published : status === 'BLOCKED' ? !r.published && r.blocker !== null : !r.published && r.blocker === null))
-        .sort((a, b) => a.userName.localeCompare(b.userName));
-      return mockPage(rows, Math.max(1, Number(q.get('page')) || 1), Math.min(100, Math.max(1, Number(q.get('pageSize')) || 25)));
-    })
-    .on('POST', '/admin/daily-plans/publish', (req) => {
+    .on('POST', '/admin/planning/daily/publish', (req) => {
       const c = need(req, 'beat_planning', 'planPublish');
       const b = body(req);
-      strictKeys(b, ['date', 'userIds', 'reason']);
+      strictKeys(b, ['date', 'planIds', 'ownerUserIds']);
       const date = dateOf(b.date, 'date');
-      const reason = reasonOf(b);
-      const ids = Array.isArray(b.userIds) ? [...new Set((b.userIds as unknown[]).map(String))] : [];
-      if (!ids.length || ids.length > 500) throw invalid('userIds', '1–500 people');
-      let published = 0;
-      let visitsCreated = 0;
-      const skipped: { userId: string; reason: string }[] = [];
-      for (const userId of ids) {
-        if (!sees(c, 'planPublish', userId)) {
-          skipped.push({ userId, reason: 'OUT_OF_SCOPE' });
-          continue;
-        }
-        const row = dailyRow(c, userId, date);
-        if (row.published) {
-          skipped.push({ userId, reason: 'ALREADY_PUBLISHED' });
-          continue;
-        }
-        if (row.blocker) {
-          skipped.push({ userId, reason: row.blocker });
-          continue;
-        }
-        const plan = c.t.plans.find((p) => p.id === row.weeklyPlanId)!;
-        for (const it of itemsOf(c.t, plan.id).filter((i) => i.date === date && !i.visitId && i.customerId)) {
-          const v: MVisit = { id: uuid(), itemId: it.id, userId, customerId: it.customerId, date, sequence: it.sequence, status: 'OPEN', productive: false, orderValue: 0, collection: 0 };
-          c.t.visits.push(v);
-          it.visitId = v.id;
-          visitsCreated++;
-        }
-        if (plan.status === 'APPROVED') {
-          plan.status = 'IN_PROGRESS';
-          plan.version++;
-          addVersion(c.t, plan, 'IN_PROGRESS', c.userId, null);
-        }
-        c.t.published[`${userId}:${date}`] = { at: nowIso(), by: c.userId };
-        published++;
+      if (date < today()) throw invalid('date', 'A day that has passed', 'PAST_DAY');
+      const day = dayPeriod(c.t, date);
+      const planIds = Array.isArray(b.planIds) ? b.planIds.map(String) : null;
+      const owners = Array.isArray(b.ownerUserIds) ? b.ownerUserIds.map(String) : null;
+      const out: string[] = [];
+      let visits = 0;
+      for (const p of c.t.plans.filter((x) => x.kind === 'DAY' && x.periodId === day.id && x.status === 'DRAFT')) {
+        if (planIds && !planIds.includes(p.id)) continue;
+        if (owners && !owners.includes(p.ownerUserId ?? '')) continue;
+        if (!sees(c, 'planPublish', p.ownerUserId) || pendingApproval(c, p)) continue;
+        visits += publishDay(c, p);
+        p.status = 'IN_PROGRESS';
+        p.publishedAt = nowIso();
+        p.lockedAt = nowIso();
+        bump(c, p, 'PUBLISH', null);
+        out.push(p.id);
       }
-      audit(c, 'plan.daily_published', 'plan', null, reason, { date, published, visitsCreated });
       save();
-      return { published, visitsCreated, skipped };
+      return { plans: out.length, visits, planIds: out };
     });
 
   /* ================= §4 targets ================= */

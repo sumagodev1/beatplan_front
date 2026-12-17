@@ -205,23 +205,8 @@ export const planDetailSchema = z
   })
   .loose();
 export type PlanDetail = z.infer<typeof planDetailSchema>;
-/**
- * What the builder reads beyond §11.1 (the daily limit, blocked days): optional — absent on the server today, the
- * builder then uses the policy default and the impact preview (GAPS "Phase 8 builder calendar context").
- */
-export const planDetailWebSchema = planDetailSchema
-  .extend({
-    maxVisitsPerDay: n.nullish().transform((v) => v ?? null),
-    allowDuplicateVisits: z
-      .boolean()
-      .nullish()
-      .transform((v) => v ?? null),
-    blockedDays: z
-      .array(z.object({ date: s, kind: s, label: opt(s) }).loose())
-      .nullish()
-      .transform((v) => v ?? []),
-  })
-  .loose();
+/** The builder's plan: §11.1 WorkPlanDetail (day capacity and non-working days come from the §11.2 impact). */
+export const planDetailWebSchema = planDetailSchema;
 export type PlanDetailWeb = z.infer<typeof planDetailWebSchema>;
 
 /** Item fields the web sends (PlanItemInput / PlanItemPatch). */
@@ -243,21 +228,25 @@ export interface PlanItemInput {
 }
 export type PlanItemPatch = Omit<PlanItemInput, 'itemType'>;
 
-/** Impact preview before save / submit / a change request (provisional — not in §11.1). `blocking` = the server refuses. */
+/* ---------------- §11.2 generation, impact, candidates, copy / templates, recurrences, daily ---------------- */
+export const SKIP_REASONS = ['CAPACITY', 'DUPLICATE', 'NON_WORKING', 'NOT_DUE', 'INACTIVE', 'NOT_REACHABLE', 'OUTSIDE_PERIOD'] as const;
+export const generationSkipSchema = z.object({ customerId: s, date: s, reason: z.enum(SKIP_REASONS) }).loose();
+export type GenerationSkip = z.infer<typeof generationSkipSchema>;
+/** PlanGenerateResult and PlanBulkResult (copy / apply template): skips are reported, never silent. */
+export const planBulkResultSchema = z.object({ added: n, skipped: z.array(generationSkipSchema), plan: planDetailSchema }).loose();
+export type PlanBulkResult = z.infer<typeof planBulkResultSchema>;
+
+export const NON_WORKING_REASONS = ['WEEKLY_OFF', 'HOLIDAY', 'ABSENCE', 'NOT_WORKING_DAY'] as const;
+/** §11.2 PlanImpact: checks on the saved plan (GET); the builder applies the day capacity to its draft too. */
 export const planImpactSchema = z
   .object({
-    blocking: z.boolean(),
-    capacity: z.array(z.object({ date: s, planned: n, max: n, over: z.boolean() }).loose()),
-    duplicates: z.array(z.object({ date: s, customerId: s, customerName: opt(s), count: n }).loose()),
-    conflicts: z.array(z.object({ date: s, kind: s, label: opt(s), items: n }).loose()),
-    inactiveCustomers: z
-      .array(z.object({ customerId: s, customerName: opt(s) }).loose())
-      .nullish()
-      .transform((v) => v ?? []),
-    exceedsParent: opt(z.object({ parentPlanId: s, allowed: n, requested: n }).loose()),
-    added: n,
-    removed: n,
-    moved: n,
+    planId: s,
+    ok: z.boolean(),
+    days: z.array(z.object({ date: s, working: z.boolean(), reason: opt(s), planned: n, capacity: opt(n), overCapacity: z.boolean() }).loose()),
+    capacity: z.array(z.object({ date: s, planned: n, max: opt(n) }).loose()),
+    duplicates: z.array(z.object({ date: s, customerId: s, itemIds: z.array(s) }).loose()),
+    nonWorkingConflicts: z.array(z.object({ itemId: s, date: s, reason: s }).loose()),
+    inactiveCustomers: z.array(z.object({ itemId: s, customerId: opt(s) }).loose()),
   })
   .loose();
 export type PlanImpact = z.infer<typeof planImpactSchema>;
@@ -265,39 +254,48 @@ export type PlanImpact = z.infer<typeof planImpactSchema>;
 export const candidateSchema = z
   .object({
     customerId: s,
-    name: s,
     code: opt(s),
-    territoryNodeId: opt(s),
-    territoryName: opt(s),
-    categoryCode: opt(s),
-    classCode: opt(s),
+    name: s,
     lat: opt(n),
     lng: opt(n),
+    category: opt(s),
+    customerClass: opt(s),
+    territoryNodeId: opt(s),
+    beatIds: z.array(s),
+    everyNDays: opt(n),
     lastVisitDate: opt(s),
     nextDueDate: opt(s),
-    dueForVisit: z.boolean(),
-    beatIds: z
-      .array(s)
-      .nullish()
-      .transform((v) => v ?? []),
-    inPlan: z.boolean(),
+    due: z.boolean(),
+    plannedDates: z.array(s),
   })
   .loose();
 export type Candidate = z.infer<typeof candidateSchema>;
 
+export const templateItemSchema = z
+  .object({
+    weekday: n,
+    customerId: s,
+    sequence: opt(n),
+    purposeCode: opt(s),
+    priorityCode: opt(s),
+    timeFrom: opt(s),
+    timeTo: opt(s),
+    expectedOutcome: opt(s),
+  })
+  .loose();
 export const templateSchema = z
   .object({
     id: s,
     name: s,
-    owner: userRef,
+    labels: labelsSchema,
+    kind: s,
+    ownerUserId: opt(s),
+    items: z.array(templateItemSchema),
     itemCount: n,
-    weekdays: z
-      .array(s)
-      .nullish()
-      .transform((v) => v ?? []),
-    createdAt: s,
-    createdBy: userRef,
+    createdBy: opt(s),
     version: n,
+    createdAt: s,
+    updatedAt: s,
   })
   .loose();
 export type PlanTemplate = z.infer<typeof templateSchema>;
@@ -307,56 +305,31 @@ export type RecurrenceKind = (typeof RECURRENCE_KINDS)[number];
 export const recurrenceSchema = z
   .object({
     id: s,
-    name: s,
-    owner: userRef,
-    kind: z.enum(RECURRENCE_KINDS),
-    weekdays: z
-      .array(s)
-      .nullish()
-      .transform((v) => v ?? []),
-    interval: n.nullish().transform((v) => v ?? 1),
+    ownerUserId: s,
+    ownerName: opt(s),
+    customerId: s,
+    customerName: opt(s),
+    pattern: z.enum(RECURRENCE_KINDS),
+    weekday: opt(n),
+    intervalWeeks: opt(n),
     dayOfMonth: opt(n),
-    customerIds: z.array(s),
     startDate: s,
     endDate: opt(s),
+    purposeCode: opt(s),
+    priorityCode: opt(s),
+    timeFrom: opt(s),
+    timeTo: opt(s),
     active: z.boolean(),
-    nextDates: z
-      .array(s)
-      .nullish()
-      .transform((v) => v ?? []),
     version: n,
   })
   .loose();
 export type Recurrence = z.infer<typeof recurrenceSchema>;
 
-/* ---------------- daily publish ---------------- */
-export const dailyRowSchema = z
-  .object({
-    userId: s,
-    userName: s,
-    date: s,
-    weeklyPlanId: opt(s),
-    weeklyStatus: opt(stateSchema),
-    itemCount: n,
-    carriedIn: n,
-    published: z.boolean(),
-    publishedAt: opt(s),
-    publishedBy: userRef,
-    visitsCreated: n,
-    /** Why it cannot be published now (no approved weekly plan, absent, after the lock …); null = ready. */
-    blocker: opt(s),
-  })
-  .loose();
-export type DailyRow = z.infer<typeof dailyRowSchema>;
-export const publishResultSchema = z
-  .object({
-    published: n,
-    visitsCreated: n,
-    skipped: z.array(z.object({ userId: s, reason: s }).loose()),
-  })
-  .loose();
-export type PublishResult = z.infer<typeof publishResultSchema>;
-export const dailyLockSchema = z.object({ date: s, lockTime: s, locked: z.boolean(), sameDayChange: s }).loose();
+/* daily plans: DAY plans are WorkPlanRows (GET /admin/plans?kind=DAY&periodId=…) */
+export const dailyGenerateResultSchema = z.object({ plans: n, items: n, started: n }).loose();
+export type DailyGenerateResult = z.infer<typeof dailyGenerateResultSchema>;
+export const dailyPublishResultSchema = z.object({ plans: n, visits: n, planIds: z.array(s) }).loose();
+export type DailyPublishResult = z.infer<typeof dailyPublishResultSchema>;
 
 /* ---------------- §4 targets ---------------- */
 export const targetTypeSchema = z.object({ code: s, labels, unit: z.enum(['CURRENCY', 'COUNT', 'PERCENT']), aggregation: z.enum(['SUM', 'AVG']) }).loose();

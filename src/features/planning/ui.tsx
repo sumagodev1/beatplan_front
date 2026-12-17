@@ -2,12 +2,13 @@
  * Shared pieces of the Phase 8 screens: permission view of ./perms, organization number / money / percent formats
  * (on top of the Phase 7 date formats), period pickers, workflow-state and item-source badges, KPI cells.
  */
-import { useMemo } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { hasMessage, t, type MessageKey } from '@/i18n';
 import { usePerms } from '@/hooks';
 import { useAsync } from '@/auth/hooks';
-import { Badge, IconButton, Select } from '@/components/ui';
+import { Badge, Button, Dialog, IconButton, Select } from '@/components/ui';
+import { ActionError } from '@/features/platform/ui';
 import { labelOf, useStudioCached } from '@/features/studio/hooks';
 import { orgSettingsApi } from '@/features/orgcore/api';
 import { useOrgFormat, useP7 } from '@/features/orgcore/ui';
@@ -142,3 +143,62 @@ export function KpiCells({ kpi, unit }: { kpi: Kpi; unit: TargetType['unit'] }) 
 export const weekdayOf = (d: string) => t(`p7.day.${['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'][new Date(`${d}T00:00:00Z`).getUTCDay()]}` as MessageKey);
 /** A person / customer reference name, or a dash. */
 export const nameOf = (r: { name: string } | null | undefined) => r?.name ?? '—';
+
+/** Confirm a server action that takes no reason (§11.2 daily generate / publish, template / recurrence removal); errors show inside. */
+export function ActionDialog({
+  title,
+  description,
+  confirmLabel,
+  children,
+  tone = 'primary',
+  disabled = false,
+  onClose,
+  onConfirm,
+}: {
+  title: string;
+  description?: ReactNode;
+  confirmLabel: string;
+  children?: ReactNode;
+  tone?: 'primary' | 'danger';
+  /** The dialog's own fields are not ready. */
+  disabled?: boolean;
+  onClose: () => void;
+  onConfirm: () => Promise<void>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const go = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await onConfirm();
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog
+      open
+      onClose={() => !busy && onClose()}
+      title={title}
+      description={description}
+      size="md"
+      tone={tone === 'danger' ? 'danger' : 'default'}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose} disabled={busy}>
+            {t('common.cancel')}
+          </Button>
+          <Button variant={tone === 'danger' ? 'danger' : 'primary'} loading={busy} disabled={disabled} onClick={() => void go()} data-testid="action-confirm">
+            {confirmLabel}
+          </Button>
+        </>
+      }
+    >
+      {children}
+      <ActionError error={error} />
+    </Dialog>
+  );
+}

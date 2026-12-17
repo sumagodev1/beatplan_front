@@ -1,9 +1,10 @@
 /**
- * Phase 8 web screens (PHASE8_CONTRACT §8; plan shapes §11.1) against the in-browser mock: every planning screen
+ * Phase 8 web screens (PHASE8_CONTRACT §8; shapes §11.1–§11.2) against the in-browser mock: every planning screen
  * renders its states and is axe-clean (wcag22aa); the plan builder edits a draft with the keyboard alternatives
  * (move up / down, move to day, candidates by filter instead of the lasso), previews the impact and saves through the
  * §11.1 item endpoints; a manager decides a submitted plan on the approvals engine; targets explain EXCEEDS_PARENT
- * before saving; an exception action is previewed; an issue gets a reply; daily publish and the week closure open.
+ * before saving; an exception action is previewed; an issue gets a reply;
+ * daily plans are prepared from approved weeks and published (§11.2); the week closure opens.
  */
 import { expect, test, type Page } from '@playwright/test';
 import { actAs, axeScan, dismissToasts, expectScreenReady, trackErrors } from './helpers';
@@ -118,6 +119,33 @@ test('plan builder: keyboard reorder and move, candidates by filter, impact prev
     .getByRole('button', { name: /Submit/ })
     .click();
   await expect(page.getByTestId('p8-builder-status')).toContainText(/submitted/i);
+  expect(errors()).toEqual([]);
+});
+
+test('daily plans: prepare from approved weeks, publish the selection (§11.2)', async ({ page }) => {
+  const errors = trackErrors(page);
+  await actAs(page, 'ORG');
+  await page.goto('/org/beat-plans');
+  await expectScreenReady(page);
+  const today = new Date().toISOString().slice(0, 10);
+  const weeks = await api<Row[]>(page, 'GET', '/admin/plans?kind=WEEK&pageSize=100');
+  let date = '';
+  for (const w of weeks.filter((x) => ['APPROVED', 'IN_PROGRESS'].includes(x.status))) {
+    const d = await api<Detail>(page, 'GET', `/admin/plans/${w.id}`);
+    date = d.items.map((i) => i.date ?? '').find((x) => x >= today) ?? '';
+    if (date) break;
+  }
+  if (!date) test.skip(true, 'no approved weekly plan with work from today in the seed');
+  await page.goto(`/org/beat-plans/daily?date=${date}`);
+  await expectScreenReady(page);
+  await page.getByTestId('p8-daily-generate').click();
+  await page.getByTestId('action-confirm').click();
+  await expect(page.getByTestId('p8-daily-generated')).toBeVisible();
+  await page.getByRole('row').nth(1).getByRole('checkbox').check();
+  await page.getByTestId('p8-daily-publish').click();
+  await clean(page);
+  await page.getByTestId('action-confirm').click();
+  await expect(page.getByTestId('p8-daily-result')).toContainText(/1 daily plans published/);
   expect(errors()).toEqual([]);
 });
 

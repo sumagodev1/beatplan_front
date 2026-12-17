@@ -2273,7 +2273,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Dated role grants of the person (who gave / took away each role, when, why), newest first */
+        /** Dated role grants of the person, newest first; who gave / took away each role and why only with role.record.view or employee.record.edit (else null) */
         get: operations["PeopleController_roleHistory"];
         put?: never;
         post?: never;
@@ -10767,6 +10767,7 @@ export interface components {
         CustomerImpact: {
             futureVisits: number;
             cancellableVisits: number;
+            keptVisits: number;
             planItems: number;
             beats: number;
             customers: number;
@@ -10873,6 +10874,7 @@ export interface components {
         CustomerReassignPreview: {
             futureVisits: number;
             cancellableVisits: number;
+            keptVisits: number;
             planItems: number;
             beats: number;
             customers: number;

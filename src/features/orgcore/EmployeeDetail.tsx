@@ -23,6 +23,7 @@ import { calendarsApi, employeeCalendarApi, employeesApi } from './api';
 import type { EmployeeAsOf, EmployeeDetail, EmployeeHistoryEntry, EmployeeTerritory } from './schemas';
 import { EmployeeFormDialog, useCustomSchema } from './Employees';
 import { groupLabel, LifecycleWizard, modeLabel, SnapshotText } from './LifecycleWizards';
+import { EmployeeDevicesPanel } from '@/portals/org/Devices';
 import { StatusPill, TerritorySelect, todayIso, useMaster, useP7 } from './ui';
 
 const TABS = ['profile', 'roles', 'position', 'territories', 'devices', 'history'] as const;
@@ -96,14 +97,7 @@ export default function EmployeeDetailPage() {
       {tab === 'roles' && <UserAccessPanel userId={e.id} />}
       {tab === 'position' && <PositionInTree userId={e.id} userName={e.name} onChanged={res.reload} />}
       {tab === 'territories' && <TerritoriesTab e={e} canEdit={p.employeeEdit && !exited} />}
-      {tab === 'devices' && (
-        <Card>
-          <p className="text-sm text-ink-2">{t('p7.emp.devicesHint')}</p>
-          <Link to="/org/devices" className="mt-2 inline-block text-sm font-medium text-brand-700 hover:underline">
-            {t('p7.emp.openDevices')}
-          </Link>
-        </Card>
-      )}
+      {tab === 'devices' && <EmployeeDevicesPanel userId={e.id} name={e.name} />}
       {tab === 'history' && <HistoryTab e={e} />}
       {editing && <EmployeeFormDialog employee={e} onClose={() => setEditing(false)} />}
       {wizard && (

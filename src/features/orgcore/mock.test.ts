@@ -35,6 +35,7 @@ import {
   employeeTerritoriesViewSchema,
   impactSchema,
   importJobSchema,
+  territoryBoundaryListItemSchema,
   importRowSchema,
   locateResultSchema,
   orgProfileSchema,
@@ -272,6 +273,20 @@ describe('territory and geofences (§11.4)', () => {
     expect(loc.nodes.map((n) => n.nodeId)).toContain(root.id);
     const hist = (await api.get(`/admin/territories/${root.id}/boundary/history`)).data as { action: string }[];
     expect(hist[0].action).toBe('SAVED');
+  });
+
+  it('§11.8.3 boundary list: paged, geometry null unless asked for (top level of the map asks geometry=full)', async () => {
+    const root = mockTreeNodes('ten_nova', TERRITORY_TREE).find((n) => !n.parentId)!;
+    const square = { type: 'Polygon', coordinates: [[[73.8, 18.5], [73.9, 18.5], [73.9, 18.6], [73.8, 18.6], [73.8, 18.5]]] };
+    await api.put(`/admin/territories/${root.id}/boundary`, { format: 'DRAWN', geometry: square, reason: R }).catch(() => undefined);
+    const plain = await api.get('/admin/territories/boundaries', { schema: z.array(territoryBoundaryListItemSchema) });
+    expect(plain.pagination).toBeTruthy();
+    expect(plain.data.length).toBeGreaterThan(0);
+    expect(plain.data.every((b) => b.geometry === null)).toBe(true);
+    const full = await api.get('/admin/territories/boundaries', { query: { geometry: 'full' }, schema: z.array(territoryBoundaryListItemSchema) });
+    expect(full.data.every((b) => b.geometry !== null)).toBe(true);
+    const sub = await api.get('/admin/territories/boundaries', { query: { rootNodeId: root.id }, schema: z.array(territoryBoundaryListItemSchema) });
+    expect(sub.data.find((b) => b.nodeId === root.id)?.geometry).not.toBeNull();
   });
 
   it('geofence radius must be 50–5,000 m; codes are unique', async () => {

@@ -8,7 +8,7 @@ import {
   FileClock, FormInput, GitBranch, GitFork, Inbox, KeyRound, LayoutDashboard, LifeBuoy, ListTodo, Map, MapPin,
   Megaphone, Network, Package, Palette, Plug, Receipt, Route, ScrollText, Settings, ShieldCheck, SlidersHorizontal, Smartphone, Sparkles,
   Store, TrendingUp, UserCheck, UserCog, UserRound, Users, Workflow, Waypoints, Layers, Timer, Gauge, UserPlus,
-  BadgeCheck, CircleDot, Copy, Upload, UsersRound,
+  BadgeCheck, Briefcase, CircleDot, Copy, Upload, UsersRound,
 } from 'lucide-react';
 import type { Terminology } from '@/types';
 import type { PortalKey } from '@/store/session';
@@ -121,6 +121,8 @@ export const ORG_NAV: NavGroup[] = [
     items: [
       { key: 'org-employees', label: (t) => t.employees, to: '/org/employees', icon: Users, perm: 'employee.record.view' },
       { key: 'org-teams', label: () => t('p7.teams.title'), to: '/org/teams', icon: UsersRound, perm: ['team.record.view', 'team.record.manage', 'employee.record.view'] },
+      // P7-S4 (OA-08): departments, designations and grades are master lists; this entry opens just those.
+      { key: 'org-departments', label: () => t('p7.depts.title'), to: '/org/departments', icon: Briefcase, perm: ['masters.list.view', 'masters.list.manage'] },
       { key: 'org-imports', label: () => t('p7.import.title'), to: '/org/imports', icon: Upload, perm: ['employee.record.import', 'customer.record.import', 'org.calendar.manage', 'beat.record.manage', 'customer.record.create'] },
       { key: 'org-hierarchy', label: () => t('nav.org.hierarchy'), to: '/org/hierarchy', icon: Network, perm: 'hierarchy.node.view', end: true },
       { key: 'org-assign', label: () => t('nav.org.assign'), to: '/org/hierarchy/assignments', icon: UserCog, perm: ['hierarchy.assignment.manage', 'hierarchy.node.view'] },

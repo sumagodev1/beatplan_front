@@ -20,6 +20,7 @@ import { hierarchyApi } from './api';
 import { keyFromLabel, validateRestructure, type Issue } from './engine';
 import { activeLevelsOf, invalidateHierarchy, labelOf, levelName, treeName, useHierarchyPerms, useLevels, useTrees } from './hooks';
 import { LevelChip } from './ui';
+import { TerritorySelect } from '@/features/orgcore/ui';
 import { REASON_MIN, RESTRUCTURE_OPS, type HNode, type InsertGrouping, type Level, type RestructureBody, type RestructureOp, type RestructureOperation, type RestructurePreview } from './schemas';
 
 const OP_ICON: Record<RestructureOp, typeof Layers> = { ADD_BOTTOM_LEVEL: ArrowDownToLine, INSERT_MIDDLE_LEVEL: ListPlus, COLLAPSE_MIDDLE_LEVEL: Combine, REMOVE_LEVEL: Trash2 };
@@ -36,12 +37,14 @@ interface Draft {
   levelId: string;
   grouping: InsertGrouping[];
   customers: string;
+  /** Name of the chosen node when `customers` is `NODE:<id>`. */
+  customersNodeName: string | null;
   /** REMOVE_LEVEL / COLLAPSE: a new node per person when the server asks for explicit targets (REASSIGNMENT_REQUIRED). */
   targets: Record<string, HNode | null>;
   /** Names of those people, from the server's REASSIGNMENT_REQUIRED details (review M8: no request per person). */
   targetNames: Record<string, string>;
 }
-const EMPTY: Draft = { op: null, labelEn: '', labelHi: '', labelMr: '', key: '', keyTouched: false, aboveLevelId: '', levelId: '', grouping: [], customers: 'PARENT', targets: {}, targetNames: {} };
+const EMPTY: Draft = { op: null, labelEn: '', labelHi: '', labelMr: '', key: '', keyTouched: false, aboveLevelId: '', levelId: '', grouping: [], customers: 'PARENT', customersNodeName: null, targets: {}, targetNames: {} };
 
 export function RestructureWizard() {
   const perms = useHierarchyPerms();
@@ -117,7 +120,7 @@ export function RestructureWizard() {
   const ctx = { levels: active.map((l) => ({ id: l.id, key: l.key, levelOrder: l.levelOrder, active: true })), nodes: (candidates.data ?? []).map((n) => ({ id: n.id, levelId: n.levelId, parentId: n.parentId, code: n.code, status: n.status })) };
   // Client-side: everything except rules that need the whole tree (the server checks those).
   const missingTargets = Object.values(d.targets).some((x) => !x);
-  const issues: Issue[] = body ? validateRestructure(body, ctx, { requireReason: false }).filter((i) => !(d.op === 'REMOVE_LEVEL' && i.path === 'reassign.customers' && d.customers === 'PARENT')) : [];
+  const issues: Issue[] = body ? validateRestructure(body, ctx, { requireReason: false }).filter((i) => !(d.op === 'REMOVE_LEVEL' && i.path === 'reassign.customers' && (d.customers === 'PARENT' || d.customers.startsWith('NODE:')))) : [];
   // The server binds a preview token to the body without its reason (review H3) and requires a reason on preview too:
   // the preview carries a neutral reason, apply sends the reviewed token with the person's reason. A tree that moved
   // since then is refused by the server (409 STALE_PREVIEW) and the wizard offers to preview again.
@@ -278,8 +281,30 @@ export function RestructureWizard() {
               </Field>
               {d.op === 'REMOVE_LEVEL' && (
                 <Field label={t('h.rs.customers')} htmlFor="rs-customers" hint={t('h.rs.customersHint')}>
-                  <Select id="rs-customers" value={d.customers} onChange={(v) => patch({ customers: v })} options={[{ value: 'PARENT', label: t('h.rs.customers.PARENT') }]} />
+                  <Select
+                    id="rs-customers"
+                    value={d.customers.startsWith('NODE:') || d.customers === 'NODE' ? 'NODE' : 'PARENT'}
+                    onChange={(v) => patch({ customers: v === 'NODE' ? 'NODE' : 'PARENT', customersNodeName: null })}
+                    options={[
+                      { value: 'PARENT', label: t('h.rs.customers.PARENT') },
+                      { value: 'NODE', label: t('h.rs.customers.NODE') },
+                    ]}
+                    data-testid="rs-customers"
+                  />
                 </Field>
+              )}
+              {/* P7-B3: customers and beats on the removed nodes can go to one chosen node (`NODE:<id>`). */}
+              {d.op === 'REMOVE_LEVEL' && (d.customers === 'NODE' || d.customers.startsWith('NODE:')) && tk && (
+                <TerritorySelect
+                  treeKey={tk}
+                  label={t('h.rs.customers.nodePick')}
+                  value={d.customers.startsWith('NODE:') ? d.customers.slice(5) : null}
+                  name={d.customersNodeName}
+                  allowNone={false}
+                  onChange={(id, name) => patch({ customers: id ? `NODE:${id}` : 'NODE', customersNodeName: name })}
+                  error={checked && d.customers === 'NODE' ? t('common.required') : null}
+                  testId="rs-customers-node"
+                />
               )}
               <Callout tone="info">{t('h.rs.peopleUp')}</Callout>
             </div>

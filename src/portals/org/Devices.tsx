@@ -519,3 +519,117 @@ function SessionsTab({ canRevoke, employeeTerm }: { canRevoke: boolean; employee
     </Panel>
   );
 }
+
+/* ---------------- one employee (P7-S3) ---------------- */
+/**
+ * The Devices tab of an employee (OA-04 / P7-S3): that person's devices (`GET /admin/devices?userId=`) with revoke /
+ * reactivate, and their sign-in history (`GET /admin/users/:id/login-history`). Same dialogs as the device register.
+ */
+export function EmployeeDevicesPanel({ userId, name }: { userId: string; name: string }) {
+  const term = useTerm();
+  const perms = usePerms();
+  const canRevoke = perms.has('device.record.revoke');
+  const list = useDevicePages('', userId);
+  const [revoking, setRevoking] = useState<DeviceInfo | null>(null);
+  const [historyPage, setHistoryPage] = useState(1);
+  const [history, setHistory] = useState<LoginHistoryEntry[]>([]);
+  const hist = useAsync(() => securityApi.loginHistory(userId, historyPage), [userId, historyPage]);
+  useEffect(() => {
+    const data = hist.data;
+    if (!data) return;
+    setHistory((prev) => (data.page === 1 ? data.rows : [...prev, ...data.rows.filter((r) => !prev.some((p) => p.id === r.id))]));
+  }, [hist.data]);
+
+  const reactivate = async (d: DeviceInfo) => {
+    const reason = await confirmWithReason({
+      title: t('devices.reactivateTitle', { device: d.model ?? d.id }),
+      message: t('devices.reactivateBody', { name }),
+      confirmLabel: t('devices.reactivate'),
+      requireReason: t('devices.reason'),
+      reasonHint: t('devices.reasonHint'),
+    });
+    if (!reason) return;
+    try {
+      await securityApi.reactivateDevice(d.id, reason);
+      toast.success(t('devices.reactivated'), `${name} · ${d.model ?? ''}`);
+      list.reload();
+    } catch (e) {
+      toast.error(t('devices.reactivateFailed'), errorText(e));
+    }
+  };
+
+  const devCols: Column<DeviceInfo>[] = [
+    {
+      key: 'model',
+      header: t('devices.col.device'),
+      cell: (d) => (
+        <span className="min-w-0">
+          <span className="block truncate text-[13px] font-medium">{d.model ?? '—'}</span>
+          <span className="block truncate text-xs text-ink-3">
+            {platformLabel(d.platform)} · {d.osVersion ?? '—'}
+          </span>
+        </span>
+      ),
+    },
+    { key: 'app', header: t('devices.col.app'), cell: (d) => <span className="tabular">{d.appVersion ?? '—'}</span>, hideBelow: 'md' },
+    { key: 'lastSeenAt', header: t('devices.col.lastSeen'), cell: (d) => fmtDateTime(d.lastSeenAt), hideBelow: 'md' },
+    { key: 'status', header: t('devices.col.status'), cell: (d) => <DeviceStatus device={d} /> },
+    {
+      key: 'act',
+      header: '',
+      sortable: false,
+      cell: (d) =>
+        canRevoke && d.status === 'ACTIVE' ? (
+          <Button size="xs" variant="danger" icon={Ban} onClick={() => setRevoking(d)} data-testid="p7-emp-device-revoke">
+            {t('devices.revoke')}
+          </Button>
+        ) : canRevoke && d.status === 'REVOKED' ? (
+          <Button size="xs" icon={RotateCcw} onClick={() => void reactivate(d)}>
+            {t('devices.reactivate')}
+          </Button>
+        ) : null,
+    },
+  ];
+  const histCols: Column<LoginHistoryEntry>[] = [
+    { key: 'createdAt', header: t('devices.history.col.time'), cell: (h) => fmtDateTime(h.createdAt) },
+    {
+      key: 'result',
+      header: t('devices.history.col.result'),
+      cell: (h) => (h.success ? <Badge tone="green">{t('devices.history.success')}</Badge> : <Badge tone="red">{h.failureReason ? t('devices.history.failedWith', { reason: failureReasonLabel(h.failureReason) }) : t('devices.history.failure')}</Badge>),
+    },
+    { key: 'method', header: t('devices.history.col.how'), cell: (h) => [h.channel ? channelLabel(h.channel) : '', methodLabel(h.method)].filter(Boolean).join(' · ') || '—' },
+    { key: 'agent', header: t('sessions.col.device'), cell: (h) => <span className="text-xs">{describeAgent(h.userAgent)}</span>, hideBelow: 'md' },
+  ];
+
+  return (
+    <div className="space-y-4" data-testid="p7-emp-devices">
+      <Panel title={t('devices.tab.devices')} bodyClassName="p-0" footer={list.data?.hasMore ? <Button size="sm" variant="ghost" loading={list.loadingMore} onClick={() => void list.loadMore()}>{t('common.loadMore')}</Button> : undefined}>
+        {isForbidden(list.error) ? (
+          <EmptyState compact icon={Ban} title={t('devices.forbidden')} />
+        ) : (
+          <LoadState loading={list.loading && !list.data} error={list.data ? null : list.error} onRetry={list.reload} errorTitle={t('devices.loadError')}>
+            <DataTable rows={list.data?.rows ?? []} columns={devCols} rowKey={(d) => d.id} sortMode="none" emptyTitle={t('devices.empty')} emptyDescription={t('devices.emptyHint', { employee: term.employee })} />
+          </LoadState>
+        )}
+      </Panel>
+      <Panel title={t('devices.history.title', { name })} bodyClassName="p-0" footer={hist.data?.hasMore ? <Button size="sm" variant="ghost" loading={hist.loading} onClick={() => setHistoryPage((p) => p + 1)}>{t('common.loadMore')}</Button> : undefined}>
+        {isForbidden(hist.error) ? (
+          <EmptyState compact icon={History} title={t('devices.forbidden')} />
+        ) : (
+          <LoadState loading={hist.loading && history.length === 0} error={history.length ? null : hist.error} onRetry={hist.reload} errorTitle={t('devices.history.loadError')}>
+            <DataTable rows={history} columns={histCols} rowKey={(h) => h.id} dense sortMode="none" emptyTitle={t('devices.history.empty')} />
+          </LoadState>
+        )}
+      </Panel>
+      <RevokeDeviceDialog
+        device={revoking}
+        employeeTerm={term.employee}
+        onClose={() => setRevoking(null)}
+        onDone={() => {
+          setRevoking(null);
+          list.reload();
+        }}
+      />
+    </div>
+  );
+}

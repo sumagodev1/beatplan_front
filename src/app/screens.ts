@@ -54,6 +54,7 @@ export const ORG_ROUTES: ScreenRoute[] = [
   { path: 'employees', title: '{{term.employees}}', Component: lazy(() => import('@/portals/org/Employees')), navKey: 'org-employees', live: true },
   { path: 'employees/import', title: 'Bulk employee import', Component: lazy(() => import('@/portals/org/BulkImport')), navKey: 'org-employees', live: true },
   { path: 'employees/:employeeId', title: '{{term.employee}}', Component: lazy(() => import('@/portals/org/EmployeeDetail')), navKey: 'org-employees', live: true },
+  { path: 'departments', title: 'Departments & designations', Component: lazy(() => import('@/portals/org/Departments')), navKey: 'org-departments', live: true },
   { path: 'teams', title: 'Teams', Component: lazy(() => import('@/features/orgcore/Teams')), navKey: 'org-teams', live: true },
   { path: 'imports', title: 'Bulk import', Component: lazy(() => import('@/features/orgcore/ImportCentre')), navKey: 'org-imports', live: true },
   { path: 'roles', title: 'Roles', Component: lazy(() => import('@/portals/org/Roles')), navKey: 'org-roles', live: true },

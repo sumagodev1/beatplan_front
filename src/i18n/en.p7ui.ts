@@ -19,4 +19,6 @@ export const enP7ui = {
   'p7.unsavedDialog.body': 'What you typed is not saved. Close anyway?',
   'p7.unsavedDialog.keep': 'Keep editing',
   'p7.unsavedDialog.discard': 'Discard',
+  'p7.depts.title': 'Departments & designations',
+  'p7.depts.subtitle': 'The departments, designations and grades people are given. Values are kept with their history; deactivate instead of deleting.',
 } as const;

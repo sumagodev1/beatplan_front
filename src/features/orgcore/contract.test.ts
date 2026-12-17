@@ -255,7 +255,10 @@ describe.skipIf(!available)('Phase 7 web ↔ backend contract, modules 3–6 (do
       ['/admin/territories/locate', ['lat', 'lng']],
       ['/admin/geofences', ['search', 'customerId', 'territoryNodeId', 'active', 'page', 'pageSize']],
       // §11.8.4: every filter of CustomersQuery / BeatsQuery is documented.
-      ['/admin/customers', ['q', 'status', 'verificationStatus', 'type', 'category', 'customerClass', 'priority', 'territoryNodeId', 'assignedUserId', 'unassigned', 'beatId', 'sort', 'page', 'pageSize']],
+      [
+        '/admin/customers',
+        ['q', 'status', 'verificationStatus', 'type', 'category', 'customerClass', 'priority', 'territoryNodeId', 'assignedUserId', 'unassigned', 'beatId', 'sort', 'page', 'pageSize'],
+      ],
       ['/admin/customers/duplicates', ['status', 'customerId']],
       ['/admin/customers/export', ['format']],
       ['/admin/beats', ['q', 'active', 'territoryNodeId', 'assigneeId', 'customerId', 'page', 'pageSize']],
@@ -276,7 +279,36 @@ describe.skipIf(!available)('Phase 7 web ↔ backend contract, modules 3–6 (do
       ['OrgProfileUpdateRequest', ['name', 'legalName', 'address', 'contactName', 'contactEmail', 'contactPhone', 'taxId', 'website', 'version', 'reason']],
       [
         'CustomerCreateRequest',
-        ['code', 'name', 'type', 'category', 'customerClass', 'priority', 'visitFrequency', 'visitEveryDays', 'parentCustomerId', 'territoryNodeId', 'assignedUserId', 'phone', 'email', 'taxId', 'address', 'addressLine2', 'city', 'district', 'state', 'pinCode', 'lat', 'lng', 'locationAccuracyM', 'contacts', 'customData', 'duplicateOverride', 'reason', 'operationId'],
+        [
+          'code',
+          'name',
+          'type',
+          'category',
+          'customerClass',
+          'priority',
+          'visitFrequency',
+          'visitEveryDays',
+          'parentCustomerId',
+          'territoryNodeId',
+          'assignedUserId',
+          'phone',
+          'email',
+          'taxId',
+          'address',
+          'addressLine2',
+          'city',
+          'district',
+          'state',
+          'pinCode',
+          'lat',
+          'lng',
+          'locationAccuracyM',
+          'contacts',
+          'customData',
+          'duplicateOverride',
+          'reason',
+          'operationId',
+        ],
       ],
       ['CustomerUpdateRequest', ['name', 'type', 'contacts', 'duplicateOverride', 'version', 'reason']],
       ['CustomerStatusRequest', ['version', 'reason', 'status']],
@@ -294,3 +326,72 @@ describe.skipIf(!available)('Phase 7 web ↔ backend contract, modules 3–6 (do
     for (const [name, keys] of checks) for (const k of keys) expect(keysOf(name), `${name}.${k}`).toContain(k);
   });
 });
+
+/**
+ * Phase 7 test-engineer: modules 1–2 (organization settings, calendars, holidays, imports, employees, teams) were not
+ * drift-checked. Field names must match the server exactly and real server samples must parse. (The web reads these
+ * leniently — some server-required fields are optional on the web — which is safe and not asserted here.)
+ */
+const PAIRS_12: [string, z.ZodType][] = [
+  ['OrgSettings', S.orgSettingsSchema],
+  ['Calendar', S.calendarSchema],
+  ['Shift', S.shiftSchema],
+  ['WeeklyOff', S.weeklyOffSchema],
+  ['Holiday', S.holidaySchema],
+  ['EmployeeCalendarView', S.employeeCalendarSchema],
+  ['ImportColumn', S.importColumnSchema],
+  ['ImportTemplate', S.importTemplateSchema],
+  ['ImportJob', S.importJobSchema],
+  ['ImportRow', S.importRowSchema],
+  ['EmployeeRow', S.employeeRowSchema],
+  ['EmployeeDetail', S.employeeDetailSchema],
+  ['EmployeeTerritory', S.employeeTerritorySchema],
+  ['EmployeeTerritoriesView', S.employeeTerritoriesViewSchema],
+  ['EmployeeTeam', S.employeeTeamSchema],
+  ['ProfileCorrection', S.profileCorrectionSchema],
+  ['Team', S.teamSchema],
+  ['TeamMember', S.teamMemberSchema],
+];
+
+describe.skipIf(!available)('Phase 7 web ↔ backend contract, modules 1–2 (test-engineer)', () => {
+  it('every component exists on the server', () => {
+    expect(PAIRS_12.filter(([n]) => !all[n]).map(([n]) => n)).toEqual([]);
+  });
+  it.each(PAIRS_12)('%s: the web schema declares exactly the server fields', (name, schema) => {
+    expect(Object.keys(shapeOf(schema)).sort()).toEqual(keysOf(name).sort());
+  });
+  it.each(PAIRS_12)('%s: a server sample (nullable fields filled) parses', (name, schema) => {
+    const r = schema.safeParse(sample(all[name], false));
+    expect(r.success, r.success ? '' : JSON.stringify(r.error.issues.slice(0, 3))).toBe(true);
+  });
+  it.each(PAIRS_12)('%s: a server sample (nullable fields null) parses', (name, schema) => {
+    const r = schema.safeParse(sample(all[name], true));
+    expect(r.success, r.success ? '' : JSON.stringify(r.error.issues.slice(0, 3))).toBe(true);
+  });
+  it('BoundaryHistoryEntry declares exactly the server fields', () => {
+    expect(Object.keys(shapeOf(S.boundaryHistoryEntrySchema)).sort()).toEqual(keysOf('BoundaryHistoryEntry').sort());
+  });
+  // BUG TE7-4 (open): the server writes REMOVED boundary history rows without a vertex count
+  // (beatplan_back/src/geo/territory-geo.service.ts:303-312; column nullable, OpenAPI `vertexCount: integer | null`), but the
+  // web schema requires a number (src/features/orgcore/schemas.ts:374). GET /admin/territories/:nodeId/boundary/history
+  // is parsed as one array (api.ts:295), so once a boundary has been removed the whole history fails to load.
+  // Remove `.fails` once vertexCount is nullable on the web.
+  it.fails('BUG TE7-4: a REMOVED boundary history row from the server parses on the web', () => {
+    const removed = {
+      id: '00000000-0000-4000-8000-000000000001',
+      version: 3,
+      action: 'REMOVED',
+      vertexCount: null,
+      reason: 'Merged',
+      actorUserId: null,
+      at: '2026-12-17T10:00:00.000Z',
+      geometry: null,
+    };
+    expect(deref(deref(all.BoundaryHistoryEntry).properties!.vertexCount).nullable).toBe(true);
+    expect(parsesAsHistory(removed)).toBe(true);
+  });
+});
+
+function parsesAsHistory(row: unknown): boolean {
+  return S.boundaryHistoryEntrySchema.array().safeParse([row]).success;
+}

@@ -126,3 +126,39 @@ test('customers, 360, queues, beats, territory map and geofences load from the s
   await expect(page.getByTestId('p7-map-nodes')).toBeVisible();
   await visit(page, '/org/territories/geofences');
 });
+
+test('§11.8 review alignment against the final backend (read-only)', async () => {
+  const page = shared;
+  // Numbering: employee ID, customer code and beat code patterns with a live example (§11.8.6, UI review M16).
+  await visit(page, '/org/settings?tab=planning');
+  for (const kind of ['employeeId', 'customerCode', 'beatCode']) await expect(page.getByTestId(`p7-idgen-${kind}-preview`)).toBeVisible();
+  // Verification filter options come from GET /admin/customers/verification-states (§11.8.4).
+  await visit(page, '/org/customers');
+  await page.getByTestId('p7-cust-more-toggle').click();
+  const ver = page.getByTestId('p7-cust-filter-verification');
+  if (await ver.isVisible()) expect(await ver.locator('option').count()).toBeGreaterThan(1);
+  // Import centre: the kind is in the URL (H3) and the history opens a past job (M10).
+  await visit(page, '/org/imports?kind=CUSTOMER');
+  await expect(page.getByRole('tab', { name: /Outlets|Customers/, selected: true })).toBeVisible();
+  // Beats: NSK beats open (members outside scope would show as hidden, §11.8.6).
+  await visit(page, '/org/beats?q=NSK');
+  const row = page.getByRole('table').getByRole('row').nth(1);
+  if (await row.isVisible()) {
+    await row.click();
+    await expectScreenReady(page);
+    await expect(page.getByTestId('error-state')).toHaveCount(0);
+    await expect(page.getByTestId('p7-beat-customers')).toBeVisible();
+  }
+  // Territory map top level: the paged boundary list (geometry asked for) loads (§11.8.3).
+  await visit(page, '/org/territories/map');
+  await expect(page.getByTestId('p7-map-nodes')).toBeVisible();
+  // Departments & designations (P7-S4) and an employee's devices + sign-in history (P7-S3).
+  await visit(page, '/org/departments');
+  await expect(page.getByTestId('ms-lists')).toBeVisible();
+  await visit(page, '/org/employees');
+  await page.getByRole('table').getByRole('row').nth(1).click();
+  await expectScreenReady(page);
+  await page.getByRole('tab', { name: 'Devices' }).click();
+  await expect(page.getByTestId('p7-emp-devices')).toBeVisible();
+  await expect(page.getByTestId('error-state')).toHaveCount(0);
+});

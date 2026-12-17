@@ -825,6 +825,29 @@ export function mockAppendAudit(tenantId: string, row: { action: string; entity:
   save();
 }
 
+/** §11.9.2 the organization policy layer (flat `section.field` paths) and its version, for module settings. */
+export function mockOrgPolicyDoc(tenantId: string): { values: Record<string, unknown>; version: number } {
+  const t = tenant(tenantId);
+  return { values: flattenPolicy(t.orgPolicy) as Record<string, unknown>, version: t.orgPolicyVersion };
+}
+/**
+ * §11.9.2 merges flat values into the organization policy (validated like PUT /admin/policies; stale `version` → 409).
+ * Returns the validation issues with their `policy.` prefix replaced by `settings.` (module settings paths).
+ */
+export function mockMergeOrgPolicy(tenantId: string, flat: Record<string, unknown>, version: number, actor: { id: string; name: string | null }, reason: string) {
+  const t = tenant(tenantId);
+  if (version !== t.orgPolicyVersion) throw new ApiError({ code: 'CONFLICT', message: 'The policy changed in the meantime', status: 409, details: { reason: 'VERSION_CONFLICT', currentVersion: t.orgPolicyVersion } });
+  const merged = { ...(flattenPolicy(t.orgPolicy) as Record<string, unknown>), ...flat };
+  const issues = validatePolicy(unflattenPolicy(merged), P4_POLICY_FIELDS);
+  if (issues.length) throw new ApiError({ code: 'VALIDATION_FAILED', message: 'Invalid settings', status: 400, details: issues.map((i) => ({ ...i, path: i.path.replace(/^policy\./, 'settings.') })) });
+  const before = t.orgPolicy;
+  t.orgPolicy = unflattenPolicy(merged);
+  t.orgPolicyVersion++;
+  t.authzVersion++;
+  mockAppendAudit(tenantId, { action: 'policy.org_updated', entity: 'tenant', entityId: tenantId, actorUserId: actor.id, actorName: actor.name, reason, before, after: t.orgPolicy });
+  return t.orgPolicyVersion;
+}
+
 export function installRbacMock(server: MockServer, auth: RbacMockAuth, options: { persist?: boolean } = {}) {
   persist = options.persist ?? true;
   state = (persist && loadJSON<MockRbacState>(KEY)) || { tenants: {} };

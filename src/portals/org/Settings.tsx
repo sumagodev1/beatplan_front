@@ -1,6 +1,6 @@
 import { useSearchParams } from 'react-router';
-import { BookA, Building2, CalendarDays, CreditCard, Globe2, MapPin, Settings2, ShieldCheck, SlidersHorizontal, Timer } from 'lucide-react';
-import { useMe, usePerms, useTenant, useWorkspace, useWriteBlock } from '@/hooks';
+import { BookA, Building2, CalendarDays, CreditCard, Globe2, MapPin, Settings2, ShieldCheck, SlidersHorizontal, Timer, ToggleRight } from 'lucide-react';
+import { usePerms, useTenant, useWorkspace, useWriteBlock } from '@/hooks';
 import { PageHeader, Tabs } from '@/components/ui';
 import { t } from '@/i18n';
 import { apiConfig } from '@/api';
@@ -10,17 +10,16 @@ import { EffectivePolicyTabApi, OrgPoliciesTab } from '@/features/rbac/PolicyScr
 import { ProfileTab } from '@/features/org-admin/settings/ProfileTabs';
 import { CalendarsTab, LocalisationTab, OrgProfileTab, PlanningTab } from '@/features/orgcore/SettingsTabs';
 import { OfficesTab } from '@/features/org-admin/settings/OfficesTab';
-import { PlanTab } from '@/features/org-admin/settings/PlanTab';
+import { ModulesPanel } from '@/features/orgcore/Modules';
 
-const TAB_KEYS = ['profile', 'localization', 'planning', 'calendar', 'terminology', 'policies', 'effective', 'offices', 'plan'] as const;
+const TAB_KEYS = ['profile', 'localization', 'planning', 'calendar', 'terminology', 'policies', 'effective', 'offices', 'modules'] as const;
 /** Live mode: only the tabs that work on the API (the others still read browser sample data). */
-const LIVE_TABS: readonly string[] = ['profile', 'localization', 'planning', 'calendar', 'policies', 'effective'];
+const LIVE_TABS: readonly string[] = ['profile', 'localization', 'planning', 'calendar', 'policies', 'effective', 'modules'];
 type TabKey = (typeof TAB_KEYS)[number];
 
 export default function SettingsPage() {
   const ws = useWorkspace();
   const tenant = useTenant();
-  const me = useMe();
   const perms = usePerms();
   const writeBlock = useWriteBlock();
   const [params, setParams] = useSearchParams();
@@ -60,7 +59,7 @@ export default function SettingsPage() {
           { key: 'policies', label: t('org.settings.tab.policies'), icon: SlidersHorizontal },
           { key: 'effective', label: t('rbac.effective.title'), icon: ShieldCheck },
           { key: 'offices', label: t('org.settings.tab.offices'), icon: MapPin, count: ws.officeLocations.length },
-          { key: 'plan', label: t('org.settings.tab.plan'), icon: CreditCard },
+          { key: 'modules', label: t('p7.mod.tab'), icon: ToggleRight },
         ] as { key: TabKey; label: string; icon: typeof CreditCard; count?: number }[]).filter((i) => allowed(i.key))}
       />
       {/* Live: the organization profile is on the API (PHASE7_CONTRACT §11.4); mock mode keeps the sample-data form. */}
@@ -83,7 +82,8 @@ export default function SettingsPage() {
         />
       )}
       {tab === 'offices' && <OfficesTab key={k} ws={ws} block={profileBlock} />}
-      {tab === 'plan' && <PlanTab ws={ws} tenant={tenant} actorName={me.fullName} />}
+      {/* §11.9.2 the real module switches (the browser-sample plan tab is gone; the plan itself is under Subscription & usage). */}
+      {tab === 'modules' && <ModulesPanel />}
     </>
   );
 }

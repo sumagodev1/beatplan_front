@@ -19,8 +19,9 @@ import { usePlatform } from '@/store/platform';
 import { ensureWorkspace } from '@/store/workspaces';
 import { uuid } from '@/lib/utils';
 import { addDays, orgDayOf } from '@/lib/time';
-import { mockAddTenantUser, mockEnabledModules, mockTenantRecord, mockTenantUsers, mockUpdateTenantRecord, mockUpdateTenantUser } from '@/features/platform/mock';
-import { addMockNavRows, authzOf, mockAppendAudit, mockOrgPolicyValues, mockVisibleUsers } from '@/features/rbac/mock';
+import { mockAddTenantUser, mockEnabledModules, mockModuleCatalogue, mockSubscriptionActive, mockSubscriptionModules, mockTenantRecord, setMockOrgModulesOff, mockTenantUsers, mockUpdateTenantRecord, mockUpdateTenantUser } from '@/features/platform/mock';
+import { addMockNavRows, authzOf, mockAppendAudit, mockMergeOrgPolicy, mockOrgPolicyDoc, mockOrgPolicyValues, mockRolesOf, mockVisibleUsers } from '@/features/rbac/mock';
+import { SEED_POLICY_FIELDS } from '@/features/rbac/seed';
 import type { SeedNavItem } from '@/features/rbac/seed';
 import { mockEndPlacements, mockPrimaryNodeOf, mockSetNodeBoundary, mockSubtreeNodeIds, mockTransferPlacement, mockTreeNodes, setMockTerritoryWorkHook } from '@/features/hierarchy/mock';
 import { mockCustomFieldSchema, mockMasterCodes, mockMasterValues, mockStudioState } from '@/features/studio/mock';
@@ -380,6 +381,12 @@ export interface TOrg {
   beatAssignments: MBeatAssign[];
   beatHistory: MBeatHist[];
   employeeHistory: MEmpHist[];
+  /** §11.9.6 append-only customer notes (optional: older saved states lack it). */
+  notes?: { id: string; customerId: string; text: string; authorId: string; createdAt: string }[];
+  /** §11.9.2 tenant_module_settings: the organization's own switch per module (absent = on). */
+  modules?: Record<string, { orgEnabled: boolean; version: number; reason: string | null; updatedAt: string | null; updatedBy: string | null }>;
+  /** §11.9.1 closed role periods recorded by the mock (exit); open periods come from the current roles. */
+  roleHistory?: { id: string; userId: string; roleId: string; key: string; name: string; validFrom: string; validTo: string | null; source: string; reason: string | null; actorId: string | null; endedSource: string | null; endedReason: string | null; endedBy: string | null }[];
   /** §11.4 organization profile fields the platform tenant record does not hold. */
   orgProfile: { taxId: string | null; website: string | null; version: number };
   /** Idempotency-Key replay: key → the first answer. */
@@ -744,7 +751,93 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
     return { customers: custs.length, beats: beats.length };
   });
   const SETTINGS_KEYS = new Set(['languages', 'defaultLanguage', 'currency', 'dateFormat', 'timeFormat', 'distanceUnit', 'weekStart', 'workingDays', 'privacyText', 'planning', 'employeeId', 'customerCode', 'beatCode', 'geo', 'version', 'reason']);
+  /** §11.9.7 the code the next record would get, without taking a number (null when numbering is off). */
+  const previewCode = (t: TOrg, cfg: { enabled: boolean; pattern: string; prefix: string | null }, seqKey: string, taken: (code: string) => boolean) => {
+    if (!cfg.enabled) return null;
+    let n = t.seq[seqKey] ?? 0;
+    let code = '';
+    do code = formatIdPattern(cfg.pattern, cfg.prefix, ++n, today()).toUpperCase();
+    while (taken(code) && n < (t.seq[seqKey] ?? 0) + 10_000);
+    return code;
+  };
+  /* ---------- §11.9.2 organization module switches + settings ---------- */
+  const MODULE_DEFAULT = { orgEnabled: true, version: 0, reason: null, updatedAt: null, updatedBy: null };
+  setMockOrgModulesOff((tenantId) => Object.entries(state.tenants[tenantId]?.modules ?? {}).filter(([, m]) => !m.orgEnabled).map(([k]) => k));
+  const moduleDto = (c: Caller, m: ReturnType<typeof mockModuleCatalogue>[number]) => {
+    const sub = mockSubscriptionModules(c.tenantId) ?? new Set<string>();
+    const active = mockSubscriptionActive(c.tenantId);
+    const sw = c.t.modules?.[m.key] ?? MODULE_DEFAULT;
+    // Values = the organization's effective values of the sections (OrgModulesService.list).
+    const policy = mockOrgPolicyValues(c.tenantId);
+    const fields = SEED_POLICY_FIELDS.filter((f) => m.policySections.includes(f.section) && !f.orgOnly);
+    const values: Record<string, Record<string, unknown>> = Object.fromEntries(m.policySections.map((s) => [s, {}]));
+    for (const f of fields) if (f.path in policy) values[f.section][f.path.slice(f.section.length + 1)] = policy[f.path];
+    return {
+      key: m.key,
+      labels: m.labels,
+      category: m.category,
+      inSubscription: sub.has(m.key),
+      orgEnabled: sw.orgEnabled,
+      enabled: active && sub.has(m.key) && sw.orgEnabled,
+      version: sw.version,
+      reason: sw.reason,
+      updatedAt: sw.updatedAt,
+      updatedBy: sw.updatedBy ? { id: sw.updatedBy, name: userName(c.tenantId, sw.updatedBy) ?? sw.updatedBy } : null,
+      settings: { sections: m.policySections, fields: fields.map(({ orgOnly: _o, ...f }) => (void _o, f)), values },
+    };
+  };
+  const MODULE_KEYS = new Set(['enabled', 'settings', 'version', 'policyVersion', 'reason']);
   server
+    .on('GET', '/admin/modules', (req) => {
+      const c = need(req, 'moduleView');
+      return { subscriptionActive: mockSubscriptionActive(c.tenantId), policyVersion: mockOrgPolicyDoc(c.tenantId).version, modules: mockModuleCatalogue().map((m) => moduleDto(c, m)) };
+    })
+    .on('PATCH', '/admin/modules/:key', (req) => {
+      const c = need(req, 'moduleManage');
+      const m = mockModuleCatalogue().find((x) => x.key === req.params.key);
+      if (!m) throw notFound('Module');
+      const b = body(req);
+      for (const k of Object.keys(b)) if (!MODULE_KEYS.has(k)) throw invalid(k, 'Unrecognized key');
+      const reason = reasonOf(b);
+      // Same order as OrgModulesService.update: NO_CHANGE, NOT_IN_SUBSCRIPTION, settings checks, version, then a switch
+      // only when the value differs (sending the current value is not an error).
+      if (b.enabled === undefined && b.settings === undefined) throw vIssues([{ path: 'enabled', code: 'NO_CHANGE' }]);
+      const inSub = mockSubscriptionActive(c.tenantId) && (mockSubscriptionModules(c.tenantId)?.has(m.key) ?? false);
+      if (!inSub) throw err('MODULE_NOT_ENABLED', 'This module is not part of your subscription', 403, { key: m.key, reason: 'NOT_IN_SUBSCRIPTION', upgradeHint: true });
+      const flat: Record<string, unknown> = {};
+      if (b.settings !== undefined) {
+        if (!has(c, 'policyManage')) throw err('FORBIDDEN', 'You do not have access to this function', 403, { permission: 'org.policy.manage' });
+        const issues: { path: string; code: string; params?: Record<string, unknown> }[] = [];
+        if (typeof b.policyVersion !== 'number') issues.push({ path: 'policyVersion', code: 'REQUIRED' });
+        const settings = b.settings && typeof b.settings === 'object' ? (b.settings as Record<string, unknown>) : {};
+        for (const [section, vals] of Object.entries(settings)) {
+          if (!m.policySections.includes(section)) issues.push({ path: `settings.${section}`, code: 'NOT_A_MODULE_SETTING', params: { module: m.key } });
+          else for (const [field, v] of Object.entries((vals ?? {}) as Record<string, unknown>)) flat[`${section}.${field}`] = v;
+        }
+        if (issues.length) throw vIssues(issues);
+      }
+      const sw = { ...MODULE_DEFAULT, ...c.t.modules?.[m.key] };
+      if (typeof b.version !== 'number' || !Number.isInteger(b.version) || b.version < 0) throw vIssues([{ path: 'version', code: 'REQUIRED' }]);
+      if (b.version !== sw.version) throw err('CONFLICT', 'The module was changed by someone else. Reload and try again.', 409, { reason: 'VERSION_CONFLICT', currentVersion: sw.version });
+      const switching = typeof b.enabled === 'boolean' && b.enabled !== sw.orgEnabled;
+      if (b.settings !== undefined) mockMergeOrgPolicy(c.tenantId, flat, b.policyVersion as number, { id: c.userId, name: c.name }, reason);
+      if (switching) {
+        const before = { enabled: sw.orgEnabled };
+        (c.t.modules ??= {})[m.key] = { orgEnabled: b.enabled as boolean, version: sw.version + 1, reason, updatedAt: nowIso(), updatedBy: c.userId };
+        audit(c, b.enabled ? 'org.module_enabled' : 'org.module_disabled', 'module', m.key, reason, { enabled: b.enabled }, before, { sensitive: true });
+      }
+      save();
+      return moduleDto(c, m);
+    })
+    .on('GET', '/admin/org-settings/next-codes', (req) => {
+      const c = need(req, 'settingsView');
+      const s = c.t.settings;
+      return {
+        employeeCode: s.employeeId.enabled ? formatCode(c.t, (c.t.seq.employee ?? 0) + 1) : null,
+        customerCode: previewCode(c.t, s.customerCode, 'customer', (code) => c.t.customers.some((y) => normCode(y.code) === code)),
+        beatCode: previewCode(c.t, s.beatCode, 'beat', (code) => c.t.beats.some((y) => y.code.toUpperCase() === code)),
+      };
+    })
     .on('GET', '/admin/org-settings', (req) => settingsDto(need(req, 'settingsView')))
     .on('PATCH', '/admin/org-settings', (req) => {
       const c = need(req, 'settingsManage');
@@ -1620,6 +1713,34 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
       managerUserId,
     };
   };
+  /**
+   * §11.9.1 role periods: the closed ones the mock recorded plus one period per current role (from the account's
+   * creation, source BACKFILL like the migration); an exit closes the open periods the day after the last working day.
+   */
+  const rolePeriods = (c: Caller, userId: string) => {
+    const closed = (c.t.roleHistory ?? []).filter((r) => r.userId === userId);
+    const u = userRow(c.tenantId, userId);
+    const from = (u?.createdAt ?? '2020-01-01').slice(0, 10);
+    const exit = c.t.employeeHistory.find((h) => h.userId === userId && h.type === 'EXIT');
+    const open = mockRolesOf(c.tenantId, userId)
+      .filter((r) => !closed.some((x) => x.roleId === r.id && x.validTo === null))
+      .map((r) => ({
+        id: `rh-${userId}-${r.id}`,
+        userId,
+        roleId: r.id,
+        key: r.key,
+        name: r.name,
+        validFrom: from,
+        validTo: exit ? addDays(exit.effectiveOn, 1) : null,
+        source: 'BACKFILL',
+        reason: null,
+        actorId: null,
+        endedSource: exit ? 'EXIT' : null,
+        endedReason: exit?.reason ?? null,
+        endedBy: exit?.actorUserId ?? null,
+      }));
+    return [...closed, ...open];
+  };
   const moveSnap = (c: Caller, userId: string, day: string): MoveSnap => {
     const s = snapshotOn(c, userId, day);
     return { status: userRow(c.tenantId, userId)?.status ?? 'ACTIVE', reporting: s.reporting, territories: s.territories, team: s.team, calendarId: calendarOverrideOn(c.t, userId, day)?.calendarId ?? null };
@@ -1825,7 +1946,21 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
       visibleEmployee(c, req.params.id);
       if (!userRow(c.tenantId, req.params.id)) throw notFound('Employee');
       const day = dateOf(req.query.get('date'), 'date');
-      return { userId: req.params.id, asOf: day, ...snapshotOn(c, req.params.id, day) };
+      // §11.9.1 roles held at any time that day.
+      const roles = rolePeriods(c, req.params.id)
+        .filter((r) => r.validFrom <= day && (r.validTo === null || r.validTo > day))
+        .map((r) => ({ roleId: r.roleId, key: r.key, name: r.name, validFrom: r.validFrom, validTo: r.validTo }));
+      return { userId: req.params.id, asOf: day, ...snapshotOn(c, req.params.id, day), roles };
+    })
+    .on('GET', '/admin/employees/:id/role-history', (req) => {
+      const c = need(req, 'employeeView');
+      visibleEmployee(c, req.params.id);
+      if (!userRow(c.tenantId, req.params.id)) throw notFound('Employee');
+      const ref = (id: string | null) => (id ? { id, name: userName(c.tenantId, id) ?? id } : null);
+      return rolePeriods(c, req.params.id)
+        .sort((a, b) => b.validFrom.localeCompare(a.validFrom) || a.key.localeCompare(b.key))
+        .slice(0, 1000)
+        .map((r) => ({ id: r.id, roleId: r.roleId, key: r.key, name: r.name, validFrom: r.validFrom, validTo: r.validTo, source: r.source, reason: r.reason, actor: ref(r.actorId), endedSource: r.endedSource, endedReason: r.endedReason, endedBy: ref(r.endedBy) }));
     });
 
   /* ---------- teams (§11.2) ---------- */
@@ -2344,6 +2479,12 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
     if (scope === 'TERRITORY_SUBTREE') for (const x of currentTerritories(c.t, c.userId)) for (const id of mockSubtreeNodeIds(c.tenantId, x.nodeId)) nodes.add(id);
     return (x: MCustomer) => !x.deleted && ((x.assignedUserId !== null && (v.has(x.assignedUserId) || x.assignedUserId === c.userId)) || (x.territoryNodeId !== null && nodes.has(x.territoryNodeId)));
   };
+  /** §11.9.6 a customer's notes, newest first. */
+  const notesOf = (c: Caller, customerId: string) =>
+    (c.t.notes ?? [])
+      .filter((n) => n.customerId === customerId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))
+      .map((n) => ({ id: n.id, customerId: n.customerId, text: n.text, author: { id: n.authorId, name: userName(c.tenantId, n.authorId) ?? n.authorId }, createdAt: n.createdAt }));
   const customerOr404 = (c: Caller, id: string) => {
     const x = c.t.customers.find((y) => y.id === id);
     if (!x || !customerScope(c)(x)) throw notFound('Customer');
@@ -2501,7 +2642,12 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
     const name = pick('name', (v) => str(v), '');
     if (!name) issues.push({ path: 'name', code: 'REQUIRED' });
     else if (name.length > 200) issues.push({ path: 'name', code: 'TOO_LONG', params: { max: 200 } });
-    const visitFrequency = master('visitFrequency', 'visit_frequency');
+    let visitFrequency = master('visitFrequency', 'visit_frequency');
+    // §11.9.4 create / import without a frequency: the class's `metadata.visitFrequency` when it is a live code.
+    if (!cur && b.visitFrequency === undefined && nstr(b.customerClass)) {
+      const suggested = mockMasterValues(c.tenantId, 'customer_class').find((v) => v.code === nstr(b.customerClass))?.metadata?.visitFrequency;
+      if (typeof suggested === 'string' && masterCodes(c.tenantId, 'visit_frequency').has(suggested)) visitFrequency = suggested;
+    }
     const every = pick('visitEveryDays', numOrNull, null as number | null);
     if (visitFrequency === 'CUSTOM' && every === null) issues.push({ path: 'visitEveryDays', code: 'REQUIRED' });
     else if (every !== null && (!Number.isInteger(every) || every < 1 || every > 365)) issues.push({ path: 'visitEveryDays', code: 'OUT_OF_RANGE', params: { min: 1, max: 365 } });
@@ -2623,6 +2769,9 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
       affected: [...beats].slice(0, 10).map((id) => ({ kind: 'BEAT', id, label: c.t.beats.find((b) => b.id === id)?.name ?? id })),
     };
   };
+  /** §11.9.5 visits a deactivation cancels: OPEN-category (PLANNED) today or later; in-progress ones are kept. */
+  const FUTURE_OPEN = new Set(['PLANNED', 'IN_PROGRESS']);
+  const cancellable = (v: MVisit) => v.status === 'PLANNED';
   const dupDto = (c: Caller, d: MDup) => {
     const cu = (id: string) => c.t.customers.find((x) => x.id === id);
     // §11.8.1: the other customer outside the caller's scope is redacted (id / name / code null).
@@ -2655,30 +2804,29 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
     x.updatedAt = nowIso();
     const d = today();
     let cancelled = 0;
+    let kept = 0;
     const beats: string[] = [];
-    if (wasActive && !nowActive) {
-      // Drops out of beats (sequence closed up) and future planned visits; history stays.
+    if (wasActive !== nowActive) {
+      // §11.9.5 the customer stays on its beats (flagged `active: false` in the beat detail; the phone's beat leaves it
+      // out); the beats' updated_at moves so the delta pull sees it.
       for (const bc of c.t.beatCustomers.filter((y) => y.customerId === x.id)) beats.push(bc.beatId);
-      c.t.beatCustomers = c.t.beatCustomers.filter((bc) => bc.customerId !== x.id);
-      for (const beatId of beats) {
-        c.t.beatCustomers
-          .filter((bc) => bc.beatId === beatId)
-          .sort((a, b) => a.sequence - b.sequence)
-          .forEach((bc, i) => (bc.sequence = i + 1));
+      for (const beatId of new Set(beats)) {
         const beat = c.t.beats.find((b) => b.id === beatId);
-        if (beat) {
-          beat.version++;
-          beat.updatedAt = nowIso();
-          beatHistPush(c, beat, 'CUSTOMERS_CHANGED', { removed: [x.id] }, reason);
-        }
+        if (beat) beat.updatedAt = nowIso();
       }
-      for (const v of c.t.visits.filter((y) => y.customerId === x.id && y.date >= d && y.status === 'PLANNED')) {
-        v.status = 'CANCELLED';
-        cancelled++;
+    }
+    if (wasActive && !nowActive) {
+      // Future open visits are cancelled; in-progress ones are kept. Activating again reopens nothing.
+      for (const v of c.t.visits.filter((y) => y.customerId === x.id && y.date >= d && FUTURE_OPEN.has(y.status))) {
+        if (cancellable(v)) {
+          v.status = 'CANCELLED';
+          cancelled++;
+        } else kept++;
       }
     }
     customerHist(c, x, nowActive ? 'ACTIVATED' : 'DEACTIVATED', [{ field: 'status', from: was, to: status }], reason);
     audit(c, nowActive ? 'customer.activated' : 'customer.deactivated', 'customer', x.id, reason, { status, beats: beats.length, futureVisits: cancelled }, { status: was });
+    return { visitsCancelled: cancelled, visitsKept: kept, beatsUpdated: new Set(beats).size };
   };
   const reassignTargets = (c: Caller, b: Record<string, unknown>) => {
     const ids = Array.isArray(b.customerIds) ? b.customerIds.map(String) : [];
@@ -2815,6 +2963,7 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
           .filter((h) => h.customerId === x.id)
           .map((h) => ({ id: h.id, at: h.at, kind: 'HISTORY' as const, title: h.action, actorName: userName(c.tenantId, h.actorUserId), detail: h.changes.length ? h.changes.map((k) => k.field).join(', ') : h.reason })),
         ...vs.filter((v) => v.date < d).map((v) => ({ id: `v-${v.id}`, at: `${v.date}T12:00:00.000Z`, kind: 'VISIT' as const, title: v.status, actorName: userName(c.tenantId, v.employeeId), detail: v.outcome })),
+        ...notesOf(c, x.id).map((n) => ({ id: `n:${n.id}`, at: n.createdAt, kind: 'NOTE' as const, title: 'NOTE', actorName: n.author.name, detail: n.text })),
       ]
         .sort((a, b) => b.at.localeCompare(a.at))
         .slice(0, 50);
@@ -2836,8 +2985,29 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
           .sort((a, b) => b.validFrom.localeCompare(a.validFrom))
           .map((a) => ({ id: a.id, userId: a.userId, userName: userName(c.tenantId, a.userId), territoryNodeId: a.territoryNodeId, territoryName: a.territoryNodeId ? (nodeIndex(c.tenantId).get(a.territoryNodeId)?.name ?? null) : null, validFrom: a.validFrom, validTo: a.validTo, reason: a.reason })),
         timeline,
+        notes: notesOf(c, x.id).slice(0, 20),
         modules: { orders: false, collections: false },
       };
+    })
+    .on('GET', '/admin/customers/:id/notes', (req) => {
+      const c = need(req, 'customerView');
+      const x = customerOr404(c, req.params.id);
+      return notesOf(c, x.id).slice(0, 500);
+    })
+    .on('POST', '/admin/customers/:id/notes', (req) => {
+      const c = need(req, 'customerView');
+      const x = customerOr404(c, req.params.id);
+      if (!has(c, 'customerNote')) throw err('FORBIDDEN', 'You do not have access to this function', 403, { permission: 'customer.note.create' });
+      const b = body(req);
+      for (const k of Object.keys(b)) if (k !== 'text') throw invalid(k, 'Unrecognized key');
+      const text = str(b.text);
+      if (!text) throw vIssues([{ path: 'text', code: 'REQUIRED' }]);
+      if (text.length > 2000) throw vIssues([{ path: 'text', code: 'TOO_LONG', params: { max: 2000 } }]);
+      const n = { id: uuid(), customerId: x.id, text, authorId: c.userId, createdAt: nowIso() };
+      (c.t.notes ??= []).push(n);
+      audit(c, 'customer.note_added', 'customer', x.id, null, { noteId: n.id });
+      save();
+      return notesOf(c, x.id).find((y) => y.id === n.id);
     })
     .on('POST', '/admin/customers', (req) => {
       const c = need(req, 'customerCreate');
@@ -2892,7 +3062,10 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
     .on('POST', '/admin/customers/:id/deactivate/preview', (req) => {
       const c = need(req, 'customerDeactivate');
       const x = customerOr404(c, req.params.id);
-      return customerImpact(c, new Set([x.id]));
+      const impact = customerImpact(c, new Set([x.id]));
+      const d = today();
+      const future = c.t.visits.filter((v) => v.customerId === x.id && v.date >= d && FUTURE_OPEN.has(v.status));
+      return { ...impact, futureVisits: future.length, cancellableVisits: future.filter(cancellable).length };
     })
     .on('POST', '/admin/customers/:id/deactivate', (req) => {
       const c = need(req, 'customerDeactivate');
@@ -2903,9 +3076,9 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
       const status = nstr(b.status) ?? firstStatus(c, false);
       if (!masterCodes(c.tenantId, 'customer_status').has(status) || statusActive(c, status)) throw vIssues([{ path: 'status', code: 'NOT_IN_LIST', params: { list: 'customer_status' } }]);
       if (!statusActive(c, x.status)) throw err('INVALID_TRANSITION', 'Already inactive', 409, { from: x.status });
-      setCustomerStatus(c, x, status, reason);
+      const effects = setCustomerStatus(c, x, status, reason);
       save();
-      return customerDetail(c, x);
+      return { ...customerDetail(c, x), effects };
     })
     .on('POST', '/admin/customers/:id/activate', (req) => {
       const c = need(req, 'customerDeactivate');
@@ -2916,9 +3089,9 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
       const status = nstr(b.status) ?? firstStatus(c, true);
       if (!masterCodes(c.tenantId, 'customer_status').has(status) || !statusActive(c, status)) throw vIssues([{ path: 'status', code: 'NOT_IN_LIST', params: { list: 'customer_status' } }]);
       if (statusActive(c, x.status)) throw err('INVALID_TRANSITION', 'Already active', 409, { from: x.status });
-      setCustomerStatus(c, x, status, reason);
+      const effects = setCustomerStatus(c, x, status, reason);
       save();
-      return customerDetail(c, x);
+      return { ...customerDetail(c, x), effects };
     })
     .on('POST', '/admin/customers/:id/verify', (req) => {
       const c = need(req, 'customerVerify');
@@ -3007,8 +3180,8 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
       .sort((a, z) => a.sequence - z.sequence)
       .map((x) => {
         const cu = c.t.customers.find((y) => y.id === x.customerId);
-        if (!cu || !inScope(cu)) return { customerId: x.customerId, sequence: x.sequence, code: null, name: null, status: null, lat: null, lng: null, assignedUserId: null, outOfScope: true };
-        return { customerId: x.customerId, sequence: x.sequence, code: cu.code ?? null, name: cu.name, status: cu.status, lat: cu.lat ?? null, lng: cu.lng ?? null, assignedUserId: cu.assignedUserId ?? null, outOfScope: false };
+        if (!cu || !inScope(cu)) return { customerId: x.customerId, sequence: x.sequence, code: null, name: null, status: null, lat: null, lng: null, assignedUserId: null, outOfScope: true, active: null };
+        return { customerId: x.customerId, sequence: x.sequence, code: cu.code ?? null, name: cu.name, status: cu.status, lat: cu.lat ?? null, lng: cu.lng ?? null, assignedUserId: cu.assignedUserId ?? null, outOfScope: false, active: statusActive(c, cu.status) };
       });
     return {
     ...beatRow(c, b),

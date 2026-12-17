@@ -20,11 +20,11 @@ import { loadOptions } from '@/features/studio/publish';
 import { invalidateStudio, useStudioCached } from '@/features/studio/hooks';
 import { toast } from '@/store/toast';
 import { calendarsApi, employeeCalendarApi, employeesApi } from './api';
-import type { EmployeeAsOf, EmployeeDetail, EmployeeHistoryEntry, EmployeeTerritory } from './schemas';
+import type { EmployeeAsOf, EmployeeDetail, EmployeeHistoryEntry, EmployeeTerritory, RoleHistoryEntry } from './schemas';
 import { EmployeeFormDialog, useCustomSchema } from './Employees';
 import { groupLabel, LifecycleWizard, modeLabel, SnapshotText } from './LifecycleWizards';
 import { EmployeeDevicesPanel } from '@/portals/org/Devices';
-import { StatusPill, TerritorySelect, todayIso, useMaster, useP7 } from './ui';
+import { StatusPill, TerritorySelect, todayIso, useMaster, useOrgFormat, useP7 } from './ui';
 
 const TABS = ['profile', 'roles', 'position', 'territories', 'devices', 'history'] as const;
 type Tab = (typeof TABS)[number];
@@ -409,10 +409,13 @@ function HistoryTab({ e }: { e: EmployeeDetail }) {
               { label: t('p7.emp.territories'), value: asOf.territories.map((x) => `${x.name}${x.isPrimary ? ` (${t('p7.terr.primary')})` : ''}`).join(', ') || '—' },
               { label: t('p7.life.team'), value: asOf.team?.name ?? '—' },
               { label: t('p7.hist.manager'), value: asOf.managerUserId ? <PersonName id={asOf.managerUserId} /> : '—' },
+              // §11.9.1 the roles held that day.
+              { label: t('p7.roleHist.rolesOnDay'), value: <span data-testid="p7-emp-asof-roles">{asOf.roles.map((r) => r.name).join(', ') || '—'}</span> },
             ]}
           />
         )}
       </Card>
+      <RoleHistory userId={e.id} />
       <Card data-testid="p7-emp-history">
         {res.loading && !res.data ? (
           <LoadingState />
@@ -449,6 +452,53 @@ function HistoryTab({ e }: { e: EmployeeDetail }) {
         )}
       </Card>
     </div>
+  );
+}
+
+/** A role-history source / reason code in words (falls back to the code). */
+const roleSourceLabel = (code: string | null | undefined) => {
+  if (!code) return null;
+  const k = `p7.roleHist.source.${code}` as MessageKey;
+  return t(k) === k ? code : t(k);
+};
+
+/** §11.9.1 every period a role was held: from / to, how it started and ended, why and by whom. Newest first. */
+function RoleHistory({ userId }: { userId: string }) {
+  const res = useStudioCached(`p7-emp-role-history:${userId}`, () => employeesApi.roleHistory(userId));
+  const fmt = useOrgFormat();
+  const line = (r: RoleHistoryEntry) => {
+    const started = [roleSourceLabel(r.source), r.reason, r.actor?.name && t('p7.hist.by', { name: r.actor.name })].filter(Boolean).join(' · ');
+    const ended = r.validTo ? [roleSourceLabel(r.endedSource), r.endedReason, r.endedBy?.name && t('p7.hist.by', { name: r.endedBy.name })].filter(Boolean).join(' · ') : '';
+    return { started, ended };
+  };
+  return (
+    <Card data-testid="p7-emp-role-history">
+      <h3 className="mb-2 text-sm font-semibold text-ink-1">{t('p7.roleHist.title')}</h3>
+      {res.error && !res.data ? (
+        <ErrorState error={res.error} onRetry={res.reload} compact />
+      ) : !res.data ? (
+        <LoadingState />
+      ) : !res.data.length ? (
+        <EmptyState compact title={t('p7.roleHist.empty')} />
+      ) : (
+        <ul className="divide-y divide-line">
+          {res.data.map((r) => {
+            const l = line(r);
+            return (
+              <li key={r.id} className="py-2 text-sm" data-testid="p7-emp-role-history-row">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-medium text-ink-1">{r.name}</span>
+                  {!r.validTo && <Badge tone="green">{t('p7.roleHist.current')}</Badge>}
+                  <span className="text-xs text-ink-3">{r.validTo ? t('p7.roleHist.period', { from: fmt.date(r.validFrom), to: fmt.date(r.validTo) }) : t('p7.roleHist.since', { from: fmt.date(r.validFrom) })}</span>
+                </div>
+                {l.started && <p className="text-xs text-ink-3">{t('p7.roleHist.started', { text: l.started })}</p>}
+                {l.ended && <p className="text-xs text-ink-3">{t('p7.roleHist.ended', { text: l.ended })}</p>}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </Card>
   );
 }
 

@@ -8,7 +8,7 @@ import {
   FileClock, FormInput, GitBranch, GitFork, Inbox, KeyRound, LayoutDashboard, LifeBuoy, ListTodo, Map, MapPin,
   Megaphone, Network, Package, Palette, Plug, Receipt, Route, ScrollText, Settings, ShieldCheck, SlidersHorizontal, Smartphone, Sparkles,
   Store, TrendingUp, UserCheck, UserCog, UserRound, Users, Workflow, Waypoints, Layers, Timer, Gauge, UserPlus,
-  BadgeCheck, Briefcase, CircleDot, Copy, Upload, UsersRound,
+  BadgeCheck, Briefcase, ToggleRight, CircleDot, Copy, Upload, UsersRound,
 } from 'lucide-react';
 import type { Terminology } from '@/types';
 import type { PortalKey } from '@/store/session';
@@ -158,6 +158,7 @@ export const ORG_NAV: NavGroup[] = [
       { key: 'org-subscription', label: 'Subscription & usage', to: '/org/subscription', icon: Gauge, perm: ['org.profile.view', 'org.profile.manage'] },
       { key: 'org-users', label: 'Users & licences', to: '/org/users', icon: UserPlus, perm: 'employee.record.view' },
       { key: 'org-calendars', label: () => t('p7.nav.calendars'), to: '/org/settings/calendars', icon: CalendarDays, perm: ['org.calendar.view', 'org.calendar.manage'] },
+      { key: 'org-modules', label: () => t('p7.mod.title'), to: '/org/settings/modules', icon: ToggleRight, perm: 'org.module.manage' },
       { key: 'org-settings', label: 'Organization settings', to: '/org/settings', icon: Settings, perm: ['org.profile.view', 'org.profile.manage', 'org.policy.manage'] },
       { key: 'org-integrations', label: 'Webhooks & API', to: '/org/integrations', icon: Plug, perm: ['integration.webhook.manage', 'integration.apikey.manage'], module: 'integrations' },
       { key: 'org-audit', label: 'Audit logs', to: '/org/audit', icon: ScrollText, perm: 'audit.log.view' },

@@ -2,6 +2,8 @@
 export const enP7beats = {
   // Overrides of en.orgcore (spread later): the drag handle names the stop number too.
   'p7.beat.dragOf': 'Drag {name} (stop {pos})',
+  'p7.beat.inactiveMember': 'Inactive',
+  'p7.beat.inactiveMemberHint': 'This {customer} is inactive: it stays on the {beat} here but is not visited and the app leaves it out.',
   'p7.beat.hiddenCustomer': 'A {customer} you can’t see',
   'p7.beat.hiddenCount': '{n} {customers} on this {beat} are outside your access. They keep their place when you save the order.',
   'p7.beat.unknownTarget': 'Someone you can’t see',

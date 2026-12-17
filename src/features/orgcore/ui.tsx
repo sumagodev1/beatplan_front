@@ -89,6 +89,8 @@ export function useMaster(listKey: string) {
       isActive: (code: string | null | undefined) => (code ? meta.get(code)?.active !== false : false),
       /** Values whose `metadata.active` is (not) false. */
       optionsWhere: (active: boolean) => options.filter((o) => (meta.get(o.value)?.active !== false) === active),
+      /** The value's `metadata` (e.g. customer_class `visitFrequency`, §11.9.4). */
+      metaOf: (code: string | null | undefined) => (code ? (meta.get(code) ?? null) : null),
     };
   }, [res.data, res.loading]);
 }
@@ -183,6 +185,12 @@ export function ImpactDialog({ open, title, impact, loading, error, onClose, onC
               <ImpactStat label={t('p7.impact.planItems')} value={impact.planItems} hint={t('p7.impact.planItemsHint')} />
               <ImpactStat label={t('p7.impact.customers')} value={impact.customers} />
             </ul>
+            {/* §11.9.5: of the future visits, those a customer deactivation cancels (the rest — in progress or without a cancel step — are kept). */}
+            {typeof impact.cancellableVisits === 'number' && impact.futureVisits > 0 && (
+              <p className="mt-3 text-sm text-ink-2" data-testid={`${testId}-cancellable`}>
+                {t('p7.impact.cancellable', { n: impact.cancellableVisits, kept: impact.futureVisits - impact.cancellableVisits })}
+              </p>
+            )}
             {impact.futureVisits + impact.planItems > 0 ? <p className="mt-3 text-sm text-amber-800">{t('p7.impact.changesPlanned')}</p> : <p className="mt-3 text-sm text-ink-3">{t('p7.impact.none')}</p>}
             {impact.affected.length > 0 && (
               <ul className="mt-2 max-h-40 list-disc space-y-0.5 overflow-y-auto pl-5 text-[13px] text-ink-2" data-testid={`${testId}-affected`}>

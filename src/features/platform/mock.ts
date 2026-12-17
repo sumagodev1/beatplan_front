@@ -199,9 +199,33 @@ export function mockAssertUserLimit(tenantId: string) {
 }
 /** Phase 4: enabled modules of an organization (null = unknown organization → nothing hidden). */
 export function mockEnabledModules(tenantId: string): Set<string> | null {
+  const sub = mockSubscriptionModules(tenantId);
+  if (!sub) return null;
+  // §11.9.2 modules the organization switched off are hidden like modules outside the plan.
+  for (const k of orgModulesOff(tenantId)) sub.delete(k);
+  return sub;
+}
+/** The modules of the subscription, ignoring the organization's own switches (null = unknown tenant). */
+export function mockSubscriptionModules(tenantId: string): Set<string> | null {
   syncSampleTenants();
   if (!state.tenants.some((x) => x.id === tenantId)) return null;
   return new Set(entitlementsOf(tenantId).modules);
+}
+/** Whether the organization has an active (or trial) subscription. */
+export function mockSubscriptionActive(tenantId: string): boolean {
+  return Boolean(activeSub(tenantId));
+}
+/** Every MODULE of the catalogue, in catalogue order (§11.9.2 GET /admin/modules). */
+export function mockModuleCatalogue(): { key: string; labels: Record<string, string>; category: string; policySections: string[] }[] {
+  syncSampleTenants();
+  return state.features.filter((f) => f.kind === 'MODULE').map((f) => ({ key: f.key, labels: { ...f.labels }, category: f.category, policySections: MODULE_POLICY_SECTIONS[f.key] ?? [] }));
+}
+/** feature_catalogue.policy_sections (backend seed-catalogue.ts): the policy sections a module's settings are made of. */
+const MODULE_POLICY_SECTIONS: Record<string, string[]> = { beat_planning: ['beat'], visits: ['visit'], attendance: ['attendance'], customers: ['customer'], gps_tracking: ['gps'], notifications: ['notification'] };
+let orgModulesOff: (tenantId: string) => Iterable<string> = () => [];
+/** The org-core mock tells which modules an organization switched off (tenant_module_settings). */
+export function setMockOrgModulesOff(fn: ((tenantId: string) => Iterable<string>) | null) {
+  orgModulesOff = fn ?? (() => []);
 }
 /** Phase 5: the organization's hierarchy quotas per tree and level position (tenant_hierarchy_quotas, set by the Super Admin). */
 export function mockLevelQuotas(tenantId: string): Omit<LevelQuotaRow, 'usersAtLevel'>[] {

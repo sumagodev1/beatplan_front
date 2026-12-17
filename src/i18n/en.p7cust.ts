@@ -57,4 +57,13 @@ export const enP7cust = {
   'p7.ver.bulkDone': '{ok} verified.',
   'p7.ver.bulkPartial': '{ok} verified, {failed} could not be verified.',
   'p7.ver.bulkFailedOf': '{name}: {message}',
+  'p7.c360.notes': 'Notes',
+  'p7.c360.noteNew': 'Add a note',
+  'p7.c360.noteHint': 'Notes cannot be edited or deleted later; they are kept with your name and the time.',
+  'p7.c360.noteAdd': 'Add note',
+  'p7.c360.noteAdded': 'Note added',
+  'p7.c360.noteTooLong': 'At most 2,000 characters.',
+  'p7.c360.noNotes': 'No notes yet.',
+  'p7.c360.noteEntry': 'Note',
+  'p7.cust.effects': '{cancelled} future visits cancelled · {kept} kept · {beats} {beat} lists updated',
 } as const;

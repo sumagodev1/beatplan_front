@@ -24,7 +24,15 @@ import {
   calendarSchema,
   customer360Schema,
   customerDetailSchema,
+  customerImpactSchema,
+  customerNoteSchema,
   customerRowSchema,
+  customerStatusResultSchema,
+  employeeAsOfSchema,
+  orgModuleSchema,
+  orgModulesSchema,
+  orgNextCodesSchema,
+  roleHistoryEntrySchema,
   employeeDependentsSchema,
   employeeHistoryEntrySchema,
   employeeMoveResultSchema,
@@ -33,7 +41,6 @@ import {
   employeeDetailSchema,
   employeeRowSchema,
   employeeTerritoriesViewSchema,
-  impactSchema,
   importJobSchema,
   territoryBoundaryListItemSchema,
   importRowSchema,
@@ -215,20 +222,89 @@ describe('customers (§11.5)', () => {
     expect(await fail(api.post(`/admin/customers/duplicates/${row.id}/resolve`, { resolution: 'NOT_DUPLICATE', reason: R }))).toMatchObject({ code: 'CONFLICT', details: { reason: 'ALREADY_RESOLVED' } });
   });
 
-  it('parent customers cannot loop; deactivation drops the customer from beats and future visits', async () => {
+  it('parent customers cannot loop; deactivation cancels future visits and keeps the customer flagged on its beats (§11.9.5)', async () => {
     const a = customerDetailSchema.parse((await api.post('/admin/customers', { name: 'Parent Co' })).data);
     const b = customerDetailSchema.parse((await api.post('/admin/customers', { name: 'Child Co', parentCustomerId: a.id })).data);
     expect(await fail(api.patch(`/admin/customers/${a.id}`, { parentCustomerId: b.id, version: a.version, reason: R }))).toMatchObject({ code: 'VALIDATION_FAILED', details: [{ path: 'parentCustomerId', code: 'CYCLE' }] });
     const beat = beatDetailSchema.parse((await api.get('/admin/beats/' + z.array(z.object({ id: z.string() }).loose()).parse((await api.get('/admin/beats')).data)[0].id)).data);
     const member = beat.customers[0];
-    const impact = impactSchema.parse((await api.post(`/admin/customers/${member.customerId}/deactivate/preview`, {})).data);
+    const impact = customerImpactSchema.parse((await api.post(`/admin/customers/${member.customerId}/deactivate/preview`, {})).data);
     expect(impact.beats).toBeGreaterThan(0);
+    expect(impact.cancellableVisits).toBeLessThanOrEqual(impact.futureVisits);
     const cur = customerDetailSchema.parse((await api.get(`/admin/customers/${member.customerId}`)).data);
-    const off = customerDetailSchema.parse((await api.post(`/admin/customers/${member.customerId}/deactivate`, { version: cur.version, reason: R })).data);
+    const off = customerStatusResultSchema.parse((await api.post(`/admin/customers/${member.customerId}/deactivate`, { version: cur.version, reason: R })).data);
     expect(off.status).toBe('INACTIVE');
-    expect(off.beats).toEqual([]);
+    expect(off.effects).toEqual({ visitsCancelled: impact.cancellableVisits, visitsKept: impact.futureVisits - impact.cancellableVisits, beatsUpdated: impact.beats });
+    const after = beatDetailSchema.parse((await api.get(`/admin/beats/${beat.id}`)).data);
+    expect(after.customers.find((x) => x.customerId === member.customerId)?.active).toBe(false);
+    expect(after.customers.filter((x) => x.customerId !== member.customerId && !x.outOfScope).every((x) => x.active === true)).toBe(true);
+    const again = customerStatusResultSchema.parse((await api.post(`/admin/customers/${member.customerId}/activate`, { version: off.version, reason: R })).data);
+    expect(again.effects.visitsCancelled).toBe(0);
     const hist = (await api.get(`/admin/customers/${member.customerId}/history`)).data as { action: string }[];
-    expect(hist[0].action).toBe('DEACTIVATED');
+    expect(hist.slice(0, 2).map((h) => h.action)).toEqual(['ACTIVATED', 'DEACTIVATED']);
+  });
+});
+
+describe('§11.9 additions', () => {
+  it('notes: append-only list, newest first, on the 360 and its timeline; text 1..2000', async () => {
+    const [row] = z.array(customerRowSchema).parse((await api.get('/admin/customers')).data);
+    expect(z.array(customerNoteSchema).parse((await api.get(`/admin/customers/${row.id}/notes`)).data)).toEqual([]);
+    expect(await fail(api.post(`/admin/customers/${row.id}/notes`, { text: '  ' }))).toMatchObject({ code: 'VALIDATION_FAILED', details: [{ path: 'text', code: 'REQUIRED' }] });
+    expect(await fail(api.post(`/admin/customers/${row.id}/notes`, { text: 'x'.repeat(2001) }))).toMatchObject({ code: 'VALIDATION_FAILED' });
+    const first = customerNoteSchema.parse((await api.post(`/admin/customers/${row.id}/notes`, { text: 'First' })).data);
+    await new Promise((r) => setTimeout(r, 2));
+    customerNoteSchema.parse((await api.post(`/admin/customers/${row.id}/notes`, { text: 'Second' })).data);
+    const list = z.array(customerNoteSchema).parse((await api.get(`/admin/customers/${row.id}/notes`)).data);
+    expect(list.map((n) => n.text)).toEqual(['Second', 'First']);
+    const v = customer360Schema.parse((await api.get(`/admin/customers/${row.id}/360`)).data);
+    expect(v.notes.map((n) => n.id)).toContain(first.id);
+    expect(v.timeline.find((x) => x.id === `n:${first.id}`)).toMatchObject({ kind: 'NOTE', title: 'NOTE', detail: 'First' });
+  });
+
+  it('the class suggests the visit frequency on create unless one is given (§11.9.4)', async () => {
+    const a = customerDetailSchema.parse((await api.post('/admin/customers', { name: 'Class A shop', customerClass: 'A' })).data);
+    expect(a.visitFrequency).toBe('WEEKLY');
+    const b = customerDetailSchema.parse((await api.post('/admin/customers', { name: 'Class B shop', customerClass: 'B', visitFrequency: 'MONTHLY' })).data);
+    expect(b.visitFrequency).toBe('MONTHLY');
+  });
+
+  it('employee role history and as-of roles (§11.9.1)', async () => {
+    const hist = z.array(roleHistoryEntrySchema).parse((await api.get(`/admin/employees/${caller.userId}/role-history`)).data);
+    expect(hist.length).toBeGreaterThan(0);
+    expect(hist[0]).toMatchObject({ validTo: null, source: 'BACKFILL' });
+    const asOf = employeeAsOfSchema.parse((await api.get(`/admin/employees/${caller.userId}/as-of`, { query: { date: today() } })).data);
+    expect(asOf.roles.map((r) => r.key)).toEqual(expect.arrayContaining(hist.map((h) => h.key)));
+    const before = employeeAsOfSchema.parse((await api.get(`/admin/employees/${caller.userId}/as-of`, { query: { date: '1990-01-01' } })).data);
+    expect(before.roles).toEqual([]);
+  });
+
+  it('next codes preview without taking a number (§11.9.7)', async () => {
+    const a = orgNextCodesSchema.parse((await api.get('/admin/org-settings/next-codes')).data);
+    const b = orgNextCodesSchema.parse((await api.get('/admin/org-settings/next-codes')).data);
+    expect(b).toEqual(a);
+    const beat = beatDetailSchema.parse((await api.post('/admin/beats', { name: 'Preview beat', reason: R })).data);
+    expect(beat.code).toBe(a.beatCode);
+  });
+
+  it('modules: list, switch off with reason + version, conflict, not in plan, settings (§11.9.2)', async () => {
+    const list = orgModulesSchema.parse((await api.get('/admin/modules')).data);
+    const on = list.modules.find((m) => m.inSubscription && m.settings.fields.length > 0)!;
+    expect(on).toBeTruthy();
+    expect(await fail(api.patch(`/admin/modules/${on.key}`, { version: on.version, reason: R }))).toMatchObject({ code: 'VALIDATION_FAILED', details: [{ path: 'enabled', code: 'NO_CHANGE' }] });
+    const off = orgModuleSchema.parse((await api.patch(`/admin/modules/${on.key}`, { enabled: false, version: on.version, reason: R })).data);
+    expect(off).toMatchObject({ orgEnabled: false, enabled: false, version: on.version + 1, reason: R });
+    expect(await fail(api.patch(`/admin/modules/${on.key}`, { enabled: true, version: on.version, reason: R }))).toMatchObject({ code: 'CONFLICT', details: { reason: 'VERSION_CONFLICT', currentVersion: off.version } });
+    const back = orgModuleSchema.parse((await api.patch(`/admin/modules/${on.key}`, { enabled: true, version: off.version, reason: R })).data);
+    expect(back.enabled).toBe(true);
+    const outside = list.modules.find((m) => !m.inSubscription);
+    if (outside) expect(await fail(api.patch(`/admin/modules/${outside.key}`, { enabled: true, version: 0, reason: R }))).toMatchObject({ code: 'MODULE_NOT_ENABLED', status: 403, details: { reason: 'NOT_IN_SUBSCRIPTION' } });
+    const f = on.settings.fields.find((x) => x.kind === 'bool')!;
+    const [section, field] = [f.section, f.path.slice(f.section.length + 1)];
+    const cur = on.settings.values[section]?.[field] ?? f.default;
+    expect(await fail(api.patch(`/admin/modules/${on.key}`, { settings: { other: { x: 1 } }, version: back.version, policyVersion: list.policyVersion, reason: R }))).toMatchObject({ code: 'VALIDATION_FAILED', details: [{ path: 'settings.other', code: 'NOT_A_MODULE_SETTING' }] });
+    const saved = orgModuleSchema.parse((await api.patch(`/admin/modules/${on.key}`, { settings: { [section]: { [field]: !cur } }, version: back.version, policyVersion: list.policyVersion, reason: R })).data);
+    expect(saved.settings.values[section]?.[field]).toBe(!cur);
+    expect(await fail(api.patch(`/admin/modules/${on.key}`, { settings: { [section]: { [field]: cur } }, version: back.version, policyVersion: list.policyVersion, reason: R }))).toMatchObject({ code: 'CONFLICT' });
   });
 });
 

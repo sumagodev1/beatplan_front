@@ -393,6 +393,18 @@ export function CustomerFormDialog({ customer, onClose, onSaved }: { customer: C
   const cf = useCustomSchema('customer');
   const customFreq = useCustomFrequencies();
   const isCustomFreq = Boolean(v.visitFrequency && customFreq.has(v.visitFrequency));
+  // §11.9.4 the class suggests a visit frequency (customer_class `metadata.visitFrequency`, data not code) until the
+  // frequency is picked by hand; an existing customer's saved frequency counts as picked.
+  const classes = useMaster('customer_class');
+  const [freqPicked, setFreqPicked] = useState(Boolean(customer?.visitFrequency));
+  const [freqFromClass, setFreqFromClass] = useState(false);
+  const pickClass = (code: string | null) => {
+    const suggested = classes.metaOf(code)?.visitFrequency;
+    if (!freqPicked && typeof suggested === 'string' && suggested) {
+      set({ customerClass: code, visitFrequency: suggested });
+      setFreqFromClass(true);
+    } else set({ customerClass: code });
+  };
   const set = (p: Partial<CustomerInput>) => setV((x) => ({ ...x, ...p }));
   const dirty = JSON.stringify(v) !== initial || JSON.stringify(custom) !== initialCustom || reason.trim() !== '';
   const requestClose = useCloseGuard(dirty, onClose);
@@ -499,9 +511,17 @@ export function CustomerFormDialog({ customer, onClose, onSaved }: { customer: C
             </Field>
             <MasterSelect listKey="customer_type" label={t('p7.cust.type')} value={v.type} onChange={(x) => set({ type: x })} testId="p7-cust-type" />
             <MasterSelect listKey="customer_category" label={t('p7.cust.category')} value={v.category} onChange={(x) => set({ category: x })} />
-            <MasterSelect listKey="customer_class" label={t('p7.cust.class')} value={v.customerClass} onChange={(x) => set({ customerClass: x })} testId="p7-cust-class" />
+            <MasterSelect listKey="customer_class" label={t('p7.cust.class')} value={v.customerClass} onChange={pickClass} testId="p7-cust-class" />
             <MasterSelect listKey="priority" label={t('p7.cust.priority')} value={v.priority} onChange={(x) => set({ priority: x })} />
-            <MasterSelect listKey="visit_frequency" label={t('p7.cust.frequency')} value={v.visitFrequency} onChange={(x) => set({ visitFrequency: x })} testId="p7-cust-frequency" />
+            <MasterSelect listKey="visit_frequency" label={t('p7.cust.frequency')}
+              hint={freqFromClass && !freqPicked ? t('p7.cust.frequencyFromClass') : undefined}
+              value={v.visitFrequency}
+              onChange={(x) => {
+                setFreqPicked(true);
+                set({ visitFrequency: x });
+              }}
+              testId="p7-cust-frequency"
+            />
             {isCustomFreq ? (
               <Field label={t('p7.cust.everyDays')} hint={t('p7.cust.everyDaysCustom')} required error={show('everyDays')}>
                 <Input type="number" min={1} max={365} value={v.visitEveryDays ?? ''} onChange={(e) => set({ visitEveryDays: e.target.value ? Number(e.target.value) : null })} data-testid="p7-cust-every-days" />

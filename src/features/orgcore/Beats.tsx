@@ -401,6 +401,13 @@ function SortRow({ c, i, n, canEdit, move, remove, moveTo }: { c: BeatCustomer; 
           </Link>
         )}
         {c.code && <span className="ml-2 font-mono text-[12px] whitespace-nowrap text-ink-3">{c.code}</span>}
+        {/* §11.9.5: an inactive customer stays on the beat here but is left out of the phone's beat. */}
+        {c.active === false && (
+          <span className="ml-2" title={t('p7.beat.inactiveMemberHint')} data-testid="p7-beat-inactive-member">
+            <Badge tone="neutral">{t('p7.beat.inactiveMember')}</Badge>
+            <span className="sr-only">{t('p7.beat.inactiveMemberHint')}</span>
+          </span>
+        )}
       </span>
       {canEdit && (
         <span className="flex shrink-0 gap-1">
@@ -539,7 +546,7 @@ function CustomersTab({ beat, order, setOrder, dirty, canEdit, start }: { beat: 
   );
 }
 
-const toMember = (c: CustomerRow, seq: number): BeatCustomer => ({ customerId: c.id, sequence: seq, name: c.name, code: c.code ?? null, status: c.status, lat: c.lat, lng: c.lng, assignedUserId: c.assignedUserId, outOfScope: false });
+const toMember = (c: CustomerRow, seq: number): BeatCustomer => ({ customerId: c.id, sequence: seq, name: c.name, code: c.code ?? null, status: c.status, lat: c.lat, lng: c.lng, assignedUserId: c.assignedUserId, outOfScope: false, active: c.active });
 
 /**
  * Finding customers to add (UI review H5): searches the beat's territory (with an "all territories" switch), shows

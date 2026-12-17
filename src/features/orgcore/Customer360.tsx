@@ -11,11 +11,11 @@
  */
 import { useMemo, useState, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
-import { BadgeCheck, CalendarClock, History, ListTree, Pencil, Power, Store, UserRound } from 'lucide-react';
+import { BadgeCheck, CalendarClock, History, ListTree, MessageSquareText, Pencil, Power, Store, UserRound } from 'lucide-react';
 import { t, type MessageKey } from '@/i18n';
 import { usePerms, useTerm } from '@/hooks';
-import { Button, Card, DataTable, EmptyState, Field, Input, KeyValue, PageHeader, Select, Tabs, Timeline, type Column } from '@/components/ui';
-import { ErrorState, LoadingState, ReasonDialog } from '@/features/platform/ui';
+import { Button, Card, DataTable, EmptyState, Field, Input, KeyValue, PageHeader, Select, Tabs, Textarea, Timeline, type Column } from '@/components/ui';
+import { ActionError, ErrorState, LoadingState, ReasonDialog } from '@/features/platform/ui';
 import { isNotFound } from '@/features/platform/errors';
 import { DeniedState } from '@/features/rbac/ui';
 import { SimulatedMap } from '@/components/domain/SimulatedMap';
@@ -26,13 +26,13 @@ import { recordsApi, workflowsApi } from '@/features/studio/api';
 import { humanize } from '@/lib/format';
 import { toast } from '@/store/toast';
 import { customersApi } from './api';
-import type { Customer360, CustomerAssignmentEntry, CustomerHistoryEntry, Impact } from './schemas';
+import type { Customer360, CustomerAssignmentEntry, CustomerHistoryEntry, CustomerStatusResult, Impact } from './schemas';
 import { CustomerFormDialog, rowActive, sourceLabel } from './Customers';
 import { useCustomSchema } from './Employees';
 import { VerifyDialog } from './CustomerQueues';
 import { CodePill, ImpactDialog, useMaster, useOrgFormat, useP7, verificationTone, type OrgFormat } from './ui';
 
-const TABS = ['overview', 'visits', 'assignments', 'timeline', 'history'] as const;
+const TABS = ['overview', 'visits', 'assignments', 'notes', 'timeline', 'history'] as const;
 /** A customer history action / timeline title in words (falls back to the code). */
 const actionLabel = (a: string) => (t(`p7.chist.${a}` as MessageKey) === `p7.chist.${a}` ? humanize(a) : t(`p7.chist.${a}` as MessageKey));
 /** A message for `prefix + code` when one exists, else the code in readable words (never the raw code). */
@@ -56,6 +56,75 @@ function useVisitStatusLabel() {
   }, [wf.data, outcomes]);
 }
 type Tab = (typeof TABS)[number];
+
+/** §11.9.5 what a status change did to future work, in words ("2 visits cancelled · 1 kept · 1 beat updated"). */
+export function effectsText(r: CustomerStatusResult): string | undefined {
+  const e = r.effects;
+  if (!e || e.visitsCancelled + e.visitsKept + e.beatsUpdated === 0) return undefined;
+  return t('p7.cust.effects', { cancelled: e.visitsCancelled, kept: e.visitsKept, beats: e.beatsUpdated });
+}
+
+/** §11.9.6 append-only notes: newest first; adding needs `customer.note.create` or record edit (1–2000 characters). */
+function Notes({ customerId, canAdd, fmt }: { customerId: string; canAdd: boolean; fmt: OrgFormat }) {
+  const list = useStudioCached(`p7-c360-notes:${customerId}`, () => customersApi.notes(customerId));
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const [tried, setTried] = useState(false);
+  const empty = !text.trim();
+  const add = async () => {
+    setTried(true);
+    if (empty || text.length > 2000) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await customersApi.addNote(customerId, text.trim());
+      setText('');
+      setTried(false);
+      invalidateStudio();
+      toast.success(t('p7.c360.noteAdded'));
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Card data-testid="p7-c360-notes">
+      {canAdd && (
+        <div className="mb-4 space-y-2 border-b border-line pb-4">
+          <Field label={t('p7.c360.noteNew')} hint={t('p7.c360.noteHint')} error={tried && empty ? t('common.required') : text.length > 2000 ? t('p7.c360.noteTooLong') : null}>
+            <Textarea value={text} rows={3} maxLength={2000} onChange={(e) => setText(e.target.value)} data-testid="p7-c360-note-text" />
+          </Field>
+          <ActionError error={error} />
+          <div className="flex justify-end">
+            <Button variant="primary" size="sm" loading={busy} onClick={() => void add()} data-testid="p7-c360-note-add">
+              {t('p7.c360.noteAdd')}
+            </Button>
+          </div>
+        </div>
+      )}
+      {list.error && !list.data ? (
+        <ErrorState error={list.error} onRetry={list.reload} compact />
+      ) : !list.data ? (
+        <LoadingState />
+      ) : !list.data.length ? (
+        <EmptyState compact icon={MessageSquareText} title={t('p7.c360.noNotes')} />
+      ) : (
+        <ul className="space-y-3" data-testid="p7-c360-note-list">
+          {list.data.map((n) => (
+            <li key={n.id} className="rounded-lg border border-line p-3">
+              <p className="text-xs text-ink-3">
+                {n.author.name} · {fmt.dateTime(n.createdAt)}
+              </p>
+              <p className="mt-1 text-sm whitespace-pre-wrap text-ink-1">{n.text}</p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
 
 export default function Customer360Page() {
   const { customerId = '' } = useParams();
@@ -147,6 +216,7 @@ export default function Customer360Page() {
           { key: 'overview', label: t('p7.c360.overview'), icon: UserRound },
           { key: 'visits', label: t('p7.c360.visits'), icon: CalendarClock, count: v.visits.total },
           { key: 'assignments', label: t('p7.c360.assignments'), icon: ListTree, count: v.assignments.length },
+          { key: 'notes', label: t('p7.c360.notes'), icon: MessageSquareText, count: v.notes.length },
           { key: 'timeline', label: t('p7.c360.timeline'), icon: History },
           { key: 'history', label: t('p7.c360.changes'), icon: History },
         ]}
@@ -155,6 +225,7 @@ export default function Customer360Page() {
       {tab === 'visits' && <Visits v={v} fmt={fmt} />}
       {tab === 'assignments' && <Assignments rows={v.assignments} fmt={fmt} />}
       {tab === 'history' && <ChangeHistory v={v} />}
+      {tab === 'notes' && <Notes customerId={c.id} canAdd={p.customerNote} fmt={fmt} />}
       {tab === 'timeline' && (
         <Card data-testid="p7-c360-timeline">
           {v.timeline.length ? (
@@ -188,10 +259,10 @@ export default function Customer360Page() {
             }
             setBusy(true);
             try {
-              await customersApi.deactivate(c.id, { version: c.version, reason, ...(inactiveStatus ? { status: inactiveStatus } : {}) });
+              const r = await customersApi.deactivate(c.id, { version: c.version, reason, ...(inactiveStatus ? { status: inactiveStatus } : {}) });
               setDeact(null);
               invalidateStudio();
-              toast.success(t('p7.cust.deactivated', { name: c.name }));
+              toast.success(t('p7.cust.deactivated', { name: c.name }), effectsText(r));
             } catch (e) {
               setDeact((d) => (d ? { ...d, error: e } : d));
             } finally {
@@ -215,10 +286,10 @@ export default function Customer360Page() {
         confirmLabel={t('p7.cust.activate')}
         onClose={() => setActivating(false)}
         onConfirm={async (r) => {
-          await customersApi.activate(c.id, { version: c.version, reason: r });
+          const res = await customersApi.activate(c.id, { version: c.version, reason: r });
           setActivating(false);
           invalidateStudio();
-          toast.success(t('p7.saved'));
+          toast.success(t('p7.saved'), effectsText(res));
         }}
       />
     </>
@@ -383,7 +454,7 @@ function Assignments({ rows, fmt }: { rows: CustomerAssignmentEntry[]; fmt: OrgF
 /** The timeline (history actions and visits), newest first, with labels and the organization's date format. */
 function TimelineList({ v, fmt }: { v: Customer360; fmt: OrgFormat }) {
   const vl = useVisitStatusLabel();
-  return <Timeline items={v.timeline.map((x) => ({ id: x.id, title: x.kind === 'VISIT' ? t('p7.c360.visitOf', { status: vl.status(x.title) }) : actionLabel(x.title), meta: `${fmt.dateTime(x.at)}${x.actorName ? ` · ${x.actorName}` : ''}`, body: x.detail ?? undefined }))} />;
+  return <Timeline items={v.timeline.map((x) => ({ id: x.id, title: x.kind === 'VISIT' ? t('p7.c360.visitOf', { status: vl.status(x.title) }) : x.kind === 'NOTE' ? t('p7.c360.noteEntry') : actionLabel(x.title), meta: `${fmt.dateTime(x.at)}${x.actorName ? ` · ${x.actorName}` : ''}`, body: x.detail ?? undefined }))} />;
 }
 
 /** Master list behind each coded customer field (history values show its label). */

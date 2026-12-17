@@ -14,7 +14,7 @@ import { ReadOnlyHint } from '@/features/rbac/ui';
 import { invalidateStudio, labelOf, useStudioCached } from '@/features/studio/hooks';
 import { toast } from '@/store/toast';
 import { PLATFORM_LANGUAGES, type PlatformLanguage } from '@/i18n/languages';
-import { calendarsApi, employeesApi, holidaysApi, orgProfileApi, orgSettingsApi, type OrgProfilePatch, type OrgSettingsPatch } from './api';
+import { calendarsApi, holidaysApi, orgProfileApi, orgSettingsApi, type OrgProfilePatch, type OrgSettingsPatch } from './api';
 import { formatIdPattern, ID_PATTERN_PRESETS, idPatternValid } from './idPattern';
 import { DATE_FORMATS, ID_RESETS, ORG_TAX_ID_RE, ISO_DAYS, SAME_DAY, TIME_FORMATS, type Calendar, type Holiday, type OrgSettings, type Shift, type WeeklyOff } from './schemas';
 import { MasterSelect, TerritorySelect, useMaster, useP7 } from './ui';
@@ -224,15 +224,18 @@ const todayIso = () => new Date().toISOString().slice(0, 10);
  * ready-made presets, prefix, counter reset, and a live example of the next code (UI review M16). For the employee
  * ID the server's actual next code is shown while the saved pattern is unchanged.
  */
+const NEXT_CODE_KEY = { employeeId: 'employeeCode', customerCode: 'customerCode', beatCode: 'beatCode' } as const satisfies Record<IdKind, string>;
+
 function IdPatternSection({ kind, s, set }: { kind: IdKind; s: OrgSettings; set: (p: OrgSettingsPatch) => void }) {
   const cfg = s[kind];
   const text = ID_TEXT[kind];
   const saved = useStudioCached('p7-settings', () => orgSettingsApi.get()).data?.[kind];
   const unchanged = Boolean(saved && saved.pattern === cfg.pattern && (saved.prefix ?? '') === (cfg.prefix ?? '') && saved.reset === cfg.reset);
-  const next = useStudioCached('p7-emp-next-code', () => employeesApi.nextCode(), kind === 'employeeId' && cfg.enabled && unchanged);
+  // §11.9.7 one read for all three kinds: the code the next employee / customer / beat gets (null when numbering is off).
+  const next = useStudioCached('p7-next-codes', () => orgSettingsApi.nextCodes(), cfg.enabled && unchanged);
   const valid = idPatternValid(cfg.pattern);
   const example = valid ? formatIdPattern(cfg.pattern, cfg.prefix, 1, todayIso()).toUpperCase() : null;
-  const serverNext = kind === 'employeeId' && unchanged ? next.data?.employeeCode : null;
+  const serverNext = unchanged ? next.data?.[NEXT_CODE_KEY[kind]] : null;
   const patch = (p: Partial<OrgSettings[IdKind]>) => set({ [kind]: p } as OrgSettingsPatch);
   const presetOptions = [...new Set([...ID_PATTERN_PRESETS, cfg.pattern])].map((v) => ({ value: v, label: valid || v !== cfg.pattern ? `${v} → ${formatIdPattern(v, cfg.prefix, 1, todayIso()).toUpperCase()}` : v }));
   return (

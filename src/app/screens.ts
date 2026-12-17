@@ -46,6 +46,7 @@ export const SA_ROUTES: ScreenRoute[] = [
 export const ORG_ROUTES: ScreenRoute[] = [
   { path: '', title: 'Organization dashboard', Component: lazy(() => import('@/portals/org/Dashboard')), navKey: 'org-dash' },
   { path: 'settings', title: 'Organization settings', Component: lazy(() => import('@/portals/org/Settings')), navKey: 'org-settings', live: true },
+  { path: 'settings/modules', title: 'Module settings', Component: lazy(() => import('@/features/orgcore/Modules')), navKey: 'org-modules', live: true },
   { path: 'settings/calendars', title: 'Calendars, shifts & holidays', Component: lazy(() => import('@/features/orgcore/CalendarsPage')), navKey: 'org-calendars', live: true },
   { path: 'subscription', title: 'Subscription & usage', Component: lazy(() => import('@/portals/org/Subscription')), navKey: 'org-subscription', live: true },
   { path: 'users', title: 'Users & licences', Component: lazy(() => import('@/portals/org/Users')), navKey: 'org-users', live: true },

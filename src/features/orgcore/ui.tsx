@@ -157,7 +157,7 @@ export function PersonSelect({ label, value, name, onChange, testId, exclude = [
 }
 
 /** Impact preview + confirmation (beats, customer deactivation, bulk reassignment): nothing changes until confirmed. */
-export function ImpactDialog({ open, title, impact, loading, error, onClose, onConfirm, confirmLabel, children, testId = 'impact-dialog' }: { open: boolean; title: string; impact: Impact | null; loading?: boolean; error?: unknown; onClose: () => void; onConfirm: () => void; confirmLabel: string; children?: ReactNode; testId?: string }) {
+export function ImpactDialog({ open, title, impact, loading, error, onClose, onConfirm, confirmLabel, children, testId = 'impact-dialog', visitFate = true }: { open: boolean; title: string; impact: Impact | null; loading?: boolean; error?: unknown; onClose: () => void; onConfirm: () => void; confirmLabel: string; children?: ReactNode; testId?: string; /** Cancelled / kept visit lines (deactivation only; a reassignment cancels nothing). */ visitFate?: boolean }) {
   return (
     <Dialog
       open={open}
@@ -186,13 +186,13 @@ export function ImpactDialog({ open, title, impact, loading, error, onClose, onC
               <ImpactStat label={t('p7.impact.customers')} value={impact.customers} />
             </ul>
             {/* §11.9.5: of the future visits, those a customer deactivation cancels (the rest — in progress or without a cancel step — are kept). */}
-            {typeof impact.cancellableVisits === 'number' && impact.futureVisits > 0 && (
+            {visitFate && typeof impact.cancellableVisits === 'number' && impact.futureVisits > 0 && (
               <p className="mt-3 text-sm text-ink-2" data-testid={`${testId}-cancellable`}>
                 {t('p7.impact.cancellable', { n: impact.cancellableVisits })}
               </p>
             )}
             {/* §11.9.9: open visits this caller's deactivation cannot cancel (no cancel step, permission, guard or scope). */}
-            {(impact.keptVisits ?? 0) > 0 && (
+            {visitFate && (impact.keptVisits ?? 0) > 0 && (
               <p className="mt-1 text-sm text-amber-800" data-testid={`${testId}-kept`}>
                 {t('p7.impact.kept', { n: impact.keptVisits ?? 0 })}
               </p>

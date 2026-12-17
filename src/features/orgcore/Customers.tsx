@@ -293,6 +293,7 @@ function ReassignDialog({ ids, onClose, onDone }: { ids: string[]; onClose: () =
         error={error}
         confirmLabel={t('p7.cust.reassign')}
         testId="p7-cust-reassign-impact"
+        visitFate={false}
         onClose={onClose}
         onConfirm={async () => {
           if (!reason.trim()) return setReasonErr(true);

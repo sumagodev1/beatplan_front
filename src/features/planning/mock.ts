@@ -68,18 +68,13 @@ const ISSUE_MOVES: { action: string; from: string[]; to: string; labels: Record<
   { action: 'close', from: ['RESOLVED'], to: 'CLOSED', labels: L('Close', 'बंद करें', 'बंद करा'), who: 'ANY' },
 ];
 /** target_type metadata (server seed: master metadata unit / aggregation). */
-const TARGET_META: Record<string, { unit: 'CURRENCY' | 'COUNT' | 'PERCENT'; aggregation: 'SUM' | 'AVG' }> = {
-  SALES: { unit: 'CURRENCY', aggregation: 'SUM' },
-  SALES_VALUE: { unit: 'CURRENCY', aggregation: 'SUM' },
-  VISIT: { unit: 'COUNT', aggregation: 'SUM' },
-  VISITS: { unit: 'COUNT', aggregation: 'SUM' },
-  COLLECTION: { unit: 'CURRENCY', aggregation: 'SUM' },
-  COLLECTION_VALUE: { unit: 'CURRENCY', aggregation: 'SUM' },
-  NEW_CUSTOMER: { unit: 'COUNT', aggregation: 'SUM' },
-  NEW_CUSTOMERS: { unit: 'COUNT', aggregation: 'SUM' },
-  COVERAGE: { unit: 'PERCENT', aggregation: 'AVG' },
-  COVERAGE_PCT: { unit: 'PERCENT', aggregation: 'AVG' },
-  ACTIVITY: { unit: 'COUNT', aggregation: 'SUM' },
+const TARGET_META: Record<string, { unit: 'CURRENCY' | 'COUNT' | 'PERCENT'; aggregation: 'SUM' | 'AVG'; kpiKey: string | null }> = {
+  SALES: { unit: 'CURRENCY', aggregation: 'SUM', kpiKey: 'sales_value' },
+  VISIT: { unit: 'COUNT', aggregation: 'SUM', kpiKey: 'completed_visits' },
+  COLLECTION: { unit: 'CURRENCY', aggregation: 'SUM', kpiKey: 'collection_value' },
+  NEW_CUSTOMER: { unit: 'COUNT', aggregation: 'SUM', kpiKey: 'new_customers' },
+  COVERAGE: { unit: 'PERCENT', aggregation: 'AVG', kpiKey: 'coverage_pct' },
+  ACTIVITY: { unit: 'COUNT', aggregation: 'SUM', kpiKey: 'activities_done' },
 };
 /** Policy defaults (§2 / §5): `planning.*` (server: policy fields). */
 const POLICY_DEFAULTS = { maxVisitsPerDay: 20, allowDuplicateVisits: false, carryForwardEscalateAfter: 3, issueSlaHours: 24 };
@@ -95,6 +90,8 @@ interface MPeriod {
   closedAt: string | null;
   closedBy: string | null;
 }
+/** §11.1 period label. */
+const periodLabel = (p: MPeriod) => (p.kind === 'MONTH' ? p.startDate.slice(0, 7) : p.kind === 'WEEK' ? `${p.startDate} – ${p.endDate}` : p.startDate);
 interface MItem {
   id: string;
   planId: string;
@@ -244,21 +241,36 @@ interface MTarget {
   typeCode: string;
   nodeId: string;
   value: number;
-  status: 'DRAFT' | 'PUBLISHED';
+  notes: string | null;
+  status: 'DRAFT' | 'PENDING_APPROVAL' | 'PUBLISHED';
+  approvalId: string | null;
+  publishedAt: string | null;
   version: number;
+  createdAt: string;
+  updatedAt: string;
+}
+/** §11.3 share of a target: a child node or a person placed at the parent's node. */
+interface MAlloc {
+  id: string;
+  targetId: string;
+  parentAllocationId: string | null;
+  nodeId: string | null;
+  userId: string | null;
+  value: number;
+  version: number;
+  deleted?: boolean;
+  updatedAt: string;
 }
 interface MTargetHist {
   id: string;
-  periodId: string;
-  typeCode: string;
-  nodeId: string;
-  at: string;
+  targetId: string;
   action: string;
-  fromValue: number | null;
-  toValue: number | null;
-  version: number;
+  allocationId: string | null;
+  before: unknown;
+  after: unknown;
   reason: string | null;
   actorId: string | null;
+  at: string;
 }
 interface MException {
   id: string;
@@ -351,6 +363,7 @@ interface TPlan {
   visits: MVisit[];
   targets: MTarget[];
   targetHistory: MTargetHist[];
+  allocations: MAlloc[];
   exceptions: MException[];
   exActions: MExAction[];
   carries: MCarry[];
@@ -436,6 +449,7 @@ function tenantState(tenantId: string): TPlan {
       visits: [],
       targets: [],
       targetHistory: [],
+      allocations: [],
       exceptions: [],
       exActions: [],
       carries: [],
@@ -548,7 +562,7 @@ const periodDto = (_tenantId: string, p: MPeriod) => ({
   endDate: p.endDate,
   parentId: p.parentId,
   status: p.status,
-  label: p.kind === 'MONTH' ? p.startDate.slice(0, 7) : p.kind === 'WEEK' ? `${p.startDate} – ${p.endDate}` : p.startDate,
+  label: periodLabel(p),
   closedAt: p.closedAt,
   closedBy: p.closedBy,
   version: p.closedAt ? 2 : 1,
@@ -1415,20 +1429,22 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
         ['NEW_CUSTOMER', 20],
       ] as const) {
         if (!types.has(code)) continue;
-        t.targets.push({ id: uuid(), periodId: month.id, typeCode: code, nodeId: roots[0].id, value, status: 'PUBLISHED', version: 1 });
-        t.targetHistory.push({
-          id: uuid(),
+        const id = uuid();
+        t.targets.push({
+          id,
           periodId: month.id,
           typeCode: code,
           nodeId: roots[0].id,
-          at: nowIso(),
-          action: 'SET',
-          fromValue: null,
-          toValue: value,
+          value,
+          notes: null,
+          status: 'PUBLISHED',
+          approvalId: null,
+          publishedAt: nowIso(),
           version: 1,
-          reason: 'Monthly target',
-          actorId: null,
+          createdAt: nowIso(),
+          updatedAt: nowIso(),
         });
+        t.targetHistory.push({ id: uuid(), targetId: id, action: 'CREATED', allocationId: null, before: null, after: { value }, reason: 'Monthly target', actorId: null, at: nowIso() });
       }
     }
     // An issue raised from the field.
@@ -2387,285 +2403,405 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       return { plans: out.length, visits, planIds: out };
     });
 
-  /* ================= §4 targets ================= */
+  /* ================= §11.3 targets ================= */
   const typeOf = (tenantId: string, code: string) => {
     const v = mockMasterValues(tenantId, 'target_type').find((x) => x.code === code && x.active);
     if (!v) return null;
-    const m = v.metadata as { unit?: string; aggregation?: string };
-    const d = TARGET_META[code] ?? { unit: 'COUNT', aggregation: 'SUM' };
-    return { code, labels: v.labels, unit: (m.unit as 'CURRENCY' | 'COUNT' | 'PERCENT' | undefined) ?? d.unit, aggregation: (m.aggregation as 'SUM' | 'AVG' | undefined) ?? d.aggregation };
+    const m = v.metadata as { unit?: string; aggregation?: string; kpiKey?: string };
+    const d = TARGET_META[code] ?? { unit: 'COUNT', aggregation: 'SUM', kpiKey: null };
+    return { code, labels: v.labels, unit: m.unit ?? d.unit, aggregation: m.aggregation ?? d.aggregation, kpiKey: m.kpiKey ?? d.kpiKey };
   };
-  const monthPeriod = (c: Caller, id: string) => {
-    const p = periodOf(c.t, id);
-    if (!p || p.kind !== 'MONTH') throw invalid('periodId', 'A month period');
-    return p;
-  };
-  /** KPI hooks (§4): Target, Planned, Actual, Gap, Achievement % for a node's people in the period. */
+  /** KPI engine (§11.3, mock): Target, Planned, Actual, Gap, Achievement % for people in the period. */
   const kpiOf = (c: Caller, per: MPeriod, typeCode: string, people: Set<string>, target: number | null) => {
     const its = c.t.items
       .filter((i) => !i.removed && i.date >= per.startDate && i.date <= per.endDate && i.customerId)
       .filter((i) => {
         const p = c.t.plans.find((x) => x.id === i.planId);
-        return p?.ownerUserId && people.has(p.ownerUserId);
+        return p?.kind === 'WEEK' && p.ownerUserId && people.has(p.ownerUserId) && ['APPROVED', 'IN_PROGRESS', 'COMPLETED'].includes(p.status);
       });
     const vs = c.t.visits.filter((v) => v.date >= per.startDate && v.date <= per.endDate && people.has(v.userId));
     const done = vs.filter((v) => v.status === 'COMPLETED');
     const assigned = (core(c.tenantId)?.customers ?? []).filter((x) => !x.deleted && x.assignedUserId && people.has(x.assignedUserId));
-    let planned = 0;
+    let planned: number | null = null;
     let actual = 0;
-    const base = typeCode.replace(/_VALUE$|_PCT$|S$/, '');
-    if (base === 'VISIT' || base === 'ACTIVITY') {
+    if (typeCode === 'VISIT' || typeCode === 'ACTIVITY') {
       planned = its.length;
       actual = done.length;
-    } else if (base === 'SALE') {
-      actual = done.reduce((s, v) => s + v.orderValue, 0);
-    } else if (base === 'COLLECTION') {
-      actual = done.reduce((s, v) => s + v.collection, 0);
-    } else if (base === 'NEW_CUSTOMER') {
+    } else if (typeCode === 'SALES') actual = done.reduce((s, v) => s + v.orderValue, 0);
+    else if (typeCode === 'COLLECTION') actual = done.reduce((s, v) => s + v.collection, 0);
+    else if (typeCode === 'NEW_CUSTOMER')
       actual = assigned.filter(
         (x) => x.createdAt.slice(0, 10) >= per.startDate && x.createdAt.slice(0, 10) <= per.endDate && x.verificationStatus !== 'REJECTED' && x.verificationStatus !== 'PENDING_VERIFICATION',
       ).length;
-    } else if (base === 'COVERAGE') {
+    else if (typeCode === 'COVERAGE') {
       const n = assigned.length;
       planned = n ? round2((new Set(its.map((i) => i.customerId)).size / n) * 100) : 0;
       actual = n ? round2((new Set(done.map((v) => v.customerId)).size / n) * 100) : 0;
     }
-    const tv = target ?? 0;
-    return { target: tv, planned: round2(planned), actual: round2(actual), gap: round2(Math.max(0, tv - actual)), achievementPct: tv > 0 ? round2((actual / tv) * 100) : null };
+    return {
+      target,
+      planned: planned === null ? null : round2(planned),
+      actual: round2(actual),
+      gap: target === null ? null : round2(target - actual),
+      achievementPct: target ? round2((actual / target) * 100) : null,
+    };
   };
-  const treeDto = (c: Caller, periodId: string, typeCode: string, focus: string | null) => {
-    const per = monthPeriod(c, periodId);
-    const type = typeOf(c.tenantId, typeCode);
-    if (!type) throw invalid('typeCode', 'Unknown target type');
-    const nodes = mockTreeNodes(c.tenantId, REPORTING_TREE).filter((n) => n.status === 'ACTIVE');
-    const byId = new Map(nodes.map((n) => [n.id, n]));
-    const kids = (id: string | null) => nodes.filter((n) => n.parentId === id);
-    const targetAt = (nodeId: string) => c.t.targets.find((x) => x.periodId === per.id && x.typeCode === typeCode && x.nodeId === nodeId) ?? null;
-    // The caller sees their own node's subtree (ORG scope: everything).
-    const vis = visible(c, 'targetView');
-    const own = vis === 'ALL' ? null : nodeOfUser(c.tenantId, c.userId);
-    const roots = own ? [own] : kids(null).map((n) => n.id);
-    const root = focus && byId.has(focus) ? focus : (roots[0] ?? null);
-    const shown = new Set<string>();
-    if (root) {
-      shown.add(root);
-      const n = byId.get(root);
-      if (n?.parentId) shown.add(n.parentId);
-      for (const k of kids(root)) shown.add(k.id);
-      for (const r of roots) shown.add(r);
-    }
-    const rows = [...shown]
-      .map((id) => byId.get(id)!)
-      .filter(Boolean)
-      .map((n) => {
-        const tg = targetAt(n.id);
-        const ch = kids(n.id);
-        const allocated = ch.reduce((s, k) => s + (targetAt(k.id)?.value ?? 0), 0);
-        return {
-          nodeId: n.id,
-          name: n.name,
-          levelName: n.levelName || null,
-          parentNodeId: n.parentId,
-          people: peopleAt(c.tenantId, n.id).map((u) => ref(c.tenantId, u)!),
-          hasChildren: ch.length > 0,
-          targetId: tg?.id ?? null,
-          value: tg?.value ?? null,
-          allocated: type.aggregation === 'SUM' ? allocated : ch.filter((k) => targetAt(k.id)).length,
-          remaining: tg && type.aggregation === 'SUM' ? tg.value - allocated : null,
-          status: tg?.status ?? null,
-          version: tg?.version ?? 0,
-          kpi: kpiOf(c, per, typeCode, usersInSubtree(c.tenantId, n.id), tg?.value ?? null),
-        };
-      });
-    return { periodId: per.id, type, rootNodeId: root, nodes: rows, canEditRoot: has(c, 'targetEdit') && vis === 'ALL' };
+  const achievementOf = (c: Caller, per: MPeriod, typeCode: string, people: Set<string>, target: number | null) => ({
+    typeCode,
+    type: typeOf(c.tenantId, typeCode)!,
+    ...kpiOf(c, per, typeCode, people, target),
+  });
+  const rootNode = (tenantId: string) => mockTreeNodes(tenantId, REPORTING_TREE).find((n) => n.parentId === null && n.status === 'ACTIVE')?.id ?? null;
+  const nodeName = (tenantId: string, id: string | null) => (id ? (mockTreeNodes(tenantId, REPORTING_TREE).find((n) => n.id === id)?.name ?? null) : null);
+  /** My part of the reporting tree: everything (ORG scope) or my node's subtree. */
+  const myNodes = (c: Caller, perm: Perm8): Set<string> | 'ALL' => {
+    if (visible(c, perm) === 'ALL') return 'ALL';
+    const own = nodeOfUser(c.tenantId, c.userId);
+    return own ? mockSubtreeNodeIds(c.tenantId, own) : new Set();
   };
-  const histPush = (c: Caller, per: MPeriod, typeCode: string, nodeId: string, action: string, fromValue: number | null, toValue: number | null, version: number, reason: string) =>
-    c.t.targetHistory.push({ id: uuid(), periodId: per.id, typeCode, nodeId, at: nowIso(), action, fromValue, toValue, version, reason, actorId: c.userId });
+  const liveAllocs = (c: Caller, targetId: string) => c.t.allocations.filter((a) => a.targetId === targetId && !a.deleted);
+  const allocInScope = (c: Caller, a: MAlloc, nodes: Set<string> | 'ALL') => nodes === 'ALL' || (a.nodeId ? nodes.has(a.nodeId) : sees(c, 'targetView', a.userId));
+  const targetVisible = (c: Caller, x: MTarget) => {
+    const nodes = myNodes(c, 'targetView');
+    return nodes === 'ALL' || nodes.has(x.nodeId) || liveAllocs(c, x.id).some((a) => allocInScope(c, a, nodes));
+  };
+  const findTarget = (c: Caller, id: string) => {
+    const x = c.t.targets.find((y) => y.id === id);
+    if (!x || !targetVisible(c, x)) throw notFound('Target');
+    return x;
+  };
+  const isSum = (tenantId: string, x: MTarget) => typeOf(tenantId, x.typeCode)?.aggregation === 'SUM';
+  const targetRow = (c: Caller, x: MTarget) => {
+    const per = periodOf(c.t, x.periodId)!;
+    const first = liveAllocs(c, x.id).filter((a) => a.parentAllocationId === null);
+    const allocated = round2(first.reduce((s, a) => s + a.value, 0));
+    return {
+      id: x.id,
+      periodId: per.id,
+      periodKind: per.kind,
+      periodStart: per.startDate,
+      periodEnd: per.endDate,
+      periodLabel: periodLabel(per),
+      nodeId: x.nodeId,
+      nodeName: nodeName(c.tenantId, x.nodeId),
+      typeCode: x.typeCode,
+      type: typeOf(c.tenantId, x.typeCode)!,
+      value: x.value,
+      allocated,
+      remaining: isSum(c.tenantId, x) ? round2(x.value - allocated) : null,
+      status: x.status,
+      notes: x.notes,
+      approvalRequestId: x.approvalId,
+      publishedAt: x.publishedAt,
+      version: x.version,
+      createdAt: x.createdAt,
+      updatedAt: x.updatedAt,
+    };
+  };
+  const targetDetail = (c: Caller, x: MTarget) => {
+    const nodes = myNodes(c, 'targetView');
+    const all = liveAllocs(c, x.id);
+    const per = periodOf(c.t, x.periodId)!;
+    return {
+      ...targetRow(c, x),
+      allocations: all
+        .filter((a) => allocInScope(c, a, nodes))
+        .map((a) => {
+          const kids = all.filter((k) => k.parentAllocationId === a.id);
+          return {
+            id: a.id,
+            parentAllocationId: a.parentAllocationId,
+            nodeId: a.nodeId,
+            nodeName: nodeName(c.tenantId, a.nodeId),
+            levelKey: a.nodeId ? (mockTreeNodes(c.tenantId, REPORTING_TREE).find((n) => n.id === a.nodeId)?.levelName ?? null) : null,
+            userId: a.userId,
+            userName: a.userId ? userName(c.tenantId, a.userId) : null,
+            value: a.value,
+            remaining: a.nodeId && isSum(c.tenantId, x) ? round2(a.value - kids.reduce((s, k) => s + k.value, 0)) : null,
+            childCount: kids.length,
+            version: a.version,
+            updatedAt: a.updatedAt,
+          };
+        }),
+      achievement: achievementOf(c, per, x.typeCode, usersInSubtree(c.tenantId, x.nodeId), x.value),
+    };
+  };
+  const tHist = (c: Caller, x: MTarget, action: string, before: unknown, after: unknown, reason: string | null, allocationId: string | null = null) =>
+    c.t.targetHistory.push({ id: uuid(), targetId: x.id, action, allocationId, before, after, reason, actorId: c.userId, at: nowIso() });
+  const touch = (x: MTarget) => {
+    x.version++;
+    x.updatedAt = nowIso();
+  };
   server
-    .on('GET', '/admin/target-types', (req) => {
-      const c = need(req, 'targets', 'targetView');
-      return mockMasterValues(c.tenantId, 'target_type')
-        .filter((v) => v.active)
-        .map((v) => typeOf(c.tenantId, v.code)!);
-    })
-    .on('GET', '/admin/targets/tree', (req) => {
-      const c = need(req, 'targets', 'targetView');
-      return treeDto(c, str(req.query.get('periodId')), str(req.query.get('typeCode')), req.query.get('nodeId'));
-    })
-    .on('PUT', '/admin/targets', (req) => {
-      const c = need(req, 'targets', 'targetEdit');
-      const b = body(req);
-      strictKeys(b, ['periodId', 'typeCode', 'nodeId', 'value', 'reason', 'version']);
-      const per = monthPeriod(c, str(b.periodId));
-      if (per.status === 'CLOSED') throw err('CONFLICT', 'This period is closed', 409, { reason: 'PERIOD_CLOSED' });
-      const type = typeOf(c.tenantId, str(b.typeCode));
-      if (!type) throw invalid('typeCode', 'Unknown target type');
-      const nodeId = str(b.nodeId);
-      const node = mockTreeNodes(c.tenantId, REPORTING_TREE).find((n) => n.id === nodeId);
-      if (!node) throw invalid('nodeId', 'Unknown node');
-      if (visible(c, 'targetEdit') !== 'ALL') throw err('FORBIDDEN', 'Setting a top target needs organization-wide access', 403, { reason: 'OUT_OF_SCOPE' });
-      const value = Number(b.value);
-      if (!Number.isFinite(value) || value < 0) throw invalid('value', 'Zero or more');
-      if (type.unit === 'PERCENT' && value > 100) throw invalid('value', 'At most 100', 'MAX_100');
-      const reason = reasonOf(b);
-      let tg = c.t.targets.find((x) => x.periodId === per.id && x.typeCode === type.code && x.nodeId === nodeId);
-      checkVersion(b, tg?.version ?? 0);
-      // A parent cannot drop below what its children already hold (SUM types).
-      const kids = mockTreeNodes(c.tenantId, REPORTING_TREE).filter((n) => n.parentId === nodeId);
-      const allocated = kids.reduce((s, k) => s + (c.t.targets.find((x) => x.periodId === per.id && x.typeCode === type.code && x.nodeId === k.id)?.value ?? 0), 0);
-      if (type.aggregation === 'SUM' && value < allocated) throw err('CONFLICT', 'Lower than what is already allocated below', 409, { reason: 'BELOW_ALLOCATED', allocated, requested: value });
-      if (node.parentId) {
-        const parent = c.t.targets.find((x) => x.periodId === per.id && x.typeCode === type.code && x.nodeId === node.parentId);
-        const siblings = mockTreeNodes(c.tenantId, REPORTING_TREE).filter((n) => n.parentId === node.parentId && n.id !== nodeId);
-        const used = siblings.reduce((s, k) => s + (c.t.targets.find((x) => x.periodId === per.id && x.typeCode === type.code && x.nodeId === k.id)?.value ?? 0), 0);
-        if (type.aggregation === 'SUM' && parent && used + value > parent.value)
-          throw err('EXCEEDS_PARENT', 'More than the parent target allows', 409, {
-            metricCode: type.code,
-            nodeId,
-            parentValue: parent.value,
-            allocated: used,
-            remaining: parent.value - used,
-            requested: value,
-          });
-      }
-      const from = tg?.value ?? null;
-      if (!tg) {
-        tg = { id: uuid(), periodId: per.id, typeCode: type.code, nodeId, value, status: 'DRAFT', version: 1 };
-        c.t.targets.push(tg);
-      } else {
-        tg.value = value;
-        tg.version++;
-      }
-      histPush(c, per, type.code, nodeId, 'SET', from, value, tg.version, reason);
-      audit(c, 'target.set', 'target', tg.id, reason, { value }, { value: from });
-      save();
-      return treeDto(c, per.id, type.code, nodeId);
-    })
-    .on('PUT', '/admin/targets/allocations', (req) => {
-      const c = need(req, 'targets', 'targetAllocate');
-      const b = body(req);
-      strictKeys(b, ['periodId', 'typeCode', 'parentNodeId', 'items', 'version', 'reason']);
-      const per = monthPeriod(c, str(b.periodId));
-      if (per.status === 'CLOSED') throw err('CONFLICT', 'This period is closed', 409, { reason: 'PERIOD_CLOSED' });
-      const type = typeOf(c.tenantId, str(b.typeCode));
-      if (!type) throw invalid('typeCode', 'Unknown target type');
-      const parentNodeId = str(b.parentNodeId);
-      const vis = visible(c, 'targetAllocate');
-      const own = nodeOfUser(c.tenantId, c.userId);
-      if (vis !== 'ALL' && (!own || !mockSubtreeNodeIds(c.tenantId, own).has(parentNodeId))) throw err('FORBIDDEN', 'This node is outside your data scope', 403, { reason: 'OUT_OF_SCOPE' });
-      const parent = c.t.targets.find((x) => x.periodId === per.id && x.typeCode === type.code && x.nodeId === parentNodeId);
-      if (!parent) throw err('CONFLICT', 'Set the parent target first', 409, { reason: 'PARENT_NOT_SET' });
-      checkVersion(b, parent.version);
-      const reason = reasonOf(b);
-      const kids = new Set(
-        mockTreeNodes(c.tenantId, REPORTING_TREE)
-          .filter((n) => n.parentId === parentNodeId)
-          .map((n) => n.id),
-      );
-      const items = Array.isArray(b.items) ? (b.items as Record<string, unknown>[]) : null;
-      if (!items) throw invalid('items', 'A list is required');
-      const seen = new Set<string>();
-      const parsed = items.map((it, i) => {
-        const nodeId = str(it?.nodeId);
-        if (!kids.has(nodeId)) throw invalid(`items.${i}.nodeId`, 'Not a child of the parent node', 'NOT_A_CHILD');
-        if (seen.has(nodeId)) throw invalid(`items.${i}.nodeId`, 'Listed twice');
-        seen.add(nodeId);
-        const value = Number(it?.value);
-        if (!Number.isFinite(value) || value < 0) throw invalid(`items.${i}.value`, 'Zero or more');
-        if (type.unit === 'PERCENT' && value > 100) throw invalid(`items.${i}.value`, 'At most 100', 'MAX_100');
-        return { nodeId, value };
-      });
-      // Children not listed keep their value.
-      const total = [...kids].reduce(
-        (s, k) => s + (parsed.find((x) => x.nodeId === k)?.value ?? c.t.targets.find((x) => x.periodId === per.id && x.typeCode === type.code && x.nodeId === k)?.value ?? 0),
-        0,
-      );
-      if (type.aggregation === 'SUM' && total > parent.value)
-        throw err('EXCEEDS_PARENT', 'The allocations add up to more than the parent target', 409, {
-          metricCode: type.code,
-          nodeId: parent.nodeId,
-          parentValue: parent.value,
-          allocated: total,
-          remaining: parent.value - (total - parsed.reduce((s, x) => s + x.value, 0)),
-          requested: parsed.reduce((s, x) => s + x.value, 0),
-        });
-      for (const x of parsed) {
-        // A child cannot drop below what its own children hold.
-        const grand = mockTreeNodes(c.tenantId, REPORTING_TREE).filter((n) => n.parentId === x.nodeId);
-        const below = grand.reduce((s, k) => s + (c.t.targets.find((y) => y.periodId === per.id && y.typeCode === type.code && y.nodeId === k.id)?.value ?? 0), 0);
-        if (type.aggregation === 'SUM' && x.value < below)
-          throw err('CONFLICT', 'Lower than what is already allocated below', 409, { reason: 'BELOW_ALLOCATED', nodeId: x.nodeId, allocated: below, requested: x.value });
-        let tg = c.t.targets.find((y) => y.periodId === per.id && y.typeCode === type.code && y.nodeId === x.nodeId);
-        const from = tg?.value ?? null;
-        if (from === x.value) continue;
-        if (!tg) {
-          tg = { id: uuid(), periodId: per.id, typeCode: type.code, nodeId: x.nodeId, value: x.value, status: 'DRAFT', version: 1 };
-          c.t.targets.push(tg);
-        } else {
-          tg.value = x.value;
-          tg.version++;
-        }
-        histPush(c, per, type.code, x.nodeId, 'ALLOCATED', from, x.value, tg.version, reason);
-      }
-      parent.version++;
-      audit(c, 'target.allocated', 'target', parent.id, reason, { items: parsed });
-      save();
-      return treeDto(c, per.id, type.code, parentNodeId);
-    })
-    .on('POST', '/admin/targets/publish', (req) => {
-      const c = need(req, 'targets', 'targetPublish');
-      const b = body(req);
-      strictKeys(b, ['periodId', 'typeCode', 'reason']);
-      const per = monthPeriod(c, str(b.periodId));
-      const type = typeOf(c.tenantId, str(b.typeCode));
-      if (!type) throw invalid('typeCode', 'Unknown target type');
-      const reason = reasonOf(b);
-      const drafts = c.t.targets.filter((x) => x.periodId === per.id && x.typeCode === type.code && x.status === 'DRAFT');
-      if (!drafts.length) throw err('CONFLICT', 'Nothing to publish', 409, { reason: 'NOTHING_TO_PUBLISH' });
-      for (const x of drafts) {
-        x.status = 'PUBLISHED';
-        x.version++;
-        histPush(c, per, type.code, x.nodeId, 'PUBLISHED', x.value, x.value, x.version, reason);
-      }
-      audit(c, 'target.published', 'target', null, reason, { periodId: per.id, typeCode: type.code, count: drafts.length });
-      save();
-      return treeDto(c, per.id, type.code, null);
-    })
-    .on('GET', '/admin/targets/history', (req) => {
+    .on('GET', '/admin/targets', (req) => {
       const c = need(req, 'targets', 'targetView');
       const q = req.query;
-      const nodeId = q.get('nodeId');
-      const nodes = new Map(mockTreeNodes(c.tenantId, REPORTING_TREE).map((n) => [n.id, n.name]));
-      const rows = c.t.targetHistory
-        .filter((h) => h.periodId === q.get('periodId') && h.typeCode === q.get('typeCode') && (!nodeId || h.nodeId === nodeId))
-        .sort((a, b) => b.at.localeCompare(a.at))
-        .map((h) => ({
-          id: h.id,
-          at: h.at,
-          nodeName: nodes.get(h.nodeId) ?? h.nodeId,
-          action: h.action,
-          fromValue: h.fromValue,
-          toValue: h.toValue,
-          version: h.version,
-          reason: h.reason,
-          actor: ref(c.tenantId, h.actorId),
-        }));
-      return mockPage(rows, Math.max(1, Number(q.get('page')) || 1), Math.min(100, Math.max(1, Number(q.get('pageSize')) || 25)));
+      const date = q.get('date');
+      const kind = q.get('periodKind');
+      const rows = c.t.targets
+        .filter((x) => targetVisible(c, x))
+        .filter((x) => {
+          const per = periodOf(c.t, x.periodId)!;
+          return (
+            (!q.get('periodId') || x.periodId === q.get('periodId')) &&
+            (!kind || per.kind === kind) &&
+            (!date || (per.startDate <= date && per.endDate >= date)) &&
+            (!q.get('nodeId') || x.nodeId === q.get('nodeId')) &&
+            (!q.get('typeCode') || x.typeCode === q.get('typeCode')) &&
+            (!q.get('status') || x.status === q.get('status'))
+          );
+        })
+        .map((x) => targetRow(c, x))
+        .sort((a, b) => b.periodStart.localeCompare(a.periodStart) || (a.nodeName ?? '').localeCompare(b.nodeName ?? '') || a.typeCode.localeCompare(b.typeCode));
+      return mockPage(rows, Math.max(1, Number(q.get('page')) || 1), Math.min(200, Math.max(1, Number(q.get('pageSize')) || 25)));
+    })
+    .on('POST', '/admin/targets', (req) => {
+      const c = need(req, 'targets', 'targetEdit');
+      const b = body(req);
+      strictKeys(b, ['periodKind', 'date', 'periodId', 'nodeId', 'typeCode', 'value', 'notes']);
+      const kind = str(b.periodKind);
+      if (kind !== 'MONTH' && kind !== 'WEEK') throw invalid('periodKind', 'MONTH or WEEK');
+      let per: MPeriod | undefined;
+      if (b.periodId) per = periodOf(c.t, str(b.periodId));
+      else {
+        const d = b.date ? dateOf(b.date, 'date') : today();
+        ensurePeriods(c.tenantId, c.t, d);
+        per = c.t.periods.find((p) => p.kind === kind && p.startDate <= d && p.endDate >= d);
+      }
+      if (!per || per.kind !== kind) throw invalid('periodId', 'A period of that kind', 'NOT_FOUND');
+      if (per.status === 'CLOSED') throw err('CONFLICT', 'This period is closed', 409, { reason: 'PERIOD_CLOSED' });
+      const type = typeOf(c.tenantId, str(b.typeCode));
+      if (!type) throw invalid('typeCode', 'Not in the list', 'NOT_IN_LIST');
+      const nodeId = nstr(b.nodeId) ?? rootNode(c.tenantId);
+      const nodes = myNodes(c, 'targetEdit');
+      if (!nodeId || (nodes !== 'ALL' && !nodes.has(nodeId))) throw notFound('Node');
+      const value = Number(b.value);
+      if (!Number.isFinite(value) || value < 0 || (type.unit === 'PERCENT' && value > 100)) throw invalid('value', type.unit === 'PERCENT' ? '0–100' : 'Zero or more', 'OUT_OF_RANGE');
+      const dup = c.t.targets.find((x) => x.periodId === per!.id && x.typeCode === type.code && x.nodeId === nodeId);
+      if (dup) throw err('CONFLICT', 'This target exists already', 409, { reason: 'DUPLICATE', existingId: dup.id });
+      const x: MTarget = {
+        id: uuid(),
+        periodId: per.id,
+        typeCode: type.code,
+        nodeId,
+        value,
+        notes: nstr(b.notes),
+        status: 'DRAFT',
+        approvalId: null,
+        publishedAt: null,
+        version: 1,
+        createdAt: nowIso(),
+        updatedAt: nowIso(),
+      };
+      c.t.targets.push(x);
+      tHist(c, x, 'CREATED', null, { value }, null);
+      audit(c, 'target.created', 'target', x.id, null, { value });
+      save();
+      return targetDetail(c, x);
     })
     .on('GET', '/admin/targets/achievement', (req) => {
       const c = need(req, 'targets', 'targetView');
-      const per = monthPeriod(c, str(req.query.get('periodId')));
-      const userId = req.query.get('userId');
-      const nodeId = req.query.get('nodeId') ?? (userId ? nodeOfUser(c.tenantId, userId) : null) ?? mockTreeNodes(c.tenantId, REPORTING_TREE).find((n) => n.parentId === null)?.id ?? null;
+      const q = req.query;
+      let per: MPeriod | undefined;
+      if (q.get('periodId')) per = periodOf(c.t, q.get('periodId')!);
+      else {
+        const d = q.get('date') ?? today();
+        ensurePeriods(c.tenantId, c.t, d);
+        per = c.t.periods.find((p) => p.kind === (q.get('periodKind') ?? 'MONTH') && p.startDate <= d && p.endDate >= d);
+      }
+      if (!per) throw notFound('Period');
+      const userId = q.get('userId');
+      const nodeId = userId ? null : (q.get('nodeId') ?? rootNode(c.tenantId));
       if (userId && !sees(c, 'targetView', userId)) throw notFound('Person');
+      const nodes = myNodes(c, 'targetView');
+      if (nodeId && nodes !== 'ALL' && !nodes.has(nodeId)) throw notFound('Node');
       const people = userId ? new Set([userId]) : nodeId ? usersInSubtree(c.tenantId, nodeId) : new Set<string>();
-      return mockMasterValues(c.tenantId, 'target_type')
-        .filter((v) => v.active)
-        .map((v) => {
-          const type = typeOf(c.tenantId, v.code)!;
-          const tg = nodeId ? c.t.targets.find((x) => x.periodId === per.id && x.typeCode === v.code && x.nodeId === nodeId) : null;
-          return { type, ...kpiOf(c, per, v.code, people, tg?.value ?? null) };
+      const items = c.t.targets
+        .filter((x) => x.periodId === per!.id)
+        .flatMap((x) => {
+          if (nodeId && x.nodeId === nodeId) return [achievementOf(c, per!, x.typeCode, people, x.value)];
+          const share = liveAllocs(c, x.id).find((a) => (userId ? a.userId === userId : a.nodeId === nodeId));
+          return share ? [achievementOf(c, per!, x.typeCode, people, share.value)] : [];
         });
+      const k = (code: string, en: string, unit: string, typeCode: string) => ({ code, labels: { en }, unit, value: kpiOf(c, per!, typeCode, people, null).actual });
+      return {
+        periodId: per.id,
+        periodKind: per.kind,
+        periodStart: per.startDate,
+        periodEnd: per.endDate,
+        periodLabel: periodLabel(per),
+        subjectKind: userId ? 'USER' : 'NODE',
+        subjectId: userId ?? nodeId ?? '',
+        subjectName: userId ? userName(c.tenantId, userId) : nodeName(c.tenantId, nodeId),
+        items,
+        kpis: [
+          { code: 'planned_visits', labels: { en: 'Planned visits' }, unit: 'COUNT', value: kpiOf(c, per, 'VISIT', people, null).planned ?? 0 },
+          k('completed_visits', 'Completed visits', 'COUNT', 'VISIT'),
+          k('coverage_pct', 'Coverage', 'PERCENT', 'COVERAGE'),
+          k('sales_value', 'Sales', 'CURRENCY', 'SALES'),
+          k('collection_value', 'Collections', 'CURRENCY', 'COLLECTION'),
+        ],
+        asOf: nowIso(),
+      };
+    })
+    .on('GET', '/admin/kpi-definitions', (req) => {
+      need(req, 'targets', 'targetView', 'targetEdit');
+      return [];
+    })
+    .on('GET', '/admin/targets/:id', (req) => {
+      const c = need(req, 'targets', 'targetView');
+      return targetDetail(c, findTarget(c, req.params.id));
+    })
+    .on('PATCH', '/admin/targets/:id', (req) => {
+      const c = need(req, 'targets', 'targetEdit');
+      const x = findTarget(c, req.params.id);
+      const b = body(req);
+      strictKeys(b, ['version', 'value', 'notes', 'reason']);
+      checkVersion(b, x.version);
+      const reason = reasonOf(b);
+      if (x.status === 'PENDING_APPROVAL') throw err('CONFLICT', 'Waiting for approval', 409, { reason: 'APPROVAL_PENDING' });
+      const before = { value: x.value, notes: x.notes };
+      if (b.value !== undefined) {
+        const type = typeOf(c.tenantId, x.typeCode)!;
+        const value = Number(b.value);
+        if (!Number.isFinite(value) || value < 0 || (type.unit === 'PERCENT' && value > 100)) throw invalid('value', 'Out of range', 'OUT_OF_RANGE');
+        const allocated = round2(
+          liveAllocs(c, x.id)
+            .filter((a) => a.parentAllocationId === null)
+            .reduce((s, a) => s + a.value, 0),
+        );
+        if (isSum(c.tenantId, x) && value < allocated)
+          throw err('EXCEEDS_PARENT', 'Lower than what is already allocated', 409, { reason: 'BELOW_ALLOCATED', parentValue: value, allocated, remaining: round2(value - allocated) });
+        x.value = value;
+      }
+      if (b.notes !== undefined) x.notes = nstr(b.notes);
+      touch(x);
+      tHist(c, x, 'VALUE_CHANGED', before, { value: x.value, notes: x.notes }, reason);
+      audit(c, 'target.updated', 'target', x.id, reason, { value: x.value }, before);
+      save();
+      return targetDetail(c, x);
+    })
+    .on('PUT', '/admin/targets/:id/allocations', (req) => {
+      const c = need(req, 'targets', 'targetAllocate');
+      const x = findTarget(c, req.params.id);
+      const b = body(req);
+      strictKeys(b, ['version', 'parentAllocationId', 'allocations', 'reason']);
+      checkVersion(b, x.version);
+      const per = periodOf(c.t, x.periodId)!;
+      if (per.status === 'CLOSED') throw err('CONFLICT', 'This period is closed', 409, { reason: 'PERIOD_CLOSED' });
+      const type = typeOf(c.tenantId, x.typeCode)!;
+      const all = liveAllocs(c, x.id);
+      const parentId = nstr(b.parentAllocationId);
+      const parent = parentId ? all.find((a) => a.id === parentId) : null;
+      if (parentId && !parent) throw notFound('Allocation');
+      if (parent?.userId) throw invalid('parentAllocationId', 'A person’s share has no children', 'LEAF');
+      const parentNode = parent ? parent.nodeId! : x.nodeId;
+      const parentValue = parent ? parent.value : x.value;
+      const nodes = myNodes(c, 'targetAllocate');
+      if (nodes !== 'ALL' && !nodes.has(parentNode)) throw notFound('Target');
+      const childNodes = new Set(
+        mockTreeNodes(c.tenantId, REPORTING_TREE)
+          .filter((n) => n.parentId === parentNode && n.status === 'ACTIVE')
+          .map((n) => n.id),
+      );
+      const placed = new Set(peopleAt(c.tenantId, parentNode));
+      if (!Array.isArray(b.allocations)) throw invalid('allocations', 'Required', 'REQUIRED');
+      const seen = new Set<string>();
+      const wanted = (b.allocations as Record<string, unknown>[]).map((r, i) => {
+        const nodeId = nstr(r?.nodeId);
+        const userId = nstr(r?.userId);
+        if (!nodeId === !userId) throw invalid(`allocations.${i}`, 'A node or a person', 'REQUIRED');
+        if (nodeId && !childNodes.has(nodeId)) throw invalid(`allocations.${i}.nodeId`, 'A child of the parent node', 'NOT_CHILD');
+        if (userId && !placed.has(userId)) throw invalid(`allocations.${i}.userId`, 'A person placed at the parent node', 'NOT_PLACED');
+        const k = nodeId ?? userId!;
+        if (seen.has(k)) throw invalid(`allocations.${i}`, 'Listed twice', 'DUPLICATE');
+        seen.add(k);
+        const value = Number(r?.value);
+        if (!Number.isFinite(value) || value < 0 || (type.unit === 'PERCENT' && value > 100)) throw invalid(`allocations.${i}.value`, 'Out of range', 'OUT_OF_RANGE');
+        const cur = all.find((a) => a.parentAllocationId === (parent?.id ?? null) && (nodeId ? a.nodeId === nodeId : a.userId === userId));
+        if (cur) {
+          const below = all.filter((k2) => k2.parentAllocationId === cur.id).reduce((s, k2) => s + k2.value, 0);
+          if (type.aggregation === 'SUM' && value < below) throw invalid(`allocations.${i}.value`, 'Below what is allocated under it', 'BELOW_ALLOCATED');
+        }
+        return { nodeId, userId, value, cur };
+      });
+      const total = round2(wanted.reduce((s, w) => s + w.value, 0));
+      if (type.aggregation === 'SUM' && total > parentValue)
+        throw err('EXCEEDS_PARENT', 'More than the parent allows', 409, {
+          parentValue,
+          allocated: total,
+          remaining: round2(parentValue - total),
+          parentAllocationId: parent?.id ?? null,
+          nodeId: parentNode,
+        });
+      const siblings = all.filter((a) => a.parentAllocationId === (parent?.id ?? null));
+      const dropped = siblings.filter((s) => !wanted.some((w) => w.cur?.id === s.id));
+      const blocked = dropped.filter((d) => all.some((k2) => k2.parentAllocationId === d.id));
+      if (blocked.length) throw err('CONFLICT', 'Remove the shares below first', 409, { reason: 'HAS_ALLOCATIONS', allocationIds: blocked.map((d) => d.id) });
+      const reason = nstr(b.reason);
+      for (const d of dropped) {
+        d.deleted = true;
+        tHist(c, x, 'ALLOCATION_REMOVED', { value: d.value }, null, reason, d.id);
+      }
+      for (const w of wanted) {
+        if (w.cur) {
+          if (w.cur.value !== w.value) {
+            tHist(c, x, 'ALLOCATION_CHANGED', { value: w.cur.value }, { value: w.value }, reason, w.cur.id);
+            w.cur.value = w.value;
+            w.cur.version++;
+            w.cur.updatedAt = nowIso();
+          }
+        } else {
+          const a: MAlloc = { id: uuid(), targetId: x.id, parentAllocationId: parent?.id ?? null, nodeId: w.nodeId, userId: w.userId, value: w.value, version: 1, updatedAt: nowIso() };
+          c.t.allocations.push(a);
+          tHist(c, x, 'ALLOCATED', null, { value: w.value }, reason, a.id);
+        }
+      }
+      touch(x);
+      audit(c, 'target.allocated', 'target', x.id, reason, { parentAllocationId: parent?.id ?? null, total });
+      save();
+      return targetDetail(c, x);
+    })
+    .on('POST', '/admin/targets/:id/transitions', (req) => {
+      const c = need(req, 'targets', 'targetPublish');
+      const x = findTarget(c, req.params.id);
+      const b = body(req);
+      strictKeys(b, ['action', 'version', 'comment']);
+      checkVersion(b, x.version);
+      const action = str(b.action);
+      const allowed = x.status === 'DRAFT' ? ['publish'] : x.status === 'PUBLISHED' ? ['unpublish'] : [];
+      if (!allowed.includes(action)) throw err('CONFLICT', 'Not possible from this status', 409, { reason: 'INVALID_TRANSITION', from: x.status, action, allowed });
+      if (action === 'publish') {
+        x.status = 'PUBLISHED';
+        x.publishedAt = nowIso();
+        tHist(c, x, 'PUBLISHED', null, null, nstr(b.comment));
+      } else {
+        x.status = 'DRAFT';
+        x.publishedAt = null;
+        tHist(c, x, 'UNPUBLISHED', null, null, nstr(b.comment));
+      }
+      touch(x);
+      audit(c, `target.${action}`, 'target', x.id, nstr(b.comment));
+      save();
+      return targetDetail(c, x);
+    })
+    .on('GET', '/admin/targets/:id/history', (req) => {
+      const c = need(req, 'targets', 'targetView');
+      const x = findTarget(c, req.params.id);
+      return c.t.targetHistory
+        .filter((h) => h.targetId === x.id)
+        .sort((a, b) => b.at.localeCompare(a.at))
+        .map((h) => ({
+          id: h.id,
+          action: h.action,
+          allocationId: h.allocationId,
+          before: h.before,
+          after: h.after,
+          reason: h.reason,
+          actorUserId: h.actorId,
+          actorName: h.actorId ? userName(c.tenantId, h.actorId) : null,
+          at: h.at,
+        }));
     });
 
   /* ================= §5 exceptions ================= */

@@ -1,11 +1,12 @@
 /**
- * Phase 8 contract drift guard (PHASE8_CONTRACT §11.0–§11.2): every web schema of planning periods, plans, plan items,
- * versions, change requests, generation / bulk results, impact, candidates, templates, recurrences and daily plans must
+ * Phase 8 contract drift guard (PHASE8_CONTRACT §11.0–§11.3): every web schema of planning periods, plans, plan items,
+ * versions, change requests, generation / bulk results, impact, candidates, templates, recurrences, daily plans and
+ * targets (rows, allocations, history, achievement) must
  *  1. declare exactly the properties the backend declares (beatplan_back/docs/openapi.json),
  *  2. not treat a server-required, non-nullable field as optional,
  *  3. accept samples generated from the backend schema — once with every nullable field filled, once with nulls,
  * and every path, query parameter and request field the web sends must exist on the server. Screens whose §11 module
- * has not landed yet (targets, exceptions, replanning, issues, closure) are listed in PENDING and checked as soon as the
+ * has not landed yet (exceptions, replanning, issues, closure) are listed in PENDING and checked as soon as the
  * server declares them.
  */
 // @vitest-environment node
@@ -96,6 +97,14 @@ const PAIRS: [string, z.ZodType][] = [
   ['PlanRecurrence', S.recurrenceSchema],
   ['DailyGenerateResult', S.dailyGenerateResultSchema],
   ['DailyPublishResult', S.dailyPublishResultSchema],
+  // §11.3
+  ['TargetTypeInfo', S.targetTypeSchema],
+  ['TargetAchievement', S.targetAchievementSchema],
+  ['TargetRow', S.targetRowSchema],
+  ['TargetAllocation', S.targetAllocationSchema],
+  ['TargetDetail', S.targetDetailSchema],
+  ['TargetHistoryEntry', S.targetHistorySchema],
+  ['AchievementResult', S.achievementResultSchema],
 ];
 
 const shapeOf = (schema: z.ZodType): Record<string, z.ZodType> => {
@@ -110,7 +119,7 @@ const bodyKeys = (method: string, path: string) => {
   return b ? Object.keys(deref(b).properties ?? {}) : [];
 };
 
-describe.skipIf(!available)('Phase 8 web ↔ backend contract, §11.1–§11.2 (docs/openapi.json)', () => {
+describe.skipIf(!available)('Phase 8 web ↔ backend contract, §11.1–§11.3 (docs/openapi.json)', () => {
   it('declares every Phase 8 component the web reads', () => {
     expect(PAIRS.filter(([n]) => !all[n]).map(([n]) => n)).toEqual([]);
   });
@@ -153,6 +162,7 @@ describe.skipIf(!available)('Phase 8 web ↔ backend contract, §11.1–§11.2 (
     expect([...(p('PlanChangeRequestRow', 'status').enum ?? [])].sort()).toEqual([...S.CHANGE_STATUSES].sort());
     expect([...(p('GenerationSkip', 'reason').enum ?? [])].sort()).toEqual([...S.SKIP_REASONS].sort());
     expect([...(p('PlanRecurrence', 'pattern').enum ?? [])].sort()).toEqual([...S.RECURRENCE_KINDS].sort());
+    expect([...(p('TargetRow', 'status').enum ?? [])].sort()).toEqual([...S.TARGET_STATUSES].sort());
   });
 
   it('every §11.1 path the web calls exists with its method', () => {
@@ -189,6 +199,15 @@ describe.skipIf(!available)('Phase 8 web ↔ backend contract, §11.1–§11.2 (
       ['delete', '/admin/plan-recurrences/{id}'],
       ['post', '/admin/planning/daily/generate'],
       ['post', '/admin/planning/daily/publish'],
+      // §11.3
+      ['get', '/admin/targets'],
+      ['post', '/admin/targets'],
+      ['get', '/admin/targets/{id}'],
+      ['patch', '/admin/targets/{id}'],
+      ['put', '/admin/targets/{id}/allocations'],
+      ['post', '/admin/targets/{id}/transitions'],
+      ['get', '/admin/targets/{id}/history'],
+      ['get', '/admin/targets/achievement'],
     ];
     for (const [m, path] of calls) expect(op(m, path), `${m.toUpperCase()} ${path}`).toBeTruthy();
   });
@@ -201,10 +220,14 @@ describe.skipIf(!available)('Phase 8 web ↔ backend contract, §11.1–§11.2 (
       ['/admin/plans/{id}/candidates', ['date', 'q', 'beatId', 'territoryNodeId', 'category', 'customerClass', 'dueOnly', 'bbox', 'polygon', 'page', 'pageSize']],
       ['/admin/plan-templates', ['ownerUserId', 'q', 'page', 'pageSize']],
       ['/admin/plan-recurrences', ['ownerUserId', 'customerId', 'active', 'page', 'pageSize']],
+      ['/admin/targets', ['periodId', 'periodKind', 'date', 'nodeId', 'typeCode', 'status', 'page', 'pageSize']],
+      ['/admin/targets/achievement', ['periodId', 'periodKind', 'date', 'nodeId', 'userId']],
     ];
     for (const [path, keys] of checks) for (const k of keys) expect(params('get', path), `${path}?${k}`).toContain(k);
     expect(params('delete', '/admin/plan-templates/{id}')).toContain('version');
     expect(params('delete', '/admin/plan-recurrences/{id}')).toContain('version');
+    const share = deref(deref(deref(all.TargetAllocateRequest).properties!.allocations).items!);
+    expect(Object.keys(share.properties ?? {}).sort()).toEqual(['nodeId', 'userId', 'value']);
   });
 
   it('request bodies the web builds carry only server fields', () => {
@@ -236,6 +259,10 @@ describe.skipIf(!available)('Phase 8 web ↔ backend contract, §11.1–§11.2 (
       ],
       ['post', '/admin/planning/daily/generate', ['date', 'ownerUserIds']],
       ['post', '/admin/planning/daily/publish', ['date', 'planIds', 'ownerUserIds']],
+      ['post', '/admin/targets', ['periodKind', 'date', 'periodId', 'nodeId', 'typeCode', 'value', 'notes']],
+      ['patch', '/admin/targets/{id}', ['version', 'value', 'notes', 'reason']],
+      ['put', '/admin/targets/{id}/allocations', ['version', 'parentAllocationId', 'allocations', 'reason']],
+      ['post', '/admin/targets/{id}/transitions', ['action', 'version', 'comment']],
     ];
     for (const [m, path, keys] of checks) for (const k of keys) expect(bodyKeys(m, path), `${m.toUpperCase()} ${path} .${k}`).toContain(k);
     const input: (keyof S.PlanItemInput)[] = [
@@ -265,7 +292,6 @@ describe.skipIf(!available)('Phase 8 web ↔ backend contract, §11.1–§11.2 (
 
 /** Endpoints of screens whose §11 module is still to come (provisional web paths; checked once the server has them). */
 const PENDING: [string, string][] = [
-  ['get', '/admin/targets/tree'],
   ['get', '/admin/exceptions'],
   ['get', '/admin/replanning-events'],
   ['get', '/admin/issues'],

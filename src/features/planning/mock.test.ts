@@ -252,50 +252,59 @@ describe('weekly plan lifecycle (§11.1)', () => {
   });
 });
 
-describe('targets (§4)', () => {
-  it('cascades along the reporting tree; children cannot exceed the parent', async () => {
+describe('targets (§11.3)', () => {
+  it('lists, creates (DUPLICATE), splits to child nodes (EXCEEDS_PARENT), drills, publishes and keeps history', async () => {
     const month = (await months()).find((m) => m.startDate === '2026-12-01')!;
-    const tree = await get(`/admin/targets/tree?periodId=${month.id}&typeCode=SALES`, S.targetTreeSchema);
-    const root = tree.nodes.find((n) => n.nodeId === tree.rootNodeId)!;
-    expect(root.value).toBe(1_000_000);
-    const kids = mockTreeNodes('ten_nova', REPORTING_TREE).filter((n) => n.parentId === root.nodeId);
+    const rows = await get(`/admin/targets?periodId=${month.id}&pageSize=50`, z.array(S.targetRowSchema));
+    const sales = rows.find((r) => r.typeCode === 'SALES')!;
+    expect(sales.value).toBe(1_000_000);
+    expect(sales.type.unit).toBe('CURRENCY');
+    const dup = await fail(api.post('/admin/targets', { periodKind: 'MONTH', periodId: month.id, nodeId: sales.nodeId, typeCode: 'SALES', value: 5 }));
+    expect((dup.details as unknown as { reason: string; existingId: string }).existingId).toBe(sales.id);
+    const notListed = await fail(api.post('/admin/targets', { periodKind: 'MONTH', periodId: month.id, typeCode: 'NOPE', value: 5 }));
+    expect(notListed.status).toBe(400);
+    const kids = mockTreeNodes('ten_nova', REPORTING_TREE).filter((n) => n.parentId === sales.nodeId && n.status === 'ACTIVE');
     expect(kids.length).toBeGreaterThan(0);
-    const over = await fail(
-      api.put('/admin/targets/allocations', {
-        periodId: month.id,
-        typeCode: 'SALES',
-        parentNodeId: root.nodeId,
-        items: kids.map((k) => ({ nodeId: k.id, value: 900_000 })),
-        version: root.version,
-        reason: R,
-      }),
-    );
+    const over = await fail(api.put(`/admin/targets/${sales.id}/allocations`, { version: sales.version, parentAllocationId: null, allocations: kids.map((k) => ({ nodeId: k.id, value: 900_000 })) }));
     expect(over.status).toBe(409);
     expect(over.code).toBe('EXCEEDS_PARENT');
-    expect((over.details as unknown as { remaining: number }).remaining).toBe(1_000_000);
+    if (kids.length > 1) expect((over.details as unknown as { remaining: number }).remaining).toBeLessThan(0);
+    const notChild = await fail(api.put(`/admin/targets/${sales.id}/allocations`, { version: sales.version, allocations: [{ nodeId: sales.nodeId, value: 1 }] }));
+    expect((notChild.details as unknown as { code: string }[])[0].code).toBe('NOT_CHILD');
     const half = Math.floor(1_000_000 / kids.length);
-    const ok = await put(
-      '/admin/targets/allocations',
-      { periodId: month.id, typeCode: 'SALES', parentNodeId: root.nodeId, items: kids.map((k) => ({ nodeId: k.id, value: half })), version: root.version, reason: R },
-      S.targetTreeSchema,
-    );
-    const r2 = ok.nodes.find((n) => n.nodeId === root.nodeId)!;
-    expect(r2.allocated).toBe(half * kids.length);
-    expect(r2.remaining).toBe(1_000_000 - half * kids.length);
-    // The parent cannot drop below what is allocated.
-    const below = await fail(api.put('/admin/targets', { periodId: month.id, typeCode: 'SALES', nodeId: root.nodeId, value: 10, version: r2.version, reason: R }));
+    const ok = await put(`/admin/targets/${sales.id}/allocations`, { version: sales.version, allocations: kids.map((k) => ({ nodeId: k.id, value: half })), reason: R }, S.targetDetailSchema);
+    expect(ok.allocated).toBe(half * kids.length);
+    expect(ok.remaining).toBe(1_000_000 - half * kids.length);
+    expect(ok.allocations).toHaveLength(kids.length);
+    // The target cannot drop below what is allocated (EXCEEDS_PARENT, BELOW_ALLOCATED).
+    const below = await fail(api.patch(`/admin/targets/${sales.id}`, { version: ok.version, value: 10, reason: R }));
+    expect(below.code).toBe('EXCEEDS_PARENT');
     expect((below.details as unknown as { reason: string }).reason).toBe('BELOW_ALLOCATED');
-    const hist = await get(`/admin/targets/history?periodId=${month.id}&typeCode=SALES`, z.array(S.targetHistorySchema));
-    expect(hist.filter((h) => h.action === 'ALLOCATED').length).toBe(kids.length);
+    // A child node's share is split further among its own children / people.
+    const first = ok.allocations[0];
+    const grand = mockTreeNodes('ten_nova', REPORTING_TREE).filter((n) => n.parentId === first.nodeId && n.status === 'ACTIVE');
+    if (grand.length) {
+      const deeper = await put(`/admin/targets/${sales.id}/allocations`, { version: ok.version, parentAllocationId: first.id, allocations: [{ nodeId: grand[0].id, value: 1 }] }, S.targetDetailSchema);
+      expect(deeper.allocations.find((a) => a.id === first.id)?.childCount).toBe(1);
+      const drop = await fail(api.put(`/admin/targets/${sales.id}/allocations`, { version: deeper.version, allocations: [] }));
+      expect((drop.details as unknown as { reason: string }).reason).toBe('HAS_ALLOCATIONS');
+    }
+    const cur = await get(`/admin/targets/${sales.id}`, S.targetDetailSchema);
+    const unpub = await post(`/admin/targets/${sales.id}/transitions`, { action: 'unpublish', version: cur.version }, S.targetDetailSchema);
+    expect(unpub.status).toBe('DRAFT');
+    const bad = await fail(api.post(`/admin/targets/${sales.id}/transitions`, { action: 'unpublish', version: unpub.version }));
+    expect((bad.details as unknown as { reason: string }).reason).toBe('INVALID_TRANSITION');
+    const hist = await get(`/admin/targets/${sales.id}/history`, z.array(S.targetHistorySchema));
+    expect(hist.filter((h) => h.action === 'ALLOCATED').length).toBeGreaterThanOrEqual(kids.length);
+    expect(hist.some((h) => h.action === 'UNPUBLISHED')).toBe(true);
     // Percent types: at most 100.
-    const cov = await get(`/admin/targets/tree?periodId=${month.id}&typeCode=COVERAGE`, S.targetTreeSchema);
-    const cr = cov.nodes.find((n) => n.nodeId === cov.rootNodeId)!;
-    const pct = await fail(
-      api.put('/admin/targets/allocations', { periodId: month.id, typeCode: 'COVERAGE', parentNodeId: cr.nodeId, items: [{ nodeId: kids[0].id, value: 120 }], version: cr.version, reason: R }),
-    );
+    const cov = rows.find((r) => r.typeCode === 'COVERAGE')!;
+    const pct = await fail(api.put(`/admin/targets/${cov.id}/allocations`, { version: cov.version, allocations: [{ nodeId: kids[0].id, value: 120 }] }));
     expect(pct.status).toBe(400);
-    const ach = await get(`/admin/targets/achievement?periodId=${month.id}`, z.array(S.achievementRowSchema));
-    expect(ach.find((a) => a.type.code === 'SALES')?.target).toBe(1_000_000);
+    const ach = await get(`/admin/targets/achievement?periodId=${month.id}`, S.achievementResultSchema);
+    expect(ach.subjectKind).toBe('NODE');
+    expect(ach.items.find((a) => a.typeCode === 'SALES')?.target).toBe(1_000_000);
+    expect(ach.kpis.length).toBeGreaterThan(0);
   });
 });
 

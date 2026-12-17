@@ -331,39 +331,77 @@ export type DailyGenerateResult = z.infer<typeof dailyGenerateResultSchema>;
 export const dailyPublishResultSchema = z.object({ plans: n, visits: n, planIds: z.array(s) }).loose();
 export type DailyPublishResult = z.infer<typeof dailyPublishResultSchema>;
 
-/* ---------------- §4 targets ---------------- */
-export const targetTypeSchema = z.object({ code: s, labels, unit: z.enum(['CURRENCY', 'COUNT', 'PERCENT']), aggregation: z.enum(['SUM', 'AVG']) }).loose();
+/* ---------------- §11.3 targets ---------------- */
+export const TARGET_STATUSES = ['DRAFT', 'PENDING_APPROVAL', 'PUBLISHED'] as const;
+/** Target type (master `target_type` + metadata): unit CURRENCY | COUNT | PERCENT, aggregation SUM | AVG. */
+export const targetTypeSchema = z.object({ code: s, labels: labelsSchema, unit: s, aggregation: s, kpiKey: opt(s) }).loose();
 export type TargetType = z.infer<typeof targetTypeSchema>;
-export const kpiSchema = z.object({ target: n, planned: n, actual: n, gap: n, achievementPct: opt(n) }).loose();
-export type Kpi = z.infer<typeof kpiSchema>;
-export const targetNodeSchema = z
+/** Target / Planned / Actual / Gap / Achievement % (null = not measured yet). */
+export const targetAchievementSchema = z.object({ typeCode: s, type: targetTypeSchema, target: opt(n), planned: opt(n), actual: opt(n), gap: opt(n), achievementPct: opt(n) }).loose();
+export type TargetAchievement = z.infer<typeof targetAchievementSchema>;
+export type Kpi = Pick<TargetAchievement, 'target' | 'planned' | 'actual' | 'gap' | 'achievementPct'>;
+const targetRowShape = {
+  id: s,
+  periodId: s,
+  periodKind: s,
+  periodStart: s,
+  periodEnd: s,
+  periodLabel: s,
+  nodeId: s,
+  nodeName: opt(s),
+  typeCode: s,
+  type: targetTypeSchema,
+  value: n,
+  /** First-level allocations; `remaining` only for SUM types. */
+  allocated: n,
+  remaining: opt(n),
+  status: z.enum(TARGET_STATUSES),
+  notes: opt(s),
+  approvalRequestId: opt(s),
+  publishedAt: opt(s),
+  version: n,
+  createdAt: s,
+  updatedAt: s,
+};
+export const targetRowSchema = z.object(targetRowShape).loose();
+export type TargetRow = z.infer<typeof targetRowSchema>;
+export const targetAllocationSchema = z
   .object({
-    nodeId: s,
-    name: s,
-    levelName: opt(s),
-    parentNodeId: opt(s),
-    /** People placed at the node (an employee leaf allocates to the person). */
-    people: z
-      .array(userRefSchema)
-      .nullish()
-      .transform((v) => v ?? []),
-    hasChildren: z.boolean(),
-    targetId: opt(s),
-    value: opt(n),
-    allocated: n,
+    id: s,
+    parentAllocationId: opt(s),
+    nodeId: opt(s),
+    nodeName: opt(s),
+    levelKey: opt(s),
+    userId: opt(s),
+    userName: opt(s),
+    value: n,
     remaining: opt(n),
-    status: opt(z.enum(['DRAFT', 'PUBLISHED'])),
+    childCount: n,
     version: n,
-    kpi: kpiSchema,
+    updatedAt: s,
   })
   .loose();
-export type TargetNode = z.infer<typeof targetNodeSchema>;
-export const targetTreeSchema = z.object({ periodId: s, type: targetTypeSchema, rootNodeId: opt(s), nodes: z.array(targetNodeSchema), canEditRoot: z.boolean() }).loose();
-export type TargetTree = z.infer<typeof targetTreeSchema>;
-export const targetHistorySchema = z.object({ id: s, at: s, nodeName: s, action: s, fromValue: opt(n), toValue: opt(n), version: n, reason: opt(s), actor: userRef }).loose();
-export type TargetHistory = z.infer<typeof targetHistorySchema>;
-export const achievementRowSchema = z.object({ type: targetTypeSchema }).extend(kpiSchema.shape).loose();
-export type AchievementRow = z.infer<typeof achievementRowSchema>;
+export type TargetAllocation = z.infer<typeof targetAllocationSchema>;
+export const targetDetailSchema = z.object({ ...targetRowShape, allocations: z.array(targetAllocationSchema), achievement: targetAchievementSchema }).loose();
+export type TargetDetail = z.infer<typeof targetDetailSchema>;
+export const targetHistorySchema = z.object({ id: s, action: s, allocationId: opt(s), before: z.unknown(), after: z.unknown(), reason: opt(s), actorUserId: opt(s), actorName: opt(s), at: s }).loose();
+export type TargetHistoryEntry = z.infer<typeof targetHistorySchema>;
+export const achievementResultSchema = z
+  .object({
+    periodId: s,
+    periodKind: s,
+    periodStart: s,
+    periodEnd: s,
+    periodLabel: s,
+    subjectKind: z.enum(['NODE', 'USER']),
+    subjectId: s,
+    subjectName: opt(s),
+    items: z.array(targetAchievementSchema),
+    kpis: z.array(z.object({ code: s, labels: labelsSchema, unit: s, value: opt(n) }).loose()),
+    asOf: s,
+  })
+  .loose();
+export type AchievementResult = z.infer<typeof achievementResultSchema>;
 
 /* ---------------- §5 exceptions ---------------- */
 export const EXCEPTION_KINDS = ['MISSED', 'PENDING', 'ABSENCE', 'PRESENT_NO_VISIT'] as const;

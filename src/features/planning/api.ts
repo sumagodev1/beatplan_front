@@ -11,7 +11,7 @@ import { tenantAuth } from '@/auth';
 import { toPage, type PageResult } from '@/features/platform/api';
 import {
   actionImpactSchema,
-  achievementRowSchema,
+  achievementResultSchema,
   bulkActionResultSchema,
   candidateSchema,
   changeRequestSchema,
@@ -32,8 +32,8 @@ import {
   replanDetailSchema,
   replanEventSchema,
   targetHistorySchema,
-  targetTreeSchema,
-  targetTypeSchema,
+  targetDetailSchema,
+  targetRowSchema,
   templateSchema,
   weekClosureSchema,
   type ExceptionAction,
@@ -61,6 +61,8 @@ async function paged<T>(path: string, row: ZodType<T>, q: Record<string, unknown
   const res = await tc().get(path, { schema: z.array(row), query: clean({ ...q, page, pageSize }) });
   return toPage(res.data, res.pagination, page, pageSize);
 }
+const putIdem = async <T>(path: string, body: unknown, schema: ZodType<T>, key: string = newIdempotencyKey()): Promise<T> =>
+  (await tc().put(path, body, { schema, headers: { 'Idempotency-Key': key } })).data;
 /** Soft delete with `?version=` (§11.2 templates / recurrences). */
 const delVersion = async (path: string, version: number): Promise<void> => {
   await tc().delete(path, { query: { version } });
@@ -181,15 +183,20 @@ export const dailyApi = {
   publish: (body: { date: string; planIds?: string[]; ownerUserIds?: string[] }, key?: string) => postIdem('/admin/planning/daily/publish', body, dailyPublishResultSchema, key),
 };
 
-/* ---------------- §4 targets ---------------- */
+/* ---------------- §11.3 targets ---------------- */
+export type AllocationInput = { nodeId: string; value: number } | { userId: string; value: number };
 export const targetsApi = {
-  types: () => get('/admin/target-types', z.array(targetTypeSchema)),
-  tree: (q: { periodId: string; typeCode: string; nodeId?: string }) => get('/admin/targets/tree', targetTreeSchema, q),
-  setValue: (body: { periodId: string; typeCode: string; nodeId: string; value: number; reason: string; version: number }) => put('/admin/targets', body, targetTreeSchema),
-  allocate: (body: { periodId: string; typeCode: string; parentNodeId: string; items: { nodeId: string; value: number }[] } & Write) => put('/admin/targets/allocations', body, targetTreeSchema),
-  publish: (body: { periodId: string; typeCode: string; reason: string }) => post('/admin/targets/publish', body, targetTreeSchema),
-  history: (q: { periodId: string; typeCode: string; nodeId?: string } & Paging) => paged('/admin/targets/history', targetHistorySchema, q),
-  achievement: (q: { periodId: string; nodeId?: string; userId?: string }) => get('/admin/targets/achievement', z.array(achievementRowSchema), q),
+  list: (q: { periodId?: string; periodKind?: 'MONTH' | 'WEEK'; date?: string; nodeId?: string; typeCode?: string; status?: string } & Paging) => paged('/admin/targets', targetRowSchema, q),
+  get: (id: string) => get(`/admin/targets/${enc(id)}`, targetDetailSchema),
+  create: (body: { periodKind: 'MONTH' | 'WEEK'; date?: string; periodId?: string; nodeId?: string; typeCode: string; value: number; notes?: string | null }, key?: string) =>
+    postIdem('/admin/targets', body, targetDetailSchema, key),
+  update: (id: string, body: { value?: number; notes?: string | null; reason: string } & Ver) => patch(`/admin/targets/${enc(id)}`, body, targetDetailSchema),
+  /** Replaces the shares under `parentAllocationId` (null = the target itself). */
+  allocate: (id: string, body: { parentAllocationId: string | null; allocations: AllocationInput[]; reason?: string } & Ver, key?: string) =>
+    putIdem(`/admin/targets/${enc(id)}/allocations`, body, targetDetailSchema, key),
+  transition: (id: string, body: { action: 'publish' | 'unpublish'; comment?: string } & Ver) => post(`/admin/targets/${enc(id)}/transitions`, body, targetDetailSchema),
+  history: (id: string) => get(`/admin/targets/${enc(id)}/history`, z.array(targetHistorySchema)),
+  achievement: (q: { periodId?: string; periodKind?: 'MONTH' | 'WEEK'; date?: string; nodeId?: string; userId?: string }) => get('/admin/targets/achievement', achievementResultSchema, q),
 };
 
 /* ---------------- §5 exceptions ---------------- */

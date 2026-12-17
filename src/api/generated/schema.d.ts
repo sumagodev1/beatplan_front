@@ -4671,6 +4671,144 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/targets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Targets (period, node, type, status) visible in my scope, with allocated / remaining */
+        get: operations["TargetsController_list"];
+        put?: never;
+        /** Create a target for a period (MONTH / WEEK), reporting node (default root) and target type */
+        post: operations["TargetsController_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/targets/achievement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Target / Planned / Actual / Gap / Achievement % of a node subtree or a person, plus KPIs */
+        get: operations["TargetsController_achievement"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/kpi-definitions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** KPI definitions of the organization (BUILD_GUIDE I.7.1 catalogue, versioned) */
+        get: operations["TargetsController_kpis"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/targets/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Target with its allocation tree (visible part), remaining per level and achievement */
+        get: operations["TargetsController_detail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Change the target value / notes (not below what is allocated; reason kept in history) */
+        patch: operations["TargetsController_update"];
+        trace?: never;
+    };
+    "/api/v1/admin/targets/{id}/allocations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set the shares of one parent (the target or one allocation) for child nodes / people; children ≤ parent */
+        put: operations["TargetsController_allocate"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/targets/{id}/transitions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Publish (approval engine when a rule matches) or unpublish a target */
+        post: operations["TargetsController_transition"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/targets/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Target history (append-only): values, allocations, publish, who and why */
+        get: operations["TargetsController_history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mobile/targets/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My published targets of the current MONTH / WEEK: Target / Planned / Actual / Gap / % */
+        get: operations["MobileTargetsController_mine"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/app-config": {
         parameters: {
             query?: never;
@@ -12083,6 +12221,176 @@ export interface components {
             version: number;
             active?: boolean;
         };
+        TargetTypeInfo: {
+            code: string;
+            labels: components["schemas"]["LanguageLabels"];
+            unit: string;
+            aggregation: string;
+            kpiKey: string | null;
+        };
+        TargetAchievement: {
+            typeCode: string;
+            type: components["schemas"]["TargetTypeInfo"];
+            target: number | null;
+            planned: number | null;
+            actual: number | null;
+            gap: number | null;
+            achievementPct: number | null;
+        };
+        TargetAllocation: {
+            id: string;
+            parentAllocationId: string | null;
+            nodeId: string | null;
+            nodeName: string | null;
+            levelKey: string | null;
+            userId: string | null;
+            userName: string | null;
+            value: number;
+            remaining: number | null;
+            childCount: number;
+            version: number;
+            updatedAt: string;
+        };
+        TargetRow: {
+            id: string;
+            periodId: string;
+            periodKind: string;
+            periodStart: string;
+            periodEnd: string;
+            periodLabel: string;
+            nodeId: string;
+            nodeName: string | null;
+            typeCode: string;
+            type: components["schemas"]["TargetTypeInfo"];
+            value: number;
+            allocated: number;
+            remaining: number | null;
+            /** @enum {string} */
+            status: "DRAFT" | "PENDING_APPROVAL" | "PUBLISHED";
+            notes: string | null;
+            approvalRequestId: string | null;
+            publishedAt: string | null;
+            version: number;
+            createdAt: string;
+            updatedAt: string;
+        };
+        TargetList: components["schemas"]["TargetRow"][];
+        TargetDetail: {
+            id: string;
+            periodId: string;
+            periodKind: string;
+            periodStart: string;
+            periodEnd: string;
+            periodLabel: string;
+            nodeId: string;
+            nodeName: string | null;
+            typeCode: string;
+            type: components["schemas"]["TargetTypeInfo"];
+            value: number;
+            allocated: number;
+            remaining: number | null;
+            /** @enum {string} */
+            status: "DRAFT" | "PENDING_APPROVAL" | "PUBLISHED";
+            notes: string | null;
+            approvalRequestId: string | null;
+            publishedAt: string | null;
+            version: number;
+            createdAt: string;
+            updatedAt: string;
+            allocations: components["schemas"]["TargetAllocation"][];
+            achievement: components["schemas"]["TargetAchievement"];
+        };
+        TargetCreateRequest: {
+            /** @enum {string} */
+            periodKind: "MONTH" | "WEEK";
+            /** Format: date */
+            date?: string;
+            /** Format: uuid */
+            periodId?: string;
+            /** Format: uuid */
+            nodeId?: string;
+            typeCode: string;
+            value: number;
+            notes?: string | null;
+        };
+        TargetUpdateRequest: {
+            version: number;
+            value?: number;
+            notes?: string | null;
+            reason: string;
+        };
+        TargetAllocateRequest: {
+            version: number;
+            /** Format: uuid */
+            parentAllocationId?: string | null;
+            allocations: {
+                /** Format: uuid */
+                nodeId?: string;
+                /** Format: uuid */
+                userId?: string;
+                value: number;
+            }[];
+            reason?: string;
+        };
+        TargetTransitionRequest: {
+            /** @enum {string} */
+            action: "publish" | "unpublish";
+            version: number;
+            comment?: string;
+        };
+        TargetHistoryEntry: {
+            id: string;
+            action: string;
+            allocationId: string | null;
+            before: unknown;
+            after: unknown;
+            reason: string | null;
+            actorUserId: string | null;
+            actorName: string | null;
+            at: string;
+        };
+        TargetHistoryList: components["schemas"]["TargetHistoryEntry"][];
+        AchievementResult: {
+            periodId: string;
+            periodKind: string;
+            periodStart: string;
+            periodEnd: string;
+            periodLabel: string;
+            /** @enum {string} */
+            subjectKind: "NODE" | "USER";
+            subjectId: string;
+            subjectName: string | null;
+            items: components["schemas"]["TargetAchievement"][];
+            kpis: {
+                code: string;
+                labels: components["schemas"]["LanguageLabels"];
+                unit: string;
+                value: number | null;
+            }[];
+            asOf: string;
+        };
+        MobileTargets: {
+            periodKind: string;
+            periodId: string | null;
+            periodStart: string;
+            periodEnd: string;
+            periodLabel: string;
+            items: components["schemas"]["TargetAchievement"][];
+            asOf: string;
+        };
+        KpiDefinitionRow: {
+            id: string;
+            code: string;
+            labels: components["schemas"]["LanguageLabels"];
+            unit: string;
+            aggregation: string;
+            definition: {
+                [key: string]: unknown;
+            };
+            active: boolean;
+            version: number;
+        };
+        KpiDefinitionList: components["schemas"]["KpiDefinitionRow"][];
         HealthResponse: {
             /** @enum {string} */
             status: "ok";
@@ -24844,6 +25152,381 @@ export interface operations {
                         /** @enum {boolean} */
                         success: true;
                         data: components["schemas"]["PlanChangeRequestRow"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    TargetsController_list: {
+        parameters: {
+            query?: {
+                periodId?: string;
+                periodKind?: "MONTH" | "WEEK";
+                date?: string;
+                nodeId?: string;
+                typeCode?: string;
+                status?: "DRAFT" | "PENDING_APPROVAL" | "PUBLISHED";
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["TargetList"];
+                        meta: components["schemas"]["ResponseMeta"];
+                        pagination?: components["schemas"]["Pagination"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    TargetsController_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TargetCreateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["TargetDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    TargetsController_achievement: {
+        parameters: {
+            query?: {
+                periodId?: string;
+                periodKind?: "MONTH" | "WEEK";
+                date?: string;
+                nodeId?: string;
+                userId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["AchievementResult"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    TargetsController_kpis: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["KpiDefinitionList"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    TargetsController_detail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["TargetDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    TargetsController_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TargetUpdateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["TargetDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    TargetsController_allocate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TargetAllocateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["TargetDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    TargetsController_transition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TargetTransitionRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["TargetDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    TargetsController_history: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["TargetHistoryList"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    MobileTargetsController_mine: {
+        parameters: {
+            query?: {
+                periodKind?: "MONTH" | "WEEK";
+                date?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["MobileTargets"];
                         meta: components["schemas"]["ResponseMeta"];
                     };
                 };

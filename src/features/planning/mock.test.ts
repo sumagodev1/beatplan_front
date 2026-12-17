@@ -414,7 +414,7 @@ describe('exceptions (§11.4)', () => {
   });
 });
 
-describe('absence replanning, daily publish, issues, week closure (§11.5 / §11.2 / §6)', () => {
+describe('absence replanning, daily publish, issues, week closure (§11.5 / §11.2 / §11.6)', () => {
   it('§11.5 marks an absence: ABSENCE exceptions, availability, suggestions; acted with exception bulk actions; closed', async () => {
     let approved = null as S.PlanRow | null;
     let day = '';
@@ -542,20 +542,35 @@ describe('absence replanning, daily publish, issues, week closure (§11.5 / §11
     }
     caller = asManager;
   });
-  it('closes a finished week once: frozen summary, pending rolled into next week', async () => {
+  it('§11.6 closes a finished week once: pending flagged, summary frozen, open work carried a week, plans completed', async () => {
     const last = (await weeks()).find((w) => w.endDate === '2026-12-13')!;
-    const open = await get(`/admin/week-closures/${last.id}`, S.weekClosureSchema);
-    expect(open.frozen).toBe(false);
-    expect(open.totals.planned).toBeGreaterThan(0);
-    expect(open.totals.completed + open.totals.missed + open.totals.pending).toBeGreaterThan(0);
+    const live = await get(`/admin/planning/weeks/summary?periodId=${last.id}`, S.weekSummarySchema);
+    expect(live.frozen).toBe(false);
+    expect(live.closure).toBeNull();
+    expect(live.totals.planned).toBeGreaterThan(0);
+    expect(live.employees.length).toBeGreaterThan(0);
+    expect(live.total).toBe(live.totals.employees);
+    expect(live.nodes.reduce((s, n) => s + n.employees, 0)).toBeLessThanOrEqual(live.totals.employees);
     const cur = (await weeks()).find((w) => w.startDate === '2026-12-14')!;
-    const notEnded = await fail(api.post(`/admin/week-closures/${cur.id}/close`, { version: 0, reason: R }));
-    expect((notEnded.details as unknown as { reason: string }).reason).toBe('PERIOD_NOT_ENDED');
-    const closed = await post(`/admin/week-closures/${last.id}/close`, { version: 0, reason: R }, S.weekClosureSchema);
-    expect(closed.frozen).toBe(true);
-    expect(closed.period.status).toBe('CLOSED');
-    expect(closed.nextWeekInput.pending).toBeGreaterThan(0);
-    const twice = await fail(api.post(`/admin/week-closures/${last.id}/close`, { version: 0, reason: R }));
-    expect(twice.status).toBe(409);
+    const notEnded = await fail(api.post('/admin/planning/weeks/close', { periodId: cur.id }));
+    expect(JSON.stringify(notEnded.details)).toContain('NOT_ENDED');
+    const r = await post('/admin/planning/weeks/close', { periodId: last.id }, S.weekClosureRowSchema);
+    expect(r).toMatchObject({ status: 'DONE', periodId: last.id, closedBy: caller.userId });
+    expect(r.employees).toBe(live.totals.employees);
+    expect(r.plansCompleted).toBeGreaterThan(0);
+    expect(r.totals.planned).toBe(live.totals.planned);
+    const frozen = await get(`/admin/planning/weeks/summary?periodId=${last.id}`, S.weekSummarySchema);
+    expect(frozen.frozen).toBe(true);
+    expect(frozen.closure?.id).toBe(r.id);
+    expect(frozen.totals.planned).toBe(live.totals.planned);
+    // Carried open work: exceptions actioned by the closure, follow-ups a week later.
+    const t = mockPlanningState().tenants.ten_nova;
+    const auto = t.exActions.filter((a) => a.params && (a.params as { weekClosure?: boolean }).weekClosure);
+    expect(auto.length).toBe(r.carriedForward);
+    const twice = await fail(api.post('/admin/planning/weeks/close', { periodId: last.id }));
+    expect(twice).toMatchObject({ status: 409 });
+    expect((twice.details as unknown as { closureId: string }).closureId).toBe(r.id);
+    const list = await get('/admin/planning/week-closures', z.array(S.weekClosureRowSchema));
+    expect(list[0].id).toBe(r.id);
   });
 });

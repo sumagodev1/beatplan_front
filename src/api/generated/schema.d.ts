@@ -5152,6 +5152,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/planning/weeks/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Close an ended week: pending flagged, open work carried to next week, plans completed, summary frozen */
+        post: operations["WeekClosureController_close"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/planning/week-closures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Week closure runs (job or manual), newest first */
+        get: operations["WeekClosureController_closures"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/planning/weeks/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Week summary (Planned / Completed / Missed / Pending / Carried Forward / Sales / Collection / %) by node */
+        get: operations["WeekClosureController_summary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mobile/plans/week-summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My week summary (frozen when the week is closed) */
+        get: operations["MobileWeekSummaryController_mine"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/app-config": {
         parameters: {
             query?: never;
@@ -13058,6 +13126,108 @@ export interface components {
         IssueEscalateRequest: {
             version: number;
             comment?: string;
+        };
+        WeekCloseRequest: {
+            /** Format: uuid */
+            periodId?: string;
+            /** Format: date */
+            date?: string;
+        };
+        WeekClosureRow: {
+            id: string;
+            periodId: string;
+            periodStart: string;
+            periodEnd: string;
+            periodLabel: string;
+            /** @enum {string} */
+            status: "RUNNING" | "DONE";
+            closedBy: string | null;
+            closedByName: string | null;
+            startedAt: string;
+            finishedAt: string | null;
+            durationMs: number | null;
+            employees: number;
+            pendingFlagged: number;
+            carriedForward: number;
+            plansCompleted: number;
+            totals: {
+                [key: string]: number;
+            };
+        };
+        WeekClosureList: components["schemas"]["WeekClosureRow"][];
+        WeekSummary: {
+            periodId: string;
+            periodStart: string;
+            periodEnd: string;
+            periodLabel: string;
+            frozen: boolean;
+            closure: components["schemas"]["WeekClosureRow"] | null;
+            totals: {
+                employees: number;
+                planned: number;
+                completed: number;
+                missed: number;
+                pending: number;
+                carriedForward: number;
+                rescheduled: number;
+                reassigned: number;
+                unplanned: number;
+                sales: number;
+                collection: number;
+                coveragePct: number | null;
+                productivePct: number | null;
+                adherencePct: number | null;
+                target: number | null;
+                achievementPct: number | null;
+                gap: number | null;
+            };
+            nodes: {
+                employees: number;
+                planned: number;
+                completed: number;
+                missed: number;
+                pending: number;
+                carriedForward: number;
+                rescheduled: number;
+                reassigned: number;
+                unplanned: number;
+                sales: number;
+                collection: number;
+                coveragePct: number | null;
+                productivePct: number | null;
+                adherencePct: number | null;
+                target: number | null;
+                achievementPct: number | null;
+                gap: number | null;
+                nodeId: string;
+                nodeName: string;
+            }[];
+            employees: {
+                employees: number;
+                planned: number;
+                completed: number;
+                missed: number;
+                pending: number;
+                carriedForward: number;
+                rescheduled: number;
+                reassigned: number;
+                unplanned: number;
+                sales: number;
+                collection: number;
+                coveragePct: number | null;
+                productivePct: number | null;
+                adherencePct: number | null;
+                target: number | null;
+                achievementPct: number | null;
+                gap: number | null;
+                userId: string;
+                userName: string;
+                nodeId: string | null;
+                nodeName: string | null;
+            }[];
+            total: number;
+            page: number;
+            pageSize: number;
         };
         HealthResponse: {
             /** @enum {string} */
@@ -27091,6 +27261,162 @@ export interface operations {
                         /** @enum {boolean} */
                         success: true;
                         data: components["schemas"]["IssueDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    WeekClosureController_close: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WeekCloseRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["WeekClosureRow"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    WeekClosureController_closures: {
+        parameters: {
+            query?: {
+                from?: string;
+                to?: string;
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["WeekClosureList"];
+                        meta: components["schemas"]["ResponseMeta"];
+                        pagination?: components["schemas"]["Pagination"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    WeekClosureController_summary: {
+        parameters: {
+            query?: {
+                periodId?: string;
+                date?: string;
+                nodeId?: string;
+                userId?: string;
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["WeekSummary"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    MobileWeekSummaryController_mine: {
+        parameters: {
+            query?: {
+                periodId?: string;
+                date?: string;
+                nodeId?: string;
+                userId?: string;
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["WeekSummary"];
                         meta: components["schemas"]["ResponseMeta"];
                     };
                 };

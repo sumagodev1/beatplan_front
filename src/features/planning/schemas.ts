@@ -15,7 +15,6 @@ export type Labels = z.infer<typeof labelsSchema>;
 const labels = labelsSchema.nullish().transform((v) => v ?? {});
 export const userRefSchema = z.object({ id: s, name: s }).loose();
 export type UserRef = z.infer<typeof userRefSchema>;
-const userRef = opt(userRefSchema);
 
 /* ---------------- §11.1 planning periods ---------------- */
 export const PERIOD_KINDS = ['MONTH', 'WEEK', 'DAY'] as const;
@@ -556,37 +555,69 @@ export type IssueDetail = z.infer<typeof issueDetailSchema>;
 /** The issue's state as a workflow state for StateBadge. */
 export const issueState = (i: Pick<IssueRow, 'status' | 'statusLabels' | 'statusCategory'>): WfState => ({ key: i.status, labels: i.statusLabels ?? {}, category: i.statusCategory ?? 'OPEN' });
 
-/* ---------------- §6 week closure ---------------- */
-export const closureLineSchema = z
+/* ---------------- §11.6 week closure + summary ---------------- */
+const figuresShape = {
+  employees: n,
+  planned: n,
+  completed: n,
+  missed: n,
+  pending: n,
+  carriedForward: n,
+  rescheduled: n,
+  reassigned: n,
+  unplanned: n,
+  sales: n,
+  collection: n,
+  coveragePct: opt(n),
+  productivePct: opt(n),
+  adherencePct: opt(n),
+  target: opt(n),
+  achievementPct: opt(n),
+  gap: opt(n),
+};
+export const weekFiguresSchema = z.object(figuresShape).loose();
+export type WeekFigures = z.infer<typeof weekFiguresSchema>;
+export const weekNodeFiguresSchema = z.object({ ...figuresShape, nodeId: s, nodeName: s }).loose();
+export const weekEmployeeFiguresSchema = z.object({ ...figuresShape, userId: s, userName: s, nodeId: opt(s), nodeName: opt(s) }).loose();
+export type WeekEmployeeFigures = z.infer<typeof weekEmployeeFiguresSchema>;
+export const WEEK_CLOSURE_STATUSES = ['RUNNING', 'DONE'] as const;
+export const weekClosureRowSchema = z
   .object({
-    user: userRef,
-    nodeId: opt(s),
-    nodeName: opt(s),
-    planned: n,
-    completed: n,
-    missed: n,
-    pending: n,
-    carriedForward: n,
-    sales: n,
-    collection: n,
-    coveragePct: opt(n),
-    productivePct: opt(n),
-    achievementPct: opt(n),
-    gap: n,
-  })
-  .loose();
-export type ClosureLine = z.infer<typeof closureLineSchema>;
-export const weekClosureSchema = z
-  .object({
-    period: periodSchema,
-    frozen: z.boolean(),
-    /** Who closed the week (name; `period.closedBy` is the id). */
+    id: s,
+    periodId: s,
+    periodStart: s,
+    periodEnd: s,
+    periodLabel: s,
+    status: z.enum(WEEK_CLOSURE_STATUSES),
+    /** null = closed by the maintenance job. */
+    closedBy: opt(s),
     closedByName: opt(s),
-    currency: s,
-    rows: z.array(closureLineSchema),
-    totals: closureLineSchema,
-    nextWeekInput: z.object({ carriedForward: n, pending: n }).loose(),
-    version: n,
+    startedAt: s,
+    finishedAt: opt(s),
+    durationMs: opt(n),
+    employees: n,
+    pendingFlagged: n,
+    carriedForward: n,
+    plansCompleted: n,
+    totals: z.record(z.string(), n),
   })
   .loose();
-export type WeekClosure = z.infer<typeof weekClosureSchema>;
+export type WeekClosureRow = z.infer<typeof weekClosureRowSchema>;
+export const weekSummarySchema = z
+  .object({
+    periodId: s,
+    periodStart: s,
+    periodEnd: s,
+    periodLabel: s,
+    /** false = live preview of an open week (same definitions). */
+    frozen: z.boolean(),
+    closure: opt(weekClosureRowSchema),
+    totals: weekFiguresSchema,
+    nodes: z.array(weekNodeFiguresSchema),
+    employees: z.array(weekEmployeeFiguresSchema),
+    total: n,
+    page: n,
+    pageSize: n,
+  })
+  .loose();
+export type WeekSummary = z.infer<typeof weekSummarySchema>;

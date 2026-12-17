@@ -499,6 +499,7 @@ function CloseEvent({ ev, action, onClose, onDone }: { ev: ReplanDetail; action:
       onConfirm={async () => {
         await replanApi.transition(ev.id, { action, version: ev.version, comment: comment.trim() || undefined });
         toast.success(action === 'close' ? t('p8.replan.closed') : t('p8.replan.cancelled'));
+        onClose();
         onDone();
       }}
     >

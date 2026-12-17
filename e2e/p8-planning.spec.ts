@@ -1,11 +1,11 @@
 /**
- * Phase 8 web screens (PHASE8_CONTRACT §8; shapes §11.1–§11.5) against the in-browser mock: every planning screen
+ * Phase 8 web screens (PHASE8_CONTRACT §8; shapes §11.1–§11.6) against the in-browser mock: every planning screen
  * renders its states and is axe-clean (wcag22aa); the plan builder edits a draft with the keyboard alternatives
  * (move up / down, move to day, candidates by filter instead of the lasso), previews the impact and saves through the
  * §11.1 item endpoints; a manager decides a submitted plan on the approvals engine; targets explain EXCEEDS_PARENT
  * before saving; an exception carry-forward is previewed and applied; an absence is replanned with the wizard; an issue
- * gets a reply;
- * daily plans are prepared from approved weeks and published (§11.2); the week closure opens.
+ * gets a reply; the last week is closed (impact listed first) and shows frozen (§11.6);
+ * daily plans are prepared from approved weeks and published (§11.2).
  */
 import { expect, test, type Page } from '@playwright/test';
 import { actAs, axeScan, dismissToasts, expectScreenReady, trackErrors } from './helpers';
@@ -232,6 +232,27 @@ test('absence replanning: the wizard shows affected visits, team room and sugges
   await page.getByTestId('p8-replan-close').click();
   await page.getByTestId('action-confirm').click();
   await expect(page.getByTestId('p8-replan-close')).toHaveCount(0);
+  await clean(page);
+});
+
+test('week closure: live summary of the last week, close with the impact listed, then frozen and in the closed list', async ({ page }) => {
+  await actAs(page, 'ORG');
+  await page.goto('/org/week-closure');
+  await expectScreenReady(page);
+  await expect(page.getByTestId('p8-close-table')).toBeVisible();
+  await expect(page.getByTestId('p8-close-totals')).toBeVisible();
+  await clean(page);
+  const close = page.getByTestId('p8-close-week');
+  test.skip(!(await close.count()) || (await close.isDisabled()), 'the last ended week is already closed');
+  await close.click();
+  await expect(page.getByTestId('p8-close-impact')).toBeVisible();
+  await clean(page);
+  await page.getByTestId('action-confirm').click();
+  await expect(page.getByTestId('p8-close-frozen')).toBeVisible();
+  await expect(page.getByTestId('p8-close-week')).toHaveCount(0);
+  await clean(page);
+  await page.getByRole('tab', { name: 'Closed weeks' }).click();
+  await expect(page.getByRole('row').nth(1)).toBeVisible();
   await clean(page);
 });
 

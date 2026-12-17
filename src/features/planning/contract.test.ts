@@ -1,13 +1,12 @@
 /**
- * Phase 8 contract drift guard (PHASE8_CONTRACT §11.0–§11.5): every web schema of planning periods, plans, plan items,
+ * Phase 8 contract drift guard (PHASE8_CONTRACT §11.0–§11.6): every web schema of planning periods, plans, plan items,
  * versions, change requests, generation / bulk results, impact, candidates, templates, recurrences, daily plans and
- * targets (rows, allocations, history, achievement) exceptions (rows, actions, carry-forward chain, bulk results), absence replanning and issues must
+ * targets (rows, allocations, history, achievement), exceptions (rows, actions, carry-forward chain, bulk results),
+ * absence replanning, issues and the week closure / summary must
  *  1. declare exactly the properties the backend declares (beatplan_back/docs/openapi.json),
  *  2. not treat a server-required, non-nullable field as optional,
  *  3. accept samples generated from the backend schema — once with every nullable field filled, once with nulls,
- * and every path, query parameter and request field the web sends must exist on the server. Screens whose §11 module
- * has not landed yet (week closure) are listed in PENDING and checked as soon as the
- * server declares them.
+ * and every path, query parameter and request field the web sends must exist on the server.
  */
 // @vitest-environment node
 import { existsSync, readFileSync } from 'node:fs';
@@ -115,6 +114,9 @@ const PAIRS: [string, z.ZodType][] = [
   ['ReplanningEventDetail', S.replanDetailSchema],
   ['IssueSummary', S.issueRowSchema],
   ['IssueDetail', S.issueDetailSchema],
+  // §11.6
+  ['WeekClosureRow', S.weekClosureRowSchema],
+  ['WeekSummary', S.weekSummarySchema],
 ];
 
 const shapeOf = (schema: z.ZodType): Record<string, z.ZodType> => {
@@ -129,7 +131,7 @@ const bodyKeys = (method: string, path: string) => {
   return b ? Object.keys(deref(b).properties ?? {}) : [];
 };
 
-describe.skipIf(!available)('Phase 8 web ↔ backend contract, §11.1–§11.5 (docs/openapi.json)', () => {
+describe.skipIf(!available)('Phase 8 web ↔ backend contract, §11.1–§11.6 (docs/openapi.json)', () => {
   it('declares every Phase 8 component the web reads', () => {
     expect(PAIRS.filter(([n]) => !all[n]).map(([n]) => n)).toEqual([]);
   });
@@ -180,6 +182,7 @@ describe.skipIf(!available)('Phase 8 web ↔ backend contract, §11.1–§11.5 (
     expect(p('ReplanningTransitionRequest', 'action').enum).toEqual(['close', 'cancel']);
     const sug = deref(deref(deref(all.ReplanningEventDetail).properties!.suggestions).items!);
     expect([...(deref(sug.properties!.basis).enum ?? [])].sort()).toEqual([...S.SUGGESTION_BASES].sort());
+    expect(p('WeekClosureRow', 'status').enum).toEqual([...S.WEEK_CLOSURE_STATUSES]);
   });
 
   it('every §11.1 path the web calls exists with its method', () => {
@@ -226,6 +229,7 @@ describe.skipIf(!available)('Phase 8 web ↔ backend contract, §11.1–§11.5 (
       ['get', '/admin/targets/{id}/history'],
       ['get', '/admin/targets/achievement'],
       // §11.4
+      ['get', '/admin/exceptions'],
       ['get', '/admin/exceptions/{id}'],
       ['post', '/admin/exceptions/{id}/actions'],
       ['post', '/admin/exceptions/bulk-actions'],
@@ -241,6 +245,10 @@ describe.skipIf(!available)('Phase 8 web ↔ backend contract, §11.1–§11.5 (
       ['post', '/admin/issues/{id}/comments'],
       ['post', '/admin/issues/{id}/transitions'],
       ['post', '/admin/issues/{id}/escalate'],
+      // §11.6
+      ['post', '/admin/planning/weeks/close'],
+      ['get', '/admin/planning/week-closures'],
+      ['get', '/admin/planning/weeks/summary'],
     ];
     for (const [m, path] of calls) expect(op(m, path), `${m.toUpperCase()} ${path}`).toBeTruthy();
   });
@@ -259,6 +267,8 @@ describe.skipIf(!available)('Phase 8 web ↔ backend contract, §11.1–§11.5 (
       ['/admin/carry-forwards', ['userId', 'customerId', 'originItemId', 'from', 'to', 'page', 'pageSize']],
       ['/admin/replanning-events', ['status', 'userId', 'from', 'to', 'page', 'pageSize']],
       ['/admin/issues', ['status', 'typeCode', 'ownerUserId', 'raisedByUserId', 'mine', 'open', 'overdue', 'page', 'pageSize']],
+      ['/admin/planning/week-closures', ['from', 'to', 'page', 'pageSize']],
+      ['/admin/planning/weeks/summary', ['periodId', 'date', 'nodeId', 'userId', 'page', 'pageSize']],
     ];
     for (const [path, keys] of checks) for (const k of keys) expect(params('get', path), `${path}?${k}`).toContain(k);
     expect(params('delete', '/admin/plan-templates/{id}')).toContain('version');
@@ -308,6 +318,7 @@ describe.skipIf(!available)('Phase 8 web ↔ backend contract, §11.1–§11.5 (
       ['post', '/admin/issues/{id}/comments', ['body']],
       ['post', '/admin/issues/{id}/transitions', ['action', 'version', 'comment']],
       ['post', '/admin/issues/{id}/escalate', ['version', 'comment']],
+      ['post', '/admin/planning/weeks/close', ['periodId', 'date']],
     ];
     for (const [m, path, keys] of checks) for (const k of keys) expect(bodyKeys(m, path), `${m.toUpperCase()} ${path} .${k}`).toContain(k);
     const input: (keyof S.PlanItemInput)[] = [
@@ -340,22 +351,14 @@ describe.skipIf(!available)('Phase 8 web ↔ backend contract, §11.1–§11.5 (
     expect(Object.keys(bulkItem.properties ?? {}).sort()).toEqual(['id', 'version']);
   });
 
+  it('week summary node / employee rows match the server fields', () => {
+    const rowKeys = (f: string) => Object.keys(deref(deref(deref(all.WeekSummary).properties![f]).items!).properties ?? {}).sort();
+    expect(rowKeys('nodes')).toEqual(Object.keys(S.weekNodeFiguresSchema.shape).sort());
+    expect(rowKeys('employees')).toEqual(Object.keys(S.weekEmployeeFiguresSchema.shape).sort());
+    expect(Object.keys(deref(deref(all.WeekSummary).properties!.totals).properties ?? {}).sort()).toEqual(Object.keys(S.weekFiguresSchema.shape).sort());
+  });
+
   it('EXCEEDS_PARENT is a server error code the web knows', () => {
     expect(deref(deref(all.ErrorBody).properties!.code).enum).toContain('EXCEEDS_PARENT');
-  });
-});
-
-/** Endpoints of screens whose §11 module is still to come (provisional web paths; checked once the server has them). */
-const PENDING: [string, string][] = [
-  ['get', '/admin/exceptions'],
-  ['get', '/admin/week-closures/{id}'],
-];
-describe.skipIf(!available)('Phase 8 provisional endpoints (later §11 modules)', () => {
-  it.each(PENDING.filter(([m, p]) => op(m, p)))('%s %s is now on the server — move it into the §11 checks', (m, p) => {
-    expect(op(m, p)).toBeTruthy();
-  });
-  it('lists which provisional endpoints are still missing on the server', () => {
-    const missing = PENDING.filter(([m, p]) => !op(m, p)).map(([m, p]) => `${m.toUpperCase()} ${p}`);
-    expect(Array.isArray(missing)).toBe(true);
   });
 });

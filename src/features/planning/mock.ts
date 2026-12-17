@@ -360,9 +360,39 @@ interface MIssue {
   version: number;
 }
 interface MClosure {
+  id: string;
   periodId: string;
-  snapshot: unknown;
-  version: number;
+  status: 'RUNNING' | 'DONE';
+  /** null = the maintenance job. */
+  closedBy: string | null;
+  startedAt: string;
+  finishedAt: string | null;
+  durationMs: number | null;
+  employees: number;
+  pendingFlagged: number;
+  carriedForward: number;
+  plansCompleted: number;
+  totals: Record<string, number>;
+  /** Frozen per-employee figures (append-only). */
+  summaries: ({ userId: string; userName: string; nodeId: string | null; nodeName: string | null } & Record<string, unknown> & {
+      employees: number;
+      planned: number;
+      completed: number;
+      missed: number;
+      pending: number;
+      carriedForward: number;
+      rescheduled: number;
+      reassigned: number;
+      unplanned: number;
+      sales: number;
+      collection: number;
+      coveragePct: number | null;
+      productivePct: number | null;
+      adherencePct: number | null;
+      target: number | null;
+      achievementPct: number | null;
+      gap: number | null;
+    })[];
 }
 interface TPlan {
   periods: MPeriod[];
@@ -3559,104 +3589,272 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       return issueDetail(c, x);
     });
 
-  /* ================= §6 week closure ================= */
-  const closureOf = (c: Caller, per: MPeriod, nodeId: string | null) => {
-    const vis = visible(c, 'planView');
-    const nodeUsers = nodeId ? usersInSubtree(c.tenantId, nodeId) : null;
-    const owners = [...new Set(c.t.plans.filter((p) => p.kind === 'WEEK' && p.periodId === per.id && p.ownerUserId).map((p) => p.ownerUserId!))].filter(
-      (u) => (vis === 'ALL' || vis.has(u)) && (!nodeUsers || nodeUsers.has(u)),
-    );
-    const line = (userIds: string[], userId: string | null) => {
-      const ids = new Set(userIds);
-      const plans = c.t.plans.filter((p) => p.kind === 'WEEK' && p.periodId === per.id && p.ownerUserId && ids.has(p.ownerUserId));
-      const its = plans.flatMap((p) => itemsOf(c.t, p.id)).filter((i) => i.customerId);
-      const vs = c.t.visits.filter((v) => ids.has(v.userId) && v.date >= per.startDate && v.date <= per.endDate);
-      const completed = vs.filter((v) => v.status === 'COMPLETED');
-      const missed = vs.filter((v) => v.status === 'MISSED').length;
-      const pending =
-        c.t.exceptions.filter((e) => e.kind === 'PENDING' && ids.has(e.userId) && e.date >= per.startDate && e.date <= per.endDate).length +
-        vs.filter((v) => v.status === 'OPEN' && v.date >= today()).length;
-      const carried = c.t.carries.filter((r) => r.decision === 'CARRY_FORWARD' && ids.has(r.originalUserId) && r.originalDate >= per.startDate && r.originalDate <= per.endDate).length;
-      const assigned = (core(c.tenantId)?.customers ?? []).filter((x) => !x.deleted && x.assignedUserId && ids.has(x.assignedUserId)).length;
-      const visited = new Set(completed.map((v) => v.customerId)).size;
-      const planned = its.length;
-      const nodeName = userId ? (mockReportingChain(c.tenantId, userId)[0]?.nodeName ?? null) : null;
-      return {
-        user: ref(c.tenantId, userId),
-        nodeId: userId ? nodeOfUser(c.tenantId, userId) : nodeId,
-        nodeName,
-        planned,
-        completed: completed.length,
-        missed,
-        pending,
-        carriedForward: carried,
-        sales: completed.reduce((s, v) => s + v.orderValue, 0),
-        collection: completed.reduce((s, v) => s + v.collection, 0),
-        coveragePct: assigned ? round2((visited / assigned) * 100) : null,
-        productivePct: completed.length ? round2((completed.filter((v) => v.productive).length / completed.length) * 100) : null,
-        achievementPct: planned ? round2((completed.length / planned) * 100) : null,
-        gap: Math.max(0, planned - completed.length),
-      };
-    };
-    const rows = owners.map((u) => line([u], u)).sort((a, b) => (a.user?.name ?? '').localeCompare(b.user?.name ?? ''));
-    const next = weekOf(c.t, addDays(per.endDate, 1));
-    const nextItems = next
-      ? c.t.items.filter((i) => !i.removed && i.date >= next.startDate && i.date <= next.endDate && owners.includes(c.t.plans.find((p) => p.id === i.planId)?.ownerUserId ?? ''))
-      : [];
+  /* ================= §11.6 week closure + summary ================= */
+  type Figures = {
+    employees: number;
+    planned: number;
+    completed: number;
+    missed: number;
+    pending: number;
+    carriedForward: number;
+    rescheduled: number;
+    reassigned: number;
+    unplanned: number;
+    sales: number;
+    collection: number;
+    coveragePct: number | null;
+    productivePct: number | null;
+    adherencePct: number | null;
+    target: number | null;
+    achievementPct: number | null;
+    gap: number | null;
+    /** Helpers for aggregation (not on the wire). */
+    _assigned?: number;
+    _visited?: number;
+    _productive?: number;
+  };
+  const pctOf = (a: number, b: number) => (b ? round2((a / b) * 100) : null);
+  /** One employee's week (Planned = the week's VISIT work once; Missed / Pending = item states; moves from the chain). */
+  const figuresOf = (c: Caller, per: MPeriod, userId: string): Figures => {
+    const plans = c.t.plans.filter((p) => p.kind === 'WEEK' && p.periodId === per.id && p.ownerUserId === userId && p.status !== 'CANCELLED');
+    const its = plans.flatMap((p) => itemsOf(c.t, p.id)).filter((i) => i.itemType === 'VISIT' && i.customerId);
+    const ids = new Set(its.map((i) => i.id));
+    const planned = its.filter((i) => !(i.originItemId && ids.has(i.originItemId))).length;
+    const vs = c.t.visits.filter((v) => v.userId === userId && v.date >= per.startDate && v.date <= per.endDate);
+    const completed = vs.filter((v) => v.status === 'COMPLETED');
+    const unplanned = completed.filter((v) => !v.itemId).length;
+    const moves = c.t.carries.filter((r) => r.originalUserId === userId && r.originalDate >= per.startDate && r.originalDate <= per.endDate);
+    const assigned = (core(c.tenantId)?.customers ?? []).filter((x) => !x.deleted && x.assignedUserId === userId).length;
+    const visited = new Set(completed.map((v) => v.customerId)).size;
+    const productive = completed.filter((v) => v.productive).length;
     return {
-      rows,
-      totals: line(owners, null),
-      nextWeekInput: { carriedForward: nextItems.filter((i) => i.source === 'CARRY_FORWARD').length, pending: nextItems.filter((i) => i.source === 'PENDING' || i.source === 'RESCHEDULED').length },
+      employees: 1,
+      planned,
+      completed: completed.length,
+      missed: its.filter((i) => itemState(c.t, i) === 'MISSED').length,
+      pending: its.filter((i) => itemState(c.t, i) === 'PENDING').length,
+      carriedForward: moves.filter((r) => r.decision === 'CARRY_FORWARD').length,
+      rescheduled: moves.filter((r) => r.decision === 'RESCHEDULE').length,
+      reassigned: moves.filter((r) => r.decision === 'REASSIGN').length,
+      unplanned,
+      sales: completed.reduce((s, v) => s + v.orderValue, 0),
+      collection: completed.reduce((s, v) => s + v.collection, 0),
+      coveragePct: pctOf(visited, assigned),
+      productivePct: pctOf(productive, completed.length),
+      adherencePct: pctOf(completed.length - unplanned, planned),
+      // Week targets of type kpiKey completed_visits (the mock has monthly targets only).
+      target: null,
+      achievementPct: null,
+      gap: null,
+      _assigned: assigned,
+      _visited: visited,
+      _productive: productive,
     };
   };
-  const weekPeriod = (c: Caller, id: string) => {
-    const p = periodOf(c.t, id);
-    if (!p || p.kind !== 'WEEK') throw notFound('Week');
-    return p;
+  const sumFigures = (rows: Figures[]): Figures => {
+    const add = (k: keyof Figures) => rows.reduce((s, r) => s + ((r[k] as number | null | undefined) ?? 0), 0);
+    const completed = add('completed');
+    const targets = rows.filter((r) => r.target !== null);
+    const target = targets.length ? targets.reduce((s, r) => s + (r.target ?? 0), 0) : null;
+    return {
+      employees: add('employees'),
+      planned: add('planned'),
+      completed,
+      missed: add('missed'),
+      pending: add('pending'),
+      carriedForward: add('carriedForward'),
+      rescheduled: add('rescheduled'),
+      reassigned: add('reassigned'),
+      unplanned: add('unplanned'),
+      sales: add('sales'),
+      collection: add('collection'),
+      coveragePct: pctOf(add('_visited'), add('_assigned')),
+      productivePct: pctOf(add('_productive'), completed),
+      adherencePct: pctOf(completed - add('unplanned'), add('planned')),
+      target,
+      achievementPct: target !== null ? pctOf(completed, target) : null,
+      gap: target !== null ? Math.max(0, target - completed) : null,
+      _assigned: add('_assigned'),
+      _visited: add('_visited'),
+      _productive: add('_productive'),
+    };
+  };
+  const wire = ({ _assigned, _visited, _productive, ...f }: Figures) => (void _assigned, void _visited, void _productive, f);
+  const closureRow = (c: Caller, x: MClosure) => {
+    const per = periodOf(c.t, x.periodId)!;
+    return {
+      id: x.id,
+      periodId: x.periodId,
+      periodStart: per.startDate,
+      periodEnd: per.endDate,
+      periodLabel: periodLabel(per),
+      status: x.status,
+      closedBy: x.closedBy,
+      closedByName: userName(c.tenantId, x.closedBy),
+      startedAt: x.startedAt,
+      finishedAt: x.finishedAt,
+      durationMs: x.durationMs,
+      employees: x.employees,
+      pendingFlagged: x.pendingFlagged,
+      carriedForward: x.carriedForward,
+      plansCompleted: x.plansCompleted,
+      totals: x.totals,
+    };
+  };
+  const weekOwners = (c: Caller, per: MPeriod) => [...new Set(c.t.plans.filter((p) => p.kind === 'WEEK' && p.periodId === per.id && p.ownerUserId).map((p) => p.ownerUserId!))];
+  const pickWeek = (c: Caller, periodId: string | null, date: string | null, fallback: string) => {
+    if (periodId) {
+      const p = periodOf(c.t, periodId);
+      if (!p || p.kind !== 'WEEK') throw notFound('Week');
+      return p;
+    }
+    const d = date ? dateOf(date, 'date') : fallback;
+    ensurePeriods(c.tenantId, c.t, d);
+    const w = weekOf(c.t, d);
+    if (!w) throw notFound('Week');
+    return w;
   };
   server
-    .on('GET', '/admin/week-closures/:periodId', (req) => {
-      const c = need(req, 'beat_planning', 'planView', 'periodClose');
-      const per = weekPeriod(c, req.params.periodId);
-      const frozen = c.t.closures.find((x) => x.periodId === per.id);
-      const currency = core(c.tenantId)?.settings.currency ?? 'INR';
-      const nodeId = req.query.get('nodeId');
-      // A closed week answers its frozen snapshot (unfiltered by node; the snapshot is the whole scope at closure).
-      if (frozen && !nodeId)
-        return { period: periodDto(c.tenantId, per), frozen: true, closedByName: userName(c.tenantId, per.closedBy), currency, ...(frozen.snapshot as object), version: frozen.version };
-      return { period: periodDto(c.tenantId, per), frozen: Boolean(frozen), closedByName: userName(c.tenantId, per.closedBy), currency, ...closureOf(c, per, nodeId), version: frozen?.version ?? 0 };
+    .on('GET', '/admin/planning/weeks/summary', (req) => {
+      const c = need(req, 'beat_planning', 'planView', 'periodClose', 'exceptionView');
+      const q = req.query;
+      const per = pickWeek(c, q.get('periodId'), q.get('date'), today());
+      const sets: Perm8[] = (['planView', 'periodClose', 'exceptionView'] as Perm8[]).filter((s) => has(c, s));
+      const inScope = (u: string) => sets.some((s) => sees(c, s, u));
+      const nodes = mockTreeNodes(c.tenantId, REPORTING_TREE);
+      const nodeId = q.get('nodeId');
+      const node = nodeId ? nodes.find((n) => n.id === nodeId) : nodes.find((n) => n.parentId === null);
+      if (nodeId && !node) throw notFound('Node');
+      const under = nodeId ? usersInSubtree(c.tenantId, nodeId) : null;
+      const closure = c.t.closures.find((x) => x.periodId === per.id) ?? null;
+      const all: (Figures & { userId: string; userName: string; nodeId: string | null; nodeName: string | null })[] = closure
+        ? closure.summaries
+        : weekOwners(c, per).map((u) => ({
+            ...figuresOf(c, per, u),
+            userId: u,
+            userName: userName(c.tenantId, u) ?? '',
+            nodeId: nodeOfUser(c.tenantId, u),
+            nodeName: mockReportingChain(c.tenantId, u)[0]?.nodeName ?? null,
+          }));
+      const rows = all.filter((r) => inScope(r.userId) && (!under || under.has(r.userId)) && (!q.get('userId') || r.userId === q.get('userId'))).sort((a, b) => a.userName.localeCompare(b.userName));
+      const page = Math.max(1, Number(q.get('page')) || 1);
+      const pageSize = Math.min(100, Math.max(1, Number(q.get('pageSize')) || 25));
+      const kids = node ? nodes.filter((n) => n.parentId === node.id) : [];
+      return {
+        periodId: per.id,
+        periodStart: per.startDate,
+        periodEnd: per.endDate,
+        periodLabel: periodLabel(per),
+        frozen: Boolean(closure),
+        closure: closure ? closureRow(c, closure) : null,
+        totals: wire(sumFigures(rows)),
+        nodes: kids.map((k) => {
+          const us = usersInSubtree(c.tenantId, k.id);
+          return { ...wire(sumFigures(rows.filter((r) => us.has(r.userId)))), nodeId: k.id, nodeName: k.name };
+        }),
+        employees: rows.slice((page - 1) * pageSize, page * pageSize).map((r) => wire(r)),
+        total: rows.length,
+        page,
+        pageSize,
+      };
     })
-    .on('POST', '/admin/week-closures/:periodId/close', (req) => {
+    .on('GET', '/admin/planning/week-closures', (req) => {
+      const c = need(req, 'beat_planning', 'periodClose', 'planView');
+      const q = req.query;
+      const rows = c.t.closures
+        .map((x) => closureRow(c, x))
+        .filter((r) => (!q.get('from') || r.periodEnd >= q.get('from')!) && (!q.get('to') || r.periodStart <= q.get('to')!))
+        .sort((a, b) => b.periodStart.localeCompare(a.periodStart));
+      return mockPage(rows, Math.max(1, Number(q.get('page')) || 1), Math.min(100, Math.max(1, Number(q.get('pageSize')) || 25)));
+    })
+    .on('POST', '/admin/planning/weeks/close', (req) => {
       const c = need(req, 'beat_planning', 'periodClose');
-      const per = weekPeriod(c, req.params.periodId);
       const b = body(req);
-      strictKeys(b, ['version', 'reason']);
-      checkVersion(b, 0);
-      const reason = reasonOf(b);
-      if (per.status === 'CLOSED') throw err('CONFLICT', 'This week is already closed', 409, { reason: 'ALREADY_CLOSED' });
-      if (per.endDate >= today()) throw err('CONFLICT', 'The week has not ended yet', 409, { reason: 'PERIOD_NOT_ENDED', endDate: per.endDate });
-      // Still-open visits become pending; next week's plans get the pending + carried items with their history (§6 / P.2 step 8).
-      sweep(c.tenantId, c.t);
-      const next = weekOf(c.t, addDays(per.endDate, 1)) ?? (ensurePeriods(c.tenantId, c.t, addDays(per.endDate, 1)), weekOf(c.t, addDays(per.endDate, 1)))!;
-      const from = next.startDate >= today() ? next.startDate : today();
-      for (const e of c.t.exceptions.filter((x) => x.kind === 'PENDING' && x.status === 'OPEN' && x.date >= per.startDate && x.date <= per.endDate)) {
-        // The first working day from next week's start where the person does not already visit the customer.
-        const day = datesOf(from, addDays(from, 13)).find((d) => !blockedOf(c.tenantId, d) && !absentOn(c.t, e.userId, d) && !planAction(c, e, { action: 'RESCHEDULE', date: d }).duplicate);
-        if (!day) continue; // stays OPEN in the exceptions centre: pending work never disappears
-        applyAction(c, e, planAction(c, e, { action: 'RESCHEDULE', date: day }));
+      strictKeys(b, ['periodId', 'date']);
+      const per = pickWeek(c, nstr(b.periodId), nstr(b.date), addDays(today(), -7));
+      if (per.endDate > today()) throw invalid('date', 'The week has not ended', 'NOT_ENDED');
+      const done = c.t.closures.find((x) => x.periodId === per.id);
+      if (done) throw err('CONFLICT', 'This week is already closed', 409, { reason: 'ALREADY_CLOSED', closureId: done.id });
+      const started = nowFn().getTime();
+      const at = nowIso();
+      const owners = weekOwners(c, per);
+      // 1. Still-PLANNED VISIT items of the week → PENDING exceptions.
+      let pendingFlagged = 0;
+      for (const p of c.t.plans.filter((x) => x.kind === 'WEEK' && x.periodId === per.id && x.status !== 'CANCELLED' && x.ownerUserId))
+        for (const i of itemsOf(c.t, p.id).filter((x) => x.itemType === 'VISIT' && x.customerId && x.date <= per.endDate && itemState(c.t, x) === 'PLANNED')) {
+          if (c.t.exceptions.some((e) => e.itemId === i.id && e.status === 'OPEN')) continue;
+          c.t.exceptions.push({
+            id: uuid(),
+            kind: 'PENDING',
+            status: 'OPEN',
+            userId: p.ownerUserId!,
+            customerId: i.customerId,
+            date: i.date,
+            reasonCode: null,
+            remark: null,
+            ownerUserId: managersOf(c.tenantId, p.ownerUserId!)[0] ?? null,
+            itemId: i.id,
+            visitId: i.visitId,
+            createdAt: at,
+            version: 1,
+            source: 'SYSTEM',
+          });
+          pendingFlagged++;
+        }
+      // 2. Frozen per-employee summary (week-end state).
+      const summaries = owners.map((u) => ({
+        ...figuresOf(c, per, u),
+        userId: u,
+        userName: userName(c.tenantId, u) ?? '',
+        nodeId: nodeOfUser(c.tenantId, u),
+        nodeName: mockReportingChain(c.tenantId, u)[0]?.nodeName ?? null,
+      }));
+      // 3. Open MISSED / PENDING / ABSENCE work of the week is carried to the same weekday + 7 days (not before today).
+      let carriedForward = 0;
+      for (const e of c.t.exceptions.filter(
+        (x) => ['MISSED', 'PENDING', 'ABSENCE'].includes(x.kind) && x.status === 'OPEN' && !x.approvalRequestId && x.itemId && x.date >= per.startDate && x.date <= per.endDate,
+      )) {
+        const next = addDays(e.date, 7);
+        try {
+          applyAction(c, e, planAction(c, e, { action: 'CARRY_FORWARD', date: next >= today() ? next : today(), remark: 'Week closure' }));
+          const last = c.t.exActions.filter((a) => a.exceptionId === e.id && a.action === 'CARRY_FORWARD').at(-1);
+          if (last) last.params = { auto: true, weekClosure: true };
+          carriedForward++;
+        } catch {
+          // stays OPEN in the exceptions centre: pending work never disappears
+        }
       }
+      // 4. Running weekly plans of the week → their DONE state.
+      let plansCompleted = 0;
       for (const p of c.t.plans.filter((x) => x.kind === 'WEEK' && x.periodId === per.id && ['APPROVED', 'IN_PROGRESS'].includes(x.status))) {
         p.status = 'COMPLETED';
         p.version++;
-        addVersion(c.t, p, 'COMPLETED', c.userId, reason);
+        addVersion(c.t, p, 'WEEK_CLOSED', c.userId, null);
+        plansCompleted++;
       }
+      // 5. Period → CLOSED.
       per.status = 'CLOSED';
-      per.closedAt = nowIso();
+      per.closedAt = at;
       per.closedBy = c.userId;
-      const snap = closureOf(c, per, null);
-      c.t.closures.push({ periodId: per.id, snapshot: snap, version: 1 });
-      audit(c, 'period.closed', 'planning_period', per.id, reason, { totals: snap.totals });
+      const tot = wire(sumFigures(summaries));
+      const x: MClosure = {
+        id: uuid(),
+        periodId: per.id,
+        status: 'DONE',
+        closedBy: c.userId,
+        startedAt: at,
+        finishedAt: nowIso(),
+        durationMs: Math.max(0, nowFn().getTime() - started),
+        employees: owners.length,
+        pendingFlagged,
+        carriedForward,
+        plansCompleted,
+        totals: { planned: tot.planned, completed: tot.completed, missed: tot.missed, pending: tot.pending, carried_forward: tot.carriedForward, sales: tot.sales, collection: tot.collection },
+        summaries,
+      };
+      c.t.closures.push(x);
+      audit(c, 'planning.week_closed', 'planning_period', per.id, null, { totals: x.totals });
       save();
-      return { period: periodDto(c.tenantId, per), frozen: true, closedByName: userName(c.tenantId, per.closedBy), currency: core(c.tenantId)?.settings.currency ?? 'INR', ...snap, version: 1 };
+      return closureRow(c, x);
     });
 }

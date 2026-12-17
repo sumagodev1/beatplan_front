@@ -34,7 +34,8 @@ import {
   targetDetailSchema,
   targetRowSchema,
   templateSchema,
-  weekClosureSchema,
+  weekClosureRowSchema,
+  weekSummarySchema,
   type ExceptionAction,
   type ExceptionKind,
   type PeriodKind,
@@ -67,7 +68,6 @@ const putIdem = async <T>(path: string, body: unknown, schema: ZodType<T>, key: 
 const delVersion = async (path: string, version: number): Promise<void> => {
   await tc().delete(path, { query: { version } });
 };
-type Write = { version: number; reason: string };
 type Paging = { page?: number; pageSize?: number };
 
 /* ---------------- §11.1 periods ---------------- */
@@ -254,8 +254,9 @@ export const issuesApi = {
   escalate: (id: string, body: { comment?: string } & Ver) => post(`/admin/issues/${enc(id)}/escalate`, body, issueDetailSchema),
 };
 
-/* ---------------- §6 week closure ---------------- */
+/* ---------------- §11.6 week closure + summary ---------------- */
 export const closureApi = {
-  get: (periodId: string, q: { nodeId?: string } = {}) => get(`/admin/week-closures/${enc(periodId)}`, weekClosureSchema, q),
-  close: (periodId: string, body: Write) => post(`/admin/week-closures/${enc(periodId)}/close`, body, weekClosureSchema),
+  summary: (q: { periodId?: string; date?: string; nodeId?: string; userId?: string } & Paging) => get('/admin/planning/weeks/summary', weekSummarySchema, q),
+  list: (q: { from?: string; to?: string } & Paging) => paged('/admin/planning/week-closures', weekClosureRowSchema, q),
+  close: (body: { periodId?: string; date?: string }, key?: string) => postIdem('/admin/planning/weeks/close', body, weekClosureRowSchema, key),
 };

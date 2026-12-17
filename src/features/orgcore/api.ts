@@ -27,6 +27,13 @@ import {
   reassignPreviewSchema,
   territoryBoundarySchema,
   territoryBoundaryListItemSchema,
+  customerImpactSchema,
+  customerStatusResultSchema,
+  customerNoteSchema,
+  roleHistoryEntrySchema,
+  orgModulesSchema,
+  orgModuleSchema,
+  orgNextCodesSchema,
   customerVerificationStateSchema,
   boundaryDeletedSchema,
   calendarSchema,
@@ -43,7 +50,6 @@ import {
   profileCorrectionSchema,
   geofenceSchema,
   holidaySchema,
-  impactSchema,
   importJobSchema,
   importRowSchema,
   orgSettingsSchema,
@@ -103,6 +109,15 @@ export interface OrgSettingsPatch {
 export const orgSettingsApi = {
   get: () => get('/admin/org-settings', orgSettingsSchema),
   update: (body: OrgSettingsPatch & Write) => patch('/admin/org-settings', body, orgSettingsSchema),
+  /** §11.9.7 the codes the next employee / customer / beat would get (preview only; null when numbering is off). */
+  nextCodes: () => get('/admin/org-settings/next-codes', orgNextCodesSchema),
+};
+
+/** §11.9.2 organization module switches and per-module settings (`org.module.manage`; settings also `org.policy.manage`). */
+export type OrgModulePatch = { enabled?: boolean; settings?: Record<string, Record<string, unknown>>; version: number; policyVersion?: number; reason: string };
+export const modulesApi = {
+  list: () => get('/admin/modules', orgModulesSchema),
+  update: (key: string, body: OrgModulePatch) => patch(`/admin/modules/${enc(key)}`, body, orgModuleSchema),
 };
 
 export type ShiftInput = { name: string; labels?: Labels; startTime: string; endTime: string; graceMinutes?: number; breakMinutes?: number; isDefault?: boolean };
@@ -237,6 +252,8 @@ export const employeesApi = {
   exit: (id: string, body: EmployeeExit, idempotencyKey?: string) => postIdem(`/admin/employees/${enc(id)}/exit`, body, employeeMoveResultSchema, idempotencyKey),
   history: (id: string) => get(`/admin/employees/${enc(id)}/history`, z.array(employeeHistoryEntrySchema)),
   asOf: (id: string, date: string) => get(`/admin/employees/${enc(id)}/as-of`, employeeAsOfSchema, { date }),
+  /** §11.9.1 every held period of a role, newest first. */
+  roleHistory: (id: string) => get(`/admin/employees/${enc(id)}/role-history`, z.array(roleHistoryEntrySchema)),
 };
 
 export const teamsApi = {
@@ -359,10 +376,14 @@ export const customersApi = {
   history: (id: string) => get(`/admin/customers/${enc(id)}/history`, z.array(customerHistoryEntrySchema)),
   create: (body: CustomerInput & { reason?: string; operationId?: string }, idempotencyKey?: string) => postIdem('/admin/customers', body, customerDetailSchema, idempotencyKey),
   update: (id: string, body: Partial<CustomerInput> & Write) => patch(`/admin/customers/${enc(id)}`, body, customerDetailSchema),
-  deactivatePreview: (id: string) => post(`/admin/customers/${enc(id)}/deactivate/preview`, {}, impactSchema),
+  deactivatePreview: (id: string) => post(`/admin/customers/${enc(id)}/deactivate/preview`, {}, customerImpactSchema),
   /** `status` = a customer_status code (default: the first inactive / active one). */
-  deactivate: (id: string, body: Write & { status?: string }) => post(`/admin/customers/${enc(id)}/deactivate`, body, customerDetailSchema),
-  activate: (id: string, body: Write & { status?: string }) => post(`/admin/customers/${enc(id)}/activate`, body, customerDetailSchema),
+  /** §11.9.5: the answer carries `effects` (visits cancelled / kept, beats updated). */
+  deactivate: (id: string, body: Write & { status?: string }) => post(`/admin/customers/${enc(id)}/deactivate`, body, customerStatusResultSchema),
+  activate: (id: string, body: Write & { status?: string }) => post(`/admin/customers/${enc(id)}/activate`, body, customerStatusResultSchema),
+  /** §11.9.6 append-only notes, newest first. */
+  notes: (id: string) => get(`/admin/customers/${enc(id)}/notes`, z.array(customerNoteSchema)),
+  addNote: (id: string, text: string) => post(`/admin/customers/${enc(id)}/notes`, { text }, customerNoteSchema),
   verify: (id: string, body: { decision: 'APPROVE' | 'REJECT'; reasonCode?: string | null; comment?: string | null; version?: number }) => post(`/admin/customers/${enc(id)}/verify`, body, customerDetailSchema),
   checkDuplicates: (body: { id?: string; name: string; phone?: string | null; taxId?: string | null; code?: string | null; lat?: number | null; lng?: number | null }) =>
     post('/admin/customers/duplicates/check', body, duplicateCheckResultSchema),

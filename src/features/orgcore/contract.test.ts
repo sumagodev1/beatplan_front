@@ -99,7 +99,12 @@ const PAIRS: [string, z.ZodType][] = [
   ['Customer360', S.customer360Schema],
   ['CustomerAssignmentEntry', S.customerAssignmentEntrySchema],
   ['CustomerHistoryEntry', S.customerHistoryEntrySchema],
-  ['CustomerImpact', S.impactSchema],
+  ['CustomerImpact', S.customerImpactSchema],
+  ['CustomerStatusResult', S.customerStatusResultSchema],
+  ['CustomerNote', S.customerNoteSchema],
+  ['OrgModules', S.orgModulesSchema],
+  ['OrgModule', S.orgModuleSchema],
+  ['OrgNextCodes', S.orgNextCodesSchema],
   ['CustomerReassignPreview', S.reassignPreviewSchema],
   ['CustomerReassignResult', S.bulkResultSchema],
   ['DuplicateCandidate', S.duplicateCandidateSchema],
@@ -164,6 +169,12 @@ describe.skipIf(!available)('Phase 7 web ↔ backend contract, modules 3–6 (do
     expect(S.territoryBoundaryListItemSchema.safeParse(sample(item, true)).success).toBe(true);
     expect(S.territoryBoundaryListItemSchema.safeParse(sample(item, false)).success).toBe(true);
   });
+  it('§11.9.1 role history entries match the server', () => {
+    const item = deref(deref(all.EmployeeRoleHistory).items ?? {});
+    expect(Object.keys(shapeOf(S.roleHistoryEntrySchema)).sort()).toEqual(Object.keys(item.properties ?? {}).sort());
+    expect(S.roleHistoryEntrySchema.safeParse(sample(item, true)).success).toBe(true);
+    expect(S.roleHistoryEntrySchema.safeParse(sample(item, false)).success).toBe(true);
+  });
   it('§11.8.4 verification states parse', () => {
     const item = deref(deref(all.CustomerVerificationStates).items ?? {});
     expect(Object.keys(shapeOf(S.customerVerificationStateSchema)).sort()).toEqual(Object.keys(item.properties ?? {}).sort());
@@ -179,6 +190,12 @@ describe.skipIf(!available)('Phase 7 web ↔ backend contract, modules 3–6 (do
       ['post', '/admin/employees/{id}/exit'],
       ['get', '/admin/employees/{id}/history'],
       ['get', '/admin/employees/{id}/as-of'],
+      ['get', '/admin/employees/{id}/role-history'],
+      ['get', '/admin/modules'],
+      ['patch', '/admin/modules/{key}'],
+      ['get', '/admin/org-settings/next-codes'],
+      ['get', '/admin/customers/{id}/notes'],
+      ['post', '/admin/customers/{id}/notes'],
       ['get', '/admin/territories/boundaries'],
       ['get', '/admin/territories/{nodeId}/boundary'],
       ['put', '/admin/territories/{nodeId}/boundary'],

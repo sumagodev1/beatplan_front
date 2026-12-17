@@ -1621,6 +1621,32 @@ export const SERVER_SEED: ServerSeed = {
       "channel": "WEB",
       "sensitive": false,
       "sortOrder": 1110
+    },
+    {
+      "key": "org.module.manage",
+      "groupKey": "org",
+      "moduleKey": null,
+      "labels": {
+        "en": "Switch modules on / off within the subscription",
+        "hi": "सदस्यता के भीतर मॉड्यूल चालू / बंद करें",
+        "mr": "सदस्यतेमधील मॉड्यूल चालू / बंद करणे"
+      },
+      "channel": "WEB",
+      "sensitive": true,
+      "sortOrder": 1120
+    },
+    {
+      "key": "customer.note.create",
+      "groupKey": "customer",
+      "moduleKey": "customers",
+      "labels": {
+        "en": "Add customer notes",
+        "hi": "ग्राहक नोट जोड़ें",
+        "mr": "ग्राहक टीप जोडणे"
+      },
+      "channel": "WEB",
+      "sensitive": false,
+      "sortOrder": 1130
     }
   ],
   "templates": [
@@ -1776,7 +1802,9 @@ export const SERVER_SEED: ServerSeed = {
         "geofence.record.manage",
         "beat.record.view",
         "beat.record.manage",
-        "beat.assignment.manage"
+        "beat.assignment.manage",
+        "org.module.manage",
+        "customer.note.create"
       ],
       "platformOnly": false
     },
@@ -3034,6 +3062,24 @@ export const SERVER_SEED: ServerSeed = {
       "moduleKey": null
     },
     {
+      "key": "org-modules",
+      "surface": "WEB_ORG",
+      "parentKey": "org.admin",
+      "labels": {
+        "en": "Module settings",
+        "hi": "मॉड्यूल सेटिंग",
+        "mr": "मॉड्यूल सेटिंग्ज"
+      },
+      "icon": "ToggleRight",
+      "route": "/org/settings/modules",
+      "order": 50,
+      "permissionKeys": [
+        "org.module.manage"
+      ],
+      "gateKey": null,
+      "moduleKey": null
+    },
+    {
       "key": "org-integrations",
       "surface": "WEB_ORG",
       "parentKey": "org.admin",
@@ -3044,7 +3090,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "Plug",
       "route": "/org/integrations",
-      "order": 50,
+      "order": 60,
       "permissionKeys": [
         "integration.webhook.manage",
         "integration.apikey.manage"
@@ -3063,7 +3109,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "ScrollText",
       "route": "/org/audit",
-      "order": 60,
+      "order": 70,
       "permissionKeys": [
         "audit.log.view"
       ],
@@ -3081,7 +3127,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "FileClock",
       "route": "/org/config-history",
-      "order": 70,
+      "order": 80,
       "permissionKeys": [
         "config.version.view"
       ],

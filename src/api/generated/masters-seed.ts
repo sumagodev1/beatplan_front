@@ -1824,7 +1824,8 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
           },
           "color": "#16A34A",
           "metadata": {
-            "visitsPerMonth": 4
+            "visitsPerMonth": 4,
+            "visitFrequency": "WEEKLY"
           }
         },
         {
@@ -1837,7 +1838,8 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
           },
           "color": "#2563EB",
           "metadata": {
-            "visitsPerMonth": 2
+            "visitsPerMonth": 2,
+            "visitFrequency": "FORTNIGHTLY"
           }
         },
         {
@@ -1850,7 +1852,8 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
           },
           "color": "#6B7280",
           "metadata": {
-            "visitsPerMonth": 1
+            "visitsPerMonth": 1,
+            "visitFrequency": "MONTHLY"
           }
         }
       ]

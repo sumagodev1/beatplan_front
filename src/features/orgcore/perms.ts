@@ -7,6 +7,10 @@
 export const PERMS7 = {
   settingsView: ['org.profile.view', 'org.profile.manage'],
   settingsManage: ['org.profile.manage'],
+  /** §11.9.2 GET /admin/modules: manage or profile view; switching needs manage, settings also policy manage. */
+  moduleView: ['org.module.manage', 'org.profile.view'],
+  moduleManage: ['org.module.manage'],
+  policyManage: ['org.policy.manage'],
   calendarView: ['org.calendar.view', 'org.calendar.manage'],
   calendarManage: ['org.calendar.manage'],
   employeeView: ['employee.record.view'],
@@ -30,6 +34,8 @@ export const PERMS7 = {
   customerReassign: ['customer.record.reassign'],
   customerDuplicateReview: ['customer.duplicate.review'],
   customerDeactivate: ['customer.record.deactivate'],
+  /** §11.9.6 POST /admin/customers/:id/notes: the note permission or record edit. */
+  customerNote: ['customer.note.create', 'customer.record.edit'],
   beatView: ['beat.record.view'],
   beatManage: ['beat.record.manage'],
   beatAssign: ['beat.assignment.manage'],

@@ -296,9 +296,36 @@ export const employeeHistoryEntrySchema = z
 export type EmployeeHistoryEntry = z.infer<typeof employeeHistoryEntrySchema>;
 /** §11.3 EmployeeAsOf: where the person stood on a given day. */
 export const employeeAsOfSchema = z
-  .object({ userId: s, asOf: date, reporting: opt(nodeRefSchema), territories: z.array(placedNodeSchema), team: opt(refSchema), managerUserId: opt(s) })
+  .object({
+    userId: s,
+    asOf: date,
+    reporting: opt(nodeRefSchema),
+    territories: z.array(placedNodeSchema),
+    team: opt(refSchema),
+    managerUserId: opt(s),
+    /** §11.9.1 roles held at any time that organization-local day. */
+    roles: z.array(z.object({ roleId: s, key: s, name: s, validFrom: s, validTo: opt(s) }).loose()),
+  })
   .loose();
 export type EmployeeAsOf = z.infer<typeof employeeAsOfSchema>;
+/** §11.9.1 one held period of a role (`GET /admin/employees/:id/role-history`, newest first). */
+export const roleHistoryEntrySchema = z
+  .object({
+    id,
+    roleId: s,
+    key: s,
+    name: s,
+    validFrom: s,
+    validTo: opt(s),
+    source: s,
+    reason: opt(s),
+    actor: opt(refSchema),
+    endedSource: opt(s),
+    endedReason: opt(s),
+    endedBy: opt(refSchema),
+  })
+  .loose();
+export type RoleHistoryEntry = z.infer<typeof roleHistoryEntrySchema>;
 
 /** §11.2 Team / TeamMember. */
 export const teamSchema = z
@@ -525,13 +552,18 @@ export const customerAssignmentEntrySchema = z
   .object({ id, userId: opt(s), userName: opt(s), territoryNodeId: opt(s), territoryName: opt(s), validFrom: date, validTo: opt(date), reason: opt(s) })
   .loose();
 export type CustomerAssignmentEntry = z.infer<typeof customerAssignmentEntrySchema>;
+/** §11.9.6 an append-only note on a customer. */
+export const customerNoteSchema = z.object({ id, customerId: s, text: s, author: refSchema, createdAt: s }).loose();
+export type CustomerNote = z.infer<typeof customerNoteSchema>;
 export const customer360Schema = z
   .object({
     customer: customerDetailSchema,
     visits: z.object({ recent: z.array(visitLiteSchema), upcoming: z.array(visitLiteSchema), total: n }).loose(),
     records: z.array(z.object({ entityKey: s, id: s, title: s, state: opt(s) }).loose()),
     assignments: z.array(customerAssignmentEntrySchema),
-    timeline: z.array(z.object({ id: s, at: s, kind: z.enum(['HISTORY', 'VISIT']), title: s, actorName: opt(s), detail: opt(s) }).loose()),
+    /** §11.9.6 latest 20 notes. */
+    notes: z.array(customerNoteSchema),
+    timeline: z.array(z.object({ id: s, at: s, kind: z.enum(['HISTORY', 'VISIT', 'NOTE']), title: s, actorName: opt(s), detail: opt(s) }).loose()),
     modules: z.object({ orders: z.boolean(), collections: z.boolean() }).loose(),
   })
   .loose();
@@ -553,8 +585,14 @@ export type CustomerHistoryEntry = z.infer<typeof customerHistoryEntrySchema>;
 const affectedSchema = z.array(z.object({ kind: s, id: s, label: s }).loose());
 /** §11.5 CustomerImpact (deactivation; the reassignment preview adds `changing` / `unchanged`). */
 export const impactSchema = z.object({ futureVisits: n, planItems: n, beats: n, customers: n, affected: affectedSchema }).loose();
-export type Impact = z.infer<typeof impactSchema> & Partial<Pick<BeatImpact, 'customersAdded' | 'customersRemoved' | 'assigneesAffected'>> & { changing?: number; unchanged?: number };
-export const reassignPreviewSchema = impactSchema.extend({ changing: n, unchanged: n });
+export type Impact = z.infer<typeof impactSchema> & { cancellableVisits?: number } & Partial<Pick<BeatImpact, 'customersAdded' | 'customersRemoved' | 'assigneesAffected'>> & { changing?: number; unchanged?: number };
+/** §11.9.5 customer deactivation / reassignment impact: `cancellableVisits` = future visits the deactivation cancels. */
+export const customerImpactSchema = impactSchema.extend({ cancellableVisits: n });
+export type CustomerImpact = z.infer<typeof customerImpactSchema>;
+export const reassignPreviewSchema = customerImpactSchema.extend({ changing: n, unchanged: n });
+/** §11.9.5 deactivate / activate answer: the customer + what happened to its future work. */
+export const customerStatusResultSchema = customerDetailSchema.extend({ effects: z.object({ visitsCancelled: n, visitsKept: n, beatsUpdated: n }).loose() });
+export type CustomerStatusResult = z.infer<typeof customerStatusResultSchema>;
 export type ReassignPreview = z.infer<typeof reassignPreviewSchema>;
 export const bulkResultSchema = z.object({ updated: n, skipped: n }).loose();
 
@@ -587,7 +625,7 @@ export const beatRowSchema = z
   .loose();
 export type BeatRow = z.infer<typeof beatRowSchema>;
 export const beatCustomerSchema = z
-  .object({ customerId: s, sequence: n, code: opt(s), name: s.nullable(), status: s.nullable(), lat: opt(n), lng: opt(n), assignedUserId: opt(s), outOfScope: z.boolean() })
+  .object({ customerId: s, sequence: n, code: opt(s), name: s.nullable(), status: s.nullable(), lat: opt(n), lng: opt(n), assignedUserId: opt(s), outOfScope: z.boolean(), /** §11.9.5 false = an inactive customer (kept on the beat, left out of the phone); null when outOfScope. */ active: z.boolean().nullable() })
   .loose();
 /** §11.8.6: a member outside the caller's scope is `{customerId, sequence, outOfScope: true}` with the rest null. */
 export type BeatCustomer = z.infer<typeof beatCustomerSchema>;
@@ -607,3 +645,29 @@ export const beatDetailSchema = beatRowSchema
 export type BeatDetail = z.infer<typeof beatDetailSchema>;
 export const beatImpactSchema = impactSchema.extend({ customersAdded: n, customersRemoved: n, assigneesAffected: n });
 export type BeatImpact = z.infer<typeof beatImpactSchema>;
+
+/* ---------------- §11.9.2 organization modules, §11.9.7 next codes ---------------- */
+export const moduleSettingFieldSchema = z
+  .object({ path: s, section: s, kind: s, options: z.array(s), min: opt(n), max: opt(n), integer: z.boolean(), unit: opt(s), default: z.unknown(), labels: z.record(s, s) })
+  .loose();
+export type ModuleSettingField = z.infer<typeof moduleSettingFieldSchema>;
+export const orgModuleSchema = z
+  .object({
+    key: s,
+    labels: z.record(s, s),
+    category: s,
+    inSubscription: z.boolean(),
+    orgEnabled: z.boolean(),
+    enabled: z.boolean(),
+    version: n,
+    reason: opt(s),
+    updatedAt: opt(s),
+    updatedBy: opt(refSchema),
+    settings: z.object({ sections: z.array(s), fields: z.array(moduleSettingFieldSchema), values: z.record(s, z.record(s, z.unknown())) }).loose(),
+  })
+  .loose();
+export type OrgModule = z.infer<typeof orgModuleSchema>;
+export const orgModulesSchema = z.object({ subscriptionActive: z.boolean(), policyVersion: n, modules: z.array(orgModuleSchema) }).loose();
+export type OrgModules = z.infer<typeof orgModulesSchema>;
+export const orgNextCodesSchema = z.object({ employeeCode: opt(s), customerCode: opt(s), beatCode: opt(s) }).loose();
+export type OrgNextCodes = z.infer<typeof orgNextCodesSchema>;

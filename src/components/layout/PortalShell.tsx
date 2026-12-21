@@ -20,6 +20,7 @@ import { apiConfig } from '@/api';
 import { PORTAL_BASE, PORTAL_LABEL, allPersonasOf, permissionView, personasOf, resolveLink, switchTenant, switchUser, useMe, usePerms, useTenant, useTerm } from '@/hooks';
 import { filterNav, recordsGateGroup, navGroupLabel, navItemForPath, navLabel, PORTAL_ACCESS_PERM, PORTAL_NAV, type NavGroup } from '@/app/nav';
 import { isLivePath, routeGate } from '@/app/routeGate';
+import { NotificationInbox, useUnreadCount } from '@/features/fieldwork/Notifications';
 import { Avatar, Badge, Button, EmptyState, IconButton, Menu, Popover, StatusBadge } from '@/components/ui';
 import { useAsync } from '@/auth/hooks';
 import { platformApi } from '@/features/platform/api';
@@ -172,18 +173,22 @@ function useBadges(portal: WebPortal, nav: NavGroup[] | null) {
   const inboxInMenu = Boolean(nav?.some((g) => g.items.some((i) => i.badge === 'approvals')));
   const inboxOn = (portal === 'ORG' || portal === 'MANAGER') && perms.has('approval.inbox.view') && inboxInMenu;
   const approvals = useApprovalsInboxCount(inboxOn);
+  // PHASE9 §2: the unread count of the signed-in person's inbox (API), in both modes.
+  const tenantLive = tenantAuth.use((st) => st.status === 'authenticated');
+  const unread = useUnreadCount((tenantLive || isMockMode) && portal !== 'SUPER_ADMIN');
   return useMemo(() => {
     const out: Record<string, number> = {};
     if (approvals !== null) out.approvals = approvals;
+    if (unread !== null) out.notifications = unread;
     // Live mode: the other counts come from the API in later phases — never from sample records.
     if (portal === 'SUPER_ADMIN' || !isMockMode) return out;
     return {
       ...out,
-      notifications: ws.notifications.filter((n) => n.userId === userId && !n.read).length,
+      notifications: unread ?? ws.notifications.filter((n) => n.userId === userId && !n.read).length,
       pendingCustomers: ws.customers.filter((c) => c.status === 'PENDING_VERIFICATION').length,
       tasks: ws.tasks.filter((t) => t.assigneeId === userId && ['OPEN', 'ACCEPTED', 'IN_PROGRESS', 'RETURNED'].includes(t.status)).length,
     } as Record<string, number>;
-  }, [portal, approvals, ws.notifications, ws.customers, ws.tasks, userId]);
+  }, [portal, approvals, unread, ws.notifications, ws.customers, ws.tasks, userId]);
 }
 
 function Sidebar({ portal, collapsed, drawer, onNavigate }: { portal: WebPortal; collapsed: boolean; drawer?: boolean; onNavigate?: () => void }) {
@@ -482,7 +487,36 @@ function PersonaSwitcher({ portal }: { portal: WebPortal }) {
   );
 }
 
+/** PHASE9 §2: the bell reads the signed-in person's inbox from the API; the sample bell only without a tenant session. */
 function NotificationBell({ portal }: { portal: WebPortal }) {
+  // Mock mode answers the inbox for the acting persona too (same shapes as the API).
+  const live = tenantAuth.use((st) => st.status === 'authenticated') || isMockMode;
+  return live ? <LiveNotificationBell portal={portal} /> : <SampleNotificationBell portal={portal} />;
+}
+
+const NOTIFY_CENTRE: Record<WebPortal, string | null> = { ORG: '/org/notifications', MANAGER: '/mgr/notifications', EMPLOYEE: '/me/notifications', SUPER_ADMIN: null };
+function LiveNotificationBell({ portal }: { portal: WebPortal }) {
+  const unread = useUnreadCount(true);
+  const centre = NOTIFY_CENTRE[portal];
+  return (
+    <Popover width={400} trigger={(p) => <IconButton icon={Bell} label={t('p9.notif.title')} badge={unread ?? 0} {...p} data-testid="p9-bell" />}>
+      {(close) => (
+        <div className="max-h-[70vh] overflow-y-auto p-3" data-testid="p9-bell-panel">
+          <NotificationInbox compact onNavigate={close} />
+          {centre && (
+            <div className="mt-2 border-t border-line pt-2">
+              <Link to={centre} onClick={close} className="text-xs font-medium text-brand-700 hover:underline">
+                {t('p9.notif.openCentre')}
+              </Link>
+            </div>
+          )}
+        </div>
+      )}
+    </Popover>
+  );
+}
+
+function SampleNotificationBell({ portal }: { portal: WebPortal }) {
   const ws = useWorkspace();
   const userId = useSession((s) => s.userId);
   const navigate = useNavigate();

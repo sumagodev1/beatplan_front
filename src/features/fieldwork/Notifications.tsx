@@ -1,0 +1,737 @@
+/**
+ * Phase 9 notifications on the web (PHASE9_CONTRACT §2, A2.7 OA-27): the notification centre (my inbox, keyset pages,
+ * mark read / all read, deep links that the target screen re-checks), my preferences (event × channel, mandatory
+ * events locked, quiet hours from the policy), and the organization's notification settings — events (on / off,
+ * urgent, default channels), templates per channel and language with a live preview, channels and the delivery log.
+ * The header bell reads the unread count (polling every 60 s and on focus — the WebSocket `notification.count` event
+ * replaces polling once the realtime client lands).
+ */
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Link, useSearchParams } from 'react-router';
+import { Bell, BellOff, CheckCheck, FileText, Inbox, Radio, ScrollText, Settings2, SlidersHorizontal } from 'lucide-react';
+import { t, type MessageKey } from '@/i18n';
+import { useSession } from '@/store/session';
+import { Badge, Button, Card, Checkbox, DataTable, Drawer, EmptyState, Field, FilterBar, Input, PageHeader, Select, Switch, Tabs, Textarea, type Column } from '@/components/ui';
+import { ActionError, LoadingState, Pager, usePaged } from '@/features/platform/ui';
+import { errorMessage } from '@/features/platform/errors';
+import { labelOf } from '@/features/studio/hooks';
+import { ErrorState } from '@/features/planning/states';
+import { DeniedState } from '@/features/rbac/ui';
+import { toast } from '@/store/toast';
+import { notificationsApi, notifyAdminApi, type NotificationStatus } from './api';
+import { CHANNELS, DELIVERY_STATUSES, type AdminEvent, type AdminTemplate, type Delivery, type NotificationItem, type NotificationPreferences } from './schemas';
+import { codeWord, useData, useFieldFormat, useP9, useP9Paths } from './ui';
+
+const channelText = (c: string) => codeWord('channel', c);
+
+/* ---------------- bell (header) ---------------- */
+let bellListeners: (() => void)[] = [];
+/** Ask every mounted bell to read the count again (after marking read on a screen). */
+export function bumpNotificationBell() {
+  bellListeners.forEach((f) => f());
+}
+export function useUnreadCount(enabled: boolean): number | null {
+  const userId = useSession((s) => s.userId);
+  const [n, setN] = useState<number | null>(null);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    if (!enabled) return;
+    const again = () => setTick((x) => x + 1);
+    bellListeners.push(again);
+    const timer = window.setInterval(again, 60_000);
+    window.addEventListener('focus', again);
+    return () => {
+      bellListeners = bellListeners.filter((f) => f !== again);
+      window.clearInterval(timer);
+      window.removeEventListener('focus', again);
+    };
+  }, [enabled]);
+  useEffect(() => {
+    if (!enabled || !userId) return;
+    let live = true;
+    notificationsApi.count().then(
+      (c) => live && setN(c.unread),
+      () => live && setN(null),
+    );
+    return () => {
+      live = false;
+    };
+  }, [enabled, userId, tick]);
+  return n;
+}
+
+/** Where a notification's link opens in this portal (the target screen re-checks permission and scope). */
+export function linkTarget(n: Pick<NotificationItem, 'link'>, paths: ReturnType<typeof useP9Paths>): string | null {
+  const r = n.link?.route;
+  const p = n.link?.params ?? {};
+  // §11.2: params come from the event data (`id`, `date`, `userId`); older keys are read too.
+  const pick = (...keys: string[]) => {
+    for (const k of keys) if (typeof p[k] === 'string' && p[k]) return encodeURIComponent(p[k] as string);
+    return null;
+  };
+  const id = (...more: string[]) => pick('id', ...more);
+  const org = paths.portal === 'ORG';
+  const mgr = paths.portal === 'MANAGER';
+  switch (r) {
+    case 'tasks':
+      return id('taskId') ? `${paths.tasks}?task=${id('taskId')}` : paths.tasks;
+    case 'visit':
+    case 'visits':
+      return id('visitId') ? paths.visit(decodeURIComponent(id('visitId')!)) : paths.visits;
+    case 'attendance':
+      return paths.attendance;
+    case 'leave':
+      return paths.leave;
+    case 'expenses':
+      return id('claimId') ? `${paths.expenses}?claim=${id('claimId')}` : paths.expenses;
+    case 'tracking':
+      return paths.portal === 'EMPLOYEE' ? null : paths.tracking;
+    case 'approvals':
+      return org ? '/org/approvals' : mgr ? '/mgr/approvals' : null;
+    case 'exceptions':
+    case 'replanning':
+      return paths.portal === 'EMPLOYEE' ? null : paths.exceptions;
+    case 'issues':
+      return org ? (id('issueId') ? `/org/issues/${id('issueId')}` : '/org/issues') : mgr ? (id('issueId') ? `/mgr/issues/${id('issueId')}` : '/mgr/issues') : null;
+    case 'plans':
+      return org ? (id('planId') ? `/org/beat-plans/${id('planId')}` : '/org/beat-plans') : mgr ? (id('planId') ? `/mgr/plan-builder/${id('planId')}` : '/mgr/plan-builder') : id('planId') ? `/me/beat-plan/${id('planId')}` : '/me/beat-plan';
+    case 'targets':
+      return org ? '/org/targets' : mgr ? '/mgr/targets' : '/me/targets';
+    case 'customer':
+      return org ? (id('customerId') ? `/org/customers/${id('customerId')}` : '/org/customers') : null;
+    case 'notifications':
+      return paths.notifications;
+    default:
+      // `sync` and unknown routes belong to the phone: the item shows without a link.
+      return null;
+  }
+}
+
+/* ---------------- inbox ---------------- */
+export function NotificationInbox({ compact = false, onNavigate }: { compact?: boolean; onNavigate?: () => void }) {
+  const fmt = useFieldFormat();
+  const paths = useP9Paths();
+  const [status, setStatus] = useState<NotificationStatus>('all');
+  const [rows, setRows] = useState<NotificationItem[] | null>(null);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const [reload, setReload] = useState(0);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let live = true;
+    setError(null);
+    notificationsApi.list({ status, limit: compact ? 8 : 30 }).then(
+      (p) => {
+        if (!live) return;
+        setRows(p.items);
+        setCursor(p.nextCursor);
+        setHasMore(p.hasMore);
+      },
+      (e) => live && setError(e),
+    );
+    return () => {
+      live = false;
+    };
+  }, [status, reload, compact]);
+  const more = async () => {
+    try {
+      const p = await notificationsApi.list({ status, cursor, limit: 30 });
+      setRows((r) => [...(r ?? []), ...p.items]);
+      setCursor(p.nextCursor);
+      setHasMore(p.hasMore);
+    } catch (e) {
+      toast.error(errorMessage(e));
+    }
+  };
+  const markRead = async (body: { ids?: string[]; all?: true }) => {
+    setBusy(true);
+    try {
+      await notificationsApi.read(body);
+      bumpNotificationBell();
+      setRows((r) => (r ?? []).map((n) => (body.all || body.ids?.includes(n.id) ? { ...n, readAt: n.readAt ?? new Date().toISOString() } : n)).filter((n) => status === 'all' || !n.readAt));
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (error && !rows) return <ErrorState error={error} onRetry={() => setReload((x) => x + 1)} compact={compact} />;
+  if (!rows) return <LoadingState />;
+  const unread = rows.filter((n) => !n.readAt);
+  return (
+    <div data-testid="p9-inbox">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <Tabs
+          size="sm"
+          value={status}
+          onChange={setStatus}
+          items={[
+            { key: 'all', label: t('p9.notif.all') },
+            { key: 'unread', label: t('p9.notif.unread') },
+          ]}
+        />
+        <Button size="sm" variant="ghost" icon={CheckCheck} disabled={!unread.length} loading={busy} onClick={() => void markRead({ all: true })} data-testid="p9-inbox-readall">
+          {t('p9.notif.readAll')}
+        </Button>
+      </div>
+      {rows.length === 0 ? (
+        <EmptyState compact={compact} icon={BellOff} title={t(status === 'unread' ? 'p9.notif.emptyUnread' : 'p9.notif.empty')} description={t('p9.notif.emptyHint')} />
+      ) : (
+        <ul className="divide-y divide-line rounded-xl border border-line bg-surface" aria-label={t('p9.notif.list')}>
+          {rows.map((n) => {
+            const to = linkTarget(n, paths);
+            const title = (
+              <span className="flex flex-wrap items-center gap-1.5">
+                {!n.readAt && <span className="h-2 w-2 rounded-full bg-brand-600" role="img" aria-label={t('p9.notif.unreadDot')} />}
+                <span className={n.readAt ? 'text-ink-2' : 'font-semibold text-ink-1'}>{n.title}</span>
+                {n.urgent && <Badge tone="red">{t('p9.notif.urgent')}</Badge>}
+                {n.mandatory && <Badge tone="violet">{t('p9.notif.mandatory')}</Badge>}
+              </span>
+            );
+            return (
+              <li key={n.id} className="flex items-start justify-between gap-3 px-3 py-2.5" data-testid="p9-notif" data-read={Boolean(n.readAt)}>
+                <div className="min-w-0">
+                  {to ? (
+                    <Link
+                      to={to}
+                      className="hover:underline"
+                      onClick={() => {
+                        if (!n.readAt) void markRead({ ids: [n.id] });
+                        onNavigate?.();
+                      }}
+                    >
+                      {title}
+                    </Link>
+                  ) : (
+                    title
+                  )}
+                  <p className="mt-0.5 text-[13px] text-ink-2">{n.body}</p>
+                  <p className="mt-0.5 text-xs text-ink-3">
+                    {labelOf(n.eventLabels, n.eventCode)} · {fmt.dateTime(n.createdAt)}
+                  </p>
+                </div>
+                {!n.readAt && (
+                  <Button size="xs" variant="ghost" onClick={() => void markRead({ ids: [n.id] })} aria-label={t('p9.notif.markReadOne', { title: n.title })}>
+                    {t('p9.notif.markRead')}
+                  </Button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {hasMore && !compact && (
+        <div className="mt-2 text-center">
+          <Button size="sm" variant="secondary" onClick={() => void more()} data-testid="p9-inbox-more">
+            {t('common.loadMore')}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ---------------- my preferences ---------------- */
+export function PreferencesPanel() {
+  const res = useData(() => notificationsApi.preferences(), []);
+  const [draft, setDraft] = useState<NotificationPreferences | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const prefs = draft ?? res.data;
+  if (res.error && !res.data) return <ErrorState error={res.error} onRetry={res.reload} />;
+  if (!prefs) return <LoadingState />;
+  const changes = draft && res.data ? diffPrefs(res.data, draft) : [];
+  const toggle = (eventCode: string, channel: string, enabled: boolean) =>
+    setDraft({ ...prefs, events: prefs.events.map((e) => (e.eventCode !== eventCode ? e : { ...e, channels: e.channels.map((c) => (c.channel === channel ? { ...c, enabled } : c)) })) });
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const next = await notificationsApi.savePreferences({ version: prefs.version, events: changes });
+      res.setData(next);
+      setDraft(null);
+      toast.success(t('p9.pref.saved'));
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div data-testid="p9-prefs">
+      <p className="mb-3 text-sm text-ink-2">
+        {prefs.quietHours.start && prefs.quietHours.end ? t('p9.pref.quiet', { start: prefs.quietHours.start, end: prefs.quietHours.end }) : t('p9.pref.noQuiet')}
+      </p>
+      <Card padded={false}>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <caption className="sr-only">{t('p9.pref.caption')}</caption>
+            <thead>
+              <tr className="border-b border-line text-left text-xs text-ink-3">
+                <th scope="col" className="px-3 py-2 font-medium">
+                  {t('p9.pref.event')}
+                </th>
+                {CHANNELS.map((c) => (
+                  <th key={c} scope="col" className="px-3 py-2 text-center font-medium">
+                    {channelText(c)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {prefs.events.map((e) => (
+                <tr key={e.eventCode} className="border-b border-line last:border-0">
+                  <th scope="row" className="px-3 py-2 text-left font-normal text-ink-1">
+                    {labelOf(e.labels, e.eventCode)}
+                    {e.mandatory && (
+                      <Badge tone="violet" className="ml-1.5">
+                        {t('p9.notif.mandatory')}
+                      </Badge>
+                    )}
+                  </th>
+                  {CHANNELS.map((ch) => {
+                    const c = e.channels.find((x) => x.channel === ch);
+                    if (!c || !c.available) return <td key={ch} className="px-3 py-2 text-center text-ink-4" aria-label={t('p9.pref.unavailable')}>—</td>;
+                    return (
+                      <td key={ch} className="px-3 py-2 text-center">
+                        <span className="inline-flex">
+                          <Checkbox checked={c.enabled} disabled={c.locked} onChange={(v) => toggle(e.eventCode, ch, v)} label={<span className="sr-only">{t('p9.pref.cell', { event: labelOf(e.labels, e.eventCode), channel: channelText(ch) })}</span>} />
+                        </span>
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+      <div className="mt-3 flex items-center gap-2">
+        <Button disabled={!changes.length} loading={busy} onClick={() => void save()} data-testid="p9-prefs-save">
+          {t('p9.pref.save')}
+        </Button>
+        {draft && (
+          <Button variant="ghost" onClick={() => setDraft(null)} disabled={busy}>
+            {t('common.cancel')}
+          </Button>
+        )}
+      </div>
+      <ActionError error={error} />
+    </div>
+  );
+}
+export function diffPrefs(a: NotificationPreferences, b: NotificationPreferences) {
+  const out: { eventCode: string; channel: string; enabled: boolean }[] = [];
+  for (const e of b.events)
+    for (const c of e.channels) {
+      const was = a.events.find((x) => x.eventCode === e.eventCode)?.channels.find((x) => x.channel === c.channel)?.enabled;
+      if (was !== undefined && was !== c.enabled) out.push({ eventCode: e.eventCode, channel: c.channel, enabled: c.enabled });
+    }
+  return out;
+}
+
+/* ---------------- page: notification centre (every portal) ---------------- */
+type CentreTab = 'inbox' | 'prefs';
+export function NotificationCentrePage() {
+  const [params, setParams] = useSearchParams();
+  const tab: CentreTab = params.get('tab') === 'prefs' ? 'prefs' : 'inbox';
+  const p = useP9();
+  const portal = useP9Paths().portal;
+  return (
+    <>
+      <PageHeader
+        icon={Bell}
+        title={t('p9.notif.title')}
+        description={t('p9.notif.subtitle')}
+        actions={
+          p.notifyAdmin && portal === 'ORG' ? (
+            <Link to="/org/notifications/settings" className="text-sm font-medium text-brand-700 hover:underline">
+              {t('p9.nset.title')}
+            </Link>
+          ) : undefined
+        }
+      />
+      <Tabs
+        className="mb-4"
+        value={tab}
+        onChange={(k) => setParams(k === 'inbox' ? {} : { tab: k }, { replace: true })}
+        items={[
+          { key: 'inbox', label: t('p9.notif.inbox'), icon: Inbox },
+          { key: 'prefs', label: t('p9.pref.title'), icon: SlidersHorizontal },
+        ]}
+      />
+      {tab === 'inbox' ? <NotificationInbox /> : <PreferencesPanel />}
+    </>
+  );
+}
+
+/* ---------------- page: notification settings (OA-27) ---------------- */
+type SettingsTab = 'events' | 'templates' | 'channels' | 'log';
+export function NotificationSettingsPage() {
+  const p = useP9();
+  const [params, setParams] = useSearchParams();
+  const tabs: SettingsTab[] = [...(p.notifyAdmin ? (['events', 'templates'] as const) : []), ...(p.notifyChannels ? (['channels', 'log'] as const) : [])];
+  const raw = params.get('tab') as SettingsTab | null;
+  const tab = raw && tabs.includes(raw) ? raw : tabs[0];
+  return (
+    <>
+      <PageHeader icon={Settings2} title={t('p9.nset.title')} description={t('p9.nset.subtitle')} />
+      {!tab ? (
+        <DeniedState />
+      ) : (
+        <>
+          <Tabs
+            className="mb-4"
+            value={tab}
+            onChange={(k) => setParams({ tab: k }, { replace: true })}
+            items={[
+              { key: 'events', label: t('p9.nset.events'), icon: Bell, hidden: !tabs.includes('events') },
+              { key: 'templates', label: t('p9.nset.templates'), icon: FileText, hidden: !tabs.includes('templates') },
+              { key: 'channels', label: t('p9.nset.channels'), icon: Radio, hidden: !tabs.includes('channels') },
+              { key: 'log', label: t('p9.nset.log'), icon: ScrollText, hidden: !tabs.includes('log') },
+            ]}
+          />
+          {tab === 'events' && <EventsPanel canEdit={p.notifyChannels} />}
+          {tab === 'templates' && <TemplatesPanel canEdit={p.notifyTemplates} />}
+          {tab === 'channels' && <ChannelsPanel />}
+          {tab === 'log' && <DeliveryLog />}
+        </>
+      )}
+    </>
+  );
+}
+
+function EventsPanel({ canEdit }: { canEdit: boolean }) {
+  const res = useData(() => notifyAdminApi.events(), []);
+  const [busy, setBusy] = useState<string | null>(null);
+  const update = async (e: AdminEvent, patch: { enabled?: boolean; urgent?: boolean; defaultChannels?: string[] }) => {
+    setBusy(e.eventCode);
+    try {
+      const next = await notifyAdminApi.updateEvent(e.eventCode, { ...(e.version ? { version: e.version } : {}), ...patch });
+      res.setData((res.data ?? []).map((x) => (x.eventCode === next.eventCode ? next : x)));
+      toast.success(t('p9.nset.eventSaved', { event: labelOf(next.labels, next.eventCode) }));
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  };
+  if (res.error && !res.data) return <ErrorState error={res.error} onRetry={res.reload} />;
+  if (!res.data) return <LoadingState />;
+  const cols: Column<AdminEvent>[] = [
+    {
+      key: 'event',
+      header: t('p9.pref.event'),
+      cell: (e) => (
+        <span>
+          <span className="font-medium text-ink-1">{labelOf(e.labels, e.eventCode)}</span>
+          {e.platformMandatory && (
+            <Badge tone="violet" className="ml-1.5">
+              {t('p9.notif.mandatory')}
+            </Badge>
+          )}
+        </span>
+      ),
+    },
+    {
+      key: 'enabled',
+      header: t('p9.nset.enabled'),
+      cell: (e) => <Switch checked={e.enabled} disabled={!canEdit || e.platformMandatory || busy === e.eventCode} onChange={(v) => void update(e, { enabled: v })} aria-label={t('p9.nset.enableEvent', { event: labelOf(e.labels, e.eventCode) })} />,
+    },
+    {
+      key: 'urgent',
+      header: t('p9.notif.urgent'),
+      cell: (e) => <Switch checked={e.urgent} disabled={!canEdit || busy === e.eventCode} onChange={(v) => void update(e, { urgent: v })} aria-label={t('p9.nset.urgentEvent', { event: labelOf(e.labels, e.eventCode) })} />,
+    },
+    {
+      key: 'channels',
+      header: t('p9.nset.defaultChannels'),
+      cell: (e) => (
+        <span className="flex flex-wrap gap-2">
+          {CHANNELS.map((ch) => (
+            <Checkbox
+              key={ch}
+              checked={e.defaultChannels.includes(ch)}
+              disabled={!canEdit || ch === 'IN_APP' || busy === e.eventCode}
+              onChange={(v) => void update(e, { defaultChannels: v ? [...e.defaultChannels, ch] : e.defaultChannels.filter((x) => x !== ch) })}
+              label={channelText(ch)}
+            />
+          ))}
+        </span>
+      ),
+    },
+  ];
+  return (
+    <div data-testid="p9-events">
+      {!canEdit && <p className="mb-2 text-sm text-ink-3">{t('p9.nset.readOnly')}</p>}
+      <DataTable rows={res.data} columns={cols} rowKey={(e) => e.eventCode} pageSize={100} sortMode="none" emptyTitle={t('p9.nset.noEvents')} />
+    </div>
+  );
+}
+
+const LOCALES = ['en', 'hi', 'mr'] as const;
+function TemplatesPanel({ canEdit }: { canEdit: boolean }) {
+  const [channel, setChannel] = useState<string>('IN_APP');
+  const [locale, setLocale] = useState<string>('en');
+  const res = useData(() => notifyAdminApi.templates({ channel, locale }), [channel, locale]);
+  const [open, setOpen] = useState<AdminTemplate | null>(null);
+  return (
+    <div data-testid="p9-templates">
+      <FilterBar>
+        <Select value={channel} onChange={setChannel} options={CHANNELS.map((c) => ({ value: c, label: channelText(c) }))} aria-label={t('p9.nset.channel')} data-testid="p9-tpl-channel" />
+        <Select value={locale} onChange={setLocale} options={LOCALES.map((l) => ({ value: l, label: t(`p9.lang.${l}` as MessageKey) }))} aria-label={t('p9.nset.language')} data-testid="p9-tpl-locale" />
+      </FilterBar>
+      {res.error && !res.data ? (
+        <ErrorState error={res.error} onRetry={res.reload} />
+      ) : !res.data ? (
+        <LoadingState />
+      ) : (
+        <DataTable
+          rows={res.data}
+          rowKey={(r) => `${r.templateKey}|${r.channel}|${r.locale}`}
+          onRowClick={setOpen}
+          rowLabel={(r) => t('p9.nset.openTemplate', { key: r.templateKey })}
+          pageSize={50}
+          emptyTitle={t('p9.nset.noTemplates')}
+          columns={[
+            { key: 'key', header: t('p9.nset.template'), cell: (r) => <code className="text-[13px]">{r.templateKey}</code> },
+            { key: 'subject', header: t('p9.nset.subject'), cell: (r) => r.subject ?? '—', hideBelow: 'md' },
+            { key: 'source', header: t('p9.nset.source'), cell: (r) => <Badge tone={r.source === 'TENANT' ? 'teal' : 'neutral'}>{codeWord('tplSource', r.source)}</Badge> },
+          ]}
+        />
+      )}
+      {open && (
+        <TemplateEditor
+          tpl={open}
+          canEdit={canEdit}
+          onClose={(changed) => {
+            setOpen(null);
+            if (changed) res.reload();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function TemplateEditor({ tpl, canEdit, onClose }: { tpl: AdminTemplate; canEdit: boolean; onClose: (changed: boolean) => void }) {
+  const [subject, setSubject] = useState(tpl.subject ?? '');
+  const [body, setBody] = useState(tpl.body);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const hasSubject = tpl.channel === 'EMAIL' || tpl.channel === 'IN_APP';
+  // §11.2: PUSH bodies render only `pushVariables`; the lists come from the server catalogue.
+  const allowed = useMemo(() => (tpl.channel === 'PUSH' ? tpl.pushVariables : tpl.variables), [tpl]);
+  // Unknown variables are flagged while typing (the server refuses them with UNKNOWN_VARIABLE on save).
+  const unknown = useMemo(() => {
+    const out = new Set<string>();
+    for (const m of `${hasSubject ? subject : ''} ${body}`.matchAll(/\{\{\s*(term\.)?([\w.]+)\s*\}\}/g)) if (!m[1] && !allowed.includes(m[2])) out.add(m[2]);
+    return [...out];
+  }, [subject, body, hasSubject, allowed]);
+  // §11.2: the preview renders the saved text with the catalogue's sample data (`{ data? }`), not the draft.
+  const preview = useData(() => notifyAdminApi.preview(tpl.templateKey, tpl.channel, tpl.locale), [tpl.templateKey, tpl.channel, tpl.locale]);
+  const dirty = body !== tpl.body || (hasSubject && subject !== (tpl.subject ?? ''));
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await notifyAdminApi.saveTemplate(tpl.templateKey, tpl.channel, tpl.locale, { ...(tpl.version ? { version: tpl.version } : {}), ...(hasSubject ? { subject } : {}), body });
+      toast.success(t('p9.nset.templateSaved'));
+      onClose(true);
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const reset = async () => {
+    setBusy(true);
+    try {
+      await notifyAdminApi.resetTemplate(tpl.templateKey, tpl.channel, tpl.locale);
+      toast.success(t('p9.nset.templateReset'));
+      onClose(true);
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <DrawerLike title={t('p9.nset.editTemplate', { key: tpl.templateKey })} onClose={() => onClose(false)}>
+      <p className="mb-2 text-xs text-ink-3">
+        {channelText(tpl.channel)} · {t(`p9.lang.${tpl.locale}` as MessageKey)} · {codeWord('tplSource', tpl.source)}
+      </p>
+      <p className="mb-3 text-[13px] text-ink-2" data-testid="p9-tpl-vars">
+        {t('p9.nset.variables')} {allowed.map((v) => `{{${v}}}`).join(', ') || '—'} · {t('p9.nset.termHint')}
+      </p>
+      {hasSubject && (
+        <Field label={t('p9.nset.subject')} htmlFor="p9-tpl-subject">
+          <Input id="p9-tpl-subject" value={subject} onChange={(e) => setSubject(e.target.value)} disabled={!canEdit} maxLength={300} />
+        </Field>
+      )}
+      <Field label={t('p9.nset.body')} htmlFor="p9-tpl-body" required>
+        <Textarea id="p9-tpl-body" rows={5} value={body} onChange={(e) => setBody(e.target.value)} disabled={!canEdit} maxLength={4000} data-testid="p9-tpl-body" aria-describedby={unknown.length ? 'p9-tpl-unknown' : undefined} />
+      </Field>
+      {unknown.length > 0 && (
+        <p id="p9-tpl-unknown" role="alert" className="mt-1 text-[13px] text-danger-700" data-testid="p9-tpl-unknown">
+          {t('p9.nset.unknownVars', { list: unknown.map((v) => `{{${v}}}`).join(', ') })}
+        </p>
+      )}
+      <Card className="mt-3" data-testid="p9-tpl-preview">
+        <p className="mb-1 text-xs font-medium text-ink-3">{t('p9.nset.preview')}</p>
+        {dirty && <p className="mb-1 text-xs text-ink-3">{t('p9.nset.previewSaved')}</p>}
+        {preview.error ? (
+          <ActionError error={preview.error} />
+        ) : preview.data ? (
+          <>
+            {hasSubject && preview.data.subject && <p className="font-semibold text-ink-1">{preview.data.subject}</p>}
+            <p className="text-sm text-ink-2">{preview.data.body}</p>
+          </>
+        ) : (
+          <LoadingState />
+        )}
+      </Card>
+      <ActionError error={error} />
+      {canEdit && (
+        <div className="mt-4 flex flex-wrap gap-2">
+          <Button loading={busy} disabled={!body.trim() || !dirty || unknown.length > 0} onClick={() => void save()} data-testid="p9-tpl-save">
+            {t('p9.nset.saveTemplate')}
+          </Button>
+          {tpl.source === 'TENANT' && (
+            <Button variant="secondary" disabled={busy} onClick={() => void reset()} data-testid="p9-tpl-reset">
+              {t('p9.nset.resetTemplate')}
+            </Button>
+          )}
+        </div>
+      )}
+    </DrawerLike>
+  );
+}
+
+/** A side panel (keyboard: Escape closes; focus returns to the opener through the shared Drawer). */
+function DrawerLike({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  return (
+    <Drawer open onClose={onClose} title={title} width="lg">
+      {children}
+    </Drawer>
+  );
+}
+
+function ChannelsPanel() {
+  const res = useData(() => notifyAdminApi.channels(), []);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [testEvent, setTestEvent] = useState('');
+  const events = useData(() => notifyAdminApi.events(), []);
+  if (res.error && !res.data) return <ErrorState error={res.error} onRetry={res.reload} />;
+  if (!res.data) return <LoadingState />;
+  const set = async (channel: string, enabled: boolean) => {
+    setBusy(channel);
+    try {
+      const cur = res.data?.find((c) => c.channel === channel);
+      const next = await notifyAdminApi.updateChannel(channel, { enabled, ...(cur ? { version: cur.version } : {}) });
+      res.setData((res.data ?? []).map((c) => (c.channel === channel ? next : c)));
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+  const test = async (channel: string) => {
+    if (!testEvent) return;
+    try {
+      await notifyAdminApi.test({ eventCode: testEvent, channel });
+      toast.success(t('p9.nset.testSent'));
+      bumpNotificationBell();
+    } catch (e) {
+      toast.error(errorMessage(e));
+    }
+  };
+  return (
+    <div data-testid="p9-channels">
+      <div className="mb-3 max-w-sm">
+        <Field label={t('p9.nset.testEvent')} hint={t('p9.nset.testHint')}>
+          <Select value={testEvent} onChange={setTestEvent} options={(events.data ?? []).filter((e) => e.templateKeys.length).map((e) => ({ value: e.eventCode, label: labelOf(e.labels, e.eventCode) }))} placeholder={t('p7.choose')} aria-label={t('p9.nset.testEvent')} />
+        </Field>
+      </div>
+      <DataTable
+        rows={res.data}
+        rowKey={(c) => c.channel}
+        pageSize={10}
+        sortMode="none"
+        columns={[
+          { key: 'channel', header: t('p9.nset.channel'), cell: (c) => <span className="font-medium">{channelText(c.channel)}</span> },
+          { key: 'provider', header: t('p9.nset.provider'), cell: (c) => c.provider, hideBelow: 'sm' },
+          { key: 'configured', header: t('p9.nset.configured'), cell: (c) => <Badge tone={c.configured ? 'green' : 'amber'}>{c.configured ? t('p9.yes') : t('p9.nset.notConfigured')}</Badge> },
+          { key: 'enabled', header: t('p9.nset.enabled'), cell: (c) => <Switch checked={c.enabled} disabled={busy === c.channel || c.channel === 'IN_APP'} onChange={(v) => void set(c.channel, v)} aria-label={t('p9.nset.enableChannel', { channel: channelText(c.channel) })} /> },
+          {
+            key: 'test',
+            header: <span className="sr-only">{t('p9.nset.test')}</span>,
+            align: 'right',
+            cell: (c) => (
+              <Button size="xs" variant="secondary" disabled={!testEvent || !c.enabled} onClick={() => void test(c.channel)} aria-label={t('p9.nset.testOn', { channel: channelText(c.channel) })}>
+                {t('p9.nset.test')}
+              </Button>
+            ),
+          },
+        ]}
+      />
+    </div>
+  );
+}
+
+function DeliveryLog() {
+  const fmt = useFieldFormat();
+  const [status, setStatus] = useState('');
+  const [channel, setChannel] = useState('');
+  const list = usePaged((pg) => notifyAdminApi.deliveries({ status: status || undefined, channel: channel || undefined, page: pg, pageSize: 25 }), [status, channel]);
+  const cols: Column<Delivery>[] = useMemo(
+    () => [
+      { key: 'at', header: t('p9.nset.when'), cell: (d) => fmt.dateTime(d.createdAt) },
+      { key: 'event', header: t('p9.pref.event'), cell: (d) => <code className="text-[13px]">{d.templateKey}</code> },
+      { key: 'channel', header: t('p9.nset.channel'), cell: (d) => channelText(d.channel) },
+      {
+        key: 'to',
+        header: t('p9.nset.recipient'),
+        cell: (d) => (
+          <span className="flex flex-col">
+            <span>{d.userName ?? '—'}</span>
+            {d.recipientMasked && d.recipientMasked !== d.userName && <span className="text-xs text-ink-3">{d.recipientMasked}</span>}
+          </span>
+        ),
+        hideBelow: 'md',
+      },
+      {
+        key: 'status',
+        header: t('p9.nset.status'),
+        cell: (d) => (
+          <span className="flex flex-wrap gap-1">
+            <Badge tone={d.status === 'DELIVERED' || d.status === 'SENT' ? 'green' : d.status === 'FAILED' || d.status === 'DEAD' ? 'red' : d.status === 'SUPPRESSED' ? 'neutral' : 'amber'}>{codeWord('delivery', d.status)}</Badge>
+            {d.suppressedReason && <span className="text-xs text-ink-3">{codeWord('suppressed', d.suppressedReason)}</span>}
+          </span>
+        ),
+      },
+      { key: 'attempts', header: t('p9.nset.attempts'), cell: (d) => String(d.attempts), hideBelow: 'lg' },
+      { key: 'error', header: t('p9.nset.error'), cell: (d) => d.lastError ?? '—', hideBelow: 'xl' },
+    ],
+    [fmt],
+  );
+  return (
+    <div data-testid="p9-deliveries">
+      <FilterBar>
+        <Select value={status} onChange={setStatus} options={[{ value: '', label: t('p9.allStatuses') }, ...DELIVERY_STATUSES.map((s) => ({ value: s, label: codeWord('delivery', s) }))]} aria-label={t('p9.nset.status')} />
+        <Select value={channel} onChange={setChannel} options={[{ value: '', label: t('p9.nset.allChannels') }, ...CHANNELS.map((c) => ({ value: c, label: channelText(c) }))]} aria-label={t('p9.nset.channel')} />
+      </FilterBar>
+      {list.error && !list.data ? (
+        <ErrorState error={list.error} onRetry={list.reload} />
+      ) : !list.data ? (
+        <LoadingState />
+      ) : (
+        <>
+          <DataTable rows={list.data.rows} columns={cols} rowKey={(d) => d.id} pageSize={100} sortMode="none" emptyTitle={t('p9.nset.noDeliveries')} />
+          <Pager page={list.page} pageSize={list.data.pageSize} total={list.data.total} hasMore={list.data.hasMore} onPage={list.setPage} />
+        </>
+      )}
+    </div>
+  );
+}

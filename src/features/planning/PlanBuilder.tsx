@@ -75,6 +75,7 @@ import { useMyId } from './who';
 import { DecisionDialog } from './decide';
 import { MonthlyCommitments } from './MonthlyCommitments';
 import { isMovable, PlannedMoveDialog, usePendingMoves } from './PlannedMove';
+import { WaitingCallout } from './WaitingWork';
 
 /** One plan line being edited (the server's item + a stable local key). */
 export type Draft = {
@@ -248,6 +249,8 @@ export default function PlanBuilderPage() {
   const p = useP8();
   const res = useAsync(p.planView ? () => plansApi.get(planId) : null, [planId, p.planView]);
   const term = useTerm();
+  // The day being looked at survives a reload after a save / move (the workspace is keyed by version).
+  const [kept, setKept] = useState<{ planId: string; day: string } | null>(null);
   if (!p.planView) return <DeniedState error={{ code: 'FORBIDDEN', details: { permission: 'plan.record.view' } }} />;
   if (res.error && !res.data) {
     if (isNotFound(res.error))
@@ -267,7 +270,15 @@ export default function PlanBuilderPage() {
   }
   if (!res.data) return <LoadingState />;
   // Keyed by version: a saved change starts a fresh workspace.
-  return <Builder key={`${res.data.id}:${res.data.version}`} plan={res.data} reload={res.reload} />;
+  return (
+    <Builder
+      key={`${res.data.id}:${res.data.version}`}
+      plan={res.data}
+      reload={res.reload}
+      keptDay={kept?.planId === res.data.id ? kept.day : null}
+      onDay={(day) => setKept({ planId: res.data!.id, day })}
+    />
+  );
 }
 
 type BuilderDialog =
@@ -285,7 +296,7 @@ type BuilderDialog =
   | { decide: 'APPROVE' | 'REJECT' }
   | { move: PlanItem[] | null };
 
-function Builder({ plan, reload }: { plan: PlanDetailWeb; reload: () => void }) {
+function Builder({ plan, reload, keptDay = null, onDay }: { plan: PlanDetailWeb; reload: () => void; keptDay?: string | null; onDay?: (day: string) => void }) {
   const paths = useP8Paths();
   const p = useP8();
   const term = useTerm();
@@ -302,7 +313,11 @@ function Builder({ plan, reload }: { plan: PlanDetailWeb; reload: () => void }) 
   const guard = useUnsavedGuard(dirty);
   const days = useMemo(() => daysOf(plan.periodStart, plan.periodEnd), [plan.periodStart, plan.periodEnd]);
   const today = orgDayOf();
-  const [day, setDay] = useState(() => openingDay(days, original, today));
+  const [day, setDayState] = useState(() => (keptDay && days.includes(keptDay) ? keptDay : openingDay(days, original, today)));
+  const setDay = (d: string) => {
+    setDayState(d);
+    onDay?.(d);
+  };
   // §11.2 impact of the saved plan: day capacity (policy) and non-working days (weekly off, holiday, absence).
   const impact = useAsync(() => plansApi.impact(plan.id), [plan.id, plan.version]);
   const dayInfo = useMemo(() => new Map((impact.data?.days ?? []).map((d) => [d.date, d])), [impact.data]);
@@ -518,6 +533,7 @@ function Builder({ plan, reload }: { plan: PlanDetailWeb; reload: () => void }) 
           <span data-testid="p8-builder-change-pending">{pendingChange.reason}</span>
         </Callout>
       )}
+      {!monthly && <WaitingCallout plan={plan} />}
       {pendingMoves.size > 0 && (
         <Callout tone="info" className="mb-3">
           <span data-testid="p8-builder-moves-pending">{tn('p8.move.pendingN', pendingMoves.size)}</span>

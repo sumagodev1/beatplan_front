@@ -654,6 +654,17 @@ function dayPeriod(t: TPlan, d: string): MPeriod {
   }
   return p;
 }
+/** Locale-neutral period code of a plan request title (ISO week / month / day). */
+function periodCode(kind: string, start: string): string {
+  if (kind === 'DAY') return start;
+  if (kind === 'MONTH') return start.slice(0, 7);
+  const d = new Date(`${start}T00:00:00Z`);
+  const thu = new Date(d);
+  thu.setUTCDate(d.getUTCDate() + 3 - ((d.getUTCDay() + 6) % 7));
+  const year = thu.getUTCFullYear();
+  const week = Math.ceil(((thu.getTime() - Date.UTC(year, 0, 1)) / 86_400_000 + 1) / 7);
+  return `${year}-W${String(week).padStart(2, '0')}`;
+}
 const weekOf = (t: TPlan, d: string) => t.periods.find((p) => p.kind === 'WEEK' && p.startDate <= d && p.endDate >= d) ?? null;
 
 /* ---------------- authorization ---------------- */
@@ -989,6 +1000,42 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
     });
   }
   /** The weekly plan of a person for the week holding `d` (created as a draft when missing — follow-up items need one). */
+  /** The employee's live weekly plan of that day's week (not cancelled / done), if any. */
+  function livePlanFor(t: TPlan, userId: string, d: string): MPlan | undefined {
+    const week = weekOf(t, d);
+    return week ? t.plans.find((x) => x.kind === 'WEEK' && x.ownerUserId === userId && x.periodId === week.id && !['CANCELLED', 'DONE'].includes(PLAN_STATES[x.status]?.category ?? '')) : undefined;
+  }
+  /** Moved work still waiting for the receiver's weekly plan, due up to `end`. */
+  function waitingFor(t: TPlan, userId: string, end: string): MCarry[] {
+    return t.carries.filter((r) => !r.newItemId && (r.newUserId ?? r.originalUserId) === userId && (r.newDate ?? r.originalDate) <= end);
+  }
+  /** A new weekly plan takes in its owner's waiting work (dates before the week / today roll forward). */
+  function absorbWaiting(c: Caller, p: MPlan) {
+    const per = periodOf(c.t, p.periodId);
+    if (!per || p.kind !== 'WEEK' || !p.ownerUserId) return 0;
+    const from = per.startDate > today() ? per.startDate : today();
+    const waiting = waitingFor(c.t, p.ownerUserId, per.endDate);
+    for (const r of waiting) {
+      const due = r.newDate ?? r.originalDate;
+      const date = due < from ? from : due;
+      const origin = c.t.items.find((i) => i.id === r.itemId);
+      const it = newItem(p.id, {
+        customerId: r.customerId,
+        beatId: origin?.beatId ?? null,
+        date,
+        sequence: itemsOf(c.t, p.id).filter((i) => i.date === date).length + 1,
+        purposeCode: origin?.purposeCode ?? null,
+        priorityCode: origin?.priorityCode ?? null,
+        source: r.decision === 'REASSIGN' ? 'REASSIGNED' : r.decision === 'CARRY_FORWARD' ? 'CARRY_FORWARD' : 'RESCHEDULED',
+        originItemId: r.itemId,
+        carryCount: carryCountOf(c.t, r.itemId),
+        history: origin?.history ?? [],
+      });
+      c.t.items.push(it);
+      r.newItemId = it.id;
+    }
+    return waiting.length;
+  }
   function weeklyPlanFor(c: Caller | { tenantId: string; userId: string; t: TPlan }, userId: string, d: string): MPlan {
     ensurePeriods(c.tenantId, c.t, d);
     const week = weekOf(c.t, d)!;
@@ -1296,15 +1343,18 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
     const p = a.kind === 'PLAN' ? c.t.plans.find((x) => x.id === a.subjectId) : c.t.plans.find((x) => x.id === c.t.changes.find((y) => y.id === a.subjectId)?.planId);
     const per = p ? periodOf(c.t, p.periodId) : null;
     const mine = a.status === 'PENDING' && a.approverIds.includes(c.userId) && has(c, a.kind === 'PLAN' ? 'planApprove' : 'changeApprove');
-    const title = `${a.kind === 'PLAN' ? 'Plan' : 'Plan change'} · ${userName(c.tenantId, p?.ownerUserId ?? null) ?? ''} · ${per?.startDate ?? ''}`;
+    // §11.10 (B5): "<owner> · <period label>" (locale-neutral ISO code; the snapshot carries the structured period).
+    const owner = userName(c.tenantId, p?.ownerUserId ?? null);
+    const code = p && per ? periodCode(p.kind, per.startDate) : '';
+    const title = owner ? `${owner} · ${code}` : code;
     return {
       id: a.id,
       title,
       entityKey: a.kind === 'PLAN' ? 'plan' : 'plan_change',
       recordId: a.subjectId,
       action: a.kind === 'PLAN' ? 'submit' : 'request',
-      fromState: a.kind === 'PLAN' ? 'DRAFT' : null,
-      toState: a.kind === 'PLAN' ? 'SUBMITTED' : null,
+      fromState: a.kind === 'PLAN' ? 'SUBMITTED' : 'PENDING',
+      toState: 'APPROVED',
       status: a.status,
       requester: ref(c.tenantId, a.requesterId),
       ruleKey: a.kind === 'PLAN' ? (p?.kind === 'MONTH' ? 'plan_monthly_manager' : 'plan_weekly_manager') : 'plan_change_manager',
@@ -1374,10 +1424,15 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       const p = a.kind === 'PLAN' ? c.t.plans.find((x) => x.id === a.subjectId) : null;
       const ch = a.kind === 'CHANGE' ? c.t.changes.find((x) => x.id === a.subjectId) : null;
       const ex = a.kind === 'MOVE' ? c.t.exceptions.find((x) => x.id === a.subjectId) : null;
+      const chPlan = ch ? c.t.plans.find((x) => x.id === ch.planId) : null;
+      const span = (x: MPlan | null | undefined) => {
+        const per = x ? periodOf(c.t, x.periodId) : undefined;
+        return per && x ? { periodStart: per.startDate, periodEnd: per.endDate, periodLabel: periodCode(x.kind, per.startDate) } : {};
+      };
       const data = p
-        ? { kind: p.kind, periodStart: periodOf(c.t, p.periodId)?.startDate, periodEnd: periodOf(c.t, p.periodId)?.endDate, ownerUserId: p.ownerUserId, nodeId: p.nodeId }
+        ? { kind: p.kind, ...span(p), ownerUserId: p.ownerUserId, nodeId: p.nodeId }
         : ch
-          ? { planId: ch.planId, added: ch.add.length, removed: ch.remove.length, updated: ch.update.length, reason: ch.reason }
+          ? { planId: ch.planId, planKind: chPlan?.kind, ...span(chPlan), added: ch.add.length, removed: ch.remove.length, updated: ch.update.length, reason: ch.reason }
           : ex
             ? { ...(ex.pendingAction ?? {}), fromDate: ex.date, fromUserId: ex.userId, customerId: ex.customerId, kind: ex.kind }
             : {};
@@ -1407,7 +1462,15 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
             startedAt: a.createdAt,
             dueAt: null,
             decidedAt: a.decidedAt ?? null,
-            approvers: a.approverIds.map((u) => ({ user: ref(c.tenantId, u), via: 'REPORTING_LINE', delegatedFrom: null, decision: null, decidedAt: null })),
+            approvers: a.approverIds.map((u) => ({
+              userId: u,
+              name: userName(c.tenantId, u) ?? u,
+              status: a.status === 'PENDING' ? 'PENDING' : a.decidedBy === u ? a.status : 'SKIPPED',
+              via: 'ROUTE',
+              delegatedFrom: null,
+              reason: { code: 'LEVELS_UP', params: { levels: 1 } },
+              decidedAt: a.decidedBy === u ? (a.decidedAt ?? null) : null,
+            })),
           },
         ],
         history: [],
@@ -1424,8 +1487,7 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       if (!opId) throw invalid('operationId', 'Required');
       if (a.ops[opId]) return { ...(a.ops[opId] as object), replayed: true };
       if (!['APPROVE', 'REJECT'].includes(action)) throw err('CONFLICT', 'This action is not available here', 409, { reason: 'ACTION_NOT_AVAILABLE' });
-      if (!has(c, approvePerm(a)) || !a.approverIds.includes(c.userId))
-        throw err('FORBIDDEN', 'You are not an approver of this request', 403, { reason: 'NOT_APPROVER' });
+      if (!has(c, approvePerm(a)) || !a.approverIds.includes(c.userId)) throw err('FORBIDDEN', 'You are not an approver of this request', 403, { reason: 'NOT_APPROVER' });
       if (a.status !== 'PENDING') throw err('CONFLICT', 'This request was already decided', 409, { reason: 'REQUEST_CLOSED' });
       if (b.version !== a.version) throw err('CONFLICT', 'The request changed. Reload and try again.', 409, { reason: 'REQUEST_CHANGED', currentVersion: a.version });
       const comment = str(b.comment) || null;
@@ -1787,6 +1849,7 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       for (const i of items) c.t.items.push({ ...i, planId: p.id });
       if (b.generate === true && kind === 'WEEK') generateWeekly(c.tenantId, c.t, p);
       addVersion(c.t, p, 'CREATED', c.userId, null);
+      if (kind === 'WEEK' && absorbWaiting(c, p)) addVersion(c.t, p, 'CARRY_FORWARD_IN', c.userId, null);
       audit(c, 'plan.created', 'plan', p.id, null, { kind, periodId: per.id, ownerUserId, nodeId });
       save();
       return planDetail(c, p);
@@ -2060,7 +2123,7 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
         inactiveCustomers,
         // §11.9: the planning policy the checks used, and carried / pending work still waiting for a working day.
         policy: policyView(c.tenantId),
-        waitingCarryForwards: 0,
+        waitingCarryForwards: p.kind === 'WEEK' && p.ownerUserId ? waitingFor(c.t, p.ownerUserId, periodOf(c.t, p.periodId)?.endDate ?? '').length : 0,
         targetWarnings: targetWarningsOf(c, p),
       };
     })
@@ -3364,31 +3427,36 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
     let newItemId: string | null = null;
     const moves = MOVES.includes(x.action);
     if (moves && x.date && x.userId) {
-      const plan = weeklyPlanFor(c, x.userId, x.date);
-      const seq = itemsOf(c.t, plan.id).filter((i) => i.date === x.date).length + 1;
-      const origin = x.item;
-      const step = { date: e.date, userName: userName(c.tenantId, e.userId), reason: e.reasonCode, decision: x.action };
-      const it = newItem(plan.id, {
-        customerId: e.customerId,
-        beatId: origin?.beatId ?? null,
-        date: x.date,
-        sequence: seq,
-        purposeCode: origin?.purposeCode ?? null,
-        priorityCode: origin?.priorityCode ?? null,
-        source: x.action === 'REASSIGN' ? 'REASSIGNED' : x.action === 'CARRY_FORWARD' ? 'CARRY_FORWARD' : 'RESCHEDULED',
-        originItemId: origin?.id ?? null,
-        carryCount: carryCountOf(c.t, origin?.id ?? null) + (x.action === 'CARRY_FORWARD' ? 1 : 0),
-        history: [...(origin?.history ?? []), step],
-      });
-      c.t.items.push(it);
-      newItemId = it.id;
-      if (c.t.published[`${x.userId}:${x.date}`] && it.customerId) {
-        const v: MVisit = { id: uuid(), itemId: it.id, userId: x.userId, customerId: it.customerId, date: x.date, sequence: seq, status: 'OPEN', productive: false, orderValue: 0, collection: 0 };
-        c.t.visits.push(v);
-        it.visitId = v.id;
+      ensurePeriods(c.tenantId, c.t, x.date);
+      const plan = livePlanFor(c.t, x.userId, x.date);
+      // No live weekly plan of the receiver for that week: the work waits (carry-forward record without a follow-up)
+      // and is taken in when their weekly plan is created (§11.10 — moved work never disappears).
+      if (plan) {
+        const seq = itemsOf(c.t, plan.id).filter((i) => i.date === x.date).length + 1;
+        const origin = x.item;
+        const step = { date: e.date, userName: userName(c.tenantId, e.userId), reason: e.reasonCode, decision: x.action };
+        const it = newItem(plan.id, {
+          customerId: e.customerId,
+          beatId: origin?.beatId ?? null,
+          date: x.date,
+          sequence: seq,
+          purposeCode: origin?.purposeCode ?? null,
+          priorityCode: origin?.priorityCode ?? null,
+          source: x.action === 'REASSIGN' ? 'REASSIGNED' : x.action === 'CARRY_FORWARD' ? 'CARRY_FORWARD' : 'RESCHEDULED',
+          originItemId: origin?.id ?? null,
+          carryCount: carryCountOf(c.t, origin?.id ?? null) + (x.action === 'CARRY_FORWARD' ? 1 : 0),
+          history: [...(origin?.history ?? []), step],
+        });
+        c.t.items.push(it);
+        newItemId = it.id;
+        if (c.t.published[`${x.userId}:${x.date}`] && it.customerId) {
+          const v: MVisit = { id: uuid(), itemId: it.id, userId: x.userId, customerId: it.customerId, date: x.date, sequence: seq, status: 'OPEN', productive: false, orderValue: 0, collection: 0 };
+          c.t.visits.push(v);
+          it.visitId = v.id;
+        }
+        plan.version++;
+        plan.updatedAt = at;
       }
-      plan.version++;
-      plan.updatedAt = at;
       if (x.item)
         c.t.carries.push({
           id: uuid(),
@@ -3612,6 +3680,7 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
         .filter((r) => !q.get('userId') || r.originalUserId === q.get('userId') || r.newUserId === q.get('userId'))
         .filter((r) => !q.get('customerId') || r.customerId === q.get('customerId'))
         .filter((r) => !q.get('originItemId') || r.originItemId === q.get('originItemId'))
+        .filter((r) => !q.get('waiting') || (q.get('waiting') === 'true') === (r.toItemId === null))
         .filter((r) => !q.get('from') || r.originalDate >= q.get('from')!)
         .filter((r) => !q.get('to') || r.originalDate <= q.get('to')!)
         .sort((a, b) => b.at.localeCompare(a.at) || a.id.localeCompare(b.id));

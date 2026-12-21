@@ -106,6 +106,15 @@ test('exceptions: counts, detail actions from the server, preview only', async (
   }
   await visit(admin, '/org/exceptions/replanning');
   await visit(admin, '/org/issues');
+  // §11.10: moved work waiting for a plan (GET /admin/carry-forwards?waiting=true) has its own view.
+  const waiting = admin.waitForResponse((r) => r.url().includes('/admin/carry-forwards') && r.url().includes('waiting=true'));
+  await visit(admin, '/org/exceptions?view=waiting');
+  expect((await waiting).status()).toBe(200);
+  await expect(admin.getByTestId('p8-waiting')).toBeVisible();
+});
+
+test('approvals: plan requests read "<owner> · <period in words>", never an ISO week / month code (§11.10 B5)', async () => {
+  for (const box of ['mine', 'requested', 'decided']) await visit(admin, `/org/approvals?box=${box}`);
 });
 
 test('week closure: summary and closed weeks with human labels', async () => {

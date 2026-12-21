@@ -26,6 +26,8 @@ export const api = {
   targetsGet: fn(),
   targetsAchievement: fn(),
   exceptionsList: fn(),
+  carryForwards: fn(),
+  plansCreate: fn(),
   replanList: fn(),
   replanGet: fn(),
   issuesList: fn(),
@@ -201,6 +203,8 @@ export function resetApis() {
   api.targetsGet.mockImplementation(never);
   api.targetsAchievement.mockResolvedValue(emptyAchievement());
   api.exceptionsList.mockResolvedValue(pageOf());
+  api.carryForwards.mockResolvedValue(pageOf());
+  api.plansCreate.mockImplementation(never);
   api.replanList.mockResolvedValue(pageOf());
   api.replanGet.mockImplementation(never);
   api.issuesList.mockResolvedValue(pageOf());
@@ -227,10 +231,10 @@ export const mockHooks = (real: Mod) => ({ ...real, usePerms: () => view });
 export const mockPlanningApi = (real: Mod) => ({
   ...real,
   periodsApi: over(real, 'periodsApi', { list: api.periodsList }),
-  plansApi: over(real, 'plansApi', { list: api.plansList, get: api.plansGet, impact: api.plansImpact }),
+  plansApi: over(real, 'plansApi', { list: api.plansList, get: api.plansGet, impact: api.plansImpact, create: api.plansCreate }),
   changeRequestsApi: over(real, 'changeRequestsApi', { list: api.changeRequestsList }),
   targetsApi: over(real, 'targetsApi', { list: api.targetsList, get: api.targetsGet, achievement: api.targetsAchievement }),
-  exceptionsApi: over(real, 'exceptionsApi', { list: api.exceptionsList }),
+  exceptionsApi: over(real, 'exceptionsApi', { list: api.exceptionsList, carryForwards: api.carryForwards }),
   replanApi: over(real, 'replanApi', { list: api.replanList, get: api.replanGet }),
   issuesApi: over(real, 'issuesApi', { list: api.issuesList, get: api.issuesGet }),
   closureApi: over(real, 'closureApi', { summary: api.closureSummary, list: api.closureList }),

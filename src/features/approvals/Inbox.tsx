@@ -27,6 +27,8 @@ import { uuid } from '@/lib/utils';
 import { historyText, reasonText, STATUS_TONE, statusText, viaText } from './reason';
 import { actionLine, useApprovalLabels } from './labels';
 import { bumpApprovalsBadge } from './badge';
+import { humanTitle, periodFromData } from './period';
+import { codeText, usePlanFormat } from '@/features/planning/ui';
 
 export type InboxPortal = 'ORG' | 'MANAGER';
 const INBOX_VIEW = 'approval.inbox.view';
@@ -123,8 +125,9 @@ function InboxList({ box, query, canBulk, onOpen }: { box: InboxBox; query: Para
       setLoadingMore(false);
     }
   };
+  const fmt = usePlanFormat();
   const columns: Column<ApprovalInboxItem>[] = [
-    { key: 'title', header: t('ai.col.record'), cell: (r) => <span className="font-medium text-ink-1">{r.title}</span>, sortValue: (r) => r.title },
+    { key: 'title', header: t('ai.col.record'), cell: (r) => <span className="font-medium text-ink-1">{humanTitle(r.title, r.entityKey, fmt)}</span>, sortValue: (r) => r.title },
     { key: 'action', header: t('ai.col.action'), cell: (r) => <span className="text-ink-2" title={`${r.action}${r.toState ? ` → ${r.toState}` : ''}`}>{actionLine(labels, r)}</span>, hideBelow: 'md' },
     { key: 'requester', header: t('ai.col.requester'), cell: (r) => r.requester.name, sortValue: (r) => r.requester.name, hideBelow: 'sm' },
     { key: 'step', header: t('ai.col.step'), cell: (r) => (r.status === 'PENDING' ? t('ai.stepOf', { i: r.step.index + 1, n: r.step.count }) : '—'), hideBelow: 'lg' },
@@ -164,7 +167,7 @@ function InboxList({ box, query, canBulk, onOpen }: { box: InboxBox; query: Para
           columns={columns}
           rowKey={(r) => r.id}
           onRowClick={(r) => onOpen(r.id)}
-          rowLabel={(r) => t('ai.open', { title: r.title })}
+          rowLabel={(r) => t('ai.open', { title: humanTitle(r.title, r.entityKey, fmt) })}
           selectable={canBulk}
           selected={selected}
           onSelectedChange={setSelected}
@@ -207,7 +210,12 @@ export function BulkDialog({ action, items: itemsNow, onClose }: { action: 'APPR
       setBusy(false);
     }
   };
-  const title = (id: string) => items.find((i) => i.id === id)?.title ?? id;
+  const fmt = usePlanFormat();
+  const titleOf = (i: ApprovalInboxItem) => humanTitle(i.title, i.entityKey, fmt);
+  const title = (id: string) => {
+    const i = items.find((x) => x.id === id);
+    return i ? titleOf(i) : id;
+  };
   return (
     <Dialog
       open
@@ -237,7 +245,7 @@ export function BulkDialog({ action, items: itemsNow, onClose }: { action: 'APPR
         </ul>
       ) : (
         <div className="space-y-3">
-          <ul className="max-h-40 list-disc overflow-y-auto pl-5 text-sm text-ink-2">{items.map((i) => <li key={i.id}>{i.title}</li>)}</ul>
+          <ul className="max-h-40 list-disc overflow-y-auto pl-5 text-sm text-ink-2">{items.map((i) => <li key={i.id}>{titleOf(i)}</li>)}</ul>
           <Field label={needComment ? t('ai.reasonRequired') : t('ai.commentOptional')} required={needComment} htmlFor="ai-bulk-comment">
             <Textarea id="ai-bulk-comment" rows={3} value={comment} maxLength={2000} onChange={(e) => setComment(e.target.value)} data-testid="ai-bulk-comment" />
           </Field>
@@ -256,12 +264,13 @@ function RequestDrawer({ id, onClose, onChanged }: { id: string; onClose: () => 
   const [act, setAct] = useState<ApprovalAction | null>(null);
   const r = d.data;
   const labels = useApprovalLabels();
+  const fmt = usePlanFormat();
   const reload = () => {
     setEpoch((x) => x + 1);
     onChanged();
   };
   return (
-    <Drawer open onClose={onClose} title={r ? r.title : t('ai.request')} description={r ? <span title={`${r.action} · ${r.entityKey} · ${r.ruleKey}`}>{t('ai.requestMeta', { action: actionLine(labels, r), entity: labels.entity(r.entityKey, r.entityLabels), rule: labels.rule(r.ruleKey, r.ruleLabels), v: r.ruleVersion })}</span> : undefined} width="lg">
+    <Drawer open onClose={onClose} title={r ? humanTitle(r.title, r.entityKey, fmt, r.record.data) : t('ai.request')} description={r ? <span title={`${r.action} · ${r.entityKey} · ${r.ruleKey}`}>{t('ai.requestMeta', { action: actionLine(labels, r), entity: labels.entity(r.entityKey, r.entityLabels), rule: labels.rule(r.ruleKey, r.ruleLabels), v: r.ruleVersion })}</span> : undefined} width="lg">
       {d.error && !r ? (
         <ErrorState error={d.error} onRetry={() => setEpoch((x) => x + 1)} />
       ) : !r ? (
@@ -288,6 +297,8 @@ function RequestDrawer({ id, onClose, onChanged }: { id: string; onClose: () => 
                 <p className="mb-2 text-xs text-ink-3">{t('ai.reviewHint')}</p>
                 <ReviewRecord r={r} />
               </div>
+            ) : periodFromData(r.record.data) ? (
+              <PeriodSummary data={r.record.data} />
             ) : (
               <p className="text-sm text-ink-3">{t('ai.noForm')}</p>
             )}
@@ -340,6 +351,20 @@ function RequestDrawer({ id, onClose, onChanged }: { id: string; onClose: () => 
         </div>
       )}
     </Drawer>
+  );
+}
+
+/** §11.10: a plan / plan change snapshot without a form — its kind and period in words, in the org's date format. */
+function PeriodSummary({ data }: { data: Record<string, unknown> }) {
+  const fmt = usePlanFormat();
+  const p = periodFromData(data)!;
+  return (
+    <dl className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]" data-testid="ai-record-period">
+      <dt className="text-ink-3">{t('ai.periodKind')}</dt>
+      <dd className="text-ink-1">{codeText('p8.kind', p.kind)}</dd>
+      <dt className="text-ink-3">{t('ai.period')}</dt>
+      <dd className="text-ink-1">{fmt.period(p.kind, p.start, p.end)}</dd>
+    </dl>
   );
 }
 

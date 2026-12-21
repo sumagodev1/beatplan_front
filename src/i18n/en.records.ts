@@ -396,6 +396,8 @@ export const enRecords = {
   'ai.requesterNote': 'Requester’s note:',
   'ai.record': 'Record',
   'ai.noForm': 'The record’s form is not available.',
+  'ai.periodKind': 'Plan',
+  'ai.period': 'Period',
   'ai.steps': 'Steps and approvers',
   'ai.dueAt': 'due {at}',
   'ai.escalated': 'escalated ×{n}',

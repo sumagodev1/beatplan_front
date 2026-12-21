@@ -28,6 +28,7 @@ import { exceptionsApi, plansApi, type ExceptionActionInput } from './api';
 import { EXCEPTION_KINDS, type ExceptionAction, type ExceptionDetail, type ExceptionKind, type ExceptionRow } from './schemas';
 import { codeText, usePlanFormat, useP8 } from './ui';
 import { labelOf } from '@/features/studio/hooks';
+import { WaitingForPlan } from './WaitingWork';
 
 const KIND_TONE = { MISSED: 'red', PENDING: 'amber', ABSENCE: 'violet', PRESENT_NO_VISIT: 'sky', PLANNED_MOVE: 'neutral' } as const;
 /** Carry-forward badge: red once the chain was escalated (the limit itself is the owner's policy, shown in the preview). */
@@ -64,6 +65,9 @@ export default function ExceptionsPage() {
   const kind = (EXCEPTION_KINDS as readonly string[]).includes(f('kind')) ? (f('kind') as ExceptionKind) : '';
   const status = f('status') || 'OPEN';
   const mine = f('mine') === '1';
+  // §11.10: "Waiting for a plan" — moved work with no weekly plan to land in yet.
+  const waitingView = f('view') === 'waiting';
+  const waitingCount = useAsync(p.exceptionView ? () => exceptionsApi.carryForwards({ waiting: true, page: 1, pageSize: 1 }) : null, [p.exceptionView, waitingView]);
   const [userName, setUserName] = useState<string | null>(null);
   const counts = useAsync(p.exceptionView ? openExceptionCounts : null, [p.exceptionView]);
   const list = usePaged(
@@ -158,96 +162,114 @@ export default function ExceptionsPage() {
       />
       <Tabs
         className="mb-3"
-        value={kind || 'ALL'}
-        onChange={(v) => setF('kind', v === 'ALL' ? '' : v)}
-        items={[{ key: 'ALL', label: t('p8.exc.all') }, ...EXCEPTION_KINDS.map((k) => ({ key: k, label: t(`p8.exc.kind.${k}` as MessageKey), count: byKind[k] ?? undefined }))]}
+        value={waitingView ? 'WAITING' : kind || 'ALL'}
+        onChange={(v) => {
+          const n = new URLSearchParams(params);
+          n.delete('page');
+          n.delete('kind');
+          n.delete('view');
+          if (v === 'WAITING') n.set('view', 'waiting');
+          else if (v !== 'ALL') n.set('kind', v);
+          setParams(n, { replace: true });
+        }}
+        items={[
+          { key: 'ALL', label: t('p8.exc.all') },
+          ...EXCEPTION_KINDS.map((k) => ({ key: k, label: t(`p8.exc.kind.${k}` as MessageKey), count: byKind[k] ?? undefined })),
+          { key: 'WAITING', label: t('p8.exc.waitingTab'), count: waitingCount.data?.total ?? undefined },
+        ]}
       />
-      {counts.error && !counts.data && (
-        <Callout
-          tone="warning"
-          className="mb-3"
-          title={t('p8.exc.countsFailed')}
-          action={
-            <Button size="sm" variant="secondary" onClick={counts.reload} data-testid="p8-exc-counts-retry">
-              {t('common.retry')}
-            </Button>
-          }
-        >
-          <span data-testid="p8-exc-counts-error">{errorMessage(counts.error)}</span>
-        </Callout>
-      )}
-      <FilterBar>
-        <Select
-          selectSize="sm"
-          className="w-36"
-          aria-label={t('p8.exc.status')}
-          value={status}
-          onChange={(v) => setF('status', v === 'OPEN' ? '' : v)}
-          options={[
-            { value: 'OPEN', label: t('p8.exc.status.OPEN') },
-            { value: 'ACTIONED', label: t('p8.exc.status.ACTIONED') },
-            { value: 'CLOSED', label: t('p8.exc.status.CLOSED') },
-            { value: 'ALL', label: t('p8.allStatuses') },
-          ]}
-          data-testid="p8-exc-status"
-        />
-        <Checkbox checked={mine} onChange={(on) => setF('mine', on ? '1' : '')} label={t('p8.exc.mine', { n: counts.data?.mine ?? 0 })} data-testid="p8-exc-mine" />
-      </FilterBar>
-      <div className="mb-3 max-w-xl">
-        <PersonSelect
-          label={term.employee}
-          value={f('user') || null}
-          name={userName}
-          onChange={(id, n) => {
-            setUserName(n);
-            setF('user', id ?? '');
-          }}
-          noneLabel={t('p8.everyone')}
-          testId="p8-exc-user"
-        />
-      </div>
-      {p.exceptionAction && selected.length > 0 && (
-        <div className="mb-2 flex flex-wrap items-center gap-2 rounded-lg bg-mint px-3 py-2" role="region" aria-label={t('p8.exc.bulkLabel')} data-testid="p8-exc-bulk">
-          <span className="mr-auto text-[13px] font-medium">
-            {t('p8.exc.selected', { n: selected.length })}
-            {total !== null && total > selected.length && rowsAll.every((r) => selected.includes(r.id)) && (
-              <Button size="sm" variant="link" className="ml-2" loading={selectingAll} onClick={() => void selectAllMatching()} data-testid="p8-exc-select-all">
-                {t('p8.exc.selectAllMatching', { n: total })}
-              </Button>
-            )}
-          </span>
-          {bulkActions.map((a) => (
-            <Button key={a} size="sm" variant={a === 'CANCEL' ? 'danger' : 'secondary'} onClick={() => setBulk(a)} data-testid={`p8-exc-bulk-${a}`}>
-              {a === 'CANCEL' ? tn('p8.exc.cancelN', selected.length) : actionLabel(a)}
-            </Button>
-          ))}
-        </div>
-      )}
-      {list.error && !list.data ? (
-        <ErrorState error={list.error} onRetry={list.reload} />
-      ) : !list.data ? (
-        <LoadingState />
-      ) : list.data.rows.length === 0 ? (
-        <EmptyState icon={ListChecks} title={t('p8.exc.empty')} description={t('p8.exc.emptyHint')} />
+      {waitingView ? (
+        <WaitingForPlan />
       ) : (
         <>
-          <DataTable
-            rows={list.data.rows}
-            columns={cols}
-            rowKey={(r) => r.id}
-            pageSize={100}
-            selectable={p.exceptionAction}
-            selected={selected}
-            onSelectedChange={setSelected}
-            sortMode="none"
-            onRowClick={(r) => setOpenId(r.id)}
-            rowLabel={(r) => t('p8.exc.open', { name: r.customerName ?? '—', date: fmt.date(r.date) })}
-          />
-          <Pager page={list.page} pageSize={list.data.pageSize} total={list.data.total} hasMore={list.data.hasMore} onPage={list.setPage} />
+          {counts.error && !counts.data && (
+            <Callout
+              tone="warning"
+              className="mb-3"
+              title={t('p8.exc.countsFailed')}
+              action={
+                <Button size="sm" variant="secondary" onClick={counts.reload} data-testid="p8-exc-counts-retry">
+                  {t('common.retry')}
+                </Button>
+              }
+            >
+              <span data-testid="p8-exc-counts-error">{errorMessage(counts.error)}</span>
+            </Callout>
+          )}
+          <FilterBar>
+            <Select
+              selectSize="sm"
+              className="w-36"
+              aria-label={t('p8.exc.status')}
+              value={status}
+              onChange={(v) => setF('status', v === 'OPEN' ? '' : v)}
+              options={[
+                { value: 'OPEN', label: t('p8.exc.status.OPEN') },
+                { value: 'ACTIONED', label: t('p8.exc.status.ACTIONED') },
+                { value: 'CLOSED', label: t('p8.exc.status.CLOSED') },
+                { value: 'ALL', label: t('p8.allStatuses') },
+              ]}
+              data-testid="p8-exc-status"
+            />
+            <Checkbox checked={mine} onChange={(on) => setF('mine', on ? '1' : '')} label={t('p8.exc.mine', { n: counts.data?.mine ?? 0 })} data-testid="p8-exc-mine" />
+          </FilterBar>
+          <div className="mb-3 max-w-xl">
+            <PersonSelect
+              label={term.employee}
+              value={f('user') || null}
+              name={userName}
+              onChange={(id, n) => {
+                setUserName(n);
+                setF('user', id ?? '');
+              }}
+              noneLabel={t('p8.everyone')}
+              testId="p8-exc-user"
+            />
+          </div>
+          {p.exceptionAction && selected.length > 0 && (
+            <div className="mb-2 flex flex-wrap items-center gap-2 rounded-lg bg-mint px-3 py-2" role="region" aria-label={t('p8.exc.bulkLabel')} data-testid="p8-exc-bulk">
+              <span className="mr-auto text-[13px] font-medium">
+                {t('p8.exc.selected', { n: selected.length })}
+                {total !== null && total > selected.length && rowsAll.every((r) => selected.includes(r.id)) && (
+                  <Button size="sm" variant="link" className="ml-2" loading={selectingAll} onClick={() => void selectAllMatching()} data-testid="p8-exc-select-all">
+                    {t('p8.exc.selectAllMatching', { n: total })}
+                  </Button>
+                )}
+              </span>
+              {bulkActions.map((a) => (
+                <Button key={a} size="sm" variant={a === 'CANCEL' ? 'danger' : 'secondary'} onClick={() => setBulk(a)} data-testid={`p8-exc-bulk-${a}`}>
+                  {a === 'CANCEL' ? tn('p8.exc.cancelN', selected.length) : actionLabel(a)}
+                </Button>
+              ))}
+            </div>
+          )}
+          {list.error && !list.data ? (
+            <ErrorState error={list.error} onRetry={list.reload} />
+          ) : !list.data ? (
+            <LoadingState />
+          ) : list.data.rows.length === 0 ? (
+            <EmptyState icon={ListChecks} title={t('p8.exc.empty')} description={t('p8.exc.emptyHint')} />
+          ) : (
+            <>
+              <DataTable
+                rows={list.data.rows}
+                columns={cols}
+                rowKey={(r) => r.id}
+                pageSize={100}
+                selectable={p.exceptionAction}
+                selected={selected}
+                onSelectedChange={setSelected}
+                sortMode="none"
+                onRowClick={(r) => setOpenId(r.id)}
+                rowLabel={(r) => t('p8.exc.open', { name: r.customerName ?? '—', date: fmt.date(r.date) })}
+              />
+              <Pager page={list.page} pageSize={list.data.pageSize} total={list.data.total} hasMore={list.data.hasMore} onPage={list.setPage} />
+            </>
+          )}
+          {openId && <ExceptionDrawer id={openId} onClose={() => setOpenId(null)} onChanged={reloadAll} />}
+          {bulk && <ActionDialog rows={selRows} action={bulk} onClose={() => setBulk(null)} onDone={reloadAll} />}
         </>
       )}
-      {openId && <ExceptionDrawer id={openId} onClose={() => setOpenId(null)} onChanged={reloadAll} />}
-      {bulk && <ActionDialog rows={selRows} action={bulk} onClose={() => setBulk(null)} onDone={reloadAll} />}
     </>
   );
 }

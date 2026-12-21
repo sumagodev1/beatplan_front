@@ -21,6 +21,7 @@ import { installOrgCoreMock, mockOrgCoreState } from '@/features/orgcore/mock';
 import { REPORTING_TREE } from '@/features/hierarchy/schemas';
 import { installPlanningMock, mockPlanningState, mockSetMoveApprovalRule, setMockPlanningNow } from './mock';
 import * as S from './schemas';
+import { approvalRequestDetailSchema } from '@/features/studio/schemas';
 
 const server = createMockServer();
 const api = createHttpClient({ baseUrl: '/api/v1', fetch: server.fetch, maxRetries: 0, defaultHeaders: { 'X-App-Platform': 'web' } });
@@ -281,7 +282,12 @@ describe('targets (§11.3)', () => {
     // §11.9 (SEC8-M5): a target in force changes its value only after it is taken back to draft.
     expect(ok).toMatchObject({ status: 'PUBLISHED', statusCategory: 'IN_PROGRESS', statusLabels: { en: 'Published' }, viewerScope: 'TARGET', myShare: null });
     expect(ok.actions.map((a) => a.action)).toEqual(['unpublish']);
-    expect(ok.allocatable.filter((a) => a.kind === 'NODE').map((a) => a.nodeId).sort()).toEqual(kids.map((k) => k.id).sort());
+    expect(
+      ok.allocatable
+        .filter((a) => a.kind === 'NODE')
+        .map((a) => a.nodeId)
+        .sort(),
+    ).toEqual(kids.map((k) => k.id).sort());
     expect(ok.allocatable.find((a) => a.nodeId === kids[0].id)?.value).toBe(half);
     const inForce = await fail(api.patch(`/admin/targets/${sales.id}`, { version: ok.version, value: 10, reason: R }));
     expect((inForce.details as unknown as { reason: string }).reason).toBe('TARGET_PUBLISHED');
@@ -344,14 +350,23 @@ describe('exceptions (§11.4)', () => {
     expect(d.status).toBe('ACTIONED');
     expect(d.chain).toHaveLength(1);
     expect(d.chain[0]).toMatchObject({ decision: 'CARRY_FORWARD', originItemId: e.planItemId, fromItemId: e.planItemId, newDate: '2026-12-21', chainCount: 1 });
+    // §11.10: no weekly plan of the employee for next week yet → the work waits (never lost)…
+    expect(d.chain[0].toItemId).toBeNull();
+    const waiting = await get(`/admin/carry-forwards?waiting=true&userId=${e.userId}`, z.array(S.carryRecordSchema));
+    expect(waiting.map((r) => r.id)).toContain(d.chain[0].id);
+    // …and is taken in when that plan is created.
+    const next = await post('/admin/plans', { kind: 'WEEK', date: '2026-12-21', ownerUserId: e.userId }, S.planDetailWebSchema);
+    expect(next.items.some((i) => i.customerId === e.customerId && i.date === '2026-12-21' && i.source === 'CARRY_FORWARD')).toBe(true);
+    d = await get(`/admin/exceptions/${e.id}`, S.exceptionDetailSchema);
     expect(d.chain[0].toItemId).toBeTruthy();
+    expect((await get(`/admin/carry-forwards?waiting=true&userId=${e.userId}`, z.array(S.carryRecordSchema))).map((r) => r.id)).not.toContain(d.chain[0].id);
     expect(d.carryForwardCount).toBe(1);
     const again = await fail(api.post(`/admin/exceptions/${e.id}/actions`, { action: 'CANCEL', reason: 'X', version: d.version }));
     expect(again).toMatchObject({ status: 409, code: 'INVALID_TRANSITION' });
     // Carry the follow-up twice more → the third reaches the default escalation count (3).
     const t = mockPlanningState().tenants.ten_nova;
     let item = t.items.find((i) => i.originItemId === e.planItemId)!;
-    for (const day of ['2026-12-28', '2027-01-04']) {
+    for (const day of ['2026-12-22', '2026-12-23']) {
       const ex = {
         id: crypto.randomUUID(),
         kind: 'MISSED' as const,
@@ -383,7 +398,7 @@ describe('exceptions (§11.4)', () => {
     expect(last.originItemId).toBe(e.planItemId);
     expect(last.source).toBe('CARRY_FORWARD');
     expect(last.origin?.carryForwardCount).toBe(3);
-    expect(last.origin?.moves.map((m) => m.toDate)).toEqual(['2026-12-21', '2026-12-28', '2027-01-04']);
+    expect(last.origin?.moves.map((m) => m.toDate)).toEqual(['2026-12-21', '2026-12-22', '2026-12-23']);
     const firstPlan = await get(`/admin/plans/${t.items.find((i) => i.id === e.planItemId)!.planId}`, S.planDetailWebSchema);
     expect(firstPlan.items.find((i) => i.id === e.planItemId)?.state).toBe('CARRIED_FORWARD');
     const recs = await get(`/admin/carry-forwards?originItemId=${e.planItemId}`, z.array(S.carryRecordSchema));
@@ -629,7 +644,17 @@ describe('Phase 8 review additions (§11.9, mirrored ahead of the backend)', () 
     expect(ordered[1].id).toBe(moved.id);
     expect(r.versions[0]).toMatchObject({ action: 'EDITED_ITEMS', reason: 'Route change' });
     // A duplicate in the same edit refuses all of it: nothing changes.
-    const dup = await fail(api.post(`/admin/plans/${p.id}/edit`, { version: r.version, reason: 'x', remove: [r.items[0].id], add: [{ itemType: 'VISIT', customerId: cand.customerId, date: freeDay }, { itemType: 'VISIT', customerId: cand.customerId, date: freeDay }] }));
+    const dup = await fail(
+      api.post(`/admin/plans/${p.id}/edit`, {
+        version: r.version,
+        reason: 'x',
+        remove: [r.items[0].id],
+        add: [
+          { itemType: 'VISIT', customerId: cand.customerId, date: freeDay },
+          { itemType: 'VISIT', customerId: cand.customerId, date: freeDay },
+        ],
+      }),
+    );
     expect(dup.status).toBe(400);
     const after = await get(`/admin/plans/${p.id}`, S.planDetailWebSchema);
     expect(after.version).toBe(r.version);
@@ -676,7 +701,7 @@ describe('Phase 8 review additions (§11.9, mirrored ahead of the backend)', () 
     expect(closed.every((e) => e.availableActions.length === 0)).toBe(true);
     expect((await fail(api.get('/admin/exceptions/counts?status=NOPE'))).status).toBe(400);
   });
-  it('plan detail carries the owner\'s policy; achievement for a date without a period is empty and creates nothing', async () => {
+  it("plan detail carries the owner's policy; achievement for a date without a period is empty and creates nothing", async () => {
     const p = await draftPlan();
     expect(p.policy).toEqual({ maxVisitsPerDay: 20, allowDuplicateVisits: false, carryForwardEscalateAfter: 3, reapproveOnEdit: true });
     const imp = await get(`/admin/plans/${p.id}/impact`, S.planImpactSchema);
@@ -686,15 +711,17 @@ describe('Phase 8 review additions (§11.9, mirrored ahead of the backend)', () 
     expect(far).toMatchObject({ periodId: null, periodStart: '2031-03-01', periodEnd: '2031-03-31', items: [], kpis: [], frozen: false });
     expect(mockPlanningState().tenants.ten_nova.periods.length).toBe(before);
   });
-  it('a manager placed below the target\'s node sees only their share and below (viewerScope SHARE)', async () => {
+  it("a manager placed below the target's node sees only their share and below (viewerScope SHARE)", async () => {
     const month = (await months()).find((m) => m.startDate === '2026-12-01')!;
     const sales = (await get(`/admin/targets?periodId=${month.id}&pageSize=50`, z.array(S.targetRowSchema))).find((r) => r.typeCode === 'SALES')!;
     const kids = mockTreeNodes('ten_nova', REPORTING_TREE).filter((n) => n.parentId === sales.nodeId && n.status === 'ACTIVE');
     const ok = await put(`/admin/targets/${sales.id}/allocations`, { version: sales.version, allocations: kids.map((k) => ({ nodeId: k.id, value: 1000 })), reason: R }, S.targetDetailSchema);
     // Someone placed at a child node, with a scope narrower than the organization.
     const users = mockPlanningUsers();
-    const mgr = users.find((u) => kids.some((k) => mockReportingChain('ten_nova', u)[0]?.nodeId === k.id) && authzOf('ten_nova', u).permissions.includes('target.record.view') && authzOf('ten_nova', u).dataScope !== 'ORG');
-    expect(mgr, "a manager placed below the target node").toBeTruthy();
+    const mgr = users.find(
+      (u) => kids.some((k) => mockReportingChain('ten_nova', u)[0]?.nodeId === k.id) && authzOf('ten_nova', u).permissions.includes('target.record.view') && authzOf('ten_nova', u).dataScope !== 'ORG',
+    );
+    expect(mgr, 'a manager placed below the target node').toBeTruthy();
     if (!mgr) return;
     const node = mockReportingChain('ten_nova', mgr)[0].nodeId;
     const mine = ok.allocations.find((a) => a.nodeId === node)!;
@@ -732,9 +759,9 @@ describe('Phase 8 review additions (§11.9, mirrored ahead of the backend)', () 
       expect(res.plan.items.find((i) => i.id === item.id)?.state).toBe('PLANNED');
       const again = await fail(api.post(`/admin/plans/${plan.id}/items/move`, { version: res.plan.version, action: 'REASSIGN', itemIds: [item.id], userId: to, reason: R }));
       expect(again.status).toBe(409);
-      const req = (await api.get(`/approvals/requests/${row.approvalRequestId}`)).data as { version: number; entityKey: string; action: string; steps: { approvers: { user: { id: string } }[] }[] };
+      const req = (await api.get(`/approvals/requests/${row.approvalRequestId}`)).data as { version: number; entityKey: string; action: string; steps: { approvers: { userId: string }[] }[] };
       expect(req).toMatchObject({ entityKey: 'carry_forward', action: 'reassign' });
-      const approver = req.steps[0].approvers[0].user.id;
+      const approver = req.steps[0].approvers[0].userId;
       expect(approver).not.toBe(admin);
       caller = { tenantId: 'ten_nova', userId: approver };
       await api.post(`/approvals/requests/${row.approvalRequestId}/actions`, { action: 'APPROVE', operationId: crypto.randomUUID(), version: req.version });
@@ -747,5 +774,15 @@ describe('Phase 8 review additions (§11.9, mirrored ahead of the backend)', () 
       mockSetMoveApprovalRule('ten_nova', false);
       caller = { tenantId: 'ten_nova', userId: admin };
     }
+  });
+  it('§11.10 B5: a plan request is Submit (Submitted → Approved), titled "<owner> · <ISO week>", with the period in its snapshot', async () => {
+    const draft = (await plans('&kind=WEEK&status=DRAFT')).find((r) => r.itemCount > 0)!;
+    const sub = await post(`/admin/plans/${draft.id}/transitions`, { action: 'submit', version: draft.version }, S.planDetailWebSchema);
+    expect(sub.approvalRequestId).toBeTruthy();
+    const req = approvalRequestDetailSchema.parse((await api.get(`/approvals/requests/${sub.approvalRequestId}`)).data);
+    expect(req).toMatchObject({ entityKey: 'plan', action: 'submit', fromState: 'SUBMITTED', toState: 'APPROVED' });
+    expect(req.title).toMatch(/ · \d{4}-W\d{2}$/);
+    expect(req.record.data).toMatchObject({ kind: 'WEEK', periodStart: sub.periodStart, periodEnd: sub.periodEnd });
+    expect(req.title.endsWith(String(req.record.data.periodLabel))).toBe(true);
   });
 });

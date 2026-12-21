@@ -26911,6 +26911,7 @@ export interface operations {
                 userId?: string;
                 customerId?: string;
                 originItemId?: string;
+                waiting?: "true" | "false";
                 from?: string;
                 to?: string;
                 page?: number;

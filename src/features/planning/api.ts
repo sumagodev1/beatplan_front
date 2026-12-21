@@ -227,7 +227,9 @@ export const exceptionsApi = {
   get: (id: string) => get(`/admin/exceptions/${enc(id)}`, exceptionDetailSchema),
   act: (id: string, body: ExceptionActionInput & Ver, key?: string) => postIdem(`/admin/exceptions/${enc(id)}/actions`, body, exceptionDetailSchema, key),
   bulk: (body: ExceptionActionInput & { items: { id: string; version: number }[] }, key?: string) => postIdem('/admin/exceptions/bulk-actions', body, bulkActionResultSchema, key),
-  carryForwards: (q: { userId?: string; customerId?: string; originItemId?: string; from?: string; to?: string } & Paging) => paged('/admin/carry-forwards', carryRecordSchema, q),
+  /** `waiting`: true = moved work still waiting for the receiver's weekly plan (`toItemId` null), false = placed (§11.10). */
+  carryForwards: (q: { userId?: string; customerId?: string; originItemId?: string; waiting?: boolean; from?: string; to?: string } & Paging) =>
+    paged('/admin/carry-forwards', carryRecordSchema, { ...q, waiting: q.waiting === undefined ? undefined : String(q.waiting) }),
 };
 
 /* ---------------- §11.5 absence replanning (acting = exception bulk actions) ---------------- */

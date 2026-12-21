@@ -429,7 +429,8 @@ test('planned moves: a reassignment an organization rule routes for approval sho
     await page.getByTestId('p8-move-confirm').click();
     await expect(page.getByText('The move is waiting for approval.')).toBeVisible();
     await expect(page.getByTestId('p8-move-planned')).toHaveCount(0);
-    await page.getByTestId(`p8-day-${item!.date}`).click();
+    // The builder stays on the day being looked at after the reload.
+    await expect(page.getByTestId(`p8-day-${item!.date}`)).toHaveAttribute('aria-pressed', 'true');
     await expect(row().getByTestId('p8-item-move-pending')).toBeVisible();
     // The waiting item cannot be moved again.
     await expect(row().getByRole('button', { name: /Reassign or reschedule/ })).toHaveCount(0);
@@ -444,6 +445,92 @@ test('planned moves: a reassignment an organization rule routes for approval sho
   } finally {
     await page.evaluate(() => (window as unknown as { __bp: { moveApprovalRule(on: boolean): void } }).__bp.moveApprovalRule(false));
   }
+});
+
+test('moved work never disappears: a visit moved into a week without a plan waits; creating the plan takes it in (§11.10)', async ({ page }) => {
+  const errors = trackErrors(page);
+  await actAs(page, 'ORG');
+  await page.goto('/org/beat-plans');
+  await expectScreenReady(page);
+  const today = await page.evaluate(() => new Date().toISOString().slice(0, 10));
+  const weeks = await api<(Row & { periodStart: string; periodEnd: string })[]>(page, 'GET', '/admin/plans?kind=WEEK&pageSize=100');
+  let plan: (Detail & { periodEnd: string; ownerName: string | null }) | null = null;
+  let item: Detail['items'][number] | undefined;
+  for (const w of weeks.filter((x) => ['APPROVED', 'IN_PROGRESS'].includes(x.status) && x.periodEnd >= today)) {
+    const next = await page.evaluate((d) => {
+      const x = new Date(`${d}T00:00:00Z`);
+      x.setUTCDate(x.getUTCDate() + 1);
+      return x.toISOString().slice(0, 10);
+    }, w.periodEnd);
+    // The owner must have no plan for the next week (the work then waits).
+    const theirs = await api<Row[]>(page, 'GET', `/admin/plans?kind=WEEK&ownerUserId=${w.ownerUserId}&from=${next}&to=${next}`);
+    if (theirs.some((x) => x.status !== 'CANCELLED')) continue;
+    const d = await api<Detail & { periodEnd: string; ownerName: string | null }>(page, 'GET', `/admin/plans/${w.id}`);
+    item = d.items.find((i) => i.itemType === 'VISIT' && i.state === 'PLANNED' && i.date !== null && i.date >= today);
+    if (item) {
+      plan = d;
+      break;
+    }
+  }
+  if (!plan || !item) test.skip(true, 'no running weekly plan whose owner has no plan next week');
+  const nextMonday = await page.evaluate((d) => {
+    const x = new Date(`${d}T00:00:00Z`);
+    x.setUTCDate(x.getUTCDate() + 1);
+    return x.toISOString().slice(0, 10);
+  }, plan!.periodEnd);
+  await page.goto(`/org/beat-plans/${plan!.id}`);
+  await expectScreenReady(page);
+  await page.getByTestId(`p8-day-${item!.date}`).click();
+  const row = page.getByTestId('p8-builder-items').locator('li').filter({ hasText: item!.customerName ?? '' }).first();
+  await row.getByRole('button', { name: /Reassign or reschedule/ }).click();
+  await page.getByTestId('p8-move-date').fill(nextMonday);
+  await page.getByTestId('p8-move-remark').fill('Next week instead');
+  await page.getByTestId('p8-move-preview').click();
+  await expect(page.getByTestId('p8-move-impact')).toContainText('no weekly plan', { ignoreCase: true });
+  await page.getByTestId('p8-move-confirm').click();
+  await expect(page.getByTestId('p8-move-planned')).toHaveCount(0);
+  await expect(page.getByTestId(`p8-day-${item!.date}`)).toHaveAttribute('aria-pressed', 'true');
+  // Waiting for a plan: listed in the exceptions view.
+  await page.goto('/org/exceptions?view=waiting');
+  await expectScreenReady(page);
+  const waiting = page.getByTestId('p8-waiting').getByRole('row').filter({ hasText: item!.customerName ?? '' }).first();
+  await expect(waiting).toBeVisible();
+  await clean(page);
+  await waiting.getByTestId('p8-waiting-create').click();
+  await expect(page).toHaveURL(/\/org\/beat-plans\/[^/]+$/);
+  await expectScreenReady(page);
+  const created = page.url().split('/').pop()!;
+  expect(created).not.toBe(plan!.id);
+  const d = await api<Detail>(page, 'GET', `/admin/plans/${created}`);
+  expect(d.items.some((i) => i.customerName === item!.customerName && i.date === nextMonday)).toBe(true);
+  const left = await api<{ customerName: string | null }[]>(page, 'GET', `/admin/carry-forwards?waiting=true&userId=${plan!.ownerUserId}`);
+  expect(left.some((r) => r.customerName === item!.customerName)).toBe(false);
+  expect(errors()).toEqual([]);
+});
+
+test('approvals: plan requests show the period in words, never an ISO week code (§11.10 B5)', async ({ page }) => {
+  const errors = trackErrors(page);
+  await actAs(page, 'ORG');
+  await page.goto('/org/beat-plans');
+  await expectScreenReady(page);
+  // The admin submits a draft weekly plan with work: the request goes one level above its owner.
+  const drafts = await api<Row[]>(page, 'GET', '/admin/plans?kind=WEEK&status=DRAFT&pageSize=100');
+  let submitted: { id: string; approvalRequestId: string | null } | null = null;
+  for (const d of drafts.filter((x) => x.itemCount > 0)) {
+    submitted = await api<{ id: string; approvalRequestId: string | null }>(page, 'POST', `/admin/plans/${d.id}/transitions`, { action: 'submit', version: d.version }).catch(() => null);
+    if (submitted?.approvalRequestId) break;
+  }
+  if (!submitted?.approvalRequestId) test.skip(true, 'no draft weekly plan to submit for approval in the sample data');
+  await page.goto('/org/approvals?box=requested');
+  await expectScreenReady(page);
+  const rows = page.getByRole('row', { name: /Open the request/ });
+  await expect(rows.first()).toBeVisible();
+  await expect(page.locator('main')).not.toContainText(/\b20\d\d-W\d\d\b/);
+  await rows.first().click();
+  await expect(page.getByTestId('ai-detail')).toBeVisible();
+  await expect(page.getByTestId('ai-record-period')).toBeVisible();
+  await expect(page.getByRole('dialog')).not.toContainText(/\b20\d\d-W\d\d\b/);
+  expect(errors()).toEqual([]);
 });
 
 test('monthly plan: commitments are a measure and a value, compared with the target (P8-B5)', async ({ page }) => {

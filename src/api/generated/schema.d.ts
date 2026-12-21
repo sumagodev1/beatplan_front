@@ -12644,6 +12644,15 @@ export interface components {
                 itemId: string;
                 customerId: string | null;
             }[];
+            targetWarnings: {
+                metricCode: string;
+                targetId: string;
+                allocationId: string | null;
+                parentValue: number;
+                allocated: number;
+                remaining: number;
+                blocking: boolean;
+            }[];
         };
         DailyGenerateRequest: {
             /** Format: date */

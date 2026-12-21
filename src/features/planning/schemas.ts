@@ -254,6 +254,8 @@ export const planImpactSchema = z
     policy: planPolicySchema,
     /** Carried / pending inputs that found no working day in the window (they wait, never lost). */
     waitingCarryForwards: n,
+    /** §11.10 MONTH plans: commitments above the node's share of the target; `blocking` = policy BLOCK (submit / approve → 409). */
+    targetWarnings: z.array(z.object({ metricCode: s, targetId: s, allocationId: opt(s), parentValue: n, allocated: n, remaining: n, blocking: z.boolean() }).loose()),
   })
   .loose();
 export type PlanImpact = z.infer<typeof planImpactSchema>;
@@ -475,6 +477,18 @@ const exceptionRowShape = {
   availableActions: z.array(exceptionActionOptionSchema),
 };
 export const exceptionRowSchema = z.object(exceptionRowShape).loose();
+/** §11.9 P8-B4 POST /admin/plans/:id/items/move: one PLANNED_MOVE exception per moved item + the plan after it. */
+export const PLANNED_MOVE_ACTIONS = ['REASSIGN', 'RESCHEDULE'] as const;
+export type PlannedMoveAction = (typeof PLANNED_MOVE_ACTIONS)[number];
+export interface PlanItemsMoveInput {
+  action: PlannedMoveAction;
+  /** absent = every PLANNED visit of the plan from today */
+  itemIds?: string[];
+  date?: string;
+  userId?: string;
+  reason: string;
+  remark?: string;
+}
 export type ExceptionRow = z.infer<typeof exceptionRowSchema>;
 export const exceptionActionEntrySchema = z
   .object({
@@ -679,3 +693,6 @@ export const weekSummarySchema = z
   })
   .loose();
 export type WeekSummary = z.infer<typeof weekSummarySchema>;
+
+export const planItemsMoveResultSchema = z.object({ moved: z.array(exceptionRowSchema), plan: planDetailSchema }).loose();
+export type PlanItemsMoveResult = z.infer<typeof planItemsMoveResultSchema>;

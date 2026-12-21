@@ -542,6 +542,8 @@ const policyView = (tenantId: string) => {
     reapproveOnEdit: typeof v['planning.reapproveOnEdit'] === 'boolean' ? (v['planning.reapproveOnEdit'] as boolean) : true,
   };
 };
+/** §11.10 planning.commitmentOverTarget: WARN (default) or BLOCK. */
+const commitmentPolicy = (tenantId: string): 'WARN' | 'BLOCK' => (mockOrgPolicyValues(tenantId)['planning.commitmentOverTarget'] === 'BLOCK' ? 'BLOCK' : 'WARN');
 const orgPlanning = (tenantId: string) => core(tenantId)?.settings.planning ?? { daysAhead: 7, lockTime: '09:00', sameDayChange: 'APPROVAL' as const };
 const users = (tenantId: string) => mockTenantUsers(tenantId).filter((u) => u.status === 'ACTIVE');
 const userName = (tenantId: string, id: string | null | undefined) => (id ? (mockTenantUsers(tenantId).find((u) => u.id === id)?.name ?? null) : null);
@@ -1036,6 +1038,11 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       if (value !== null && (value < 0 || value > 1e15)) throw invalid(`${at}.value`, 'Out of range', 'OUT_OF_RANGE');
       if (metricCode && !mockMasterCodes(c.tenantId, 'target_type').has(metricCode)) throw invalid(`${at}.metricCode`, 'Not in the list', 'NOT_IN_LIST');
       if (itemType === 'ACTIVITY' && !title) throw invalid(`${at}.title`, 'Required', 'REQUIRED');
+      const targetRef = nstr(o.targetRef);
+      if (targetRef && p.kind === 'MONTH') {
+        const issue = targetRefIssue(c, p, targetRef, metricCode);
+        if (issue) throw invalid(`${at}.targetRef`, issue, issue);
+      }
       if (customerId) {
         const cu = customerOf(c.tenantId, customerId);
         const vis = visible(c, 'planView');
@@ -1061,7 +1068,7 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
         endDate,
         metricCode,
         value,
-        targetRef: nstr(o.targetRef),
+        targetRef,
         noDate: !given,
         version: 1,
         customerId,
@@ -1592,6 +1599,42 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
 
   /* ================= §11.1 plans ================= */
   const reachable = (c: Caller, p: MPlan) => p.createdBy === c.userId || sees(c, 'planView', p.ownerUserId);
+  /** §11.10: the plan node's share of each target of the plan's period (target node = plan node, else its allocation). */
+  const targetSharesOf = (c: Caller, p: MPlan) => {
+    const out = new Map<string, { targetId: string; allocationId: string | null; value: number }>();
+    if (p.kind !== 'MONTH' || !p.nodeId) return out;
+    for (const tg of c.t.targets.filter((x) => x.periodId === p.periodId)) {
+      if (tg.nodeId === p.nodeId) out.set(tg.typeCode, { targetId: tg.id, allocationId: null, value: tg.value });
+      else {
+        const a = c.t.allocations.find((x) => x.targetId === tg.id && !x.deleted && x.nodeId === p.nodeId);
+        if (a) out.set(tg.typeCode, { targetId: tg.id, allocationId: a.id, value: a.value });
+      }
+    }
+    return out;
+  };
+  /** §11.10 PlanImpact.targetWarnings: monthly commitments above the node's share of the target. */
+  const targetWarningsOf = (c: Caller, p: MPlan) => {
+    const shares = targetSharesOf(c, p);
+    const sums = new Map<string, number>();
+    for (const i of itemsOf(c.t, p.id)) if (i.itemType === 'COMMITMENT' && i.metricCode) sums.set(i.metricCode, (sums.get(i.metricCode) ?? 0) + (i.value ?? 0));
+    const blocking = commitmentPolicy(c.tenantId) === 'BLOCK';
+    return [...sums]
+      .flatMap(([metricCode, v]) => {
+        const sh = shares.get(metricCode);
+        return sh && v > sh.value ? [{ metricCode, targetId: sh.targetId, allocationId: sh.allocationId, parentValue: sh.value, allocated: round2(v), remaining: round2(sh.value - v), blocking }] : [];
+      })
+      .sort((a, b) => a.metricCode.localeCompare(b.metricCode));
+  };
+  /** §11.10 targetRef of monthly items: the target (node's whole share), the node's allocation, or one directly below it. */
+  const targetRefIssue = (c: Caller, p: MPlan, ref: string, metricCode: string | null): string | null => {
+    const a = c.t.allocations.find((x) => x.id === ref && !x.deleted);
+    const tg = c.t.targets.find((x) => x.id === (a ? a.targetId : ref));
+    if (!tg) return 'NOT_FOUND';
+    if (tg.periodId !== p.periodId || tg.typeCode !== (metricCode ?? tg.typeCode)) return 'TARGET_MISMATCH';
+    const sh = targetSharesOf(c, p).get(tg.typeCode);
+    const ok = !!sh && sh.targetId === tg.id && (!a || a.id === sh.allocationId || a.parentAllocationId === sh.allocationId);
+    return ok ? null : 'NOT_IN_SCOPE';
+  };
   const findPlan = (c: Caller, id: string) => {
     const p = c.t.plans.find((x) => x.id === id);
     if (!p || !reachable(c, p)) throw notFound('Plan');
@@ -1809,6 +1852,18 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       const pend = pendingApproval(c, p);
       if (pend && ['approve', 'reject'].includes(action)) throw err('CONFLICT', 'This plan is waiting in the approvals inbox', 409, { reason: 'APPROVAL_PENDING', approvalRequestId: pend.id });
       if (['approve', 'reject'].includes(action) && p.ownerUserId === c.userId) throw err('FORBIDDEN', 'You cannot approve your own plan', 403, { reason: 'SELF_APPROVAL_FORBIDDEN' });
+      // §11.10: commitments above the node's share of the target refuse submit / approve when the policy says BLOCK.
+      if ((action === 'submit' || action === 'approve') && p.kind === 'MONTH') {
+        const over = targetWarningsOf(c, p).find((w) => w.blocking);
+        if (over)
+          throw err('EXCEEDS_PARENT', 'The commitments go beyond the target', 409, {
+            metricCode: over.metricCode,
+            nodeId: p.nodeId,
+            parentValue: over.parentValue,
+            allocated: over.allocated,
+            remaining: over.remaining,
+          });
+      }
       if (action === 'approve' || action === 'reject') {
         decidePlan(c, p, action === 'approve', comment);
         save();
@@ -1941,6 +1996,7 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
         // §11.9: the planning policy the checks used, and carried / pending work still waiting for a working day.
         policy: policyView(c.tenantId),
         waitingCarryForwards: 0,
+        targetWarnings: targetWarningsOf(c, p),
       };
     })
     .on('POST', '/admin/plans/:id/generate', (req) => {
@@ -3399,6 +3455,71 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       });
       save();
       return results;
+    })
+    /* §11.9 P8-B4: reassign / reschedule still-PLANNED visits (listed, or the plan's remaining from today); each move
+       is a PLANNED_MOVE exception actioned through the exception move path (the mock has no approval rule for it). */
+    .on('POST', '/admin/plans/:id/items/move', (req) => {
+      const c = need(req, 'beat_planning', 'exceptionAction');
+      const p = c.t.plans.find((x) => x.id === req.params.id);
+      if (!p || !reachable(c, p) || !sees(c, 'exceptionAction', p.ownerUserId)) throw notFound('Plan');
+      const b = body(req);
+      strictKeys(b, ['version', 'action', 'itemIds', 'date', 'userId', 'reason', 'remark']);
+      checkVersion(b, p.version);
+      const action = str(b.action);
+      if (!['REASSIGN', 'RESCHEDULE'].includes(action)) throw invalid('action', 'Invalid option');
+      if (!nstr(b.reason)) throw invalid('reason', 'Give a reason', 'REQUIRED');
+      if (p.kind === 'MONTH') throw invalid('planId', 'Weekly or daily plans only', 'NOT_ALLOWED');
+      const ids = Array.isArray(b.itemIds) ? (b.itemIds as unknown[]).map(String) : null;
+      const day0 = today();
+      const movable = (i: MItem) => i.itemType === 'VISIT' && i.date >= day0 && itemState(c.t, i) === 'PLANNED';
+      const own = itemsOf(c.t, p.id);
+      const picked = ids
+        ? ids.map((id, n) => {
+            const i = own.find((x) => x.id === id);
+            if (!i || !movable(i)) throw invalid(`itemIds.${n}`, 'Not movable', 'NOT_MOVABLE');
+            return i;
+          })
+        : own.filter(movable);
+      if (!picked.length) throw invalid('itemIds', 'Nothing to move', 'NOTHING_TO_MOVE');
+      const at = nowIso();
+      const moved = picked
+        .map((i0) => {
+          // A daily item moves its weekly item.
+          const i = (i0.sourceItemId ? c.t.items.find((x) => x.id === i0.sourceItemId) : null) ?? i0;
+          const e: MException = {
+            id: uuid(),
+            kind: 'PLANNED_MOVE',
+            status: 'OPEN',
+            userId: p.ownerUserId ?? c.userId,
+            customerId: i.customerId,
+            date: i.date,
+            reasonCode: nstr(b.reason),
+            remark: nstr(b.remark),
+            ownerUserId: c.userId,
+            itemId: i.id,
+            visitId: i0.visitId ?? i.visitId,
+            createdAt: at,
+            updatedAt: at,
+            version: 1,
+            source: 'USER',
+          };
+          // All checked before anything changes (one transaction on the server).
+          const x = planAction(c, e, { action, date: b.date, userId: b.userId, reason: b.reason, remark: b.remark });
+          if (x.duplicate) throw invalid('items', 'The customer is already planned that day', 'DUPLICATE_VISIT');
+          if (x.over) throw invalid('items', 'More visits than the daily capacity', 'CAPACITY_EXCEEDED');
+          return { e, x };
+        })
+        .map(({ e, x }) => {
+          c.t.exceptions.push(e);
+          applyAction(c, e, x);
+          return e;
+        });
+      p.version++;
+      p.updatedAt = at;
+      addVersion(c.t, p, 'ITEMS_MOVED', c.userId, nstr(b.reason));
+      audit(c, 'plan.items_moved', 'plan', p.id, nstr(b.reason), { action, n: moved.length });
+      save();
+      return { moved: moved.map((e) => exRow(c, e)), plan: planDetail(c, p) };
     })
     .on('GET', '/admin/carry-forwards', (req) => {
       const c = need(req, 'beat_planning', 'exceptionView', 'exceptionAction', 'planView');

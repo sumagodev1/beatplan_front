@@ -137,7 +137,7 @@ describe('pure rules', () => {
     const v = platformErrorView(new ApiError({ code: 'VALIDATION_FAILED', message: 'x', status: 400, details: [{ path: 'items.0.metricCode', code: 'REQUIRED', message: 'REQUIRED' }] }));
     expect(v.fields?.['items.0.metricCode']).toBe(t('err.field.REQUIRED.items.metricCode'));
     const e = platformErrorView(new ApiError({ code: 'EXCEEDS_PARENT', message: 'x', status: 409, details: { metricCode: 'VISIT', nodeId: 'n', parentValue: 100, allocated: 112, remaining: -12 } }));
-    expect(e.message).toBe(t('err.EXCEEDS_PARENT.commitment', { allocated: '112', parent: '100', over: '12' }));
+    expect(e.message).toBe(t('err.EXCEEDS_PARENT.metric', { allocated: '112', parent: '100', over: '12' }));
   });
   it('offers the whole target or a share under the plan node', () => {
     const target = {
@@ -227,6 +227,29 @@ describe('monthly plan editor', () => {
     fireEvent.change(screen.getByTestId('p8-activity-title'), { target: { value: 'Monsoon campaign' } });
     fireEvent.click(screen.getByTestId('p8-activity-add'));
     expect(await screen.findByTestId('p8-activity-1')).toHaveTextContent('Monsoon campaign');
+  });
+
+  it('submitting shows the commitments above the target from the impact; under policy BLOCK it says it will be refused', async () => {
+    grant('plan.record.view', 'plan.record.edit', 'plan.record.submit');
+    api.plansGet.mockResolvedValue({ ...monthPlan([commitment('i1', 'VISIT', 120)]), actions: [{ action: 'submit', to: 'SUBMITTED', labels: { en: 'Submit' }, reasonRequired: false }] });
+    api.plansImpact.mockResolvedValue({
+      ...(await import('./screenStates.helpers')).emptyImpact(),
+      targetWarnings: [{ metricCode: 'VISIT', targetId: 't1', allocationId: 'a-west', parentValue: 100, allocated: 120, remaining: -20, blocking: true }],
+    });
+    open();
+    fireEvent.click(await screen.findByTestId('p8-builder-submit'));
+    const w = await screen.findByTestId('p8-impact-target-warnings');
+    await waitFor(() => expect(w).toHaveTextContent('Visits'));
+    expect(w).toHaveTextContent('120');
+    expect(w).toHaveTextContent('100');
+    expect(screen.getByText(t('p8.commit.overTargetBlocks'))).toBeInTheDocument();
+  });
+
+  it('server targetRef issues are worded by code', () => {
+    for (const code of ['TARGET_MISMATCH', 'NOT_IN_SCOPE', 'NOT_FOUND'] as const) {
+      const v = platformErrorView(new ApiError({ code: 'VALIDATION_FAILED', message: 'x', status: 400, details: [{ path: 'items.0.targetRef', code, message: code }] }));
+      expect(v.fields?.['items.0.targetRef']).toBe(t(`err.field.${code}.items.targetRef`));
+    }
   });
 
   it('without target.record.view the comparison says so and asks nothing', async () => {

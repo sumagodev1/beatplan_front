@@ -5257,6 +5257,24 @@ export const SERVER_SEED: ServerSeed = {
       "labels": {
         "en": "Teammates suggested per affected visit"
       }
+    },
+    {
+      "path": "planning.commitmentOverTarget",
+      "section": "planning",
+      "kind": "select",
+      "options": [
+        "WARN",
+        "BLOCK"
+      ],
+      "min": null,
+      "max": null,
+      "integer": false,
+      "unit": null,
+      "default": "WARN",
+      "orgOnly": true,
+      "labels": {
+        "en": "Monthly commitments above the target"
+      }
     }
   ],
   "demoRoles": [

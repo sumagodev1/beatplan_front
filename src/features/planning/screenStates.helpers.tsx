@@ -119,7 +119,18 @@ export function emptyPlan(id = 'plan-1') {
     policy,
   };
 }
-export const emptyImpact = (planId = 'plan-1') => ({ planId, ok: true, days: [], capacity: [], duplicates: [], nonWorkingConflicts: [], inactiveCustomers: [], policy, waitingCarryForwards: 0 });
+export const emptyImpact = (planId = 'plan-1') => ({
+  planId,
+  ok: true,
+  days: [],
+  capacity: [],
+  duplicates: [],
+  nonWorkingConflicts: [],
+  inactiveCustomers: [],
+  policy,
+  waitingCarryForwards: 0,
+  targetWarnings: [],
+});
 export function emptyAchievement(kind: 'MONTH' | 'WEEK' = 'MONTH') {
   const p = periodOf(kind);
   return {

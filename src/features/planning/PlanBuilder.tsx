@@ -16,6 +16,7 @@ import { CSS } from '@dnd-kit/utilities';
 import {
   AlertTriangle,
   ArrowDown,
+  ArrowRightLeft,
   ArrowUp,
   CalendarDays,
   Copy,
@@ -41,7 +42,8 @@ import { useTerm } from '@/hooks';
 import { useAsync } from '@/auth/hooks';
 import { Badge, Button, Callout, Card, Checkbox, Dialog, Drawer, EmptyState, Field, Input, Menu, NumberInput, PageHeader, SearchInput, Select, Timeline } from '@/components/ui';
 import { MAP_COLORS, MapLegend, SimulatedMap, type MapMarker } from '@/components/domain/SimulatedMap';
-import { ErrorState, LoadingState, Pager, ReasonDialog, useAttemptKey, useDebounced, usePaged } from '@/features/platform/ui';
+import { LoadingState, Pager, ReasonDialog, useAttemptKey, useDebounced, usePaged } from '@/features/platform/ui';
+import { ErrorState } from './states';
 import { isNotFound } from '@/features/platform/errors';
 import { DeniedState } from '@/features/rbac/ui';
 import { beatsApi } from '@/features/orgcore/api';
@@ -72,6 +74,7 @@ import { orgDayOf } from '@/lib/time';
 import { useMyId } from './who';
 import { DecisionDialog } from './decide';
 import { MonthlyCommitments } from './MonthlyCommitments';
+import { isMovable, PlannedMoveDialog, usePendingMoves } from './PlannedMove';
 
 /** One plan line being edited (the server's item + a stable local key). */
 export type Draft = {
@@ -279,7 +282,8 @@ type BuilderDialog =
   | 'versions'
   | 'generate'
   | { action: string; label: string; reasonRequired: boolean; danger: boolean }
-  | { decide: 'APPROVE' | 'REJECT' };
+  | { decide: 'APPROVE' | 'REJECT' }
+  | { move: PlanItem[] | null };
 
 function Builder({ plan, reload }: { plan: PlanDetailWeb; reload: () => void }) {
   const paths = useP8Paths();
@@ -401,6 +405,11 @@ function Builder({ plan, reload }: { plan: PlanDetailWeb; reload: () => void }) 
   const subject = `${who} · ${fmt.range(plan.periodStart, plan.periodEnd)}`;
   const rejection = rejectionOf(plan);
   const pendingChange = plan.changeRequests.find((c) => c.status === 'PENDING') ?? null;
+  // §11.9 P8-B4 planned moves: still-PLANNED visits from today on, unless a move of them waits for approval.
+  const canMove = p.exceptionAction && !monthly;
+  const pendingMoves = usePendingMoves(plan, canMove && p.exceptionView);
+  const movable = canMove ? plan.items.filter((x) => isMovable(x, today, pendingMoves, x.id)) : [];
+  const movableIds = new Set(movable.map((x) => x.id));
 
   return (
     <>
@@ -436,6 +445,11 @@ function Builder({ plan, reload }: { plan: PlanDetailWeb; reload: () => void }) 
                   {labelOf(a.labels, a.action)}
                 </Button>
               ))}
+            {!dirty && movable.length > 0 && (
+              <Button size="sm" variant="ghost" icon={ArrowRightLeft} onClick={() => setDialog({ move: null })} data-testid="p8-builder-move-all">
+                {t('p8.move.open')}
+              </Button>
+            )}
             {!dirty && dangerActions.length > 0 && (
               <Menu
                 trigger={(props) => (
@@ -502,6 +516,11 @@ function Builder({ plan, reload }: { plan: PlanDetailWeb; reload: () => void }) 
       {pendingChange && (
         <Callout tone="info" className="mb-3" title={t('p8.builder.changePending')}>
           <span data-testid="p8-builder-change-pending">{pendingChange.reason}</span>
+        </Callout>
+      )}
+      {pendingMoves.size > 0 && (
+        <Callout tone="info" className="mb-3">
+          <span data-testid="p8-builder-moves-pending">{tn('p8.move.pendingN', pendingMoves.size)}</span>
         </Callout>
       )}
       {dirty && (
@@ -602,6 +621,8 @@ function Builder({ plan, reload }: { plan: PlanDetailWeb; reload: () => void }) 
                           n={dayItems.length}
                           days={days}
                           canEdit={editing}
+                          movePending={Boolean(d.id && pendingMoves.has(d.id))}
+                          onPlannedMove={!dirty && d.id && movableIds.has(d.id) ? () => setDialog({ move: plan.items.filter((x) => x.id === d.id) }) : undefined}
                           onMove={reorder}
                           onRemove={() => remove(d.key)}
                           onMoveDay={(to) => moveToDay(d.key, to)}
@@ -679,6 +700,7 @@ function Builder({ plan, reload }: { plan: PlanDetailWeb; reload: () => void }) 
       {dialog === 'recurrence' && <Recurrences plan={plan} day={day} dayItems={dayItems} onClose={() => setDialog(null)} />}
       {dialog === 'generate' && <GeneratePlan plan={plan} onClose={() => setDialog(null)} onDone={reload} />}
       {dialog === 'versions' && <Versions plan={plan} onClose={() => setDialog(null)} />}
+      {dialog && typeof dialog === 'object' && 'move' in dialog && <PlannedMoveDialog plan={plan} items={dialog.move} onClose={() => setDialog(null)} onDone={reload} />}
     </>
   );
 }
@@ -739,6 +761,8 @@ function ItemRow({
   n,
   days,
   canEdit,
+  movePending = false,
+  onPlannedMove,
   onMove,
   onRemove,
   onMoveDay,
@@ -749,6 +773,10 @@ function ItemRow({
   n: number;
   days: string[];
   canEdit: boolean;
+  /** A planned move of this {visit} waits for approval (§11.9 P8-B4). */
+  movePending?: boolean;
+  /** Reassign / reschedule this saved, still-planned {visit} (exception.record.action). */
+  onPlannedMove?: () => void;
   onMove: (from: number, to: number) => void;
   onRemove: () => void;
   onMoveDay: (to: string) => void;
@@ -789,6 +817,11 @@ function ItemRow({
             <SourceBadge source={d.source} />
             {d.carryCount > 0 && <Badge tone="amber">{t('p8.builder.carried', { n: d.carryCount })}</Badge>}
             {d.priorityCode && <Badge tone="neutral">{priority.label(d.priorityCode)}</Badge>}
+            {movePending && (
+              <span data-testid="p8-item-move-pending">
+                <Badge tone="amber">{t('p8.move.pending')}</Badge>
+              </span>
+            )}
             {d.state && d.state !== 'PLANNED' && <Badge tone={d.state === 'EXECUTED' ? 'green' : d.state === 'MISSED' ? 'red' : 'amber'}>{codeText('p8.itemState', d.state)}</Badge>}
           </span>
           {(d.timeFrom || d.purposeCode) && (
@@ -806,6 +839,17 @@ function ItemRow({
             </span>
           )}
         </span>
+        {onPlannedMove && (
+          <Button
+            size="xs"
+            variant="ghost"
+            icon={ArrowRightLeft}
+            className="min-h-6 min-w-6"
+            onClick={onPlannedMove}
+            aria-label={t('p8.move.openOf', { name })}
+            data-testid={`p8-item-planned-move-${i + 1}`}
+          />
+        )}
         {canEdit && (
           <span className="flex shrink-0 gap-1">
             <Button
@@ -1282,7 +1326,30 @@ function ImpactConfirm({
       }}
     >
       <div data-testid="p8-impact">{res.error && !res.data ? <ErrorState error={res.error} onRetry={res.reload} compact /> : !check ? <LoadingState /> : <ImpactSummary check={check} />}</div>
+      {res.data && res.data.targetWarnings.length > 0 && <TargetWarnings warnings={res.data.targetWarnings} submitting={mode === 'submit'} />}
     </ReasonDialog>
+  );
+}
+
+/** §11.10: saved monthly commitments above the node's share of the target (a warning, or a refusal under policy BLOCK). */
+function TargetWarnings({ warnings, submitting }: { warnings: PlanImpact['targetWarnings']; submitting: boolean }) {
+  const fmt = usePlanFormat();
+  const types = useMaster('target_type');
+  const blocking = warnings.some((w) => w.blocking);
+  return (
+    <Callout tone={blocking ? 'danger' : 'warning'} className="mt-2" title={t('p8.commit.overTargetTitle')}>
+      <ul className="space-y-0.5" data-testid="p8-impact-target-warnings">
+        {warnings.map((w) => {
+          const unit = types.metaOf(w.metricCode)?.unit as string | undefined;
+          return (
+            <li key={w.metricCode}>
+              {t('p8.commit.overTargetLine', { metric: types.label(w.metricCode), committed: fmt.unit(w.allocated, unit), target: fmt.unit(w.parentValue, unit), over: fmt.unit(-w.remaining, unit) })}
+            </li>
+          );
+        })}
+      </ul>
+      {blocking && <p className="mt-1 font-medium">{submitting ? t('p8.commit.overTargetBlocks') : t('p8.commit.overTargetBlocksLater')}</p>}
+    </Callout>
   );
 }
 

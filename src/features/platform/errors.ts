@@ -262,7 +262,7 @@ export function platformErrorView(e: unknown): PlatformErrorView {
         return {
           code: e.code,
           title: title(e.code),
-          message: t('err.EXCEEDS_PARENT.commitment', { allocated: label(d.allocated), parent: label(d.parentValue), over: label(Math.max(0, -remaining)) }),
+          message: t('err.EXCEEDS_PARENT.metric', { allocated: label(d.allocated), parent: label(d.parentValue), over: label(Math.max(0, -remaining)) }),
         };
       if (remaining !== undefined && num(d.parentValue) !== undefined)
         return { code: e.code, title: title(e.code), message: t('err.EXCEEDS_PARENT.detail', { parent: label(d.parentValue), remaining: label(Math.max(0, remaining)) }) };

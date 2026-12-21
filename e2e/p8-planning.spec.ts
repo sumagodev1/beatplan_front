@@ -112,7 +112,7 @@ test('plan builder: keyboard reorder and move, candidates by filter, impact prev
   await expect(page.getByTestId('p8-builder-dirty')).toHaveCount(0);
   const after = await api<Detail & { versions: { action: string }[] }>(page, 'GET', `/admin/plans/${draft!.id}`);
   expect(after.version).toBeGreaterThan(before.version);
-  expect(after.versions.map((v) => v.action)).toEqual(expect.arrayContaining(['EDITED']));
+  expect(after.versions.map((v) => v.action)).toEqual(expect.arrayContaining(['EDITED_ITEMS']));
   expect(after.version, 'one write for the whole edit').toBe(before.version + 1);
 
   // Submit for approval.
@@ -158,6 +158,14 @@ test('targets: over-allocation is explained before saving (EXCEEDS_PARENT)', asy
   await page.goto('/org/targets');
   await expectScreenReady(page);
   await expect(page.getByTestId('p8-target-focus')).toBeVisible();
+  // §11.9: the state and its moves come from the target workflow (a published target offers "Unpublish", and its
+  // value is locked until it is back in draft).
+  await expect(page.getByTestId('p8-target-focus')).toContainText('Published');
+  await expect(page.getByTestId('p8-target-unpublish')).toBeVisible();
+  await expect(page.getByTestId('p8-target-publish')).toHaveCount(0);
+  await page.getByTestId('p8-target-set').click();
+  await expect(page.getByRole('dialog').getByRole('spinbutton')).toBeDisabled();
+  await page.getByRole('dialog').getByRole('button', { name: /^(Cancel|Go back)$/ }).first().click();
   const inputs = page.getByTestId('p8-target-children').getByRole('spinbutton');
   if ((await inputs.count()) === 0) test.skip(true, 'the seeded root has no children to allocate to');
   await inputs.first().fill('999999999');

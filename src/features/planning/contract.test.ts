@@ -174,7 +174,8 @@ describe.skipIf(!available)('Phase 8 web ↔ backend contract, §11.1–§11.6 (
     expect([...(p('PlanChangeRequestRow', 'status').enum ?? [])].sort()).toEqual([...S.CHANGE_STATUSES].sort());
     expect([...(p('GenerationSkip', 'reason').enum ?? [])].sort()).toEqual([...S.SKIP_REASONS].sort());
     expect([...(p('PlanRecurrence', 'pattern').enum ?? [])].sort()).toEqual([...S.RECURRENCE_KINDS].sort());
-    expect([...(p('TargetRow', 'status').enum ?? [])].sort()).toEqual([...S.TARGET_STATUSES].sort());
+    // §11.9: target status follows the published `target` workflow (a string, like plans).
+    expect(p('TargetRow', 'status').enum).toBeUndefined();
     expect(p('ExceptionRow', 'kind').enum).toEqual([...S.EXCEPTION_KINDS]);
     expect(p('ExceptionRow', 'status').enum).toEqual([...S.EXCEPTION_STATUSES]);
     expect([...(p('ExceptionActionRequest', 'action').enum ?? [])].sort()).toEqual([...S.EXCEPTION_ACTIONS].sort());

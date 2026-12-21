@@ -823,28 +823,10 @@ const extraNavRows: SeedNavItem[] = [];
 export function addMockNavRows(rows: SeedNavItem[]) {
   for (const r of rows) if (!extraNavRows.some((x) => x.key === r.key && x.surface === r.surface)) extraNavRows.push(r);
 }
-/**
- * Mock only: seed rows replaced (same surface + key) or removed (`null`) ahead of the next backend seed — e.g. the
- * Phase 8 review fixes (org-daily, week-closure readable by viewers, legacy mgr-beat retired). Live mode reads the server.
- */
-const navOverrides = new Map<string, SeedNavItem | null>();
-export function overrideMockNavRows(rows: SeedNavItem[], remove: { surface: string; key: string }[] = []) {
-  for (const r of rows) navOverrides.set(`${r.surface}:${r.key}`, r);
-  for (const r of remove) navOverrides.set(`${r.surface}:${r.key}`, null);
-}
 const navRowsWithExtras = () => {
   const seed = seedNavigation();
   const keys = new Set(seed.map((i) => `${i.surface}:${i.key}`));
-  const merged = [...seed, ...extraNavRows.filter((r) => !keys.has(`${r.surface}:${r.key}`))];
-  const out = merged.flatMap((r) => {
-    const k = `${r.surface}:${r.key}`;
-    if (!navOverrides.has(k)) return [r];
-    const o = navOverrides.get(k);
-    return o ? [o] : [];
-  });
-  const present = new Set(merged.map((i) => `${i.surface}:${i.key}`));
-  for (const [k, o] of navOverrides) if (o && !present.has(k)) out.push(o);
-  return out;
+  return [...seed, ...extraNavRows.filter((r) => !keys.has(`${r.surface}:${r.key}`))];
 };
 /** beatplan_back NavigationService.entityRows: one item per active entity (WEB_ORG under org.records, MOBILE_DRAWER top level). */
 function entityNavRows(tenantId: string, surface: NavSurface): SeedNavItem[] {

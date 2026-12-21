@@ -675,7 +675,11 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
   // Phase 8 review M7: every signed-in user reads the organization's display formats on /auth/me.
   setMockMeFormats((tenantId) => {
     const st = tenant(tenantId).settings;
-    return { dateFormat: st.dateFormat, timeFormat: st.timeFormat, distanceUnit: st.distanceUnit, currency: st.currency, locale: null, language: st.defaultLanguage, weekStart: st.weekStart, timezone: (usePlatform.getState().tenants.find((x) => x.id === tenantId) as { timezone?: string } | undefined)?.timezone ?? null };
+    const tz = (usePlatform.getState().tenants.find((x) => x.id === tenantId) as { timezone?: string } | undefined)?.timezone;
+    const f: Record<string, unknown> = { dateFormat: st.dateFormat, timeFormat: st.timeFormat, distanceUnit: st.distanceUnit, language: st.defaultLanguage, locale: st.defaultLanguage, weekStart: st.weekStart };
+    if (st.currency) f.currency = st.currency;
+    if (tz) f.timezone = tz;
+    return f;
   });
 
   const userName = (tenantId: string, id: string | null | undefined) => (id ? (mockTenantUsers(tenantId).find((u) => u.id === id)?.name ?? null) : null);

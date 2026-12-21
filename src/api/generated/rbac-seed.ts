@@ -2667,6 +2667,24 @@ export const SERVER_SEED: ServerSeed = {
       "moduleKey": "beat_planning"
     },
     {
+      "key": "org-daily",
+      "surface": "WEB_ORG",
+      "parentKey": "org.field",
+      "labels": {
+        "en": "Daily plan publish",
+        "hi": "दैनिक योजना प्रकाशन",
+        "mr": "दैनिक योजना प्रकाशन"
+      },
+      "icon": "CalendarCheck",
+      "route": "/org/beat-plans/daily",
+      "order": 50,
+      "permissionKeys": [
+        "plan.record.publish"
+      ],
+      "gateKey": null,
+      "moduleKey": "beat_planning"
+    },
+    {
       "key": "org-week-closure",
       "surface": "WEB_ORG",
       "parentKey": "org.field",
@@ -2677,9 +2695,11 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "CalendarCheck2",
       "route": "/org/week-closure",
-      "order": 50,
+      "order": 60,
       "permissionKeys": [
-        "period.record.close"
+        "plan.record.view",
+        "period.record.close",
+        "exception.record.view"
       ],
       "gateKey": null,
       "moduleKey": "beat_planning"
@@ -2695,7 +2715,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "MapPin",
       "route": "/org/tracking",
-      "order": 60,
+      "order": 70,
       "permissionKeys": [
         "gps.live.view",
         "gps.timeline.view"
@@ -2714,7 +2734,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "CalendarCheck",
       "route": "/org/attendance",
-      "order": 70,
+      "order": 80,
       "permissionKeys": [
         "att.record.view"
       ],
@@ -2732,7 +2752,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "ClipboardCheck",
       "route": "/org/visits",
-      "order": 80,
+      "order": 90,
       "permissionKeys": [
         "visit.record.view"
       ],
@@ -2750,7 +2770,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "ListTodo",
       "route": "/org/tasks",
-      "order": 90,
+      "order": 100,
       "permissionKeys": [
         "task.record.view"
       ],
@@ -2768,7 +2788,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "Receipt",
       "route": "/org/expenses",
-      "order": 100,
+      "order": 110,
       "permissionKeys": [
         "exp.claim.view"
       ],
@@ -3624,25 +3644,6 @@ export const SERVER_SEED: ServerSeed = {
       "moduleKey": "approvals"
     },
     {
-      "key": "mgr-beat",
-      "surface": "WEB_MANAGER",
-      "parentKey": "mgr.work",
-      "labels": {
-        "en": "Beat plan approval",
-        "hi": "बीट प्लान अनुमोदन",
-        "mr": "बीट प्लॅन मंजुरी"
-      },
-      "icon": "Route",
-      "route": "/mgr/beat-plans",
-      "order": 20,
-      "permissionKeys": [
-        "plan.record.approve",
-        "plan.record.view"
-      ],
-      "gateKey": null,
-      "moduleKey": "beat_planning"
-    },
-    {
       "key": "mgr-plan-builder",
       "surface": "WEB_MANAGER",
       "parentKey": "mgr.work",
@@ -3653,7 +3654,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "CalendarRange",
       "route": "/mgr/plan-builder",
-      "order": 30,
+      "order": 20,
       "permissionKeys": [
         "plan.record.create",
         "plan.record.edit"
@@ -3672,7 +3673,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "Send",
       "route": "/mgr/daily-plans",
-      "order": 40,
+      "order": 30,
       "permissionKeys": [
         "plan.record.publish"
       ],
@@ -3690,7 +3691,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "Target",
       "route": "/mgr/targets",
-      "order": 50,
+      "order": 40,
       "permissionKeys": [
         "target.record.view",
         "target.record.allocate"
@@ -3709,7 +3710,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "AlertTriangle",
       "route": "/mgr/exceptions",
-      "order": 60,
+      "order": 50,
       "permissionKeys": [
         "exception.record.view",
         "exception.record.action"
@@ -3728,7 +3729,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "UserX",
       "route": "/mgr/replanning",
-      "order": 70,
+      "order": 60,
       "permissionKeys": [
         "replan.record.manage"
       ],
@@ -3746,7 +3747,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "MessageSquareWarning",
       "route": "/mgr/issues",
-      "order": 80,
+      "order": 70,
       "permissionKeys": [
         "issue.record.view",
         "issue.record.respond"
@@ -3765,9 +3766,11 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "CalendarCheck2",
       "route": "/mgr/week-closure",
-      "order": 90,
+      "order": 80,
       "permissionKeys": [
-        "period.record.close"
+        "plan.record.view",
+        "period.record.close",
+        "exception.record.view"
       ],
       "gateKey": null,
       "moduleKey": "beat_planning"
@@ -3783,7 +3786,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "ClipboardCheck",
       "route": "/mgr/visits",
-      "order": 100,
+      "order": 90,
       "permissionKeys": [
         "visit.record.view"
       ],
@@ -3801,7 +3804,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "ListTodo",
       "route": "/mgr/tasks",
-      "order": 110,
+      "order": 100,
       "permissionKeys": [
         "task.record.create",
         "task.record.view"

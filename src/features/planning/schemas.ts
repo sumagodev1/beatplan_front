@@ -185,6 +185,10 @@ export const changeRequestSchema = z
   .loose();
 export type ChangeRequest = z.infer<typeof changeRequestSchema>;
 
+/** §11.9 PlanPolicyView: the plan owner's effective planning policy (the server enforces it; the client only previews). */
+export const planPolicySchema = z.object({ maxVisitsPerDay: n, allowDuplicateVisits: z.boolean(), carryForwardEscalateAfter: n, reapproveOnEdit: z.boolean() }).loose();
+export type PlanPolicy = z.infer<typeof planPolicySchema>;
+
 export const planDetailSchema = z
   .object({
     ...planRowShape,
@@ -199,6 +203,8 @@ export const planDetailSchema = z
     editable: z.boolean(),
     changeRequests: z.array(changeRequestSchema),
     versions: z.array(planVersionSchema),
+    /** §11.9: the owner's effective planning policy. */
+    policy: planPolicySchema,
   })
   .loose();
 export type PlanDetail = z.infer<typeof planDetailSchema>;
@@ -244,6 +250,9 @@ export const planImpactSchema = z
     duplicates: z.array(z.object({ date: s, customerId: s, itemIds: z.array(s) }).loose()),
     nonWorkingConflicts: z.array(z.object({ itemId: s, date: s, reason: s }).loose()),
     inactiveCustomers: z.array(z.object({ itemId: s, customerId: opt(s) }).loose()),
+    policy: planPolicySchema,
+    /** Carried / pending inputs that found no working day in the window (they wait, never lost). */
+    waitingCarryForwards: n,
   })
   .loose();
 export type PlanImpact = z.infer<typeof planImpactSchema>;
@@ -329,7 +338,6 @@ export const dailyPublishResultSchema = z.object({ plans: n, visits: n, planIds:
 export type DailyPublishResult = z.infer<typeof dailyPublishResultSchema>;
 
 /* ---------------- §11.3 targets ---------------- */
-export const TARGET_STATUSES = ['DRAFT', 'PENDING_APPROVAL', 'PUBLISHED'] as const;
 /** Target type (master `target_type` + metadata): unit CURRENCY | COUNT | PERCENT, aggregation SUM | AVG. */
 export const targetTypeSchema = z.object({ code: s, labels: labelsSchema, unit: s, aggregation: s, kpiKey: opt(s) }).loose();
 export type TargetType = z.infer<typeof targetTypeSchema>;
@@ -352,7 +360,14 @@ const targetRowShape = {
   /** First-level allocations; `remaining` only for SUM types. */
   allocated: n,
   remaining: opt(n),
-  status: z.enum(TARGET_STATUSES),
+  /** State code of the published `target` workflow. */
+  status: s,
+  statusLabels: labelsSchema,
+  statusCategory: s,
+  /** §11.9: TARGET = the whole target; SHARE = the caller's share (value / allocated / remaining are the share's). */
+  viewerScope: z.enum(['TARGET', 'SHARE']),
+  /** Workflow moves the caller may make now. */
+  actions: z.array(z.object({ action: s, to: s, labels: labelsSchema }).loose()),
   notes: opt(s),
   approvalRequestId: opt(s),
   publishedAt: opt(s),
@@ -379,13 +394,30 @@ export const targetAllocationSchema = z
   })
   .loose();
 export type TargetAllocation = z.infer<typeof targetAllocationSchema>;
-export const targetDetailSchema = z.object({ ...targetRowShape, allocations: z.array(targetAllocationSchema), achievement: targetAchievementSchema }).loose();
+/** §11.9: the caller's share when placed below the target's node (null = whole target). */
+export const targetShareSchema = z.object({ allocationId: opt(s), nodeId: s, nodeName: opt(s), value: n, allocated: n, remaining: n }).loose();
+export type TargetShare = z.infer<typeof targetShareSchema>;
+/** §11.9: who the anchor's value may be split to (child nodes / people in scope) with their current allocation. */
+export const allocatableSchema = z
+  .object({ kind: z.enum(['NODE', 'USER']), nodeId: opt(s), userId: opt(s), name: s, levelKey: opt(s), allocationId: opt(s), value: opt(n) })
+  .loose();
+export type Allocatable = z.infer<typeof allocatableSchema>;
+export const targetDetailSchema = z
+  .object({
+    ...targetRowShape,
+    allocations: z.array(targetAllocationSchema),
+    achievement: targetAchievementSchema,
+    myShare: targetShareSchema.nullable(),
+    allocatable: z.array(allocatableSchema),
+  })
+  .loose();
 export type TargetDetail = z.infer<typeof targetDetailSchema>;
 export const targetHistorySchema = z.object({ id: s, action: s, allocationId: opt(s), before: z.unknown(), after: z.unknown(), reason: opt(s), actorUserId: opt(s), actorName: opt(s), at: s }).loose();
 export type TargetHistoryEntry = z.infer<typeof targetHistorySchema>;
 export const achievementResultSchema = z
   .object({
-    periodId: s,
+    /** null = no period for that date (empty result). */
+    periodId: opt(s),
     periodKind: s,
     periodStart: s,
     periodEnd: s,
@@ -396,6 +428,8 @@ export const achievementResultSchema = z
     items: z.array(targetAchievementSchema),
     kpis: z.array(z.object({ code: s, labels: labelsSchema, unit: s, value: opt(n) }).loose()),
     asOf: s,
+    /** Week-closure snapshot: never rewritten. */
+    frozen: z.boolean(),
   })
   .loose();
 export type AchievementResult = z.infer<typeof achievementResultSchema>;
@@ -406,6 +440,9 @@ export type ExceptionKind = (typeof EXCEPTION_KINDS)[number];
 export const EXCEPTION_STATUSES = ['OPEN', 'ACTIONED', 'CLOSED'] as const;
 export const EXCEPTION_ACTIONS = ['RESCHEDULE', 'REASSIGN', 'CARRY_FORWARD', 'CANCEL', 'ESCALATE', 'CLOSE'] as const;
 export type ExceptionAction = (typeof EXCEPTION_ACTIONS)[number];
+/** §11.9 ExceptionActionOption (master `exception_action`). */
+export const exceptionActionOptionSchema = z.object({ action: s, labels: labelsSchema, reasonRequired: z.boolean(), dateRequired: z.boolean(), userRequired: z.boolean() }).loose();
+export type ExceptionActionOption = z.infer<typeof exceptionActionOptionSchema>;
 const exceptionRowShape = {
   id: s,
   kind: z.enum(EXCEPTION_KINDS),
@@ -434,6 +471,8 @@ const exceptionRowShape = {
   version: n,
   createdAt: s,
   updatedAt: s,
+  /** §11.9: what the caller may do now (empty when not OPEN or an approval is pending). */
+  availableActions: z.array(exceptionActionOptionSchema),
 };
 export const exceptionRowSchema = z.object(exceptionRowShape).loose();
 export type ExceptionRow = z.infer<typeof exceptionRowSchema>;
@@ -480,7 +519,12 @@ export const carryRecordSchema = z
   })
   .loose();
 export type CarryRecord = z.infer<typeof carryRecordSchema>;
-export const exceptionDetailSchema = z.object({ ...exceptionRowShape, actions: z.array(exceptionActionEntrySchema), chain: z.array(carryRecordSchema) }).loose();
+export const exceptionDetailSchema = z
+  .object({ ...exceptionRowShape, actions: z.array(exceptionActionEntrySchema), chain: z.array(carryRecordSchema), policy: z.object({ carryForwardEscalateAfter: n }).loose() })
+  .loose();
+/** §11.9 ExceptionCounts: one call, in the caller's scope. */
+export const exceptionCountsSchema = z.object({ status: opt(s), byKind: z.record(z.string(), n), escalated: n, mine: n, total: n }).loose();
+export type ExceptionCounts = z.infer<typeof exceptionCountsSchema>;
 export type ExceptionDetail = z.infer<typeof exceptionDetailSchema>;
 export const bulkActionResultSchema = z.array(
   z.object({ id: s, ok: z.boolean(), exception: opt(exceptionRowSchema), error: opt(z.object({ code: s, message: s, details: z.unknown() }).loose()) }).loose(),
@@ -515,7 +559,17 @@ export type Availability = z.infer<typeof availabilitySchema>;
 export const SUGGESTION_BASES = ['SAME_BEAT', 'NEAREST', 'CAPACITY'] as const;
 export const suggestionSchema = z.object({ exceptionId: s, userId: s, userName: s, date: s, basis: z.enum(SUGGESTION_BASES), distanceKm: opt(n), free: n }).loose();
 export type Suggestion = z.infer<typeof suggestionSchema>;
-export const replanDetailSchema = z.object({ ...replanRowShape, affected: z.array(exceptionRowSchema), availability: z.array(availabilitySchema), suggestions: z.array(suggestionSchema) }).loose();
+export const replanDetailSchema = z
+  .object({
+    ...replanRowShape,
+    /** One page (`page` / `pageSize` query, max 500). */
+    affected: z.array(exceptionRowSchema),
+    affectedTotal: n,
+    affectedHasMore: z.boolean(),
+    availability: z.array(availabilitySchema),
+    suggestions: z.array(suggestionSchema),
+  })
+  .loose();
 export type ReplanDetail = z.infer<typeof replanDetailSchema>;
 
 /* ---------------- §11.5 issues ---------------- */
@@ -550,7 +604,7 @@ export const ISSUE_COMMENT_KINDS = ['COMMENT', 'TRANSITION', 'ESCALATION', 'REMI
 export const issueCommentSchema = z.object({ id: s, kind: s, author: opt(personSchema), body: s, metadata: z.record(z.string(), z.unknown()), createdAt: s }).loose();
 /** A move of the published `issue` workflow I may make now (labels may be null). */
 export const issueActionSchema = z.object({ action: s, to: s, labels: opt(labelsSchema), reasonRequired: z.boolean() }).loose();
-export const issueDetailSchema = z.object({ ...issueShape, actions: z.array(issueActionSchema), comments: z.array(issueCommentSchema) }).loose();
+export const issueDetailSchema = z.object({ ...issueShape, actions: z.array(issueActionSchema), comments: z.array(issueCommentSchema), canComment: z.boolean() }).loose();
 export type IssueDetail = z.infer<typeof issueDetailSchema>;
 /** The issue's state as a workflow state for StateBadge. */
 export const issueState = (i: Pick<IssueRow, 'status' | 'statusLabels' | 'statusCategory'>): WfState => ({ key: i.status, labels: i.statusLabels ?? {}, category: i.statusCategory ?? 'OPEN' });
@@ -602,6 +656,8 @@ export const weekClosureRowSchema = z
     totals: z.record(z.string(), n),
     /** Milliseconds per closure step (ops information). */
     timings: z.record(z.string(), n),
+    /** Figures are the caller's scope, not the whole organization. */
+    scoped: z.boolean().optional(),
   })
   .loose();
 export type WeekClosureRow = z.infer<typeof weekClosureRowSchema>;

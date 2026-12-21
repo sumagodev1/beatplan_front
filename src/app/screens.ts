@@ -85,7 +85,7 @@ export const ORG_ROUTES: ScreenRoute[] = [
   { path: 'records/:entityKey', title: 'route.org.records.entityKey', Component: lazy(() => import('@/portals/org/EntityRecords')), navByPath: true, live: true },
   // Phase 8 (PHASE8_CONTRACT §8): planning, targets, exceptions — live on the API.
   { path: 'beat-plans', title: '{{term.beatPlans}}', Component: lazy(() => import('@/features/planning/Plans')), navKey: 'org-beat', live: true },
-  { path: 'beat-plans/daily', title: 'route.org.beat.plans.daily', Component: lazy(() => import('@/features/planning/DailyPublish')), navKey: 'org-beat', live: true },
+  { path: 'beat-plans/daily', title: 'route.org.beat.plans.daily', Component: lazy(() => import('@/features/planning/DailyPublish')), navKey: 'org-daily', live: true },
   { path: 'week-closure', title: 'route.org.beat.plans.closure', Component: lazy(() => import('@/features/planning/WeekClosure')), navKey: 'org-week-closure', live: true },
   { path: 'beat-plans/:planId', title: '{{term.beatPlan}}', Component: lazy(() => import('@/features/planning/PlanBuilder')), navKey: 'org-beat', live: true },
   { path: 'targets', title: 'route.org.targets', Component: lazy(() => import('@/features/planning/Targets')), navKey: 'org-targets', live: true },

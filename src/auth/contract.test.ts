@@ -35,7 +35,7 @@ const samples = {
   TokenResponse: { accessToken: 'a', refreshToken: 'r', expiresIn: 900 },
   MeResponse: {
     user: { id: uuid, name: 'N', mobile: '9876543211', email: null, employeeCode: 'E1', profileConfirmedAt: null },
-    tenant: { id: uuid, name: 'T', orgCode: 'DEMO', status: 'ACTIVE' },
+    tenant: { id: uuid, name: 'T', orgCode: 'DEMO', status: 'ACTIVE', timezone: 'Asia/Kolkata', formats: { timezone: 'Asia/Kolkata', dateFormat: 'DD/MM/YYYY', timeFormat: 'HH:mm', currency: 'INR', locale: 'en', language: 'en', distanceUnit: 'KM', weekStart: 1 } },
     channels: ['WEB'],
     roles: [{ key: 'ORG_ADMIN', name: 'Organization Admin', dataScope: 'ORG', scopeMaxDepth: null }],
     permissions: ['role.record.view'],

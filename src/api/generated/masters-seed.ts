@@ -1893,6 +1893,138 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
           }
         }
       ]
+    },
+    {
+      "key": "exception_action",
+      "labels": {
+        "en": "Exception action",
+        "hi": "अपवाद कार्रवाई",
+        "mr": "अपवाद कृती"
+      },
+      "values": [
+        {
+          "code": "RESCHEDULE",
+          "sort": 1,
+          "labels": {
+            "en": "Reschedule",
+            "hi": "दूसरे दिन करें",
+            "mr": "दुसऱ्या दिवशी करा"
+          },
+          "metadata": {
+            "enabled": true,
+            "kinds": [
+              "MISSED",
+              "PENDING",
+              "ABSENCE"
+            ],
+            "dateRequired": true,
+            "userRequired": false,
+            "reasonRequired": false
+          }
+        },
+        {
+          "code": "REASSIGN",
+          "sort": 2,
+          "labels": {
+            "en": "Reassign",
+            "hi": "दूसरे को सौंपें",
+            "mr": "दुसऱ्याला सोपवा"
+          },
+          "metadata": {
+            "enabled": true,
+            "kinds": [
+              "MISSED",
+              "PENDING",
+              "ABSENCE"
+            ],
+            "dateRequired": false,
+            "userRequired": true,
+            "reasonRequired": false
+          }
+        },
+        {
+          "code": "CARRY_FORWARD",
+          "sort": 3,
+          "labels": {
+            "en": "Carry forward",
+            "hi": "आगे बढ़ाएँ",
+            "mr": "पुढे न्या"
+          },
+          "metadata": {
+            "enabled": true,
+            "kinds": [
+              "MISSED",
+              "PENDING",
+              "ABSENCE"
+            ],
+            "dateRequired": true,
+            "userRequired": false,
+            "reasonRequired": false
+          }
+        },
+        {
+          "code": "CANCEL",
+          "sort": 4,
+          "labels": {
+            "en": "Cancel the work",
+            "hi": "काम रद्द करें",
+            "mr": "काम रद्द करा"
+          },
+          "metadata": {
+            "enabled": true,
+            "kinds": [
+              "MISSED",
+              "PENDING",
+              "ABSENCE"
+            ],
+            "dateRequired": false,
+            "userRequired": false,
+            "reasonRequired": true
+          }
+        },
+        {
+          "code": "ESCALATE",
+          "sort": 5,
+          "labels": {
+            "en": "Escalate",
+            "hi": "ऊपर भेजें",
+            "mr": "वरिष्ठांकडे पाठवा"
+          },
+          "metadata": {
+            "enabled": true,
+            "kinds": [
+              "MISSED",
+              "PENDING",
+              "ABSENCE",
+              "PRESENT_NO_VISIT"
+            ],
+            "dateRequired": false,
+            "userRequired": false,
+            "reasonRequired": false
+          }
+        },
+        {
+          "code": "CLOSE",
+          "sort": 6,
+          "labels": {
+            "en": "Close",
+            "hi": "बंद करें",
+            "mr": "बंद करा"
+          },
+          "metadata": {
+            "enabled": true,
+            "kinds": [
+              "MISSED",
+              "PENDING",
+              "ABSENCE",
+              "PRESENT_NO_VISIT"
+            ],
+            "dateRequired": false,
+            "userRequired": false,
+            "reasonRequired": true
+          }
+        }
+      ]
     }
   ],
   "terms": [

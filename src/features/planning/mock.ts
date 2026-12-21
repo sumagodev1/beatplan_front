@@ -20,13 +20,12 @@ import { loadJSON, saveJSON } from '@/store/persist';
 import { uuid } from '@/lib/utils';
 import { addDays, orgDayOf } from '@/lib/time';
 import { mockEnabledModules, mockTenantUsers } from '@/features/platform/mock';
-import { addMockImpliedGrants, authzOf, overrideMockNavRows, mockAppendAudit, mockOrgPolicyValues, mockUsersWithRoleKey, mockVisibleUsers } from '@/features/rbac/mock';
+import { addMockImpliedGrants, authzOf, mockAppendAudit, mockOrgPolicyValues, mockUsersWithRoleKey, mockVisibleUsers } from '@/features/rbac/mock';
 import { mockHierarchyState, mockReportingChain, mockSubtreeNodeIds, mockTreeNodes } from '@/features/hierarchy/mock';
 import { REPORTING_TREE } from '@/features/hierarchy/schemas';
 import { mockMasterCodes, mockMasterValues, setMockExternalApprovals } from '@/features/studio/mock';
 import { mockOrgCoreTenant } from '@/features/orgcore/mock';
 import { PERMS8, P8_IMPLIED_GRANTS, type Perm8 } from './perms';
-import { seedNavigation, type SeedNavItem } from '@/features/rbac/seed';
 import { inPolygon } from './geo';
 
 const KEY = 'mockPlanning.v3';
@@ -243,8 +242,11 @@ interface MTarget {
   nodeId: string;
   value: number;
   notes: string | null;
-  status: 'DRAFT' | 'PENDING_APPROVAL' | 'PUBLISHED';
+  /** State of the `target` workflow (§11.9). */
+  status: string;
   approvalId: string | null;
+  /** Who sent it for approval (cannot decide it, SEC8-M1). */
+  submittedBy?: string | null;
   publishedAt: string | null;
   version: number;
   createdAt: string;
@@ -525,6 +527,17 @@ const policy = (tenantId: string) => {
     issueSlaHours: num('planning.issueSlaHours', POLICY_DEFAULTS.issueSlaHours),
   };
 };
+/** §11.9 PlanPolicyView. */
+const policyView = (tenantId: string) => {
+  const p = policy(tenantId);
+  const v = mockOrgPolicyValues(tenantId);
+  return {
+    maxVisitsPerDay: p.maxVisitsPerDay,
+    allowDuplicateVisits: p.allowDuplicateVisits,
+    carryForwardEscalateAfter: p.carryForwardEscalateAfter,
+    reapproveOnEdit: typeof v['planning.reapproveOnEdit'] === 'boolean' ? (v['planning.reapproveOnEdit'] as boolean) : true,
+  };
+};
 const orgPlanning = (tenantId: string) => core(tenantId)?.settings.planning ?? { daysAhead: 7, lockTime: '09:00', sameDayChange: 'APPROVAL' as const };
 const users = (tenantId: string) => mockTenantUsers(tenantId).filter((u) => u.status === 'ACTIVE');
 const userName = (tenantId: string, id: string | null | undefined) => (id ? (mockTenantUsers(tenantId).find((u) => u.id === id)?.name ?? null) : null);
@@ -645,42 +658,11 @@ const EX_ACTION_LABELS: Record<string, Record<string, string>> = {
   ESCALATE: L('Escalate', 'ऊपर भेजें', 'वर पाठवा'),
 };
 
-/**
- * Phase 8 review fixes of the menu, ahead of the backend navigation seed (UI review H4 / M1, code review M8): a daily
- * publish item for the Organization portal, week closure readable by plan and exception viewers, and the legacy
- * manager "plan approval" item retired (its route redirects to the plan builder).
- */
-function installP8NavFixes() {
-  const seed = seedNavigation();
-  const row = (surface: string, key: string) => seed.find((x) => x.surface === surface && x.key === key);
-  const closurePerms = [...PERMS8.planView, ...PERMS8.periodClose, ...PERMS8.exceptionView];
-  const rows: SeedNavItem[] = [];
-  for (const [surface, key] of [
-    ['WEB_ORG', 'org-week-closure'],
-    ['WEB_MANAGER', 'mgr-week-closure'],
-  ] as const) {
-    const r = row(surface, key);
-    if (r) rows.push({ ...r, permissionKeys: closurePerms });
-  }
-  const beat = row('WEB_ORG', 'org-beat');
-  if (beat)
-    rows.push({
-      ...beat,
-      key: 'org-daily',
-      labels: { en: 'Daily plan publish', hi: 'दैनिक योजना प्रकाशन', mr: 'दैनिक योजना प्रकाशन' },
-      icon: 'CalendarCheck',
-      route: '/org/beat-plans/daily',
-      order: beat.order + 1,
-      permissionKeys: [...PERMS8.planPublish],
-    } as SeedNavItem);
-  overrideMockNavRows(rows, [{ surface: 'WEB_MANAGER', key: 'mgr-beat' }]);
-}
 
 export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, options: { persist?: boolean } = {}) {
   persist = options.persist ?? true;
   state = (persist && loadJSON<MockState>(KEY)) || { tenants: {} };
   addMockImpliedGrants(P8_IMPLIED_GRANTS);
-  installP8NavFixes();
 
   const need = (req: MockRequest, module: 'beat_planning' | 'targets', ...sets: Perm8[]): Caller => {
     const c = auth.tenantCaller(req);
@@ -881,21 +863,11 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
         .filter((v) => v.planId === p.id)
         .sort((a, b) => b.version - a.version || b.at.localeCompare(a.at))
         .map((v) => versionDto(c, v)),
-      // Web extras of the mock (not in §11.1): the daily limit and blocked days for the builder calendar.
-      maxVisitsPerDay: policy(c.tenantId).maxVisitsPerDay,
-      allowDuplicateVisits: policy(c.tenantId).allowDuplicateVisits,
-      blockedDays: blockedDaysOf(c, p),
+      // §11.9: the owner's effective planning policy.
+      policy: policyView(c.tenantId),
     };
   };
-  const blockedDaysOf = (c: Caller, p: MPlan) => {
-    const per = periodOf(c.t, p.periodId)!;
-    return datesOf(per.startDate, per.endDate).flatMap((d) => {
-      const b = blockedOf(c.tenantId, d);
-      if (b) return [{ date: d, ...b }];
-      if (p.ownerUserId && absentOn(c.t, p.ownerUserId, d)) return [{ date: d, kind: 'ABSENCE', label: null }];
-      return [];
-    });
-  };
+
   const addVersion = (t: TPlan, p: MPlan, action: string, actorId: string | null, comment: string | null) =>
     t.versions.push({ planId: p.id, status: p.status, version: p.version, at: nowIso(), action, actorId, itemCount: itemsOf(t, p.id).length, comment });
 
@@ -1892,7 +1864,7 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
             const v = visitOf(c.t, x.visitId);
             if (v) v.sequence = k + 1;
           });
-      bump(c, p, 'EDITED', reason);
+      bump(c, p, 'EDITED_ITEMS', reason);
       save();
       return planDetail(c, p);
     })
@@ -1943,8 +1915,9 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
         duplicates: pol.allowDuplicateVisits ? [] : duplicates,
         nonWorkingConflicts,
         inactiveCustomers,
-        // §11.9 (review H2 / M1): the planning policy the checks used.
-        policy: { allowDuplicateVisits: pol.allowDuplicateVisits, maxVisitsPerDay: pol.maxVisitsPerDay, carryForwardEscalateAfter: pol.carryForwardEscalateAfter },
+        // §11.9: the planning policy the checks used, and carried / pending work still waiting for a working day.
+        policy: policyView(c.tenantId),
+        waitingCarryForwards: 0,
       };
     })
     .on('POST', '/admin/plans/:id/generate', (req) => {
@@ -2640,10 +2613,46 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
     return x;
   };
   const isSum = (tenantId: string, x: MTarget) => typeOf(tenantId, x.typeCode)?.aggregation === 'SUM';
+  /** §11.9 published `target` workflow (seed: DRAFT → PENDING_APPROVAL → PUBLISHED). */
+  const TARGET_STATES: Record<string, { labels: Record<string, string>; category: string }> = {
+    DRAFT: { labels: L('Draft', 'ड्राफ़्ट', 'मसुदा'), category: 'OPEN' },
+    PENDING_APPROVAL: { labels: L('Waiting for approval', 'अनुमोदन की प्रतीक्षा', 'मंजुरीच्या प्रतीक्षेत'), category: 'OPEN' },
+    PUBLISHED: { labels: L('Published', 'प्रकाशित', 'प्रकाशित'), category: 'IN_PROGRESS' },
+  };
+  const TARGET_MOVES: { from: string; action: string; to: string; labels: Record<string, string>; decide?: boolean }[] = [
+    { from: 'DRAFT', action: 'publish', to: 'PUBLISHED', labels: L('Publish', 'प्रकाशित करें', 'प्रकाशित करा') },
+    { from: 'DRAFT', action: 'submit', to: 'PENDING_APPROVAL', labels: L('Send for approval', 'अनुमोदन के लिए भेजें', 'मंजुरीसाठी पाठवा') },
+    { from: 'PENDING_APPROVAL', action: 'approve', to: 'PUBLISHED', labels: L('Approve', 'स्वीकृत करें', 'मंजूर करा'), decide: true },
+    { from: 'PENDING_APPROVAL', action: 'reject', to: 'DRAFT', labels: L('Reject', 'अस्वीकार करें', 'नाकारा'), decide: true },
+    { from: 'PUBLISHED', action: 'unpublish', to: 'DRAFT', labels: L('Unpublish', 'अप्रकाशित करें', 'अप्रकाशित करा') },
+  ];
+  const targetMoves = (c: Caller, x: MTarget) =>
+    has(c, 'targetPublish') && periodOf(c.t, x.periodId)?.status !== 'CLOSED'
+      ? TARGET_MOVES.filter((m) => m.from === x.status && (!m.decide || x.submittedBy !== c.userId)).map((m) => ({ action: m.action, to: m.to, labels: m.labels }))
+      : [];
+  const inForce = (x: MTarget) => TARGET_STATES[x.status]?.category !== 'OPEN';
+  /**
+   * §11.9 manager view: a caller placed below the target's node sees their own share and below (never the parent value).
+   * null = the whole target (organization scope, or placed at / above the target's node).
+   */
+  const shareOf = (c: Caller, x: MTarget) => {
+    const nodes = myNodes(c, 'targetView');
+    if (nodes === 'ALL' || nodes.has(x.nodeId)) return null;
+    const own = nodeOfUser(c.tenantId, c.userId);
+    if (!own) return null;
+    const all = liveAllocs(c, x.id);
+    const a = all.find((y) => y.nodeId === own) ?? null;
+    const value = a?.value ?? 0;
+    const allocated = round2(all.filter((k) => a && k.parentAllocationId === a.id).reduce((acc, k) => acc + k.value, 0));
+    return { allocationId: a?.id ?? null, nodeId: own, nodeName: nodeName(c.tenantId, own), value, allocated, remaining: round2(value - allocated) };
+  };
   const targetRow = (c: Caller, x: MTarget) => {
     const per = periodOf(c.t, x.periodId)!;
     const first = liveAllocs(c, x.id).filter((a) => a.parentAllocationId === null);
-    const allocated = round2(first.reduce((s, a) => s + a.value, 0));
+    const share = shareOf(c, x);
+    const allocated = share ? share.allocated : round2(first.reduce((s, a) => s + a.value, 0));
+    const value = share ? share.value : x.value;
+    const st = TARGET_STATES[x.status] ?? { labels: { en: x.status }, category: 'OPEN' };
     return {
       id: x.id,
       periodId: per.id,
@@ -2655,10 +2664,14 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       nodeName: nodeName(c.tenantId, x.nodeId),
       typeCode: x.typeCode,
       type: typeOf(c.tenantId, x.typeCode)!,
-      value: x.value,
+      value,
       allocated,
-      remaining: isSum(c.tenantId, x) ? round2(x.value - allocated) : null,
+      remaining: isSum(c.tenantId, x) ? round2(value - allocated) : null,
       status: x.status,
+      statusLabels: st.labels,
+      statusCategory: st.category,
+      actions: targetMoves(c, x),
+      viewerScope: share ? ('SHARE' as const) : ('TARGET' as const),
       notes: x.notes,
       approvalRequestId: x.approvalId,
       publishedAt: x.publishedAt,
@@ -2671,8 +2684,30 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
     const nodes = myNodes(c, 'targetView');
     const all = liveAllocs(c, x.id);
     const per = periodOf(c.t, x.periodId)!;
+    const share = shareOf(c, x);
+    // Who may hold a share of the anchor (the caller's share node, else the target's node): child nodes and people there.
+    const anchorNode = share ? share.nodeId : x.nodeId;
+    const anchorAlloc = share ? share.allocationId : null;
+    const under = all.filter((a) => a.parentAllocationId === anchorAlloc);
+    const allocatable =
+      share && !share.allocationId
+        ? []
+        : [
+            ...mockTreeNodes(c.tenantId, REPORTING_TREE)
+              .filter((n) => n.parentId === anchorNode && n.status === 'ACTIVE')
+              .map((n) => {
+                const a = under.find((y) => y.nodeId === n.id);
+                return { kind: 'NODE' as const, nodeId: n.id, userId: null, name: n.name, levelKey: n.levelName ?? null, allocationId: a?.id ?? null, value: a?.value ?? null };
+              }),
+            ...peopleAt(c.tenantId, anchorNode).map((u) => {
+              const a = under.find((y) => y.userId === u);
+              return { kind: 'USER' as const, nodeId: null, userId: u, name: userName(c.tenantId, u) ?? '—', levelKey: null, allocationId: a?.id ?? null, value: a?.value ?? null };
+            }),
+          ];
     return {
       ...targetRow(c, x),
+      myShare: share,
+      allocatable,
       allocations: all
         .filter((a) => allocInScope(c, a, nodes))
         .map((a) => {
@@ -2692,7 +2727,7 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
             updatedAt: a.updatedAt,
           };
         }),
-      achievement: achievementOf(c, per, x.typeCode, usersInSubtree(c.tenantId, x.nodeId), x.value),
+      achievement: achievementOf(c, per, x.typeCode, usersInSubtree(c.tenantId, share ? share.nodeId : x.nodeId), share ? share.value : x.value),
     };
   };
   const tHist = (c: Caller, x: MTarget, action: string, before: unknown, after: unknown, reason: string | null, allocationId: string | null = null) =>
@@ -2772,18 +2807,38 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       const c = need(req, 'targets', 'targetView');
       const q = req.query;
       let per: MPeriod | undefined;
-      if (q.get('periodId')) per = periodOf(c.t, q.get('periodId')!);
-      else {
-        const d = q.get('date') ?? today();
-        ensurePeriods(c.tenantId, c.t, d);
-        per = c.t.periods.find((p) => p.kind === (q.get('periodKind') ?? 'MONTH') && p.startDate <= d && p.endDate >= d);
-      }
-      if (!per) throw notFound('Period');
       const userId = q.get('userId');
       const nodeId = userId ? null : (q.get('nodeId') ?? rootNode(c.tenantId));
       if (userId && !sees(c, 'targetView', userId)) throw notFound('Person');
       const nodes = myNodes(c, 'targetView');
       if (nodeId && nodes !== 'ALL' && !nodes.has(nodeId)) throw notFound('Node');
+      if (q.get('periodId')) {
+        per = periodOf(c.t, q.get('periodId')!);
+        if (!per) throw notFound('Period');
+      } else {
+        // §11.9: reads never write — no period for the date is an empty result (periodId null), nothing created.
+        const d = q.get('date') ?? today();
+        const kind = q.get('periodKind') ?? 'MONTH';
+        per = c.t.periods.find((p) => p.kind === kind && p.startDate <= d && p.endDate >= d);
+        if (!per) {
+          const start = kind === 'MONTH' ? `${d.slice(0, 7)}-01` : kind === 'WEEK' ? weekStartOf(c.tenantId, d) : d;
+          const end = kind === 'MONTH' ? monthEnd(d) : kind === 'WEEK' ? addDays(start, 6) : d;
+          return {
+            periodId: null,
+            periodKind: kind,
+            periodStart: start,
+            periodEnd: end,
+            periodLabel: kind === 'MONTH' ? start.slice(0, 7) : kind === 'WEEK' ? `${start} – ${end}` : start,
+            subjectKind: userId ? 'USER' : 'NODE',
+            subjectId: userId ?? nodeId ?? '',
+            subjectName: userId ? userName(c.tenantId, userId) : nodeName(c.tenantId, nodeId),
+            items: [],
+            kpis: [],
+            asOf: nowIso(),
+            frozen: false,
+          };
+        }
+      }
       const people = userId ? new Set([userId]) : nodeId ? usersInSubtree(c.tenantId, nodeId) : new Set<string>();
       const items = c.t.targets
         .filter((x) => x.periodId === per!.id)
@@ -2811,6 +2866,7 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
           k('collection_value', 'Collections', 'CURRENCY', 'COLLECTION'),
         ],
         asOf: nowIso(),
+        frozen: false,
       };
     })
     .on('GET', '/admin/kpi-definitions', (req) => {
@@ -2828,7 +2884,9 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       strictKeys(b, ['version', 'value', 'notes', 'reason']);
       checkVersion(b, x.version);
       const reason = reasonOf(b);
-      if (x.status === 'PENDING_APPROVAL') throw err('CONFLICT', 'Waiting for approval', 409, { reason: 'APPROVAL_PENDING' });
+      if (x.approvalId) throw err('CONFLICT', 'The target is waiting for approval', 409, { reason: 'APPROVAL_PENDING', approvalRequestId: x.approvalId });
+      // SEC8-M5: a target in force changes its value only through unpublish → edit → publish.
+      if (b.value !== undefined && Number(b.value) !== x.value && inForce(x)) throw err('CONFLICT', 'A published target cannot change its value; unpublish it first', 409, { reason: 'TARGET_PUBLISHED' });
       const before = { value: x.value, notes: x.notes };
       if (b.value !== undefined) {
         const type = typeOf(c.tenantId, x.typeCode)!;
@@ -2938,17 +2996,19 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       strictKeys(b, ['action', 'version', 'comment']);
       checkVersion(b, x.version);
       const action = str(b.action);
-      const allowed = x.status === 'DRAFT' ? ['publish'] : x.status === 'PUBLISHED' ? ['unpublish'] : [];
-      if (!allowed.includes(action)) throw err('CONFLICT', 'Not possible from this status', 409, { reason: 'INVALID_TRANSITION', from: x.status, action, allowed });
-      if (action === 'publish') {
-        x.status = 'PUBLISHED';
-        x.publishedAt = nowIso();
-        tHist(c, x, 'PUBLISHED', null, null, nstr(b.comment));
-      } else {
-        x.status = 'DRAFT';
-        x.publishedAt = null;
-        tHist(c, x, 'UNPUBLISHED', null, null, nstr(b.comment));
+      const move = TARGET_MOVES.find((m) => m.from === x.status && m.action === action);
+      if (!move) throw err('CONFLICT', 'Not possible from this status', 409, { reason: 'INVALID_TRANSITION', from: x.status, action, allowed: TARGET_MOVES.filter((m) => m.from === x.status).map((m) => m.action) });
+      if (move.decide && x.submittedBy === c.userId) throw err('FORBIDDEN', 'You cannot decide your own request', 403, { reason: 'SELF_APPROVAL' });
+      x.status = move.to;
+      if (action === 'submit') {
+        x.approvalId = uuid();
+        x.submittedBy = c.userId;
+      } else if (move.decide) {
+        x.approvalId = null;
+        x.submittedBy = null;
       }
+      x.publishedAt = move.to === 'PUBLISHED' ? nowIso() : null;
+      tHist(c, x, action === 'publish' || action === 'approve' ? 'PUBLISHED' : action === 'unpublish' ? 'UNPUBLISHED' : action.toUpperCase(), null, null, nstr(b.comment));
       touch(x);
       audit(c, `target.${action}`, 'target', x.id, nstr(b.comment));
       save();
@@ -3042,8 +3102,21 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       version: e.version,
       createdAt: e.createdAt,
       updatedAt: e.updatedAt ?? e.createdAt,
+      // §11.9: what the caller may do now (master `exception_action`; empty when not OPEN or an approval is pending).
+      availableActions: exOptions(c, e),
     };
   };
+  const exOptions = (c: Caller, e: MException) =>
+    (e.status !== 'OPEN' || e.approvalRequestId || !has(c, 'exceptionAction')
+      ? []
+      : (e.itemId ? ['RESCHEDULE', 'REASSIGN', 'CARRY_FORWARD', 'CANCEL', 'CLOSE', 'ESCALATE'] : ['CLOSE', 'ESCALATE']).filter((a) => a !== 'ESCALATE' || managersOf(c.tenantId, e.ownerUserId ?? e.userId).length > 0)
+    ).map((action) => ({
+      action,
+      labels: EX_ACTION_LABELS[action] ?? { en: action },
+      reasonRequired: action === 'CANCEL' || action === 'CLOSE',
+      dateRequired: action === 'RESCHEDULE' || action === 'CARRY_FORWARD',
+      userRequired: action === 'REASSIGN',
+    }));
   const exDetail = (c: Caller, e: MException) => ({
     ...exRow(c, e),
     actions: c.t.exActions
@@ -3064,17 +3137,7 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
         at: a.at,
       })),
     chain: chainRecs(c.t, e.itemId).map((r, i) => carryRow(c, r, i)),
-    // §11.9 (review L4 / M1): what the caller may do now, and the escalation threshold of the previews.
-    availableActions: (e.status !== 'OPEN' || e.approvalRequestId || !has(c, 'exceptionAction')
-      ? []
-      : (e.itemId ? ['RESCHEDULE', 'REASSIGN', 'CARRY_FORWARD', 'CANCEL', 'CLOSE', 'ESCALATE'] : ['CLOSE', 'ESCALATE']).filter((a) => a !== 'ESCALATE' || managersOf(c.tenantId, e.ownerUserId ?? e.userId).length > 0)
-    ).map((action) => ({
-      action,
-      labels: EX_ACTION_LABELS[action] ?? { en: action },
-      reasonRequired: action === 'CANCEL' || action === 'CLOSE',
-      dateRequired: action === 'RESCHEDULE' || action === 'CARRY_FORWARD',
-      userRequired: action === 'REASSIGN',
-    })),
+    // §11.9: the escalation threshold of the previews.
     policy: { carryForwardEscalateAfter: policy(c.tenantId).carryForwardEscalateAfter },
   });
   /** In scope: the employee in my data scope, or the exception owned by me (404 otherwise). */
@@ -3244,6 +3307,21 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
         .map((e) => exRow(c, e));
       return mockPage(rows, Math.max(1, Number(q.get('page')) || 1), Math.min(100, Math.max(1, Number(q.get('pageSize')) || 25)));
     })
+    /* §11.9: counts per kind, escalated and mine, in my scope (status defaults to OPEN). */
+    .on('GET', '/admin/exceptions/counts', (req) => {
+      const c = need(req, 'beat_planning', 'exceptionView', 'exceptionAction');
+      const status = req.query.get('status') || 'OPEN';
+      if (!EX_STATUSES.includes(status)) throw invalid('status', 'Invalid option');
+      const vis = visible(c, 'exceptionView');
+      const rows = c.t.exceptions.filter((e) => (vis === 'ALL' || vis.has(e.userId) || e.ownerUserId === c.userId) && e.status === status);
+      return {
+        status,
+        byKind: Object.fromEntries(EX_KINDS.map((k) => [k, rows.filter((e) => e.kind === k).length])),
+        escalated: rows.filter((e) => (e.escalationLevel ?? 0) > 0).length,
+        mine: rows.filter((e) => e.ownerUserId === c.userId).length,
+        total: rows.length,
+      };
+    })
     .on('GET', '/admin/exceptions/:id', (req) => {
       const c = need(req, 'beat_planning', 'exceptionView', 'exceptionAction');
       return exDetail(c, findEx(c, req.params.id));
@@ -3356,9 +3434,11 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       closedAt: r.closedAt,
     };
   };
-  const replanDetail = (c: Caller, r: MReplan) => {
+  const replanDetail = (c: Caller, r: MReplan, page = 1, pageSize = 100) => {
     const cap = policy(c.tenantId).maxVisitsPerDay;
-    const ex = replanExceptions(c, r);
+    const allEx = replanExceptions(c, r);
+    // §11.9: `affected` is one page.
+    const ex = allEx.slice((page - 1) * pageSize, page * pageSize);
     const mates = teammates(c, r.userId);
     const first = ex[0]?.date ?? r.fromDate;
     const days = datesOf(first < r.fromDate ? first : r.fromDate, addDays(r.toDate, 7));
@@ -3391,6 +3471,8 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
     return {
       ...replanRow(c, r),
       affected: ex.map((e) => exRow(c, e)),
+      affectedTotal: allEx.length,
+      affectedHasMore: page * pageSize < allEx.length,
       availability: mates.map((u) => ({
         userId: u.id,
         userName: userName(c.tenantId, u.id) ?? '',
@@ -3479,7 +3561,9 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
     })
     .on('GET', '/admin/replanning-events/:id', (req) => {
       const c = need(req, 'beat_planning', 'replanManage', 'exceptionView');
-      return replanDetail(c, findReplan(c, req.params.id));
+      const page = Math.max(1, Number(req.query.get('page')) || 1);
+      const pageSize = Math.min(500, Math.max(1, Number(req.query.get('pageSize')) || 100));
+      return replanDetail(c, findReplan(c, req.params.id), page, pageSize);
     })
     .on('POST', '/admin/replanning-events/:id/transitions', (req) => {
       const c = need(req, 'beat_planning', 'replanManage');
@@ -3566,6 +3650,8 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       metadata: m.metadata ?? {},
       createdAt: m.at,
     })),
+    // §11.9: the raiser, the owner, or a responder.
+    canComment: x.raisedBy === c.userId || x.assigneeId === c.userId || has(c, 'issueRespond'),
   });
   const canSeeIssue = (c: Caller, x: MIssue) =>
     x.raisedBy === c.userId ||
@@ -3898,8 +3984,10 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
     .on('GET', '/admin/planning/week-closures', (req) => {
       const c = need(req, 'beat_planning', 'periodClose', 'planView');
       const q = req.query;
+      // §11.9 (SEC8-L1): outside organization scope the figures are the caller's scope.
+      const scoped = visible(c, 'periodClose') !== 'ALL' && visible(c, 'planView') !== 'ALL';
       const rows = c.t.closures
-        .map((x) => closureRow(c, x))
+        .map((x) => ({ ...closureRow(c, x), ...(scoped ? { scoped: true } : {}) }))
         .filter((r) => (!q.get('from') || r.periodEnd >= q.get('from')!) && (!q.get('to') || r.periodStart <= q.get('to')!))
         .sort((a, b) => b.periodStart.localeCompare(a.periodStart));
       return mockPage(rows, Math.max(1, Number(q.get('page')) || 1), Math.min(100, Math.max(1, Number(q.get('pageSize')) || 25)));
@@ -3987,7 +4075,21 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
         pendingFlagged,
         carriedForward,
         plansCompleted,
-        totals: { planned: tot.planned, completed: tot.completed, missed: tot.missed, pending: tot.pending, carried_forward: tot.carriedForward, sales: tot.sales, collection: tot.collection },
+        totals: {
+          planned: tot.planned,
+          completed: tot.completed,
+          missed: tot.missed,
+          pending: tot.pending,
+          carried_forward: tot.carriedForward,
+          sales: tot.sales,
+          collection: tot.collection,
+          // §11.9 additions.
+          unapprovedPlans: c.t.plans.filter((x) => x.kind === 'WEEK' && x.periodId === per.id && ['DRAFT', 'SUBMITTED', 'REJECTED'].includes(x.status)).length,
+          carryKept: pendingFlagged - carriedForward > 0 ? pendingFlagged - carriedForward : 0,
+          carryOverCapacity: 0,
+          carryDuplicates: 0,
+          visitsCancelled: 0,
+        },
         summaries,
       };
       c.t.closures.push(x);

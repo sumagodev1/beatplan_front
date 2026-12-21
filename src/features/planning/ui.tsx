@@ -94,9 +94,7 @@ export type PlanFormat = ReturnType<typeof usePlanFormat>;
  * danger of a move come from here, never from state names. Empty while unknown.
  */
 export function usePlanStates(): WfStateLite[] {
-  const perms = usePerms();
-  const canStudio = perms.has('studio.workflow.manage');
-  const res = useStudioCached(`p8-plan-wf:${canStudio}`, () => planWorkflowStates(canStudio));
+  const res = useStudioCached('p8-plan-states', planWorkflowStates);
   return res.data ?? EMPTY_STATES;
 }
 const EMPTY_STATES: WfStateLite[] = [];

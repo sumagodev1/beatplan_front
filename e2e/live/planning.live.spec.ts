@@ -54,8 +54,10 @@ test.beforeAll(async ({ browser }) => {
 
 test('plans: workflow status labels, daily publish reachable, a weekly plan opens in the builder', async () => {
   await visit(admin, '/org/beat-plans');
+  // §11.9: the filter lists the states of the published plan workflow (GET /admin/plans/states), as words.
   const options = await admin.getByTestId('p8-plan-status-filter').locator('option').allTextContents();
   expect(options.join('|')).not.toMatch(/p8\./);
+  expect(options.length).toBeGreaterThan(3);
   await expect(admin.getByTestId('p8-plans-daily-link')).toBeVisible();
   const first = admin.getByRole('row').nth(1);
   if (await first.count()) {
@@ -75,7 +77,9 @@ test('targets: month and week, human period labels', async () => {
 });
 
 test('exceptions: counts, detail actions from the server, preview only', async () => {
+  const counts = admin.waitForResponse((r) => r.url().includes('/admin/exceptions/counts'));
   await visit(admin, '/org/exceptions');
+  expect((await counts).status()).toBe(200);
   const row = admin.getByRole('row').nth(1);
   if (await row.count()) {
     await row.click();
@@ -105,6 +109,11 @@ test('manager: team targets open on the manager’s share, never "Not found"', a
   const manager = await signIn(browser, MANAGER_ID, MANAGER_PASSWORD, /\/mgr(\/|$)/);
   await visit(manager, '/mgr/targets');
   await expect(manager.getByText('It may have been removed')).toHaveCount(0);
+  // §11.9: a manager below the target's node never sees the parent value — only their share (if any target is open).
+  if (await manager.getByTestId('p8-target-focus').count()) {
+    const share = manager.getByTestId('p8-target-share-only');
+    if (await share.count()) await expect(manager.getByTestId('p8-target-up')).toHaveCount(0);
+  }
   await visit(manager, '/mgr/plan-builder');
   await visit(manager, '/mgr/week-closure');
 });

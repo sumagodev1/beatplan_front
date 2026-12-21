@@ -5,7 +5,7 @@ import type { TenantMe } from './schemas';
 
 const me = (roles: string[], channels = ['WEB']): TenantMe => ({
   user: { id: 'u', name: 'U' },
-  tenant: { id: 't', name: 'T', orgCode: 'DEMO', status: 'ACTIVE' },
+  tenant: { id: 't', name: 'T', orgCode: 'DEMO', status: 'ACTIVE', formats: { timezone: 'Asia/Kolkata', dateFormat: 'DD/MM/YYYY', timeFormat: 'HH:mm', currency: 'INR', locale: 'en', language: 'en', distanceUnit: 'KM', weekStart: 1 } },
   channels,
   roles: roles.map((key) => ({ key, name: key })),
 });

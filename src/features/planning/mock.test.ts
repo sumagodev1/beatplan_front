@@ -15,7 +15,7 @@ import { getWs } from '@/store/workspaces';
 import { addDays } from '@/lib/time';
 import { authzOf, installRbacMock } from '@/features/rbac/mock';
 import { installPlatformMock } from '@/features/platform/mock';
-import { installHierarchyMock, mockTreeNodes } from '@/features/hierarchy/mock';
+import { installHierarchyMock, mockReportingChain, mockTreeNodes } from '@/features/hierarchy/mock';
 import { installStudioMock } from '@/features/studio/mock';
 import { installOrgCoreMock, mockOrgCoreState } from '@/features/orgcore/mock';
 import { REPORTING_TREE } from '@/features/hierarchy/schemas';
@@ -46,6 +46,8 @@ const get = async <T>(path: string, schema: z.ZodType<T>) => schema.parse((await
 const post = async <T>(path: string, body: unknown, schema: z.ZodType<T>) => schema.parse((await api.post(path, body)).data);
 const put = async <T>(path: string, body: unknown, schema: z.ZodType<T>) => schema.parse((await api.put(path, body)).data);
 let admin = '';
+/** Every person of the sample organization. */
+const mockPlanningUsers = () => getWs('ten_nova').employees.map((e) => e.id);
 const NOW = new Date('2026-12-16T06:30:00Z'); // a Wednesday, 12:00 IST
 
 beforeAll(() => {
@@ -276,10 +278,13 @@ describe('targets (§11.3)', () => {
     expect(ok.allocated).toBe(half * kids.length);
     expect(ok.remaining).toBe(1_000_000 - half * kids.length);
     expect(ok.allocations).toHaveLength(kids.length);
-    // The target cannot drop below what is allocated (EXCEEDS_PARENT, BELOW_ALLOCATED).
-    const below = await fail(api.patch(`/admin/targets/${sales.id}`, { version: ok.version, value: 10, reason: R }));
-    expect(below.code).toBe('EXCEEDS_PARENT');
-    expect((below.details as unknown as { reason: string }).reason).toBe('BELOW_ALLOCATED');
+    // §11.9 (SEC8-M5): a target in force changes its value only after it is taken back to draft.
+    expect(ok).toMatchObject({ status: 'PUBLISHED', statusCategory: 'IN_PROGRESS', statusLabels: { en: 'Published' }, viewerScope: 'TARGET', myShare: null });
+    expect(ok.actions.map((a) => a.action)).toEqual(['unpublish']);
+    expect(ok.allocatable.filter((a) => a.kind === 'NODE').map((a) => a.nodeId).sort()).toEqual(kids.map((k) => k.id).sort());
+    expect(ok.allocatable.find((a) => a.nodeId === kids[0].id)?.value).toBe(half);
+    const inForce = await fail(api.patch(`/admin/targets/${sales.id}`, { version: ok.version, value: 10, reason: R }));
+    expect((inForce.details as unknown as { reason: string }).reason).toBe('TARGET_PUBLISHED');
     // A child node's share is split further among its own children / people.
     const first = ok.allocations[0];
     const grand = mockTreeNodes('ten_nova', REPORTING_TREE).filter((n) => n.parentId === first.nodeId && n.status === 'ACTIVE');
@@ -291,9 +296,21 @@ describe('targets (§11.3)', () => {
     }
     const cur = await get(`/admin/targets/${sales.id}`, S.targetDetailSchema);
     const unpub = await post(`/admin/targets/${sales.id}/transitions`, { action: 'unpublish', version: cur.version }, S.targetDetailSchema);
-    expect(unpub.status).toBe('DRAFT');
+    expect(unpub).toMatchObject({ status: 'DRAFT', statusCategory: 'OPEN' });
+    expect(unpub.actions.map((a) => a.action).sort()).toEqual(['publish', 'submit']);
     const bad = await fail(api.post(`/admin/targets/${sales.id}/transitions`, { action: 'unpublish', version: unpub.version }));
     expect((bad.details as unknown as { reason: string }).reason).toBe('INVALID_TRANSITION');
+    // In draft: the target cannot drop below what is allocated (EXCEEDS_PARENT, BELOW_ALLOCATED).
+    const below = await fail(api.patch(`/admin/targets/${sales.id}`, { version: unpub.version, value: 10, reason: R }));
+    expect(below.code).toBe('EXCEEDS_PARENT');
+    expect((below.details as unknown as { reason: string }).reason).toBe('BELOW_ALLOCATED');
+    // Sent for approval: waiting, and the sender cannot decide it (SEC8-M1).
+    const sent = await post(`/admin/targets/${sales.id}/transitions`, { action: 'submit', version: unpub.version }, S.targetDetailSchema);
+    expect(sent.status).toBe('PENDING_APPROVAL');
+    expect(sent.approvalRequestId).toBeTruthy();
+    expect(sent.actions).toEqual([]);
+    const self = await fail(api.post(`/admin/targets/${sales.id}/transitions`, { action: 'approve', version: sent.version }));
+    expect(self.status).toBe(403);
     const hist = await get(`/admin/targets/${sales.id}/history`, z.array(S.targetHistorySchema));
     expect(hist.filter((h) => h.action === 'ALLOCATED').length).toBeGreaterThanOrEqual(kids.length);
     expect(hist.some((h) => h.action === 'UNPUBLISHED')).toBe(true);
@@ -439,6 +456,13 @@ describe('absence replanning, daily publish, issues, week closure (§11.5 / §11
     expect(ev.affected.length).toBeGreaterThan(0);
     expect(ev.affected.every((e) => e.kind === 'ABSENCE' && e.replanningEventId === ev.id && e.ownerUserId === caller.userId)).toBe(true);
     expect(ev.openCount).toBe(ev.affected.length);
+    // §11.9: `affected` is one page, with the total.
+    expect(ev.affectedTotal).toBe(ev.affected.length);
+    expect(ev.affectedHasMore).toBe(false);
+    const paged = await get(`/admin/replanning-events/${ev.id}?page=1&pageSize=1`, S.replanDetailSchema);
+    expect(paged.affected).toHaveLength(1);
+    expect(paged.affectedTotal).toBe(ev.affected.length);
+    expect(paged.affectedHasMore).toBe(ev.affected.length > 1);
     expect(ev.availability.every((a) => a.userId !== who)).toBe(true);
     expect(ev.availability[0]?.days[0]).toMatchObject({ capacity: 20 });
     expect(ev.suggestions.every((s) => ev.affected.some((e) => e.id === s.exceptionId))).toBe(true);
@@ -520,6 +544,7 @@ describe('absence replanning, daily publish, issues, week closure (§11.5 / §11
     expect(created.owner).toBeTruthy();
     expect(created.slaDueAt).toBeTruthy();
     expect(created.statusCategory).toBe('OPEN');
+    expect(created.canComment).toBe(true); // §11.9: the raiser may comment
     const c2 = await post(`/admin/issues/${created.id}/comments`, { body: 'Any update?' }, S.issueDetailSchema);
     expect(c2.comments).toHaveLength(1);
     expect(c2.comments[0]).toMatchObject({ kind: 'COMMENT', body: 'Any update?' });
@@ -602,7 +627,7 @@ describe('Phase 8 review additions (§11.9, mirrored ahead of the backend)', () 
     expect(ordered.map((i) => i.sequence)).toEqual(ordered.map((_, k) => k + 1));
     expect(ordered[0].customerId).toBe(cand.customerId);
     expect(ordered[1].id).toBe(moved.id);
-    expect(r.versions[0]).toMatchObject({ action: 'EDITED', reason: 'Route change' });
+    expect(r.versions[0]).toMatchObject({ action: 'EDITED_ITEMS', reason: 'Route change' });
     // A duplicate in the same edit refuses all of it: nothing changes.
     const dup = await fail(api.post(`/admin/plans/${p.id}/edit`, { version: r.version, reason: 'x', remove: [r.items[0].id], add: [{ itemType: 'VISIT', customerId: cand.customerId, date: freeDay }, { itemType: 'VISIT', customerId: cand.customerId, date: freeDay }] }));
     expect(dup.status).toBe(400);
@@ -636,5 +661,50 @@ describe('Phase 8 review additions (§11.9, mirrored ahead of the backend)', () 
     expect(d.policy.carryForwardEscalateAfter).toBe(3);
     const noItem = open.find((x) => !x.planItemId);
     if (noItem) expect(((await api.get(`/admin/exceptions/${noItem.id}`)).data as { availableActions: Opt[] }).availableActions.map((x) => x.action)).not.toContain('RESCHEDULE');
+  });
+  it('exception counts in one call (every kind, escalated, mine, total) and actions on every row', async () => {
+    const counts = (await api.get('/admin/exceptions/counts')).data as { status: string; byKind: Record<string, number>; escalated: number; mine: number; total: number };
+    expect(counts.status).toBe('OPEN');
+    expect(Object.keys(counts.byKind).sort()).toEqual([...S.EXCEPTION_KINDS].sort());
+    const open = await get('/admin/exceptions?status=OPEN&pageSize=100', z.array(S.exceptionRowSchema));
+    expect(counts.total).toBe(open.length);
+    for (const k of S.EXCEPTION_KINDS) expect(counts.byKind[k]).toBe(open.filter((e) => e.kind === k).length);
+    expect(counts.mine).toBe(open.filter((e) => e.ownerUserId === caller.userId).length);
+    expect(counts.escalated).toBe(open.filter((e) => e.escalationLevel > 0).length);
+    expect(open.every((e) => e.availableActions.length > 0)).toBe(true);
+    const closed = await get('/admin/exceptions?status=CLOSED&pageSize=100', z.array(S.exceptionRowSchema));
+    expect(closed.every((e) => e.availableActions.length === 0)).toBe(true);
+    expect((await fail(api.get('/admin/exceptions/counts?status=NOPE'))).status).toBe(400);
+  });
+  it('plan detail carries the owner\'s policy; achievement for a date without a period is empty and creates nothing', async () => {
+    const p = await draftPlan();
+    expect(p.policy).toEqual({ maxVisitsPerDay: 20, allowDuplicateVisits: false, carryForwardEscalateAfter: 3, reapproveOnEdit: true });
+    const imp = await get(`/admin/plans/${p.id}/impact`, S.planImpactSchema);
+    expect(imp.waitingCarryForwards).toBe(0);
+    const before = mockPlanningState().tenants.ten_nova.periods.length;
+    const far = await get('/admin/targets/achievement?periodKind=MONTH&date=2031-03-15', S.achievementResultSchema);
+    expect(far).toMatchObject({ periodId: null, periodStart: '2031-03-01', periodEnd: '2031-03-31', items: [], kpis: [], frozen: false });
+    expect(mockPlanningState().tenants.ten_nova.periods.length).toBe(before);
+  });
+  it('a manager placed below the target\'s node sees only their share and below (viewerScope SHARE)', async () => {
+    const month = (await months()).find((m) => m.startDate === '2026-12-01')!;
+    const sales = (await get(`/admin/targets?periodId=${month.id}&pageSize=50`, z.array(S.targetRowSchema))).find((r) => r.typeCode === 'SALES')!;
+    const kids = mockTreeNodes('ten_nova', REPORTING_TREE).filter((n) => n.parentId === sales.nodeId && n.status === 'ACTIVE');
+    const ok = await put(`/admin/targets/${sales.id}/allocations`, { version: sales.version, allocations: kids.map((k) => ({ nodeId: k.id, value: 1000 })), reason: R }, S.targetDetailSchema);
+    // Someone placed at a child node, with a scope narrower than the organization.
+    const users = mockPlanningUsers();
+    const mgr = users.find((u) => kids.some((k) => mockReportingChain('ten_nova', u)[0]?.nodeId === k.id) && authzOf('ten_nova', u).permissions.includes('target.record.view') && authzOf('ten_nova', u).dataScope !== 'ORG');
+    expect(mgr, "a manager placed below the target node").toBeTruthy();
+    if (!mgr) return;
+    const node = mockReportingChain('ten_nova', mgr)[0].nodeId;
+    const mine = ok.allocations.find((a) => a.nodeId === node)!;
+    caller = { tenantId: 'ten_nova', userId: mgr };
+    const d = await get(`/admin/targets/${sales.id}`, S.targetDetailSchema);
+    expect(d.viewerScope).toBe('SHARE');
+    expect(d.value).toBe(1000);
+    expect(d.myShare).toMatchObject({ allocationId: mine.id, nodeId: node, value: 1000, allocated: 0, remaining: 1000 });
+    expect(d.allocatable.every((a) => (a.kind === 'NODE' ? mockTreeNodes('ten_nova', REPORTING_TREE).find((n) => n.id === a.nodeId)?.parentId === node : true))).toBe(true);
+    const row = (await get(`/admin/targets?periodId=${month.id}&pageSize=50`, z.array(S.targetRowSchema))).find((r) => r.id === sales.id)!;
+    expect(row).toMatchObject({ viewerScope: 'SHARE', value: 1000 });
   });
 });

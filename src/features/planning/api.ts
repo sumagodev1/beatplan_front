@@ -195,7 +195,7 @@ export const targetsApi = {
   /** Replaces the shares under `parentAllocationId` (null = the target itself). */
   allocate: (id: string, body: { parentAllocationId: string | null; allocations: AllocationInput[]; reason?: string } & Ver, key?: string) =>
     putIdem(`/admin/targets/${enc(id)}/allocations`, body, targetDetailSchema, key),
-  transition: (id: string, body: { action: 'publish' | 'unpublish'; comment?: string } & Ver, key?: string) => postIdem(`/admin/targets/${enc(id)}/transitions`, body, targetDetailSchema, key),
+  transition: (id: string, body: { action: string; comment?: string } & Ver, key?: string) => postIdem(`/admin/targets/${enc(id)}/transitions`, body, targetDetailSchema, key),
   history: (id: string) => get(`/admin/targets/${enc(id)}/history`, z.array(targetHistorySchema)),
   achievement: (q: { periodId?: string; periodKind?: 'MONTH' | 'WEEK'; date?: string; nodeId?: string; userId?: string }) => get('/admin/targets/achievement', achievementResultSchema, q),
 };

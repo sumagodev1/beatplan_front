@@ -37,7 +37,6 @@ import {
   X,
 } from 'lucide-react';
 import { t, tn, type MessageKey } from '@/i18n';
-import { errorMessage } from '@/features/platform/errors';
 import { useTerm } from '@/hooks';
 import { useAsync } from '@/auth/hooks';
 import { Badge, Button, Callout, Card, Checkbox, Dialog, Drawer, EmptyState, Field, Input, Menu, NumberInput, PageHeader, SearchInput, Select, Timeline } from '@/components/ui';
@@ -67,7 +66,7 @@ import {
   type RecurrenceKind,
 } from './schemas';
 import { ActionDialog, categoryOf, codeText, SourceBadge, StateBadge, usePlanFormat, usePlanStates, useP8, weekdayOf } from './ui';
-import { impactPolicyOf, PartialSaveError, savePlanEdit, type PlanEditBody } from './adapters';
+import { impactPolicyOf, savePlanEdit, type PlanEditBody } from './adapters';
 import { CLOSED_LOCK_REASONS, countsAsLoad, isFinishedCategory } from './policy';
 import { orgDayOf } from '@/lib/time';
 import { useMyId } from './who';
@@ -1273,16 +1272,9 @@ function ImpactConfirm({
       onClose={onClose}
       onConfirm={async (reason) => {
         if (mode === 'save') {
+          // One transaction (§11.9): all of the edit or none of it.
           const body = editBodyOf(plan.version, original, items, reason);
-          try {
-            await savePlanEdit(plan, body, key(body));
-          } catch (e) {
-            if (!(e instanceof PartialSaveError)) throw e;
-            // An older server saved part of the edit: say what was applied and reload (the draft is reset to the server).
-            toast.warning(t('p8.builder.partial', { steps: e.applied.map((x) => t(`p8.builder.step.${x}` as MessageKey)).join(', ') }), errorMessage(e.cause));
-            onDone();
-            return;
-          }
+          await savePlanEdit(plan, body, key(body));
         } else if (mode === 'request') {
           const b = { ...change, version: plan.version, reason };
           await plansApi.requestChange(plan.id, b, key(b));

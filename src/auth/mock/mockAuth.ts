@@ -575,7 +575,25 @@ export function installMockAuth(server: MockServer, options: MockAuthOptions = {
       save();
       return {
         user: { id: e.id, name: e.fullName, mobile: e.mobile, email: e.email, employeeCode: e.employeeCode, profileConfirmedAt: null },
-        tenant: { id: t.id, name: t.name, orgCode: t.code, status: t.status, timezone: ws.localization?.timezone ?? 'Asia/Kolkata', ...(meFormats?.(t.id) ? { formats: meFormats(t.id) } : {}) },
+        tenant: {
+          id: t.id,
+          name: t.name,
+          orgCode: t.code,
+          status: t.status,
+          timezone: ws.localization?.timezone ?? 'Asia/Kolkata',
+          // §11.9: always sent; the organization settings mock supplies the tenant's values when installed.
+          formats: {
+            timezone: ws.localization?.timezone ?? 'Asia/Kolkata',
+            dateFormat: 'DD/MM/YYYY',
+            timeFormat: 'HH:mm',
+            currency: 'INR',
+            locale: 'en',
+            language: 'en',
+            distanceUnit: 'KM',
+            weekStart: 1,
+            ...(meFormats?.(t.id) ?? {}),
+          },
+        },
         channels: channelsOf(ws, e.id),
         roles: roleKeysOf(ws, e),
         // Phase 4 (§8): effective permissions, scope and the authorization version.

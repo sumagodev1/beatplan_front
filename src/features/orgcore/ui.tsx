@@ -39,25 +39,20 @@ export function useOrgFormat() {
   const p = useP7();
   const res = useStudioCached('p7-settings', () => orgSettingsApi.get(), p.settingsView);
   const s = res.data;
-  // Phase 8 review M7: people without settings access (managers, field users) read the formats on /auth/me.
+  // §11.9: every user reads the organization's formats on /auth/me; a settings reader's freshly saved values win.
   const me = tenantAuth.use((x) => x.user?.tenant.formats ?? null);
   return useMemo(() => {
     const f = s ?? null;
     const prefs: OrgFormatPrefs = f
       ? { dateFormat: f.dateFormat, timeFormat: f.timeFormat, distanceUnit: f.distanceUnit, timeZone: f.timezone || null }
       : me
-        ? {
-            dateFormat: me.dateFormat || DEFAULT_ORG_FORMAT.dateFormat,
-            timeFormat: me.timeFormat || DEFAULT_ORG_FORMAT.timeFormat,
-            distanceUnit: me.distanceUnit === 'MI' ? 'MI' : 'KM',
-            timeZone: me.timezone || null,
-          }
+        ? { dateFormat: me.dateFormat, timeFormat: me.timeFormat, distanceUnit: me.distanceUnit === 'MI' ? 'MI' : 'KM', timeZone: me.timezone || null }
         : DEFAULT_ORG_FORMAT;
     return {
       prefs,
       /** ISO 4217 code of the organization, or null while unknown (never invented). */
       currency: (f?.currency || me?.currency || null) as string | null,
-      /** BCP 47 locale for numbers: the organization's when set, else its default language with its country. */
+      /** BCP 47 locale for numbers (the organization's). */
       locale: (me?.locale || null) as string | null,
       language: (f?.defaultLanguage || me?.language || null) as string | null,
       date: (v: string | null | undefined) => formatOrgDate(v, prefs),

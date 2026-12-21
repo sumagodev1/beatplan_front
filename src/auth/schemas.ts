@@ -131,17 +131,17 @@ export const hierarchyPositionSchema = z.object({
   levelLabel: posLabels,
   breadcrumb: z.array(z.object({ id: z.string(), name: z.string(), levelLabel: posLabels })),
 });
-/** Organization display formats on `/auth/me` (every signed-in user may read them; optional for an older server). */
+/** Organization display formats on `/auth/me` (§11.9: every signed-in user, web and mobile — the primary path). */
 export const orgDisplayFormatsSchema = z
   .object({
-    dateFormat: z.string().nullish(),
-    timeFormat: z.string().nullish(),
-    distanceUnit: z.string().nullish(),
-    currency: z.string().nullish(),
-    locale: z.string().nullish(),
-    language: z.string().nullish(),
-    weekStart: z.number().nullish(),
-    timezone: z.string().nullish(),
+    timezone: z.string(),
+    dateFormat: z.string(),
+    timeFormat: z.string(),
+    currency: z.string(),
+    locale: z.string(),
+    language: z.string(),
+    distanceUnit: z.string(),
+    weekStart: z.number(),
   })
   .loose();
 export type OrgDisplayFormats = z.infer<typeof orgDisplayFormatsSchema>;
@@ -161,8 +161,8 @@ export const tenantMeSchema = z.object({
     orgCode: z.string(),
     status: z.string(),
     timezone: z.string().optional(),
-    /** Phase 8 review M7 (PHASE8_CONTRACT §11.9, pending): the organization's display formats, readable by every user. */
-    formats: orgDisplayFormatsSchema.nullish(),
+    /** §11.9: the organization's display formats, readable by every user. */
+    formats: orgDisplayFormatsSchema,
   }),
   channels: z.array(z.string()),
   roles: z.array(z.object({ key: z.string(), name: z.string(), dataScope: z.string().optional(), scopeMaxDepth: z.number().nullish() })),

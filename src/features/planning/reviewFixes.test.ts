@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { ACHIEVEMENT_BANDS, ACHIEVEMENT_THRESHOLDS, achievementTone, bandsOf, CLOSED_LOCK_REASONS, countsAsLoad, isFinishedCategory } from './policy';
-import { actionNeeds, allowedExceptionActions, escalateAfterOf, exceptionActionOption, impactPolicyOf, masterExceptionActions, targetAnchorOf } from './adapters';
+import { actionNeeds, allowedExceptionActions, commonExceptionActions, escalateAfterOf, exceptionActionOption, impactPolicyOf, targetAnchorOf } from './adapters';
 import { currentPeriod, moneyFormatter, numberLocaleOf, periodText, periodWindow } from './ui';
 import { checkDraft, editBodyOf, openingDay, rejectionOf, type Draft } from './PlanBuilder';
 import { equalSplit, overlapsPeriod } from './Targets';
@@ -104,49 +104,50 @@ describe('builder draft check (code review H1 / H2)', () => {
   });
 });
 
-describe('server policy and actions from the API (§11.9 adapters)', () => {
-  it('reads PlanImpact.policy (or top-level flags), null when absent', () => {
-    expect(impactPolicyOf(impact())).toEqual({ allowDuplicateVisits: null, maxVisitsPerDay: null, carryForwardEscalateAfter: null });
-    const withPolicy = { ...impact(), policy: { allowDuplicateVisits: true, maxVisitsPerDay: 12, carryForwardEscalateAfter: 0 } } as PlanImpact;
+describe('server policy and actions from the API (§11.9)', () => {
+  const opt = (action: string, needs: Partial<Record<'reasonRequired' | 'dateRequired' | 'userRequired', boolean>> = {}) => ({
+    action,
+    labels: { en: action },
+    reasonRequired: false,
+    dateRequired: false,
+    userRequired: false,
+    ...needs,
+  });
+  it('reads PlanImpact.policy; all null while the impact is not loaded', () => {
+    expect(impactPolicyOf(null)).toEqual({ allowDuplicateVisits: null, maxVisitsPerDay: null, carryForwardEscalateAfter: null });
+    const withPolicy = { ...impact(), policy: { allowDuplicateVisits: true, maxVisitsPerDay: 12, carryForwardEscalateAfter: 0, reapproveOnEdit: true } } as PlanImpact;
     expect(impactPolicyOf(withPolicy)).toEqual({ allowDuplicateVisits: true, maxVisitsPerDay: 12, carryForwardEscalateAfter: 0 });
-    expect(impactPolicyOf({ ...impact(), allowDuplicateVisits: false } as PlanImpact).allowDuplicateVisits).toBe(false);
   });
-  it('exception actions: the server list wins; else the master list (moves need a plan item)', () => {
-    expect(allowedExceptionActions({ allowedActions: ['CLOSE', 'ESCALATE', 'NOPE'] })).toEqual(['CLOSE', 'ESCALATE']);
-    expect(allowedExceptionActions({ nextActions: [{ action: 'CANCEL' }] })).toEqual(['CANCEL']);
-    expect(allowedExceptionActions({})).toBeNull();
-    // §11.9 shape: availableActions with labels and needs.
-    const d = { availableActions: [{ action: 'RESCHEDULE', labels: { en: 'Move it' }, reasonRequired: false, dateRequired: true, userRequired: false }] };
-    expect(allowedExceptionActions(d)).toEqual(['RESCHEDULE']);
-    expect(exceptionActionOption(d, 'RESCHEDULE')).toMatchObject({ labels: { en: 'Move it' }, dateRequired: true });
-    expect(actionNeeds(exceptionActionOption(d, 'RESCHEDULE'), 'RESCHEDULE')).toEqual({ date: true, user: false, reason: false });
-    expect(exceptionActionOption(d, 'CANCEL')).toBeNull();
-    expect(exceptionActionOption(null, 'CANCEL')).toBeNull();
-    const master = [
-      { code: 'RESCHEDULE', metadata: { enabled: true } },
-      { code: 'CANCEL', metadata: { enabled: false } },
-      { code: 'CLOSE', metadata: { kinds: ['MISSED'] } },
-      { code: 'ESCALATE', metadata: {} },
-    ];
-    expect(masterExceptionActions(master, 'MISSED', true)).toEqual(['RESCHEDULE', 'CLOSE', 'ESCALATE']);
-    expect(masterExceptionActions(master, 'ABSENCE', false)).toEqual(['ESCALATE']);
-    expect(masterExceptionActions([], 'PENDING', false).sort()).toEqual(['CLOSE', 'ESCALATE']);
+  it('exception actions are the server\'s availableActions (unknown codes ignored), with labels and needs', () => {
+    const row = { availableActions: [opt('RESCHEDULE', { dateRequired: true }), opt('NOPE'), opt('CANCEL', { reasonRequired: true })] };
+    expect(allowedExceptionActions(row)).toEqual(['RESCHEDULE', 'CANCEL']);
+    expect(allowedExceptionActions(null)).toEqual([]);
+    expect(allowedExceptionActions({ availableActions: [] })).toEqual([]);
+    expect(exceptionActionOption(row, 'RESCHEDULE')).toMatchObject({ labels: { en: 'RESCHEDULE' }, dateRequired: true });
+    expect(exceptionActionOption(row, 'CLOSE')).toBeNull();
+    expect(exceptionActionOption(null, 'CLOSE')).toBeNull();
   });
-  it('action needs come from master metadata over the defaults; escalation limit from the server', () => {
-    expect(actionNeeds(null, 'RESCHEDULE')).toEqual({ date: true, user: false, reason: false });
-    expect(actionNeeds({ reasonRequired: true }, 'RESCHEDULE')).toEqual({ date: true, user: false, reason: true });
+  it('bulk: only the actions every selected row allows; needs are the union of the rows\' options', () => {
+    const a = { availableActions: [opt('RESCHEDULE', { dateRequired: true }), opt('CANCEL', { reasonRequired: true }), opt('CLOSE')] };
+    const b = { availableActions: [opt('CLOSE', { reasonRequired: true }), opt('CANCEL')] };
+    expect(commonExceptionActions([a, b])).toEqual(['CANCEL', 'CLOSE']);
+    expect(commonExceptionActions([])).toEqual([]);
+    expect(actionNeeds([exceptionActionOption(a, 'CLOSE'), exceptionActionOption(b, 'CLOSE')])).toEqual({ date: false, user: false, reason: true });
+    expect(actionNeeds([exceptionActionOption(a, 'RESCHEDULE')])).toEqual({ date: true, user: false, reason: false });
+    expect(actionNeeds([null])).toEqual({ date: false, user: false, reason: false });
+  });
+  it('escalation limit from the first source with a policy (0 = never)', () => {
     expect(escalateAfterOf({}, { policy: { carryForwardEscalateAfter: 4 } })).toBe(4);
-    expect(escalateAfterOf({ carryForwardEscalateAfter: 0 })).toBe(0);
+    expect(escalateAfterOf({ policy: { carryForwardEscalateAfter: 0 } }, { policy: { carryForwardEscalateAfter: 4 } })).toBe(0);
     expect(escalateAfterOf(null, {})).toBeNull();
   });
-  it('a manager opens a target at their own node (server anchor first)', () => {
-    const target = { nodeId: 'root', allocations: [{ id: 'al1', nodeId: 'west' }, { id: 'al2', nodeId: 'pune' }] } as unknown as TargetDetail;
-    expect(targetAnchorOf(target, 'pune')).toBe('al2');
-    expect(targetAnchorOf(target, 'root')).toBeNull();
-    expect(targetAnchorOf(target, null)).toBeNull();
-    expect(targetAnchorOf({ ...target, anchorAllocationId: 'al1' } as TargetDetail, 'pune')).toBe('al1');
-    // §11.9 shape: the caller's share.
-    expect(targetAnchorOf({ ...target, myShare: { allocationId: 'al1', nodeId: 'x', nodeName: null, value: 1, allocated: 0, remaining: 1 } } as unknown as TargetDetail, 'pune')).toBe('al1');
+  it('a target opens at the caller\'s share (myShare), else the whole target', () => {
+    const target = { allocations: [{ id: 'al1' }, { id: 'al2' }], myShare: null } as unknown as TargetDetail;
+    expect(targetAnchorOf(target)).toBeNull();
+    const share = { allocationId: 'al2', nodeId: 'pune', nodeName: 'Pune', value: 80, allocated: 0, remaining: 80 };
+    expect(targetAnchorOf({ ...target, myShare: share })).toBe('al2');
+    // A share without an allocation yet: nothing to open below.
+    expect(targetAnchorOf({ ...target, myShare: { ...share, allocationId: null } })).toBeNull();
   });
 });
 

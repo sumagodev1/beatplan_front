@@ -1667,6 +1667,23 @@ export interface paths {
         patch: operations["OrgSetupController_updateSettings"];
         trace?: never;
     };
+    "/api/v1/admin/org-settings/display": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Display formats of the organization for every signed-in web user (date / time format, time zone, currency, locale, distance unit, week start) — no permission needed (§11.9, UI review M7) */
+        get: operations["OrgSetupController_display"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/org-settings/next-codes": {
         parameters: {
             query?: never;
@@ -4448,6 +4465,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/plans/states": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** States of the published plan workflow (filters / chips): code, labels, category, initial, terminal */
+        get: operations["PlansController_states"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/plans/{id}": {
         parameters: {
             query?: never;
@@ -4495,6 +4529,23 @@ export interface paths {
         put?: never;
         /** Remove items of a draft plan (kept in history; items with a visit cannot be removed) */
         post: operations["PlansController_removeItems"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/plans/{id}/edit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** One all-or-nothing edit of a draft plan: remove, update, add, sequence; one version + reason (§11.9) */
+        post: operations["PlansController_edit"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4826,6 +4877,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/exceptions/counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Exception counts per kind in my scope (+ owned by me), optionally for one status */
+        get: operations["ExceptionsController_counts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/carry-forwards": {
         parameters: {
             query?: never;
@@ -5090,7 +5158,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Issues I raised or own (newest change first) */
+        /** My issues: box=all (raised by me or routed to me) | raised | assigned; newest change first */
         get: operations["MobileIssuesController_list"];
         put?: never;
         /** Raise an issue to my reporting manager (Idempotency-Key = the operationId) */
@@ -7246,6 +7314,16 @@ export interface components {
                 orgCode: string;
                 status: string;
                 timezone: string;
+                formats: {
+                    timezone: string;
+                    dateFormat: string;
+                    timeFormat: string;
+                    currency: string;
+                    locale: string;
+                    language: string;
+                    distanceUnit: string;
+                    weekStart: number;
+                };
             };
             channels: ("WEB" | "MOBILE")[];
             roles: {
@@ -7423,6 +7501,18 @@ export interface components {
             geo: components["schemas"]["GeoSettings"];
             version: number;
             updatedAt: string | null;
+        };
+        OrgDisplaySettings: {
+            timezone: string;
+            dateFormat: string;
+            timeFormat: string;
+            currency: string;
+            languages: ("en" | "hi" | "mr")[];
+            /** @enum {string} */
+            distanceUnit: "KM" | "MI";
+            weekStart: number;
+            /** @enum {string} */
+            locale: "en" | "hi" | "mr";
         };
         OrgSettingsUpdateRequest: {
             languages?: ("en" | "hi" | "mr")[];
@@ -12238,6 +12328,12 @@ export interface components {
             createdAt: string;
         };
         PlanChangeRequestList: components["schemas"]["PlanChangeRequestRow"][];
+        PlanPolicyView: {
+            maxVisitsPerDay: number;
+            allowDuplicateVisits: boolean;
+            carryForwardEscalateAfter: number;
+            reapproveOnEdit: boolean;
+        };
         WorkPlanDetail: {
             /** Format: uuid */
             id: string;
@@ -12273,6 +12369,7 @@ export interface components {
             version: number;
             createdAt: string;
             updatedAt: string;
+            policy: components["schemas"]["PlanPolicyView"];
             notes: string | null;
             customData: {
                 [key: string]: unknown;
@@ -12379,6 +12476,37 @@ export interface components {
             itemIds: string[];
             reason?: string;
         };
+        PlanEditRequest: {
+            version: number;
+            reason: string;
+            /** @default [] */
+            remove: string[];
+            /** @default [] */
+            update: {
+                /** Format: uuid */
+                id: string;
+                patch: components["schemas"]["PlanItemPatch"];
+            }[];
+            /** @default [] */
+            add: components["schemas"]["PlanItemInput"][];
+            /** @default [] */
+            sequences: {
+                /** Format: date */
+                date: string;
+                itemIds: (string)[];
+            }[];
+        };
+        PlanStateEntry: {
+            code: string;
+            labels: {
+                [key: string]: string;
+            };
+            category: string;
+            initial: boolean;
+            terminal: boolean;
+            version: number;
+        };
+        PlanStateList: components["schemas"]["PlanStateEntry"][];
         PlanSequenceRequest: {
             version: number;
             /** Format: date */
@@ -12451,6 +12579,8 @@ export interface components {
         PlanImpact: {
             planId: string;
             ok: boolean;
+            policy: components["schemas"]["PlanPolicyView"];
+            waitingCarryForwards: number;
             days: {
                 date: string;
                 working: boolean;
@@ -12676,8 +12806,20 @@ export interface components {
             value: number;
             allocated: number;
             remaining: number | null;
+            status: string;
+            statusLabels: {
+                [key: string]: string;
+            };
+            statusCategory: string;
+            actions: {
+                action: string;
+                to: string;
+                labels: {
+                    [key: string]: string;
+                };
+            }[];
             /** @enum {string} */
-            status: "DRAFT" | "PENDING_APPROVAL" | "PUBLISHED";
+            viewerScope: "TARGET" | "SHARE";
             notes: string | null;
             approvalRequestId: string | null;
             publishedAt: string | null;
@@ -12700,8 +12842,20 @@ export interface components {
             value: number;
             allocated: number;
             remaining: number | null;
+            status: string;
+            statusLabels: {
+                [key: string]: string;
+            };
+            statusCategory: string;
+            actions: {
+                action: string;
+                to: string;
+                labels: {
+                    [key: string]: string;
+                };
+            }[];
             /** @enum {string} */
-            status: "DRAFT" | "PENDING_APPROVAL" | "PUBLISHED";
+            viewerScope: "TARGET" | "SHARE";
             notes: string | null;
             approvalRequestId: string | null;
             publishedAt: string | null;
@@ -12709,6 +12863,24 @@ export interface components {
             createdAt: string;
             updatedAt: string;
             allocations: components["schemas"]["TargetAllocation"][];
+            myShare: {
+                allocationId: string | null;
+                nodeId: string;
+                nodeName: string | null;
+                value: number;
+                allocated: number;
+                remaining: number;
+            } | null;
+            allocatable: {
+                /** @enum {string} */
+                kind: "NODE" | "USER";
+                nodeId: string | null;
+                userId: string | null;
+                name: string;
+                levelKey: string | null;
+                allocationId: string | null;
+                value: number | null;
+            }[];
             achievement: components["schemas"]["TargetAchievement"];
         };
         TargetCreateRequest: {
@@ -12744,8 +12916,7 @@ export interface components {
             reason?: string;
         };
         TargetTransitionRequest: {
-            /** @enum {string} */
-            action: "publish" | "unpublish";
+            action: string;
             version: number;
             comment?: string;
         };
@@ -12762,7 +12933,8 @@ export interface components {
         };
         TargetHistoryList: components["schemas"]["TargetHistoryEntry"][];
         AchievementResult: {
-            periodId: string;
+            frozen: boolean;
+            periodId: string | null;
             periodKind: string;
             periodStart: string;
             periodEnd: string;
@@ -12842,7 +13014,17 @@ export interface components {
             at: string;
         };
         CarryForwardRecordList: components["schemas"]["CarryForwardRecordRow"][];
+        ExceptionActionOption: {
+            action: string;
+            labels: {
+                [key: string]: string;
+            };
+            reasonRequired: boolean;
+            dateRequired: boolean;
+            userRequired: boolean;
+        };
         ExceptionRow: {
+            availableActions: components["schemas"]["ExceptionActionOption"][];
             id: string;
             /** @enum {string} */
             kind: "MISSED" | "PENDING" | "ABSENCE" | "PRESENT_NO_VISIT";
@@ -12874,6 +13056,7 @@ export interface components {
         };
         ExceptionList: components["schemas"]["ExceptionRow"][];
         ExceptionDetail: {
+            availableActions: components["schemas"]["ExceptionActionOption"][];
             id: string;
             /** @enum {string} */
             kind: "MISSED" | "PENDING" | "ABSENCE" | "PRESENT_NO_VISIT";
@@ -12904,6 +13087,18 @@ export interface components {
             updatedAt: string;
             actions: components["schemas"]["ExceptionActionEntry"][];
             chain: components["schemas"]["CarryForwardRecordRow"][];
+            policy: {
+                carryForwardEscalateAfter: number;
+            };
+        };
+        ExceptionCounts: {
+            status: string | null;
+            byKind: {
+                [key: string]: number;
+            };
+            escalated: number;
+            mine: number;
+            total: number;
         };
         ExceptionActionRequest: {
             version: number;
@@ -12982,6 +13177,8 @@ export interface components {
             updatedAt: string;
             closedAt: string | null;
             affected: components["schemas"]["ExceptionRow"][];
+            affectedTotal: number;
+            affectedHasMore: boolean;
             availability: {
                 userId: string;
                 userName: string;
@@ -13080,6 +13277,7 @@ export interface components {
             version: number;
             createdAt: string;
             updatedAt: string;
+            canComment: boolean;
             actions: {
                 action: string;
                 to: string;
@@ -13153,6 +13351,10 @@ export interface components {
             totals: {
                 [key: string]: number;
             };
+            timings: {
+                [key: string]: number;
+            };
+            scoped?: boolean;
         };
         WeekClosureList: components["schemas"]["WeekClosureRow"][];
         WeekSummary: {
@@ -17847,6 +18049,39 @@ export interface operations {
                         /** @enum {boolean} */
                         success: true;
                         data: components["schemas"]["OrgSettings"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    OrgSetupController_display: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["OrgDisplaySettings"];
                         meta: components["schemas"]["ResponseMeta"];
                     };
                 };
@@ -25436,6 +25671,39 @@ export interface operations {
             };
         };
     };
+    PlansController_states: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["PlanStateList"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     PlansController_detail: {
         parameters: {
             query?: never;
@@ -25600,6 +25868,45 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["PlanItemsRemoveRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["WorkPlanDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    PlansController_edit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlanEditRequest"];
             };
         };
         responses: {
@@ -26014,7 +26321,7 @@ export interface operations {
                 date?: string;
                 nodeId?: string;
                 typeCode?: string;
-                status?: "DRAFT" | "PENDING_APPROVAL" | "PUBLISHED";
+                status?: string;
                 page?: number;
                 pageSize?: number;
             };
@@ -26426,6 +26733,41 @@ export interface operations {
             };
         };
     };
+    ExceptionsController_counts: {
+        parameters: {
+            query?: {
+                status?: "OPEN" | "ACTIONED" | "CLOSED";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["ExceptionCounts"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     ExceptionsController_carryForwards: {
         parameters: {
             query?: {
@@ -26778,7 +27120,11 @@ export interface operations {
     };
     ReplanningController_detail: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description affected work per page (1–500, 100) */
+                pageSize?: number;
+                page?: number;
+            };
             header?: never;
             path: {
                 id: string;
@@ -27086,13 +27432,9 @@ export interface operations {
     MobileIssuesController_list: {
         parameters: {
             query?: {
+                box?: "all" | "raised" | "assigned";
                 status?: string;
-                typeCode?: string;
-                ownerUserId?: string;
-                raisedByUserId?: string;
-                mine?: "raised" | "owned";
                 open?: "true" | "false";
-                overdue?: "true" | "false";
                 page?: number;
                 pageSize?: number;
             };

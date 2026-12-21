@@ -13,8 +13,8 @@ import { AlertTriangle, CalendarClock, ListChecks, UserMinus } from 'lucide-reac
 import { t, tn, type MessageKey } from '@/i18n';
 import { ApiError } from '@/api/errors';
 import { errorMessage } from '@/features/platform/errors';
-import { actionNeeds, allowedExceptionActions, escalateAfterOf, exceptionActionOption, impactPolicyOf, masterExceptionActions, openExceptionCounts } from './adapters';
-import { countsAsLoad, PREVIEW_POLICY_DEFAULTS } from './policy';
+import { actionNeeds, allowedExceptionActions, commonExceptionActions, escalateAfterOf, exceptionActionOption, impactPolicyOf, openExceptionCounts } from './adapters';
+import { countsAsLoad } from './policy';
 import { useTerm } from '@/hooks';
 import { useAsync } from '@/auth/hooks';
 import { Badge, Button, Callout, Checkbox, DataTable, Dialog, Drawer, EmptyState, Field, FilterBar, Input, KeyValue, PageHeader, Select, Tabs, Textarea, Timeline, type Column } from '@/components/ui';
@@ -29,17 +29,17 @@ import { codeText, usePlanFormat, useP8 } from './ui';
 import { labelOf } from '@/features/studio/hooks';
 
 const KIND_TONE = { MISSED: 'red', PENDING: 'amber', ABSENCE: 'violet', PRESENT_NO_VISIT: 'sky' } as const;
-/** Carry-forward count at which a badge turns red: one before the organization's automatic escalation. */
-const carryTone = (n: number, escalateAfter: number) => (escalateAfter > 0 && n >= escalateAfter - 1 ? 'red' : 'amber');
+/** Carry-forward badge: red once the chain was escalated (the limit itself is the owner's policy, shown in the preview). */
+const carryTone = (r: Pick<ExceptionRow, 'escalationLevel'>) => (r.escalationLevel > 0 ? 'red' : 'amber');
 
 /**
- * Label of an exception action: the server's label on the exception's `availableActions` when given, else the master
- * `exception_action` label, else the built-in text (terminology applied).
+ * Label of an exception action: the server's label from the rows' `availableActions` (master `exception_action`), else
+ * the master list's label, else the built-in text (terminology applied).
  */
-export function useActionLabel(detail?: unknown) {
+export function useActionLabel(rows: (Pick<ExceptionRow, 'availableActions'> | null | undefined)[] = []) {
   const m = useMaster('exception_action');
   return (a: ExceptionAction) => {
-    const o = detail ? exceptionActionOption(detail, a) : null;
+    const o = rows.map((r) => exceptionActionOption(r, a)).find(Boolean);
     if (o && Object.keys(o.labels).length) return labelOf(o.labels, a);
     return m.labels.has(a) ? m.label(a) : t(`p8.exc.action.${a}` as MessageKey);
   };
@@ -65,9 +65,6 @@ export default function ExceptionsPage() {
   const mine = f('mine') === '1';
   const [userName, setUserName] = useState<string | null>(null);
   const counts = useAsync(p.exceptionView ? openExceptionCounts : null, [p.exceptionView]);
-  const actionMaster = useMaster('exception_action');
-  const actionLabel = useActionLabel();
-  const escalateAfter = PREVIEW_POLICY_DEFAULTS.carryForwardEscalateAfter;
   const list = usePaged(
     p.exceptionView ? (pg) => exceptionsApi.list({ kind: kind || undefined, status: status === 'ALL' ? undefined : status, mine, userId: f('user') || undefined, page: pg, pageSize: 25 }) : null,
     [kind, status, mine, f('user')],
@@ -93,7 +90,7 @@ export default function ExceptionsPage() {
         key: 'carryCount',
         header: t('p8.exc.carried'),
         align: 'right',
-        cell: (r) => (r.carryForwardCount > 0 ? <Badge tone={carryTone(r.carryForwardCount, escalateAfterOf(r) ?? escalateAfter)}>{r.carryForwardCount}</Badge> : '0'),
+        cell: (r) => (r.carryForwardCount > 0 ? <Badge tone={carryTone(r)}>{r.carryForwardCount}</Badge> : '0'),
       },
       {
         key: 'status',
@@ -108,7 +105,7 @@ export default function ExceptionsPage() {
       },
       { key: 'owner', header: t('p8.exc.owner'), hideBelow: 'lg', cell: (r) => r.ownerName ?? '—' },
     ],
-    [fmt, term, escalateAfter],
+    [fmt, term],
   );
   const rowsAll = list.data?.rows ?? [];
   // Rows picked across pages ("select all matching", UI review L13) are kept here; this page's rows are always fresh.
@@ -134,13 +131,9 @@ export default function ExceptionsPage() {
       setSelectingAll(false);
     }
   };
-  // Bulk actions: those of the master list that suit every selected row (moves need a plan item on each).
-  const bulkActions = useMemo(() => {
-    const values = [...actionMaster.options].map((o) => ({ code: o.value, metadata: actionMaster.metaOf(o.value) }));
-    const sets = selRows.map((r) => masterExceptionActions(values, r.kind, Boolean(r.planItemId)));
-    return (sets[0] ?? []).filter((a) => a !== 'ESCALATE' && sets.every((x) => x.includes(a)));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [actionMaster, selected.join(','), list.data]);
+  // Bulk actions: those the server allows on every selected row (escalation is one at a time).
+  const bulkActions = commonExceptionActions(selRows).filter((a) => a !== 'ESCALATE');
+  const actionLabel = useActionLabel(selRows.length ? selRows : (list.data?.rows ?? []));
   const total = list.data?.total ?? null;
   if (!p.exceptionView) return <DeniedState error={{ code: 'FORBIDDEN', details: { permission: 'exception.record.view' } }} />;
   const byKind: Partial<Record<ExceptionKind, number>> = counts.data?.byKind ?? {};
@@ -262,18 +255,10 @@ function ExceptionDrawer({ id, onClose, onChanged }: { id: string; onClose: () =
   const res = useAsync(() => exceptionsApi.get(id), [id]);
   const reasons = useMaster('missed_reason');
   const [action, setAction] = useState<ExceptionAction | null>(null);
-  const actionMaster = useMaster('exception_action');
   const e = res.data;
-  const actionLabel = useActionLabel(e);
-  // The server's own list of what I may do now; an older server: the master list (moves need the plan item).
-  const actions: ExceptionAction[] = e
-    ? (allowedExceptionActions(e) ??
-      masterExceptionActions(
-        actionMaster.options.map((o) => ({ code: o.value, metadata: actionMaster.metaOf(o.value) })),
-        e.kind,
-        Boolean(e.planItemId),
-      ))
-    : [];
+  const actionLabel = useActionLabel([e]);
+  // What I may do now, as the server lists it.
+  const actions = allowedExceptionActions(e);
   return (
     <Drawer open onClose={onClose} title={t('p8.exc.detail')} description={e ? `${e.customerName ?? '—'} · ${fmt.date(e.date)}` : undefined} width="lg">
       <div data-testid="p8-exc-detail">
@@ -394,7 +379,7 @@ async function previewOf(e: ExceptionDetail, input: ExceptionActionInput, userNa
     duplicate: false,
     noWeekPlan: false,
     carryNumber: input.action === 'CARRY_FORWARD' ? e.carryForwardCount + 1 : null,
-    escalateAfter: escalateAfterOf(e) ?? PREVIEW_POLICY_DEFAULTS.carryForwardEscalateAfter,
+    escalateAfter: escalateAfterOf(e) ?? 0,
     escalates: input.action === 'ESCALATE',
   };
   if (!moves) return out;
@@ -409,7 +394,7 @@ async function previewOf(e: ExceptionDetail, input: ExceptionActionInput, userNa
   // One impact read (code review M2): day load, capacity, working day and the duplicate policy the server applies.
   const impact = await plansApi.impact(week.id);
   const pol = impactPolicyOf(impact);
-  out.escalateAfter = escalateAfterOf(e, impact) ?? pol.carryForwardEscalateAfter ?? out.escalateAfter;
+  out.escalateAfter = escalateAfterOf(e, impact) ?? out.escalateAfter;
   const day = impact.days.find((d) => d.date === date);
   if (day) {
     if (day.capacity !== null) out.capacity = { planned: day.planned + 1, max: day.capacity };
@@ -426,10 +411,9 @@ async function previewOf(e: ExceptionDetail, input: ExceptionActionInput, userNa
 function ActionDialog({ rows, detail, action, onClose, onDone }: { rows: ExceptionRow[]; detail?: ExceptionDetail; action: ExceptionAction; onClose: () => void; onDone: () => void }) {
   const term = useTerm();
   const fmt = usePlanFormat();
-  const actionMaster = useMaster('exception_action');
-  const actionLabel = useActionLabel(detail);
-  // What the action needs: the server's option on this exception, else the master list's metadata.
-  const needs = actionNeeds(exceptionActionOption(detail, action) ?? actionMaster.metaOf(action), action);
+  const actionLabel = useActionLabel(detail ? [detail] : rows);
+  // What the action needs, as the server's option on each exception says.
+  const needs = actionNeeds((detail ? [detail] : rows).map((r) => exceptionActionOption(r, action)));
   const tomorrow = useMemo(() => {
     const d = new Date(`${orgDayOf()}T00:00:00Z`);
     d.setUTCDate(d.getUTCDate() + 1);

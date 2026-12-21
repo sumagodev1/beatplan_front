@@ -394,6 +394,58 @@ test('planned moves: reschedule a still-planned visit of a running week with a p
   expect(errors()).toEqual([]);
 });
 
+test('planned moves: a reassignment an organization rule routes for approval shows the waiting toast and badge; nothing moves yet (P8-B4)', async ({ page }) => {
+  const errors = trackErrors(page);
+  await actAs(page, 'ORG');
+  await page.goto('/org/beat-plans');
+  await expectScreenReady(page);
+  const today = await page.evaluate(() => new Date().toISOString().slice(0, 10));
+  const weeks = await api<Row[]>(page, 'GET', '/admin/plans?kind=WEEK&pageSize=100');
+  let plan: Detail | null = null;
+  let item: Detail['items'][number] | undefined;
+  for (const w of weeks.filter((x) => ['APPROVED', 'IN_PROGRESS'].includes(x.status))) {
+    const d = await api<Detail>(page, 'GET', `/admin/plans/${w.id}`);
+    item = d.items.find((i) => i.itemType === 'VISIT' && i.state === 'PLANNED' && i.date !== null && i.date >= today);
+    if (item) {
+      plan = d;
+      break;
+    }
+  }
+  if (!plan || !item) test.skip(true, 'no running weekly plan with planned work in the seed');
+  // Mock stand-in for an organization approval rule on entity carry_forward (action reassign).
+  await page.evaluate(() => (window as unknown as { __bp: { moveApprovalRule(on: boolean): void } }).__bp.moveApprovalRule(true));
+  try {
+    await page.goto(`/org/beat-plans/${plan!.id}`);
+    await expectScreenReady(page);
+    await page.getByTestId(`p8-day-${item!.date}`).click();
+    const row = () => page.getByTestId('p8-builder-items').locator('li').filter({ hasText: item!.customerName ?? '' }).first();
+    await expect(row().getByTestId('p8-item-move-pending')).toHaveCount(0);
+    await row().getByRole('button', { name: /Reassign or reschedule/ }).click();
+    await page.getByTestId('p8-move-action').selectOption('REASSIGN');
+    await page.getByTestId('p8-move-user').selectOption({ index: 1 });
+    await page.getByTestId('p8-move-remark').fill('Covering while the owner is on leave');
+    await page.getByTestId('p8-move-preview').click();
+    await expect(page.getByTestId('p8-move-approval-note')).toBeVisible();
+    await page.getByTestId('p8-move-confirm').click();
+    await expect(page.getByText('The move is waiting for approval.')).toBeVisible();
+    await expect(page.getByTestId('p8-move-planned')).toHaveCount(0);
+    await page.getByTestId(`p8-day-${item!.date}`).click();
+    await expect(row().getByTestId('p8-item-move-pending')).toBeVisible();
+    // The waiting item cannot be moved again.
+    await expect(row().getByRole('button', { name: /Reassign or reschedule/ })).toHaveCount(0);
+    await expect(page.getByTestId('p8-builder-moves-pending')).toBeVisible();
+    await clean(page);
+    // Nothing moved yet: the item is still planned; the PLANNED_MOVE waits with its approval request.
+    const after = await api<Detail>(page, 'GET', `/admin/plans/${plan!.id}`);
+    expect(after.items.find((i) => i.id === item!.id)?.state).toBe('PLANNED');
+    const open = await api<{ planItemId: string | null; approvalRequestId: string | null }[]>(page, 'GET', '/admin/exceptions?kind=PLANNED_MOVE&status=OPEN&pageSize=100');
+    expect(open.some((m) => m.planItemId === item!.id && m.approvalRequestId)).toBe(true);
+    expect(errors()).toEqual([]);
+  } finally {
+    await page.evaluate(() => (window as unknown as { __bp: { moveApprovalRule(on: boolean): void } }).__bp.moveApprovalRule(false));
+  }
+});
+
 test('monthly plan: commitments are a measure and a value, compared with the target (P8-B5)', async ({ page }) => {
   const errors = trackErrors(page);
   await actAs(page, 'ORG');

@@ -10,6 +10,12 @@
  * without an error state and show words, never message keys or raw period codes. With manager credentials the Manager
  * portal's team targets open on the manager's own share (no "Not found"). Credentials come from the environment only —
  * never commit them.
+ *
+ * Planned moves (P8-B4) change data: (a) a reassignment through the person picker of a running week — the item becomes
+ * REASSIGNED and lands on the receiver's weekly plan; (b) with a temporary organization approval rule on entity
+ * `carry_forward` (key `e2e_move_approval`, the admin as approver) a reassignment waits for approval (toast + badge),
+ * is approved through the API and then applies. The rule is deactivated (rules cannot be deleted) and a request left
+ * waiting is rejected in `finally`, so the organization keeps no active test rule.
  */
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { expectScreenReady } from '../helpers';
@@ -47,9 +53,14 @@ async function visit(page: Page, path: string) {
 
 let admin: Page;
 
+type Bp = { tenantApi(m: string, p: string, b?: unknown): Promise<unknown> };
+const call = <T = Record<string, unknown>>(page: Page, method: string, path: string, body?: unknown) =>
+  page.evaluate(([m, p, b]) => (window as unknown as { __bp: Bp }).__bp.tenantApi(m as string, p as string, b), [method, path, body] as const) as Promise<T>;
+
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(120_000);
   admin = await signIn(browser, ADMIN_ID, PASSWORD, /\/org(\/|$)/);
+  await admin.waitForFunction(() => '__bp' in window);
 });
 
 test('plans: workflow status labels, daily publish reachable, a weekly plan opens in the builder', async () => {
@@ -116,4 +127,175 @@ test('manager: team targets open on the manager’s share, never "Not found"', a
   }
   await visit(manager, '/mgr/plan-builder');
   await visit(manager, '/mgr/week-closure');
+});
+
+/* ───────────── planned moves (P8-B4): reassign through the picker; the approval-pending path ───────────── */
+
+type Item = { id: string; date: string | null; itemType: string; state: string; customerId: string | null; customerName: string | null };
+type PlanRow = { id: string; kind: string; status: string; ownerUserId: string | null; periodStart: string; periodEnd: string };
+type PlanFull = PlanRow & { version: number; items: Item[] };
+type UserRow = { id: string; name: string; employeeCode: string | null; roleKeys?: string[] };
+type ExRow = { id: string; planItemId: string | null; status: string; approvalRequestId: string | null };
+
+const RULE = 'e2e_move_approval';
+const WHY = 'Live e2e: planned-move approval check';
+let orgToday = '';
+let week: PlanFull | null = null;
+let receiver: UserRow | null = null;
+
+/** A running weekly plan with still-planned visits from today, and another active person in scope sharing the owner's role. */
+async function findMoveSetup() {
+  if (week && receiver) return;
+  orgToday = await admin.evaluate(() => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date()));
+  const rows = await call<PlanRow[]>(admin, 'GET', '/admin/plans?kind=WEEK&pageSize=100');
+  // The running week first (today inside its period), then later approved weeks.
+  const running = rows
+    .filter((x) => ['APPROVED', 'IN_PROGRESS'].includes(x.status) && x.periodEnd >= orgToday)
+    .sort((a, b) => Number(b.periodStart <= orgToday) - Number(a.periodStart <= orgToday) || a.periodStart.localeCompare(b.periodStart));
+  for (const r of running) {
+    const d = await call<PlanFull>(admin, 'GET', `/admin/plans/${r.id}`);
+    if (d.items.filter((i) => movable(i)).length >= 2) {
+      week = d;
+      break;
+    }
+  }
+  if (!week) return;
+  const users = await call<UserRow[]>(admin, 'GET', '/admin/users?status=ACTIVE&pageSize=100');
+  const owner = users.find((u) => u.id === week!.ownerUserId);
+  const me = (await call<{ user: { id: string } }>(admin, 'GET', '/auth/me')).user.id;
+  receiver = users.find((u) => u.id !== week!.ownerUserId && u.id !== me && (u.roleKeys ?? []).some((k) => (owner?.roleKeys ?? []).includes(k))) ?? null;
+}
+/** Opens a plan in the builder (no error state). */
+async function openPlan(id: string) {
+  await admin.goto(`/org/beat-plans/${id}`);
+  await expectScreenReady(admin);
+  await expect(admin.getByTestId('error-state')).toHaveCount(0);
+  await expect(admin.getByTestId('p8-builder-status')).toBeVisible();
+}
+const movable = (i: Item) => i.itemType === 'VISIT' && i.state === 'PLANNED' && i.date !== null && i.date >= orgToday;
+
+/**
+ * The receiver needs a weekly plan of that week: the server places the follow-up only into an existing weekly plan
+ * (without one the moved work lives only in the carry-forward record). Creates a draft one when missing.
+ */
+async function ensureReceiverWeek(item: Item, to: UserRow) {
+  const rows = await call<PlanRow[]>(admin, 'GET', `/admin/plans?kind=WEEK&ownerUserId=${to.id}&from=${item.date}&to=${item.date}&pageSize=5`);
+  if (rows.some((r) => !['CANCELLED', 'COMPLETED'].includes(r.status))) return;
+  await call(admin, 'POST', '/admin/plans', { kind: 'WEEK', date: item.date, ownerUserId: to.id });
+}
+
+/** Opens the plan on the item's day and reassigns it to the receiver through the person picker (search + choose). */
+async function reassignInUi(item: Item, to: UserRow, remark: string) {
+  await openPlan(week!.id);
+  await admin.getByTestId(`p8-day-${item.date}`).click();
+  const row = admin.getByTestId('p8-builder-items').locator('li').filter({ hasText: item.customerName ?? '' }).first();
+  await row.getByRole('button', { name: /Reassign or reschedule/ }).click();
+  const dialog = admin.getByRole('dialog');
+  await admin.getByTestId('p8-move-action').selectOption('REASSIGN');
+  await dialog.getByPlaceholder('Search by name or mobile').fill(to.name);
+  const picker = admin.getByTestId('p8-move-user');
+  await expect(picker.locator(`option[value="${to.id}"]`)).toHaveCount(1);
+  await picker.selectOption(to.id);
+  await admin.getByTestId('p8-move-remark').fill(remark);
+  await admin.getByTestId('p8-move-preview').click();
+  await expect(admin.getByTestId('p8-move-impact')).toBeVisible();
+  await admin.getByTestId('p8-move-confirm').click();
+  await expect(admin.getByTestId('p8-move-planned')).toHaveCount(0, { timeout: 20_000 });
+}
+
+/** The receiver's weekly plan of that day holds a planned follow-up of the customer. */
+async function expectOnReceiverPlan(item: Item, to: UserRow) {
+  const rows = await call<PlanRow[]>(admin, 'GET', `/admin/plans?kind=WEEK&ownerUserId=${to.id}&from=${item.date}&to=${item.date}&pageSize=5`);
+  const theirs = rows.find((r) => r.status !== 'CANCELLED');
+  expect(theirs, `a weekly plan of ${to.name} for ${item.date}`).toBeTruthy();
+  const d = await call<PlanFull>(admin, 'GET', `/admin/plans/${theirs!.id}`);
+  expect(d.items.some((i) => i.customerId === item.customerId && i.date === item.date && i.state === 'PLANNED')).toBe(true);
+  // …and the builder shows it on that day.
+  await openPlan(theirs!.id);
+  await admin.getByTestId(`p8-day-${item.date}`).click();
+  await expect(admin.getByTestId('p8-builder-items').locator('li').filter({ hasText: item.customerName ?? '' }).first()).toBeVisible();
+}
+
+type Rule = { key: string; status: string; version: number };
+const getRule = (): Promise<Rule | null> => call<Rule>(admin, 'GET', `/admin/studio/approval-rules/${RULE}`).catch(() => null);
+async function deactivateRule() {
+  const r = await getRule();
+  if (r && r.status === 'ACTIVE') await call(admin, 'POST', `/admin/studio/approval-rules/${RULE}/deactivate`, { version: r.version, reason: WHY });
+}
+
+test('planned move: reassign a still-planned visit of a running week through the person picker (P8-B4)', async () => {
+  test.setTimeout(120_000);
+  await deactivateRule(); // a rule left over from an interrupted run would route this move for approval
+  await findMoveSetup();
+  test.skip(!week || !receiver, 'no running weekly plan with planned work, or no second person with the owner’s role');
+  const item = week!.items.find(movable)!;
+  await ensureReceiverWeek(item, receiver!);
+  await reassignInUi(item, receiver!, 'Live e2e: covering this visit');
+  const after = await call<PlanFull>(admin, 'GET', `/admin/plans/${week!.id}`);
+  expect(after.items.find((i) => i.id === item.id)?.state).toBe('REASSIGNED');
+  await expectOnReceiverPlan(item, receiver!);
+});
+
+test('planned move: an organization rule routes the reassignment for approval; approved, it applies (P8-B4)', async () => {
+  test.setTimeout(180_000);
+  week = null; // re-read: the first move changed the plan
+  await findMoveSetup();
+  test.skip(!week || !receiver, 'no running weekly plan with planned work, or no second person with the owner’s role');
+  const me = (await call<{ user: { id: string } }>(admin, 'GET', '/auth/me')).user.id;
+  const definition = {
+    triggerActions: ['reassign', 'carry_forward'],
+    priority: 100,
+    steps: [{ route: { type: 'USERS', userIds: [me] } }],
+    selfApproval: 'ALLOWED',
+  };
+  let requestId: string | null = null;
+  try {
+    // Temporary rule: create (or reuse the inactive one of an earlier run), publish, make sure it is active.
+    let rule = await getRule();
+    if (!rule) rule = await call<Rule>(admin, 'POST', '/admin/studio/approval-rules', { key: RULE, labels: { en: 'E2E planned moves' }, entityKey: 'carry_forward', definition, reason: WHY });
+    else rule = await call<Rule>(admin, 'PATCH', `/admin/studio/approval-rules/${RULE}`, { definition, version: rule.version, reason: WHY });
+    rule = await call<Rule>(admin, 'POST', `/admin/studio/approval-rules/${RULE}/publish`, { version: rule.version, reason: WHY });
+    if (rule.status !== 'ACTIVE') rule = await call<Rule>(admin, 'POST', `/admin/studio/approval-rules/${RULE}/activate`, { version: rule.version, reason: WHY });
+    expect(rule.status).toBe('ACTIVE');
+
+    const item = week!.items.find(movable)!;
+    await ensureReceiverWeek(item, receiver!);
+    await reassignInUi(item, receiver!, 'Live e2e: needs approval');
+    await expect(admin.getByText('The move is waiting for approval.')).toBeVisible();
+    await admin.getByTestId(`p8-day-${item.date}`).click();
+    const row = admin.getByTestId('p8-builder-items').locator('li').filter({ hasText: item.customerName ?? '' }).first();
+    await expect(row.getByTestId('p8-item-move-pending')).toBeVisible();
+    await expect(admin.getByTestId('p8-builder-moves-pending')).toBeVisible();
+    // Nothing moved yet.
+    const waiting = await call<PlanFull>(admin, 'GET', `/admin/plans/${week!.id}`);
+    expect(waiting.items.find((i) => i.id === item.id)?.state).toBe('PLANNED');
+    const open = await call<ExRow[]>(admin, 'GET', `/admin/exceptions?kind=PLANNED_MOVE&status=OPEN&pageSize=100`);
+    const ex = open.find((e) => e.planItemId === item.id && e.approvalRequestId);
+    expect(ex, 'an OPEN PLANNED_MOVE with its approval request').toBeTruthy();
+    requestId = ex!.approvalRequestId;
+
+    // Approve through the engine (the rule names the admin; self-approval allowed for this test rule).
+    const req = await call<{ version: number; entityKey: string }>(admin, 'GET', `/approvals/requests/${requestId}`);
+    expect(req.entityKey).toBe('carry_forward');
+    const res = await call<{ status: string }>(admin, 'POST', `/approvals/requests/${requestId}/actions`, { action: 'APPROVE', operationId: crypto.randomUUID(), version: req.version });
+    expect(res.status).toBe('APPROVED');
+    requestId = null;
+
+    const applied = await call<PlanFull>(admin, 'GET', `/admin/plans/${week!.id}`);
+    expect(applied.items.find((i) => i.id === item.id)?.state).toBe('REASSIGNED');
+    const done = await call<{ status: string; approvalRequestId: string | null }>(admin, 'GET', `/admin/exceptions/${ex!.id}`);
+    expect(done).toMatchObject({ status: 'ACTIONED', approvalRequestId: null });
+    await openPlan(week!.id);
+    await admin.getByTestId(`p8-day-${item.date}`).click();
+    await expect(admin.getByTestId('p8-item-move-pending')).toHaveCount(0);
+    await expectOnReceiverPlan(item, receiver!);
+  } finally {
+    // Leave the organization clean: no waiting request, no active test rule.
+    if (requestId) {
+      const req = await call<{ version: number; status: string }>(admin, 'GET', `/approvals/requests/${requestId}`).catch(() => null);
+      if (req?.status === 'PENDING')
+        await call(admin, 'POST', `/approvals/requests/${requestId}/actions`, { action: 'REJECT', operationId: crypto.randomUUID(), version: req.version, comment: 'Live e2e clean-up' }).catch(() => null);
+    }
+    await deactivateRule();
+  }
 });

@@ -19,7 +19,7 @@ import { installHierarchyMock, mockReportingChain, mockTreeNodes } from '@/featu
 import { installStudioMock } from '@/features/studio/mock';
 import { installOrgCoreMock, mockOrgCoreState } from '@/features/orgcore/mock';
 import { REPORTING_TREE } from '@/features/hierarchy/schemas';
-import { installPlanningMock, mockPlanningState, setMockPlanningNow } from './mock';
+import { installPlanningMock, mockPlanningState, mockSetMoveApprovalRule, setMockPlanningNow } from './mock';
 import * as S from './schemas';
 
 const server = createMockServer();
@@ -706,5 +706,46 @@ describe('Phase 8 review additions (§11.9, mirrored ahead of the backend)', () 
     expect(d.allocatable.every((a) => (a.kind === 'NODE' ? mockTreeNodes('ten_nova', REPORTING_TREE).find((n) => n.id === a.nodeId)?.parentId === node : true))).toBe(true);
     const row = (await get(`/admin/targets?periodId=${month.id}&pageSize=50`, z.array(S.targetRowSchema))).find((r) => r.id === sales.id)!;
     expect(row).toMatchObject({ viewerScope: 'SHARE', value: 1000 });
+  });
+  it('P8-B4 planned move waits for approval when an org rule asks for it (mock rule flag); applied when approved', async () => {
+    const runningWeek = (await plans('&kind=WEEK')).filter((r) => ['APPROVED', 'IN_PROGRESS'].includes(r.status));
+    let plan: S.PlanDetailWeb | null = null;
+    for (const r of runningWeek) {
+      const d = await get(`/admin/plans/${r.id}`, S.planDetailWebSchema);
+      if (d.items.some((i) => i.itemType === 'VISIT' && i.state === 'PLANNED' && i.date !== null && i.date >= '2026-12-16')) {
+        plan = d;
+        break;
+      }
+    }
+    expect(plan, 'a running week with planned work').toBeTruthy();
+    if (!plan) return;
+    const item = plan.items.find((i) => i.itemType === 'VISIT' && i.state === 'PLANNED' && i.date !== null && i.date >= '2026-12-16')!;
+    const to = mockPlanningUsers().find((u) => u !== plan.ownerUserId && u !== admin)!;
+    mockSetMoveApprovalRule('ten_nova', true);
+    try {
+      const res = await post(`/admin/plans/${plan.id}/items/move`, { version: plan.version, action: 'REASSIGN', itemIds: [item.id], userId: to, reason: R }, S.planItemsMoveResultSchema);
+      const row = res.moved[0];
+      expect(row).toMatchObject({ kind: 'PLANNED_MOVE', status: 'OPEN' });
+      expect(row.approvalRequestId).toBeTruthy();
+      expect(row.pendingAction).toMatchObject({ action: 'REASSIGN', userId: to });
+      // Nothing moved yet: the item is still planned, and a second move of it is refused.
+      expect(res.plan.items.find((i) => i.id === item.id)?.state).toBe('PLANNED');
+      const again = await fail(api.post(`/admin/plans/${plan.id}/items/move`, { version: res.plan.version, action: 'REASSIGN', itemIds: [item.id], userId: to, reason: R }));
+      expect(again.status).toBe(409);
+      const req = (await api.get(`/approvals/requests/${row.approvalRequestId}`)).data as { version: number; entityKey: string; action: string; steps: { approvers: { user: { id: string } }[] }[] };
+      expect(req).toMatchObject({ entityKey: 'carry_forward', action: 'reassign' });
+      const approver = req.steps[0].approvers[0].user.id;
+      expect(approver).not.toBe(admin);
+      caller = { tenantId: 'ten_nova', userId: approver };
+      await api.post(`/approvals/requests/${row.approvalRequestId}/actions`, { action: 'APPROVE', operationId: crypto.randomUUID(), version: req.version });
+      caller = { tenantId: 'ten_nova', userId: admin };
+      const after = await get(`/admin/plans/${plan.id}`, S.planDetailWebSchema);
+      expect(after.items.find((i) => i.id === item.id)?.state).toBe('REASSIGNED');
+      const ex = await get(`/admin/exceptions/${row.id}`, S.exceptionDetailSchema);
+      expect(ex).toMatchObject({ status: 'ACTIONED', approvalRequestId: null });
+    } finally {
+      mockSetMoveApprovalRule('ten_nova', false);
+      caller = { tenantId: 'ten_nova', userId: admin };
+    }
   });
 });

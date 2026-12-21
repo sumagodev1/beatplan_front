@@ -71,6 +71,11 @@ E2E_LIVE=1 E2E_API_URL=http://localhost:3000 E2E_ORG_CODE=DEMO E2E_ORG_IDENTIFIE
 # migrations and a fresh seed on the backend:
 E2E_LIVE=1 E2E_API_URL=http://localhost:3000 E2E_ORG_CODE=DEMO E2E_ORG_IDENTIFIER=admin@demo.local \
   E2E_ORG_PASSWORD='<password>' npx playwright test --project=live e2e/live/orgsetup.live.spec.ts
+
+# Phase 8 planning (one worker). Changes data: reassigns two planned visits of a running week to another person
+# (creating their draft weekly plan if missing) and uses a temporary approval rule `e2e_move_approval`, left inactive:
+E2E_LIVE=1 E2E_API_URL=http://localhost:3000 E2E_ORG_CODE=DEMO E2E_ORG_IDENTIFIER=admin@demo.local \
+  E2E_ORG_PASSWORD='<password>' npx playwright test --project=live --workers=1 e2e/live/planning.live.spec.ts
 ```
 
 ## Organization setup, people, territory, customers, beats (Phase 7)

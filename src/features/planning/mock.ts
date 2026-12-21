@@ -125,8 +125,11 @@ interface MItem {
 }
 interface MApproval {
   id: string;
-  kind: 'PLAN' | 'CHANGE';
+  /** MOVE: a planned move (entity `carry_forward`, subject = the PLANNED_MOVE exception). */
+  kind: 'PLAN' | 'CHANGE' | 'MOVE';
   subjectId: string;
+  /** MOVE: the engine action (`reassign` same week, `carry_forward` into a later week). */
+  action?: string;
   approverIds: string[];
   status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
   version: number;
@@ -297,6 +300,8 @@ interface MException {
   escalationLevel?: number;
   source?: string;
   approvalRequestId?: string | null;
+  /** The move waiting for approval (applied when approved). */
+  pendingAction?: Record<string, unknown> | null;
   replanningEventId?: string | null;
   updatedAt?: string;
 }
@@ -425,6 +430,11 @@ interface TPlan {
   closures: MClosure[];
   seq: Record<string, number>;
   seeded: boolean;
+  /**
+   * Stand-in for an organization approval rule on entity `carry_forward` (actions `reassign` / `carry_forward`): when
+   * on, a planned move that reassigns or crosses into a later week waits for approval (e2e: __bp.moveApprovalRule).
+   */
+  moveApprovalRule?: boolean;
 }
 interface MockState {
   tenants: Record<string, TPlan>;
@@ -441,6 +451,11 @@ export function setMockPlanningNow(fn: (() => Date) | null) {
 }
 export function mockPlanningState(): MockState {
   return state;
+}
+/** Test hook: turns the mock's planned-move approval rule on / off for a tenant. */
+export function mockSetMoveApprovalRule(tenantId: string, on: boolean) {
+  tenantState(tenantId).moveApprovalRule = on;
+  save();
 }
 const nowIso = () => nowFn().toISOString();
 const today = () => orgDayOf(nowFn());
@@ -1224,11 +1239,12 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
   };
 
   /* ---------- approvals (§11.0 core-object approvals: one level up; decided on the Phase 6 endpoint) ---------- */
-  const openApproval = (c: Caller | { tenantId: string; userId: string; t: TPlan }, kind: 'PLAN' | 'CHANGE', subjectId: string, ownerUserId: string): MApproval | null => {
-    const approverIds = managersOf(c.tenantId, ownerUserId).filter((u) => u !== ownerUserId);
+  const openApproval = (c: Caller | { tenantId: string; userId: string; t: TPlan }, kind: MApproval['kind'], subjectId: string, ownerUserId: string, action?: string): MApproval | null => {
+    // Self-approval forbidden: never the owner, and for a move never the requester either.
+    const approverIds = managersOf(c.tenantId, ownerUserId).filter((u) => u !== ownerUserId && (kind !== 'MOVE' || u !== c.userId));
     // No approver above: no request — a plan.record.approve holder decides directly (§11.1).
     if (!approverIds.length) return null;
-    const a: MApproval = { id: uuid(), kind, subjectId, approverIds, status: 'PENDING', version: 1, ops: {}, requesterId: c.userId, createdAt: nowIso() };
+    const a: MApproval = { id: uuid(), kind, subjectId, approverIds, status: 'PENDING', version: 1, ops: {}, requesterId: c.userId, createdAt: nowIso(), ...(action ? { action } : {}) };
     c.t.approvals.push(a);
     return a;
   };
@@ -1273,7 +1289,10 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
     const t = tenantState(caller.tenantId);
     return { tenantId: caller.tenantId, userId: caller.userId, t, perms: new Set(authzOf(caller.tenantId, caller.userId).permissions), name: userName(caller.tenantId, caller.userId) };
   };
+  /** The permission that decides a request of this kind. */
+  const approvePerm = (a: MApproval) => (a.kind === 'PLAN' ? 'planApprove' : a.kind === 'CHANGE' ? 'changeApprove' : 'exceptionAction');
   const inboxItemOf = (c: Caller, a: MApproval) => {
+    if (a.kind === 'MOVE') return moveInboxItemOf(c, a);
     const p = a.kind === 'PLAN' ? c.t.plans.find((x) => x.id === a.subjectId) : c.t.plans.find((x) => x.id === c.t.changes.find((y) => y.id === a.subjectId)?.planId);
     const per = p ? periodOf(c.t, p.periodId) : null;
     const mine = a.status === 'PENDING' && a.approverIds.includes(c.userId) && has(c, a.kind === 'PLAN' ? 'planApprove' : 'changeApprove');
@@ -1297,6 +1316,46 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       entityLabels: a.kind === 'PLAN' ? L('Plan', 'योजना', 'योजना') : L('Plan change', 'योजना बदलाव', 'योजना बदल'),
     };
   };
+  const moveInboxItemOf = (c: Caller, a: MApproval) => {
+    const e = c.t.exceptions.find((x) => x.id === a.subjectId);
+    const p = (e?.pendingAction ?? {}) as { date?: string };
+    const mine = a.status === 'PENDING' && a.approverIds.includes(c.userId) && has(c, approvePerm(a));
+    return {
+      id: a.id,
+      title: `Carry forward ${e?.date ?? ''} → ${p.date ?? ''}`,
+      entityKey: 'carry_forward',
+      recordId: a.subjectId,
+      action: a.action ?? 'reassign',
+      fromState: 'OPEN',
+      toState: 'ACTIONED',
+      status: a.status,
+      requester: ref(c.tenantId, a.requesterId),
+      ruleKey: 'carry_forward_rule',
+      step: { index: 0, count: 1, mode: 'ANY' as const, dueAt: null, overdue: false },
+      mine: mine ? { via: 'REPORTING_LINE', delegatedFrom: null } : null,
+      version: a.version,
+      createdAt: a.createdAt,
+      updatedAt: a.createdAt,
+      entityLabels: L('Carry forward', 'आगे बढ़ाना', 'पुढे नेणे'),
+    };
+  };
+  /** A decided move: approved → applied as requested (from today when its day has passed); otherwise the item stays. */
+  const decideMove = (c: Caller, e: MException, approve: boolean) => {
+    const pending = e.pendingAction ?? {};
+    e.approvalRequestId = null;
+    e.pendingAction = null;
+    e.version++;
+    e.updatedAt = nowIso();
+    if (!approve) return;
+    const date = str(pending.date);
+    // Applied as the system (the approver need not see the receiver; the requester's scope was checked at the move).
+    const x = planAction(c, e, { ...pending, date: date && date < today() ? today() : date || undefined }, true);
+    try {
+      applyAction(c, e, x);
+    } catch {
+      throw err('CONFLICT', 'The plan changed; this move no longer fits', 409, { reason: 'PLAN_CHANGED' });
+    }
+  };
   setMockExternalApprovals({
     owns: (tenantId, id) => Boolean(state.tenants[tenantId]?.approvals.some((a) => a.id === id)),
     inbox: (req, box) => {
@@ -1314,11 +1373,14 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       const item = inboxItemOf(c, a);
       const p = a.kind === 'PLAN' ? c.t.plans.find((x) => x.id === a.subjectId) : null;
       const ch = a.kind === 'CHANGE' ? c.t.changes.find((x) => x.id === a.subjectId) : null;
+      const ex = a.kind === 'MOVE' ? c.t.exceptions.find((x) => x.id === a.subjectId) : null;
       const data = p
         ? { kind: p.kind, periodStart: periodOf(c.t, p.periodId)?.startDate, periodEnd: periodOf(c.t, p.periodId)?.endDate, ownerUserId: p.ownerUserId, nodeId: p.nodeId }
         : ch
           ? { planId: ch.planId, added: ch.add.length, removed: ch.remove.length, updated: ch.update.length, reason: ch.reason }
-          : {};
+          : ex
+            ? { ...(ex.pendingAction ?? {}), fromDate: ex.date, fromUserId: ex.userId, customerId: ex.customerId, kind: ex.kind }
+            : {};
       return {
         ...item,
         ruleVersion: 1,
@@ -1330,13 +1392,13 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
           title: item.title,
           dataSource: 'SNAPSHOT',
           data,
-          stateKey: p?.status ?? ch?.status ?? null,
+          stateKey: p?.status ?? ch?.status ?? ex?.status ?? null,
           version: p?.version ?? ch?.version ?? 1,
           formKey: item.entityKey,
           formVersion: 1,
         },
         form: { key: item.entityKey, version: 1, schema: null },
-        workflow: { key: 'plan', version: 1 },
+        workflow: { key: a.kind === 'MOVE' ? 'carry_forward' : 'plan', version: 1 },
         steps: [
           {
             index: 0,
@@ -1362,7 +1424,7 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       if (!opId) throw invalid('operationId', 'Required');
       if (a.ops[opId]) return { ...(a.ops[opId] as object), replayed: true };
       if (!['APPROVE', 'REJECT'].includes(action)) throw err('CONFLICT', 'This action is not available here', 409, { reason: 'ACTION_NOT_AVAILABLE' });
-      if (!has(c, a.kind === 'PLAN' ? 'planApprove' : 'changeApprove') || !a.approverIds.includes(c.userId))
+      if (!has(c, approvePerm(a)) || !a.approverIds.includes(c.userId))
         throw err('FORBIDDEN', 'You are not an approver of this request', 403, { reason: 'NOT_APPROVER' });
       if (a.status !== 'PENDING') throw err('CONFLICT', 'This request was already decided', 409, { reason: 'REQUEST_CLOSED' });
       if (b.version !== a.version) throw err('CONFLICT', 'The request changed. Reload and try again.', 409, { reason: 'REQUEST_CHANGED', currentVersion: a.version });
@@ -1373,7 +1435,10 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       a.comment = comment;
       a.decidedAt = nowIso();
       a.decidedBy = c.userId;
-      if (a.kind === 'PLAN')
+      if (a.kind === 'MOVE') {
+        const e = c.t.exceptions.find((x) => x.id === a.subjectId);
+        if (e && e.approvalRequestId === a.id) decideMove(c, e, a.status === 'APPROVED');
+      } else if (a.kind === 'PLAN')
         decidePlan(
           c,
           c.t.plans.find((x) => x.id === a.subjectId)!,
@@ -3187,7 +3252,7 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       source: e.source ?? (e.kind === 'MISSED' ? 'SYNC' : e.kind === 'PENDING' ? 'JOB' : 'USER'),
       replanningEventId: e.replanningEventId ?? null,
       carryForwardCount: carryCountOf(c.t, e.itemId),
-      pendingAction: null,
+      pendingAction: e.pendingAction ?? null,
       approvalRequestId: e.approvalRequestId ?? null,
       lastAction: last?.action ?? null,
       version: e.version,
@@ -3241,7 +3306,7 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
   };
   const MOVES = ['RESCHEDULE', 'REASSIGN', 'CARRY_FORWARD'];
   /** Checks an action's inputs and works out its effect (capacity / duplicate refused when applied). */
-  const planAction = (c: Caller, e: MException, b: Record<string, unknown>) => {
+  const planAction = (c: Caller, e: MException, b: Record<string, unknown>, system = false) => {
     const action = str(b.action);
     if (![...MOVES, 'CANCEL', 'ESCALATE', 'CLOSE'].includes(action)) throw invalid('action', 'Invalid option');
     if (e.status !== 'OPEN') throw err('INVALID_TRANSITION', 'The exception is not open', 409, { from: e.status, action });
@@ -3261,7 +3326,7 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
     if (date && date < today()) throw invalid('date', 'The new day is in the past', 'PAST_DAY');
     if (userId && MOVES.includes(action) && action !== 'RESCHEDULE' && userId !== e.userId) {
       const u = mockTenantUsers(c.tenantId).find((x) => x.id === userId);
-      if (!u || !sees(c, 'exceptionAction', userId)) throw notFound('User');
+      if (!u || (!system && !sees(c, 'exceptionAction', userId))) throw notFound('User');
       if (u.status !== 'ACTIVE') throw invalid('userId', 'The employee is not active', 'INACTIVE');
     }
     if (action === 'CARRY_FORWARD') userId ??= e.userId;
@@ -3486,6 +3551,8 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
         .map((i0) => {
           // A daily item moves its weekly item.
           const i = (i0.sourceItemId ? c.t.items.find((x) => x.id === i0.sourceItemId) : null) ?? i0;
+          if (c.t.exceptions.some((x) => x.kind === 'PLANNED_MOVE' && x.status === 'OPEN' && x.itemId === i.id && x.approvalRequestId))
+            throw err('CONFLICT', 'A move of this visit is already waiting for approval', 409, { reason: 'APPROVAL_PENDING', itemId: i0.id });
           const e: MException = {
             id: uuid(),
             kind: 'PLANNED_MOVE',
@@ -3511,6 +3578,17 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
         })
         .map(({ e, x }) => {
           c.t.exceptions.push(e);
+          // The engine is asked for a reassignment (`reassign`) or a move into a later week (`carry_forward`); only an
+          // organization rule makes it wait (here: the tenant's mock rule flag).
+          const later = Boolean(x.date && weekOf(c.t, x.date)?.id !== weekOf(c.t, e.date)?.id);
+          if (c.t.moveApprovalRule && (later || action === 'REASSIGN')) {
+            const a = openApproval(c, 'MOVE', e.id, e.userId, later ? 'carry_forward' : 'reassign');
+            if (a) {
+              e.approvalRequestId = a.id;
+              e.pendingAction = { action, date: x.date, userId: x.userId, reason: x.reason, remark: x.remark };
+              return e;
+            }
+          }
           applyAction(c, e, x);
           return e;
         });

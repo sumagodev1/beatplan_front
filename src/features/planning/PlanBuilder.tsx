@@ -71,6 +71,7 @@ import { CLOSED_LOCK_REASONS, countsAsLoad, isFinishedCategory } from './policy'
 import { orgDayOf } from '@/lib/time';
 import { useMyId } from './who';
 import { DecisionDialog } from './decide';
+import { MonthlyCommitments } from './MonthlyCommitments';
 
 /** One plan line being edited (the server's item + a stable local key). */
 export type Draft = {
@@ -80,6 +81,13 @@ export type Draft = {
   customerId: string | null;
   title: string | null;
   date: string;
+  /** false: the server item has no day (a monthly commitment for the whole period); `date` is then the period start. */
+  hasDate: boolean;
+  endDate: string | null;
+  /** COMMITMENT: master target_type code + value; `targetRef` = the target / share it is for (optional). */
+  metricCode: string | null;
+  value: number | null;
+  targetRef: string | null;
   sequence: number;
   timeFrom: string | null;
   timeTo: string | null;
@@ -104,6 +112,11 @@ const fromItem = (i: PlanItem, fallbackDate: string): Draft => ({
   customerId: i.customerId,
   title: i.title,
   date: i.date ?? fallbackDate,
+  hasDate: i.date !== null,
+  endDate: i.endDate,
+  metricCode: i.metricCode,
+  value: i.value,
+  targetRef: i.targetRef,
   sequence: i.sequence ?? 0,
   timeFrom: i.timeFrom,
   timeTo: i.timeTo,
@@ -121,13 +134,18 @@ const fromItem = (i: PlanItem, fallbackDate: string): Draft => ({
   origin: i.origin,
   visitStatus: i.visitStatus,
 });
-const FIELDS = ['customerId', 'beatId', 'date', 'timeFrom', 'timeTo', 'purposeCode', 'priorityCode', 'expectedOutcome', 'title'] as const;
+const FIELDS = ['customerId', 'beatId', 'date', 'endDate', 'timeFrom', 'timeTo', 'purposeCode', 'priorityCode', 'expectedOutcome', 'title', 'metricCode', 'value', 'targetRef'] as const;
 const toInput = (d: Draft): PlanItemInput => ({
   itemType: d.itemType,
   customerId: d.customerId,
   beatId: d.beatId,
   title: d.title,
-  date: d.date,
+  date: d.hasDate ? d.date : null,
+  // Commitment / activity fields only when set (visit payloads stay as they were).
+  ...(d.endDate !== null ? { endDate: d.endDate } : {}),
+  ...(d.metricCode !== null ? { metricCode: d.metricCode } : {}),
+  ...(d.value !== null ? { value: d.value } : {}),
+  ...(d.targetRef !== null ? { targetRef: d.targetRef } : {}),
   sequence: d.sequence,
   timeFrom: d.timeFrom,
   timeTo: d.timeTo,
@@ -323,6 +341,11 @@ function Builder({ plan, reload }: { plan: PlanDetailWeb; reload: () => void }) 
     carryCount: 0,
     origin: null,
     visitStatus: null,
+    hasDate: true,
+    endDate: null,
+    metricCode: null,
+    value: null,
+    targetRef: null,
   };
   const moveToDay = (key: string, to: string) =>
     update((l) => [...l.filter((x) => x.key !== key), { ...l.find((x) => x.key === key)!, date: to, sequence: 999 }].sort((a, b) => a.date.localeCompare(b.date) || a.sequence - b.sequence));
@@ -365,7 +388,8 @@ function Builder({ plan, reload }: { plan: PlanDetailWeb; reload: () => void }) 
     return m;
   }, [items]);
   // Decisions come from the server's `actions[]`, or the approvals engine while it holds the request (code review H3).
-  const canDecide = plan.ownerUserId !== me && (plan.actions.some((a) => a.action === 'approve' || a.action === 'reject') || (p.planApprove && plan.pendingApproval && Boolean(plan.approvalRequestId)));
+  const canDecide =
+    plan.ownerUserId !== me && (plan.actions.some((a) => a.action === 'approve' || a.action === 'reject') || (p.planApprove && plan.pendingApproval && Boolean(plan.approvalRequestId)));
   const submit = plan.actions.find((a) => a.action === 'submit');
   const moves = plan.actions.filter((a) => !['submit', 'approve', 'reject'].includes(a.action));
   // Moves into a CANCELLED-category state are destructive: kept apart in an overflow menu, confirmed in a danger dialog.
@@ -521,75 +545,74 @@ function Builder({ plan, reload }: { plan: PlanDetailWeb; reload: () => void }) 
           )}
         </div>
       )}
-      <DndContext
-        sensors={sensors}
-        collisionDetection={closestCenter}
-        onDragEnd={onDragEnd}
-        accessibility={{ announcements, screenReaderInstructions: { draggable: t('p8.builder.dnd.instructions') } }}
-      >
-        <Card className="mb-4" data-testid="p8-builder-calendar">
-          <h2 className="mb-2 text-sm font-semibold text-ink-1">{t('p8.builder.calendar')}</h2>
-          <div
-            className={monthly ? 'grid grid-cols-2 gap-1.5 sm:grid-cols-4 lg:grid-cols-7' : 'grid grid-cols-2 gap-1.5 sm:grid-cols-4 lg:grid-cols-7'}
-            role="group"
-            aria-label={t('p8.builder.calendar')}
-          >
-            {days.map((d) => (
-              <DayCell key={d} date={d} count={counts.get(d) ?? 0} max={monthly ? null : (dayInfo.get(d)?.capacity ?? null)} blocked={blocked(d)} selected={d === day} past={d < today} onSelect={() => setDay(d)} />
-            ))}
-          </div>
-          <CalendarLegend />
-        </Card>
-        <div className={editing ? 'grid gap-4 xl:grid-cols-[minmax(0,1fr)_420px]' : 'grid gap-4 xl:grid-cols-[minmax(0,1fr)_420px]'}>
-          <div className="space-y-4">
-            <Card data-testid="p8-builder-day">
-              <div className="mb-2 flex flex-wrap items-center gap-2">
-                <h2 className="mr-auto text-base font-semibold text-ink-1">
-                  {weekdayOf(day)} {fmt.date(day)}
-                  {day < today && (
-                    <Badge tone="neutral" className="ml-2 align-middle" data-testid="p8-day-past">
-                      {t('p8.builder.past')}
-                    </Badge>
-                  )}
-                </h2>
-                {maxPerDay !== null && <Badge tone={(counts.get(day) ?? 0) > maxPerDay ? 'red' : 'neutral'}>{t('p8.builder.capacity', { n: counts.get(day) ?? 0, max: maxPerDay })}</Badge>}
-              </div>
-              {blocked(day) && (
-                <Callout tone="warning" className="mb-2">
-                  {t('p8.builder.blockedDay', { what: codeText('p8.blocked', blocked(day)!.kind), label: blocked(day)!.label ?? '' })}
-                </Callout>
-              )}
-              {dayItems.length === 0 ? (
-                <EmptyState
-                  compact
-                  icon={CalendarDays}
-                  title={t('p8.builder.dayEmpty')}
-                  description={editing ? (monthly ? t('p8.builder.dayEmptyMonthly') : t('p8.builder.dayEmptyHint')) : undefined}
-                />
-              ) : (
-                <SortableContext items={dayItems.map((x) => x.key)} strategy={verticalListSortingStrategy}>
-                  <ol aria-label={t('p8.builder.dayList', { day: fmt.date(day) })} data-testid="p8-builder-items">
-                    {dayItems.map((d, i) => (
-                      <ItemRow
-                        key={d.key}
-                        d={d}
-                        i={i}
-                        n={dayItems.length}
-                        days={days}
-                        canEdit={editing}
-                        onMove={reorder}
-                        onRemove={() => remove(d.key)}
-                        onMoveDay={(to) => moveToDay(d.key, to)}
-                        onChange={(patch) => update((l) => l.map((x) => (x.key === d.key ? { ...x, ...patch } : x)))}
-                      />
-                    ))}
-                  </ol>
-                </SortableContext>
-              )}
-              {editing && monthly && <AddCommitment day={day} onAdd={(title) => add([{ ...blank, title, customerId: null, customerName: null, date: day }])} />}
-            </Card>
-          </div>
-          {!monthly && (
+      {monthly ? (
+        <MonthlyCommitments
+          plan={plan}
+          lines={items}
+          editing={editing}
+          onAdd={(line) => add([{ ...blank, ...line, customerId: null, customerName: null }])}
+          onRemove={remove}
+          onChange={(key, patch) => update((l) => l.map((x) => (x.key === key ? { ...x, ...patch } : x)))}
+        />
+      ) : (
+        <DndContext
+          sensors={sensors}
+          collisionDetection={closestCenter}
+          onDragEnd={onDragEnd}
+          accessibility={{ announcements, screenReaderInstructions: { draggable: t('p8.builder.dnd.instructions') } }}
+        >
+          <Card className="mb-4" data-testid="p8-builder-calendar">
+            <h2 className="mb-2 text-sm font-semibold text-ink-1">{t('p8.builder.calendar')}</h2>
+            <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4 lg:grid-cols-7" role="group" aria-label={t('p8.builder.calendar')}>
+              {days.map((d) => (
+                <DayCell key={d} date={d} count={counts.get(d) ?? 0} max={dayInfo.get(d)?.capacity ?? null} blocked={blocked(d)} selected={d === day} past={d < today} onSelect={() => setDay(d)} />
+              ))}
+            </div>
+            <CalendarLegend />
+          </Card>
+          <div className={editing ? 'grid gap-4 xl:grid-cols-[minmax(0,1fr)_420px]' : 'grid gap-4 xl:grid-cols-[minmax(0,1fr)_420px]'}>
+            <div className="space-y-4">
+              <Card data-testid="p8-builder-day">
+                <div className="mb-2 flex flex-wrap items-center gap-2">
+                  <h2 className="mr-auto text-base font-semibold text-ink-1">
+                    {weekdayOf(day)} {fmt.date(day)}
+                    {day < today && (
+                      <Badge tone="neutral" className="ml-2 align-middle" data-testid="p8-day-past">
+                        {t('p8.builder.past')}
+                      </Badge>
+                    )}
+                  </h2>
+                  {maxPerDay !== null && <Badge tone={(counts.get(day) ?? 0) > maxPerDay ? 'red' : 'neutral'}>{t('p8.builder.capacity', { n: counts.get(day) ?? 0, max: maxPerDay })}</Badge>}
+                </div>
+                {blocked(day) && (
+                  <Callout tone="warning" className="mb-2">
+                    {t('p8.builder.blockedDay', { what: codeText('p8.blocked', blocked(day)!.kind), label: blocked(day)!.label ?? '' })}
+                  </Callout>
+                )}
+                {dayItems.length === 0 ? (
+                  <EmptyState compact icon={CalendarDays} title={t('p8.builder.dayEmpty')} description={editing ? t('p8.builder.dayEmptyHint') : undefined} />
+                ) : (
+                  <SortableContext items={dayItems.map((x) => x.key)} strategy={verticalListSortingStrategy}>
+                    <ol aria-label={t('p8.builder.dayList', { day: fmt.date(day) })} data-testid="p8-builder-items">
+                      {dayItems.map((d, i) => (
+                        <ItemRow
+                          key={d.key}
+                          d={d}
+                          i={i}
+                          n={dayItems.length}
+                          days={days}
+                          canEdit={editing}
+                          onMove={reorder}
+                          onRemove={() => remove(d.key)}
+                          onMoveDay={(to) => moveToDay(d.key, to)}
+                          onChange={(patch) => update((l) => l.map((x) => (x.key === d.key ? { ...x, ...patch } : x)))}
+                        />
+                      ))}
+                    </ol>
+                  </SortableContext>
+                )}
+              </Card>
+            </div>
             <div className="space-y-4">
               {editing ? (
                 <Candidates
@@ -607,9 +630,9 @@ function Builder({ plan, reload }: { plan: PlanDetailWeb; reload: () => void }) 
                 <DayMap items={dayItems} />
               )}
             </div>
-          )}
-        </div>
-      </DndContext>
+          </div>
+        </DndContext>
+      )}
       {guard}
       {(dialog === 'save' || dialog === 'submit' || dialog === 'request') && (
         <ImpactConfirm
@@ -908,29 +931,6 @@ function MoveDialog({
   );
 }
 
-function AddCommitment({ day, onAdd }: { day: string; onAdd: (title: string) => void }) {
-  const fmt = usePlanFormat();
-  const [title, setTitle] = useState('');
-  return (
-    <form
-      className="mt-3 flex flex-wrap items-end gap-2"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (!title.trim()) return;
-        onAdd(title.trim());
-        setTitle('');
-      }}
-    >
-      <Field label={t('p8.builder.commitment', { day: fmt.date(day) })} className="min-w-64 flex-1">
-        <Input value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} data-testid="p8-commitment-title" />
-      </Field>
-      <Button type="submit" icon={Plus} disabled={!title.trim()} data-testid="p8-commitment-add">
-        {t('p8.builder.addCommitment')}
-      </Button>
-    </form>
-  );
-}
-
 function DayMap({ items, extra = [], lasso = [], onMapClick }: { items: Draft[]; extra?: MapMarker[]; lasso?: LatLng[]; onMapClick?: (p: LatLng) => void }) {
   const markers: MapMarker[] = [
     ...items.flatMap((d, i) => (d.lat !== null && d.lng !== null ? [{ id: d.key, pos: { lat: d.lat, lng: d.lng }, kind: 'stop' as const, text: String(i + 1), title: lineName(d) }] : [])),
@@ -1114,39 +1114,34 @@ function Candidates({ plan, day, dayItems, allowDup, onAdd }: { plan: PlanDetail
             <>
               {/* Scrollable region: focusable so a keyboard user can scroll it (axe scrollable-region-focusable). */}
               <div className="max-h-96 overflow-y-auto" tabIndex={0} role="region" aria-label={t('p8.cand.listRegion')} data-testid="p8-cand-region">
-              <ul aria-label={t('p8.cand.title')} data-testid="p8-cand-list">
-                {rows.map((c) => (
-                  <li key={c.customerId} className="flex items-start gap-2 border-b border-line py-1.5 last:border-0">
-                    <Checkbox
-                      checked={picked.has(c.customerId)}
-                      disabled={blockedPick(c.customerId)}
-                      onChange={() => toggle(c.customerId)}
-                      aria-label={t('p8.cand.pick', { name: c.name })}
-                    />
-                    <span className="min-w-0 flex-1 text-[13px]">
-                      <span className="font-medium text-ink-1">{c.name}</span>
-                      {c.code && <span className="ml-1 font-mono text-[12px] whitespace-nowrap text-ink-3">{c.code}</span>}
-                      <span className="ml-1 inline-flex gap-1">
-                        {c.due && <Badge tone="amber">{t('p8.cand.dueBadge')}</Badge>}
-                        {inDay.has(c.customerId) ? (
-                          <Badge tone="blue">{t('p8.cand.inDay')}</Badge>
-                        ) : c.plannedDates.length > 0 ? (
-                          <Badge tone="neutral">{t('p8.cand.inPlanOn', { days: c.plannedDates.map((d) => fmt.date(d)).join(', ') })}</Badge>
-                        ) : null}
+                <ul aria-label={t('p8.cand.title')} data-testid="p8-cand-list">
+                  {rows.map((c) => (
+                    <li key={c.customerId} className="flex items-start gap-2 border-b border-line py-1.5 last:border-0">
+                      <Checkbox checked={picked.has(c.customerId)} disabled={blockedPick(c.customerId)} onChange={() => toggle(c.customerId)} aria-label={t('p8.cand.pick', { name: c.name })} />
+                      <span className="min-w-0 flex-1 text-[13px]">
+                        <span className="font-medium text-ink-1">{c.name}</span>
+                        {c.code && <span className="ml-1 font-mono text-[12px] whitespace-nowrap text-ink-3">{c.code}</span>}
+                        <span className="ml-1 inline-flex gap-1">
+                          {c.due && <Badge tone="amber">{t('p8.cand.dueBadge')}</Badge>}
+                          {inDay.has(c.customerId) ? (
+                            <Badge tone="blue">{t('p8.cand.inDay')}</Badge>
+                          ) : c.plannedDates.length > 0 ? (
+                            <Badge tone="neutral">{t('p8.cand.inPlanOn', { days: c.plannedDates.map((d) => fmt.date(d)).join(', ') })}</Badge>
+                          ) : null}
+                        </span>
+                        <span className="block text-xs text-ink-3">
+                          {[
+                            c.lastVisitDate ? t('p8.cand.last', { date: fmt.date(c.lastVisitDate) }) : t('p8.cand.never'),
+                            c.everyNDays ? t('p8.cand.every', { n: c.everyNDays }) : null,
+                            c.nextDueDate ? t('p8.cand.nextDue', { date: fmt.date(c.nextDueDate) }) : null,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </span>
                       </span>
-                      <span className="block text-xs text-ink-3">
-                        {[
-                          c.lastVisitDate ? t('p8.cand.last', { date: fmt.date(c.lastVisitDate) }) : t('p8.cand.never'),
-                          c.everyNDays ? t('p8.cand.every', { n: c.everyNDays }) : null,
-                          c.nextDueDate ? t('p8.cand.nextDue', { date: fmt.date(c.nextDueDate) }) : null,
-                        ]
-                          .filter(Boolean)
-                          .join(' · ')}
-                      </span>
-                    </span>
-                  </li>
-                ))}
-              </ul>
+                    </li>
+                  ))}
+                </ul>
               </div>
               <Pager page={list.page} pageSize={list.data.pageSize} total={list.data.total} hasMore={list.data.hasMore} onPage={list.setPage} className="px-0" />
             </>

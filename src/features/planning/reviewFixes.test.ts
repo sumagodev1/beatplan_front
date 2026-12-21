@@ -35,6 +35,11 @@ const draft = (p: Partial<Draft> & { date: string }): Draft => ({
   carryCount: 0,
   origin: null as Draft['origin'],
   visitStatus: null,
+  hasDate: true,
+  endDate: null,
+  metricCode: null,
+  value: null,
+  targetRef: null,
   ...p,
 });
 const impact = (over: Partial<PlanImpact> = {}): PlanImpact =>
@@ -90,7 +95,11 @@ describe('builder draft check (code review H1 / H2)', () => {
     expect(check.serious).toBe(false);
   });
   it('flags capacity and duplicates as a warning (serious), never as blocking', () => {
-    const items = [draft({ date: '2026-12-14', customerId: 'c1', customerName: 'One' }), draft({ date: '2026-12-14', customerId: 'c1', customerName: 'One' }), draft({ date: '2026-12-14', customerId: 'c2' })];
+    const items = [
+      draft({ date: '2026-12-14', customerId: 'c1', customerName: 'One' }),
+      draft({ date: '2026-12-14', customerId: 'c1', customerName: 'One' }),
+      draft({ date: '2026-12-14', customerId: 'c2' }),
+    ];
     const check = checkDraft(impact(), [], items, false);
     expect(check.capacity).toEqual([{ date: '2026-12-14', planned: 3, max: 2 }]);
     expect(check.duplicates).toEqual([{ date: '2026-12-14', name: 'One', n: 2 }]);
@@ -118,7 +127,7 @@ describe('server policy and actions from the API (§11.9)', () => {
     const withPolicy = { ...impact(), policy: { allowDuplicateVisits: true, maxVisitsPerDay: 12, carryForwardEscalateAfter: 0, reapproveOnEdit: true } } as PlanImpact;
     expect(impactPolicyOf(withPolicy)).toEqual({ allowDuplicateVisits: true, maxVisitsPerDay: 12, carryForwardEscalateAfter: 0 });
   });
-  it('exception actions are the server\'s availableActions (unknown codes ignored), with labels and needs', () => {
+  it("exception actions are the server's availableActions (unknown codes ignored), with labels and needs", () => {
     const row = { availableActions: [opt('RESCHEDULE', { dateRequired: true }), opt('NOPE'), opt('CANCEL', { reasonRequired: true })] };
     expect(allowedExceptionActions(row)).toEqual(['RESCHEDULE', 'CANCEL']);
     expect(allowedExceptionActions(null)).toEqual([]);
@@ -127,7 +136,7 @@ describe('server policy and actions from the API (§11.9)', () => {
     expect(exceptionActionOption(row, 'CLOSE')).toBeNull();
     expect(exceptionActionOption(null, 'CLOSE')).toBeNull();
   });
-  it('bulk: only the actions every selected row allows; needs are the union of the rows\' options', () => {
+  it("bulk: only the actions every selected row allows; needs are the union of the rows' options", () => {
     const a = { availableActions: [opt('RESCHEDULE', { dateRequired: true }), opt('CANCEL', { reasonRequired: true }), opt('CLOSE')] };
     const b = { availableActions: [opt('CLOSE', { reasonRequired: true }), opt('CANCEL')] };
     expect(commonExceptionActions([a, b])).toEqual(['CANCEL', 'CLOSE']);
@@ -141,7 +150,7 @@ describe('server policy and actions from the API (§11.9)', () => {
     expect(escalateAfterOf({ policy: { carryForwardEscalateAfter: 0 } }, { policy: { carryForwardEscalateAfter: 4 } })).toBe(0);
     expect(escalateAfterOf(null, {})).toBeNull();
   });
-  it('a target opens at the caller\'s share (myShare), else the whole target', () => {
+  it("a target opens at the caller's share (myShare), else the whole target", () => {
     const target = { allocations: [{ id: 'al1' }, { id: 'al2' }], myShare: null } as unknown as TargetDetail;
     expect(targetAnchorOf(target)).toBeNull();
     const share = { allocationId: 'al2', nodeId: 'pune', nodeName: 'Pune', value: 80, allocated: 0, remaining: 80 };
@@ -173,8 +182,12 @@ describe('workflow-driven plan decisions (code review H3)', () => {
 });
 
 describe('transactional save body and opening day (code review H4, UI review M6)', () => {
-  it('one body: removals, patches with the new day, additions and each changed day\'s full order, with the reason', () => {
-    const original = [draft({ id: 'a', date: '2026-12-14', sequence: 1, customerId: 'c1' }), draft({ id: 'b', date: '2026-12-14', sequence: 2, customerId: 'c2' }), draft({ id: 'x', date: '2026-12-15', sequence: 1, customerId: 'c9' })];
+  it("one body: removals, patches with the new day, additions and each changed day's full order, with the reason", () => {
+    const original = [
+      draft({ id: 'a', date: '2026-12-14', sequence: 1, customerId: 'c1' }),
+      draft({ id: 'b', date: '2026-12-14', sequence: 2, customerId: 'c2' }),
+      draft({ id: 'x', date: '2026-12-15', sequence: 1, customerId: 'c9' }),
+    ];
     const items = [
       draft({ id: 'b', date: '2026-12-14', sequence: 1, customerId: 'c2' }),
       draft({ id: 'a', date: '2026-12-14', sequence: 2, customerId: 'c1' }),
@@ -188,10 +201,12 @@ describe('transactional save body and opening day (code review H4, UI review M6)
     expect(body.add[0]).toMatchObject({ customerId: 'c3', date: '2026-12-14' });
     expect('sequence' in body.add[0]).toBe(false);
     expect(body.update).toEqual([]); // only the order changed: it travels in `sequences`
-    expect(body.sequences).toEqual([
-      { date: '2026-12-14', itemIds: ['b', 'a', 'add:0'] },
-      { date: '2026-12-15', itemIds: [] },
-    ].filter((d) => d.itemIds.length));
+    expect(body.sequences).toEqual(
+      [
+        { date: '2026-12-14', itemIds: ['b', 'a', 'add:0'] },
+        { date: '2026-12-15', itemIds: [] },
+      ].filter((d) => d.itemIds.length),
+    );
   });
   it('opens on today inside the period, else the first later day with work, else the first day with work', () => {
     const days = ['2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17'];

@@ -101,6 +101,10 @@ interface MItem {
   endDate: string | null;
   metricCode: string | null;
   value: number | null;
+  /** COMMITMENT: the target / target share it is for (§11.1 `targetRef`). */
+  targetRef?: string | null;
+  /** A monthly commitment for the whole period (no day): `date` holds the period start, the API answers null. */
+  noDate?: boolean;
   version: number;
   customerId: string | null;
   title: string | null;
@@ -277,7 +281,7 @@ interface MTargetHist {
 }
 interface MException {
   id: string;
-  kind: 'MISSED' | 'PENDING' | 'ABSENCE' | 'PRESENT_NO_VISIT';
+  kind: 'MISSED' | 'PENDING' | 'ABSENCE' | 'PRESENT_NO_VISIT' | 'PLANNED_MOVE';
   status: 'OPEN' | 'ACTIONED' | 'CLOSED';
   userId: string;
   customerId: string | null;
@@ -658,7 +662,6 @@ const EX_ACTION_LABELS: Record<string, Record<string, string>> = {
   ESCALATE: L('Escalate', 'ऊपर भेजें', 'वर पाठवा'),
 };
 
-
 export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, options: { persist?: boolean } = {}) {
   persist = options.persist ?? true;
   state = (persist && loadJSON<MockState>(KEY)) || { tenants: {} };
@@ -779,7 +782,7 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       customerLng: cu?.lng ?? null,
       beatId: i.beatId,
       beatCode: beat?.code ?? null,
-      date: i.date,
+      date: i.noDate ? null : i.date,
       endDate: i.endDate,
       sequence: i.sequence,
       timeFrom: i.timeFrom,
@@ -788,7 +791,7 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       priorityCode: i.priorityCode,
       expectedOutcome: i.expectedOutcome,
       taskRef: null,
-      targetRef: null,
+      targetRef: i.targetRef ?? null,
       metricCode: i.metricCode,
       value: i.value,
       title: i.title,
@@ -1016,13 +1019,23 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       if (!['VISIT', 'COMMITMENT', 'ACTIVITY'].includes(itemType)) throw invalid(`${at}.itemType`, 'Invalid option');
       if ((p.kind === 'MONTH') === (itemType === 'VISIT'))
         throw invalid(`${at}.itemType`, p.kind === 'MONTH' ? 'A monthly plan takes commitments / activities' : 'Visits or activities only', 'NOT_ALLOWED');
-      const date = o.date ? dateOf(o.date, `${at}.date`) : null;
-      if (!date) throw invalid(`${at}.date`, 'Required', 'REQUIRED');
+      // Server parity (§11.1 itemShapeIssues): a VISIT needs a day; a COMMITMENT a target_type + value; an ACTIVITY a title.
+      const given = o.date ? dateOf(o.date, `${at}.date`) : null;
+      if (!given && itemType === 'VISIT') throw invalid(`${at}.date`, 'Required', 'REQUIRED');
+      const date = given ?? per.startDate;
       if (date < per.startDate || date > per.endDate) throw invalid(`${at}.date`, 'Outside the plan period', 'OUTSIDE_PERIOD');
+      const endDate = o.endDate ? dateOf(o.endDate, `${at}.endDate`) : null;
+      if (endDate && (endDate < date || endDate > per.endDate)) throw invalid(`${at}.endDate`, 'Outside the plan period', 'OUTSIDE_PERIOD');
       const customerId = nstr(o.customerId);
       const title = nstr(o.title);
+      const metricCode = nstr(o.metricCode);
+      const value = typeof o.value === 'number' ? o.value : null;
       if (itemType === 'VISIT' && !customerId) throw invalid(`${at}.customerId`, 'Required', 'REQUIRED');
-      if (itemType !== 'VISIT' && !title && !customerId) throw invalid(`${at}.title`, 'Required', 'REQUIRED');
+      if (itemType === 'COMMITMENT' && !metricCode) throw invalid(`${at}.metricCode`, 'Required', 'REQUIRED');
+      if (itemType === 'COMMITMENT' && value === null) throw invalid(`${at}.value`, 'Required', 'REQUIRED');
+      if (value !== null && (value < 0 || value > 1e15)) throw invalid(`${at}.value`, 'Out of range', 'OUT_OF_RANGE');
+      if (metricCode && !mockMasterCodes(c.tenantId, 'target_type').has(metricCode)) throw invalid(`${at}.metricCode`, 'Not in the list', 'NOT_IN_LIST');
+      if (itemType === 'ACTIVITY' && !title) throw invalid(`${at}.title`, 'Required', 'REQUIRED');
       if (customerId) {
         const cu = customerOf(c.tenantId, customerId);
         const vis = visible(c, 'planView');
@@ -1045,9 +1058,11 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       out.push({
         id: uuid(),
         itemType,
-        endDate: o.endDate ? dateOf(o.endDate, `${at}.endDate`) : null,
-        metricCode: nstr(o.metricCode),
-        value: typeof o.value === 'number' ? o.value : null,
+        endDate,
+        metricCode,
+        value,
+        targetRef: nstr(o.targetRef),
+        noDate: !given,
         version: 1,
         customerId,
         title,
@@ -1092,7 +1107,7 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       itemType: it.itemType,
       customerId: it.customerId,
       beatId: it.beatId,
-      date: it.date,
+      date: it.noDate ? null : it.date,
       endDate: it.endDate,
       sequence: it.sequence,
       timeFrom: it.timeFrom,
@@ -1102,6 +1117,7 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       expectedOutcome: it.expectedOutcome,
       metricCode: it.metricCode,
       value: it.value,
+      targetRef: it.targetRef ?? null,
       title: it.title,
       ...patch,
     };
@@ -1672,7 +1688,14 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       need(req, 'beat_planning', 'planView');
       const targets = new Set(PLAN_MOVES.map((m) => m.to));
       const sources = new Set(PLAN_MOVES.flatMap((m) => m.from));
-      return Object.entries(PLAN_STATES).map(([code, x]) => ({ code, labels: x.labels, category: x.category, initial: code === 'DRAFT', terminal: targets.has(code) && !sources.has(code), version: 1 }));
+      return Object.entries(PLAN_STATES).map(([code, x]) => ({
+        code,
+        labels: x.labels,
+        category: x.category,
+        initial: code === 'DRAFT',
+        terminal: targets.has(code) && !sources.has(code),
+        version: 1,
+      }));
     })
     .on('GET', '/admin/plans/:id', (req) => {
       const c = need(req, 'beat_planning', 'planView');
@@ -2588,11 +2611,16 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       achievementPct: target ? round2((actual / target) * 100) : null,
     };
   };
-  const achievementOf = (c: Caller, per: MPeriod, typeCode: string, people: Set<string>, target: number | null) => ({
-    typeCode,
-    type: typeOf(c.tenantId, typeCode)!,
-    ...kpiOf(c, per, typeCode, people, target),
-  });
+  /** §11.3: "planned" of a type the visits do not measure = the subject node's monthly COMMITMENT items of that metric. */
+  const committedOf = (c: Caller, per: MPeriod, typeCode: string, nodeId: string): number | null => {
+    const plans = c.t.plans.filter((p) => p.kind === 'MONTH' && p.nodeId === nodeId && p.periodId === per.id && !['REJECTED', 'CANCELLED'].includes(p.status));
+    const its = c.t.items.filter((i) => !i.removed && i.itemType === 'COMMITMENT' && i.metricCode === typeCode && plans.some((p) => p.id === i.planId));
+    return its.length ? round2(its.reduce((acc, i) => acc + (i.value ?? 0), 0)) : null;
+  };
+  const achievementOf = (c: Caller, per: MPeriod, typeCode: string, people: Set<string>, target: number | null, nodeId?: string | null) => {
+    const k = kpiOf(c, per, typeCode, people, target);
+    return { typeCode, type: typeOf(c.tenantId, typeCode)!, ...k, planned: k.planned ?? (nodeId ? committedOf(c, per, typeCode, nodeId) : null) };
+  };
   const rootNode = (tenantId: string) => mockTreeNodes(tenantId, REPORTING_TREE).find((n) => n.parentId === null && n.status === 'ACTIVE')?.id ?? null;
   const nodeName = (tenantId: string, id: string | null) => (id ? (mockTreeNodes(tenantId, REPORTING_TREE).find((n) => n.id === id)?.name ?? null) : null);
   /** My part of the reporting tree: everything (ORG scope) or my node's subtree. */
@@ -2843,9 +2871,9 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       const items = c.t.targets
         .filter((x) => x.periodId === per!.id)
         .flatMap((x) => {
-          if (nodeId && x.nodeId === nodeId) return [achievementOf(c, per!, x.typeCode, people, x.value)];
+          if (nodeId && x.nodeId === nodeId) return [achievementOf(c, per!, x.typeCode, people, x.value, nodeId)];
           const share = liveAllocs(c, x.id).find((a) => (userId ? a.userId === userId : a.nodeId === nodeId));
-          return share ? [achievementOf(c, per!, x.typeCode, people, share.value)] : [];
+          return share ? [achievementOf(c, per!, x.typeCode, people, share.value, nodeId)] : [];
         });
       const k = (code: string, en: string, unit: string, typeCode: string) => ({ code, labels: { en }, unit, value: kpiOf(c, per!, typeCode, people, null).actual });
       return {
@@ -2886,7 +2914,8 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       const reason = reasonOf(b);
       if (x.approvalId) throw err('CONFLICT', 'The target is waiting for approval', 409, { reason: 'APPROVAL_PENDING', approvalRequestId: x.approvalId });
       // SEC8-M5: a target in force changes its value only through unpublish → edit → publish.
-      if (b.value !== undefined && Number(b.value) !== x.value && inForce(x)) throw err('CONFLICT', 'A published target cannot change its value; unpublish it first', 409, { reason: 'TARGET_PUBLISHED' });
+      if (b.value !== undefined && Number(b.value) !== x.value && inForce(x))
+        throw err('CONFLICT', 'A published target cannot change its value; unpublish it first', 409, { reason: 'TARGET_PUBLISHED' });
       const before = { value: x.value, notes: x.notes };
       if (b.value !== undefined) {
         const type = typeOf(c.tenantId, x.typeCode)!;
@@ -2997,7 +3026,13 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       checkVersion(b, x.version);
       const action = str(b.action);
       const move = TARGET_MOVES.find((m) => m.from === x.status && m.action === action);
-      if (!move) throw err('CONFLICT', 'Not possible from this status', 409, { reason: 'INVALID_TRANSITION', from: x.status, action, allowed: TARGET_MOVES.filter((m) => m.from === x.status).map((m) => m.action) });
+      if (!move)
+        throw err('CONFLICT', 'Not possible from this status', 409, {
+          reason: 'INVALID_TRANSITION',
+          from: x.status,
+          action,
+          allowed: TARGET_MOVES.filter((m) => m.from === x.status).map((m) => m.action),
+        });
       if (move.decide && x.submittedBy === c.userId) throw err('FORBIDDEN', 'You cannot decide your own request', 403, { reason: 'SELF_APPROVAL' });
       x.status = move.to;
       if (action === 'submit') {
@@ -3109,7 +3144,9 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
   const exOptions = (c: Caller, e: MException) =>
     (e.status !== 'OPEN' || e.approvalRequestId || !has(c, 'exceptionAction')
       ? []
-      : (e.itemId ? ['RESCHEDULE', 'REASSIGN', 'CARRY_FORWARD', 'CANCEL', 'CLOSE', 'ESCALATE'] : ['CLOSE', 'ESCALATE']).filter((a) => a !== 'ESCALATE' || managersOf(c.tenantId, e.ownerUserId ?? e.userId).length > 0)
+      : (e.itemId ? ['RESCHEDULE', 'REASSIGN', 'CARRY_FORWARD', 'CANCEL', 'CLOSE', 'ESCALATE'] : ['CLOSE', 'ESCALATE']).filter(
+          (a) => a !== 'ESCALATE' || managersOf(c.tenantId, e.ownerUserId ?? e.userId).length > 0,
+        )
     ).map((action) => ({
       action,
       labels: EX_ACTION_LABELS[action] ?? { en: action },
@@ -3282,7 +3319,7 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
     e.updatedAt = at;
     return newItemId;
   };
-  const EX_KINDS = ['MISSED', 'PENDING', 'ABSENCE', 'PRESENT_NO_VISIT'];
+  const EX_KINDS = ['MISSED', 'PENDING', 'ABSENCE', 'PRESENT_NO_VISIT', 'PLANNED_MOVE'];
   const EX_STATUSES = ['OPEN', 'ACTIONED', 'CLOSED'];
   server
     .on('GET', '/admin/exceptions', (req) => {

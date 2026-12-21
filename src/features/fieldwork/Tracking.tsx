@@ -1,0 +1,452 @@
+/**
+ * Phase 9 GPS tracking on the web (PHASE9_CONTRACT §5, A2.7 OA-16 / MG-03): the live map (simulated map adapter —
+ * no map SDK key in this build) with the people list as its keyboard and screen-reader alternative, a person's day
+ * timeline (filtered path, stops, visits, geofence events, gaps — the server filters; the web draws), compliance
+ * (consent, permission, coverage, mock-location count), alerts and the location access audit. Every live / timeline
+ * view is itself audited by the server. Tracking happens only inside working hours after consent (§5.1); people who
+ * are not tracking show why.
+ */
+import { useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router';
+import { Activity, AlertTriangle, BatteryLow, Map as MapIcon, MapPin, Route, ShieldCheck, ScrollText } from 'lucide-react';
+import { t } from '@/i18n';
+import { useTerm } from '@/hooks';
+import { orgDayOf } from '@/lib/time';
+import { Badge, Button, Callout, Card, DataTable, EmptyState, FilterBar, Input, KeyValue, PageHeader, SearchInput, Select, SimulatedBadge, Tabs, Timeline as TimelineList, type Column } from '@/components/ui';
+import { MapLegend, MAP_COLORS, SimulatedMap, type MapMarker, type MapPath } from '@/components/domain/SimulatedMap';
+import { LoadingState, Pager, usePaged } from '@/features/platform/ui';
+import { PersonSelect } from '@/features/orgcore/ui';
+import { ErrorState } from '@/features/planning/states';
+import { DeniedState } from '@/features/rbac/ui';
+import { trackingApi } from './api';
+import { ALERT_KINDS, TRACK_STATUSES, type ComplianceRow, type LivePosition, type TrackStatus, type TrackingAlert } from './schemas';
+import { codeWord, Tile, useData, useFieldFormat, useP9 } from './ui';
+
+export const TRACK_COLOR: Record<TrackStatus, string> = {
+  LIVE: 'var(--color-emerald-600, #059669)',
+  STALE: 'var(--color-amber-600, #d97706)',
+  OFFLINE: 'var(--color-red-600, #dc2626)',
+  GPS_OFF: 'var(--color-red-600, #dc2626)',
+  NOT_TRACKING: 'var(--color-slate-400, #94a3b8)',
+};
+const TRACK_TONE = { LIVE: 'green', STALE: 'amber', OFFLINE: 'red', GPS_OFF: 'red', NOT_TRACKING: 'neutral' } as const;
+export function TrackBadge({ status }: { status: TrackStatus }) {
+  return (
+    <Badge tone={TRACK_TONE[status]} dot>
+      {codeWord('track', status)}
+    </Badge>
+  );
+}
+
+type Tab = 'live' | 'timeline' | 'compliance' | 'alerts' | 'audit';
+export function TrackingPage({ compliance = false }: { compliance?: boolean }) {
+  const p = useP9();
+  const term = useTerm();
+  const [params, setParams] = useSearchParams();
+  const all: [Tab, boolean][] = compliance
+    ? [
+        ['compliance', p.gpsCompliance],
+        ['audit', p.auditView],
+      ]
+    : [
+        ['live', p.gpsLive],
+        ['timeline', p.gpsTimeline],
+        ['alerts', p.gpsAlerts],
+      ];
+  const tabs = all.filter(([, ok]) => ok).map(([k]) => k);
+  const raw = params.get('tab') as Tab | null;
+  const tab = raw && tabs.includes(raw) ? raw : tabs[0];
+  const [focus, setFocus] = useState<string | null>(params.get('user'));
+  const openTimeline = (userId: string) => {
+    setFocus(userId);
+    setParams({ tab: 'timeline', user: userId }, { replace: true });
+  };
+  return (
+    <>
+      <PageHeader
+        icon={compliance ? ShieldCheck : MapIcon}
+        title={compliance ? t('p9.trk.complianceTitle') : t('p9.trk.title')}
+        description={compliance ? t('p9.trk.complianceSubtitle') : t('p9.trk.subtitle', { employees: term.employees.toLowerCase() })}
+        actions={<SimulatedBadge label={t('p9.trk.simMap')} title={t('p9.trk.simMapHint')} />}
+      />
+      {!tab ? (
+        <DeniedState />
+      ) : (
+        <>
+          <Tabs
+            className="mb-4"
+            value={tab}
+            onChange={(k) => setParams({ tab: k }, { replace: true })}
+            items={[
+              { key: 'live', label: t('p9.trk.live'), icon: Activity, hidden: !tabs.includes('live') },
+              { key: 'timeline', label: t('p9.trk.timeline'), icon: Route, hidden: !tabs.includes('timeline') },
+              { key: 'alerts', label: t('p9.trk.alerts'), icon: AlertTriangle, hidden: !tabs.includes('alerts') },
+              { key: 'compliance', label: t('p9.trk.compliance'), icon: ShieldCheck, hidden: !tabs.includes('compliance') },
+              { key: 'audit', label: t('p9.trk.audit'), icon: ScrollText, hidden: !tabs.includes('audit') },
+            ]}
+          />
+          {tab === 'live' && <LivePanel onTimeline={p.gpsTimeline ? openTimeline : undefined} />}
+          {tab === 'timeline' && <TimelinePanel userId={focus} onUser={setFocus} />}
+          {tab === 'alerts' && <AlertsPanel onTimeline={p.gpsTimeline ? openTimeline : undefined} />}
+          {tab === 'compliance' && <CompliancePanel />}
+          {tab === 'audit' && <AuditPanel />}
+        </>
+      )}
+    </>
+  );
+}
+
+/* ---------------- live (OA-16 / MG-03) ---------------- */
+export function LivePanel({ onTimeline }: { onTimeline?: (userId: string) => void }) {
+  const fmt = useFieldFormat();
+  const term = useTerm();
+  const [status, setStatus] = useState('');
+  const [q, setQ] = useState('');
+  const [selected, setSelected] = useState<string | null>(null);
+  const res = useData(() => trackingApi.live({}), []);
+  const rows = useMemo(() => (res.data ?? []).filter((r) => (!status || r.status === status) && (!q.trim() || r.userName.toLowerCase().includes(q.trim().toLowerCase()))), [res.data, status, q]);
+  if (res.error && !res.data) return <ErrorState error={res.error} onRetry={res.reload} />;
+  if (!res.data) return <LoadingState />;
+  const counts = Object.fromEntries(TRACK_STATUSES.map((s) => [s, res.data!.filter((r) => r.status === s).length])) as Record<TrackStatus, number>;
+  const placed = rows.filter((r): r is LivePosition & { lat: number; lng: number } => r.lat !== null && r.lng !== null);
+  const markers: MapMarker[] = placed.map((r) => ({
+    id: r.userId,
+    pos: { lat: r.lat, lng: r.lng },
+    kind: 'person',
+    color: TRACK_COLOR[r.status],
+    label: r.userName,
+    title: `${r.userName} · ${codeWord('track', r.status)}${r.recordedAt ? ` · ${fmt.time(r.recordedAt)}` : ''}`,
+    pulse: r.status === 'LIVE',
+    faded: r.status === 'OFFLINE' || r.status === 'NOT_TRACKING',
+    selected: selected === r.userId,
+    accuracyM: selected === r.userId ? (r.accuracyM ?? undefined) : undefined,
+    onClick: () => setSelected(r.userId),
+  }));
+  const sel = rows.find((r) => r.userId === selected) ?? null;
+  const cols: Column<LivePosition>[] = [
+    {
+      key: 'name',
+      header: t('p9.person'),
+      cell: (r) => (
+        <span>
+          <span className="font-medium text-ink-1">{r.userName}</span>
+          {r.nodeName && <span className="block text-xs text-ink-3">{r.nodeName}</span>}
+        </span>
+      ),
+      sortValue: (r) => r.userName,
+    },
+    {
+      key: 'status',
+      header: t('p9.status'),
+      cell: (r) => (
+        <span className="flex flex-wrap items-center gap-1">
+          <TrackBadge status={r.status} />
+          {r.isMock && <Badge tone="red">{codeWord('flag', 'MOCK_LOCATION')}</Badge>}
+        </span>
+      ),
+      sortValue: (r) => TRACK_STATUSES.indexOf(r.status),
+    },
+    { key: 'seen', header: t('p9.trk.lastSeen'), cell: (r) => (r.recordedAt ? fmt.dateTime(r.recordedAt) : '—'), sortValue: (r) => r.recordedAt ?? '' },
+    { key: 'visit', header: t('p9.trk.nowAt'), cell: (r) => r.currentVisit?.customerName ?? '—', hideBelow: 'lg' },
+    { key: 'visits', header: t('p9.trk.visits'), cell: (r) => `${r.visits.done}/${r.visits.planned}`, hideBelow: 'md' },
+    {
+      key: 'battery',
+      header: t('p9.trk.battery'),
+      cell: (r) =>
+        r.batteryPct === null ? (
+          '—'
+        ) : (
+          <span className={`inline-flex items-center gap-1 ${r.batteryPct < 20 ? 'text-red-700' : ''}`}>
+            {r.batteryPct < 20 && <BatteryLow size={14} aria-hidden />}
+            {fmt.pct(r.batteryPct)}
+          </span>
+        ),
+      hideBelow: 'md',
+    },
+    {
+      key: 'act',
+      header: <span className="sr-only">{t('p9.actions')}</span>,
+      align: 'right',
+      cell: (r) => (
+        <span className="flex justify-end gap-1">
+          {r.lat !== null && (
+            <Button size="xs" variant="ghost" onClick={() => setSelected(r.userId)} aria-pressed={selected === r.userId} aria-label={t('p9.trk.showOnMap', { name: r.userName })}>
+              <MapPin size={14} aria-hidden />
+            </Button>
+          )}
+          {onTimeline && (
+            <Button size="xs" variant="secondary" onClick={() => onTimeline(r.userId)} aria-label={t('p9.trk.timelineOf', { name: r.userName })} data-testid="p9-trk-open-timeline">
+              {t('p9.trk.timeline')}
+            </Button>
+          )}
+        </span>
+      ),
+    },
+  ];
+  return (
+    <div data-testid="p9-trk-live">
+      <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-5">
+        {TRACK_STATUSES.map((s) => (
+          <Tile key={s} label={codeWord('track', s)} value={counts[s]} active={status === s} onClick={() => setStatus(status === s ? '' : s)} testId={`p9-trk-tile-${s}`} tone={(s === 'OFFLINE' || s === 'GPS_OFF') && counts[s] ? 'red' : undefined} />
+        ))}
+      </div>
+      <FilterBar
+        right={
+          <Button size="sm" variant="ghost" onClick={res.reload}>
+            {t('p9.refresh')}
+          </Button>
+        }
+      >
+        <SearchInput value={q} onChange={setQ} placeholder={t('p9.searchPerson', { employee: term.employee.toLowerCase() })} className="w-56" />
+      </FilterBar>
+      {res.data.length === 0 ? (
+        <EmptyState icon={MapIcon} title={t('p9.trk.nobody')} description={t('p9.trk.nobodyHint')} />
+      ) : (
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+          <div>
+            <SimulatedMap
+              markers={markers}
+              height={440}
+              seed="live"
+              showLabels
+              legend={<MapLegend items={TRACK_STATUSES.map((s) => ({ key: s, label: codeWord('track', s), color: TRACK_COLOR[s], shape: 'dot' as const }))} />}
+            />
+            <p className="mt-1 text-xs text-ink-3">{t('p9.trk.mapA11y', { placed: placed.length, total: rows.length })}</p>
+            {sel && (
+              <Card className="mt-3" data-testid="p9-trk-selected">
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <h3 className="font-semibold">{sel.userName}</h3>
+                  <TrackBadge status={sel.status} />
+                </div>
+                <KeyValue
+                  items={[
+                    { label: t('p9.trk.lastSeen'), value: sel.recordedAt ? fmt.dateTime(sel.recordedAt) : '—' },
+                    { label: t('p9.accuracyLabel'), value: fmt.meters(sel.accuracyM) },
+                    { label: t('p9.trk.speed'), value: sel.speedKmh !== null ? t('p9.trk.kmh', { v: fmt.num(sel.speedKmh) }) : '—' },
+                    { label: t('p9.trk.attendance'), value: codeWord('personState', sel.attendanceState) },
+                    { label: t('p9.trk.nowAt'), value: sel.currentVisit?.customerName ?? '—' },
+                  ]}
+                />
+              </Card>
+            )}
+          </div>
+          <DataTable rows={rows} columns={cols} rowKey={(r) => r.userId} pageSize={25} emptyTitle={t('p9.trk.noMatch')} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ---------------- timeline ---------------- */
+export function TimelinePanel({ userId, onUser }: { userId: string | null; onUser: (id: string | null) => void }) {
+  const fmt = useFieldFormat();
+  const [date, setDate] = useState(orgDayOf());
+  const [name, setName] = useState<string | null>(null);
+  const res = useData(userId ? () => trackingApi.timeline({ userId, date }) : null, [userId, date]);
+  const d = res.data;
+  const map = useMemo(() => {
+    if (!d) return null;
+    const paths: MapPath[] = d.points.length > 1 ? [{ id: 'path', points: d.points.map((p) => ({ lat: p.lat, lng: p.lng })), color: MAP_COLORS.route, width: 3 }] : [];
+    const markers: MapMarker[] = [
+      ...d.stops.map((s, i) => ({ id: `stop-${i}`, pos: { lat: s.lat, lng: s.lng }, kind: 'stop' as const, color: MAP_COLORS.draft, text: String(i + 1), title: `${fmt.time(s.from)}–${fmt.time(s.to)} · ${fmt.minutes(s.durationMin)}${s.customerName ? ` · ${s.customerName}` : ''}` })),
+      ...d.visits
+        .filter((v) => v.lat !== null && v.lng !== null)
+        .map((v) => ({ id: `visit-${v.visitId}`, pos: { lat: v.lat!, lng: v.lng! }, kind: 'customer' as const, color: MAP_COLORS.customer, label: v.customerName ?? undefined, title: `${v.customerName ?? ''} · ${fmt.time(v.checkInAt)}` })),
+      ...d.points.filter((p) => p.mock).map((p, i) => ({ id: `mock-${i}`, pos: { lat: p.lat, lng: p.lng }, kind: 'point' as const, color: 'var(--color-red-600, #dc2626)', title: codeWord('flag', 'MOCK_LOCATION') })),
+    ];
+    return { paths, markers };
+  }, [d, fmt]);
+  const events = useMemo(() => {
+    if (!d) return [];
+    type Ev = { id: string; at: string; title: string; meta?: string; tone?: 'green' | 'amber' | 'red' | 'blue' | 'neutral' };
+    const out: Ev[] = [];
+    if (d.attendance?.checkInAt) out.push({ id: 'in', at: d.attendance.checkInAt, title: t('p9.att.checkIn'), tone: 'green' });
+    if (d.attendance?.checkOutAt) out.push({ id: 'out', at: d.attendance.checkOutAt, title: t('p9.att.checkOut'), tone: 'neutral' });
+    d.stops.forEach((s, i) => out.push({ id: `s${i}`, at: s.from, title: t('p9.trk.stopN', { n: i + 1, min: fmt.minutes(s.durationMin) }), meta: s.customerName ?? undefined, tone: 'amber' }));
+    d.visits.forEach((v) => v.checkInAt && out.push({ id: `v${v.visitId}`, at: v.checkInAt, title: t('p9.trk.visitAt', { customer: v.customerName ?? '—' }), meta: v.distanceFromCustomerM !== null ? t('p9.trk.fromCustomer', { d: fmt.meters(v.distanceFromCustomerM) }) : undefined, tone: 'blue' }));
+    d.geofenceEvents.forEach((g, i) => out.push({ id: `g${i}`, at: g.at, title: `${codeWord('fenceEvent', g.kind)}${g.name ? ` · ${g.name}` : ''}`, tone: 'neutral' }));
+    d.gaps.forEach((g, i) => out.push({ id: `gap${i}`, at: g.from, title: t('p9.trk.gap', { from: fmt.time(g.from), to: fmt.time(g.to) }), meta: codeWord('gap', g.reason), tone: 'red' }));
+    return out.sort((a, b) => a.at.localeCompare(b.at));
+  }, [d, fmt]);
+  return (
+    <div data-testid="p9-trk-timeline">
+      <FilterBar>
+        <div className="w-full sm:w-auto sm:min-w-[22rem]">
+          <PersonSelect
+            label={t('p9.person')}
+            value={userId}
+            name={name ?? d?.userName ?? null}
+            allowNone={false}
+            onChange={(id, n) => {
+              onUser(id);
+              setName(n);
+            }}
+            testId="p9-trk-person"
+          />
+        </div>
+        <Input type="date" value={date} max={orgDayOf()} onChange={(e) => e.target.value && setDate(e.target.value)} aria-label={t('p9.date')} inputSize="sm" className="w-40" data-testid="p9-trk-date" />
+      </FilterBar>
+      {!userId ? (
+        <EmptyState icon={Route} title={t('p9.trk.pickPerson')} description={t('p9.trk.pickPersonHint')} />
+      ) : res.error && !d ? (
+        <ErrorState error={res.error} onRetry={res.reload} />
+      ) : !d || !map ? (
+        <LoadingState />
+      ) : (
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+          <div>
+            <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <Tile label={t('p9.trk.distance')} value={fmt.km(d.distanceKm)} testId="p9-trk-distance" />
+              <Tile label={t('p9.trk.stops')} value={d.stops.length} />
+              <Tile label={t('p9.trk.visits')} value={d.visits.length} />
+              <Tile label={t('p9.trk.points')} value={`${d.filteredCount}/${d.rawCount}`} />
+            </div>
+            {d.points.length === 0 ? (
+              <EmptyState icon={Route} title={t('p9.trk.noPoints')} description={t('p9.trk.noPointsHint')} />
+            ) : (
+              <SimulatedMap
+                markers={map.markers}
+                paths={map.paths}
+                height={420}
+                seed={`tl-${userId}`}
+                legend={
+                  <MapLegend
+                    items={[
+                      { key: 'path', label: t('p9.trk.path'), color: MAP_COLORS.route, shape: 'area' },
+                      { key: 'stop', label: t('p9.trk.stop'), color: MAP_COLORS.draft, shape: 'stop' },
+                      { key: 'visit', label: t('p9.trk.visit'), color: MAP_COLORS.customer, shape: 'dot' },
+                    ]}
+                  />
+                }
+              />
+            )}
+          </div>
+          <Card>
+            <h3 className="mb-2 text-sm font-semibold">{t('p9.trk.dayEvents', { date: fmt.date(d.date) })}</h3>
+            {events.length ? <TimelineList items={events.map((e) => ({ id: e.id, title: e.title, meta: [fmt.time(e.at), e.meta].filter(Boolean).join(' · '), tone: e.tone }))} /> : <p className="text-sm text-ink-3">{t('p9.trk.noEvents')}</p>}
+          </Card>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ---------------- alerts ---------------- */
+function AlertsPanel({ onTimeline }: { onTimeline?: (userId: string) => void }) {
+  const fmt = useFieldFormat();
+  const [kind, setKind] = useState('');
+  const list = usePaged((pg) => trackingApi.alerts({ kind: kind || undefined, page: pg, pageSize: 25 }), [kind]);
+  const cols: Column<TrackingAlert>[] = [
+    { key: 'at', header: t('p9.trk.when'), cell: (r) => fmt.dateTime(r.at) },
+    { key: 'who', header: t('p9.person'), cell: (r) => <span className="font-medium text-ink-1">{r.userName ?? '—'}</span> },
+    { key: 'kind', header: t('p9.trk.alertKind'), cell: (r) => <Badge tone={r.kind === 'MOCK_LOCATION' ? 'red' : 'amber'}>{codeWord('alert', r.kind)}</Badge> },
+    { key: 'until', header: t('p9.trk.until'), cell: (r) => (r.endedAt ? fmt.time(r.endedAt) : t('p9.trk.ongoing')), hideBelow: 'md' },
+    {
+      key: 'act',
+      header: <span className="sr-only">{t('p9.actions')}</span>,
+      align: 'right',
+      cell: (r) =>
+        onTimeline ? (
+          <Button size="xs" variant="secondary" onClick={() => onTimeline(r.userId)} aria-label={t('p9.trk.timelineOf', { name: r.userName ?? '' })}>
+            {t('p9.trk.timeline')}
+          </Button>
+        ) : null,
+    },
+  ];
+  return (
+    <div data-testid="p9-trk-alerts">
+      <FilterBar>
+        <Select value={kind} onChange={setKind} options={[{ value: '', label: t('p9.trk.allKinds') }, ...ALERT_KINDS.map((k) => ({ value: k, label: codeWord('alert', k) }))]} aria-label={t('p9.trk.alertKind')} />
+      </FilterBar>
+      {list.error && !list.data ? (
+        <ErrorState error={list.error} onRetry={list.reload} />
+      ) : !list.data ? (
+        <LoadingState />
+      ) : list.data.rows.length === 0 ? (
+        <EmptyState icon={AlertTriangle} title={t('p9.trk.noAlerts')} description={t('p9.trk.noAlertsHint')} />
+      ) : (
+        <>
+          <DataTable rows={list.data.rows} columns={cols} rowKey={(r) => r.id} pageSize={100} sortMode="none" />
+          <Pager page={list.page} pageSize={list.data.pageSize} total={list.data.total} hasMore={list.data.hasMore} onPage={list.setPage} />
+        </>
+      )}
+    </div>
+  );
+}
+
+/* ---------------- compliance (OA-15/16) ---------------- */
+function CompliancePanel() {
+  const fmt = useFieldFormat();
+  const [date, setDate] = useState(orgDayOf());
+  const list = usePaged((pg) => trackingApi.compliance({ date, page: pg, pageSize: 50 }), [date]);
+  const cols: Column<ComplianceRow>[] = [
+    { key: 'who', header: t('p9.person'), cell: (r) => <span className="font-medium text-ink-1">{r.userName}</span> },
+    { key: 'consent', header: t('p9.trk.consent'), cell: (r) => <Badge tone={r.consent === 'ACCEPTED' ? 'green' : r.consent === 'DECLINED' || r.consent === 'WITHDRAWN' ? 'red' : 'amber'}>{codeWord('consent', r.consent)}</Badge> },
+    { key: 'version', header: t('p9.trk.consentVersion'), cell: (r) => r.acceptedVersion ?? '—', hideBelow: 'lg' },
+    { key: 'perm', header: t('p9.trk.permission'), cell: (r) => codeWord('locPerm', r.permission), hideBelow: 'md' },
+    { key: 'tracked', header: t('p9.trk.tracked'), cell: (r) => `${fmt.minutes(r.trackedMinutes)} / ${fmt.minutes(r.expectedMinutes)}`, hideBelow: 'sm' },
+    {
+      key: 'coverage',
+      header: t('p9.trk.coverage'),
+      cell: (r) => <span className={r.coveragePct !== null && r.coveragePct < 70 ? 'font-semibold text-red-700' : ''}>{fmt.pct(r.coveragePct)}</span>,
+      align: 'right',
+    },
+    { key: 'mock', header: t('p9.trk.mockCount'), cell: (r) => (r.mockCount ? <Badge tone="red">{r.mockCount}</Badge> : '0'), align: 'right' },
+  ];
+  return (
+    <div data-testid="p9-trk-compliance">
+      <Callout tone="info" className="mb-3">
+        {t('p9.trk.consentHint')}
+      </Callout>
+      <FilterBar>
+        <Input type="date" value={date} max={orgDayOf()} onChange={(e) => e.target.value && setDate(e.target.value)} aria-label={t('p9.date')} inputSize="sm" className="w-40" />
+      </FilterBar>
+      {list.error && !list.data ? (
+        <ErrorState error={list.error} onRetry={list.reload} />
+      ) : !list.data ? (
+        <LoadingState />
+      ) : list.data.rows.length === 0 ? (
+        <EmptyState icon={ShieldCheck} title={t('p9.trk.noCompliance')} description={t('p9.trk.noComplianceHint')} />
+      ) : (
+        <>
+          <DataTable rows={list.data.rows} columns={cols} rowKey={(r) => r.userId} pageSize={100} sortMode="none" />
+          <Pager page={list.page} pageSize={list.data.pageSize} total={list.data.total} hasMore={list.data.hasMore} onPage={list.setPage} />
+        </>
+      )}
+    </div>
+  );
+}
+
+/* ---------------- access audit ---------------- */
+function AuditPanel() {
+  const fmt = useFieldFormat();
+  const list = usePaged((pg) => trackingApi.accessAudit({ page: pg, pageSize: 25 }), []);
+  return (
+    <div data-testid="p9-trk-audit">
+      <p className="mb-3 text-sm text-ink-2">{t('p9.trk.auditHint')}</p>
+      {list.error && !list.data ? (
+        <ErrorState error={list.error} onRetry={list.reload} />
+      ) : !list.data ? (
+        <LoadingState />
+      ) : (
+        <>
+          <DataTable
+            rows={list.data.rows}
+            rowKey={(r) => r.id}
+            pageSize={100}
+            sortMode="none"
+            emptyTitle={t('p9.trk.noAudit')}
+            columns={[
+              { key: 'at', header: t('p9.trk.when'), cell: (r) => fmt.dateTime(r.at) },
+              { key: 'actor', header: t('p9.trk.viewer'), cell: (r) => r.actorName ?? '—' },
+              { key: 'kind', header: t('p9.trk.viewKind'), cell: (r) => codeWord('access', r.kind) },
+              { key: 'subject', header: t('p9.trk.subject'), cell: (r) => r.subjectName ?? t('p9.trk.team'), hideBelow: 'sm' },
+              { key: 'channel', header: t('p9.trk.channel'), cell: (r) => codeWord('loginChannel', r.channel), hideBelow: 'md' },
+            ]}
+          />
+          <Pager page={list.page} pageSize={list.data.pageSize} total={list.data.total} hasMore={list.data.hasMore} onPage={list.setPage} />
+        </>
+      )}
+    </div>
+  );
+}

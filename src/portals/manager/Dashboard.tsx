@@ -115,7 +115,7 @@ export default function ManagerDashboard() {
             <StatCard label="On duty now" icon={Users} value={`${fmtNumber(t.checkedIn)} / ${fmtNumber(kpi.employees)}`} hint={`${t.present + t.late} checked in today · ${t.onLeave} on leave`} onClick={() => navigate('/mgr/team')} />
             <StatCard label="Attendance" icon={CalendarCheck} value={fmtPct(kpi.attendancePct, 1)} hint={`${t.late} late · ${t.absent} absent · ${t.notMarked} not marked`} onClick={() => navigate('/mgr/attendance')} />
             <StatCard label={`Completed ${term.visits.toLowerCase()}`} icon={ClipboardCheck} value={fmtNumber(kpi.completedVisits)} hint={`vs ${fmtNumber(kpi.plannedStops)} planned · ${kpi.missedVisits} missed`} onClick={() => navigate('/mgr/visits')} />
-            <StatCard label={`${term.beatPlan} adherence`} icon={Route} value={fmtPct(kpi.beatAdherencePct, 1)} hint={`${fmtNumber(kpi.pendingStops)} stops still pending`} onClick={() => navigate('/mgr/beat-plans')} />
+            <StatCard label={`${term.beatPlan} adherence`} icon={Route} value={fmtPct(kpi.beatAdherencePct, 1)} hint={`${fmtNumber(kpi.pendingStops)} stops still pending`} onClick={() => navigate('/mgr/plan-builder')} />
             <StatCard label="Productive calls" icon={BadgeCheck} value={fmtPct(kpi.productivePct, 1)} hint={`${term.customer} coverage ${fmtPct(kpi.coveragePct)}`} />
             {kpi.targetValue > 0 ? (
               <StatCard label="Target achievement" icon={Target} value={fmtPct(kpi.targetAchievementPct, 1)} hint={`${fmtMoneyCompact(kpi.targetAchievedValue, tenant.currency)} of ${fmtMoneyCompact(kpi.targetValue, tenant.currency)}`} onClick={() => navigate('/mgr/performance')} />

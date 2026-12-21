@@ -100,7 +100,7 @@ export function Checkbox({
     if (ref.current) ref.current.indeterminate = Boolean(indeterminate && !checked);
   }, [indeterminate, checked]);
   return (
-    <label className={cn('inline-flex min-h-6 items-start gap-2 text-sm', disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer', className)}>
+    <label className={cn('inline-flex min-h-6 min-w-6 items-start gap-2 text-sm', disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer', className)}>
       <input
         ref={ref}
         data-testid={testId}

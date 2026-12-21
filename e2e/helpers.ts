@@ -78,6 +78,10 @@ export async function routeParams(page: Page): Promise<Record<string, string>> {
     const bp = (window as unknown as { __bp: Bp }).__bp;
     // Phase 7 beats live in the org-core mock (not the prototype workspace): the first beat from the API.
     const beats = (await bp.tenantApi('GET', '/admin/beats').catch(() => [])) as { id: string }[];
+    // Phase 8: plans, replanning events and issues live in the planning mock.
+    const plans = (await bp.tenantApi('GET', '/admin/plans?pageSize=1').catch(() => [])) as { id: string }[];
+    const events = (await bp.tenantApi('GET', '/admin/replanning-events?pageSize=1').catch(() => [])) as { id: string }[];
+    const issues = (await bp.tenantApi('GET', '/admin/issues?pageSize=1').catch(() => [])) as { id: string }[];
     const ws = bp.ws();
     const entity = ws.entities.find((e) => !e.isSystem && e.isActive) ?? ws.entities[0];
     return {
@@ -87,7 +91,9 @@ export async function routeParams(page: Page): Promise<Record<string, string>> {
       userId: ws.employees[0].id!,
       roleId: ws.roles[0].id!,
       customerId: ws.customers[0].id!,
-      planId: ws.beatPlans[0].id!,
+      planId: plans[0]?.id ?? ws.beatPlans[0].id!,
+      eventId: events[0]?.id ?? 'none',
+      issueId: issues[0]?.id ?? 'none',
       beatId: beats[0]?.id ?? 'none',
       entityKey: entity.key!,
       reportCode: 'RPT-01',

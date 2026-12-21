@@ -128,7 +128,11 @@ export function fieldMessage(message: string, params?: Record<string, unknown>, 
   if (hit && hasMessage(hit.key)) return t(hit.key);
   // Phase 5: coded field messages (`CODE` or `CODE: detail`) with a translation under err.field.<CODE>.
   const m = /^([A-Z][A-Z_]+)(?::\s*(.*)|$)/.exec(message);
-  const head = path ? path.split('.')[0] : '';
+  const segs = path ? path.split('.') : [];
+  const head = segs[0] ?? '';
+  // Phase 8: plan item issues (`items.N.<field>`) are worded per field: err.field.<CODE>.items.<field>.
+  const last = segs.length > 2 ? segs[segs.length - 1] : '';
+  if (m && head && last && hasMessage(`err.field.${m[1]}.${head}.${last}`)) return t(`err.field.${m[1]}.${head}.${last}` as MessageKey, { detail: m[2] ?? '', ...paramValues(params) });
   if (m && head && hasMessage(`err.field.${m[1]}.${head}`)) return t(`err.field.${m[1]}.${head}` as MessageKey, { detail: m[2] ?? '', ...paramValues(params) });
   if (m && hasMessage(`err.field.${m[1]}`)) return t(`err.field.${m[1]}` as MessageKey, { detail: m[2] ?? '', ...paramValues(params) });
   // §11.8.5: coded details `[{ path, code, params? }]` without a message use the form-engine wording.
@@ -197,7 +201,8 @@ export function platformErrorView(e: unknown): PlatformErrorView {
     case 'USER_LIMIT_EXCEEDED':
       return { code: e.code, title: title(e.code), message: t('err.USER_LIMIT_EXCEEDED', { limit: label(d.limit), used: label(d.used) }), upgradeHint: true };
     case 'HIERARCHY_LIMIT_EXCEEDED':
-      if (d.current !== undefined && d.levelOrder === undefined) return { code: e.code, title: title(e.code), message: t('err.HIERARCHY_LIMIT_EXCEEDED.levels', { limit: label(d.limit), current: label(d.current) }), upgradeHint: true };
+      if (d.current !== undefined && d.levelOrder === undefined)
+        return { code: e.code, title: title(e.code), message: t('err.HIERARCHY_LIMIT_EXCEEDED.levels', { limit: label(d.limit), current: label(d.current) }), upgradeHint: true };
       return { code: e.code, title: title(e.code), message: t('err.HIERARCHY_LIMIT_EXCEEDED', { level: label(d.levelOrder), limit: label(d.limit) }), upgradeHint: true };
     case 'QUOTA_EXCEEDED': {
       const preflight = preflightOf(e);
@@ -211,7 +216,8 @@ export function platformErrorView(e: unknown): PlatformErrorView {
         return { code: e.code, title: title(e.code), message: base + later, upgradeHint: true };
       }
       // Phase 6: studio quotas name the entitlement (`details.key`: max_custom_entities / max_forms / max_workflows).
-      if (typeof d.key === 'string' && hasMessage(`err.QUOTA_EXCEEDED.${d.key}`)) return { code: e.code, title: title(e.code), message: t(key(`err.QUOTA_EXCEEDED.${d.key}`), { limit: label(limit ?? null), used: label(d.used) }), upgradeHint: true };
+      if (typeof d.key === 'string' && hasMessage(`err.QUOTA_EXCEEDED.${d.key}`))
+        return { code: e.code, title: title(e.code), message: t(key(`err.QUOTA_EXCEEDED.${d.key}`), { limit: label(limit ?? null), used: label(d.used) }), upgradeHint: true };
       return { code: e.code, title: title(e.code), message: t('err.QUOTA_EXCEEDED', { level: label(d.levelOrder), limit: label(limit ?? null), used: label(d.used) }), upgradeHint: true };
     }
     case 'STORAGE_LIMIT_EXCEEDED':
@@ -226,20 +232,42 @@ export function platformErrorView(e: unknown): PlatformErrorView {
       // Phase 7 (§11.3 / §11.5): `{from}` only — a transfer of a person who is not active, a verification decision on a
       // customer that is not waiting for one.
       if (!reason && !d.action && d.to === undefined && 'from' in d) {
-        const from = typeof d.from === 'string' ? (hasMessage(`rbac.userStatus.${d.from}`) ? t(key(`rbac.userStatus.${d.from}`)) : hasMessage(`p7.status.${d.from}`) ? t(key(`p7.status.${d.from}`)) : d.from) : t('err.INVALID_TRANSITION.fromNone');
+        const from =
+          typeof d.from === 'string'
+            ? hasMessage(`rbac.userStatus.${d.from}`)
+              ? t(key(`rbac.userStatus.${d.from}`))
+              : hasMessage(`p7.status.${d.from}`)
+                ? t(key(`p7.status.${d.from}`))
+                : d.from
+            : t('err.INVALID_TRANSITION.fromNone');
         return { code: e.code, title: title(e.code), message: t('err.INVALID_TRANSITION.FROM', { from }) };
       }
       return { code: e.code, title: title(e.code), message: t('err.INVALID_TRANSITION') };
     }
     case 'CONFLICT': {
       const reason = String(d.reason ?? '');
-      if (reason === 'OVERRIDE_LAYER_DISABLED') return { code: e.code, title: title(e.code), message: t(d.layer === 'USER' ? 'err.CONFLICT.OVERRIDE_LAYER_DISABLED.USER' : 'err.CONFLICT.OVERRIDE_LAYER_DISABLED.ROLE') };
+      if (reason === 'OVERRIDE_LAYER_DISABLED')
+        return { code: e.code, title: title(e.code), message: t(d.layer === 'USER' ? 'err.CONFLICT.OVERRIDE_LAYER_DISABLED.USER' : 'err.CONFLICT.OVERRIDE_LAYER_DISABLED.ROLE') };
       return { code: e.code, title: title(e.code), message: hasMessage(`err.CONFLICT.${reason}`) ? t(key(`err.CONFLICT.${reason}`)) : t('err.CONFLICT') };
     }
     case 'DUPLICATE':
       // Phase 7: `details.field` names the taken value (customer / beat / geofence `code`).
       if (typeof d.field === 'string' && hasMessage(`err.DUPLICATE.${d.field}`)) return { code: e.code, title: title(e.code), message: t(key(`err.DUPLICATE.${d.field}`)) };
       return { code: e.code, title: title(e.code), message: t('err.DUPLICATE') };
+    case 'EXCEEDS_PARENT': {
+      // Phase 8 §11.0: `{ parentValue, allocated, remaining }` — say how much is left under the parent.
+      const remaining = num(d.remaining);
+      // §11.9: a weekly plan above an approved monthly commitment names the measure ({ metricCode, nodeId, parentValue, allocated, remaining }).
+      if (typeof d.metricCode === 'string' && remaining !== undefined && num(d.allocated) !== undefined && num(d.parentValue) !== undefined)
+        return {
+          code: e.code,
+          title: title(e.code),
+          message: t('err.EXCEEDS_PARENT.metric', { allocated: label(d.allocated), parent: label(d.parentValue), over: label(Math.max(0, -remaining)) }),
+        };
+      if (remaining !== undefined && num(d.parentValue) !== undefined)
+        return { code: e.code, title: title(e.code), message: t('err.EXCEEDS_PARENT.detail', { parent: label(d.parentValue), remaining: label(Math.max(0, remaining)) }) };
+      return { code: e.code, title: title(e.code), message: t('err.EXCEEDS_PARENT') };
+    }
     case 'DUPLICATE_SUSPECTED':
     case 'IMPACT_CONFIRMATION_REQUIRED':
       return { code: e.code, title: title(e.code), message: t(key(`err.${e.code}`)) };
@@ -252,13 +280,15 @@ export function platformErrorView(e: unknown): PlatformErrorView {
         const base = hasMessage(`rbac.scope.${String(d.dataScope)}`) ? t(key(`rbac.scope.${String(d.dataScope)}`)) : String(d.dataScope ?? '—');
         // CR-002 / CR-006: the depth limit and the permission whose scope is too broad, when the server names them.
         const scope = typeof d.scopeMaxDepth === 'number' ? t('rbac.scope.depth', { scope: base, n: d.scopeMaxDepth }) : base;
-        if (typeof d.scopedPermission === 'string') return { code: e.code, title: title(e.code), message: t('err.FORBIDDEN.SCOPE_ESCALATION.perm', { scope, permission: permissionNamer(d.scopedPermission) }) };
+        if (typeof d.scopedPermission === 'string')
+          return { code: e.code, title: title(e.code), message: t('err.FORBIDDEN.SCOPE_ESCALATION.perm', { scope, permission: permissionNamer(d.scopedPermission) }) };
         return { code: e.code, title: title(e.code), message: t('err.FORBIDDEN.SCOPE_ESCALATION', { scope }) };
       }
       // Phase 5: back-dating names its permission (details.path = the date field).
       if (d.permission === 'org.hierarchy.backdate' && hasMessage('err.FORBIDDEN.BACKDATE')) return { code: e.code, title: title(e.code), message: t(key('err.FORBIDDEN.BACKDATE')) };
       // §11.8.3: a transition refused for a missing permission names it.
-      if (d.reason === 'NO_PERMISSION' && typeof d.permission === 'string') return { code: e.code, title: title(e.code), message: t('err.FORBIDDEN.permission', { name: permissionNamer(d.permission) }) };
+      if (d.reason === 'NO_PERMISSION' && typeof d.permission === 'string')
+        return { code: e.code, title: title(e.code), message: t('err.FORBIDDEN.permission', { name: permissionNamer(d.permission) }) };
       // §11.8.5: transfer / exit hand-over refused per dependent group ({permission, group[, reason: ITEMS_OUT_OF_SCOPE]}).
       if (typeof d.group === 'string') {
         const group = paramValues({ group: d.group }).group;
@@ -280,7 +310,11 @@ export function platformErrorView(e: unknown): PlatformErrorView {
         if (reason && hasMessage(`err.VALIDATION_FAILED.${reason}`)) return { code: e.code, title: title(e.code), message: t(key(`err.VALIDATION_FAILED.${reason}`)), fields };
         // A single coded field issue explains the whole error (reportsTo unknown / inactive, module not in the plan …).
         const raw = rawIssues(e.details);
-        const coded = raw && Object.entries(raw).map(([k, v]) => [v.text, fieldMessage(v.text, v.params, k)]).find(([a, b]) => a !== b)?.[1];
+        const coded =
+          raw &&
+          Object.entries(raw)
+            .map(([k, v]) => [v.text, fieldMessage(v.text, v.params, k)])
+            .find(([a, b]) => a !== b)?.[1];
         if (coded) return { code: e.code, title: title(e.code), message: coded, fields };
         return { code: e.code, title: title(e.code), message: t('err.VALIDATION_FAILED'), fields };
       }

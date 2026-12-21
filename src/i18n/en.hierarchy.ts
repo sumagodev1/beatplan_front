@@ -6,7 +6,7 @@ export const enHierarchy = {
   'err.QUOTA_EXCEEDED.maxUsersPerNode': 'A {level} node allows {limit} people; this change would make {current}.',
   'err.QUOTA_EXCEEDED.maxChildNodes': 'A {level} node allows {limit} nodes below it; this change would make {current}.',
   'err.QUOTA_EXCEEDED.directReportLimit': 'A {level} node allows {limit} direct reports; this change would make {current}.',
-    'err.CONFLICT.STALE_PREVIEW': 'The tree changed since this preview (or the preview expired). Preview again to see the current impact.',
+  'err.CONFLICT.STALE_PREVIEW': 'The tree changed since this preview (or the preview expired). Preview again to see the current impact.',
   'err.CONFLICT.NODE_NOT_EMPTY': 'Move this node’s active children and people elsewhere (or end their assignments) first.',
   'err.CONFLICT.NODE_IN_USE': 'Move the people and active nodes below it elsewhere (or end their assignments) before deactivating it.',
   'err.CONFLICT.NO_LEVEL_BELOW': 'There is no level below this node. Add a level below it first (Levels or Restructuring).',
@@ -333,7 +333,8 @@ export const enHierarchy = {
 
   /* ---------- unplaced ---------- */
   'h.unplaced.title': 'Unplaced people',
-  'h.unplaced.hint': 'Active people without a primary position in the reporting tree. Those with team or subtree access only see their own data until placed; organization-wide access is not affected.',
+  'h.unplaced.hint':
+    'Active people without a primary position in the reporting tree. Those with team or subtree access only see their own data until placed; organization-wide access is not affected.',
   'h.unplaced.search': 'Search people',
   'h.unplaced.none': 'Everyone is placed in the reporting tree',
   'h.unplaced.noMatch': 'Nobody unplaced matches',
@@ -429,6 +430,8 @@ export const enHierarchy = {
   'h.rs.quota.body': 'This restructure cannot be applied. Change the grouping, or ask your provider to raise the quota.',
   'h.rs.warnings': 'Please note',
   'h.rs.warn.CUSTOMERS_MOVED': '{count} customers and {beats} beats on the removed nodes move to {target}; each customer keeps its assignment history.',
+  'h.rs.warn.PLANNING_WORK_MOVED': '{plans} node plans and {targets} node targets of the removed nodes move to the parent node, with their history.',
+  'h.rs.warn.PLANNING_WORK_KEPT': '{kept} targets stay where they are (the parent already has one for that period and type, or they are shares given to a removed node).',
   'h.rs.warn.CUSTOMERS_MOVED.PARENT': 'the node above',
   'h.rs.warn.CUSTOMERS_MOVED.NODE': 'the chosen node',
   'h.rs.warn.SKIP_LEVEL_CHILDREN_UNCHANGED': 'Some nodes sit directly under the upper level and skip the level below; they keep their parent and are not grouped.',
@@ -520,7 +523,8 @@ export const enHierarchy = {
   'h.hist.restructure.COLLAPSE_MIDDLE_LEVEL': 'Restructure: level collapsed',
   'h.hist.restructure.REMOVE_LEVEL': 'Restructure: level removed',
 
-  'h.user.reactivateQuota': 'Reactivating {name} counts their current and planned positions again, and that would break a hierarchy quota. Move or end one of their positions (Position in tree tab), or ask your provider for a higher quota.',
+  'h.user.reactivateQuota':
+    'Reactivating {name} counts their current and planned positions again, and that would break a hierarchy quota. Move or end one of their positions (Position in tree tab), or ask your provider for a higher quota.',
   'h.tree.expandBelow': 'Open all below {name}',
   'h.tree.expandBelowCapped': 'Opened the first {n} nodes below; open the rest one by one.',
 

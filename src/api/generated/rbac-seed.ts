@@ -176,6 +176,15 @@ export const SERVER_SEED: ServerSeed = {
         "mr": "प्लॅटफॉर्म प्रशासन"
       },
       "sortOrder": 190
+    },
+    {
+      "key": "target",
+      "labels": {
+        "en": "Targets & KPIs",
+        "hi": "लक्ष्य और KPI",
+        "mr": "लक्ष्य आणि KPI"
+      },
+      "sortOrder": 200
     }
   ],
   "permissions": [
@@ -765,65 +774,65 @@ export const SERVER_SEED: ServerSeed = {
       "sortOrder": 450
     },
     {
-      "key": "bpl.plan.view",
+      "key": "plan.record.view",
       "groupKey": "bpl",
       "moduleKey": "beat_planning",
       "labels": {
-        "en": "View beat plans",
-        "hi": "बीट प्लान देखें",
-        "mr": "बीट प्लॅन पाहणे"
+        "en": "View plans",
+        "hi": "प्लान देखें",
+        "mr": "प्लॅन पाहणे"
       },
       "channel": "BOTH",
       "sensitive": false,
       "sortOrder": 460
     },
     {
-      "key": "bpl.plan.create",
+      "key": "plan.record.create",
       "groupKey": "bpl",
       "moduleKey": "beat_planning",
       "labels": {
-        "en": "Create & edit beat plans",
-        "hi": "बीट प्लान बनाएँ और संपादित करें",
-        "mr": "बीट प्लॅन तयार व संपादित करणे"
+        "en": "Create plans",
+        "hi": "प्लान बनाएँ",
+        "mr": "प्लॅन तयार करणे"
       },
       "channel": "WEB",
       "sensitive": false,
       "sortOrder": 470
     },
     {
-      "key": "bpl.plan.submit",
+      "key": "plan.record.submit",
       "groupKey": "bpl",
       "moduleKey": "beat_planning",
       "labels": {
-        "en": "Submit beat plans",
-        "hi": "बीट प्लान जमा करें",
-        "mr": "बीट प्लॅन सादर करणे"
+        "en": "Submit plans",
+        "hi": "प्लान जमा करें",
+        "mr": "प्लॅन सादर करणे"
       },
       "channel": "BOTH",
       "sensitive": false,
       "sortOrder": 480
     },
     {
-      "key": "bpl.plan.approve",
+      "key": "plan.record.approve",
       "groupKey": "bpl",
       "moduleKey": "beat_planning",
       "labels": {
-        "en": "Approve beat plans",
-        "hi": "बीट प्लान स्वीकृत करें",
-        "mr": "बीट प्लॅन मंजूर करणे"
+        "en": "Approve plans",
+        "hi": "प्लान स्वीकृत करें",
+        "mr": "प्लॅन मंजूर करणे"
       },
       "channel": "BOTH",
       "sensitive": false,
       "sortOrder": 490
     },
     {
-      "key": "bpl.plan.reassign",
+      "key": "exception.record.action",
       "groupKey": "bpl",
       "moduleKey": "beat_planning",
       "labels": {
-        "en": "Copy / reassign / reschedule plans",
-        "hi": "प्लान कॉपी / पुनः असाइन / पुनर्निर्धारित करें",
-        "mr": "प्लॅन प्रत / पुन्हा नेमणे / पुनर्नियोजित करणे"
+        "en": "Act on missed / pending work (reschedule, reassign, carry forward, cancel, escalate)",
+        "hi": "छूटे / लंबित काम पर कार्रवाई (पुनर्निर्धारण, पुनः सौंपना, आगे बढ़ाना, रद्द, आगे भेजना)",
+        "mr": "चुकलेल्या / प्रलंबित कामावर कृती (पुन्हा वेळ, पुन्हा सोपवणे, पुढे नेणे, रद्द, वरिष्ठांकडे)"
       },
       "channel": "BOTH",
       "sensitive": false,
@@ -1647,6 +1656,201 @@ export const SERVER_SEED: ServerSeed = {
       "channel": "WEB",
       "sensitive": false,
       "sortOrder": 1130
+    },
+    {
+      "key": "plan.record.edit",
+      "groupKey": "bpl",
+      "moduleKey": "beat_planning",
+      "labels": {
+        "en": "Edit plans",
+        "hi": "प्लान संपादित करें",
+        "mr": "प्लॅन संपादित करणे"
+      },
+      "channel": "WEB",
+      "sensitive": false,
+      "sortOrder": 1140
+    },
+    {
+      "key": "plan.record.publish",
+      "groupKey": "bpl",
+      "moduleKey": "beat_planning",
+      "labels": {
+        "en": "Publish daily plans",
+        "hi": "दैनिक प्लान प्रकाशित करें",
+        "mr": "दैनंदिन प्लॅन प्रकाशित करणे"
+      },
+      "channel": "BOTH",
+      "sensitive": false,
+      "sortOrder": 1150
+    },
+    {
+      "key": "plan.change.request",
+      "groupKey": "bpl",
+      "moduleKey": "beat_planning",
+      "labels": {
+        "en": "Request changes to approved plans",
+        "hi": "स्वीकृत प्लान में बदलाव का अनुरोध",
+        "mr": "मंजूर प्लॅनमध्ये बदलाची विनंती"
+      },
+      "channel": "BOTH",
+      "sensitive": false,
+      "sortOrder": 1160
+    },
+    {
+      "key": "plan.change.approve",
+      "groupKey": "bpl",
+      "moduleKey": "beat_planning",
+      "labels": {
+        "en": "Approve plan changes",
+        "hi": "प्लान बदलाव स्वीकृत करें",
+        "mr": "प्लॅन बदल मंजूर करणे"
+      },
+      "channel": "BOTH",
+      "sensitive": false,
+      "sortOrder": 1170
+    },
+    {
+      "key": "plan.template.manage",
+      "groupKey": "bpl",
+      "moduleKey": "beat_planning",
+      "labels": {
+        "en": "Manage plan templates & recurrences",
+        "hi": "प्लान टेम्पलेट और आवर्तन",
+        "mr": "प्लॅन साचे आणि पुनरावृत्ती"
+      },
+      "channel": "WEB",
+      "sensitive": false,
+      "sortOrder": 1180
+    },
+    {
+      "key": "target.record.view",
+      "groupKey": "target",
+      "moduleKey": "targets",
+      "labels": {
+        "en": "View targets & achievement",
+        "hi": "लक्ष्य और उपलब्धि देखें",
+        "mr": "लक्ष्य आणि साध्य पाहणे"
+      },
+      "channel": "BOTH",
+      "sensitive": false,
+      "sortOrder": 1190
+    },
+    {
+      "key": "target.record.edit",
+      "groupKey": "target",
+      "moduleKey": "targets",
+      "labels": {
+        "en": "Set targets",
+        "hi": "लक्ष्य तय करें",
+        "mr": "लक्ष्य ठरवणे"
+      },
+      "channel": "WEB",
+      "sensitive": false,
+      "sortOrder": 1200
+    },
+    {
+      "key": "target.record.allocate",
+      "groupKey": "target",
+      "moduleKey": "targets",
+      "labels": {
+        "en": "Allocate targets down the tree",
+        "hi": "लक्ष्य नीचे बाँटें",
+        "mr": "लक्ष्य खाली वाटप करणे"
+      },
+      "channel": "WEB",
+      "sensitive": false,
+      "sortOrder": 1210
+    },
+    {
+      "key": "target.record.publish",
+      "groupKey": "target",
+      "moduleKey": "targets",
+      "labels": {
+        "en": "Publish targets",
+        "hi": "लक्ष्य प्रकाशित करें",
+        "mr": "लक्ष्य प्रकाशित करणे"
+      },
+      "channel": "WEB",
+      "sensitive": false,
+      "sortOrder": 1220
+    },
+    {
+      "key": "exception.record.view",
+      "groupKey": "bpl",
+      "moduleKey": "beat_planning",
+      "labels": {
+        "en": "View missed / pending work",
+        "hi": "छूटा / लंबित काम देखें",
+        "mr": "चुकलेले / प्रलंबित काम पाहणे"
+      },
+      "channel": "BOTH",
+      "sensitive": false,
+      "sortOrder": 1230
+    },
+    {
+      "key": "replan.record.manage",
+      "groupKey": "bpl",
+      "moduleKey": "beat_planning",
+      "labels": {
+        "en": "Absence replanning",
+        "hi": "अनुपस्थिति पुनर्योजना",
+        "mr": "गैरहजेरी पुनर्नियोजन"
+      },
+      "channel": "WEB",
+      "sensitive": false,
+      "sortOrder": 1240
+    },
+    {
+      "key": "issue.record.view",
+      "groupKey": "bpl",
+      "moduleKey": "beat_planning",
+      "labels": {
+        "en": "View issues",
+        "hi": "समस्याएँ देखें",
+        "mr": "अडचणी पाहणे"
+      },
+      "channel": "BOTH",
+      "sensitive": false,
+      "sortOrder": 1250
+    },
+    {
+      "key": "issue.record.create",
+      "groupKey": "bpl",
+      "moduleKey": "beat_planning",
+      "labels": {
+        "en": "Raise issues",
+        "hi": "समस्या उठाएँ",
+        "mr": "अडचण मांडणे"
+      },
+      "channel": "BOTH",
+      "sensitive": false,
+      "sortOrder": 1260
+    },
+    {
+      "key": "issue.record.respond",
+      "groupKey": "bpl",
+      "moduleKey": "beat_planning",
+      "labels": {
+        "en": "Respond to / escalate issues",
+        "hi": "समस्याओं का उत्तर / आगे भेजें",
+        "mr": "अडचणींना उत्तर / वरिष्ठांकडे"
+      },
+      "channel": "BOTH",
+      "sensitive": false,
+      "sortOrder": 1270
+    },
+    {
+      "key": "period.record.close",
+      "groupKey": "bpl",
+      "moduleKey": "beat_planning",
+      "labels": {
+        "en": "Close planning weeks",
+        "hi": "योजना सप्ताह बंद करें",
+        "mr": "नियोजन आठवडा बंद करणे"
+      },
+      "channel": "WEB",
+      "sensitive": false,
+      "sortOrder": 1280
     }
   ],
   "templates": [
@@ -1755,10 +1959,11 @@ export const SERVER_SEED: ServerSeed = {
         "customer.record.edit",
         "customer.record.verify",
         "customer.record.export",
-        "bpl.plan.view",
-        "bpl.plan.create",
-        "bpl.plan.approve",
-        "bpl.plan.reassign",
+        "plan.record.view",
+        "plan.record.create",
+        "plan.record.submit",
+        "plan.record.approve",
+        "exception.record.action",
         "gps.live.view",
         "gps.timeline.view",
         "gps.alert.view",
@@ -1804,7 +2009,22 @@ export const SERVER_SEED: ServerSeed = {
         "beat.record.manage",
         "beat.assignment.manage",
         "org.module.manage",
-        "customer.note.create"
+        "customer.note.create",
+        "plan.record.edit",
+        "plan.record.publish",
+        "plan.change.request",
+        "plan.change.approve",
+        "plan.template.manage",
+        "target.record.view",
+        "target.record.edit",
+        "target.record.allocate",
+        "target.record.publish",
+        "exception.record.view",
+        "replan.record.manage",
+        "issue.record.view",
+        "issue.record.create",
+        "issue.record.respond",
+        "period.record.close"
       ],
       "platformOnly": false
     },
@@ -1827,9 +2047,9 @@ export const SERVER_SEED: ServerSeed = {
         "dashboard.team.view",
         "employee.record.view",
         "customer.record.view",
-        "bpl.plan.view",
-        "bpl.plan.approve",
-        "bpl.plan.reassign",
+        "plan.record.view",
+        "plan.record.approve",
+        "exception.record.action",
         "gps.live.view",
         "gps.timeline.view",
         "gps.alert.view",
@@ -1854,12 +2074,29 @@ export const SERVER_SEED: ServerSeed = {
         "geofence.record.view",
         "customer.record.verify",
         "org.calendar.view",
+        "plan.record.create",
+        "plan.record.edit",
+        "plan.record.submit",
+        "plan.record.publish",
+        "plan.change.request",
+        "plan.change.approve",
+        "plan.template.manage",
+        "target.record.view",
+        "target.record.allocate",
+        "exception.record.view",
+        "replan.record.manage",
+        "issue.record.view",
+        "issue.record.create",
+        "issue.record.respond",
+        "period.record.close",
         "portal.org.access",
         "dashboard.org.view",
         "report.standard.view",
         "report.builder.use",
         "report.export.run",
         "customer.record.export",
+        "target.record.edit",
+        "target.record.publish",
         "portal.mobile.access"
       ],
       "platformOnly": false
@@ -1883,9 +2120,9 @@ export const SERVER_SEED: ServerSeed = {
         "dashboard.team.view",
         "employee.record.view",
         "customer.record.view",
-        "bpl.plan.view",
-        "bpl.plan.approve",
-        "bpl.plan.reassign",
+        "plan.record.view",
+        "plan.record.approve",
+        "exception.record.action",
         "gps.live.view",
         "gps.timeline.view",
         "gps.alert.view",
@@ -1910,6 +2147,21 @@ export const SERVER_SEED: ServerSeed = {
         "geofence.record.view",
         "customer.record.verify",
         "org.calendar.view",
+        "plan.record.create",
+        "plan.record.edit",
+        "plan.record.submit",
+        "plan.record.publish",
+        "plan.change.request",
+        "plan.change.approve",
+        "plan.template.manage",
+        "target.record.view",
+        "target.record.allocate",
+        "exception.record.view",
+        "replan.record.manage",
+        "issue.record.view",
+        "issue.record.create",
+        "issue.record.respond",
+        "period.record.close",
         "report.standard.view",
         "portal.mobile.access"
       ],
@@ -1934,9 +2186,9 @@ export const SERVER_SEED: ServerSeed = {
         "dashboard.team.view",
         "employee.record.view",
         "customer.record.view",
-        "bpl.plan.view",
-        "bpl.plan.approve",
-        "bpl.plan.reassign",
+        "plan.record.view",
+        "plan.record.approve",
+        "exception.record.action",
         "gps.live.view",
         "gps.timeline.view",
         "gps.alert.view",
@@ -1961,6 +2213,21 @@ export const SERVER_SEED: ServerSeed = {
         "geofence.record.view",
         "customer.record.verify",
         "org.calendar.view",
+        "plan.record.create",
+        "plan.record.edit",
+        "plan.record.submit",
+        "plan.record.publish",
+        "plan.change.request",
+        "plan.change.approve",
+        "plan.template.manage",
+        "target.record.view",
+        "target.record.allocate",
+        "exception.record.view",
+        "replan.record.manage",
+        "issue.record.view",
+        "issue.record.create",
+        "issue.record.respond",
+        "period.record.close",
         "portal.mobile.access",
         "att.record.mark",
         "visit.record.create",
@@ -1998,7 +2265,13 @@ export const SERVER_SEED: ServerSeed = {
         "dashboard.team.view",
         "visit.record.view",
         "att.record.view",
-        "task.record.create"
+        "task.record.create",
+        "plan.record.view",
+        "plan.record.publish",
+        "exception.record.view",
+        "issue.record.view",
+        "issue.record.create",
+        "issue.record.respond"
       ],
       "platformOnly": false
     },
@@ -2045,7 +2318,7 @@ export const SERVER_SEED: ServerSeed = {
         "portal.employee.access",
         "portal.mobile.access",
         "customer.record.view",
-        "bpl.plan.view",
+        "plan.record.view",
         "visit.record.view",
         "notify.center.view"
       ],
@@ -2151,6 +2424,23 @@ export const SERVER_SEED: ServerSeed = {
     ],
     "mobile.beats": [
       "beat.record.view",
+      "visit.record.create"
+    ],
+    "mobile.plans": [
+      "plan.record.view",
+      "visit.record.create"
+    ],
+    "mobile.targets": [
+      "target.record.view",
+      "visit.record.create"
+    ],
+    "mobile.issues": [
+      "issue.record.create",
+      "issue.record.view",
+      "visit.record.create"
+    ],
+    "mobile.plan.change": [
+      "plan.change.request",
       "visit.record.create"
     ],
     "hierarchy.tree.TERRITORY.view": [
@@ -2315,7 +2605,101 @@ export const SERVER_SEED: ServerSeed = {
       "route": "/org/beat-plans",
       "order": 10,
       "permissionKeys": [
-        "bpl.plan.view"
+        "plan.record.view"
+      ],
+      "gateKey": null,
+      "moduleKey": "beat_planning"
+    },
+    {
+      "key": "org-targets",
+      "surface": "WEB_ORG",
+      "parentKey": "org.field",
+      "labels": {
+        "en": "Targets",
+        "hi": "लक्ष्य",
+        "mr": "लक्ष्य"
+      },
+      "icon": "Target",
+      "route": "/org/targets",
+      "order": 20,
+      "permissionKeys": [
+        "target.record.view",
+        "target.record.edit"
+      ],
+      "gateKey": null,
+      "moduleKey": "targets"
+    },
+    {
+      "key": "org-exceptions",
+      "surface": "WEB_ORG",
+      "parentKey": "org.field",
+      "labels": {
+        "en": "Exceptions centre",
+        "hi": "अपवाद केंद्र",
+        "mr": "अपवाद केंद्र"
+      },
+      "icon": "AlertTriangle",
+      "route": "/org/exceptions",
+      "order": 30,
+      "permissionKeys": [
+        "exception.record.view",
+        "exception.record.action"
+      ],
+      "gateKey": null,
+      "moduleKey": "beat_planning"
+    },
+    {
+      "key": "org-issues",
+      "surface": "WEB_ORG",
+      "parentKey": "org.field",
+      "labels": {
+        "en": "Issues",
+        "hi": "समस्याएँ",
+        "mr": "अडचणी"
+      },
+      "icon": "MessageSquareWarning",
+      "route": "/org/issues",
+      "order": 40,
+      "permissionKeys": [
+        "issue.record.view"
+      ],
+      "gateKey": null,
+      "moduleKey": "beat_planning"
+    },
+    {
+      "key": "org-daily",
+      "surface": "WEB_ORG",
+      "parentKey": "org.field",
+      "labels": {
+        "en": "Daily plan publish",
+        "hi": "दैनिक योजना प्रकाशन",
+        "mr": "दैनिक योजना प्रकाशन"
+      },
+      "icon": "CalendarCheck",
+      "route": "/org/beat-plans/daily",
+      "order": 50,
+      "permissionKeys": [
+        "plan.record.publish"
+      ],
+      "gateKey": null,
+      "moduleKey": "beat_planning"
+    },
+    {
+      "key": "org-week-closure",
+      "surface": "WEB_ORG",
+      "parentKey": "org.field",
+      "labels": {
+        "en": "Week closure",
+        "hi": "सप्ताह समापन",
+        "mr": "आठवडा समाप्ती"
+      },
+      "icon": "CalendarCheck2",
+      "route": "/org/week-closure",
+      "order": 60,
+      "permissionKeys": [
+        "plan.record.view",
+        "period.record.close",
+        "exception.record.view"
       ],
       "gateKey": null,
       "moduleKey": "beat_planning"
@@ -2331,7 +2715,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "MapPin",
       "route": "/org/tracking",
-      "order": 20,
+      "order": 70,
       "permissionKeys": [
         "gps.live.view",
         "gps.timeline.view"
@@ -2350,7 +2734,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "CalendarCheck",
       "route": "/org/attendance",
-      "order": 30,
+      "order": 80,
       "permissionKeys": [
         "att.record.view"
       ],
@@ -2368,7 +2752,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "ClipboardCheck",
       "route": "/org/visits",
-      "order": 40,
+      "order": 90,
       "permissionKeys": [
         "visit.record.view"
       ],
@@ -2386,7 +2770,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "ListTodo",
       "route": "/org/tasks",
-      "order": 50,
+      "order": 100,
       "permissionKeys": [
         "task.record.view"
       ],
@@ -2404,7 +2788,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "Receipt",
       "route": "/org/expenses",
-      "order": 60,
+      "order": 110,
       "permissionKeys": [
         "exp.claim.view"
       ],
@@ -3260,20 +3644,133 @@ export const SERVER_SEED: ServerSeed = {
       "moduleKey": "approvals"
     },
     {
-      "key": "mgr-beat",
+      "key": "mgr-plan-builder",
       "surface": "WEB_MANAGER",
       "parentKey": "mgr.work",
       "labels": {
-        "en": "Beat plan approval",
-        "hi": "बीट प्लान अनुमोदन",
-        "mr": "बीट प्लॅन मंजुरी"
+        "en": "Plan builder",
+        "hi": "प्लान बिल्डर",
+        "mr": "प्लॅन बिल्डर"
       },
-      "icon": "Route",
-      "route": "/mgr/beat-plans",
+      "icon": "CalendarRange",
+      "route": "/mgr/plan-builder",
       "order": 20,
       "permissionKeys": [
-        "bpl.plan.approve",
-        "bpl.plan.view"
+        "plan.record.create",
+        "plan.record.edit"
+      ],
+      "gateKey": null,
+      "moduleKey": "beat_planning"
+    },
+    {
+      "key": "mgr-daily-publish",
+      "surface": "WEB_MANAGER",
+      "parentKey": "mgr.work",
+      "labels": {
+        "en": "Daily plan publish",
+        "hi": "दैनिक प्लान प्रकाशन",
+        "mr": "दैनंदिन प्लॅन प्रकाशन"
+      },
+      "icon": "Send",
+      "route": "/mgr/daily-plans",
+      "order": 30,
+      "permissionKeys": [
+        "plan.record.publish"
+      ],
+      "gateKey": null,
+      "moduleKey": "beat_planning"
+    },
+    {
+      "key": "mgr-targets",
+      "surface": "WEB_MANAGER",
+      "parentKey": "mgr.work",
+      "labels": {
+        "en": "Team targets",
+        "hi": "टीम लक्ष्य",
+        "mr": "टीम लक्ष्य"
+      },
+      "icon": "Target",
+      "route": "/mgr/targets",
+      "order": 40,
+      "permissionKeys": [
+        "target.record.view",
+        "target.record.allocate"
+      ],
+      "gateKey": null,
+      "moduleKey": "targets"
+    },
+    {
+      "key": "mgr-exceptions",
+      "surface": "WEB_MANAGER",
+      "parentKey": "mgr.work",
+      "labels": {
+        "en": "Exceptions",
+        "hi": "अपवाद",
+        "mr": "अपवाद"
+      },
+      "icon": "AlertTriangle",
+      "route": "/mgr/exceptions",
+      "order": 50,
+      "permissionKeys": [
+        "exception.record.view",
+        "exception.record.action"
+      ],
+      "gateKey": null,
+      "moduleKey": "beat_planning"
+    },
+    {
+      "key": "mgr-replanning",
+      "surface": "WEB_MANAGER",
+      "parentKey": "mgr.work",
+      "labels": {
+        "en": "Absence replanning",
+        "hi": "अनुपस्थिति पुनर्योजना",
+        "mr": "गैरहजेरी पुनर्नियोजन"
+      },
+      "icon": "UserX",
+      "route": "/mgr/replanning",
+      "order": 60,
+      "permissionKeys": [
+        "replan.record.manage"
+      ],
+      "gateKey": null,
+      "moduleKey": "beat_planning"
+    },
+    {
+      "key": "mgr-issues",
+      "surface": "WEB_MANAGER",
+      "parentKey": "mgr.work",
+      "labels": {
+        "en": "Issues",
+        "hi": "समस्याएँ",
+        "mr": "अडचणी"
+      },
+      "icon": "MessageSquareWarning",
+      "route": "/mgr/issues",
+      "order": 70,
+      "permissionKeys": [
+        "issue.record.view",
+        "issue.record.respond"
+      ],
+      "gateKey": null,
+      "moduleKey": "beat_planning"
+    },
+    {
+      "key": "mgr-week-closure",
+      "surface": "WEB_MANAGER",
+      "parentKey": "mgr.work",
+      "labels": {
+        "en": "Week closure",
+        "hi": "सप्ताह समापन",
+        "mr": "आठवडा समाप्ती"
+      },
+      "icon": "CalendarCheck2",
+      "route": "/mgr/week-closure",
+      "order": 80,
+      "permissionKeys": [
+        "plan.record.view",
+        "period.record.close",
+        "exception.record.view"
       ],
       "gateKey": null,
       "moduleKey": "beat_planning"
@@ -3289,7 +3786,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "ClipboardCheck",
       "route": "/mgr/visits",
-      "order": 30,
+      "order": 90,
       "permissionKeys": [
         "visit.record.view"
       ],
@@ -3307,7 +3804,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "ListTodo",
       "route": "/mgr/tasks",
-      "order": 40,
+      "order": 100,
       "permissionKeys": [
         "task.record.create",
         "task.record.view"
@@ -3413,10 +3910,28 @@ export const SERVER_SEED: ServerSeed = {
       "route": "/me/beat-plan",
       "order": 20,
       "permissionKeys": [
-        "bpl.plan.view"
+        "plan.record.view"
       ],
       "gateKey": null,
       "moduleKey": "beat_planning"
+    },
+    {
+      "key": "me-targets",
+      "surface": "WEB_EMPLOYEE",
+      "parentKey": "me.work",
+      "labels": {
+        "en": "My targets",
+        "hi": "मेरे लक्ष्य",
+        "mr": "माझे लक्ष्य"
+      },
+      "icon": "Target",
+      "route": "/me/targets",
+      "order": 30,
+      "permissionKeys": [
+        "target.record.view"
+      ],
+      "gateKey": null,
+      "moduleKey": "targets"
     },
     {
       "key": "me-visits",
@@ -3429,7 +3944,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "ClipboardCheck",
       "route": "/me/visits",
-      "order": 30,
+      "order": 40,
       "permissionKeys": [
         "visit.record.view"
       ],
@@ -3447,7 +3962,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "ListTodo",
       "route": "/me/tasks",
-      "order": 40,
+      "order": 50,
       "permissionKeys": [
         "task.record.view"
       ],
@@ -3684,6 +4199,64 @@ export const SERVER_SEED: ServerSeed = {
       "moduleKey": "beat_planning"
     },
     {
+      "key": "plans",
+      "surface": "MOBILE_DRAWER",
+      "parentKey": null,
+      "labels": {
+        "en": "My plan",
+        "hi": "मेरा प्लान",
+        "mr": "माझा प्लॅन"
+      },
+      "icon": "calendar-outline",
+      "route": "plans",
+      "order": 50,
+      "permissionKeys": [
+        "plan.record.view",
+        "visit.record.create"
+      ],
+      "gateKey": "mobile.plans",
+      "moduleKey": "beat_planning"
+    },
+    {
+      "key": "targets",
+      "surface": "MOBILE_DRAWER",
+      "parentKey": null,
+      "labels": {
+        "en": "My targets",
+        "hi": "मेरे लक्ष्य",
+        "mr": "माझे लक्ष्य"
+      },
+      "icon": "trophy",
+      "route": "targets",
+      "order": 60,
+      "permissionKeys": [
+        "target.record.view",
+        "visit.record.create"
+      ],
+      "gateKey": "mobile.targets",
+      "moduleKey": "targets"
+    },
+    {
+      "key": "issues",
+      "surface": "MOBILE_DRAWER",
+      "parentKey": null,
+      "labels": {
+        "en": "Issues",
+        "hi": "समस्याएँ",
+        "mr": "अडचणी"
+      },
+      "icon": "chatbubbles",
+      "route": "issues",
+      "order": 70,
+      "permissionKeys": [
+        "issue.record.create",
+        "issue.record.view",
+        "visit.record.create"
+      ],
+      "gateKey": "mobile.issues",
+      "moduleKey": "beat_planning"
+    },
+    {
       "key": "language",
       "surface": "MOBILE_DRAWER",
       "parentKey": null,
@@ -3694,7 +4267,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "language",
       "route": "language",
-      "order": 50,
+      "order": 80,
       "permissionKeys": [],
       "gateKey": null,
       "moduleKey": null
@@ -3710,7 +4283,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "shield",
       "route": "security",
-      "order": 60,
+      "order": 90,
       "permissionKeys": [],
       "gateKey": null,
       "moduleKey": null
@@ -3726,7 +4299,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "download",
       "route": "updates",
-      "order": 70,
+      "order": 100,
       "permissionKeys": [],
       "gateKey": null,
       "moduleKey": null
@@ -3742,7 +4315,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "info",
       "route": "about",
-      "order": 80,
+      "order": 110,
       "permissionKeys": [],
       "gateKey": null,
       "moduleKey": null
@@ -3758,7 +4331,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "logout",
       "route": "logout",
-      "order": 90,
+      "order": 120,
       "permissionKeys": [],
       "gateKey": null,
       "moduleKey": null
@@ -4474,6 +5047,234 @@ export const SERVER_SEED: ServerSeed = {
       "labels": {
         "en": "Contacts per customer"
       }
+    },
+    {
+      "path": "planning.maxVisitsPerDay",
+      "section": "planning",
+      "kind": "number",
+      "options": [],
+      "min": 1,
+      "max": 100,
+      "integer": true,
+      "unit": null,
+      "default": 20,
+      "orgOnly": false,
+      "labels": {
+        "en": "Planned visits per day (capacity)"
+      }
+    },
+    {
+      "path": "planning.allowDuplicateVisits",
+      "section": "planning",
+      "kind": "bool",
+      "options": [],
+      "min": null,
+      "max": null,
+      "integer": false,
+      "unit": null,
+      "default": false,
+      "orgOnly": false,
+      "labels": {
+        "en": "Allow two visits to one customer a day"
+      }
+    },
+    {
+      "path": "planning.reapproveOnEdit",
+      "section": "planning",
+      "kind": "bool",
+      "options": [],
+      "min": null,
+      "max": null,
+      "integer": false,
+      "unit": null,
+      "default": true,
+      "orgOnly": false,
+      "labels": {
+        "en": "Re-approval after an approved plan changes"
+      }
+    },
+    {
+      "path": "planning.employeeCreatesWeeklyPlan",
+      "section": "planning",
+      "kind": "bool",
+      "options": [],
+      "min": null,
+      "max": null,
+      "integer": false,
+      "unit": null,
+      "default": false,
+      "orgOnly": false,
+      "labels": {
+        "en": "Employees may create their own weekly plan"
+      }
+    },
+    {
+      "path": "planning.fieldCanProposeChanges",
+      "section": "planning",
+      "kind": "bool",
+      "options": [],
+      "min": null,
+      "max": null,
+      "integer": false,
+      "unit": null,
+      "default": true,
+      "orgOnly": false,
+      "labels": {
+        "en": "Field users may propose plan changes"
+      }
+    },
+    {
+      "path": "planning.carryForwardEscalateAfter",
+      "section": "planning",
+      "kind": "number",
+      "options": [],
+      "min": 1,
+      "max": 10,
+      "integer": true,
+      "unit": null,
+      "default": 3,
+      "orgOnly": true,
+      "labels": {
+        "en": "Escalate after this many carry-forwards"
+      }
+    },
+    {
+      "path": "planning.presentNoVisitCutoff",
+      "section": "planning",
+      "kind": "time",
+      "options": [],
+      "min": null,
+      "max": null,
+      "integer": false,
+      "unit": null,
+      "default": "14:00",
+      "orgOnly": true,
+      "labels": {
+        "en": "Present but no visit — check at"
+      }
+    },
+    {
+      "path": "planning.weekCloseTime",
+      "section": "planning",
+      "kind": "time",
+      "options": [],
+      "min": null,
+      "max": null,
+      "integer": false,
+      "unit": null,
+      "default": "23:00",
+      "orgOnly": true,
+      "labels": {
+        "en": "Close the week at (last day)"
+      }
+    },
+    {
+      "path": "planning.issueSlaHours",
+      "section": "planning",
+      "kind": "number",
+      "options": [],
+      "min": 1,
+      "max": 720,
+      "integer": true,
+      "unit": "h",
+      "default": 24,
+      "orgOnly": true,
+      "labels": {
+        "en": "Issue reply due within"
+      }
+    },
+    {
+      "path": "planning.syncPullWindowDays",
+      "section": "planning",
+      "kind": "number",
+      "options": [],
+      "min": 7,
+      "max": 120,
+      "integer": true,
+      "unit": "d",
+      "default": 35,
+      "orgOnly": true,
+      "labels": {
+        "en": "Phone keeps plans that ended up to this many days ago"
+      }
+    },
+    {
+      "path": "planning.pendingLookbackDays",
+      "section": "planning",
+      "kind": "number",
+      "options": [],
+      "min": 1,
+      "max": 31,
+      "integer": true,
+      "unit": "d",
+      "default": 7,
+      "orgOnly": true,
+      "labels": {
+        "en": "Flag still-planned visits as pending for this many past days"
+      }
+    },
+    {
+      "path": "planning.closureLookbackDays",
+      "section": "planning",
+      "kind": "number",
+      "options": [],
+      "min": 7,
+      "max": 120,
+      "integer": true,
+      "unit": "d",
+      "default": 35,
+      "orgOnly": true,
+      "labels": {
+        "en": "Close ended weeks up to this many days late"
+      }
+    },
+    {
+      "path": "planning.absenceMaxDays",
+      "section": "planning",
+      "kind": "number",
+      "options": [],
+      "min": 1,
+      "max": 90,
+      "integer": true,
+      "unit": "d",
+      "default": 31,
+      "orgOnly": true,
+      "labels": {
+        "en": "Longest absence that can be marked at once"
+      }
+    },
+    {
+      "path": "planning.replanSuggestions",
+      "section": "planning",
+      "kind": "number",
+      "options": [],
+      "min": 1,
+      "max": 10,
+      "integer": true,
+      "unit": null,
+      "default": 3,
+      "orgOnly": true,
+      "labels": {
+        "en": "Teammates suggested per affected visit"
+      }
+    },
+    {
+      "path": "planning.commitmentOverTarget",
+      "section": "planning",
+      "kind": "select",
+      "options": [
+        "WARN",
+        "BLOCK"
+      ],
+      "min": null,
+      "max": null,
+      "integer": false,
+      "unit": null,
+      "default": "WARN",
+      "orgOnly": true,
+      "labels": {
+        "en": "Monthly commitments above the target"
+      }
     }
   ],
   "demoRoles": [
@@ -4488,8 +5289,12 @@ export const SERVER_SEED: ServerSeed = {
         "dashboard.org.view",
         "dashboard.team.view",
         "employee.record.view",
-        "bpl.plan.view",
-        "bpl.plan.approve",
+        "plan.record.view",
+        "plan.record.approve",
+        "target.record.view",
+        "target.record.edit",
+        "target.record.allocate",
+        "target.record.publish",
         "report.standard.view",
         "report.export.run",
         "approval.inbox.view",
@@ -4509,8 +5314,12 @@ export const SERVER_SEED: ServerSeed = {
         "dashboard.org.view",
         "dashboard.team.view",
         "employee.record.view",
-        "bpl.plan.view",
-        "bpl.plan.approve",
+        "plan.record.view",
+        "plan.record.approve",
+        "target.record.view",
+        "target.record.edit",
+        "target.record.allocate",
+        "target.record.publish",
         "report.standard.view",
         "report.export.run",
         "approval.inbox.view",
@@ -4529,10 +5338,13 @@ export const SERVER_SEED: ServerSeed = {
         "portal.mobile.access",
         "dashboard.team.view",
         "employee.record.view",
-        "bpl.plan.view",
-        "bpl.plan.create",
-        "bpl.plan.approve",
-        "bpl.plan.reassign",
+        "plan.record.view",
+        "plan.record.create",
+        "plan.record.edit",
+        "plan.record.approve",
+        "exception.record.action",
+        "target.record.view",
+        "target.record.allocate",
         "gps.live.view",
         "gps.timeline.view",
         "report.standard.view",

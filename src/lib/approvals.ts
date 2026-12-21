@@ -4,14 +4,7 @@
  * Back-Traversal (N reporting levels up), role or named users, applies delegation, and
  * enforces ANY/ALL quorum with SLA escalation and Org Admin fallback.
  */
-import type {
-  ApprovalLevelDef,
-  ApprovalRequest,
-  ApprovalRequestType,
-  ApprovalRule,
-  ApprovalStep,
-  Workspace,
-} from '@/types';
+import type { ApprovalLevelDef, ApprovalRequest, ApprovalRequestType, ApprovalRule, ApprovalStep, Workspace } from '@/types';
 import { activeAssignments, levelById, managerChain } from './hierarchy';
 import { truthy } from './jsonlogic';
 import { notify } from './notify';
@@ -27,13 +20,37 @@ export interface RequestTypeMeta {
 }
 
 export const REQUEST_TYPES: Record<ApprovalRequestType, RequestTypeMeta> = {
-  BEAT_PLAN: { label: 'Beat plan', icon: 'Route', link: 'beat-plans', contextFields: [{ key: 'stops', label: 'Number of stops', kind: 'number' }, { key: 'days', label: 'Plan days', kind: 'number' }] },
-  LEAVE: { label: 'Leave', icon: 'CalendarDays', link: 'leave', contextFields: [{ key: 'days', label: 'Leave days', kind: 'number' }, { key: 'leaveType', label: 'Leave type', kind: 'text' }] },
+  LEAVE: {
+    label: 'Leave',
+    icon: 'CalendarDays',
+    link: 'leave',
+    contextFields: [
+      { key: 'days', label: 'Leave days', kind: 'number' },
+      { key: 'leaveType', label: 'Leave type', kind: 'text' },
+    ],
+  },
   ATTENDANCE_CORRECTION: { label: 'Attendance correction', icon: 'Clock', link: 'attendance', contextFields: [{ key: 'daysAgo', label: 'Days since punch', kind: 'number' }] },
-  CUSTOMER_ONBOARDING: { label: 'Customer onboarding', icon: 'UserPlus', link: 'customers', contextFields: [{ key: 'category', label: 'Class', kind: 'text' }, { key: 'customerType', label: 'Customer type', kind: 'text' }] },
+  CUSTOMER_ONBOARDING: {
+    label: 'Customer onboarding',
+    icon: 'UserPlus',
+    link: 'customers',
+    contextFields: [
+      { key: 'category', label: 'Class', kind: 'text' },
+      { key: 'customerType', label: 'Customer type', kind: 'text' },
+    ],
+  },
   ORDER: { label: 'Order', icon: 'ShoppingCart', link: 'approvals', contextFields: [{ key: 'amount', label: 'Order value', kind: 'number' }] },
   TASK: { label: 'Task closure', icon: 'ListTodo', link: 'tasks', contextFields: [{ key: 'priority', label: 'Priority', kind: 'text' }] },
-  EXPENSE: { label: 'Expense claim', icon: 'Receipt', link: 'expenses', contextFields: [{ key: 'amount', label: 'Claim amount', kind: 'number' }, { key: 'violations', label: 'Policy violations', kind: 'number' }, { key: 'grade', label: 'Employee grade', kind: 'text' }] },
+  EXPENSE: {
+    label: 'Expense claim',
+    icon: 'Receipt',
+    link: 'expenses',
+    contextFields: [
+      { key: 'amount', label: 'Claim amount', kind: 'number' },
+      { key: 'violations', label: 'Policy violations', kind: 'number' },
+      { key: 'grade', label: 'Employee grade', kind: 'text' },
+    ],
+  },
   UNPLANNED_VISIT: { label: 'Unplanned visit', icon: 'MapPinPlus', link: 'visits', contextFields: [{ key: 'distanceM', label: 'Distance from customer (m)', kind: 'number' }] },
 };
 
@@ -46,9 +63,7 @@ export function matchRule(ws: Workspace, type: ApprovalRequestType, context: Rec
 
 function activeDelegate(ws: Workspace, userId: string, type: ApprovalRequestType): string | null {
   const today = todayISO();
-  const d = ws.delegations.find(
-    (x) => x.active && x.fromUserId === userId && x.startsOn <= today && x.endsOn >= today && (x.types === 'ALL' || x.types.includes(type)),
-  );
+  const d = ws.delegations.find((x) => x.active && x.fromUserId === userId && x.startsOn <= today && x.endsOn >= today && (x.types === 'ALL' || x.types.includes(type)));
   return d ? d.toUserId : null;
 }
 
@@ -84,7 +99,9 @@ export function resolveLevel(ws: Workspace, level: ApprovalLevelDef, requesterId
   }
   ids = ids.filter((id) => id !== requesterId);
   if (ids.length === 0 && fallback) {
-    ids = orgAdmins(ws).map((e) => e.id).filter((id) => id !== requesterId);
+    ids = orgAdmins(ws)
+      .map((e) => e.id)
+      .filter((id) => id !== requesterId);
     via = 'FALLBACK';
     label = 'Org Admin fallback';
     nodeName = undefined;
@@ -229,13 +246,7 @@ function activateNext(ws: Workspace, req: ApprovalRequest, at: string) {
   return true;
 }
 
-export function decide(
-  ws: Workspace,
-  requestId: string,
-  actorId: string,
-  decision: 'APPROVED' | 'REJECTED' | 'RETURNED',
-  comment?: string,
-): { ok: boolean; message: string } {
+export function decide(ws: Workspace, requestId: string, actorId: string, decision: 'APPROVED' | 'REJECTED' | 'RETURNED', comment?: string): { ok: boolean; message: string } {
   const req = ws.approvals.find((r) => r.id === requestId);
   if (!req) return { ok: false, message: 'Request not found' };
   const step = currentStep(req);
@@ -278,7 +289,9 @@ export function escalate(ws: Workspace, requestId: string, actor: string, reason
   step.status = 'ESCALATED';
   req.history.push({ at, actor, text: `Escalated from level ${step.levelNo}: ${reason}` });
   if (!activateNext(ws, req, at)) {
-    const admins = orgAdmins(ws).map((e) => e.id).filter((id) => id !== req.requesterId);
+    const admins = orgAdmins(ws)
+      .map((e) => e.id)
+      .filter((id) => id !== req.requesterId);
     req.steps.push({
       levelNo: req.steps.length + 1,
       label: 'Org Admin fallback',
@@ -306,7 +319,15 @@ export function runSlaCheck(ws: Workspace): { reminded: number; escalated: numbe
     const step = currentStep(req);
     if (!step || step.dueAt >= ref) continue;
     if (step.onSlaBreach === 'REMIND') {
-      notify(ws, step.approverIds, { title: 'Approval SLA breached', body: `${req.code} · ${req.title}`, eventKey: 'approval.sla_breached', module: 'Approvals', link: 'approvals', priority: 'HIGH', mandatory: true });
+      notify(ws, step.approverIds, {
+        title: 'Approval SLA breached',
+        body: `${req.code} · ${req.title}`,
+        eventKey: 'approval.sla_breached',
+        module: 'Approvals',
+        link: 'approvals',
+        priority: 'HIGH',
+        mandatory: true,
+      });
       step.dueAt = addMinutes(ref, step.slaHours * 60);
       req.history.push({ at: ref, actor: 'SLA scheduler', text: `Reminder sent to level ${step.levelNo} approvers` });
       reminded++;
@@ -346,15 +367,6 @@ export function applyOutcome(ws: Workspace, req: ApprovalRequest, actor: string,
   const returned = req.status === 'RETURNED';
   const verb = ok ? 'approved' : returned ? 'returned' : 'rejected';
   switch (req.type) {
-    case 'BEAT_PLAN': {
-      const plan = ws.beatPlans.find((p) => p.id === req.refId);
-      if (plan) {
-        plan.status = ok ? (plan.startDate <= todayISO() ? 'IN_PROGRESS' : 'APPROVED') : returned ? 'DRAFT' : 'REJECTED';
-        if (ok) plan.approvedAt = at;
-        plan.history.push({ at, actor, text: `Plan ${verb}${comment ? ` — “${comment}”` : ''}` });
-      }
-      break;
-    }
     case 'LEAVE': {
       const lv = ws.leaves.find((l) => l.id === req.refId);
       if (lv) {

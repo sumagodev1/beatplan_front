@@ -69,6 +69,9 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "en": "Order taken",
             "hi": "ऑर्डर मिला",
             "mr": "ऑर्डर मिळाली"
+          },
+          "metadata": {
+            "productive": true
           }
         },
         {
@@ -78,6 +81,9 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "en": "Payment collected",
             "hi": "भुगतान प्राप्त",
             "mr": "पेमेंट मिळाले"
+          },
+          "metadata": {
+            "productive": true
           }
         },
         {
@@ -485,6 +491,11 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "en": "Sales",
             "hi": "बिक्री",
             "mr": "विक्री"
+          },
+          "metadata": {
+            "unit": "CURRENCY",
+            "aggregation": "SUM",
+            "kpiKey": "sales_value"
           }
         },
         {
@@ -494,6 +505,11 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "en": "Visit",
             "hi": "विज़िट",
             "mr": "भेट"
+          },
+          "metadata": {
+            "unit": "COUNT",
+            "aggregation": "SUM",
+            "kpiKey": "completed_visits"
           }
         },
         {
@@ -503,6 +519,11 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "en": "Collection",
             "hi": "वसूली",
             "mr": "वसुली"
+          },
+          "metadata": {
+            "unit": "CURRENCY",
+            "aggregation": "SUM",
+            "kpiKey": "collection_value"
           }
         },
         {
@@ -512,6 +533,11 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "en": "New customer",
             "hi": "नया ग्राहक",
             "mr": "नवीन ग्राहक"
+          },
+          "metadata": {
+            "unit": "COUNT",
+            "aggregation": "SUM",
+            "kpiKey": "new_customers"
           }
         },
         {
@@ -521,6 +547,11 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "en": "Coverage",
             "hi": "कवरेज",
             "mr": "व्याप्ती"
+          },
+          "metadata": {
+            "unit": "PERCENT",
+            "aggregation": "AVG",
+            "kpiKey": "coverage_pct"
           }
         },
         {
@@ -530,6 +561,11 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "en": "Activity",
             "hi": "गतिविधि",
             "mr": "उपक्रम"
+          },
+          "metadata": {
+            "unit": "COUNT",
+            "aggregation": "SUM",
+            "kpiKey": "activities_done"
           }
         }
       ]
@@ -1857,6 +1893,138 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
           }
         }
       ]
+    },
+    {
+      "key": "exception_action",
+      "labels": {
+        "en": "Exception action",
+        "hi": "अपवाद कार्रवाई",
+        "mr": "अपवाद कृती"
+      },
+      "values": [
+        {
+          "code": "RESCHEDULE",
+          "sort": 1,
+          "labels": {
+            "en": "Reschedule",
+            "hi": "दूसरे दिन करें",
+            "mr": "दुसऱ्या दिवशी करा"
+          },
+          "metadata": {
+            "enabled": true,
+            "kinds": [
+              "MISSED",
+              "PENDING",
+              "ABSENCE"
+            ],
+            "dateRequired": true,
+            "userRequired": false,
+            "reasonRequired": false
+          }
+        },
+        {
+          "code": "REASSIGN",
+          "sort": 2,
+          "labels": {
+            "en": "Reassign",
+            "hi": "दूसरे को सौंपें",
+            "mr": "दुसऱ्याला सोपवा"
+          },
+          "metadata": {
+            "enabled": true,
+            "kinds": [
+              "MISSED",
+              "PENDING",
+              "ABSENCE"
+            ],
+            "dateRequired": false,
+            "userRequired": true,
+            "reasonRequired": false
+          }
+        },
+        {
+          "code": "CARRY_FORWARD",
+          "sort": 3,
+          "labels": {
+            "en": "Carry forward",
+            "hi": "आगे बढ़ाएँ",
+            "mr": "पुढे न्या"
+          },
+          "metadata": {
+            "enabled": true,
+            "kinds": [
+              "MISSED",
+              "PENDING",
+              "ABSENCE"
+            ],
+            "dateRequired": true,
+            "userRequired": false,
+            "reasonRequired": false
+          }
+        },
+        {
+          "code": "CANCEL",
+          "sort": 4,
+          "labels": {
+            "en": "Cancel the work",
+            "hi": "काम रद्द करें",
+            "mr": "काम रद्द करा"
+          },
+          "metadata": {
+            "enabled": true,
+            "kinds": [
+              "MISSED",
+              "PENDING",
+              "ABSENCE"
+            ],
+            "dateRequired": false,
+            "userRequired": false,
+            "reasonRequired": true
+          }
+        },
+        {
+          "code": "ESCALATE",
+          "sort": 5,
+          "labels": {
+            "en": "Escalate",
+            "hi": "ऊपर भेजें",
+            "mr": "वरिष्ठांकडे पाठवा"
+          },
+          "metadata": {
+            "enabled": true,
+            "kinds": [
+              "MISSED",
+              "PENDING",
+              "ABSENCE",
+              "PRESENT_NO_VISIT"
+            ],
+            "dateRequired": false,
+            "userRequired": false,
+            "reasonRequired": false
+          }
+        },
+        {
+          "code": "CLOSE",
+          "sort": 6,
+          "labels": {
+            "en": "Close",
+            "hi": "बंद करें",
+            "mr": "बंद करा"
+          },
+          "metadata": {
+            "enabled": true,
+            "kinds": [
+              "MISSED",
+              "PENDING",
+              "ABSENCE",
+              "PRESENT_NO_VISIT"
+            ],
+            "dateRequired": false,
+            "userRequired": false,
+            "reasonRequired": true
+          }
+        }
+      ]
     }
   ],
   "terms": [
@@ -2083,6 +2251,60 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
         "en": "Postal code",
         "hi": "पिन कोड",
         "mr": "पिन कोड"
+      }
+    },
+    {
+      "key": "plan_change",
+      "group": "planning",
+      "labels": {
+        "en": "Plan change",
+        "hi": "प्लान परिवर्तन",
+        "mr": "प्लॅन बदल"
+      }
+    },
+    {
+      "key": "plan_change_request",
+      "group": "planning",
+      "labels": {
+        "en": "Request change",
+        "hi": "परिवर्तन का अनुरोध",
+        "mr": "बदलाची विनंती"
+      }
+    },
+    {
+      "key": "plan_change_pending",
+      "group": "planning",
+      "labels": {
+        "en": "Pending",
+        "hi": "लंबित",
+        "mr": "प्रलंबित"
+      }
+    },
+    {
+      "key": "plan_change_approved",
+      "group": "planning",
+      "labels": {
+        "en": "Approved",
+        "hi": "स्वीकृत",
+        "mr": "मंजूर"
+      }
+    },
+    {
+      "key": "plan_change_rejected",
+      "group": "planning",
+      "labels": {
+        "en": "Rejected",
+        "hi": "अस्वीकृत",
+        "mr": "नाकारले"
+      }
+    },
+    {
+      "key": "plan_change_cancelled",
+      "group": "planning",
+      "labels": {
+        "en": "Cancelled",
+        "hi": "रद्द",
+        "mr": "रद्द"
       }
     }
   ]

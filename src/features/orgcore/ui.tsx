@@ -12,6 +12,7 @@ import { Badge, Button, Dialog, Field, SearchInput, Select } from '@/components/
 import { ActionError, saveDownload, useDebounced } from '@/features/platform/ui';
 import { useAsync } from '@/auth/hooks';
 import { usePerms } from '@/hooks';
+import { tenantAuth } from '@/auth';
 import { masterOptionsApi } from '@/features/studio/api';
 import { labelOf, useStudioCached } from '@/features/studio/hooks';
 import { orgAdminApi } from '@/features/platform/api';
@@ -38,16 +39,28 @@ export function useOrgFormat() {
   const p = useP7();
   const res = useStudioCached('p7-settings', () => orgSettingsApi.get(), p.settingsView);
   const s = res.data;
+  // §11.9: every user reads the organization's formats on /auth/me; a settings reader's freshly saved values win.
+  const me = tenantAuth.use((x) => x.user?.tenant.formats ?? null);
   return useMemo(() => {
-    const prefs: OrgFormatPrefs = s ? { dateFormat: s.dateFormat, timeFormat: s.timeFormat, distanceUnit: s.distanceUnit, timeZone: s.timezone || null } : DEFAULT_ORG_FORMAT;
+    const f = s ?? null;
+    const prefs: OrgFormatPrefs = f
+      ? { dateFormat: f.dateFormat, timeFormat: f.timeFormat, distanceUnit: f.distanceUnit, timeZone: f.timezone || null }
+      : me
+        ? { dateFormat: me.dateFormat, timeFormat: me.timeFormat, distanceUnit: me.distanceUnit === 'MI' ? 'MI' : 'KM', timeZone: me.timezone || null }
+        : DEFAULT_ORG_FORMAT;
     return {
       prefs,
+      /** ISO 4217 code of the organization, or null while unknown (never invented). */
+      currency: (f?.currency || me?.currency || null) as string | null,
+      /** BCP 47 locale for numbers (the organization's). */
+      locale: (me?.locale || null) as string | null,
+      language: (f?.defaultLanguage || me?.language || null) as string | null,
       date: (v: string | null | undefined) => formatOrgDate(v, prefs),
       time: (v: string | null | undefined) => formatOrgTime(v, prefs),
       dateTime: (v: string | null | undefined) => formatOrgDateTime(v, prefs),
       distance: (m: number | null | undefined) => formatOrgDistance(m, prefs),
     };
-  }, [s]);
+  }, [s, me]);
 }
 export type OrgFormat = ReturnType<typeof useOrgFormat>;
 
@@ -107,7 +120,7 @@ export function MasterSelect({ listKey, label, value, onChange, testId, error, r
 }
 
 /** Searchable territory (TERRITORY tree) picker; `name` is shown while the chosen node is not among the results. */
-export function TerritorySelect({ label, value, name, onChange, testId, treeKey = TERRITORY_TREE, error, allowNone = true }: { label: string; value: string | null; name?: string | null; onChange: (id: string | null, name: string | null) => void; testId?: string; treeKey?: string; error?: string | null; allowNone?: boolean }) {
+export function TerritorySelect({ label, value, name, onChange, testId, treeKey = TERRITORY_TREE, error, allowNone = true, noneLabel }: { label: string; value: string | null; name?: string | null; onChange: (id: string | null, name: string | null) => void; testId?: string; treeKey?: string; error?: string | null; allowNone?: boolean; /** The empty choice's text (a filter: "All levels"); default "None". */ noneLabel?: string }) {
   const [q, setQ] = useState('');
   const dq = useDebounced(q.trim(), 250);
   const res = useAsync(() => hierarchyApi.nodes(treeKey, { search: dq || undefined, status: 'ACTIVE' }, 1, 50), [treeKey, dq]);
@@ -121,7 +134,7 @@ export function TerritorySelect({ label, value, name, onChange, testId, treeKey 
           value={value ?? ''}
           onChange={(v) => onChange(v || null, opts.find((o) => o.value === v)?.label ?? null)}
           options={opts}
-          placeholder={allowNone ? t('p7.none') : t('p7.choose')}
+          placeholder={allowNone ? (noneLabel ?? t('p7.none')) : t('p7.choose')}
           aria-label={label}
           data-testid={testId}
           invalid={Boolean(error)}

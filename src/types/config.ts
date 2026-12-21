@@ -147,18 +147,7 @@ export interface NodeAssignment {
   note?: string;
 }
 
-export type RestructureOp =
-  | 'ADD_LEVEL'
-  | 'INSERT_LEVEL'
-  | 'COLLAPSE_LEVEL'
-  | 'REMOVE_LEAF_LEVEL'
-  | 'RENAME_LEVEL'
-  | 'ADD_NODE'
-  | 'EDIT_NODE'
-  | 'MOVE_NODE'
-  | 'DEACTIVATE_NODE'
-  | 'ASSIGN'
-  | 'UNASSIGN';
+export type RestructureOp = 'ADD_LEVEL' | 'INSERT_LEVEL' | 'COLLAPSE_LEVEL' | 'REMOVE_LEAF_LEVEL' | 'RENAME_LEVEL' | 'ADD_NODE' | 'EDIT_NODE' | 'MOVE_NODE' | 'DEACTIVATE_NODE' | 'ASSIGN' | 'UNASSIGN';
 
 export interface RestructureEvent {
   id: string;
@@ -174,23 +163,7 @@ export interface RestructureEvent {
 
 /* ---------------- Dynamic Entity & Form engine ---------------- */
 export type FieldType =
-  | 'text'
-  | 'textarea'
-  | 'number'
-  | 'currency'
-  | 'date'
-  | 'time'
-  | 'dropdown'
-  | 'multiselect'
-  | 'checkbox'
-  | 'phone'
-  | 'email'
-  | 'photo'
-  | 'signature'
-  | 'qr'
-  | 'geo'
-  | 'rating'
-  | 'reference';
+  'text' | 'textarea' | 'number' | 'currency' | 'date' | 'time' | 'dropdown' | 'multiselect' | 'checkbox' | 'phone' | 'email' | 'photo' | 'signature' | 'qr' | 'geo' | 'rating' | 'reference';
 
 export type VisibilityOperator = 'eq' | 'neq' | 'gt' | 'lt' | 'in' | 'filled' | 'empty';
 
@@ -327,15 +300,7 @@ export interface WorkflowDef {
 }
 
 /* ---------------- Approval & rule engine ---------------- */
-export type ApprovalRequestType =
-  | 'BEAT_PLAN'
-  | 'LEAVE'
-  | 'ATTENDANCE_CORRECTION'
-  | 'CUSTOMER_ONBOARDING'
-  | 'ORDER'
-  | 'TASK'
-  | 'EXPENSE'
-  | 'UNPLANNED_VISIT';
+export type ApprovalRequestType = 'LEAVE' | 'ATTENDANCE_CORRECTION' | 'CUSTOMER_ONBOARDING' | 'ORDER' | 'TASK' | 'EXPENSE' | 'UNPLANNED_VISIT';
 
 export type JsonLogic = { [op: string]: unknown };
 

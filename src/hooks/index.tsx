@@ -6,6 +6,7 @@ import { ensureWorkspace, useWorkspace, useWriteBlock } from '@/store/workspaces
 import { isOrgAdmin, scopedCustomerIds, scopedEmployeeIds, userPermissions, userRoles, userScope } from '@/lib/rbac';
 import { injectTerms } from '@/lib/terminology';
 import { setTermVars } from '@/i18n';
+import { personaPermissions, usePersonaPermissionsEpoch } from '@/lib/personaPerms';
 import { useServerAuthz } from '@/store/serverMe';
 import { applyServerTerms, useServerTerms } from '@/store/serverTerms';
 import { isLiveMode, useLiveTenant, type LiveUser } from '@/store/liveTenant';
@@ -65,7 +66,9 @@ export interface PermissionView {
 }
 
 export function permissionView(ws: Workspace, userId: string): PermissionView {
-  const perms = userPermissions(ws, userId);
+  // Mock mode: the persona's keys as the mock server grants them (renames + implied grants), plus the workspace keys.
+  const fromMock = personaPermissions(ws.tenantId, userId);
+  const perms = fromMock ? new Set([...userPermissions(ws, userId), ...fromMock]) : userPermissions(ws, userId);
   const admin = isOrgAdmin(ws, userId);
   return {
     perms,
@@ -97,11 +100,12 @@ export function usePerms(): PermissionView {
   const userId = useSession((s) => s.userId);
   const server = useServerAuthz((s) => s.authz);
   const liveUser = useLiveTenant((s) => s.user);
+  const personaEpoch = usePersonaPermissionsEpoch();
   return useMemo(() => {
     if (server && isLiveMode()) return serverPermissionView(server.permissions, server.dataScope, liveRoles(liveUser));
     if (server) return serverPermissionView(server.permissions, server.dataScope, userRoles(ws, server.userId));
     return permissionView(ws, userId);
-  }, [ws.roles, ws.employees, ws.assignments, userId, server, liveUser]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ws.roles, ws.employees, ws.assignments, userId, server, liveUser, personaEpoch]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 /** Ids of employees / customers the current user may see (data scope engine). */
@@ -176,8 +180,8 @@ const LINKS: Record<Exclude<PortalKey, 'SUPER_ADMIN'>, Record<string, string>> =
   MANAGER: {
     approvals: '/mgr/approvals',
     tasks: '/mgr/tasks',
-    'beat-plan': '/mgr/beat-plans',
-    'beat-plans': '/mgr/beat-plans',
+    'beat-plan': '/mgr/plan-builder',
+    'beat-plans': '/mgr/plan-builder',
     tracking: '/mgr/location',
     devices: '/mgr/team',
     settings: '/mgr',

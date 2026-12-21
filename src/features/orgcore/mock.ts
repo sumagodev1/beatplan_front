@@ -15,6 +15,7 @@
  */
 import { ApiError, mockCursorPage, mockPage, type MockRequest, type MockServer } from '@/api';
 import { loadJSON, saveJSON } from '@/store/persist';
+import { setMockMeFormats } from '@/auth/mock/mockAuth';
 import { usePlatform } from '@/store/platform';
 import { ensureWorkspace } from '@/store/workspaces';
 import { uuid } from '@/lib/utils';
@@ -641,6 +642,11 @@ function nextDays(from: string, days: readonly Weekday[], count: number): string
   return out;
 }
 
+/** Phase 8: the organization's org-core state (seeded on first use) — plans read customers, beats and calendars. */
+export function mockOrgCoreTenant(tenantId: string): TOrg {
+  return tenant(tenantId);
+}
+
 function tenant(tenantId: string): TOrg {
   if (!state.tenants[tenantId]) {
     state.tenants[tenantId] = seedTenant(tenantId);
@@ -666,6 +672,15 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
   persist = options.persist ?? true;
   state = (persist && loadJSON<MockState>(KEY)) || { tenants: {} };
   addMockNavRows(P7_NAV_ROWS);
+  // Phase 8 review M7: every signed-in user reads the organization's display formats on /auth/me.
+  setMockMeFormats((tenantId) => {
+    const st = tenant(tenantId).settings;
+    const tz = (usePlatform.getState().tenants.find((x) => x.id === tenantId) as { timezone?: string } | undefined)?.timezone;
+    const f: Record<string, unknown> = { dateFormat: st.dateFormat, timeFormat: st.timeFormat, distanceUnit: st.distanceUnit, language: st.defaultLanguage, locale: st.defaultLanguage, weekStart: st.weekStart };
+    if (st.currency) f.currency = st.currency;
+    if (tz) f.timezone = tz;
+    return f;
+  });
 
   const userName = (tenantId: string, id: string | null | undefined) => (id ? (mockTenantUsers(tenantId).find((u) => u.id === id)?.name ?? null) : null);
   /** §11.8.1 duplicate-check probe limit (backend defaults: 30 calls per 60 s). */

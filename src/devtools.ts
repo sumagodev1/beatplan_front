@@ -6,6 +6,7 @@ import { usePlatform } from '@/store/platform';
 import { personasOf, switchTenant } from '@/hooks';
 import { mockPlatformState } from '@/features/platform/mock';
 import { mockGrantToUserRoles } from '@/features/rbac/mock';
+import { mockSetMoveApprovalRule } from '@/features/planning/mock';
 import { tenantAuth } from '@/auth';
 
 function persistNow() {
@@ -52,6 +53,10 @@ export function installDevtools() {
         const roleIds = new Set(ws.employees.find((e) => e.id === uid)?.roleIds ?? []);
         for (const r of ws.roles) if (roleIds.has(r.id)) r.permissions = [...new Set([...r.permissions, ...keys])];
       }, { quiet: true, force: true });
+    },
+    /** Mock only: an organization approval rule for planned moves (reassign / into a later week) on or off. */
+    moveApprovalRule(on: boolean) {
+      mockSetMoveApprovalRule(useSession.getState().tenantId, on);
     },
     tenantApi: (method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown) =>
       (method === 'GET'

@@ -104,7 +104,13 @@ describe('policy merge with sources (§6)', () => {
   });
 
   it('rolePrecedence applies the winner last', () => {
-    expect(rolePrecedence([{ key: 'B', policyPriority: 5, policy: {} }, { key: 'A', policyPriority: 5, policy: {} }, { key: 'C', policyPriority: 9, policy: {} }]).map((r) => r.key)).toEqual(['B', 'A', 'C']);
+    expect(
+      rolePrecedence([
+        { key: 'B', policyPriority: 5, policy: {} },
+        { key: 'A', policyPriority: 5, policy: {} },
+        { key: 'C', policyPriority: 9, policy: {} },
+      ]).map((r) => r.key),
+    ).toEqual(['B', 'A', 'C']);
   });
 
   it('validates kinds and bounds', () => {
@@ -136,8 +142,26 @@ describe('server navigation mapping (§8)', () => {
   it('reuses built-in items by key and maps unknown items with the server label and icon', () => {
     const groups = serverNavToGroups(
       [
-        { key: 'g1', labels: { en: 'Overview' }, icon: null, route: null, order: 10, permissionKeys: [], moduleKey: null, children: [{ key: 'org-dash', labels: { en: 'Dashboard' }, icon: 'LayoutDashboard', route: '/org', order: 10, permissionKeys: [], moduleKey: null, children: [] }] },
-        { key: 'g2', labels: { en: 'New things' }, icon: null, route: null, order: 20, permissionKeys: [], moduleKey: null, children: [{ key: 'x-new', labels: { en: 'Brand new' }, icon: 'Unknown', route: '/org/new', order: 10, permissionKeys: [], moduleKey: null, children: [] }] },
+        {
+          key: 'g1',
+          labels: { en: 'Overview' },
+          icon: null,
+          route: null,
+          order: 10,
+          permissionKeys: [],
+          moduleKey: null,
+          children: [{ key: 'org-dash', labels: { en: 'Dashboard' }, icon: 'LayoutDashboard', route: '/org', order: 10, permissionKeys: [], moduleKey: null, children: [] }],
+        },
+        {
+          key: 'g2',
+          labels: { en: 'New things' },
+          icon: null,
+          route: null,
+          order: 20,
+          permissionKeys: [],
+          moduleKey: null,
+          children: [{ key: 'x-new', labels: { en: 'Brand new' }, icon: 'Unknown', route: '/org/new', order: 10, permissionKeys: [], moduleKey: null, children: [] }],
+        },
         { key: 'g3', labels: { en: 'Empty' }, icon: null, route: null, order: 30, permissionKeys: [], moduleKey: null, children: [] },
       ],
       builtIn,
@@ -270,7 +294,11 @@ describe('RBAC mock — system roles of an organization (§11 demo roles)', () =
       expect(by.MANAGER).toMatchObject({ isSystem: true, status: 'ACTIVE', confirmedChannel: 'BOTH' });
       expect(by.FIELD_EMPLOYEE).toMatchObject({ isSystem: true, status: 'ACTIVE', confirmedChannel: 'MOBILE' });
       const field = (await api.get<Role>(`/admin/roles/${by.FIELD_EMPLOYEE.id}`)).data;
-      expect(field.permissionKeys).toEqual(['att.record.mark', 'customer.field.create', 'exp.claim.submit', 'portal.mobile.access', 'task.record.execute', 'visit.record.create', 'visit.unplanned.create'].filter((k) => field.permissionKeys.includes(k)));
+      expect(field.permissionKeys).toEqual(
+        ['att.record.mark', 'customer.field.create', 'exp.claim.submit', 'portal.mobile.access', 'task.record.execute', 'visit.record.create', 'visit.unplanned.create'].filter((k) =>
+          field.permissionKeys.includes(k),
+        ),
+      );
       expect(field.permissionKeys).toContain('portal.mobile.access');
     } finally {
       caller = saved;
@@ -285,7 +313,13 @@ describe('RBAC mock — users (§4, §5)', () => {
     const field = ws.employees.find((e) => e.id !== caller.userId && e.status === 'ACTIVE' && !e.roleIds.includes('role_org_admin'))!;
     const user = (await api.get<{ version: number; channels: string[]; roles: { id: string }[]; permissions: string[] }>(`/admin/users/${field.id}`)).data;
     const web = roles.find((r) => r.key === 'ORG_ADMIN')!;
-    const both = (await api.put<{ channels: string[]; permissions: string[]; dataScope: string }>(`/admin/users/${field.id}/roles`, { roleIds: [...user.roles.map((r) => r.id), web.id], reason: 'unit test', version: user.version })).data;
+    const both = (
+      await api.put<{ channels: string[]; permissions: string[]; dataScope: string }>(`/admin/users/${field.id}/roles`, {
+        roleIds: [...user.roles.map((r) => r.id), web.id],
+        reason: 'unit test',
+        version: user.version,
+      })
+    ).data;
     expect(both.channels).toContain('WEB');
     expect(both.dataScope).toBe('ORG');
     expect(both.permissions.length).toBeGreaterThanOrEqual(user.permissions.length);
@@ -325,7 +359,15 @@ describe('RBAC mock — users (§4, §5)', () => {
 
   it('a non-manager may not give roles with permissions they lack (no escalation)', async () => {
     const roles = (await api.get<Role[]>('/admin/roles')).data;
-    const hr = (await api.post<Role>('/admin/roles', { key: 'UNIT_HR', name: 'Unit HR', dataScope: 'ORG', permissionKeys: ['portal.org.access', 'employee.record.view', 'employee.record.edit', 'role.record.view'], reason: 'unit test' })).data;
+    const hr = (
+      await api.post<Role>('/admin/roles', {
+        key: 'UNIT_HR',
+        name: 'Unit HR',
+        dataScope: 'ORG',
+        permissionKeys: ['portal.org.access', 'employee.record.view', 'employee.record.edit', 'role.record.view'],
+        reason: 'unit test',
+      })
+    ).data;
     const hrOn = (await api.post<Role>(`/admin/roles/${hr.id}/confirm-channel`, { channel: 'WEB', reason: 'unit test', version: hr.version })).data;
     const ws = getWs('ten_nova');
     const [a, b] = ws.employees.filter((e) => e.id !== caller.userId && e.status === 'ACTIVE').slice(-2);
@@ -358,11 +400,11 @@ describe('RBAC mock — users (§4, §5)', () => {
     expect(platformErrorView(loop).message).toMatch(/reporting loop/);
   });
 
-  it('organization policy: own values, effective values with sources and the 46 field definitions; PUT replaces', async () => {
+  it('organization policy: own values, effective values with sources and the 61 field definitions; PUT replaces', async () => {
     type Org = { policy: Record<string, Record<string, unknown>>; effective: Record<string, Record<string, unknown>>; sources: Record<string, string>; fields: { path: string }[]; version: number };
     const org = (await api.get<Org>('/admin/policies')).data;
-    expect(org.fields).toHaveLength(46);
-    expect(Object.keys(org.sources)).toHaveLength(46);
+    expect(org.fields).toHaveLength(61);
+    expect(Object.keys(org.sources)).toHaveLength(61);
     const put = (await api.put<Org>('/admin/policies', { policy: { beat: { maxStopsPerDay: 20 } }, reason: 'unit test', version: org.version })).data;
     expect(put.policy).toEqual({ beat: { maxStopsPerDay: 20 } });
     expect(put.sources['beat.maxStopsPerDay']).toBe('ORG');
@@ -374,7 +416,8 @@ describe('RBAC mock — users (§4, §5)', () => {
   });
 
   it('navigation: nested items carry permissionKeys and moduleKey; an unknown surface is 400; no portal key → []', async () => {
-    const nav = (await api.get<{ key: string; permissionKeys: string[]; moduleKey: string | null; children: { permissionKeys: string[] }[] }[]>('/me/navigation', { query: { surface: 'WEB_ORG' } })).data;
+    const nav = (await api.get<{ key: string; permissionKeys: string[]; moduleKey: string | null; children: { permissionKeys: string[] }[] }[]>('/me/navigation', { query: { surface: 'WEB_ORG' } }))
+      .data;
     expect(nav.length).toBeGreaterThan(0);
     expect(nav[0]).toHaveProperty('permissionKeys');
     expect(nav[0]).toHaveProperty('moduleKey');
@@ -425,7 +468,7 @@ describe('RBAC mock — reviewed server rules', () => {
     const r = (await api.post<Role>('/admin/roles', { key, name: key, dataScope, permissionKeys, reason: 'unit test' })).data;
     return (await api.post<Role>(`/admin/roles/${r.id}/confirm-channel`, { channel: r.calculatedChannel, reason: 'unit test', version: r.version })).data;
   };
-  const as = async <T,>(userId: string, fn: () => Promise<T>): Promise<T> => {
+  const as = async <T>(userId: string, fn: () => Promise<T>): Promise<T> => {
     const saved = caller;
     caller = { tenantId: 'ten_nova', userId };
     try {
@@ -487,7 +530,11 @@ describe('RBAC mock — reviewed server rules', () => {
   it('the shared grant rules agree with the mock (the screens disable what the server refuses)', async () => {
     const az = await user(lead);
     const actor = { userId: lead, permissions: az.permissions, dataScope: az.dataScope };
-    expect(roleGrantBlock(actor, { permissionKeys: ['employee.record.view'], dataScope: 'ORG' })).toMatchObject({ reason: 'SCOPE_ESCALATION', dataScope: 'ORG', scopedPermission: 'employee.record.view' });
+    expect(roleGrantBlock(actor, { permissionKeys: ['employee.record.view'], dataScope: 'ORG' })).toMatchObject({
+      reason: 'SCOPE_ESCALATION',
+      dataScope: 'ORG',
+      scopedPermission: 'employee.record.view',
+    });
     expect(roleGrantBlock(actor, { permissionKeys: ['report.export.run'], dataScope: 'OWN' })).toEqual({ reason: 'PERMISSION', permission: 'report.export.run' });
     expect(userManageBlock(actor, { id: lead, permissions: [], dataScope: 'OWN' }, { roles: true })).toEqual({ reason: 'OWN_ROLES' });
     const admin = await user(caller.userId);
@@ -546,7 +593,9 @@ describe('RBAC mock — reviewed server rules', () => {
   it('LAST_ROLE_MANAGER: a change may not leave the organization without an active role manager', async () => {
     // Only reachable when the actor does not count as a manager themselves: simulate it by locking the actor's row.
     const others = mockRbacState().tenants.ten_nova;
-    const holders = Object.entries(others.users).filter(([id, u]) => id !== caller.userId && id !== outsider && u.roleIds.some((r) => others.roles.find((x) => x.id === r)?.permissionKeys.includes('role.record.manage')));
+    const holders = Object.entries(others.users).filter(
+      ([id, u]) => id !== caller.userId && id !== outsider && u.roleIds.some((r) => others.roles.find((x) => x.id === r)?.permissionKeys.includes('role.record.manage')),
+    );
     for (const [id] of holders) await setRoles(id, ['UNIT_MEMBER']);
     mockUpdateTenantUser('ten_nova', caller.userId, { status: 'LOCKED' as never });
     try {
@@ -594,7 +643,9 @@ describe('RBAC mock — reviewed server rules', () => {
   it('scopeMaxDepth: 1…20 only with a subtree scope; a scope change without it clears the depth; depth limits the visible users', async () => {
     const bad = await fail(api.post('/admin/roles', { key: 'UNIT_DEPTH_OWN', name: 'x', dataScope: 'OWN', scopeMaxDepth: 1, permissionKeys: ['employee.record.view'], reason: 'unit test' }));
     expect(bad).toMatchObject({ code: 'VALIDATION_FAILED', details: [{ path: 'scopeMaxDepth' }] });
-    const big = await fail(api.post('/admin/roles', { key: 'UNIT_DEPTH_BIG', name: 'x', dataScope: 'REPORTING_SUBTREE', scopeMaxDepth: 21, permissionKeys: ['employee.record.view'], reason: 'unit test' }));
+    const big = await fail(
+      api.post('/admin/roles', { key: 'UNIT_DEPTH_BIG', name: 'x', dataScope: 'REPORTING_SUBTREE', scopeMaxDepth: 21, permissionKeys: ['employee.record.view'], reason: 'unit test' }),
+    );
     expect(big).toMatchObject({ code: 'VALIDATION_FAILED', details: [{ path: 'scopeMaxDepth' }] });
     const lr = (await api.get<Role & { scopeMaxDepth: number | null }>(`/admin/roles/${await roleId('UNIT_LEAD')}`)).data;
     const d1 = (await api.patch<Role & { scopeMaxDepth: number | null }>(`/admin/roles/${lr.id}`, { scopeMaxDepth: 1, reason: 'unit test', version: lr.version })).data;
@@ -608,7 +659,8 @@ describe('RBAC mock — reviewed server rules', () => {
     const d2 = (await api.patch<Role & { scopeMaxDepth: number | null }>(`/admin/roles/${lr.id}`, { scopeMaxDepth: null, reason: 'unit test', version: d1.version })).data;
     expect(await seen()).toContain(grand.id);
     const d3 = (await api.patch<Role & { scopeMaxDepth: number | null }>(`/admin/roles/${lr.id}`, { scopeMaxDepth: 2, reason: 'unit test', version: d2.version })).data;
-    const d4 = (await api.patch<Role & { scopeMaxDepth: number | null; dataScope: string }>(`/admin/roles/${lr.id}`, { dataScope: 'TERRITORY_SUBTREE', reason: 'unit test', version: d3.version })).data;
+    const d4 = (await api.patch<Role & { scopeMaxDepth: number | null; dataScope: string }>(`/admin/roles/${lr.id}`, { dataScope: 'TERRITORY_SUBTREE', reason: 'unit test', version: d3.version }))
+      .data;
     expect(d4.scopeMaxDepth).toBeNull();
     await api.patch(`/admin/roles/${lr.id}`, { dataScope: 'REPORTING_SUBTREE', reason: 'unit test', version: d4.version });
     await api.patch(`/admin/users/${grand.id}`, { reportsToUserId: null, reason: 'unit test', version: (await user(grand.id)).version });

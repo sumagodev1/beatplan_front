@@ -38,7 +38,7 @@ describe('guard components', () => {
 
   it('a tenant session does not open /sa', () => {
     useSession.setState({ webSignedIn: false });
-    tenantAuth.store.setState({ status: 'authenticated', user: { user: { id: 'u', name: 'U' }, tenant: { id: 't', name: 'T', orgCode: 'DEMO', status: 'ACTIVE' }, channels: ['WEB'], roles: [{ key: 'ORG_ADMIN', name: 'Org admin' }], permissions: ['portal.org.access'], dataScope: 'ORG', authzVersion: 1 } });
+    tenantAuth.store.setState({ status: 'authenticated', user: { user: { id: 'u', name: 'U' }, tenant: { id: 't', name: 'T', orgCode: 'DEMO', status: 'ACTIVE', formats: { timezone: 'Asia/Kolkata', dateFormat: 'DD/MM/YYYY', timeFormat: 'HH:mm', currency: 'INR', locale: 'en', language: 'en', distanceUnit: 'KM', weekStart: 1 } }, channels: ['WEB'], roles: [{ key: 'ORG_ADMIN', name: 'Org admin' }], permissions: ['portal.org.access'], dataScope: 'ORG', authzVersion: 1 } });
     renderAt('/org');
     expect(screen.getByText('org portal')).toBeInTheDocument();
     renderAt('/sa/tenants');
@@ -48,7 +48,7 @@ describe('guard components', () => {
 
   it('a manager session never opens the organization portal (redirect to the own home)', () => {
     useSession.setState({ webSignedIn: true }); // even with the mock persona flow on, the real session decides
-    tenantAuth.store.setState({ status: 'authenticated', user: { user: { id: 'u', name: 'U' }, tenant: { id: 't', name: 'T', orgCode: 'DEMO', status: 'ACTIVE' }, channels: ['WEB', 'MOBILE'], roles: [{ key: 'MANAGER', name: 'Manager' }], permissions: ['portal.manager.access', 'portal.employee.access'], dataScope: 'REPORTING_SUBTREE', authzVersion: 1 } });
+    tenantAuth.store.setState({ status: 'authenticated', user: { user: { id: 'u', name: 'U' }, tenant: { id: 't', name: 'T', orgCode: 'DEMO', status: 'ACTIVE', formats: { timezone: 'Asia/Kolkata', dateFormat: 'DD/MM/YYYY', timeFormat: 'HH:mm', currency: 'INR', locale: 'en', language: 'en', distanceUnit: 'KM', weekStart: 1 } }, channels: ['WEB', 'MOBILE'], roles: [{ key: 'MANAGER', name: 'Manager' }], permissions: ['portal.manager.access', 'portal.employee.access'], dataScope: 'REPORTING_SUBTREE', authzVersion: 1 } });
     renderAt('/org/devices');
     expect(screen.getByText('manager portal')).toBeInTheDocument();
     expect(screen.queryByText('org portal')).toBeNull();

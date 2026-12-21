@@ -148,7 +148,7 @@ export function ReportRunner({ report, scopeIds, portal, header = true, breadcru
     if (l.startsWith('/org/visits')) return l.replace('/org/visits', '/mgr/visits');
     if (l.startsWith('/org/tasks')) return l.replace('/org/tasks', '/mgr/tasks');
     if (l.startsWith('/org/approvals')) return l.replace('/org/approvals', '/mgr/approvals');
-    if (l.startsWith('/org/beat-plans')) return '/mgr/beat-plans';
+    if (l.startsWith('/org/beat-plans')) return '/mgr/plan-builder';
     if (l === '/org/tracking') return '/mgr/location';
     return undefined;
   };

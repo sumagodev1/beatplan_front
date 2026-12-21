@@ -8,12 +8,13 @@ import {
   FileClock, FormInput, GitBranch, GitFork, Inbox, KeyRound, LayoutDashboard, LifeBuoy, ListTodo, Map, MapPin,
   Megaphone, Network, Package, Palette, Plug, Receipt, Route, ScrollText, Settings, ShieldCheck, SlidersHorizontal, Smartphone, Sparkles,
   Store, TrendingUp, UserCheck, UserCog, UserRound, Users, Workflow, Waypoints, Layers, Timer, Gauge, UserPlus,
-  BadgeCheck, Briefcase, ToggleRight, CircleDot, Copy, Upload, UsersRound,
+  BadgeCheck, Briefcase, ToggleRight, CircleDot, Copy, Upload, UsersRound, AlertTriangle, UserX, MessageSquareWarning,
 } from 'lucide-react';
 import type { Terminology } from '@/types';
 import type { PortalKey } from '@/store/session';
 import { hasMessage, t } from '@/i18n';
 import { portalAccessKey } from '@/features/rbac/surfaces';
+import { PERMS8 } from '@/features/planning/perms';
 
 export interface NavItem {
   key: string;
@@ -94,7 +95,14 @@ export const ORG_NAV: NavGroup[] = [
   {
     label: 'Field operations',
     items: [
-      { key: 'org-beat', label: (t) => t.beatPlans, to: '/org/beat-plans', icon: Route, perm: 'bpl.plan.view', module: 'beat_planning' },
+      // Phase 8 (PHASE8_CONTRACT §11.0 navigation seed). Daily publish and absence replanning open from Plans / Exceptions.
+      { key: 'org-beat', label: (t) => t.beatPlans, to: '/org/beat-plans', icon: Route, perm: [...PERMS8.planView], module: 'beat_planning' },
+      { key: 'org-targets', label: () => t('p8.nav.targets'), to: '/org/targets', icon: TrendingUp, perm: [...PERMS8.targetView, ...PERMS8.targetEdit], module: 'targets' },
+      { key: 'org-exceptions', label: () => t('p8.nav.exceptions'), to: '/org/exceptions', icon: AlertTriangle, perm: [...PERMS8.exceptionView, ...PERMS8.exceptionAction], module: 'beat_planning' },
+      { key: 'org-issues', label: () => t('p8.nav.issues'), to: '/org/issues', icon: MessageSquareWarning, perm: [...PERMS8.issueView], module: 'beat_planning' },
+      { key: 'org-daily', label: () => t('p8.nav.daily'), to: '/org/beat-plans/daily', icon: CalendarCheck, perm: [...PERMS8.planPublish], module: 'beat_planning' },
+      // Readable by plan and exception viewers too (UI review H5): the screen shows the close button only with period.week.close.
+      { key: 'org-week-closure', label: () => t('p8.nav.closure'), to: '/org/week-closure', icon: CalendarDays, perm: [...PERMS8.planView, ...PERMS8.periodClose, ...PERMS8.exceptionView], module: 'beat_planning' },
       { key: 'org-tracking', label: 'Live tracking', to: '/org/tracking', icon: MapPin, perm: ['gps.live.view', 'gps.timeline.view'], module: 'gps_tracking' },
       { key: 'org-attendance', label: 'Attendance & leave', to: '/org/attendance', icon: CalendarCheck, perm: 'att.record.view', module: 'attendance' },
       { key: 'org-visits', label: (t) => t.visits, to: '/org/visits', icon: ClipboardCheck, perm: 'visit.record.view', module: 'visits' },
@@ -113,7 +121,7 @@ export const ORG_NAV: NavGroup[] = [
       { key: 'org-geofences', label: () => t('p7.nav.geofences'), to: '/org/territories/geofences', icon: CircleDot, perm: ['geofence.record.view', 'geofence.record.manage', 'territory.node.view'] },
       { key: 'org-customer-verification', label: (tm) => t('p7.nav.verification', { Customer: tm.customer }), to: '/org/customers/verification', icon: BadgeCheck, perm: 'customer.record.verify', module: 'customers' },
       { key: 'org-customer-duplicates', label: (tm) => t('p7.nav.duplicates', { Customer: tm.customer }), to: '/org/customers/duplicates', icon: Copy, perm: ['customer.duplicate.review', 'customer.record.verify'], module: 'customers' },
-      { key: 'org-beats', label: (tm) => tm.beats, to: '/org/beats', icon: Route, perm: ['beat.record.view', 'beat.record.manage', 'bpl.plan.view'], module: 'beat_planning' },
+      { key: 'org-beats', label: (tm) => tm.beats, to: '/org/beats', icon: Route, perm: ['beat.record.view', 'beat.record.manage', 'plan.record.view'], module: 'beat_planning' },
     ],
   },
   {
@@ -192,7 +200,13 @@ export const MGR_NAV: NavGroup[] = [
     label: 'Work',
     items: [
       { key: 'mgr-approvals', label: 'Approvals inbox', to: '/mgr/approvals', icon: Inbox, perm: ['approval.inbox.view', 'approval.request.act'], badge: 'approvals', module: 'approvals' },
-      { key: 'mgr-beat', label: (t) => `${t.beatPlan} approval`, to: '/mgr/beat-plans', icon: Route, perm: ['bpl.plan.approve', 'bpl.plan.view'], module: 'beat_planning' },
+      { key: 'mgr-plan-builder', label: () => t('p8.nav.builder'), to: '/mgr/plan-builder', icon: CalendarDays, perm: [...PERMS8.planCreate, ...PERMS8.planEdit], module: 'beat_planning' },
+      { key: 'mgr-daily-publish', label: () => t('p8.nav.daily'), to: '/mgr/daily-plans', icon: CalendarCheck, perm: [...PERMS8.planPublish], module: 'beat_planning' },
+      { key: 'mgr-targets', label: () => t('p8.nav.teamTargets'), to: '/mgr/targets', icon: TrendingUp, perm: [...PERMS8.targetView, ...PERMS8.targetAllocate], module: 'targets' },
+      { key: 'mgr-exceptions', label: () => t('p8.nav.exceptions'), to: '/mgr/exceptions', icon: AlertTriangle, perm: [...PERMS8.exceptionView, ...PERMS8.exceptionAction], module: 'beat_planning' },
+      { key: 'mgr-replanning', label: () => t('p8.nav.replanning'), to: '/mgr/replanning', icon: UserX, perm: [...PERMS8.replanManage], module: 'beat_planning' },
+      { key: 'mgr-issues', label: () => t('p8.nav.issues'), to: '/mgr/issues', icon: MessageSquareWarning, perm: [...PERMS8.issueView, ...PERMS8.issueRespond], module: 'beat_planning' },
+      { key: 'mgr-week-closure', label: () => t('p8.nav.closure'), to: '/mgr/week-closure', icon: CalendarDays, perm: [...PERMS8.planView, ...PERMS8.periodClose, ...PERMS8.exceptionView], module: 'beat_planning' },
       { key: 'mgr-visits', label: (t) => `${t.visit} monitoring`, to: '/mgr/visits', icon: ClipboardCheck, perm: 'visit.record.view', module: 'visits' },
       { key: 'mgr-tasks', label: (t) => `${t.task} assignment`, to: '/mgr/tasks', icon: ListTodo, perm: ['task.record.create', 'task.record.view'], module: 'tasks' },
     ],
@@ -211,7 +225,8 @@ export const EMP_NAV: NavGroup[] = [
     label: 'My work',
     items: [
       { key: 'me-dash', label: 'My dashboard', to: '/me', icon: LayoutDashboard, end: true },
-      { key: 'me-beat', label: (t) => `My ${t.beatPlan.toLowerCase()}`, to: '/me/beat-plan', icon: Route, perm: 'bpl.plan.view', module: 'beat_planning' },
+      { key: 'me-beat', label: (t) => `My ${t.beatPlan.toLowerCase()}`, to: '/me/beat-plan', icon: Route, perm: [...PERMS8.planView], module: 'beat_planning' },
+      { key: 'me-targets', label: () => t('p8.me.targets'), to: '/me/targets', icon: TrendingUp, perm: [...PERMS8.targetView], module: 'targets' },
       { key: 'me-visits', label: (t) => `My ${t.visits.toLowerCase()}`, to: '/me/visits', icon: ClipboardCheck, perm: 'visit.record.view', module: 'visits' },
       { key: 'me-tasks', label: (t) => `My ${t.tasks.toLowerCase()}`, to: '/me/tasks', icon: ListTodo, perm: 'task.record.view', badge: 'tasks', module: 'tasks' },
     ],

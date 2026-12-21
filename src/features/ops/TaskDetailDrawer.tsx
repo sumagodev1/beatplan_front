@@ -29,7 +29,7 @@ export function useTaskLinkHref() {
       if (link.type === 'VISIT') return `/org/visits?id=${link.id}`;
     }
     if (base === 'mgr') {
-      if (link.type === 'BEAT_PLAN') return `/mgr/beat-plans?id=${link.id}`;
+      if (link.type === 'BEAT_PLAN') return `/mgr/plan-builder/${link.id}`;
       if (link.type === 'VISIT') return `/mgr/visits?id=${link.id}`;
     }
     if (base === 'me') {

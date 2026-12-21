@@ -91,7 +91,7 @@ describe('auth form schemas', () => {
   it('parses contract responses', () => {
     expect(tokenResponseSchema.safeParse({ accessToken: 'a', refreshToken: 'r', expiresIn: 900 }).success).toBe(true);
     expect(tokenResponseSchema.safeParse({ accessToken: 'a', expiresIn: 900 }).success).toBe(false);
-    const me = { user: { id: 'u', name: 'N', mobile: '9876543211', email: null, employeeCode: 'E1', profileConfirmedAt: null }, tenant: { id: 't', name: 'T', orgCode: 'DEMO', status: 'ACTIVE' }, channels: ['WEB'], roles: [{ key: 'MANAGER', name: 'Manager' }] };
+    const me = { user: { id: 'u', name: 'N', mobile: '9876543211', email: null, employeeCode: 'E1', profileConfirmedAt: null }, tenant: { id: 't', name: 'T', orgCode: 'DEMO', status: 'ACTIVE', formats: { timezone: 'Asia/Kolkata', dateFormat: 'DD/MM/YYYY', timeFormat: 'HH:mm', currency: 'INR', locale: 'en', language: 'en', distanceUnit: 'KM', weekStart: 1 } }, channels: ['WEB'], roles: [{ key: 'MANAGER', name: 'Manager' }] };
     expect(tenantMeSchema.parse(me).channels).toEqual(['WEB']);
   });
 });

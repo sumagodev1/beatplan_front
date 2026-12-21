@@ -123,7 +123,8 @@ const PAIRS: [string, z.ZodType][] = [
 
 /** Properties the web reads (optionally) before the server declares them. Keep empty unless a GAPS row says why. */
 // §11.7.3: the inbox / request detail label fields are on the server now.
-const PENDING: Record<string, string[]> = {};
+/** PHASE9_CONTRACT §9: inbox rows gain period / amount / subject (backend module pending). */
+const PENDING: Record<string, string[]> = { ApprovalInboxItem: ['period', 'amount', 'subject'], ApprovalRequestDetail: ['period', 'amount', 'subject'] };
 
 const shapeKeys = (schema: z.ZodType): string[] | null => {
   let inner: unknown = schema;

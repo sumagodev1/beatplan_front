@@ -9,7 +9,7 @@
  */
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { CalendarPlus, Hourglass } from 'lucide-react';
+import { CalendarPlus, Hourglass, UserRoundCog } from 'lucide-react';
 import { t, tn } from '@/i18n';
 import { ApiError } from '@/api/errors';
 import { useAsync } from '@/auth/hooks';
@@ -19,6 +19,7 @@ import { LoadingState, Pager, usePaged } from '@/features/platform/ui';
 import { errorMessage } from '@/features/platform/errors';
 import { PersonSelect } from '@/features/orgcore/ui';
 import { toast } from '@/store/toast';
+import { ReassignCarryDialog } from '@/features/fieldwork/ReassignCarry';
 import { exceptionsApi, plansApi } from './api';
 import { useP8Paths } from './paths';
 import { ErrorState } from './states';
@@ -59,6 +60,7 @@ export function WaitingForPlan() {
   const [user, setUser] = useState<{ id: string | null; name: string | null }>({ id: null, name: null });
   const list = usePaged((pg) => exceptionsApi.carryForwards({ waiting: true, userId: user.id ?? undefined, page: pg, pageSize: 25 }), [user.id]);
   const create = useCreateWeekFor();
+  const [moving, setMoving] = useState<CarryRecord | null>(null);
   const cols: Column<CarryRecord>[] = [
     { key: 'due', header: t('p8.waiting.due'), cell: (r) => fmt.date(r.newDate) },
     { key: 'for', header: t('p8.waiting.for', { employee: term.employee }), cell: (r) => r.newUserName ?? '—' },
@@ -74,8 +76,25 @@ export function WaitingForPlan() {
       key: 'act',
       header: <span className="sr-only">{t('p8.waiting.actions')}</span>,
       align: 'right',
-      cell: (r) =>
-        p.planCreate ? (
+      cell: (r) => (
+        <span className="flex justify-end gap-1">
+          {p.exceptionAction && (
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={UserRoundCog}
+              disabled={create.busy !== null}
+              onClick={(e) => {
+                e.stopPropagation();
+                setMoving(r);
+              }}
+              aria-label={t('p9.carry.reassignFor', { name: r.newUserName ?? '—', customer: r.customerName ?? '—' })}
+              data-testid="p9-carry-reassign"
+            >
+              {t('p9.carry.reassign')}
+            </Button>
+          )}
+          {p.planCreate && (
           <Button
             size="sm"
             variant="secondary"
@@ -91,7 +110,9 @@ export function WaitingForPlan() {
           >
             {t('p8.waiting.create')}
           </Button>
-        ) : null,
+          )}
+        </span>
+      ),
     },
   ];
   return (
@@ -113,6 +134,16 @@ export function WaitingForPlan() {
           <DataTable rows={list.data.rows} columns={cols} rowKey={(r) => r.id} pageSize={100} sortMode="none" />
           <Pager page={list.page} pageSize={list.data.pageSize} total={list.data.total} hasMore={list.data.hasMore} onPage={list.setPage} />
         </>
+      )}
+      {moving && (
+        <ReassignCarryDialog
+          record={moving}
+          onClose={() => setMoving(null)}
+          onDone={() => {
+            setMoving(null);
+            list.reload();
+          }}
+        />
       )}
     </div>
   );

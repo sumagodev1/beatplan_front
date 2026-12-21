@@ -8,13 +8,14 @@ import {
   FileClock, FormInput, GitBranch, GitFork, Inbox, KeyRound, LayoutDashboard, LifeBuoy, ListTodo, Map, MapPin,
   Megaphone, Network, Package, Palette, Plug, Receipt, Route, ScrollText, Settings, ShieldCheck, SlidersHorizontal, Smartphone, Sparkles,
   Store, TrendingUp, UserCheck, UserCog, UserRound, Users, Workflow, Waypoints, Layers, Timer, Gauge, UserPlus,
-  BadgeCheck, Briefcase, ToggleRight, CircleDot, Copy, Upload, UsersRound, AlertTriangle, UserX, MessageSquareWarning,
+  BadgeCheck, Briefcase, ToggleRight, CircleDot, Copy, Upload, UsersRound, AlertTriangle, UserX, MessageSquareWarning, CalendarOff, Settings2,
 } from 'lucide-react';
 import type { Terminology } from '@/types';
 import type { PortalKey } from '@/store/session';
 import { hasMessage, t } from '@/i18n';
 import { portalAccessKey } from '@/features/rbac/surfaces';
 import { PERMS8 } from '@/features/planning/perms';
+import { PERMS9 } from '@/features/fieldwork/perms';
 
 export interface NavItem {
   key: string;
@@ -90,6 +91,8 @@ export const ORG_NAV: NavGroup[] = [
       { key: 'org-approvals', label: 'Approvals', to: '/org/approvals', icon: Inbox, perm: ['approval.inbox.view', 'approval.request.act'], badge: 'approvals', module: 'approvals' },
       { key: 'org-approval-delegations', label: 'Approval delegations', to: '/org/approvals/delegations', icon: UserCheck, perm: 'approval.delegation.manage', module: 'approvals' },
       { key: 'org-notifications', label: 'Notifications', to: '/org/notifications', icon: Bell, perm: ['notify.center.view', 'notify.template.manage', 'notify.channel.manage'], badge: 'notifications', module: 'notifications' },
+      // Phase 9 (PHASE9_CONTRACT §10.5): events, templates, channels and the delivery log (OA-27).
+      { key: 'org-notification-templates', label: () => t('p9.nav.notifySettings'), to: '/org/notifications/settings', icon: Settings2, perm: [...PERMS9.notifyAdmin], module: 'notifications' },
     ],
   },
   {
@@ -104,10 +107,13 @@ export const ORG_NAV: NavGroup[] = [
       // Readable by plan and exception viewers too (UI review H5): the screen shows the close button only with period.week.close.
       { key: 'org-week-closure', label: () => t('p8.nav.closure'), to: '/org/week-closure', icon: CalendarDays, perm: [...PERMS8.planView, ...PERMS8.periodClose, ...PERMS8.exceptionView], module: 'beat_planning' },
       { key: 'org-tracking', label: 'Live tracking', to: '/org/tracking', icon: MapPin, perm: ['gps.live.view', 'gps.timeline.view'], module: 'gps_tracking' },
-      { key: 'org-attendance', label: 'Attendance & leave', to: '/org/attendance', icon: CalendarCheck, perm: 'att.record.view', module: 'attendance' },
+      { key: 'org-tracking-compliance', label: () => t('p9.nav.compliance'), to: '/org/tracking/compliance', icon: ShieldCheck, perm: [...PERMS9.gpsCompliance, ...PERMS9.auditView], module: 'gps_tracking' },
+      { key: 'org-attendance', label: 'Attendance & leave', to: '/org/attendance', icon: CalendarCheck, perm: [...PERMS9.attView, ...PERMS9.corrApprove], module: 'attendance' },
+      { key: 'org-leave', label: () => t('p9.nav.leave'), to: '/org/leave', icon: CalendarOff, perm: [...PERMS9.leaveApprove, ...PERMS9.leaveBalanceManage], module: 'attendance' },
       { key: 'org-visits', label: (t) => t.visits, to: '/org/visits', icon: ClipboardCheck, perm: 'visit.record.view', module: 'visits' },
       { key: 'org-tasks', label: (t) => t.tasks, to: '/org/tasks', icon: ListTodo, perm: 'task.record.view', module: 'tasks' },
       { key: 'org-expenses', label: 'Expenses & claims', to: '/org/expenses', icon: Receipt, perm: 'exp.claim.view', module: 'expenses' },
+      { key: 'org-expense-policies', label: () => t('p9.nav.expensePolicies'), to: '/org/expenses/policies', icon: ShieldCheck, perm: [...PERMS9.policyManage], module: 'expenses' },
     ],
   },
   {
@@ -191,9 +197,10 @@ export const MGR_NAV: NavGroup[] = [
     label: 'My team',
     items: [
       { key: 'mgr-dash', label: 'Dashboard', to: '/mgr', icon: LayoutDashboard, end: true, perm: ['dashboard.team.view', 'portal.manager.access'] },
-      { key: 'mgr-team', label: 'Team live status', to: '/mgr/team', icon: Activity, perm: 'gps.live.view', module: 'gps_tracking' },
+      { key: 'mgr-team', label: 'Team live status', to: '/mgr/team', icon: Activity, perm: [...PERMS9.teamLive], module: 'gps_tracking' },
       { key: 'mgr-location', label: 'Team location', to: '/mgr/location', icon: MapPin, perm: ['gps.live.view', 'gps.timeline.view'], module: 'gps_tracking' },
-      { key: 'mgr-attendance', label: 'Attendance', to: '/mgr/attendance', icon: CalendarCheck, perm: 'att.record.view', module: 'attendance' },
+      { key: 'mgr-attendance', label: 'Attendance', to: '/mgr/attendance', icon: CalendarCheck, perm: [...PERMS9.attView, ...PERMS9.corrApprove], module: 'attendance' },
+      { key: 'mgr-leave', label: () => t('p9.nav.leave'), to: '/mgr/leave', icon: CalendarOff, perm: [...PERMS9.leaveApprove], module: 'attendance' },
     ],
   },
   {
@@ -209,6 +216,7 @@ export const MGR_NAV: NavGroup[] = [
       { key: 'mgr-week-closure', label: () => t('p8.nav.closure'), to: '/mgr/week-closure', icon: CalendarDays, perm: [...PERMS8.planView, ...PERMS8.periodClose, ...PERMS8.exceptionView], module: 'beat_planning' },
       { key: 'mgr-visits', label: (t) => `${t.visit} monitoring`, to: '/mgr/visits', icon: ClipboardCheck, perm: 'visit.record.view', module: 'visits' },
       { key: 'mgr-tasks', label: (t) => `${t.task} assignment`, to: '/mgr/tasks', icon: ListTodo, perm: ['task.record.create', 'task.record.view'], module: 'tasks' },
+      { key: 'mgr-expenses', label: () => t('p9.nav.claims'), to: '/mgr/expenses', icon: Receipt, perm: [...PERMS9.claimView, ...PERMS9.claimApprove], module: 'expenses' },
     ],
   },
   {

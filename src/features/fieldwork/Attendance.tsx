@@ -1,0 +1,643 @@
+/**
+ * Phase 9 attendance on the web (PHASE9_CONTRACT §3.4–§3.5, A2.7 OA-17 / MG-04 / EW): today's team picture (who is
+ * in, on a break, out, on leave, late), the monthly register (one row per person, one cell per day — every cell is a
+ * button that opens the day with its events, geofence results and selfie), the attendance export, and the correction
+ * queue (decided here when no approval rule routes it; otherwise through the approvals inbox). People mark attendance
+ * on the phone only (`att.record.mark` is MOBILE): the web never shows a punch button. My attendance (employee
+ * portal) is read-only with a correction request.
+ */
+import { useMemo, useState, type ReactNode } from 'react';
+import { Link, useSearchParams } from 'react-router';
+import { CalendarCheck, CalendarClock, ClipboardList, Clock3, Download, FilePlus2, LayoutDashboard } from 'lucide-react';
+import { t, type MessageKey } from '@/i18n';
+import { useTerm } from '@/hooks';
+import { addDays, orgDayOf } from '@/lib/time';
+import { Badge, Button, Callout, Card, DataTable, Dialog, Drawer, EmptyState, Field, FilterBar, Input, KeyValue, PageHeader, SearchInput, Select, Tabs, Textarea, Timeline, type Column } from '@/components/ui';
+import { ActionError, LoadingState, Pager, useAttemptKey, useDebounced, usePaged } from '@/features/platform/ui';
+import { errorMessage } from '@/features/platform/errors';
+import { useMaster } from '@/features/orgcore/ui';
+import { labelOf } from '@/features/studio/hooks';
+import { ErrorState } from '@/features/planning/states';
+import { DeniedState } from '@/features/rbac/ui';
+import { toast } from '@/store/toast';
+import { attendanceApi, filesApi, type CorrectionCreate } from './api';
+import { CORRECTION_KINDS, PERSON_STATES, type AttendanceToday, type CorrectionKind, type CorrectionRow, type RegisterDay } from './schemas';
+import { codeWord, FlagBadges, requestTone, Tile, useData, useFieldFormat, useP9, useMyUserId } from './ui';
+
+const monthBounds = (month: string) => {
+  const from = `${month}-01`;
+  const d = new Date(`${from}T00:00:00Z`);
+  d.setUTCMonth(d.getUTCMonth() + 1);
+  d.setUTCDate(0);
+  return { from, to: d.toISOString().slice(0, 10) };
+};
+const shiftMonth = (month: string, n: number) => {
+  const d = new Date(`${month}-01T00:00:00Z`);
+  d.setUTCMonth(d.getUTCMonth() + n);
+  return d.toISOString().slice(0, 7);
+};
+/** Short cell text of a status: its label's first two letters (statuses are tenant data). */
+const shortOf = (label: string) => label.replace(/[^\p{L}\p{N}]/gu, '').slice(0, 2).toUpperCase();
+const STATUS_TONE: Record<string, string> = {
+  PRESENT: 'bg-emerald-50 text-emerald-800',
+  ON_DUTY: 'bg-emerald-50 text-emerald-800',
+  LATE: 'bg-amber-50 text-amber-900',
+  HALF_DAY: 'bg-amber-50 text-amber-900',
+  EARLY_EXIT: 'bg-amber-50 text-amber-900',
+  ABSENT: 'bg-red-50 text-red-800',
+  LEAVE: 'bg-sky-50 text-sky-900',
+  WEEKLY_OFF: 'bg-slate-100 text-ink-3',
+  HOLIDAY: 'bg-slate-100 text-ink-3',
+};
+
+/* ---------------- page (org / manager) ---------------- */
+type Tab = 'today' | 'register' | 'corrections';
+export function AttendancePage() {
+  const p = useP9();
+  const term = useTerm();
+  const [params, setParams] = useSearchParams();
+  const tabs: Tab[] = [...(p.attView ? (['today', 'register'] as const) : []), ...(p.corrList ? (['corrections'] as const) : [])];
+  const raw = params.get('tab') as Tab | null;
+  const tab = raw && tabs.includes(raw) ? raw : tabs[0];
+  return (
+    <>
+      <PageHeader icon={CalendarCheck} title={t('p9.att.title')} description={t('p9.att.subtitle', { employees: term.employees.toLowerCase() })} />
+      {!tab ? (
+        <DeniedState />
+      ) : (
+        <>
+          <Tabs
+            className="mb-4"
+            value={tab}
+            onChange={(k) => setParams({ tab: k }, { replace: true })}
+            items={[
+              { key: 'today', label: t('p9.att.today'), icon: LayoutDashboard, hidden: !tabs.includes('today') },
+              { key: 'register', label: t('p9.att.register'), icon: ClipboardList, hidden: !tabs.includes('register') },
+              { key: 'corrections', label: t('p9.att.corrections'), icon: Clock3, hidden: !tabs.includes('corrections') },
+            ]}
+          />
+          {tab === 'today' && <TodayPanel />}
+          {tab === 'register' && <RegisterPanel />}
+          {tab === 'corrections' && <CorrectionsPanel canDecide={p.corrApprove} />}
+        </>
+      )}
+    </>
+  );
+}
+
+/* ---------------- today (MG-04) ---------------- */
+export function TodayPanel() {
+  const fmt = useFieldFormat();
+  const [state, setState] = useState('');
+  const res = useData(() => attendanceApi.today({}), []);
+  if (res.error && !res.data) return <ErrorState error={res.error} onRetry={res.reload} />;
+  if (!res.data) return <LoadingState />;
+  const d: AttendanceToday = res.data;
+  const people = d.people.filter((x) => !state || x.state === state);
+  const tiles: [string, number, string][] = [
+    ['CHECKED_IN', d.counts.checkedIn, 'p9.att.checkedIn'],
+    ['NOT_STARTED', d.counts.notCheckedIn, 'p9.att.notCheckedIn'],
+    ['ON_BREAK', d.counts.onBreak, 'p9.att.onBreak'],
+    ['CHECKED_OUT', d.counts.checkedOut, 'p9.att.checkedOut'],
+    ['ON_LEAVE', d.counts.onLeave, 'p9.att.onLeave'],
+    ['ABSENT', d.counts.absent, 'p9.att.absent'],
+  ];
+  return (
+    <div data-testid="p9-att-today">
+      <p className="mb-2 text-sm text-ink-2">{t('p9.att.todayOf', { date: fmt.date(d.date), late: d.counts.late })}</p>
+      <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+        {tiles.map(([key, n, label]) => (
+          <Tile key={key} label={t(label as MessageKey)} value={n} active={state === key} onClick={() => setState(state === key ? '' : key)} testId={`p9-att-tile-${key}`} tone={key === 'ABSENT' && n ? 'red' : undefined} />
+        ))}
+      </div>
+      {people.length === 0 ? (
+        <EmptyState icon={CalendarClock} title={t('p9.att.nobody')} description={t('p9.att.nobodyHint')} />
+      ) : (
+        <DataTable
+          rows={people}
+          rowKey={(r) => r.userId}
+          pageSize={50}
+          columns={[
+            { key: 'name', header: t('p9.person'), cell: (r) => <span className="font-medium text-ink-1">{r.userName}</span>, sortValue: (r) => r.userName },
+            { key: 'state', header: t('p9.att.state'), cell: (r) => <Badge tone={r.state === 'CHECKED_IN' ? 'green' : r.state === 'ABSENT' ? 'red' : r.state === 'NOT_STARTED' ? 'amber' : 'neutral'}>{codeWord('personState', r.state)}</Badge>, sortValue: (r) => PERSON_STATES.indexOf(r.state) },
+            { key: 'in', header: t('p9.att.checkIn'), cell: (r) => fmt.time(r.checkInAt), sortValue: (r) => r.checkInAt ?? '' },
+            { key: 'late', header: t('p9.att.late'), cell: (r) => (r.lateMinutes ? fmt.minutes(r.lateMinutes) : '—'), hideBelow: 'sm' },
+            { key: 'work', header: t('p9.att.workType'), cell: (r) => codeWord('workType', r.workTypeCode), hideBelow: 'md' },
+            { key: 'flags', header: t('p9.flags'), cell: (r) => <FlagBadges flags={r.flags} />, hideBelow: 'lg' },
+          ]}
+        />
+      )}
+    </div>
+  );
+}
+
+/* ---------------- register (OA-17) ---------------- */
+export function RegisterPanel({ userId }: { userId?: string }) {
+  const fmt = useFieldFormat();
+  const term = useTerm();
+  const statuses = useMaster('attendance_status');
+  const [month, setMonth] = useState(orgDayOf().slice(0, 7));
+  const [q, setQ] = useState('');
+  const dq = useDebounced(q.trim(), 300);
+  const [status, setStatus] = useState('');
+  const [flag, setFlag] = useState('');
+  const [open, setOpen] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const { from, to } = monthBounds(month);
+  const list = usePaged((pg) => attendanceApi.register({ from, to, userId, q: dq || undefined, statusCode: status || undefined, flag: flag || undefined, page: pg, pageSize: 50 }), [from, to, userId, dq, status, flag]);
+  const days = useMemo(() => {
+    const out: string[] = [];
+    for (let d = from; d <= to; d = addDays(d, 1)) out.push(d);
+    return out;
+  }, [from, to]);
+  const cellLabel = (d: RegisterDay) => (d.statusCode ? statuses.label(d.statusCode) : t('p9.att.noRecord'));
+  return (
+    <div data-testid="p9-att-register">
+      <FilterBar
+        right={
+          !userId ? (
+            <Button variant="secondary" size="sm" icon={Download} onClick={() => setExporting(true)} data-testid="p9-att-export">
+              {t('p9.att.export')}
+            </Button>
+          ) : undefined
+        }
+      >
+        <div className="flex items-center gap-1">
+          <Button size="sm" variant="ghost" onClick={() => setMonth(shiftMonth(month, -1))} aria-label={t('p9.prevMonth')}>
+            ‹
+          </Button>
+          <Input type="month" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} aria-label={t('p9.month')} inputSize="sm" className="w-40" data-testid="p9-att-month" />
+          <Button size="sm" variant="ghost" onClick={() => setMonth(shiftMonth(month, 1))} aria-label={t('p9.nextMonth')}>
+            ›
+          </Button>
+        </div>
+        {!userId && <SearchInput value={q} onChange={setQ} placeholder={t('p9.searchPerson', { employee: term.employee.toLowerCase() })} className="w-56" />}
+        <Select value={status} onChange={setStatus} options={[{ value: '', label: t('p9.allStatuses') }, ...statuses.options]} aria-label={t('p9.att.status')} />
+        <Select value={flag} onChange={setFlag} options={[{ value: '', label: t('p9.allFlags') }, ...['OUTSIDE_GEOFENCE', 'MOCK_LOCATION', 'LOW_ACCURACY', 'AUTO_CHECKOUT', 'CORRECTED'].map((f) => ({ value: f, label: codeWord('flag', f) }))]} aria-label={t('p9.flags')} />
+      </FilterBar>
+      {list.error && !list.data ? (
+        <ErrorState error={list.error} onRetry={list.reload} />
+      ) : !list.data ? (
+        <LoadingState />
+      ) : list.data.rows.length === 0 ? (
+        <EmptyState icon={ClipboardList} title={t('p9.att.registerEmpty')} description={t('p9.att.registerEmptyHint')} />
+      ) : (
+        <>
+          <Card padded={false} className="overflow-x-auto">
+            <table className="w-full border-collapse text-xs" data-testid="p9-att-grid">
+              <caption className="sr-only">{t('p9.att.gridCaption', { from: fmt.date(from), to: fmt.date(to) })}</caption>
+              <thead>
+                <tr className="border-b border-line text-ink-3">
+                  <th scope="col" className="sticky left-0 z-[1] bg-surface px-2 py-2 text-left font-medium">
+                    {t('p9.person')}
+                  </th>
+                  {days.map((d) => (
+                    <th key={d} scope="col" className="px-0.5 py-2 text-center font-medium" title={fmt.date(d)}>
+                      {Number(d.slice(8))}
+                    </th>
+                  ))}
+                  <th scope="col" className="px-2 py-2 text-right font-medium">
+                    {t('p9.att.presentShort')}
+                  </th>
+                  <th scope="col" className="px-2 py-2 text-right font-medium">
+                    {t('p9.att.absentShort')}
+                  </th>
+                  <th scope="col" className="px-2 py-2 text-right font-medium">
+                    {t('p9.att.leaveShort')}
+                  </th>
+                  <th scope="col" className="px-2 py-2 text-right font-medium">
+                    {t('p9.att.hours')}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {list.data.rows.map((r) => (
+                  <tr key={r.userId} className="border-b border-line last:border-0">
+                    <th scope="row" className="sticky left-0 z-[1] bg-surface px-2 py-1.5 text-left font-normal whitespace-nowrap">
+                      <span className="font-medium text-ink-1">{r.userName}</span>
+                      {r.employeeCode && <span className="ml-1 text-ink-3">{r.employeeCode}</span>}
+                    </th>
+                    {r.days.map((d) => {
+                      const label = cellLabel(d);
+                      const cls = d.statusCode ? (STATUS_TONE[d.statusCode] ?? 'bg-slate-50 text-ink-2') : 'text-ink-4';
+                      const text = d.statusCode ? shortOf(label) : '·';
+                      const name = t('p9.att.cellLabel', { name: r.userName, date: fmt.date(d.date), status: label }) + (d.correctionPending ? ` · ${t('p9.att.corrPending')}` : '');
+                      return (
+                        <td key={d.date} className="px-0.5 py-1 text-center">
+                          {d.dayId ? (
+                            <button type="button" className={`relative h-7 w-7 rounded-md font-semibold ${cls} hover:ring-2 hover:ring-brand-600 focus-visible:ring-2 focus-visible:ring-brand-600`} onClick={() => setOpen(d.dayId)} aria-label={name} title={name} data-testid="p9-att-cell">
+                              {text}
+                              {(d.flags.length > 0 || d.correctionPending) && <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-amber-500" aria-hidden />}
+                            </button>
+                          ) : (
+                            <span className={`inline-flex h-7 w-7 items-center justify-center rounded-md ${cls}`} title={name}>
+                              <span aria-hidden>{text}</span>
+                              <span className="sr-only">{name}</span>
+                            </span>
+                          )}
+                        </td>
+                      );
+                    })}
+                    <td className="px-2 text-right tabular-nums">{r.totals.present + r.totals.onDuty}</td>
+                    <td className="px-2 text-right tabular-nums">{r.totals.absent}</td>
+                    <td className="px-2 text-right tabular-nums">{r.totals.leave}</td>
+                    <td className="px-2 text-right tabular-nums">{fmt.num(Math.round(r.totals.workedMinutes / 6) / 10)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Card>
+          <Pager page={list.page} pageSize={list.data.pageSize} total={list.data.total} hasMore={list.data.hasMore} onPage={list.setPage} />
+          <p className="mt-2 text-xs text-ink-3">{t('p9.att.legend')}</p>
+        </>
+      )}
+      {open && <DayDrawer id={open} onClose={() => setOpen(null)} />}
+      {exporting && <ExportDialog from={from} to={to} onClose={() => setExporting(false)} />}
+    </div>
+  );
+}
+
+function DayDrawer({ id, onClose }: { id: string; onClose: () => void }) {
+  const fmt = useFieldFormat();
+  const statuses = useMaster('attendance_status');
+  const res = useData(() => attendanceApi.day(id), [id]);
+  const d = res.data;
+  const openSelfie = async (fileId: string) => {
+    try {
+      const ticket = await filesApi.download(fileId);
+      window.open(ticket.url, '_blank', 'noopener');
+    } catch (e) {
+      toast.error(errorMessage(e));
+    }
+  };
+  return (
+    <Drawer open onClose={onClose} title={d ? t('p9.att.dayTitle', { name: d.userName ?? '—', date: fmt.date(d.date) }) : t('common.loading')} width="lg">
+      {res.error && !d ? (
+        <ErrorState error={res.error} onRetry={res.reload} />
+      ) : !d ? (
+        <LoadingState />
+      ) : (
+        <div className="space-y-4" data-testid="p9-att-day">
+          <div className="flex flex-wrap gap-1.5">
+            <Badge tone="blue">{labelOf(d.statusLabels, statuses.label(d.statusCode))}</Badge>
+            {d.statusCodes.map((c) => (
+              <Badge key={c} tone="amber">
+                {statuses.label(c)}
+              </Badge>
+            ))}
+            <FlagBadges flags={d.flags} max={8} />
+          </div>
+          <KeyValue
+            items={[
+              { label: t('p9.att.checkIn'), value: fmt.time(d.checkInAt) },
+              { label: t('p9.att.checkOut'), value: d.checkOutAt ? fmt.time(d.checkOutAt) : d.autoCheckedOut ? t('p9.att.auto') : '—' },
+              { label: t('p9.att.shift'), value: d.expectedStart ? `${d.expectedStart} – ${d.expectedEnd}` : '—' },
+              { label: t('p9.att.worked'), value: fmt.minutes(d.workedMinutes) },
+              { label: t('p9.att.late'), value: d.lateMinutes ? fmt.minutes(d.lateMinutes) : '—' },
+              { label: t('p9.att.earlyExit'), value: d.earlyExitMinutes ? fmt.minutes(d.earlyExitMinutes) : '—' },
+              { label: t('p9.att.workType'), value: codeWord('workType', d.workTypeCode) },
+              { label: t('p9.att.source'), value: codeWord('source', d.source) },
+              { label: t('p9.att.geofence'), value: d.checkInGeofence ? `${codeWord('geofence', d.checkInGeofence.result)}${d.checkInGeofence.distanceM !== null ? ` · ${fmt.meters(d.checkInGeofence.distanceM)}` : ''}` : '—' },
+              { label: t('p9.att.visitsDay'), value: t('p9.att.visitsOf', { done: d.visits.completed, planned: d.visits.planned }) },
+            ]}
+          />
+          {d.selfie && (
+            <div className="flex items-center gap-2 text-sm">
+              <span className="text-ink-2">{t('p9.att.selfie')}</span>
+              <Badge tone={d.selfie.status === 'READY' ? 'green' : 'amber'}>{codeWord('file', d.selfie.status)}</Badge>
+              {d.selfie.status === 'READY' && (
+                <Button size="xs" variant="secondary" onClick={() => void openSelfie(d.selfie!.id)}>
+                  {t('p9.att.viewSelfie')}
+                </Button>
+              )}
+            </div>
+          )}
+          <section>
+            <h3 className="mb-2 text-sm font-semibold">{t('p9.att.events')}</h3>
+            {d.events.length ? (
+              <Timeline
+                items={d.events.map((e) => ({
+                  id: e.id,
+                  title: codeWord('attEvent', e.kind),
+                  meta: [fmt.dateTime(e.at), e.clientAt && e.clientAt !== e.at ? t('p9.att.phoneTime', { time: fmt.time(e.clientAt) }) : null, e.geofenceResult ? codeWord('geofence', e.geofenceResult) : null, e.accuracyM !== null ? t('p9.accuracy', { m: e.accuracyM }) : null, e.actor?.name ?? null].filter(Boolean).join(' · '),
+                }))}
+              />
+            ) : (
+              <p className="text-sm text-ink-3">{t('p9.att.noEvents')}</p>
+            )}
+          </section>
+          {d.corrections.length > 0 && (
+            <section>
+              <h3 className="mb-2 text-sm font-semibold">{t('p9.att.corrections')}</h3>
+              <ul className="space-y-1 text-sm">
+                {d.corrections.map((c) => (
+                  <li key={c.id} className="flex flex-wrap items-center gap-2">
+                    <Badge tone={requestTone(c.status)}>{labelOf(c.statusLabels, c.status)}</Badge>
+                    {codeWord('corrKind', c.kind)} · {fmt.dateTime(c.createdAt)}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </div>
+      )}
+    </Drawer>
+  );
+}
+
+function ExportDialog({ from: f0, to: t0, onClose }: { from: string; to: string; onClose: () => void }) {
+  const [from, setFrom] = useState(f0);
+  const [to, setTo] = useState(t0);
+  const [format, setFormat] = useState<'CSV' | 'XLSX'>('CSV');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const key = useAttemptKey();
+  const run = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const body = { from, to, format };
+      const job = await attendanceApi.export(body, key(body));
+      toast.success(job.status === 'DONE' ? t('p9.att.exportDone', { n: job.rowCount ?? 0 }) : t('p9.att.exportQueued'));
+      onClose();
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog
+      open
+      onClose={() => !busy && onClose()}
+      title={t('p9.att.exportTitle')}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose} disabled={busy}>
+            {t('common.cancel')}
+          </Button>
+          <Button loading={busy} disabled={!from || !to || to < from} onClick={() => void run()} data-testid="p9-att-export-run">
+            {t('p9.att.export')}
+          </Button>
+        </>
+      }
+    >
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Field label={t('p9.from')} htmlFor="p9-exp-from">
+          <Input id="p9-exp-from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+        </Field>
+        <Field label={t('p9.to')} htmlFor="p9-exp-to">
+          <Input id="p9-exp-to" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
+        </Field>
+        <Field label={t('p9.format')}>
+          <Select value={format} onChange={(v) => setFormat(v as 'CSV' | 'XLSX')} options={[{ value: 'CSV', label: 'CSV' }, { value: 'XLSX', label: 'Excel (XLSX)' }]} aria-label={t('p9.format')} />
+        </Field>
+      </div>
+      <p className="mt-2 text-xs text-ink-3">{t('p9.att.exportHint')}</p>
+      <ActionError error={error} />
+    </Dialog>
+  );
+}
+
+/* ---------------- corrections ---------------- */
+export function CorrectionsPanel({ canDecide, mine = false }: { canDecide: boolean; mine?: boolean }) {
+  const fmt = useFieldFormat();
+  const me = useMyUserId();
+  const [status, setStatus] = useState('PENDING');
+  const [deciding, setDeciding] = useState<{ row: CorrectionRow; decision: 'APPROVE' | 'REJECT' } | null>(null);
+  const list = usePaged((pg) => attendanceApi.corrections({ status: status || undefined, userId: mine ? (me ?? undefined) : undefined, page: pg, pageSize: 25 }), [status, mine, me]);
+  const cols: Column<CorrectionRow>[] = [
+    { key: 'who', header: t('p9.person'), cell: (r) => <span className="font-medium text-ink-1">{r.userName}</span> },
+    { key: 'date', header: t('p9.date'), cell: (r) => fmt.date(r.date) },
+    { key: 'kind', header: t('p9.att.corrKind'), cell: (r) => codeWord('corrKind', r.kind) },
+    {
+      key: 'change',
+      header: t('p9.att.change'),
+      hideBelow: 'md',
+      cell: (r) => (
+        <span className="text-[13px]">
+          {fmt.time(r.original.checkInAt)}–{fmt.time(r.original.checkOutAt)} → <strong>{fmt.time(r.requested.checkInAt ?? r.original.checkInAt)}–{fmt.time(r.requested.checkOutAt ?? r.original.checkOutAt)}</strong>
+        </span>
+      ),
+    },
+    { key: 'reason', header: t('p9.reason'), cell: (r) => [codeWord('corrReason', r.reasonCode), r.remark].filter(Boolean).join(' — '), hideBelow: 'lg' },
+    { key: 'status', header: t('p9.status'), cell: (r) => <Badge tone={requestTone(r.status)}>{labelOf(r.statusLabels, r.status)}</Badge> },
+    {
+      key: 'act',
+      header: <span className="sr-only">{t('p9.actions')}</span>,
+      align: 'right',
+      cell: (r) =>
+        canDecide && r.status === 'PENDING' && r.userId !== me ? (
+          <span className="flex justify-end gap-1">
+            <Button size="xs" onClick={() => setDeciding({ row: r, decision: 'APPROVE' })} aria-label={t('p9.approveFor', { name: r.userName })} data-testid="p9-corr-approve">
+              {t('p9.approve')}
+            </Button>
+            <Button size="xs" variant="secondary" onClick={() => setDeciding({ row: r, decision: 'REJECT' })} aria-label={t('p9.rejectFor', { name: r.userName })} data-testid="p9-corr-reject">
+              {t('p9.reject')}
+            </Button>
+          </span>
+        ) : null,
+    },
+  ];
+  return (
+    <div data-testid="p9-corrections">
+      {canDecide && <Callout tone="info" className="mb-3">{t('p9.att.corrHint')}</Callout>}
+      <FilterBar>
+        <Select value={status} onChange={setStatus} options={[{ value: '', label: t('p9.allStatuses') }, ...['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'].map((s) => ({ value: s, label: codeWord('req', s) }))]} aria-label={t('p9.status')} data-testid="p9-corr-status" />
+      </FilterBar>
+      {list.error && !list.data ? (
+        <ErrorState error={list.error} onRetry={list.reload} />
+      ) : !list.data ? (
+        <LoadingState />
+      ) : list.data.rows.length === 0 ? (
+        <EmptyState icon={Clock3} title={t('p9.att.corrEmpty')} description={t('p9.att.corrEmptyHint')} />
+      ) : (
+        <>
+          <DataTable rows={list.data.rows} columns={cols} rowKey={(r) => r.id} pageSize={100} sortMode="none" />
+          <Pager page={list.page} pageSize={list.data.pageSize} total={list.data.total} hasMore={list.data.hasMore} onPage={list.setPage} />
+        </>
+      )}
+      {deciding && (
+        <DecideDialog
+          title={deciding.decision === 'APPROVE' ? t('p9.att.approveTitle', { name: deciding.row.userName, date: fmt.date(deciding.row.date) }) : t('p9.att.rejectTitle', { name: deciding.row.userName, date: fmt.date(deciding.row.date) })}
+          decision={deciding.decision}
+          onClose={() => setDeciding(null)}
+          onConfirm={async (comment) => {
+            await attendanceApi.decideCorrection(deciding.row.id, { decision: deciding.decision, version: deciding.row.version, ...(comment ? { comment } : {}) });
+            toast.success(t(deciding.decision === 'APPROVE' ? 'p9.approved' : 'p9.rejected'));
+            setDeciding(null);
+            list.reload();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+/** Approve / reject with a comment (required to reject). */
+export function DecideDialog({ title, decision, onClose, onConfirm, children }: { title: string; decision: 'APPROVE' | 'REJECT'; onClose: () => void; onConfirm: (comment: string) => Promise<void>; children?: ReactNode }) {
+  const [comment, setComment] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const need = decision === 'REJECT';
+  const go = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await onConfirm(comment.trim());
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog
+      open
+      onClose={() => !busy && onClose()}
+      title={title}
+      tone={need ? 'danger' : 'default'}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose} disabled={busy}>
+            {t('common.cancel')}
+          </Button>
+          <Button variant={need ? 'danger' : 'primary'} loading={busy} disabled={need && !comment.trim()} onClick={() => void go()} data-testid="p9-decide-confirm">
+            {need ? t('p9.reject') : t('p9.approve')}
+          </Button>
+        </>
+      }
+    >
+      {children}
+      <Field label={need ? t('p9.commentRequired') : t('p9.commentOptional')} required={need} htmlFor="p9-decide-comment">
+        <Textarea id="p9-decide-comment" rows={3} maxLength={1000} value={comment} onChange={(e) => setComment(e.target.value)} data-testid="p9-decide-comment" />
+      </Field>
+      <ActionError error={error} />
+    </Dialog>
+  );
+}
+
+/* ---------------- correction request ---------------- */
+const FALLBACK_REASONS = ['FORGOT_CHECK_IN', 'FORGOT_CHECK_OUT', 'APP_PROBLEM', 'NO_NETWORK', 'WRONG_TIME', 'OFFICIAL_DUTY', 'OTHER'];
+export function CorrectionRequestDialog({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+  const reasons = useMaster('attendance_correction_reason');
+  const reasonOptions = reasons.options.length ? reasons.options : FALLBACK_REASONS.map((r) => ({ value: r, label: codeWord('corrReason', r) }));
+  const today = orgDayOf();
+  const [date, setDate] = useState(addDays(today, -1));
+  const [kind, setKind] = useState<CorrectionKind>('MISSED_CHECK_OUT');
+  const [inAt, setInAt] = useState('09:30');
+  const [outAt, setOutAt] = useState('18:30');
+  const [reasonCode, setReason] = useState('');
+  const [remark, setRemark] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const key = useAttemptKey();
+  const needIn = kind === 'MISSED_CHECK_IN' || kind === 'WRONG_TIME' || kind === 'MARK_PRESENT';
+  const needOut = kind === 'MISSED_CHECK_OUT' || kind === 'WRONG_TIME' || kind === 'MARK_PRESENT';
+  const iso = (hhmm: string) => new Date(`${date}T${hhmm}:00`).toISOString();
+  const run = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const body: CorrectionCreate = { date, kind, reasonCode, ...(needIn ? { requestedCheckInAt: iso(inAt) } : {}), ...(needOut ? { requestedCheckOutAt: iso(outAt) } : {}), ...(remark.trim() ? { remark: remark.trim() } : {}) };
+      await attendanceApi.requestCorrection(body, key(body));
+      toast.success(t('p9.att.corrSent'));
+      onDone();
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog
+      open
+      onClose={() => !busy && onClose()}
+      title={t('p9.att.corrRequest')}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose} disabled={busy}>
+            {t('common.cancel')}
+          </Button>
+          <Button loading={busy} disabled={!reasonCode || !date || (reasonCode === 'OTHER' && !remark.trim())} onClick={() => void run()} data-testid="p9-corr-send">
+            {t('p9.att.corrSend')}
+          </Button>
+        </>
+      }
+    >
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label={t('p9.date')} htmlFor="p9-corr-date" required>
+          <Input id="p9-corr-date" type="date" value={date} max={today} onChange={(e) => setDate(e.target.value)} />
+        </Field>
+        <Field label={t('p9.att.corrKind')} required>
+          <Select value={kind} onChange={(v) => setKind(v as CorrectionKind)} options={CORRECTION_KINDS.map((k) => ({ value: k, label: codeWord('corrKind', k) }))} aria-label={t('p9.att.corrKind')} data-testid="p9-corr-kind" />
+        </Field>
+        {needIn && (
+          <Field label={t('p9.att.checkIn')} htmlFor="p9-corr-in">
+            <Input id="p9-corr-in" type="time" value={inAt} onChange={(e) => setInAt(e.target.value)} />
+          </Field>
+        )}
+        {needOut && (
+          <Field label={t('p9.att.checkOut')} htmlFor="p9-corr-out">
+            <Input id="p9-corr-out" type="time" value={outAt} onChange={(e) => setOutAt(e.target.value)} />
+          </Field>
+        )}
+        <Field label={t('p9.reason')} required>
+          <Select value={reasonCode} onChange={setReason} options={reasonOptions} placeholder={t('p7.choose')} aria-label={t('p9.reason')} data-testid="p9-corr-reason" />
+        </Field>
+      </div>
+      <Field label={reasonCode === 'OTHER' ? t('p9.remarkRequired') : t('p9.remarkOptional')} htmlFor="p9-corr-remark" className="mt-3">
+        <Textarea id="p9-corr-remark" rows={2} maxLength={500} value={remark} onChange={(e) => setRemark(e.target.value)} />
+      </Field>
+      <ActionError error={error} />
+    </Dialog>
+  );
+}
+
+/* ---------------- my attendance (employee portal, EW) ---------------- */
+export function MyAttendancePage() {
+  const p = useP9();
+  const me = useMyUserId();
+  const [asking, setAsking] = useState(false);
+  const [epoch, setEpoch] = useState(0);
+  return (
+    <>
+      <PageHeader
+        icon={CalendarCheck}
+        title={t('p9.att.myTitle')}
+        description={t('p9.att.mySubtitle')}
+        actions={
+          p.corrRequest ? (
+            <Button icon={FilePlus2} onClick={() => setAsking(true)} data-testid="p9-my-corr">
+              {t('p9.att.corrRequest')}
+            </Button>
+          ) : undefined
+        }
+      />
+      <Callout tone="info" className="mb-3">
+        {t('p9.att.phoneOnly')}
+      </Callout>
+      {!p.attView ? <DeniedState /> : me ? <RegisterPanel key={epoch} userId={me} /> : <LoadingState />}
+      {p.corrRequest && (
+        <section className="mt-6">
+          <h2 className="mb-2 text-base font-semibold">{t('p9.att.myCorrections')}</h2>
+          <CorrectionsPanel key={epoch} canDecide={false} mine />
+        </section>
+      )}
+      {asking && (
+        <CorrectionRequestDialog
+          onClose={() => setAsking(false)}
+          onDone={() => {
+            setAsking(false);
+            setEpoch((x) => x + 1);
+          }}
+        />
+      )}
+      <p className="mt-4 text-xs text-ink-3">
+        <Link to="/me/leave" className="font-medium text-brand-700 hover:underline">
+          {t('p9.leave.myTitle')}
+        </Link>
+      </p>
+    </>
+  );
+}

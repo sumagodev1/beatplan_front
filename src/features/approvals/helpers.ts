@@ -24,8 +24,6 @@ export function recordLink(ws: Workspace, portal: InboxPortal, req: ApprovalRequ
     switch (req.type) {
       case 'CUSTOMER_ONBOARDING':
         return `/org/customers/${id}`;
-      case 'BEAT_PLAN':
-        return `/org/beat-plans/${id}`;
       case 'ORDER': {
         const rec = ws.records.find((r) => r.id === req.refId);
         return rec ? `/org/records/${rec.entityKey}?id=${id}` : null;
@@ -39,8 +37,6 @@ export function recordLink(ws: Workspace, portal: InboxPortal, req: ApprovalRequ
     }
   }
   switch (req.type) {
-    case 'BEAT_PLAN':
-      return `/mgr/plan-builder/${id}`;
     case 'TASK':
       return `/mgr/tasks?id=${id}`;
     case 'UNPLANNED_VISIT':
@@ -60,7 +56,9 @@ export function isSlaBreached(req: ApprovalRequest): boolean {
 /** Requests visible to a user in a portal (data scope applied). */
 export function approvalUniverse(ws: Workspace, portal: InboxPortal, userId: string, opts: { isOrgAdmin: boolean; scopeIds: Set<string> }): ApprovalRequest[] {
   if (portal === 'ORG' && opts.isOrgAdmin) return ws.approvals;
-  return ws.approvals.filter((r) => r.requesterId !== userId && (opts.scopeIds.has(r.requesterId) || r.steps.some((s) => s.approverIds.includes(userId) || s.decisions.some((d) => d.userId === userId))));
+  return ws.approvals.filter(
+    (r) => r.requesterId !== userId && (opts.scopeIds.has(r.requesterId) || r.steps.some((s) => s.approverIds.includes(userId) || s.decisions.some((d) => d.userId === userId))),
+  );
 }
 
 export function levelText(req: ApprovalRequest): string {

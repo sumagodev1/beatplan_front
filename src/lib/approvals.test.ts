@@ -285,8 +285,6 @@ describe('approval outcomes update the source record', () => {
     ws.visits.push({ id: 'vs', flagged: true, flagReason: 'Unplanned' } as unknown as Visit);
 
     const mk = (type: ApprovalRequest['type'], refId: string) => ({ ...newRequest(ws, people.exec1.id, type, { refId, context: { priority: 'URGENT', days: 1 } }) });
-    decideFinal(ws, mk('BEAT_PLAN', 'bp'), 'APPROVED');
-    expect(ws.beatPlans[0].status).toBe('APPROVED');
     decideFinal(ws, mk('ATTENDANCE_CORRECTION', 'cr'), 'APPROVED');
     expect(ws.attendance.find((a) => a.id === 'a2')).toMatchObject({ status: 'PRESENT', workMinutes: 540 });
     decideFinal(ws, mk('CUSTOMER_ONBOARDING', 'cu'), 'REJECTED', 'Duplicate');
@@ -299,8 +297,5 @@ describe('approval outcomes update the source record', () => {
     expect(ws.tasks[0].status).toBe('RETURNED');
     decideFinal(ws, mk('UNPLANNED_VISIT', 'vs'), 'APPROVED');
     expect(ws.visits[0].flagged).toBe(false);
-    // Returned beat plan goes back to draft.
-    decideFinal(ws, mk('BEAT_PLAN', 'bp'), 'RETURNED', 'Too many stops');
-    expect(ws.beatPlans[0].status).toBe('DRAFT');
   });
 });

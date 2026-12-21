@@ -99,33 +99,6 @@ function SourcePreview({ ws, req }: { ws: Workspace; req: ApprovalRequest }) {
         />
       );
     }
-    case 'BEAT_PLAN': {
-      const p = ws.beatPlans.find((x) => x.id === req.refId);
-      if (!p) return null;
-      const byDay = new Map<string, number>();
-      p.stops.forEach((s) => byDay.set(s.date, (byDay.get(s.date) ?? 0) + 1));
-      const catA = p.stops.filter((s) => ws.customers.find((c) => c.id === s.customerId)?.category === 'A').length;
-      return (
-        <div className="space-y-3">
-          <KeyValue
-            cols={2}
-            items={[
-              { label: term.beatPlan, value: `${p.code} · ${p.name}` },
-              { label: t('apd.period'), value: `${fmtShortDate(p.startDate)} – ${fmtShortDate(p.endDate)} · ${humanize(p.period)}` },
-              { label: t('apd.planned', { visits: term.visits.toLowerCase() }), value: t('apd.stopsOnDays', { n: p.stops.length, d: byDay.size }) },
-              { label: t('apd.classA', { customers: term.customers.toLowerCase() }), value: catA },
-            ]}
-          />
-          <div className="flex flex-wrap gap-1.5">
-            {[...byDay.entries()].sort().map(([d, n]) => (
-              <span key={d} className="rounded-md bg-slate-100 px-2 py-0.5 text-xs text-ink-2">
-                {fmtShortDate(d)} · <span className="tabular font-medium">{n}</span>
-              </span>
-            ))}
-          </div>
-        </div>
-      );
-    }
     case 'CUSTOMER_ONBOARDING': {
       const c = ws.customers.find((x) => x.id === req.refId);
       if (!c) return null;
@@ -174,7 +147,17 @@ function SourcePreview({ ws, req }: { ws: Workspace; req: ApprovalRequest }) {
       return (
         <KeyValue
           cols={2}
-          items={(fields.length ? fields : (entity?.fields ?? []).slice(0, 6)).map((f) => ({ label: f.label, value: r.data[f.key] === undefined || r.data[f.key] === '' ? '—' : Array.isArray(r.data[f.key]) ? (r.data[f.key] as unknown[]).join(', ') : f.type === 'currency' ? fmtMoney(Number(r.data[f.key])) : String(r.data[f.key]) }))}
+          items={(fields.length ? fields : (entity?.fields ?? []).slice(0, 6)).map((f) => ({
+            label: f.label,
+            value:
+              r.data[f.key] === undefined || r.data[f.key] === ''
+                ? '—'
+                : Array.isArray(r.data[f.key])
+                  ? (r.data[f.key] as unknown[]).join(', ')
+                  : f.type === 'currency'
+                    ? fmtMoney(Number(r.data[f.key]))
+                    : String(r.data[f.key]),
+          }))}
         />
       );
     }
@@ -256,7 +239,18 @@ export function ApprovalDetail({ ws, req, meId, portal, onDone }: ApprovalDetail
           ...(req.amount !== undefined ? [{ label: t('apd.amount'), value: <span className="tabular font-semibold">{fmtMoney(req.amount)}</span> }] : []),
           { label: t('apd.progress'), value: levelText(req) },
           { label: t('apd.matchedRule'), value: req.ruleName ?? t('apd.defaultRule') },
-          ...(step ? [{ label: t('apd.levelDue'), value: <span className={isStepOverdue(step) ? 'font-medium text-red-700' : undefined}>{fmtDateTime(step.dueAt)} ({relativeTime(step.dueAt)})</span> }] : []),
+          ...(step
+            ? [
+                {
+                  label: t('apd.levelDue'),
+                  value: (
+                    <span className={isStepOverdue(step) ? 'font-medium text-red-700' : undefined}>
+                      {fmtDateTime(step.dueAt)} ({relativeTime(step.dueAt)})
+                    </span>
+                  ),
+                },
+              ]
+            : []),
           ...meta.contextFields
             .filter((f) => req.context[f.key] !== undefined && f.key !== 'amount')
             .map((f) => ({ label: f.label, value: f.kind === 'number' ? String(req.context[f.key]) : humanize(String(req.context[f.key])) })),
@@ -286,7 +280,9 @@ export function ApprovalDetail({ ws, req, meId, portal, onDone }: ApprovalDetail
                   {t('apd.override')}
                 </Callout>
               )}
-              <label htmlFor={`apd-comment-${req.id}`} className="mb-1 block text-[13px] font-medium text-ink-2">{t('apd.comment')} {step && step.quorum === 'ALL' && step.approverIds.length > 1 && <span className="font-normal text-ink-3">· {t('apd.allMust')}</span>}</label>
+              <label htmlFor={`apd-comment-${req.id}`} className="mb-1 block text-[13px] font-medium text-ink-2">
+                {t('apd.comment')} {step && step.quorum === 'ALL' && step.approverIds.length > 1 && <span className="font-normal text-ink-3">· {t('apd.allMust')}</span>}
+              </label>
               <Textarea id={`apd-comment-${req.id}`} value={comment} onChange={(e) => setComment(e.target.value)} rows={2} placeholder={t('apd.commentPlaceholder')} invalid={Boolean(err)} />
               {err && <p className="mt-1 text-xs text-red-600">{err}</p>}
               <div className="mt-2.5 flex flex-wrap gap-2">

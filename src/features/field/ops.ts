@@ -86,24 +86,6 @@ export function copyPlan(ws: Workspace, actor: Actor, planId: string, input: { e
   return plan;
 }
 
-export function reassignPlan(ws: Workspace, actor: Actor, planId: string, employeeId: string, reason: string) {
-  const plan = ws.beatPlans.find((p) => p.id === planId);
-  if (!plan) throw new Error('Plan not found');
-  if (plan.status === 'COMPLETED') throw new Error('Completed plans cannot be reassigned');
-  if (plan.employeeId === employeeId) throw new Error('The plan already belongs to that employee');
-  const from = ws.employees.find((e) => e.id === plan.employeeId)?.fullName ?? '—';
-  const to = ws.employees.find((e) => e.id === employeeId)?.fullName ?? '—';
-  const pending = pendingApprovalFor(ws, 'BEAT_PLAN', plan.id);
-  if (pending) {
-    pending.status = 'CANCELLED';
-    pending.history.push({ at: nowISO(), actor: actor.name, text: 'Cancelled — plan reassigned before approval' });
-    plan.status = 'DRAFT';
-  }
-  plan.employeeId = employeeId;
-  plan.history.push({ at: nowISO(), actor: actor.name, text: `Reassigned from ${from} to ${to}${reason ? ` — “${reason}”` : ''}${pending ? ' (pending approval cancelled; resubmit required)' : ''}` });
-  notify(ws, [employeeId], { title: 'Plan assigned to you', body: `${plan.code} · ${plan.name}`, eventKey: 'beat_plan.assigned', module: 'Beat plans', link: 'beat-plan' });
-}
-
 /** Shift every not-yet-executed stop so the plan starts on `newStart`. */
 export function reschedulePlan(ws: Workspace, actor: Actor, planId: string, newStart: string) {
   const plan = ws.beatPlans.find((p) => p.id === planId);
@@ -165,7 +147,10 @@ export function removeStop(ws: Workspace, planId: string, stopId: string) {
   if (!stop) return;
   if (stop.visitId) throw new Error('This stop already has a visit and cannot be removed');
   plan.stops = plan.stops.filter((s) => s.id !== stopId);
-  plan.stops.filter((s) => s.date === stop.date).sort((a, b) => a.sequence - b.sequence).forEach((s, i) => (s.sequence = i + 1));
+  plan.stops
+    .filter((s) => s.date === stop.date)
+    .sort((a, b) => a.sequence - b.sequence)
+    .forEach((s, i) => (s.sequence = i + 1));
 }
 
 /** Persist a new order for one day (ids in visiting order). */
@@ -187,7 +172,10 @@ export function updateStop(ws: Workspace, planId: string, stopId: string, patch:
     const old = s.date;
     s.date = patch.date;
     s.sequence = plan.stops.filter((x) => x.date === patch.date && x.id !== s.id).length + 1;
-    plan.stops.filter((x) => x.date === old).sort((a, b) => a.sequence - b.sequence).forEach((x, i) => (x.sequence = i + 1));
+    plan.stops
+      .filter((x) => x.date === old)
+      .sort((a, b) => a.sequence - b.sequence)
+      .forEach((x, i) => (x.sequence = i + 1));
   }
   Object.assign(s, { ...patch, date: s.date });
 }
@@ -212,55 +200,9 @@ export function validatePlan(ws: Workspace, plan: BeatPlan): PlanIssue[] {
     if (c && c.status !== 'ACTIVE') issues.push({ level: 'warning', text: `${c.name} is ${c.status.toLowerCase().replace('_', ' ')}` });
   }
   const lock = lockInstant(plan, pol.lockTime, pol.lockDaysBefore);
-  if (['DRAFT', 'REJECTED'].includes(plan.status) && nowISO() > lock && plan.startDate >= todayISO()) issues.push({ level: 'warning', text: `Lock time passed (${pol.lockDaysBefore} day(s) before start at ${pol.lockTime}) — submission will be marked late` });
+  if (['DRAFT', 'REJECTED'].includes(plan.status) && nowISO() > lock && plan.startDate >= todayISO())
+    issues.push({ level: 'warning', text: `Lock time passed (${pol.lockDaysBefore} day(s) before start at ${pol.lockTime}) — submission will be marked late` });
   return issues;
-}
-
-/** Submit for approval (or auto-approve when policy beat.approvalRequired is off). */
-export function submitPlan(ws: Workspace, actor: Actor, planId: string, note?: string): ApprovalRequestType | 'AUTO' {
-  const plan = ws.beatPlans.find((p) => p.id === planId);
-  if (!plan) throw new Error('Plan not found');
-  if (plan.isTemplate) throw new Error('Templates are not submitted — copy the template into a plan first');
-  if (!['DRAFT', 'REJECTED'].includes(plan.status)) throw new Error(`A ${plan.status.toLowerCase()} plan cannot be submitted`);
-  const errors = validatePlan(ws, plan).filter((i) => i.level === 'error');
-  if (errors.length) throw new Error(errors[0].text);
-  const pol = resolvePolicy(ws, plan.employeeId).effective.beat;
-  const late = nowISO() > lockInstant(plan, pol.lockTime, pol.lockDaysBefore) && plan.startDate >= todayISO();
-  plan.submittedAt = nowISO();
-  plan.lockAt = lockInstant(plan, pol.lockTime, pol.lockDaysBefore);
-  if (!pol.approvalRequired) {
-    plan.status = plan.startDate <= todayISO() ? 'IN_PROGRESS' : 'APPROVED';
-    plan.approvedAt = nowISO();
-    plan.history.push({ at: nowISO(), actor: actor.name, text: 'Submitted — auto-approved (policy: plans do not need approval)' });
-    return 'AUTO';
-  }
-  plan.status = 'SUBMITTED';
-  plan.history.push({ at: nowISO(), actor: actor.name, text: `Submitted for approval${late ? ' (after lock time)' : ''}${note ? ` — “${note}”` : ''}` });
-  const req = createApproval(ws, {
-    type: 'BEAT_PLAN',
-    refId: plan.id,
-    title: plan.name,
-    summary: `${plan.stops.length} stops · ${plan.startDate} → ${plan.endDate}${late ? ' · late submission' : ''}`,
-    requesterId: plan.employeeId,
-    context: { stops: plan.stops.length, days: new Set(plan.stops.map((s) => s.date)).size },
-  });
-  plan.approvalRequestId = req.id;
-  return 'BEAT_PLAN';
-}
-
-/** Employee asks to change an approved plan: it returns to draft and needs re-approval. */
-export function requestPlanChange(ws: Workspace, actor: Actor, planId: string, reason: string) {
-  const plan = ws.beatPlans.find((p) => p.id === planId);
-  if (!plan) throw new Error('Plan not found');
-  if (!['APPROVED', 'SUBMITTED'].includes(plan.status)) throw new Error('Only submitted or approved plans that have not started can be reopened');
-  if (plan.startDate <= todayISO()) throw new Error('The plan has started — changes now go through ad-hoc visits');
-  const pending = pendingApprovalFor(ws, 'BEAT_PLAN', plan.id);
-  if (pending) {
-    pending.status = 'CANCELLED';
-    pending.history.push({ at: nowISO(), actor: actor.name, text: 'Withdrawn by requester for changes' });
-  }
-  plan.status = 'DRAFT';
-  plan.history.push({ at: nowISO(), actor: actor.name, text: `Reopened for changes — “${reason}”` });
 }
 
 /* ------------------------------------------------------------------ approvals (generic wrapper) */
@@ -270,7 +212,10 @@ export function decideFor(ws: Workspace, actorId: string, type: ApprovalRequestT
   if (!req) throw new Error('There is no pending approval for this record');
   if (!canAct(ws, req, actorId)) {
     const step = currentStep(req);
-    const names = (step?.approverIds ?? []).map((id) => ws.employees.find((e) => e.id === id)?.fullName).filter(Boolean).join(', ');
+    const names = (step?.approverIds ?? [])
+      .map((id) => ws.employees.find((e) => e.id === id)?.fullName)
+      .filter(Boolean)
+      .join(', ');
     throw new Error(`You are not an approver at this level${names ? ` — waiting for ${names}` : ''}`);
   }
   const res = decide(ws, req.id, actorId, decision, comment);
@@ -388,7 +333,13 @@ export function scheduleJointVisit(ws: Workspace, actor: Actor, input: { employe
     source: 'WEB',
   };
   ws.visits.unshift(visit);
-  notify(ws, [input.employeeId], { title: 'Joint visit scheduled', body: `${actor.name} will join you at ${cust.name} on ${input.date}`, eventKey: 'visit.joint_scheduled', module: 'Visits', link: 'visits' });
+  notify(ws, [input.employeeId], {
+    title: 'Joint visit scheduled',
+    body: `${actor.name} will join you at ${cust.name} on ${input.date}`,
+    eventKey: 'visit.joint_scheduled',
+    module: 'Visits',
+    link: 'visits',
+  });
   return visit;
 }
 
@@ -401,8 +352,16 @@ export function nextCustomerId(ws: Workspace): string {
 }
 
 export function suggestCustomerCode(ws: Workspace, prefixWord: string, city: string): string {
-  const prefix = prefixWord.replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() || 'CUS';
-  const c3 = (city || 'GEN').replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() || 'GEN';
+  const prefix =
+    prefixWord
+      .replace(/[^A-Za-z]/g, '')
+      .slice(0, 3)
+      .toUpperCase() || 'CUS';
+  const c3 =
+    (city || 'GEN')
+      .replace(/[^A-Za-z]/g, '')
+      .slice(0, 3)
+      .toUpperCase() || 'GEN';
   let n = ws.customers.length + 1;
   let code = `${prefix}-${c3}-${String(n).padStart(4, '0')}`;
   while (ws.customers.some((c) => c.code === code)) code = `${prefix}-${c3}-${String(++n).padStart(4, '0')}`;

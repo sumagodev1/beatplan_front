@@ -105,10 +105,10 @@ export function RequestsPanel({ canDecide, mine = false, epoch = 0 }: { canDecid
         <span className="flex justify-end gap-1">
           {canDecide && r.status === 'PENDING' && r.userId !== me && (
             <>
-              <Button size="xs" onClick={() => setDeciding({ row: r, decision: 'APPROVE' })} aria-label={t('p9.approveFor', { name: r.userName })} data-testid="p9-leave-approve">
+              <Button size="xs" onClick={() => setDeciding({ row: r, decision: 'APPROVE' })} aria-label={t('p9.approveFor', { name: r.userName ?? '—' })} data-testid="p9-leave-approve">
                 {t('p9.approve')}
               </Button>
-              <Button size="xs" variant="secondary" onClick={() => setDeciding({ row: r, decision: 'REJECT' })} aria-label={t('p9.rejectFor', { name: r.userName })}>
+              <Button size="xs" variant="secondary" onClick={() => setDeciding({ row: r, decision: 'REJECT' })} aria-label={t('p9.rejectFor', { name: r.userName ?? '—' })}>
                 {t('p9.reject')}
               </Button>
             </>
@@ -142,7 +142,7 @@ export function RequestsPanel({ canDecide, mine = false, epoch = 0 }: { canDecid
       )}
       {deciding && (
         <DecideDialog
-          title={t(deciding.decision === 'APPROVE' ? 'p9.leave.approveTitle' : 'p9.leave.rejectTitle', { name: deciding.row.userName })}
+          title={t(deciding.decision === 'APPROVE' ? 'p9.leave.approveTitle' : 'p9.leave.rejectTitle', { name: deciding.row.userName ?? '—' })}
           decision={deciding.decision}
           onClose={() => setDeciding(null)}
           onConfirm={async (comment) => {
@@ -279,11 +279,11 @@ export function BalancesPanel({ canAdjust, userId }: { canAdjust: boolean; userI
       align: 'right',
       cell: (r) => (
         <span className="flex justify-end gap-1">
-          <Button size="xs" variant="ghost" onClick={() => setLedgerOf(r)} aria-label={t('p9.leave.ledgerOf', { name: r.userName, type: types.label(r.typeCode) })}>
+          <Button size="xs" variant="ghost" onClick={() => setLedgerOf(r)} aria-label={t('p9.leave.ledgerOf', { name: r.userName ?? '—', type: types.label(r.typeCode) })}>
             {t('p9.leave.ledger')}
           </Button>
           {canAdjust && (
-            <Button size="xs" variant="secondary" onClick={() => setAdjusting(r)} aria-label={t('p9.leave.adjustOf', { name: r.userName, type: types.label(r.typeCode) })} data-testid="p9-leave-adjust">
+            <Button size="xs" variant="secondary" onClick={() => setAdjusting(r)} aria-label={t('p9.leave.adjustOf', { name: r.userName ?? '—', type: types.label(r.typeCode) })} data-testid="p9-leave-adjust">
               {t('p9.leave.adjust')}
             </Button>
           )}
@@ -338,7 +338,7 @@ function LedgerDrawer({ balance, onClose }: { balance: LeaveBalance; onClose: ()
   const types = useMaster('leave_type');
   const res = useData(() => leaveApi.ledger({ userId: balance.userId, typeCode: balance.typeCode, year: balance.year }), [balance.userId, balance.typeCode, balance.year]);
   return (
-    <Drawer open onClose={onClose} title={t('p9.leave.ledgerTitle', { name: balance.userName, type: types.label(balance.typeCode), year: balance.year })} width="lg">
+    <Drawer open onClose={onClose} title={t('p9.leave.ledgerTitle', { name: balance.userName ?? '—', type: types.label(balance.typeCode), year: balance.year })} width="lg">
       {res.error && !res.data ? (
         <ErrorState error={res.error} onRetry={res.reload} />
       ) : !res.data ? (
@@ -351,7 +351,7 @@ function LedgerDrawer({ balance, onClose }: { balance: LeaveBalance; onClose: ()
           sortMode="none"
           emptyTitle={t('p9.leave.ledgerEmpty')}
           columns={[
-            { key: 'at', header: t('p9.date'), cell: (r) => fmt.dateTime(r.at) },
+            { key: 'at', header: t('p9.date'), cell: (r) => fmt.dateTime(r.createdAt) },
             { key: 'kind', header: t('p9.leave.entry'), cell: (r) => codeWord('ledger', r.kind) },
             { key: 'amount', header: t('p9.leave.days'), cell: (r) => <span className={r.amount < 0 ? 'text-red-700' : 'text-emerald-800'}>{(r.amount > 0 ? '+' : '') + fmt.num(r.amount)}</span>, align: 'right' },
             { key: 'reason', header: t('p9.reason'), cell: (r) => [r.reason, r.actorName].filter(Boolean).join(' · ') || '—' },
@@ -391,7 +391,7 @@ function AdjustDialog({ balance, year, onClose, onDone }: { balance: LeaveBalanc
     <Dialog
       open
       onClose={() => !busy && onClose()}
-      title={balance ? t('p9.leave.adjustOf', { name: balance.userName, type: types.label(balance.typeCode) }) : t('p9.leave.adjust')}
+      title={balance ? t('p9.leave.adjustOf', { name: balance.userName ?? '—', type: types.label(balance.typeCode) }) : t('p9.leave.adjust')}
       footer={
         <>
           <Button variant="ghost" onClick={onClose} disabled={busy}>

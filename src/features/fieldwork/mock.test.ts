@@ -117,13 +117,17 @@ describe('attendance (§3)', () => {
     await get('/admin/attendance/today', S.attendanceTodaySchema);
     const dayId = rows.flatMap((r) => r.days).find((d) => d.dayId)!.dayId!;
     const day = await get(`/admin/attendance/days/${dayId}`, S.attendanceDayDetailSchema);
-    expect(day.id).toBe(dayId);
+    expect(day.day.id).toBe(dayId);
+    expect(day.events.every((e) => e.serverAt && e.source)).toBe(true);
     const audit = await get('/admin/tracking/access-audit?pageSize=50', z.array(S.accessAuditSchema));
     expect(audit.some((a) => a.subjectUserId === day.userId)).toBe(true);
   });
-  it('the register spans at most 31 days', async () => {
+  it('the register spans at most 31 days; exports are CSV only and return the ExportJobView (§11.3)', async () => {
     const e = await fail(api.get('/admin/attendance/register?from=2026-10-01&to=2026-12-16'));
     expect(e.status).toBe(400);
+    const job = await post('/admin/attendance/exports', { from: '2026-12-01', to: '2026-12-15', format: 'CSV' }, S.exportJobSchema);
+    expect([job.status, job.fileId?.length ? 'file' : null]).toEqual(['DONE', 'file']);
+    expect((await fail(api.post('/admin/attendance/exports', { from: '2026-12-01', to: '2026-12-15', format: 'XLSX' }))).status).toBe(400);
   });
   it('corrections: no future day, nobody approves their own; approval applies the day', async () => {
     caller = { tenantId: 'ten_nova', userId: field };
@@ -160,7 +164,7 @@ describe('leave (§4)', () => {
     const ledger = await get(`/admin/leave/ledger?userId=${field}&typeCode=${type.typeCode}&year=2026`, z.array(S.ledgerEntrySchema));
     expect(ledger.some((l) => l.kind === 'USE' && l.requestId === req.id)).toBe(true);
   });
-  it('the Org Admin holds the new leave.balance.manage key (template grant until the seed carries it)', () => {
+  it('the Org Admin holds leave.balance.manage (seeded since §11.3)', () => {
     expect(authzOf('ten_nova', admin).permissions).toContain('leave.balance.manage');
   });
 });
@@ -173,7 +177,12 @@ describe('tracking (§5)', () => {
     const tl = await get(`/admin/tracking/timeline?userId=${who.userId}&date=${TODAY}`, S.timelineSchema);
     expect(tl.userId).toBe(who.userId);
     await get('/admin/tracking/compliance?pageSize=50', z.array(S.complianceRowSchema));
+    const alerts = await get('/admin/tracking/alerts?pageSize=100', z.array(S.trackingAlertSchema));
+    expect(alerts.every((a) => a.open === (a.endedAt === null))).toBe(true);
+    await get(`/admin/tracking/geofence-events?userId=${who.userId}&pageSize=50`, z.array(S.geofenceEventRowSchema));
     const audit = await get('/admin/tracking/access-audit?pageSize=50', z.array(S.accessAuditSchema));
+    // §11.5: the live map read covers every person it showed.
+    expect(audit.find((a) => a.kind === 'LIVE_VIEW')?.subjects).toBe(live.length);
     expect(audit.map((a) => a.kind)).toEqual(expect.arrayContaining(['LIVE_VIEW', 'TIMELINE_VIEW']));
   });
 });

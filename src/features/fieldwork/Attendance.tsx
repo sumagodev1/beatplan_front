@@ -271,7 +271,7 @@ function DayDrawer({ id, onClose }: { id: string; onClose: () => void }) {
     }
   };
   return (
-    <Drawer open onClose={onClose} title={d ? t('p9.att.dayTitle', { name: d.userName ?? '—', date: fmt.date(d.date) }) : t('common.loading')} width="lg">
+    <Drawer open onClose={onClose} title={d ? t('p9.att.dayTitle', { name: d.userName, date: fmt.date(d.day.date) }) : t('common.loading')} width="lg">
       {res.error && !d ? (
         <ErrorState error={res.error} onRetry={res.reload} />
       ) : !d ? (
@@ -279,25 +279,25 @@ function DayDrawer({ id, onClose }: { id: string; onClose: () => void }) {
       ) : (
         <div className="space-y-4" data-testid="p9-att-day">
           <div className="flex flex-wrap gap-1.5">
-            <Badge tone="blue">{labelOf(d.statusLabels, statuses.label(d.statusCode))}</Badge>
-            {d.statusCodes.map((c) => (
+            <Badge tone="blue">{labelOf(d.day.statusLabels, statuses.label(d.day.statusCode))}</Badge>
+            {d.day.statusCodes.map((c) => (
               <Badge key={c} tone="amber">
                 {statuses.label(c)}
               </Badge>
             ))}
-            <FlagBadges flags={d.flags} max={8} />
+            <FlagBadges flags={d.day.flags} max={8} />
           </div>
           <KeyValue
             items={[
-              { label: t('p9.att.checkIn'), value: fmt.time(d.checkInAt) },
-              { label: t('p9.att.checkOut'), value: d.checkOutAt ? fmt.time(d.checkOutAt) : d.autoCheckedOut ? t('p9.att.auto') : '—' },
-              { label: t('p9.att.shift'), value: d.expectedStart ? `${d.expectedStart} – ${d.expectedEnd}` : '—' },
-              { label: t('p9.att.worked'), value: fmt.minutes(d.workedMinutes) },
-              { label: t('p9.att.late'), value: d.lateMinutes ? fmt.minutes(d.lateMinutes) : '—' },
-              { label: t('p9.att.earlyExit'), value: d.earlyExitMinutes ? fmt.minutes(d.earlyExitMinutes) : '—' },
-              { label: t('p9.att.workType'), value: codeWord('workType', d.workTypeCode) },
-              { label: t('p9.att.source'), value: codeWord('source', d.source) },
-              { label: t('p9.att.geofence'), value: d.checkInGeofence ? `${codeWord('geofence', d.checkInGeofence.result)}${d.checkInGeofence.distanceM !== null ? ` · ${fmt.meters(d.checkInGeofence.distanceM)}` : ''}` : '—' },
+              { label: t('p9.att.checkIn'), value: fmt.time(d.day.checkInAt) },
+              { label: t('p9.att.checkOut'), value: d.day.checkOutAt ? fmt.time(d.day.checkOutAt) : d.day.autoCheckedOut ? t('p9.att.auto') : '—' },
+              { label: t('p9.att.shift'), value: d.day.expectedStart ? `${d.day.expectedStart} – ${d.day.expectedEnd}` : '—' },
+              { label: t('p9.att.worked'), value: fmt.minutes(d.day.workedMinutes) },
+              { label: t('p9.att.late'), value: d.day.lateMinutes ? fmt.minutes(d.day.lateMinutes) : '—' },
+              { label: t('p9.att.earlyExit'), value: d.day.earlyExitMinutes ? fmt.minutes(d.day.earlyExitMinutes) : '—' },
+              { label: t('p9.att.workType'), value: codeWord('workType', d.day.workTypeCode) },
+              { label: t('p9.att.source'), value: codeWord('source', d.day.source) },
+              { label: t('p9.att.geofence'), value: d.day.checkInGeofence ? `${codeWord('geofence', d.day.checkInGeofence.result)}${d.day.checkInGeofence.distanceM !== null ? ` · ${fmt.meters(d.day.checkInGeofence.distanceM)}` : ''}` : '—' },
               { label: t('p9.att.visitsDay'), value: t('p9.att.visitsOf', { done: d.visits.completed, planned: d.visits.planned }) },
             ]}
           />
@@ -319,7 +319,7 @@ function DayDrawer({ id, onClose }: { id: string; onClose: () => void }) {
                 items={d.events.map((e) => ({
                   id: e.id,
                   title: codeWord('attEvent', e.kind),
-                  meta: [fmt.dateTime(e.at), e.clientAt && e.clientAt !== e.at ? t('p9.att.phoneTime', { time: fmt.time(e.clientAt) }) : null, e.geofenceResult ? codeWord('geofence', e.geofenceResult) : null, e.accuracyM !== null ? t('p9.accuracy', { m: e.accuracyM }) : null, e.actor?.name ?? null].filter(Boolean).join(' · '),
+                  meta: [fmt.dateTime(e.at), e.clientAt && e.clientAt !== e.at ? t('p9.att.phoneTime', { time: fmt.time(e.clientAt) }) : null, e.geofence?.result ? codeWord('geofence', e.geofence.result) : null, e.accuracyM !== null ? t('p9.accuracy', { m: e.accuracyM }) : null, e.source ? codeWord('source', e.source) : null].filter(Boolean).join(' · '),
                 }))}
               />
             ) : (
@@ -429,10 +429,10 @@ export function CorrectionsPanel({ canDecide, mine = false }: { canDecide: boole
       cell: (r) =>
         canDecide && r.status === 'PENDING' && r.userId !== me ? (
           <span className="flex justify-end gap-1">
-            <Button size="xs" onClick={() => setDeciding({ row: r, decision: 'APPROVE' })} aria-label={t('p9.approveFor', { name: r.userName })} data-testid="p9-corr-approve">
+            <Button size="xs" onClick={() => setDeciding({ row: r, decision: 'APPROVE' })} aria-label={t('p9.approveFor', { name: r.userName ?? '—' })} data-testid="p9-corr-approve">
               {t('p9.approve')}
             </Button>
-            <Button size="xs" variant="secondary" onClick={() => setDeciding({ row: r, decision: 'REJECT' })} aria-label={t('p9.rejectFor', { name: r.userName })} data-testid="p9-corr-reject">
+            <Button size="xs" variant="secondary" onClick={() => setDeciding({ row: r, decision: 'REJECT' })} aria-label={t('p9.rejectFor', { name: r.userName ?? '—' })} data-testid="p9-corr-reject">
               {t('p9.reject')}
             </Button>
           </span>
@@ -459,7 +459,7 @@ export function CorrectionsPanel({ canDecide, mine = false }: { canDecide: boole
       )}
       {deciding && (
         <DecideDialog
-          title={deciding.decision === 'APPROVE' ? t('p9.att.approveTitle', { name: deciding.row.userName, date: fmt.date(deciding.row.date) }) : t('p9.att.rejectTitle', { name: deciding.row.userName, date: fmt.date(deciding.row.date) })}
+          title={deciding.decision === 'APPROVE' ? t('p9.att.approveTitle', { name: deciding.row.userName ?? '—', date: fmt.date(deciding.row.date) }) : t('p9.att.rejectTitle', { name: deciding.row.userName ?? '—', date: fmt.date(deciding.row.date) })}
           decision={deciding.decision}
           onClose={() => setDeciding(null)}
           onConfirm={async (comment) => {

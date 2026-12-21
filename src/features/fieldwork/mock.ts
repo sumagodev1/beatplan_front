@@ -21,8 +21,7 @@ import { createRng } from '@/lib/random';
 import { hashString, uuid } from '@/lib/utils';
 import { addDays, orgDayOf } from '@/lib/time';
 import { mockEnabledModules, mockTenantUsers } from '@/features/platform/mock';
-import { addMockNavRows, addMockTemplateGrants, authzOf, mockAppendAudit, mockUsersWithRoleKey, mockVisibleUsers } from '@/features/rbac/mock';
-import type { SeedNavItem } from '@/features/rbac/seed';
+import { authzOf, mockAppendAudit, mockUsersWithRoleKey, mockVisibleUsers } from '@/features/rbac/mock';
 import { mockReportingChain } from '@/features/hierarchy/mock';
 import { mockMasterValues } from '@/features/studio/mock';
 import { mockOrgCoreTenant } from '@/features/orgcore/mock';
@@ -333,6 +332,7 @@ interface MAccess {
   id: string;
   actorId: string;
   subjectId: string | null;
+  subjects?: number;
   kind: string;
   from: string | null;
   to: string | null;
@@ -734,23 +734,9 @@ interface Caller {
   name: string | null;
 }
 
-/* ---------------- navigation + interim keys (§10.5; until the vendored seed carries them) ---------------- */
-const nav = (surface: string, key: string, parentKey: string, en: string, hi: string, mr: string, icon: string, route: string, order: number, perms: readonly string[], moduleKey: string | null) =>
-  ({ key, surface, parentKey, labels: { en, hi, mr }, icon, route, order, permissionKeys: [...perms], moduleKey, gateKey: null }) as unknown as SeedNavItem;
-export const P9_NAV_ROWS: SeedNavItem[] = [
-  nav('WEB_ORG', 'org-tracking-compliance', 'org.field', 'Tracking compliance', 'ट्रैकिंग अनुपालन', 'ट्रॅकिंग अनुपालन', 'ShieldCheck', '/org/tracking/compliance', 75, [...PERMS9.gpsCompliance, ...PERMS9.auditView], 'gps_tracking'),
-  nav('WEB_ORG', 'org-leave', 'org.field', 'Leave', 'छुट्टी', 'रजा', 'CalendarOff', '/org/leave', 85, [...PERMS9.leaveApprove, ...PERMS9.leaveBalanceManage], 'attendance'),
-  nav('WEB_ORG', 'org-expense-policies', 'org.field', 'Expense policies', 'खर्च नीतियाँ', 'खर्च धोरणे', 'ShieldCheck', '/org/expenses/policies', 115, PERMS9.policyManage, 'expenses'),
-  nav('WEB_ORG', 'org-notification-templates', 'org.overview', 'Notification settings', 'सूचना सेटिंग्स', 'सूचना सेटिंग्ज', 'Settings2', '/org/notifications/settings', 45, PERMS9.notifyAdmin, 'notifications'),
-  nav('WEB_MANAGER', 'mgr-leave', 'mgr.team', 'Leave', 'छुट्टी', 'रजा', 'CalendarOff', '/mgr/leave', 45, PERMS9.leaveApprove, 'attendance'),
-  nav('WEB_MANAGER', 'mgr-expenses', 'mgr.work', 'Expense claims', 'खर्च दावे', 'खर्च दावे', 'Receipt', '/mgr/expenses', 110, [...PERMS9.claimView, ...PERMS9.claimApprove], 'expenses'),
-];
-/** §10.5: `leave.balance.manage` (new, WEB) for the Org Admin and HR Administrator templates. */
-export const P9_TEMPLATE_GRANTS: Record<string, readonly string[]> = { ORG_ADMIN: ['leave.balance.manage'], HR_ADMIN: ['leave.balance.manage'] };
+/* Navigation rows and `leave.balance.manage` come from the vendored authz seed since PHASE9 §11.3. */
 
 export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth, options: { persist?: boolean } = {}) {
-  addMockNavRows(P9_NAV_ROWS);
-  addMockTemplateGrants(P9_TEMPLATE_GRANTS);
   persist = options.persist ?? true;
   state = (persist && loadJSON<MockState>(KEY)) || { tenants: {} };
 
@@ -785,8 +771,9 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
   };
   const audit = (c: Caller, action: string, entity: string, entityId: string | null, reason: string | null, after?: unknown) =>
     mockAppendAudit(c.tenantId, { action, entity, entityId, actorUserId: c.userId, actorName: c.name, reason, after: after ?? null });
-  const access = (c: Caller, kind: string, subjectId: string | null, from: string | null = null, to: string | null = null) => {
-    c.t.access.unshift({ id: uuid(), actorId: c.userId, subjectId, kind, from, to, at: nowIso() });
+  // §11.5 location_access_audit: one row per read (`subjects` = how many people the read covered).
+  const access = (c: Caller, kind: string, subjectId: string | null, from: string | null = null, to: string | null = null, subjects = 1) => {
+    c.t.access.unshift({ id: uuid(), actorId: c.userId, subjectId, kind, from, to, at: nowIso(), subjects });
     if (c.t.access.length > 1000) c.t.access.length = 1000;
   };
   const selfForbidden = () => err('SELF_APPROVAL_FORBIDDEN', 'You cannot decide your own request', 403);
@@ -1000,11 +987,15 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
   });
 
   /* ---------- §3 attendance ---------- */
+  // §11.3 AttendanceRecord (the person is on the day detail, not on the record).
   const dayDto = (c: Caller, d: MDay) => ({
     id: d.id,
-    userId: d.userId,
-    userName: userName(c.tenantId, d.userId),
     date: d.date,
+    checkInLat: d.checkInAt ? d.lat : null,
+    checkInLng: d.checkInAt ? d.lng : null,
+    checkOutLat: d.checkOutAt ? d.lat + 0.004 : null,
+    checkOutLng: d.checkOutAt ? d.lng + 0.003 : null,
+    version: 1 + d.events.length,
     statusCode: d.statusCode,
     statusCodes: d.statusCodes,
     statusLabels: masterLabels(c.tenantId, 'attendance_status', d.statusCode),
@@ -1017,8 +1008,11 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     lateMinutes: d.lateMinutes,
     earlyExitMinutes: d.earlyExitMinutes,
     workedMinutes: d.workedMinutes ?? (d.checkInAt && !d.checkOutAt && d.date === today() ? Math.max(0, Math.round((Date.parse(nowIso()) - Date.parse(d.checkInAt)) / 60_000)) : null),
-    breakMinutes: null,
-    checkInGeofence: d.checkInAt ? { result: d.flags.includes('OUTSIDE_GEOFENCE') ? 'OUTSIDE' : 'INSIDE', anchor: 'OFFICE', geofenceId: null, customerId: null, distanceM: d.flags.includes('OUTSIDE_GEOFENCE') ? 640 : 35, radiusM: 200 } : null,
+    breakMinutes: 0,
+    onBreakSince: null,
+    checkInAccuracyM: d.checkInAt ? 12 : null,
+    checkOutAccuracyM: d.checkOutAt ? 18 : null,
+    checkInGeofence: d.checkInAt ? { result: d.flags.includes('OUTSIDE_GEOFENCE') ? 'OUTSIDE' : 'INSIDE', anchor: 'OFFICE', geofenceId: null, customerId: null, name: 'Office', distanceM: d.flags.includes('OUTSIDE_GEOFENCE') ? 640 : 35, radiusM: 200 } : null,
     checkOutGeofence: null,
     selfieFileId: d.checkInAt ? `selfie-${d.id}` : null,
     flags: d.flags,
@@ -1026,6 +1020,7 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     clientCheckInAt: d.checkInAt,
     clientCheckOutAt: d.checkOutAt,
     source: d.source,
+    leaveTypeCode: d.leaveTypeCode,
   });
   const pendingCorr = (t: TField, userId: string, date: string) => t.corrections.some((x) => x.userId === userId && x.date === date && x.status === 'PENDING');
   server.on('GET', '/admin/attendance/register', (req) => {
@@ -1034,7 +1029,7 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     const to = qp(req, 'to');
     if (!isDate(from)) throw invalid('from', 'Required');
     if (!isDate(to) || to < from) throw invalid('to', 'Required');
-    if (datesOf(from, to).length > 31) throw invalid('to', 'At most 31 days', 'TOO_LARGE', { max: 31 });
+    if (datesOf(from, to).length > 31) throw invalid('to', 'At most 31 days', 'RANGE', { max: 31 });
     const ok = inScope(c, 'attView');
     const q = (qp(req, 'q') ?? '').toLowerCase();
     const statusCode = qp(req, 'statusCode');
@@ -1077,7 +1072,12 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     return {
       date: d0,
       counts: { checkedIn: n('CHECKED_IN') + n('ON_BREAK'), notCheckedIn: n('NOT_STARTED'), onBreak: n('ON_BREAK'), checkedOut: n('CHECKED_OUT'), onLeave: n('ON_LEAVE'), offDay: n('OFF_DAY'), late: people.filter((p) => p.lateMinutes).length, absent: n('ABSENT') },
-      people: people.filter((p) => !stateFilter || p.state === stateFilter),
+      // §11.3: people paged inside the object.
+      ...(() => {
+        const shown = people.filter((p) => !stateFilter || p.state === stateFilter);
+        const { page, pageSize } = pageArgs(req);
+        return { people: shown.slice((page - 1) * pageSize, page * pageSize), total: shown.length, page, pageSize };
+      })(),
     };
   });
   // §1 / §11.1 files: metadata and a short-lived download link of the evidence the screens show (mock: a drawn placeholder).
@@ -1108,42 +1108,73 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     save();
     const visits = c.t.visits.filter((v) => v.userId === d.userId && v.date === d.date);
     return {
-      ...dayDto(c, d),
-      events: d.events.map((e) => ({ ...e, actor: ref(c.tenantId, e.actorId), operationId: null })),
+      day: dayDto(c, d),
+      userId: d.userId,
+      userName: userName(c.tenantId, d.userId) ?? '—',
+      events: d.events.map((e) => ({
+        id: e.id,
+        kind: e.kind,
+        at: e.at,
+        serverAt: e.at,
+        clientAt: e.clientAt,
+        lat: e.lat,
+        lng: e.lng,
+        accuracyM: e.accuracyM,
+        geofence: e.geofenceResult ? { result: e.geofenceResult, anchor: 'OFFICE', name: 'Office' } : null,
+        source: e.source,
+        actorUserId: e.actorId,
+        data: {},
+      })),
       corrections: c.t.corrections.filter((x) => x.userId === d.userId && x.date === d.date).map((x) => corrDto(c, x)),
       selfie: d.checkInAt ? { id: `selfie-${d.id}`, purpose: 'ATTENDANCE_SELFIE', mime: 'image/jpeg', sizeBytes: 182_000, sha256: hashHex(d.id), fileName: 'selfie.jpg', status: 'READY', ownerUserId: d.userId, parent: { type: 'attendance_day', id: d.id }, capturedAt: d.checkInAt, exif: null, flags: [], createdAt: d.checkInAt, completedAt: d.checkInAt } : null,
       visits: { planned: visits.filter((v) => v.source === 'PLANNED').length, completed: visits.filter((v) => v.status === 'COMPLETED').length },
     };
   });
+  // §11.3 ExportJobView (synchronous: DONE at once; download through /files/:fileId/presign-download).
+  const exportView = (job: { id: string; kind: string; status: string; format: string; rowCount: number; createdAt: string }) => ({
+    id: job.id,
+    kind: job.kind,
+    status: job.status,
+    rowCount: job.rowCount,
+    fileId: `export-${job.id}`,
+    fileName: `${job.kind.toLowerCase()}-${job.createdAt.slice(0, 10)}.${job.format.toLowerCase()}`,
+    createdAt: job.createdAt,
+    finishedAt: job.createdAt,
+  });
   const exportJob = (c: Caller, kind: string, format: string, rowCount: number) => {
     const job = { id: uuid(), kind, status: 'DONE', format, rowCount, claimCount: 0, createdBy: c.userId, createdAt: nowIso() };
     c.t.exports.unshift(job);
-    return { id: job.id, kind, status: 'DONE' as const, format, rowCount, fileId: `export-${job.id}`, error: null, createdAt: job.createdAt, completedAt: job.createdAt };
+    return exportView(job);
   };
   server.on('POST', '/admin/attendance/exports', (req) => {
     const c = need(req, 'attendance', 'attView');
     const b = body(req);
     if (!isDate(b.from)) throw invalid('from', 'Required');
     if (!isDate(b.to) || b.to < b.from) throw invalid('to', 'Required');
-    if (!['CSV', 'XLSX'].includes(String(b.format))) throw invalid('format', 'CSV or XLSX');
+    // §11.3: CSV only (XLSX → GAPS), at most 62 days.
+    const format = b.format === undefined ? 'CSV' : String(b.format);
+    if (format !== 'CSV') throw invalid('format', 'CSV only', 'NOT_ALLOWED');
+    if (datesOf(b.from as string, b.to as string).length > 62) throw invalid('to', 'At most 62 days', 'RANGE', { max: 62 });
     const ok = inScope(c, 'attView');
     const rows = c.t.days.filter((d) => ok(d.userId) && d.date >= (b.from as string) && d.date <= (b.to as string)).length;
     audit(c, 'attendance.export', 'attendance', null, null, { from: b.from, to: b.to, format: b.format });
-    const job = exportJob(c, 'ATTENDANCE', String(b.format), rows);
+    const job = exportJob(c, 'ATTENDANCE', format, rows);
     save();
     return job;
   });
   const corrDto = (c: Caller, x: MCorr) => ({
     id: x.id,
     userId: x.userId,
-    userName: userName(c.tenantId, x.userId) ?? '—',
+    userName: userName(c.tenantId, x.userId),
     date: x.date,
     dayId: c.t.days.find((d) => d.userId === x.userId && d.date === x.date)?.id ?? null,
     kind: x.kind,
     requested: { checkInAt: x.requestedIn, checkOutAt: x.requestedOut, workTypeCode: x.workTypeCode },
     original: x.original,
     reasonCode: x.reasonCode,
+    reasonLabels: masterLabels(c.tenantId, 'attendance_correction_reason', x.reasonCode) ?? { en: x.reasonCode },
     remark: x.remark,
+    evidenceFileIds: [],
     status: x.status,
     statusLabels: REQ_STATES[x.status] ?? { en: x.status },
     approvalRequestId: null,
@@ -1234,7 +1265,7 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     const pending = round2(sumOf('PENDING_HOLD') - sumOf('PENDING_RELEASE'));
     const adjusted = sumOf('ADJUST');
     const opening = sumOf('CARRY_FORWARD');
-    return { userId, userName: userName(c.tenantId, userId) ?? '—', typeCode, year, opening, accrued, used: round2(used), pending, adjusted, available: round2(opening + accrued + adjusted - used - pending), version: rows.length + 1 };
+    return { userId, userName: userName(c.tenantId, userId), typeCode, typeLabels: masterLabels(c.tenantId, 'leave_type', typeCode), year, opening, accrued, used: round2(used), pending, adjusted, available: round2(opening + accrued + adjusted - used - pending), version: rows.length + 1 };
   };
   const workingDays = (c: Caller, userId: string, from: string, to: string, fromHalf: string | null, toHalf: string | null) => {
     let n = 0;
@@ -1252,7 +1283,7 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     return {
       id: x.id,
       userId: x.userId,
-      userName: userName(c.tenantId, x.userId) ?? '—',
+      userName: userName(c.tenantId, x.userId),
       typeCode: x.typeCode,
       typeLabels: masterLabels(c.tenantId, 'leave_type', x.typeCode),
       fromDate: x.fromDate,
@@ -1297,6 +1328,8 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     if (!isDate(b.fromDate)) throw invalid('fromDate', 'Required');
     if (!isDate(b.toDate)) throw invalid('toDate', 'Required');
     if (b.toDate < b.fromDate) throw invalid('toDate', 'Ends before it starts', 'BEFORE_START');
+    // §11.4: at most 92 days in one request.
+    if (datesOf(b.fromDate as string, b.toDate as string).length > 92) throw invalid('toDate', 'At most 92 days', 'OUT_OF_RANGE', { max: 92 });
     if (b.fromDate < addDays(today(), -POLICY.backdateDays)) throw invalid('fromDate', 'Too far back', 'OUTSIDE_WINDOW', { backdateDays: POLICY.backdateDays });
     const reason = str(b.reason);
     if (!reason) throw invalid('reason', 'Required');
@@ -1309,7 +1342,7 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     if (overlap) throw err('CONFLICT', 'You already asked for leave on these days', 409, { reason: 'OVERLAPPING_LEAVE', requestId: overlap.id });
     const year = Number((b.fromDate as string).slice(0, 4));
     const bal = balanceOf(c, c.userId, typeCode, year);
-    if (type.metadata.allowNegative !== true && typeCode !== 'UNPAID' && bal.available < days) throw err('INSUFFICIENT_BALANCE', 'Not enough leave balance', 409, { available: bal.available, requested: days });
+    if (type.metadata.allowNegative !== true && typeCode !== 'UNPAID' && bal.available < days) throw err('INSUFFICIENT_BALANCE', 'Not enough leave balance', 409, { available: bal.available, requested: days, year: Number((b.fromDate as string).slice(0, 4)), typeCode });
     const x: MLeave = { id: uuid(), userId: c.userId, typeCode, fromDate: b.fromDate as string, toDate: b.toDate as string, fromHalf, toHalf, days, status: 'PENDING', reason, decidedBy: null, decidedAt: null, decisionComment: null, version: 1, createdAt: nowIso() };
     c.t.leaves.push(x);
     ledger(c.t, c.userId, typeCode, year, 'PENDING_HOLD', days, null, c.userId, x.id);
@@ -1358,7 +1391,7 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     const b = body(req);
     checkVersion(b, x.version);
     if (!['PENDING', 'APPROVED'].includes(x.status)) throw err('CONFLICT', 'This request cannot be cancelled', 409, { reason: 'NOT_CANCELLABLE' });
-    if (x.status === 'APPROVED' && x.fromDate <= today() && !has(c, 'leaveApprove')) throw err('FORBIDDEN', 'Leave that has started is cancelled by an approver', 403, { permission: 'leave.request.approve' });
+    if (x.status === 'APPROVED' && x.fromDate <= today() && !has(c, 'leaveApprove')) throw err('FORBIDDEN', 'Leave that has started is cancelled by an approver', 403, { reason: 'LEAVE_STARTED' });
     const year = Number(x.fromDate.slice(0, 4));
     if (x.status === 'PENDING') ledger(c.t, x.userId, x.typeCode, year, 'PENDING_RELEASE', x.days, null, c.userId, x.id);
     else ledger(c.t, x.userId, x.typeCode, year, 'RESTORE', x.days, null, c.userId, x.id);
@@ -1402,20 +1435,25 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     if (!userId || !sees(c, userId, 'leaveBalanceView')) throw notFound('Employee');
     return c.t.ledger
       .filter((l) => l.userId === userId && (!qp(req, 'typeCode') || l.typeCode === qp(req, 'typeCode')) && (!qp(req, 'year') || l.year === Number(qp(req, 'year'))))
-      .map((l) => ({ id: l.id, kind: l.kind, typeCode: l.typeCode, year: l.year, amount: l.amount, reason: l.reason, actorName: userName(c.tenantId, l.actorId), requestId: l.requestId, at: l.at }))
-      .reverse();
+      // §11.4 LeaveLedgerEntry, newest first (≤ 1000).
+      .map((l) => ({ id: l.id, userId: l.userId, typeCode: l.typeCode, year: l.year, kind: l.kind, amount: l.amount, periodKey: l.kind === 'ACCRUAL' ? l.at.slice(0, 7) : null, reason: l.reason, requestId: l.requestId, actorUserId: l.actorId, actorName: userName(c.tenantId, l.actorId), createdAt: l.at }))
+      .reverse()
+      .slice(0, 1000);
   });
   server.on('GET', '/admin/leave/calendar', (req) => {
     const c = need(req, 'attendance', 'leaveApprove', 'attView');
     const from = qp(req, 'from');
     const to = qp(req, 'to');
     if (!isDate(from) || !isDate(to) || to < from) throw invalid('from', 'Give a range');
-    if (datesOf(from, to).length > 62) throw invalid('to', 'At most 62 days', 'TOO_LARGE', { max: 62 });
+    if (datesOf(from, to).length > 62) throw invalid('to', 'At most 62 days', 'RANGE', { max: 62 });
     const ok = inScope(c, 'leaveApprove', 'attView');
-    const by = new Map<string, { date: string; typeCode: string; half: string | null; status: string }[]>();
+    const by = new Map<string, { date: string; typeCode: string; half: string | null; amount: number; status: string; requestId: string }[]>();
     for (const x of c.t.leaves) {
       if (!ok(x.userId) || !['PENDING', 'APPROVED'].includes(x.status) || x.toDate < from || x.fromDate > to) continue;
-      for (const d of datesOf(x.fromDate, x.toDate)) if (d >= from && d <= to && isoDow(d) !== 7) (by.get(x.userId) ?? by.set(x.userId, []).get(x.userId)!).push({ date: d, typeCode: x.typeCode, half: d === x.fromDate ? x.fromHalf : d === x.toDate ? x.toHalf : null, status: x.status });
+      for (const d of datesOf(x.fromDate, x.toDate)) if (d >= from && d <= to && isoDow(d) !== 7) {
+          const half = d === x.fromDate ? x.fromHalf : d === x.toDate ? x.toHalf : null;
+          (by.get(x.userId) ?? by.set(x.userId, []).get(x.userId)!).push({ date: d, typeCode: x.typeCode, half, amount: half ? 0.5 : 1, status: x.status, requestId: x.id });
+        }
     }
     return [...by.entries()].map(([userId, days]) => ({ userId, userName: userName(c.tenantId, userId) ?? '—', days }));
   });
@@ -1476,16 +1514,16 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
           accuracyM: last?.acc ?? null,
           recordedAt: last ? new Date(Math.min(Date.parse(last.t), Date.parse(nowIso()) - lagMin * 60_000)).toISOString() : null,
           status,
-          attendanceState: !d ? 'NOT_STARTED' : d.checkOutAt ? 'CHECKED_OUT' : d.checkInAt ? 'CHECKED_IN' : d.statusCode === 'LEAVE' ? 'ON_LEAVE' : 'OFF_DAY',
+          attendanceState: !d?.checkInAt ? 'NOT_CHECKED_IN' : d.checkOutAt ? 'CHECKED_OUT' : d.onBreak ? 'ON_BREAK' : 'CHECKED_IN',
           batteryPct: last ? 100 - (hashString(u.id) % 70) : null,
           isMock: Boolean(last?.mock),
-          currentVisit: cur ? { visitId: cur.id, customerId: cur.customerId, customerName: customerOf(c.tenantId, cur.customerId)?.name ?? null } : null,
+          currentVisit: cur && cur.customerId ? { visitId: cur.id, customerId: cur.customerId, customerName: customerOf(c.tenantId, cur.customerId)?.name ?? '—' } : null,
           visits: { done: vs.filter((v) => v.status === 'COMPLETED').length, planned: vs.length },
           speedKmh: status === 'LIVE' && !cur ? 18 : 0,
         };
       })
       .filter((r) => !st || r.status === st);
-    access(c, 'LIVE_VIEW', null, d0, d0);
+    access(c, 'LIVE_VIEW', rows.length === 1 ? rows[0].userId : null, d0, d0, rows.length);
     save();
     return rows;
   });
@@ -1510,7 +1548,10 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
       points: pts.map((p) => ({ t: p.t, lat: p.lat, lng: p.lng, acc: p.acc, mock: p.mock })),
       stops: vs.map((v) => ({ from: v.checkInAt!, to: v.checkOutAt ?? v.checkInAt!, lat: v.lat!, lng: v.lng!, durationMin: v.checkOutAt ? Math.round((Date.parse(v.checkOutAt) - Date.parse(v.checkInAt!)) / 60_000) : 0, visitId: v.id, customerName: customerOf(c.tenantId, v.customerId)?.name ?? null })),
       visits: vs.map((v) => ({ visitId: v.id, customerName: customerOf(c.tenantId, v.customerId)?.name ?? null, checkInAt: v.checkInAt, checkOutAt: v.checkOutAt, lat: v.lat, lng: v.lng, distanceFromCustomerM: v.distanceM, statusCode: v.status })),
-      geofenceEvents: vs.flatMap((v) => [{ kind: 'ENTER', at: v.checkInAt!, name: customerOf(c.tenantId, v.customerId)?.name ?? null }, ...(v.checkOutAt ? [{ kind: 'EXIT', at: v.checkOutAt, name: customerOf(c.tenantId, v.customerId)?.name ?? null }] : [])]),
+      geofenceEvents: vs.flatMap((v) => {
+        const name = customerOf(c.tenantId, v.customerId)?.name ?? '—';
+        return [{ kind: 'ENTER', at: v.checkInAt!, name }, ...(v.checkOutAt ? [{ kind: 'EXIT', at: v.checkOutAt, name }] : [])];
+      }),
       distanceKm: distanceOf(pts),
       rawCount: pts.length + Math.round(pts.length * 0.08),
       filteredCount: pts.length,
@@ -1524,7 +1565,7 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     const to = qp(req, 'to');
     if (!userId || !sees(c, userId, 'gpsTimeline')) throw notFound('Employee');
     if (!isDate(from) || !isDate(to) || to < from) throw invalid('from', 'Give a range');
-    if (datesOf(from, to).length > 62) throw invalid('to', 'At most 62 days', 'TOO_LARGE', { max: 62 });
+    if (datesOf(from, to).length > 62) throw invalid('to', 'At most 62 days', 'RANGE', { max: 62 });
     access(c, 'DISTANCE_VIEW', userId, from, to);
     save();
     return datesOf(from, to).map((date) => {
@@ -1538,10 +1579,10 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     const from = qp(req, 'from') ?? addDays(today(), -6);
     const to = qp(req, 'to') ?? today();
     const rows = c.t.visits
-      .filter((v) => ok(v.userId) && v.checkInAt && v.date >= from && v.date <= to && (!qp(req, 'userId') || v.userId === qp(req, 'userId')) && (!qp(req, 'customerId') || v.customerId === qp(req, 'customerId')))
+      .filter((v) => ok(v.userId) && v.checkInAt && v.lat !== null && v.lng !== null && v.date >= from && v.date <= to && (!qp(req, 'userId') || v.userId === qp(req, 'userId')) && (!qp(req, 'customerId') || v.customerId === qp(req, 'customerId')))
       .flatMap((v) => {
-        const name = customerOf(c.tenantId, v.customerId)?.name ?? null;
-        const base = { userId: v.userId, userName: userName(c.tenantId, v.userId), name, geofenceId: null, customerId: v.customerId, lat: v.lat, lng: v.lng };
+        const name = customerOf(c.tenantId, v.customerId)?.name ?? '—';
+        const base = { userId: v.userId, userName: userName(c.tenantId, v.userId), geofenceId: null, customerId: v.customerId, name, lat: v.lat!, lng: v.lng! };
         return [{ id: `${v.id}-in`, kind: 'ENTER', at: v.checkInAt!, ...base }, ...(v.checkOutAt ? [{ id: `${v.id}-out`, kind: 'EXIT', at: v.checkOutAt, ...base }] : [])];
       })
       .filter((r) => !qp(req, 'kind') || r.kind === qp(req, 'kind'))
@@ -1557,15 +1598,29 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     const rows = c.t.days
       .filter((d) => ok(d.userId) && d.date >= from && d.date <= to && d.checkInAt && (!qp(req, 'userId') || d.userId === qp(req, 'userId')))
       .flatMap((d) => {
-        const out: { id: string; kind: string; userId: string; userName: string | null; at: string; endedAt: string | null; lat: number | null; lng: number | null; details: Record<string, unknown> }[] = [];
-        const base = { userId: d.userId, userName: userName(c.tenantId, d.userId), lat: d.lat, lng: d.lng };
-        if (d.flags.includes('MOCK_LOCATION')) out.push({ id: `${d.id}-mock`, kind: 'MOCK_LOCATION', at: d.checkInAt!, endedAt: null, details: { action: 'FLAG' }, ...base });
-        if (d.date === today() && statusOf(c, d) === 'OFFLINE') out.push({ id: `${d.id}-off`, kind: 'OFFLINE', at: new Date(Date.parse(nowIso()) - 45 * 60_000).toISOString(), endedAt: null, details: { minutes: 45 }, ...base });
-        if (d.flags.includes('OUTSIDE_GEOFENCE')) out.push({ id: `${d.id}-terr`, kind: 'OUTSIDE_TERRITORY', at: d.checkInAt!, endedAt: d.checkOutAt, details: { distanceM: 640 }, ...base });
+        // §11.5 TrackingAlertRow: one episode per user + kind; OUTSIDE_TERRITORY is reserved (not raised yet).
+        type Row = { id: string; userId: string; userName: string | null; employeeCode: string | null; kind: string; startedAt: string; endedAt: string | null; open: boolean; durationMinutes: number | null; lat: number | null; lng: number | null; details: Record<string, unknown>; notifiedAt: string | null };
+        const out: Row[] = [];
+        const u = users(c.tenantId).find((x) => x.id === d.userId);
+        const base = { userId: d.userId, userName: userName(c.tenantId, d.userId), employeeCode: u?.employeeCode ?? null, lat: d.lat, lng: d.lng };
+        const ep = (id: string, kind: string, startedAt: string, endedAt: string | null, details: Record<string, unknown>): Row => ({
+          id,
+          kind,
+          startedAt,
+          endedAt,
+          open: endedAt === null,
+          durationMinutes: endedAt ? Math.round((Date.parse(endedAt) - Date.parse(startedAt)) / 60_000) : null,
+          details,
+          notifiedAt: startedAt,
+          ...base,
+        });
+        if (d.flags.includes('MOCK_LOCATION')) out.push(ep(`${d.id}-mock`, 'MOCK_LOCATION', d.checkInAt!, d.date === today() ? null : d.checkOutAt, { count: 3, lastAt: d.checkInAt, action: 'FLAG' }));
+        if (d.date === today() && statusOf(c, d) === 'OFFLINE') out.push(ep(`${d.id}-off`, 'OFFLINE', new Date(Date.parse(nowIso()) - 45 * 60_000).toISOString(), null, { minutes: 45 }));
+        if (d.date === today() && statusOf(c, d) === 'GPS_OFF') out.push(ep(`${d.id}-gps`, 'GPS_OFF', new Date(Date.parse(nowIso()) - 20 * 60_000).toISOString(), null, { permission: 'denied' }));
         return out;
       })
-      .filter((r) => !qp(req, 'kind') || r.kind === qp(req, 'kind'))
-      .sort((a, b) => b.at.localeCompare(a.at));
+      .filter((r) => (!qp(req, 'kind') || r.kind === qp(req, 'kind')) && (qp(req, 'open') === undefined || qp(req, 'open') === null || String(r.open) === qp(req, 'open')))
+      .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
     const { page, pageSize } = pageArgs(req);
     return mockPage(rows, page, pageSize);
   });
@@ -1581,8 +1636,11 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
         const expected = d?.checkInAt ? Math.round(((d.checkOutAt ? Date.parse(d.checkOutAt) : Date.parse(nowIso())) - Date.parse(d.checkInAt)) / 60_000) : 0;
         const h = hashString(u.id) % 12;
         const tracked = Math.min(expected, pts.length * POLICY.gpsIntervalMin - (h === 0 ? 60 : 0));
-        return { userId: u.id, userName: u.name, consent: h === 11 ? 'NEVER' : h === 10 ? 'REQUIRED' : 'ACCEPTED', acceptedVersion: h >= 10 ? null : '2', permission: h === 9 ? 'DENIED' : 'ALWAYS', trackedMinutes: Math.max(0, tracked), expectedMinutes: expected, coveragePct: expected ? Math.round((Math.max(0, tracked) / expected) * 100) : null, mockCount: pts.filter((p) => p.mock).length };
+        const lastSeen = pts.length ? pts[pts.length - 1].t : null;
+        return { userId: u.id, userName: u.name, employeeCode: u.employeeCode, consent: h === 11 ? 'NEVER' : h === 10 ? 'REQUIRED' : 'ACCEPTED', acceptedVersion: h === 11 ? null : '2', acceptedAt: h === 11 ? null : at(addDays(date, -30), 600), permission: h === 9 ? 'DENIED' : 'ALWAYS', lastSeenAt: lastSeen, trackedMinutes: Math.max(0, tracked), expectedMinutes: expected, coveragePct: expected ? Math.round((Math.max(0, tracked) / expected) * 100) : null, mockCount: pts.filter((p) => p.mock).length };
       });
+    access(c, 'DAY_DETAIL', rows.length === 1 ? rows[0].userId : null, date, date, rows.length);
+    save();
     const { page, pageSize } = pageArgs(req);
     return mockPage(rows, page, pageSize);
   });
@@ -1590,7 +1648,8 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     const c = need(req, 'gps_tracking', 'auditView');
     const rows = c.t.access
       .filter((a) => (!qp(req, 'subjectUserId') || a.subjectId === qp(req, 'subjectUserId')) && (!qp(req, 'actorUserId') || a.actorId === qp(req, 'actorUserId')))
-      .map((a) => ({ id: a.id, actorUserId: a.actorId, actorName: userName(c.tenantId, a.actorId), subjectUserId: a.subjectId, subjectName: userName(c.tenantId, a.subjectId), kind: a.kind, from: a.from, to: a.to, channel: 'WEB', at: a.at }));
+      .filter((a) => (!qp(req, 'kind') || a.kind === qp(req, 'kind')) && (!qp(req, 'from') || a.at.slice(0, 10) >= qp(req, 'from')!) && (!qp(req, 'to') || a.at.slice(0, 10) <= qp(req, 'to')!))
+      .map((a) => ({ id: a.id, actorUserId: a.actorId, actorName: userName(c.tenantId, a.actorId), subjectUserId: a.subjectId, subjectName: userName(c.tenantId, a.subjectId), subjects: a.subjects ?? 1, kind: a.kind, rangeFrom: a.from, rangeTo: a.to, ip: '127.0.0.1', channel: 'WEB', at: a.at }));
     const { page, pageSize } = pageArgs(req);
     return mockPage(rows, page, pageSize);
   });
@@ -2089,7 +2148,7 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     c.t.exports.unshift(job);
     audit(c, 'expense.export', 'expense_export', job.id, null, { claims: picked.length, profile });
     save();
-    return { id: job.id, kind: 'EXPENSE', status: 'DONE', format: job.format, rowCount: job.rowCount, fileId: `export-${job.id}`, error: null, createdAt: job.createdAt, completedAt: job.createdAt };
+    return exportView(job);
   });
 
   /* ---------- §10.1 team live ---------- */

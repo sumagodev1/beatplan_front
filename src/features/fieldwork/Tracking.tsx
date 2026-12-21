@@ -337,10 +337,10 @@ function AlertsPanel({ onTimeline }: { onTimeline?: (userId: string) => void }) 
   const [kind, setKind] = useState('');
   const list = usePaged((pg) => trackingApi.alerts({ kind: kind || undefined, page: pg, pageSize: 25 }), [kind]);
   const cols: Column<TrackingAlert>[] = [
-    { key: 'at', header: t('p9.trk.when'), cell: (r) => fmt.dateTime(r.at) },
+    { key: 'at', header: t('p9.trk.when'), cell: (r) => fmt.dateTime(r.startedAt) },
     { key: 'who', header: t('p9.person'), cell: (r) => <span className="font-medium text-ink-1">{r.userName ?? '—'}</span> },
     { key: 'kind', header: t('p9.trk.alertKind'), cell: (r) => <Badge tone={r.kind === 'MOCK_LOCATION' ? 'red' : 'amber'}>{codeWord('alert', r.kind)}</Badge> },
-    { key: 'until', header: t('p9.trk.until'), cell: (r) => (r.endedAt ? fmt.time(r.endedAt) : t('p9.trk.ongoing')), hideBelow: 'md' },
+    { key: 'until', header: t('p9.trk.until'), cell: (r) => (r.open ? t('p9.trk.ongoing') : `${fmt.time(r.endedAt)}${r.durationMinutes !== null ? ` · ${fmt.minutes(r.durationMinutes)}` : ''}`), hideBelow: 'md' },
     {
       key: 'act',
       header: <span className="sr-only">{t('p9.actions')}</span>,
@@ -381,7 +381,7 @@ function CompliancePanel() {
   const list = usePaged((pg) => trackingApi.compliance({ date, page: pg, pageSize: 50 }), [date]);
   const cols: Column<ComplianceRow>[] = [
     { key: 'who', header: t('p9.person'), cell: (r) => <span className="font-medium text-ink-1">{r.userName}</span> },
-    { key: 'consent', header: t('p9.trk.consent'), cell: (r) => <Badge tone={r.consent === 'ACCEPTED' ? 'green' : r.consent === 'DECLINED' || r.consent === 'WITHDRAWN' ? 'red' : 'amber'}>{codeWord('consent', r.consent)}</Badge> },
+    { key: 'consent', header: t('p9.trk.consent'), cell: (r) => <Badge tone={r.consent === 'ACCEPTED' ? 'green' : r.consent === 'NEVER' ? 'red' : 'amber'}>{codeWord('consent', r.consent)}</Badge> },
     { key: 'version', header: t('p9.trk.consentVersion'), cell: (r) => r.acceptedVersion ?? '—', hideBelow: 'lg' },
     { key: 'perm', header: t('p9.trk.permission'), cell: (r) => codeWord('locPerm', r.permission), hideBelow: 'md' },
     { key: 'tracked', header: t('p9.trk.tracked'), cell: (r) => `${fmt.minutes(r.trackedMinutes)} / ${fmt.minutes(r.expectedMinutes)}`, hideBelow: 'sm' },
@@ -440,7 +440,8 @@ function AuditPanel() {
               { key: 'at', header: t('p9.trk.when'), cell: (r) => fmt.dateTime(r.at) },
               { key: 'actor', header: t('p9.trk.viewer'), cell: (r) => r.actorName ?? '—' },
               { key: 'kind', header: t('p9.trk.viewKind'), cell: (r) => codeWord('access', r.kind) },
-              { key: 'subject', header: t('p9.trk.subject'), cell: (r) => r.subjectName ?? t('p9.trk.team'), hideBelow: 'sm' },
+              { key: 'subject', header: t('p9.trk.subject'), cell: (r) => r.subjectName ?? t('p9.trk.people', { n: r.subjects }), hideBelow: 'sm' },
+              { key: 'range', header: t('p9.trk.range'), cell: (r) => (r.rangeFrom ? `${fmt.dateTime(r.rangeFrom)}${r.rangeTo && r.rangeTo !== r.rangeFrom ? ` – ${fmt.dateTime(r.rangeTo)}` : ''}` : '—'), hideBelow: 'lg' },
               { key: 'channel', header: t('p9.trk.channel'), cell: (r) => codeWord('loginChannel', r.channel), hideBelow: 'md' },
             ]}
           />

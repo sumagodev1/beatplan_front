@@ -128,9 +128,12 @@ const MODULES: Module[] = [
     name: 'attendance',
     pairs: [
       ['AttendanceRegisterRow', S.registerRowSchema],
-      ['AttendanceToday', S.attendanceTodaySchema],
+      ['AttendanceTeamToday', S.attendanceTodaySchema],
+      ['AttendanceEventRow', S.attendanceEventSchema],
+      ['AttendanceRecord', S.attendanceRecordSchema],
       ['AttendanceDayDetail', S.attendanceDayDetailSchema],
       ['AttendanceCorrectionRow', S.correctionRowSchema],
+      ['ExportJobView', S.exportJobSchema],
     ],
     calls: [
       ['get', '/admin/attendance/register'],
@@ -144,7 +147,12 @@ const MODULES: Module[] = [
   },
   {
     name: 'leave',
-    pairs: [['LeaveRequestRow', S.leaveRequestSchema]],
+    pairs: [
+      ['LeaveRequestRow', S.leaveRequestSchema],
+      ['LeaveBalanceRow', S.leaveBalanceSchema],
+      ['LeaveLedgerEntry', S.ledgerEntrySchema],
+      ['LeaveCalendarRow', S.leaveCalendarRowSchema],
+    ],
     calls: [
       ['get', '/admin/leave/requests'],
       ['post', '/admin/leave/requests'],
@@ -158,7 +166,15 @@ const MODULES: Module[] = [
   },
   {
     name: 'tracking',
-    pairs: [['LivePosition', S.livePositionSchema]],
+    pairs: [
+      ['LivePosition', S.livePositionSchema],
+      ['TrackingTimeline', S.timelineSchema],
+      ['TrackingDistanceRow', S.distanceRowSchema],
+      ['GeofenceEventRow', S.geofenceEventRowSchema],
+      ['TrackingAlertRow', S.trackingAlertSchema],
+      ['TrackingComplianceRow', S.complianceRowSchema],
+      ['LocationAccessAuditRow', S.accessAuditSchema],
+    ],
     calls: [
       ['get', '/admin/tracking/live'],
       ['get', '/admin/tracking/timeline'],

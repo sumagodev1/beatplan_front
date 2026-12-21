@@ -156,6 +156,8 @@ export const enP9 = {
   'p9.alert.GPS_OFF': 'GPS turned off',
   'p9.alert.OUTSIDE_TERRITORY': 'Outside the assigned area',
   'p9.consent.ACCEPTED': 'Accepted',
+  'p9.consent.REQUIRED': 'Needs to accept again',
+  'p9.consent.NEVER': 'Never accepted',
   'p9.consent.DECLINED': 'Declined',
   'p9.consent.WITHDRAWN': 'Withdrawn',
   'p9.consent.PENDING': 'Not answered yet',
@@ -495,6 +497,8 @@ export const enP9 = {
   'p9.trk.viewKind': 'What',
   'p9.trk.subject': 'Whose',
   'p9.trk.team': 'Team',
+  'p9.trk.people': '{n} people',
+  'p9.trk.range': 'Period viewed',
   'p9.trk.channel': 'From',
 
   // visits

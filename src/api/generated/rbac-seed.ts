@@ -5182,6 +5182,81 @@ export const SERVER_SEED: ServerSeed = {
       "labels": {
         "en": "Issue reply due within"
       }
+    },
+    {
+      "path": "planning.syncPullWindowDays",
+      "section": "planning",
+      "kind": "number",
+      "options": [],
+      "min": 7,
+      "max": 120,
+      "integer": true,
+      "unit": "d",
+      "default": 35,
+      "orgOnly": true,
+      "labels": {
+        "en": "Phone keeps plans that ended up to this many days ago"
+      }
+    },
+    {
+      "path": "planning.pendingLookbackDays",
+      "section": "planning",
+      "kind": "number",
+      "options": [],
+      "min": 1,
+      "max": 31,
+      "integer": true,
+      "unit": "d",
+      "default": 7,
+      "orgOnly": true,
+      "labels": {
+        "en": "Flag still-planned visits as pending for this many past days"
+      }
+    },
+    {
+      "path": "planning.closureLookbackDays",
+      "section": "planning",
+      "kind": "number",
+      "options": [],
+      "min": 7,
+      "max": 120,
+      "integer": true,
+      "unit": "d",
+      "default": 35,
+      "orgOnly": true,
+      "labels": {
+        "en": "Close ended weeks up to this many days late"
+      }
+    },
+    {
+      "path": "planning.absenceMaxDays",
+      "section": "planning",
+      "kind": "number",
+      "options": [],
+      "min": 1,
+      "max": 90,
+      "integer": true,
+      "unit": "d",
+      "default": 31,
+      "orgOnly": true,
+      "labels": {
+        "en": "Longest absence that can be marked at once"
+      }
+    },
+    {
+      "path": "planning.replanSuggestions",
+      "section": "planning",
+      "kind": "number",
+      "options": [],
+      "min": 1,
+      "max": 10,
+      "integer": true,
+      "unit": null,
+      "default": 3,
+      "orgOnly": true,
+      "labels": {
+        "en": "Teammates suggested per affected visit"
+      }
     }
   ],
   "demoRoles": [

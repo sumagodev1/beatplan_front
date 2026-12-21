@@ -4586,6 +4586,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/plans/{id}/items/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reassign / reschedule still-planned visits (listed items, or the whole remaining plan) with history; approval when an organization rule asks */
+        post: operations["PlansController_moveItems"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/plans/{id}/versions": {
         parameters: {
             query?: never;
@@ -4699,6 +4716,23 @@ export interface paths {
         get: operations["MobilePlansController_mine"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mobile/plans/{id}/transitions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Workflow action on my own weekly plan from a draft-side state (submit, withdraw) — the permission of the transition is checked (plan.record.submit by default) */
+        post: operations["MobilePlansController_transitionMine"];
         delete?: never;
         options?: never;
         head?: never;
@@ -13027,7 +13061,7 @@ export interface components {
             availableActions: components["schemas"]["ExceptionActionOption"][];
             id: string;
             /** @enum {string} */
-            kind: "MISSED" | "PENDING" | "ABSENCE" | "PRESENT_NO_VISIT";
+            kind: "MISSED" | "PENDING" | "ABSENCE" | "PRESENT_NO_VISIT" | "PLANNED_MOVE";
             /** @enum {string} */
             status: "OPEN" | "ACTIONED" | "CLOSED";
             userId: string;
@@ -13059,7 +13093,7 @@ export interface components {
             availableActions: components["schemas"]["ExceptionActionOption"][];
             id: string;
             /** @enum {string} */
-            kind: "MISSED" | "PENDING" | "ABSENCE" | "PRESENT_NO_VISIT";
+            kind: "MISSED" | "PENDING" | "ABSENCE" | "PRESENT_NO_VISIT" | "PLANNED_MOVE";
             /** @enum {string} */
             status: "OPEN" | "ACTIONED" | "CLOSED";
             userId: string;
@@ -13125,6 +13159,22 @@ export interface components {
             userId?: string;
             reason?: string;
             remark?: string;
+        };
+        PlanItemsMoveRequest: {
+            version: number;
+            /** @enum {string} */
+            action: "REASSIGN" | "RESCHEDULE";
+            itemIds?: string[];
+            /** Format: date */
+            date?: string;
+            /** Format: uuid */
+            userId?: string;
+            reason: string;
+            remark?: string;
+        };
+        PlanItemsMoveResult: {
+            moved: components["schemas"]["ExceptionRow"][];
+            plan: components["schemas"]["WorkPlanDetail"];
         };
         ExceptionBulkActionResult: {
             id: string;
@@ -26012,6 +26062,45 @@ export interface operations {
             };
         };
     };
+    PlansController_moveItems: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlanItemsMoveRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["PlanItemsMoveResult"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     PlansController_versions: {
         parameters: {
             query?: never;
@@ -26259,6 +26348,45 @@ export interface operations {
                         /** @enum {boolean} */
                         success: true;
                         data: components["schemas"]["MobilePlans"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    MobilePlansController_transitionMine: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlanTransitionRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["WorkPlanDetail"];
                         meta: components["schemas"]["ResponseMeta"];
                     };
                 };
@@ -26691,7 +26819,7 @@ export interface operations {
     ExceptionsController_list: {
         parameters: {
             query?: {
-                kind?: "MISSED" | "PENDING" | "ABSENCE" | "PRESENT_NO_VISIT";
+                kind?: "MISSED" | "PENDING" | "ABSENCE" | "PRESENT_NO_VISIT" | "PLANNED_MOVE";
                 status?: "OPEN" | "ACTIONED" | "CLOSED";
                 userId?: string;
                 ownerUserId?: string;
@@ -26924,7 +27052,7 @@ export interface operations {
     MobileExceptionsController_list: {
         parameters: {
             query?: {
-                kind?: "MISSED" | "PENDING" | "ABSENCE" | "PRESENT_NO_VISIT";
+                kind?: "MISSED" | "PENDING" | "ABSENCE" | "PRESENT_NO_VISIT" | "PLANNED_MOVE";
                 status?: "OPEN" | "ACTIONED" | "CLOSED";
                 userId?: string;
                 ownerUserId?: string;

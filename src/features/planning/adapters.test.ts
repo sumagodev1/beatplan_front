@@ -34,7 +34,7 @@ describe('savePlanEdit', () => {
     expect(client.post).toHaveBeenCalledTimes(1);
     expect(client.post).toHaveBeenCalledWith('/admin/plans/p1/edit', body, expect.objectContaining({ headers: { 'Idempotency-Key': 'key-1' } }));
   });
-  it('a refusal is the server\'s answer as is (all or nothing)', async () => {
+  it("a refusal is the server's answer as is (all or nothing)", async () => {
     client.post.mockRejectedValue(new ApiError({ code: 'VERSION_CONFLICT', status: 409, message: 'stale' }));
     await expect(savePlanEdit(plan(3), body, 'k')).rejects.toMatchObject({ code: 'VERSION_CONFLICT' });
     expect(client.post).toHaveBeenCalledTimes(1);
@@ -58,7 +58,7 @@ describe('plan states and exception counts', () => {
   });
   it('counts in one call: every kind present (0 when none), escalated, mine and total', async () => {
     client.get.mockResolvedValueOnce({ data: { status: 'OPEN', byKind: { MISSED: 2 }, escalated: 1, mine: 1, total: 2 } });
-    expect(await openExceptionCounts()).toEqual({ byKind: { MISSED: 2, PENDING: 0, ABSENCE: 0, PRESENT_NO_VISIT: 0 }, mine: 1, escalated: 1, total: 2 });
+    expect(await openExceptionCounts()).toEqual({ byKind: { MISSED: 2, PENDING: 0, ABSENCE: 0, PRESENT_NO_VISIT: 0, PLANNED_MOVE: 0 }, mine: 1, escalated: 1, total: 2 });
     expect(client.get).toHaveBeenCalledWith('/admin/exceptions/counts', expect.objectContaining({ query: { status: 'OPEN' } }));
   });
   it('a failing counts call is an error, not a guess', async () => {

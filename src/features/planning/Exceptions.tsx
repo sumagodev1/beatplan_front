@@ -28,7 +28,7 @@ import { EXCEPTION_KINDS, type ExceptionAction, type ExceptionDetail, type Excep
 import { codeText, usePlanFormat, useP8 } from './ui';
 import { labelOf } from '@/features/studio/hooks';
 
-const KIND_TONE = { MISSED: 'red', PENDING: 'amber', ABSENCE: 'violet', PRESENT_NO_VISIT: 'sky' } as const;
+const KIND_TONE = { MISSED: 'red', PENDING: 'amber', ABSENCE: 'violet', PRESENT_NO_VISIT: 'sky', PLANNED_MOVE: 'neutral' } as const;
 /** Carry-forward badge: red once the chain was escalated (the limit itself is the owner's policy, shown in the preview). */
 const carryTone = (r: Pick<ExceptionRow, 'escalationLevel'>) => (r.escalationLevel > 0 ? 'red' : 'amber');
 

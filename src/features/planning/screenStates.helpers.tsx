@@ -122,14 +122,58 @@ export function emptyPlan(id = 'plan-1') {
 export const emptyImpact = (planId = 'plan-1') => ({ planId, ok: true, days: [], capacity: [], duplicates: [], nonWorkingConflicts: [], inactiveCustomers: [], policy, waitingCarryForwards: 0 });
 export function emptyAchievement(kind: 'MONTH' | 'WEEK' = 'MONTH') {
   const p = periodOf(kind);
-  return { periodId: p.id, periodKind: kind, periodStart: p.startDate, periodEnd: p.endDate, periodLabel: p.label, subjectKind: 'USER' as const, subjectId: 'u1', subjectName: 'Asha Rao', items: [], kpis: [], asOf: `${today()}T08:00:00.000Z`, frozen: false };
+  return {
+    periodId: p.id,
+    periodKind: kind,
+    periodStart: p.startDate,
+    periodEnd: p.endDate,
+    periodLabel: p.label,
+    subjectKind: 'USER' as const,
+    subjectId: 'u1',
+    subjectName: 'Asha Rao',
+    items: [],
+    kpis: [],
+    asOf: `${today()}T08:00:00.000Z`,
+    frozen: false,
+  };
 }
-const zeroFigures = { employees: 0, planned: 0, completed: 0, missed: 0, pending: 0, carriedForward: 0, rescheduled: 0, reassigned: 0, unplanned: 0, sales: 0, collection: 0, coveragePct: null, productivePct: null, adherencePct: null, target: null, achievementPct: null, gap: null };
+const zeroFigures = {
+  employees: 0,
+  planned: 0,
+  completed: 0,
+  missed: 0,
+  pending: 0,
+  carriedForward: 0,
+  rescheduled: 0,
+  reassigned: 0,
+  unplanned: 0,
+  sales: 0,
+  collection: 0,
+  coveragePct: null,
+  productivePct: null,
+  adherencePct: null,
+  target: null,
+  achievementPct: null,
+  gap: null,
+};
 export function emptyWeekSummary() {
   const w = periodOf('WEEK');
-  return { periodId: w.id, periodStart: w.startDate, periodEnd: w.endDate, periodLabel: w.label, frozen: false, closure: null, totals: zeroFigures, nodes: [], employees: [], total: 0, page: 1, pageSize: 25 };
+  return {
+    periodId: w.id,
+    periodStart: w.startDate,
+    periodEnd: w.endDate,
+    periodLabel: w.label,
+    frozen: false,
+    closure: null,
+    totals: zeroFigures,
+    nodes: [],
+    employees: [],
+    total: 0,
+    page: 1,
+    pageSize: 25,
+  };
 }
-export const zeroExceptionCounts = { byKind: { MISSED: 0, PENDING: 0, ABSENCE: 0, PRESENT_NO_VISIT: 0 }, mine: 0, escalated: 0, total: 0 };
+export const zeroExceptionCounts = { byKind: { MISSED: 0, PENDING: 0, ABSENCE: 0, PRESENT_NO_VISIT: 0, PLANNED_MOVE: 0 }, mine: 0, escalated: 0, total: 0 };
 
 /** Quiet defaults: everything answers empty; tests override the call under test. */
 export function resetApis() {

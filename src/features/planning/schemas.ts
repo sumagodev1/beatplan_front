@@ -225,6 +225,7 @@ export interface PlanItemInput {
   purposeCode?: string | null;
   priorityCode?: string | null;
   expectedOutcome?: string | null;
+  targetRef?: string | null;
   metricCode?: string | null;
   value?: number | null;
   title?: string | null;
@@ -398,9 +399,7 @@ export type TargetAllocation = z.infer<typeof targetAllocationSchema>;
 export const targetShareSchema = z.object({ allocationId: opt(s), nodeId: s, nodeName: opt(s), value: n, allocated: n, remaining: n }).loose();
 export type TargetShare = z.infer<typeof targetShareSchema>;
 /** §11.9: who the anchor's value may be split to (child nodes / people in scope) with their current allocation. */
-export const allocatableSchema = z
-  .object({ kind: z.enum(['NODE', 'USER']), nodeId: opt(s), userId: opt(s), name: s, levelKey: opt(s), allocationId: opt(s), value: opt(n) })
-  .loose();
+export const allocatableSchema = z.object({ kind: z.enum(['NODE', 'USER']), nodeId: opt(s), userId: opt(s), name: s, levelKey: opt(s), allocationId: opt(s), value: opt(n) }).loose();
 export type Allocatable = z.infer<typeof allocatableSchema>;
 export const targetDetailSchema = z
   .object({
@@ -435,7 +434,8 @@ export const achievementResultSchema = z
 export type AchievementResult = z.infer<typeof achievementResultSchema>;
 
 /* ---------------- §11.4 exceptions ---------------- */
-export const EXCEPTION_KINDS = ['MISSED', 'PENDING', 'ABSENCE', 'PRESENT_NO_VISIT'] as const;
+/** §11.9 P8-B4: PLANNED_MOVE = a planned item moved ahead of time (POST /admin/plans/:id/items/move). */
+export const EXCEPTION_KINDS = ['MISSED', 'PENDING', 'ABSENCE', 'PRESENT_NO_VISIT', 'PLANNED_MOVE'] as const;
 export type ExceptionKind = (typeof EXCEPTION_KINDS)[number];
 export const EXCEPTION_STATUSES = ['OPEN', 'ACTIONED', 'CLOSED'] as const;
 export const EXCEPTION_ACTIONS = ['RESCHEDULE', 'REASSIGN', 'CARRY_FORWARD', 'CANCEL', 'ESCALATE', 'CLOSE'] as const;

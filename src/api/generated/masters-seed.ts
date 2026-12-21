@@ -2252,6 +2252,60 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
         "hi": "पिन कोड",
         "mr": "पिन कोड"
       }
+    },
+    {
+      "key": "plan_change",
+      "group": "planning",
+      "labels": {
+        "en": "Plan change",
+        "hi": "प्लान परिवर्तन",
+        "mr": "प्लॅन बदल"
+      }
+    },
+    {
+      "key": "plan_change_request",
+      "group": "planning",
+      "labels": {
+        "en": "Request change",
+        "hi": "परिवर्तन का अनुरोध",
+        "mr": "बदलाची विनंती"
+      }
+    },
+    {
+      "key": "plan_change_pending",
+      "group": "planning",
+      "labels": {
+        "en": "Pending",
+        "hi": "लंबित",
+        "mr": "प्रलंबित"
+      }
+    },
+    {
+      "key": "plan_change_approved",
+      "group": "planning",
+      "labels": {
+        "en": "Approved",
+        "hi": "स्वीकृत",
+        "mr": "मंजूर"
+      }
+    },
+    {
+      "key": "plan_change_rejected",
+      "group": "planning",
+      "labels": {
+        "en": "Rejected",
+        "hi": "अस्वीकृत",
+        "mr": "नाकारले"
+      }
+    },
+    {
+      "key": "plan_change_cancelled",
+      "group": "planning",
+      "labels": {
+        "en": "Cancelled",
+        "hi": "रद्द",
+        "mr": "रद्द"
+      }
     }
   ]
 };

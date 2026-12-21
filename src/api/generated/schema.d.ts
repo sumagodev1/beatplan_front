@@ -5322,6 +5322,384 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/files/purposes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Upload purposes (allowed types, size limit, parent record types) */
+        get: operations["FilesController_purposes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/presign-upload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Short-lived upload link for a new file (or a fresh link for a file still waiting: resume). 400 mime NOT_ALLOWED, sizeBytes TOO_LARGE { max }; 409 STORAGE_LIMIT_EXCEEDED { usedMb, limitMb }; 409 CONFLICT FILE_EXISTS */
+        post: operations["FilesController_presign"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/{id}/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Upload finished: size, hash, content type, EXIF (flags), duplicate hash, malware scan → READY | QUARANTINED | REJECTED. 409 CONFLICT HASH_MISMATCH / NOT_UPLOADED */
+        post: operations["FilesController_complete"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** File metadata (owner, or parent record visible) */
+        get: operations["FilesController_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/{id}/presign-download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Download link valid 5 minutes (READY files; sensitive purposes are audited) */
+        post: operations["FilesController_download"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/blob/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download target of a local presigned link */
+        get: operations["FileBlobController_get"];
+        /** Upload target of a local presigned link (raw body) */
+        put: operations["FileBlobController_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My notifications, newest first (cursor paging; pagination.nextCursor) */
+        get: operations["MeNotificationsController_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/notifications/count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Unread count */
+        get: operations["MeNotificationsController_count"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/notifications/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark notifications read: { ids } or { all: true } */
+        post: operations["MeNotificationsController_read"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/notification-preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My channel choices per event (mandatory locked) + effective quiet hours */
+        get: operations["MeNotificationsController_prefs"];
+        /** Change my channel choices (409 CONFLICT MANDATORY_EVENT; 409 VERSION_CONFLICT) */
+        put: operations["MeNotificationsController_putPrefs"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My language (null = organization default) */
+        get: operations["MeNotificationsController_myPrefs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Set my language (notifications + UI); null = organization default */
+        patch: operations["MeNotificationsController_setPrefs"];
+        trace?: never;
+    };
+    "/api/v1/me/push-tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Register this device push token (idempotent per token; one live token per device) */
+        post: operations["MeNotificationsController_addToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/push-tokens/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove one of my push tokens */
+        delete: operations["MeNotificationsController_delToken"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/notifications/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Notification events: enabled, urgent, mandatory, default channels, template keys */
+        get: operations["NotificationsAdminController_events"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/notifications/events/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Change an event (409 MANDATORY_EVENT for a platform-mandatory event) */
+        patch: operations["NotificationsAdminController_patchEvent"];
+        trace?: never;
+    };
+    "/api/v1/admin/notifications/templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Templates per key / channel / locale (PLATFORM default or TENANT override) */
+        get: operations["NotificationsAdminController_templates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/notifications/templates/{key}/{channel}/{locale}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Organization override (400 UNKNOWN_VARIABLE / PUSH_VARIABLE_NOT_ALLOWED) */
+        put: operations["NotificationsAdminController_putTemplate"];
+        post?: never;
+        /** Back to the platform text */
+        delete: operations["NotificationsAdminController_delTemplate"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/notifications/templates/{key}/{channel}/{locale}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Render with sample data (catalogue variables) + given data */
+        post: operations["NotificationsAdminController_preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/notifications/channels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Channels: provider, enabled, configured */
+        get: operations["NotificationsAdminController_channels"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/notifications/channels/{channel}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Switch a channel on / off for the organization (IN_APP cannot be switched off) */
+        patch: operations["NotificationsAdminController_patchChannel"];
+        trace?: never;
+    };
+    "/api/v1/admin/notifications/deliveries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Delivery log (organization-wide) */
+        get: operations["NotificationsAdminController_deliveries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/notifications/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send a sample notification to me on one channel */
+        post: operations["NotificationsAdminController_test"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/app-config": {
         parameters: {
             query?: never;
@@ -5994,7 +6372,7 @@ export interface components {
         };
         ErrorBody: {
             /** @enum {string} */
-            code: "UNAUTHENTICATED" | "TOKEN_EXPIRED" | "FORBIDDEN" | "CHANNEL_NOT_ALLOWED" | "SCOPE_VIOLATION" | "TENANT_SUSPENDED" | "SUBSCRIPTION_EXPIRED" | "ENTITLEMENT_NOT_AVAILABLE" | "MODULE_NOT_ENABLED" | "FEATURE_NOT_INCLUDED" | "USER_LIMIT_EXCEEDED" | "HIERARCHY_LIMIT_EXCEEDED" | "QUOTA_EXCEEDED" | "STORAGE_LIMIT_EXCEEDED" | "VALIDATION_FAILED" | "INVALID_TRANSITION" | "EVIDENCE_REQUIRED" | "CONFLICT" | "DUPLICATE" | "NOT_FOUND" | "RATE_LIMITED" | "FORCE_UPDATE_REQUIRED" | "MAINTENANCE_BLOCKED" | "DEVICE_NOT_ALLOWED" | "DEVICE_REVOKED" | "INTERNAL_ERROR" | "INVALID_CREDENTIALS" | "ACCOUNT_INACTIVE" | "ACCOUNT_LOCKED" | "DEVICE_LIMIT_REACHED" | "PASSWORD_POLICY_FAILED" | "DUPLICATE_SUSPECTED" | "IMPACT_CONFIRMATION_REQUIRED" | "EXCEEDS_PARENT";
+            code: "UNAUTHENTICATED" | "TOKEN_EXPIRED" | "FORBIDDEN" | "CHANNEL_NOT_ALLOWED" | "SCOPE_VIOLATION" | "TENANT_SUSPENDED" | "SUBSCRIPTION_EXPIRED" | "ENTITLEMENT_NOT_AVAILABLE" | "MODULE_NOT_ENABLED" | "FEATURE_NOT_INCLUDED" | "USER_LIMIT_EXCEEDED" | "HIERARCHY_LIMIT_EXCEEDED" | "QUOTA_EXCEEDED" | "STORAGE_LIMIT_EXCEEDED" | "VALIDATION_FAILED" | "INVALID_TRANSITION" | "EVIDENCE_REQUIRED" | "CONFLICT" | "DUPLICATE" | "NOT_FOUND" | "RATE_LIMITED" | "FORCE_UPDATE_REQUIRED" | "MAINTENANCE_BLOCKED" | "DEVICE_NOT_ALLOWED" | "DEVICE_REVOKED" | "INTERNAL_ERROR" | "INVALID_CREDENTIALS" | "ACCOUNT_INACTIVE" | "ACCOUNT_LOCKED" | "DEVICE_LIMIT_REACHED" | "PASSWORD_POLICY_FAILED" | "DUPLICATE_SUSPECTED" | "IMPACT_CONFIRMATION_REQUIRED" | "EXCEEDS_PARENT" | "CONSENT_REQUIRED" | "INSUFFICIENT_BALANCE";
             message: string;
             details?: unknown;
             retryable: boolean;
@@ -9433,6 +9811,171 @@ export interface components {
             createdAt: string;
         };
         QuotaAlertList: components["schemas"]["QuotaAlertRow"][];
+        /** @enum {string} */
+        NotifyChannel: "IN_APP" | "PUSH" | "EMAIL" | "SMS" | "WHATSAPP";
+        NotificationLink: {
+            route: string;
+            params: {
+                [key: string]: string;
+            };
+        };
+        NotificationItem: {
+            /** Format: uuid */
+            id: string;
+            eventCode: string;
+            eventLabels: components["schemas"]["LanguageLabels"];
+            templateKey: string;
+            title: string;
+            body: string;
+            link: components["schemas"]["NotificationLink"] | null;
+            urgent: boolean;
+            mandatory: boolean;
+            readAt: string | null;
+            createdAt: string;
+        };
+        NotificationCount: {
+            unread: number;
+        };
+        NotificationReadRequest: {
+            ids?: string[];
+            /** @enum {boolean} */
+            all?: true;
+        };
+        NotificationReadResult: {
+            updated: number;
+        };
+        NotificationPreferences: {
+            version: number;
+            quietHours: {
+                start: string | null;
+                end: string | null;
+                editable: boolean;
+            };
+            events: {
+                eventCode: string;
+                labels: components["schemas"]["LanguageLabels"];
+                mandatory: boolean;
+                channels: {
+                    channel: components["schemas"]["NotifyChannel"];
+                    available: boolean;
+                    enabled: boolean;
+                    locked: boolean;
+                }[];
+            }[];
+        };
+        NotificationPreferencesUpdate: {
+            version: number;
+            events: {
+                eventCode: string;
+                channel: components["schemas"]["NotifyChannel"];
+                enabled: boolean;
+            }[];
+        };
+        MePreferencesUpdate: {
+            language: string | null;
+        };
+        MePreferences: {
+            language: string | null;
+        };
+        PushTokenRequest: {
+            /** @enum {string} */
+            provider: "FCM" | "APNS" | "EXPO" | "MOCK";
+            token: string;
+        };
+        PushTokenResult: {
+            /** Format: uuid */
+            id: string;
+        };
+        NotificationEventRow: {
+            eventCode: string;
+            labels: components["schemas"]["LanguageLabels"];
+            enabled: boolean;
+            urgent: boolean;
+            mandatory: boolean;
+            platformMandatory: boolean;
+            defaultChannels: components["schemas"]["NotifyChannel"][];
+            templateKeys: string[];
+            version: number;
+        };
+        NotificationEventUpdate: {
+            version: number;
+            enabled?: boolean;
+            urgent?: boolean;
+            defaultChannels?: components["schemas"]["NotifyChannel"][];
+        };
+        NotificationTemplateRow: {
+            templateKey: string;
+            eventCode: string;
+            channel: components["schemas"]["NotifyChannel"];
+            locale: string;
+            subject: string;
+            body: string;
+            /** @enum {string} */
+            source: "PLATFORM" | "TENANT";
+            variables: string[];
+            pushVariables: string[];
+            version: number | null;
+        };
+        NotificationTemplateUpdate: {
+            version?: number;
+            subject?: string;
+            body: string;
+        };
+        NotificationTemplatePreviewRequest: {
+            data?: {
+                [key: string]: string | number | boolean;
+            };
+        };
+        NotificationTemplatePreview: {
+            subject: string;
+            body: string;
+        };
+        NotificationChannelRow: {
+            channel: components["schemas"]["NotifyChannel"];
+            provider: string;
+            enabled: boolean;
+            configured: boolean;
+            version: number;
+        };
+        NotificationChannelUpdate: {
+            enabled: boolean;
+            version?: number;
+        };
+        DeliveryRow: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            notificationId: string;
+            /** Format: uuid */
+            userId: string;
+            userName: string | null;
+            templateKey: string;
+            eventCode: string;
+            channel: components["schemas"]["NotifyChannel"];
+            provider: string | null;
+            recipientMasked: string | null;
+            /** @enum {string} */
+            status: "QUEUED" | "DEFERRED" | "SENT" | "DELIVERED" | "FAILED" | "SUPPRESSED" | "DEAD";
+            /** @enum {string|null} */
+            suppressedReason: "PREFERENCE" | "DEDUPE" | "EVENT_DISABLED" | "CHANNEL_DISABLED" | "NO_TOKEN" | "NO_ADDRESS" | null;
+            attempts: number;
+            lastError: string | null;
+            nextAttemptAt: string | null;
+            createdAt: string;
+            sentAt: string | null;
+        };
+        NotificationTestRequest: {
+            eventCode: string;
+            channel: components["schemas"]["NotifyChannel"];
+        };
+        NotificationTestResult: {
+            /** Format: uuid */
+            notificationId: string;
+            deliveries: {
+                channel: components["schemas"]["NotifyChannel"];
+                status: string;
+            }[];
+        };
         AppConfigResponse: {
             /** @enum {string} */
             platform: "android" | "ios";
@@ -13489,6 +14032,78 @@ export interface components {
             total: number;
             page: number;
             pageSize: number;
+        };
+        FileParentRef: {
+            /** @enum {string} */
+            type: "attendance_day" | "attendance_correction" | "leave_request" | "visit" | "task" | "expense_item" | "customer" | "form_submission" | "entity_record" | "export_job";
+            /** Format: uuid */
+            id: string;
+        };
+        FilePresignUploadRequest: {
+            /** Format: uuid */
+            fileId?: string;
+            purpose: string;
+            mime: string;
+            sizeBytes: number;
+            sha256: string;
+            fileName?: string;
+            parent?: components["schemas"]["FileParentRef"];
+            /** Format: date-time */
+            capturedAt?: string;
+            lat?: number;
+            lng?: number;
+        };
+        FileUploadTicket: {
+            /** Format: uuid */
+            fileId: string;
+            /** @enum {string} */
+            method: "PUT";
+            url: string;
+            headers: {
+                [key: string]: string;
+            };
+            expiresAt: string;
+            maxBytes: number;
+            /** @enum {string} */
+            status: "PENDING_UPLOAD" | "READY" | "QUARANTINED" | "REJECTED" | "MISSING" | "DELETED";
+        };
+        FileCompleteRequest: {
+            sha256: string;
+        };
+        FileMeta: {
+            /** Format: uuid */
+            id: string;
+            purpose: string;
+            mime: string;
+            sizeBytes: number;
+            sha256: string;
+            fileName: string | null;
+            /** @enum {string} */
+            status: "PENDING_UPLOAD" | "READY" | "QUARANTINED" | "REJECTED" | "MISSING" | "DELETED";
+            /** Format: uuid */
+            ownerUserId: string | null;
+            parent: components["schemas"]["FileParentRef"] | null;
+            capturedAt: string | null;
+            exif: {
+                takenAt: string | null;
+                lat: number | null;
+                lng: number | null;
+            } | null;
+            flags: string[];
+            createdAt: string;
+            completedAt: string | null;
+        };
+        FileDownloadTicket: {
+            url: string;
+            expiresAt: string;
+        };
+        FilePurposeView: {
+            key: string;
+            allowedMime: string[];
+            maxBytes: number;
+            parentTypes: string[];
+            sensitive: boolean;
+            systemOnly: boolean;
         };
         HealthResponse: {
             /** @enum {string} */
@@ -27898,6 +28513,924 @@ export interface operations {
                         /** @enum {boolean} */
                         success: true;
                         data: components["schemas"]["WeekSummary"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    FilesController_purposes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["FilePurposeView"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    FilesController_presign: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FilePresignUploadRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["FileUploadTicket"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    FilesController_complete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FileCompleteRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["FileMeta"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    FilesController_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["FileMeta"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    FilesController_download: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["FileDownloadTicket"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    FileBlobController_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    FileBlobController_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    MeNotificationsController_list: {
+        parameters: {
+            query?: {
+                status?: "unread" | "all";
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["NotificationItem"][];
+                        meta: components["schemas"]["ResponseMeta"];
+                        pagination?: components["schemas"]["Pagination"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    MeNotificationsController_count: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["NotificationCount"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    MeNotificationsController_read: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationReadRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["NotificationReadResult"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    MeNotificationsController_prefs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["NotificationPreferences"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    MeNotificationsController_putPrefs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationPreferencesUpdate"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["NotificationPreferences"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    MeNotificationsController_myPrefs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["MePreferences"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    MeNotificationsController_setPrefs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MePreferencesUpdate"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["MePreferences"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    MeNotificationsController_addToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PushTokenRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["PushTokenResult"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    MeNotificationsController_delToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["PushTokenResult"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    NotificationsAdminController_events: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["NotificationEventRow"][];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    NotificationsAdminController_patchEvent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationEventUpdate"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["NotificationEventRow"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    NotificationsAdminController_templates: {
+        parameters: {
+            query?: {
+                templateKey?: string;
+                eventCode?: string;
+                channel?: components["schemas"]["NotifyChannel"];
+                locale?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["NotificationTemplateRow"][];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    NotificationsAdminController_putTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+                channel: string;
+                locale: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationTemplateUpdate"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["NotificationTemplateRow"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    NotificationsAdminController_delTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+                channel: string;
+                locale: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["NotificationTemplateRow"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    NotificationsAdminController_preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+                channel: string;
+                locale: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationTemplatePreviewRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["NotificationTemplatePreview"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    NotificationsAdminController_channels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["NotificationChannelRow"][];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    NotificationsAdminController_patchChannel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationChannelUpdate"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["NotificationChannelRow"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    NotificationsAdminController_deliveries: {
+        parameters: {
+            query?: {
+                status?: "QUEUED" | "DEFERRED" | "SENT" | "DELIVERED" | "FAILED" | "SUPPRESSED" | "DEAD";
+                channel?: components["schemas"]["NotifyChannel"];
+                eventCode?: string;
+                userId?: string;
+                from?: string;
+                to?: string;
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["DeliveryRow"][];
+                        meta: components["schemas"]["ResponseMeta"];
+                        pagination?: components["schemas"]["Pagination"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    NotificationsAdminController_test: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationTestRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["NotificationTestResult"];
                         meta: components["schemas"]["ResponseMeta"];
                     };
                 };

@@ -427,6 +427,7 @@ export const enRbac = {
   'rbac.policy.section.notification': 'Notifications',
   'rbac.policy.section.overrides': 'Who may override',
   'rbac.policy.section.planning': 'Planning',
+  'rbac.policy.section.files': 'Files and evidence',
   'rbac.policy.f.planning.maxVisitsPerDay': 'Planned {visits} per day (capacity)',
   'rbac.policy.f.planning.allowDuplicateVisits': 'Allow two {visits} to one {customer} a day',
   'rbac.policy.f.planning.reapproveOnEdit': 'Re-approval after an approved plan changes',

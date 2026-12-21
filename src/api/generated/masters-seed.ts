@@ -926,6 +926,15 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "en": "New plan",
             "hi": "नया प्लान",
             "mr": "नवीन प्लॅन"
+          },
+          "metadata": {
+            "enabled": true,
+            "urgent": false,
+            "mandatory": false,
+            "defaultChannels": [
+              "IN_APP",
+              "PUSH"
+            ]
           }
         },
         {
@@ -935,6 +944,15 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "en": "Plan submitted",
             "hi": "प्लान जमा",
             "mr": "प्लॅन सादर"
+          },
+          "metadata": {
+            "enabled": true,
+            "urgent": false,
+            "mandatory": false,
+            "defaultChannels": [
+              "IN_APP",
+              "PUSH"
+            ]
           }
         },
         {
@@ -944,6 +962,15 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "en": "Plan approved",
             "hi": "प्लान स्वीकृत",
             "mr": "प्लॅन मंजूर"
+          },
+          "metadata": {
+            "enabled": true,
+            "urgent": false,
+            "mandatory": false,
+            "defaultChannels": [
+              "IN_APP",
+              "PUSH"
+            ]
           }
         },
         {
@@ -953,6 +980,15 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "en": "Plan rejected",
             "hi": "प्लान अस्वीकृत",
             "mr": "प्लॅन नामंजूर"
+          },
+          "metadata": {
+            "enabled": true,
+            "urgent": false,
+            "mandatory": false,
+            "defaultChannels": [
+              "IN_APP",
+              "PUSH"
+            ]
           }
         },
         {
@@ -962,6 +998,15 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "en": "New assignment",
             "hi": "नया असाइनमेंट",
             "mr": "नवीन नेमणूक"
+          },
+          "metadata": {
+            "enabled": true,
+            "urgent": false,
+            "mandatory": false,
+            "defaultChannels": [
+              "IN_APP",
+              "PUSH"
+            ]
           }
         },
         {
@@ -971,6 +1016,15 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "en": "Reassignment",
             "hi": "पुनः असाइनमेंट",
             "mr": "पुनर्नेमणूक"
+          },
+          "metadata": {
+            "enabled": true,
+            "urgent": false,
+            "mandatory": false,
+            "defaultChannels": [
+              "IN_APP",
+              "PUSH"
+            ]
           }
         },
         {
@@ -980,6 +1034,15 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "en": "Missed visit",
             "hi": "छूटी विज़िट",
             "mr": "चुकलेली भेट"
+          },
+          "metadata": {
+            "enabled": true,
+            "urgent": false,
+            "mandatory": false,
+            "defaultChannels": [
+              "IN_APP",
+              "PUSH"
+            ]
           }
         },
         {
@@ -989,6 +1052,15 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "en": "Pending visit",
             "hi": "लंबित विज़िट",
             "mr": "प्रलंबित भेट"
+          },
+          "metadata": {
+            "enabled": true,
+            "urgent": false,
+            "mandatory": false,
+            "defaultChannels": [
+              "IN_APP",
+              "PUSH"
+            ]
           }
         },
         {
@@ -998,6 +1070,15 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "en": "Carry forward",
             "hi": "आगे बढ़ाया",
             "mr": "पुढे नेले"
+          },
+          "metadata": {
+            "enabled": true,
+            "urgent": false,
+            "mandatory": false,
+            "defaultChannels": [
+              "IN_APP",
+              "PUSH"
+            ]
           }
         },
         {
@@ -1007,6 +1088,15 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "en": "Absence replanning",
             "hi": "अनुपस्थिति पुनर्योजना",
             "mr": "गैरहजेरी पुनर्नियोजन"
+          },
+          "metadata": {
+            "enabled": true,
+            "urgent": false,
+            "mandatory": false,
+            "defaultChannels": [
+              "IN_APP",
+              "PUSH"
+            ]
           }
         },
         {
@@ -1016,6 +1106,15 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "en": "Target shortfall",
             "hi": "लक्ष्य में कमी",
             "mr": "लक्ष्यातील तूट"
+          },
+          "metadata": {
+            "enabled": true,
+            "urgent": false,
+            "mandatory": false,
+            "defaultChannels": [
+              "IN_APP",
+              "PUSH"
+            ]
           }
         },
         {
@@ -1025,6 +1124,15 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "en": "Leave request / decision",
             "hi": "छुट्टी अनुरोध / निर्णय",
             "mr": "रजा विनंती / निर्णय"
+          },
+          "metadata": {
+            "enabled": true,
+            "urgent": false,
+            "mandatory": false,
+            "defaultChannels": [
+              "IN_APP",
+              "PUSH"
+            ]
           }
         },
         {
@@ -1034,6 +1142,15 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "en": "Attendance correction",
             "hi": "उपस्थिति सुधार",
             "mr": "उपस्थिती दुरुस्ती"
+          },
+          "metadata": {
+            "enabled": true,
+            "urgent": false,
+            "mandatory": false,
+            "defaultChannels": [
+              "IN_APP",
+              "PUSH"
+            ]
           }
         },
         {
@@ -1045,7 +1162,13 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "mr": "मंजुरी प्रलंबित (SLA आठवण)"
           },
           "metadata": {
-            "mandatory": false
+            "enabled": true,
+            "urgent": false,
+            "mandatory": false,
+            "defaultChannels": [
+              "IN_APP",
+              "PUSH"
+            ]
           }
         },
         {
@@ -1057,7 +1180,13 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "mr": "वरिष्ठांकडे पाठवणे"
           },
           "metadata": {
-            "mandatory": true
+            "enabled": true,
+            "urgent": true,
+            "mandatory": true,
+            "defaultChannels": [
+              "IN_APP",
+              "PUSH"
+            ]
           }
         },
         {
@@ -1067,6 +1196,15 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "en": "Task assigned",
             "hi": "कार्य सौंपा गया",
             "mr": "काम सोपवले"
+          },
+          "metadata": {
+            "enabled": true,
+            "urgent": false,
+            "mandatory": false,
+            "defaultChannels": [
+              "IN_APP",
+              "PUSH"
+            ]
           }
         },
         {
@@ -1076,6 +1214,15 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "en": "Task overdue",
             "hi": "कार्य विलंबित",
             "mr": "काम थकीत"
+          },
+          "metadata": {
+            "enabled": true,
+            "urgent": false,
+            "mandatory": false,
+            "defaultChannels": [
+              "IN_APP",
+              "PUSH"
+            ]
           }
         },
         {
@@ -1085,6 +1232,15 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "en": "Late check-in",
             "hi": "देर से चेक-इन",
             "mr": "उशिरा चेक-इन"
+          },
+          "metadata": {
+            "enabled": true,
+            "urgent": false,
+            "mandatory": false,
+            "defaultChannels": [
+              "IN_APP",
+              "PUSH"
+            ]
           }
         },
         {
@@ -1094,6 +1250,15 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "en": "Employee offline / GPS off",
             "hi": "कर्मचारी ऑफ़लाइन / GPS बंद",
             "mr": "कर्मचारी ऑफलाइन / GPS बंद"
+          },
+          "metadata": {
+            "enabled": true,
+            "urgent": false,
+            "mandatory": false,
+            "defaultChannels": [
+              "IN_APP",
+              "PUSH"
+            ]
           }
         },
         {
@@ -1103,6 +1268,15 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "en": "Expense submitted / decided",
             "hi": "खर्च जमा / निर्णय",
             "mr": "खर्च सादर / निर्णय"
+          },
+          "metadata": {
+            "enabled": true,
+            "urgent": false,
+            "mandatory": false,
+            "defaultChannels": [
+              "IN_APP",
+              "PUSH"
+            ]
           }
         },
         {
@@ -1114,13 +1288,20 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "mr": "सदस्यता संपत आहे"
           },
           "metadata": {
+            "enabled": true,
+            "urgent": false,
+            "mandatory": true,
+            "defaultChannels": [
+              "IN_APP",
+              "PUSH",
+              "EMAIL"
+            ],
             "daysBefore": [
               30,
               15,
               7,
               1
-            ],
-            "mandatory": true
+            ]
           }
         },
         {
@@ -1132,7 +1313,14 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "mr": "संस्था निलंबित"
           },
           "metadata": {
-            "mandatory": true
+            "enabled": true,
+            "urgent": true,
+            "mandatory": true,
+            "defaultChannels": [
+              "IN_APP",
+              "PUSH",
+              "EMAIL"
+            ]
           }
         },
         {
@@ -1144,7 +1332,14 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "mr": "नवीन डिव्हाइसवरून लॉगिन"
           },
           "metadata": {
-            "mandatory": true
+            "enabled": true,
+            "urgent": true,
+            "mandatory": true,
+            "defaultChannels": [
+              "IN_APP",
+              "PUSH",
+              "EMAIL"
+            ]
           }
         },
         {
@@ -1156,7 +1351,14 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "mr": "सुरक्षा इशारा"
           },
           "metadata": {
-            "mandatory": true
+            "enabled": true,
+            "urgent": true,
+            "mandatory": true,
+            "defaultChannels": [
+              "IN_APP",
+              "PUSH",
+              "EMAIL"
+            ]
           }
         },
         {
@@ -1166,6 +1368,15 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "en": "Role change",
             "hi": "भूमिका परिवर्तन",
             "mr": "भूमिका बदल"
+          },
+          "metadata": {
+            "enabled": true,
+            "urgent": false,
+            "mandatory": false,
+            "defaultChannels": [
+              "IN_APP",
+              "PUSH"
+            ]
           }
         },
         {
@@ -1177,7 +1388,13 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "mr": "ॲप अपडेट / सक्तीचे अपडेट"
           },
           "metadata": {
-            "mandatory": true
+            "enabled": true,
+            "urgent": false,
+            "mandatory": true,
+            "defaultChannels": [
+              "IN_APP",
+              "PUSH"
+            ]
           }
         },
         {
@@ -1189,7 +1406,13 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "mr": "देखभाल"
           },
           "metadata": {
-            "mandatory": true
+            "enabled": true,
+            "urgent": true,
+            "mandatory": true,
+            "defaultChannels": [
+              "IN_APP",
+              "PUSH"
+            ]
           }
         },
         {
@@ -1199,6 +1422,87 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "en": "Approval decided",
             "hi": "अनुमोदन निर्णय",
             "mr": "मंजुरी निर्णय"
+          },
+          "metadata": {
+            "enabled": true,
+            "urgent": false,
+            "mandatory": false,
+            "defaultChannels": [
+              "IN_APP",
+              "PUSH"
+            ]
+          }
+        },
+        {
+          "code": "ISSUE_UPDATE",
+          "sort": 29,
+          "labels": {
+            "en": "Issue updates",
+            "hi": "समस्या अपडेट",
+            "mr": "अडचण अद्यतने"
+          },
+          "metadata": {
+            "enabled": true,
+            "urgent": false,
+            "mandatory": false,
+            "defaultChannels": [
+              "IN_APP",
+              "PUSH"
+            ]
+          }
+        },
+        {
+          "code": "TASK_UPDATE",
+          "sort": 30,
+          "labels": {
+            "en": "Task updates",
+            "hi": "कार्य अपडेट",
+            "mr": "काम अद्यतने"
+          },
+          "metadata": {
+            "enabled": true,
+            "urgent": false,
+            "mandatory": false,
+            "defaultChannels": [
+              "IN_APP",
+              "PUSH"
+            ]
+          }
+        },
+        {
+          "code": "ATTENDANCE_ALERT",
+          "sort": 31,
+          "labels": {
+            "en": "Attendance alerts",
+            "hi": "उपस्थिति अलर्ट",
+            "mr": "उपस्थिती इशारे"
+          },
+          "metadata": {
+            "enabled": true,
+            "urgent": false,
+            "mandatory": false,
+            "defaultChannels": [
+              "IN_APP",
+              "PUSH"
+            ]
+          }
+        },
+        {
+          "code": "WORKFLOW_UPDATE",
+          "sort": 32,
+          "labels": {
+            "en": "Record updates",
+            "hi": "रिकॉर्ड अपडेट",
+            "mr": "नोंद अद्यतने"
+          },
+          "metadata": {
+            "enabled": true,
+            "urgent": false,
+            "mandatory": false,
+            "defaultChannels": [
+              "IN_APP",
+              "PUSH"
+            ]
           }
         }
       ]

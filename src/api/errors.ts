@@ -40,6 +40,9 @@ export const ERROR_CODES = [
   'IMPACT_CONFIRMATION_REQUIRED',
   // Phase 8 (PHASE8_CONTRACT §11.0): a target / commitment above what its parent allows
   'EXCEEDS_PARENT',
+  // Phase 9 (PHASE9_CONTRACT §11.2): tracking without accepted consent; leave above the available balance
+  'CONSENT_REQUIRED',
+  'INSUFFICIENT_BALANCE',
 ] as const;
 
 export type KnownErrorCode = (typeof ERROR_CODES)[number];

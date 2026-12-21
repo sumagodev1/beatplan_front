@@ -5275,6 +5275,21 @@ export const SERVER_SEED: ServerSeed = {
       "labels": {
         "en": "Monthly commitments above the target"
       }
+    },
+    {
+      "path": "files.pendingUploadHours",
+      "section": "files",
+      "kind": "number",
+      "options": [],
+      "min": 1,
+      "max": 720,
+      "integer": true,
+      "unit": "h",
+      "default": 72,
+      "orgOnly": true,
+      "labels": {
+        "en": "Evidence not uploaded after this many hours is marked missing"
+      }
     }
   ],
   "demoRoles": [

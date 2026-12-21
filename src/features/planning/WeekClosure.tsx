@@ -15,7 +15,8 @@ import { useTerm } from '@/hooks';
 import { useAsync } from '@/auth/hooks';
 import { orgDayOf } from '@/lib/time';
 import { Badge, Callout, Card, DataTable, EmptyState, FilterBar, PageHeader, Tabs, Button, type Column } from '@/components/ui';
-import { ErrorState, LoadingState, Pager, useAttemptKey, usePaged, useUrlPage } from '@/features/platform/ui';
+import { LoadingState, Pager, useAttemptKey, usePaged, useUrlPage } from '@/features/platform/ui';
+import { ErrorState } from './states';
 import { DeniedState } from '@/features/rbac/ui';
 import { TerritorySelect } from '@/features/orgcore/ui';
 import { REPORTING_TREE } from '@/features/hierarchy/schemas';
@@ -117,7 +118,9 @@ export default function WeekClosurePage() {
               testId="p8-close-node"
             />
           </div>
-          {res.error && !res.data ? (
+          {!periodId ? (
+            <EmptyState icon={Sigma} title={t('p8.period.noneHere')} />
+          ) : res.error && !res.data ? (
             <ErrorState error={res.error} onRetry={res.reload} />
           ) : !res.data ? (
             <LoadingState />
@@ -276,7 +279,11 @@ function Summary({ data, ended, page, onPage, onNode }: { data: WeekSummary; end
           </span>
           {Object.keys(c.timings ?? {}).length > 0 && (
             <span className="mt-1 block text-xs text-ink-3" data-testid="p8-close-timings">
-              {t('p8.close.timings', { list: Object.entries(c.timings).map(([k, ms]) => `${k} ${fmt.num(ms)} ms`).join(', ') })}
+              {t('p8.close.timings', {
+                list: Object.entries(c.timings)
+                  .map(([k, ms]) => `${k} ${fmt.num(ms)} ms`)
+                  .join(', '),
+              })}
             </span>
           )}
         </Callout>

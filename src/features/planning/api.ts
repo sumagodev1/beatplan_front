@@ -24,6 +24,7 @@ import {
   periodSchema,
   planDetailWebSchema,
   planImpactSchema,
+  planItemsMoveResultSchema,
   planRowSchema,
   planVersionSchema,
   planBulkResultSchema,
@@ -40,6 +41,7 @@ import {
   type ExceptionKind,
   type PeriodKind,
   type PlanItemInput,
+  type PlanItemsMoveInput,
   type PlanItemPatch,
   type PlanKind,
   type RecurrenceKind,
@@ -112,6 +114,8 @@ export const plansApi = {
   addItems: (id: string, body: { items: PlanItemInput[]; reason?: string } & Ver) => post(`/admin/plans/${enc(id)}/items`, body, planDetailWebSchema),
   updateItems: (id: string, body: { items: { id: string; patch: PlanItemPatch }[] } & Ver) => patch(`/admin/plans/${enc(id)}/items`, body, planDetailWebSchema),
   removeItems: (id: string, body: { itemIds: string[] } & Ver) => post(`/admin/plans/${enc(id)}/items/remove`, body, planDetailWebSchema),
+  /** §11.9 P8-B4: reassign / reschedule still-planned visits (exception.record.action). */
+  moveItems: (id: string, body: PlanItemsMoveInput & Ver, key?: string) => postIdem(`/admin/plans/${enc(id)}/items/move`, body, planItemsMoveResultSchema, key),
   /** Every visit item of the day, in the new order. */
   sequence: (id: string, body: { date: string; itemIds: string[] } & Ver) => put(`/admin/plans/${enc(id)}/sequence`, body, planDetailWebSchema),
   transition: (id: string, body: { action: string; comment?: string | null } & Ver, key?: string) => postIdem(`/admin/plans/${enc(id)}/transitions`, body, planDetailWebSchema, key),
@@ -172,8 +176,7 @@ export const recurrencesApi = {
 
 export const changeRequestsApi = {
   list: (q: { status?: string; planId?: string } & Paging) => paged('/admin/plan-change-requests', changeRequestSchema, q),
-  decide: (id: string, body: { decision: 'APPROVE' | 'REJECT'; comment?: string } & Ver, key?: string) =>
-    postIdem(`/admin/plan-change-requests/${enc(id)}/decision`, body, changeRequestSchema, key),
+  decide: (id: string, body: { decision: 'APPROVE' | 'REJECT'; comment?: string } & Ver, key?: string) => postIdem(`/admin/plan-change-requests/${enc(id)}/decision`, body, changeRequestSchema, key),
   cancel: (id: string, body: { comment?: string } & Ver, key?: string) => postIdem(`/admin/plan-change-requests/${enc(id)}/cancel`, body, changeRequestSchema, key),
 };
 

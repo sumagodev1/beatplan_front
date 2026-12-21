@@ -13,7 +13,8 @@ import { orgDayOf } from '@/lib/time';
 import { useTerm } from '@/hooks';
 import { Badge, Button, Checkbox, DataTable, Dialog, EmptyState, Field, FilterBar, Input, PageHeader, SearchInput, Select, Tabs, type Column } from '@/components/ui';
 import { useAsync } from '@/auth/hooks';
-import { ActionError, ErrorState, LoadingState, Pager, ReasonDialog, useAttemptKey, useDebounced, usePaged, useUrlPage } from '@/features/platform/ui';
+import { ActionError, LoadingState, Pager, ReasonDialog, useAttemptKey, useDebounced, usePaged, useUrlPage } from '@/features/platform/ui';
+import { ErrorState } from './states';
 import { DeniedState } from '@/features/rbac/ui';
 import { PersonSelect, TerritorySelect } from '@/features/orgcore/ui';
 import { REPORTING_TREE } from '@/features/hierarchy/schemas';
@@ -36,13 +37,21 @@ export function MyPlansPage() {
   const p = useP8();
   const term = useTerm();
   const { search } = useLocation();
+  const me = useMyId();
   const old = lookupMyPlanPath(search);
   if (old) return <Navigate to={old} replace />;
   if (!p.planView) return <DeniedState error={{ code: 'FORBIDDEN', details: { permission: 'plan.record.view' } }} />;
   return (
     <>
       <PageHeader icon={Route} title={t('p8.me.plans', { beatPlans: term.beatPlans })} description={t('p8.me.plansHint')} />
-      <PlanList mine />
+      {/* Without a signed-in identity there is no "mine": say so instead of waiting (never list everyone's plans). */}
+      {me ? (
+        <PlanList mine />
+      ) : (
+        <div data-testid="p8-me-no-user">
+          <EmptyState icon={Route} title={t('p8.me.noUser')} description={t('p8.me.noUserHint')} />
+        </div>
+      )}
     </>
   );
 }
@@ -120,7 +129,17 @@ function PlanList({ mine = false }: { mine?: boolean }) {
   const owner = mine ? (me ?? '') : f('owner');
   const list = usePaged(
     periodId && (!mine || owner)
-      ? (pg) => plansApi.list({ kind, periodId, status: f('status') || undefined, ownerUserId: owner || undefined, nodeId: mine ? undefined : f('node') || undefined, q: dq || undefined, page: pg, pageSize: 25 })
+      ? (pg) =>
+          plansApi.list({
+            kind,
+            periodId,
+            status: f('status') || undefined,
+            ownerUserId: owner || undefined,
+            nodeId: mine ? undefined : f('node') || undefined,
+            q: dq || undefined,
+            page: pg,
+            pageSize: 25,
+          })
       : null,
     [kind, periodId, params.toString(), dq, owner],
     [page, setPage],
@@ -247,31 +266,31 @@ function PlanList({ mine = false }: { mine?: boolean }) {
         />
       </FilterBar>
       {!mine && (
-      <div className="mb-3 grid gap-2 sm:grid-cols-2">
-        <PersonSelect
-          label={term.employee}
-          value={f('owner') || null}
-          name={ownerName}
-          onChange={(id, n) => {
-            setOwnerName(n);
-            setF('owner', id ?? '');
-          }}
-          noneLabel={t('p8.everyone')}
-          testId="p8-plan-owner"
-        />
-        <TerritorySelect
-          label={t('p8.plan.node')}
-          treeKey={REPORTING_TREE}
-          value={f('node') || null}
-          name={nodeName}
-          onChange={(id, n) => {
-            setNodeName(n);
-            setF('node', id ?? '');
-          }}
-          noneLabel={t('p8.allLevels')}
-          testId="p8-plan-node"
-        />
-      </div>
+        <div className="mb-3 grid gap-2 sm:grid-cols-2">
+          <PersonSelect
+            label={term.employee}
+            value={f('owner') || null}
+            name={ownerName}
+            onChange={(id, n) => {
+              setOwnerName(n);
+              setF('owner', id ?? '');
+            }}
+            noneLabel={t('p8.everyone')}
+            testId="p8-plan-owner"
+          />
+          <TerritorySelect
+            label={t('p8.plan.node')}
+            treeKey={REPORTING_TREE}
+            value={f('node') || null}
+            name={nodeName}
+            onChange={(id, n) => {
+              setNodeName(n);
+              setF('node', id ?? '');
+            }}
+            noneLabel={t('p8.allLevels')}
+            testId="p8-plan-node"
+          />
+        </div>
       )}
       {list.error && !list.data ? (
         <ErrorState error={list.error} onRetry={list.reload} />
@@ -371,12 +390,7 @@ export function CreatePlanDialog({
           <Select value={kind} onChange={(v) => setKind(v as PlanKind)} options={KINDS.map((k) => ({ value: k, label: t(`p8.kind.${k}` as MessageKey) }))} data-testid="p8-create-kind" />
         </Field>
         <Field label={t('p8.plan.period')} required>
-          <Select
-            value={pid}
-            onChange={setPeriodId}
-            options={open.map((x) => ({ value: x.id, label: fmt.period(x.kind, x.startDate, x.endDate) }))}
-            data-testid="p8-create-period"
-          />
+          <Select value={pid} onChange={setPeriodId} options={open.map((x) => ({ value: x.id, label: fmt.period(x.kind, x.startDate, x.endDate) }))} data-testid="p8-create-period" />
         </Field>
         {monthly ? (
           <TerritorySelect

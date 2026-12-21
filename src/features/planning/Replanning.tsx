@@ -17,7 +17,8 @@ import { useTerm } from '@/hooks';
 import { useAsync } from '@/auth/hooks';
 import { orgDayOf } from '@/lib/time';
 import { Badge, Button, Callout, Card, Checkbox, DataTable, EmptyState, Field, FilterBar, Input, PageHeader, Select, StepperBar, Textarea, type Column } from '@/components/ui';
-import { ErrorState, LoadingState, Pager, ReasonDialog, useAttemptKey, usePaged, useUrlPage } from '@/features/platform/ui';
+import { LoadingState, Pager, ReasonDialog, useAttemptKey, usePaged, useUrlPage } from '@/features/platform/ui';
+import { ErrorState } from './states';
 import { errorMessage, isNotFound } from '@/features/platform/errors';
 import { DeniedState } from '@/features/rbac/ui';
 import { PersonSelect } from '@/features/orgcore/ui';
@@ -257,8 +258,12 @@ function Wizard({
   const set = (id: string, patch: Partial<Line>) => setPlan((s) => ({ ...s, [id]: { ...s[id], ...patch } }));
   const steps = [t('p8.replan.step.affected'), t('p8.replan.step.team'), t('p8.replan.step.plan')];
   const name = ev.userName ?? '—';
-  const loads = loadAfter(ev.availability, picked.map((e) => plan[e.id]));
-  const freeOf = (userId: string, date: string) => loads.find((l) => l.userId === userId && l.date === date)?.free ?? ev.availability.find((a) => a.userId === userId)?.days.find((d) => d.date === date)?.free ?? null;
+  const loads = loadAfter(
+    ev.availability,
+    picked.map((e) => plan[e.id]),
+  );
+  const freeOf = (userId: string, date: string) =>
+    loads.find((l) => l.userId === userId && l.date === date)?.free ?? ev.availability.find((a) => a.userId === userId)?.days.find((d) => d.date === date)?.free ?? null;
   /**
    * One bulk call per (action, person, day), each in its own try (code review M6): a failed group never hides the
    * results of the others, every line keeps its own result, the event is always reloaded, and a retry of the same group
@@ -276,7 +281,9 @@ function Wizard({
       try {
         const r = await exceptionsApi.bulk(body, key);
         okGroups++;
-        out.push(...r.map((x) => ({ id: x.id, ok: x.ok, message: x.error ? errorMessage(new ApiError({ code: x.error.code, message: x.error.message, status: 409, details: x.error.details })) : null })));
+        out.push(
+          ...r.map((x) => ({ id: x.id, ok: x.ok, message: x.error ? errorMessage(new ApiError({ code: x.error.code, message: x.error.message, status: 409, details: x.error.details })) : null })),
+        );
       } catch (err) {
         const message = errorMessage(err);
         out.push(...g.rows.map((e) => ({ id: e.id, ok: false, message })));

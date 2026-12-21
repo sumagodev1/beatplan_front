@@ -15,7 +15,8 @@ import { targetAnchorOf } from './adapters';
 import { useMyId } from './who';
 import { useAsync } from '@/auth/hooks';
 import { Button, Callout, Card, DataTable, Drawer, EmptyState, Field, FilterBar, Input, NumberInput, PageHeader, Select, Tabs, Timeline, type Column } from '@/components/ui';
-import { ErrorState, LoadingState, Pager, ReasonDialog, useAttemptKey, usePaged, useUrlPage } from '@/features/platform/ui';
+import { LoadingState, Pager, ReasonDialog, useAttemptKey, usePaged, useUrlPage } from '@/features/platform/ui';
+import { ErrorState } from './states';
 import { DeniedState } from '@/features/rbac/ui';
 import { labelOf } from '@/features/studio/hooks';
 import { useUnsavedGuard } from '@/features/studio/unsaved';
@@ -92,7 +93,13 @@ export default function TargetsPage() {
               options={TARGET_KINDS.map((k) => ({ value: k, label: t(`p8.kind.${k}` as MessageKey) }))}
               data-testid="p8-targets-kind"
             />
-            <PeriodPicker periods={periods.data} value={periodId} onChange={(v) => setP('period', v, { target: '', alloc: '' })} label={kind === 'MONTH' ? t('p8.targets.month') : t('p8.kind.WEEK')} testId="p8-targets-period" />
+            <PeriodPicker
+              periods={periods.data}
+              value={periodId}
+              onChange={(v) => setP('period', v, { target: '', alloc: '' })}
+              label={kind === 'MONTH' ? t('p8.targets.month') : t('p8.kind.WEEK')}
+              testId="p8-targets-period"
+            />
             {tab === 'targets' && (
               <Select
                 selectSize="sm"
@@ -168,7 +175,11 @@ export function MyTargetsPage() {
           data-testid="p8-my-targets-kind"
         />
       </FilterBar>
-      {res.error && !res.data ? (
+      {!me ? (
+        <div data-testid="p8-me-no-user">
+          <EmptyState icon={Target} title={t('p8.me.noUser')} description={t('p8.me.noUserHint')} />
+        </div>
+      ) : res.error && !res.data ? (
         <ErrorState error={res.error} onRetry={res.reload} />
       ) : !res.data ? (
         <LoadingState />
@@ -221,7 +232,12 @@ function TargetsTab({
       key: 'type',
       header: t('p8.targets.type'),
       cell: (r) => (
-        <button type="button" className="inline-flex min-h-6 items-center text-left font-medium text-brand-700 underline underline-offset-2" onClick={() => onSelect(r.id)} aria-current={r.id === current ? 'true' : undefined}>
+        <button
+          type="button"
+          className="inline-flex min-h-6 items-center text-left font-medium text-brand-700 underline underline-offset-2"
+          onClick={() => onSelect(r.id)}
+          aria-current={r.id === current ? 'true' : undefined}
+        >
           {labelOf(r.type.labels, r.typeCode)}
         </button>
       ),
@@ -319,7 +335,8 @@ function TargetEditor({ target, closed, alloc, onAlloc, reload }: { target: Targ
   const candidates = useAsync(async (): Promise<Kids> => {
     // At the anchor the server lists who may hold a share (§11.9 `allocatable`); below it the tree is read.
     if (!parentNode || atAnchor) return [[], [], false];
-    const soft = <T,>(pr: Promise<T>, empty: T): Promise<[T, boolean]> => pr.then((v) => [v, false] as [T, boolean]).catch((e) => (isForbidden(e) || isNotFound(e) ? ([empty, true] as [T, boolean]) : Promise.reject(e)));
+    const soft = <T,>(pr: Promise<T>, empty: T): Promise<[T, boolean]> =>
+      pr.then((v) => [v, false] as [T, boolean]).catch((e) => (isForbidden(e) || isNotFound(e) ? ([empty, true] as [T, boolean]) : Promise.reject(e)));
     const allNodes = async () => {
       const out: Kids[0] = [];
       for (let pg = 1; pg <= 20; pg++) {
@@ -331,7 +348,10 @@ function TargetEditor({ target, closed, alloc, onAlloc, reload }: { target: Targ
     };
     const [[nodes, a], [people, b]] = await Promise.all([
       soft(allNodes(), [] as Kids[0]),
-      soft(hierarchyApi.nodeAssignments(parentNode).then((l) => l.filter((x) => overlapsPeriod(x, target.periodStart, target.periodEnd))), [] as Kids[1]),
+      soft(
+        hierarchyApi.nodeAssignments(parentNode).then((l) => l.filter((x) => overlapsPeriod(x, target.periodStart, target.periodEnd))),
+        [] as Kids[1],
+      ),
     ]);
     return [nodes, people, a || b];
   }, [parentNode, atAnchor]);
@@ -366,10 +386,11 @@ function TargetEditor({ target, closed, alloc, onAlloc, reload }: { target: Targ
   const dirty = shares.some((s) => (valueOf(s) ?? null) !== (s.current?.value ?? null));
   const guard = useUnsavedGuard(dirty);
   // What is left comes from the saved shares (target.allocations under this parent), with the edits applied.
-  const total = existing.reduce((acc, a) => {
-    const s = shares.find((x) => x.current?.id === a.id);
-    return acc + (s ? (valueOf(s) ?? 0) : a.value);
-  }, 0) + shares.filter((s) => !s.current).reduce((acc, s) => acc + (valueOf(s) ?? 0), 0);
+  const total =
+    existing.reduce((acc, a) => {
+      const s = shares.find((x) => x.current?.id === a.id);
+      return acc + (s ? (valueOf(s) ?? 0) : a.value);
+    }, 0) + shares.filter((s) => !s.current).reduce((acc, s) => acc + (valueOf(s) ?? 0), 0);
   const remaining = sum ? Math.round((parentValue - total) * 100) / 100 : null;
   const exceeds = remaining !== null && remaining < 0;
   const leaf = Boolean(parent?.userId);
@@ -453,7 +474,11 @@ function TargetEditor({ target, closed, alloc, onAlloc, reload }: { target: Targ
               </Button>
             ))}
         </div>
-        {target.viewerScope === 'SHARE' && <p className="mb-2 text-[13px] text-ink-3" data-testid="p8-target-share-only">{t('p8.targets.shareOnly')}</p>}
+        {target.viewerScope === 'SHARE' && (
+          <p className="mb-2 text-[13px] text-ink-3" data-testid="p8-target-share-only">
+            {t('p8.targets.shareOnly')}
+          </p>
+        )}
         <KpiCells kpi={target.achievement} unit={type.unit} />
         {target.approvalRequestId && <Callout className="mt-3">{t('p8.targets.pending')}</Callout>}
       </Card>
@@ -692,7 +717,15 @@ function Achievement({ periodId }: { periodId: string }) {
   return (
     <div className="space-y-4">
       <div className="max-w-xl">
-        <TerritorySelect label={t('p8.targets.node')} treeKey={REPORTING_TREE} value={node.id} name={node.name} onChange={(id, name) => setNode({ id, name })} noneLabel={t('p8.allLevels')} testId="p8-achievement-node" />
+        <TerritorySelect
+          label={t('p8.targets.node')}
+          treeKey={REPORTING_TREE}
+          value={node.id}
+          name={node.name}
+          onChange={(id, name) => setNode({ id, name })}
+          noneLabel={t('p8.allLevels')}
+          testId="p8-achievement-node"
+        />
       </div>
       {res.error && !res.data ? (
         <ErrorState error={res.error} onRetry={res.reload} />

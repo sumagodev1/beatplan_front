@@ -165,7 +165,11 @@ test('targets: over-allocation is explained before saving (EXCEEDS_PARENT)', asy
   await expect(page.getByTestId('p8-target-publish')).toHaveCount(0);
   await page.getByTestId('p8-target-set').click();
   await expect(page.getByRole('dialog').getByRole('spinbutton')).toBeDisabled();
-  await page.getByRole('dialog').getByRole('button', { name: /^(Cancel|Go back)$/ }).first().click();
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: /^(Cancel|Go back)$/ })
+    .first()
+    .click();
   const inputs = page.getByTestId('p8-target-children').getByRole('spinbutton');
   if ((await inputs.count()) === 0) test.skip(true, 'the seeded root has no children to allocate to');
   await inputs.first().fill('999999999');
@@ -341,4 +345,100 @@ test('exceptions: the bulk cancel dialog names the rows and its two buttons diff
   await clean(page);
   await dialog.getByRole('button', { name: 'Go back' }).click();
   await expect(dialog).toBeHidden();
+});
+
+test('planned moves: reschedule a still-planned visit of a running week with a preview; history keeps a PLANNED_MOVE (§11.9 P8-B4)', async ({ page }) => {
+  const errors = trackErrors(page);
+  await actAs(page, 'ORG');
+  await page.goto('/org/beat-plans');
+  await expectScreenReady(page);
+  const today = await page.evaluate(() => new Date().toISOString().slice(0, 10));
+  const weeks = await api<(Row & { periodEnd: string })[]>(page, 'GET', '/admin/plans?kind=WEEK&pageSize=100');
+  let plan: (Detail & { periodEnd: string }) | null = null;
+  let item: Detail['items'][number] | undefined;
+  for (const w of weeks.filter((x) => ['APPROVED', 'IN_PROGRESS'].includes(x.status))) {
+    const d = await api<Detail & { periodEnd: string }>(page, 'GET', `/admin/plans/${w.id}`);
+    item = d.items.find((i) => i.itemType === 'VISIT' && i.state === 'PLANNED' && i.date !== null && i.date >= today && i.date < d.periodEnd);
+    if (item) {
+      plan = d;
+      break;
+    }
+  }
+  if (!plan || !item) test.skip(true, 'no running weekly plan with planned work before its last day in the seed');
+  const next = await page.evaluate((d) => {
+    const x = new Date(`${d}T00:00:00Z`);
+    x.setUTCDate(x.getUTCDate() + 1);
+    return x.toISOString().slice(0, 10);
+  }, item!.date!);
+  await page.goto(`/org/beat-plans/${plan!.id}`);
+  await expectScreenReady(page);
+  await page.getByTestId(`p8-day-${item!.date}`).click();
+  const row = page
+    .getByTestId('p8-builder-items')
+    .locator('li')
+    .filter({ hasText: item!.customerName ?? '' })
+    .first();
+  await row.getByRole('button', { name: /Reassign or reschedule/ }).click();
+  await page.getByTestId('p8-move-date').fill(next);
+  await page.getByTestId('p8-move-remark').fill('Customer asked for the next day');
+  await page.getByTestId('p8-move-preview').click();
+  await expect(page.getByTestId('p8-move-impact')).toBeVisible();
+  await clean(page);
+  await page.getByTestId('p8-move-confirm').click();
+  await expect(page.getByTestId('p8-move-planned')).toHaveCount(0);
+  const after = await api<Detail & { versions: { action: string }[] }>(page, 'GET', `/admin/plans/${plan!.id}`);
+  expect(after.items.find((i) => i.id === item!.id)?.state).toBe('RESCHEDULED');
+  expect(after.versions.map((v) => v.action)).toContain('ITEMS_MOVED');
+  const moves = await api<{ kind: string; planItemId: string | null }[]>(page, 'GET', '/admin/exceptions?kind=PLANNED_MOVE&status=ACTIONED&pageSize=100');
+  expect(moves.some((m) => m.planItemId === item!.id)).toBe(true);
+  expect(errors()).toEqual([]);
+});
+
+test('monthly plan: commitments are a measure and a value, compared with the target (P8-B5)', async ({ page }) => {
+  const errors = trackErrors(page);
+  await actAs(page, 'ORG');
+  await page.goto('/org/beat-plans');
+  await expectScreenReady(page);
+  const months = await api<(Row & { editable?: boolean })[]>(page, 'GET', '/admin/plans?kind=MONTH&pageSize=50');
+  let id = '';
+  for (const m of months) {
+    const d = await api<Detail & { editable: boolean }>(page, 'GET', `/admin/plans/${m.id}`);
+    if (d.editable) {
+      id = d.id;
+      break;
+    }
+  }
+  if (!id) {
+    // No editable monthly plan in the seed: create this month's plan for the top of the reporting tree.
+    const root = await api<{ subjectId: string }>(page, 'GET', '/admin/targets/achievement?periodKind=MONTH');
+    const today = await page.evaluate(() => new Date().toISOString().slice(0, 10));
+    const created = await api<{ id: string }>(page, 'POST', '/admin/plans', { kind: 'MONTH', date: today, nodeId: root.subjectId }).catch(() => null);
+    id = created?.id ?? '';
+  }
+  if (!id) test.skip(true, 'no editable monthly plan could be found or created');
+  await page.goto(`/org/beat-plans/${id}`);
+  await expectScreenReady(page);
+  await expect(page.getByTestId('p8-month-editor')).toBeVisible();
+  await page.getByTestId('p8-commitment-add').click();
+  await expect(page.getByText('Choose a measure.')).toBeVisible();
+  const metric = page.getByTestId('p8-commitment-metric');
+  const code = await metric.locator('option').nth(1).getAttribute('value');
+  await metric.selectOption(code!);
+  await page.getByRole('spinbutton', { name: 'Value' }).fill('40');
+  await page.getByTestId('p8-commitment-add').click();
+  await expect(page.getByTestId(`p8-commit-row-${code}`)).toBeVisible();
+  await page.getByTestId('p8-activity-title').fill('Festival display campaign');
+  await page.getByTestId('p8-activity-add').click();
+  await clean(page);
+  await page.getByTestId('p8-builder-save').click();
+  await page.getByRole('dialog').getByRole('button', { name: /^Save/ }).click();
+  await expect(page.getByTestId('p8-builder-dirty')).toHaveCount(0);
+  const after = await api<Detail & { items: { itemType: string; metricCode: string | null; value: number | null; date: string | null; title: string | null }[] }>(page, 'GET', `/admin/plans/${id}`);
+  expect(after.items).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ itemType: 'COMMITMENT', metricCode: code, value: 40, date: null }),
+      expect.objectContaining({ itemType: 'ACTIVITY', title: 'Festival display campaign' }),
+    ]),
+  );
+  expect(errors()).toEqual([]);
 });

@@ -116,6 +116,8 @@ const PAIRS: [string, z.ZodType][] = [
   ['IssueDetail', S.issueDetailSchema],
   // §11.6
   ['WeekClosureRow', S.weekClosureRowSchema],
+  // §11.9 P8-B4
+  ['PlanItemsMoveResult', S.planItemsMoveResultSchema],
   ['WeekSummary', S.weekSummarySchema],
 ];
 
@@ -181,6 +183,7 @@ describe.skipIf(!available)('Phase 8 web ↔ backend contract, §11.1–§11.6 (
     expect([...(p('ExceptionActionRequest', 'action').enum ?? [])].sort()).toEqual([...S.EXCEPTION_ACTIONS].sort());
     expect(p('ReplanningEventRow', 'status').enum).toEqual([...S.REPLAN_STATUSES]);
     expect(p('ReplanningTransitionRequest', 'action').enum).toEqual(['close', 'cancel']);
+    expect(p('PlanItemsMoveRequest', 'action').enum).toEqual([...S.PLANNED_MOVE_ACTIONS]);
     const sug = deref(deref(deref(all.ReplanningEventDetail).properties!.suggestions).items!);
     expect([...(deref(sug.properties!.basis).enum ?? [])].sort()).toEqual([...S.SUGGESTION_BASES].sort());
     expect(p('WeekClosureRow', 'status').enum).toEqual([...S.WEEK_CLOSURE_STATUSES]);
@@ -320,6 +323,8 @@ describe.skipIf(!available)('Phase 8 web ↔ backend contract, §11.1–§11.6 (
       ['post', '/admin/issues/{id}/transitions', ['action', 'version', 'comment']],
       ['post', '/admin/issues/{id}/escalate', ['version', 'comment']],
       ['post', '/admin/planning/weeks/close', ['periodId', 'date']],
+      // §11.9 P8-B4
+      ['post', '/admin/plans/{id}/items/move', ['version', 'action', 'itemIds', 'date', 'userId', 'reason', 'remark']],
     ];
     for (const [m, path, keys] of checks) for (const k of keys) expect(bodyKeys(m, path), `${m.toUpperCase()} ${path} .${k}`).toContain(k);
     const input: (keyof S.PlanItemInput)[] = [

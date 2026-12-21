@@ -18,7 +18,8 @@ import { countsAsLoad } from './policy';
 import { useTerm } from '@/hooks';
 import { useAsync } from '@/auth/hooks';
 import { Badge, Button, Callout, Checkbox, DataTable, Dialog, Drawer, EmptyState, Field, FilterBar, Input, KeyValue, PageHeader, Select, Tabs, Textarea, Timeline, type Column } from '@/components/ui';
-import { ActionError, ErrorState, LoadingState, Pager, useAttemptKey, usePaged, useUrlPage } from '@/features/platform/ui';
+import { ActionError, LoadingState, Pager, useAttemptKey, usePaged, useUrlPage } from '@/features/platform/ui';
+import { ErrorState } from './states';
 import { DeniedState } from '@/features/rbac/ui';
 import { MasterSelect, PersonSelect, useMaster } from '@/features/orgcore/ui';
 import { toast } from '@/store/toast';
@@ -161,6 +162,20 @@ export default function ExceptionsPage() {
         onChange={(v) => setF('kind', v === 'ALL' ? '' : v)}
         items={[{ key: 'ALL', label: t('p8.exc.all') }, ...EXCEPTION_KINDS.map((k) => ({ key: k, label: t(`p8.exc.kind.${k}` as MessageKey), count: byKind[k] ?? undefined }))]}
       />
+      {counts.error && !counts.data && (
+        <Callout
+          tone="warning"
+          className="mb-3"
+          title={t('p8.exc.countsFailed')}
+          action={
+            <Button size="sm" variant="secondary" onClick={counts.reload} data-testid="p8-exc-counts-retry">
+              {t('common.retry')}
+            </Button>
+          }
+        >
+          <span data-testid="p8-exc-counts-error">{errorMessage(counts.error)}</span>
+        </Callout>
+      )}
       <FilterBar>
         <Select
           selectSize="sm"

@@ -14,7 +14,8 @@ import { useTerm } from '@/hooks';
 import { useAsync } from '@/auth/hooks';
 import { orgDayOf } from '@/lib/time';
 import { Badge, Callout, DataTable, EmptyState, Field, FilterBar, Input, PageHeader, SearchInput, Button, type Column } from '@/components/ui';
-import { ErrorState, LoadingState, Pager, useAttemptKey, useDebounced, usePaged, useUrlPage } from '@/features/platform/ui';
+import { LoadingState, Pager, useAttemptKey, useDebounced, usePaged, useUrlPage } from '@/features/platform/ui';
+import { ErrorState } from './states';
 import { DeniedState } from '@/features/rbac/ui';
 import { TerritorySelect } from '@/features/orgcore/ui';
 import { REPORTING_TREE } from '@/features/hierarchy/schemas';
@@ -229,7 +230,6 @@ export default function DailyPublishPage() {
             rowSelectable={(r) => (isReady(r) ? true : t('p8.daily.notPublishable', { status: labelOf(r.statusLabels, r.status) }))}
           />
           {list.data && <Pager page={list.page} pageSize={list.data.pageSize} total={list.data.total} hasMore={list.data.hasMore} onPage={list.setPage} />}
-
         </>
       )}
       {dialog === 'generate' && (

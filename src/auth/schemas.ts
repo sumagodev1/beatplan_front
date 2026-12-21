@@ -131,6 +131,20 @@ export const hierarchyPositionSchema = z.object({
   levelLabel: posLabels,
   breadcrumb: z.array(z.object({ id: z.string(), name: z.string(), levelLabel: posLabels })),
 });
+/** Organization display formats on `/auth/me` (every signed-in user may read them; optional for an older server). */
+export const orgDisplayFormatsSchema = z
+  .object({
+    dateFormat: z.string().nullish(),
+    timeFormat: z.string().nullish(),
+    distanceUnit: z.string().nullish(),
+    currency: z.string().nullish(),
+    locale: z.string().nullish(),
+    language: z.string().nullish(),
+    weekStart: z.number().nullish(),
+    timezone: z.string().nullish(),
+  })
+  .loose();
+export type OrgDisplayFormats = z.infer<typeof orgDisplayFormatsSchema>;
 export const tenantMeSchema = z.object({
   user: z.object({
     id: z.string(),
@@ -141,7 +155,15 @@ export const tenantMeSchema = z.object({
     profileConfirmedAt: z.string().nullish(),
   }),
   /** §11.10.2: `timezone` (IANA) — the organization day for the form engine (optional for an older server). */
-  tenant: z.object({ id: z.string(), name: z.string(), orgCode: z.string(), status: z.string(), timezone: z.string().optional() }),
+  tenant: z.object({
+    id: z.string(),
+    name: z.string(),
+    orgCode: z.string(),
+    status: z.string(),
+    timezone: z.string().optional(),
+    /** Phase 8 review M7 (PHASE8_CONTRACT §11.9, pending): the organization's display formats, readable by every user. */
+    formats: orgDisplayFormatsSchema.nullish(),
+  }),
   channels: z.array(z.string()),
   roles: z.array(z.object({ key: z.string(), name: z.string(), dataScope: z.string().optional(), scopeMaxDepth: z.number().nullish() })),
   /** Phase 4 (§8): effective permissions, data scope and authorization version; absent on a Phase 3 backend. */

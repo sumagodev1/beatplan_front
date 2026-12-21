@@ -350,13 +350,15 @@ export interface ReasonDialogProps {
   onClose: () => void;
   /** Throw to show the error inside the dialog. */
   onConfirm: (reason: string) => Promise<void>;
+  /** The dismiss button's text (default "Cancel"); use "Go back" when the action itself is a cancellation. */
+  cancelLabel?: string;
 }
 
 /**
  * Confirm dialog that collects the audit reason. The confirm button stays enabled: pressing it with missing or invalid
  * fields lists them, marks the reason field and moves focus to the first problem instead of submitting.
  */
-export function ReasonDialog({ open, title, description, confirmLabel, tone = 'primary', minReason = 1, reasonLabel, defaultReason = '', children, canConfirm = true, missing, onClose, onConfirm }: ReasonDialogProps) {
+export function ReasonDialog({ open, title, description, confirmLabel, cancelLabel, tone = 'primary', minReason = 1, reasonLabel, defaultReason = '', children, canConfirm = true, missing, onClose, onConfirm }: ReasonDialogProps) {
   const [reason, setReason] = useState(defaultReason);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -410,7 +412,7 @@ export function ReasonDialog({ open, title, description, confirmLabel, tone = 'p
       footer={
         <>
           <Button variant="ghost" onClick={close} disabled={busy}>
-            {t('common.cancel')}
+            {cancelLabel ?? t('common.cancel')}
           </Button>
           <Button variant={tone === 'danger' ? 'danger' : 'primary'} loading={busy} onClick={() => void submit()} data-testid="reason-confirm">
             {confirmLabel}

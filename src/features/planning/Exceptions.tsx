@@ -10,7 +10,11 @@ import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useP8Paths } from './paths';
 import { AlertTriangle, CalendarClock, ListChecks, UserMinus } from 'lucide-react';
-import { t, type MessageKey } from '@/i18n';
+import { t, tn, type MessageKey } from '@/i18n';
+import { ApiError } from '@/api/errors';
+import { errorMessage } from '@/features/platform/errors';
+import { actionNeeds, allowedExceptionActions, escalateAfterOf, exceptionActionOption, impactPolicyOf, masterExceptionActions, openExceptionCounts } from './adapters';
+import { countsAsLoad, PREVIEW_POLICY_DEFAULTS } from './policy';
 import { useTerm } from '@/hooks';
 import { useAsync } from '@/auth/hooks';
 import { Badge, Button, Callout, Checkbox, DataTable, Dialog, Drawer, EmptyState, Field, FilterBar, Input, KeyValue, PageHeader, Select, Tabs, Textarea, Timeline, type Column } from '@/components/ui';
@@ -22,13 +26,23 @@ import { orgDayOf } from '@/lib/time';
 import { exceptionsApi, plansApi, type ExceptionActionInput } from './api';
 import { EXCEPTION_KINDS, type ExceptionAction, type ExceptionDetail, type ExceptionKind, type ExceptionRow } from './schemas';
 import { codeText, usePlanFormat, useP8 } from './ui';
+import { labelOf } from '@/features/studio/hooks';
 
 const KIND_TONE = { MISSED: 'red', PENDING: 'amber', ABSENCE: 'violet', PRESENT_NO_VISIT: 'sky' } as const;
-/** Open exceptions per kind, and those I own: page totals of the list (no counts endpoint in §11.4). */
-async function openCounts() {
-  const total = (q: Parameters<typeof exceptionsApi.list>[0]) => exceptionsApi.list({ ...q, status: 'OPEN', page: 1, pageSize: 1 }).then((r) => r.total ?? r.rows.length);
-  const [kinds, mine] = await Promise.all([Promise.all(EXCEPTION_KINDS.map((k) => total({ kind: k }))), total({ mine: true })]);
-  return { byKind: Object.fromEntries(EXCEPTION_KINDS.map((k, i) => [k, kinds[i]])) as Record<ExceptionKind, number>, mine };
+/** Carry-forward count at which a badge turns red: one before the organization's automatic escalation. */
+const carryTone = (n: number, escalateAfter: number) => (escalateAfter > 0 && n >= escalateAfter - 1 ? 'red' : 'amber');
+
+/**
+ * Label of an exception action: the server's label on the exception's `availableActions` when given, else the master
+ * `exception_action` label, else the built-in text (terminology applied).
+ */
+export function useActionLabel(detail?: unknown) {
+  const m = useMaster('exception_action');
+  return (a: ExceptionAction) => {
+    const o = detail ? exceptionActionOption(detail, a) : null;
+    if (o && Object.keys(o.labels).length) return labelOf(o.labels, a);
+    return m.labels.has(a) ? m.label(a) : t(`p8.exc.action.${a}` as MessageKey);
+  };
 }
 
 export default function ExceptionsPage() {
@@ -50,7 +64,10 @@ export default function ExceptionsPage() {
   const status = f('status') || 'OPEN';
   const mine = f('mine') === '1';
   const [userName, setUserName] = useState<string | null>(null);
-  const counts = useAsync(p.exceptionView ? openCounts : null, [p.exceptionView]);
+  const counts = useAsync(p.exceptionView ? openExceptionCounts : null, [p.exceptionView]);
+  const actionMaster = useMaster('exception_action');
+  const actionLabel = useActionLabel();
+  const escalateAfter = PREVIEW_POLICY_DEFAULTS.carryForwardEscalateAfter;
   const list = usePaged(
     p.exceptionView ? (pg) => exceptionsApi.list({ kind: kind || undefined, status: status === 'ALL' ? undefined : status, mine, userId: f('user') || undefined, page: pg, pageSize: 25 }) : null,
     [kind, status, mine, f('user')],
@@ -63,6 +80,7 @@ export default function ExceptionsPage() {
     list.reload();
     counts.reload();
     setSelected([]);
+    setPicked(new Map());
   };
   const cols: Column<ExceptionRow>[] = useMemo(
     () => [
@@ -75,7 +93,7 @@ export default function ExceptionsPage() {
         key: 'carryCount',
         header: t('p8.exc.carried'),
         align: 'right',
-        cell: (r) => (r.carryForwardCount > 0 ? <Badge tone={r.carryForwardCount >= 2 ? 'red' : 'amber'}>{r.carryForwardCount}</Badge> : '0'),
+        cell: (r) => (r.carryForwardCount > 0 ? <Badge tone={carryTone(r.carryForwardCount, escalateAfterOf(r) ?? escalateAfter)}>{r.carryForwardCount}</Badge> : '0'),
       },
       {
         key: 'status',
@@ -90,8 +108,40 @@ export default function ExceptionsPage() {
       },
       { key: 'owner', header: t('p8.exc.owner'), hideBelow: 'lg', cell: (r) => r.ownerName ?? '—' },
     ],
-    [fmt, term],
+    [fmt, term, escalateAfter],
   );
+  const rowsAll = list.data?.rows ?? [];
+  // Rows picked across pages ("select all matching", UI review L13) are kept here; this page's rows are always fresh.
+  const [picked, setPicked] = useState<Map<string, ExceptionRow>>(new Map());
+  const known = new Map([...picked, ...rowsAll.map((r) => [r.id, r] as const)]);
+  const selRows = selected.flatMap((id) => (known.has(id) ? [known.get(id)!] : []));
+  const [selectingAll, setSelectingAll] = useState(false);
+  const selectAllMatching = async () => {
+    setSelectingAll(true);
+    try {
+      const all: ExceptionRow[] = [];
+      for (let pg = 1; pg <= 20; pg++) {
+        const r = await exceptionsApi.list({ kind: kind || undefined, status: status === 'ALL' ? undefined : status, mine, userId: f('user') || undefined, page: pg, pageSize: 100 });
+        all.push(...r.rows);
+        if (!r.hasMore && (r.total == null || all.length >= r.total)) break;
+        if (!r.rows.length) break;
+      }
+      setPicked(new Map(all.map((r) => [r.id, r])));
+      setSelected(all.map((r) => r.id));
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      setSelectingAll(false);
+    }
+  };
+  // Bulk actions: those of the master list that suit every selected row (moves need a plan item on each).
+  const bulkActions = useMemo(() => {
+    const values = [...actionMaster.options].map((o) => ({ code: o.value, metadata: actionMaster.metaOf(o.value) }));
+    const sets = selRows.map((r) => masterExceptionActions(values, r.kind, Boolean(r.planItemId)));
+    return (sets[0] ?? []).filter((a) => a !== 'ESCALATE' && sets.every((x) => x.includes(a)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [actionMaster, selected.join(','), list.data]);
+  const total = list.data?.total ?? null;
   if (!p.exceptionView) return <DeniedState error={{ code: 'FORBIDDEN', details: { permission: 'exception.record.view' } }} />;
   const byKind: Partial<Record<ExceptionKind, number>> = counts.data?.byKind ?? {};
   return (
@@ -150,10 +200,17 @@ export default function ExceptionsPage() {
       </div>
       {p.exceptionAction && selected.length > 0 && (
         <div className="mb-2 flex flex-wrap items-center gap-2 rounded-lg bg-mint px-3 py-2" role="region" aria-label={t('p8.exc.bulkLabel')} data-testid="p8-exc-bulk">
-          <span className="mr-auto text-[13px] font-medium">{t('p8.exc.selected', { n: selected.length })}</span>
-          {(['RESCHEDULE', 'REASSIGN', 'CARRY_FORWARD', 'CANCEL', 'CLOSE'] as const).map((a) => (
-            <Button key={a} size="xs" onClick={() => setBulk(a)} data-testid={`p8-exc-bulk-${a}`}>
-              {t(`p8.exc.action.${a}` as MessageKey)}
+          <span className="mr-auto text-[13px] font-medium">
+            {t('p8.exc.selected', { n: selected.length })}
+            {total !== null && total > selected.length && rowsAll.every((r) => selected.includes(r.id)) && (
+              <Button size="sm" variant="link" className="ml-2" loading={selectingAll} onClick={() => void selectAllMatching()} data-testid="p8-exc-select-all">
+                {t('p8.exc.selectAllMatching', { n: total })}
+              </Button>
+            )}
+          </span>
+          {bulkActions.map((a) => (
+            <Button key={a} size="sm" variant={a === 'CANCEL' ? 'danger' : 'secondary'} onClick={() => setBulk(a)} data-testid={`p8-exc-bulk-${a}`}>
+              {a === 'CANCEL' ? tn('p8.exc.cancelN', selected.length) : actionLabel(a)}
             </Button>
           ))}
         </div>
@@ -182,7 +239,7 @@ export default function ExceptionsPage() {
         </>
       )}
       {openId && <ExceptionDrawer id={openId} onClose={() => setOpenId(null)} onChanged={reloadAll} />}
-      {bulk && <ActionDialog rows={(list.data?.rows ?? []).filter((r) => selected.includes(r.id))} action={bulk} onClose={() => setBulk(null)} onDone={reloadAll} />}
+      {bulk && <ActionDialog rows={selRows} action={bulk} onClose={() => setBulk(null)} onDone={reloadAll} />}
     </>
   );
 }
@@ -205,7 +262,18 @@ function ExceptionDrawer({ id, onClose, onChanged }: { id: string; onClose: () =
   const res = useAsync(() => exceptionsApi.get(id), [id]);
   const reasons = useMaster('missed_reason');
   const [action, setAction] = useState<ExceptionAction | null>(null);
+  const actionMaster = useMaster('exception_action');
   const e = res.data;
+  const actionLabel = useActionLabel(e);
+  // The server's own list of what I may do now; an older server: the master list (moves need the plan item).
+  const actions: ExceptionAction[] = e
+    ? (allowedExceptionActions(e) ??
+      masterExceptionActions(
+        actionMaster.options.map((o) => ({ code: o.value, metadata: actionMaster.metaOf(o.value) })),
+        e.kind,
+        Boolean(e.planItemId),
+      ))
+    : [];
   return (
     <Drawer open onClose={onClose} title={t('p8.exc.detail')} description={e ? `${e.customerName ?? '—'} · ${fmt.date(e.date)}` : undefined} width="lg">
       <div data-testid="p8-exc-detail">
@@ -231,11 +299,11 @@ function ExceptionDrawer({ id, onClose, onChanged }: { id: string; onClose: () =
                 {t('p8.exc.pendingApproval', { action: codeText('p8.exc.action', String((e.pendingAction as { action?: unknown }).action ?? '')) })}
               </Callout>
             )}
-            {p.exceptionAction && e.status === 'OPEN' && !e.pendingAction && (
+            {p.exceptionAction && e.status === 'OPEN' && !e.pendingAction && actions.length > 0 && (
               <div className="flex flex-wrap gap-2" data-testid="p8-exc-actions">
-                {(e.planItemId ? (['RESCHEDULE', 'REASSIGN', 'CARRY_FORWARD', 'CANCEL', 'CLOSE', 'ESCALATE'] as const) : (['CLOSE', 'ESCALATE'] as const)).map((a) => (
-                  <Button key={a} size="sm" variant={a === 'CANCEL' || a === 'CLOSE' ? 'ghost' : 'secondary'} onClick={() => setAction(a)} data-testid={`p8-exc-act-${a}`}>
-                    {t(`p8.exc.action.${a}` as MessageKey)}
+                {actions.map((a) => (
+                  <Button key={a} size="sm" variant={a === 'CANCEL' ? 'danger' : a === 'CLOSE' ? 'ghost' : 'secondary'} onClick={() => setAction(a)} data-testid={`p8-exc-act-${a}`}>
+                    {actionLabel(a)}
                   </Button>
                 ))}
               </div>
@@ -312,6 +380,8 @@ interface ActionPreview {
   duplicate: boolean;
   noWeekPlan: boolean;
   carryNumber: number | null;
+  /** The organization's carry-forward escalation limit (0 = never). */
+  escalateAfter: number;
   escalates: boolean;
 }
 async function previewOf(e: ExceptionDetail, input: ExceptionActionInput, userName: string | null): Promise<ActionPreview> {
@@ -324,6 +394,7 @@ async function previewOf(e: ExceptionDetail, input: ExceptionActionInput, userNa
     duplicate: false,
     noWeekPlan: false,
     carryNumber: input.action === 'CARRY_FORWARD' ? e.carryForwardCount + 1 : null,
+    escalateAfter: escalateAfterOf(e) ?? PREVIEW_POLICY_DEFAULTS.carryForwardEscalateAfter,
     escalates: input.action === 'ESCALATE',
   };
   if (!moves) return out;
@@ -335,19 +406,30 @@ async function previewOf(e: ExceptionDetail, input: ExceptionActionInput, userNa
     out.noWeekPlan = true;
     return out;
   }
-  const [impact, detail] = await Promise.all([plansApi.impact(week.id), plansApi.get(week.id)]);
+  // One impact read (code review M2): day load, capacity, working day and the duplicate policy the server applies.
+  const impact = await plansApi.impact(week.id);
+  const pol = impactPolicyOf(impact);
+  out.escalateAfter = escalateAfterOf(e, impact) ?? pol.carryForwardEscalateAfter ?? out.escalateAfter;
   const day = impact.days.find((d) => d.date === date);
   if (day) {
     if (day.capacity !== null) out.capacity = { planned: day.planned + 1, max: day.capacity };
     if (!day.working) out.nonWorking = day.reason ?? 'NOT_WORKING_DAY';
   }
-  out.duplicate = Boolean(e.customerId) && detail.items.some((i) => i.date === date && i.customerId === e.customerId && i.state === 'PLANNED');
+  if (pol.allowDuplicateVisits !== true && e.customerId) {
+    const dup = impact.duplicates.some((d) => d.date === date && d.customerId === e.customerId);
+    out.duplicate = dup || (await plansApi.get(week.id)).items.some((i) => i.date === date && i.customerId === e.customerId && countsAsLoad(i.state));
+  }
   return out;
 }
 
 /** One action for one exception (preview first) or for a selection (bulk; results per row). */
 function ActionDialog({ rows, detail, action, onClose, onDone }: { rows: ExceptionRow[]; detail?: ExceptionDetail; action: ExceptionAction; onClose: () => void; onDone: () => void }) {
   const term = useTerm();
+  const fmt = usePlanFormat();
+  const actionMaster = useMaster('exception_action');
+  const actionLabel = useActionLabel(detail);
+  // What the action needs: the server's option on this exception, else the master list's metadata.
+  const needs = actionNeeds(exceptionActionOption(detail, action) ?? actionMaster.metaOf(action), action);
   const tomorrow = useMemo(() => {
     const d = new Date(`${orgDayOf()}T00:00:00Z`);
     d.setUTCDate(d.getUTCDate() + 1);
@@ -360,11 +442,11 @@ function ActionDialog({ rows, detail, action, onClose, onDone }: { rows: Excepti
   const [preview, setPreview] = useState<ActionPreview | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const [results, setResults] = useState<{ id: string; ok: boolean; message: string | null }[] | null>(null);
+  const [results, setResults] = useState<{ id: string; ok: boolean; name: string; message: string | null }[] | null>(null);
   const key = useAttemptKey();
-  const needsDate = action === 'RESCHEDULE' || action === 'CARRY_FORWARD';
-  const needsUser = action === 'REASSIGN';
-  const needsReason = action === 'CANCEL' || action === 'CLOSE';
+  const needsDate = needs.date;
+  const needsUser = needs.user;
+  const needsReason = needs.reason;
   const reason = reasonCode ?? (needsReason ? remark.trim() || null : null);
   const input: ExceptionActionInput = { action, date: date || undefined, userId: user.id ?? undefined, reason: reason ?? undefined, remark: remark.trim() || undefined };
   const missing = (needsDate && !date) || (needsUser && !user.id) || (needsReason && !reason);
@@ -393,7 +475,16 @@ function ActionDialog({ rows, detail, action, onClose, onDone }: { rows: Excepti
       } else {
         const body = { ...input, items: rows.map((r) => ({ id: r.id, version: r.version })) };
         const r = await exceptionsApi.bulk(body, key(body));
-        setResults(r.map((x) => ({ id: x.id, ok: x.ok, message: x.error?.message ?? null })));
+        // Translated by error code, each with the {customer} and day it concerns (code review M4).
+        const byId = new Map(rows.map((x) => [x.id, x]));
+        setResults(
+          r.map((x) => {
+            const row = byId.get(x.id);
+            const name = row ? `${row.customerName ?? row.userName ?? '—'} · ${fmt.date(row.date)}` : x.id;
+            const message = x.error ? errorMessage(new ApiError({ code: x.error.code, message: x.error.message, status: 409, details: x.error.details })) : null;
+            return { id: x.id, ok: x.ok, name, message };
+          }),
+        );
         onDone();
       }
     } catch (e) {
@@ -402,13 +493,13 @@ function ActionDialog({ rows, detail, action, onClose, onDone }: { rows: Excepti
       setBusy(false);
     }
   };
-  const title = t(`p8.exc.action.${action}` as MessageKey);
+  const title = action === 'CANCEL' ? (rows.length > 1 ? tn('p8.exc.cancelN', rows.length) : t('p8.exc.cancelOne')) : actionLabel(action);
   const okCount = results?.filter((r) => r.ok).length ?? 0;
   return (
     <Dialog
       open
       onClose={() => !busy && onClose()}
-      title={rows.length > 1 ? t('p8.exc.bulkTitle', { action: title, n: rows.length }) : title}
+      title={rows.length > 1 && action !== 'CANCEL' ? t('p8.exc.bulkTitle', { action: title, n: rows.length }) : title}
       description={t(`p8.exc.actionHint.${action}` as MessageKey)}
       tone={action === 'CANCEL' ? 'danger' : 'default'}
       size="md"
@@ -420,14 +511,14 @@ function ActionDialog({ rows, detail, action, onClose, onDone }: { rows: Excepti
         ) : (
           <>
             <Button variant="ghost" onClick={onClose} disabled={busy}>
-              {t('common.cancel')}
+              {action === 'CANCEL' ? t('p8.goBack') : t('common.cancel')}
             </Button>
             {single && !preview ? (
               <Button variant="primary" disabled={missing} loading={busy} onClick={() => void doPreview()} data-testid="p8-exc-preview">
                 {t('p8.exc.preview')}
               </Button>
             ) : (
-              <Button variant={action === 'CANCEL' ? 'danger' : 'primary'} disabled={missing || Boolean(preview?.duplicate)} loading={busy} onClick={() => void run()} data-testid="p8-exc-confirm">
+              <Button variant={action === 'CANCEL' ? 'danger' : 'primary'} disabled={missing} loading={busy} onClick={() => void run()} data-testid="p8-exc-confirm">
                 {title}
               </Button>
             )}
@@ -443,8 +534,8 @@ function ActionDialog({ rows, detail, action, onClose, onDone }: { rows: Excepti
               {results
                 .filter((r) => !r.ok)
                 .map((r) => (
-                  <li key={r.id} className="text-red-700">
-                    {r.message}
+                  <li key={r.id} className="text-red-700" data-testid="p8-exc-result-failed">
+                    {t('p8.exc.bulkFailed', { name: r.name, error: r.message ?? '—' })}
                   </li>
                 ))}
             </ul>
@@ -504,6 +595,18 @@ function ActionDialog({ rows, detail, action, onClose, onDone }: { rows: Excepti
               />
             </Field>
             {preview && <PreviewView preview={preview} />}
+            {!single && (
+              <section aria-label={t('p8.exc.selectedRows')}>
+                <h3 className="mb-1 text-xs font-semibold text-ink-2">{t('p8.exc.selectedRows')}</h3>
+                <ul className="max-h-32 overflow-y-auto rounded border border-line p-2 text-[13px] text-ink-2" tabIndex={0} data-testid="p8-exc-bulk-rows">
+                  {rows.map((r) => (
+                    <li key={r.id}>
+                      {r.customerName ?? '—'} · {r.userName ?? '—'} · {fmt.date(r.date)}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
             {!single && <p className="text-xs text-ink-3">{t('p8.exc.bulkHint')}</p>}
             <ActionError error={error} />
           </>
@@ -532,14 +635,14 @@ function PreviewView({ preview }: { preview: ActionPreview }) {
         )}
         {preview.nonWorking && <li className="text-amber-800">{t('p8.exc.impactNonWorking', { what: codeText('p8.blocked', preview.nonWorking) })}</li>}
         {preview.duplicate && (
-          <li className="text-red-700" data-testid="p8-exc-impact-duplicate">
-            {t('err.CONFLICT.DUPLICATE_VISIT')}
+          <li className="text-amber-800" data-testid="p8-exc-impact-duplicate">
+            {t('p8.exc.dupWarn')}
           </li>
         )}
         {preview.noWeekPlan && <li className="text-amber-800">{t('p8.exc.impactNoWeek')}</li>}
         {preview.carryNumber !== null && (
-          <li className={preview.carryNumber >= 2 ? 'font-medium text-amber-800' : ''} data-testid="p8-exc-impact-carry">
-            {t('p8.exc.impactCarryN', { n: preview.carryNumber })}
+          <li className={preview.escalateAfter > 0 && preview.carryNumber >= preview.escalateAfter - 1 ? 'font-medium text-amber-800' : ''} data-testid="p8-exc-impact-carry">
+            {preview.escalateAfter > 0 ? t('p8.exc.autoEscalate', { n: preview.carryNumber, limit: preview.escalateAfter }) : t('p8.exc.impactCarryN', { n: preview.carryNumber })}
           </li>
         )}
         {preview.escalates && <li>{t('p8.exc.impactEscalatesUp')}</li>}

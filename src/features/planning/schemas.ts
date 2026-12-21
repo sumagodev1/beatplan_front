@@ -600,6 +600,8 @@ export const weekClosureRowSchema = z
     carriedForward: n,
     plansCompleted: n,
     totals: z.record(z.string(), n),
+    /** Milliseconds per closure step (ops information). */
+    timings: z.record(z.string(), n),
   })
   .loose();
 export type WeekClosureRow = z.infer<typeof weekClosureRowSchema>;

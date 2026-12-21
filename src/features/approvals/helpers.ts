@@ -40,7 +40,7 @@ export function recordLink(ws: Workspace, portal: InboxPortal, req: ApprovalRequ
   }
   switch (req.type) {
     case 'BEAT_PLAN':
-      return `/mgr/beat-plans?id=${id}`;
+      return `/mgr/plan-builder/${id}`;
     case 'TASK':
       return `/mgr/tasks?id=${id}`;
     case 'UNPLANNED_VISIT':

@@ -16,6 +16,7 @@
  * After every write the grants are mirrored into the sample workspace (role permissions / active flag, employee
  * roles, policy overrides) so the sample-data screens that still read the workspace agree with the API.
  */
+import { bumpPersonaPermissions, setPersonaPermissions } from '@/lib/personaPerms';
 import { ApiError, mockPage, type MockRequest, type MockServer } from '@/api';
 import { loadJSON, saveJSON } from '@/store/persist';
 import { usePlatform } from '@/store/platform';
@@ -457,11 +458,13 @@ function grantingRoles(tenantId: string, userId: string): MRole[] {
 const interimGrants: Record<string, string[]> = {};
 export function addMockTemplateGrants(grants: Record<string, readonly string[]>) {
   for (const [tpl, keys] of Object.entries(grants)) interimGrants[tpl] = [...new Set([...(interimGrants[tpl] ?? []), ...keys])];
+  bumpPersonaPermissions();
 }
 /** Interim keys implied by a key the role already holds (roles without a template, e.g. the sample organization's). */
 const impliedGrants: Record<string, string[]> = {};
 export function addMockImpliedGrants(grants: Record<string, readonly string[]>) {
   for (const [held, keys] of Object.entries(grants)) impliedGrants[held] = [...new Set([...(impliedGrants[held] ?? []), ...keys])];
+  bumpPersonaPermissions();
 }
 const SEED_KEYS = new Set(SEED_PERMISSIONS.map((p) => p.key));
 const withInterim = (r: MRole): MRole => {
@@ -820,10 +823,28 @@ const extraNavRows: SeedNavItem[] = [];
 export function addMockNavRows(rows: SeedNavItem[]) {
   for (const r of rows) if (!extraNavRows.some((x) => x.key === r.key && x.surface === r.surface)) extraNavRows.push(r);
 }
+/**
+ * Mock only: seed rows replaced (same surface + key) or removed (`null`) ahead of the next backend seed — e.g. the
+ * Phase 8 review fixes (org-daily, week-closure readable by viewers, legacy mgr-beat retired). Live mode reads the server.
+ */
+const navOverrides = new Map<string, SeedNavItem | null>();
+export function overrideMockNavRows(rows: SeedNavItem[], remove: { surface: string; key: string }[] = []) {
+  for (const r of rows) navOverrides.set(`${r.surface}:${r.key}`, r);
+  for (const r of remove) navOverrides.set(`${r.surface}:${r.key}`, null);
+}
 const navRowsWithExtras = () => {
   const seed = seedNavigation();
   const keys = new Set(seed.map((i) => `${i.surface}:${i.key}`));
-  return [...seed, ...extraNavRows.filter((r) => !keys.has(`${r.surface}:${r.key}`))];
+  const merged = [...seed, ...extraNavRows.filter((r) => !keys.has(`${r.surface}:${r.key}`))];
+  const out = merged.flatMap((r) => {
+    const k = `${r.surface}:${r.key}`;
+    if (!navOverrides.has(k)) return [r];
+    const o = navOverrides.get(k);
+    return o ? [o] : [];
+  });
+  const present = new Set(merged.map((i) => `${i.surface}:${i.key}`));
+  for (const [k, o] of navOverrides) if (o && !present.has(k)) out.push(o);
+  return out;
 };
 /** beatplan_back NavigationService.entityRows: one item per active entity (WEB_ORG under org.records, MOBILE_DRAWER top level). */
 function entityNavRows(tenantId: string, surface: NavSurface): SeedNavItem[] {
@@ -889,6 +910,7 @@ export function installRbacMock(server: MockServer, auth: RbacMockAuth, options:
   // A fresh RBAC mock starts without the Phase 5 tree; installHierarchyMock (called after it) adds it.
   setMockHierarchyHooks(null);
   setMockAuthzProvider({ authz: authzOf });
+  setPersonaPermissions((tid, uid) => (tenant(tid) ? authzOf(tid, uid).permissions : null));
   setMockRoleKeyCheck((tid, key) => liveRoles(tenant(tid)).some((r) => r.key === key && roleGrants(r.status)));
   // POST /admin/users: the same grant rules as PUT …/roles (no escalation through employee.record.edit).
   setMockRoleGrantCheck((req, tid, keys) => {

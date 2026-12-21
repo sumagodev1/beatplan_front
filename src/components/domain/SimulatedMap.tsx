@@ -427,8 +427,8 @@ export function SimulatedMap({ markers = [], paths = [], polygons = [], circles 
         </button>
       </div>
       {overlay}
-      {legend && <div className="absolute bottom-2 left-2 max-w-[70%] rounded-lg border border-line bg-surface/95 px-2.5 py-1.5 text-xs shadow-card">{legend}</div>}
-      <div className="pointer-events-none absolute right-2 bottom-2 rounded bg-white/85 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">{t('map.provider')}</div>
+      {legend && <div className="absolute bottom-2 left-2 max-w-[calc(100%-12rem)] rounded-lg border border-line bg-surface/95 px-2.5 py-1.5 text-xs shadow-card">{legend}</div>}
+      <div className="pointer-events-none absolute right-2 bottom-2 max-w-44 rounded bg-white/85 px-1.5 text-right py-0.5 text-[10px] font-medium text-slate-600">{t('map.provider')}</div>
     </div>
   );
 }

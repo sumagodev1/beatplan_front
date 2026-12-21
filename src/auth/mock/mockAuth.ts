@@ -137,6 +137,12 @@ let meHierarchy: MockMeHierarchy | null = null;
 export function setMockMeHierarchy(p: MockMeHierarchy | null) {
   meHierarchy = p;
 }
+/** Phase 8 review M7: `/auth/me` → tenant.formats (the organization settings mock, when installed). */
+export type MockMeFormats = (tenantId: string) => Record<string, unknown> | null;
+let meFormats: MockMeFormats | null = null;
+export function setMockMeFormats(p: MockMeFormats | null) {
+  meFormats = p;
+}
 
 interface AdminSessionDto {
   id: string;
@@ -569,7 +575,7 @@ export function installMockAuth(server: MockServer, options: MockAuthOptions = {
       save();
       return {
         user: { id: e.id, name: e.fullName, mobile: e.mobile, email: e.email, employeeCode: e.employeeCode, profileConfirmedAt: null },
-        tenant: { id: t.id, name: t.name, orgCode: t.code, status: t.status, timezone: ws.localization?.timezone ?? 'Asia/Kolkata' },
+        tenant: { id: t.id, name: t.name, orgCode: t.code, status: t.status, timezone: ws.localization?.timezone ?? 'Asia/Kolkata', ...(meFormats?.(t.id) ? { formats: meFormats(t.id) } : {}) },
         channels: channelsOf(ws, e.id),
         roles: roleKeysOf(ws, e),
         // Phase 4 (§8): effective permissions, scope and the authorization version.

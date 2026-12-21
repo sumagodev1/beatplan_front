@@ -10,7 +10,7 @@ import { useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import { useP8Paths } from './paths';
 import { Lock, Sigma } from 'lucide-react';
-import { t } from '@/i18n';
+import { t, tn } from '@/i18n';
 import { useTerm } from '@/hooks';
 import { useAsync } from '@/auth/hooks';
 import { orgDayOf } from '@/lib/time';
@@ -113,6 +113,7 @@ export default function WeekClosurePage() {
                 setNodeName(n);
                 setF('node', id ?? '');
               }}
+              noneLabel={t('p8.allLevels')}
               testId="p8-close-node"
             />
           </div>
@@ -152,7 +153,7 @@ function CloseWeek({ data, onClose, onDone }: { data: WeekSummary; onClose: () =
       onConfirm={async () => {
         const body = { periodId: data.periodId };
         const r = await closureApi.close(body, key(body));
-        toast.success(t('p8.close.closedDone', { flagged: r.pendingFlagged, carried: r.carriedForward, plans: r.plansCompleted }));
+        toast.success(t('p8.close.closedDone', { flagged: r.pendingFlagged, carried: r.carriedForward, plansText: tn('p8.close.plansCompleted', r.plansCompleted) }));
         onClose();
         onDone();
       }}
@@ -216,7 +217,7 @@ function FiguresTable<R extends WeekFigures>({
           <caption className="sr-only">{caption}</caption>
           <thead>
             <tr className="border-b border-line text-xs text-ink-3">
-              <th scope="col" className="px-3 py-2 text-left font-medium">
+              <th scope="col" className="sticky left-0 z-[1] bg-surface px-3 py-2 text-left font-medium">
                 {head}
               </th>
               {cols.map((c) => (
@@ -229,7 +230,7 @@ function FiguresTable<R extends WeekFigures>({
           <tbody>
             {rows.map((r) => (
               <tr key={rowKey(r)} className="border-b border-line">
-                <th scope="row" className="px-3 py-1.5 text-left font-medium text-ink-1">
+                <th scope="row" className="sticky left-0 z-[1] min-w-40 bg-surface px-3 py-1.5 text-left font-medium text-ink-1">
                   {rowHead(r)}
                 </th>
                 {cols.map((c) => (
@@ -243,7 +244,7 @@ function FiguresTable<R extends WeekFigures>({
           {totals && (
             <tfoot>
               <tr className="bg-mint font-semibold" data-testid="p8-close-totals">
-                <th scope="row" className="px-3 py-2 text-left">
+                <th scope="row" className="sticky left-0 z-[1] bg-mint px-3 py-2 text-left">
                   {t('p8.close.total')}
                 </th>
                 {cols.map((c) => (
@@ -271,8 +272,13 @@ function Summary({ data, ended, page, onPage, onNode }: { data: WeekSummary; end
         <Callout tone="success" icon={Lock} title={t('p8.close.frozen')}>
           <span data-testid="p8-close-frozen">
             {t('p8.close.frozenAt', { at: fmt.dateTime(c.finishedAt ?? c.startedAt), name: c.closedByName ?? t('p8.close.byJob') })} ·{' '}
-            {t('p8.close.didWhat', { flagged: c.pendingFlagged, carried: c.carriedForward, plans: c.plansCompleted })}
+            {t('p8.close.didWhat', { flagged: c.pendingFlagged, carried: c.carriedForward, plansText: tn('p8.close.plansCompleted', c.plansCompleted) })}
           </span>
+          {Object.keys(c.timings ?? {}).length > 0 && (
+            <span className="mt-1 block text-xs text-ink-3" data-testid="p8-close-timings">
+              {t('p8.close.timings', { list: Object.entries(c.timings).map(([k, ms]) => `${k} ${fmt.num(ms)} ms`).join(', ') })}
+            </span>
+          )}
         </Callout>
       ) : !ended ? (
         <Callout>{t('p8.close.notEnded')}</Callout>
@@ -290,7 +296,7 @@ function Summary({ data, ended, page, onPage, onNode }: { data: WeekSummary; end
           rowHead={(r) => (
             <button type="button" className="inline-flex min-h-6 items-center text-left text-brand-700 underline-offset-2 hover:underline" onClick={() => onNode(r.nodeId, r.nodeName)}>
               {r.nodeName}
-              <span className="ml-1 text-xs font-normal text-ink-3">({t('p8.close.peopleN', { n: r.employees })})</span>
+              <span className="ml-1 text-xs font-normal text-ink-3">({tn('p8.close.peopleN', r.employees)})</span>
             </button>
           )}
           testId="p8-close-nodes"
@@ -321,6 +327,9 @@ function Summary({ data, ended, page, onPage, onNode }: { data: WeekSummary; end
       <p className="text-xs text-ink-3">
         <Badge tone="neutral">{t('p8.close.definitions')}</Badge> {t('p8.close.definitionsBody')}
       </p>
+      <p className="text-xs text-ink-3" data-testid="p8-close-carry-note">
+        {t('p8.close.carryNote')}
+      </p>
     </div>
   );
 }
@@ -330,7 +339,7 @@ function ClosedWeeks({ onOpen }: { onOpen: (periodId: string) => void }) {
   const [page, setPage] = useUrlPage();
   const list = usePaged((pg) => closureApi.list({ page: pg, pageSize: 25 }), [], [page, setPage]);
   const cols: Column<WeekClosureRow>[] = [
-    { key: 'week', header: t('p8.close.week'), cell: (r) => <span className="font-medium text-ink-1">{r.periodLabel}</span> },
+    { key: 'week', header: t('p8.close.week'), cell: (r) => <span className="font-medium text-ink-1">{fmt.period('WEEK', r.periodStart, r.periodEnd)}</span> },
     {
       key: 'status',
       header: t('p8.plan.status'),
@@ -355,7 +364,7 @@ function ClosedWeeks({ onOpen }: { onOpen: (periodId: string) => void }) {
         sortMode="none"
         pageSize={100}
         onRowClick={(r) => onOpen(r.periodId)}
-        rowLabel={(r) => t('p8.close.openWeek', { week: r.periodLabel })}
+        rowLabel={(r) => t('p8.close.openWeek', { week: fmt.period('WEEK', r.periodStart, r.periodEnd) })}
       />
       <Pager page={list.page} pageSize={list.data.pageSize} total={list.data.total} hasMore={list.data.hasMore} onPage={list.setPage} />
     </>

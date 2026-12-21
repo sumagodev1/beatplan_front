@@ -15,6 +15,7 @@
  */
 import { ApiError, mockCursorPage, mockPage, type MockRequest, type MockServer } from '@/api';
 import { loadJSON, saveJSON } from '@/store/persist';
+import { setMockMeFormats } from '@/auth/mock/mockAuth';
 import { usePlatform } from '@/store/platform';
 import { ensureWorkspace } from '@/store/workspaces';
 import { uuid } from '@/lib/utils';
@@ -671,6 +672,11 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
   persist = options.persist ?? true;
   state = (persist && loadJSON<MockState>(KEY)) || { tenants: {} };
   addMockNavRows(P7_NAV_ROWS);
+  // Phase 8 review M7: every signed-in user reads the organization's display formats on /auth/me.
+  setMockMeFormats((tenantId) => {
+    const st = tenant(tenantId).settings;
+    return { dateFormat: st.dateFormat, timeFormat: st.timeFormat, distanceUnit: st.distanceUnit, currency: st.currency, locale: null, language: st.defaultLanguage, weekStart: st.weekStart, timezone: (usePlatform.getState().tenants.find((x) => x.id === tenantId) as { timezone?: string } | undefined)?.timezone ?? null };
+  });
 
   const userName = (tenantId: string, id: string | null | undefined) => (id ? (mockTenantUsers(tenantId).find((u) => u.id === id)?.name ?? null) : null);
   /** §11.8.1 duplicate-check probe limit (backend defaults: 30 calls per 60 s). */

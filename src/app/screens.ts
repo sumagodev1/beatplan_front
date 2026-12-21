@@ -117,7 +117,8 @@ export const MANAGER_ROUTES: ScreenRoute[] = [
   { path: 'team', title: 'route.mgr.team', Component: lazy(() => import('@/portals/manager/TeamStatus')) },
   { path: 'location', title: 'route.mgr.location', Component: lazy(() => import('@/portals/manager/TeamLocation')) },
   { path: 'attendance', title: 'route.mgr.attendance', Component: lazy(() => import('@/portals/manager/Attendance')) },
-  { path: 'beat-plans', title: 'route.mgr.beat.plans', Component: lazy(() => import('@/portals/manager/BeatPlanApproval')) },
+  // Retired Phase 4 approval screen (code review M7): redirects to the live plan builder.
+  { path: 'beat-plans', title: 'route.mgr.beat.plans', Component: lazy(() => import('@/features/planning/LegacyRedirect')), navKey: 'mgr-plan-builder', live: true },
   // Phase 8 (PHASE8_CONTRACT §11.0 navigation seed): the same planning screens as the Organization portal.
   { path: 'plan-builder', title: '{{term.beatPlans}}', Component: lazy(() => import('@/features/planning/Plans')), navKey: 'mgr-plan-builder', live: true },
   { path: 'plan-builder/:planId', title: '{{term.beatPlan}}', Component: lazy(() => import('@/features/planning/PlanBuilder')), navKey: 'mgr-plan-builder', live: true },
@@ -139,7 +140,10 @@ export const MANAGER_ROUTES: ScreenRoute[] = [
 
 export const EMPLOYEE_ROUTES: ScreenRoute[] = [
   { path: '', title: 'route.me.home', Component: lazy(() => import('@/portals/employee/Dashboard')) },
-  { path: 'beat-plan', title: 'route.me.beat.plan', Component: lazy(() => import('@/portals/employee/BeatPlan')) },
+  // Phase 8 (§11.0 `me-beat`, `me-targets`; code review M7): my plans and my targets, live on the API.
+  { path: 'beat-plan', title: 'route.me.beat.plan', Component: lazy(() => import('@/features/planning/Plans').then((m) => ({ default: m.MyPlansPage }))), navKey: 'me-beat', live: true },
+  { path: 'beat-plan/:planId', title: '{{term.beatPlan}}', Component: lazy(() => import('@/features/planning/PlanBuilder')), navKey: 'me-beat', live: true },
+  { path: 'targets', title: 'p8.me.targets', Component: lazy(() => import('@/features/planning/Targets').then((m) => ({ default: m.MyTargetsPage }))), navKey: 'me-targets', live: true },
   { path: 'visits', title: 'route.me.visits', Component: lazy(() => import('@/portals/employee/Visits')) },
   { path: 'tasks', title: 'route.me.tasks', Component: lazy(() => import('@/portals/employee/Tasks')) },
   { path: 'attendance', title: 'route.me.attendance', Component: lazy(() => import('@/portals/employee/Attendance')) },

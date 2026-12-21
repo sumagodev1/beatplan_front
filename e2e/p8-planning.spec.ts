@@ -101,7 +101,9 @@ test('plan builder: keyboard reorder and move, candidates by filter, impact prev
     await page.getByTestId('p8-cand-add').click();
   }
 
-  // Save: impact preview first, then the §11.1 item writes.
+  // The candidate list is a keyboard-scrollable region (UI review H1).
+  await expect(page.getByTestId('p8-cand-region')).toHaveAttribute('tabindex', '0');
+  // Save: impact preview first, then one transactional edit with the reason (§11.9).
   await page.getByTestId('p8-builder-save').click();
   await expect(page.getByTestId('p8-impact')).toBeVisible();
   await expect(page.getByTestId('p8-impact-counts')).toBeVisible();
@@ -110,7 +112,8 @@ test('plan builder: keyboard reorder and move, candidates by filter, impact prev
   await expect(page.getByTestId('p8-builder-dirty')).toHaveCount(0);
   const after = await api<Detail & { versions: { action: string }[] }>(page, 'GET', `/admin/plans/${draft!.id}`);
   expect(after.version).toBeGreaterThan(before.version);
-  expect(after.versions.map((v) => v.action)).toEqual(expect.arrayContaining(['SEQUENCED']));
+  expect(after.versions.map((v) => v.action)).toEqual(expect.arrayContaining(['EDITED']));
+  expect(after.version, 'one write for the whole edit').toBe(before.version + 1);
 
   // Submit for approval.
   await page.getByTestId('p8-builder-submit').click();
@@ -269,4 +272,65 @@ test('issues: open a thread and reply', async ({ page }) => {
   await page.getByTestId('p8-issue-send').click();
   await expect(page.getByTestId('p8-issue-thread')).toContainText('Checked with the distributor');
   await clean(page);
+});
+
+test('review fixes: menus reach daily publish and week closure, status labels are words, field users see their plans and targets', async ({ page }) => {
+  const errors = trackErrors(page);
+  await actAs(page, 'ORG');
+  await page.goto('/org/beat-plans');
+  await expectScreenReady(page);
+  // UI review H4: Org Admin reaches daily publish from the plans header and the menu.
+  await expect(page.getByTestId('p8-plans-daily-link')).toBeVisible();
+  const sidebar = test.info().project.name === 'desktop';
+  if (sidebar) await expect(page.getByRole('navigation').getByRole('link', { name: 'Daily plan publish' })).toBeVisible();
+  // UI review H3: the status filter shows workflow labels, never message keys.
+  const options = await page.getByTestId('p8-plan-status-filter').locator('option').allTextContents();
+  expect(options.join('|')).not.toMatch(/p8\./);
+  expect(options).toEqual(expect.arrayContaining(['Cancelled']));
+  // UI review M10: level filters say "All", not "None".
+  await expect(page.getByTestId('p8-plan-node')).toContainText('All');
+  await page.getByTestId('p8-plans-daily-link').click();
+  await expect(page).toHaveURL(/\/org\/beat-plans\/daily/);
+  await expectScreenReady(page);
+  await clean(page);
+
+  // Code review M7 / UI review M1: field users open live "My plans" and "My targets" (no permission dead ends).
+  await actAs(page, 'EMPLOYEE');
+  await page.goto('/me/beat-plan');
+  await expectScreenReady(page);
+  await expect(page.getByTestId('page-denied')).toHaveCount(0);
+  await expect(page.getByRole('heading', { level: 1 })).toContainText(/My/);
+  await clean(page);
+  await page.goto('/me/targets');
+  await expectScreenReady(page);
+  await expect(page.getByTestId('page-denied')).toHaveCount(0);
+  await clean(page);
+
+  // The retired manager approval page opens the plan builder; week closure is in the manager menu.
+  await actAs(page, 'MANAGER');
+  await page.goto('/mgr/beat-plans');
+  await expect(page).toHaveURL(/\/mgr\/plan-builder/);
+  await expectScreenReady(page);
+  if (sidebar) await expect(page.getByRole('navigation').getByRole('link', { name: 'Week closure' })).toBeVisible();
+  expect(errors()).toEqual([]);
+});
+
+test('exceptions: the bulk cancel dialog names the rows and its two buttons differ', async ({ page }) => {
+  await actAs(page, 'ORG');
+  await page.goto('/org/exceptions');
+  await expectScreenReady(page);
+  const boxes = page.locator('tbody input[type="checkbox"]:not([disabled])');
+  test.skip((await boxes.count()) < 2, 'fewer than two open exceptions');
+  await boxes.nth(0).check();
+  await boxes.nth(1).check();
+  const cancel = page.getByTestId('p8-exc-bulk-CANCEL');
+  test.skip(!(await cancel.count()), 'the selection has no cancel action');
+  await cancel.click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByTestId('p8-exc-bulk-rows').locator('li')).toHaveCount(2);
+  await expect(dialog.getByRole('button', { name: 'Go back' })).toBeVisible();
+  await expect(dialog.getByTestId('p8-exc-confirm')).toHaveText(/Cancel 2 /);
+  await clean(page);
+  await dialog.getByRole('button', { name: 'Go back' }).click();
+  await expect(dialog).toBeHidden();
 });

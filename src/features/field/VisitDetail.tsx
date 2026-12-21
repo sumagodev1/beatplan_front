@@ -18,7 +18,7 @@ import { decideFor } from './ops';
 export type FieldPortal = 'ORG' | 'MANAGER' | 'EMPLOYEE';
 
 export function planLink(portal: FieldPortal, planId: string) {
-  return portal === 'ORG' ? `/org/beat-plans/${planId}` : portal === 'MANAGER' ? `/mgr/beat-plans?id=${planId}` : `/me/beat-plan?id=${planId}`;
+  return portal === 'ORG' ? `/org/beat-plans/${planId}` : portal === 'MANAGER' ? `/mgr/plan-builder/${planId}` : `/me/beat-plan/${planId}`;
 }
 
 export function customerLink(portal: FieldPortal, customerId: string): string | null {

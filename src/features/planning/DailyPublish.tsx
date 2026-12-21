@@ -22,9 +22,17 @@ import { toast } from '@/store/toast';
 import { dailyApi, periodsApi, plansApi } from './api';
 import { planState, type DailyGenerateResult, type DailyPublishResult, type PlanRow } from './schemas';
 import { ActionDialog, StateBadge, usePlanFormat, useP8, weekdayOf } from './ui';
+import { labelOf } from '@/features/studio/hooks';
 
-/** Ready to publish: not yet published and not finished / cancelled (the server checks the workflow `publish` move). */
-const isReady = (r: PlanRow) => !r.publishedAt && !r.pendingApproval && !['COMPLETED', 'CANCELLED', 'DONE', 'CLOSED'].includes(r.statusCategory);
+/**
+ * Ready to publish (code review M3): not yet published, not waiting for approval, in an OPEN-category state (engine
+ * vocabulary), and — when the server lists the moves — offering `publish`. The server still decides.
+ */
+export const isReady = (r: PlanRow) => {
+  if (r.publishedAt || r.pendingApproval || r.statusCategory !== 'OPEN') return false;
+  const acts = (r as { actions?: { action?: string }[] }).actions;
+  return !Array.isArray(acts) || acts.some((a) => a?.action === 'publish');
+};
 
 export default function DailyPublishPage() {
   const paths = useP8Paths();
@@ -55,13 +63,27 @@ export default function DailyPublishPage() {
     [page, setPage],
   );
   const [selected, setSelected] = useState<string[]>([]);
-  const [dialog, setDialog] = useState<null | 'publish' | 'generate'>(null);
+  // Selection survives paging (UI review L6): the rows picked on other pages are kept with their item counts.
+  const [pickedRows, setPickedRows] = useState<Map<string, PlanRow>>(new Map());
+  const [dialog, setDialog] = useState<null | 'publish' | 'publishAll' | 'generate'>(null);
   const [result, setResult] = useState<DailyPublishResult | null>(null);
   const [generated, setGenerated] = useState<DailyGenerateResult | null>(null);
   const key = useAttemptKey();
   const rows = list.data?.rows ?? [];
-  const ready = rows.filter(isReady);
-  const chosen = selected.filter((id) => ready.some((r) => r.id === id));
+  const known = new Map([...pickedRows, ...rows.map((r) => [r.id, r] as const)]);
+  const chosen = selected.filter((id) => {
+    const r = known.get(id);
+    return r ? isReady(r) : false;
+  });
+  const choose = (ids: string[]) => {
+    setSelected(ids);
+    setPickedRows((m) => {
+      const n = new Map([...m].filter(([id]) => ids.includes(id)));
+      for (const r of rows) if (ids.includes(r.id)) n.set(r.id, r);
+      return n;
+    });
+  };
+  const anyReady = rows.some(isReady);
   const reload = () => {
     period.reload();
     list.reload();
@@ -116,8 +138,21 @@ export default function DailyPublishPage() {
                 {t('p8.daily.generate')}
               </Button>
             )}
+            {p.planPublish && !past && (
+              <Button icon={Send} disabled={!periodId || !anyReady} onClick={() => setDialog('publishAll')} data-testid="p8-daily-publish-all">
+                {t('p8.daily.publishAllReady')}
+              </Button>
+            )}
             {p.planPublish && (
-              <Button variant="primary" icon={Send} disabled={past || chosen.length === 0} onClick={() => setDialog('publish')} data-testid="p8-daily-publish">
+              <Button
+                variant="primary"
+                icon={Send}
+                disabled={past || chosen.length === 0}
+                title={!past && chosen.length === 0 ? t('p8.daily.selectFirst') : undefined}
+                aria-describedby={!past && chosen.length === 0 ? 'p8-daily-select-first' : undefined}
+                onClick={() => setDialog('publish')}
+                data-testid="p8-daily-publish"
+              >
                 {t('p8.daily.publishN', { n: chosen.length })}
               </Button>
             )}
@@ -148,6 +183,7 @@ export default function DailyPublishPage() {
             setNodeName(n);
             setF('node', id ?? '');
           }}
+          noneLabel={t('p8.allLevels')}
           testId="p8-daily-node"
         />
       </div>
@@ -155,6 +191,11 @@ export default function DailyPublishPage() {
         <span data-testid="p8-daily-day">
           {weekdayOf(date)} {fmt.date(date)} · {past ? t('p8.daily.past') : t('p8.daily.hint')}
         </span>
+        {p.planPublish && !past && chosen.length === 0 && (
+          <span id="p8-daily-select-first" className="mt-1 block text-xs" data-testid="p8-daily-select-first">
+            {t('p8.daily.selectFirst')}
+          </span>
+        )}
       </Callout>
       {generated && (
         <Callout tone="success" className="mb-3" onDismiss={() => setGenerated(null)}>
@@ -176,9 +217,19 @@ export default function DailyPublishPage() {
         <EmptyState icon={CalendarCheck} title={t('p8.daily.empty')} description={p.planCreate && !past ? t('p8.daily.emptyHint') : undefined} />
       ) : (
         <>
-          <DataTable rows={rows} columns={cols} rowKey={(r) => r.id} sortMode="none" pageSize={100} selectable={p.planPublish && !past} selected={selected} onSelectedChange={setSelected} />
+          <DataTable
+            rows={rows}
+            columns={cols}
+            rowKey={(r) => r.id}
+            sortMode="none"
+            pageSize={100}
+            selectable={p.planPublish && !past}
+            selected={selected}
+            onSelectedChange={choose}
+            rowSelectable={(r) => (isReady(r) ? true : t('p8.daily.notPublishable', { status: labelOf(r.statusLabels, r.status) }))}
+          />
           {list.data && <Pager page={list.page} pageSize={list.data.pageSize} total={list.data.total} hasMore={list.data.hasMore} onPage={list.setPage} />}
-          {p.planPublish && selected.length > chosen.length && <p className="mt-1 text-xs text-ink-3">{t('p8.daily.notReady', { n: selected.length - chosen.length })}</p>}
+
         </>
       )}
       {dialog === 'generate' && (
@@ -202,7 +253,7 @@ export default function DailyPublishPage() {
           title={t('p8.daily.publishN', { n: chosen.length })}
           description={t('p8.daily.publishHint', {
             n: chosen.length,
-            count: ready.filter((r) => chosen.includes(r.id)).reduce((s, r) => s + r.itemCount, 0),
+            count: chosen.reduce((s, id) => s + (known.get(id)?.itemCount ?? 0), 0),
             date: fmt.date(date),
           })}
           confirmLabel={t('p8.daily.publish')}
@@ -213,7 +264,25 @@ export default function DailyPublishPage() {
             setResult(r);
             toast.success(t('p8.daily.result', { n: r.plans, count: r.visits }));
             setDialog(null);
-            setSelected([]);
+            choose([]);
+            list.reload();
+          }}
+        />
+      )}
+      {dialog === 'publishAll' && (
+        <ActionDialog
+          title={t('p8.daily.publishAllReady')}
+          description={t('p8.daily.publishAllHint', { date: fmt.date(date) })}
+          confirmLabel={t('p8.daily.publish')}
+          onClose={() => setDialog(null)}
+          onConfirm={async () => {
+            // No planIds: the server publishes every ready daily plan of the day in the caller's scope.
+            const body = { date };
+            const r = await dailyApi.publish(body, key({ all: true, ...body }));
+            setResult(r);
+            toast.success(t('p8.daily.result', { n: r.plans, count: r.visits }));
+            setDialog(null);
+            choose([]);
             list.reload();
           }}
         />

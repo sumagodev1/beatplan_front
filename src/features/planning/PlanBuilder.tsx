@@ -25,19 +25,22 @@ import {
   LayoutTemplate,
   ListOrdered,
   MapPin,
+  MoreHorizontal,
   Plus,
   Repeat,
   Route,
   Save,
   Send,
+  SlidersHorizontal,
   Trash2,
   Wand2,
   X,
 } from 'lucide-react';
-import { t, type MessageKey } from '@/i18n';
+import { t, tn, type MessageKey } from '@/i18n';
+import { errorMessage } from '@/features/platform/errors';
 import { useTerm } from '@/hooks';
 import { useAsync } from '@/auth/hooks';
-import { Badge, Button, Callout, Card, Checkbox, Dialog, Drawer, EmptyState, Field, Input, NumberInput, PageHeader, SearchInput, Select, Timeline } from '@/components/ui';
+import { Badge, Button, Callout, Card, Checkbox, Dialog, Drawer, EmptyState, Field, Input, Menu, NumberInput, PageHeader, SearchInput, Select, Timeline } from '@/components/ui';
 import { MAP_COLORS, MapLegend, SimulatedMap, type MapMarker } from '@/components/domain/SimulatedMap';
 import { ErrorState, LoadingState, Pager, ReasonDialog, useAttemptKey, useDebounced, usePaged } from '@/features/platform/ui';
 import { isNotFound } from '@/features/platform/errors';
@@ -63,12 +66,15 @@ import {
   type Recurrence,
   type RecurrenceKind,
 } from './schemas';
-import { ActionDialog, codeText, SourceBadge, StateBadge, usePlanFormat, useP8, weekdayOf } from './ui';
+import { ActionDialog, categoryOf, codeText, SourceBadge, StateBadge, usePlanFormat, usePlanStates, useP8, weekdayOf } from './ui';
+import { impactPolicyOf, PartialSaveError, savePlanEdit, type PlanEditBody } from './adapters';
+import { CLOSED_LOCK_REASONS, countsAsLoad, isFinishedCategory } from './policy';
+import { orgDayOf } from '@/lib/time';
 import { useMyId } from './who';
 import { DecisionDialog } from './decide';
 
 /** One plan line being edited (the server's item + a stable local key). */
-type Draft = {
+export type Draft = {
   key: string;
   id?: string;
   itemType: ItemType;
@@ -179,31 +185,41 @@ let localSeq = 0;
 const lineName = (d: Pick<Draft, 'customerName' | 'title'>) => d.customerName ?? d.title ?? t('p8.builder.untitled');
 
 /**
- * Saves a direct edit as §11.1 calls, each on the version the last one returned: remove → patch → add → per-day order.
- * New items are matched to their server ids by day and position.
+ * A direct edit as one §11.9 transactional write (code review H4): items to remove, patches of kept items (a move
+ * carries its new day), new items, and the full visit order of every changed day (`sequences`: kept ids and
+ * `add:<index>` for new items), plus the reason typed in the dialog.
  */
-async function saveEdit(plan: PlanDetailWeb, original: readonly Draft[], items: readonly Draft[]): Promise<PlanDetailWeb> {
-  const monthly = plan.kind === 'MONTH';
-  const change = planChange(original, items, monthly);
-  let cur = plan;
-  if (change.remove.length) cur = await plansApi.removeItems(plan.id, { itemIds: change.remove, version: cur.version });
-  if (change.update.length) cur = await plansApi.updateItems(plan.id, { items: change.update, version: cur.version });
-  if (change.add.length) cur = await plansApi.addItems(plan.id, { items: change.add, version: cur.version });
-  if (monthly) return cur;
-  const known = new Set(original.map((o) => o.id).filter(Boolean));
-  for (const day of reorderedDays(original, items)) {
-    const wanted = items.filter((x) => x.date === day && x.itemType === 'VISIT');
-    if (!wanted.length) continue;
-    const fresh = cur.items.filter((i) => i.date === day && i.itemType === 'VISIT' && !known.has(i.id)).sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0));
-    let k = 0;
-    const ids = wanted.map((w) => w.id ?? fresh[k++]?.id).filter((x): x is string => Boolean(x));
-    const now = cur.items
-      .filter((i) => i.date === day && i.itemType === 'VISIT')
-      .sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0))
-      .map((i) => i.id);
-    if (ids.join('|') !== now.join('|') && ids.length === now.length) cur = await plansApi.sequence(plan.id, { date: day, itemIds: ids, version: cur.version });
+export function editBodyOf(version: number, original: readonly Draft[], items: readonly Draft[], reason: string): PlanEditBody {
+  const change = planChange(original, items, false);
+  const newIndex = new Map(items.filter((d) => !d.id).map((d, i) => [d.key, i]));
+  const sequences = reorderedDays(original, items)
+    .map((date) => ({ date, itemIds: items.filter((x) => x.date === date && x.itemType === 'VISIT').map((x) => x.id ?? `add:${newIndex.get(x.key)}`) }))
+    .filter((d) => d.itemIds.length > 0);
+  // New items get their place from `sequences`, not from a provisional number.
+  const add = change.add.map((x) => {
+    const { sequence: _s, ...rest } = x as PlanItemInput & { sequence?: number };
+    void _s;
+    return rest as PlanItemInput;
+  });
+  return { version, reason, remove: change.remove, update: change.update, add, sequences };
+}
+/**
+ * The reason of the rejection that put the plan in its current state (code review H3): only while the plan is in a
+ * CANCELLED-category state, and only a REJECT among the newest versions that share the current status.
+ */
+export function rejectionOf(plan: Pick<PlanDetailWeb, 'status' | 'statusCategory' | 'versions'>): string | null {
+  if (plan.statusCategory !== 'CANCELLED') return null;
+  for (const v of [...plan.versions].sort((a, b) => b.version - a.version)) {
+    if (v.status !== plan.status) return null;
+    if (v.action === 'REJECT') return v.reason ?? null;
   }
-  return cur;
+  return null;
+}
+/** The day the builder opens on (UI review M6): today inside the period, else the first later day with work, else the first day with work, else the first day. */
+export function openingDay(days: readonly string[], items: readonly { date: string }[], today: string): string {
+  if (days.includes(today)) return today;
+  const busy = new Set(items.map((i) => i.date));
+  return days.find((d) => d >= today && busy.has(d)) ?? days.find((d) => busy.has(d)) ?? days[0];
 }
 
 export default function PlanBuilderPage() {
@@ -245,7 +261,7 @@ type BuilderDialog =
   | 'recurrence'
   | 'versions'
   | 'generate'
-  | { action: string; label: string; reasonRequired: boolean }
+  | { action: string; label: string; reasonRequired: boolean; danger: boolean }
   | { decide: 'APPROVE' | 'REJECT' };
 
 function Builder({ plan, reload }: { plan: PlanDetailWeb; reload: () => void }) {
@@ -264,27 +280,33 @@ function Builder({ plan, reload }: { plan: PlanDetailWeb; reload: () => void }) 
   const dirty = !isEmptyChange(change);
   const guard = useUnsavedGuard(dirty);
   const days = useMemo(() => daysOf(plan.periodStart, plan.periodEnd), [plan.periodStart, plan.periodEnd]);
-  const [day, setDay] = useState(days[0]);
+  const today = orgDayOf();
+  const [day, setDay] = useState(() => openingDay(days, original, today));
   // §11.2 impact of the saved plan: day capacity (policy) and non-working days (weekly off, holiday, absence).
   const impact = useAsync(() => plansApi.impact(plan.id), [plan.id, plan.version]);
   const dayInfo = useMemo(() => new Map((impact.data?.days ?? []).map((d) => [d.date, d])), [impact.data]);
   const canEdit = plan.editable && (p.planEdit || p.planCreate);
-  const canRequest = !plan.editable && plan.locked && p.changeRequest && !['COMPLETED', 'CANCELLED'].includes(plan.status);
+  // A finished plan (DONE / CANCELLED category, or locked for good) takes no change request (code review H3).
+  const canRequest = !plan.editable && plan.locked && p.changeRequest && !isFinishedCategory(plan.statusCategory) && !CLOSED_LOCK_REASONS.includes(plan.lockedReason ?? '');
   const editing = canEdit || canRequest;
   const maxPerDay = monthly ? null : (dayInfo.get(day)?.capacity ?? null);
-  // The duplicate-visit policy is not readable here: the builder never adds a customer twice to one day (GAPS).
-  const allowDup = false;
+  // The organization's duplicate-visit policy as the server sent it (null = unknown: warn, never drop or block).
+  const allowDup = impactPolicyOf(impact.data).allowDuplicateVisits;
+  const states = usePlanStates();
   const [dialog, setDialog] = useState<BuilderDialog>(null);
   const itemType: ItemType = monthly ? 'COMMITMENT' : 'VISIT';
 
   const update = (f: (l: Draft[]) => Draft[]) => setItems((l) => renumber(f(l)));
   const dayItems = items.filter((i) => i.date === day);
-  const add = (lines: Omit<Draft, 'key' | 'sequence'>[]) =>
-    update((l) => {
-      const existing = new Set(l.filter((x) => x.date === day).map((x) => x.customerId));
-      const fresh = lines.filter((x) => !x.customerId || !existing.has(x.customerId) || allowDup);
-      return [...l, ...fresh.map((x) => ({ ...x, key: `new-${++localSeq}`, sequence: 999 }))].sort((a, b) => a.date.localeCompare(b.date) || a.sequence - b.sequence);
-    });
+  const add = (lines: Omit<Draft, 'key' | 'sequence'>[]) => {
+    // Only the server's own "no duplicates" policy keeps a second visit off the day — and says so (code review H2).
+    const existing = new Set(items.filter((x) => x.date === day && countsAsLoad(x.state)).map((x) => x.customerId));
+    const dup = lines.filter((x) => x.customerId && existing.has(x.customerId));
+    const fresh = allowDup === false ? lines.filter((x) => !dup.includes(x)) : lines;
+    if (dup.length && allowDup === false) toast.warning(t('p8.builder.dupSkipped', { names: dup.map((x) => lineName(x)).join(', ') }));
+    else if (dup.length) toast.info(t('p8.builder.dupAdded', { names: dup.map((x) => lineName(x)).join(', ') }));
+    update((l) => [...l, ...fresh.map((x) => ({ ...x, key: `new-${++localSeq}`, sequence: 999 }))].sort((a, b) => a.date.localeCompare(b.date) || a.sequence - b.sequence));
+  };
   const blank = {
     id: undefined,
     itemType,
@@ -340,15 +362,21 @@ function Builder({ plan, reload }: { plan: PlanDetailWeb; reload: () => void }) 
 
   const counts = useMemo(() => {
     const m = new Map<string, number>();
-    for (const i of items) m.set(i.date, (m.get(i.date) ?? 0) + 1);
+    for (const i of items) if (i.itemType !== 'VISIT' || countsAsLoad(i.state)) m.set(i.date, (m.get(i.date) ?? 0) + 1);
     return m;
   }, [items]);
-  const canDecide = p.planApprove && plan.status === 'SUBMITTED' && plan.ownerUserId !== me;
+  // Decisions come from the server's `actions[]`, or the approvals engine while it holds the request (code review H3).
+  const canDecide = plan.ownerUserId !== me && (plan.actions.some((a) => a.action === 'approve' || a.action === 'reject') || (p.planApprove && plan.pendingApproval && Boolean(plan.approvalRequestId)));
   const submit = plan.actions.find((a) => a.action === 'submit');
-  const otherActions = plan.actions.filter((a) => !['submit', 'approve', 'reject'].includes(a.action));
+  const moves = plan.actions.filter((a) => !['submit', 'approve', 'reject'].includes(a.action));
+  // Moves into a CANCELLED-category state are destructive: kept apart in an overflow menu, confirmed in a danger dialog.
+  const destructive = (to: string) => categoryOf(states, to) === 'CANCELLED';
+  const otherActions = moves.filter((a) => !destructive(a.to));
+  const dangerActions = moves.filter((a) => destructive(a.to));
+  const plannedVisits = items.filter((i) => i.itemType === 'VISIT' && (i.state === 'PLANNED' || i.state === null)).length;
   const who = monthly ? (plan.nodeName ?? '—') : (plan.ownerName ?? '—');
   const subject = `${who} · ${fmt.range(plan.periodStart, plan.periodEnd)}`;
-  const rejection = plan.status === 'REJECTED' ? (plan.versions.find((v) => v.action === 'REJECT')?.reason ?? null) : null;
+  const rejection = rejectionOf(plan);
   const pendingChange = plan.changeRequests.find((c) => c.status === 'PENDING') ?? null;
 
   return (
@@ -379,12 +407,26 @@ function Builder({ plan, reload }: { plan: PlanDetailWeb; reload: () => void }) 
                 <Button
                   key={a.action}
                   size="sm"
-                  onClick={() => setDialog({ action: a.action, label: labelOf(a.labels, a.action), reasonRequired: a.reasonRequired })}
+                  onClick={() => setDialog({ action: a.action, label: labelOf(a.labels, a.action), reasonRequired: a.reasonRequired, danger: false })}
                   data-testid={`p8-builder-action-${a.action}`}
                 >
                   {labelOf(a.labels, a.action)}
                 </Button>
               ))}
+            {!dirty && dangerActions.length > 0 && (
+              <Menu
+                trigger={(props) => (
+                  <Button size="sm" variant="ghost" icon={MoreHorizontal} aria-label={t('p8.builder.more')} data-testid="p8-builder-more" {...props}>
+                    {t('p8.builder.more')}
+                  </Button>
+                )}
+                items={dangerActions.map((a) => ({
+                  label: <span data-testid={`p8-builder-action-${a.action}`}>{labelOf(a.labels, a.action)}</span>,
+                  danger: true,
+                  onClick: () => setDialog({ action: a.action, label: labelOf(a.labels, a.action), reasonRequired: a.reasonRequired, danger: true }),
+                }))}
+              />
+            )}
             {canEdit && (
               <Button size="sm" variant={dirty ? 'primary' : 'secondary'} icon={Save} disabled={!dirty} onClick={() => setDialog('save')} data-testid="p8-builder-save">
                 {t('p8.builder.save')}
@@ -494,7 +536,7 @@ function Builder({ plan, reload }: { plan: PlanDetailWeb; reload: () => void }) 
             aria-label={t('p8.builder.calendar')}
           >
             {days.map((d) => (
-              <DayCell key={d} date={d} count={counts.get(d) ?? 0} max={monthly ? null : (dayInfo.get(d)?.capacity ?? null)} blocked={blocked(d)} selected={d === day} onSelect={() => setDay(d)} />
+              <DayCell key={d} date={d} count={counts.get(d) ?? 0} max={monthly ? null : (dayInfo.get(d)?.capacity ?? null)} blocked={blocked(d)} selected={d === day} past={d < today} onSelect={() => setDay(d)} />
             ))}
           </div>
           <CalendarLegend />
@@ -505,8 +547,13 @@ function Builder({ plan, reload }: { plan: PlanDetailWeb; reload: () => void }) 
               <div className="mb-2 flex flex-wrap items-center gap-2">
                 <h2 className="mr-auto text-base font-semibold text-ink-1">
                   {weekdayOf(day)} {fmt.date(day)}
+                  {day < today && (
+                    <Badge tone="neutral" className="ml-2 align-middle" data-testid="p8-day-past">
+                      {t('p8.builder.past')}
+                    </Badge>
+                  )}
                 </h2>
-                {maxPerDay !== null && <Badge tone={dayItems.length > maxPerDay ? 'red' : 'neutral'}>{t('p8.builder.capacity', { n: dayItems.length, max: maxPerDay })}</Badge>}
+                {maxPerDay !== null && <Badge tone={(counts.get(day) ?? 0) > maxPerDay ? 'red' : 'neutral'}>{t('p8.builder.capacity', { n: counts.get(day) ?? 0, max: maxPerDay })}</Badge>}
               </div>
               {blocked(day) && (
                 <Callout tone="warning" className="mb-2">
@@ -570,7 +617,6 @@ function Builder({ plan, reload }: { plan: PlanDetailWeb; reload: () => void }) 
           plan={plan}
           original={original}
           items={items}
-          allowDup={allowDup}
           mode={dialog}
           submitLabel={submit ? labelOf(submit.labels, submit.action) : ''}
           onClose={() => setDialog(null)}
@@ -586,6 +632,8 @@ function Builder({ plan, reload }: { plan: PlanDetailWeb; reload: () => void }) 
           action={dialog.action}
           label={dialog.label}
           reasonRequired={dialog.reasonRequired}
+          danger={dialog.danger}
+          impact={dialog.danger ? tn('p8.builder.cancelImpact', plannedVisits) : null}
           onClose={() => setDialog(null)}
           onDone={() => {
             setDialog(null);
@@ -619,6 +667,7 @@ function DayCell({
   max,
   blocked,
   selected,
+  past,
   onSelect,
 }: {
   date: string;
@@ -626,6 +675,7 @@ function DayCell({
   max: number | null;
   blocked: { kind: string; label: string | null } | null;
   selected: boolean;
+  past: boolean;
   onSelect: () => void;
 }) {
   const fmt = usePlanFormat();
@@ -639,13 +689,16 @@ function DayCell({
       aria-pressed={selected}
       data-testid={`p8-day-${date}`}
       data-blocked={blocked ? blocked.kind : undefined}
-      className={`flex min-h-16 flex-col items-start rounded-lg border px-2 py-1.5 text-left text-[13px] transition-colors ${selected ? 'border-brand-600 bg-mint ring-1 ring-brand-600' : 'border-line bg-surface hover:bg-mint'} ${blocked ? 'bg-[repeating-linear-gradient(135deg,transparent,transparent_6px,var(--color-slate-100,#eef2f6)_6px,var(--color-slate-100,#eef2f6)_12px)]' : ''} ${isOver ? 'ring-2 ring-brand-500' : ''}`}
+      data-past={past || undefined}
+      aria-label={past ? `${weekdayOf(date)} ${fmt.date(date)} · ${t('p8.builder.past')}` : undefined}
+      className={`flex min-h-16 ${past && !selected ? 'opacity-70' : ''} flex-col items-start rounded-lg border px-2 py-1.5 text-left text-[13px] transition-colors ${selected ? 'border-brand-600 bg-mint ring-1 ring-brand-600' : 'border-line bg-surface hover:bg-mint'} ${blocked ? 'bg-[repeating-linear-gradient(135deg,transparent,transparent_6px,var(--color-slate-100,#eef2f6)_6px,var(--color-slate-100,#eef2f6)_12px)]' : ''} ${isOver ? 'ring-2 ring-brand-500' : ''}`}
     >
       <span className="font-medium text-ink-1">
         {weekdayOf(date)} {fmt.date(date)}
       </span>
       <span className={over ? 'font-semibold text-red-700' : 'text-ink-3'}>{max === null ? t('p8.builder.countOnly', { n: count }) : t('p8.builder.capacity', { n: count, max })}</span>
       {blocked && <span className="text-xs text-amber-800">{blocked.label ?? codeText('p8.blocked', blocked.kind)}</span>}
+      {past && <span className="text-xs text-ink-3">{t('p8.builder.past')}</span>}
     </button>
   );
 }
@@ -709,7 +762,7 @@ function ItemRow({
         <span className="w-6 shrink-0 text-right font-mono text-[12px] text-ink-3">{i + 1}</span>
         <span className="min-w-0 flex-1">
           <span className="font-medium text-ink-1">{name}</span>
-          {d.customerCode && <span className="ml-2 font-mono text-[12px] text-ink-3">{d.customerCode}</span>}
+          {d.customerCode && <span className="ml-2 font-mono text-[12px] whitespace-nowrap text-ink-3">{d.customerCode}</span>}
           <span className="ml-2 inline-flex flex-wrap gap-1 align-middle">
             <SourceBadge source={d.source} />
             {d.carryCount > 0 && <Badge tone="amber">{t('p8.builder.carried', { n: d.carryCount })}</Badge>}
@@ -765,7 +818,7 @@ function ItemRow({
             <Button
               size="xs"
               variant="ghost"
-              icon={MapPin}
+              icon={SlidersHorizontal}
               className="min-h-6 min-w-6"
               aria-expanded={details}
               onClick={() => setDetails((v) => !v)}
@@ -909,7 +962,7 @@ function DayMap({ items, extra = [], lasso = [], onMapClick }: { items: Draft[];
 }
 
 /** Candidate {customers} (§11.2): filters (the keyboard alternative to the lasso), search, area drawn on the map. */
-function Candidates({ plan, day, dayItems, allowDup, onAdd }: { plan: PlanDetailWeb; day: string; dayItems: Draft[]; allowDup: boolean; onAdd: (c: Candidate[]) => void }) {
+function Candidates({ plan, day, dayItems, allowDup, onAdd }: { plan: PlanDetailWeb; day: string; dayItems: Draft[]; allowDup: boolean | null; onAdd: (c: Candidate[]) => void }) {
   const term = useTerm();
   const fmt = usePlanFormat();
   const [f, setF] = useState<{ territory: { id: string | null; name: string | null }; category: string | null; cls: string | null; beat: string; due: boolean }>({
@@ -925,7 +978,13 @@ function Candidates({ plan, day, dayItems, allowDup, onAdd }: { plan: PlanDetail
   const [points, setPoints] = useState<LatLng[]>([]);
   const [area, setArea] = useState<[number, number][] | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  const beats = useAsync(() => beatsApi.list({ active: 'true', pageSize: 100 }), []);
+  // Searchable beat filter (code review L2): the first 50 matches of what is typed, never a silent cap of the whole list.
+  const [beatQ, setBeatQ] = useState('');
+  const dBeatQ = useDebounced(beatQ.trim(), 250);
+  const [beatName, setBeatName] = useState<string | null>(null);
+  const beats = useAsync(() => beatsApi.list({ active: 'true', q: dBeatQ || undefined, pageSize: 50 }), [dBeatQ]);
+  const beatOptions = (beats.data?.rows ?? []).map((b) => ({ value: b.id, label: b.name }));
+  if (f.beat && !beatOptions.some((o) => o.value === f.beat)) beatOptions.unshift({ value: f.beat, label: beatName ?? t('p7.selected') });
   const query: CandidateQuery = {
     date: day,
     territoryNodeId: f.territory.id ?? undefined,
@@ -939,7 +998,9 @@ function Candidates({ plan, day, dayItems, allowDup, onAdd }: { plan: PlanDetail
     pageSize: 25,
   };
   const list = usePaged((pg) => plansApi.candidates(plan.id, { ...query, page: pg }), [plan.id, JSON.stringify(query)]);
-  const inDay = new Set(dayItems.map((d) => d.customerId));
+  const inDay = new Set(dayItems.filter((d) => countsAsLoad(d.state)).map((d) => d.customerId));
+  /** Only the server's own "no duplicates" policy keeps a planned {customer} from being picked again. */
+  const blockedPick = (id: string) => inDay.has(id) && allowDup === false;
   const rows = list.data?.rows ?? [];
   const pickedRows = rows.filter((r) => picked.has(r.customerId));
   const extra: MapMarker[] = rows.flatMap((c) =>
@@ -1026,13 +1087,20 @@ function Candidates({ plan, day, dayItems, allowDup, onAdd }: { plan: PlanDetail
             <MasterSelect listKey="customer_class" label={t('p8.cand.class')} value={f.cls} onChange={(v) => setF({ ...f, cls: v })} placeholder={t('p8.any')} testId="p8-cand-class" />
           </div>
           <Field label={term.beat}>
-            <Select
-              value={f.beat}
-              onChange={(v) => setF({ ...f, beat: v })}
-              placeholder={t('p8.any')}
-              options={(beats.data?.rows ?? []).map((b) => ({ value: b.id, label: b.name }))}
-              data-testid="p8-cand-beat"
-            />
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <SearchInput value={beatQ} onChange={setBeatQ} placeholder={t('p8.cand.searchBeat', { beat: term.beat })} className="sm:w-40" />
+              <Select
+                value={f.beat}
+                onChange={(v) => {
+                  setBeatName(beatOptions.find((o) => o.value === v)?.label ?? null);
+                  setF({ ...f, beat: v });
+                }}
+                placeholder={t('p8.any')}
+                options={beatOptions}
+                aria-label={term.beat}
+                data-testid="p8-cand-beat"
+              />
+            </div>
           </Field>
           <Checkbox checked={f.due} onChange={(v) => setF({ ...f, due: v })} label={t('p8.cand.due')} data-testid="p8-cand-due" />
         </div>
@@ -1045,18 +1113,20 @@ function Candidates({ plan, day, dayItems, allowDup, onAdd }: { plan: PlanDetail
             <EmptyState compact title={t('p8.cand.empty')} />
           ) : (
             <>
-              <ul className="max-h-96 overflow-y-auto" aria-label={t('p8.cand.title')} data-testid="p8-cand-list">
+              {/* Scrollable region: focusable so a keyboard user can scroll it (axe scrollable-region-focusable). */}
+              <div className="max-h-96 overflow-y-auto" tabIndex={0} role="region" aria-label={t('p8.cand.listRegion')} data-testid="p8-cand-region">
+              <ul aria-label={t('p8.cand.title')} data-testid="p8-cand-list">
                 {rows.map((c) => (
                   <li key={c.customerId} className="flex items-start gap-2 border-b border-line py-1.5 last:border-0">
                     <Checkbox
                       checked={picked.has(c.customerId)}
-                      disabled={inDay.has(c.customerId) && !allowDup}
+                      disabled={blockedPick(c.customerId)}
                       onChange={() => toggle(c.customerId)}
                       aria-label={t('p8.cand.pick', { name: c.name })}
                     />
                     <span className="min-w-0 flex-1 text-[13px]">
                       <span className="font-medium text-ink-1">{c.name}</span>
-                      {c.code && <span className="ml-1 font-mono text-[12px] text-ink-3">{c.code}</span>}
+                      {c.code && <span className="ml-1 font-mono text-[12px] whitespace-nowrap text-ink-3">{c.code}</span>}
                       <span className="ml-1 inline-flex gap-1">
                         {c.due && <Badge tone="amber">{t('p8.cand.dueBadge')}</Badge>}
                         {inDay.has(c.customerId) ? (
@@ -1078,6 +1148,7 @@ function Candidates({ plan, day, dayItems, allowDup, onAdd }: { plan: PlanDetail
                   </li>
                 ))}
               </ul>
+              </div>
               <Pager page={list.page} pageSize={list.data.pageSize} total={list.data.total} hasMore={list.data.hasMore} onPage={list.setPage} className="px-0" />
             </>
           )}
@@ -1116,13 +1187,20 @@ export interface DraftCheck {
   duplicates: { date: string; name: string; n: number }[];
   nonWorking: { date: string; reason: string; n: number }[];
   inactive: number;
-  /** Capacity / duplicates: the server refuses these writes (400). */
-  blocking: boolean;
+  /**
+   * Capacity / duplicates found by this preview. A warning only (code review H1): the preview cannot see everything the
+   * server checks, so the server's 400 CAPACITY_EXCEEDED / DUPLICATE_VISIT decides, never this flag.
+   */
+  serious: boolean;
 }
-/** Applies the saved plan's §11.2 impact (day capacity and working days) to the draft. */
-export function checkDraft(impact: PlanImpact, original: readonly Draft[], items: readonly Draft[], allowDup: boolean): DraftCheck {
+/**
+ * Applies the saved plan's §11.2 impact (day capacity and working days) to the draft. Only lines that are load count
+ * (new, or PLANNED / EXECUTED / MISSED / PENDING — the server's live states): carried-forward, rescheduled, reassigned
+ * and cancelled lines are history. Duplicates are checked unless the server's policy allows them (`allowDup` true).
+ */
+export function checkDraft(impact: PlanImpact, original: readonly Draft[], items: readonly Draft[], allowDup: boolean | null): DraftCheck {
   const days = new Map(impact.days.map((d) => [d.date, d]));
-  const visits = items.filter((i) => i.itemType === 'VISIT');
+  const visits = items.filter((i) => i.itemType === 'VISIT' && countsAsLoad(i.state));
   const byDay = new Map<string, Draft[]>();
   for (const i of visits) byDay.set(i.date, [...(byDay.get(i.date) ?? []), i]);
   const capacity: DraftCheck['capacity'] = [];
@@ -1132,7 +1210,7 @@ export function checkDraft(impact: PlanImpact, original: readonly Draft[], items
     const d = days.get(date);
     if (d?.capacity != null && list.length > d.capacity) capacity.push({ date, planned: list.length, max: d.capacity });
     if (d && !d.working) nonWorking.push({ date, reason: d.reason ?? 'NOT_WORKING_DAY', n: list.length });
-    if (!allowDup) {
+    if (allowDup !== true) {
       const seen = new Map<string, Draft[]>();
       for (const i of list) if (i.customerId) seen.set(i.customerId, [...(seen.get(i.customerId) ?? []), i]);
       for (const l of seen.values()) if (l.length > 1) duplicates.push({ date, name: lineName(l[0]), n: l.length });
@@ -1152,19 +1230,19 @@ export function checkDraft(impact: PlanImpact, original: readonly Draft[], items
     duplicates,
     nonWorking,
     inactive: items.filter((i) => i.customerId && inactiveIds.has(i.customerId)).length,
-    blocking: capacity.length > 0 || duplicates.length > 0,
+    serious: capacity.length > 0 || duplicates.length > 0,
   };
 }
 
 /**
  * What saving / submitting / requesting would do. The §11.2 impact (`GET /admin/plans/:id/impact`) checks the saved
- * plan; the builder applies its day capacity and working days to the draft, so problems show before the write.
+ * plan; the builder applies its day capacity and working days to the draft, so likely problems show before the write.
+ * The preview warns; the server decides (its refusal shows in the dialog).
  */
 function ImpactConfirm({
   plan,
   original,
   items,
-  allowDup,
   mode,
   submitLabel,
   onClose,
@@ -1173,7 +1251,6 @@ function ImpactConfirm({
   plan: PlanDetailWeb;
   original: readonly Draft[];
   items: readonly Draft[];
-  allowDup: boolean;
   mode: 'save' | 'submit' | 'request';
   submitLabel: string;
   onClose: () => void;
@@ -1181,9 +1258,10 @@ function ImpactConfirm({
 }) {
   const change = useMemo(() => planChange(original, items, true), [original, items]);
   const res = useAsync(() => plansApi.impact(plan.id), []);
+  const allowDup = impactPolicyOf(res.data).allowDuplicateVisits;
   const check = useMemo(() => (res.data ? checkDraft(res.data, original, items, allowDup) : null), [res.data, original, items, allowDup]);
   const title = mode === 'submit' ? submitLabel : mode === 'request' ? t('p8.builder.requestChange') : t('p8.builder.save');
-  const blocking = check?.blocking ?? false;
+  const key = useAttemptKey();
   return (
     <ReasonDialog
       open
@@ -1191,13 +1269,27 @@ function ImpactConfirm({
       confirmLabel={title}
       reasonLabel={mode === 'submit' ? t('p8.builder.submitNote') : t('p.reason')}
       defaultReason={mode === 'submit' ? t('p8.builder.submitDefault') : mode === 'save' ? t('p8.builder.saveDefault') : ''}
-      canConfirm={Boolean(check) && !blocking}
-      missing={blocking ? [t('p8.impact.fixFirst')] : undefined}
+      canConfirm={Boolean(check) || Boolean(res.error)}
       onClose={onClose}
       onConfirm={async (reason) => {
-        if (mode === 'save') await saveEdit(plan, original, items);
-        else if (mode === 'request') await plansApi.requestChange(plan.id, { ...change, version: plan.version, reason });
-        else await plansApi.transition(plan.id, { action: 'submit', comment: reason || null, version: plan.version });
+        if (mode === 'save') {
+          const body = editBodyOf(plan.version, original, items, reason);
+          try {
+            await savePlanEdit(plan, body, key(body));
+          } catch (e) {
+            if (!(e instanceof PartialSaveError)) throw e;
+            // An older server saved part of the edit: say what was applied and reload (the draft is reset to the server).
+            toast.warning(t('p8.builder.partial', { steps: e.applied.map((x) => t(`p8.builder.step.${x}` as MessageKey)).join(', ') }), errorMessage(e.cause));
+            onDone();
+            return;
+          }
+        } else if (mode === 'request') {
+          const b = { ...change, version: plan.version, reason };
+          await plansApi.requestChange(plan.id, b, key(b));
+        } else {
+          const b = { action: 'submit', comment: reason || null, version: plan.version };
+          await plansApi.transition(plan.id, b, key(b));
+        }
         toast.success(mode === 'save' ? t('p8.builder.saved') : mode === 'request' ? t('p8.builder.requested') : t('p8.builder.submitted'));
         onDone();
       }}
@@ -1209,9 +1301,9 @@ function ImpactConfirm({
 
 export function ImpactSummary({ check }: { check: DraftCheck }) {
   const fmt = usePlanFormat();
-  const lines: { tone: 'danger' | 'warning'; text: string; testId: string }[] = [
-    ...check.capacity.map((c) => ({ tone: 'danger' as const, text: t('p8.impact.capacity', { day: fmt.date(c.date), n: c.planned, max: c.max }), testId: 'p8-impact-capacity' })),
-    ...check.duplicates.map((d) => ({ tone: 'danger' as const, text: t('p8.impact.duplicate', { day: fmt.date(d.date), name: d.name, n: d.n }), testId: 'p8-impact-duplicate' })),
+  const lines: { tone: 'warning'; text: string; testId: string }[] = [
+    ...check.capacity.map((c) => ({ tone: 'warning' as const, text: t('p8.impact.capacity', { day: fmt.date(c.date), n: c.planned, max: c.max }), testId: 'p8-impact-capacity' })),
+    ...check.duplicates.map((d) => ({ tone: 'warning' as const, text: t('p8.impact.duplicate', { day: fmt.date(d.date), name: d.name, n: d.n }), testId: 'p8-impact-duplicate' })),
     ...check.nonWorking.map((c) => ({
       tone: 'warning' as const,
       text: t('p8.impact.conflict', { day: fmt.date(c.date), what: codeText('p8.blocked', c.reason), n: c.n }),
@@ -1229,16 +1321,16 @@ export function ImpactSummary({ check }: { check: DraftCheck }) {
       ) : (
         <ul className="space-y-1">
           {lines.map((l, i) => (
-            <li key={i} className={`flex items-start gap-2 text-[13px] ${l.tone === 'danger' ? 'text-red-700' : 'text-amber-800'}`} data-testid={l.testId}>
+            <li key={i} className="flex items-start gap-2 text-[13px] text-amber-800" data-testid={l.testId}>
               <AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden />
               {l.text}
             </li>
           ))}
         </ul>
       )}
-      {check.blocking && (
-        <Callout tone="danger" title={t('p8.impact.blocking')}>
-          {t('p8.impact.blockingHint')}
+      {check.serious && (
+        <Callout tone="warning" title={t('p8.impact.likely')}>
+          <span data-testid="p8-impact-warning">{t('p8.impact.likelyHint')}</span>
         </Callout>
       )}
     </div>
@@ -1250,6 +1342,8 @@ function TransitionDialog({
   action,
   label,
   reasonRequired,
+  danger,
+  impact,
   onClose,
   onDone,
 }: {
@@ -1257,23 +1351,36 @@ function TransitionDialog({
   action: string;
   label: string;
   reasonRequired: boolean;
+  /** A move into a CANCELLED-category state: danger tone and what it does (UI review M5). */
+  danger: boolean;
+  impact: string | null;
   onClose: () => void;
   onDone: () => void;
 }) {
+  const key = useAttemptKey();
   return (
     <ReasonDialog
       open
       title={label}
       confirmLabel={label}
+      tone={danger ? 'danger' : undefined}
+      cancelLabel={danger ? t('p8.goBack') : undefined}
       minReason={reasonRequired ? 1 : 0}
       reasonLabel={t('p8.builder.comment')}
       onClose={onClose}
       onConfirm={async (comment) => {
-        await plansApi.transition(plan.id, { action, comment: comment || null, version: plan.version });
+        const b = { action, comment: comment || null, version: plan.version };
+        await plansApi.transition(plan.id, b, key(b));
         toast.success(t('p8.builder.moved', { action: label }));
         onDone();
       }}
-    />
+    >
+      {danger && impact && (
+        <Callout tone="danger" className="mb-2">
+          <span data-testid="p8-transition-impact">{impact}</span>
+        </Callout>
+      )}
+    </ReasonDialog>
   );
 }
 
@@ -1421,7 +1528,7 @@ function Recurrences({ plan, day, dayItems, onClose }: { plan: PlanDetailWeb; da
             {rows.map((r) => (
               <li key={r.id} className="rounded-lg border border-line p-2 text-[13px]" data-testid="p8-rec-row">
                 <div className="flex items-center gap-2">
-                  <span className="mr-auto font-medium text-ink-1">{r.customerName ?? r.customerId}</span>
+                  <span className="mr-auto font-medium text-ink-1">{r.customerName ?? '—'}</span>
                   <Badge tone={r.active ? 'green' : 'neutral'}>{r.active ? t('p8.rec.active') : t('p8.rec.paused')}</Badge>
                   <Button size="xs" onClick={() => setAct({ r, kind: 'toggle' })}>
                     {r.active ? t('p8.rec.pause') : t('p8.rec.resume')}

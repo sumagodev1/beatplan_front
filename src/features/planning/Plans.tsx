@@ -7,8 +7,8 @@
 import { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { useP8Paths } from './paths';
-import { Check, GitPullRequest, Plus, Route, X } from 'lucide-react';
-import { t, type MessageKey } from '@/i18n';
+import { CalendarCheck, Check, GitPullRequest, Plus, Route, X } from 'lucide-react';
+import { t, tn, type MessageKey } from '@/i18n';
 import { orgDayOf } from '@/lib/time';
 import { useTerm } from '@/hooks';
 import { Badge, Button, Checkbox, DataTable, Dialog, EmptyState, Field, FilterBar, Input, PageHeader, SearchInput, Select, Tabs, type Column } from '@/components/ui';
@@ -21,16 +21,35 @@ import { toast } from '@/store/toast';
 import { changeRequestsApi, plansApi } from './api';
 import { DecisionDialog } from './decide';
 import { planState, type ChangeRequest, type PlanKind, type PlanRow } from './schemas';
-import { currentPeriod, PeriodPicker, StateBadge, usePeriods, usePlanFormat, useP8 } from './ui';
+import { currentPeriod, PeriodPicker, StateBadge, usePeriods, usePlanFormat, usePlanStates, useP8 } from './ui';
+import { labelOf } from '@/features/studio/hooks';
+import { Link, Navigate, useLocation } from 'react-router';
+import { lookupMyPlanPath } from './LegacyRedirect';
 import { DiffTable } from './DiffTable';
 import { diffSize } from './diff';
 import { planSubject, useMyId } from './who';
 
-const STATUS_KEYS = ['DRAFT', 'SUBMITTED', 'APPROVED', 'IN_PROGRESS', 'COMPLETED', 'REJECTED', 'CANCELLED'];
 const KINDS: PlanKind[] = ['WEEK', 'MONTH', 'DAY'];
+
+/** Employee portal `me-beat` (§11.0): my own plans, read-only, on the API (code review M7). */
+export function MyPlansPage() {
+  const p = useP8();
+  const term = useTerm();
+  const { search } = useLocation();
+  const old = lookupMyPlanPath(search);
+  if (old) return <Navigate to={old} replace />;
+  if (!p.planView) return <DeniedState error={{ code: 'FORBIDDEN', details: { permission: 'plan.record.view' } }} />;
+  return (
+    <>
+      <PageHeader icon={Route} title={t('p8.me.plans', { beatPlans: term.beatPlans })} description={t('p8.me.plansHint')} />
+      <PlanList mine />
+    </>
+  );
+}
 
 export default function PlansPage() {
   const p = useP8();
+  const paths = useP8Paths();
   const term = useTerm();
   const [params, setParams] = useSearchParams();
   const tab = params.get('tab') === 'changes' ? 'changes' : 'plans';
@@ -42,7 +61,22 @@ export default function PlansPage() {
   if (!p.planView) return <DeniedState error={{ code: 'FORBIDDEN', details: { permission: 'plan.record.view' } }} />;
   return (
     <>
-      <PageHeader icon={Route} title={term.beatPlans} description={t('p8.plans.subtitle')} />
+      <PageHeader
+        icon={Route}
+        title={term.beatPlans}
+        description={t('p8.plans.subtitle')}
+        actions={
+          p.planPublish && (
+            <Link
+              to={paths.daily}
+              className="inline-flex h-9 items-center gap-1 rounded-lg px-3 text-sm font-medium text-brand-700 ring-1 ring-line-strong ring-inset hover:bg-mint"
+              data-testid="p8-plans-daily-link"
+            >
+              <CalendarCheck size={16} aria-hidden /> {t('p8.nav.daily')}
+            </Link>
+          )
+        }
+      />
       <Tabs
         className="mb-4"
         value={tab}
@@ -57,7 +91,7 @@ export default function PlansPage() {
   );
 }
 
-function PlanList() {
+function PlanList({ mine = false }: { mine?: boolean }) {
   const paths = useP8Paths();
   const p = useP8();
   const term = useTerm();
@@ -83,14 +117,26 @@ function PlanList() {
   const [creating, setCreating] = useState(false);
   const [deciding, setDeciding] = useState<{ row: PlanRow; decision: 'APPROVE' | 'REJECT' } | null>(null);
   const me = useMyId();
+  const owner = mine ? (me ?? '') : f('owner');
   const list = usePaged(
-    periodId
-      ? (pg) => plansApi.list({ kind, periodId, status: f('status') || undefined, ownerUserId: f('owner') || undefined, nodeId: f('node') || undefined, q: dq || undefined, page: pg, pageSize: 25 })
+    periodId && (!mine || owner)
+      ? (pg) => plansApi.list({ kind, periodId, status: f('status') || undefined, ownerUserId: owner || undefined, nodeId: mine ? undefined : f('node') || undefined, q: dq || undefined, page: pg, pageSize: 25 })
       : null,
-    [kind, periodId, params.toString(), dq],
+    [kind, periodId, params.toString(), dq, owner],
     [page, setPage],
   );
-  const canDecide = (r: PlanRow) => p.planApprove && r.status === 'SUBMITTED' && r.ownerUserId !== me;
+  // Status options: the published workflow's states (labels, never raw keys); else the states of the rows seen.
+  const states = usePlanStates();
+  const statusOptions = useMemo(() => {
+    if (states.length) return states.map((x) => ({ value: x.code, label: labelOf(x.labels as never, x.code) }));
+    const seen = new Map<string, string>();
+    for (const r of list.data?.rows ?? []) seen.set(r.status, labelOf(r.statusLabels, r.status));
+    if (f('status') && !seen.has(f('status'))) seen.set(f('status'), f('status'));
+    return [...seen.entries()].map(([value, label]) => ({ value, label }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [states, list.data]);
+  // A row waiting in the approvals engine for someone (code review H3): open the plan / inbox to decide it.
+  const canDecide = (r: PlanRow) => !mine && p.planApprove && r.pendingApproval && r.statusCategory === 'OPEN' && r.ownerUserId !== me;
   const cols: Column<PlanRow>[] = [
     {
       key: 'owner',
@@ -102,7 +148,7 @@ function PlanList() {
         </div>
       ),
     },
-    { key: 'period', header: t('p8.plan.period'), cell: (r) => fmt.range(r.periodStart, r.periodEnd) },
+    { key: 'period', header: t('p8.plan.period'), cell: (r) => fmt.period(r.kind, r.periodStart, r.periodEnd) },
     { key: 'status', header: t('p8.plan.status'), cell: (r) => <StateBadge state={planState(r)} testId="p8-plan-status" /> },
     { key: 'items', header: t('p8.plan.items'), cell: (r) => r.itemCount, align: 'right' },
     {
@@ -157,7 +203,8 @@ function PlanList() {
     <>
       <FilterBar
         right={
-          p.planCreate && (
+          p.planCreate &&
+          !mine && (
             <Button variant="primary" icon={Plus} onClick={() => setCreating(true)} data-testid="p8-plan-new">
               {t('p8.plan.new')}
             </Button>
@@ -186,7 +233,8 @@ function PlanList() {
           value={f('status')}
           onChange={(v) => setF('status', v)}
           placeholder={t('p8.allStatuses')}
-          options={STATUS_KEYS.map((k) => ({ value: k, label: t(`p8.status.${k}` as MessageKey) }))}
+          options={statusOptions}
+          data-testid="p8-plan-status-filter"
         />
         <SearchInput
           value={q}
@@ -198,6 +246,7 @@ function PlanList() {
           className="w-full sm:w-56"
         />
       </FilterBar>
+      {!mine && (
       <div className="mb-3 grid gap-2 sm:grid-cols-2">
         <PersonSelect
           label={term.employee}
@@ -219,17 +268,21 @@ function PlanList() {
             setNodeName(n);
             setF('node', id ?? '');
           }}
+          noneLabel={t('p8.allLevels')}
           testId="p8-plan-node"
         />
       </div>
+      )}
       {list.error && !list.data ? (
         <ErrorState error={list.error} onRetry={list.reload} />
       ) : periods.error && !periods.data ? (
         <ErrorState error={periods.error} onRetry={periods.reload} />
+      ) : periods.data && !periodId ? (
+        <EmptyState icon={Route} title={t('p8.period.noneHere')} />
       ) : !list.data ? (
         <LoadingState />
       ) : list.data.rows.length === 0 ? (
-        <EmptyState icon={Route} title={t('p8.plan.empty')} description={p.planCreate ? t('p8.plan.emptyHint') : undefined} />
+        <EmptyState icon={Route} title={periodId ? t('p8.plan.empty') : t('p8.period.noneHere')} description={p.planCreate && !mine ? t('p8.plan.emptyHint') : undefined} />
       ) : (
         <>
           <DataTable
@@ -321,7 +374,7 @@ export function CreatePlanDialog({
           <Select
             value={pid}
             onChange={setPeriodId}
-            options={open.map((x) => ({ value: x.id, label: kind === 'DAY' ? fmt.date(x.startDate) : fmt.range(x.startDate, x.endDate) }))}
+            options={open.map((x) => ({ value: x.id, label: fmt.period(x.kind, x.startDate, x.endDate) }))}
             data-testid="p8-create-period"
           />
         </Field>
@@ -395,12 +448,13 @@ function ChangeRequestList() {
   const [open, setOpen] = useState<ChangeRequest | null>(null);
   const [deciding, setDeciding] = useState<{ row: ChangeRequest; decision: 'APPROVE' | 'REJECT' } | null>(null);
   const [cancelling, setCancelling] = useState<ChangeRequest | null>(null);
+  const key = useAttemptKey();
   const cols: Column<ChangeRequest>[] = useMemo(
     () => [
       { key: 'plan', header: t('p8.changes.plan'), cell: (r) => <span className="font-medium text-ink-1">{r.planTitle}</span> },
       { key: 'by', header: t('p8.changes.by'), cell: (r) => r.requestedByName ?? '—', hideBelow: 'md' },
       { key: 'reason', header: t('p8.changes.reason'), cell: (r) => r.reason },
-      { key: 'diff', header: t('p8.changes.changes'), cell: (r) => t('p8.changes.count', { n: diffSize(r.diff) }) },
+      { key: 'diff', header: t('p8.changes.changes'), cell: (r) => tn('p8.changes.count', diffSize(r.diff)) },
       {
         key: 'status',
         header: t('p8.plan.status'),
@@ -468,7 +522,10 @@ function ChangeRequestList() {
       {deciding && (
         <DecisionDialog
           approvalRequestId={deciding.row.approvalRequestId}
-          direct={(comment) => changeRequestsApi.decide(deciding.row.id, { decision: deciding.decision, version: deciding.row.version, ...(comment ? { comment } : {}) })}
+          direct={(comment) => {
+            const b = { decision: deciding.decision, version: deciding.row.version, ...(comment ? { comment } : {}) };
+            return changeRequestsApi.decide(deciding.row.id, b, key({ id: deciding.row.id, ...b }));
+          }}
           decision={deciding.decision}
           subject={deciding.row.planTitle}
           onClose={() => setDeciding(null)}
@@ -480,11 +537,13 @@ function ChangeRequestList() {
           open
           title={t('p8.changes.cancelTitle')}
           confirmLabel={t('p8.changes.cancel')}
+          cancelLabel={t('p8.goBack')}
           tone="danger"
           minReason={0}
           onClose={() => setCancelling(null)}
           onConfirm={async (comment) => {
-            await changeRequestsApi.cancel(cancelling.id, { version: cancelling.version, ...(comment ? { comment } : {}) });
+            const b = { version: cancelling.version, ...(comment ? { comment } : {}) };
+            await changeRequestsApi.cancel(cancelling.id, b, key({ id: cancelling.id, ...b }));
             toast.success(t('p8.changes.cancelled'));
             setCancelling(null);
             list.reload();

@@ -45,7 +45,21 @@ export const MGR_P8: P8Paths = {
   issue: (id) => `/mgr/issues/${id}`,
 };
 
+/** Employee portal (§11.0 `me-beat`, `me-targets`): my plans (read-only) and my targets. */
+export const ME_P8: P8Paths = {
+  plans: '/me/beat-plan',
+  plan: (id) => `/me/beat-plan/${id}`,
+  daily: '/me/beat-plan',
+  closure: '/me/beat-plan',
+  targets: '/me/targets',
+  exceptions: '/me/beat-plan',
+  replanning: '/me/beat-plan',
+  replanEvent: () => '/me/beat-plan',
+  issues: '/me/beat-plan',
+  issue: () => '/me/beat-plan',
+};
+
 export function useP8Paths(): P8Paths {
   const { pathname } = useLocation();
-  return pathname.startsWith('/mgr') ? MGR_P8 : ORG_P8;
+  return pathname.startsWith('/mgr') ? MGR_P8 : pathname.startsWith('/me') ? ME_P8 : ORG_P8;
 }

@@ -6,17 +6,19 @@
  * line editable before it is applied. Lines are acted on with the exception actions (bulk, results per line);
  * acted lines stay as history. The event is closed when done, or cancelled when the person is available after all.
  */
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useP8Paths } from './paths';
 import { CheckCheck, Plus, UserMinus } from 'lucide-react';
-import { t, type MessageKey } from '@/i18n';
+import { t, tn, type MessageKey } from '@/i18n';
+import { ApiError } from '@/api/errors';
+import { newIdempotencyKey } from '@/api/http';
 import { useTerm } from '@/hooks';
 import { useAsync } from '@/auth/hooks';
 import { orgDayOf } from '@/lib/time';
 import { Badge, Button, Callout, Card, Checkbox, DataTable, EmptyState, Field, FilterBar, Input, PageHeader, Select, StepperBar, Textarea, type Column } from '@/components/ui';
 import { ErrorState, LoadingState, Pager, ReasonDialog, useAttemptKey, usePaged, useUrlPage } from '@/features/platform/ui';
-import { isNotFound } from '@/features/platform/errors';
+import { errorMessage, isNotFound } from '@/features/platform/errors';
 import { DeniedState } from '@/features/rbac/ui';
 import { PersonSelect } from '@/features/orgcore/ui';
 import { toast } from '@/store/toast';
@@ -143,6 +145,9 @@ export function ReplanningEventPage() {
   const p = useP8();
   const canView = p.replanManage || p.exceptionView;
   const res = useAsync(canView ? () => replanApi.get(eventId) : null, [eventId, canView]);
+  // Kept across the reload after applying (the wizard remounts on the new version): results and per-group keys.
+  const [results, setResults] = useState<LineResult[] | null>(null);
+  const keys = useRef(new Map<string, string>());
   if (!canView) return <DeniedState error={{ code: 'FORBIDDEN', details: { permission: 'replan.record.manage' } }} />;
   if (res.error && !res.data) {
     if (isNotFound(res.error))
@@ -161,14 +166,66 @@ export function ReplanningEventPage() {
     return <ErrorState error={res.error} onRetry={res.reload} />;
   }
   if (!res.data) return <LoadingState />;
-  return <Wizard key={`${res.data.id}:${res.data.version}:${res.data.openCount}`} ev={res.data} reload={res.reload} />;
+  return <Wizard key={`${res.data.id}:${res.data.version}:${res.data.openCount}`} ev={res.data} reload={res.reload} results={results} setResults={setResults} keys={keys.current} />;
 }
 
 type LineAction = 'REASSIGN' | 'RESCHEDULE' | 'CARRY_FORWARD' | 'CANCEL';
 type Line = { pick: boolean; action: LineAction; userId: string | null; date: string | null };
 type LineResult = { id: string; ok: boolean; message: string | null };
 
-function Wizard({ ev, reload }: { ev: ReplanDetail; reload: () => void }) {
+/** The working day after the absence (weekends are not known here: the server checks the day; code review M5). */
+export function dayAfter(date: string): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+}
+/** Load of each (person, day) after the picked lines are applied: planned + lines moved there, against capacity. */
+export function loadAfter(
+  availability: ReplanDetail['availability'],
+  lines: { action: LineAction; userId: string | null; date: string | null }[],
+): { userId: string; userName: string; date: string; planned: number; capacity: number; free: number }[] {
+  const add = new Map<string, number>();
+  for (const l of lines) if (l.action === 'REASSIGN' && l.userId && l.date) add.set(`${l.userId}|${l.date}`, (add.get(`${l.userId}|${l.date}`) ?? 0) + 1);
+  const out: ReturnType<typeof loadAfter> = [];
+  for (const a of availability)
+    for (const d of a.days) {
+      const n = add.get(`${a.userId}|${d.date}`) ?? 0;
+      if (n) out.push({ userId: a.userId, userName: a.userName, date: d.date, planned: d.planned + n, capacity: d.capacity, free: d.free - n });
+    }
+  return out;
+}
+/** One bulk call per (action, person, day); the Idempotency-Key of a group is reused when the same group is retried. */
+export function groupLines(picked: ExceptionRow[], plan: Record<string, Line>, reason: string) {
+  const groups = new Map<string, { input: ExceptionActionInput; rows: ExceptionRow[] }>();
+  for (const e of picked) {
+    const x = plan[e.id];
+    const input: ExceptionActionInput = {
+      action: x.action,
+      date: x.action === 'CANCEL' ? undefined : (x.date ?? undefined),
+      userId: x.action === 'REASSIGN' ? (x.userId ?? undefined) : undefined,
+      reason,
+    };
+    const k = `${input.action}|${input.userId ?? ''}|${input.date ?? ''}`;
+    const g = groups.get(k) ?? { input, rows: [] };
+    g.rows.push(e);
+    groups.set(k, g);
+  }
+  return [...groups.values()];
+}
+
+function Wizard({
+  ev,
+  reload,
+  results,
+  setResults,
+  keys,
+}: {
+  ev: ReplanDetail;
+  reload: () => void;
+  results: LineResult[] | null;
+  setResults: (r: LineResult[] | null) => void;
+  keys: Map<string, string>;
+}) {
   const paths = useP8Paths();
   const p = useP8();
   const term = useTerm();
@@ -182,7 +239,7 @@ function Wizard({ ev, reload }: { ev: ReplanDetail; reload: () => void }) {
       Object.fromEntries(
         open.map((e) => {
           const s = ev.suggestions.find((x) => x.exceptionId === e.id);
-          return [e.id, s ? { pick: true, action: 'REASSIGN', userId: s.userId, date: s.date } : { pick: true, action: 'CARRY_FORWARD', userId: null, date: null }] as [string, Line];
+          return [e.id, s ? { pick: true, action: 'REASSIGN', userId: s.userId, date: s.date } : { pick: true, action: 'CARRY_FORWARD', userId: null, date: dayAfter(ev.toDate) }] as [string, Line];
         }),
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -190,7 +247,6 @@ function Wizard({ ev, reload }: { ev: ReplanDetail; reload: () => void }) {
   );
   const [plan, setPlan] = useState<Record<string, Line>>(initial);
   const [applying, setApplying] = useState(false);
-  const [results, setResults] = useState<LineResult[] | null>(null);
   const [closing, setClosing] = useState<'close' | 'cancel' | null>(null);
   const picked = open.filter((e) => plan[e.id]?.pick);
   const incomplete = picked.filter((e) => {
@@ -201,29 +257,34 @@ function Wizard({ ev, reload }: { ev: ReplanDetail; reload: () => void }) {
   const set = (id: string, patch: Partial<Line>) => setPlan((s) => ({ ...s, [id]: { ...s[id], ...patch } }));
   const steps = [t('p8.replan.step.affected'), t('p8.replan.step.team'), t('p8.replan.step.plan')];
   const name = ev.userName ?? '—';
-  /** One bulk call per (action, person, day): each line keeps its own result. */
+  const loads = loadAfter(ev.availability, picked.map((e) => plan[e.id]));
+  const freeOf = (userId: string, date: string) => loads.find((l) => l.userId === userId && l.date === date)?.free ?? ev.availability.find((a) => a.userId === userId)?.days.find((d) => d.date === date)?.free ?? null;
+  /**
+   * One bulk call per (action, person, day), each in its own try (code review M6): a failed group never hides the
+   * results of the others, every line keeps its own result, the event is always reloaded, and a retry of the same group
+   * reuses its Idempotency-Key.
+   */
   const apply = async (reason: string) => {
-    const groups = new Map<string, { input: ExceptionActionInput; rows: ExceptionRow[] }>();
-    for (const e of picked) {
-      const x = plan[e.id];
-      const input: ExceptionActionInput = {
-        action: x.action,
-        date: x.action === 'CANCEL' ? undefined : (x.date ?? undefined),
-        userId: x.action === 'REASSIGN' ? (x.userId ?? undefined) : undefined,
-        reason,
-      };
-      const k = `${input.action}|${input.userId ?? ''}|${input.date ?? ''}`;
-      const g = groups.get(k) ?? { input, rows: [] };
-      g.rows.push(e);
-      groups.set(k, g);
-    }
+    const groups = groupLines(picked, plan, reason);
     const out: LineResult[] = [];
-    for (const g of groups.values()) {
-      const r = await exceptionsApi.bulk({ ...g.input, items: g.rows.map((e) => ({ id: e.id, version: e.version })) });
-      out.push(...r.map((x) => ({ id: x.id, ok: x.ok, message: x.error?.message ?? null })));
+    let okGroups = 0;
+    for (const g of groups) {
+      const body = { ...g.input, items: g.rows.map((e) => ({ id: e.id, version: e.version })) };
+      const sig = JSON.stringify(body);
+      const key = keys.get(sig) ?? newIdempotencyKey();
+      keys.set(sig, key);
+      try {
+        const r = await exceptionsApi.bulk(body, key);
+        okGroups++;
+        out.push(...r.map((x) => ({ id: x.id, ok: x.ok, message: x.error ? errorMessage(new ApiError({ code: x.error.code, message: x.error.message, status: 409, details: x.error.details })) : null })));
+      } catch (err) {
+        const message = errorMessage(err);
+        out.push(...g.rows.map((e) => ({ id: e.id, ok: false, message })));
+      }
     }
     const ok = out.filter((x) => x.ok).length;
     if (ok === out.length) toast.success(t('p8.replan.applied', { n: ok }));
+    else if (okGroups < groups.length) toast.warning(t('p8.replan.partial', { ok: okGroups, n: groups.length }));
     setResults(out.filter((x) => !x.ok).length ? out : null);
     setApplying(false);
     reload();
@@ -382,23 +443,33 @@ function Wizard({ ev, reload }: { ev: ReplanDetail; reload: () => void }) {
                       </p>
                       {ideas.length > 0 && (
                         <ul className="mt-1 text-xs text-ink-3" aria-label={t('p8.replan.ideasOf', { name: cname })}>
-                          {ideas.map((s) => (
-                            <li key={s.userId}>
-                              <button
-                                type="button"
-                                className="inline-flex min-h-6 items-center text-left underline-offset-2 hover:underline disabled:no-underline"
-                                disabled={!canAct}
-                                onClick={() => set(e.id, { action: 'REASSIGN', userId: s.userId, date: s.date })}
-                              >
-                                {s.userName} · {codeText('p8.replan.basis', s.basis)}
-                                {s.distanceKm !== null ? ` · ${t('p8.replan.km', { n: s.distanceKm })}` : ''} · {t('p8.replan.freeN', { n: s.free })}
-                              </button>
-                            </li>
-                          ))}
+                          {ideas.map((s) => {
+                            const on = x.action === 'REASSIGN' && x.userId === s.userId && x.date === s.date;
+                            // Free capacity after the lines already planned onto this person and day (UI review M8).
+                            const free = freeOf(s.userId, s.date) ?? s.free;
+                            return (
+                              <li key={s.userId}>
+                                <button
+                                  type="button"
+                                  aria-pressed={on}
+                                  className={`inline-flex min-h-6 items-center gap-1 rounded px-1 text-left underline-offset-2 hover:underline disabled:no-underline ${on ? 'bg-mint font-medium text-brand-700' : ''}`}
+                                  disabled={!canAct}
+                                  onClick={() => set(e.id, { action: 'REASSIGN', userId: s.userId, date: s.date })}
+                                  data-testid="p8-replan-idea"
+                                >
+                                  {on && <CheckCheck size={12} aria-hidden />}
+                                  {s.userName} · {codeText('p8.replan.basis', s.basis)}
+                                  {s.distanceKm !== null ? ` · ${t('p8.replan.km', { n: s.distanceKm })}` : ''} ·{' '}
+                                  <span className={free <= 0 ? 'text-red-700' : ''}>{t('p8.replan.freeN', { n: free })}</span>
+                                  {on && <span className="sr-only">{t('p8.replan.selected')}</span>}
+                                </button>
+                              </li>
+                            );
+                          })}
                         </ul>
                       )}
                     </div>
-                    <div className="grid gap-2 sm:grid-cols-3">
+                    <div className="grid items-start gap-2 sm:grid-cols-3">
                       <Select
                         selectSize="sm"
                         aria-label={t('p8.replan.actionOf', { name: cname })}
@@ -415,6 +486,7 @@ function Wizard({ ev, reload }: { ev: ReplanDetail; reload: () => void }) {
                           disabled={!canAct}
                           onChange={(v) => set(e.id, { userId: v || null })}
                           placeholder={t('p7.choose')}
+                          invalid={x.pick && !x.userId}
                           options={mates.map((m) => ({ value: m.id, label: m.name }))}
                         />
                       )}
@@ -425,6 +497,7 @@ function Wizard({ ev, reload }: { ev: ReplanDetail; reload: () => void }) {
                           min={orgDayOf()}
                           disabled={!canAct}
                           aria-label={t('p8.replan.dateOf', { name: cname })}
+                          aria-invalid={x.pick && !x.date ? true : undefined}
                           value={x.date ?? ''}
                           onChange={(ev2) => set(e.id, { date: ev2.target.value || null })}
                         />
@@ -435,7 +508,7 @@ function Wizard({ ev, reload }: { ev: ReplanDetail; reload: () => void }) {
               })}
             </ul>
           )}
-          {incomplete.length > 0 && <p className="mt-2 text-xs text-amber-800">{t('p8.replan.incomplete', { n: incomplete.length })}</p>}
+          {incomplete.length > 0 && <p className="mt-2 text-xs text-amber-800">{tn('p8.replan.incomplete', incomplete.length)}</p>}
           {done.length > 0 && (
             <details className="mt-3 text-[13px]">
               <summary className="cursor-pointer text-ink-2">{t('p8.replan.done', { n: done.length })}</summary>
@@ -462,7 +535,7 @@ function Wizard({ ev, reload }: { ev: ReplanDetail; reload: () => void }) {
           description={t('p8.replan.applyHint')}
           confirmLabel={t('p8.replan.applyNow')}
           canConfirm={incomplete.length === 0}
-          missing={incomplete.length ? [t('p8.replan.incomplete', { n: incomplete.length })] : undefined}
+          missing={incomplete.length ? [tn('p8.replan.incomplete', incomplete.length)] : undefined}
           onClose={() => setApplying(false)}
           onConfirm={apply}
         >
@@ -479,6 +552,16 @@ function Wizard({ ev, reload }: { ev: ReplanDetail; reload: () => void }) {
               );
             })}
           </ul>
+          {loads.length > 0 && (
+            <ul className="mt-2 space-y-0.5 text-[13px]" data-testid="p8-replan-capacity">
+              {loads.map((l) => (
+                <li key={`${l.userId}|${l.date}`} className={l.free < 0 ? 'font-medium text-red-700' : 'text-ink-2'}>
+                  {t('p8.replan.capacityLine', { person: l.userName, day: fmt.date(l.date), n: l.planned, max: l.capacity })}
+                  {l.free < 0 ? ` — ${t('p8.replan.overCapacity')}` : ''}
+                </li>
+              ))}
+            </ul>
+          )}
         </ReasonDialog>
       )}
       {closing && <CloseEvent ev={ev} action={closing} onClose={() => setClosing(null)} onDone={reload} />}
@@ -488,16 +571,19 @@ function Wizard({ ev, reload }: { ev: ReplanDetail; reload: () => void }) {
 
 function CloseEvent({ ev, action, onClose, onDone }: { ev: ReplanDetail; action: 'close' | 'cancel'; onClose: () => void; onDone: () => void }) {
   const [comment, setComment] = useState('');
+  const key = useAttemptKey();
   const openCount = ev.affected.filter((e) => e.status === 'OPEN').length;
   return (
     <ActionDialog
       title={action === 'close' ? t('p8.replan.closeEvent') : t('p8.replan.cancelEvent')}
       description={action === 'close' ? t('p8.replan.closeHint') : t('p8.replan.cancelHint')}
       confirmLabel={action === 'close' ? t('p8.replan.closeEvent') : t('p8.replan.cancelEvent')}
+      cancelLabel={action === 'cancel' ? t('p8.goBack') : undefined}
       tone={action === 'cancel' ? 'danger' : 'primary'}
       onClose={onClose}
       onConfirm={async () => {
-        await replanApi.transition(ev.id, { action, version: ev.version, comment: comment.trim() || undefined });
+        const b = { action, version: ev.version, comment: comment.trim() || undefined };
+        await replanApi.transition(ev.id, b, key(b));
         toast.success(action === 'close' ? t('p8.replan.closed') : t('p8.replan.cancelled'));
         onClose();
         onDone();

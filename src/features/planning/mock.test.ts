@@ -574,3 +574,67 @@ describe('absence replanning, daily publish, issues, week closure (§11.5 / §11
     expect(list[0].id).toBe(r.id);
   });
 });
+
+describe('Phase 8 review additions (§11.9, mirrored ahead of the backend)', () => {
+  const draftPlan = async () => get(`/admin/plans/${(await plans('&status=DRAFT'))[0].id}`, S.planDetailWebSchema);
+  it('one transactional edit: remove + move + add with the reason, one version, dense order; refused as a whole', async () => {
+    const p = await draftPlan();
+    const visits = p.items.filter((i) => i.itemType === 'VISIT');
+    const [gone, moved] = visits;
+    const freeDay = p.items.find((i) => i.date !== moved.date)?.date ?? moved.date;
+    const used = new Set(p.items.map((i) => i.customerId));
+    const cand = (await get(`/admin/plans/${p.id}/candidates?date=${freeDay}&pageSize=50`, z.array(S.candidateSchema))).find((c) => !used.has(c.customerId))!;
+    const dayIds = p.items.filter((i) => i.date === freeDay && i.itemType === 'VISIT' && i.id !== gone.id && i.id !== moved.id).map((i) => i.id);
+    const body = {
+      version: p.version,
+      reason: 'Route change',
+      remove: [gone.id],
+      update: [{ id: moved.id, patch: { date: freeDay } }],
+      add: [{ itemType: 'VISIT', customerId: cand.customerId, date: freeDay }],
+      sequences: [{ date: freeDay, itemIds: ['add:0', moved.id, ...dayIds] }],
+    };
+    const r = await post(`/admin/plans/${p.id}/edit`, body, S.planDetailWebSchema);
+    expect(r.version).toBe(p.version + 1);
+    expect(r.items.some((i) => i.id === gone.id)).toBe(false);
+    expect(r.items.find((i) => i.id === moved.id)?.date).toBe(freeDay);
+    expect(r.items.some((i) => i.customerId === cand.customerId && i.date === freeDay)).toBe(true);
+    const ordered = r.items.filter((i) => i.date === freeDay && i.itemType === 'VISIT').sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0));
+    expect(ordered.map((i) => i.sequence)).toEqual(ordered.map((_, k) => k + 1));
+    expect(ordered[0].customerId).toBe(cand.customerId);
+    expect(ordered[1].id).toBe(moved.id);
+    expect(r.versions[0]).toMatchObject({ action: 'EDITED', reason: 'Route change' });
+    // A duplicate in the same edit refuses all of it: nothing changes.
+    const dup = await fail(api.post(`/admin/plans/${p.id}/edit`, { version: r.version, reason: 'x', remove: [r.items[0].id], add: [{ itemType: 'VISIT', customerId: cand.customerId, date: freeDay }, { itemType: 'VISIT', customerId: cand.customerId, date: freeDay }] }));
+    expect(dup.status).toBe(400);
+    const after = await get(`/admin/plans/${p.id}`, S.planDetailWebSchema);
+    expect(after.version).toBe(r.version);
+    expect(after.items.some((i) => i.id === r.items[0].id)).toBe(true);
+    const bad = await fail(api.post(`/admin/plans/${p.id}/edit`, { ...body, version: after.version, sequence: [] }));
+    expect(bad.status).toBe(400);
+    // An order that leaves out a visit of the day is refused.
+    const short = await fail(api.post(`/admin/plans/${p.id}/edit`, { version: after.version, reason: 'x', sequences: [{ date: freeDay, itemIds: [moved.id] }] }));
+    expect(short.status).toBe(400);
+    expect((await fail(api.post(`/admin/plans/${p.id}/edit`, { version: after.version, reason: 'x' }))).status).toBe(400);
+  });
+  it('impact sends the policy it applied; plan workflow states readable with plan.record.view', async () => {
+    const p = await draftPlan();
+    const imp = (await api.get(`/admin/plans/${p.id}/impact`)).data as { policy?: { allowDuplicateVisits: boolean; carryForwardEscalateAfter: number } };
+    expect(imp.policy).toMatchObject({ allowDuplicateVisits: false, carryForwardEscalateAfter: 3 });
+    const states = (await api.get('/admin/plans/states')).data as { code: string; category: string; labels: Record<string, string>; initial: boolean; terminal: boolean }[];
+    expect(states.find((x) => x.code === 'CANCELLED')).toMatchObject({ category: 'CANCELLED', terminal: true });
+    expect(states.find((x) => x.code === 'DRAFT')?.initial).toBe(true);
+    expect(states.every((x) => typeof x.labels.en === 'string' && ['OPEN', 'IN_PROGRESS', 'DONE', 'CANCELLED'].includes(x.category))).toBe(true);
+  });
+  it('exception detail lists what the caller may do now (labels and needs) and the escalation limit', async () => {
+    const open = await get('/admin/exceptions?status=OPEN&pageSize=100', z.array(S.exceptionRowSchema));
+    const e = open.find((x) => x.planItemId)!;
+    type Opt = { action: string; labels: Record<string, string>; reasonRequired: boolean; dateRequired: boolean; userRequired: boolean };
+    const d = (await api.get(`/admin/exceptions/${e.id}`)).data as { availableActions: Opt[]; policy: { carryForwardEscalateAfter: number } };
+    expect(d.availableActions.map((x) => x.action)).toEqual(expect.arrayContaining(['RESCHEDULE', 'CARRY_FORWARD', 'CANCEL', 'CLOSE']));
+    expect(d.availableActions.find((x) => x.action === 'CANCEL')).toMatchObject({ labels: { en: 'Cancel the work' }, reasonRequired: true });
+    expect(d.availableActions.find((x) => x.action === 'RESCHEDULE')?.dateRequired).toBe(true);
+    expect(d.policy.carryForwardEscalateAfter).toBe(3);
+    const noItem = open.find((x) => !x.planItemId);
+    if (noItem) expect(((await api.get(`/admin/exceptions/${noItem.id}`)).data as { availableActions: Opt[] }).availableActions.map((x) => x.action)).not.toContain('RESCHEDULE');
+  });
+});

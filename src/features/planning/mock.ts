@@ -20,12 +20,13 @@ import { loadJSON, saveJSON } from '@/store/persist';
 import { uuid } from '@/lib/utils';
 import { addDays, orgDayOf } from '@/lib/time';
 import { mockEnabledModules, mockTenantUsers } from '@/features/platform/mock';
-import { addMockImpliedGrants, authzOf, mockAppendAudit, mockOrgPolicyValues, mockUsersWithRoleKey, mockVisibleUsers } from '@/features/rbac/mock';
+import { addMockImpliedGrants, authzOf, overrideMockNavRows, mockAppendAudit, mockOrgPolicyValues, mockUsersWithRoleKey, mockVisibleUsers } from '@/features/rbac/mock';
 import { mockHierarchyState, mockReportingChain, mockSubtreeNodeIds, mockTreeNodes } from '@/features/hierarchy/mock';
 import { REPORTING_TREE } from '@/features/hierarchy/schemas';
 import { mockMasterCodes, mockMasterValues, setMockExternalApprovals } from '@/features/studio/mock';
 import { mockOrgCoreTenant } from '@/features/orgcore/mock';
 import { PERMS8, P8_IMPLIED_GRANTS, type Perm8 } from './perms';
+import { seedNavigation, type SeedNavItem } from '@/features/rbac/seed';
 import { inPolygon } from './geo';
 
 const KEY = 'mockPlanning.v3';
@@ -373,6 +374,8 @@ interface MClosure {
   carriedForward: number;
   plansCompleted: number;
   totals: Record<string, number>;
+  /** Milliseconds per closure step (§11.6 WeekClosureRow.timings). */
+  timings?: Record<string, number>;
   /** Frozen per-employee figures (append-only). */
   summaries: ({ userId: string; userName: string; nodeId: string | null; nodeName: string | null } & Record<string, unknown> & {
       employees: number;
@@ -632,10 +635,52 @@ interface Caller {
 }
 
 /* ---------------- install ---------------- */
+/** Labels of the exception actions as the server's master list `exception_action` seeds them (§11.9). */
+const EX_ACTION_LABELS: Record<string, Record<string, string>> = {
+  RESCHEDULE: L('Reschedule', 'पुनर्निर्धारित करें', 'पुन्हा ठरवा'),
+  REASSIGN: L('Reassign', 'दूसरे को सौंपें', 'दुसऱ्याला सोपवा'),
+  CARRY_FORWARD: L('Carry forward', 'आगे बढ़ाएँ', 'पुढे न्या'),
+  CANCEL: L('Cancel the work', 'काम रद्द करें', 'काम रद्द करा'),
+  CLOSE: L('Close', 'बंद करें', 'बंद करा'),
+  ESCALATE: L('Escalate', 'ऊपर भेजें', 'वर पाठवा'),
+};
+
+/**
+ * Phase 8 review fixes of the menu, ahead of the backend navigation seed (UI review H4 / M1, code review M8): a daily
+ * publish item for the Organization portal, week closure readable by plan and exception viewers, and the legacy
+ * manager "plan approval" item retired (its route redirects to the plan builder).
+ */
+function installP8NavFixes() {
+  const seed = seedNavigation();
+  const row = (surface: string, key: string) => seed.find((x) => x.surface === surface && x.key === key);
+  const closurePerms = [...PERMS8.planView, ...PERMS8.periodClose, ...PERMS8.exceptionView];
+  const rows: SeedNavItem[] = [];
+  for (const [surface, key] of [
+    ['WEB_ORG', 'org-week-closure'],
+    ['WEB_MANAGER', 'mgr-week-closure'],
+  ] as const) {
+    const r = row(surface, key);
+    if (r) rows.push({ ...r, permissionKeys: closurePerms });
+  }
+  const beat = row('WEB_ORG', 'org-beat');
+  if (beat)
+    rows.push({
+      ...beat,
+      key: 'org-daily',
+      labels: { en: 'Daily plan publish', hi: 'दैनिक योजना प्रकाशन', mr: 'दैनिक योजना प्रकाशन' },
+      icon: 'CalendarCheck',
+      route: '/org/beat-plans/daily',
+      order: beat.order + 1,
+      permissionKeys: [...PERMS8.planPublish],
+    } as SeedNavItem);
+  overrideMockNavRows(rows, [{ surface: 'WEB_MANAGER', key: 'mgr-beat' }]);
+}
+
 export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, options: { persist?: boolean } = {}) {
   persist = options.persist ?? true;
   state = (persist && loadJSON<MockState>(KEY)) || { tenants: {} };
   addMockImpliedGrants(P8_IMPLIED_GRANTS);
+  installP8NavFixes();
 
   const need = (req: MockRequest, module: 'beat_planning' | 'targets', ...sets: Perm8[]): Caller => {
     const c = auth.tenantCaller(req);
@@ -1094,7 +1139,8 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
   /** Plan-level checks (§11.1): daily capacity and duplicate visits (policy `planning.*`). */
   const impactOf = (c: Caller, p: MPlan, items: ItemDraft[]) => {
     const pol = policy(c.tenantId);
-    const visits = items.filter((i) => i.itemType === 'VISIT');
+    // Server LIVE_ITEM_STATES: work moved away or cancelled is history, not load.
+    const visits = items.filter((i) => i.itemType === 'VISIT' && isLoad(c, i));
     const byDate = new Map<string, ItemDraft[]>();
     for (const i of visits) byDate.set(i.date, [...(byDate.get(i.date) ?? []), i]);
     const capacity = [...byDate.entries()]
@@ -1125,6 +1171,10 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
     }).length;
     const blocking = capacity.some((x) => x.over) || (!pol.allowDuplicateVisits && duplicates.length > 0) || inactiveCustomers.length > 0;
     return { blocking, capacity, duplicates: pol.allowDuplicateVisits ? [] : duplicates, conflicts, inactiveCustomers, exceedsParent: null, added, removed, moved };
+  };
+  const isLoad = (c: Caller, i: ItemDraft) => {
+    const cur = c.t.items.find((x) => x.id === i.id);
+    return !cur || ['PLANNED', 'EXECUTED', 'MISSED', 'PENDING'].includes(itemState(c.t, cur));
   };
   const refuseIfBlocking = (imp: ReturnType<typeof impactOf>) => {
     const dup = imp.duplicates[0];
@@ -1645,6 +1695,13 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       save();
       return planDetail(c, p);
     })
+    /* §11.9 (review H3): the published plan workflow's states, readable with plan.record.view (filters, tones). */
+    .on('GET', '/admin/plans/states', (req) => {
+      need(req, 'beat_planning', 'planView');
+      const targets = new Set(PLAN_MOVES.map((m) => m.to));
+      const sources = new Set(PLAN_MOVES.flatMap((m) => m.from));
+      return Object.entries(PLAN_STATES).map(([code, x]) => ({ code, labels: x.labels, category: x.category, initial: code === 'DRAFT', terminal: targets.has(code) && !sources.has(code), version: 1 }));
+    })
     .on('GET', '/admin/plans/:id', (req) => {
       const c = need(req, 'beat_planning', 'planView');
       return planDetail(c, findPlan(c, req.params.id));
@@ -1783,6 +1840,62 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       save();
       return planDetail(c, p);
     })
+    /* §11.9 (review H4): one transactional edit — remove, patch (day / order included), add — with the reason. */
+    .on('POST', '/admin/plans/:id/edit', (req) => {
+      const c = need(req, 'beat_planning', 'planEdit');
+      const p = findPlan(c, req.params.id);
+      const b = body(req);
+      strictKeys(b, ['version', 'reason', 'add', 'remove', 'update', 'sequences']);
+      checkVersion(b, p.version);
+      mustEdit(c, p);
+      const reason = str(b.reason) || null;
+      const remove = Array.isArray(b.remove) ? b.remove.map(String) : [];
+      for (const id of remove) {
+        const it = itemsOf(c.t, p.id).find((x) => x.id === id);
+        if (it?.visitId) throw err('CONFLICT', 'A visit exists for this item', 409, { reason: 'ITEM_HAS_VISIT', itemId: id });
+      }
+      const add = Array.isArray(b.add) ? b.add : [];
+      const update = Array.isArray(b.update) ? b.update : [];
+      const sequences = Array.isArray(b.sequences) ? (b.sequences as Record<string, unknown>[]) : [];
+      if (!reason) throw invalid('reason', 'Required', 'REQUIRED');
+      if (!add.length && !remove.length && !update.length && !sequences.length) throw invalid('add', 'Nothing to change', 'EMPTY_CHANGE');
+      const before = new Set(itemsOf(c.t, p.id).map((x) => x.id));
+      const res = afterChange(c, p, add.length ? add : undefined, remove, update);
+      // `sequences`: the full visit order of a day — kept ids and "add:<index>" for the new items.
+      const fresh = res.next.filter((x) => !before.has(x.id));
+      sequences.forEach((sq, k) => {
+        const date = dateOf(sq.date, `sequences.${k}.date`);
+        const ids = (Array.isArray(sq.itemIds) ? sq.itemIds : []).map((x, j) => {
+          const v = String(x);
+          const m = /^add:(\d{1,4})$/.exec(v);
+          const id = m ? fresh[Number(m[1])]?.id : v;
+          if (!id) throw invalid(`sequences.${k}.itemIds.${j}`, 'Not an added item', 'NOT_FOUND');
+          return id;
+        });
+        const day = res.next.filter((x) => x.date === date && x.itemType === 'VISIT');
+        if (ids.length !== day.length || new Set(ids).size !== ids.length || day.some((x) => !ids.includes(x.id)))
+          throw invalid(`sequences.${k}.itemIds`, 'Give every visit of the day once', 'INCOMPLETE_ORDER');
+        ids.forEach((id, j) => {
+          const it = res.next.find((x) => x.id === id)!;
+          it.sequence = j + 1;
+        });
+      });
+      refuseIfBlocking(impactOf(c, p, res.next));
+      replaceItems(c.t, p, res.next);
+      // Keep each day's order dense (1..n).
+      for (const d of new Set(res.next.map((x) => x.date)))
+        itemsOf(c.t, p.id)
+          .filter((x) => x.date === d)
+          .sort((a, b2) => a.sequence - b2.sequence)
+          .forEach((x, k) => {
+            x.sequence = k + 1;
+            const v = visitOf(c.t, x.visitId);
+            if (v) v.sequence = k + 1;
+          });
+      bump(c, p, 'EDITED', reason);
+      save();
+      return planDetail(c, p);
+    })
     .on('GET', '/admin/plans/:id/versions', (req) => {
       const c = need(req, 'beat_planning', 'planView');
       const p = findPlan(c, req.params.id);
@@ -1796,8 +1909,9 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       const c = need(req, 'beat_planning', 'planView');
       const p = findPlan(c, req.params.id);
       const per = periodOf(c.t, p.periodId)!;
-      const items = itemsOf(c.t, p.id);
-      const cap = policy(c.tenantId).maxVisitsPerDay;
+      const items = itemsOf(c.t, p.id).filter((i) => i.itemType !== 'VISIT' || isLoad(c, i));
+      const pol = policy(c.tenantId);
+      const cap = pol.maxVisitsPerDay;
       const reasonOn = (d: string) => {
         const b = blockedOf(c.tenantId, d);
         if (b) return b.kind === 'HOLIDAY' ? 'HOLIDAY' : 'WEEKLY_OFF';
@@ -1821,7 +1935,17 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       });
       const inactiveCustomers = items.filter((i) => i.customerId && !isActiveCustomer(c.tenantId, i.customerId)).map((i) => ({ itemId: i.id, customerId: i.customerId! }));
       const capacity = days.filter((d) => d.planned > 0).map((d) => ({ date: d.date, planned: d.planned, max: cap }));
-      return { planId: p.id, ok: !days.some((d) => d.overCapacity) && !duplicates.length && !inactiveCustomers.length, days, capacity, duplicates, nonWorkingConflicts, inactiveCustomers };
+      return {
+        planId: p.id,
+        ok: !days.some((d) => d.overCapacity) && (pol.allowDuplicateVisits || !duplicates.length) && !inactiveCustomers.length,
+        days,
+        capacity,
+        duplicates: pol.allowDuplicateVisits ? [] : duplicates,
+        nonWorkingConflicts,
+        inactiveCustomers,
+        // §11.9 (review H2 / M1): the planning policy the checks used.
+        policy: { allowDuplicateVisits: pol.allowDuplicateVisits, maxVisitsPerDay: pol.maxVisitsPerDay, carryForwardEscalateAfter: pol.carryForwardEscalateAfter },
+      };
     })
     .on('POST', '/admin/plans/:id/generate', (req) => {
       const c = need(req, 'beat_planning', 'planEdit');
@@ -1994,7 +2118,7 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       const c = need(req, 'beat_planning', 'changeRequest');
       const p = findPlan(c, req.params.id);
       const b = body(req);
-      strictKeys(b, ['version', 'reason', 'add', 'remove', 'update']);
+      strictKeys(b, ['version', 'reason', 'add', 'remove', 'update', 'sequences']);
       checkVersion(b, p.version);
       if (editable(p) && !lockedReasonOf(c, p)) throw err('CONFLICT', 'This plan can be edited directly', 409, { reason: 'PLAN_EDITABLE' });
       if (['COMPLETED', 'CANCELLED'].includes(p.status)) throw err('CONFLICT', 'This plan is closed', 409, { reason: 'PLAN_CLOSED' });
@@ -2940,6 +3064,18 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
         at: a.at,
       })),
     chain: chainRecs(c.t, e.itemId).map((r, i) => carryRow(c, r, i)),
+    // §11.9 (review L4 / M1): what the caller may do now, and the escalation threshold of the previews.
+    availableActions: (e.status !== 'OPEN' || e.approvalRequestId || !has(c, 'exceptionAction')
+      ? []
+      : (e.itemId ? ['RESCHEDULE', 'REASSIGN', 'CARRY_FORWARD', 'CANCEL', 'CLOSE', 'ESCALATE'] : ['CLOSE', 'ESCALATE']).filter((a) => a !== 'ESCALATE' || managersOf(c.tenantId, e.ownerUserId ?? e.userId).length > 0)
+    ).map((action) => ({
+      action,
+      labels: EX_ACTION_LABELS[action] ?? { en: action },
+      reasonRequired: action === 'CANCEL' || action === 'CLOSE',
+      dateRequired: action === 'RESCHEDULE' || action === 'CARRY_FORWARD',
+      userRequired: action === 'REASSIGN',
+    })),
+    policy: { carryForwardEscalateAfter: policy(c.tenantId).carryForwardEscalateAfter },
   });
   /** In scope: the employee in my data scope, or the exception owned by me (404 otherwise). */
   const findEx = (c: Caller, id: string, s: Perm8 = 'exceptionView') => {
@@ -3698,6 +3834,7 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       pendingFlagged: x.pendingFlagged,
       carriedForward: x.carriedForward,
       plansCompleted: x.plansCompleted,
+      timings: x.timings ?? { flag: 0, freeze: 0, carry: 0, plans: 0 },
       totals: x.totals,
     };
   };
@@ -3845,6 +3982,7 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
         startedAt: at,
         finishedAt: nowIso(),
         durationMs: Math.max(0, nowFn().getTime() - started),
+        timings: { flag: 0, freeze: Math.max(0, nowFn().getTime() - started), carry: 0, plans: 0 },
         employees: owners.length,
         pendingFlagged,
         carriedForward,

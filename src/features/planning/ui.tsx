@@ -10,11 +10,13 @@ import { useAsync } from '@/auth/hooks';
 import { Badge, Button, Dialog, IconButton, Select } from '@/components/ui';
 import { ActionError } from '@/features/platform/ui';
 import { labelOf, useStudioCached } from '@/features/studio/hooks';
-import { orgSettingsApi } from '@/features/orgcore/api';
-import { useOrgFormat, useP7 } from '@/features/orgcore/ui';
+import { planWorkflowStates, type WfStateLite } from './adapters';
+import { useOrgFormat } from '@/features/orgcore/ui';
 import type { Tone } from '@/types';
 import { periodsApi } from './api';
 import { PERMS8, type Perm8 } from './perms';
+import { achievementTone, type AchievementBands } from './policy';
+import { orgDayOf } from '@/lib/time';
 import type { ItemSource, Kpi, Period, PeriodKind, TargetType, WfState } from './schemas';
 
 export type P8Perms = Record<Perm8, boolean>;
@@ -24,26 +26,54 @@ export function useP8(): P8Perms {
   return useMemo(() => Object.fromEntries(Object.entries(PERMS8).map(([k, keys]) => [k, keys.some((x) => p.has(x))])) as P8Perms, [p]);
 }
 
-/** Org date formats (Phase 7) + numbers, money in the organization's currency and percentages. */
+/**
+ * Number locale of the organization (code review M9): its own `locale` when set, else its language with India as the
+ * region for the Indian languages, else the browser's. Never chosen from the currency.
+ */
+export function numberLocaleOf(locale: string | null | undefined, language: string | null | undefined): string | undefined {
+  if (locale) return locale;
+  if (language) return ['en', 'hi', 'mr'].includes(language) ? `${language}-IN` : language;
+  return undefined;
+}
+/** Money in the organization's currency; an unknown currency shows the plain number (no invented currency). */
+export function moneyFormatter(locale: string | undefined, currency: string | null): Intl.NumberFormat {
+  if (currency) {
+    try {
+      return new Intl.NumberFormat(locale, { style: 'currency', currency, maximumFractionDigits: 0 });
+    } catch {
+      /* not an ISO 4217 code */
+    }
+  }
+  return new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
+}
+/** "December 2026" for a month, "14/12/2026 – 20/12/2026" for a week, the day for a day (code review M8). */
+export function periodText(kind: string | null | undefined, start: string, end: string, fmt: { date: (v: string) => string }, locale?: string): string {
+  if (kind === 'MONTH') {
+    try {
+      return new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${start}T00:00:00Z`));
+    } catch {
+      return `${fmt.date(start)} – ${fmt.date(end)}`;
+    }
+  }
+  if (kind === 'DAY' || start === end) return fmt.date(start);
+  return `${fmt.date(start)} – ${fmt.date(end)}`;
+}
+
+/** Org date formats (Phase 7; `/auth/me` for people without settings access) + numbers, money and percentages. */
 export function usePlanFormat() {
   const base = useOrgFormat();
-  const p7 = useP7();
-  const res = useStudioCached('p7-settings', () => orgSettingsApi.get(), p7.settingsView);
-  const currency = res.data?.currency ?? 'INR';
+  const currency = base.currency;
+  const locale = numberLocaleOf(base.locale, base.language);
   return useMemo(() => {
-    const locale = currency === 'INR' ? 'en-IN' : undefined;
     const nf = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
-    let money: Intl.NumberFormat;
-    try {
-      money = new Intl.NumberFormat(locale, { style: 'currency', currency, maximumFractionDigits: 0 });
-    } catch {
-      money = nf;
-    }
+    const money = moneyFormatter(locale, currency);
     const num = (v: number | null | undefined) => (v === null || v === undefined ? '—' : nf.format(v));
     const pct = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `${nf.format(v)}%`);
+    const range = (from: string, to: string) => `${base.date(from)} – ${base.date(to)}`;
     return {
       ...base,
       currency,
+      numberLocale: locale,
       num,
       money: (v: number | null | undefined) => (v === null || v === undefined ? '—' : money.format(v)),
       pct,
@@ -51,11 +81,27 @@ export function usePlanFormat() {
       unit: (v: number | null | undefined, unit: TargetType['unit'] | undefined) =>
         unit === 'CURRENCY' ? (v === null || v === undefined ? '—' : money.format(v)) : unit === 'PERCENT' ? pct(v) : num(v),
       /** "14 Dec – 20 Dec" style period label in the org date format. */
-      range: (from: string, to: string) => `${base.date(from)} – ${base.date(to)}`,
+      range,
+      /** A period in words: month name for a month, a range for a week, the day for a day. */
+      period: (kind: string | null | undefined, from: string, to: string) => periodText(kind, from, to, base, locale),
     };
-  }, [base, currency]);
+  }, [base, currency, locale]);
 }
 export type PlanFormat = ReturnType<typeof usePlanFormat>;
+
+/**
+ * States of the organization's published `plan` workflow (labels + category; code review H3): filters, tones and the
+ * danger of a move come from here, never from state names. Empty while unknown.
+ */
+export function usePlanStates(): WfStateLite[] {
+  const perms = usePerms();
+  const canStudio = perms.has('studio.workflow.manage');
+  const res = useStudioCached(`p8-plan-wf:${canStudio}`, () => planWorkflowStates(canStudio));
+  return res.data ?? EMPTY_STATES;
+}
+const EMPTY_STATES: WfStateLite[] = [];
+/** Category of a plan state code (null = unknown). */
+export const categoryOf = (states: WfStateLite[], code: string | null | undefined) => states.find((x) => x.code === code)?.category ?? null;
 
 /** Workflow category → tone (states are tenant data; the category is the engine's fixed vocabulary). */
 export const categoryTone = (category: string | null | undefined): Tone => (category === 'DONE' ? 'green' : category === 'CANCELLED' ? 'red' : category === 'IN_PROGRESS' ? 'blue' : 'neutral');
@@ -84,36 +130,45 @@ export const codeText = (prefix: string, code: string | null | undefined) => (!c
 
 /**
  * Period picker: a select of the generated periods of a kind (§1) with previous / next buttons. `value` is a period
- * id; the first load picks the period holding today.
+ * id; the first load picks the period holding today. Periods are fetched for a window around today (code review M4:
+ * the list is capped, so an unbounded list stops finding today after enough days).
  */
+export const PERIOD_WINDOW_DAYS: Record<PeriodKind, { back: number; ahead: number }> = { DAY: { back: 62, ahead: 62 }, WEEK: { back: 371, ahead: 182 }, MONTH: { back: 1100, ahead: 366 } };
+const shift = (d: string, days: number) => {
+  const x = new Date(`${d}T00:00:00Z`);
+  x.setUTCDate(x.getUTCDate() + days);
+  return x.toISOString().slice(0, 10);
+};
+export const periodWindow = (kind: PeriodKind, today: string) => ({ from: shift(today, -PERIOD_WINDOW_DAYS[kind].back), to: shift(today, PERIOD_WINDOW_DAYS[kind].ahead) });
 export function usePeriods(kind: PeriodKind, enabled = true) {
-  const res = useAsync(enabled ? () => periodsApi.list({ kind }) : null, [kind, enabled]);
+  const today = orgDayOf();
+  const res = useAsync(enabled ? () => periodsApi.list({ kind, ...periodWindow(kind, today) }) : null, [kind, enabled, today]);
   return res;
 }
+/** The period holding `day`, or null (never an arbitrary one: the screen shows its empty state instead). */
 export function currentPeriod(list: Period[] | undefined, day: string): Period | null {
-  return list?.find((p) => p.startDate <= day && p.endDate >= day) ?? list?.[0] ?? null;
+  return list?.find((p) => p.startDate <= day && p.endDate >= day) ?? null;
 }
 export function PeriodPicker({ periods, value, onChange, label, testId }: { periods: Period[]; value: string; onChange: (id: string) => void; label: string; testId?: string }) {
   const fmt = usePlanFormat();
   const i = periods.findIndex((p) => p.id === value);
-  const opts = periods.map((p) => ({ value: p.id, label: `${fmt.range(p.startDate, p.endDate)}${p.status === 'CLOSED' ? ` · ${t('p8.period.closed')}` : ''}` }));
+  const opts = periods.map((p) => ({ value: p.id, label: `${fmt.period(p.kind, p.startDate, p.endDate)}${p.status === 'CLOSED' ? ` · ${t('p8.period.closed')}` : ''}` }));
   return (
     <div className="flex items-center gap-1" data-testid={testId}>
       <IconButton icon={ChevronLeft} label={t('p8.period.prev')} size="sm" disabled={i <= 0} onClick={() => onChange(periods[i - 1].id)} />
-      <Select selectSize="sm" className="w-56" aria-label={label} value={value} onChange={onChange} options={opts} />
+      <Select selectSize="sm" className="w-72 max-w-full" aria-label={label} value={value} onChange={onChange} options={opts} />
       <IconButton icon={ChevronRight} label={t('p8.period.next')} size="sm" disabled={i < 0 || i >= periods.length - 1} onClick={() => onChange(periods[i + 1].id)} />
     </div>
   );
 }
 
-/** Achievement % with a tone (≥ 100 green, ≥ 75 amber, else red). */
-export function AchievementBadge({ pct, testId }: { pct: number | null | undefined; testId?: string }) {
+/** Achievement % with a tone (shared bands ./policy, the same as mobile; KPI metadata may set its own). */
+export function AchievementBadge({ pct, bands, testId }: { pct: number | null | undefined; bands?: AchievementBands; testId?: string }) {
   const fmt = usePlanFormat();
   if (pct === null || pct === undefined) return <span className="text-ink-3">—</span>;
-  const tone: Tone = pct >= 100 ? 'green' : pct >= 75 ? 'amber' : 'red';
   return (
-    <span data-testid={testId}>
-      <Badge tone={tone}>{fmt.pct(pct)}</Badge>
+    <span data-testid={testId} data-tone={achievementTone(pct, bands)}>
+      <Badge tone={achievementTone(pct, bands)}>{fmt.pct(pct)}</Badge>
     </span>
   );
 }
@@ -149,6 +204,7 @@ export function ActionDialog({
   title,
   description,
   confirmLabel,
+  cancelLabel,
   children,
   tone = 'primary',
   disabled = false,
@@ -158,6 +214,8 @@ export function ActionDialog({
   title: string;
   description?: ReactNode;
   confirmLabel: string;
+  /** The dismiss button's text (default "Cancel"; "Go back" when the action is itself a cancellation). */
+  cancelLabel?: string;
   children?: ReactNode;
   tone?: 'primary' | 'danger';
   /** The dialog's own fields are not ready. */
@@ -189,7 +247,7 @@ export function ActionDialog({
       footer={
         <>
           <Button variant="ghost" onClick={onClose} disabled={busy}>
-            {t('common.cancel')}
+            {cancelLabel ?? t('common.cancel')}
           </Button>
           <Button variant={tone === 'danger' ? 'danger' : 'primary'} loading={busy} disabled={disabled} onClick={() => void go()} data-testid="action-confirm">
             {confirmLabel}

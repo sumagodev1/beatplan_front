@@ -30,6 +30,8 @@ export interface DataTableProps<T> {
   selectable?: boolean;
   selected?: string[];
   onSelectedChange?: (ids: string[]) => void;
+  /** A row that cannot be selected: return the reason (shown as the checkbox title); `true` / undefined = selectable. */
+  rowSelectable?: (row: T) => true | string;
   pageSize?: number;
   initialSort?: { key: string; dir: 'asc' | 'desc' };
   empty?: ReactNode;
@@ -67,6 +69,7 @@ export function DataTable<T>({
   selectable,
   selected = [],
   onSelectedChange,
+  rowSelectable,
   pageSize = 15,
   initialSort,
   empty,
@@ -107,7 +110,7 @@ export function DataTable<T>({
     if (page > pages - 1) setPage(0);
   }, [pages, page]);
   const visible = sorted.slice(page * pageSize, page * pageSize + pageSize);
-  const visibleIds = visible.map(rowKey);
+  const visibleIds = visible.filter((r) => !rowSelectable || rowSelectable(r) === true).map(rowKey);
   const allChecked = visibleIds.length > 0 && visibleIds.every((id) => selected.includes(id));
   const someChecked = visibleIds.some((id) => selected.includes(id));
 
@@ -131,6 +134,7 @@ export function DataTable<T>({
                 <th className="w-10 px-3 py-2">
                   <input
                     type="checkbox"
+                    disabled={visibleIds.length === 0}
                     aria-label={t('table.selectAllPage')}
                     checked={allChecked}
                     ref={(el) => {
@@ -200,14 +204,22 @@ export function DataTable<T>({
                   )}
                 >
                   {selectable && (
-                    <td className="w-10 px-3" onClick={(e) => e.stopPropagation()}>
-                      <input
-                        type="checkbox"
-                        aria-label={t('table.selectRow')}
-                        checked={isSel}
-                        onChange={() => onSelectedChange?.(isSel ? selected.filter((x) => x !== id) : [...selected, id])}
-                        className="h-4 w-4 accent-[var(--brand)]"
-                      />
+                    <td className="w-10 px-2" onClick={(e) => e.stopPropagation()}>
+                      {(() => {
+                        const why = rowSelectable ? rowSelectable(row) : true;
+                        return (
+                          <label className={cn('inline-flex h-6 w-6 items-center justify-center', why === true ? 'cursor-pointer' : 'cursor-not-allowed')} title={why === true ? undefined : why}>
+                            <input
+                              type="checkbox"
+                              aria-label={why === true ? t('table.selectRow') : `${t('table.selectRow')} — ${why}`}
+                              checked={isSel && why === true}
+                              disabled={why !== true}
+                              onChange={() => onSelectedChange?.(isSel ? selected.filter((x) => x !== id) : [...selected, id])}
+                              className="h-4 w-4 accent-[var(--brand)]"
+                            />
+                          </label>
+                        );
+                      })()}
                     </td>
                   )}
                   {columns.map((c) => (

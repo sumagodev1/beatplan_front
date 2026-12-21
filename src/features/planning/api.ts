@@ -116,8 +116,8 @@ export const plansApi = {
   sequence: (id: string, body: { date: string; itemIds: string[] } & Ver) => put(`/admin/plans/${enc(id)}/sequence`, body, planDetailWebSchema),
   transition: (id: string, body: { action: string; comment?: string | null } & Ver, key?: string) => postIdem(`/admin/plans/${enc(id)}/transitions`, body, planDetailWebSchema, key),
   versions: (id: string) => get(`/admin/plans/${enc(id)}/versions`, z.array(planVersionSchema)),
-  requestChange: (id: string, body: { reason: string; add?: PlanItemInput[]; remove?: string[]; update?: { id: string; patch: PlanItemPatch }[] } & Ver) =>
-    post(`/admin/plans/${enc(id)}/change-requests`, body, changeRequestSchema),
+  requestChange: (id: string, body: { reason: string; add?: PlanItemInput[]; remove?: string[]; update?: { id: string; patch: PlanItemPatch }[] } & Ver, key?: string) =>
+    postIdem(`/admin/plans/${enc(id)}/change-requests`, body, changeRequestSchema, key),
   /* §11.2 builder support */
   generate: (id: string, body: Ver, key?: string) => postIdem(`/admin/plans/${enc(id)}/generate`, body, planBulkResultSchema, key),
   impact: (id: string) => get(`/admin/plans/${enc(id)}/impact`, planImpactSchema),
@@ -172,8 +172,9 @@ export const recurrencesApi = {
 
 export const changeRequestsApi = {
   list: (q: { status?: string; planId?: string } & Paging) => paged('/admin/plan-change-requests', changeRequestSchema, q),
-  decide: (id: string, body: { decision: 'APPROVE' | 'REJECT'; comment?: string } & Ver) => post(`/admin/plan-change-requests/${enc(id)}/decision`, body, changeRequestSchema),
-  cancel: (id: string, body: { comment?: string } & Ver) => post(`/admin/plan-change-requests/${enc(id)}/cancel`, body, changeRequestSchema),
+  decide: (id: string, body: { decision: 'APPROVE' | 'REJECT'; comment?: string } & Ver, key?: string) =>
+    postIdem(`/admin/plan-change-requests/${enc(id)}/decision`, body, changeRequestSchema, key),
+  cancel: (id: string, body: { comment?: string } & Ver, key?: string) => postIdem(`/admin/plan-change-requests/${enc(id)}/cancel`, body, changeRequestSchema, key),
 };
 
 /* ---------------- §11.2 daily plans ---------------- */
@@ -194,7 +195,7 @@ export const targetsApi = {
   /** Replaces the shares under `parentAllocationId` (null = the target itself). */
   allocate: (id: string, body: { parentAllocationId: string | null; allocations: AllocationInput[]; reason?: string } & Ver, key?: string) =>
     putIdem(`/admin/targets/${enc(id)}/allocations`, body, targetDetailSchema, key),
-  transition: (id: string, body: { action: 'publish' | 'unpublish'; comment?: string } & Ver) => post(`/admin/targets/${enc(id)}/transitions`, body, targetDetailSchema),
+  transition: (id: string, body: { action: 'publish' | 'unpublish'; comment?: string } & Ver, key?: string) => postIdem(`/admin/targets/${enc(id)}/transitions`, body, targetDetailSchema, key),
   history: (id: string) => get(`/admin/targets/${enc(id)}/history`, z.array(targetHistorySchema)),
   achievement: (q: { periodId?: string; periodKind?: 'MONTH' | 'WEEK'; date?: string; nodeId?: string; userId?: string }) => get('/admin/targets/achievement', achievementResultSchema, q),
 };
@@ -231,7 +232,7 @@ export const replanApi = {
   list: (q: { status?: ReplanStatus; userId?: string; from?: string; to?: string } & Paging) => paged('/admin/replanning-events', replanEventSchema, q),
   create: (body: { userId: string; fromDate: string; toDate: string; reason?: string; remark?: string }, key?: string) => postIdem('/admin/replanning-events', body, replanDetailSchema, key),
   get: (id: string) => get(`/admin/replanning-events/${enc(id)}`, replanDetailSchema),
-  transition: (id: string, body: { action: 'close' | 'cancel'; comment?: string } & Ver) => post(`/admin/replanning-events/${enc(id)}/transitions`, body, replanDetailSchema),
+  transition: (id: string, body: { action: 'close' | 'cancel'; comment?: string } & Ver, key?: string) => postIdem(`/admin/replanning-events/${enc(id)}/transitions`, body, replanDetailSchema, key),
 };
 
 /* ---------------- §11.5 issues ---------------- */
@@ -250,8 +251,8 @@ export const issuesApi = {
     postIdem('/admin/issues', body, issueDetailSchema, key),
   get: (id: string) => get(`/admin/issues/${enc(id)}`, issueDetailSchema),
   comment: (id: string, body: { body: string }, key?: string) => postIdem(`/admin/issues/${enc(id)}/comments`, body, issueDetailSchema, key),
-  transition: (id: string, body: { action: string; comment?: string } & Ver) => post(`/admin/issues/${enc(id)}/transitions`, body, issueDetailSchema),
-  escalate: (id: string, body: { comment?: string } & Ver) => post(`/admin/issues/${enc(id)}/escalate`, body, issueDetailSchema),
+  transition: (id: string, body: { action: string; comment?: string } & Ver, key?: string) => postIdem(`/admin/issues/${enc(id)}/transitions`, body, issueDetailSchema, key),
+  escalate: (id: string, body: { comment?: string } & Ver, key?: string) => postIdem(`/admin/issues/${enc(id)}/escalate`, body, issueDetailSchema, key),
 };
 
 /* ---------------- §11.6 week closure + summary ---------------- */

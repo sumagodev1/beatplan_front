@@ -10,6 +10,10 @@ import { useSearchParams } from 'react-router';
 import { ChevronRight, Equal, History, Plus, Save, Send, Target, Undo2 } from 'lucide-react';
 import { t, type MessageKey } from '@/i18n';
 import { orgDayOf } from '@/lib/time';
+import { tenantAuth } from '@/auth';
+import { isForbidden, isNotFound } from '@/features/platform/errors';
+import { targetAnchorOf } from './adapters';
+import { useMyId } from './who';
 import { useAsync } from '@/auth/hooks';
 import { Badge, Button, Callout, Card, DataTable, Drawer, EmptyState, Field, FilterBar, Input, NumberInput, PageHeader, Select, Tabs, Timeline, type Column } from '@/components/ui';
 import { ErrorState, LoadingState, Pager, ReasonDialog, useAttemptKey, usePaged, useUrlPage } from '@/features/platform/ui';
@@ -29,10 +33,30 @@ function TargetStatus({ status }: { status: TargetRow['status'] }) {
   return <Badge tone={STATUS_TONE[status]}>{t(`p8.targets.status.${status}` as MessageKey)}</Badge>;
 }
 
+type TargetKind = 'MONTH' | 'WEEK';
+/** Kinds a target is set for (§11.3 `periodKind`; engine vocabulary). */
+const TARGET_KINDS: TargetKind[] = ['MONTH', 'WEEK'];
+
+/** Equal split of `total` over `n` shares: whole numbers for counts (the remainder goes to the first shares), cents otherwise. */
+export function equalSplit(total: number, n: number, whole: boolean): number[] {
+  if (n <= 0) return [];
+  if (whole) {
+    const t0 = Math.round(total);
+    const each = Math.floor(t0 / n);
+    const extra = t0 - each * n;
+    return Array.from({ length: n }, (_, i) => each + (i < extra ? 1 : 0));
+  }
+  const each = Math.floor((total / n) * 100) / 100;
+  return Array.from({ length: n }, (_, i) => (i === n - 1 ? Math.round((total - each * (n - 1)) * 100) / 100 : each));
+}
+/** Whether a placement overlaps the target's period (people placed there for part of it can hold a share). */
+export const overlapsPeriod = (a: { effectiveFrom: string; effectiveTo: string | null }, start: string, end: string) => a.effectiveFrom <= end && (a.effectiveTo === null || a.effectiveTo >= start);
+
 export default function TargetsPage() {
   const p = useP8();
   const [params, setParams] = useSearchParams();
-  const periods = usePeriods('MONTH', p.targetView);
+  const kind: TargetKind = params.get('kind') === 'WEEK' ? 'WEEK' : 'MONTH';
+  const periods = usePeriods(kind, p.targetView);
   const types = useMaster('target_type');
   const setP = (k: string, v: string, extra: Record<string, string> = {}) => {
     const n = new URLSearchParams(params);
@@ -58,7 +82,16 @@ export default function TargetsPage() {
       ) : (
         <>
           <FilterBar>
-            <PeriodPicker periods={periods.data} value={periodId} onChange={(v) => setP('period', v, { target: '', alloc: '' })} label={t('p8.targets.month')} testId="p8-targets-period" />
+            <Select
+              selectSize="sm"
+              className="w-32"
+              aria-label={t('p8.targets.periodKind')}
+              value={kind}
+              onChange={(v) => setP('kind', v === 'MONTH' ? '' : v, { period: '', target: '', alloc: '' })}
+              options={TARGET_KINDS.map((k) => ({ value: k, label: t(`p8.kind.${k}` as MessageKey) }))}
+              data-testid="p8-targets-kind"
+            />
+            <PeriodPicker periods={periods.data} value={periodId} onChange={(v) => setP('period', v, { target: '', alloc: '' })} label={kind === 'MONTH' ? t('p8.targets.month') : t('p8.kind.WEEK')} testId="p8-targets-period" />
             {tab === 'targets' && (
               <Select
                 selectSize="sm"
@@ -81,8 +114,10 @@ export default function TargetsPage() {
               { key: 'achievement', label: t('p8.targets.tab.achievement') },
             ]}
           />
+          {!period && <EmptyState icon={Target} title={t('p8.period.noneHere')} />}
           {tab === 'targets' && period && (
             <TargetsTab
+              kind={kind}
               periodId={period.id}
               closed={period.status === 'CLOSED'}
               typeCode={typeCode}
@@ -99,7 +134,63 @@ export default function TargetsPage() {
   );
 }
 
+/**
+ * Employee portal `me-targets` (§11.0; code review M7): my published shares of the period — Target / Planned / Actual /
+ * Gap / Achievement — live on the API (`GET /admin/targets/achievement?userId=me`).
+ */
+export function MyTargetsPage() {
+  const p = useP8();
+  const fmt = usePlanFormat();
+  const me = useMyId();
+  const [kind, setKind] = useState<TargetKind>('MONTH');
+  const res = useAsync(p.targetView && me ? () => targetsApi.achievement({ periodKind: kind, date: orgDayOf(), userId: me }) : null, [kind, me, p.targetView]);
+  if (!p.targetView) return <DeniedState error={{ code: 'FORBIDDEN', details: { permission: 'target.record.view' } }} />;
+  const cols: Column<TargetAchievement>[] = [
+    { key: 'type', header: t('p8.targets.type'), cell: (r) => <span className="font-medium text-ink-1">{labelOf(r.type.labels, r.typeCode)}</span> },
+    { key: 'target', header: t('p8.kpi.target'), align: 'right', cell: (r) => fmt.unit(r.target, r.type.unit) },
+    { key: 'planned', header: t('p8.kpi.planned'), align: 'right', hideBelow: 'md', cell: (r) => fmt.unit(r.planned, r.type.unit) },
+    { key: 'actual', header: t('p8.kpi.actual'), align: 'right', cell: (r) => fmt.unit(r.actual, r.type.unit) },
+    { key: 'gap', header: t('p8.kpi.gap'), align: 'right', hideBelow: 'sm', cell: (r) => fmt.unit(r.gap, r.type.unit) },
+    { key: 'ach', header: t('p8.kpi.achievement'), align: 'right', cell: (r) => <AchievementBadge pct={r.achievementPct} /> },
+  ];
+  return (
+    <>
+      <PageHeader icon={Target} title={t('p8.me.targets')} description={t('p8.me.targetsHint')} />
+      <FilterBar>
+        <Select
+          selectSize="sm"
+          className="w-32"
+          aria-label={t('p8.targets.periodKind')}
+          value={kind}
+          onChange={(v) => setKind(v === 'WEEK' ? 'WEEK' : 'MONTH')}
+          options={TARGET_KINDS.map((k) => ({ value: k, label: t(`p8.kind.${k}` as MessageKey) }))}
+          data-testid="p8-my-targets-kind"
+        />
+      </FilterBar>
+      {res.error && !res.data ? (
+        <ErrorState error={res.error} onRetry={res.reload} />
+      ) : !res.data ? (
+        <LoadingState />
+      ) : (
+        <>
+          <p className="mb-2 text-[13px] text-ink-3" data-testid="p8-my-targets-period">
+            {fmt.period(res.data.periodKind, res.data.periodStart, res.data.periodEnd)} · {t('p8.targets.asOf', { time: fmt.dateTime(res.data.asOf) })}
+          </p>
+          {res.data.items.length === 0 ? (
+            <EmptyState icon={Target} title={t('p8.targets.noAchievement')} />
+          ) : (
+            <Card padded={false} data-testid="p8-my-targets">
+              <DataTable rows={res.data.items} columns={cols} rowKey={(r) => r.typeCode} sortMode="none" pageSize={50} />
+            </Card>
+          )}
+        </>
+      )}
+    </>
+  );
+}
+
 function TargetsTab({
+  kind,
   periodId,
   closed,
   typeCode,
@@ -108,6 +199,7 @@ function TargetsTab({
   onSelect,
   onAlloc,
 }: {
+  kind: TargetKind;
   periodId: string;
   closed: boolean;
   typeCode: string;
@@ -128,7 +220,7 @@ function TargetsTab({
       key: 'type',
       header: t('p8.targets.type'),
       cell: (r) => (
-        <button type="button" className="text-left font-medium text-brand-700 underline underline-offset-2" onClick={() => onSelect(r.id)} aria-current={r.id === current ? 'true' : undefined}>
+        <button type="button" className="inline-flex min-h-6 items-center text-left font-medium text-brand-700 underline underline-offset-2" onClick={() => onSelect(r.id)} aria-current={r.id === current ? 'true' : undefined}>
           {labelOf(r.type.labels, r.typeCode)}
         </button>
       ),
@@ -164,6 +256,7 @@ function TargetsTab({
       {current && <TargetPanel key={current} id={current} closed={closed} alloc={alloc} onAlloc={onAlloc} onChanged={list.reload} />}
       {creating && (
         <NewTarget
+          kind={kind}
           periodId={periodId}
           typeCode={typeCode}
           onClose={() => setCreating(false)}
@@ -180,13 +273,16 @@ function TargetsTab({
 
 function TargetPanel({ id, closed, alloc, onAlloc, onChanged }: { id: string; closed: boolean; alloc: string | null; onAlloc: (id: string | null) => void; onChanged: () => void }) {
   const res = useAsync(() => targetsApi.get(id), [id]);
+  const myNodeId = tenantAuth.use((x) => x.user?.hierarchy?.reporting?.nodeId ?? null);
   const reload = () => {
     res.reload();
     onChanged();
   };
   if (res.error && !res.data) return <ErrorState error={res.error} onRetry={res.reload} />;
   if (!res.data) return <LoadingState />;
-  return <TargetEditor key={`${res.data.id}:${res.data.version}:${alloc ?? ''}`} target={res.data} closed={closed} alloc={alloc} onAlloc={onAlloc} reload={reload} />;
+  // A manager opens the target at their own node's share (code review M8); the URL's `alloc` wins once they drill.
+  const at = alloc ?? targetAnchorOf(res.data, myNodeId);
+  return <TargetEditor key={`${res.data.id}:${res.data.version}:${at ?? ''}`} target={res.data} closed={closed} alloc={at} onAlloc={onAlloc} reload={reload} />;
 }
 
 /** One child row of the allocation editor: a child node or a person placed at the parent's node. */
@@ -213,20 +309,32 @@ function TargetEditor({ target, closed, alloc, onAlloc, reload }: { target: Targ
   const path: TargetAllocation[] = [];
   for (let a = parent; a; a = a.parentAllocationId ? (byId.get(a.parentAllocationId) ?? null) : null) path.unshift(a);
   // Who can hold a share: child nodes of the parent's node and the people placed there (§11.3 NOT_CHILD / NOT_PLACED).
-  const candidates = useAsync(
-    () =>
-      parentNode
-        ? Promise.all([
-            hierarchyApi.nodes(REPORTING_TREE, { parentId: parentNode, status: 'ACTIVE' }, 1, 100).then((r) => r.rows),
-            hierarchyApi.nodeAssignments(parentNode).then((l) => l.filter((a) => a.effectiveTo === null || a.effectiveTo >= orgDayOf())),
-          ])
-        : Promise.resolve([[], []] as [Awaited<ReturnType<typeof hierarchyApi.nodes>>['rows'], Awaited<ReturnType<typeof hierarchyApi.nodeAssignments>>]),
-    [parentNode],
-  );
+  // Every child node (paged), and people placed there at any time in the period (code review M9). A 403 / 404 on the
+  // hierarchy (a manager who may not read it) is no error: the saved shares show, read-only (UI review M9).
+  type Kids = [Awaited<ReturnType<typeof hierarchyApi.nodes>>['rows'], Awaited<ReturnType<typeof hierarchyApi.nodeAssignments>>, boolean];
+  const candidates = useAsync(async (): Promise<Kids> => {
+    if (!parentNode) return [[], [], false];
+    const soft = <T,>(pr: Promise<T>, empty: T): Promise<[T, boolean]> => pr.then((v) => [v, false] as [T, boolean]).catch((e) => (isForbidden(e) || isNotFound(e) ? ([empty, true] as [T, boolean]) : Promise.reject(e)));
+    const allNodes = async () => {
+      const out: Kids[0] = [];
+      for (let pg = 1; pg <= 20; pg++) {
+        const r = await hierarchyApi.nodes(REPORTING_TREE, { parentId: parentNode, status: 'ACTIVE' }, pg, 100);
+        out.push(...r.rows);
+        if (!r.hasMore) break;
+      }
+      return out;
+    };
+    const [[nodes, a], [people, b]] = await Promise.all([
+      soft(allNodes(), [] as Kids[0]),
+      soft(hierarchyApi.nodeAssignments(parentNode).then((l) => l.filter((x) => overlapsPeriod(x, target.periodStart, target.periodEnd))), [] as Kids[1]),
+    ]);
+    return [nodes, people, a || b];
+  }, [parentNode]);
+  const limited = candidates.data?.[2] ?? false;
   const existing = useMemo(() => target.allocations.filter((a) => a.parentAllocationId === (parent?.id ?? null)), [target.allocations, parent]);
   const shares: Share[] = useMemo(() => {
     const out: Share[] = [];
-    const [nodes, people] = candidates.data ?? [[], []];
+    const [nodes, people] = candidates.data ?? [[], [], false];
     for (const n of nodes) out.push({ key: `n:${n.id}`, nodeId: n.id, userId: null, name: n.name, meta: t('p8.targets.level'), current: existing.find((a) => a.nodeId === n.id) ?? null });
     for (const a of people)
       if (!out.some((s) => s.userId === a.userId))
@@ -241,16 +349,20 @@ function TargetEditor({ target, closed, alloc, onAlloc, reload }: { target: Targ
   const valueOf = (s: Share) => (s.key in values ? values[s.key] : initial[s.key]);
   const dirty = shares.some((s) => (valueOf(s) ?? null) !== (s.current?.value ?? null));
   const guard = useUnsavedGuard(dirty);
-  const total = shares.reduce((acc, s) => acc + (valueOf(s) ?? 0), 0);
+  // What is left comes from the saved shares (target.allocations under this parent), with the edits applied.
+  const total = existing.reduce((acc, a) => {
+    const s = shares.find((x) => x.current?.id === a.id);
+    return acc + (s ? (valueOf(s) ?? 0) : a.value);
+  }, 0) + shares.filter((s) => !s.current).reduce((acc, s) => acc + (valueOf(s) ?? 0), 0);
   const remaining = sum ? Math.round((parentValue - total) * 100) / 100 : null;
   const exceeds = remaining !== null && remaining < 0;
   const leaf = Boolean(parent?.userId);
-  const canAllocate = p.targetAllocate && !closed && !leaf && target.status !== 'PENDING_APPROVAL';
+  const canAllocate = p.targetAllocate && !closed && !leaf && !limited && target.status !== 'PENDING_APPROVAL';
   const [dialog, setDialog] = useState<null | 'allocate' | 'value' | 'publish' | 'unpublish' | 'history'>(null);
   const equal = () => {
     if (!shares.length) return;
-    const each = Math.floor((parentValue / shares.length) * 100) / 100;
-    setValues(Object.fromEntries(shares.map((s, i) => [s.key, i === shares.length - 1 ? Math.round((parentValue - each * (shares.length - 1)) * 100) / 100 : each])));
+    const parts = equalSplit(parentValue, shares.length, type.unit === 'COUNT');
+    setValues(Object.fromEntries(shares.map((s, i) => [s.key, parts[i]])));
   };
   const cols: Column<Share>[] = [
     {
@@ -279,7 +391,7 @@ function TargetEditor({ target, closed, alloc, onAlloc, reload }: { target: Targ
             value={valueOf(s) ?? null}
             min={0}
             max={type.unit === 'PERCENT' ? 100 : undefined}
-            step={type.unit === 'CURRENCY' ? 1000 : 1}
+            step={1}
             onChange={(v) => setValues((x) => ({ ...x, [s.key]: v }))}
             aria-label={t('p8.targets.allocateOf', { name: s.name })}
             invalid={exceeds}
@@ -299,7 +411,7 @@ function TargetEditor({ target, closed, alloc, onAlloc, reload }: { target: Targ
               {labelOf(type.labels, type.code)} · {target.nodeName ?? '—'}
             </h2>
             <p className="text-[13px] text-ink-3">
-              {target.periodLabel} · {codeText('p8.unit', type.unit)} · {codeText('p8.agg', type.aggregation)} · <TargetStatus status={target.status} />
+              {fmt.period(target.periodKind, target.periodStart, target.periodEnd)} · {codeText('p8.unit', type.unit)} · {codeText('p8.agg', type.aggregation)} · <TargetStatus status={target.status} />
             </p>
             {target.notes && <p className="mt-1 text-[13px] text-ink-2">{target.notes}</p>}
           </div>
@@ -376,6 +488,11 @@ function TargetEditor({ target, closed, alloc, onAlloc, reload }: { target: Targ
             <span data-testid="p8-target-exceeds">{t('p8.targets.exceedsHint', { parent: fmt.unit(parentValue, type.unit), total: fmt.unit(total, type.unit) })}</span>
           </Callout>
         )}
+        {limited && (
+          <Callout className="mb-2">
+            <span data-testid="p8-target-readonly">{t('p8.targets.readOnlyRows')}</span>
+          </Callout>
+        )}
         {leaf ? (
           <EmptyState compact title={t('p8.targets.leafPerson')} />
         ) : candidates.error && shares.length === 0 ? (
@@ -418,7 +535,8 @@ function TargetEditor({ target, closed, alloc, onAlloc, reload }: { target: Targ
           confirmLabel={dialog === 'publish' ? t('p8.targets.publish') : t('p8.targets.unpublish')}
           onClose={() => setDialog(null)}
           onConfirm={async () => {
-            const r = await targetsApi.transition(target.id, { action: dialog, version: target.version });
+            const b = { action: dialog, version: target.version };
+            const r = await targetsApi.transition(target.id, b, key(b));
             toast.success(r.status === 'PENDING_APPROVAL' ? t('p8.targets.sentForApproval') : dialog === 'publish' ? t('p8.targets.published') : t('p8.targets.unpublished'));
             setDialog(null);
             reload();
@@ -463,7 +581,7 @@ function ChangeValue({ target, onClose, onDone }: { target: TargetDetail; onClos
   );
 }
 
-function NewTarget({ periodId, typeCode, onClose, onDone }: { periodId: string; typeCode: string; onClose: () => void; onDone: (id: string) => void }) {
+function NewTarget({ kind, periodId, typeCode, onClose, onDone }: { kind: TargetKind; periodId: string; typeCode: string; onClose: () => void; onDone: (id: string) => void }) {
   const types = useMaster('target_type');
   const key = useAttemptKey();
   const [type, setType] = useState(typeCode);
@@ -478,7 +596,7 @@ function NewTarget({ periodId, typeCode, onClose, onDone }: { periodId: string; 
       disabled={!type || value === null || value < 0}
       onClose={onClose}
       onConfirm={async () => {
-        const body = { periodKind: 'MONTH' as const, periodId, typeCode: type, nodeId: node.id ?? undefined, value: value!, notes: notes.trim() || null };
+        const body = { periodKind: kind, periodId, typeCode: type, nodeId: node.id ?? undefined, value: value!, notes: notes.trim() || null };
         const r = await targetsApi.create(body, key(body));
         toast.success(t('p8.targets.created'));
         onDone(r.id);
@@ -552,7 +670,7 @@ function Achievement({ periodId }: { periodId: string }) {
   return (
     <div className="space-y-4">
       <div className="max-w-xl">
-        <TerritorySelect label={t('p8.targets.node')} treeKey={REPORTING_TREE} value={node.id} name={node.name} onChange={(id, name) => setNode({ id, name })} testId="p8-achievement-node" />
+        <TerritorySelect label={t('p8.targets.node')} treeKey={REPORTING_TREE} value={node.id} name={node.name} onChange={(id, name) => setNode({ id, name })} noneLabel={t('p8.allLevels')} testId="p8-achievement-node" />
       </div>
       {res.error && !res.data ? (
         <ErrorState error={res.error} onRetry={res.reload} />
@@ -561,7 +679,7 @@ function Achievement({ periodId }: { periodId: string }) {
       ) : (
         <>
           <p className="text-[13px] text-ink-3" data-testid="p8-achievement-subject">
-            {res.data.subjectName ?? '—'} · {res.data.periodLabel} · {t('p8.targets.asOf', { time: fmt.dateTime(res.data.asOf) })}
+            {res.data.subjectName ?? '—'} · {fmt.period(res.data.periodKind, res.data.periodStart, res.data.periodEnd)} · {t('p8.targets.asOf', { time: fmt.dateTime(res.data.asOf) })}
           </p>
           {res.data.items.length === 0 ? (
             <EmptyState icon={Target} title={t('p8.targets.noAchievement')} />

@@ -645,7 +645,10 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "hi": "उपस्थित",
             "mr": "उपस्थित"
           },
-          "color": "#16A34A"
+          "color": "#16A34A",
+          "metadata": {
+            "kind": "PRESENT"
+          }
         },
         {
           "code": "ABSENT",
@@ -655,7 +658,10 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "hi": "अनुपस्थित",
             "mr": "अनुपस्थित"
           },
-          "color": "#DC2626"
+          "color": "#DC2626",
+          "metadata": {
+            "kind": "ABSENT"
+          }
         },
         {
           "code": "LATE",
@@ -665,7 +671,10 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "hi": "देर से",
             "mr": "उशिरा"
           },
-          "color": "#D97706"
+          "color": "#D97706",
+          "metadata": {
+            "kind": "LATE"
+          }
         },
         {
           "code": "EARLY_EXIT",
@@ -675,7 +684,10 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "hi": "जल्दी निकले",
             "mr": "लवकर निघाले"
           },
-          "color": "#D97706"
+          "color": "#D97706",
+          "metadata": {
+            "kind": "EARLY_EXIT"
+          }
         },
         {
           "code": "HALF_DAY",
@@ -685,7 +697,10 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "hi": "आधा दिन",
             "mr": "अर्धा दिवस"
           },
-          "color": "#CA8A04"
+          "color": "#CA8A04",
+          "metadata": {
+            "kind": "HALF_DAY"
+          }
         },
         {
           "code": "LEAVE",
@@ -695,7 +710,10 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "hi": "छुट्टी",
             "mr": "रजा"
           },
-          "color": "#2563EB"
+          "color": "#2563EB",
+          "metadata": {
+            "kind": "LEAVE"
+          }
         },
         {
           "code": "WEEKLY_OFF",
@@ -705,7 +723,10 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "hi": "साप्ताहिक अवकाश",
             "mr": "साप्ताहिक सुट्टी"
           },
-          "color": "#64748B"
+          "color": "#64748B",
+          "metadata": {
+            "kind": "WEEKLY_OFF"
+          }
         },
         {
           "code": "HOLIDAY",
@@ -715,7 +736,10 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "hi": "अवकाश",
             "mr": "सुट्टी"
           },
-          "color": "#64748B"
+          "color": "#64748B",
+          "metadata": {
+            "kind": "HOLIDAY"
+          }
         },
         {
           "code": "ON_DUTY",
@@ -725,7 +749,10 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "hi": "ड्यूटी पर / फ़ील्ड",
             "mr": "कामावर / फील्ड"
           },
-          "color": "#0F766E"
+          "color": "#0F766E",
+          "metadata": {
+            "kind": "ON_DUTY"
+          }
         }
       ]
     },
@@ -747,7 +774,10 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
           },
           "metadata": {
             "accrualPerMonth": 1,
-            "maxPerYear": 12
+            "maxPerYear": 12,
+            "carryForward": false,
+            "paid": true,
+            "halfDayAllowed": true
           }
         },
         {
@@ -760,7 +790,11 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
           },
           "metadata": {
             "accrualPerMonth": 0.5,
-            "maxPerYear": 6
+            "maxPerYear": 6,
+            "carryForward": false,
+            "paid": true,
+            "halfDayAllowed": true,
+            "documentAfterDays": 2
           }
         },
         {
@@ -774,7 +808,10 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
           "metadata": {
             "accrualPerMonth": 1.25,
             "maxPerYear": 15,
-            "carryForward": true
+            "carryForward": true,
+            "carryForwardMax": 30,
+            "paid": true,
+            "halfDayAllowed": false
           }
         },
         {
@@ -787,7 +824,9 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
           },
           "metadata": {
             "accrualPerMonth": 0,
-            "paid": false
+            "paid": false,
+            "halfDayAllowed": true,
+            "allowNegative": true
           }
         }
       ]
@@ -2194,6 +2233,167 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
           "metadata": {
             "visitsPerMonth": 1,
             "visitFrequency": "MONTHLY"
+          }
+        }
+      ]
+    },
+    {
+      "key": "work_type",
+      "labels": {
+        "en": "Work type",
+        "hi": "कार्य का प्रकार",
+        "mr": "कामाचा प्रकार"
+      },
+      "values": [
+        {
+          "code": "FIELD",
+          "sort": 1,
+          "labels": {
+            "en": "Field work",
+            "hi": "फ़ील्ड कार्य",
+            "mr": "फील्ड काम"
+          },
+          "metadata": {
+            "statusKind": "ON_DUTY",
+            "geofenceAnchor": "FIRST_CUSTOMER"
+          }
+        },
+        {
+          "code": "OFFICE",
+          "sort": 2,
+          "labels": {
+            "en": "Office",
+            "hi": "ऑफ़िस",
+            "mr": "ऑफिस"
+          },
+          "metadata": {
+            "statusKind": "PRESENT",
+            "geofenceAnchor": "OFFICE"
+          }
+        }
+      ]
+    },
+    {
+      "key": "attendance_correction_reason",
+      "labels": {
+        "en": "Attendance correction reason",
+        "hi": "उपस्थिति सुधार का कारण",
+        "mr": "उपस्थिती दुरुस्तीचे कारण"
+      },
+      "values": [
+        {
+          "code": "FORGOT_CHECK_IN",
+          "sort": 1,
+          "labels": {
+            "en": "Forgot to check in",
+            "hi": "चेक-इन करना भूल गए",
+            "mr": "चेक-इन करायला विसरलो"
+          }
+        },
+        {
+          "code": "FORGOT_CHECK_OUT",
+          "sort": 2,
+          "labels": {
+            "en": "Forgot to check out",
+            "hi": "चेक-आउट करना भूल गए",
+            "mr": "चेक-आउट करायला विसरलो"
+          }
+        },
+        {
+          "code": "APP_PROBLEM",
+          "sort": 3,
+          "labels": {
+            "en": "App / device problem",
+            "hi": "ऐप / डिवाइस समस्या",
+            "mr": "ॲप / डिव्हाइस अडचण"
+          }
+        },
+        {
+          "code": "NO_NETWORK",
+          "sort": 4,
+          "labels": {
+            "en": "No network",
+            "hi": "नेटवर्क नहीं",
+            "mr": "नेटवर्क नाही"
+          }
+        },
+        {
+          "code": "WRONG_TIME",
+          "sort": 5,
+          "labels": {
+            "en": "Wrong time recorded",
+            "hi": "गलत समय दर्ज",
+            "mr": "चुकीची वेळ नोंदली"
+          }
+        },
+        {
+          "code": "OFFICIAL_DUTY",
+          "sort": 6,
+          "labels": {
+            "en": "On official duty",
+            "hi": "आधिकारिक ड्यूटी पर",
+            "mr": "अधिकृत कामावर"
+          }
+        },
+        {
+          "code": "OTHER",
+          "sort": 7,
+          "labels": {
+            "en": "Other",
+            "hi": "अन्य",
+            "mr": "इतर"
+          },
+          "metadata": {
+            "remarkRequired": true
+          }
+        }
+      ]
+    },
+    {
+      "key": "geofence_type",
+      "labels": {
+        "en": "Geofence type",
+        "hi": "जियोफ़ेंस प्रकार",
+        "mr": "जिओफेन्स प्रकार"
+      },
+      "values": [
+        {
+          "code": "OFFICE",
+          "sort": 1,
+          "labels": {
+            "en": "Office",
+            "hi": "ऑफ़िस",
+            "mr": "ऑफिस"
+          },
+          "metadata": {
+            "attendanceAnchor": true
+          }
+        },
+        {
+          "code": "CUSTOMER",
+          "sort": 2,
+          "labels": {
+            "en": "Customer",
+            "hi": "ग्राहक",
+            "mr": "ग्राहक"
+          }
+        },
+        {
+          "code": "TERRITORY",
+          "sort": 3,
+          "labels": {
+            "en": "Territory",
+            "hi": "क्षेत्र",
+            "mr": "क्षेत्र"
+          }
+        },
+        {
+          "code": "OTHER",
+          "sort": 4,
+          "labels": {
+            "en": "Other",
+            "hi": "अन्य",
+            "mr": "इतर"
           }
         }
       ]

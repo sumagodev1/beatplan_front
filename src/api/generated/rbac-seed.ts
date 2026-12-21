@@ -1851,6 +1851,19 @@ export const SERVER_SEED: ServerSeed = {
       "channel": "WEB",
       "sensitive": false,
       "sortOrder": 1280
+    },
+    {
+      "key": "leave.balance.manage",
+      "groupKey": "att",
+      "moduleKey": "attendance",
+      "labels": {
+        "en": "Manage leave balances (opening, adjustments)",
+        "hi": "छुट्टी शेष प्रबंधित करें (प्रारंभिक, समायोजन)",
+        "mr": "रजा शिल्लक व्यवस्थापन (प्रारंभिक, समायोजन)"
+      },
+      "channel": "WEB",
+      "sensitive": false,
+      "sortOrder": 1290
     }
   ],
   "templates": [
@@ -2024,7 +2037,8 @@ export const SERVER_SEED: ServerSeed = {
         "issue.record.view",
         "issue.record.create",
         "issue.record.respond",
-        "period.record.close"
+        "period.record.close",
+        "leave.balance.manage"
       ],
       "platformOnly": false
     },
@@ -2443,6 +2457,17 @@ export const SERVER_SEED: ServerSeed = {
       "plan.change.request",
       "visit.record.create"
     ],
+    "mobile.attendance.correction": [
+      "att.correction.request",
+      "att.record.mark"
+    ],
+    "mobile.leave": [
+      "leave.request.create",
+      "att.record.mark"
+    ],
+    "mobile.tracking": [
+      "att.record.mark"
+    ],
     "hierarchy.tree.TERRITORY.view": [
       "hierarchy.node.view",
       "territory.node.view"
@@ -2570,6 +2595,25 @@ export const SERVER_SEED: ServerSeed = {
       "order": 40,
       "permissionKeys": [
         "notify.center.view",
+        "notify.template.manage",
+        "notify.channel.manage"
+      ],
+      "gateKey": null,
+      "moduleKey": "notifications"
+    },
+    {
+      "key": "org-notification-templates",
+      "surface": "WEB_ORG",
+      "parentKey": "org.overview",
+      "labels": {
+        "en": "Notification settings",
+        "hi": "सूचना सेटिंग",
+        "mr": "सूचना सेटिंग्ज"
+      },
+      "icon": "BellRing",
+      "route": "/org/notifications/settings",
+      "order": 50,
+      "permissionKeys": [
         "notify.template.manage",
         "notify.channel.manage"
       ],
@@ -2724,6 +2768,25 @@ export const SERVER_SEED: ServerSeed = {
       "moduleKey": "gps_tracking"
     },
     {
+      "key": "org-tracking-compliance",
+      "surface": "WEB_ORG",
+      "parentKey": "org.field",
+      "labels": {
+        "en": "Tracking compliance",
+        "hi": "ट्रैकिंग अनुपालन",
+        "mr": "ट्रॅकिंग अनुपालन"
+      },
+      "icon": "ShieldCheck",
+      "route": "/org/tracking/compliance",
+      "order": 80,
+      "permissionKeys": [
+        "gps.live.view",
+        "gps.alert.view"
+      ],
+      "gateKey": null,
+      "moduleKey": "gps_tracking"
+    },
+    {
       "key": "org-attendance",
       "surface": "WEB_ORG",
       "parentKey": "org.field",
@@ -2734,9 +2797,28 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "CalendarCheck",
       "route": "/org/attendance",
-      "order": 80,
+      "order": 90,
       "permissionKeys": [
         "att.record.view"
+      ],
+      "gateKey": null,
+      "moduleKey": "attendance"
+    },
+    {
+      "key": "org-leave",
+      "surface": "WEB_ORG",
+      "parentKey": "org.field",
+      "labels": {
+        "en": "Leave",
+        "hi": "छुट्टी",
+        "mr": "रजा"
+      },
+      "icon": "CalendarOff",
+      "route": "/org/leave",
+      "order": 100,
+      "permissionKeys": [
+        "leave.request.approve",
+        "leave.balance.manage"
       ],
       "gateKey": null,
       "moduleKey": "attendance"
@@ -2752,7 +2834,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "ClipboardCheck",
       "route": "/org/visits",
-      "order": 90,
+      "order": 110,
       "permissionKeys": [
         "visit.record.view"
       ],
@@ -2770,7 +2852,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "ListTodo",
       "route": "/org/tasks",
-      "order": 100,
+      "order": 120,
       "permissionKeys": [
         "task.record.view"
       ],
@@ -2788,9 +2870,27 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "Receipt",
       "route": "/org/expenses",
-      "order": 110,
+      "order": 130,
       "permissionKeys": [
         "exp.claim.view"
+      ],
+      "gateKey": null,
+      "moduleKey": "expenses"
+    },
+    {
+      "key": "org-expense-policies",
+      "surface": "WEB_ORG",
+      "parentKey": "org.field",
+      "labels": {
+        "en": "Expense policies",
+        "hi": "खर्च नीतियाँ",
+        "mr": "खर्च धोरणे"
+      },
+      "icon": "FileCog",
+      "route": "/org/expenses/policies",
+      "order": 140,
+      "permissionKeys": [
+        "exp.policy.manage"
       ],
       "gateKey": null,
       "moduleKey": "expenses"
@@ -3609,6 +3709,24 @@ export const SERVER_SEED: ServerSeed = {
       "moduleKey": "attendance"
     },
     {
+      "key": "mgr-leave",
+      "surface": "WEB_MANAGER",
+      "parentKey": "mgr.team",
+      "labels": {
+        "en": "Leave",
+        "hi": "छुट्टी",
+        "mr": "रजा"
+      },
+      "icon": "CalendarOff",
+      "route": "/mgr/leave",
+      "order": 50,
+      "permissionKeys": [
+        "leave.request.approve"
+      ],
+      "gateKey": null,
+      "moduleKey": "attendance"
+    },
+    {
       "key": "mgr.work",
       "surface": "WEB_MANAGER",
       "parentKey": null,
@@ -3811,6 +3929,25 @@ export const SERVER_SEED: ServerSeed = {
       ],
       "gateKey": null,
       "moduleKey": "tasks"
+    },
+    {
+      "key": "mgr-expenses",
+      "surface": "WEB_MANAGER",
+      "parentKey": "mgr.work",
+      "labels": {
+        "en": "Team expenses",
+        "hi": "टीम खर्च",
+        "mr": "टीम खर्च"
+      },
+      "icon": "Receipt",
+      "route": "/mgr/expenses",
+      "order": 110,
+      "permissionKeys": [
+        "exp.claim.view",
+        "exp.claim.approve"
+      ],
+      "gateKey": null,
+      "moduleKey": "expenses"
     },
     {
       "key": "mgr.performance",
@@ -5290,6 +5427,222 @@ export const SERVER_SEED: ServerSeed = {
       "labels": {
         "en": "Evidence not uploaded after this many hours is marked missing"
       }
+    },
+    {
+      "path": "attendance.outsideGeofenceAction",
+      "section": "attendance",
+      "kind": "select",
+      "options": [
+        "FLAG",
+        "BLOCK"
+      ],
+      "min": null,
+      "max": null,
+      "integer": false,
+      "unit": null,
+      "default": "FLAG",
+      "orgOnly": false,
+      "labels": {
+        "en": "Check-in outside the geofence"
+      }
+    },
+    {
+      "path": "attendance.trackBreaks",
+      "section": "attendance",
+      "kind": "bool",
+      "options": [],
+      "min": null,
+      "max": null,
+      "integer": false,
+      "unit": null,
+      "default": false,
+      "orgOnly": false,
+      "labels": {
+        "en": "Track breaks"
+      }
+    },
+    {
+      "path": "attendance.clockSkewToleranceMin",
+      "section": "attendance",
+      "kind": "number",
+      "options": [],
+      "min": 1,
+      "max": 120,
+      "integer": true,
+      "unit": "min",
+      "default": 10,
+      "orgOnly": false,
+      "labels": {
+        "en": "Phone clock difference tolerated"
+      }
+    },
+    {
+      "path": "attendance.selfieMissingAction",
+      "section": "attendance",
+      "kind": "select",
+      "options": [
+        "FLAG",
+        "BLOCK"
+      ],
+      "min": null,
+      "max": null,
+      "integer": false,
+      "unit": null,
+      "default": "FLAG",
+      "orgOnly": false,
+      "labels": {
+        "en": "Check-in without the required selfie"
+      }
+    },
+    {
+      "path": "attendance.noCheckInCutoff",
+      "section": "attendance",
+      "kind": "time",
+      "options": [],
+      "min": null,
+      "max": null,
+      "integer": false,
+      "unit": null,
+      "default": "11:00",
+      "orgOnly": true,
+      "labels": {
+        "en": "No check-in by this time starts absence replanning (empty = off)"
+      }
+    },
+    {
+      "path": "leave.allowNegative",
+      "section": "leave",
+      "kind": "bool",
+      "options": [],
+      "min": null,
+      "max": null,
+      "integer": false,
+      "unit": null,
+      "default": false,
+      "orgOnly": false,
+      "labels": {
+        "en": "Allow leave beyond the balance"
+      }
+    },
+    {
+      "path": "leave.backdateDays",
+      "section": "leave",
+      "kind": "number",
+      "options": [],
+      "min": 0,
+      "max": 90,
+      "integer": true,
+      "unit": "days",
+      "default": 7,
+      "orgOnly": false,
+      "labels": {
+        "en": "Leave can be applied for past days up to"
+      }
+    },
+    {
+      "path": "leave.yearStartMonth",
+      "section": "leave",
+      "kind": "number",
+      "options": [],
+      "min": 1,
+      "max": 12,
+      "integer": true,
+      "unit": null,
+      "default": 1,
+      "orgOnly": true,
+      "labels": {
+        "en": "Leave year starts in month"
+      }
+    },
+    {
+      "path": "gps.offlineAlertMinutes",
+      "section": "gps",
+      "kind": "number",
+      "options": [],
+      "min": 10,
+      "max": 240,
+      "integer": true,
+      "unit": "min",
+      "default": 30,
+      "orgOnly": false,
+      "labels": {
+        "en": "Alert the manager when no location for"
+      }
+    },
+    {
+      "path": "gps.maxSpeedKmh",
+      "section": "gps",
+      "kind": "number",
+      "options": [],
+      "min": 30,
+      "max": 500,
+      "integer": true,
+      "unit": "km/h",
+      "default": 150,
+      "orgOnly": false,
+      "labels": {
+        "en": "Ignore jumps faster than"
+      }
+    },
+    {
+      "path": "gps.stopRadiusM",
+      "section": "gps",
+      "kind": "number",
+      "options": [],
+      "min": 20,
+      "max": 500,
+      "integer": true,
+      "unit": "m",
+      "default": 100,
+      "orgOnly": false,
+      "labels": {
+        "en": "Stop radius"
+      }
+    },
+    {
+      "path": "gps.stopMinMinutes",
+      "section": "gps",
+      "kind": "number",
+      "options": [],
+      "min": 1,
+      "max": 60,
+      "integer": true,
+      "unit": "min",
+      "default": 5,
+      "orgOnly": false,
+      "labels": {
+        "en": "Stop after staying at least"
+      }
+    },
+    {
+      "path": "gps.rawRetentionDays",
+      "section": "gps",
+      "kind": "number",
+      "options": [],
+      "min": 7,
+      "max": 365,
+      "integer": true,
+      "unit": "days",
+      "default": 90,
+      "orgOnly": true,
+      "labels": {
+        "en": "Keep raw location points for"
+      }
+    },
+    {
+      "path": "gps.summaryRetentionMonths",
+      "section": "gps",
+      "kind": "number",
+      "options": [],
+      "min": 1,
+      "max": 36,
+      "integer": true,
+      "unit": "months",
+      "default": 13,
+      "orgOnly": true,
+      "labels": {
+        "en": "Keep daily distance summaries for"
+      }
     }
   ],
   "demoRoles": [
@@ -5451,6 +5804,7 @@ export const SERVER_SEED: ServerSeed = {
         "att.record.view",
         "att.correction.approve",
         "leave.request.approve",
+        "leave.balance.manage",
         "approval.inbox.view",
         "approval.request.act",
         "notify.center.view"

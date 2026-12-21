@@ -240,7 +240,7 @@ export type GenerationSkip = z.infer<typeof generationSkipSchema>;
 export const planBulkResultSchema = z.object({ added: n, skipped: z.array(generationSkipSchema), plan: planDetailSchema }).loose();
 export type PlanBulkResult = z.infer<typeof planBulkResultSchema>;
 
-export const NON_WORKING_REASONS = ['WEEKLY_OFF', 'HOLIDAY', 'ABSENCE', 'NOT_WORKING_DAY'] as const;
+export const NON_WORKING_REASONS = ['WEEKLY_OFF', 'HOLIDAY', 'ABSENCE', 'LEAVE', 'NOT_WORKING_DAY'] as const;
 /** §11.2 PlanImpact: checks on the saved plan (GET); the builder applies the day capacity to its draft too. */
 export const planImpactSchema = z
   .object({
@@ -254,6 +254,11 @@ export const planImpactSchema = z
     policy: planPolicySchema,
     /** Carried / pending inputs that found no working day in the window (they wait, never lost). */
     waitingCarryForwards: n,
+    /** PHASE9 §11.4: leave still waiting for a decision inside the plan window. */
+    leavePending: z
+      .array(z.object({ requestId: s, fromDate: s, toDate: s, typeCode: s, days: n }).loose())
+      .nullish()
+      .transform((v) => v ?? []),
     /** §11.10 MONTH plans: commitments above the node's share of the target; `blocking` = policy BLOCK (submit / approve → 409). */
     targetWarnings: z.array(z.object({ metricCode: s, targetId: s, allocationId: opt(s), parentValue: n, allocated: n, remaining: n, blocking: z.boolean() }).loose()),
   })
@@ -554,6 +559,8 @@ const replanRowShape = {
   fromDate: s,
   toDate: s,
   trigger: s,
+  /** PHASE9 §11.4: set when the trigger is LEAVE. */
+  leaveRequestId: opt(s),
   reason: opt(s),
   remark: opt(s),
   status: z.enum(REPLAN_STATUSES),

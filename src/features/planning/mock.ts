@@ -334,6 +334,8 @@ interface MCarry {
   remark: string | null;
   actorId: string | null;
   at: string;
+  /** Phase 9 §9: a waiting record reassigned directly is closed by the next record of the chain. */
+  supersededBy?: string | null;
 }
 interface MReplan {
   id: string;
@@ -1007,7 +1009,7 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
   }
   /** Moved work still waiting for the receiver's weekly plan, due up to `end`. */
   function waitingFor(t: TPlan, userId: string, end: string): MCarry[] {
-    return t.carries.filter((r) => !r.newItemId && (r.newUserId ?? r.originalUserId) === userId && (r.newDate ?? r.originalDate) <= end);
+    return t.carries.filter((r) => !r.newItemId && !r.supersededBy && (r.newUserId ?? r.originalUserId) === userId && (r.newDate ?? r.originalDate) <= end);
   }
   /** A new weekly plan takes in its owner's waiting work (dates before the week / today roll forward). */
   function absorbWaiting(c: Caller, p: MPlan) {
@@ -3293,6 +3295,8 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
     chainCount: i + 1,
     actorUserId: r.actorId,
     at: r.at,
+    /** Mock-internal (not sent to the screens' schema checks): closed by a direct reassign. */
+    closed: Boolean(r.supersededBy),
   });
   const exRow = (c: Caller, e: MException) => {
     const last = c.t.exActions.filter((a) => a.exceptionId === e.id).sort((a, b) => b.at.localeCompare(a.at))[0];
@@ -3667,6 +3671,30 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       save();
       return { moved: moved.map((e) => exRow(c, e)), plan: planDetail(c, p) };
     })
+    /* §9 (PHASE9_CONTRACT): reassign a carry-forward still waiting for a plan, directly (new record in the chain). */
+    .on('POST', '/admin/carry-forwards/:id/reassign', (req) => {
+      const c = need(req, 'beat_planning', 'exceptionAction');
+      const r = c.t.carries.find((x) => x.id === req.params.id);
+      if (!r || !sees(c, 'exceptionAction', r.newUserId ?? r.originalUserId)) throw notFound('Carry-forward');
+      if (r.newItemId || r.supersededBy) throw err('CONFLICT', 'This work is no longer waiting', 409, { reason: 'NOT_WAITING' });
+      const b = body(req);
+      const userId = str(b.userId);
+      if (!userId || !users(c.tenantId).some((u) => u.id === userId) || !sees(c, 'exceptionAction', userId)) throw invalid('userId', 'Not an active person in your scope', 'NOT_IN_SCOPE');
+      if (userId === (r.newUserId ?? r.originalUserId)) throw invalid('userId', 'The work already waits for this person', 'SAME_USER');
+      const reason = nstr(b.reason);
+      if (!reason) throw invalid('reason', 'Give a reason', 'REQUIRED');
+      const date = b.date === undefined || b.date === null || b.date === '' ? (r.newDate ?? r.originalDate) : dateOf(b.date, 'date');
+      if (date < today()) throw invalid('date', 'Today or later', 'PAST_DATE');
+      const next: MCarry = { id: uuid(), exceptionId: r.exceptionId ?? null, originItemId: r.originItemId, itemId: r.itemId, newItemId: null, originalDate: r.newDate ?? r.originalDate, originalUserId: r.newUserId ?? r.originalUserId, customerId: r.customerId, reasonCode: reason, decision: 'REASSIGN', newDate: date, newUserId: userId, remark: nstr(b.remark), actorId: c.userId, at: nowIso() };
+      r.supersededBy = next.id;
+      c.t.carries.push(next);
+      const plan = livePlanFor(c.t, userId, date);
+      if (plan && plan.status === 'DRAFT') absorbWaiting(c, plan);
+      audit(c, 'carry_forward.reassign', 'carry_forward', next.id, reason, { from: r.id, userId, date });
+      save();
+      const chain = chainRecs(c.t, next.itemId);
+      return carryRow(c, next, Math.max(0, chain.findIndex((x) => x.id === next.id)));
+    })
     .on('GET', '/admin/carry-forwards', (req) => {
       const c = need(req, 'beat_planning', 'exceptionView', 'exceptionAction', 'planView');
       const q = req.query;
@@ -3680,7 +3708,7 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
         .filter((r) => !q.get('userId') || r.originalUserId === q.get('userId') || r.newUserId === q.get('userId'))
         .filter((r) => !q.get('customerId') || r.customerId === q.get('customerId'))
         .filter((r) => !q.get('originItemId') || r.originItemId === q.get('originItemId'))
-        .filter((r) => !q.get('waiting') || (q.get('waiting') === 'true') === (r.toItemId === null))
+        .filter((r) => !q.get('waiting') || (q.get('waiting') === 'true') === (r.toItemId === null && !r.closed))
         .filter((r) => !q.get('from') || r.originalDate >= q.get('from')!)
         .filter((r) => !q.get('to') || r.originalDate <= q.get('to')!)
         .sort((a, b) => b.at.localeCompare(a.at) || a.id.localeCompare(b.id));

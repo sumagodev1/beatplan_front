@@ -1,0 +1,634 @@
+/**
+ * Response shapes of the Phase 9 web API (PHASE9_CONTRACT §1–§10; §11 wins where it differs once the backend appends
+ * it): files, notifications (inbox, preferences, administration), attendance (register, today, day detail,
+ * corrections, exports), leave (requests, balances, ledger, calendar), GPS tracking (live, timeline, distance, geofence
+ * events, alerts, compliance, access audit), visits (rows, summary, detail with the event trail and carry-forward
+ * history), tasks, expense claims / policies / exports and the team live tree. Objects are `loose()` and optional
+ * fields `nullish()` so additive server fields never break the screens; the in-browser mock (./mock) answers with
+ * exactly these shapes.
+ */
+import { z } from 'zod';
+import { exceptionRowSchema, labelsSchema, planItemOriginSchema, userRefSchema } from '@/features/planning/schemas';
+
+const n = z.number();
+const s = z.string();
+const b = z.boolean();
+const opt = <T extends z.ZodType>(t: T) => t.nullish().transform((v) => v ?? null);
+const arr = <T extends z.ZodType>(t: T) =>
+  z
+    .array(t)
+    .nullish()
+    .transform((v) => v ?? []);
+const labels = labelsSchema.nullish().transform((v) => v ?? {});
+/** Labels the server always sends (§11.2: notification events). */
+const reqLabels = labelsSchema;
+const strs = arr(s);
+const record = z
+  .record(z.string(), z.unknown())
+  .nullish()
+  .transform((v) => v ?? {});
+export { labelsSchema, userRefSchema };
+export type UserRef = z.infer<typeof userRefSchema>;
+
+/* ---------------- §1 files ---------------- */
+export const FILE_STATUSES = ['PENDING_UPLOAD', 'READY', 'QUARANTINED', 'REJECTED', 'MISSING', 'DELETED'] as const;
+export const fileMetaSchema = z
+  .object({
+    id: s,
+    purpose: s,
+    mime: s,
+    sizeBytes: n,
+    sha256: s,
+    fileName: opt(s),
+    status: z.enum(FILE_STATUSES),
+    ownerUserId: opt(s),
+    parent: opt(z.object({ type: s, id: s }).loose()),
+    capturedAt: opt(s),
+    exif: opt(z.object({ takenAt: opt(s), lat: opt(n), lng: opt(n) }).loose()),
+    flags: strs,
+    createdAt: s,
+    completedAt: opt(s),
+  })
+  .loose();
+export type FileMeta = z.infer<typeof fileMetaSchema>;
+export const downloadTicketSchema = z.object({ url: s, expiresAt: s }).loose();
+
+/** Export job (attendance / expense exports; file stored through §1 purpose EXPORT). Shape assumed until §11. */
+export const EXPORT_STATUSES = ['QUEUED', 'RUNNING', 'DONE', 'FAILED'] as const;
+export const exportJobSchema = z
+  .object({
+    id: s,
+    kind: s,
+    status: z.enum(EXPORT_STATUSES),
+    format: s,
+    rowCount: opt(n),
+    fileId: opt(s),
+    error: opt(s),
+    createdAt: s,
+    completedAt: opt(s),
+  })
+  .loose();
+export type ExportJob = z.infer<typeof exportJobSchema>;
+
+/* ---------------- §2 notifications ---------------- */
+export const CHANNELS = ['IN_APP', 'PUSH', 'EMAIL', 'SMS', 'WHATSAPP'] as const;
+export type Channel = (typeof CHANNELS)[number];
+export const linkSchema = z.object({ route: s, params: record }).loose();
+export const notificationItemSchema = z
+  .object({
+    id: s,
+    eventCode: s,
+    eventLabels: reqLabels,
+    templateKey: s,
+    title: s,
+    body: s,
+    link: opt(linkSchema),
+    urgent: b,
+    mandatory: b,
+    readAt: opt(s),
+    createdAt: s,
+  })
+  .loose();
+export type NotificationItem = z.infer<typeof notificationItemSchema>;
+export const unreadCountSchema = z.object({ unread: n }).loose();
+export const updatedSchema = z.object({ updated: n }).loose();
+export const prefChannelSchema = z.object({ channel: z.enum(CHANNELS), available: b, enabled: b, locked: b }).loose();
+export const prefEventSchema = z.object({ eventCode: s, labels: reqLabels, mandatory: b, channels: z.array(prefChannelSchema) }).loose();
+export const notificationPreferencesSchema = z
+  .object({ version: n, quietHours: z.object({ start: opt(s), end: opt(s), editable: b }).loose(), events: z.array(prefEventSchema) })
+  .loose();
+export type NotificationPreferences = z.infer<typeof notificationPreferencesSchema>;
+export const adminEventSchema = z
+  .object({
+    eventCode: s,
+    labels: reqLabels,
+    enabled: b,
+    urgent: b,
+    mandatory: b,
+    platformMandatory: b,
+    defaultChannels: z.array(z.enum(CHANNELS)),
+    templateKeys: z.array(s),
+    version: n,
+  })
+  .loose();
+export type AdminEvent = z.infer<typeof adminEventSchema>;
+export const TEMPLATE_SOURCES = ['PLATFORM', 'TENANT'] as const;
+export const adminTemplateSchema = z
+  .object({
+    templateKey: s,
+    eventCode: s,
+    channel: z.enum(CHANNELS),
+    locale: s,
+    subject: s,
+    body: s,
+    source: z.enum(TEMPLATE_SOURCES),
+    variables: z.array(s),
+    pushVariables: z.array(s),
+    version: opt(n),
+  })
+  .loose();
+export type AdminTemplate = z.infer<typeof adminTemplateSchema>;
+export const templatePreviewSchema = z.object({ subject: s, body: s }).loose();
+export const channelConfigSchema = z.object({ channel: z.enum(CHANNELS), provider: s, enabled: b, configured: b, version: n }).loose();
+export type ChannelConfig = z.infer<typeof channelConfigSchema>;
+export const testSendSchema = z
+  .object({ notificationId: s, deliveries: z.array(z.object({ channel: z.enum(CHANNELS), status: s }).loose()) })
+  .loose();
+export const DELIVERY_STATUSES = ['QUEUED', 'DEFERRED', 'SENT', 'DELIVERED', 'FAILED', 'SUPPRESSED', 'DEAD'] as const;
+export const deliverySchema = z
+  .object({
+    id: s,
+    notificationId: s,
+    userId: s,
+    userName: opt(s),
+    templateKey: s,
+    eventCode: s,
+    channel: z.enum(CHANNELS),
+    provider: opt(s),
+    recipientMasked: opt(s),
+    status: z.enum(DELIVERY_STATUSES),
+    suppressedReason: opt(s),
+    attempts: n,
+    lastError: opt(s),
+    nextAttemptAt: opt(s),
+    createdAt: s,
+    sentAt: opt(s),
+  })
+  .loose();
+export type Delivery = z.infer<typeof deliverySchema>;
+
+/* ---------------- §3 attendance ---------------- */
+export const geofenceCheckSchema = z
+  .object({ result: s, anchor: opt(s), geofenceId: opt(s), customerId: opt(s), distanceM: opt(n), radiusM: opt(n) })
+  .loose();
+export const registerDaySchema = z
+  .object({
+    date: s,
+    dayId: opt(s),
+    statusCode: opt(s),
+    statusCodes: strs,
+    checkInAt: opt(s),
+    checkOutAt: opt(s),
+    workedMinutes: opt(n),
+    lateMinutes: opt(n),
+    flags: strs,
+    correctionPending: b,
+    leaveTypeCode: opt(s),
+  })
+  .loose();
+export type RegisterDay = z.infer<typeof registerDaySchema>;
+export const registerTotalsSchema = z
+  .object({ present: n, absent: n, late: n, earlyExit: n, halfDay: n, leave: n, weeklyOff: n, holiday: n, onDuty: n, workedMinutes: n })
+  .loose();
+export const registerRowSchema = z
+  .object({ userId: s, userName: s, employeeCode: opt(s), nodeName: opt(s), days: z.array(registerDaySchema), totals: registerTotalsSchema })
+  .loose();
+export type RegisterRow = z.infer<typeof registerRowSchema>;
+export const PERSON_STATES = ['NOT_STARTED', 'CHECKED_IN', 'ON_BREAK', 'CHECKED_OUT', 'ON_LEAVE', 'OFF_DAY', 'ABSENT'] as const;
+export const attendanceTodaySchema = z
+  .object({
+    date: s,
+    counts: z.object({ checkedIn: n, notCheckedIn: n, onBreak: n, checkedOut: n, onLeave: n, offDay: n, late: n, absent: n }).loose(),
+    people: z.array(
+      z
+        .object({ userId: s, userName: s, state: z.enum(PERSON_STATES), checkInAt: opt(s), lateMinutes: opt(n), flags: strs, workTypeCode: opt(s) })
+        .loose(),
+    ),
+  })
+  .loose();
+export type AttendanceToday = z.infer<typeof attendanceTodaySchema>;
+export const attendanceEventSchema = z
+  .object({
+    id: s,
+    kind: s,
+    at: s,
+    clientAt: opt(s),
+    lat: opt(n),
+    lng: opt(n),
+    accuracyM: opt(n),
+    geofenceResult: opt(s),
+    source: opt(s),
+    actor: opt(userRefSchema),
+    operationId: opt(s),
+  })
+  .loose();
+export const attendanceRecordSchema = z
+  .object({
+    id: s,
+    userId: s,
+    userName: opt(s),
+    date: s,
+    statusCode: opt(s),
+    statusCodes: strs,
+    statusLabels: labels,
+    workTypeCode: opt(s),
+    shiftCode: opt(s),
+    expectedStart: opt(s),
+    expectedEnd: opt(s),
+    checkInAt: opt(s),
+    checkOutAt: opt(s),
+    lateMinutes: opt(n),
+    earlyExitMinutes: opt(n),
+    workedMinutes: opt(n),
+    breakMinutes: opt(n),
+    checkInGeofence: opt(geofenceCheckSchema),
+    checkOutGeofence: opt(geofenceCheckSchema),
+    selfieFileId: opt(s),
+    flags: strs,
+    autoCheckedOut: b.nullish().transform((v) => v ?? false),
+    clientCheckInAt: opt(s),
+    clientCheckOutAt: opt(s),
+    source: opt(s),
+  })
+  .loose();
+export type AttendanceRecord = z.infer<typeof attendanceRecordSchema>;
+export const CORRECTION_KINDS = ['MISSED_CHECK_IN', 'MISSED_CHECK_OUT', 'WRONG_TIME', 'MARK_PRESENT', 'WORK_TYPE'] as const;
+export type CorrectionKind = (typeof CORRECTION_KINDS)[number];
+const timesSchema = z.object({ checkInAt: opt(s), checkOutAt: opt(s), workTypeCode: opt(s) }).loose();
+export const correctionRowSchema = z
+  .object({
+    id: s,
+    userId: s,
+    userName: s,
+    date: s,
+    dayId: opt(s),
+    kind: z.enum(CORRECTION_KINDS),
+    requested: timesSchema,
+    original: timesSchema.extend({ statusCode: opt(s) }),
+    reasonCode: s,
+    remark: opt(s),
+    status: s,
+    statusLabels: labels,
+    approvalRequestId: opt(s),
+    decidedBy: opt(s),
+    decidedByName: opt(s),
+    decidedAt: opt(s),
+    decisionComment: opt(s),
+    version: n,
+    createdAt: s,
+  })
+  .loose();
+export type CorrectionRow = z.infer<typeof correctionRowSchema>;
+export const attendanceDayDetailSchema = attendanceRecordSchema
+  .extend({
+    events: z.array(attendanceEventSchema),
+    corrections: z.array(correctionRowSchema),
+    selfie: opt(fileMetaSchema),
+    visits: z.object({ planned: n, completed: n }).loose(),
+  })
+  .loose();
+export type AttendanceDayDetail = z.infer<typeof attendanceDayDetailSchema>;
+
+/* ---------------- §4 leave ---------------- */
+export const HALVES = ['FIRST', 'SECOND'] as const;
+export const leaveRequestSchema = z
+  .object({
+    id: s,
+    userId: s,
+    userName: s,
+    typeCode: s,
+    typeLabels: labels,
+    fromDate: s,
+    toDate: s,
+    fromHalf: opt(z.enum(HALVES)),
+    toHalf: opt(z.enum(HALVES)),
+    days: n,
+    status: s,
+    statusLabels: labels,
+    reason: s,
+    documentFileId: opt(s),
+    approvalRequestId: opt(s),
+    decidedBy: opt(s),
+    decidedByName: opt(s),
+    decidedAt: opt(s),
+    decisionComment: opt(s),
+    balance: opt(z.object({ available: n, afterApproval: n }).loose()),
+    impact: opt(z.object({ plannedVisits: n, replanningEventId: opt(s) }).loose()),
+    version: n,
+    createdAt: s,
+  })
+  .loose();
+export type LeaveRequest = z.infer<typeof leaveRequestSchema>;
+export const leaveBalanceSchema = z
+  .object({ userId: s, userName: s, typeCode: s, year: n, opening: n, accrued: n, used: n, pending: n, adjusted: n, available: n, version: n })
+  .loose();
+export type LeaveBalance = z.infer<typeof leaveBalanceSchema>;
+export const LEDGER_KINDS = ['ACCRUAL', 'USE', 'RESTORE', 'ADJUST', 'CARRY_FORWARD', 'LAPSE', 'PENDING_HOLD', 'PENDING_RELEASE'] as const;
+export const ledgerEntrySchema = z
+  .object({ id: s, kind: z.enum(LEDGER_KINDS), typeCode: s, year: n, amount: n, reason: opt(s), actorName: opt(s), requestId: opt(s), at: s })
+  .loose();
+export type LedgerEntry = z.infer<typeof ledgerEntrySchema>;
+export const leaveCalendarRowSchema = z
+  .object({ userId: s, userName: s, days: z.array(z.object({ date: s, typeCode: s, half: opt(z.enum(HALVES)), status: s }).loose()) })
+  .loose();
+export type LeaveCalendarRow = z.infer<typeof leaveCalendarRowSchema>;
+
+/* ---------------- §5 tracking ---------------- */
+export const TRACK_STATUSES = ['LIVE', 'STALE', 'OFFLINE', 'NOT_TRACKING', 'GPS_OFF'] as const;
+export type TrackStatus = (typeof TRACK_STATUSES)[number];
+export const livePositionSchema = z
+  .object({
+    userId: s,
+    userName: s,
+    employeeCode: opt(s),
+    nodeName: opt(s),
+    lat: opt(n),
+    lng: opt(n),
+    accuracyM: opt(n),
+    recordedAt: opt(s),
+    status: z.enum(TRACK_STATUSES),
+    attendanceState: opt(s),
+    batteryPct: opt(n),
+    isMock: b,
+    currentVisit: opt(z.object({ visitId: s, customerId: opt(s), customerName: opt(s) }).loose()),
+    visits: z.object({ done: n, planned: n }).loose(),
+    speedKmh: opt(n),
+  })
+  .loose();
+export type LivePosition = z.infer<typeof livePositionSchema>;
+export const timelineSchema = z
+  .object({
+    userId: s,
+    userName: s,
+    date: s,
+    attendance: opt(z.object({ checkInAt: opt(s), checkOutAt: opt(s), statusCode: opt(s) }).loose()),
+    points: z.array(z.object({ t: s, lat: n, lng: n, acc: opt(n), mock: b.nullish() }).loose()),
+    stops: z.array(z.object({ from: s, to: s, lat: n, lng: n, durationMin: n, visitId: opt(s), customerName: opt(s) }).loose()),
+    visits: z.array(
+      z
+        .object({ visitId: s, customerName: opt(s), checkInAt: opt(s), checkOutAt: opt(s), lat: opt(n), lng: opt(n), distanceFromCustomerM: opt(n), statusCode: opt(s) })
+        .loose(),
+    ),
+    geofenceEvents: z.array(z.object({ kind: s, at: s, name: opt(s) }).loose()),
+    distanceKm: n,
+    rawCount: n,
+    filteredCount: n,
+    gaps: z.array(z.object({ from: s, to: s, reason: s }).loose()),
+  })
+  .loose();
+export type Timeline = z.infer<typeof timelineSchema>;
+export const distanceRowSchema = z.object({ date: s, distanceKm: n, source: s }).loose();
+export const geofenceEventRowSchema = z
+  .object({ id: s, userId: s, userName: opt(s), kind: s, at: s, name: opt(s), geofenceId: opt(s), customerId: opt(s), lat: opt(n), lng: opt(n) })
+  .loose();
+export const ALERT_KINDS = ['MOCK_LOCATION', 'OFFLINE', 'GPS_OFF', 'OUTSIDE_TERRITORY'] as const;
+/** §5.3 alerts (row shape not spelled out in the contract — assumed until §11). */
+export const trackingAlertSchema = z
+  .object({ id: s, kind: s, userId: s, userName: opt(s), at: s, endedAt: opt(s), lat: opt(n), lng: opt(n), details: record })
+  .loose();
+export type TrackingAlert = z.infer<typeof trackingAlertSchema>;
+export const complianceRowSchema = z
+  .object({
+    userId: s,
+    userName: s,
+    consent: s,
+    acceptedVersion: opt(s),
+    permission: opt(s),
+    trackedMinutes: n,
+    expectedMinutes: n,
+    coveragePct: opt(n),
+    mockCount: n,
+  })
+  .loose();
+export type ComplianceRow = z.infer<typeof complianceRowSchema>;
+/** §5.3 location access audit (row shape assumed until §11). */
+export const accessAuditSchema = z
+  .object({ id: s, actorUserId: s, actorName: opt(s), subjectUserId: opt(s), subjectName: opt(s), kind: s, from: opt(s), to: opt(s), channel: opt(s), at: s })
+  .loose();
+
+/* ---------------- §6 visits ---------------- */
+export const VISIT_SOURCES = ['PLANNED', 'UNPLANNED'] as const;
+const visitRowShape = {
+  id: s,
+  date: s,
+  sequence: opt(n),
+  userId: s,
+  userName: s,
+  customerId: opt(s),
+  customerCode: opt(s),
+  customerName: opt(s),
+  purposeCode: opt(s),
+  status: s,
+  statusLabels: labels,
+  statusCategory: s,
+  source: z.enum(VISIT_SOURCES),
+  checkInAt: opt(s),
+  checkOutAt: opt(s),
+  durationMin: opt(n),
+  outcomeCodes: strs,
+  productive: opt(b),
+  radiusResult: opt(s),
+  checkInDistanceM: opt(n),
+  flags: strs,
+  participantCount: n,
+  planItemId: opt(s),
+  carryForwardCount: n,
+  exceptionId: opt(s),
+  version: n,
+};
+export const visitRowSchema = z.object(visitRowShape).loose();
+export type VisitRow = z.infer<typeof visitRowSchema>;
+export const visitSummarySchema = z
+  .object({
+    date: s,
+    planned: n,
+    completed: n,
+    inProgress: n,
+    missed: n,
+    pending: n,
+    unplanned: n,
+    productive: n,
+    outOfRadius: n,
+    evidenceMissing: n,
+    byStatus: z.array(z.object({ status: s, labels, category: s, count: n }).loose()),
+    byUser: z.array(z.object({ userId: s, userName: s, planned: n, completed: n, missed: n, productive: n }).loose()),
+  })
+  .loose();
+export type VisitSummary = z.infer<typeof visitSummarySchema>;
+export const visitEventSchema = z
+  .object({
+    id: s,
+    kind: s,
+    at: s,
+    clientAt: opt(s),
+    lat: opt(n),
+    lng: opt(n),
+    accuracyM: opt(n),
+    fromState: opt(s),
+    toState: opt(s),
+    actor: opt(userRefSchema),
+    source: s,
+    operationId: opt(s),
+    data: record,
+  })
+  .loose();
+export type VisitEvent = z.infer<typeof visitEventSchema>;
+export const visitDetailSchema = z
+  .object({
+    ...visitRowShape,
+    notes: opt(s),
+    customer: opt(z.object({ id: s, code: opt(s), name: s, lat: opt(n), lng: opt(n), address: opt(s) }).loose()),
+    events: z.array(visitEventSchema),
+    outcomes: z.array(z.object({ code: s, labels, value: opt(n), note: opt(s) }).loose()),
+    form: opt(z.object({ formKey: s, formVersion: n, submissionId: s, values: record, schema: record }).loose()),
+    evidence: z.array(fileMetaSchema),
+    participants: z.array(z.object({ userId: s, name: s, role: s, joinedAt: opt(s), leftAt: opt(s) }).loose()),
+    followUps: z.array(z.object({ kind: s, id: s, date: s, status: s }).loose()),
+    planItem: opt(z.object({ id: s, planId: s, source: s, state: s, origin: opt(planItemOriginSchema) }).loose()),
+    exception: opt(exceptionRowSchema),
+    unplannedApproval: opt(z.object({ status: s, requestId: opt(s) }).loose()),
+    customData: record,
+  })
+  .loose();
+export type VisitDetail = z.infer<typeof visitDetailSchema>;
+
+/* ---------------- §7 tasks ---------------- */
+const taskRowShape = {
+  id: s,
+  batchId: opt(s),
+  title: s,
+  categoryCode: s,
+  priorityCode: opt(s),
+  dueAt: s,
+  overdue: b,
+  status: s,
+  statusLabels: labels,
+  statusCategory: s,
+  assignee: userRefSchema,
+  assignedBy: opt(userRefSchema),
+  customer: opt(z.object({ id: s, name: s }).loose()),
+  visitId: opt(s),
+  planItemId: opt(s),
+  territoryNodeId: opt(s),
+  attachmentCount: n,
+  commentCount: n,
+  version: n,
+  createdAt: s,
+  updatedAt: s,
+};
+export const taskRowSchema = z.object(taskRowShape).loose();
+export type TaskRow = z.infer<typeof taskRowSchema>;
+export const taskActionSchema = z.object({ action: s, to: s, labels, reasonRequired: b, evidence: opt(record) }).loose();
+export type TaskAction = z.infer<typeof taskActionSchema>;
+export const taskHistorySchema = z
+  .object({ id: s, action: s, fromState: opt(s), toState: opt(s), comment: opt(s), evidence: opt(record), actor: opt(userRefSchema), at: s, source: opt(s) })
+  .loose();
+export type TaskHistory = z.infer<typeof taskHistorySchema>;
+export const taskDetailSchema = z
+  .object({
+    ...taskRowShape,
+    description: opt(s),
+    actions: z.array(taskActionSchema),
+    history: z.array(taskHistorySchema),
+    attachments: z.array(fileMetaSchema),
+    evidenceRule: opt(z.object({ photo: b.nullish(), gps: b.nullish(), comment: b.nullish(), minPhotos: opt(n) }).loose()),
+    customData: record,
+  })
+  .loose();
+export type TaskDetail = z.infer<typeof taskDetailSchema>;
+export const taskCreateResultSchema = z.object({ batchId: s, tasks: z.array(taskRowSchema) }).loose();
+
+/* ---------------- §8 expenses ---------------- */
+export const violationSchema = z.object({ code: s, policyId: opt(s), params: record, message: opt(s) }).loose();
+export const expenseItemSchema = z
+  .object({
+    id: s,
+    typeCode: s,
+    date: s,
+    amount: n,
+    description: opt(s),
+    distanceKm: opt(n),
+    autoDistanceKm: opt(n),
+    ratePerKm: opt(n),
+    receiptFileIds: strs,
+    customerId: opt(s),
+    visitId: opt(s),
+    violations: z.array(violationSchema),
+    approvedAmount: opt(n),
+    comment: opt(s),
+  })
+  .loose();
+export type ExpenseItem = z.infer<typeof expenseItemSchema>;
+const claimRowShape = {
+  id: s,
+  number: s,
+  userId: s,
+  userName: s,
+  periodFrom: s,
+  periodTo: s,
+  title: opt(s),
+  status: s,
+  statusLabels: labels,
+  statusCategory: s,
+  currency: s,
+  totalAmount: n,
+  approvedAmount: opt(n),
+  itemCount: n,
+  violationCount: n,
+  approvalRequestId: opt(s),
+  submittedAt: opt(s),
+  decidedAt: opt(s),
+  paidAt: opt(s),
+  exportedAt: opt(s),
+  version: n,
+};
+export const claimRowSchema = z.object(claimRowShape).loose();
+export type ClaimRow = z.infer<typeof claimRowSchema>;
+export const claimHistorySchema = z.object({ id: s, action: s, fromState: opt(s), toState: opt(s), comment: opt(s), actor: opt(userRefSchema), at: s }).loose();
+export const claimDetailSchema = z
+  .object({
+    ...claimRowShape,
+    items: z.array(expenseItemSchema),
+    actions: z.array(z.object({ action: s, to: s, labels, reasonRequired: b }).loose()),
+    history: arr(claimHistorySchema),
+  })
+  .loose();
+export type ClaimDetail = z.infer<typeof claimDetailSchema>;
+export const POLICY_PERIODS = ['PER_ITEM', 'PER_DAY', 'PER_MONTH'] as const;
+export const expensePolicySchema = z
+  .object({
+    id: s,
+    code: s,
+    name: s,
+    typeCode: s,
+    appliesTo: z.object({ roleIds: strs, gradeCodes: strs }).loose(),
+    period: z.enum(POLICY_PERIODS),
+    capAmount: opt(n),
+    ratePerKm: opt(n),
+    receiptRequiredAbove: opt(n),
+    distanceTolerancePct: opt(n),
+    effectiveFrom: s,
+    effectiveTo: opt(s),
+    active: b,
+    version: n,
+  })
+  .loose();
+export type ExpensePolicy = z.infer<typeof expensePolicySchema>;
+export const expenseExportRowSchema = z
+  .object({ id: s, status: z.enum(EXPORT_STATUSES), rowCount: opt(n), claimCount: n, fileId: opt(s), createdBy: opt(s), createdAt: s })
+  .loose();
+export type ExpenseExportRow = z.infer<typeof expenseExportRowSchema>;
+
+/* ---------------- §10.1 team live ---------------- */
+export const teamPersonSchema = z
+  .object({
+    userId: s,
+    name: s,
+    employeeCode: opt(s),
+    levelName: opt(s),
+    managerUserId: opt(s),
+    depth: n,
+    directReports: n,
+    attendance: opt(z.object({ state: s, checkInAt: opt(s), lateMinutes: opt(n) }).loose()),
+    tracking: opt(z.object({ status: s, lastSeenAt: opt(s), batteryPct: opt(n) }).loose()),
+    visits: opt(z.object({ planned: n, done: n, missed: n, inProgress: n }).loose()),
+    tasks: opt(z.object({ overdue: n }).loose()),
+    exceptions: opt(z.object({ open: n }).loose()),
+    flags: strs,
+  })
+  .loose();
+export type TeamPerson = z.infer<typeof teamPersonSchema>;
+export const teamLiveSchema = z
+  .object({ generatedAt: s, root: userRefSchema, people: z.array(teamPersonSchema), total: n, page: n, pageSize: n })
+  .loose();
+export type TeamLive = z.infer<typeof teamLiveSchema>;

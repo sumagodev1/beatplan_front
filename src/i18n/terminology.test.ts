@@ -14,10 +14,10 @@ const ALLOWED = new Set<string>([]);
 
 describe('Phase 7 messages follow the tenant terminology', () => {
   afterAll(() => setTermVars(DEFAULT_TERMINOLOGY));
-  it('no p7.* message says customer / beat / territory / employee under FMCG terms', () => {
+  it('no p7.* / p9.* message says customer / beat / territory / employee under FMCG terms', () => {
     setTermVars(FMCG);
     const bad = (Object.keys(en) as MessageKey[])
-      .filter((k) => k.startsWith('p7.') && !ALLOWED.has(k))
+      .filter((k) => (k.startsWith('p7.') || k.startsWith('p9.')) && !ALLOWED.has(k))
       .map((k) => [k, t(k)] as const)
       .filter(([, v]) => /\b(customers?|beats?|territor(y|ies)|employees?)\b/i.test(v));
     expect(bad).toEqual([]);

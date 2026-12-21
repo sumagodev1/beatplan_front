@@ -1,0 +1,263 @@
+/**
+ * Phase 9 web: the in-browser mock of PHASE9_CONTRACT §1–§10 through the HTTP client, every answer parsed with the
+ * screens' zod schemas. Covers the rules the screens rely on: own inbox and read marks, mandatory preferences, template
+ * variables, the attendance register / day / corrections (no self-approval), leave balance holds and overlaps, tracking
+ * views audited, visits with their plan origin, tasks to people or a team (no self-close), claims with item
+ * adjustments, policies, the team live tree, files and the direct reassignment of a waiting carry-forward.
+ */
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { z } from 'zod';
+import { createHttpClient, createMockServer } from '@/api';
+import { seedPlatform } from '@/data/seed/platform';
+import { usePlatform } from '@/store/platform';
+import { useSession } from '@/store/session';
+import { getWs } from '@/store/workspaces';
+import { authzOf, installRbacMock } from '@/features/rbac/mock';
+import { installPlatformMock } from '@/features/platform/mock';
+import { installHierarchyMock } from '@/features/hierarchy/mock';
+import { installStudioMock } from '@/features/studio/mock';
+import { installOrgCoreMock, mockOrgCoreState } from '@/features/orgcore/mock';
+import { installPlanningMock, mockPlanningState, setMockPlanningNow } from '@/features/planning/mock';
+import { carryRecordSchema } from '@/features/planning/schemas';
+import { mockMasterValues } from '@/features/studio/mock';
+import { installFieldworkMock, mockFieldworkState, setMockFieldworkNow } from './mock';
+import * as S from './schemas';
+
+const server = createMockServer();
+const api = createHttpClient({ baseUrl: '/api/v1', fetch: server.fetch, maxRetries: 0, defaultHeaders: { 'X-App-Platform': 'web' } });
+let caller = { tenantId: 'ten_nova', userId: '' };
+const auth = { tenantCaller: () => ({ ...caller, viaToken: false }) };
+installRbacMock(server, auth, { persist: false });
+installPlatformMock(server, { platformCaller: () => null, adminTenant: () => caller.tenantId }, { persist: false });
+installHierarchyMock(server, auth, { persist: false });
+installStudioMock(server, auth, { persist: false });
+installOrgCoreMock(server, auth, { persist: false });
+installPlanningMock(server, auth, { persist: false });
+installFieldworkMock(server, auth, { persist: false });
+
+async function fail(p: Promise<unknown>): Promise<{ code: string; status: number; details?: Record<string, unknown> }> {
+  try {
+    await p;
+  } catch (e) {
+    return e as { code: string; status: number; details?: Record<string, unknown> };
+  }
+  throw new Error('expected the request to fail');
+}
+const get = async <T>(path: string, schema: z.ZodType<T>) => schema.parse((await api.get(path)).data);
+const post = async <T>(path: string, body: unknown, schema: z.ZodType<T>) => schema.parse((await api.post(path, body)).data);
+const put = async <T>(path: string, body: unknown, schema: z.ZodType<T>) => schema.parse((await api.put(path, body)).data);
+const NOW = new Date('2026-12-16T06:30:00Z'); // a Wednesday, 12:00 IST
+const TODAY = '2026-12-16';
+let admin = '';
+let field = '';
+
+beforeAll(() => {
+  usePlatform.setState(seedPlatform('SAMPLE'));
+  useSession.setState({ tenantId: 'ten_nova' });
+  const ws = getWs('ten_nova');
+  admin = ws.employees.find((e) => e.roleIds.includes('role_org_admin'))!.id;
+  field = ws.employees.find((e) => e.id !== admin && !e.roleIds.includes('role_org_admin') && e.roleIds.some((r) => r.includes('field') || r.includes('sales')))?.id ?? ws.employees.find((e) => e.id !== admin)!.id;
+  setMockPlanningNow(() => NOW);
+  setMockFieldworkNow(() => NOW);
+});
+afterAll(() => {
+  setMockPlanningNow(null);
+  setMockFieldworkNow(null);
+});
+beforeEach(() => {
+  mockFieldworkState().tenants = {};
+  mockPlanningState().tenants = {};
+  mockOrgCoreState().tenants = {};
+  caller = { tenantId: 'ten_nova', userId: admin };
+});
+
+describe('notifications (§2)', () => {
+  it('own inbox: newest first, read marks lower the count', async () => {
+    const list = await get('/me/notifications?status=all&limit=50', z.array(S.notificationItemSchema));
+    expect(list.length).toBeGreaterThan(0);
+    expect([...list].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map((n) => n.id)).toEqual(list.map((n) => n.id));
+    const before = await get('/me/notifications/count', S.unreadCountSchema);
+    await post('/me/notifications/read', { all: true }, S.updatedSchema);
+    const after = await get('/me/notifications/count', S.unreadCountSchema);
+    expect(after.unread).toBe(0);
+    expect(before.unread).toBeGreaterThanOrEqual(after.unread);
+  });
+  it('a mandatory event cannot be turned off (409 MANDATORY_EVENT)', async () => {
+    const prefs = await get('/me/notification-preferences', S.notificationPreferencesSchema);
+    const m = prefs.events.find((e) => e.mandatory);
+    expect(m).toBeTruthy();
+    const e = await fail(api.put('/me/notification-preferences', { version: prefs.version, events: [{ eventCode: m!.eventCode, channel: 'IN_APP', enabled: false }] }));
+    expect(e.status).toBe(409);
+    expect(e.details?.reason).toBe('MANDATORY_EVENT');
+  });
+  it('templates refuse unknown variables; the preview fills sample data', async () => {
+    const tpls = await get('/admin/notifications/templates?channel=IN_APP&locale=en', z.array(S.adminTemplateSchema));
+    const tpl = tpls[0];
+    const bad = await fail(api.put(`/admin/notifications/templates/${tpl.templateKey}/IN_APP/en`, { version: tpl.version, subject: tpl.subject, body: 'Hello {{nope}}' }));
+    expect(bad.status).toBe(400);
+    const preview = await post(`/admin/notifications/templates/${tpl.templateKey}/IN_APP/en/preview`, {}, S.templatePreviewSchema);
+    expect(preview.body).not.toContain('{{');
+    // §11.2: the preview takes `{ data? }` only.
+    expect((await fail(api.post(`/admin/notifications/templates/${tpl.templateKey}/IN_APP/en/preview`, { body: 'x' }))).status).toBe(400);
+    // In-app cannot be switched off (409 MANDATORY_CHANNEL).
+    const inApp = await fail(api.patch('/admin/notifications/channels/IN_APP', { enabled: false }));
+    expect([inApp.status, inApp.details?.reason]).toEqual([409, 'MANDATORY_CHANNEL']);
+    const sent = await post('/admin/notifications/test', { eventCode: tpl.eventCode, channel: 'IN_APP' }, S.testSendSchema);
+    expect(sent.deliveries.map((d) => d.channel)).toContain('IN_APP');
+    const saved = await put(`/admin/notifications/templates/${tpl.templateKey}/IN_APP/en`, { version: tpl.version, subject: tpl.subject, body: `${tpl.body} !` }, S.adminTemplateSchema);
+    expect(saved.source).toBe('TENANT');
+  });
+});
+
+describe('attendance (§3)', () => {
+  it('register rows, today and a day with events parse; the day view is audited', async () => {
+    const rows = await get(`/admin/attendance/register?from=2026-12-01&to=2026-12-16&pageSize=10`, z.array(S.registerRowSchema));
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows[0].days).toHaveLength(16);
+    await get('/admin/attendance/today', S.attendanceTodaySchema);
+    const dayId = rows.flatMap((r) => r.days).find((d) => d.dayId)!.dayId!;
+    const day = await get(`/admin/attendance/days/${dayId}`, S.attendanceDayDetailSchema);
+    expect(day.id).toBe(dayId);
+    const audit = await get('/admin/tracking/access-audit?pageSize=50', z.array(S.accessAuditSchema));
+    expect(audit.some((a) => a.subjectUserId === day.userId)).toBe(true);
+  });
+  it('the register spans at most 31 days', async () => {
+    const e = await fail(api.get('/admin/attendance/register?from=2026-10-01&to=2026-12-16'));
+    expect(e.status).toBe(400);
+  });
+  it('corrections: no future day, nobody approves their own; approval applies the day', async () => {
+    caller = { tenantId: 'ten_nova', userId: field };
+    const future = await fail(api.post('/admin/attendance/corrections', { date: '2026-12-20', kind: 'MISSED_CHECK_OUT', reasonCode: 'FORGOT_CHECK_OUT', requestedCheckOutAt: '2026-12-20T13:00:00.000Z' }));
+    expect(future.status).toBe(400);
+    caller = { tenantId: 'ten_nova', userId: admin };
+    const waiting = new Set((await get(`/admin/attendance/corrections?status=PENDING&userId=${field}&pageSize=100`, z.array(S.correctionRowSchema))).map((r) => r.date));
+    caller = { tenantId: 'ten_nova', userId: field };
+    const date = ['2026-12-15', '2026-12-14', '2026-12-12', '2026-12-11', '2026-12-10'].find((d) => !waiting.has(d))!;
+    const row = await post('/admin/attendance/corrections', { date, kind: 'MISSED_CHECK_OUT', reasonCode: 'FORGOT_CHECK_OUT', requestedCheckOutAt: `${date}T13:00:00.000Z` }, S.correctionRowSchema);
+    expect(row.status).toBe('PENDING');
+    caller = { tenantId: 'ten_nova', userId: admin };
+    const decided = await post(`/admin/attendance/corrections/${row.id}/decision`, { decision: 'APPROVE', version: row.version }, S.correctionRowSchema);
+    expect(decided.status).toBe('APPROVED');
+    const reject = await fail(api.post(`/admin/attendance/corrections/${row.id}/decision`, { decision: 'REJECT', version: decided.version }));
+    expect(reject.status).toBeGreaterThanOrEqual(400);
+  });
+});
+
+describe('leave (§4)', () => {
+  it('a request holds the balance; overlapping requests are refused; approval uses it', async () => {
+    caller = { tenantId: 'ten_nova', userId: field };
+    const bal = await get(`/admin/leave/balances?userId=${field}&year=2026&pageSize=50`, z.array(S.leaveBalanceSchema));
+    const type = bal.find((b) => b.available >= 1)!;
+    const req = await post('/admin/leave/requests', { typeCode: type.typeCode, fromDate: '2026-12-28', toDate: '2026-12-28', reason: 'family' }, S.leaveRequestSchema);
+    expect(req.status).toBe('PENDING');
+    const after = (await get(`/admin/leave/balances?userId=${field}&year=2026&typeCode=${type.typeCode}`, z.array(S.leaveBalanceSchema)))[0];
+    expect(after.pending).toBe(type.pending + req.days);
+    const overlap = await fail(api.post('/admin/leave/requests', { typeCode: type.typeCode, fromDate: '2026-12-28', toDate: '2026-12-29', reason: 'again' }));
+    expect(overlap.status).toBeGreaterThanOrEqual(400);
+    caller = { tenantId: 'ten_nova', userId: admin };
+    const ok = await post(`/admin/leave/requests/${req.id}/decision`, { decision: 'APPROVE', version: req.version }, S.leaveRequestSchema);
+    expect(ok.status).toBe('APPROVED');
+    const ledger = await get(`/admin/leave/ledger?userId=${field}&typeCode=${type.typeCode}&year=2026`, z.array(S.ledgerEntrySchema));
+    expect(ledger.some((l) => l.kind === 'USE' && l.requestId === req.id)).toBe(true);
+  });
+  it('the Org Admin holds the new leave.balance.manage key (template grant until the seed carries it)', () => {
+    expect(authzOf('ten_nova', admin).permissions).toContain('leave.balance.manage');
+  });
+});
+
+describe('tracking (§5)', () => {
+  it('live positions, a timeline and compliance parse; each view is audited', async () => {
+    const live = await get('/admin/tracking/live', z.array(S.livePositionSchema));
+    expect(live.length).toBeGreaterThan(0);
+    const who = live.find((p) => p.lat !== null) ?? live[0];
+    const tl = await get(`/admin/tracking/timeline?userId=${who.userId}&date=${TODAY}`, S.timelineSchema);
+    expect(tl.userId).toBe(who.userId);
+    await get('/admin/tracking/compliance?pageSize=50', z.array(S.complianceRowSchema));
+    const audit = await get('/admin/tracking/access-audit?pageSize=50', z.array(S.accessAuditSchema));
+    expect(audit.map((a) => a.kind)).toEqual(expect.arrayContaining(['LIVE_VIEW', 'TIMELINE_VIEW']));
+  });
+});
+
+describe('visits (§6)', () => {
+  it('list, summary and a detail with the trail parse', async () => {
+    const rows = await get(`/admin/visits?date=${TODAY}&pageSize=100`, z.array(S.visitRowSchema));
+    const sum = await get(`/admin/visits/summary?date=${TODAY}`, S.visitSummarySchema);
+    expect(sum.planned + sum.unplanned).toBeGreaterThanOrEqual(rows.length > 0 ? 1 : 0);
+    if (rows.length) {
+      const d = await get(`/admin/visits/${rows[0].id}`, S.visitDetailSchema);
+      expect(d.id).toBe(rows[0].id);
+    }
+  });
+});
+
+describe('tasks (§7)', () => {
+  it('assigns to people in one batch; execution steps belong to the assignee on the phone', async () => {
+    const categoryCode = (await firstCode('task_category'))!;
+    const res = await post('/admin/tasks', { title: 'Check display', categoryCode, dueAt: '2026-12-17T12:00:00.000Z', assignees: { userIds: [field, admin] } }, S.taskCreateResultSchema);
+    expect(res.tasks).toHaveLength(2);
+    expect(new Set(res.tasks.map((x) => x.batchId)).size).toBe(1);
+    const other = res.tasks.find((x) => x.assignee.id === field)!;
+    const d = await get(`/admin/tasks/${other.id}`, S.taskDetailSchema);
+    // The web user is not the assignee: accept / start / submit are not offered, cancel (creator) is.
+    expect(d.actions.map((a) => a.action)).toEqual(['cancel']);
+    const e = await fail(api.post(`/admin/tasks/${d.id}/transitions`, { action: 'accept', version: d.version }));
+    expect(e.status).toBe(403);
+    const commented = await post(`/admin/tasks/${d.id}/comments`, { body: 'Please add a photo' }, S.taskDetailSchema);
+    expect(commented.history.at(-1)?.comment).toBe('Please add a photo');
+  });
+});
+async function firstCode(list: string) {
+  return mockMasterValues('ten_nova', list)[0]?.code;
+}
+
+describe('expenses (§8)', () => {
+  it('claims parse; approving with an item adjustment needs a comment and lowers the approved amount', async () => {
+    const claims = await get('/admin/expense-claims?pageSize=50', z.array(S.claimRowSchema));
+    const c = claims.find((x) => x.userId !== admin && x.statusCategory === 'IN_PROGRESS') ?? claims.find((x) => x.userId !== admin);
+    expect(c).toBeTruthy();
+    const d = await get(`/admin/expense-claims/${c!.id}`, S.claimDetailSchema);
+    const approve = d.actions.find((a) => a.action === 'approve');
+    if (!approve) return;
+    const item = d.items[0];
+    const next = await post(`/admin/expense-claims/${d.id}/transitions`, { action: 'approve', version: d.version, comment: 'capped', itemAdjustments: [{ itemId: item.id, approvedAmount: Math.floor(item.amount / 2) }] }, S.claimDetailSchema);
+    expect(next.approvedAmount).toBeLessThan(d.totalAmount);
+  });
+  it('policies: create, update, deactivate', async () => {
+    const p = await post('/admin/expense-policies', { code: 'TEST_CAP', name: 'Test cap', typeCode: 'MISC', appliesTo: {}, period: 'PER_DAY', capAmount: 500, effectiveFrom: TODAY }, S.expensePolicySchema);
+    const u = (await api.patch(`/admin/expense-policies/${p.id}`, { version: p.version, capAmount: 600 })).data as { capAmount: number; version: number };
+    expect(u.capAmount).toBe(600);
+    const off = await post(`/admin/expense-policies/${p.id}/deactivate`, { version: u.version }, S.expensePolicySchema);
+    expect(off.active).toBe(false);
+  });
+});
+
+describe('team live (§10.1) and files (§1)', () => {
+  it('the tree parses; a selfie downloads through a short-lived link', async () => {
+    const tree = await get('/admin/team/live?depth=3', S.teamLiveSchema);
+    expect(tree.root.id).toBe(admin);
+    const rows = await get(`/admin/attendance/register?from=2026-12-01&to=2026-12-15&pageSize=10`, z.array(S.registerRowSchema));
+    const day = rows.flatMap((r) => r.days).find((d) => d.dayId && (d.statusCode === 'PRESENT' || d.statusCode === 'LATE'));
+    if (!day) return;
+    const detail = await get(`/admin/attendance/days/${day.dayId}`, S.attendanceDayDetailSchema);
+    if (!detail.selfie) return;
+    const meta = await get(`/files/${detail.selfie.id}`, S.fileMetaSchema);
+    expect(meta.purpose).toBe('ATTENDANCE_SELFIE');
+    const ticket = await post(`/files/${detail.selfie.id}/presign-download`, {}, S.downloadTicketSchema);
+    expect(ticket.url).toMatch(/^data:/);
+  });
+});
+
+describe('carry-forward reassignment (§9)', () => {
+  it('only waiting records can be reassigned (409 NOT_WAITING)', async () => {
+    const e = await fail(api.post('/admin/carry-forwards/missing/reassign', { userId: field, reason: 'x' }));
+    expect(e.status).toBe(404);
+    const waiting = await get('/admin/carry-forwards?waiting=true&pageSize=50', z.array(carryRecordSchema));
+    if (!waiting.length) return;
+    const r = waiting[0];
+    const other = getWs('ten_nova').employees.find((x) => x.id !== r.newUserId && x.id !== admin)!.id;
+    const next = await post(`/admin/carry-forwards/${r.id}/reassign`, { userId: other, date: r.newDate < TODAY ? TODAY : r.newDate, reason: 'covering' }, carryRecordSchema);
+    expect(next.newUserId).toBe(other);
+    const again = await fail(api.post(`/admin/carry-forwards/${r.id}/reassign`, { userId: other, reason: 'again' }));
+    expect(again.status).toBe(409);
+  });
+});

@@ -8,10 +8,29 @@
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { CalendarDays, CalendarOff, CalendarPlus, ListChecks, Scale, SlidersHorizontal } from 'lucide-react';
-import { t } from '@/i18n';
+import { t, tn } from '@/i18n';
 import { useTerm } from '@/hooks';
 import { addDays, orgDayOf } from '@/lib/time';
-import { Badge, Button, Card, DataTable, Dialog, Drawer, EmptyState, Field, FilterBar, Input, NumberInput, PageHeader, Select, Tabs, Textarea, type Column } from '@/components/ui';
+import {
+  Badge,
+  Button,
+  Callout,
+  Card,
+  DataTable,
+  Dialog,
+  Drawer,
+  EmptyState,
+  Field,
+  FilterBar,
+  Input,
+  NumberInput,
+  PageHeader,
+  SearchInput,
+  Select,
+  Tabs,
+  Textarea,
+  type Column,
+} from '@/components/ui';
 import { ActionError, LoadingState, Pager, useAttemptKey, usePaged } from '@/features/platform/ui';
 import { useMaster, PersonSelect } from '@/features/orgcore/ui';
 import { labelOf } from '@/features/studio/hooks';
@@ -20,8 +39,9 @@ import { DeniedState } from '@/features/rbac/ui';
 import { toast } from '@/store/toast';
 import { leaveApi, type LeaveCreate } from './api';
 import { HALVES, type LeaveBalance, type LeaveRequest } from './schemas';
-import { DecideDialog } from './Attendance';
-import { codeWord, requestTone, useData, useFieldFormat, useP9, useMyUserId } from './ui';
+import { DecideDialog, shortLabels } from './Attendance';
+import { teamsApi } from '@/features/orgcore/api';
+import { codeWord, dayHead, requestTone, useData, useFieldFormat, useP9, useMyUserId } from './ui';
 
 const useMe = useMyUserId;
 const REQ_STATUSES = ['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'];
@@ -86,7 +106,7 @@ export function RequestsPanel({ canDecide, mine = false, epoch = 0 }: { canDecid
       key: 'impact',
       header: t('p9.leave.impact'),
       hideBelow: 'md',
-      cell: (r) => (r.impact?.plannedVisits ? <Badge tone="amber">{t('p9.leave.visitsAffected', { n: r.impact.plannedVisits })}</Badge> : '—'),
+      cell: (r) => (r.impact?.plannedVisits ? <Badge tone="amber">{tn('p9.leave.visitsAffected', r.impact.plannedVisits)}</Badge> : '—'),
     },
     {
       key: 'status',
@@ -158,20 +178,18 @@ export function RequestsPanel({ canDecide, mine = false, epoch = 0 }: { canDecid
           }}
         >
           <p className="mb-3 text-sm text-ink-2">
-            {labelOf(deciding.row.typeLabels, types.label(deciding.row.typeCode))} · {fmt.range(deciding.row.fromDate, deciding.row.toDate)} · {t('p9.leave.daysN', { n: deciding.row.days })}
-            {deciding.row.balance && ` · ${t('p9.leave.balanceAfter', { n: deciding.row.balance.afterApproval })}`}
+            {labelOf(deciding.row.typeLabels, types.label(deciding.row.typeCode))} · {fmt.range(deciding.row.fromDate, deciding.row.toDate)} · {tn('p9.leave.daysN', deciding.row.days)}
+            {deciding.row.balance && ` · ${tn('p9.leave.balanceAfter', deciding.row.balance.afterApproval)}`}
           </p>
-          {deciding.row.impact?.plannedVisits ? <p className="mb-3 text-sm text-amber-900">{t('p9.leave.impactHint', { n: deciding.row.impact.plannedVisits })}</p> : null}
+          {deciding.row.impact?.plannedVisits ? <p className="mb-3 text-sm text-amber-900">{tn('p9.leave.impactHint', deciding.row.impact.plannedVisits)}</p> : null}
         </DecideDialog>
       )}
       {cancelling && (
-        <DecideDialog
-          title={t('p9.leave.cancelTitle')}
-          decision="APPROVE"
+        <CancelLeaveDialog
+          row={cancelling}
+          typeLabel={labelOf(cancelling.typeLabels, types.label(cancelling.typeCode))}
           onClose={() => setCancelling(null)}
-          onConfirm={async (comment) => {
-            await leaveApi.cancel(cancelling.id, { version: cancelling.version, ...(comment ? { comment } : {}) });
-            toast.success(t('p9.leave.cancelled'));
+          onDone={() => {
             setCancelling(null);
             list.reload();
           }}
@@ -181,84 +199,196 @@ export function RequestsPanel({ canDecide, mine = false, epoch = 0 }: { canDecid
   );
 }
 
-/* ---------------- calendar ---------------- */
-function CalendarPanel() {
+/**
+ * Review UI H2: cancelling your own leave is its own confirmation — the request restated, a danger "Cancel leave"
+ * and a "Keep request" button, and a note that an approved leave gives the days back to the balance.
+ */
+export function CancelLeaveDialog({ row, typeLabel, onClose, onDone }: { row: LeaveRequest; typeLabel: string; onClose: () => void; onDone: () => void }) {
   const fmt = useFieldFormat();
+  const [comment, setComment] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const go = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await leaveApi.cancel(row.id, { version: row.version, ...(comment.trim() ? { comment: comment.trim() } : {}) });
+      toast.success(t('p9.leave.cancelled'));
+      onDone();
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog
+      open
+      onClose={() => !busy && onClose()}
+      title={t('p9.leave.cancelTitle')}
+      tone="danger"
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose} disabled={busy} data-testid="p9-leave-keep">
+            {t('p9.leave.keepRequest')}
+          </Button>
+          <Button variant="danger" loading={busy} onClick={() => void go()} data-testid="p9-leave-cancel-confirm">
+            {t('p9.leave.cancelLeave')}
+          </Button>
+        </>
+      }
+    >
+      <p className="text-sm text-ink-1" data-testid="p9-leave-cancel-summary">
+        {typeLabel} · {row.fromDate === row.toDate ? fmt.date(row.fromDate) : fmt.range(row.fromDate, row.toDate)}
+        {halfText(row)} · {tn('p9.leave.daysN', row.days)}
+      </p>
+      {row.status === 'APPROVED' && <p className="mt-2 text-sm text-ink-2">{tn('p9.leave.cancelRestores', row.days)}</p>}
+      <Field label={t('p9.commentOptional')} htmlFor="p9-leave-cancel-comment" className="mt-3">
+        <Textarea id="p9-leave-cancel-comment" rows={2} value={comment} maxLength={500} onChange={(e) => setComment(e.target.value)} />
+      </Field>
+      <ActionError error={error} />
+    </Dialog>
+  );
+}
+
+/* ---------------- calendar ---------------- */
+const CAL_PAGE = 25;
+/**
+ * Review UI M2: weekday + day headers in the user's language, leave types by their master label / colour with a
+ * legend, a team filter (server), a name search and pages of 25 people.
+ */
+export function CalendarPanel() {
+  const fmt = useFieldFormat();
+  const term = useTerm();
   const types = useMaster('leave_type');
   const [from, setFrom] = useState(orgDayOf());
+  const [teamId, setTeam] = useState('');
+  const [q, setQ] = useState('');
+  const [page, setPage] = useState(1);
   const to = addDays(from, 13);
-  const res = useData(() => leaveApi.calendar({ from, to }), [from, to]);
+  const teams = useData(() => teamsApi.list({ active: 'true' }), []);
+  const res = useData(() => leaveApi.calendar({ from, to, teamId: teamId || undefined }), [from, to, teamId]);
   const days = useMemo(() => Array.from({ length: 14 }, (_, i) => addDays(from, i)), [from]);
+  const shorts = useMemo(() => shortLabels(types.options.map((o) => ({ code: o.value, label: o.label, short: types.metaOf(o.value)?.shortLabel }))), [types]);
+  const needle = q.trim().toLocaleLowerCase();
+  const rows = (res.data ?? []).filter((r) => !needle || r.userName.toLocaleLowerCase().includes(needle));
+  const pages = Math.max(1, Math.ceil(rows.length / CAL_PAGE));
+  const pg = Math.min(page, pages);
+  const shown = rows.slice((pg - 1) * CAL_PAGE, pg * CAL_PAGE);
+  const used = useMemo(() => [...new Set((res.data ?? []).flatMap((r) => r.days.map((d) => d.typeCode)))], [res.data]);
+  const go = (f: () => void) => {
+    f();
+    setPage(1);
+  };
+  const swatch = (code: string) => types.colors.get(code) ?? null;
   return (
     <div data-testid="p9-leave-calendar">
       <FilterBar>
-        <Button size="sm" variant="ghost" onClick={() => setFrom(addDays(from, -14))} aria-label={t('p9.prevPeriod')}>
+        <Button size="sm" variant="ghost" onClick={() => go(() => setFrom(addDays(from, -14)))} aria-label={t('p9.prevPeriod')}>
           ‹
         </Button>
-        <Input type="date" value={from} onChange={(e) => e.target.value && setFrom(e.target.value)} aria-label={t('p9.from')} inputSize="sm" className="w-40" />
-        <Button size="sm" variant="ghost" onClick={() => setFrom(addDays(from, 14))} aria-label={t('p9.nextPeriod')}>
+        <Input type="date" value={from} onChange={(e) => e.target.value && go(() => setFrom(e.target.value))} aria-label={t('p9.from')} inputSize="sm" className="w-40" />
+        <Button size="sm" variant="ghost" onClick={() => go(() => setFrom(addDays(from, 14)))} aria-label={t('p9.nextPeriod')}>
           ›
         </Button>
         <span className="text-sm text-ink-3">{fmt.range(from, to)}</span>
+        <Select
+          value={teamId}
+          onChange={(v) => go(() => setTeam(v))}
+          options={[{ value: '', label: t('p9.trk.allTeams') }, ...(teams.data ?? []).map((x) => ({ value: x.id, label: x.name }))]}
+          aria-label={t('p9.trk.team')}
+          data-testid="p9-leave-cal-team"
+        />
+        <SearchInput value={q} onChange={(v) => go(() => setQ(v))} placeholder={t('p9.searchPerson', { employee: term.employee.toLowerCase() })} className="w-56" />
       </FilterBar>
       {res.error && !res.data ? (
         <ErrorState error={res.error} onRetry={res.reload} />
       ) : !res.data ? (
         <LoadingState />
-      ) : res.data.length === 0 ? (
+      ) : rows.length === 0 ? (
         <EmptyState icon={CalendarDays} title={t('p9.leave.calEmpty')} description={t('p9.leave.calEmptyHint')} />
       ) : (
-        <Card padded={false}>
-          <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={t('p9.leave.calendarRegion')}>
-            <table className="w-full border-collapse text-xs">
-              <caption className="sr-only">{t('p9.leave.calCaption', { range: fmt.range(from, to) })}</caption>
-              <thead>
-                <tr className="border-b border-line text-ink-3">
-                  <th scope="col" className="px-2 py-2 text-left font-medium">
-                    {t('p9.person')}
-                  </th>
-                  {days.map((d) => (
-                    <th key={d} scope="col" className="px-1 py-2 text-center font-medium">
-                      {fmt.date(d).slice(0, 6)}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {res.data.map((r) => (
-                  <tr key={r.userId} className="border-b border-line last:border-0">
-                    <th scope="row" className="px-2 py-1.5 text-left font-medium whitespace-nowrap text-ink-1">
-                      {r.userName}
+        <>
+          <Card padded={false}>
+            <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={t('p9.leave.calendarRegion')}>
+              <table className="w-full border-collapse text-xs" data-testid="p9-leave-cal-grid">
+                <caption className="sr-only">{t('p9.leave.calCaption', { range: fmt.range(from, to) })}</caption>
+                <thead>
+                  <tr className="border-b border-line text-ink-3">
+                    <th scope="col" className="px-2 py-2 text-left font-medium">
+                      {t('p9.person')}
                     </th>
                     {days.map((d) => {
-                      const hit = r.days.find((x) => x.date === d);
+                      const h = dayHead(d);
                       return (
-                        <td key={d} className="px-1 py-1 text-center">
-                          {hit ? (
-                            <span
-                              className={`inline-block rounded px-1 py-0.5 ${hit.status === 'APPROVED' ? 'bg-sky-100 text-sky-900' : 'bg-amber-50 text-amber-900'}`}
-                              title={`${types.label(hit.typeCode)} · ${codeWord('req', hit.status)}`}
-                            >
-                              {hit.typeCode.slice(0, 2)}
-                              {hit.half ? '½' : ''}
-                              <span className="sr-only">
-                                {fmt.date(d)} {types.label(hit.typeCode)} {codeWord('req', hit.status)}
-                              </span>
-                            </span>
-                          ) : (
-                            <span className="text-ink-4" aria-hidden>
-                              ·
-                            </span>
-                          )}
-                        </td>
+                        <th key={d} scope="col" className="px-1 py-1.5 text-center font-medium" title={fmt.date(d)}>
+                          <span className="block text-[11px] font-normal">{h.weekday}</span>
+                          <span className="block text-ink-1">{h.day}</span>
+                        </th>
                       );
                     })}
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Card>
+                </thead>
+                <tbody>
+                  {shown.map((r) => (
+                    <tr key={r.userId} className="border-b border-line last:border-0">
+                      <th scope="row" className="px-2 py-1.5 text-left font-medium whitespace-nowrap text-ink-1">
+                        {r.userName}
+                      </th>
+                      {days.map((d) => {
+                        const hit = r.days.find((x) => x.date === d);
+                        const color = hit ? swatch(hit.typeCode) : null;
+                        return (
+                          <td key={d} className="px-1 py-1 text-center">
+                            {hit ? (
+                              <span
+                                className={`inline-flex min-w-7 items-center justify-center gap-0.5 rounded px-1 py-0.5 ${hit.status === 'APPROVED' ? 'bg-sky-100 text-sky-900' : 'border border-dashed border-amber-400 bg-amber-50 text-amber-900'}`}
+                                title={`${types.label(hit.typeCode)} · ${codeWord('req', hit.status)}`}
+                              >
+                                {color && <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: color }} aria-hidden />}
+                                <span aria-hidden>
+                                  {shorts.get(hit.typeCode) ?? '•'}
+                                  {hit.half ? '½' : ''}
+                                </span>
+                                <span className="sr-only">
+                                  {fmt.date(d)} {types.label(hit.typeCode)} {hit.half ? codeWord('half', hit.half) : ''} {codeWord('req', hit.status)}
+                                </span>
+                              </span>
+                            ) : (
+                              <span className="text-ink-4" aria-hidden>
+                                ·
+                              </span>
+                            )}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+          <Pager page={pg} pageSize={CAL_PAGE} total={rows.length} hasMore={pg < pages} onPage={setPage} />
+          <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-ink-2" data-testid="p9-leave-cal-legend" aria-label={t('p9.att.legendTitle')}>
+            {used.map((code) => (
+              <li key={code} className="inline-flex items-center gap-1.5">
+                <span className="inline-flex min-w-7 items-center justify-center gap-0.5 rounded bg-sky-100 px-1 py-0.5 font-semibold text-sky-900" aria-hidden>
+                  {swatch(code) && <span className="h-2 w-2 rounded-full" style={{ background: swatch(code)! }} />}
+                  {shorts.get(code) ?? '•'}
+                </span>
+                {types.label(code)}
+              </li>
+            ))}
+            <li className="inline-flex items-center gap-1.5">
+              <span className="inline-block h-4 w-7 rounded border border-dashed border-amber-400 bg-amber-50" aria-hidden />
+              {t('p9.leave.legendPending')}
+            </li>
+            <li className="inline-flex items-center gap-1.5">
+              <span aria-hidden>½</span>
+              {t('p9.leave.legendHalf')}
+            </li>
+          </ul>
+        </>
       )}
     </div>
   );
@@ -383,7 +513,7 @@ function LedgerDrawer({ balance, onClose }: { balance: LeaveBalance; onClose: ()
   );
 }
 
-function AdjustDialog({ balance, year, onClose, onDone }: { balance: LeaveBalance | null; year: number; onClose: () => void; onDone: () => void }) {
+export function AdjustDialog({ balance, year, onClose, onDone }: { balance: LeaveBalance | null; year: number; onClose: () => void; onDone: () => void }) {
   const types = useMaster('leave_type');
   const [userId, setUserId] = useState<string | null>(balance?.userId ?? null);
   const [userName, setUserName] = useState<string | null>(balance?.userName ?? null);
@@ -393,6 +523,12 @@ function AdjustDialog({ balance, year, onClose, onDone }: { balance: LeaveBalanc
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const key = useAttemptKey();
+  const fmt = useFieldFormat();
+  // Review UI M3: the balance before → after, and a block when the leave type does not allow a negative balance.
+  const looked = useData(!balance && userId && typeCode ? () => leaveApi.balances({ userId, typeCode, year, page: 1, pageSize: 1 }) : null, [balance, userId, typeCode, year]);
+  const current = balance ?? looked.data?.rows[0] ?? null;
+  const after = current && delta ? Math.round((current.available + delta) * 100) / 100 : null;
+  const negativeBlocked = after !== null && after < 0 && types.metaOf(typeCode)?.allowNegative !== true;
   const go = async () => {
     if (!userId || delta === null) return;
     setBusy(true);
@@ -418,8 +554,8 @@ function AdjustDialog({ balance, year, onClose, onDone }: { balance: LeaveBalanc
           <Button variant="ghost" onClick={onClose} disabled={busy}>
             {t('common.cancel')}
           </Button>
-          <Button loading={busy} disabled={!userId || !typeCode || !delta || !reason.trim()} onClick={() => void go()} data-testid="p9-leave-adjust-save">
-            {t('p9.leave.adjust')}
+          <Button loading={busy} disabled={!userId || !typeCode || !delta || !reason.trim() || negativeBlocked} onClick={() => void go()} data-testid="p9-leave-adjust-save">
+            {after !== null && delta ? t('p9.leave.adjustTo', { delta: `${delta > 0 ? '+' : ''}${fmt.num(delta)}`, n: fmt.num(after) }) : t('p9.leave.adjust')}
           </Button>
         </>
       }
@@ -445,6 +581,14 @@ function AdjustDialog({ balance, year, onClose, onDone }: { balance: LeaveBalanc
         <Field label={t('p9.leave.delta')} hint={t('p9.leave.deltaHint')} required>
           <NumberInput value={delta} onChange={setDelta} step={0.5} aria-label={t('p9.leave.delta')} data-testid="p9-leave-delta" />
         </Field>
+        {current && (
+          <p className="text-sm text-ink-1" data-testid="p9-leave-adjust-preview" aria-live="polite">
+            {after !== null
+              ? t('p9.leave.adjustPreview', { now: fmt.num(current.available), delta: `${(delta ?? 0) > 0 ? '+' : ''}${fmt.num(delta ?? 0)}`, after: fmt.num(after) })
+              : t('p9.leave.availableNow', { n: fmt.num(current.available) })}
+          </p>
+        )}
+        {after !== null && after < 0 && <Callout tone={negativeBlocked ? 'danger' : 'warning'}>{t(negativeBlocked ? 'p9.leave.negativeBlocked' : 'p9.leave.negativeWarn')}</Callout>}
         <Field label={t('p9.reason')} required htmlFor="p9-adj-reason">
           <Textarea id="p9-adj-reason" rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
         </Field>
@@ -455,7 +599,7 @@ function AdjustDialog({ balance, year, onClose, onDone }: { balance: LeaveBalanc
 }
 
 /* ---------------- apply ---------------- */
-function ApplyDialog({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+export function ApplyDialog({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
   const types = useMaster('leave_type');
   const today = orgDayOf();
   const [typeCode, setType] = useState('');
@@ -468,6 +612,20 @@ function ApplyDialog({ onClose, onDone }: { onClose: () => void; onDone: () => v
   const [error, setError] = useState<unknown>(null);
   const key = useAttemptKey();
   const halfAllowed = typeCode ? types.metaOf(typeCode)?.halfDayAllowed !== false : true;
+  const fmt = useFieldFormat();
+  const me = useMe();
+  // Review UI M4: the balance of the chosen type, the length of the request and an inline date error.
+  const bal = useData(me && typeCode ? () => leaveApi.balances({ userId: me, typeCode, year: Number(fromDate.slice(0, 4)) || Number(today.slice(0, 4)), page: 1, pageSize: 1 }) : null, [
+    me,
+    typeCode,
+    fromDate.slice(0, 4),
+  ]);
+  const available = bal.data?.rows[0]?.available ?? null;
+  const rangeError = fromDate && toDate && toDate < fromDate ? t('p9.leave.toBeforeFrom') : null;
+  const span =
+    !rangeError && fromDate && toDate
+      ? Math.round((Date.parse(`${toDate}T00:00:00Z`) - Date.parse(`${fromDate}T00:00:00Z`)) / 86400000) + 1 - (fromHalf ? 0.5 : 0) - (toHalf && toDate !== fromDate ? 0.5 : 0)
+      : null;
   const go = async () => {
     setBusy(true);
     setError(null);
@@ -510,10 +668,15 @@ function ApplyDialog({ onClose, onDone }: { onClose: () => void; onDone: () => v
         <Field label={t('p9.leave.type')} required className="sm:col-span-2">
           <Select value={typeCode} onChange={setType} options={types.options} placeholder={t('p7.choose')} aria-label={t('p9.leave.type')} data-testid="p9-leave-type" />
         </Field>
+        {available !== null && (
+          <p className="text-sm text-ink-1 sm:col-span-2" data-testid="p9-leave-available">
+            {tn('p9.leave.availableDays', available, { n: fmt.num(available) })}
+          </p>
+        )}
         <Field label={t('p9.from')} required htmlFor="p9-leave-from">
           <Input id="p9-leave-from" type="date" value={fromDate} onChange={(e) => setFrom(e.target.value)} />
         </Field>
-        <Field label={t('p9.to')} required htmlFor="p9-leave-to">
+        <Field label={t('p9.to')} required htmlFor="p9-leave-to" error={rangeError}>
           <Input id="p9-leave-to" type="date" value={toDate} min={fromDate} onChange={(e) => setTo(e.target.value)} />
         </Field>
         {halfAllowed && (
@@ -529,6 +692,12 @@ function ApplyDialog({ onClose, onDone }: { onClose: () => void; onDone: () => v
           </>
         )}
       </div>
+      {span !== null && span > 0 && (
+        <p className="mt-3 text-sm text-ink-1" data-testid="p9-leave-span" aria-live="polite">
+          {tn('p9.leave.spanDays', span, { n: fmt.num(span) })}
+          {available !== null && span > available && <span className="ml-1 font-medium text-amber-800">{t('p9.leave.moreThanAvailable')}</span>}
+        </p>
+      )}
       <Field label={t('p9.reason')} required htmlFor="p9-leave-reason" className="mt-3">
         <Textarea id="p9-leave-reason" rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="p9-leave-reason" />
       </Field>

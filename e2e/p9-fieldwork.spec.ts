@@ -197,7 +197,8 @@ test('tasks: assign to a person, comment in the detail', async ({ page }) => {
   await expect(person.locator('option')).not.toHaveCount(1);
   await person.selectOption({ index: 1 });
   await dialog.getByTestId('p9-task-create').click();
-  await expect(page.getByText(/Assigned to 1 people/)).toBeVisible();
+  // UI review M13: the count is pluralised and uses the employee term ("Assigned to 1 employee").
+  await expect(page.getByText(/^Assigned to 1 \w+$/)).toBeVisible();
   await page.getByTestId('p9-task-open').filter({ hasText: 'Check the shelf display' }).first().click();
   const drawer = page.getByTestId('p9-task-detail');
   await expect(drawer).toBeVisible();

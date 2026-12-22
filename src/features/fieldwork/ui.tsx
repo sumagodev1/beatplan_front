@@ -5,7 +5,7 @@
  */
 import { useMemo, useState, type ReactNode } from 'react';
 import { useLocation } from 'react-router';
-import { hasMessage, t, type MessageKey } from '@/i18n';
+import { getLocale, hasMessage, t, type MessageKey } from '@/i18n';
 import { usePerms } from '@/hooks';
 import { useAsync } from '@/auth/hooks';
 import { apiConfig } from '@/api';
@@ -46,6 +46,17 @@ export function useFieldFormat() {
   );
 }
 export type FieldFormat = ReturnType<typeof useFieldFormat>;
+/** Weekday (short) and day of month of an org date, in the user's language (review UI M2). */
+export function dayHead(date: string): { weekday: string; day: string } {
+  const at = new Date(`${date}T12:00:00Z`);
+  let weekday = '';
+  try {
+    weekday = new Intl.DateTimeFormat(getLocale(), { weekday: 'short', timeZone: 'UTC' }).format(at);
+  } catch {
+    weekday = new Intl.DateTimeFormat('en', { weekday: 'short', timeZone: 'UTC' }).format(at);
+  }
+  return { weekday, day: String(Number(date.slice(8, 10))) };
+}
 
 /** Flag tone: problems red, warnings amber, information neutral. */
 const FLAG_TONE: Record<string, Tone> = {

@@ -1545,7 +1545,9 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
             correctionPending: pendingCorr(c.t, u.id, date),
             leaveTypeCode: d?.leaveTypeCode ?? null,
           };
-        });
+        })
+          // Like the server (attendance-admin.service): only days that have a record — `days` is sparse.
+          .filter((d) => d.dayId !== null);
         const count = (k: string) => days.filter((d) => d.statusCode === k || d.statusCodes.includes(k)).length;
         return {
           userId: u.id,

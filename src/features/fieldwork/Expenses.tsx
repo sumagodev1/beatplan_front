@@ -8,7 +8,7 @@
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { AlertTriangle, Download, FileSpreadsheet, Plus, Receipt, ScrollText, ShieldCheck, Wallet } from 'lucide-react';
-import { t } from '@/i18n';
+import { t, tn } from '@/i18n';
 import { useTerm } from '@/hooks';
 import { addDays, orgDayOf } from '@/lib/time';
 import {
@@ -25,6 +25,7 @@ import {
   FilterBar,
   Input,
   KeyValue,
+  MultiSelect,
   NumberInput,
   PageHeader,
   SearchInput,
@@ -40,8 +41,9 @@ import { useMaster } from '@/features/orgcore/ui';
 import { labelOf } from '@/features/studio/hooks';
 import { ErrorState } from '@/features/planning/states';
 import { DeniedState } from '@/features/rbac/ui';
-import { toast } from '@/store/toast';
+import { confirm, toast } from '@/store/toast';
 import { expensesApi, filesApi, type PolicyInput } from './api';
+import { useFileViewer } from './FileViewer';
 import { POLICY_PERIODS, type ClaimDetail, type ClaimRow, type ExpenseExportRow, type ExpensePolicy } from './schemas';
 import { codeWord, StateLabel, useData, useFieldFormat, useP9, useMyUserId, useWorkflowStateOptions, historyTitle, useStateLabel } from './ui';
 
@@ -52,6 +54,8 @@ import { codeWord, StateLabel, useData, useFieldFormat, useP9, useMyUserId, useW
  */
 const ITEM_ADJUSTMENT_ACTION = 'approve';
 const isApprove = (action: string) => action.toLowerCase() === ITEM_ADJUSTMENT_ACTION;
+/** A move back to an open state (return) or to a cancelled one (reject) is shown as a danger action. */
+const isBackward = (category: string | undefined) => category === 'CANCELLED' || category === 'OPEN';
 /** Categories of the claim workflow's states (GET /admin/expense-claims/states), for the action buttons' emphasis. */
 function useClaimStateCategories() {
   const res = useData(() => expensesApi.states(), []);
@@ -190,15 +194,15 @@ function ClaimDrawer({ id, readOnly, onClose, onChanged }: { id: string; readOnl
   const [acting, setActing] = useState<ClaimDetail['actions'][number] | null>(null);
   const [adjust, setAdjust] = useState<Record<string, number | null>>({});
   const d = res.data;
-  const openReceipt = async (fileId: string) => {
-    try {
-      const ticket = await filesApi.download(fileId);
-      window.open(ticket.url, '_blank', 'noopener');
-    } catch (e) {
-      toast.error(errorMessage(e));
-    }
-  };
+  const [viewFile, viewer] = useFileViewer();
   const canAct = !readOnly && d && d.userId !== me && d.actions.length > 0;
+  // Review UI M5: an approved amount above the claimed one is an inline error (approve stays disabled), and the
+  // running "approving A of B" total sits above the actions.
+  const canAdjust = Boolean(canAct && d?.actions.some((a) => isApprove(a.action)));
+  const valueOf = (it: ClaimDetail['items'][number]) => (adjust[it.id] !== undefined && adjust[it.id] !== null ? adjust[it.id]! : (it.approvedAmount ?? it.amount));
+  const overOf = (it: ClaimDetail['items'][number]) => valueOf(it) > it.amount;
+  const anyOver = Boolean(d?.items.some(overOf));
+  const approvingTotal = d ? d.items.reduce((sum, it) => sum + Math.min(valueOf(it), it.amount), 0) : 0;
   return (
     <Drawer
       open
@@ -223,7 +227,7 @@ function ClaimDrawer({ id, readOnly, onClose, onChanged }: { id: string; readOnl
               ...(d.exportedAt ? [{ label: t('p9.exp.exported'), value: fmt.dateTime(d.exportedAt) }] : []),
             ]}
           />
-          {d.violationCount > 0 && <Callout tone="warning">{t('p9.exp.violationHint', { n: d.violationCount })}</Callout>}
+          {d.violationCount > 0 && <Callout tone="warning">{tn('p9.exp.violationHint', d.violationCount)}</Callout>}
           <Card padded={false}>
             <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={t('p9.exp.itemsRegion')}>
               <table className="w-full text-sm" data-testid="p9-claim-items">
@@ -268,7 +272,7 @@ function ClaimDrawer({ id, readOnly, onClose, onChanged }: { id: string; readOnl
                         {it.receiptFileIds.length > 0 && (
                           <span className="mt-1 flex flex-wrap gap-1">
                             {it.receiptFileIds.map((f, i) => (
-                              <Button key={f} size="xs" variant="ghost" onClick={() => void openReceipt(f)}>
+                              <Button key={f} size="xs" variant="ghost" onClick={() => void viewFile(f, t('p9.exp.receiptN', { n: i + 1 }))}>
                                 {t('p9.exp.receiptN', { n: i + 1 })}
                               </Button>
                             ))}
@@ -277,16 +281,25 @@ function ClaimDrawer({ id, readOnly, onClose, onChanged }: { id: string; readOnl
                       </td>
                       <td className="px-3 py-2 text-right tabular-nums">{moneyIn(fmt, d.currency, it.amount)}</td>
                       <td className="px-3 py-2 text-right">
-                        {canAct && d.actions.some((a) => isApprove(a.action)) ? (
-                          <NumberInput
-                            value={adjust[it.id] !== undefined ? adjust[it.id] : (it.approvedAmount ?? it.amount)}
-                            onChange={(v) => setAdjust((x) => ({ ...x, [it.id]: v }))}
-                            min={0}
-                            max={it.amount}
-                            step={1}
-                            aria-label={t('p9.exp.approveItem', { type: types.label(it.typeCode), date: fmt.date(it.date) })}
-                            className="w-28"
-                          />
+                        {canAdjust ? (
+                          <>
+                            <NumberInput
+                              value={adjust[it.id] !== undefined ? adjust[it.id] : (it.approvedAmount ?? it.amount)}
+                              onChange={(v) => setAdjust((x) => ({ ...x, [it.id]: v }))}
+                              min={0}
+                              max={it.amount}
+                              step={1}
+                              aria-label={t('p9.exp.approveItem', { type: types.label(it.typeCode), date: fmt.date(it.date) })}
+                              aria-invalid={overOf(it) ? true : undefined}
+                              className="ml-auto w-28"
+                              data-testid="p9-claim-adjust"
+                            />
+                            {overOf(it) && (
+                              <span role="alert" className="mt-1 block text-xs text-red-700" data-testid="p9-claim-adjust-error">
+                                {t('p9.exp.overClaimed', { max: moneyIn(fmt, d.currency, it.amount) })}
+                              </span>
+                            )}
+                          </>
                         ) : (
                           <span className="tabular-nums">{moneyIn(fmt, d.currency, it.approvedAmount)}</span>
                         )}
@@ -297,14 +310,27 @@ function ClaimDrawer({ id, readOnly, onClose, onChanged }: { id: string; readOnl
               </table>
             </div>
           </Card>
+          {canAdjust && (
+            <p className="text-sm text-ink-1" aria-live="polite" data-testid="p9-claim-approving">
+              {t('p9.exp.approvingOf', {
+                approved: moneyIn(fmt, d.currency, approvingTotal),
+                total: moneyIn(
+                  fmt,
+                  d.currency,
+                  d.items.reduce((sum, it) => sum + it.amount, 0),
+                ),
+              })}
+            </p>
+          )}
           {canAct && (
             <div className="flex flex-wrap gap-2">
               {d.actions.map((a) => (
                 <Button
                   key={a.action}
                   size="sm"
-                  variant={['IN_PROGRESS', 'DONE'].includes(stateCats.get(a.to) ?? '') ? 'primary' : 'secondary'}
+                  variant={isBackward(stateCats.get(a.to)) ? 'danger' : ['IN_PROGRESS', 'DONE'].includes(stateCats.get(a.to) ?? '') ? 'primary' : 'secondary'}
                   onClick={() => setActing(a)}
+                  disabled={isApprove(a.action) && anyOver}
                   data-testid={`p9-claim-act-${a.action}`}
                 >
                   {labelOf(a.labels, a.action)}
@@ -330,10 +356,12 @@ function ClaimDrawer({ id, readOnly, onClose, onChanged }: { id: string; readOnl
           )}
         </div>
       )}
+      {viewer}
       {d && acting && (
         <ClaimActionDialog
           claim={d}
           action={acting}
+          danger={isBackward(stateCats.get(acting.to))}
           adjustments={
             isApprove(acting.action)
               ? d.items.flatMap((it) => {
@@ -359,12 +387,14 @@ function ClaimDrawer({ id, readOnly, onClose, onChanged }: { id: string; readOnl
 function ClaimActionDialog({
   claim,
   action,
+  danger = false,
   adjustments,
   onClose,
   onDone,
 }: {
   claim: ClaimDetail;
   action: ClaimDetail['actions'][number];
+  danger?: boolean;
   adjustments: { itemId: string; approvedAmount: number }[];
   onClose: () => void;
   onDone: (c: ClaimDetail) => void;
@@ -397,12 +427,13 @@ function ClaimActionDialog({
       open
       onClose={() => !busy && onClose()}
       title={t('p9.exp.confirmAction', { action: labelOf(action.labels, action.action), number: claim.number })}
+      tone={danger ? 'danger' : 'default'}
       footer={
         <>
           <Button variant="ghost" onClick={onClose} disabled={busy}>
             {t('common.cancel')}
           </Button>
-          <Button loading={busy} disabled={needComment && !comment.trim()} onClick={() => void go()} data-testid="p9-claim-act-confirm">
+          <Button variant={danger ? 'danger' : 'primary'} loading={busy} disabled={needComment && !comment.trim()} onClick={() => void go()} data-testid="p9-claim-act-confirm">
             {labelOf(action.labels, action.action)}
           </Button>
         </>
@@ -410,8 +441,7 @@ function ClaimActionDialog({
     >
       {adjustments.length > 0 && (
         <p className="mb-3 text-sm text-ink-2">
-          {t('p9.exp.adjusting', {
-            n: adjustments.length,
+          {tn('p9.exp.adjusting', adjustments.length, {
             total: moneyIn(
               fmt,
               claim.currency,
@@ -434,8 +464,18 @@ function PoliciesPanel() {
   const types = useMaster('expense_type');
   const res = useData(() => expensesApi.policies(), []);
   const [editing, setEditing] = useState<ExpensePolicy | 'new' | null>(null);
+  const [copying, setCopying] = useState<ExpensePolicy | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  // Review UI H3: deactivating says what stops, asks first (danger) and toasts the result.
   const deactivate = async (pol: ExpensePolicy) => {
+    const ok = await confirm({
+      title: t('p9.exp.deactivateTitle', { name: pol.name }),
+      message: t('p9.exp.deactivateBody', { type: types.label(pol.typeCode), date: fmt.date(orgDayOf()) }),
+      confirmLabel: t('p9.deactivate'),
+      cancelLabel: t('p9.exp.keepActive'),
+      tone: 'danger',
+    });
+    if (!ok) return;
     setBusy(pol.id);
     try {
       await expensesApi.deactivatePolicy(pol.id, { version: pol.version });
@@ -467,11 +507,18 @@ function PoliciesPanel() {
             <Button size="xs" variant="secondary" onClick={() => setEditing(r)} aria-label={t('p9.exp.editPolicy', { name: r.name })}>
               {t('p9.edit')}
             </Button>
-            <Button size="xs" variant="ghost" loading={busy === r.id} onClick={() => void deactivate(r)} aria-label={t('p9.exp.deactivate', { name: r.name })}>
+            <Button size="xs" variant="ghost" loading={busy === r.id} onClick={() => void deactivate(r)} aria-label={t('p9.exp.deactivate', { name: r.name })} data-testid="p9-policy-deactivate">
               {t('p9.deactivate')}
             </Button>
           </span>
-        ) : null,
+        ) : (
+          // The server has no reactivate call: an inactive policy comes back as a new policy copied from it.
+          <span className="flex justify-end gap-1">
+            <Button size="xs" variant="secondary" onClick={() => setCopying(r)} aria-label={t('p9.exp.reuseOf', { name: r.name })} data-testid="p9-policy-reuse">
+              {t('p9.exp.reuse')}
+            </Button>
+          </span>
+        ),
     },
   ];
   return (
@@ -490,6 +537,17 @@ function PoliciesPanel() {
       ) : (
         <DataTable rows={res.data} columns={cols} rowKey={(r) => r.id} pageSize={50} />
       )}
+      {copying && (
+        <PolicyDialog
+          policy={null}
+          copyOf={copying}
+          onClose={() => setCopying(null)}
+          onDone={() => {
+            setCopying(null);
+            res.reload();
+          }}
+        />
+      )}
       {editing && (
         <PolicyDialog
           policy={editing === 'new' ? null : editing}
@@ -504,17 +562,20 @@ function PoliciesPanel() {
   );
 }
 
-export function PolicyDialog({ policy, onClose, onDone }: { policy: ExpensePolicy | null; onClose: () => void; onDone: () => void }) {
+export function PolicyDialog({ policy, copyOf = null, onClose, onDone }: { policy: ExpensePolicy | null; copyOf?: ExpensePolicy | null; onClose: () => void; onDone: () => void }) {
   const types = useMaster('expense_type');
+  const gradeMaster = useMaster('grade');
+  const src = policy ?? copyOf;
   const [code, setCode] = useState(policy?.code ?? '');
-  const [name, setName] = useState(policy?.name ?? '');
-  const [typeCode, setType] = useState(policy?.typeCode ?? '');
-  const [period, setPeriod] = useState<PolicyInput['period']>(policy?.period ?? 'PER_DAY');
-  const [capAmount, setCap] = useState<number | null>(policy?.capAmount ?? null);
-  const [ratePerKm, setRate] = useState<number | null>(policy?.ratePerKm ?? null);
-  const [receiptRequiredAbove, setReceipt] = useState<number | null>(policy?.receiptRequiredAbove ?? null);
-  const [distanceTolerancePct, setTol] = useState<number | null>(policy?.distanceTolerancePct ?? null);
-  const [grades, setGrades] = useState((policy?.appliesTo.gradeCodes ?? []).join(', '));
+  const [name, setName] = useState(src?.name ?? '');
+  const [typeCode, setType] = useState(src?.typeCode ?? '');
+  const [period, setPeriod] = useState<PolicyInput['period']>(src?.period ?? 'PER_DAY');
+  const [capAmount, setCap] = useState<number | null>(src?.capAmount ?? null);
+  const [ratePerKm, setRate] = useState<number | null>(src?.ratePerKm ?? null);
+  const [receiptRequiredAbove, setReceipt] = useState<number | null>(src?.receiptRequiredAbove ?? null);
+  const [distanceTolerancePct, setTol] = useState<number | null>(src?.distanceTolerancePct ?? null);
+  // Review UI M12: grades are picked from the `grade` master (labels), never typed as codes.
+  const [grades, setGrades] = useState<string[]>(src?.appliesTo.gradeCodes ?? []);
   const [effectiveFrom, setFrom] = useState(policy?.effectiveFrom ?? orgDayOf());
   const [effectiveTo, setTo] = useState(policy?.effectiveTo ?? '');
   const [busy, setBusy] = useState(false);
@@ -530,12 +591,7 @@ export function PolicyDialog({ policy, onClose, onDone }: { policy: ExpensePolic
         name: name.trim(),
         typeCode,
         period,
-        appliesTo: {
-          gradeCodes: grades
-            .split(',')
-            .map((g) => g.trim())
-            .filter(Boolean),
-        },
+        appliesTo: { gradeCodes: grades },
         capAmount,
         ratePerKm: perKm ? ratePerKm : null,
         receiptRequiredAbove,
@@ -560,7 +616,7 @@ export function PolicyDialog({ policy, onClose, onDone }: { policy: ExpensePolic
     <Dialog
       open
       onClose={() => !busy && onClose()}
-      title={policy ? t('p9.exp.editPolicy', { name: policy.name }) : t('p9.exp.newPolicy')}
+      title={policy ? t('p9.exp.editPolicy', { name: policy.name }) : copyOf ? t('p9.exp.reuseOf', { name: copyOf.name }) : t('p9.exp.newPolicy')}
       size="lg"
       footer={
         <>
@@ -607,8 +663,13 @@ export function PolicyDialog({ policy, onClose, onDone }: { policy: ExpensePolic
             </Field>
           </>
         )}
-        <Field label={t('p9.exp.grades')} hint={t('p9.exp.gradesHint')} htmlFor="p9-pol-grades" className="sm:col-span-2">
-          <Input id="p9-pol-grades" value={grades} onChange={(e) => setGrades(e.target.value)} />
+        <Field label={t('p9.exp.grades')} hint={t('p9.exp.gradesHint')} className="sm:col-span-2">
+          <MultiSelect
+            options={[...gradeMaster.options, ...grades.filter((g) => !gradeMaster.labels.has(g)).map((g) => ({ value: g, label: g }))]}
+            value={grades}
+            onChange={setGrades}
+            placeholder={t('p9.exp.allGrades')}
+          />
         </Field>
         <Field label={t('p9.exp.effectiveFrom')} required htmlFor="p9-pol-from">
           <Input id="p9-pol-from" type="date" value={effectiveFrom} onChange={(e) => setFrom(e.target.value)} />
@@ -703,7 +764,9 @@ function ExpenseExportDialog({ onClose, onDone }: { onClose: () => void; onDone:
   const profiles = useMaster('expense_export_profile');
   const [profile, setProfile] = useState('');
   const chosenProfile = profile || profiles.options[0]?.value || '';
-  const [markExported, setMark] = useState(true);
+  const fmt = useFieldFormat();
+  // Review UI M9: marking claims as exported locks them, so it is a choice, not the default.
+  const [markExported, setMark] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const key = useAttemptKey();
@@ -713,7 +776,7 @@ function ExpenseExportDialog({ onClose, onDone }: { onClose: () => void; onDone:
     try {
       const body = { from, to, format, profile: chosenProfile, markExported };
       const job = await expensesApi.export(body, key(body));
-      toast.success(job.status === 'DONE' ? t('p9.att.exportDone', { n: job.rowCount }) : t('p9.att.exportQueued'));
+      toast.success(job.status === 'DONE' ? tn('p9.att.exportDone', job.rowCount ?? 0) : t('p9.att.exportQueued'));
       onDone();
     } catch (e) {
       setError(e);
@@ -738,10 +801,10 @@ function ExpenseExportDialog({ onClose, onDone }: { onClose: () => void; onDone:
       }
     >
       <div className="grid gap-3 sm:grid-cols-3">
-        <Field label={t('p9.from')} htmlFor="p9-xe-from">
+        <Field label={t('p9.from')} htmlFor="p9-xe-from" hint={from ? fmt.date(from) : undefined}>
           <Input id="p9-xe-from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
         </Field>
-        <Field label={t('p9.to')} htmlFor="p9-xe-to">
+        <Field label={t('p9.to')} htmlFor="p9-xe-to" hint={to ? fmt.date(to) : undefined}>
           <Input id="p9-xe-to" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
         </Field>
         <Field label={t('p9.format')}>
@@ -752,8 +815,13 @@ function ExpenseExportDialog({ onClose, onDone }: { onClose: () => void; onDone:
         </Field>
       </div>
       <div className="mt-3">
-        <Checkbox checked={markExported} onChange={setMark} label={t('p9.exp.markExported')} />
+        <Checkbox checked={markExported} onChange={setMark} label={t('p9.exp.markExported')} data-testid="p9-exp-mark" />
       </div>
+      {markExported && (
+        <Callout tone="warning" className="mt-2">
+          {t('p9.exp.markExportedWarn', { from: fmt.date(from), to: fmt.date(to) })}
+        </Callout>
+      )}
       <p className="mt-2 text-xs text-ink-3">{t('p9.exp.exportScope')}</p>
       <ActionError error={error} />
     </Dialog>

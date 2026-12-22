@@ -5,10 +5,10 @@
  * workflow), comments, reassignment with a reason and the full history. The assignee works the task on the phone;
  * closing / returning is for the assigner (no self-approval).
  */
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { ClipboardList, ListTodo, MessageSquare, Plus, UserRoundCog } from 'lucide-react';
-import { t } from '@/i18n';
+import { t, tn } from '@/i18n';
 import { useTerm } from '@/hooks';
 import { addDays, orgDateTimeLocalToInstant, orgDayOf } from '@/lib/time';
 import {
@@ -40,7 +40,7 @@ import { DeniedState } from '@/features/rbac/ui';
 import { toast } from '@/store/toast';
 import { tasksApi, type TaskCreate } from './api';
 import type { TaskAction, TaskDetail, TaskRow } from './schemas';
-import { StateLabel, useWorkflowStateOptions, useData, useFieldFormat, useP9, historyTitle, useStateLabel } from './ui';
+import { StateLabel, useWorkflowStateOptions, useData, useFieldFormat, useP9, historyTitle, useStateLabel, useMyUserId } from './ui';
 
 type Scope = 'all' | 'mine' | 'created';
 export function TasksPage({ mine = false }: { mine?: boolean }) {
@@ -216,7 +216,7 @@ function CreateDialog({ onClose, onDone }: { onClose: () => void; onDone: () => 
         ...(priorityCode ? { priorityCode } : {}),
       };
       const res = await tasksApi.create(body, key(body));
-      toast.success(t('p9.task.created', { n: res.tasks.length }));
+      toast.success(tn('p9.task.created', res.tasks.length));
       onDone();
     } catch (e) {
       setError(e);
@@ -291,7 +291,7 @@ function CreateDialog({ onClose, onDone }: { onClose: () => void; onDone: () => 
             <Select
               value={teamId}
               onChange={setTeamId}
-              options={(teams.data ?? []).map((x) => ({ value: x.id, label: t('p9.task.teamOption', { name: x.name, n: x.memberCount }) }))}
+              options={(teams.data ?? []).map((x) => ({ value: x.id, label: tn('p9.task.teamOption', x.memberCount, { name: x.name }) }))}
               placeholder={teams.loading ? t('common.loading') : t('p7.choose')}
               aria-label={t('p9.task.team')}
             />
@@ -308,6 +308,10 @@ function CreateDialog({ onClose, onDone }: { onClose: () => void; onDone: () => 
 
 export function TaskDrawer({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => void }) {
   const stateLabel = useStateLabel(tasksApi.states);
+  const p = useP9();
+  const me = useMyUserId();
+  const taskStates = useData(() => tasksApi.states(), []);
+  const stateCats = useMemo(() => new Map((taskStates.data ?? []).map((x) => [x.code, x.category])), [taskStates.data]);
   const fmt = useFieldFormat();
   const categories = useMaster('task_category');
   const priorities = useMaster('priority');
@@ -381,14 +385,15 @@ export function TaskDrawer({ id, onClose, onChanged }: { id: string; onClose: ()
                 <Button
                   key={a.action}
                   size="sm"
-                  variant={['cancel', 'return'].includes(a.action.toLowerCase()) ? 'secondary' : 'primary'}
+                  variant={['CANCELLED', 'OPEN'].includes(stateCats.get(a.to) ?? '') ? 'secondary' : 'primary'}
                   onClick={() => setActing(a)}
                   data-testid={`p9-task-act-${a.action}`}
                 >
                   {labelOf(a.labels, a.action)}
                 </Button>
               ))}
-              {d.statusCategory !== 'DONE' && d.statusCategory !== 'CANCELLED' && (
+              {/* Review UI M7: reassigning needs the create permission (the server's rule) and is never offered to the assignee. */}
+              {p.taskCreate && d.assignee?.id !== me && d.statusCategory !== 'DONE' && d.statusCategory !== 'CANCELLED' && (
                 <Button size="sm" variant="ghost" icon={UserRoundCog} onClick={() => setReassigning(true)} data-testid="p9-task-reassign">
                   {t('p9.task.reassign')}
                 </Button>

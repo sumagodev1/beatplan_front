@@ -6,10 +6,10 @@
  * on the phone only (`att.record.mark` is MOBILE): the web never shows a punch button. My attendance (employee
  * portal) is read-only with a correction request.
  */
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { CalendarCheck, CalendarClock, ClipboardList, Clock3, Download, FilePlus2, LayoutDashboard } from 'lucide-react';
-import { t, type MessageKey } from '@/i18n';
+import { t, tn, type MessageKey } from '@/i18n';
 import { useTerm } from '@/hooks';
 import { addDays, orgDayOf, orgLocalToInstant } from '@/lib/time';
 import {
@@ -34,14 +34,14 @@ import {
   type Column,
 } from '@/components/ui';
 import { ActionError, LoadingState, Pager, useAttemptKey, useDebounced, usePaged } from '@/features/platform/ui';
-import { errorMessage } from '@/features/platform/errors';
 import { useMaster } from '@/features/orgcore/ui';
 import { labelOf } from '@/features/studio/hooks';
 import { ErrorState } from '@/features/planning/states';
 import { DeniedState } from '@/features/rbac/ui';
 import { toast } from '@/store/toast';
 import { attendanceApi, filesApi, type CorrectionCreate } from './api';
-import { CORRECTION_KINDS, PERSON_STATES, type AttendanceToday, type CorrectionKind, type CorrectionRow, type RegisterDay } from './schemas';
+import { useFileViewer } from './FileViewer';
+import { CORRECTION_KINDS, PERSON_STATES, type AttendanceToday, type CorrectionKind, type CorrectionRow, type ExportJob, type RegisterDay } from './schemas';
 import { codeWord, FlagBadges, requestTone, Tile, useData, useFieldFormat, useP9, useMyUserId } from './ui';
 
 const monthBounds = (month: string) => {
@@ -198,6 +198,37 @@ export function TodayPanel() {
 }
 
 /* ---------------- register (OA-17) ---------------- */
+/** Review UI M1: the legend is the `attendance_status` master itself — cell text → name, in the cell's colours. */
+function RegisterLegend({ shorts, toneOf, options }: { shorts: Map<string, string>; toneOf: (code: string) => string; options: { value: string; label: string }[] }) {
+  if (!options.length) return null;
+  return (
+    <div className="mt-2" data-testid="p9-att-legend">
+      <h3 className="sr-only">{t('p9.att.legendTitle')}</h3>
+      <ul className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-ink-2">
+        {options.map((o) => (
+          <li key={o.value} className="inline-flex items-center gap-1.5">
+            <span className={`inline-flex h-6 min-w-6 items-center justify-center rounded-md px-1 font-semibold ${toneOf(o.value)}`} aria-hidden>
+              {shorts.get(o.value) ?? '·'}
+            </span>
+            {o.label}
+          </li>
+        ))}
+        <li className="inline-flex items-center gap-1.5">
+          <span className="inline-flex h-6 min-w-6 items-center justify-center rounded-md text-ink-4" aria-hidden>
+            ·
+          </span>
+          {t('p9.att.noRecord')}
+        </li>
+        <li className="inline-flex items-center gap-1.5">
+          <span className="h-2 w-2 rounded-full bg-amber-500" aria-hidden />
+          {t('p9.att.legendFlag')}
+        </li>
+      </ul>
+      <p className="mt-1 text-xs text-ink-3">{t('p9.att.gridKeys')}</p>
+    </div>
+  );
+}
+
 export function RegisterPanel({ userId }: { userId?: string }) {
   const fmt = useFieldFormat();
   const term = useTerm();
@@ -222,6 +253,20 @@ export function RegisterPanel({ userId }: { userId?: string }) {
   const cellLabel = (d: RegisterDay) => (d.statusCode ? statuses.label(d.statusCode) : t('p9.att.noRecord'));
   const shorts = useMemo(() => shortLabels(statuses.options.map((o) => ({ code: o.value, label: o.label, short: statuses.metaOf(o.value)?.shortLabel }))), [statuses]);
   const toneOf = (code: string) => KIND_TONE[String(statuses.metaOf(code)?.kind ?? '')] ?? 'bg-slate-50 text-ink-2';
+  // Review UI M1: the grid is one Tab stop — arrow keys / Home / End move between cells, Enter or Space opens a day.
+  const gridRef = useRef<HTMLTableElement>(null);
+  const [cur, setCur] = useState({ r: 0, c: 0 });
+  const rowCount = list.data?.rows.length ?? 0;
+  const at = { r: Math.min(cur.r, Math.max(0, rowCount - 1)), c: Math.min(cur.c, days.length - 1) };
+  const onGridKey = (e: KeyboardEvent<HTMLButtonElement>, r: number, c: number) => {
+    const moves: Record<string, [number, number]> = { ArrowRight: [r, c + 1], ArrowLeft: [r, c - 1], ArrowDown: [r + 1, c], ArrowUp: [r - 1, c], Home: [r, 0], End: [r, days.length - 1] };
+    const to = moves[e.key];
+    if (!to) return;
+    e.preventDefault();
+    const next = { r: Math.max(0, Math.min(rowCount - 1, to[0])), c: Math.max(0, Math.min(days.length - 1, to[1])) };
+    setCur(next);
+    gridRef.current?.querySelector<HTMLButtonElement>(`[data-cell="${next.r}:${next.c}"]`)?.focus();
+  };
   return (
     <div data-testid="p9-att-register">
       <FilterBar
@@ -264,7 +309,7 @@ export function RegisterPanel({ userId }: { userId?: string }) {
         <>
           <Card padded={false}>
             <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={t('p9.att.registerRegion')}>
-              <table className="w-full border-collapse text-xs" data-testid="p9-att-grid">
+              <table role="grid" aria-rowcount={list.data.rows.length + 1} className="w-full border-collapse text-xs" data-testid="p9-att-grid" ref={gridRef}>
                 <caption className="sr-only">{t('p9.att.gridCaption', { from: fmt.date(from), to: fmt.date(to) })}</caption>
                 <thead>
                   <tr className="border-b border-line text-ink-3">
@@ -291,40 +336,47 @@ export function RegisterPanel({ userId }: { userId?: string }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {list.data.rows.map((r) => (
+                  {list.data.rows.map((r, ri) => (
                     <tr key={r.userId} className="border-b border-line last:border-0">
                       <th scope="row" className="sticky left-0 z-[1] bg-surface px-2 py-1.5 text-left font-normal whitespace-nowrap">
                         <span className="font-medium text-ink-1">{r.userName}</span>
                         {r.employeeCode && <span className="ml-1 text-ink-3">{r.employeeCode}</span>}
                       </th>
-                      {r.days.map((d) => {
-                        const label = cellLabel(d);
-                        const cls = d.statusCode ? toneOf(d.statusCode) : 'text-ink-4';
-                        const text = d.statusCode ? (shorts.get(d.statusCode) ?? graphemes(label).slice(0, 2).join('').toUpperCase()) : '·';
-                        const name = t('p9.att.cellLabel', { name: r.userName, date: fmt.date(d.date), status: label }) + (d.correctionPending ? ` · ${t('p9.att.corrPending')}` : '');
-                        return (
-                          <td key={d.date} className="px-0.5 py-1 text-center">
-                            {d.dayId ? (
+                      {(() => {
+                        // Review UI H1: the server's `days` is sparse (only recorded days) — one cell per header day,
+                        // looked up by date, so a missing record never shifts later days or the totals.
+                        const byDate = new Map(r.days.map((x) => [x.date, x]));
+                        return days.map((date, ci) => {
+                          const d = byDate.get(date) ?? null;
+                          const label = d ? cellLabel(d) : t('p9.att.noRecord');
+                          const cls = d?.statusCode ? toneOf(d.statusCode) : 'text-ink-4';
+                          const text = d?.statusCode ? (shorts.get(d.statusCode) ?? graphemes(label).slice(0, 2).join('').toUpperCase()) : '·';
+                          const name = t('p9.att.cellLabel', { name: r.userName, date: fmt.date(date), status: label }) + (d?.correctionPending ? ` · ${t('p9.att.corrPending')}` : '');
+                          const here = at.r === ri && at.c === ci;
+                          return (
+                            <td key={date} role="gridcell" className="px-0.5 py-1 text-center">
                               <button
                                 type="button"
-                                className={`relative h-7 w-7 rounded-md font-semibold ${cls} hover:ring-2 hover:ring-brand-600 focus-visible:ring-2 focus-visible:ring-brand-600`}
-                                onClick={() => setOpen(d.dayId)}
+                                tabIndex={here ? 0 : -1}
+                                data-cell={`${ri}:${ci}`}
+                                aria-disabled={d?.dayId ? undefined : true}
+                                className={`relative h-7 w-7 rounded-md font-semibold ${cls} ${d?.dayId ? 'hover:ring-2 hover:ring-brand-600' : 'cursor-default font-normal'} focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:outline-none`}
+                                onClick={() => {
+                                  setCur({ r: ri, c: ci });
+                                  if (d?.dayId) setOpen(d.dayId);
+                                }}
+                                onKeyDown={(e) => onGridKey(e, ri, ci)}
                                 aria-label={name}
                                 title={name}
-                                data-testid="p9-att-cell"
+                                data-testid={d?.dayId ? 'p9-att-cell' : 'p9-att-cell-empty'}
                               >
-                                {text}
-                                {(d.flags.length > 0 || d.correctionPending) && <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-amber-500" aria-hidden />}
-                              </button>
-                            ) : (
-                              <span className={`inline-flex h-7 w-7 items-center justify-center rounded-md ${cls}`} title={name}>
                                 <span aria-hidden>{text}</span>
-                                <span className="sr-only">{name}</span>
-                              </span>
-                            )}
-                          </td>
-                        );
-                      })}
+                                {d && (d.flags.length > 0 || d.correctionPending) && <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-amber-500" aria-hidden />}
+                              </button>
+                            </td>
+                          );
+                        });
+                      })()}
                       <td className="px-2 text-right tabular-nums">{r.totals.present + r.totals.onDuty}</td>
                       <td className="px-2 text-right tabular-nums">{r.totals.absent}</td>
                       <td className="px-2 text-right tabular-nums">{r.totals.leave}</td>
@@ -336,11 +388,11 @@ export function RegisterPanel({ userId }: { userId?: string }) {
             </div>
           </Card>
           <Pager page={list.page} pageSize={list.data.pageSize} total={list.data.total} hasMore={list.data.hasMore} onPage={list.setPage} />
-          <p className="mt-2 text-xs text-ink-3">{t('p9.att.legend')}</p>
+          <RegisterLegend shorts={shorts} toneOf={toneOf} options={statuses.options} />
         </>
       )}
       {open && <DayDrawer id={open} onClose={() => setOpen(null)} />}
-      {exporting && <ExportDialog from={from} to={to} onClose={() => setExporting(false)} />}
+      {exporting && <ExportDialog from={from} to={to} people={list.data?.total ?? null} onClose={() => setExporting(false)} />}
     </div>
   );
 }
@@ -351,14 +403,7 @@ function DayDrawer({ id, onClose }: { id: string; onClose: () => void }) {
   const statuses = useMaster('attendance_status');
   const res = useData(() => attendanceApi.day(id), [id]);
   const d = res.data;
-  const openSelfie = async (fileId: string) => {
-    try {
-      const ticket = await filesApi.download(fileId);
-      window.open(ticket.url, '_blank', 'noopener');
-    } catch (e) {
-      toast.error(errorMessage(e));
-    }
-  };
+  const [viewFile, viewer] = useFileViewer();
   return (
     <Drawer open onClose={onClose} title={d ? t('p9.att.dayTitle', { name: d.userName, date: fmt.date(d.day.date) }) : t('common.loading')} width="lg">
       {res.error && !d ? (
@@ -369,12 +414,15 @@ function DayDrawer({ id, onClose }: { id: string; onClose: () => void }) {
         <div className="space-y-4" data-testid="p9-att-day">
           <div className="flex flex-wrap gap-1.5">
             <Badge tone="blue">{labelOf(d.day.statusLabels, statuses.label(d.day.statusCode))}</Badge>
-            {d.day.statusCodes.map((c) => (
-              <Badge key={c} tone="amber">
-                {statuses.label(c)}
-              </Badge>
-            ))}
-            <FlagBadges flags={d.day.flags} max={8} />
+            {/* Review UI L1: the primary status once; no dash when there are no flags. */}
+            {d.day.statusCodes
+              .filter((c) => c !== d.day.statusCode)
+              .map((c) => (
+                <Badge key={c} tone="amber">
+                  {statuses.label(c)}
+                </Badge>
+              ))}
+            {d.day.flags.length > 0 && <FlagBadges flags={d.day.flags} max={8} />}
           </div>
           <KeyValue
             items={[
@@ -400,7 +448,7 @@ function DayDrawer({ id, onClose }: { id: string; onClose: () => void }) {
               <span className="text-ink-2">{t('p9.att.selfie')}</span>
               <Badge tone={d.selfie.status === 'READY' ? 'green' : 'amber'}>{codeWord('file', d.selfie.status)}</Badge>
               {d.selfie.status === 'READY' && (
-                <Button size="xs" variant="secondary" onClick={() => void openSelfie(d.selfie!.id)}>
+                <Button size="xs" variant="secondary" onClick={() => void viewFile(d.selfie!.id, t('p9.att.selfieOf', { name: d.userName }))}>
                   {t('p9.att.viewSelfie')}
                 </Button>
               )}
@@ -428,6 +476,9 @@ function DayDrawer({ id, onClose }: { id: string; onClose: () => void }) {
               <p className="text-sm text-ink-3">{t('p9.att.noEvents')}</p>
             )}
           </section>
+          {/* Review UI H5 (interim): the web cannot correct a day on someone's behalf yet (backend gap). */}
+          <Callout tone="info">{t('p9.att.fixDayHint')}</Callout>
+          {viewer}
           {d.corrections.length > 0 && (
             <section>
               <h3 className="mb-2 text-sm font-semibold">{t('p9.att.corrections')}</h3>
@@ -447,21 +498,36 @@ function DayDrawer({ id, onClose }: { id: string; onClose: () => void }) {
   );
 }
 
-function ExportDialog({ from: f0, to: t0, onClose }: { from: string; to: string; onClose: () => void }) {
+/**
+ * Review UI M6: the export says roughly how big it is before running, and the result stays in the dialog — a finished
+ * file is downloaded from here; a queued one arrives as a notification (there is no attendance export list yet).
+ */
+function ExportDialog({ from: f0, to: t0, people, onClose }: { from: string; to: string; people: number | null; onClose: () => void }) {
+  const fmt = useFieldFormat();
   const [from, setFrom] = useState(f0);
   const [to, setTo] = useState(t0);
   const [format, setFormat] = useState<'CSV'>('CSV');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const [job, setJob] = useState<ExportJob | null>(null);
   const key = useAttemptKey();
+  const dayCount = from && to && to >= from ? Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000) + 1 : 0;
+  const download = async (fileId: string) => {
+    try {
+      const ticket = await filesApi.download(fileId);
+      window.location.assign(ticket.url);
+    } catch (e) {
+      setError(e);
+    }
+  };
   const run = async () => {
     setBusy(true);
     setError(null);
     try {
       const body = { from, to, format };
-      const job = await attendanceApi.export(body, key(body));
-      toast.success(job.status === 'DONE' ? t('p9.att.exportDone', { n: job.rowCount ?? 0 }) : t('p9.att.exportQueued'));
-      onClose();
+      const done = await attendanceApi.export(body, key(body));
+      setJob(done);
+      toast.success(done.status === 'DONE' ? tn('p9.att.exportDone', done.rowCount ?? 0) : t('p9.att.exportQueued'));
     } catch (e) {
       setError(e);
     } finally {
@@ -476,25 +542,43 @@ function ExportDialog({ from: f0, to: t0, onClose }: { from: string; to: string;
       footer={
         <>
           <Button variant="ghost" onClick={onClose} disabled={busy}>
-            {t('common.cancel')}
+            {job ? t('common.close') : t('common.cancel')}
           </Button>
-          <Button loading={busy} disabled={!from || !to || to < from} onClick={() => void run()} data-testid="p9-att-export-run">
-            {t('p9.att.export')}
-          </Button>
+          {job?.status === 'DONE' && job.fileId ? (
+            <Button icon={Download} onClick={() => void download(job.fileId!)} data-testid="p9-att-export-download">
+              {t('p9.att.exportDownload')}
+            </Button>
+          ) : (
+            !job && (
+              <Button loading={busy} disabled={!from || !to || to < from} onClick={() => void run()} data-testid="p9-att-export-run">
+                {t('p9.att.export')}
+              </Button>
+            )
+          )}
         </>
       }
     >
       <div className="grid gap-3 sm:grid-cols-3">
-        <Field label={t('p9.from')} htmlFor="p9-exp-from">
+        <Field label={t('p9.from')} htmlFor="p9-exp-from" hint={from ? fmt.date(from) : undefined}>
           <Input id="p9-exp-from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
         </Field>
-        <Field label={t('p9.to')} htmlFor="p9-exp-to">
+        <Field label={t('p9.to')} htmlFor="p9-exp-to" hint={to ? fmt.date(to) : undefined}>
           <Input id="p9-exp-to" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
         </Field>
         <Field label={t('p9.format')}>
           <Select value={format} onChange={(v) => setFormat(v as 'CSV')} options={[{ value: 'CSV', label: 'CSV' }]} aria-label={t('p9.format')} />
         </Field>
       </div>
+      {people !== null && dayCount > 0 && (
+        <p className="mt-2 text-sm text-ink-1" data-testid="p9-att-export-size">
+          {t('p9.att.exportSize', { people: fmt.num(people), days: fmt.num(dayCount) })}
+        </p>
+      )}
+      {job && (
+        <Callout tone={job.status === 'DONE' ? 'success' : 'info'} className="mt-2" data-testid="p9-att-export-result">
+          {job.status === 'DONE' ? tn('p9.att.exportDone', job.rowCount ?? 0) : t('p9.att.exportQueuedHint')}
+        </Callout>
+      )}
       <p className="mt-2 text-xs text-ink-3">{t('p9.att.exportHint')}</p>
       <ActionError error={error} />
     </Dialog>
@@ -515,7 +599,6 @@ export function CorrectionsPanel({ canDecide, mine = false }: { canDecide: boole
     {
       key: 'change',
       header: t('p9.att.change'),
-      hideBelow: 'md',
       cell: (r) => (
         <span className="text-[13px]">
           {fmt.time(r.original.checkInAt)}–{fmt.time(r.original.checkOutAt)} →{' '}
@@ -525,7 +608,7 @@ export function CorrectionsPanel({ canDecide, mine = false }: { canDecide: boole
         </span>
       ),
     },
-    { key: 'reason', header: t('p9.reason'), cell: (r) => [codeWord('corrReason', r.reasonCode), r.remark].filter(Boolean).join(' — '), hideBelow: 'lg' },
+    { key: 'reason', header: t('p9.reason'), cell: (r) => [labelOf(r.reasonLabels, r.reasonCode), r.remark].filter(Boolean).join(' — '), hideBelow: 'md' },
     { key: 'status', header: t('p9.status'), cell: (r) => <Badge tone={requestTone(r.status)}>{labelOf(r.statusLabels, r.status)}</Badge> },
     {
       key: 'act',
@@ -587,7 +670,46 @@ export function CorrectionsPanel({ canDecide, mine = false }: { canDecide: boole
             setDeciding(null);
             list.reload();
           }}
-        />
+        >
+          <CorrectionImpact row={deciding.row} />
+        </DecideDialog>
+      )}
+    </div>
+  );
+}
+
+const spanMinutes = (a: string | null, b: string | null) => (a && b ? Math.max(0, Math.round((Date.parse(b) - Date.parse(a)) / 60000)) : null);
+/**
+ * Review UI H4: what approving changes — the kind, original → requested times (org time zone), worked time before →
+ * after, the reason and remark, and the day's flags (from the day record when there is one).
+ */
+export function CorrectionImpact({ row }: { row: CorrectionRow }) {
+  const fmt = useFieldFormat();
+  const workTypes = useMaster('work_type');
+  const day = useData(row.dayId ? () => attendanceApi.day(row.dayId!) : null, [row.dayId]);
+  const inAfter = row.requested.checkInAt ?? row.original.checkInAt;
+  const outAfter = row.requested.checkOutAt ?? row.original.checkOutAt;
+  const before = day.data?.day.workedMinutes ?? spanMinutes(row.original.checkInAt, row.original.checkOutAt);
+  const after = spanMinutes(inAfter, outAfter);
+  const arrow = (a: string, b: string) => (a === b ? a : `${a} → ${b}`);
+  const flags = day.data?.day.flags ?? [];
+  return (
+    <div className="mb-3 space-y-2" data-testid="p9-corr-impact">
+      <KeyValue
+        items={[
+          { label: t('p9.att.corrKind'), value: codeWord('corrKind', row.kind) },
+          { label: t('p9.att.checkIn'), value: arrow(fmt.time(row.original.checkInAt), fmt.time(inAfter)) },
+          { label: t('p9.att.checkOut'), value: arrow(fmt.time(row.original.checkOutAt), fmt.time(outAfter)) },
+          { label: t('p9.att.worked'), value: arrow(fmt.minutes(before), fmt.minutes(after)) },
+          ...(row.kind === 'WORK_TYPE' ? [{ label: t('p9.att.workType'), value: arrow(workTypes.label(day.data?.day.workTypeCode), workTypes.label(row.requested.workTypeCode)) }] : []),
+          { label: t('p9.reason'), value: [labelOf(row.reasonLabels, row.reasonCode), row.remark].filter(Boolean).join(' — ') },
+        ]}
+      />
+      {flags.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 text-sm">
+          <span className="text-ink-2">{t('p9.flags')}:</span>
+          <FlagBadges flags={flags} max={8} />
+        </div>
       )}
     </div>
   );
@@ -657,6 +779,7 @@ export function DecideDialog({
 export function CorrectionRequestDialog({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
   const reasons = useMaster('attendance_correction_reason');
   const workTypes = useMaster('work_type');
+  const fmt = useFieldFormat();
   const today = orgDayOf();
   const [date, setDate] = useState(addDays(today, -1));
   const [kind, setKind] = useState<CorrectionKind>('MISSED_CHECK_OUT');
@@ -713,7 +836,7 @@ export function CorrectionRequestDialog({ onClose, onDone }: { onClose: () => vo
       }
     >
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label={t('p9.date')} htmlFor="p9-corr-date" required>
+        <Field label={t('p9.date')} htmlFor="p9-corr-date" required hint={date ? fmt.date(date) : undefined}>
           <Input id="p9-corr-date" type="date" value={date} max={today} onChange={(e) => setDate(e.target.value)} />
         </Field>
         <Field label={t('p9.att.corrKind')} required>

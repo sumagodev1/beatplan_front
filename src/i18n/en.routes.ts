@@ -50,7 +50,7 @@ export const enRoutes = {
   'route.org.beat.plans': 'Beat plans',
   'route.org.beat.plans.planId': 'Beat plan',
   'route.org.tracking': 'Live tracking',
-  'route.org.attendance': 'Attendance & leave',
+  'route.org.attendance': 'Attendance',
   'route.org.visits': 'Visits',
   'route.org.tasks': 'Tasks',
   'route.org.expenses': 'Expenses & claims',

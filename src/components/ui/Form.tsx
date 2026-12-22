@@ -145,7 +145,8 @@ export function Switch({ checked, onChange, label, description, disabled, size =
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={cn(
-        'relative inline-flex shrink-0 items-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50',
+        // A 28 px tall touch area around the track (Phase 9 UI review L7) without changing the layout.
+        "relative inline-flex shrink-0 items-center rounded-full transition-colors before:absolute before:-inset-x-1 before:-inset-y-1.5 before:content-[''] disabled:cursor-not-allowed disabled:opacity-50",
         size === 'sm' ? 'h-4 w-7' : 'h-5 w-9',
         checked ? 'bg-brand-600' : 'bg-slate-300',
       )}

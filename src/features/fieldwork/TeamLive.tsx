@@ -6,7 +6,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { ChevronRight, Network, Users } from 'lucide-react';
-import { t } from '@/i18n';
+import { t, tn } from '@/i18n';
 import { useTerm } from '@/hooks';
 import { Badge, Button, DataTable, EmptyState, FilterBar, PageHeader, Select, type Column } from '@/components/ui';
 import { LoadingState, Pager } from '@/features/platform/ui';
@@ -42,7 +42,7 @@ export function TeamLivePage() {
       cell: (r) => (
         <span className="flex items-center gap-1" style={{ paddingLeft: `${(r.depth - 1) * 16}px` }}>
           {r.directReports > 0 ? (
-            <Button size="xs" variant="ghost" onClick={() => setTrail((x) => [...x, { id: r.userId, name: r.name }])} aria-label={t('p9.team.openTeam', { name: r.name, n: r.directReports })}>
+            <Button size="xs" variant="ghost" onClick={() => setTrail((x) => [...x, { id: r.userId, name: r.name }])} aria-label={tn('p9.team.openTeam', r.directReports, { name: r.name })}>
               <ChevronRight size={14} aria-hidden />
             </Button>
           ) : (
@@ -50,7 +50,7 @@ export function TeamLivePage() {
           )}
           <span>
             <span className="font-medium text-ink-1">{r.name}</span>
-            <span className="block text-xs text-ink-3">{[r.levelName, r.employeeCode, r.directReports ? t('p9.team.reports', { n: r.directReports }) : null].filter(Boolean).join(' · ')}</span>
+            <span className="block text-xs text-ink-3">{[r.levelName, r.employeeCode, r.directReports ? tn('p9.team.reports', r.directReports) : null].filter(Boolean).join(' · ')}</span>
           </span>
         </span>
       ),
@@ -77,8 +77,17 @@ export function TeamLivePage() {
     },
     {
       key: 'vis',
-      header: t('p9.trk.visits'),
-      cell: (r) => (r.visits ? `${r.visits.done}/${r.visits.planned}${r.visits.missed ? ` · ${t('p9.team.missed', { n: r.visits.missed })}` : ''}` : '—'),
+      // Review UI M16 (display): say what the figures are — done of planned for today.
+      header: <span title={t('p9.team.visitsHint')}>{t('p9.team.visitsToday')}</span>,
+      cell: (r) =>
+        r.visits ? (
+          <span title={t('p9.team.visitsCell', { done: r.visits.done, planned: r.visits.planned })}>
+            {t('p9.team.visitsCell', { done: r.visits.done, planned: r.visits.planned })}
+            {r.visits.missed ? ` · ${t('p9.team.missed', { n: r.visits.missed })}` : ''}
+          </span>
+        ) : (
+          '—'
+        ),
       hideBelow: 'sm',
     },
     { key: 'tasks', header: t('p9.team.overdueTasks'), cell: (r) => (r.tasks ? r.tasks.overdue ? <Badge tone="red">{r.tasks.overdue}</Badge> : '0' : '—'), align: 'right', hideBelow: 'lg' },
@@ -109,7 +118,7 @@ export function TeamLivePage() {
             <Select
               value={String(depth)}
               onChange={(v) => setDepth(Number(v))}
-              options={[1, 2, 3, 4, 5, 6].map((n) => ({ value: String(n), label: t('p9.team.depth', { n }) }))}
+              options={[1, 2, 3, 4, 5, 6].map((n) => ({ value: String(n), label: tn('p9.team.depth', n) }))}
               aria-label={t('p9.team.depthLabel')}
             />
             <Button size="sm" variant="ghost" onClick={res.reload}>

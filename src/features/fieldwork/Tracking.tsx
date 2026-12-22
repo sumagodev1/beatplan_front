@@ -9,7 +9,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { Activity, AlertTriangle, BatteryLow, Map as MapIcon, MapPin, Route, ShieldCheck, ScrollText } from 'lucide-react';
-import { t } from '@/i18n';
+import { t, tn } from '@/i18n';
 import { useTerm } from '@/hooks';
 import { orgDayOf } from '@/lib/time';
 import {
@@ -47,16 +47,30 @@ export const TRACK_COLOR: Record<TrackStatus, string> = {
   LIVE: 'var(--color-emerald-600, #059669)',
   STALE: 'var(--color-amber-600, #d97706)',
   OFFLINE: 'var(--color-red-600, #dc2626)',
-  GPS_OFF: 'var(--color-red-600, #dc2626)',
+  // Review UI M8: GPS off has its own colour (not the offline red), so the legend never shows two red dots.
+  GPS_OFF: 'var(--color-violet-600, #7c3aed)',
   NOT_TRACKING: 'var(--color-slate-400, #94a3b8)',
 };
-const TRACK_TONE = { LIVE: 'green', STALE: 'amber', OFFLINE: 'red', GPS_OFF: 'red', NOT_TRACKING: 'neutral' } as const;
+const TRACK_TONE = { LIVE: 'green', STALE: 'amber', OFFLINE: 'red', GPS_OFF: 'violet', NOT_TRACKING: 'neutral' } as const;
 export function TrackBadge({ status }: { status: TrackStatus }) {
   return (
     <Badge tone={TRACK_TONE[status]} dot>
       {codeWord('track', status)}
     </Badge>
   );
+}
+
+/**
+ * Review UI M8: why someone shows no live position, in words. The server sends no reason code yet (backend gap), so
+ * this reads the attendance state the row already carries; tracking consent is on the compliance tab.
+ */
+function whyOf(r: LivePosition): string | null {
+  if (r.status === 'LIVE' || r.status === 'STALE') return null;
+  if (r.status === 'GPS_OFF') return t('p9.trk.why.gpsOff');
+  if (r.attendanceState === 'NOT_CHECKED_IN') return t('p9.trk.why.notCheckedIn');
+  if (r.attendanceState === 'CHECKED_OUT') return t('p9.trk.why.checkedOut');
+  if (r.attendanceState === 'ON_BREAK') return t('p9.trk.why.onBreak');
+  return r.status === 'OFFLINE' ? t('p9.trk.why.offline') : t('p9.trk.why.noConsent');
 }
 
 type Tab = 'live' | 'timeline' | 'compliance' | 'alerts' | 'audit';
@@ -248,7 +262,8 @@ export function LivePanel({ onTimeline }: { onTimeline?: (userId: string) => voi
         pos: { lat: r.lat, lng: r.lng },
         kind: 'person',
         color: TRACK_COLOR[r.status],
-        label: r.userName,
+        // Review UI M8: names only on the selected person (labels overlap otherwise); every marker keeps its tooltip.
+        label: selected === r.userId ? r.userName : undefined,
         title: `${r.userName} · ${codeWord('track', r.status)}${r.recordedAt ? ` · ${fmt.time(r.recordedAt)}` : ''}`,
         pulse: r.status === 'LIVE',
         faded: r.status === 'OFFLINE' || r.status === 'NOT_TRACKING',
@@ -273,9 +288,16 @@ export function LivePanel({ onTimeline }: { onTimeline?: (userId: string) => voi
       key: 'status',
       header: t('p9.status'),
       cell: (r) => (
-        <span className="flex flex-wrap items-center gap-1">
-          <TrackBadge status={r.status} />
-          {r.isMock && <Badge tone="red">{codeWord('flag', 'MOCK_LOCATION')}</Badge>}
+        <span className="flex flex-col gap-0.5">
+          <span className="flex flex-wrap items-center gap-1">
+            <TrackBadge status={r.status} />
+            {r.isMock && <Badge tone="red">{codeWord('flag', 'MOCK_LOCATION')}</Badge>}
+          </span>
+          {whyOf(r) && (
+            <span className="text-xs text-ink-3" data-testid="p9-trk-why">
+              {whyOf(r)}
+            </span>
+          )}
         </span>
       ),
       sortValue: (r) => TRACK_STATUSES.indexOf(r.status),
@@ -364,8 +386,9 @@ export function LivePanel({ onTimeline }: { onTimeline?: (userId: string) => voi
       {res.data.length === 0 ? (
         <EmptyState icon={MapIcon} title={t('p9.trk.nobody')} description={t('p9.trk.nobodyHint')} />
       ) : (
-        <div className="grid gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-          <div>
+        // Review UI H6: map above the table below 2xl, so the table (and its Timeline buttons) always has the full width.
+        <div className="grid gap-4 2xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]" data-testid="p9-trk-layout">
+          <div className="min-w-0">
             <SimulatedMap
               markers={markers}
               height={440}
@@ -393,7 +416,9 @@ export function LivePanel({ onTimeline }: { onTimeline?: (userId: string) => voi
               </Card>
             )}
           </div>
-          <DataTable rows={rows} columns={cols} rowKey={(r) => r.userId} pageSize={25} emptyTitle={t('p9.trk.noMatch')} />
+          <div className="min-w-0 overflow-x-auto">
+            <DataTable rows={rows} columns={cols} rowKey={(r) => r.userId} pageSize={25} emptyTitle={t('p9.trk.noMatch')} />
+          </div>
         </div>
       )}
     </div>
@@ -652,7 +677,7 @@ function AuditPanel() {
               { key: 'at', header: t('p9.trk.when'), cell: (r) => fmt.dateTime(r.at) },
               { key: 'actor', header: t('p9.trk.viewer'), cell: (r) => r.actorName ?? '—' },
               { key: 'kind', header: t('p9.trk.viewKind'), cell: (r) => codeWord('access', r.kind) },
-              { key: 'subject', header: t('p9.trk.subject'), cell: (r) => r.subjectName ?? t('p9.trk.people', { n: r.subjects }), hideBelow: 'sm' },
+              { key: 'subject', header: t('p9.trk.subject'), cell: (r) => r.subjectName ?? tn('p9.trk.people', r.subjects), hideBelow: 'sm' },
               {
                 key: 'range',
                 header: t('p9.trk.range'),

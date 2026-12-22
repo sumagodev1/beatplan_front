@@ -14,13 +14,12 @@ import { orgDayOf } from '@/lib/time';
 import { Badge, Button, Card, DataTable, EmptyState, FilterBar, Input, KeyValue, PageHeader, SearchInput, Select, Timeline, type Column } from '@/components/ui';
 import { MapLegend, MAP_COLORS, SimulatedMap, type MapCircle, type MapMarker } from '@/components/domain/SimulatedMap';
 import { LoadingState, Pager, useDebounced, usePaged } from '@/features/platform/ui';
-import { errorMessage } from '@/features/platform/errors';
 import { useMaster } from '@/features/orgcore/ui';
 import { labelOf } from '@/features/studio/hooks';
 import { ErrorState } from '@/features/planning/states';
 import { DeniedState } from '@/features/rbac/ui';
-import { toast } from '@/store/toast';
-import { filesApi, visitsApi } from './api';
+import { visitsApi } from './api';
+import { useFileViewer } from './FileViewer';
 import { VISIT_SOURCES, type VisitDetail, type VisitRow } from './schemas';
 import { codeWord, FlagBadges, StateLabel, Tile, useData, useFieldFormat, useP9, useP9Paths } from './ui';
 
@@ -117,7 +116,9 @@ export function VisitMonitorPage({ mine = false }: { mine?: boolean }) {
       ) : (
         <div data-testid="p9-visits">
           <FilterBar>
-            <Input type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} aria-label={t('p9.date')} inputSize="sm" className="w-40" data-testid="p9-visit-date" />
+            <div className="w-40 shrink-0">
+              <Input type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} aria-label={t('p9.date')} inputSize="sm" className="w-40" data-testid="p9-visit-date" />
+            </div>
             <SearchInput value={q} onChange={setQ} placeholder={t('p9.vis.search', { customer: term.customer.toLowerCase() })} className="w-56" />
             <Select
               value={status}
@@ -232,17 +233,11 @@ function VisitDetailBody({ v }: { v: VisitDetail }) {
       );
     return { markers, circles };
   }, [v, fmt]);
-  const openFile = async (fileId: string) => {
-    try {
-      const ticket = await filesApi.download(fileId);
-      window.open(ticket.url, '_blank', 'noopener');
-    } catch (e) {
-      toast.error(errorMessage(e));
-    }
-  };
+  const [viewFile, viewer] = useFileViewer();
   const origin = v.planItem?.origin ?? null;
   return (
     <div data-testid="p9-visit-detail">
+      {viewer}
       <PageHeader
         icon={Footprints}
         title={v.customerName ?? t('p9.vis.visit')}
@@ -311,7 +306,10 @@ function VisitDetailBody({ v }: { v: VisitDetail }) {
           </Card>
           {v.form && (
             <Card data-testid="p9-visit-form">
-              <h2 className="mb-2 text-sm font-semibold">{t('p9.vis.form', { key: v.form.formKey, version: v.form.formVersion })}</h2>
+              {/* Review UI L4: the form's own title; key and version stay in the tooltip. */}
+              <h2 className="mb-2 text-sm font-semibold" title={t('p9.vis.form', { key: v.form.formKey, version: v.form.formVersion })}>
+                {formTitle(v.form.schema)}
+              </h2>
               <KeyValue items={Object.entries(v.form.values).map(([k, val]) => ({ label: formLabel(v.form!.schema as Record<string, unknown>, k), value: formValue(val) }))} />
             </Card>
           )}
@@ -323,7 +321,13 @@ function VisitDetailBody({ v }: { v: VisitDetail }) {
               <ul className="flex flex-wrap gap-2">
                 {v.evidence.map((f) => (
                   <li key={f.id}>
-                    <Button size="xs" variant="secondary" disabled={f.status !== 'READY'} onClick={() => void openFile(f.id)} aria-label={t('p9.vis.openFile', { name: f.fileName ?? f.purpose })}>
+                    <Button
+                      size="xs"
+                      variant="secondary"
+                      disabled={f.status !== 'READY'}
+                      onClick={() => void viewFile(f.id, f.fileName ?? codeWord('purpose', f.purpose))}
+                      aria-label={t('p9.vis.openFile', { name: f.fileName ?? f.purpose })}
+                    >
                       {f.fileName ?? codeWord('purpose', f.purpose)}
                       {f.status !== 'READY' && ` · ${codeWord('file', f.status)}`}
                     </Button>
@@ -342,7 +346,9 @@ function VisitDetailBody({ v }: { v: VisitDetail }) {
               <Timeline
                 items={v.events.map((e) => ({
                   id: e.id,
-                  title: codeWord('visitEvent', e.kind) + (e.toState ? ` → ${e.toState}` : ''),
+                  // Review UI M11: the state in words (the visit's own labels for its current state; no visit states read yet).
+                  title:
+                    codeWord('visitEvent', e.kind) + (e.toState ? ` → ${e.toState === v.status ? labelOf(v.statusLabels, codeWord('visitState', e.toState)) : codeWord('visitState', e.toState)}` : ''),
                   meta: [
                     fmt.dateTime(e.at),
                     e.clientAt && e.clientAt !== e.at ? t('p9.att.phoneTime', { time: fmt.time(e.clientAt) }) : null,
@@ -441,6 +447,13 @@ function VisitDetailBody({ v }: { v: VisitDetail }) {
 }
 
 /** A form field's label from the published form schema (`fields[].key/label`), else the key. */
+function formTitle(schema: unknown): string {
+  const sc = schema && typeof schema === 'object' ? (schema as Record<string, unknown>) : {};
+  const title = sc.title ?? sc.labels ?? sc.name;
+  if (typeof title === 'string' && title) return title;
+  if (title && typeof title === 'object') return labelOf(title as never, t('p9.vis.formFallback'));
+  return t('p9.vis.formFallback');
+}
 function formLabel(schema: Record<string, unknown>, key: string): string {
   const fields = Array.isArray(schema.fields) ? (schema.fields as { key?: string; label?: unknown }[]) : [];
   const f = fields.find((x) => x.key === key);

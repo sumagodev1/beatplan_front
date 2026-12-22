@@ -148,6 +148,8 @@ test.describe('Audit additions (§11.9)', () => {
     await si.getByTestId('wb-enter-effect-0-title').fill('Archive the paperwork');
     await si.getByTestId('wb-exit-add').click();
     await expect(si.getByTestId('wb-exit-effect-0-to')).toHaveValue('OWNER');
+    // P9-S3: the person picks the template from the organization's list (no hard-coded default).
+    await si.getByTestId('wb-exit-effect-0-template').selectOption({ index: 1 });
     // webhook is not offered yet
     await expect(si.getByTestId('wb-enter-effect-0-type').locator('option[value="webhook"]')).toBeDisabled();
     await expect(page.getByTestId('wb-state-DONE')).toContainText('2 actions');

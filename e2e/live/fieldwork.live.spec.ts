@@ -143,6 +143,38 @@ test('notifications: inbox, bell, events, templates (server preview), channels, 
   await expect(admin.getByTestId('p9-deliveries')).toBeVisible();
 });
 
+test('§11.13: approvals inbox in words, the full template catalogue by event name, future policy flags off', async () => {
+  // Approvals: rows carry the entity name + facts; no ISO date or raw master code (UPPER_SNAKE) in the table.
+  await visit(admin, '/org/approvals');
+  const table = admin.locator('main table');
+  if (await table.count()) {
+    const text = await table.first().innerText();
+    expect(text, 'ISO date in the approvals inbox').not.toMatch(/\b\d{4}-\d{2}-\d{2}\b/);
+    expect(text, 'raw code in the approvals inbox').not.toMatch(/\b[A-Z]{2,}_[A-Z_]{2,}\b/);
+  }
+  // Templates: every new catalogue entry belongs to an event the organization can name (the table shows that name
+  // above the key). Read through the app's own client (GET only).
+  await visit(admin, '/org/notifications/settings?tab=templates');
+  await admin.waitForFunction(() => '__bp' in window);
+  type Bp = { tenantApi(m: string, p: string): Promise<unknown> };
+  const read = <T>(path: string) => admin.evaluate((p) => (window as unknown as { __bp: Bp }).__bp.tenantApi('GET', p), path) as Promise<T>;
+  const events = await read<{ eventCode: string; labels: { en?: string } }[]>('/admin/notifications/events');
+  const named = new Map(events.map((e) => [e.eventCode, e.labels?.en ?? '']));
+  for (const key of ['plan.published', 'assignment.new', 'user.role_changed', 'subscription.expiring', 'target.shortfall', 'task.escalated']) {
+    const rows = await read<{ templateKey: string; eventCode: string | null }[]>(`/admin/notifications/templates?templateKey=${encodeURIComponent(key)}`);
+    expect(rows.length, `template ${key} in the catalogue`).toBeGreaterThan(0);
+    expect(named.get(rows[0].eventCode ?? ''), `event name of ${key}`).toBeTruthy();
+  }
+  // Policy: the six future flags are off and "coming later"; the stale-push window is a number.
+  await visit(admin, '/org/settings?tab=policies');
+  for (const path of ['attendance.faceMatch', 'tracking.routePlayback', 'tasks.autoEscalate', 'tasks.recurring', 'tasks.subTasks', 'notification.digest']) {
+    const row = admin.getByTestId(`policy-row-${path}`);
+    await expect(row.getByTestId('policy-future')).toBeVisible();
+    await expect(row.getByRole('switch')).not.toBeChecked();
+  }
+  await expect(admin.getByTestId('policy-row-notification.staleAfterHours').getByRole('spinbutton')).toBeVisible();
+});
+
 test('manager portal: team today, location, attendance, leave, visits, tasks, expenses', async ({ browser }) => {
   test.skip(!MANAGER_ID, 'set E2E_MANAGER_IDENTIFIER (and E2E_MANAGER_PASSWORD) for the manager portal');
   const mgr = await signIn(browser, MANAGER_ID, MANAGER_PASSWORD, /\/mgr(\/|$)/);

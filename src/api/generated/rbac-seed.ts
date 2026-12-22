@@ -1060,6 +1060,19 @@ export const SERVER_SEED: ServerSeed = {
       "sortOrder": 670
     },
     {
+      "key": "task.record.escalate",
+      "groupKey": "task",
+      "moduleKey": "tasks",
+      "labels": {
+        "en": "Escalate tasks",
+        "hi": "कार्य आगे भेजें",
+        "mr": "कामे वरिष्ठांकडे पाठवणे"
+      },
+      "channel": "BOTH",
+      "sensitive": false,
+      "sortOrder": 680
+    },
+    {
       "key": "exp.claim.view",
       "groupKey": "exp",
       "moduleKey": "expenses",
@@ -1070,7 +1083,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 680
+      "sortOrder": 690
     },
     {
       "key": "exp.claim.submit",
@@ -1083,7 +1096,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "MOBILE",
       "sensitive": false,
-      "sortOrder": 690
+      "sortOrder": 700
     },
     {
       "key": "exp.claim.approve",
@@ -1096,7 +1109,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 700
+      "sortOrder": 710
     },
     {
       "key": "exp.claim.export",
@@ -1109,7 +1122,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": true,
-      "sortOrder": 710
+      "sortOrder": 720
     },
     {
       "key": "exp.policy.manage",
@@ -1122,7 +1135,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": true,
-      "sortOrder": 720
+      "sortOrder": 730
     },
     {
       "key": "approval.inbox.view",
@@ -1135,7 +1148,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 730
+      "sortOrder": 740
     },
     {
       "key": "approval.request.act",
@@ -1148,7 +1161,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 740
+      "sortOrder": 750
     },
     {
       "key": "approval.delegation.manage",
@@ -1161,7 +1174,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 750
+      "sortOrder": 760
     },
     {
       "key": "approval.request.bulk_act",
@@ -1174,7 +1187,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 760
+      "sortOrder": 770
     },
     {
       "key": "dashboard.org.view",
@@ -1187,7 +1200,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 770
+      "sortOrder": 780
     },
     {
       "key": "dashboard.team.view",
@@ -1200,7 +1213,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 780
+      "sortOrder": 790
     },
     {
       "key": "report.standard.view",
@@ -1213,7 +1226,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 790
+      "sortOrder": 800
     },
     {
       "key": "report.builder.use",
@@ -1226,7 +1239,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 800
+      "sortOrder": 810
     },
     {
       "key": "report.export.run",
@@ -1239,7 +1252,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": true,
-      "sortOrder": 810
+      "sortOrder": 820
     },
     {
       "key": "notify.center.view",
@@ -1252,7 +1265,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 820
+      "sortOrder": 830
     },
     {
       "key": "notify.template.manage",
@@ -1265,7 +1278,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 830
+      "sortOrder": 840
     },
     {
       "key": "notify.channel.manage",
@@ -1278,7 +1291,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": true,
-      "sortOrder": 840
+      "sortOrder": 850
     },
     {
       "key": "integration.webhook.manage",
@@ -1291,7 +1304,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": true,
-      "sortOrder": 850
+      "sortOrder": 860
     },
     {
       "key": "integration.apikey.manage",
@@ -1304,7 +1317,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": true,
-      "sortOrder": 860
+      "sortOrder": 870
     },
     {
       "key": "audit.log.view",
@@ -1317,7 +1330,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 870
+      "sortOrder": 880
     },
     {
       "key": "platform.tenant.view",
@@ -1330,7 +1343,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "PLATFORM",
       "sensitive": false,
-      "sortOrder": 880
+      "sortOrder": 890
     },
     {
       "key": "platform.tenant.manage",
@@ -1343,7 +1356,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "PLATFORM",
       "sensitive": true,
-      "sortOrder": 890
+      "sortOrder": 900
     },
     {
       "key": "platform.subscription.manage",
@@ -1356,7 +1369,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "PLATFORM",
       "sensitive": true,
-      "sortOrder": 900
+      "sortOrder": 910
     },
     {
       "key": "platform.quota.manage",
@@ -1369,7 +1382,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "PLATFORM",
       "sensitive": true,
-      "sortOrder": 910
+      "sortOrder": 920
     },
     {
       "key": "platform.release.manage",
@@ -1382,7 +1395,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "PLATFORM",
       "sensitive": true,
-      "sortOrder": 920
+      "sortOrder": 930
     },
     {
       "key": "platform.settings.manage",
@@ -1395,7 +1408,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "PLATFORM",
       "sensitive": true,
-      "sortOrder": 930
+      "sortOrder": 940
     },
     {
       "key": "platform.user.manage",
@@ -1408,7 +1421,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "PLATFORM",
       "sensitive": true,
-      "sortOrder": 940
+      "sortOrder": 950
     },
     {
       "key": "platform.support.access",
@@ -1421,7 +1434,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "PLATFORM",
       "sensitive": true,
-      "sortOrder": 950
+      "sortOrder": 960
     },
     {
       "key": "platform.audit.view",
@@ -1434,7 +1447,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "PLATFORM",
       "sensitive": false,
-      "sortOrder": 960
+      "sortOrder": 970
     },
     {
       "key": "audit.log.export",
@@ -1447,7 +1460,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": true,
-      "sortOrder": 970
+      "sortOrder": 980
     },
     {
       "key": "org.calendar.view",
@@ -1460,7 +1473,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 980
+      "sortOrder": 990
     },
     {
       "key": "employee.record.transfer",
@@ -1473,7 +1486,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": true,
-      "sortOrder": 990
+      "sortOrder": 1000
     },
     {
       "key": "team.record.view",
@@ -1486,7 +1499,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 1000
+      "sortOrder": 1010
     },
     {
       "key": "team.record.manage",
@@ -1499,7 +1512,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 1010
+      "sortOrder": 1020
     },
     {
       "key": "customer.record.import",
@@ -1512,7 +1525,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": true,
-      "sortOrder": 1020
+      "sortOrder": 1030
     },
     {
       "key": "customer.record.reassign",
@@ -1525,7 +1538,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 1030
+      "sortOrder": 1040
     },
     {
       "key": "customer.record.deactivate",
@@ -1538,7 +1551,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": true,
-      "sortOrder": 1040
+      "sortOrder": 1050
     },
     {
       "key": "customer.duplicate.review",
@@ -1551,7 +1564,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 1050
+      "sortOrder": 1060
     },
     {
       "key": "territory.boundary.manage",
@@ -1564,7 +1577,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": true,
-      "sortOrder": 1060
+      "sortOrder": 1070
     },
     {
       "key": "geofence.record.view",
@@ -1577,7 +1590,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 1070
+      "sortOrder": 1080
     },
     {
       "key": "geofence.record.manage",
@@ -1590,7 +1603,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 1080
+      "sortOrder": 1090
     },
     {
       "key": "beat.record.view",
@@ -1603,7 +1616,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 1090
+      "sortOrder": 1100
     },
     {
       "key": "beat.record.manage",
@@ -1616,7 +1629,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 1100
+      "sortOrder": 1110
     },
     {
       "key": "beat.assignment.manage",
@@ -1629,7 +1642,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 1110
+      "sortOrder": 1120
     },
     {
       "key": "org.module.manage",
@@ -1642,7 +1655,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": true,
-      "sortOrder": 1120
+      "sortOrder": 1130
     },
     {
       "key": "customer.note.create",
@@ -1655,7 +1668,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 1130
+      "sortOrder": 1140
     },
     {
       "key": "plan.record.edit",
@@ -1668,7 +1681,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 1140
+      "sortOrder": 1150
     },
     {
       "key": "plan.record.publish",
@@ -1681,7 +1694,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 1150
+      "sortOrder": 1160
     },
     {
       "key": "plan.change.request",
@@ -1694,7 +1707,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 1160
+      "sortOrder": 1170
     },
     {
       "key": "plan.change.approve",
@@ -1707,7 +1720,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 1170
+      "sortOrder": 1180
     },
     {
       "key": "plan.template.manage",
@@ -1720,7 +1733,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 1180
+      "sortOrder": 1190
     },
     {
       "key": "target.record.view",
@@ -1733,7 +1746,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 1190
+      "sortOrder": 1200
     },
     {
       "key": "target.record.edit",
@@ -1746,7 +1759,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 1200
+      "sortOrder": 1210
     },
     {
       "key": "target.record.allocate",
@@ -1759,7 +1772,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 1210
+      "sortOrder": 1220
     },
     {
       "key": "target.record.publish",
@@ -1772,7 +1785,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 1220
+      "sortOrder": 1230
     },
     {
       "key": "exception.record.view",
@@ -1785,7 +1798,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 1230
+      "sortOrder": 1240
     },
     {
       "key": "replan.record.manage",
@@ -1798,7 +1811,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 1240
+      "sortOrder": 1250
     },
     {
       "key": "issue.record.view",
@@ -1811,7 +1824,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 1250
+      "sortOrder": 1260
     },
     {
       "key": "issue.record.create",
@@ -1824,7 +1837,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 1260
+      "sortOrder": 1270
     },
     {
       "key": "issue.record.respond",
@@ -1837,7 +1850,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 1270
+      "sortOrder": 1280
     },
     {
       "key": "period.record.close",
@@ -1850,7 +1863,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 1280
+      "sortOrder": 1290
     },
     {
       "key": "leave.balance.manage",
@@ -1863,7 +1876,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 1290
+      "sortOrder": 1300
     }
   ],
   "templates": [
@@ -1987,6 +2000,7 @@ export const SERVER_SEED: ServerSeed = {
         "task.record.view",
         "task.record.create",
         "task.record.close",
+        "task.record.escalate",
         "exp.claim.view",
         "exp.claim.approve",
         "exp.claim.export",
@@ -2075,6 +2089,7 @@ export const SERVER_SEED: ServerSeed = {
         "task.record.view",
         "task.record.create",
         "task.record.close",
+        "task.record.escalate",
         "exp.claim.view",
         "exp.claim.approve",
         "approval.inbox.view",
@@ -2148,6 +2163,7 @@ export const SERVER_SEED: ServerSeed = {
         "task.record.view",
         "task.record.create",
         "task.record.close",
+        "task.record.escalate",
         "exp.claim.view",
         "exp.claim.approve",
         "approval.inbox.view",
@@ -2214,6 +2230,7 @@ export const SERVER_SEED: ServerSeed = {
         "task.record.view",
         "task.record.create",
         "task.record.close",
+        "task.record.escalate",
         "exp.claim.view",
         "exp.claim.approve",
         "approval.inbox.view",
@@ -2281,6 +2298,7 @@ export const SERVER_SEED: ServerSeed = {
         "att.record.view",
         "task.record.create",
         "task.record.close",
+        "task.record.escalate",
         "plan.record.view",
         "plan.record.publish",
         "exception.record.view",
@@ -5805,6 +5823,111 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": true,
       "labels": {
         "en": "New tasks are due by default at (next day)"
+      }
+    },
+    {
+      "path": "attendance.faceMatch",
+      "section": "attendance",
+      "kind": "bool",
+      "options": [],
+      "min": null,
+      "max": null,
+      "integer": false,
+      "unit": null,
+      "default": false,
+      "orgOnly": true,
+      "labels": {
+        "en": "Selfie face match (future)"
+      }
+    },
+    {
+      "path": "tracking.routePlayback",
+      "section": "tracking",
+      "kind": "bool",
+      "options": [],
+      "min": null,
+      "max": null,
+      "integer": false,
+      "unit": null,
+      "default": false,
+      "orgOnly": true,
+      "labels": {
+        "en": "Route playback (future)"
+      }
+    },
+    {
+      "path": "tasks.autoEscalate",
+      "section": "tasks",
+      "kind": "bool",
+      "options": [],
+      "min": null,
+      "max": null,
+      "integer": false,
+      "unit": null,
+      "default": false,
+      "orgOnly": true,
+      "labels": {
+        "en": "Automatic task escalation (future)"
+      }
+    },
+    {
+      "path": "tasks.recurring",
+      "section": "tasks",
+      "kind": "bool",
+      "options": [],
+      "min": null,
+      "max": null,
+      "integer": false,
+      "unit": null,
+      "default": false,
+      "orgOnly": true,
+      "labels": {
+        "en": "Recurring tasks (future)"
+      }
+    },
+    {
+      "path": "tasks.subTasks",
+      "section": "tasks",
+      "kind": "bool",
+      "options": [],
+      "min": null,
+      "max": null,
+      "integer": false,
+      "unit": null,
+      "default": false,
+      "orgOnly": true,
+      "labels": {
+        "en": "Sub-tasks (future)"
+      }
+    },
+    {
+      "path": "notification.digest",
+      "section": "notification",
+      "kind": "bool",
+      "options": [],
+      "min": null,
+      "max": null,
+      "integer": false,
+      "unit": null,
+      "default": false,
+      "orgOnly": true,
+      "labels": {
+        "en": "Notification digest (future)"
+      }
+    },
+    {
+      "path": "notification.staleAfterHours",
+      "section": "notification",
+      "kind": "number",
+      "options": [],
+      "min": 1,
+      "max": 168,
+      "integer": true,
+      "unit": "h",
+      "default": 24,
+      "orgOnly": true,
+      "labels": {
+        "en": "Do not push notifications older than"
       }
     }
   ],

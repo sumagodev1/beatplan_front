@@ -9837,6 +9837,25 @@ export interface components {
             allowOfflineAttendance: boolean;
             visitRadiusMeters: number;
         };
+        VisitPurposeRule: {
+            code: string;
+            photoMin: number | null;
+            signatureRequired: boolean | null;
+            formRequired: boolean;
+            formKey: string | null;
+            outcomeRequired: boolean;
+            minDurationMin: number | null;
+        };
+        BootstrapVisitRules: {
+            minDurationMin: number;
+            /** @enum {string} */
+            shortDurationAction: "BLOCK" | "FLAG";
+            photoRequired: boolean;
+            signatureRequired: boolean;
+            /** @enum {string} */
+            evidenceMissingAction: "BLOCK" | "FLAG";
+            purposes: components["schemas"]["VisitPurposeRule"][];
+        };
         BootstrapResponse: {
             user: {
                 /** Format: uuid */
@@ -9891,6 +9910,7 @@ export interface components {
             orgSettings: components["schemas"]["BootstrapOrgSettings"];
             calendar: components["schemas"]["BootstrapCalendar"] | null;
             tracking?: components["schemas"]["TrackingConfig"] | null;
+            visitRules?: components["schemas"]["BootstrapVisitRules"];
             team?: components["schemas"]["BootstrapTeam"];
         };
         BrandingInput: {
@@ -11330,7 +11350,7 @@ export interface components {
             /** @enum {string} */
             status: "QUEUED" | "DEFERRED" | "SENT" | "DELIVERED" | "FAILED" | "SUPPRESSED" | "DEAD";
             /** @enum {string|null} */
-            suppressedReason: "PREFERENCE" | "DEDUPE" | "EVENT_DISABLED" | "CHANNEL_DISABLED" | "NO_TOKEN" | "NO_ADDRESS" | null;
+            suppressedReason: "PREFERENCE" | "DEDUPE" | "EVENT_DISABLED" | "CHANNEL_DISABLED" | "NO_TOKEN" | "NO_ADDRESS" | "SKIPPED_STALE" | null;
             attempts: number;
             lastError: string | null;
             nextAttemptAt: string | null;
@@ -11850,6 +11870,19 @@ export interface components {
                 }[];
             }[];
         };
+        ApprovalFacts: {
+            leaveTypeCode: string | null;
+            from: string | null;
+            to: string | null;
+            date: string | null;
+            days: number | null;
+            kindCode: string | null;
+            reasonCode: string | null;
+            categoryCode: string | null;
+            purposeCode: string | null;
+            dueAt: string | null;
+            number: string | null;
+        };
         ApprovalInboxItem: {
             /** Format: uuid */
             id: string;
@@ -11906,6 +11939,7 @@ export interface components {
                 id: string;
                 name: string;
             } | null;
+            facts: components["schemas"]["ApprovalFacts"];
         };
         ApprovalInboxList: components["schemas"]["ApprovalInboxItem"][];
         ApprovalInboxCount: {
@@ -12013,6 +12047,7 @@ export interface components {
                 id: string;
                 name: string;
             } | null;
+            facts: components["schemas"]["ApprovalFacts"];
             ruleVersion: number;
             comment: string | null;
             decidedAt: string | null;

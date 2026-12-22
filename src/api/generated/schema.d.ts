@@ -13292,6 +13292,9 @@ export interface components {
             /** Format: uuid */
             approvalRequestId: string | null;
             /** Format: uuid */
+            requestedBy: string;
+            requestedByName: string | null;
+            /** Format: uuid */
             decidedBy: string | null;
             decidedByName: string | null;
             decidedAt: string | null;

@@ -4150,7 +4150,9 @@ export const SERVER_SEED: ServerSeed = {
       "route": "/me/attendance",
       "order": 10,
       "permissionKeys": [
-        "att.record.view"
+        "att.record.view",
+        "att.record.mark",
+        "att.correction.request"
       ],
       "gateKey": null,
       "moduleKey": "attendance"

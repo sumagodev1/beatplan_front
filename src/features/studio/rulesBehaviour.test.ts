@@ -259,11 +259,12 @@ describe('validateRule edges (rule editor, §11.6 / §11.9.5)', () => {
 });
 
 describe('side-effect editors (§11.8.3 strict shapes, §11.9.6 entry / exit actions)', () => {
-  it('every default config except webhook is valid as created (webhook: no endpoints until Phase 12)', () => {
+  it('every default config is valid as created except what the person must choose (task title, notify template — P9-S3) and webhook (no endpoints until Phase 12)', () => {
     for (const type of SIDE_EFFECT_TYPES) {
       const problems = sideEffectProblems(type, defaultConfig(type));
       if (type === 'createTask') expect(problems).toEqual(['se.err.title']);
       else if (type === 'webhook') expect(problems).toEqual(['se.err.webhookUnavailable']);
+      else if (type === 'notify') expect(problems).toEqual(['se.err.template']);
       else expect(problems).toEqual([]);
     }
   });

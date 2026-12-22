@@ -444,6 +444,7 @@ export const enStudio = {
   'se.to': 'Send to',
   'se.template': 'Message',
   'se.templateHint': 'Notification template sent on this action.',
+  'se.templateNoAccess': 'The template list needs access to notification templates; the saved template is kept.',
   'se.tpl.workflow.state_changed': 'Record moved to a new state',
   'se.tpl.workflow.action_needed': 'Action needed on a record',
   'se.tpl.approval.requested': 'Approval requested',
@@ -502,7 +503,8 @@ export const enStudio = {
   'perm.chosen': 'Chosen permissions',
   'perm.search': 'Search permissions',
   'perm.none': 'No permission matches.',
-  'wb.canvasHintTb': 'States run from top to bottom. Drag a state to move it; drag from its bottom handle to another state to add a transition. Press Tab to reach a state and Enter to edit it; the lists below work with the keyboard too.',
+  'wb.canvasHintTb':
+    'States run from top to bottom. Drag a state to move it; drag from its bottom handle to another state to add a transition. Press Tab to reach a state and Enter to edit it; the lists below work with the keyboard too.',
   'wb.autoLayout': 'Arrange automatically',
   'wb.fullScreen': 'Full screen',
   'wb.exitFullScreen': 'Exit full screen',

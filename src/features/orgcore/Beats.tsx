@@ -16,7 +16,27 @@ import { CSS } from '@dnd-kit/utilities';
 import { hasMessage, t, type MessageKey } from '@/i18n';
 import { useTerm } from '@/hooks';
 import { useAsync } from '@/auth/hooks';
-import { Badge, Button, Callout, Card, Checkbox, DataTable, Dialog, EmptyState, Field, FilterBar, Input, NumberInput, PageHeader, SearchInput, Select, Switch, Tabs, Timeline, type Column } from '@/components/ui';
+import {
+  Badge,
+  Button,
+  Callout,
+  Card,
+  Checkbox,
+  DataTable,
+  Dialog,
+  EmptyState,
+  Field,
+  FilterBar,
+  Input,
+  NumberInput,
+  PageHeader,
+  SearchInput,
+  Select,
+  Switch,
+  Tabs,
+  Timeline,
+  type Column,
+} from '@/components/ui';
 import { ActionError, ErrorState, LoadingState, Pager, ReasonDialog, useAttemptKey, useDebounced, usePaged, useUrlPage } from '@/features/platform/ui';
 import { isNotFound } from '@/features/platform/errors';
 import { DeniedState } from '@/features/rbac/ui';
@@ -58,7 +78,11 @@ export default function BeatsPage() {
   const [nodeName, setNodeName] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const freq = useMaster('visit_frequency');
-  const list = usePaged(p.beatView ? (pg) => beatsApi.list({ q: dq || undefined, active: f('active') || undefined, territoryNodeId: f('node') || undefined, page: pg, pageSize: 25 }) : null, [dq, params.toString()], [page, setPage]);
+  const list = usePaged(
+    p.beatView ? (pg) => beatsApi.list({ q: dq || undefined, active: f('active') || undefined, territoryNodeId: f('node') || undefined, page: pg, pageSize: 25 }) : null,
+    [dq, params.toString()],
+    [page, setPage],
+  );
   if (!p.beatView) return <DeniedState error={{ code: 'FORBIDDEN', details: { permission: 'beat.record.view' } }} />;
   const cols: Column<BeatRow>[] = [
     {
@@ -75,7 +99,16 @@ export default function BeatsPage() {
     { key: 'days', header: t('p7.beat.days'), cell: (b) => b.preferredDays.map(dayShort).join(', ') || '—' },
     { key: 'freq', header: t('p7.cust.frequency'), cell: (b) => freq.label(b.frequencyCode), hideBelow: 'lg' },
     { key: 'customers', header: term.customers, cell: (b) => b.customerCount },
-    { key: 'assignees', header: t('p7.beat.assigned'), cell: (b) => b.assignees.filter((a) => !a.effectiveTo || a.effectiveTo >= todayIso()).map((a) => a.name).join(', ') || '—', hideBelow: 'md' },
+    {
+      key: 'assignees',
+      header: t('p7.beat.assigned'),
+      cell: (b) =>
+        b.assignees
+          .filter((a) => !a.effectiveTo || a.effectiveTo >= todayIso())
+          .map((a) => a.name)
+          .join(', ') || '—',
+      hideBelow: 'md',
+    },
     { key: 'active', header: t('p7.status'), cell: (b) => (b.active ? <Badge tone="green">{t('p7.active')}</Badge> : <Badge>{t('p7.inactive')}</Badge>) },
   ];
   return (
@@ -98,10 +131,38 @@ export default function BeatsPage() {
         }
       />
       <FilterBar>
-        <SearchInput value={q} onChange={(v) => { setQ(v); setF('q', v); }} placeholder={t('p7.beat.search')} className="w-full sm:w-64" />
-        <Select selectSize="sm" className="w-32" aria-label={t('p7.status')} value={f('active')} onChange={(v) => setF('active', v)} placeholder={t('p7.allStatuses')} options={[{ value: 'true', label: t('p7.active') }, { value: 'false', label: t('p7.inactive') }]} />
+        <SearchInput
+          value={q}
+          onChange={(v) => {
+            setQ(v);
+            setF('q', v);
+          }}
+          placeholder={t('p7.beat.search')}
+          className="w-full sm:w-64"
+        />
+        <Select
+          selectSize="sm"
+          className="w-32"
+          aria-label={t('p7.status')}
+          value={f('active')}
+          onChange={(v) => setF('active', v)}
+          placeholder={t('p7.allStatuses')}
+          options={[
+            { value: 'true', label: t('p7.active') },
+            { value: 'false', label: t('p7.inactive') },
+          ]}
+        />
         <div className="w-full sm:w-auto">
-          <TerritorySelect label={term.territory} value={f('node') || null} name={nodeName} onChange={(id, n) => { setNodeName(n); setF('node', id ?? ''); }} testId="p7-beat-node" />
+          <TerritorySelect
+            label={term.territory}
+            value={f('node') || null}
+            name={nodeName}
+            onChange={(id, n) => {
+              setNodeName(n);
+              setF('node', id ?? '');
+            }}
+            testId="p7-beat-node"
+          />
         </div>
       </FilterBar>
       {list.error && !list.data ? (
@@ -113,7 +174,15 @@ export default function BeatsPage() {
       ) : (
         <>
           {/* UI review M8: one server page — the server has no beat sort, so the headers do not sort. */}
-          <DataTable rows={list.data.rows} columns={cols} rowKey={(b) => b.id} pageSize={100} sortMode="none" onRowClick={(b) => navigate(`/org/beats/${b.id}`)} rowLabel={(b) => t('p7.beat.open', { name: b.name })} />
+          <DataTable
+            rows={list.data.rows}
+            columns={cols}
+            rowKey={(b) => b.id}
+            pageSize={100}
+            sortMode="none"
+            onRowClick={(b) => navigate(`/org/beats/${b.id}`)}
+            rowLabel={(b) => t('p7.beat.open', { name: b.name })}
+          />
           <Pager page={list.page} pageSize={list.data.pageSize} total={list.data.total} hasMore={list.data.hasMore} onPage={list.setPage} />
         </>
       )}
@@ -141,13 +210,31 @@ function useDefaultFrequency(): string | null {
   return (marked ?? values[0])?.code ?? null;
 }
 
-function BeatHeaderFields({ v, set, nodeName, setNodeName, lockCode }: { v: BeatInput; set: (p: Partial<BeatInput>) => void; nodeName: string | null; setNodeName: (n: string | null) => void; lockCode?: boolean }) {
+function BeatHeaderFields({
+  v,
+  set,
+  nodeName,
+  setNodeName,
+  lockCode,
+}: {
+  v: BeatInput;
+  set: (p: Partial<BeatInput>) => void;
+  nodeName: string | null;
+  setNodeName: (n: string | null) => void;
+  lockCode?: boolean;
+}) {
   const term = useTerm();
   return (
     <div className="space-y-3">
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label={t('p7.code')} hint={lockCode ? undefined : t('p7.beat.codeHint')}>
-          <Input value={v.code ?? ''} disabled={lockCode} placeholder={lockCode ? undefined : t('p7.beat.codeAuto')} onChange={(e) => set({ code: e.target.value.toUpperCase() })} data-testid="p7-beat-code" />
+          <Input
+            value={v.code ?? ''}
+            disabled={lockCode}
+            placeholder={lockCode ? undefined : t('p7.beat.codeAuto')}
+            onChange={(e) => set({ code: e.target.value.toUpperCase() })}
+            data-testid="p7-beat-code"
+          />
         </Field>
         <Field label={t('p7.name')} required>
           <Input value={v.name} onChange={(e) => set({ name: e.target.value })} data-testid="p7-beat-name" />
@@ -155,12 +242,26 @@ function BeatHeaderFields({ v, set, nodeName, setNodeName, lockCode }: { v: Beat
         <MasterSelect listKey="visit_frequency" label={t('p7.cust.frequency')} value={v.frequencyCode} onChange={(x) => set({ frequencyCode: x })} testId="p7-beat-frequency" />
         <MasterSelect listKey="priority" label={t('p7.cust.priority')} value={v.priorityCode} onChange={(x) => set({ priorityCode: x })} />
       </div>
-      <TerritorySelect label={term.territory} value={v.territoryNodeId ?? null} name={nodeName} onChange={(id, n) => { set({ territoryNodeId: id }); setNodeName(n); }} testId="p7-beat-form-node" />
+      <TerritorySelect
+        label={term.territory}
+        value={v.territoryNodeId ?? null}
+        name={nodeName}
+        onChange={(id, n) => {
+          set({ territoryNodeId: id });
+          setNodeName(n);
+        }}
+        testId="p7-beat-form-node"
+      />
       <fieldset>
         <legend className="mb-1 text-[13px] font-medium text-ink-2">{t('p7.beat.days')}</legend>
         <div className="flex flex-wrap gap-4" data-testid="p7-beat-days">
           {WEEKDAYS.map((d) => (
-            <Checkbox key={d} checked={v.preferredDays.includes(d)} onChange={(on) => set({ preferredDays: on ? WEEKDAYS.filter((x) => x === d || v.preferredDays.includes(x)) : v.preferredDays.filter((x) => x !== d) })} label={dayShort(d)} />
+            <Checkbox
+              key={d}
+              checked={v.preferredDays.includes(d)}
+              onChange={(on) => set({ preferredDays: on ? WEEKDAYS.filter((x) => x === d || v.preferredDays.includes(x)) : v.preferredDays.filter((x) => x !== d) })}
+              label={dayShort(d)}
+            />
           ))}
         </div>
       </fieldset>
@@ -212,7 +313,19 @@ export function BeatEditorPage() {
   const res = useStudioCached(`p7-beat:${beatId}`, () => beatsApi.get(beatId), p.beatView);
   if (!p.beatView) return <DeniedState error={{ code: 'FORBIDDEN', details: { permission: 'beat.record.view' } }} />;
   if (res.error && !res.data) {
-    if (isNotFound(res.error)) return <EmptyState icon={Route} heading="h1" title={t('p7.beat.notFound')} action={<Link to="/org/beats" className="text-brand-700 underline underline-offset-2">{t('p7.beat.back')}</Link>} />;
+    if (isNotFound(res.error))
+      return (
+        <EmptyState
+          icon={Route}
+          heading="h1"
+          title={t('p7.beat.notFound')}
+          action={
+            <Link to="/org/beats" className="text-brand-700 underline underline-offset-2">
+              {t('p7.beat.back')}
+            </Link>
+          }
+        />
+      );
     return <ErrorState error={res.error} onRetry={res.reload} />;
   }
   if (!res.data) return <LoadingState />;
@@ -293,7 +406,17 @@ function useImpactFlow(beat: BeatDetail) {
     }
   };
   const dialog = pending && (
-    <ImpactDialog open title={pending.title} impact={pending.impact} error={pending.error} loading={busy} confirmLabel={t('p7.beat.confirm')} onClose={() => setPending(null)} onConfirm={confirm} testId="p7-beat-impact">
+    <ImpactDialog
+      open
+      title={pending.title}
+      impact={pending.impact}
+      error={pending.error}
+      loading={busy}
+      confirmLabel={t('p7.beat.confirm')}
+      onClose={() => setPending(null)}
+      onConfirm={confirm}
+      testId="p7-beat-impact"
+    >
       {pending.note && (
         <p className="mt-3 text-sm text-ink-2" data-testid="p7-beat-impact-note">
           {pending.note}
@@ -378,14 +501,41 @@ function BeatWorkspace({ beat, canEdit, canAssign }: { beat: BeatDetail; canEdit
   );
 }
 
-function SortRow({ c, i, n, canEdit, move, remove, moveTo }: { c: BeatCustomer; i: number; n: number; canEdit: boolean; move: (from: number, to: number) => void; remove: (i: number) => void; moveTo: (i: number) => void }) {
+function SortRow({
+  c,
+  i,
+  n,
+  canEdit,
+  move,
+  remove,
+  moveTo,
+}: {
+  c: BeatCustomer;
+  i: number;
+  n: number;
+  canEdit: boolean;
+  move: (from: number, to: number) => void;
+  remove: (i: number) => void;
+  moveTo: (i: number) => void;
+}) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: c.customerId, disabled: !canEdit });
   const name = memberName(c);
   const hidden = c.outOfScope || c.name === null;
   return (
-    <li ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition }} className={`flex items-center gap-2 border-b border-line bg-surface px-2 py-1.5 last:border-0 ${isDragging ? 'shadow-md' : ''}`} data-testid={`p7-beat-cust-${i + 1}`}>
+    <li
+      ref={setNodeRef}
+      style={{ transform: CSS.Transform.toString(transform), transition }}
+      className={`flex items-center gap-2 border-b border-line bg-surface px-2 py-1.5 last:border-0 ${isDragging ? 'shadow-md' : ''}`}
+      data-testid={`p7-beat-cust-${i + 1}`}
+    >
       {canEdit && (
-        <button type="button" className="flex h-8 w-8 shrink-0 cursor-grab items-center justify-center rounded text-ink-4 hover:bg-mint" aria-label={t('p7.beat.dragOf', { name, pos: i + 1 })} {...attributes} {...listeners}>
+        <button
+          type="button"
+          className="flex h-8 w-8 shrink-0 cursor-grab items-center justify-center rounded text-ink-4 hover:bg-mint"
+          aria-label={t('p7.beat.dragOf', { name, pos: i + 1 })}
+          {...attributes}
+          {...listeners}
+        >
           <GripVertical size={16} aria-hidden />
         </button>
       )}
@@ -411,9 +561,36 @@ function SortRow({ c, i, n, canEdit, move, remove, moveTo }: { c: BeatCustomer; 
       </span>
       {canEdit && (
         <span className="flex shrink-0 gap-1">
-          <Button size="xs" variant="ghost" icon={ArrowUp} className="min-h-6 min-w-6" disabled={i === 0} onClick={() => move(i, i - 1)} aria-label={t('p7.beat.up', { name })} data-testid={`p7-beat-up-${i + 1}`} />
-          <Button size="xs" variant="ghost" icon={ArrowDown} className="min-h-6 min-w-6" disabled={i === n - 1} onClick={() => move(i, i + 1)} aria-label={t('p7.beat.down', { name })} data-testid={`p7-beat-down-${i + 1}`} />
-          <Button size="xs" variant="ghost" icon={ListOrdered} className="min-h-6 min-w-6" disabled={n < 2} onClick={() => moveTo(i)} aria-label={t('p7.beat.moveToOf', { name })} data-testid={`p7-beat-moveto-${i + 1}`} />
+          <Button
+            size="xs"
+            variant="ghost"
+            icon={ArrowUp}
+            className="min-h-6 min-w-6"
+            disabled={i === 0}
+            onClick={() => move(i, i - 1)}
+            aria-label={t('p7.beat.up', { name })}
+            data-testid={`p7-beat-up-${i + 1}`}
+          />
+          <Button
+            size="xs"
+            variant="ghost"
+            icon={ArrowDown}
+            className="min-h-6 min-w-6"
+            disabled={i === n - 1}
+            onClick={() => move(i, i + 1)}
+            aria-label={t('p7.beat.down', { name })}
+            data-testid={`p7-beat-down-${i + 1}`}
+          />
+          <Button
+            size="xs"
+            variant="ghost"
+            icon={ListOrdered}
+            className="min-h-6 min-w-6"
+            disabled={n < 2}
+            onClick={() => moveTo(i)}
+            aria-label={t('p7.beat.moveToOf', { name })}
+            data-testid={`p7-beat-moveto-${i + 1}`}
+          />
           <Button size="xs" variant="ghost" icon={X} className="min-h-6 min-w-6" onClick={() => remove(i)} aria-label={t('p7.beat.removeOf', { name })} />
         </span>
       )}
@@ -464,7 +641,21 @@ function MoveToDialog({ c, from, n, onClose, onMove }: { c: BeatCustomer; from: 
   );
 }
 
-function CustomersTab({ beat, order, setOrder, dirty, canEdit, start }: { beat: BeatDetail; order: BeatCustomer[]; setOrder: (f: (l: BeatCustomer[]) => BeatCustomer[]) => void; dirty: boolean; canEdit: boolean; start: (x: Pending, note?: string) => void }) {
+function CustomersTab({
+  beat,
+  order,
+  setOrder,
+  dirty,
+  canEdit,
+  start,
+}: {
+  beat: BeatDetail;
+  order: BeatCustomer[];
+  setOrder: (f: (l: BeatCustomer[]) => BeatCustomer[]) => void;
+  dirty: boolean;
+  canEdit: boolean;
+  start: (x: Pending, note?: string) => void;
+}) {
   useTerm(); // re-render when the terminology changes (messages use its placeholders)
   const [showAll, setShowAll] = useState(false);
   const [moving, setMoving] = useState<number | null>(null);
@@ -491,9 +682,16 @@ function CustomersTab({ beat, order, setOrder, dirty, canEdit, start }: { beat: 
     [order],
   );
   const saveIds = (ids: string[], title: string, note?: string) =>
-    start({ title, change: { op: 'SEQUENCE', customerIds: ids }, run: (confirmImpact, reason) => beatsApi.setCustomers(beat.id, { customerIds: ids, confirmImpact, version: beat.version, reason }) }, note);
+    start(
+      { title, change: { op: 'SEQUENCE', customerIds: ids }, run: (confirmImpact, reason) => beatsApi.setCustomers(beat.id, { customerIds: ids, confirmImpact, version: beat.version, reason }) },
+      note,
+    );
   // Members outside the caller's scope stay in the order (§11.8.6): the sequence keeps every id.
-  const save = () => saveIds(order.map((c) => c.customerId), t('p7.beat.saveSequence'));
+  const save = () =>
+    saveIds(
+      order.map((c) => c.customerId),
+      t('p7.beat.saveSequence'),
+    );
   const visible = showAll || order.length <= SHOWN_STOPS ? order : order.slice(0, SHOWN_STOPS);
   return (
     <div className="grid gap-4 xl:grid-cols-[1fr_420px]">
@@ -521,7 +719,12 @@ function CustomersTab({ beat, order, setOrder, dirty, canEdit, start }: { beat: 
         {order.length === 0 ? (
           <EmptyState compact title={t('p7.beat.noCustomers')} />
         ) : (
-          <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd} accessibility={{ announcements, screenReaderInstructions: { draggable: t('p7.beat.dnd.instructions') } }}>
+          <DndContext
+            sensors={sensors}
+            collisionDetection={closestCenter}
+            onDragEnd={onDragEnd}
+            accessibility={{ announcements, screenReaderInstructions: { draggable: t('p7.beat.dnd.instructions') } }}
+          >
             <SortableContext items={visible.map((c) => c.customerId)} strategy={verticalListSortingStrategy}>
               <ol aria-label={t('p7.beat.sequence')}>
                 {visible.map((c, i) => (
@@ -546,27 +749,44 @@ function CustomersTab({ beat, order, setOrder, dirty, canEdit, start }: { beat: 
   );
 }
 
-const toMember = (c: CustomerRow, seq: number): BeatCustomer => ({ customerId: c.id, sequence: seq, name: c.name, code: c.code ?? null, status: c.status, lat: c.lat, lng: c.lng, assignedUserId: c.assignedUserId, outOfScope: false, active: c.active });
+const toMember = (c: CustomerRow, seq: number): BeatCustomer => ({
+  customerId: c.id,
+  sequence: seq,
+  name: c.name,
+  code: c.code ?? null,
+  status: c.status,
+  lat: c.lat,
+  lng: c.lng,
+  assignedUserId: c.assignedUserId,
+  outOfScope: false,
+  active: c.active,
+});
 
 /**
  * Finding customers to add (UI review H5): searches the beat's territory (with an "all territories" switch), shows
  * territory, city and assignee on each result, loading and "no results" states; "add all unassigned" takes the
  * territory's active customers nobody looks after and previews the new order on the server before saving.
  */
-function AddCustomers({ beat, order, setOrder, saveIds }: { beat: BeatDetail; order: BeatCustomer[]; setOrder: (f: (l: BeatCustomer[]) => BeatCustomer[]) => void; saveIds: (ids: string[], title: string, note?: string) => void }) {
+function AddCustomers({
+  beat,
+  order,
+  setOrder,
+  saveIds,
+}: {
+  beat: BeatDetail;
+  order: BeatCustomer[];
+  setOrder: (f: (l: BeatCustomer[]) => BeatCustomer[]) => void;
+  saveIds: (ids: string[], title: string, note?: string) => void;
+}) {
   const term = useTerm();
-  const st = useMaster('customer_status');
   const [adding, setAdding] = useState('');
   const [allTerritories, setAllTerritories] = useState(!beat.territoryNodeId);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkError, setBulkError] = useState<unknown>(null);
   const dq = useDebounced(adding.trim(), 250);
   const node = !allTerritories && beat.territoryNodeId ? beat.territoryNodeId : undefined;
-  // Code review L7: every active status code (customer_status metadata.active) is filtered on the server — one
-  // request per code (the list takes one `status`), merged by name — so the search shows up to 10 real matches.
-  const activeCodes = st.optionsWhere(true).map((o) => o.value);
-  const codesKey = activeCodes.join(',');
-  const found = useAsync(dq.length >= 2 ? () => searchActiveCustomers(activeCodes, { q: dq, territoryNodeId: node }, 10) : null, [dq, node, codesKey]);
+  // PHASE8 §11.7: the server filters active statuses (customer_status metadata.active) in one request.
+  const found = useAsync(dq.length >= 2 ? () => searchActiveCustomers({ q: dq, territoryNodeId: node }, 10) : null, [dq, node]);
   const onBeat = new Set(order.map((x) => x.customerId));
   const rows = (found.data ?? []).filter((c) => !onBeat.has(c.id));
   const addAll = async () => {
@@ -577,22 +797,20 @@ function AddCustomers({ beat, order, setOrder, saveIds }: { beat: BeatDetail; or
       const picked: CustomerRow[] = [];
       const seen = new Set<string>();
       let capped = false;
-      // Code review L7: per active status code on the server; a Set keeps "add all" linear.
-      outer: for (const status of activeCodes.length ? activeCodes : [undefined]) {
-        for (let page = 1; ; page++) {
-          const res = await customersApi.list({ territoryNodeId: beat.territoryNodeId, unassigned: 'true', status, page, pageSize: 100 });
-          for (const c of res.rows)
-            if (!onBeat.has(c.id) && !seen.has(c.id) && st.isActive(c.status)) {
-              seen.add(c.id);
-              picked.push(c);
-            }
-          if (picked.length >= ADD_ALL_CAP) {
-            capped = picked.length > ADD_ALL_CAP || res.hasMore;
-            picked.length = Math.min(picked.length, ADD_ALL_CAP);
-            break outer;
+      // PHASE8 §11.7: active customers only (`active=true`), paged; a Set keeps "add all" linear.
+      for (let page = 1; ; page++) {
+        const res = await customersApi.list({ territoryNodeId: beat.territoryNodeId, unassigned: 'true', active: 'true', page, pageSize: 100 });
+        for (const c of res.rows)
+          if (!onBeat.has(c.id) && !seen.has(c.id)) {
+            seen.add(c.id);
+            picked.push(c);
           }
-          if (!res.hasMore || res.rows.length === 0) break;
+        if (picked.length >= ADD_ALL_CAP) {
+          capped = picked.length > ADD_ALL_CAP || res.hasMore;
+          picked.length = Math.min(picked.length, ADD_ALL_CAP);
+          break;
         }
+        if (!res.hasMore || res.rows.length === 0) break;
       }
       if (!picked.length) {
         toast.info(t('p7.beat.addAllNone'));
@@ -601,7 +819,11 @@ function AddCustomers({ beat, order, setOrder, saveIds }: { beat: BeatDetail; or
       const next = [...order, ...picked.map((c, i) => toMember(c, order.length + i + 1))];
       setOrder(() => next);
       const note = capped ? t('p7.beat.addAllCapped', { n: picked.length, max: ADD_ALL_CAP }) : t('p7.beat.addAllNote', { n: picked.length });
-      saveIds(next.map((c) => c.customerId), t('p7.beat.addAllTitle', { n: picked.length }), note);
+      saveIds(
+        next.map((c) => c.customerId),
+        t('p7.beat.addAllTitle', { n: picked.length }),
+        note,
+      );
     } catch (e) {
       setBulkError(e);
     } finally {
@@ -636,7 +858,9 @@ function AddCustomers({ beat, order, setOrder, saveIds }: { beat: BeatDetail; or
               <li key={c.id} className="flex items-center gap-2 rounded-lg px-1 py-1 text-sm hover:bg-mint/50" data-testid="p7-beat-add-row">
                 <span className="mr-auto min-w-0">
                   <span className="font-medium text-ink-1">{c.name}</span> {c.code && <span className="font-mono text-[12px] whitespace-nowrap text-ink-3">{c.code}</span>}
-                  <span className="block text-xs text-ink-3">{[c.territoryName ?? t('p7.beat.noTerritory'), c.city, c.assignedUserName ?? t('p7.beat.unassignedPerson')].filter(Boolean).join(' · ')}</span>
+                  <span className="block text-xs text-ink-3">
+                    {[c.territoryName ?? t('p7.beat.noTerritory'), c.city, c.assignedUserName ?? t('p7.beat.unassignedPerson')].filter(Boolean).join(' · ')}
+                  </span>
                 </span>
                 <Button size="xs" icon={Plus} className="min-h-6" onClick={() => setOrder((l) => [...l, toMember(c, l.length + 1)])} aria-label={t('p7.beat.addOf', { name: c.name })}>
                   {t('st.add')}
@@ -660,12 +884,27 @@ function AddCustomers({ beat, order, setOrder, saveIds }: { beat: BeatDetail; or
 
 /** "Edit beat details" from the page header (UI review L9): a dialog; saving goes through the impact preview. */
 function BeatHeaderDialog({ beat, onClose, start }: { beat: BeatDetail; onClose: () => void; start: (x: Pending) => void }) {
-  const initial: BeatInput = { code: beat.code, name: beat.name, territoryNodeId: beat.territoryNodeId, preferredDays: beat.preferredDays, frequencyCode: beat.frequencyCode, priorityCode: beat.priorityCode, active: beat.active };
+  const initial: BeatInput = {
+    code: beat.code,
+    name: beat.name,
+    territoryNodeId: beat.territoryNodeId,
+    preferredDays: beat.preferredDays,
+    frequencyCode: beat.frequencyCode,
+    priorityCode: beat.priorityCode,
+    active: beat.active,
+  };
   const [v, setV] = useState<BeatInput>(initial);
   const [nodeName, setNodeName] = useState<string | null>(beat.territoryName ?? null);
   const dirty = JSON.stringify(v) !== JSON.stringify(initial);
   const close = useCloseGuard(dirty, onClose);
-  const patch: Partial<BeatInput> = { name: v.name, territoryNodeId: v.territoryNodeId, preferredDays: v.preferredDays, frequencyCode: v.frequencyCode, priorityCode: v.priorityCode, active: v.active };
+  const patch: Partial<BeatInput> = {
+    name: v.name,
+    territoryNodeId: v.territoryNodeId,
+    preferredDays: v.preferredDays,
+    frequencyCode: v.frequencyCode,
+    priorityCode: v.priorityCode,
+    active: v.active,
+  };
   return (
     <Dialog
       open
@@ -683,7 +922,11 @@ function BeatHeaderDialog({ beat, onClose, start }: { beat: BeatDetail; onClose:
             disabled={!v.name.trim() || !dirty}
             onClick={() => {
               onClose();
-              start({ title: t('p7.beat.editDetails'), change: beat.active && v.active === false ? { op: 'DEACTIVATE' } : { op: 'UPDATE', patch }, run: (confirmImpact, reason) => beatsApi.update(beat.id, { ...patch, confirmImpact, version: beat.version, reason }) });
+              start({
+                title: t('p7.beat.editDetails'),
+                change: beat.active && v.active === false ? { op: 'DEACTIVATE' } : { op: 'UPDATE', patch },
+                run: (confirmImpact, reason) => beatsApi.update(beat.id, { ...patch, confirmImpact, version: beat.version, reason }),
+              });
             }}
             data-testid="p7-beat-header-save"
           >
@@ -727,7 +970,14 @@ function AssignmentsTab({ beat, canEdit, start }: { beat: BeatDetail; canEdit: b
                   <span className="text-xs text-ink-3">{t('p7.dates', { from: fmt.date(a.effectiveFrom), to: a.effectiveTo ? fmt.date(a.effectiveTo) : t('p7.open') })}</span>
                   {ended && <Badge>{t('p7.ended')}</Badge>}
                   {canEdit && !ended && (
-                    <Button size="xs" variant="ghost" icon={UserMinus} className="ml-auto min-h-6" onClick={() => setEndOf({ id: a.id, name: a.name ?? t('p7.beat.unknownTarget') })} aria-label={t('p7.beat.endOf', { name: a.name ?? t('p7.beat.unknownTarget') })}>
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      icon={UserMinus}
+                      className="ml-auto min-h-6"
+                      onClick={() => setEndOf({ id: a.id, name: a.name ?? t('p7.beat.unknownTarget') })}
+                      aria-label={t('p7.beat.endOf', { name: a.name ?? t('p7.beat.unknownTarget') })}
+                    >
                       {t('p7.terr.end')}
                     </Button>
                   )}
@@ -751,7 +1001,11 @@ function AssignmentsTab({ beat, canEdit, start }: { beat: BeatDetail; canEdit: b
                 onClick={() => {
                   const a = endOf;
                   setEndOf(null);
-                  start({ title: t('p7.beat.endOf', { name: a.name }), change: { op: 'UNASSIGN', assignmentId: a.id, effectiveTo: endDate }, run: (confirmImpact, reason) => beatsApi.unassign(beat.id, a.id, { effectiveTo: endDate, confirmImpact, version: beat.version, reason }) });
+                  start({
+                    title: t('p7.beat.endOf', { name: a.name }),
+                    change: { op: 'UNASSIGN', assignmentId: a.id, effectiveTo: endDate },
+                    run: (confirmImpact, reason) => beatsApi.unassign(beat.id, a.id, { effectiveTo: endDate, confirmImpact, version: beat.version, reason }),
+                  });
                 }}
                 data-testid="p7-beat-end-next"
               >
@@ -765,12 +1019,28 @@ function AssignmentsTab({ beat, canEdit, start }: { beat: BeatDetail; canEdit: b
         <Card data-testid="p7-beat-assign-form">
           <h2 className="mb-2 text-base font-semibold text-ink-1">{t('p7.beat.assign')}</h2>
           <div className="space-y-3">
-            <Tabs size="sm" value={kind} onChange={(k) => { setKind(k); setTarget(null); }} items={[{ key: 'USER', label: t('p7.beat.kind.USER') }, { key: 'TEAM', label: t('p7.beat.kind.TEAM') }]} />
+            <Tabs
+              size="sm"
+              value={kind}
+              onChange={(k) => {
+                setKind(k);
+                setTarget(null);
+              }}
+              items={[
+                { key: 'USER', label: t('p7.beat.kind.USER') },
+                { key: 'TEAM', label: t('p7.beat.kind.TEAM') },
+              ]}
+            />
             {kind === 'USER' ? (
               <PersonSelect label={t('p7.teams.person')} value={target} onChange={(id) => setTarget(id)} allowNone={false} testId="p7-beat-assign-user" />
             ) : (
               <Field label={t('p7.beat.kind.TEAM')}>
-                <Select value={target ?? ''} onChange={(x) => setTarget(x || null)} options={(teams.data ?? []).filter((x) => x.active).map((x) => ({ value: x.id, label: x.name }))} placeholder={t('p7.choose')} />
+                <Select
+                  value={target ?? ''}
+                  onChange={(x) => setTarget(x || null)}
+                  options={(teams.data ?? []).filter((x) => x.active).map((x) => ({ value: x.id, label: x.name }))}
+                  placeholder={t('p7.choose')}
+                />
               </Field>
             )}
             <Field label={t('p7.terr.from')} required hint={fmt.date(from)}>
@@ -780,10 +1050,16 @@ function AssignmentsTab({ beat, canEdit, start }: { beat: BeatDetail; canEdit: b
               variant="primary"
               icon={UserPlus}
               disabled={!target || !from}
-              onClick={() => start({ title: t('p7.beat.assign'), change: { op: 'ASSIGN', kind, targetId: target!, effectiveFrom: from }, run: (confirmImpact, reason) => {
+              onClick={() =>
+                start({
+                  title: t('p7.beat.assign'),
+                  change: { op: 'ASSIGN', kind, targetId: target!, effectiveFrom: from },
+                  run: (confirmImpact, reason) => {
                     const body = { kind, targetId: target!, effectiveFrom: from, version: beat.version, reason };
                     return beatsApi.assign(beat.id, { ...body, confirmImpact }, attemptKey(body));
-                  } })}
+                  },
+                })
+              }
               data-testid="p7-beat-assign"
             >
               {t('p7.beat.assign')}

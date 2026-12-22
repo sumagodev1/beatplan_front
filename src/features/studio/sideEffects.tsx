@@ -10,10 +10,13 @@
  * Aligned with the generated `components['schemas']['WorkflowSideEffect']` (backend 3335ef9, §11.8.3): the type
  * check below fails to compile when the server's shapes drift from `SIDE_EFFECT_SHAPES`.
  */
-import { useId, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import { t, type MessageKey } from '@/i18n';
 import { Callout, Field, IconButton, Input, NumberInput, Select, Textarea } from '@/components/ui';
+import { usePerms } from '@/hooks';
+import { useAsync } from '@/auth/hooks';
+import { notifyAdminApi } from '@/features/fieldwork/api';
 import { SIDE_EFFECT_TYPES } from './schemas';
 import type { components } from '@/api/generated/schema';
 
@@ -46,10 +49,16 @@ export const SIDE_EFFECT_SHAPES: Record<SideEffectType, readonly string[]> = SID
 export const webhooksAvailable = () => webhookEndpoints().length > 0;
 
 /**
- * Notification templates a side effect can use. Default template keys of the notification catalogue (seed data);
- * replaced by the organization's template list when the communications API lands (docs/GAPS.md).
+ * Notification templates a side effect can use: the template keys of GET /admin/notifications/templates (PHASE9 §11.2;
+ * read with notify.template.manage or notify.channel.manage). Without that access the picker keeps the saved key only.
  */
-export const DEFAULT_TEMPLATES = ['workflow.state_changed', 'workflow.action_needed', 'approval.requested', 'task.assigned'] as const;
+export function useTemplateKeys(): { keys: string[]; readable: boolean; loading: boolean } {
+  const perms = usePerms();
+  const readable = perms.has('notify.template.manage') || perms.has('notify.channel.manage');
+  const res = useAsync(readable ? () => notifyAdminApi.templates() : null, [readable]);
+  const keys = useMemo(() => [...new Set((res.data ?? []).map((x) => x.templateKey))].sort(), [res.data]);
+  return { keys, readable, loading: readable && !res.data && !res.error };
+}
 
 /** Registered webhook endpoints of the organization: none until the integrations registry (Phase 12). */
 export function webhookEndpoints(): { id: string; label: string }[] {
@@ -59,7 +68,7 @@ export function webhookEndpoints(): { id: string; label: string }[] {
 export function defaultConfig(type: SideEffectType): SideEffectConfig {
   switch (type) {
     case 'notify':
-      return { to: 'OWNER', template: DEFAULT_TEMPLATES[0] };
+      return { to: 'OWNER', template: '' };
     case 'createTask':
       return { title: '', assignTo: 'OWNER' };
     case 'startSla':
@@ -109,7 +118,21 @@ export function sideEffectSummary(type: SideEffectType, c: SideEffectConfig): st
 }
 
 /** `testIdPrefix`: one editor list per prefix on screen (transition side effects `wb-effect`, state entry / exit actions). */
-export function SideEffectEditor({ index, type, config, onChange, onRemove, testIdPrefix = 'wb-effect' }: { index: number; type: SideEffectType; config: SideEffectConfig; onChange: (e: { type: SideEffectType; config: SideEffectConfig }) => void; onRemove: () => void; testIdPrefix?: string }) {
+export function SideEffectEditor({
+  index,
+  type,
+  config,
+  onChange,
+  onRemove,
+  testIdPrefix = 'wb-effect',
+}: {
+  index: number;
+  type: SideEffectType;
+  config: SideEffectConfig;
+  onChange: (e: { type: SideEffectType; config: SideEffectConfig }) => void;
+  onRemove: () => void;
+  testIdPrefix?: string;
+}) {
   const n = index + 1;
   const [advanced, setAdvanced] = useState(false);
   const [raw, setRaw] = useState(() => JSON.stringify(config, null, 2));
@@ -124,7 +147,8 @@ export function SideEffectEditor({ index, type, config, onChange, onRemove, test
   const problems = sideEffectProblems(type, config);
   const audienceOpts = AUDIENCES.map((a) => ({ value: a, label: t(`se.aud.${a}` as MessageKey) }));
   const endpoints = webhookEndpoints();
-  const templates = [...DEFAULT_TEMPLATES, ...(typeof config.template === 'string' && config.template && !(DEFAULT_TEMPLATES as readonly string[]).includes(config.template) ? [config.template] : [])];
+  const tpl = useTemplateKeys();
+  const templates = [...tpl.keys, ...(typeof config.template === 'string' && config.template && !tpl.keys.includes(config.template) ? [config.template] : [])];
   return (
     <div className="space-y-2 rounded border border-line p-2" data-testid={`${testIdPrefix}-${index}`}>
       <div className="flex items-center gap-2">
@@ -135,7 +159,9 @@ export function SideEffectEditor({ index, type, config, onChange, onRemove, test
             setRaw(JSON.stringify(next, null, 2));
             onChange({ type: v as SideEffectType, config: next });
           }}
-          options={SIDE_EFFECT_TYPES.map((x) => (x === 'webhook' && !webhooksAvailable() ? { value: x, label: t('se.webhookSoon'), disabled: type !== 'webhook' } : { value: x, label: t(`wb.effect.${x}` as MessageKey) }))}
+          options={SIDE_EFFECT_TYPES.map((x) =>
+            x === 'webhook' && !webhooksAvailable() ? { value: x, label: t('se.webhookSoon'), disabled: type !== 'webhook' } : { value: x, label: t(`wb.effect.${x}` as MessageKey) },
+          )}
           aria-label={t('wb.effectType', { n })}
           data-testid={`${testIdPrefix}-${index}-type`}
         />
@@ -148,8 +174,14 @@ export function SideEffectEditor({ index, type, config, onChange, onRemove, test
               <Field label={t('se.to')}>
                 <Select value={String(config.to ?? '')} onChange={(v) => set({ to: v })} options={audienceOpts} data-testid={`${testIdPrefix}-${index}-to`} />
               </Field>
-              <Field label={t('se.template')} hint={t('se.templateHint')}>
-                <Select value={String(config.template ?? '')} onChange={(v) => set({ template: v })} placeholder="—" options={templates.map((k) => ({ value: k, label: t(`se.tpl.${k}` as MessageKey) === `se.tpl.${k}` ? k : t(`se.tpl.${k}` as MessageKey) }))} data-testid={`${testIdPrefix}-${index}-template`} />
+              <Field label={t('se.template')} hint={tpl.readable ? t('se.templateHint') : t('se.templateNoAccess')}>
+                <Select
+                  value={String(config.template ?? '')}
+                  onChange={(v) => set({ template: v })}
+                  placeholder="—"
+                  options={templates.map((k) => ({ value: k, label: t(`se.tpl.${k}` as MessageKey) === `se.tpl.${k}` ? k : t(`se.tpl.${k}` as MessageKey) }))}
+                  data-testid={`${testIdPrefix}-${index}-template`}
+                />
               </Field>
             </>
           )}
@@ -162,13 +194,28 @@ export function SideEffectEditor({ index, type, config, onChange, onRemove, test
                 <Select value={String(config.assignTo ?? '')} onChange={(v) => set({ assignTo: v })} options={audienceOpts} data-testid={`${testIdPrefix}-${index}-assign`} />
               </Field>
               <Field label={t('se.dueIn')} hint={t('se.optional')}>
-                <NumberInput value={typeof config.dueInHours === 'number' ? config.dueInHours : null} min={HOURS.min} max={HOURS.max} unit="h" onChange={(v) => set({ dueInHours: v === null || v === undefined ? undefined : Math.trunc(v) })} aria-label={t('se.dueIn')} />
+                <NumberInput
+                  value={typeof config.dueInHours === 'number' ? config.dueInHours : null}
+                  min={HOURS.min}
+                  max={HOURS.max}
+                  unit="h"
+                  onChange={(v) => set({ dueInHours: v === null || v === undefined ? undefined : Math.trunc(v) })}
+                  aria-label={t('se.dueIn')}
+                />
               </Field>
             </>
           )}
           {type === 'startSla' && (
             <Field label={t('se.hours')} hint={t('se.hoursHint')}>
-              <NumberInput value={typeof config.hours === 'number' ? config.hours : null} min={HOURS.min} max={HOURS.max} unit="h" onChange={(v) => set({ hours: v === null || v === undefined ? undefined : Math.trunc(v) })} aria-label={t('se.hours')} data-testid={`${testIdPrefix}-${index}-hours`} />
+              <NumberInput
+                value={typeof config.hours === 'number' ? config.hours : null}
+                min={HOURS.min}
+                max={HOURS.max}
+                unit="h"
+                onChange={(v) => set({ hours: v === null || v === undefined ? undefined : Math.trunc(v) })}
+                aria-label={t('se.hours')}
+                data-testid={`${testIdPrefix}-${index}-hours`}
+              />
             </Field>
           )}
           {type === 'webhook' &&
@@ -185,7 +232,9 @@ export function SideEffectEditor({ index, type, config, onChange, onRemove, test
       )}
       {advanced && (
         <div>
-          <label htmlFor={id} className="mb-1 block text-xs text-ink-3">{t('wb.effectConfig', { n })}</label>
+          <label htmlFor={id} className="mb-1 block text-xs text-ink-3">
+            {t('wb.effectConfig', { n })}
+          </label>
           <Textarea
             id={id}
             rows={3}
@@ -210,7 +259,9 @@ export function SideEffectEditor({ index, type, config, onChange, onRemove, test
       )}
       {problems.length > 0 && (
         <ul className="list-disc pl-4 text-xs text-amber-800" data-testid={`${testIdPrefix}-${index}-problems`}>
-          {problems.map((p) => <li key={p}>{t(p)}</li>)}
+          {problems.map((p) => (
+            <li key={p}>{t(p)}</li>
+          ))}
         </ul>
       )}
       <button type="button" className="text-xs font-medium text-brand-700 hover:underline" onClick={() => setAdvanced((a) => !a)} data-testid={`${testIdPrefix}-${index}-advanced`}>

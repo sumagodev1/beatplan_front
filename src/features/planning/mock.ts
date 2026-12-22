@@ -1669,6 +1669,39 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
         t.targetHistory.push({ id: uuid(), targetId: id, action: 'CREATED', allocationId: null, before: null, after: { value }, reason: 'Monthly target', actorId: null, at: nowIso() });
       }
     }
+    // Week targets (GAPS "week targets in the web mock"): completed visits this week, one share per field person, so
+    // week closure shows Target / Achievement / Gap in mock mode too.
+    const week = weekOf(t, d);
+    if (week && roots[0] && mockMasterCodes(tenantId, 'target_type').has('VISIT') && field.length) {
+      const perPerson = 20;
+      const id = uuid();
+      t.targets.push({
+        id,
+        periodId: week.id,
+        typeCode: 'VISIT',
+        nodeId: roots[0].id,
+        value: perPerson * field.length,
+        notes: null,
+        status: 'PUBLISHED',
+        approvalId: null,
+        publishedAt: nowIso(),
+        version: 1,
+        createdAt: nowIso(),
+        updatedAt: nowIso(),
+      });
+      for (const u of field) t.allocations.push({ id: uuid(), targetId: id, parentAllocationId: null, nodeId: null, userId: u.id, value: perPerson, version: 1, updatedAt: nowIso() });
+      t.targetHistory.push({
+        id: uuid(),
+        targetId: id,
+        action: 'CREATED',
+        allocationId: null,
+        before: null,
+        after: { value: perPerson * field.length },
+        reason: 'Week target',
+        actorId: null,
+        at: nowIso(),
+      });
+    }
     // An issue raised from the field.
     if (field[0]) {
       const assignee = managersOf(tenantId, field[0].id)[0] ?? null;
@@ -4230,10 +4263,14 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       coveragePct: pctOf(visited, assigned),
       productivePct: pctOf(productive, completed.length),
       adherencePct: pctOf(completed.length - unplanned, planned),
-      // Week targets of type kpiKey completed_visits (the mock has monthly targets only).
-      target: null,
-      achievementPct: null,
-      gap: null,
+      // Week targets of a type whose kpiKey is completed_visits: this person's share.
+      ...(() => {
+        const shares = c.t.targets
+          .filter((x) => x.periodId === per.id && typeOf(c.tenantId, x.typeCode)?.kpiKey === 'completed_visits')
+          .flatMap((x) => liveAllocs(c, x.id).filter((a) => a.userId === userId));
+        const target = shares.length ? shares.reduce((s, a) => s + a.value, 0) : null;
+        return { target, achievementPct: target ? pctOf(completed.length, target) : null, gap: target === null ? null : target - completed.length };
+      })(),
       _assigned: assigned,
       _visited: visited,
       _productive: productive,

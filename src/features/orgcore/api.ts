@@ -76,7 +76,8 @@ const post = async <T>(path: string, body: unknown, schema: ZodType<T>): Promise
 const patch = async <T>(path: string, body: unknown, schema: ZodType<T>): Promise<T> => (await tc().patch(path, body, { schema })).data;
 const put = async <T>(path: string, body: unknown, schema: ZodType<T>): Promise<T> => (await tc().put(path, body, { schema })).data;
 /** A write the server de-duplicates by `Idempotency-Key` (one key per user attempt: `useAttemptKey`). */
-const postIdem = async <T>(path: string, body: unknown, schema: ZodType<T>, key: string = newIdempotencyKey()): Promise<T> => (await tc().post(path, body, { schema, headers: { 'Idempotency-Key': key } })).data;
+const postIdem = async <T>(path: string, body: unknown, schema: ZodType<T>, key: string = newIdempotencyKey()): Promise<T> =>
+  (await tc().post(path, body, { schema, headers: { 'Idempotency-Key': key } })).data;
 const del = async <T>(path: string, body: unknown, schema: ZodType<T>): Promise<T> => (await tc().delete(path, { body, schema })).data;
 async function paged<T>(path: string, row: ZodType<T>, q: object & { page?: number; pageSize?: number }): Promise<PageResult<T>> {
   const page = q.page ?? 1;
@@ -130,7 +131,8 @@ export const calendarsApi = {
   remove: (id: string, body: Write) => del(`/admin/calendars/${enc(id)}`, body, deleted),
   setWeeklyOffs: (id: string, body: { items: WeeklyOff[] } & Write) => put(`/admin/calendars/${enc(id)}/weekly-offs`, body, calendarSchema),
   addShift: (id: string, body: ShiftInput & { code: string; reason: string }) => post(`/admin/calendars/${enc(id)}/shifts`, body, shiftSchema),
-  updateShift: (id: string, shiftId: string, body: Partial<Omit<ShiftInput, 'isDefault'>> & { isDefault?: true; active?: boolean } & Write) => patch(`/admin/calendars/${enc(id)}/shifts/${enc(shiftId)}`, body, shiftSchema),
+  updateShift: (id: string, shiftId: string, body: Partial<Omit<ShiftInput, 'isDefault'>> & { isDefault?: true; active?: boolean } & Write) =>
+    patch(`/admin/calendars/${enc(id)}/shifts/${enc(shiftId)}`, body, shiftSchema),
   removeShift: (id: string, shiftId: string, body: Write) => del(`/admin/calendars/${enc(id)}/shifts/${enc(shiftId)}`, body, deleted),
 };
 
@@ -242,7 +244,8 @@ export const employeesApi = {
   create: (body: EmployeeCreate) => post('/admin/employees', body, employeeDetailSchema),
   update: (id: string, body: EmployeeUpdate) => patch(`/admin/employees/${enc(id)}`, body, employeeDetailSchema),
   territories: (id: string, history = true) => get(`/admin/employees/${enc(id)}/territories`, employeeTerritoriesViewSchema, { history: history ? 'true' : undefined }),
-  setTerritories: (id: string, body: { primaryNodeId: string | null; additionalNodeIds: string[]; effectiveFrom?: string; reason: string }) => put(`/admin/employees/${enc(id)}/territories`, body, employeeTerritoriesViewSchema),
+  setTerritories: (id: string, body: { primaryNodeId: string | null; additionalNodeIds: string[]; effectiveFrom?: string; reason: string }) =>
+    put(`/admin/employees/${enc(id)}/territories`, body, employeeTerritoriesViewSchema),
   resolveCorrection: (id: string, body: { resolution: string; reason: string }) => post(`/admin/employees/${enc(id)}/correction/resolve`, body, profileCorrectionSchema),
   // §11.3 transfer / deactivate / exit wizards, history, past-date reads.
   dependents: (id: string, effectiveFrom?: string) => get(`/admin/employees/${enc(id)}/dependents`, employeeDependentsSchema, { effectiveFrom }),
@@ -260,10 +263,13 @@ export const employeesApi = {
 export const teamsApi = {
   list: (q: { search?: string; active?: 'true' | 'false' } = {}) => get('/admin/teams', z.array(teamSchema), q),
   get: (id: string) => get(`/admin/teams/${enc(id)}`, teamSchema),
-  create: (body: { code: string; name: string; labels?: Record<string, string>; leadUserId?: string | null; territoryNodeId?: string | null; reason: string }) => post('/admin/teams', body, teamSchema),
-  update: (id: string, body: { name?: string; labels?: Record<string, string>; leadUserId?: string | null; territoryNodeId?: string | null; active?: boolean } & Write) => patch(`/admin/teams/${enc(id)}`, body, teamSchema),
+  create: (body: { code: string; name: string; labels?: Record<string, string>; leadUserId?: string | null; territoryNodeId?: string | null; reason: string }) =>
+    post('/admin/teams', body, teamSchema),
+  update: (id: string, body: { name?: string; labels?: Record<string, string>; leadUserId?: string | null; territoryNodeId?: string | null; active?: boolean } & Write) =>
+    patch(`/admin/teams/${enc(id)}`, body, teamSchema),
   members: (id: string, q: { history?: boolean } = {}) => get(`/admin/teams/${enc(id)}/members`, z.array(teamMemberSchema), { history: q.history ? 'true' : undefined }),
-  changeMembers: (id: string, body: { add?: { userId: string; isPrimary?: boolean }[]; remove?: string[]; effectiveFrom?: string; reason: string }) => post(`/admin/teams/${enc(id)}/members`, body, z.object({ teamId: z.string(), added: z.number(), removed: z.number() }).loose()),
+  changeMembers: (id: string, body: { add?: { userId: string; isPrimary?: boolean }[]; remove?: string[]; effectiveFrom?: string; reason: string }) =>
+    post(`/admin/teams/${enc(id)}/members`, body, z.object({ teamId: z.string(), added: z.number(), removed: z.number() }).loose()),
 };
 
 /* ---------------- §11.4 territory boundaries, geofences, organization profile ---------------- */
@@ -337,6 +343,8 @@ export const orgProfileApi = {
 export interface CustomerQuery {
   q?: string;
   status?: string;
+  /** PHASE8 §11.7: only customers whose customer_status value counts as active (metadata.active), or only inactive. */
+  active?: 'true' | 'false';
   /** A workflow state code, or `NONE` (verification not required). */
   verificationStatus?: string;
   type?: string;
@@ -398,11 +406,14 @@ export const customersApi = {
   /** §11.9.6 append-only notes, newest first. */
   notes: (id: string) => get(`/admin/customers/${enc(id)}/notes`, z.array(customerNoteSchema)),
   addNote: (id: string, text: string) => post(`/admin/customers/${enc(id)}/notes`, { text }, customerNoteSchema),
-  verify: (id: string, body: { decision: 'APPROVE' | 'REJECT'; reasonCode?: string | null; comment?: string | null; version?: number }) => post(`/admin/customers/${enc(id)}/verify`, body, customerDetailSchema),
+  verify: (id: string, body: { decision: 'APPROVE' | 'REJECT'; reasonCode?: string | null; comment?: string | null; version?: number }) =>
+    post(`/admin/customers/${enc(id)}/verify`, body, customerDetailSchema),
   checkDuplicates: (body: { id?: string; name: string; phone?: string | null; taxId?: string | null; code?: string | null; lat?: number | null; lng?: number | null }) =>
     post('/admin/customers/duplicates/check', body, duplicateCheckResultSchema),
-  duplicates: (q: { status?: 'OPEN' | 'NOT_DUPLICATE' | 'RESOLVED' | 'ALL'; customerId?: string; page?: number; pageSize?: number } = {}) => paged('/admin/customers/duplicates', duplicateReviewSchema, q),
-  resolveDuplicate: (id: string, body: { resolution: 'NOT_DUPLICATE' | 'DEACTIVATE'; deactivateCustomerId?: string | null; reason: string }) => post(`/admin/customers/duplicates/${enc(id)}/resolve`, body, duplicateReviewSchema),
+  duplicates: (q: { status?: 'OPEN' | 'NOT_DUPLICATE' | 'RESOLVED' | 'ALL'; customerId?: string; page?: number; pageSize?: number } = {}) =>
+    paged('/admin/customers/duplicates', duplicateReviewSchema, q),
+  resolveDuplicate: (id: string, body: { resolution: 'NOT_DUPLICATE' | 'DEACTIVATE'; deactivateCustomerId?: string | null; reason: string }) =>
+    post(`/admin/customers/duplicates/${enc(id)}/resolve`, body, duplicateReviewSchema),
   reassignPreview: (body: ReassignBody) => post('/admin/customers/reassign/preview', body, reassignPreviewSchema),
   reassign: (body: ReassignBody & { reason: string }, idempotencyKey?: string) => postIdem('/admin/customers/reassign', body, bulkResultSchema, idempotencyKey),
   export: (q: Omit<CustomerQuery, 'page' | 'pageSize'>, format: 'csv' | 'xlsx' = 'csv') => download('/admin/customers/export', { ...q, format }),
@@ -454,10 +465,7 @@ export const beatsApi = {
   unassign: (id: string, assignmentId: string, body: { effectiveTo?: string } & Write & Confirm) => post(`/admin/beats/${enc(id)}/assignments/${enc(assignmentId)}/end`, body, beatDetailSchema),
 };
 
-/** Up to `limit` customers matching `q` in any of the active status codes (one server-filtered request per code). */
-export async function searchActiveCustomers(codes: readonly string[], q: { q: string; territoryNodeId?: string }, limit: number): Promise<CustomerRow[]> {
-  const lists = await Promise.all((codes.length ? codes : [undefined]).map((status) => customersApi.list({ ...q, status, pageSize: limit })));
-  const byId = new Map<string, CustomerRow>();
-  for (const l of lists) for (const c of l.rows) byId.set(c.id, c);
-  return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name)).slice(0, limit);
+/** Up to `limit` active customers matching `q`, by name — one request (`active=true`, PHASE8 §11.7). */
+export async function searchActiveCustomers(q: { q: string; territoryNodeId?: string }, limit: number): Promise<CustomerRow[]> {
+  return (await customersApi.list({ ...q, active: 'true', sort: 'name', pageSize: limit })).rows;
 }

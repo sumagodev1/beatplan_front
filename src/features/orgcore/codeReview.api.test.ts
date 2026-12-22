@@ -110,18 +110,18 @@ describe('M6: import polling', () => {
 });
 
 describe('L7: beat customer search', () => {
-  it('asks the server once per active status and merges by name up to the limit', async () => {
+  it('asks the server once with active=true (PHASE8 §11.7) and keeps its order', async () => {
     const mk = (id: string, name: string, status: string) => ({ id, name, status }) as never;
-    const list = vi.spyOn(customersApi, 'list').mockImplementation(async (q) => ({
-      rows: q?.status === 'ACTIVE' ? [mk('a', 'Zeta', 'ACTIVE'), mk('b', 'Alpha', 'ACTIVE')] : [mk('c', 'Mid', 'PROSPECT'), mk('b', 'Alpha', 'ACTIVE')],
+    const list = vi.spyOn(customersApi, 'list').mockImplementation(async () => ({
+      rows: [mk('b', 'Alpha', 'ACTIVE'), mk('c', 'Mid', 'PROSPECT')],
       page: 1,
-      pageSize: 10,
+      pageSize: 2,
       total: 2,
       hasMore: false,
     }));
-    const rows = await searchActiveCustomers(['ACTIVE', 'PROSPECT'], { q: 'sh' }, 2);
-    expect(list).toHaveBeenCalledTimes(2);
-    expect(list.mock.calls.map((c) => c[0]?.status)).toEqual(['ACTIVE', 'PROSPECT']);
+    const rows = await searchActiveCustomers({ q: 'sh' }, 2);
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(list.mock.calls[0][0]).toMatchObject({ q: 'sh', active: 'true', sort: 'name', pageSize: 2 });
     expect(rows.map((r) => r.name)).toEqual(['Alpha', 'Mid']);
   });
 });

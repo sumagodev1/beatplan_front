@@ -222,6 +222,8 @@ describe('H4 the correction approval shows what changes', () => {
       status: 'PENDING',
       statusLabels: { en: 'Pending' },
       approvalRequestId: null,
+      requestedBy: 'u2',
+      requestedByName: 'Rohan',
       decidedBy: null,
       decidedByName: null,
       decidedAt: null,

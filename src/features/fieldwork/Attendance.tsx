@@ -41,18 +41,8 @@ import { DeniedState } from '@/features/rbac/ui';
 import { toast } from '@/store/toast';
 import { attendanceApi, filesApi, type CorrectionCreate } from './api';
 import { useFileViewer } from './FileViewer';
-import { create } from 'zustand';
 import { CORRECTION_KINDS, PERSON_STATES, type AttendanceToday, type CorrectionKind, type CorrectionRow, type ExportJob, type MyAttendanceDay, type RegisterDay } from './schemas';
 import { codeWord, FlagBadges, requestTone, Tile, useData, useFieldFormat, useP9, useMyUserId } from './ui';
-
-/**
- * Corrections this browser session filed on someone's behalf. The correction row does not name its filer (backend
- * gap, GAPS), so the web remembers its own filings to hide Approve / Reject; the server refuses them anyway (403).
- */
-const useFiledByMe = create<{ ids: Set<string>; add: (id: string) => void }>((set) => ({
-  ids: new Set(),
-  add: (id) => set((x) => ({ ids: new Set(x.ids).add(id) })),
-}));
 
 const monthBounds = (month: string) => {
   const from = `${month}-01`;
@@ -627,11 +617,23 @@ export function CorrectionsPanel({ canDecide, mine = false }: { canDecide: boole
   const me = useMyUserId();
   const [status, setStatus] = useState('PENDING');
   const [deciding, setDeciding] = useState<{ row: CorrectionRow; decision: 'APPROVE' | 'REJECT' } | null>(null);
-  // §11.12: a correction I filed on someone's behalf is never mine to decide (the server answers 403).
-  const filedByMe = useFiledByMe((x) => x.ids);
   const list = usePaged((pg) => attendanceApi.corrections({ status: status || undefined, userId: mine ? (me ?? undefined) : undefined, page: pg, pageSize: 25 }), [status, mine, me]);
   const cols: Column<CorrectionRow>[] = [
-    { key: 'who', header: t('p9.person'), cell: (r) => <span className="font-medium text-ink-1">{r.userName}</span> },
+    {
+      key: 'who',
+      header: t('p9.person'),
+      cell: (r) => (
+        <span>
+          <span className="font-medium text-ink-1">{r.userName}</span>
+          {/* §11.12: a correction filed on the person's behalf names its filer (who can never decide it). */}
+          {r.requestedBy !== r.userId && (
+            <span className="block text-xs text-ink-3" data-testid="p9-corr-filed-by">
+              {t('p9.att.filedBy', { name: r.requestedByName ?? '—' })}
+            </span>
+          )}
+        </span>
+      ),
+    },
     { key: 'date', header: t('p9.date'), cell: (r) => fmt.date(r.date) },
     { key: 'kind', header: t('p9.att.corrKind'), cell: (r) => codeWord('corrKind', r.kind) },
     {
@@ -653,7 +655,7 @@ export function CorrectionsPanel({ canDecide, mine = false }: { canDecide: boole
       header: <span className="sr-only">{t('p9.actions')}</span>,
       align: 'right',
       cell: (r) =>
-        canDecide && r.status === 'PENDING' && r.userId !== me && !filedByMe.has(r.id) ? (
+        canDecide && r.status === 'PENDING' && r.userId !== me && r.requestedBy !== me ? (
           <span className="flex justify-end gap-1">
             <Button size="xs" onClick={() => setDeciding({ row: r, decision: 'APPROVE' })} aria-label={t('p9.approveFor', { name: r.userName ?? '—' })} data-testid="p9-corr-approve">
               {t('p9.approve')}
@@ -869,7 +871,6 @@ export function CorrectionRequestDialog({
         ...(subject ? { userId: subject.userId } : {}),
       };
       const row = await attendanceApi.requestCorrection(body, key(body));
-      if (subject) useFiledByMe.getState().add(row.id);
       toast.success(subject ? t('p9.att.corrSentFor', { name: subject.name }) : t('p9.att.corrSent'));
       onDone(row);
     } catch (e) {

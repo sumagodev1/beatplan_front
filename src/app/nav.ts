@@ -242,7 +242,7 @@ export const EMP_NAV: NavGroup[] = [
   {
     label: 'Me',
     items: [
-      { key: 'me-attendance', label: 'My attendance', to: '/me/attendance', icon: CalendarCheck, perm: 'att.record.view', module: 'attendance' },
+      { key: 'me-attendance', label: 'My attendance', to: '/me/attendance', icon: CalendarCheck, perm: ['att.record.view', 'att.record.mark', 'att.correction.request'], module: 'attendance' },
       { key: 'me-leave', label: 'Leave', to: '/me/leave', icon: CalendarDays, perm: 'leave.request.create', module: 'attendance' },
       { key: 'me-expenses', label: 'My expenses', to: '/me/expenses', icon: Receipt, perm: 'exp.claim.submit', module: 'expenses' },
       { key: 'me-profile', label: 'My profile', to: '/me/profile', icon: UserRound },

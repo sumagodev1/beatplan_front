@@ -276,6 +276,9 @@ export const correctionRowSchema = z
     status: s,
     statusLabels: reqLabels,
     approvalRequestId: opt(s),
+    /** §11.12: who filed it — the person, or an approver on their behalf (who can never decide it). */
+    requestedBy: s,
+    requestedByName: opt(s),
     decidedBy: opt(s),
     decidedByName: opt(s),
     decidedAt: opt(s),

@@ -72,6 +72,8 @@ const correction = (over: Partial<CorrectionRow> = {}): CorrectionRow => ({
   status: 'PENDING',
   statusLabels: { en: 'Pending' },
   approvalRequestId: null,
+  requestedBy: 'u2',
+  requestedByName: 'Asha',
   decidedBy: null,
   decidedByName: null,
   decidedAt: null,
@@ -139,10 +141,20 @@ describe('H5: "Correct this day" in the day drawer', () => {
     const body = (fw['attendanceApi.requestCorrection'].mock.calls[0] as unknown as [Record<string, unknown>])[0];
     expect(body).toMatchObject({ userId: 'u2', date: '2026-12-21', kind: 'MISSED_CHECK_OUT', reasonCode: 'FORGOT' });
 
-    // The filer sees no Approve / Reject on that row; another pending row keeps them.
-    fw['attendanceApi.corrections'] = vi.fn(() => Promise.resolve(pageOf([correction({ id: 'c-onbehalf' }), correction({ id: 'c-other', userId: 'u3', userName: 'Ravi' })]))) as unknown as Fn;
+    // §11.12: the server names the filer — my on-behalf filing shows "Filed by" and no Approve / Reject; another
+    // pending row (filed by the person) keeps them.
+    fw['attendanceApi.corrections'] = vi.fn(() =>
+      Promise.resolve(
+        pageOf([
+          correction({ id: 'c-onbehalf', requestedBy: ME, requestedByName: 'Me Admin' }),
+          correction({ id: 'c-other', userId: 'u3', userName: 'Ravi', requestedBy: 'u3', requestedByName: 'Ravi' }),
+        ]),
+      ),
+    ) as unknown as Fn;
     renderScreen(<CorrectionsPanel canDecide />);
     await waitFor(() => expect(screen.getAllByTestId('p9-corr-approve')).toHaveLength(1));
+    expect(screen.getAllByTestId('p9-corr-filed-by')).toHaveLength(1);
+    expect(screen.getByTestId('p9-corr-filed-by')).toHaveTextContent('Me Admin');
   });
   it('without approve (and not my day) there is no button; my own day needs the request key', async () => {
     grant('att.record.view');

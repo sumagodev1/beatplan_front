@@ -413,6 +413,7 @@ export const enP9 = {
   'p9.file.openNewTab': 'Open in a new tab',
   'p9.att.selfieOf': 'Check-in photo of {name}',
   'p9.att.correctDay': 'Correct this day',
+  'p9.att.filedBy': 'Filed by {name}',
   'p9.att.correctDayOf': 'Correct {date}',
   'p9.att.corrFor': 'Correct {date} for {name}',
   'p9.att.corrSentFor': 'Correction for {name} sent for approval',

@@ -1868,6 +1868,8 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     status: x.status,
     statusLabels: REQ_STATES[x.status] ?? { en: x.status },
     approvalRequestId: null,
+    requestedBy: x.filedBy ?? x.userId,
+    requestedByName: userName(c.tenantId, x.filedBy ?? x.userId),
     decidedBy: x.decidedBy,
     decidedByName: userName(c.tenantId, x.decidedBy),
     decidedAt: x.decidedAt,

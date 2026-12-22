@@ -9796,6 +9796,8 @@ export interface components {
             policies: components["schemas"]["TenantPolicies"];
             workflows: {
                 visit: components["schemas"]["WorkflowDefinition"];
+                task?: components["schemas"]["WorkflowDefinition"];
+                expense_claim?: components["schemas"]["WorkflowDefinition"];
             };
             hierarchy: components["schemas"]["UserHierarchySummary"];
             orgSettings: components["schemas"]["BootstrapOrgSettings"];
@@ -15326,6 +15328,11 @@ export interface components {
             remark: string | null;
             chainCount: number;
             actorUserId: string | null;
+            /** Format: uuid */
+            pendingRequestId: string | null;
+            pendingAction: {
+                [key: string]: unknown;
+            } | null;
             at: string;
         };
         CarryForwardRecordList: components["schemas"]["CarryForwardRecordRow"][];
@@ -16152,6 +16159,10 @@ export interface components {
             dueAt: string;
             overdue: boolean;
             status: string;
+            statusLabels: {
+                [key: string]: string;
+            };
+            statusCategory: string | null;
             /** Format: uuid */
             assignedByUserId: string | null;
             assignedByName: string | null;
@@ -16797,6 +16808,179 @@ export interface components {
             checks: {
                 [key: string]: "up" | "down";
             };
+        };
+        SyncCommentPayload: {
+            comment?: string | null;
+        };
+        CustomerCreatePayload: {
+            code?: string | null;
+            name: string;
+            phone?: string | null;
+            category?: string | null;
+            address?: string | null;
+            lat?: number | null;
+            lng?: number | null;
+            customData?: {
+                [key: string]: unknown;
+            };
+            type?: string | null;
+            customerClass?: string | null;
+            priority?: string | null;
+            visitFrequency?: string | null;
+            visitEveryDays?: number | null;
+            taxId?: string | null;
+            email?: (string | null) | "";
+            addressLine2?: string | null;
+            city?: string | null;
+            district?: string | null;
+            state?: string | null;
+            pinCode?: string | null;
+            pincode?: string | null;
+            locationAccuracyM?: number | null;
+            /** Format: date-time */
+            locationCapturedAt?: string | null;
+            contacts?: {
+                /** Format: uuid */
+                id?: string | null;
+                name: string;
+                designation?: string | null;
+                phone?: string | null;
+                email?: (string | null) | "";
+                isPrimary?: boolean;
+            }[];
+            duplicateOverride?: {
+                reason: string;
+                remark?: string | null;
+                candidateIds?: string[];
+            } | null;
+        };
+        CustomerUpdatePayload: {
+            code?: string | null;
+            name?: string;
+            phone?: string | null;
+            category?: string | null;
+            address?: string | null;
+            lat?: number | null;
+            lng?: number | null;
+            customData?: {
+                [key: string]: unknown;
+            };
+            type?: string | null;
+            customerClass?: string | null;
+            priority?: string | null;
+            visitFrequency?: string | null;
+            visitEveryDays?: number | null;
+            taxId?: string | null;
+            email?: (string | null) | "";
+            addressLine2?: string | null;
+            city?: string | null;
+            district?: string | null;
+            state?: string | null;
+            pinCode?: string | null;
+            pincode?: string | null;
+            locationAccuracyM?: number | null;
+            /** Format: date-time */
+            locationCapturedAt?: string | null;
+            contacts?: {
+                /** Format: uuid */
+                id?: string | null;
+                name: string;
+                designation?: string | null;
+                phone?: string | null;
+                email?: (string | null) | "";
+                isPrimary?: boolean;
+            }[];
+            duplicateOverride?: {
+                reason: string;
+                remark?: string | null;
+                candidateIds?: string[];
+            } | null;
+        };
+        VisitCreatePayload: {
+            /** Format: uuid */
+            customerId: string;
+            plannedDate: string;
+            status?: string;
+            sequence?: number;
+            notes?: string | null;
+            purposeCode?: string | null;
+            customData?: {
+                [key: string]: unknown;
+            };
+        };
+        VisitUpdatePayload: {
+            notes?: string | null;
+            outcome?: string | null;
+            sequence?: number;
+            status?: string;
+        };
+        VisitActionPayload: {
+            status?: string;
+            outcome?: string | null;
+            notes?: string | null;
+            missedReason?: string | null;
+            checkInLat?: number | null;
+            checkInLng?: number | null;
+            lat?: number | null;
+            lng?: number | null;
+            comment?: string | null;
+            accuracyM?: number | null;
+            isMock?: boolean | null;
+            outcomes?: {
+                code: string;
+                value?: number | null;
+                note?: string | null;
+            }[];
+            form?: {
+                formKey: string;
+                formVersion: number;
+                values: {
+                    [key: string]: unknown;
+                };
+            };
+            photoFileIds?: string[];
+            /** Format: uuid */
+            signatureFileId?: string | null;
+            documentFileIds?: string[];
+            followUp?: components["schemas"]["VisitFollowUp"];
+            customData?: {
+                [key: string]: unknown;
+            };
+        };
+        AttendanceCreatePayload: {
+            date: string;
+            checkInLat?: number | null;
+            checkInLng?: number | null;
+            accuracyM?: number | null;
+            isMock?: boolean | null;
+            workTypeCode?: string | null;
+            /** Format: uuid */
+            selfieFileId?: string | null;
+            note?: string | null;
+        };
+        AttendanceUpdatePayload: {
+            checkOut?: boolean;
+            checkOutLat?: number | null;
+            checkOutLng?: number | null;
+            accuracyM?: number | null;
+            isMock?: boolean | null;
+            note?: string | null;
+        };
+        AttendanceActionPayload: {
+            lat?: number | null;
+            lng?: number | null;
+            accuracyM?: number | null;
+            isMock?: boolean | null;
+        };
+        TaskActionPayload: {
+            comment?: string | null;
+            evidenceFileIds?: string[];
+            lat?: number | null;
+            lng?: number | null;
+            accuracyM?: number | null;
+        };
+        TaskUpdatePayload: {
+            progressNote?: string | null;
         };
     };
     responses: never;

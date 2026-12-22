@@ -351,7 +351,7 @@ export function RegisterPanel({ userId }: { userId?: string }) {
                           const label = d ? cellLabel(d) : t('p9.att.noRecord');
                           const cls = d?.statusCode ? toneOf(d.statusCode) : 'text-ink-4';
                           const text = d?.statusCode ? (shorts.get(d.statusCode) ?? graphemes(label).slice(0, 2).join('').toUpperCase()) : '·';
-                          const name = t('p9.att.cellLabel', { name: r.userName, date: fmt.date(date), status: label }) + (d?.correctionPending ? ` · ${t('p9.att.corrPending')}` : '');
+                          const name = t('p9.att.cellLabel', { name: r.userName, date: fmt.date(date), status: label }) + (d?.fieldWorkStartedAt ? ` · ${t('p10.att.fieldWorkAt', { time: fmt.time(d.fieldWorkStartedAt) })}` : '') + (d?.correctionPending ? ` · ${t('p9.att.corrPending')}` : '');
                           const here = at.r === ri && at.c === ci;
                           return (
                             <td key={date} role="gridcell" className="px-0.5 py-1 text-center">
@@ -434,6 +434,8 @@ export function DayDrawer({ id, onClose, mine = false, onChanged }: { id: string
           <KeyValue
             items={[
               { label: t('p9.att.checkIn'), value: fmt.time(d.day.checkInAt) },
+              // Phase 10 §11.4: shown only when the person tapped Start field work (policy attendance.startFieldWorkStep).
+              ...(d.day.fieldWorkStartedAt ? [{ label: t('p10.att.fieldWorkStarted'), value: <span data-testid="p10-att-field-work">{fmt.time(d.day.fieldWorkStartedAt)}</span> }] : []),
               { label: t('p9.att.checkOut'), value: d.day.checkOutAt ? fmt.time(d.day.checkOutAt) : d.day.autoCheckedOut ? t('p9.att.auto') : '—' },
               { label: t('p9.att.shift'), value: d.day.expectedStart ? `${d.day.expectedStart} – ${d.day.expectedEnd}` : '—' },
               { label: t('p9.att.worked'), value: fmt.minutes(d.day.workedMinutes) },

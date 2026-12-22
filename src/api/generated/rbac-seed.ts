@@ -2280,6 +2280,7 @@ export const SERVER_SEED: ServerSeed = {
         "visit.record.view",
         "att.record.view",
         "task.record.create",
+        "task.record.close",
         "plan.record.view",
         "plan.record.publish",
         "exception.record.view",
@@ -2467,6 +2468,20 @@ export const SERVER_SEED: ServerSeed = {
     ],
     "mobile.tracking": [
       "att.record.mark"
+    ],
+    "mobile.tasks": [
+      "task.record.view",
+      "task.record.execute"
+    ],
+    "mobile.expenses": [
+      "exp.claim.view",
+      "exp.claim.submit"
+    ],
+    "mobile.expense.submit": [
+      "exp.claim.submit"
+    ],
+    "mobile.task.execute": [
+      "task.record.execute"
     ],
     "hierarchy.tree.TERRITORY.view": [
       "hierarchy.node.view",
@@ -4280,6 +4295,22 @@ export const SERVER_SEED: ServerSeed = {
       "moduleKey": null
     },
     {
+      "key": "notifications",
+      "surface": "MOBILE_DRAWER",
+      "parentKey": null,
+      "labels": {
+        "en": "Notifications",
+        "hi": "सूचनाएँ",
+        "mr": "सूचना"
+      },
+      "icon": "notifications",
+      "route": "notifications",
+      "order": 20,
+      "permissionKeys": [],
+      "gateKey": null,
+      "moduleKey": null
+    },
+    {
       "key": "attendance",
       "surface": "MOBILE_DRAWER",
       "parentKey": null,
@@ -4290,7 +4321,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "calendar",
       "route": "attendance",
-      "order": 20,
+      "order": 30,
       "permissionKeys": [
         "att.record.view",
         "att.record.mark"
@@ -4309,7 +4340,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "checkmark-done",
       "route": "approvals",
-      "order": 30,
+      "order": 40,
       "permissionKeys": [
         "approval.inbox.view"
       ],
@@ -4327,7 +4358,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "map",
       "route": "beats",
-      "order": 40,
+      "order": 50,
       "permissionKeys": [
         "beat.record.view",
         "visit.record.create"
@@ -4346,7 +4377,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "calendar-outline",
       "route": "plans",
-      "order": 50,
+      "order": 60,
       "permissionKeys": [
         "plan.record.view",
         "visit.record.create"
@@ -4365,7 +4396,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "trophy",
       "route": "targets",
-      "order": 60,
+      "order": 70,
       "permissionKeys": [
         "target.record.view",
         "visit.record.create"
@@ -4384,7 +4415,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "chatbubbles",
       "route": "issues",
-      "order": 70,
+      "order": 80,
       "permissionKeys": [
         "issue.record.create",
         "issue.record.view",
@@ -4404,7 +4435,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "language",
       "route": "language",
-      "order": 80,
+      "order": 90,
       "permissionKeys": [],
       "gateKey": null,
       "moduleKey": null
@@ -4420,7 +4451,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "shield",
       "route": "security",
-      "order": 90,
+      "order": 100,
       "permissionKeys": [],
       "gateKey": null,
       "moduleKey": null
@@ -4436,7 +4467,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "download",
       "route": "updates",
-      "order": 100,
+      "order": 110,
       "permissionKeys": [],
       "gateKey": null,
       "moduleKey": null
@@ -4452,7 +4483,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "info",
       "route": "about",
-      "order": 110,
+      "order": 120,
       "permissionKeys": [],
       "gateKey": null,
       "moduleKey": null
@@ -4468,7 +4499,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "logout",
       "route": "logout",
-      "order": 120,
+      "order": 130,
       "permissionKeys": [],
       "gateKey": null,
       "moduleKey": null
@@ -5642,6 +5673,55 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": true,
       "labels": {
         "en": "Keep daily distance summaries for"
+      }
+    },
+    {
+      "path": "visit.requireAttendance",
+      "section": "visit",
+      "kind": "bool",
+      "options": [],
+      "min": null,
+      "max": null,
+      "integer": false,
+      "unit": null,
+      "default": true,
+      "orgOnly": false,
+      "labels": {
+        "en": "Check in to attendance before a visit"
+      }
+    },
+    {
+      "path": "visit.productiveRule",
+      "section": "visit",
+      "kind": "select",
+      "options": [
+        "OUTCOME",
+        "OUTCOME_OR_FORM",
+        "OUTCOME_OR_TASK"
+      ],
+      "min": null,
+      "max": null,
+      "integer": false,
+      "unit": null,
+      "default": "OUTCOME",
+      "orgOnly": true,
+      "labels": {
+        "en": "A visit is productive when"
+      }
+    },
+    {
+      "path": "expense.submitWithinDays",
+      "section": "expense",
+      "kind": "number",
+      "options": [],
+      "min": 1,
+      "max": 365,
+      "integer": true,
+      "unit": "days",
+      "default": 30,
+      "orgOnly": false,
+      "labels": {
+        "en": "Submit expenses within (days after the expense)"
       }
     }
   ],

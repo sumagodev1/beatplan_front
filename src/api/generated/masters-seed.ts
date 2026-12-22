@@ -846,6 +846,10 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "en": "TA / DA",
             "hi": "टीए / डीए",
             "mr": "टीए / डीए"
+          },
+          "metadata": {
+            "distanceBased": true,
+            "receiptRequired": false
           }
         },
         {
@@ -855,6 +859,10 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "en": "Fuel",
             "hi": "ईंधन",
             "mr": "इंधन"
+          },
+          "metadata": {
+            "distanceBased": true,
+            "receiptRequired": false
           }
         },
         {
@@ -864,6 +872,10 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "en": "Lodging",
             "hi": "ठहरना",
             "mr": "निवास"
+          },
+          "metadata": {
+            "distanceBased": false,
+            "receiptRequired": true
           }
         },
         {
@@ -873,6 +885,10 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "en": "Client meals",
             "hi": "ग्राहक भोजन",
             "mr": "ग्राहक भोजन"
+          },
+          "metadata": {
+            "distanceBased": false,
+            "receiptRequired": true
           }
         },
         {
@@ -882,6 +898,65 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "en": "Miscellaneous",
             "hi": "विविध",
             "mr": "इतर"
+          },
+          "metadata": {
+            "distanceBased": false,
+            "receiptRequired": false
+          }
+        }
+      ]
+    },
+    {
+      "key": "expense_export_profile",
+      "labels": {
+        "en": "Expense export profile",
+        "hi": "खर्च निर्यात प्रोफ़ाइल",
+        "mr": "खर्च निर्यात प्रोफाइल"
+      },
+      "values": [
+        {
+          "code": "PAYROLL",
+          "sort": 1,
+          "labels": {
+            "en": "Payroll",
+            "hi": "पेरोल",
+            "mr": "पगार"
+          },
+          "metadata": {
+            "level": "CLAIM",
+            "columns": [
+              "employeeCode",
+              "employeeName",
+              "claimNumber",
+              "periodFrom",
+              "periodTo",
+              "approvedAmount",
+              "currency"
+            ]
+          }
+        },
+        {
+          "code": "ACCOUNTING",
+          "sort": 2,
+          "labels": {
+            "en": "Accounting",
+            "hi": "लेखांकन",
+            "mr": "लेखा"
+          },
+          "metadata": {
+            "level": "ITEM",
+            "columns": [
+              "claimNumber",
+              "employeeCode",
+              "employeeName",
+              "date",
+              "typeCode",
+              "amount",
+              "approvedAmount",
+              "distanceKm",
+              "description",
+              "currency"
+            ]
           }
         }
       ]

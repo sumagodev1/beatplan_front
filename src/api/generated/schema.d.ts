@@ -13521,6 +13521,8 @@ export interface components {
                     anyOf?: string[];
                     dayId?: string;
                     date?: string;
+                    recordedDate?: string;
+                    recordedAt?: string;
                     distanceM?: number;
                     radiusM?: number;
                 } & {

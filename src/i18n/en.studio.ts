@@ -653,7 +653,6 @@ export const enStudio = {
   'ar.settings.saveBody': 'Fallback approvers from now on: {roles}.',
   'ar.settings.saved': 'Fallback approvers saved',
   'ar.settings.updated': 'Last changed {at}',
-  'form.uploadsSoon': 'Adding photos and files on the web comes with file uploads. Use the mobile app for now.',
   'sub.title': 'Form submissions',
   'sub.subtitle': 'Answers sent with your published forms. You see the submissions of the people in your scope.',
   'sub.form': 'Form',

@@ -4,16 +4,17 @@
  * own. Paths follow the engine (`key`, repeat rows `key.<row>.<child>`); errors are translated from
  * `form.error.<CODE>[.<kind>]`. Option sources (`master:<list>`, `entity:<key>`) load through `/lookups/:source`.
  */
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Eraser, LocateFixed, Minus, Plus, Star, Trash2, Upload } from 'lucide-react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { LocateFixed, Minus, Plus, Star } from 'lucide-react';
 import { getLocale, hasMessage, t, type MessageKey } from '@/i18n';
 import { Button, Callout, Checkbox, Field as FieldBox, IconButton, Input, MultiSelect, Radio, Select, Spinner, Textarea } from '@/components/ui';
-import { cn, uuid } from '@/lib/utils';
-import { apiConfig } from '@/api';
+import { cn } from '@/lib/utils';
 import { useServerAuthz, type ServerAuthz } from '@/store/serverMe';
 import { orgDayOf } from '@/lib/time';
 import { currencySymbol } from '@/lib/format';
 import { cachedOptions, useOptionEpoch } from './optionCache';
+import { FileField, SignatureField } from './FileFields';
+import { FORM_FILE_PURPOSE } from './uploads';
 import { buildContextData, evaluate, labelIn, optionSource, type EngineContext, type ExprContextData, type Evaluation, type Field, type FieldError, type FieldOption, type FormSchema, type Labels } from './engine';
 
 export type Values = Record<string, unknown>;
@@ -61,6 +62,8 @@ export interface FormRendererProps {
    * stored value (never recomputed), option fields show the label as text, and no validation errors are shown.
    */
   reviewMode?: boolean;
+  /** Phase 10 §8.1: file purpose of photo / file / signature uploads (default FORM_FILE, what the forms service references). */
+  uploadPurpose?: string;
 }
 
 const L = (labels: Labels | undefined, fallback = '') => labelIn(labels, getLocale(), fallback);
@@ -122,7 +125,7 @@ export function engineContextOf(authz: Pick<ServerAuthz, 'userId' | 'roleKeys'> 
   return { ...context, today: context?.today ?? orgDayOf(now), data: engineContextData(authz, context?.data) };
 }
 
-export function FormRenderer({ schema, values, onChange, context, loadOptions, showAllErrors, serverErrors, disabled, compact, idPrefix = 'f', onEvaluate, lockedFields, autoNumberField, reviewMode }: FormRendererProps) {
+export function FormRenderer({ schema, values, onChange, context, loadOptions, showAllErrors, serverErrors, disabled, compact, idPrefix = 'f', onEvaluate, lockedFields, autoNumberField, reviewMode, uploadPurpose = FORM_FILE_PURPOSE }: FormRendererProps) {
   const options = useOptionSources(schema, loadOptions);
   const [touched, setTouched] = useState<Set<string>>(new Set());
   const authz = useServerAuthz((s) => s.authz);
@@ -148,8 +151,21 @@ export function FormRenderer({ schema, values, onChange, context, loadOptions, s
   const touch = (path: string) => setTouched((s) => (s.has(path) ? s : new Set(s).add(path)));
 
   const locked = useMemo(() => new Set(lockedFields ?? []), [lockedFields]);
-  const env: Env = { ev, errorsAt, showAll: Boolean(showAllErrors), touched, touch, options, disabled: Boolean(disabled) || Boolean(reviewMode), idPrefix, values, locked, autoNumberField: autoNumberField ?? null, review: Boolean(reviewMode) };
+  // Latest values for writes that land after other edits (an upload finishing while the user types elsewhere).
+  const latest = useRef(values);
+  const emit = useRef(onChange);
+  useLayoutEffect(() => {
+    latest.current = values;
+    emit.current = onChange;
+  }, [values, onChange]);
+  const setAt = useCallback((path: string, v: unknown) => {
+    const next = setPath(latest.current, path.split('.'), v);
+    latest.current = next;
+    emit.current(next);
+  }, []);
+  const env: Env = { uploadPurpose, ev, errorsAt, showAll: Boolean(showAllErrors), touched, touch, options, disabled: Boolean(disabled) || Boolean(reviewMode), idPrefix, values, locked, autoNumberField: autoNumberField ?? null, review: Boolean(reviewMode) };
   return (
+    <SetAtContext.Provider value={setAt}>
     <div className={cn('grid gap-4', !compact && 'sm:grid-cols-2')} data-testid="form-renderer">
       {formErrors.length > 0 && (showAllErrors || serverErrors?.length) ? (
         <Callout tone="danger" className="sm:col-span-2">
@@ -160,6 +176,7 @@ export function FormRenderer({ schema, values, onChange, context, loadOptions, s
       ) : null}
       {renderFields(schema.fields, values, (next) => onChange(next), '', env, compact)}
     </div>
+    </SetAtContext.Provider>
   );
 }
 
@@ -184,7 +201,11 @@ interface Env {
   locked: ReadonlySet<string>;
   autoNumberField: string | null;
   review: boolean;
+  /** File purpose of photo / file / signature uploads (Phase 10 §8.1). */
+  uploadPurpose: string;
 }
+/** Sets the value at an engine path (`key`, `rows.1.photo`) on the form's latest values (uploads end asynchronously). */
+const SetAtContext = createContext<(path: string, v: unknown) => void>(() => {});
 
 const hasStored = (v: unknown) => v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && v.length === 0);
 
@@ -211,6 +232,17 @@ function renderFields(fields: Field[], vals: Values, onChange: (v: Values) => vo
   });
 }
 
+/** Immutable set at an engine path; numeric segments index repeat rows. */
+function setPath(vals: Values, segs: string[], v: unknown): Values {
+  const [head, ...rest] = segs;
+  if (!rest.length) return setValue(vals, head, v);
+  const rows = Array.isArray(vals[head]) ? [...(vals[head] as Values[])] : [];
+  const i = Number(rest[0]);
+  if (!Number.isInteger(i) || i < 0 || i >= rows.length) return vals; // the row was removed meanwhile
+  rows[i] = setPath(rows[i] ?? {}, rest.slice(1), v);
+  return { ...vals, [head]: rows };
+}
+
 const setValue = (vals: Values, key: string, v: unknown): Values => {
   const next = { ...vals };
   if (v === undefined) delete next[key];
@@ -220,6 +252,7 @@ const setValue = (vals: Values, key: string, v: unknown): Values => {
 
 function FieldControl({ f, path, value, onChange, env, compact, hiddenForMe }: { f: Field; path: string; value: unknown; onChange: (v: unknown) => void; env: Env; compact?: boolean; hiddenForMe?: boolean }) {
   const id = `${env.idPrefix}-${path.replace(/\./g, '-')}`;
+  const setAt = useContext(SetAtContext);
   const required = Boolean(env.ev.required[path]);
   const isLocked = env.locked.has('*') || env.locked.has(path.split('.')[0]);
   const numbered = env.autoNumberField !== null && path === env.autoNumberField;
@@ -342,10 +375,11 @@ function FieldControl({ f, path, value, onChange, env, compact, hiddenForMe }: {
       break;
     case 'photo':
     case 'file':
-      control = <Files id={id} f={f} value={value} disabled={readOnly} onChange={(v) => { onChange(v); blur(); }} testId={`field-${path}`} />;
+      // Phase 10 §8.1: uploads through the files API; an upload ends later, so it writes on the latest values.
+      control = <FileField id={id} f={f} value={value} disabled={readOnly} label={label} purposeKey={env.uploadPurpose} onChange={(v) => { onChange(v); blur(); }} setLatest={(v) => { setAt(path, v); blur(); }} testId={`field-${path}`} />;
       break;
     case 'signature':
-      control = <SignaturePad id={id} value={typeof value === 'string' ? value : ''} disabled={readOnly} label={label} onChange={(v) => { onChange(v); blur(); }} testId={`field-${path}`} />;
+      control = <SignatureField id={id} value={typeof value === 'string' ? value : ''} disabled={readOnly} label={label} purposeKey={env.uploadPurpose} onChange={(v) => { onChange(v); blur(); }} setLatest={(v) => { setAt(path, v); blur(); }} testId={`field-${path}`} />;
       break;
     case 'geo':
       control = <GeoInput id={id} value={value} disabled={readOnly} onChange={(v) => { onChange(v); blur(); }} testId={`field-${path}`} />;
@@ -435,138 +469,6 @@ function Rating({ id, max, value, disabled, label, onChange, testId }: { id: str
           <Star className={cn('h-5 w-5', n <= value ? 'fill-current' : 'fill-none')} aria-hidden />
         </button>
       ))}
-    </div>
-  );
-}
-
-/**
- * Photo / file references. In mock mode the web stores a local reference (`upload:<id>/<name>`); in live mode adding
- * files waits for the upload API (Phase 9, GAPS) — the server takes file ids only (§11.8).
- */
-function Files({ id, f, value, disabled, onChange, testId }: { id: string; f: Field; value: unknown; disabled: boolean; onChange: (v: unknown) => void; testId: string }) {
-  const list = Array.isArray(value) ? (value as string[]) : typeof value === 'string' ? [value] : [];
-  const max = f.maxFiles ?? (f.type === 'photo' ? 5 : 1);
-  const single = f.type === 'file' && max === 1;
-  return (
-    <div data-testid={testId}>
-      <ul className="mb-2 space-y-1">
-        {list.map((ref) => (
-          <li key={ref} className="flex items-center justify-between gap-2 rounded border border-line px-2 py-1 text-xs">
-            <span className="truncate">{ref.split('/').pop()}</span>
-            {!disabled && <IconButton icon={Trash2} size="sm" label={t('form.removeFile', { name: ref.split('/').pop() ?? '' })} onClick={() => { const next = list.filter((x) => x !== ref); onChange(single ? next[0] : next.length ? next : undefined); }} />}
-          </li>
-        ))}
-      </ul>
-      {!disabled && list.length < max && apiConfig.mode === 'live' && (
-        // Files are stored by id since §11.8 and the upload API arrives in Phase 9: no fake references on the server.
-        <p className="text-xs text-ink-3" data-testid={`${testId}-uploads-soon`}>{t('form.uploadsSoon')}</p>
-      )}
-      {!disabled && list.length < max && apiConfig.mode !== 'live' && (
-        <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-line px-2.5 py-1.5 text-sm text-ink-2 hover:bg-surface-2 focus-within:ring-2 focus-within:ring-brand-600 focus-within:ring-offset-1">
-          <Upload className="h-4 w-4" aria-hidden />
-          {f.type === 'photo' ? t('form.addPhoto') : t('form.addFile')}
-          <input
-            id={id}
-            type="file"
-            className="sr-only"
-            accept={f.type === 'photo' ? 'image/*' : undefined}
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              if (!file) return;
-              const ref = `upload:${uuid().slice(0, 8)}/${file.name.slice(0, 120)}`;
-              const next = [...list, ref];
-              onChange(single ? ref : next);
-              e.target.value = '';
-            }}
-          />
-        </label>
-      )}
-      <p className="mt-1 text-xs text-ink-3">{t('form.filesCount', { n: list.length, max })}</p>
-    </div>
-  );
-}
-
-function SignaturePad({ id, value, disabled, label, onChange, testId }: { id: string; value: string; disabled: boolean; label: string; onChange: (v: string | undefined) => void; testId: string }) {
-  const ref = useRef<HTMLCanvasElement>(null);
-  const drawing = useRef(false);
-  useEffect(() => {
-    const c = ref.current;
-    const g = c?.getContext('2d');
-    if (!c || !g) return;
-    g.clearRect(0, 0, c.width, c.height);
-    if (value.startsWith('data:image')) {
-      const img = new Image();
-      img.onload = () => g.drawImage(img, 0, 0);
-      img.src = value;
-    }
-  }, [value]);
-  // Keyboard / assistive-technology way to sign: the typed name is drawn on the pad.
-  const [typed, setTyped] = useState('');
-  const signTyped = () => {
-    const c = ref.current;
-    const g = c?.getContext('2d');
-    if (!c || !g || !typed.trim()) return;
-    g.clearRect(0, 0, c.width, c.height);
-    g.fillStyle = '#111827';
-    g.font = 'italic 36px "Segoe Script", "Brush Script MT", cursive';
-    g.textBaseline = 'middle';
-    g.fillText(typed.trim(), 16, c.height / 2, c.width - 32);
-    onChange(c.toDataURL('image/png'));
-  };
-  const pos = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const r = e.currentTarget.getBoundingClientRect();
-    return { x: ((e.clientX - r.left) * e.currentTarget.width) / r.width, y: ((e.clientY - r.top) * e.currentTarget.height) / r.height };
-  };
-  return (
-    <div data-testid={testId}>
-      <canvas
-        id={id}
-        ref={ref}
-        width={480}
-        height={140}
-        role="img"
-        aria-label={value ? t('form.signatureCaptured', { label }) : t('form.signatureEmpty', { label })}
-        className={cn('w-full max-w-md touch-none rounded-md border border-line bg-white', disabled && 'opacity-60')}
-        onPointerDown={(e) => {
-          if (disabled) return;
-          drawing.current = true;
-          const g = e.currentTarget.getContext('2d')!;
-          const p = pos(e);
-          g.lineWidth = 2;
-          g.lineCap = 'round';
-          g.strokeStyle = '#111827';
-          g.beginPath();
-          g.moveTo(p.x, p.y);
-        }}
-        onPointerMove={(e) => {
-          if (!drawing.current) return;
-          const g = e.currentTarget.getContext('2d')!;
-          const p = pos(e);
-          g.lineTo(p.x, p.y);
-          g.stroke();
-        }}
-        onPointerUp={(e) => {
-          if (!drawing.current) return;
-          drawing.current = false;
-          onChange(e.currentTarget.toDataURL('image/png'));
-        }}
-      />
-      {!disabled && (
-        <Button variant="ghost" size="xs" icon={Eraser} className="mt-1" onClick={() => { setTyped(''); onChange(undefined); }}>
-          {t('form.clearSignature')}
-        </Button>
-      )}
-      {!disabled && (
-        <div className="mt-1 flex max-w-md flex-wrap items-end gap-2">
-          <label className="min-w-0 flex-1 text-xs text-ink-3">
-            {t('form.typeToSign')}
-            <Input value={typed} maxLength={80} onChange={(e) => setTyped(e.target.value)} className="mt-0.5" data-testid={`${testId}-typed`} />
-          </label>
-          <Button variant="secondary" size="sm" disabled={!typed.trim()} onClick={signTyped} data-testid={`${testId}-typed-sign`}>
-            {t('form.signTyped')}
-          </Button>
-        </div>
-      )}
     </div>
   );
 }

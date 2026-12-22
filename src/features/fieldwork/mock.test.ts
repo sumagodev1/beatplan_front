@@ -343,3 +343,32 @@ describe('carry-forward reassignment (§9)', () => {
     expect(JSON.stringify(past.details)).toContain('PAST_DAY');
   });
 });
+
+/** Phase 10 §8.1: web uploads (presign → PUT → complete) on the mock, same rules as the files service. */
+describe('file uploads (Phase 10 §8.1)', () => {
+  const sha = 'a'.repeat(64);
+  const ticketSchema = z.object({ fileId: z.string(), method: z.literal('PUT'), url: z.string(), headers: z.record(z.string(), z.string()), maxBytes: z.number(), status: z.string() });
+  it('lists the purposes; a FORM_FILE upload goes PENDING_UPLOAD → READY and downloads', async () => {
+    const purposes = (await api.get('/files/purposes')).data as { key: string; allowedMime: string[]; maxBytes: number; systemOnly: boolean }[];
+    const form = purposes.find((p) => p.key === 'FORM_FILE');
+    expect(form?.allowedMime).toContain('application/pdf');
+    expect(purposes.find((p) => p.key === 'EXPORT')?.systemOnly).toBe(true);
+    const tk = await post('/files/presign-upload', { purpose: 'FORM_FILE', mime: 'image/png', sizeBytes: 10, sha256: sha, fileName: 'sign.png' }, ticketSchema);
+    expect(tk).toMatchObject({ method: 'PUT', status: 'PENDING_UPLOAD', maxBytes: form!.maxBytes, headers: { 'Content-Type': 'image/png' } });
+    expect(tk.url).toBe(`mock://files/blob/${tk.fileId}`);
+    expect((await fail(api.post(`/files/${tk.fileId}/complete`, { sha256: sha }))).details).toMatchObject({ reason: 'NOT_UPLOADED' });
+    await api.put(`/files/blob/${tk.fileId}`, { sizeBytes: 10, mime: 'image/png', dataUrl: 'data:image/png;base64,AAAA' });
+    const meta = await post(`/files/${tk.fileId}/complete`, { sha256: sha }, S.fileMetaSchema);
+    expect(meta).toMatchObject({ id: tk.fileId, status: 'READY', purpose: 'FORM_FILE', fileName: 'sign.png' });
+    expect((await get(`/files/${tk.fileId}`, S.fileMetaSchema)).status).toBe('READY');
+    expect((await post(`/files/${tk.fileId}/presign-download`, {}, S.downloadTicketSchema)).url).toBe('data:image/png;base64,AAAA');
+  });
+  it('refuses a type or size the purpose does not allow, a system-only purpose, and a wrong hash', async () => {
+    expect((await fail(api.post('/files/presign-upload', { purpose: 'FORM_FILE', mime: 'video/mp4', sizeBytes: 10, sha256: sha }))).details).toMatchObject([{ path: 'mime', code: 'NOT_ALLOWED' }]);
+    expect((await fail(api.post('/files/presign-upload', { purpose: 'FORM_FILE', mime: 'image/png', sizeBytes: 21 * 1024 * 1024, sha256: sha }))).details).toMatchObject([{ path: 'sizeBytes', code: 'TOO_LARGE' }]);
+    expect((await fail(api.post('/files/presign-upload', { purpose: 'EXPORT', mime: 'text/csv', sizeBytes: 10, sha256: sha }))).details).toMatchObject([{ path: 'purpose', code: 'NOT_ALLOWED' }]);
+    const tk = await post('/files/presign-upload', { purpose: 'FORM_FILE', mime: 'application/pdf', sizeBytes: 10, sha256: sha }, ticketSchema);
+    await api.put(`/files/blob/${tk.fileId}`, { sizeBytes: 10, mime: 'application/pdf' });
+    expect((await post(`/files/${tk.fileId}/complete`, { sha256: 'b'.repeat(64) }, S.fileMetaSchema)).status).toBe('REJECTED');
+  });
+});

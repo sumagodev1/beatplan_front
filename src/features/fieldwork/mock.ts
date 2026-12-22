@@ -447,8 +447,46 @@ interface TField {
   policies: MPolicy[];
   exports: MExport[];
   access: MAccess[];
+  /** Phase 10 §8.1: files uploaded from the web (presign-upload → PUT → complete). Optional: older saved states. */
+  uploads?: MUpload[];
   seq: number;
 }
+interface MUpload {
+  id: string;
+  purpose: string;
+  mime: string;
+  sizeBytes: number;
+  sha256: string;
+  fileName: string | null;
+  status: 'PENDING_UPLOAD' | 'READY' | 'REJECTED';
+  ownerUserId: string;
+  /** Bytes the mock PUT received (size), and a data URL of small images so the viewer shows them. */
+  received: number | null;
+  dataUrl: string | null;
+  createdAt: string;
+  completedAt: string | null;
+}
+/**
+ * Upload purposes — a copy of the platform data the server seeds (beatplan_back src/files/file-purposes.ts, served by
+ * GET /files/purposes). Mock data only: the web reads the purposes from the API.
+ */
+const MB = 1024 * 1024;
+const P_IMAGES = ['image/jpeg', 'image/png', 'image/webp', 'image/heic'];
+const P_DOCS = [...P_IMAGES, 'application/pdf'];
+export const MOCK_FILE_PURPOSES = [
+  { key: 'ATTENDANCE_SELFIE', allowedMime: P_IMAGES, maxBytes: 5 * MB, parentTypes: ['attendance_day'], sensitive: true, systemOnly: false },
+  { key: 'VISIT_PHOTO', allowedMime: P_IMAGES, maxBytes: 10 * MB, parentTypes: ['visit'], sensitive: false, systemOnly: false },
+  { key: 'VISIT_SIGNATURE', allowedMime: ['image/png', 'image/jpeg', 'image/webp'], maxBytes: 2 * MB, parentTypes: ['visit'], sensitive: false, systemOnly: false },
+  { key: 'VISIT_DOCUMENT', allowedMime: P_DOCS, maxBytes: 20 * MB, parentTypes: ['visit'], sensitive: false, systemOnly: false },
+  { key: 'TASK_EVIDENCE', allowedMime: P_DOCS, maxBytes: 10 * MB, parentTypes: ['task'], sensitive: false, systemOnly: false },
+  { key: 'EXPENSE_RECEIPT', allowedMime: P_DOCS, maxBytes: 10 * MB, parentTypes: ['expense_item'], sensitive: false, systemOnly: false },
+  { key: 'CUSTOMER_PHOTO', allowedMime: P_IMAGES, maxBytes: 10 * MB, parentTypes: ['customer'], sensitive: false, systemOnly: false },
+  { key: 'FORM_FILE', allowedMime: [...P_DOCS, 'text/csv', 'text/plain'], maxBytes: 20 * MB, parentTypes: ['form_submission', 'entity_record', 'visit'], sensitive: false, systemOnly: false },
+  { key: 'LEAVE_DOCUMENT', allowedMime: P_DOCS, maxBytes: 10 * MB, parentTypes: ['leave_request'], sensitive: true, systemOnly: false },
+  { key: 'CORRECTION_EVIDENCE', allowedMime: P_DOCS, maxBytes: 10 * MB, parentTypes: ['attendance_correction'], sensitive: false, systemOnly: false },
+  { key: 'ENTITY_ATTACHMENT', allowedMime: [...P_DOCS, 'text/csv', 'text/plain'], maxBytes: 20 * MB, parentTypes: ['entity_record', 'customer'], sensitive: false, systemOnly: false },
+  { key: 'EXPORT', allowedMime: ['text/csv', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'], maxBytes: 200 * MB, parentTypes: ['export_job'], sensitive: true, systemOnly: true },
+];
 interface MockState {
   tenants: Record<string, TField>;
 }
@@ -1672,7 +1710,94 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     };
   });
   // §1 / §11.1 files: metadata and a short-lived download link of the evidence the screens show (mock: a drawn placeholder).
+  const uploadDto = (u: MUpload) => ({
+    id: u.id,
+    purpose: u.purpose,
+    mime: u.mime,
+    sizeBytes: u.sizeBytes,
+    sha256: u.sha256,
+    fileName: u.fileName,
+    status: u.status,
+    ownerUserId: u.ownerUserId,
+    parent: null,
+    capturedAt: null,
+    exif: null,
+    flags: [] as string[],
+    createdAt: u.createdAt,
+    completedAt: u.completedAt,
+  });
+  // Phase 10 §8.1: uploads (PHASE9 §11.1 shapes). The PUT target is `mock://files/blob/<id>`; the web's uploader sends
+  // that step to PUT /files/blob/:id below (mock only — the real link is a signed storage URL).
+  server.on('GET', '/files/purposes', (req) => {
+    caller(req, null);
+    return MOCK_FILE_PURPOSES.map((p) => ({ ...p, allowedMime: [...p.allowedMime], parentTypes: [...p.parentTypes] }));
+  });
+  server.on('POST', '/files/presign-upload', (req) => {
+    const c = caller(req, null);
+    const b = body(req);
+    const purpose = MOCK_FILE_PURPOSES.find((p) => p.key === b.purpose);
+    if (!purpose || purpose.systemOnly) throw invalid('purpose', 'Not allowed', 'NOT_ALLOWED');
+    const mime = str(b.mime);
+    if (!purpose.allowedMime.includes(mime)) throw invalid('mime', 'Not allowed', 'NOT_ALLOWED', { allowed: purpose.allowedMime });
+    const size = Number(b.sizeBytes);
+    if (!Number.isInteger(size) || size < 1) throw invalid('sizeBytes', 'Required');
+    if (size > purpose.maxBytes) throw invalid('sizeBytes', 'Too large', 'TOO_LARGE', { max: purpose.maxBytes });
+    const sha = str(b.sha256);
+    if (!/^[0-9a-f]{64}$/.test(sha)) throw invalid('sha256', 'Invalid');
+    const list = (c.t.uploads ??= []);
+    const resume = typeof b.fileId === 'string' ? list.find((u) => u.id === b.fileId) : undefined;
+    if (resume && resume.ownerUserId !== c.userId) throw err('CONFLICT', 'This file id is already used by another file', 409, { reason: 'FILE_EXISTS' });
+    const u: MUpload = resume ?? {
+      id: typeof b.fileId === 'string' && b.fileId ? b.fileId : uuid(),
+      purpose: purpose.key,
+      mime,
+      sizeBytes: size,
+      sha256: sha,
+      fileName: nstr(b.fileName),
+      status: 'PENDING_UPLOAD',
+      ownerUserId: c.userId,
+      received: null,
+      dataUrl: null,
+      createdAt: nowIso(),
+      completedAt: null,
+    };
+    if (!resume) {
+      list.unshift(u);
+      if (list.length > 300) list.length = 300;
+    }
+    save();
+    return { fileId: u.id, method: 'PUT', url: `mock://files/blob/${u.id}`, headers: { 'Content-Type': mime }, expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(), maxBytes: purpose.maxBytes, status: u.status };
+  });
+  server.on('PUT', '/files/blob/:id', (req) => {
+    const c = caller(req, null);
+    const u = (c.t.uploads ?? []).find((x) => x.id === req.params.id && x.ownerUserId === c.userId && x.status === 'PENDING_UPLOAD');
+    if (!u) throw err('FORBIDDEN', 'Forbidden', 403);
+    const b = body(req);
+    u.received = Number(b.sizeBytes) || 0;
+    u.dataUrl = typeof b.dataUrl === 'string' && b.dataUrl.startsWith('data:image/') && b.dataUrl.length <= 250_000 ? b.dataUrl : null;
+    save();
+    return null;
+  });
+  server.on('POST', '/files/:id/complete', (req) => {
+    const c = caller(req, null);
+    const u = (c.t.uploads ?? []).find((x) => x.id === req.params.id && x.ownerUserId === c.userId);
+    if (!u) throw notFound('File');
+    if (u.status === 'READY') return uploadDto(u);
+    if (u.received === null) throw err('CONFLICT', 'The file has not been uploaded yet', 409, { reason: 'NOT_UPLOADED' });
+    if (str(body(req).sha256) !== u.sha256 || u.received !== u.sizeBytes) {
+      u.status = 'REJECTED';
+      save();
+      return uploadDto(u);
+    }
+    u.status = 'READY';
+    u.completedAt = nowIso();
+    save();
+    return uploadDto(u);
+  });
   const findFile = (c: Caller, id: string) => {
+    // Web uploads: the uploader, or anyone of the organization once the file is on a record / submission (mock).
+    const up = (c.t.uploads ?? []).find((u) => u.id === id);
+    if (up) return uploadDto(up);
     for (const d of c.t.days)
       if (`selfie-${d.id}` === id && d.checkInAt && sees(c, d.userId, 'attView'))
         return {
@@ -1753,6 +1878,9 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
   server.on('POST', '/files/:id/presign-download', (req) => {
     const f = findFile(caller(req, null), req.params.id);
     if (f.status !== 'READY') throw err('CONFLICT', 'The file is not ready yet', 409, { reason: 'NOT_READY' });
+    const up = (c0: Caller) => (c0.t.uploads ?? []).find((u) => u.id === f.id && u.dataUrl);
+    const stored = up(caller(req, null));
+    if (stored?.dataUrl) return { url: stored.dataUrl, expiresAt: new Date(Date.now() + 5 * 60_000).toISOString() };
     const label = (f.fileName ?? f.purpose).replace(/[<>&]/g, '');
     const body =
       f.mime === 'text/csv'
@@ -2596,6 +2724,9 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
           expectedMinutes: expected,
           coveragePct: expected ? Math.round((Math.max(0, tracked) / expected) * 100) : null,
           mockCount: pts.filter((p) => p.mock).length,
+          // Phase 10 §11.4: one in twelve people had a full phone buffer that day (deterministic per person).
+          droppedOnDevice: pts.length && h === 7 ? 120 : 0,
+          providers: pts.length ? ['mock'] : [],
         };
       });
     access(c, 'DAY_DETAIL', rows.length === 1 ? rows[0].userId : null, date, date, rows.length);

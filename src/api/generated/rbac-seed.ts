@@ -5723,6 +5723,87 @@ export const SERVER_SEED: ServerSeed = {
       "labels": {
         "en": "Submit expenses within (days after the expense)"
       }
+    },
+    {
+      "path": "visit.evidenceMissingAction",
+      "section": "visit",
+      "kind": "select",
+      "options": [
+        "BLOCK",
+        "FLAG"
+      ],
+      "min": null,
+      "max": null,
+      "integer": false,
+      "unit": null,
+      "default": "BLOCK",
+      "orgOnly": false,
+      "labels": {
+        "en": "Missing photo / signature on completion"
+      }
+    },
+    {
+      "path": "visit.shortDurationAction",
+      "section": "visit",
+      "kind": "select",
+      "options": [
+        "BLOCK",
+        "FLAG"
+      ],
+      "min": null,
+      "max": null,
+      "integer": false,
+      "unit": null,
+      "default": "BLOCK",
+      "orgOnly": false,
+      "labels": {
+        "en": "Visit shorter than the minimum duration"
+      }
+    },
+    {
+      "path": "expense.approveAboveClaimed",
+      "section": "expense",
+      "kind": "bool",
+      "options": [],
+      "min": null,
+      "max": null,
+      "integer": false,
+      "unit": null,
+      "default": false,
+      "orgOnly": true,
+      "labels": {
+        "en": "Approver may approve more than the claimed amount"
+      }
+    },
+    {
+      "path": "files.orphanDays",
+      "section": "files",
+      "kind": "number",
+      "options": [],
+      "min": 1,
+      "max": 90,
+      "integer": true,
+      "unit": "days",
+      "default": 7,
+      "orgOnly": true,
+      "labels": {
+        "en": "Files attached to no record are removed after"
+      }
+    },
+    {
+      "path": "task.defaultDueTime",
+      "section": "task",
+      "kind": "time",
+      "options": [],
+      "min": null,
+      "max": null,
+      "integer": false,
+      "unit": null,
+      "default": "18:00",
+      "orgOnly": true,
+      "labels": {
+        "en": "New tasks are due by default at (next day)"
+      }
     }
   ],
   "demoRoles": [

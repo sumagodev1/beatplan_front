@@ -334,6 +334,8 @@ interface MCarry {
   remark: string | null;
   actorId: string | null;
   at: string;
+  /** Phase 9 §9: a waiting record reassigned directly is closed by the next record of the chain. */
+  supersededBy?: string | null;
 }
 interface MReplan {
   id: string;
@@ -1007,7 +1009,7 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
   }
   /** Moved work still waiting for the receiver's weekly plan, due up to `end`. */
   function waitingFor(t: TPlan, userId: string, end: string): MCarry[] {
-    return t.carries.filter((r) => !r.newItemId && (r.newUserId ?? r.originalUserId) === userId && (r.newDate ?? r.originalDate) <= end);
+    return t.carries.filter((r) => !r.newItemId && !r.supersededBy && (r.newUserId ?? r.originalUserId) === userId && (r.newDate ?? r.originalDate) <= end);
   }
   /** A new weekly plan takes in its owner's waiting work (dates before the week / today roll forward). */
   function absorbWaiting(c: Caller, p: MPlan) {
@@ -1666,6 +1668,39 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
         });
         t.targetHistory.push({ id: uuid(), targetId: id, action: 'CREATED', allocationId: null, before: null, after: { value }, reason: 'Monthly target', actorId: null, at: nowIso() });
       }
+    }
+    // Week targets (GAPS "week targets in the web mock"): completed visits this week, one share per field person, so
+    // week closure shows Target / Achievement / Gap in mock mode too.
+    const week = weekOf(t, d);
+    if (week && roots[0] && mockMasterCodes(tenantId, 'target_type').has('VISIT') && field.length) {
+      const perPerson = 20;
+      const id = uuid();
+      t.targets.push({
+        id,
+        periodId: week.id,
+        typeCode: 'VISIT',
+        nodeId: roots[0].id,
+        value: perPerson * field.length,
+        notes: null,
+        status: 'PUBLISHED',
+        approvalId: null,
+        publishedAt: nowIso(),
+        version: 1,
+        createdAt: nowIso(),
+        updatedAt: nowIso(),
+      });
+      for (const u of field) t.allocations.push({ id: uuid(), targetId: id, parentAllocationId: null, nodeId: null, userId: u.id, value: perPerson, version: 1, updatedAt: nowIso() });
+      t.targetHistory.push({
+        id: uuid(),
+        targetId: id,
+        action: 'CREATED',
+        allocationId: null,
+        before: null,
+        after: { value: perPerson * field.length },
+        reason: 'Week target',
+        actorId: null,
+        at: nowIso(),
+      });
     }
     // An issue raised from the field.
     if (field[0]) {
@@ -3292,7 +3327,14 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
     remark: r.remark,
     chainCount: i + 1,
     actorUserId: r.actorId,
+    // §11.11: the mock routes no carry-forward reassignment for approval.
+    pendingRequestId: null,
+    pendingAction: null,
+    // §11.12: a waiting record is version 1; superseding it (reassign) bumps it.
+    version: r.supersededBy ? 2 : 1,
     at: r.at,
+    /** Mock-internal (not sent to the screens' schema checks): closed by a direct reassign. */
+    closed: Boolean(r.supersededBy),
   });
   const exRow = (c: Caller, e: MException) => {
     const last = c.t.exActions.filter((a) => a.exceptionId === e.id).sort((a, b) => b.at.localeCompare(a.at))[0];
@@ -3653,7 +3695,7 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
             const a = openApproval(c, 'MOVE', e.id, e.userId, later ? 'carry_forward' : 'reassign');
             if (a) {
               e.approvalRequestId = a.id;
-              e.pendingAction = { action, date: x.date, userId: x.userId, reason: x.reason, remark: x.remark };
+              e.pendingAction = { action, date: x.date, userId: x.userId ?? e.userId, reason: x.reason, remark: x.remark };
               return e;
             }
           }
@@ -3666,6 +3708,58 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       audit(c, 'plan.items_moved', 'plan', p.id, nstr(b.reason), { action, n: moved.length });
       save();
       return { moved: moved.map((e) => exRow(c, e)), plan: planDetail(c, p) };
+    })
+    /* §9 (PHASE9_CONTRACT): reassign a carry-forward still waiting for a plan, directly (new record in the chain). */
+    .on('POST', '/admin/carry-forwards/:id/reassign', (req) => {
+      const c = need(req, 'beat_planning', 'exceptionAction');
+      const r = c.t.carries.find((x) => x.id === req.params.id);
+      if (!r || !sees(c, 'exceptionAction', r.newUserId ?? r.originalUserId)) throw notFound('Carry-forward');
+      const b = body(req);
+      const current = r.supersededBy ? 2 : 1;
+      if (b.version !== undefined && b.version !== current)
+        throw err('CONFLICT', 'Someone else changed this in the meantime. Reload and try again.', 409, { reason: 'VERSION_CONFLICT', currentVersion: current });
+      if (r.newItemId || r.supersededBy) throw err('CONFLICT', 'This work is no longer waiting', 409, { reason: 'NOT_WAITING' });
+      const userId = str(b.userId);
+      // PHASE9 §11.9 order: SAME_USER, then scope, then INACTIVE, then PAST_DAY.
+      if (userId && userId === (r.newUserId ?? r.originalUserId)) throw invalid('userId', 'Choose another employee', 'SAME_USER');
+      if (!userId || !sees(c, 'exceptionAction', userId)) throw notFound('Employee');
+      if (!users(c.tenantId).some((u) => u.id === userId)) throw invalid('userId', 'The employee is not active', 'INACTIVE');
+      const reason = nstr(b.reason);
+      if (!reason) throw invalid('reason', 'Give a reason', 'REQUIRED');
+      const date = b.date === undefined || b.date === null || b.date === '' ? (r.newDate ?? r.originalDate) : dateOf(b.date, 'date');
+      if (date < today()) throw invalid('date', 'The new day is in the past', 'PAST_DAY');
+      const next: MCarry = {
+        id: uuid(),
+        exceptionId: r.exceptionId ?? null,
+        originItemId: r.originItemId,
+        itemId: r.itemId,
+        newItemId: null,
+        originalDate: r.newDate ?? r.originalDate,
+        originalUserId: r.newUserId ?? r.originalUserId,
+        customerId: r.customerId,
+        reasonCode: reason,
+        decision: 'REASSIGN',
+        newDate: date,
+        newUserId: userId,
+        remark: nstr(b.remark),
+        actorId: c.userId,
+        at: nowIso(),
+      };
+      r.supersededBy = next.id;
+      c.t.carries.push(next);
+      const plan = livePlanFor(c.t, userId, date);
+      if (plan && plan.status === 'DRAFT') absorbWaiting(c, plan);
+      audit(c, 'carry_forward.reassign', 'carry_forward', next.id, reason, { from: r.id, userId, date });
+      save();
+      const chain = chainRecs(c.t, next.itemId);
+      return carryRow(
+        c,
+        next,
+        Math.max(
+          0,
+          chain.findIndex((x) => x.id === next.id),
+        ),
+      );
     })
     .on('GET', '/admin/carry-forwards', (req) => {
       const c = need(req, 'beat_planning', 'exceptionView', 'exceptionAction', 'planView');
@@ -3680,7 +3774,7 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
         .filter((r) => !q.get('userId') || r.originalUserId === q.get('userId') || r.newUserId === q.get('userId'))
         .filter((r) => !q.get('customerId') || r.customerId === q.get('customerId'))
         .filter((r) => !q.get('originItemId') || r.originItemId === q.get('originItemId'))
-        .filter((r) => !q.get('waiting') || (q.get('waiting') === 'true') === (r.toItemId === null))
+        .filter((r) => !q.get('waiting') || (q.get('waiting') === 'true') === (r.toItemId === null && !r.closed))
         .filter((r) => !q.get('from') || r.originalDate >= q.get('from')!)
         .filter((r) => !q.get('to') || r.originalDate <= q.get('to')!)
         .sort((a, b) => b.at.localeCompare(a.at) || a.id.localeCompare(b.id));
@@ -4169,10 +4263,14 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       coveragePct: pctOf(visited, assigned),
       productivePct: pctOf(productive, completed.length),
       adherencePct: pctOf(completed.length - unplanned, planned),
-      // Week targets of type kpiKey completed_visits (the mock has monthly targets only).
-      target: null,
-      achievementPct: null,
-      gap: null,
+      // Week targets of a type whose kpiKey is completed_visits: this person's share.
+      ...(() => {
+        const shares = c.t.targets
+          .filter((x) => x.periodId === per.id && typeOf(c.tenantId, x.typeCode)?.kpiKey === 'completed_visits')
+          .flatMap((x) => liveAllocs(c, x.id).filter((a) => a.userId === userId));
+        const target = shares.length ? shares.reduce((s, a) => s + a.value, 0) : null;
+        return { target, achievementPct: target ? pctOf(completed.length, target) : null, gap: target === null ? null : target - completed.length };
+      })(),
       _assigned: assigned,
       _visited: visited,
       _productive: productive,

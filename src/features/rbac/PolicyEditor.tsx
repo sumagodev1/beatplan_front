@@ -14,10 +14,23 @@ import { RotateCcw, Save } from 'lucide-react';
 import { t, tn } from '@/i18n';
 import { useAsync } from '@/auth/hooks';
 import { toast } from '@/store/toast';
-import { Button, Callout, Checkbox } from '@/components/ui';
+import { Badge, Button, Callout, Checkbox } from '@/components/ui';
 import { ErrorState, LoadingState, ReasonDialog } from '@/features/platform/ui';
 import { isApiError } from '@/features/platform/errors';
-import { applyPolicyPatch, changedPaths, defaultPolicy, flattenPolicy, sectionsOf, toFieldMeta, unflattenPolicy, UNSET, type OverrideLayer, type P4PolicyField, type PolicyPatch } from './policy';
+import {
+  applyPolicyPatch,
+  changedPaths,
+  defaultPolicy,
+  flattenPolicy,
+  isFuturePolicyField,
+  sectionsOf,
+  toFieldMeta,
+  unflattenPolicy,
+  UNSET,
+  type OverrideLayer,
+  type P4PolicyField,
+  type PolicyPatch,
+} from './policy';
 import { REASON_MIN, type PolicyDoc, type PolicyField } from './schemas';
 import { PolicySourceBadge } from './PolicySource';
 import { PolicyInput } from './PolicyInput';
@@ -105,13 +118,21 @@ export function PolicyEditor({
                 const isSet = f.path in current;
                 const inh = fallback(f.path);
                 const label = text.field(f);
+                const future = isFuturePolicyField(f);
                 const error = errors[f.path];
                 const errorId = `${testId}-err-${f.path.replace(/\./g, '-')}`;
                 return (
                   <div key={f.path} className="px-1 py-2 text-[13px]" data-testid={`policy-row-${f.path}`}>
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
                       <div className="min-w-0 flex-1">
-                        <div className="text-ink-2">{label}</div>
+                        <div className="text-ink-2">
+                          {label}
+                          {future && (
+                            <span className="ml-2" data-testid="policy-future">
+                              <Badge tone="neutral">{t('rbac.policy.comingLater')}</Badge>
+                            </span>
+                          )}
+                        </div>
                         {mode === 'override' && (
                           <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-ink-3" data-testid="policy-inherits">
                             {t('rbac.policy.inheritsFrom', { value: text.value(f, inh.value) })} {sourceText(inh.source)}
@@ -121,7 +142,7 @@ export function PolicyEditor({
                       {mode === 'override' && (
                         <Checkbox
                           checked={isSet}
-                          disabled={!canEdit}
+                          disabled={!canEdit || future}
                           onChange={(on) => (on ? set(f.path, inh.value ?? defaults[f.path]) : unset(f.path))}
                           label={subject === 'person' ? t('rbac.policy.setForPerson') : t('rbac.policy.setForRole')}
                           aria-label={`${subject === 'person' ? t('rbac.policy.setForPerson') : t('rbac.policy.setForRole')}: ${label}`}
@@ -132,7 +153,7 @@ export function PolicyEditor({
                           meta={f}
                           value={isSet ? current[f.path] : defaults[f.path]}
                           onChange={(v) => set(f.path, v)}
-                          disabled={!canEdit}
+                          disabled={!canEdit || future}
                           ariaLabel={label}
                           error={error}
                           errorId={errorId}

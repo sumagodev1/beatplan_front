@@ -991,7 +991,47 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       createdAt: r.createdAt,
       updatedAt: r.updatedAt,
       ...approvalLabels(c.t, r),
+      ...approvalFacts(c, r),
     };
+  };
+  /**
+   * PHASE9 §11.9: period / amount / subject from the request snapshot — periodStart/periodEnd, else periodFrom/periodTo,
+   * fromDate/toDate, date; label = periodLabel, else "start – end" (or the day); amount = totalAmount + currency;
+   * subject = the record owner, else the requester.
+   */
+  const approvalFacts = (c: Caller, r: MRequest) => {
+    const v = (r.snapshot ?? {}) as Record<string, unknown>;
+    const str = (k: string) => (typeof v[k] === 'string' && v[k] ? (v[k] as string) : null);
+    const start = str('periodStart') ?? str('periodFrom') ?? str('fromDate') ?? str('date');
+    const end = str('periodEnd') ?? str('periodTo') ?? str('toDate') ?? start;
+    const period = start && end ? { start, end, label: str('periodLabel') ?? (start === end ? start : `${start} – ${end}`) } : null;
+    const amount = typeof v.totalAmount === 'number' && str('currency') ? { value: v.totalAmount, currency: str('currency')! } : null;
+    const subjectId = r.ownerUserId || r.requesterId;
+    // §11.13: structured facts (master codes, ISO dates) — the client words them.
+    const facts = {
+      leaveTypeCode: r.entityKey === 'leave_request' ? str('typeCode') : null,
+      from: str('fromDate') ?? str('periodFrom') ?? str('periodStart'),
+      to: str('toDate') ?? str('periodTo') ?? str('periodEnd'),
+      date: str('date'),
+      days: typeof v.days === 'number' ? v.days : null,
+      kindCode: r.entityKey === 'attendance_correction' ? str('kind') : null,
+      reasonCode: str('reasonCode'),
+      categoryCode: str('categoryCode'),
+      purposeCode: str('purposeCode'),
+      dueAt: str('dueAt'),
+      number: str('number'),
+    };
+    return { period, amount, subject: { id: subjectId, name: userName(c.tenantId, subjectId) ?? '—' }, facts };
+  };
+  /** §11.13: names of the Phase 9 core entities (server: en / hi / mr for every core entity). */
+  const CORE_ENTITY_LABELS: Record<string, { en: string; hi: string; mr: string }> = {
+    leave_request: { en: 'Leave request', hi: 'छुट्टी अनुरोध', mr: 'रजा विनंती' },
+    attendance_correction: { en: 'Attendance correction', hi: 'उपस्थिति सुधार', mr: 'हजेरी दुरुस्ती' },
+    expense_claim: { en: 'Expense claim', hi: 'व्यय दावा', mr: 'खर्च दावा' },
+    task: { en: 'Task', hi: 'कार्य', mr: 'काम' },
+    visit: { en: 'Visit', hi: 'विज़िट', mr: 'भेट' },
+    plan: { en: 'Plan', hi: 'योजना', mr: 'योजना' },
+    plan_change: { en: 'Plan change', hi: 'योजना परिवर्तन', mr: 'योजना बदल' },
   };
   /** §11.7.3: display labels of the codes (`{}` when there is none — the client falls back to the key). */
   const approvalLabels = (t: TStudio, r: MRequest) => {
@@ -1001,7 +1041,7 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
     const body = w ? published(w)?.body : undefined;
     const stateLabels = (code: string | null) => (code ? (body?.states.find((x) => x.code === code)?.labels ?? {}) : {});
     return {
-      entityLabels: e?.labels ?? {},
+      entityLabels: e?.labels ?? CORE_ENTITY_LABELS[r.entityKey] ?? {},
       actionLabels: body?.transitions.find((x) => x.action === r.action)?.labels ?? {},
       fromStateLabels: stateLabels(r.fromState),
       toStateLabels: stateLabels(r.toState),
@@ -2864,16 +2904,11 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
   }
   /** §11.5 publish / save checks + references → 400 VALIDATION_FAILED `definition.<path>`. */
   function checkWorkflowOr400(t: TStudio, w: WorkflowDefinition, key?: string) {
-    // §11.7.4: the visit workflow runs in the sync push — permissions, guards, gps / comment evidence and reasonRequired
-    // apply; side effects, approvals, rejectTo, state hooks and photo / signature / form evidence wait for Phase 9.
+    // §11.13: the visit workflow takes photo / signature / form evidence, state onEnter / onExit and transition side
+    // effects; approval rules and rejectTo stay refused (NOT_SUPPORTED_FOR_VISIT, no untilPhase).
     if (key === 'visit') {
-      const engineOnly = ['sideEffects', 'approvalRule', 'rejectTo'] as const;
-      const later = ['photo', 'signature', 'form'] as const;
-      const bad = [
-        ...w.transitions.flatMap((tr, i) => engineOnly.filter((f) => tr[f] !== undefined).map((f) => ({ path: `definition.transitions.${i}.${f}`, code: 'NOT_SUPPORTED_FOR_VISIT', params: { untilPhase: 9 } }))),
-        ...w.transitions.flatMap((tr, i) => later.filter((f) => (tr.evidence as Record<string, unknown> | undefined)?.[f]).map((f) => ({ path: `definition.transitions.${i}.evidence.${f}`, code: 'NOT_SUPPORTED_FOR_VISIT', params: { untilPhase: 9 } }))),
-        ...w.states.flatMap((st, i) => (['onEnter', 'onExit'] as const).filter((f) => st[f] !== undefined).map((f) => ({ path: `definition.states.${i}.${f}`, code: 'NOT_SUPPORTED_FOR_VISIT', params: { untilPhase: 9 } }))),
-      ];
+      const refused = ['approvalRule', 'rejectTo'] as const;
+      const bad = w.transitions.flatMap((tr, i) => refused.filter((f) => tr[f] !== undefined).map((f) => ({ path: `definition.transitions.${i}.${f}`, code: 'NOT_SUPPORTED_FOR_VISIT' })));
       if (bad.length) throw err('VALIDATION_FAILED', 'Not supported on the visit workflow yet', 400, bad);
     }
     const issues = workflowIssues(w, {

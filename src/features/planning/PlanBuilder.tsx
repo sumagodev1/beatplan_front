@@ -751,7 +751,7 @@ function DayCell({
       data-blocked={blocked ? blocked.kind : undefined}
       data-past={past || undefined}
       aria-label={past ? `${weekdayOf(date)} ${fmt.date(date)} · ${t('p8.builder.past')}` : undefined}
-      className={`flex min-h-16 ${past && !selected ? 'opacity-70' : ''} flex-col items-start rounded-lg border px-2 py-1.5 text-left text-[13px] transition-colors ${selected ? 'border-brand-600 bg-mint ring-1 ring-brand-600' : 'border-line bg-surface hover:bg-mint'} ${blocked ? 'bg-[repeating-linear-gradient(135deg,transparent,transparent_6px,var(--color-slate-100,#eef2f6)_6px,var(--color-slate-100,#eef2f6)_12px)]' : ''} ${isOver ? 'ring-2 ring-brand-500' : ''}`}
+      className={`flex min-h-16 ${past && !selected ? 'border-dashed' : ''} flex-col items-start rounded-lg border px-2 py-1.5 text-left text-[13px] transition-colors ${selected ? 'border-brand-600 bg-mint ring-1 ring-brand-600' : 'border-line bg-surface hover:bg-mint'} ${blocked ? 'bg-[repeating-linear-gradient(135deg,transparent,transparent_6px,var(--color-slate-100,#eef2f6)_6px,var(--color-slate-100,#eef2f6)_12px)]' : ''} ${isOver ? 'ring-2 ring-brand-500' : ''}`}
     >
       <span className="font-medium text-ink-1">
         {weekdayOf(date)} {fmt.date(date)}

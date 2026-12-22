@@ -275,7 +275,7 @@ function WorkflowEditorLoaded({ def }: { def: WorkflowDetail }) {
           {sel?.kind === 'state' && wf.states[sel.i] ? (
             <StateInspector key={`s${sel.i}`} s={wf.states[sel.i]} taken={new Set(wf.states.filter((_, j) => j !== sel.i).map((s) => s.code))} onChange={(p) => setState(sel.i, p)} onRemove={() => removeState(sel.i)} />
           ) : sel?.kind === 'transition' && wf.transitions[sel.i] ? (
-            <TransitionInspector key={`t${sel.i}`} tr={wf.transitions[sel.i]} wf={wf} usedBy={def.usedBy} onChange={(p) => setTr(sel.i, p)} onRemove={() => removeTr(sel.i)} forms={(forms.data ?? []).filter((f) => f.publishedVersion).map((f) => ({ value: f.key, label: labelOf(f.labels, f.key) }))} rules={(rules.data ?? []).map((r) => ({ value: r.key, label: labelOf(r.labels, r.key) }))} permOpts={permOpts} />
+            <TransitionInspector key={`t${sel.i}`} tr={wf.transitions[sel.i]} wf={wf} usedBy={def.usedBy} onChange={(p) => setTr(sel.i, p)} onRemove={() => removeTr(sel.i)} forms={(forms.data ?? []).filter((f) => f.publishedVersion).map((f) => ({ value: f.key, label: labelOf(f.labels, f.key) }))} rules={(rules.data ?? []).map((r) => ({ value: r.key, label: labelOf(r.labels, r.key) }))} permOpts={permOpts} approvalsOff={def.key === 'visit'} />
           ) : (
             <div className="space-y-3">
               <LabelsFields label={t('wb.name')} value={labels} onChange={setLabels} testId="wb-labels" />
@@ -536,7 +536,8 @@ function StateEffects({ which, s, onChange }: { which: 'onEnter' | 'onExit'; s: 
   );
 }
 
-function TransitionInspector({ tr, wf, usedBy, onChange, onRemove, forms, rules, permOpts }: { tr: WfTransition; wf: WorkflowDefinition; usedBy: string[]; onChange: (p: Partial<WfTransition>) => void; onRemove: () => void; forms: { value: string; label: string }[]; rules: { value: string; label: string }[]; permOpts: ReturnType<typeof permissionOptions> }) {
+/** `approvalsOff`: the visit workflow runs on the phone — approval rules and rejectTo are refused (§11.13 NOT_SUPPORTED_FOR_VISIT). */
+function TransitionInspector({ tr, wf, usedBy, onChange, onRemove, forms, rules, permOpts, approvalsOff = false }: { tr: WfTransition; wf: WorkflowDefinition; usedBy: string[]; onChange: (p: Partial<WfTransition>) => void; onRemove: () => void; forms: { value: string; label: string }[]; rules: { value: string; label: string }[]; permOpts: ReturnType<typeof permissionOptions>; approvalsOff?: boolean }) {
   const perms = useStudioPerms();
   const states = useMemo(() => wf.states.map((s) => ({ value: s.code, label: labelOf(s.labels, s.code) })), [wf.states]);
   const ev = tr.evidence ?? {};
@@ -574,11 +575,11 @@ function TransitionInspector({ tr, wf, usedBy, onChange, onRemove, forms, rules,
         </div>
         <Field label={t('wb.evidenceForm')}><Select value={ev.form ?? ''} onChange={(v) => setEv({ form: v || undefined })} options={[{ value: '', label: t('wb.noForm') }, ...forms]} data-testid="wb-tr-form" /></Field>
       </fieldset>
-      <Field label={t('wb.approvalRule')} hint={t('wb.approvalRuleHint')}>
-        <Select value={tr.approvalRule ?? ''} onChange={(v) => onChange({ approvalRule: v || undefined })} options={[{ value: '', label: t('wb.noRule') }, ...rules, ...(tr.approvalRule && !rules.some((r) => r.value === tr.approvalRule) ? [{ value: tr.approvalRule, label: tr.approvalRule }] : [])]} data-testid="wb-tr-rule" />
+      <Field label={t('wb.approvalRule')} hint={approvalsOff ? t('wb.visitNoApprovals') : t('wb.approvalRuleHint')}>
+        <Select value={tr.approvalRule ?? ''} disabled={approvalsOff && !tr.approvalRule} onChange={(v) => onChange({ approvalRule: v || undefined })} options={[{ value: '', label: t('wb.noRule') }, ...rules, ...(tr.approvalRule && !rules.some((r) => r.value === tr.approvalRule) ? [{ value: tr.approvalRule, label: tr.approvalRule }] : [])]} data-testid="wb-tr-rule" />
       </Field>
-      <Field label={t('wb.rejectTo')} hint={t('wb.rejectToHint')}>
-        <Select value={tr.rejectTo ?? ''} onChange={(v) => onChange({ rejectTo: v || undefined })} options={[{ value: '', label: t('wb.rejectStay') }, ...states]} data-testid="wb-tr-reject" />
+      <Field label={t('wb.rejectTo')} hint={approvalsOff ? t('wb.visitNoApprovals') : t('wb.rejectToHint')}>
+        <Select value={tr.rejectTo ?? ''} disabled={approvalsOff && !tr.rejectTo} onChange={(v) => onChange({ rejectTo: v || undefined })} options={[{ value: '', label: t('wb.rejectStay') }, ...states]} data-testid="wb-tr-reject" />
       </Field>
       <fieldset className="space-y-2">
         <legend className="mb-1 text-[13px] font-medium text-ink-2">{t('wb.sideEffects')}</legend>

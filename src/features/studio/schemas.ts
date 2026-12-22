@@ -588,6 +588,24 @@ export type TransitionResult = z.infer<typeof transitionResultSchema>;
 export const APPROVAL_STATUSES = ['PENDING', 'APPROVED', 'REJECTED', 'RETURNED', 'CANCELLED'] as const;
 export type ApprovalStatus = (typeof APPROVAL_STATUSES)[number];
 const userRef = z.object({ id: z.string(), name: z.string() });
+/** PHASE9 §11.13: structured facts of the record (master codes, ISO dates; all nullable) — the client words them. */
+export const approvalFactsSchema = z
+  .object({
+    leaveTypeCode: nstr,
+    from: nstr,
+    to: nstr,
+    date: nstr,
+    days: nnum,
+    kindCode: nstr,
+    reasonCode: nstr,
+    categoryCode: nstr,
+    purposeCode: nstr,
+    dueAt: nstr,
+    number: nstr,
+  })
+  .partial()
+  .loose();
+export type ApprovalFacts = z.infer<typeof approvalFactsSchema>;
 export const approvalInboxItemSchema = z.object({
   id: z.string(),
   title: z.string(),
@@ -612,6 +630,11 @@ export const approvalInboxItemSchema = z.object({
   fromStateLabels: partialLabelsSchema.nullish(),
   toStateLabels: partialLabelsSchema.nullish(),
   ruleLabels: partialLabelsSchema.nullish(),
+  /** PHASE9 §9: the period the request covers (plan, plan change, leave, claim, correction), its amount, whose request. */
+  period: z.object({ start: z.string(), end: z.string(), label: z.string() }).nullish(),
+  amount: z.object({ value: z.number(), currency: z.string() }).nullish(),
+  subject: userRef.nullish(),
+  facts: approvalFactsSchema.nullish(),
 });
 export type ApprovalInboxItem = z.infer<typeof approvalInboxItemSchema>;
 export const approvalStepViewSchema = z.object({

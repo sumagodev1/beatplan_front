@@ -565,6 +565,8 @@ export const customer360Schema = z
     notes: z.array(customerNoteSchema),
     timeline: z.array(z.object({ id: s, at: s, kind: z.enum(['HISTORY', 'VISIT', 'NOTE']), title: s, actorName: opt(s), detail: opt(s) }).loose()),
     modules: z.object({ orders: z.boolean(), collections: z.boolean() }).loose(),
+    /** PHASE9 §11.7: open tasks about this customer (in the caller's task scope). */
+    tasks: z.array(z.object({ id: s, title: s, status: s, categoryCode: s, dueAt: s, overdue: z.boolean(), assigneeId: s, assigneeName: opt(s) }).loose()),
   })
   .loose();
 export type Customer360 = z.infer<typeof customer360Schema>;

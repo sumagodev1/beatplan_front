@@ -2775,6 +2775,8 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
       .filter(scope)
       .filter((x) => !text || `${x.name} ${x.code} ${x.phone ?? ''} ${x.city ?? ''}`.toLowerCase().includes(text))
       .filter((x) => !eq('status') || x.status === eq('status'))
+      // PHASE8 §11.7: active=true|false by customer_status metadata.active.
+      .filter((x) => !eq('active') || statusActive(c, x.status) === (eq('active') === 'true'))
       .filter((x) => !ver || (ver === 'NONE' ? x.verificationStatus === null : x.verificationStatus === ver))
       .filter((x) => !eq('type') || x.type === eq('type'))
       .filter((x) => !eq('category') || x.category === eq('category'))
@@ -3028,6 +3030,7 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
         timeline,
         notes: notesOf(c, x.id).slice(0, 20),
         modules: { orders: false, collections: false },
+        tasks: [],
       };
     })
     .on('GET', '/admin/customers/:id/notes', (req) => {

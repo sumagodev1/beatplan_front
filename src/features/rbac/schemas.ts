@@ -175,7 +175,23 @@ export type UserRolesResponse = z.infer<typeof userRolesResponseSchema>;
 
 /* §6 policies (field definitions are platform data: GET /admin/policies → fields) */
 /** Fallback order of the sections; the screens follow the server's `fields` (a new section is seed data). */
-export const POLICY_SECTION_KEYS = ['gps', 'attendance', 'visit', 'beat', 'device', 'customer', 'notification', 'overrides', 'planning'] as const;
+export const POLICY_SECTION_KEYS = [
+  'gps',
+  'attendance',
+  'visit',
+  'beat',
+  'device',
+  'customer',
+  'notification',
+  'overrides',
+  'planning',
+  'files',
+  'leave',
+  'expense',
+  'task',
+  'tracking',
+  'tasks',
+] as const;
 export type PolicySection = string;
 
 const policyValueSchema = z.union([z.boolean(), z.number(), z.string()]);
@@ -192,6 +208,8 @@ export const policyFieldSchema = z.object({
   labels,
   /** Organization level only (audit close-out; the generated seed is the fallback when absent). */
   orgOnly: z.boolean().optional(),
+  /** §11.14: A2.6 future flag (off, nothing reads it yet). */
+  future: z.boolean().optional(),
 });
 export type PolicyField = z.infer<typeof policyFieldSchema>;
 

@@ -1060,6 +1060,19 @@ export const SERVER_SEED: ServerSeed = {
       "sortOrder": 670
     },
     {
+      "key": "task.record.escalate",
+      "groupKey": "task",
+      "moduleKey": "tasks",
+      "labels": {
+        "en": "Escalate tasks",
+        "hi": "कार्य आगे भेजें",
+        "mr": "कामे वरिष्ठांकडे पाठवणे"
+      },
+      "channel": "BOTH",
+      "sensitive": false,
+      "sortOrder": 680
+    },
+    {
       "key": "exp.claim.view",
       "groupKey": "exp",
       "moduleKey": "expenses",
@@ -1070,7 +1083,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 680
+      "sortOrder": 690
     },
     {
       "key": "exp.claim.submit",
@@ -1083,7 +1096,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "MOBILE",
       "sensitive": false,
-      "sortOrder": 690
+      "sortOrder": 700
     },
     {
       "key": "exp.claim.approve",
@@ -1096,7 +1109,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 700
+      "sortOrder": 710
     },
     {
       "key": "exp.claim.export",
@@ -1109,7 +1122,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": true,
-      "sortOrder": 710
+      "sortOrder": 720
     },
     {
       "key": "exp.policy.manage",
@@ -1122,7 +1135,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": true,
-      "sortOrder": 720
+      "sortOrder": 730
     },
     {
       "key": "approval.inbox.view",
@@ -1135,7 +1148,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 730
+      "sortOrder": 740
     },
     {
       "key": "approval.request.act",
@@ -1148,7 +1161,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 740
+      "sortOrder": 750
     },
     {
       "key": "approval.delegation.manage",
@@ -1161,7 +1174,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 750
+      "sortOrder": 760
     },
     {
       "key": "approval.request.bulk_act",
@@ -1174,7 +1187,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 760
+      "sortOrder": 770
     },
     {
       "key": "dashboard.org.view",
@@ -1187,7 +1200,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 770
+      "sortOrder": 780
     },
     {
       "key": "dashboard.team.view",
@@ -1200,7 +1213,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 780
+      "sortOrder": 790
     },
     {
       "key": "report.standard.view",
@@ -1213,7 +1226,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 790
+      "sortOrder": 800
     },
     {
       "key": "report.builder.use",
@@ -1226,7 +1239,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 800
+      "sortOrder": 810
     },
     {
       "key": "report.export.run",
@@ -1239,7 +1252,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": true,
-      "sortOrder": 810
+      "sortOrder": 820
     },
     {
       "key": "notify.center.view",
@@ -1252,7 +1265,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 820
+      "sortOrder": 830
     },
     {
       "key": "notify.template.manage",
@@ -1265,7 +1278,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 830
+      "sortOrder": 840
     },
     {
       "key": "notify.channel.manage",
@@ -1278,7 +1291,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": true,
-      "sortOrder": 840
+      "sortOrder": 850
     },
     {
       "key": "integration.webhook.manage",
@@ -1291,7 +1304,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": true,
-      "sortOrder": 850
+      "sortOrder": 860
     },
     {
       "key": "integration.apikey.manage",
@@ -1304,7 +1317,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": true,
-      "sortOrder": 860
+      "sortOrder": 870
     },
     {
       "key": "audit.log.view",
@@ -1317,7 +1330,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 870
+      "sortOrder": 880
     },
     {
       "key": "platform.tenant.view",
@@ -1330,7 +1343,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "PLATFORM",
       "sensitive": false,
-      "sortOrder": 880
+      "sortOrder": 890
     },
     {
       "key": "platform.tenant.manage",
@@ -1343,7 +1356,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "PLATFORM",
       "sensitive": true,
-      "sortOrder": 890
+      "sortOrder": 900
     },
     {
       "key": "platform.subscription.manage",
@@ -1356,7 +1369,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "PLATFORM",
       "sensitive": true,
-      "sortOrder": 900
+      "sortOrder": 910
     },
     {
       "key": "platform.quota.manage",
@@ -1369,7 +1382,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "PLATFORM",
       "sensitive": true,
-      "sortOrder": 910
+      "sortOrder": 920
     },
     {
       "key": "platform.release.manage",
@@ -1382,7 +1395,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "PLATFORM",
       "sensitive": true,
-      "sortOrder": 920
+      "sortOrder": 930
     },
     {
       "key": "platform.settings.manage",
@@ -1395,7 +1408,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "PLATFORM",
       "sensitive": true,
-      "sortOrder": 930
+      "sortOrder": 940
     },
     {
       "key": "platform.user.manage",
@@ -1408,7 +1421,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "PLATFORM",
       "sensitive": true,
-      "sortOrder": 940
+      "sortOrder": 950
     },
     {
       "key": "platform.support.access",
@@ -1421,7 +1434,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "PLATFORM",
       "sensitive": true,
-      "sortOrder": 950
+      "sortOrder": 960
     },
     {
       "key": "platform.audit.view",
@@ -1434,7 +1447,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "PLATFORM",
       "sensitive": false,
-      "sortOrder": 960
+      "sortOrder": 970
     },
     {
       "key": "audit.log.export",
@@ -1447,7 +1460,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": true,
-      "sortOrder": 970
+      "sortOrder": 980
     },
     {
       "key": "org.calendar.view",
@@ -1460,7 +1473,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 980
+      "sortOrder": 990
     },
     {
       "key": "employee.record.transfer",
@@ -1473,7 +1486,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": true,
-      "sortOrder": 990
+      "sortOrder": 1000
     },
     {
       "key": "team.record.view",
@@ -1486,7 +1499,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 1000
+      "sortOrder": 1010
     },
     {
       "key": "team.record.manage",
@@ -1499,7 +1512,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 1010
+      "sortOrder": 1020
     },
     {
       "key": "customer.record.import",
@@ -1512,7 +1525,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": true,
-      "sortOrder": 1020
+      "sortOrder": 1030
     },
     {
       "key": "customer.record.reassign",
@@ -1525,7 +1538,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 1030
+      "sortOrder": 1040
     },
     {
       "key": "customer.record.deactivate",
@@ -1538,7 +1551,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": true,
-      "sortOrder": 1040
+      "sortOrder": 1050
     },
     {
       "key": "customer.duplicate.review",
@@ -1551,7 +1564,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 1050
+      "sortOrder": 1060
     },
     {
       "key": "territory.boundary.manage",
@@ -1564,7 +1577,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": true,
-      "sortOrder": 1060
+      "sortOrder": 1070
     },
     {
       "key": "geofence.record.view",
@@ -1577,7 +1590,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 1070
+      "sortOrder": 1080
     },
     {
       "key": "geofence.record.manage",
@@ -1590,7 +1603,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 1080
+      "sortOrder": 1090
     },
     {
       "key": "beat.record.view",
@@ -1603,7 +1616,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 1090
+      "sortOrder": 1100
     },
     {
       "key": "beat.record.manage",
@@ -1616,7 +1629,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 1100
+      "sortOrder": 1110
     },
     {
       "key": "beat.assignment.manage",
@@ -1629,7 +1642,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 1110
+      "sortOrder": 1120
     },
     {
       "key": "org.module.manage",
@@ -1642,7 +1655,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": true,
-      "sortOrder": 1120
+      "sortOrder": 1130
     },
     {
       "key": "customer.note.create",
@@ -1655,7 +1668,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 1130
+      "sortOrder": 1140
     },
     {
       "key": "plan.record.edit",
@@ -1668,7 +1681,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 1140
+      "sortOrder": 1150
     },
     {
       "key": "plan.record.publish",
@@ -1681,7 +1694,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 1150
+      "sortOrder": 1160
     },
     {
       "key": "plan.change.request",
@@ -1694,7 +1707,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 1160
+      "sortOrder": 1170
     },
     {
       "key": "plan.change.approve",
@@ -1707,7 +1720,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 1170
+      "sortOrder": 1180
     },
     {
       "key": "plan.template.manage",
@@ -1720,7 +1733,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 1180
+      "sortOrder": 1190
     },
     {
       "key": "target.record.view",
@@ -1733,7 +1746,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 1190
+      "sortOrder": 1200
     },
     {
       "key": "target.record.edit",
@@ -1746,7 +1759,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 1200
+      "sortOrder": 1210
     },
     {
       "key": "target.record.allocate",
@@ -1759,7 +1772,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 1210
+      "sortOrder": 1220
     },
     {
       "key": "target.record.publish",
@@ -1772,7 +1785,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 1220
+      "sortOrder": 1230
     },
     {
       "key": "exception.record.view",
@@ -1785,7 +1798,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 1230
+      "sortOrder": 1240
     },
     {
       "key": "replan.record.manage",
@@ -1798,7 +1811,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 1240
+      "sortOrder": 1250
     },
     {
       "key": "issue.record.view",
@@ -1811,7 +1824,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 1250
+      "sortOrder": 1260
     },
     {
       "key": "issue.record.create",
@@ -1824,7 +1837,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 1260
+      "sortOrder": 1270
     },
     {
       "key": "issue.record.respond",
@@ -1837,7 +1850,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "BOTH",
       "sensitive": false,
-      "sortOrder": 1270
+      "sortOrder": 1280
     },
     {
       "key": "period.record.close",
@@ -1850,7 +1863,20 @@ export const SERVER_SEED: ServerSeed = {
       },
       "channel": "WEB",
       "sensitive": false,
-      "sortOrder": 1280
+      "sortOrder": 1290
+    },
+    {
+      "key": "leave.balance.manage",
+      "groupKey": "att",
+      "moduleKey": "attendance",
+      "labels": {
+        "en": "Manage leave balances (opening, adjustments)",
+        "hi": "छुट्टी शेष प्रबंधित करें (प्रारंभिक, समायोजन)",
+        "mr": "रजा शिल्लक व्यवस्थापन (प्रारंभिक, समायोजन)"
+      },
+      "channel": "WEB",
+      "sensitive": false,
+      "sortOrder": 1300
     }
   ],
   "templates": [
@@ -1974,6 +2000,7 @@ export const SERVER_SEED: ServerSeed = {
         "task.record.view",
         "task.record.create",
         "task.record.close",
+        "task.record.escalate",
         "exp.claim.view",
         "exp.claim.approve",
         "exp.claim.export",
@@ -2024,7 +2051,8 @@ export const SERVER_SEED: ServerSeed = {
         "issue.record.view",
         "issue.record.create",
         "issue.record.respond",
-        "period.record.close"
+        "period.record.close",
+        "leave.balance.manage"
       ],
       "platformOnly": false
     },
@@ -2061,6 +2089,7 @@ export const SERVER_SEED: ServerSeed = {
         "task.record.view",
         "task.record.create",
         "task.record.close",
+        "task.record.escalate",
         "exp.claim.view",
         "exp.claim.approve",
         "approval.inbox.view",
@@ -2134,6 +2163,7 @@ export const SERVER_SEED: ServerSeed = {
         "task.record.view",
         "task.record.create",
         "task.record.close",
+        "task.record.escalate",
         "exp.claim.view",
         "exp.claim.approve",
         "approval.inbox.view",
@@ -2200,6 +2230,7 @@ export const SERVER_SEED: ServerSeed = {
         "task.record.view",
         "task.record.create",
         "task.record.close",
+        "task.record.escalate",
         "exp.claim.view",
         "exp.claim.approve",
         "approval.inbox.view",
@@ -2266,6 +2297,8 @@ export const SERVER_SEED: ServerSeed = {
         "visit.record.view",
         "att.record.view",
         "task.record.create",
+        "task.record.close",
+        "task.record.escalate",
         "plan.record.view",
         "plan.record.publish",
         "exception.record.view",
@@ -2443,6 +2476,31 @@ export const SERVER_SEED: ServerSeed = {
       "plan.change.request",
       "visit.record.create"
     ],
+    "mobile.attendance.correction": [
+      "att.correction.request",
+      "att.record.mark"
+    ],
+    "mobile.leave": [
+      "leave.request.create",
+      "att.record.mark"
+    ],
+    "mobile.tracking": [
+      "att.record.mark"
+    ],
+    "mobile.tasks": [
+      "task.record.view",
+      "task.record.execute"
+    ],
+    "mobile.expenses": [
+      "exp.claim.view",
+      "exp.claim.submit"
+    ],
+    "mobile.expense.submit": [
+      "exp.claim.submit"
+    ],
+    "mobile.task.execute": [
+      "task.record.execute"
+    ],
     "hierarchy.tree.TERRITORY.view": [
       "hierarchy.node.view",
       "territory.node.view"
@@ -2570,6 +2628,25 @@ export const SERVER_SEED: ServerSeed = {
       "order": 40,
       "permissionKeys": [
         "notify.center.view",
+        "notify.template.manage",
+        "notify.channel.manage"
+      ],
+      "gateKey": null,
+      "moduleKey": "notifications"
+    },
+    {
+      "key": "org-notification-templates",
+      "surface": "WEB_ORG",
+      "parentKey": "org.overview",
+      "labels": {
+        "en": "Notification settings",
+        "hi": "सूचना सेटिंग",
+        "mr": "सूचना सेटिंग्ज"
+      },
+      "icon": "BellRing",
+      "route": "/org/notifications/settings",
+      "order": 50,
+      "permissionKeys": [
         "notify.template.manage",
         "notify.channel.manage"
       ],
@@ -2724,6 +2801,25 @@ export const SERVER_SEED: ServerSeed = {
       "moduleKey": "gps_tracking"
     },
     {
+      "key": "org-tracking-compliance",
+      "surface": "WEB_ORG",
+      "parentKey": "org.field",
+      "labels": {
+        "en": "Tracking compliance",
+        "hi": "ट्रैकिंग अनुपालन",
+        "mr": "ट्रॅकिंग अनुपालन"
+      },
+      "icon": "ShieldCheck",
+      "route": "/org/tracking/compliance",
+      "order": 80,
+      "permissionKeys": [
+        "gps.live.view",
+        "gps.alert.view"
+      ],
+      "gateKey": null,
+      "moduleKey": "gps_tracking"
+    },
+    {
       "key": "org-attendance",
       "surface": "WEB_ORG",
       "parentKey": "org.field",
@@ -2734,9 +2830,28 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "CalendarCheck",
       "route": "/org/attendance",
-      "order": 80,
+      "order": 90,
       "permissionKeys": [
         "att.record.view"
+      ],
+      "gateKey": null,
+      "moduleKey": "attendance"
+    },
+    {
+      "key": "org-leave",
+      "surface": "WEB_ORG",
+      "parentKey": "org.field",
+      "labels": {
+        "en": "Leave",
+        "hi": "छुट्टी",
+        "mr": "रजा"
+      },
+      "icon": "CalendarOff",
+      "route": "/org/leave",
+      "order": 100,
+      "permissionKeys": [
+        "leave.request.approve",
+        "leave.balance.manage"
       ],
       "gateKey": null,
       "moduleKey": "attendance"
@@ -2752,7 +2867,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "ClipboardCheck",
       "route": "/org/visits",
-      "order": 90,
+      "order": 110,
       "permissionKeys": [
         "visit.record.view"
       ],
@@ -2770,7 +2885,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "ListTodo",
       "route": "/org/tasks",
-      "order": 100,
+      "order": 120,
       "permissionKeys": [
         "task.record.view"
       ],
@@ -2788,9 +2903,27 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "Receipt",
       "route": "/org/expenses",
-      "order": 110,
+      "order": 130,
       "permissionKeys": [
         "exp.claim.view"
+      ],
+      "gateKey": null,
+      "moduleKey": "expenses"
+    },
+    {
+      "key": "org-expense-policies",
+      "surface": "WEB_ORG",
+      "parentKey": "org.field",
+      "labels": {
+        "en": "Expense policies",
+        "hi": "खर्च नीतियाँ",
+        "mr": "खर्च धोरणे"
+      },
+      "icon": "FileCog",
+      "route": "/org/expenses/policies",
+      "order": 140,
+      "permissionKeys": [
+        "exp.policy.manage"
       ],
       "gateKey": null,
       "moduleKey": "expenses"
@@ -3609,6 +3742,24 @@ export const SERVER_SEED: ServerSeed = {
       "moduleKey": "attendance"
     },
     {
+      "key": "mgr-leave",
+      "surface": "WEB_MANAGER",
+      "parentKey": "mgr.team",
+      "labels": {
+        "en": "Leave",
+        "hi": "छुट्टी",
+        "mr": "रजा"
+      },
+      "icon": "CalendarOff",
+      "route": "/mgr/leave",
+      "order": 50,
+      "permissionKeys": [
+        "leave.request.approve"
+      ],
+      "gateKey": null,
+      "moduleKey": "attendance"
+    },
+    {
       "key": "mgr.work",
       "surface": "WEB_MANAGER",
       "parentKey": null,
@@ -3813,6 +3964,25 @@ export const SERVER_SEED: ServerSeed = {
       "moduleKey": "tasks"
     },
     {
+      "key": "mgr-expenses",
+      "surface": "WEB_MANAGER",
+      "parentKey": "mgr.work",
+      "labels": {
+        "en": "Team expenses",
+        "hi": "टीम खर्च",
+        "mr": "टीम खर्च"
+      },
+      "icon": "Receipt",
+      "route": "/mgr/expenses",
+      "order": 110,
+      "permissionKeys": [
+        "exp.claim.view",
+        "exp.claim.approve"
+      ],
+      "gateKey": null,
+      "moduleKey": "expenses"
+    },
+    {
       "key": "mgr.performance",
       "surface": "WEB_MANAGER",
       "parentKey": null,
@@ -3998,7 +4168,9 @@ export const SERVER_SEED: ServerSeed = {
       "route": "/me/attendance",
       "order": 10,
       "permissionKeys": [
-        "att.record.view"
+        "att.record.view",
+        "att.record.mark",
+        "att.correction.request"
       ],
       "gateKey": null,
       "moduleKey": "attendance"
@@ -4143,6 +4315,22 @@ export const SERVER_SEED: ServerSeed = {
       "moduleKey": null
     },
     {
+      "key": "notifications",
+      "surface": "MOBILE_DRAWER",
+      "parentKey": null,
+      "labels": {
+        "en": "Notifications",
+        "hi": "सूचनाएँ",
+        "mr": "सूचना"
+      },
+      "icon": "notifications",
+      "route": "notifications",
+      "order": 20,
+      "permissionKeys": [],
+      "gateKey": null,
+      "moduleKey": null
+    },
+    {
       "key": "attendance",
       "surface": "MOBILE_DRAWER",
       "parentKey": null,
@@ -4153,7 +4341,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "calendar",
       "route": "attendance",
-      "order": 20,
+      "order": 30,
       "permissionKeys": [
         "att.record.view",
         "att.record.mark"
@@ -4172,7 +4360,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "checkmark-done",
       "route": "approvals",
-      "order": 30,
+      "order": 40,
       "permissionKeys": [
         "approval.inbox.view"
       ],
@@ -4190,7 +4378,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "map",
       "route": "beats",
-      "order": 40,
+      "order": 50,
       "permissionKeys": [
         "beat.record.view",
         "visit.record.create"
@@ -4209,7 +4397,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "calendar-outline",
       "route": "plans",
-      "order": 50,
+      "order": 60,
       "permissionKeys": [
         "plan.record.view",
         "visit.record.create"
@@ -4228,7 +4416,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "trophy",
       "route": "targets",
-      "order": 60,
+      "order": 70,
       "permissionKeys": [
         "target.record.view",
         "visit.record.create"
@@ -4247,7 +4435,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "chatbubbles",
       "route": "issues",
-      "order": 70,
+      "order": 80,
       "permissionKeys": [
         "issue.record.create",
         "issue.record.view",
@@ -4267,7 +4455,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "language",
       "route": "language",
-      "order": 80,
+      "order": 90,
       "permissionKeys": [],
       "gateKey": null,
       "moduleKey": null
@@ -4283,7 +4471,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "shield",
       "route": "security",
-      "order": 90,
+      "order": 100,
       "permissionKeys": [],
       "gateKey": null,
       "moduleKey": null
@@ -4299,7 +4487,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "download",
       "route": "updates",
-      "order": 100,
+      "order": 110,
       "permissionKeys": [],
       "gateKey": null,
       "moduleKey": null
@@ -4315,7 +4503,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "info",
       "route": "about",
-      "order": 110,
+      "order": 120,
       "permissionKeys": [],
       "gateKey": null,
       "moduleKey": null
@@ -4331,7 +4519,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "logout",
       "route": "logout",
-      "order": 120,
+      "order": 130,
       "permissionKeys": [],
       "gateKey": null,
       "moduleKey": null
@@ -4355,6 +4543,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": "PERIODIC",
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Tracking mode"
       }
@@ -4370,6 +4559,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": "min",
       "default": 15,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Periodic interval"
       }
@@ -4385,6 +4575,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": "sec",
       "default": 60,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Live interval"
       }
@@ -4400,6 +4591,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": true,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Track only inside work window"
       }
@@ -4418,6 +4610,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": "FLAG",
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Mock location detected"
       }
@@ -4433,6 +4626,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": true,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Selfie at check-in"
       }
@@ -4448,6 +4642,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": true,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Geofence check"
       }
@@ -4466,6 +4661,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": "FIRST_CUSTOMER",
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Geofence anchor"
       }
@@ -4481,6 +4677,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": "m",
       "default": 300,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Geofence radius"
       }
@@ -4496,6 +4693,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": false,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Offline attendance"
       }
@@ -4511,6 +4709,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": "22:00",
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Auto check-out at"
       }
@@ -4526,6 +4725,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": "min",
       "default": 15,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Late grace"
       }
@@ -4541,6 +4741,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": "h",
       "default": 4,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Half-day below"
       }
@@ -4556,6 +4757,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": "h",
       "default": 8,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Full day from"
       }
@@ -4571,6 +4773,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": "days",
       "default": 7,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Correction window"
       }
@@ -4586,6 +4789,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": "m",
       "default": 200,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Check-in radius"
       }
@@ -4604,6 +4808,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": "FLAG",
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Out of radius"
       }
@@ -4619,6 +4824,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": true,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Allow unplanned visits"
       }
@@ -4634,6 +4840,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": false,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Unplanned visits need approval"
       }
@@ -4649,6 +4856,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": "min",
       "default": 5,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Minimum duration"
       }
@@ -4664,6 +4872,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": true,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Photo required"
       }
@@ -4679,6 +4888,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": false,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Customer signature required"
       }
@@ -4694,6 +4904,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": false,
       "orgOnly": false,
+      "future": true,
       "labels": {
         "en": "Customer OTP confirmation (future)"
       }
@@ -4709,6 +4920,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": true,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Plans need approval"
       }
@@ -4724,6 +4936,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": "18:00",
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Lock time"
       }
@@ -4739,6 +4952,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": "days",
       "default": 1,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Lock days before start"
       }
@@ -4754,6 +4968,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": true,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Allow ad-hoc stops"
       }
@@ -4769,6 +4984,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": 12,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Max stops per day"
       }
@@ -4784,6 +5000,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": 1,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Devices per user"
       }
@@ -4799,6 +5016,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": true,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Device binding"
       }
@@ -4814,6 +5032,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": true,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Biometric unlock"
       }
@@ -4829,6 +5048,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": true,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Mobile onboarding needs verification"
       }
@@ -4844,6 +5064,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": "m",
       "default": 200,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Duplicate check radius"
       }
@@ -4859,6 +5080,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": true,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Fuzzy name matching"
       }
@@ -4874,6 +5096,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": "21:00",
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Quiet hours from"
       }
@@ -4889,6 +5112,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": "07:00",
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Quiet hours to"
       }
@@ -4904,6 +5128,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": true,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Daily digest email"
       }
@@ -4924,6 +5149,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": "WORK_DAYS",
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Tracking days"
       }
@@ -4939,6 +5165,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": "09:00",
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Tracking from"
       }
@@ -4954,6 +5181,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": "19:00",
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Tracking to"
       }
@@ -4969,6 +5197,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": "m",
       "default": 50,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Accuracy threshold (points less accurate are flagged)"
       }
@@ -4984,6 +5213,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": true,
       "orgOnly": true,
+      "future": false,
       "labels": {
         "en": "Allow role policy overrides"
       }
@@ -4999,6 +5229,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": true,
       "orgOnly": true,
+      "future": false,
       "labels": {
         "en": "Allow employee policy overrides"
       }
@@ -5014,6 +5245,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": 0.8,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Duplicate name similarity"
       }
@@ -5029,6 +5261,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": "m",
       "default": 100,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Weak GPS accuracy warning above"
       }
@@ -5044,6 +5277,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": 5,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Contacts per customer"
       }
@@ -5059,6 +5293,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": 20,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Planned visits per day (capacity)"
       }
@@ -5074,6 +5309,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": false,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Allow two visits to one customer a day"
       }
@@ -5089,6 +5325,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": true,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Re-approval after an approved plan changes"
       }
@@ -5104,6 +5341,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": false,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Employees may create their own weekly plan"
       }
@@ -5119,6 +5357,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": true,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Field users may propose plan changes"
       }
@@ -5134,6 +5373,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": 3,
       "orgOnly": true,
+      "future": false,
       "labels": {
         "en": "Escalate after this many carry-forwards"
       }
@@ -5149,6 +5389,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": "14:00",
       "orgOnly": true,
+      "future": false,
       "labels": {
         "en": "Present but no visit — check at"
       }
@@ -5164,6 +5405,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": "23:00",
       "orgOnly": true,
+      "future": false,
       "labels": {
         "en": "Close the week at (last day)"
       }
@@ -5179,6 +5421,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": "h",
       "default": 24,
       "orgOnly": true,
+      "future": false,
       "labels": {
         "en": "Issue reply due within"
       }
@@ -5194,6 +5437,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": "d",
       "default": 35,
       "orgOnly": true,
+      "future": false,
       "labels": {
         "en": "Phone keeps plans that ended up to this many days ago"
       }
@@ -5209,6 +5453,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": "d",
       "default": 7,
       "orgOnly": true,
+      "future": false,
       "labels": {
         "en": "Flag still-planned visits as pending for this many past days"
       }
@@ -5224,6 +5469,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": "d",
       "default": 35,
       "orgOnly": true,
+      "future": false,
       "labels": {
         "en": "Close ended weeks up to this many days late"
       }
@@ -5239,6 +5485,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": "d",
       "default": 31,
       "orgOnly": true,
+      "future": false,
       "labels": {
         "en": "Longest absence that can be marked at once"
       }
@@ -5254,6 +5501,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": 3,
       "orgOnly": true,
+      "future": false,
       "labels": {
         "en": "Teammates suggested per affected visit"
       }
@@ -5272,8 +5520,505 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": "WARN",
       "orgOnly": true,
+      "future": false,
       "labels": {
         "en": "Monthly commitments above the target"
+      }
+    },
+    {
+      "path": "files.pendingUploadHours",
+      "section": "files",
+      "kind": "number",
+      "options": [],
+      "min": 1,
+      "max": 720,
+      "integer": true,
+      "unit": "h",
+      "default": 72,
+      "orgOnly": true,
+      "future": false,
+      "labels": {
+        "en": "Evidence not uploaded after this many hours is marked missing"
+      }
+    },
+    {
+      "path": "attendance.outsideGeofenceAction",
+      "section": "attendance",
+      "kind": "select",
+      "options": [
+        "FLAG",
+        "BLOCK"
+      ],
+      "min": null,
+      "max": null,
+      "integer": false,
+      "unit": null,
+      "default": "FLAG",
+      "orgOnly": false,
+      "future": false,
+      "labels": {
+        "en": "Check-in outside the geofence"
+      }
+    },
+    {
+      "path": "attendance.trackBreaks",
+      "section": "attendance",
+      "kind": "bool",
+      "options": [],
+      "min": null,
+      "max": null,
+      "integer": false,
+      "unit": null,
+      "default": false,
+      "orgOnly": false,
+      "future": false,
+      "labels": {
+        "en": "Track breaks"
+      }
+    },
+    {
+      "path": "attendance.clockSkewToleranceMin",
+      "section": "attendance",
+      "kind": "number",
+      "options": [],
+      "min": 1,
+      "max": 120,
+      "integer": true,
+      "unit": "min",
+      "default": 10,
+      "orgOnly": false,
+      "future": false,
+      "labels": {
+        "en": "Phone clock difference tolerated"
+      }
+    },
+    {
+      "path": "attendance.selfieMissingAction",
+      "section": "attendance",
+      "kind": "select",
+      "options": [
+        "FLAG",
+        "BLOCK"
+      ],
+      "min": null,
+      "max": null,
+      "integer": false,
+      "unit": null,
+      "default": "FLAG",
+      "orgOnly": false,
+      "future": false,
+      "labels": {
+        "en": "Check-in without the required selfie"
+      }
+    },
+    {
+      "path": "attendance.noCheckInCutoff",
+      "section": "attendance",
+      "kind": "time",
+      "options": [],
+      "min": null,
+      "max": null,
+      "integer": false,
+      "unit": null,
+      "default": "11:00",
+      "orgOnly": true,
+      "future": false,
+      "labels": {
+        "en": "No check-in by this time starts absence replanning (empty = off)"
+      }
+    },
+    {
+      "path": "leave.allowNegative",
+      "section": "leave",
+      "kind": "bool",
+      "options": [],
+      "min": null,
+      "max": null,
+      "integer": false,
+      "unit": null,
+      "default": false,
+      "orgOnly": false,
+      "future": false,
+      "labels": {
+        "en": "Allow leave beyond the balance"
+      }
+    },
+    {
+      "path": "leave.backdateDays",
+      "section": "leave",
+      "kind": "number",
+      "options": [],
+      "min": 0,
+      "max": 90,
+      "integer": true,
+      "unit": "days",
+      "default": 7,
+      "orgOnly": false,
+      "future": false,
+      "labels": {
+        "en": "Leave can be applied for past days up to"
+      }
+    },
+    {
+      "path": "leave.yearStartMonth",
+      "section": "leave",
+      "kind": "number",
+      "options": [],
+      "min": 1,
+      "max": 12,
+      "integer": true,
+      "unit": null,
+      "default": 1,
+      "orgOnly": true,
+      "future": false,
+      "labels": {
+        "en": "Leave year starts in month"
+      }
+    },
+    {
+      "path": "gps.offlineAlertMinutes",
+      "section": "gps",
+      "kind": "number",
+      "options": [],
+      "min": 10,
+      "max": 240,
+      "integer": true,
+      "unit": "min",
+      "default": 30,
+      "orgOnly": false,
+      "future": false,
+      "labels": {
+        "en": "Alert the manager when no location for"
+      }
+    },
+    {
+      "path": "gps.maxSpeedKmh",
+      "section": "gps",
+      "kind": "number",
+      "options": [],
+      "min": 30,
+      "max": 500,
+      "integer": true,
+      "unit": "km/h",
+      "default": 150,
+      "orgOnly": false,
+      "future": false,
+      "labels": {
+        "en": "Ignore jumps faster than"
+      }
+    },
+    {
+      "path": "gps.stopRadiusM",
+      "section": "gps",
+      "kind": "number",
+      "options": [],
+      "min": 20,
+      "max": 500,
+      "integer": true,
+      "unit": "m",
+      "default": 100,
+      "orgOnly": false,
+      "future": false,
+      "labels": {
+        "en": "Stop radius"
+      }
+    },
+    {
+      "path": "gps.stopMinMinutes",
+      "section": "gps",
+      "kind": "number",
+      "options": [],
+      "min": 1,
+      "max": 60,
+      "integer": true,
+      "unit": "min",
+      "default": 5,
+      "orgOnly": false,
+      "future": false,
+      "labels": {
+        "en": "Stop after staying at least"
+      }
+    },
+    {
+      "path": "gps.rawRetentionDays",
+      "section": "gps",
+      "kind": "number",
+      "options": [],
+      "min": 7,
+      "max": 365,
+      "integer": true,
+      "unit": "days",
+      "default": 90,
+      "orgOnly": true,
+      "future": false,
+      "labels": {
+        "en": "Keep raw location points for"
+      }
+    },
+    {
+      "path": "gps.summaryRetentionMonths",
+      "section": "gps",
+      "kind": "number",
+      "options": [],
+      "min": 1,
+      "max": 36,
+      "integer": true,
+      "unit": "months",
+      "default": 13,
+      "orgOnly": true,
+      "future": false,
+      "labels": {
+        "en": "Keep daily distance summaries for"
+      }
+    },
+    {
+      "path": "visit.requireAttendance",
+      "section": "visit",
+      "kind": "bool",
+      "options": [],
+      "min": null,
+      "max": null,
+      "integer": false,
+      "unit": null,
+      "default": true,
+      "orgOnly": false,
+      "future": false,
+      "labels": {
+        "en": "Check in to attendance before a visit"
+      }
+    },
+    {
+      "path": "visit.productiveRule",
+      "section": "visit",
+      "kind": "select",
+      "options": [
+        "OUTCOME",
+        "OUTCOME_OR_FORM",
+        "OUTCOME_OR_TASK"
+      ],
+      "min": null,
+      "max": null,
+      "integer": false,
+      "unit": null,
+      "default": "OUTCOME",
+      "orgOnly": true,
+      "future": false,
+      "labels": {
+        "en": "A visit is productive when"
+      }
+    },
+    {
+      "path": "expense.submitWithinDays",
+      "section": "expense",
+      "kind": "number",
+      "options": [],
+      "min": 1,
+      "max": 365,
+      "integer": true,
+      "unit": "days",
+      "default": 30,
+      "orgOnly": false,
+      "future": false,
+      "labels": {
+        "en": "Submit expenses within (days after the expense)"
+      }
+    },
+    {
+      "path": "visit.evidenceMissingAction",
+      "section": "visit",
+      "kind": "select",
+      "options": [
+        "BLOCK",
+        "FLAG"
+      ],
+      "min": null,
+      "max": null,
+      "integer": false,
+      "unit": null,
+      "default": "BLOCK",
+      "orgOnly": false,
+      "future": false,
+      "labels": {
+        "en": "Missing photo / signature on completion"
+      }
+    },
+    {
+      "path": "visit.shortDurationAction",
+      "section": "visit",
+      "kind": "select",
+      "options": [
+        "BLOCK",
+        "FLAG"
+      ],
+      "min": null,
+      "max": null,
+      "integer": false,
+      "unit": null,
+      "default": "BLOCK",
+      "orgOnly": false,
+      "future": false,
+      "labels": {
+        "en": "Visit shorter than the minimum duration"
+      }
+    },
+    {
+      "path": "expense.approveAboveClaimed",
+      "section": "expense",
+      "kind": "bool",
+      "options": [],
+      "min": null,
+      "max": null,
+      "integer": false,
+      "unit": null,
+      "default": false,
+      "orgOnly": true,
+      "future": false,
+      "labels": {
+        "en": "Approver may approve more than the claimed amount"
+      }
+    },
+    {
+      "path": "files.orphanDays",
+      "section": "files",
+      "kind": "number",
+      "options": [],
+      "min": 1,
+      "max": 90,
+      "integer": true,
+      "unit": "days",
+      "default": 7,
+      "orgOnly": true,
+      "future": false,
+      "labels": {
+        "en": "Files attached to no record are removed after"
+      }
+    },
+    {
+      "path": "task.defaultDueTime",
+      "section": "task",
+      "kind": "time",
+      "options": [],
+      "min": null,
+      "max": null,
+      "integer": false,
+      "unit": null,
+      "default": "18:00",
+      "orgOnly": true,
+      "future": false,
+      "labels": {
+        "en": "New tasks are due by default at (next day)"
+      }
+    },
+    {
+      "path": "attendance.faceMatch",
+      "section": "attendance",
+      "kind": "bool",
+      "options": [],
+      "min": null,
+      "max": null,
+      "integer": false,
+      "unit": null,
+      "default": false,
+      "orgOnly": true,
+      "future": true,
+      "labels": {
+        "en": "Selfie face match (future)"
+      }
+    },
+    {
+      "path": "tracking.routePlayback",
+      "section": "tracking",
+      "kind": "bool",
+      "options": [],
+      "min": null,
+      "max": null,
+      "integer": false,
+      "unit": null,
+      "default": false,
+      "orgOnly": true,
+      "future": true,
+      "labels": {
+        "en": "Route playback (future)"
+      }
+    },
+    {
+      "path": "tasks.autoEscalate",
+      "section": "tasks",
+      "kind": "bool",
+      "options": [],
+      "min": null,
+      "max": null,
+      "integer": false,
+      "unit": null,
+      "default": false,
+      "orgOnly": true,
+      "future": true,
+      "labels": {
+        "en": "Automatic task escalation (future)"
+      }
+    },
+    {
+      "path": "tasks.recurring",
+      "section": "tasks",
+      "kind": "bool",
+      "options": [],
+      "min": null,
+      "max": null,
+      "integer": false,
+      "unit": null,
+      "default": false,
+      "orgOnly": true,
+      "future": true,
+      "labels": {
+        "en": "Recurring tasks (future)"
+      }
+    },
+    {
+      "path": "tasks.subTasks",
+      "section": "tasks",
+      "kind": "bool",
+      "options": [],
+      "min": null,
+      "max": null,
+      "integer": false,
+      "unit": null,
+      "default": false,
+      "orgOnly": true,
+      "future": true,
+      "labels": {
+        "en": "Sub-tasks (future)"
+      }
+    },
+    {
+      "path": "notification.digest",
+      "section": "notification",
+      "kind": "bool",
+      "options": [],
+      "min": null,
+      "max": null,
+      "integer": false,
+      "unit": null,
+      "default": false,
+      "orgOnly": true,
+      "future": true,
+      "labels": {
+        "en": "Notification digest (future)"
+      }
+    },
+    {
+      "path": "notification.staleAfterHours",
+      "section": "notification",
+      "kind": "number",
+      "options": [],
+      "min": 1,
+      "max": 168,
+      "integer": true,
+      "unit": "h",
+      "default": 24,
+      "orgOnly": true,
+      "future": false,
+      "labels": {
+        "en": "Do not push notifications older than"
       }
     }
   ],
@@ -5436,6 +6181,7 @@ export const SERVER_SEED: ServerSeed = {
         "att.record.view",
         "att.correction.approve",
         "leave.request.approve",
+        "leave.balance.manage",
         "approval.inbox.view",
         "approval.request.act",
         "notify.center.view"

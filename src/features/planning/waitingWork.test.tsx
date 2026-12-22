@@ -30,6 +30,10 @@ const rec = (id: string, over: Partial<CarryRecord> = {}): CarryRecord => ({
   id,
   originItemId: `o-${id}`,
   fromItemId: `f-${id}`,
+  fromVisitId: null,
+  pendingRequestId: null,
+  pendingAction: null,
+  version: 1,
   toItemId: null,
   exceptionId: null,
   decision: 'REASSIGN',
@@ -76,7 +80,9 @@ describe('period titles (§11.10 B5)', () => {
     // An organization whose week starts on Sunday: the snapshot's exact dates are used.
     const data = { kind: 'WEEK', periodStart: '2027-01-03', periodEnd: '2027-01-09', periodLabel: '2027-W01' };
     expect(humanTitle('Ravi K · 2027-W01', 'plan', fmt, data)).toBe('Ravi K · WEEK:2027-01-03..2027-01-09');
-    expect(humanTitle('Ravi K · 2027-W01', 'plan_change', fmt, { planKind: 'WEEK', periodStart: '2027-01-03', periodEnd: '2027-01-09', periodLabel: '2027-W01' })).toBe('Ravi K · WEEK:2027-01-03..2027-01-09');
+    expect(humanTitle('Ravi K · 2027-W01', 'plan_change', fmt, { planKind: 'WEEK', periodStart: '2027-01-03', periodEnd: '2027-01-09', periodLabel: '2027-W01' })).toBe(
+      'Ravi K · WEEK:2027-01-03..2027-01-09',
+    );
     expect(humanTitle('Asset · 2027-01', 'asset', fmt)).toBe('Asset · 2027-01');
     expect(humanTitle('Ravi K · Q1', 'plan', fmt)).toBe('Ravi K · Q1');
     expect(periodFromData({ kind: 'X', periodStart: '2027-01-01' })).toBeNull();

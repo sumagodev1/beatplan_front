@@ -49,6 +49,8 @@ if (mockAuth) {
   mockServer.gate(import('@/features/orgcore/mock').then((m) => m.installOrgCoreMock(mockServer, auth)));
   // Phase 8: planning, targets, exceptions (after the org-core mock: it reads customers, beats and calendars).
   mockServer.gate(import('@/features/planning/mock').then((m) => m.installPlanningMock(mockServer, auth)));
+  // Phase 9: field execution and web monitoring (after the planning mock: visits link their plan items).
+  mockServer.gate(import('@/features/fieldwork/mock').then((m) => m.installFieldworkMock(mockServer, auth)));
 }
 
 const memory = new Map<string, string>();

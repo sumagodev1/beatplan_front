@@ -82,6 +82,8 @@ export async function routeParams(page: Page): Promise<Record<string, string>> {
     const plans = (await bp.tenantApi('GET', '/admin/plans?pageSize=1').catch(() => [])) as { id: string }[];
     const events = (await bp.tenantApi('GET', '/admin/replanning-events?pageSize=1').catch(() => [])) as { id: string }[];
     const issues = (await bp.tenantApi('GET', '/admin/issues?pageSize=1').catch(() => [])) as { id: string }[];
+    // Phase 9: visits live in the fieldwork mock (`visits/:id`).
+    const visits = (await bp.tenantApi('GET', '/admin/visits?pageSize=1').catch(() => [])) as { id: string }[];
     const ws = bp.ws();
     const entity = ws.entities.find((e) => !e.isSystem && e.isActive) ?? ws.entities[0];
     return {
@@ -94,6 +96,7 @@ export async function routeParams(page: Page): Promise<Record<string, string>> {
       planId: plans[0]?.id ?? ws.beatPlans[0].id!,
       eventId: events[0]?.id ?? 'none',
       issueId: issues[0]?.id ?? 'none',
+      id: visits[0]?.id ?? 'none',
       beatId: beats[0]?.id ?? 'none',
       entityKey: entity.key!,
       reportCode: 'RPT-01',

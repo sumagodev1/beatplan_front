@@ -304,6 +304,7 @@ export default function Customer360Page() {
 function Overview({ v }: { v: Customer360 }) {
   const c = v.customer;
   const term = useTerm();
+  const fmt = useOrgFormat();
   const m = { type: useMaster('customer_type'), cat: useMaster('customer_category'), cls: useMaster('customer_class'), pri: useMaster('priority'), freq: useMaster('visit_frequency') };
   const cf = useCustomSchema('customer');
   const entities = useStudioCached('p7-c360-entities', () => recordsApi.entities(), v.records.some((r) => r.state));
@@ -354,6 +355,23 @@ function Overview({ v }: { v: Customer360 }) {
           <Card data-testid="p7-c360-custom">
             <h2 className="mb-2 text-base font-semibold text-ink-1">{t('p7.customFields')}</h2>
             <FormRenderer schema={cf.schema} values={c.customData} onChange={() => undefined} loadOptions={loadOptions} reviewMode disabled idPrefix="c360cf" />
+          </Card>
+        )}
+        {v.tasks.length > 0 && (
+          <Card data-testid="p7-c360-tasks">
+            <h2 className="mb-2 text-base font-semibold text-ink-1">{t('p7.c360.tasks')}</h2>
+            <ul className="space-y-1 text-sm">
+              {v.tasks.map((x) => (
+                <li key={x.id}>
+                  <span className="font-medium text-ink-1">{x.title}</span>
+                  <span className="text-ink-3">
+                    {' '}
+                    · {x.assigneeName ?? '—'} · {t('p7.c360.taskDue', { date: fmt.date(x.dueAt) })}
+                  </span>
+                  {x.overdue && <span className="ml-1 text-xs font-medium text-red-700">{t('p7.c360.taskOverdue')}</span>}
+                </li>
+              ))}
+            </ul>
           </Card>
         )}
         {v.records.length > 0 && (

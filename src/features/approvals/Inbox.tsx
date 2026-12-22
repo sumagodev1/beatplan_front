@@ -28,6 +28,7 @@ import { historyText, reasonText, STATUS_TONE, statusText, viaText } from './rea
 import { actionLine, useApprovalLabels } from './labels';
 import { bumpApprovalsBadge } from './badge';
 import { humanTitle, periodFromData } from './period';
+import { useFactsLine } from './facts';
 import { codeText, usePlanFormat } from '@/features/planning/ui';
 
 export type InboxPortal = 'ORG' | 'MANAGER';
@@ -126,10 +127,36 @@ function InboxList({ box, query, canBulk, onOpen }: { box: InboxBox; query: Para
     }
   };
   const fmt = usePlanFormat();
+  const factsLine = useFactsLine(rows ?? NO_ROWS, fmt);
   const columns: Column<ApprovalInboxItem>[] = [
-    { key: 'title', header: t('ai.col.record'), cell: (r) => <span className="font-medium text-ink-1">{humanTitle(r.title, r.entityKey, fmt)}</span>, sortValue: (r) => r.title },
+    {
+      key: 'title',
+      header: t('ai.col.record'),
+      // §11.13: the entity name and the record's facts in words under the title (no codes, no ISO dates).
+      cell: (r) => {
+        const line = factsLine(r);
+        return (
+          <div className="min-w-0">
+            <span className="font-medium text-ink-1">{humanTitle(r.title, r.entityKey, fmt)}</span>
+            <div className="text-xs text-ink-3" data-testid="ai-row-facts">
+              {[labels.entity(r.entityKey, r.entityLabels), line].filter(Boolean).join(' · ')}
+            </div>
+          </div>
+        );
+      },
+      sortValue: (r) => r.title,
+    },
     { key: 'action', header: t('ai.col.action'), cell: (r) => <span className="text-ink-2" title={`${r.action}${r.toState ? ` → ${r.toState}` : ''}`}>{actionLine(labels, r)}</span>, hideBelow: 'md' },
-    { key: 'requester', header: t('ai.col.requester'), cell: (r) => r.requester.name, sortValue: (r) => r.requester.name, hideBelow: 'sm' },
+    {
+      key: 'requester',
+      header: t('ai.col.requester'),
+      cell: (r) => (r.subject && r.subject.id !== r.requester.id ? t('ai.forSubject', { subject: r.subject.name, requester: r.requester.name }) : r.requester.name),
+      sortValue: (r) => r.subject?.name ?? r.requester.name,
+      hideBelow: 'sm',
+    },
+    // PHASE9 §9: the period a request covers and its amount (server-filled for plans, leave, claims, corrections).
+    { key: 'period', header: t('ai.col.period'), cell: (r) => periodCell(r.period, fmt), sortValue: (r) => r.period?.start ?? '', hideBelow: 'lg' },
+    { key: 'amount', header: t('ai.col.amount'), cell: (r) => (r.amount ? moneyOf(r.amount.value, r.amount.currency, fmt.numberLocale) : '—'), sortValue: (r) => r.amount?.value ?? -1, align: 'right', hideBelow: 'lg' },
     { key: 'step', header: t('ai.col.step'), cell: (r) => (r.status === 'PENDING' ? t('ai.stepOf', { i: r.step.index + 1, n: r.step.count }) : '—'), hideBelow: 'lg' },
     {
       key: 'due',
@@ -442,4 +469,22 @@ function ActionDialog({ r, action, onClose }: { r: ApprovalRequestDetail; action
       </div>
     </Dialog>
   );
+}
+
+const NO_ROWS: ApprovalInboxItem[] = [];
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+/** §11.13: the period cell in the org's date format — the server label only when it is words, not an ISO span. */
+function periodCell(p: ApprovalInboxItem['period'], fmt: ReturnType<typeof usePlanFormat>): string {
+  if (!p) return '—';
+  if (ISO_DAY.test(p.start) && ISO_DAY.test(p.end)) return p.start === p.end ? fmt.date(p.start) : fmt.range(p.start, p.end);
+  return p.label || '—';
+}
+
+/** An amount in its own currency (a request's currency may differ from the organization's). */
+function moneyOf(value: number, currency: string, locale: string | null | undefined): string {
+  try {
+    return new Intl.NumberFormat(locale ?? undefined, { style: 'currency', currency }).format(value);
+  } catch {
+    return `${currency} ${value}`;
+  }
 }

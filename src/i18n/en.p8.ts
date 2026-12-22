@@ -114,6 +114,7 @@ export const enP8 = {
   'p8.blocked.HOLIDAY': 'Holiday',
   'p8.blocked.WEEKLY_OFF': 'Weekly off',
   'p8.blocked.ABSENCE': 'Absent',
+  'p8.blocked.LEAVE': 'On leave',
   'p8.close.tableLabel': 'Week summary by person (scrolls sideways)',
   'p8.builder.changePending': 'A change request is waiting for a decision',
   'p8.itemState.EXECUTED': 'Done',

@@ -240,7 +240,7 @@ export type GenerationSkip = z.infer<typeof generationSkipSchema>;
 export const planBulkResultSchema = z.object({ added: n, skipped: z.array(generationSkipSchema), plan: planDetailSchema }).loose();
 export type PlanBulkResult = z.infer<typeof planBulkResultSchema>;
 
-export const NON_WORKING_REASONS = ['WEEKLY_OFF', 'HOLIDAY', 'ABSENCE', 'NOT_WORKING_DAY'] as const;
+export const NON_WORKING_REASONS = ['WEEKLY_OFF', 'HOLIDAY', 'ABSENCE', 'LEAVE', 'NOT_WORKING_DAY'] as const;
 /** §11.2 PlanImpact: checks on the saved plan (GET); the builder applies the day capacity to its draft too. */
 export const planImpactSchema = z
   .object({
@@ -254,6 +254,11 @@ export const planImpactSchema = z
     policy: planPolicySchema,
     /** Carried / pending inputs that found no working day in the window (they wait, never lost). */
     waitingCarryForwards: n,
+    /** PHASE9 §11.4: leave still waiting for a decision inside the plan window. */
+    leavePending: z
+      .array(z.object({ requestId: s, fromDate: s, toDate: s, typeCode: s, days: n }).loose())
+      .nullish()
+      .transform((v) => v ?? []),
     /** §11.10 MONTH plans: commitments above the node's share of the target; `blocking` = policy BLOCK (submit / approve → 409). */
     targetWarnings: z.array(z.object({ metricCode: s, targetId: s, allocationId: opt(s), parentValue: n, allocated: n, remaining: n, blocking: z.boolean() }).loose()),
   })
@@ -445,6 +450,10 @@ export type ExceptionAction = (typeof EXCEPTION_ACTIONS)[number];
 /** §11.9 ExceptionActionOption (master `exception_action`). */
 export const exceptionActionOptionSchema = z.object({ action: s, labels: labelsSchema, reasonRequired: z.boolean(), dateRequired: z.boolean(), userRequired: z.boolean() }).loose();
 export type ExceptionActionOption = z.infer<typeof exceptionActionOptionSchema>;
+/** PHASE9 §11.11 `PendingAction`: what an exception / carry-forward does once its pending approval is granted. */
+export const PENDING_ACTIONS = ['RESCHEDULE', 'REASSIGN', 'CARRY_FORWARD'] as const;
+export const pendingActionSchema = z.object({ action: z.enum(PENDING_ACTIONS), userId: s, date: opt(s), reason: opt(s), remark: opt(s) }).loose();
+export type PendingAction = z.infer<typeof pendingActionSchema>;
 const exceptionRowShape = {
   id: s,
   kind: z.enum(EXCEPTION_KINDS),
@@ -467,7 +476,7 @@ const exceptionRowShape = {
   /** CARRY_FORWARD moves of the chain so far. */
   carryForwardCount: n,
   /** A carry-forward waiting for approval (other actions → 409 APPROVAL_PENDING). */
-  pendingAction: opt(z.record(z.string(), z.unknown())),
+  pendingAction: opt(pendingActionSchema),
   approvalRequestId: opt(s),
   lastAction: opt(s),
   version: n,
@@ -510,8 +519,10 @@ export const exceptionActionEntrySchema = z
 export const carryRecordSchema = z
   .object({
     id: s,
-    originItemId: s,
-    fromItemId: s,
+    originItemId: opt(s),
+    fromItemId: opt(s),
+    /** PHASE9 §11.6: FOLLOW_UP of an unplanned visit (no plan item). */
+    fromVisitId: opt(s),
     toItemId: opt(s),
     exceptionId: opt(s),
     decision: s,
@@ -529,6 +540,11 @@ export const carryRecordSchema = z
     remark: opt(s),
     chainCount: n,
     actorUserId: opt(s),
+    /** PHASE9 §11.11: a reassignment waiting in the approvals inbox, and what it will do once approved. */
+    pendingRequestId: opt(s),
+    pendingAction: opt(pendingActionSchema),
+    /** §11.12: optimistic version for reassign (409 VERSION_CONFLICT when stale). */
+    version: n,
     at: s,
   })
   .loose();
@@ -554,6 +570,8 @@ const replanRowShape = {
   fromDate: s,
   toDate: s,
   trigger: s,
+  /** PHASE9 §11.4: set when the trigger is LEAVE. */
+  leaveRequestId: opt(s),
   reason: opt(s),
   remark: opt(s),
   status: z.enum(REPLAN_STATUSES),

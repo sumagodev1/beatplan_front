@@ -7,7 +7,8 @@ import { humanize } from '@/features/approvals/labels';
 
 describe('H5: side effects mirror the strict server shapes', () => {
   it('defaults are complete except what the person must type', () => {
-    expect(sideEffectProblems('notify', defaultConfig('notify'))).toEqual([]);
+    // P9-S3: the template is picked from the organization's templates (no hard-coded default).
+    expect(sideEffectProblems('notify', defaultConfig('notify'))).toEqual(['se.err.template']);
     expect(sideEffectProblems('startSla', defaultConfig('startSla'))).toEqual([]);
     expect(sideEffectProblems('createTask', defaultConfig('createTask'))).toEqual(['se.err.title']);
     // webhooks are refused by the server until the endpoint registry (Phase 12)

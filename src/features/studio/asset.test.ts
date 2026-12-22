@@ -443,6 +443,23 @@ describe('Asset exit scenario (mock)', () => {
     expect(mockAuthzOf('ten_nova', admin).permissions).toContain('entity.asset.view');
   });
 
+  it('§11.13 visit workflow: evidence, state hooks and side effects save; approval rules and rejectTo are refused', async () => {
+    const wf = workflowDetailSchema.parse((await api.get(`${S}/workflows/visit`)).data);
+    const def = structuredClone(wf.draft ?? wf.published!);
+    const ti = def.transitions.findIndex((x) => x.action === 'check_in');
+    def.transitions[ti].evidence = { ...(def.transitions[ti].evidence ?? {}), photo: true, signature: true };
+    def.transitions[ti].sideEffects = [{ type: 'notify', config: { to: 'OWNER', template: 'workflow.state_changed' } }];
+    const si = def.states.findIndex((x) => x.code === 'COMPLETED');
+    def.states[si].onEnter = [{ type: 'createTask', config: { title: 'Follow up', assignTo: 'MANAGER' } }];
+    const saved = workflowDetailSchema.parse((await api.patch(`${S}/workflows/visit`, { definition: def, version: wf.version, reason: R })).data);
+    expect(saved.draft?.states[si].onEnter?.[0].type).toBe('createTask');
+    const bad = structuredClone(saved.draft!);
+    bad.transitions[ti].rejectTo = 'PLANNED';
+    expect(await fail(api.patch(`${S}/workflows/visit`, { definition: bad, version: saved.version, reason: R }))).toMatchObject({
+      code: 'VALIDATION_FAILED',
+      details: [{ path: `definition.transitions.${ti}.rejectTo`, code: 'NOT_SUPPORTED_FOR_VISIT' }],
+    });
+  });
   it('custom fields of a core object: versioned PUT, checked schema, client read', async () => {
     caller = { tenantId: 'ten_nova', userId: admin };
     const list = z.array(customFieldsViewSchema).parse((await api.get('/admin/custom-fields')).data);

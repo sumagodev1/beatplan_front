@@ -1,0 +1,96 @@
+/**
+ * Phase 9 final backend head (§11.13) — web wiring: task escalation (history level, 409 NO_ESCALATION_TARGET words),
+ * approval inbox facts in words, the full notification catalogue, SKIPPED_STALE, future policy flags.
+ */
+import { describe, expect, it } from 'vitest';
+import { hasMessage } from '@/i18n';
+import { ApiError } from '@/api/errors';
+import { errorMessage } from '@/features/platform/errors';
+import { SERVER_SEED } from '@/api/generated/rbac-seed';
+import { factsText, masterOfFact } from '@/features/approvals/facts';
+import { fieldLabel, sectionLabel } from '@/features/rbac/policyText';
+import { isFuturePolicyField, toFieldMeta } from '@/features/rbac/policy';
+import { escalationText } from './Tasks';
+import { SUPPRESSED_REASONS, type TaskHistory } from './schemas';
+
+const h = (id: string, action: string | null, kind = 'TRANSITION', extra: Record<string, unknown> = {}): TaskHistory =>
+  ({ id, kind, action, fromState: 'OPEN', toState: 'OPEN', comment: null, evidence: {}, actorUserId: null, actorName: null, source: 'WEB', at: '2026-12-22T10:00:00.000Z', ...extra }) as TaskHistory;
+
+describe('§11.13 task escalation', () => {
+  it('names the level of each escalation row (server data when sent, else its place among the escalations)', () => {
+    const all = [h('a', 'accept'), h('b', 'escalate'), h('c', null, 'COMMENT'), h('d', 'escalate')];
+    expect(escalationText(all[0], all)).toBeNull();
+    expect(escalationText(all[1], all)).toBe('escalated to level 1');
+    expect(escalationText(all[3], all)).toBe('escalated to level 2');
+    const named = h('e', 'escalate', 'TRANSITION', { data: { escalatedTo: 'u-9', escalatedToName: 'Meera S', level: 3 } });
+    expect(escalationText(named, [named])).toBe('escalated to Meera S (level 3)');
+  });
+  it('409 NO_ESCALATION_TARGET reads as words', () => {
+    const e = new ApiError({ code: 'CONFLICT', message: 'x', status: 409, details: { reason: 'NO_ESCALATION_TARGET', level: 1 } });
+    expect(errorMessage(e)).toMatch(/nobody above to escalate/);
+  });
+});
+
+describe('§11.13 approval inbox facts', () => {
+  const fmt = {
+    date: (v: string | null | undefined) => `D(${v})`,
+    dateTime: (v: string | null | undefined) => `DT(${v})`,
+    range: (a: string, b: string) => `${a}..${b}`,
+    num: (n: number | null | undefined) => String(n),
+  };
+  const facts = { leaveTypeCode: null, from: null, to: null, date: null, days: null, kindCode: null, reasonCode: null, categoryCode: null, purposeCode: null, dueAt: null, number: null };
+  it('master codes become names, dates use the org format, no raw codes or ISO dates', () => {
+    const names = { leave_type: new Map([['CASUAL', 'Casual leave']]), attendance_correction_reason: new Map([['FORGOT', 'Forgot to mark']]) };
+    expect(factsText({ entityKey: 'leave_request', facts: { ...facts, leaveTypeCode: 'CASUAL', from: '2026-12-22', to: '2026-12-24', days: 3 } }, names, fmt)).toBe(
+      'Casual leave · 2026-12-22..2026-12-24 · 3 days',
+    );
+    expect(factsText({ entityKey: 'leave_request', facts: { ...facts, leaveTypeCode: 'CASUAL', from: '2026-12-22', to: '2026-12-22', days: 1 } }, names, fmt)).toBe(
+      'Casual leave · D(2026-12-22) · 1 day',
+    );
+    const corr = factsText({ entityKey: 'attendance_correction', facts: { ...facts, kindCode: 'MISSED_CHECK_OUT', date: '2026-12-20', reasonCode: 'FORGOT' } }, names, fmt);
+    expect(corr).toContain('D(2026-12-20)');
+    expect(corr).toContain('Forgot to mark');
+    expect(corr).not.toContain('FORGOT');
+    expect(corr).not.toContain('MISSED_CHECK_OUT');
+    // unknown names fall back to a readable form; due dates are formatted
+    expect(factsText({ entityKey: 'task', facts: { ...facts, categoryCode: 'SHELF_AUDIT', dueAt: '2026-12-23T12:30:00.000Z' } }, {}, fmt)).toBe('Shelf audit · due DT(2026-12-23T12:30:00.000Z)');
+    expect(factsText({ entityKey: 'x', facts: null }, {}, fmt)).toBe('');
+  });
+  it('each code reads from its master list', () => {
+    expect(masterOfFact('leave_request', 'leaveTypeCode')).toBe('leave_type');
+    expect(masterOfFact('visit', 'purposeCode')).toBe('visit_purpose');
+    expect(masterOfFact('attendance_correction', 'reasonCode')).toBe('attendance_correction_reason');
+    expect(masterOfFact('task', 'categoryCode')).toBe('task_category');
+    expect(masterOfFact('expense_claim', 'categoryCode')).toBeNull();
+  });
+});
+
+describe('§11.13 notifications and policy', () => {
+  it('SKIPPED_STALE is a known suppressed reason with words', () => {
+    expect(SUPPRESSED_REASONS).toContain('SKIPPED_STALE');
+    expect(hasMessage('p9.suppressed.SKIPPED_STALE')).toBe(true);
+  });
+  it('the future flags (six new + visit.customerOtp) are marked, read without "(future)", and default off; staleAfterHours is a normal number field', () => {
+    const fields = SERVER_SEED.policyFields.map((f) => toFieldMeta({ ...f, orgOnly: f.orgOnly ?? undefined }));
+    const future = fields.filter(isFuturePolicyField);
+    expect(future.map((f) => f.path).sort()).toEqual([
+      'attendance.faceMatch',
+      'notification.digest',
+      'tasks.autoEscalate',
+      'tasks.recurring',
+      'tasks.subTasks',
+      'tracking.routePlayback',
+      'visit.customerOtp',
+    ]);
+    for (const f of future) {
+      expect(f.default).toBe(false);
+      expect(fieldLabel(f)).not.toMatch(/future/i);
+    }
+    const stale = fields.find((f) => f.path === 'notification.staleAfterHours')!;
+    expect(stale).toMatchObject({ kind: 'number', min: 1, max: 168, default: 24, unit: 'h' });
+    expect(isFuturePolicyField(stale)).toBe(false);
+    // every section has words
+    for (const s of new Set(fields.map((f) => f.section))) expect(hasMessage(`rbac.policy.section.${s}`), s).toBe(true);
+    expect(sectionLabel('tasks')).not.toBe('tasks');
+  });
+});

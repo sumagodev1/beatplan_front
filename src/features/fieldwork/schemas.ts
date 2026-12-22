@@ -130,7 +130,7 @@ export const channelConfigSchema = z.object({ channel: z.enum(CHANNELS), provide
 export type ChannelConfig = z.infer<typeof channelConfigSchema>;
 export const testSendSchema = z.object({ notificationId: s, deliveries: z.array(z.object({ channel: z.enum(CHANNELS), status: s }).loose()) }).loose();
 export const DELIVERY_STATUSES = ['QUEUED', 'DEFERRED', 'SENT', 'DELIVERED', 'FAILED', 'SUPPRESSED', 'DEAD'] as const;
-export const SUPPRESSED_REASONS = ['PREFERENCE', 'DEDUPE', 'EVENT_DISABLED', 'CHANNEL_DISABLED', 'NO_TOKEN', 'NO_ADDRESS'] as const;
+export const SUPPRESSED_REASONS = ['PREFERENCE', 'DEDUPE', 'EVENT_DISABLED', 'CHANNEL_DISABLED', 'NO_TOKEN', 'NO_ADDRESS', 'SKIPPED_STALE'] as const;
 export const deliverySchema = z
   .object({
     id: s,

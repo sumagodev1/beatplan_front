@@ -30,6 +30,8 @@ export const PERMS9 = {
   taskCreate: ['task.record.create'],
   taskClose: ['task.record.close'],
   taskExecute: ['task.record.execute'],
+  /** §11.13: escalate a task in scope (the assignee escalates their own without it). */
+  taskEscalate: ['task.record.escalate'],
   claimView: ['exp.claim.view'],
   claimSubmit: ['exp.claim.submit'],
   claimApprove: ['exp.claim.approve'],

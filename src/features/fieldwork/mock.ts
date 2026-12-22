@@ -50,13 +50,15 @@ const TASK_STATES: Record<string, { labels: Labels; category: string }> = {
   CANCELLED: { labels: L('Cancelled', 'रद्द', 'रद्द'), category: 'CANCELLED' },
 };
 /** §7 `task` workflow (seed v1). who: ASSIGNEE (task.record.execute), CLOSER (task.record.close, not the assignee), CREATOR. */
-const TASK_MOVES: { action: string; from: string[]; to: string; labels: Labels; who: 'ASSIGNEE' | 'CLOSER' | 'CREATOR'; reasonRequired?: boolean }[] = [
+const TASK_MOVES: { action: string; from: string[]; to: string; labels: Labels; who: 'ASSIGNEE' | 'CLOSER' | 'CREATOR' | 'ESCALATOR'; reasonRequired?: boolean }[] = [
   { action: 'accept', from: ['OPEN'], to: 'ACCEPTED', labels: L('Accept', 'स्वीकार करें', 'स्वीकारा'), who: 'ASSIGNEE' },
   { action: 'start', from: ['ACCEPTED'], to: 'IN_PROGRESS', labels: L('Start', 'शुरू करें', 'सुरू करा'), who: 'ASSIGNEE' },
   { action: 'submit', from: ['IN_PROGRESS'], to: 'SUBMITTED', labels: L('Submit', 'जमा करें', 'सादर करा'), who: 'ASSIGNEE' },
   { action: 'close', from: ['SUBMITTED'], to: 'CLOSED', labels: L('Close', 'बंद करें', 'बंद करा'), who: 'CLOSER' },
   { action: 'return', from: ['SUBMITTED'], to: 'IN_PROGRESS', labels: L('Return for rework', 'दोबारा काम हेतु लौटाएँ', 'पुन्हा कामासाठी परत करा'), who: 'CLOSER', reasonRequired: true },
   { action: 'cancel', from: ['OPEN', 'ACCEPTED', 'IN_PROGRESS'], to: 'CANCELLED', labels: L('Cancel', 'रद्द करें', 'रद्द करा'), who: 'CREATOR', reasonRequired: true },
+  // §11.13 (task workflow v2): escalate keeps the state ('' = same); the assignee or task.record.escalate in scope.
+  { action: 'escalate', from: ['OPEN', 'ACCEPTED', 'IN_PROGRESS', 'SUBMITTED'], to: '', labels: L('Escalate', 'आगे बढ़ाएँ', 'वरिष्ठांकडे पाठवा'), who: 'ESCALATOR', reasonRequired: true },
 ];
 const CLAIM_STATES: Record<string, { labels: Labels; category: string }> = {
   DRAFT: { labels: L('Draft', 'ड्राफ़्ट', 'मसुदा'), category: 'OPEN' },
@@ -93,6 +95,16 @@ const CATALOGUE: { templateKey: string; eventCode: string; variables: string[]; 
   { templateKey: 'approval.requested', eventCode: 'APPROVAL_PENDING', variables: ['title', 'requester'], pushVariables: ['title'], route: 'approvals' },
   { templateKey: 'approval.decided', eventCode: 'APPROVAL_DECIDED', variables: ['title', 'decision'], pushVariables: ['title', 'decision'], route: 'approvals' },
   { templateKey: 'tracking.offline', eventCode: 'EMPLOYEE_OFFLINE', variables: ['employeeName', 'minutes'], pushVariables: ['employeeName'], route: 'tracking' },
+  // §11.13: the full catalogue.
+  { templateKey: 'plan.published', eventCode: 'PLAN_NEW', variables: ['date', 'planId'], pushVariables: ['date'], route: 'plans' },
+  { templateKey: 'plan.approved', eventCode: 'PLAN_APPROVED', variables: ['date', 'planId'], pushVariables: ['date'], route: 'plans' },
+  { templateKey: 'plan.rejected', eventCode: 'PLAN_REJECTED', variables: ['date', 'planId'], pushVariables: ['date'], route: 'plans' },
+  { templateKey: 'plan.submitted', eventCode: 'PLAN_SUBMITTED', variables: ['date', 'ownerName'], pushVariables: ['date'], route: 'plans' },
+  { templateKey: 'assignment.new', eventCode: 'ASSIGNMENT_NEW', variables: ['kind', 'name', 'count', 'from'], pushVariables: ['name'], route: 'home' },
+  { templateKey: 'user.role_changed', eventCode: 'ROLE_CHANGE', variables: ['roles'], pushVariables: [], route: 'home' },
+  { templateKey: 'subscription.expiring', eventCode: 'SUBSCRIPTION_EXPIRING', variables: ['daysLeft', 'periodEnd'], pushVariables: ['daysLeft'], route: 'home' },
+  { templateKey: 'target.shortfall', eventCode: 'TARGET_SHORTFALL', variables: ['metric', 'achieved', 'target'], pushVariables: ['metric'], route: 'home' },
+  { templateKey: 'task.escalated', eventCode: 'ESCALATION', variables: ['title', 'userName', 'comment'], pushVariables: ['title'], route: 'tasks' },
 ];
 const DEFAULT_TEXT: Record<string, { subject: string; body: string }> = {
   'exception.missed': { subject: 'Missed {{term.visit}}', body: '{{employeeName}} missed the {{term.visit}} to {{customerName}} on {{date}}.' },
@@ -108,6 +120,15 @@ const DEFAULT_TEXT: Record<string, { subject: string; body: string }> = {
   'approval.requested': { subject: 'Waiting for your approval', body: '{{requester}} asks you to approve {{title}}.' },
   'approval.decided': { subject: 'Request {{decision}}', body: '{{title}} was {{decision}}.' },
   'tracking.offline': { subject: 'Location not received', body: 'No location from {{employeeName}} for {{minutes}} minutes.' },
+  'plan.published': { subject: 'Your plan for {{date}}', body: 'Your plan for {{date}} is published.' },
+  'plan.approved': { subject: 'Plan approved', body: 'Your plan for {{date}} was approved.' },
+  'plan.rejected': { subject: 'Plan returned', body: 'Your plan for {{date}} was rejected.' },
+  'plan.submitted': { subject: 'Plan submitted', body: '{{ownerName}} submitted the plan for {{date}}.' },
+  'assignment.new': { subject: 'New assignment', body: 'You now have {{name}} ({{count}}).' },
+  'user.role_changed': { subject: 'Your access changed', body: 'Your roles are now: {{roles}}.' },
+  'subscription.expiring': { subject: 'Subscription ends soon', body: 'The subscription ends in {{daysLeft}} days ({{periodEnd}}).' },
+  'target.shortfall': { subject: 'Target shortfall', body: '{{metric}}: {{achieved}} of {{target}}.' },
+  'task.escalated': { subject: '{{term.task}} escalated', body: '{{userName}} escalated "{{title}}": {{comment}}' },
 };
 const SAMPLE: Record<string, string> = {
   employeeName: 'Asha Rao',
@@ -124,6 +145,20 @@ const SAMPLE: Record<string, string> = {
   number: 'CLM-0007',
   amount: '₹1,250',
   requester: 'Asha Rao',
+  planId: 'plan-1',
+  ownerName: 'Asha Rao',
+  kind: 'BEAT',
+  name: 'North route',
+  count: '12',
+  from: 'Ravi K',
+  roles: 'Field employee',
+  daysLeft: '7',
+  periodEnd: '31/12/2026',
+  metric: 'Sales',
+  achieved: '₹42,000',
+  target: '₹60,000',
+  userName: 'Asha Rao',
+  comment: 'Customer asked for a manager',
 };
 const CHANNEL_PROVIDERS: Record<string, string> = { IN_APP: 'IN_APP', PUSH: 'MOCK_PUSH', EMAIL: 'CONSOLE', SMS: 'MOCK_SMS', WHATSAPP: 'MOCK_WHATSAPP' };
 /** Platform-mandatory events (security, approvals assigned to me). */
@@ -304,7 +339,8 @@ interface MTask {
   customerId: string | null;
   visitId: string | null;
   status: string;
-  history: { id: string; kind?: string; action: string; fromState: string | null; toState: string | null; comment: string | null; actorId: string | null; at: string; source: string }[];
+  /** `data`: stored like the server's task_history.data (§11.13 escalate: escalatedTo, level); not in TaskHistoryEntry. */
+  history: { id: string; kind?: string; action: string; fromState: string | null; toState: string | null; comment: string | null; actorId: string | null; at: string; source: string; data?: Record<string, unknown> }[];
   comments: number;
   version: number;
   createdAt: string;
@@ -2840,9 +2876,11 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
           ? x.assigneeId === c.userId && has(c, 'taskExecute')
           : m.who === 'CLOSER'
             ? isCloser(c, x)
-            : has(c, 'taskCreate') && (x.createdBy === c.userId || sees(c, x.assigneeId, 'taskCreate')),
+            : m.who === 'ESCALATOR'
+              ? x.assigneeId === c.userId || (has(c, 'taskEscalate') && sees(c, x.assigneeId, 'taskEscalate'))
+              : has(c, 'taskCreate') && (x.createdBy === c.userId || sees(c, x.assigneeId, 'taskCreate')),
       )
-      .map((m) => ({ action: m.action, to: m.to, labels: m.labels, reasonRequired: Boolean(m.reasonRequired), evidence: m.action === 'submit' ? ev : null }));
+      .map((m) => ({ action: m.action, to: m.to || x.status, labels: m.labels, reasonRequired: Boolean(m.reasonRequired), evidence: m.action === 'submit' ? ev : null }));
     return {
       ...taskRow(c, x),
       description: x.description,
@@ -2982,8 +3020,21 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
       throw err('FORBIDDEN', 'You cannot do this step', 403, { permission: move.who === 'CLOSER' ? 'task.record.close' : move.who === 'ASSIGNEE' ? 'task.record.execute' : 'task.record.create' });
     const comment = nstr(b.comment);
     if (move.reasonRequired && !comment) throw invalid('comment', 'Required', 'REQUIRED');
-    x.history.push({ id: uuid(), action: move.action, fromState: x.status, toState: move.to, comment, actorId: c.userId, at: nowIso(), source: 'WEB' });
-    x.status = move.to;
+    // §11.13: escalation goes one level above the assignee's manager chain; nobody above → 409 NO_ESCALATION_TARGET.
+    // Server: the assignee's reporting chain; start past what was escalated and past the actor themself.
+    let escalated: { escalatedTo: string; level: number } | null = null;
+    if (move.who === 'ESCALATOR') {
+      const chain: string[] = [];
+      for (let u = managerOf(c.tenantId, x.assigneeId); u && chain.length < 15 && !chain.includes(u); u = managerOf(c.tenantId, u)) chain.push(u);
+      const done = x.history.filter((h) => h.action === move.action).length;
+      const target = chain[Math.max(done, chain.indexOf(c.userId) + 1)];
+      if (!target) throw err('CONFLICT', 'There is no manager above to escalate to', 409, { reason: 'NO_ESCALATION_TARGET', level: done });
+      escalated = { escalatedTo: target, level: done + 1 };
+      notify(c.tenantId, c.t, target, 'task.escalated', { title: x.title, userName: userName(c.tenantId, c.userId) ?? '—', comment: comment ?? '' }, { taskId: x.id });
+    }
+    const toState = move.to || x.status;
+    x.history.push({ id: uuid(), action: move.action, fromState: x.status, toState, comment, actorId: c.userId, at: nowIso(), source: 'WEB', ...(escalated ? { data: escalated } : {}) });
+    x.status = toState;
     x.version++;
     x.updatedAt = nowIso();
     audit(c, `task.${move.action}`, 'task', x.id, comment);

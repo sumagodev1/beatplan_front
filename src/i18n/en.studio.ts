@@ -602,7 +602,7 @@ export const enStudio = {
   'fd.issue.INVALID_KEY.RESERVED': 'This key is a reserved word. Choose another one.',
   'fd.issue.TOO_COMPLEX': 'This form is too complex to check. Simplify its conditions or calculations.',
   'fd.issue.WEBHOOK_NOT_AVAILABLE': 'Webhooks are not available yet (they come with integrations).',
-  'fd.issue.NOT_SUPPORTED_FOR_VISIT': 'The visit workflow does not support this yet.',
+  'fd.issue.NOT_SUPPORTED_FOR_VISIT': 'The {visit} workflow does not support this (approval rules and reject-to).',
   'fd.issue.ROLE_NOT_FOUND': 'This role does not exist.',
   'err.CONFLICT.RECORD_LOCKED': 'This record is in a finished state and can no longer be edited.',
   'err.CONFLICT.UNIQUE_DUPLICATES': 'A field cannot become unique while records repeat its values. Fix the duplicates first.',

@@ -233,6 +233,41 @@ test('tasks: assign to a person, comment in the detail', async ({ page }) => {
   await clean(page);
 });
 
+test('tasks: escalate needs a comment; with nobody above the 409 NO_ESCALATION_TARGET reads as words (§11.13)', async ({ page }) => {
+  await actAs(page, 'ORG');
+  await page.goto('/org/tasks');
+  await expectScreenReady(page);
+  await page.getByTestId('p9-task-new').click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByTestId('p9-task-title').fill('Escalate the display');
+  await dialog.getByTestId('p9-task-category').selectOption({ index: 1 });
+  await dialog.getByTestId('p9-task-person').selectOption({ index: 1 });
+  await dialog.getByTestId('p9-task-create').click();
+  await page.getByTestId('p9-task-open').filter({ hasText: 'Escalate the display' }).first().click();
+  await expect(page.getByTestId('p9-task-detail')).toBeVisible();
+  await page.getByTestId('p9-task-act-escalate').click();
+  const act = page.getByRole('dialog').filter({ has: page.getByTestId('p9-task-act-confirm') });
+  await expect(act.getByTestId('p9-task-act-confirm')).toBeDisabled();
+  await act.getByRole('textbox').fill('The customer asked for a manager');
+  await act.getByTestId('p9-task-act-confirm').click();
+  await expect(act).toContainText('nobody above to escalate');
+  await clean(page);
+});
+
+test('policy: future flags are off and "coming later"; notification.staleAfterHours is editable (§11.13)', async ({ page }) => {
+  await actAs(page, 'ORG');
+  await page.goto('/org/settings?tab=policies');
+  await expectScreenReady(page);
+  for (const path of ['attendance.faceMatch', 'tracking.routePlayback', 'tasks.autoEscalate', 'tasks.recurring', 'tasks.subTasks', 'notification.digest']) {
+    const row = page.getByTestId(`policy-row-${path}`);
+    await expect(row.getByTestId('policy-future')).toHaveText('Coming later');
+    await expect(row.getByRole('switch')).toBeDisabled();
+    await expect(row).not.toContainText('(future)');
+  }
+  await expect(page.getByTestId('policy-row-notification.staleAfterHours').getByRole('spinbutton')).toBeEnabled();
+  await clean(page);
+});
+
 test('expenses: approve a claim with an item adjustment; add a policy', async ({ page }) => {
   await actAs(page, 'ORG');
   await page.goto('/org/expenses');

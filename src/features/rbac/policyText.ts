@@ -8,7 +8,7 @@ import { humanize } from '@/lib/format';
 import { useTerm } from '@/hooks';
 import type { Terminology } from '@/types';
 import type { P4PolicyField } from './policy';
-import { checkPolicyValue } from './policy';
+import { checkPolicyValue, withoutFutureMark } from './policy';
 
 /** Terminology as message variables: `{visits}` → "Visits", `{visits_l}` → "visits" (mid-sentence). */
 export function termVars(term: Partial<Terminology> | undefined): Vars {
@@ -30,9 +30,9 @@ export function fieldLabel(f: Pick<P4PolicyField, 'path' | 'label' | 'labels'>, 
   const locale = getLocale();
   const server = f.labels?.[locale as 'en' | 'hi' | 'mr'];
   // A translated server label wins outside English (the web bundles are English today).
-  if (locale !== 'en' && server) return server;
+  if (locale !== 'en' && server) return withoutFutureMark(server);
   const k = `rbac.policy.f.${f.path}`;
-  return hasMessage(k) ? t(k as MessageKey, vars) : f.labels?.en || f.label;
+  return hasMessage(k) ? t(k as MessageKey, vars) : withoutFutureMark(f.labels?.en || f.label);
 }
 
 export function optionLabel(path: string, value: string, vars: Vars = {}): string {

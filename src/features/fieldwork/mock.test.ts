@@ -217,8 +217,9 @@ describe('tasks (§7)', () => {
     expect(new Set(res.tasks.map((x) => x.batchId)).size).toBe(1);
     const other = res.tasks.find((x) => x.assignee?.id === field)!;
     const d = await get(`/admin/tasks/${other.id}`, S.taskDetailSchema);
-    // The web user is not the assignee: accept / start / submit are not offered, cancel (creator) is.
-    expect(d.actions.map((a) => a.action)).toEqual(['cancel']);
+    // The web user is not the assignee: accept / start / submit are not offered; cancel (creator) and §11.13 escalate
+    // (task.record.escalate in scope) are.
+    expect(d.actions.map((a) => a.action)).toEqual(['cancel', 'escalate']);
     const e = await fail(api.post(`/admin/tasks/${d.id}/transitions`, { action: 'accept', version: d.version }));
     expect(e.status).toBe(403);
     // §11.7: comments answer the TaskRow; the history entry has kind COMMENT and no action.
@@ -230,6 +231,19 @@ describe('tasks (§7)', () => {
     // A stale version is refused with the current one.
     const stale = await fail(api.patch(`/admin/tasks/${d.id}`, { version: d.version - 1, title: 'x' }));
     expect(stale).toMatchObject({ status: 409, code: 'CONFLICT', details: { reason: 'VERSION_CONFLICT', currentVersion: d.version } });
+  });
+  it('§11.13 escalate: comment required, same state, one level per escalation, 409 NO_ESCALATION_TARGET at the top', async () => {
+    const categoryCode = (await firstCode('task_category'))!;
+    const mk = async (userId: string) => {
+      const res = await post('/admin/tasks', { title: 'Escalate me', categoryCode, dueAt: '2026-12-17T12:00:00.000Z', assignees: { userIds: [userId] } }, S.taskCreateResultSchema);
+      return get(`/admin/tasks/${res.tasks[0].id}`, S.taskDetailSchema);
+    };
+    const esc = (d: { id: string; version: number }, comment?: string) => api.post(`/admin/tasks/${d.id}/transitions`, { action: 'escalate', version: d.version, ...(comment ? { comment } : {}) });
+    // A field person's task: the org admin holds task.record.escalate in scope, but nobody is above the admin.
+    const a = await mk(field);
+    expect(a.actions.find((x) => x.action === 'escalate')).toMatchObject({ reasonRequired: true, to: a.status });
+    expect(await fail(esc(a))).toMatchObject({ status: 400 });
+    expect(await fail(esc(a, 'Customer wants a manager'))).toMatchObject({ status: 409, code: 'CONFLICT', details: { reason: 'NO_ESCALATION_TARGET', level: 0 } });
   });
   it('the task and claim workflow states come from the published workflows (§11.7 / §11.8)', async () => {
     const tasks = await get('/admin/tasks/states', z.array(S.workflowStateSchema));

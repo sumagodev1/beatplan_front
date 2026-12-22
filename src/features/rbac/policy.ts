@@ -30,6 +30,16 @@ type FieldDef = Pick<PolicyField, 'path' | 'section' | 'kind' | 'options' | 'min
 
 const SEED_ORG_ONLY = new Set(SEED_POLICY_FIELDS.filter((f) => f.orgOnly).map((f) => f.path));
 
+/**
+ * PHASE9 §11.13 (A2.6): a future flag — data only, off, nothing reads it yet. The server marks it in its English label
+ * ("… (future)"); the screens show it switched off and "coming later" (no `future` attribute on the wire — GAPS).
+ */
+const FUTURE_MARK = /\s*\(future\)\s*$/i;
+export function isFuturePolicyField(f: Pick<P4PolicyField, 'label' | 'labels'>): boolean {
+  return FUTURE_MARK.test(f.labels?.en || f.label || '');
+}
+export const withoutFutureMark = (label: string) => label.replace(FUTURE_MARK, '');
+
 export function toFieldMeta(f: FieldDef): P4PolicyField {
   return {
     path: f.path,

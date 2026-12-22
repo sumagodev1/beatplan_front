@@ -10,6 +10,9 @@ export const enP9 = {
   'err.INSUFFICIENT_BALANCE.title': 'Not enough leave balance',
   'err.INSUFFICIENT_BALANCE': 'This request is more than the leave balance available.',
   'err.FORBIDDEN.NOT_ASSIGNEE': 'Only the person the task is assigned to can do this.',
+  'p9.task.escalatedLevel': 'escalated to level {level}',
+  'p9.task.escalatedToName': 'escalated to {name} (level {level})',
+  'err.CONFLICT.NO_ESCALATION_TARGET': 'There is nobody above to escalate this to. Reassign it or talk to the team instead.',
   'err.CONFLICT.NOT_WAITING': 'This work is not waiting any more — it is already in a plan or was moved.',
   'err.field.NOT_SUPPORTED': 'Not supported. Choose another option.',
   'err.field.INACTIVE': 'This {employee} is not active.',
@@ -247,6 +250,7 @@ export const enP9 = {
   'p9.suppressed.EVENT_DISABLED': 'event off',
   'p9.suppressed.DEDUPE': 'already sent',
   'p9.suppressed.NO_TOKEN': 'no device registered',
+  'p9.suppressed.SKIPPED_STALE': 'too old to push — kept in the inbox',
   'p9.tplSource.PLATFORM': 'Default',
   'p9.tplSource.TENANT': 'Customised',
   // codes: expenses

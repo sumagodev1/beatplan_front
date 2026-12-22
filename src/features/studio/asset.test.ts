@@ -472,3 +472,42 @@ describe('Asset exit scenario (mock)', () => {
     expect(customFieldsViewSchema.parse((await api.get('/custom-fields/customer')).data).schema.fields[0].key).toBe('gstin');
   });
 });
+
+/** Phase 10 §11.2: records sort (server order per sort + order; empty last; a cursor belongs to one sort). */
+describe('records sort (Phase 10 §11.2)', () => {
+  it('sorts by a number field, status and dates both ways; refuses other fields and foreign cursors', async () => {
+    await defineAsset();
+    grant(admin, ['entity.asset.view', 'entity.asset.create', 'entity.asset.update']);
+    caller = { tenantId: 'ten_nova', userId: admin };
+    for (const [tag, amount] of [['IT-0101', 300], ['IT-0102', 100], ['IT-0103', 200]] as const)
+      await api.post('/entities/asset/records', { data: { assetTag: tag, name: `Item ${tag}`, category: 'IT', amount } });
+    await api.post('/entities/asset/records', { data: { assetTag: 'IT-0104', name: 'Van', category: 'VEHICLE', registration: 'MH-15-1', amount: 900 } });
+    const list = async (query: Record<string, string>) => (await api.get('/entities/asset/records', { query })).data as { data: Record<string, unknown> }[];
+    const tags = (rows: { data: Record<string, unknown> }[]) => rows.map((r) => r.data.assetTag);
+    expect(tags(await list({ sort: 'amount', order: 'asc' }))).toEqual(['IT-0102', 'IT-0103', 'IT-0101', 'IT-0104']);
+    expect(tags(await list({ sort: 'amount', order: 'desc' }))).toEqual(['IT-0104', 'IT-0101', 'IT-0103', 'IT-0102']);
+    // empty values last in both directions
+    expect(tags(await list({ sort: 'registration', order: 'asc' }))[0]).toBe('IT-0104');
+    expect(tags(await list({ sort: 'registration', order: 'desc' }))[0]).toBe('IT-0104');
+    const created = ((await list({ sort: 'createdAt', order: 'asc' })) as unknown as { createdAt: string }[]).map((r) => r.createdAt);
+    expect(created).toEqual([...created].sort());
+    expect((await list({ sort: 'status' })).length).toBe(4);
+    // pages: a cursor of one sort cannot be used with another
+    const page = await api.get('/entities/asset/records', { query: { sort: 'amount', order: 'asc', limit: '2' } });
+    const next = page.pagination?.nextCursor as string;
+    expect(next.startsWith('s.')).toBe(true);
+    expect(tags((await api.get('/entities/asset/records', { query: { sort: 'amount', order: 'asc', limit: '2', cursor: next } })).data as never)).toEqual(['IT-0101', 'IT-0104']);
+    expect(await fail(api.get('/entities/asset/records', { query: { sort: 'amount', order: 'desc', cursor: next } }))).toMatchObject({ details: [{ path: 'cursor', code: 'INVALID' }] });
+    expect(await fail(api.get('/entities/asset/records', { query: { cursor: next } }))).toMatchObject({ details: [{ path: 'cursor', code: 'INVALID' }] });
+    expect(await fail(api.get('/entities/asset/records', { query: { sort: 'nope' } }))).toMatchObject({ details: [{ path: 'sort', code: 'NOT_SORTABLE' }] });
+  });
+  it('the studio stores mobileOffline only when true (Phase 10 §8.3)', async () => {
+    await defineAsset();
+    const e = entityDetailSchema.parse((await api.get(`${S}/entities/asset`)).data);
+    expect(await fail(api.patch(`${S}/entities/asset`, { definition: { ...e.draft, mobileOffline: 'yes' }, version: e.version, reason: R }))).toMatchObject({ details: [{ path: 'definition.mobileOffline' }] });
+    const on = entityDetailSchema.parse((await api.patch(`${S}/entities/asset`, { definition: { ...e.draft, mobileOffline: true }, version: e.version, reason: R })).data);
+    expect(on.draft.mobileOffline).toBe(true);
+    const off = entityDetailSchema.parse((await api.patch(`${S}/entities/asset`, { definition: { ...on.draft, mobileOffline: false }, version: on.version, reason: R })).data);
+    expect(off.draft).not.toHaveProperty('mobileOffline');
+  });
+});

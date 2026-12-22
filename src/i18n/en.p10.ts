@@ -30,6 +30,9 @@ export const enP10 = {
   'upload.status.REJECTED': 'Rejected',
   'upload.status.MISSING': 'Missing',
   'upload.status.DELETED': 'Deleted',
+  // studio entity (§8.3)
+  'eb.mobileOffline': 'Available offline on the phone',
+  'eb.mobileOfflineHint': 'People get their own records of this type on the phone and can add or change them without a network; they sync when the phone is back online. Records of other people stay online only.',
   // attendance / tracking (§8.5)
   'p10.att.fieldWorkStarted': 'Field work started',
   'p10.att.fieldWorkAt': 'field work from {time}',

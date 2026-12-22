@@ -190,6 +190,8 @@ export const entityDefinitionSchema = z.object({
   autoNumber: autoNumberSchema
     .nullish()
     .transform((v) => v ?? null),
+  /** Phase 10 §11.2: the owner's / creator's records of this entity sync to the phone (stored only when true). */
+  mobileOffline: z.boolean().optional(),
 });
 export type EntityDefinition = z.infer<typeof entityDefinitionSchema>;
 

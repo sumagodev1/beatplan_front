@@ -1610,7 +1610,7 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
   const checkDefinition = (t: TStudio, key: string, input: unknown): EntityDefinition => {
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw invalid('definition', 'Required');
     const d = input as Record<string, unknown>;
-    strictKeys(d, ['schema', 'titleTemplate', 'searchFields', 'listColumns', 'relations', 'workflowKey', 'nodeTreeKey', 'ownerMode', 'editPolicy', 'autoNumber'], 'definition');
+    strictKeys(d, ['schema', 'titleTemplate', 'searchFields', 'listColumns', 'relations', 'workflowKey', 'nodeTreeKey', 'ownerMode', 'editPolicy', 'autoNumber', 'mobileOffline'], 'definition');
     const schema = checkSchemaOr400(t, d.schema, 'definition.schema');
     if (d.titleTemplate !== undefined && (typeof d.titleTemplate !== 'string' || d.titleTemplate.length > 200)) throw invalid('definition.titleTemplate', 'At most 200 characters');
     const relationsIn = d.relations ?? [];
@@ -1625,6 +1625,8 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       if (cardinality !== 'ONE' && cardinality !== 'MANY') throw invalid(`definition.relations.${i}.cardinality`, 'ONE or MANY');
       return { key: o.key, labels: looseLabels(o.labels, `definition.relations.${i}.labels`), target, cardinality: cardinality as 'ONE' | 'MANY' };
     });
+    // Phase 10 §11.2: offline on the phone — a boolean, stored only when true.
+    if (d.mobileOffline !== undefined && typeof d.mobileOffline !== 'boolean') throw invalid('definition.mobileOffline', 'Expected a boolean');
     const ownerMode = d.ownerMode === undefined ? 'CREATOR' : d.ownerMode;
     if (ownerMode !== 'CREATOR' && ownerMode !== 'ASSIGNED') throw invalid('definition.ownerMode', 'CREATOR or ASSIGNED');
     // §11.9.3 EntityAutoNumber (strict): field, pattern 1–60, prefix?, reset NEVER | YEARLY | MONTHLY.
@@ -1651,6 +1653,7 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       ownerMode,
       ...(d.editPolicy !== undefined ? { editPolicy: d.editPolicy as EntityDefinition['editPolicy'] } : {}),
       autoNumber,
+      ...(d.mobileOffline === true ? { mobileOffline: true } : {}),
     };
     const issues = definitionIssues(def).map((i) => ({ ...i, path: `definition.${i.path}` }));
     def.relations.forEach((r, i) => {
@@ -2258,7 +2261,14 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       const c = need(req, [entityPerm(req.params.key, 'view')], 'dynamic_entities');
       const { e, p } = liveEntity(c.t, req.params.key);
       const rows = filteredRecords(c, e.key, p.body, req.query, 'view');
-      return keysetPage(rows, req.query, (r) => recordDto(c, r), (r) => r.updatedAt);
+      const sort = req.query.get('sort') ?? 'updatedAt';
+      const order = req.query.get('order') ?? 'desc';
+      if (sort === 'updatedAt' && order === 'desc') {
+        const cur = req.query.get('cursor');
+        if (cur?.startsWith('s.')) throw invalid('cursor', 'This cursor belongs to another sort', 'INVALID');
+        return keysetPage(rows, req.query, (r) => recordDto(c, r), (r) => r.updatedAt);
+      }
+      return sortedRecordPage(rows, p.body, sort, order, req.query, (r) => recordDto(c, r));
     })
     .on('POST', '/entities/:key/records', (req) => {
       const c = need(req, [entityPerm(req.params.key, 'create')], 'dynamic_entities');
@@ -2714,6 +2724,49 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
     const page = rows.slice(start, start + limit);
     const last = page[page.length - 1];
     return mockCursorPage(page.map(dto), start + limit < rows.length && last ? btoa(`${sortKey(last)}|${last.id}`) : null);
+  }
+  /**
+   * Phase 10 §11.2 records sort: `sort` = updatedAt | createdAt | status | a top-level field of a sortable type, `order`
+   * asc | desc; empty values last in both directions; ties by id. The cursor (`s.`-prefixed) belongs to one sort + order.
+   */
+  const SORTABLE_TYPES = new Set(['text', 'qr', 'dropdown', 'radio', 'number', 'decimal', 'currency', 'rating', 'date', 'datetime']);
+  const NUMERIC_TYPES = new Set(['number', 'decimal', 'currency', 'rating']);
+  function sortedRecordPage(rows: MRecord[], def: EntityDefinition, sort: string, order: string, q: URLSearchParams, dto: (r: MRecord) => unknown) {
+    if (order !== 'asc' && order !== 'desc') throw invalid('order', 'asc or desc');
+    const field = (def.schema as { fields?: { key: string; type: string }[] }).fields?.find((f) => f.key === sort);
+    if (!['updatedAt', 'createdAt', 'status'].includes(sort) && !(field && SORTABLE_TYPES.has(field.type))) throw invalid('sort', 'This column cannot be sorted', 'NOT_SORTABLE');
+    const numeric = field ? NUMERIC_TYPES.has(field.type) : false;
+    const valueOf = (r: MRecord): string | number | null => {
+      const v = sort === 'updatedAt' ? r.updatedAt : sort === 'createdAt' ? r.createdAt : sort === 'status' ? r.stateKey : r.data[sort];
+      if (v === undefined || v === null || v === '') return null;
+      if (numeric) return typeof v === 'number' && Number.isFinite(v) ? v : null;
+      return typeof v === 'string' || typeof v === 'number' ? String(v) : null;
+    };
+    const dir = order === 'asc' ? 1 : -1;
+    const sorted = [...rows].sort((a, b) => {
+      const x = valueOf(a);
+      const y = valueOf(b);
+      if (x === null || y === null) return x === y ? a.id.localeCompare(b.id) : x === null ? 1 : -1;
+      const cmp = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y));
+      return cmp ? cmp * dir : a.id.localeCompare(b.id) * dir;
+    });
+    const limitRaw = q.get('limit');
+    const limit = limitRaw === null ? 50 : Number(limitRaw);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw invalid('limit', '1–200');
+    const cursor = q.get('cursor');
+    let start = 0;
+    if (cursor) {
+      let parts: string[] = [];
+      try {
+        parts = cursor.startsWith('s.') ? atob(cursor.slice(2)).split('|') : [];
+      } catch {
+        parts = [];
+      }
+      if (parts.length !== 3 || parts[0] !== sort || parts[1] !== order || !Number.isInteger(Number(parts[2]))) throw invalid('cursor', 'This cursor belongs to another sort', 'INVALID');
+      start = Number(parts[2]);
+    }
+    const page = sorted.slice(start, start + limit);
+    return mockCursorPage(page.map(dto), start + limit < sorted.length ? `s.${btoa(`${sort}|${order}|${start + limit}`)}` : null);
   }
   /** Records in scope with the §11.3 filters (state, owner, node, full-text search, ≤ 5 `f.<searchField>`). */
   function filteredRecords(c: Caller, key: string, def: EntityDefinition, q: URLSearchParams, action: Action) {

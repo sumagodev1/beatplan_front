@@ -205,7 +205,12 @@ export interface RecordQuery {
   search?: string;
   /** Filters on search fields: `{ field: value }` → `f.<field>=value` (≤ 5). */
   fields?: Record<string, string>;
+  /** Phase 10 §11.2: updatedAt (default) | createdAt | status | a top-level field of a sortable type. */
+  sort?: string;
+  order?: 'asc' | 'desc';
 }
+/** Field types the records list sorts by on the server (§11.2; other types answer 400 NOT_SORTABLE). */
+export const RECORD_SORTABLE_TYPES: ReadonlySet<string> = new Set(['text', 'qr', 'dropdown', 'radio', 'number', 'decimal', 'currency', 'rating', 'date', 'datetime']);
 const R = (k: string) => `/entities/${enc(k)}`;
 const recordQuery = (q: RecordQuery) => {
   const { fields, ...rest } = q;
@@ -239,7 +244,8 @@ export const recordsApi = {
   relations: (key: string, id: string) => get(`${R(key)}/records/${enc(id)}/relations`, z.array(entityRelationSchema)),
   addRelation: (key: string, id: string, body: { relationKey: string; toId: string }) => post(`${R(key)}/records/${enc(id)}/relations`, body, entityRelationSchema),
   removeRelation: (key: string, id: string, relId: string) => del(`${R(key)}/records/${enc(id)}/relations/${enc(relId)}`, undefined, ok),
-  exportCsv: (key: string, q: RecordQuery) => download(`${R(key)}/records/export.csv`, recordQuery(q)),
+  // the export keeps the server's order (no sort / order parameters on export.csv)
+  exportCsv: (key: string, q: RecordQuery) => download(`${R(key)}/records/export.csv`, recordQuery({ ...q, sort: undefined, order: undefined })),
   import: (key: string, body: { csv: string; dryRun: boolean }) => post(`${R(key)}/imports`, body, dataJobSchema),
   importJob: (key: string, id: string) => get(`${R(key)}/imports/${enc(id)}`, dataJobSchema),
   /* Workflow runtime (§11.5). */

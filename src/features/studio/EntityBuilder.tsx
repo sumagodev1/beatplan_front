@@ -280,6 +280,11 @@ function SettingsPanel({ draft, setDraft, setDef }: { draft: Draft; setDraft: (f
         <Field label={t('eb.ownerMode')} hint={t(`eb.ownerMode.${d.ownerMode}.hint` as MessageKey)}>
           <Select value={d.ownerMode} onChange={(v) => setDef({ ownerMode: v as EntityDefinition['ownerMode'] })} options={(['CREATOR', 'ASSIGNED'] as const).map((m) => ({ value: m, label: t(`eb.ownerMode.${m}` as MessageKey) }))} data-testid="eb-owner-mode" />
         </Field>
+        {/* Phase 10 §8.3: the owner's / creator's records go to the phone and can be added there without a network. */}
+        <div className="sm:col-span-3" data-testid="eb-mobile-offline">
+          <Checkbox checked={d.mobileOffline === true} onChange={(v) => setDef({ mobileOffline: v ? true : undefined })} label={t('eb.mobileOffline')} />
+          <p className="mt-1 ml-6 text-xs text-ink-3">{t('eb.mobileOfflineHint')}</p>
+        </div>
       </div>
     </Card>
   );

@@ -23,7 +23,7 @@ import { hierarchyApi } from '@/features/hierarchy/api';
 import { orgAdminApi } from '@/features/platform/api';
 import { toast } from '@/store/toast';
 import { uuid } from '@/lib/utils';
-import { formsApi, loadSourceOptions, recordsApi, userNamesApi, type RecordQuery } from './api';
+import { formsApi, loadSourceOptions, recordsApi, RECORD_SORTABLE_TYPES, userNamesApi, type RecordQuery } from './api';
 import { invalidateStudio, labelOf, useStudioCached, useStudioEpoch } from './hooks';
 import { loadOptions } from './publish';
 import { displayValue, fieldLabel, fieldMap, sourcesOf, type OptionMaps } from './display';
@@ -145,10 +145,13 @@ function RecordsLoaded({ entity }: { entity: PublishedEntity }) {
   const [search, setSearch] = useState('');
   const q = useDebounced(search.trim(), 300);
   const [state, setState] = useState('');
-  const query: RecordQuery = { search: q || undefined, state: state || undefined };
+  // Phase 10 §11.2: column sort on the server (keyset pages per sort + order); none = newest change first.
+  const [sort, setSort] = useState<{ key: string; dir: 'asc' | 'desc' } | null>(null);
+  const sortParam = sort ? (sort.key === 'state' ? 'status' : sort.key.startsWith('f.') ? sort.key.slice(2) : sort.key) : undefined;
+  const query: RecordQuery = { search: q || undefined, state: state || undefined, ...(sort ? { sort: sortParam, order: sort.dir } : {}) };
   const [extra, setExtra] = useState<{ items: EntityRecord[]; cursor: string | null; hasMore: boolean } | null>(null);
   const [moreBusy, setMoreBusy] = useState(false);
-  const first = useAsync(() => recordsApi.list(entity.key, query, null, 50), [entity.key, q, state, epoch]);
+  const first = useAsync(() => recordsApi.list(entity.key, query, null, 50), [entity.key, q, state, epoch, sortParam, sort?.dir]);
   useEffect(() => setExtra(null), [first.data]);
   const rows = [...(first.data?.items ?? []), ...(extra?.items ?? [])];
   const maps = useLookupTitles(columns, rows, loadedMaps);
@@ -173,12 +176,13 @@ function RecordsLoaded({ entity }: { entity: PublishedEntity }) {
     const codes = new Set([...states.keys(), ...rows.map((r) => r.stateKey).filter((s): s is string => Boolean(s)), ...(state ? [state] : [])]);
     return [{ value: '', label: t('rec.allStates') }, ...[...codes].map((c) => ({ value: c, label: states.get(c)?.label ?? humanize(c) }))];
   }, [states, rows, state]);
-  // Keyset pages in the server's order (newest first): no column sorting, which would only sort the loaded rows (L7).
+  // Keyset pages in the server's order (L7): a header click asks the server for another order (Phase 10 §11.2); the
+  // title is not a stored field, and field types the server cannot order stay unsortable.
   const cols: Column<EntityRecord>[] = [
     { key: 'title', header: t('rec.record'), cell: (r) => <span className="font-medium text-ink-1">{r.title || r.id.slice(0, 8)}</span>, sortable: false },
-    ...columns.map((f) => ({ key: `f.${f.key}`, header: fieldLabel(f), cell: (r: EntityRecord) => displayValue(f, r.data[f.key], maps), sortable: false, hideBelow: 'md' as const })),
-    ...(def.workflowKey ? [{ key: 'state', header: t('rec.state'), cell: (r: EntityRecord) => <span className="inline-flex items-center gap-1"><StateBadge code={r.stateKey} label={states.get(r.stateKey ?? '')?.label ?? humanize(r.stateKey)} color={states.get(r.stateKey ?? '')?.color} />{r.pendingApprovalRequestId && <Badge tone="amber">{t('rec.awaitingApproval')}</Badge>}</span>, sortable: false }] : []),
-    { key: 'updatedAt', header: t('st.updated'), cell: (r) => fmtDateTimeIn(r.updatedAt), sortable: false, hideBelow: 'lg' },
+    ...columns.map((f) => ({ key: `f.${f.key}`, header: fieldLabel(f), cell: (r: EntityRecord) => displayValue(f, r.data[f.key], maps), sortable: RECORD_SORTABLE_TYPES.has(f.type), hideBelow: 'md' as const })),
+    ...(def.workflowKey ? [{ key: 'state', header: t('rec.state'), cell: (r: EntityRecord) => <span className="inline-flex items-center gap-1"><StateBadge code={r.stateKey} label={states.get(r.stateKey ?? '')?.label ?? humanize(r.stateKey)} color={states.get(r.stateKey ?? '')?.color} />{r.pendingApprovalRequestId && <Badge tone="amber">{t('rec.awaitingApproval')}</Badge>}</span>, sortable: true }] : []),
+    { key: 'updatedAt', header: t('st.updated'), cell: (r) => fmtDateTimeIn(r.updatedAt), sortable: true, hideBelow: 'lg' },
   ];
   return (
     <>
@@ -208,6 +212,9 @@ function RecordsLoaded({ entity }: { entity: PublishedEntity }) {
             rows={rows}
             columns={cols}
             rowKey={(r) => r.id}
+            sortMode="server"
+            sort={sort}
+            onSortChange={setSort}
             onRowClick={(r) => setOpenId(r.id)}
             rowLabel={(r) => t('rec.open', { name: r.title || r.id })}
             // every loaded keyset page stays on screen ("Load more" appends); no client-side paging on top

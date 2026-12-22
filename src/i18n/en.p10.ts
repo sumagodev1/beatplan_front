@@ -49,6 +49,8 @@ export const enP10 = {
   'p9.locProvider.mock': 'Test data',
   // policy (§8.4): the server labels it in en / hi / mr; the web bundle keeps the English wording of the other fields
   'rbac.policy.f.attendance.startFieldWorkStep': 'Start field work step after check-in',
+  // notification deep links (§11.5)
+  'p10.notif.toInbox': 'Go to the inbox',
   // plan item sources (§8.5)
   'p8.source.ISSUE': 'From issue',
   'p8.source.TASK': 'From task',

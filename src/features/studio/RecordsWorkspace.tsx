@@ -8,7 +8,7 @@
 import { humanize, useApprovalLabels } from '@/features/approvals/labels';
 import { rememberUserName, useUserNames } from './userNames';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { Boxes, Download, FileUp, GitBranch, Link2, Pencil, Plus, Trash2 } from 'lucide-react';
 import { fmtDateTimeIn, t } from '@/i18n';
 import { ApiError } from '@/api/errors';
@@ -168,7 +168,17 @@ function RecordsLoaded({ entity }: { entity: PublishedEntity }) {
       setMoreBusy(false);
     }
   };
-  const [openId, setOpenId] = useState<string | null>(null);
+  // Phase 10 §11.5: a notification link opens the record (`?record=<id>`); the drawer re-checks access.
+  const [params, setParams] = useSearchParams();
+  const [openId, setOpenIdState] = useState<string | null>(() => params.get('record'));
+  const setOpenId = (id: string | null) => {
+    setOpenIdState(id);
+    if (!id && params.has('record')) {
+      const next = new URLSearchParams(params);
+      next.delete('record');
+      setParams(next, { replace: true });
+    }
+  };
   const editor = useDialog<EntityRecord | 'new'>();
   const importer = useDialog();
   const title = labelOf(entity.pluralLabels, entity.key);

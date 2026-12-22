@@ -100,10 +100,10 @@ const CATALOGUE: { templateKey: string; eventCode: string; variables: string[]; 
   { templateKey: 'plan.approved', eventCode: 'PLAN_APPROVED', variables: ['date', 'planId'], pushVariables: ['date'], route: 'plans' },
   { templateKey: 'plan.rejected', eventCode: 'PLAN_REJECTED', variables: ['date', 'planId'], pushVariables: ['date'], route: 'plans' },
   { templateKey: 'plan.submitted', eventCode: 'PLAN_SUBMITTED', variables: ['date', 'ownerName'], pushVariables: ['date'], route: 'plans' },
-  { templateKey: 'assignment.new', eventCode: 'ASSIGNMENT_NEW', variables: ['kind', 'name', 'count', 'from'], pushVariables: ['name'], route: 'home' },
+  { templateKey: 'assignment.new', eventCode: 'ASSIGNMENT_NEW', variables: ['kind', 'name', 'count', 'from'], pushVariables: ['name'], route: 'plans' },
   { templateKey: 'user.role_changed', eventCode: 'ROLE_CHANGE', variables: ['roles'], pushVariables: [], route: 'home' },
   { templateKey: 'subscription.expiring', eventCode: 'SUBSCRIPTION_EXPIRING', variables: ['daysLeft', 'periodEnd'], pushVariables: ['daysLeft'], route: 'home' },
-  { templateKey: 'target.shortfall', eventCode: 'TARGET_SHORTFALL', variables: ['metric', 'achieved', 'target'], pushVariables: ['metric'], route: 'home' },
+  { templateKey: 'target.shortfall', eventCode: 'TARGET_SHORTFALL', variables: ['metric', 'achieved', 'target'], pushVariables: ['metric'], route: 'targets' },
   { templateKey: 'task.escalated', eventCode: 'ESCALATION', variables: ['title', 'userName', 'comment'], pushVariables: ['title'], route: 'tasks' },
 ];
 const DEFAULT_TEXT: Record<string, { subject: string; body: string }> = {
@@ -1305,6 +1305,18 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
   server.on('GET', '/me/notifications/count', (req) => {
     const c = caller(req, null);
     return { unread: c.t.notifs.filter((n) => n.userId === c.userId && !n.readAt).length };
+  });
+  // Phase 10 §11.5: open one of my notifications (deep link) — marks it read once; not mine / unknown → 404.
+  server.on('GET', '/me/notifications/:id', (req) => {
+    const c = caller(req, null);
+    if (!/^[0-9a-f-]{36}$/i.test(req.params.id)) throw invalid('id', 'Invalid id', 'INVALID');
+    const n = c.t.notifs.find((x) => x.id === req.params.id && x.userId === c.userId);
+    if (!n) throw notFound('Notification');
+    if (!n.readAt) {
+      n.readAt = nowIso();
+      save();
+    }
+    return { ...n, titleLabels: n.titleLabels ?? {}, bodyLabels: n.bodyLabels ?? {}, eventLabels: eventMeta(c.tenantId, c.t, n.eventCode).labels };
   });
   server.on('POST', '/me/notifications/read', (req) => {
     const c = caller(req, null);

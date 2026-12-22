@@ -385,3 +385,16 @@ describe('Phase 10 §11.4 field-work fields on the mock', () => {
     expect(comp.every((r) => typeof r.droppedOnDevice === 'number' && Array.isArray(r.providers))).toBe(true);
   });
 });
+
+describe('notification open (Phase 10 §11.5)', () => {
+  it('GET /me/notifications/:id returns my notification and marks it read once; unknown → 404, bad id → 400', async () => {
+    const list = await get('/me/notifications?status=all&limit=50', z.array(S.notificationItemSchema));
+    const n = list[0];
+    const opened = await get(`/me/notifications/${n.id}`, S.notificationItemSchema);
+    expect(opened.id).toBe(n.id);
+    expect(opened.readAt).toBeTruthy();
+    expect((await get(`/me/notifications/${n.id}`, S.notificationItemSchema)).readAt).toBe(opened.readAt);
+    expect((await fail(api.get('/me/notifications/00000000-0000-4000-8000-000000000000'))).status).toBe(404);
+    expect((await fail(api.get('/me/notifications/nope'))).status).toBe(400);
+  });
+});

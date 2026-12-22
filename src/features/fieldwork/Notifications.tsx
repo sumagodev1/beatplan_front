@@ -6,8 +6,8 @@
  * The header bell reads the unread count (polling every 60 s and on focus — the WebSocket `notification.count` event
  * replaces polling once the realtime client lands).
  */
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import { Bell, BellOff, CheckCheck, FileText, Inbox, Radio, ScrollText, Settings2, SlidersHorizontal } from 'lucide-react';
 import { getLocale, hasMessage, t, type MessageKey } from '@/i18n';
 import { useSession } from '@/store/session';
@@ -123,6 +123,12 @@ export function linkTarget(n: Pick<NotificationItem, 'link'>, paths: ReturnType<
       return org ? (id('customerId') ? `/org/customers/${id('customerId')}` : '/org/customers') : null;
     case 'notifications':
       return paths.notifications;
+    case 'record': {
+      // Phase 10 §11.5: workflow notify / SLA reminders → the record in its entity's records page (org portal).
+      const key = pick('entityKey');
+      if (!org || !key) return null;
+      return id('recordId') ? `/org/records/${key}?record=${id('recordId')}` : `/org/records/${key}`;
+    }
     default:
       // `sync` and unknown routes belong to the phone: the item shows without a link.
       return null;
@@ -366,9 +372,54 @@ export function diffPrefs(a: NotificationPreferences, b: NotificationPreferences
 
 /* ---------------- page: notification centre (every portal) ---------------- */
 type CentreTab = 'inbox' | 'prefs';
+/**
+ * Phase 10 §11.5 deep link `…/notifications?open=<id>` (push / e-mail): opens the notification through GET
+ * /me/notifications/:id (marks it read) and goes to its link; a notification without a web link stays on the inbox.
+ */
+function OpenNotification({ id, onDone }: { id: string; onDone: () => void }) {
+  const paths = useP9Paths();
+  const navigate = useNavigate();
+  const [error, setError] = useState<unknown>(null);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    let live = true;
+    notificationsApi.open(id).then(
+      (n) => {
+        if (!live) return;
+        bumpNotificationBell();
+        const to = linkTarget(n, paths);
+        if (to) navigate(to, { replace: true });
+        else onDone();
+      },
+      (e) => live && setError(e),
+    );
+    return () => {
+      live = false;
+    };
+  }, [id, paths, navigate, onDone, tick]);
+  if (error)
+    return (
+      <div className="mb-4" data-testid="p10-notif-open-error">
+        <ErrorState
+          error={error}
+          onRetry={() => {
+            setError(null);
+            setTick((n) => n + 1);
+          }}
+        />
+        <Button variant="secondary" size="sm" className="mt-2" onClick={onDone}>
+          {t('p10.notif.toInbox')}
+        </Button>
+      </div>
+    );
+  return <LoadingState />;
+}
+
 export function NotificationCentrePage() {
   const [params, setParams] = useSearchParams();
   const tab: CentreTab = params.get('tab') === 'prefs' ? 'prefs' : 'inbox';
+  const openId = params.get('open');
+  const clearOpen = useCallback(() => setParams({}, { replace: true }), [setParams]);
   const p = useP9();
   const portal = useP9Paths().portal;
   return (
@@ -394,7 +445,7 @@ export function NotificationCentrePage() {
           { key: 'prefs', label: t('p9.pref.title'), icon: SlidersHorizontal },
         ]}
       />
-      {tab === 'inbox' ? <NotificationInbox /> : <PreferencesPanel />}
+      {openId ? <OpenNotification id={openId} onDone={clearOpen} /> : tab === 'inbox' ? <NotificationInbox /> : <PreferencesPanel />}
     </>
   );
 }

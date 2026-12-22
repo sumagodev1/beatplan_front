@@ -536,6 +536,9 @@ export const carryRecordSchema = z
     remark: opt(s),
     chainCount: n,
     actorUserId: opt(s),
+    /** PHASE9 §11.11: a reassignment waiting in the approvals inbox, and what it will do once approved. */
+    pendingRequestId: opt(s),
+    pendingAction: opt(z.object({ action: opt(s), userId: opt(s), date: opt(s), reason: opt(s), remark: opt(s) }).loose()),
     at: s,
   })
   .loose();

@@ -78,7 +78,12 @@ export function WaitingForPlan() {
       align: 'right',
       cell: (r) => (
         <span className="flex justify-end gap-1">
-          {p.exceptionAction && (
+          {r.pendingRequestId && (
+            <span className="self-center text-xs font-medium text-amber-800" data-testid="p9-carry-pending">
+              {t('p9.carry.awaiting')}
+            </span>
+          )}
+          {p.exceptionAction && !r.pendingRequestId && (
             <Button
               size="sm"
               variant="ghost"

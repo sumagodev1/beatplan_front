@@ -723,4 +723,5 @@ export const enP9 = {
   'p9.carry.to': 'New {employee}',
   'p9.carry.done': 'Reassigned to {name}',
   'p9.carry.pending': 'Sent for approval. It moves to {name} once approved.',
+  'p9.carry.awaiting': 'Reassignment awaiting approval',
 } as const;

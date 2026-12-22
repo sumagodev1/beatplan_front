@@ -31,6 +31,8 @@ const rec = (id: string, over: Partial<CarryRecord> = {}): CarryRecord => ({
   originItemId: `o-${id}`,
   fromItemId: `f-${id}`,
   fromVisitId: null,
+  pendingRequestId: null,
+  pendingAction: null,
   toItemId: null,
   exceptionId: null,
   decision: 'REASSIGN',

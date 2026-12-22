@@ -3294,6 +3294,9 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
     remark: r.remark,
     chainCount: i + 1,
     actorUserId: r.actorId,
+    // §11.11: the mock routes no carry-forward reassignment for approval.
+    pendingRequestId: null,
+    pendingAction: null,
     at: r.at,
     /** Mock-internal (not sent to the screens' schema checks): closed by a direct reassign. */
     closed: Boolean(r.supersededBy),

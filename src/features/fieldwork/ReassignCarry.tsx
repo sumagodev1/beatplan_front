@@ -30,7 +30,9 @@ export function ReassignCarryDialog({ record, onClose, onDone }: { record: Carry
     try {
       const body = { userId, date, reason: reason.trim() };
       const next = await carryForwardApi.reassign(record.id, body, key(body));
-      toast.success(t('p9.carry.done', { name: next.newUserName ?? name ?? '—' }));
+      // §11.9: when an approval rule routes the reassignment, the same record comes back still waiting for the old person.
+      if (next.newUserId === userId) toast.success(t('p9.carry.done', { name: next.newUserName ?? name ?? '—' }));
+      else toast.success(t('p9.carry.pending', { name: name ?? '—' }));
       onDone();
     } catch (e) {
       setError(e);

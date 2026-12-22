@@ -11,7 +11,29 @@ import { AlertTriangle, Download, FileSpreadsheet, Plus, Receipt, ScrollText, Sh
 import { t } from '@/i18n';
 import { useTerm } from '@/hooks';
 import { addDays, orgDayOf } from '@/lib/time';
-import { Badge, Button, Callout, Card, Checkbox, DataTable, Dialog, Drawer, EmptyState, Field, FilterBar, Input, KeyValue, NumberInput, PageHeader, SearchInput, Select, Tabs, Textarea, Timeline, type Column } from '@/components/ui';
+import {
+  Badge,
+  Button,
+  Callout,
+  Card,
+  Checkbox,
+  DataTable,
+  Dialog,
+  Drawer,
+  EmptyState,
+  Field,
+  FilterBar,
+  Input,
+  KeyValue,
+  NumberInput,
+  PageHeader,
+  SearchInput,
+  Select,
+  Tabs,
+  Textarea,
+  Timeline,
+  type Column,
+} from '@/components/ui';
 import { ActionError, LoadingState, Pager, useAttemptKey, useDebounced, usePaged } from '@/features/platform/ui';
 import { errorMessage } from '@/features/platform/errors';
 import { useMaster } from '@/features/orgcore/ui';
@@ -21,7 +43,7 @@ import { DeniedState } from '@/features/rbac/ui';
 import { toast } from '@/store/toast';
 import { expensesApi, filesApi, type PolicyInput } from './api';
 import { POLICY_PERIODS, type ClaimDetail, type ClaimRow, type ExpenseExportRow, type ExpensePolicy } from './schemas';
-import { codeWord, StateLabel, useData, useFieldFormat, useP9, useMyUserId } from './ui';
+import { codeWord, StateLabel, useData, useFieldFormat, useP9, useMyUserId, useWorkflowStateOptions } from './ui';
 
 /** Workflow action codes are tenant data; `approve` is the move that carries item adjustments (§8). */
 const isApprove = (action: string) => action.toLowerCase() === 'approve';
@@ -41,16 +63,22 @@ export function ExpensesPage({ policies = false }: { policies?: boolean }) {
   const p = useP9();
   const term = useTerm();
   const [params, setParams] = useSearchParams();
-  const all: [Tab, boolean][] = policies ? [['policies', p.policyManage]] : [
-    ['claims', p.claimView || p.claimApprove],
-    ['exports', p.claimExport],
-  ];
+  const all: [Tab, boolean][] = policies
+    ? [['policies', p.policyManage]]
+    : [
+        ['claims', p.claimView || p.claimApprove],
+        ['exports', p.claimExport],
+      ];
   const tabs = all.filter(([, ok]) => ok).map(([k]) => k);
   const raw = params.get('tab') as Tab | null;
   const tab = raw && tabs.includes(raw) ? raw : tabs[0];
   return (
     <>
-      <PageHeader icon={policies ? ShieldCheck : Wallet} title={policies ? t('p9.exp.policiesTitle') : t('p9.exp.title')} description={policies ? t('p9.exp.policiesSubtitle') : t('p9.exp.subtitle', { employees: term.employees.toLowerCase() })} />
+      <PageHeader
+        icon={policies ? ShieldCheck : Wallet}
+        title={policies ? t('p9.exp.policiesTitle') : t('p9.exp.title')}
+        description={policies ? t('p9.exp.policiesSubtitle') : t('p9.exp.subtitle', { employees: term.employees.toLowerCase() })}
+      />
       {!tab ? (
         <DeniedState />
       ) : (
@@ -93,9 +121,12 @@ export function ClaimsPanel({ mine = false }: { mine?: boolean }) {
       },
       { replace: true },
     );
-  const list = usePaged((pg) => expensesApi.claims({ status: status || undefined, violation: violation || undefined, mine: mine || undefined, q: dq || undefined, page: pg, pageSize: 25 }), [status, violation, mine, dq]);
-  const [seen] = useState(() => new Map<string, string>());
-  for (const r of list.data?.rows ?? []) if (!seen.has(r.status)) seen.set(r.status, labelOf(r.statusLabels, r.status));
+  const list = usePaged(
+    (pg) => expensesApi.claims({ status: status || undefined, violation: violation || undefined, mine: mine || undefined, q: dq || undefined, page: pg, pageSize: 25 }),
+    [status, violation, mine, dq],
+  );
+  // §11.8: the claim workflow's states are tenant data (GET /admin/expense-claims/states).
+  const stateOptions = useWorkflowStateOptions(expensesApi.states);
   const cols: Column<ClaimRow>[] = [
     {
       key: 'number',
@@ -119,7 +150,7 @@ export function ClaimsPanel({ mine = false }: { mine?: boolean }) {
     <div data-testid="p9-claims">
       <FilterBar>
         <SearchInput value={q} onChange={setQ} placeholder={t('p9.exp.search')} className="w-56" />
-        <Select value={status} onChange={setStatus} options={[{ value: '', label: t('p9.allStatuses') }, ...[...seen.entries()].map(([value, label]) => ({ value, label }))]} aria-label={t('p9.status')} />
+        <Select value={status} onChange={setStatus} options={[{ value: '', label: t('p9.allStatuses') }, ...stateOptions]} aria-label={t('p9.status')} />
         <Checkbox checked={violation} onChange={setViolation} label={t('p9.exp.onlyViolations')} />
       </FilterBar>
       {list.error && !list.data ? (
@@ -157,7 +188,13 @@ function ClaimDrawer({ id, readOnly, onClose, onChanged }: { id: string; readOnl
   };
   const canAct = !readOnly && d && d.userId !== me && d.actions.length > 0;
   return (
-    <Drawer open onClose={onClose} title={d ? t('p9.exp.claimTitle', { number: d.number, name: d.userName }) : t('common.loading')} width="xl" description={d ? <StateLabel code={d.status} labels={d.statusLabels} category={d.statusCategory} testId="p9-claim-state" /> : undefined}>
+    <Drawer
+      open
+      onClose={onClose}
+      title={d ? t('p9.exp.claimTitle', { number: d.number, name: d.userName ?? '—' }) : t('common.loading')}
+      width="xl"
+      description={d ? <StateLabel code={d.status} labels={d.statusLabels} category={d.statusCategory} testId="p9-claim-state" /> : undefined}
+    >
       {res.error && !d ? (
         <ErrorState error={res.error} onRetry={res.reload} />
       ) : !d ? (
@@ -175,71 +212,89 @@ function ClaimDrawer({ id, readOnly, onClose, onChanged }: { id: string; readOnl
             ]}
           />
           {d.violationCount > 0 && <Callout tone="warning">{t('p9.exp.violationHint', { n: d.violationCount })}</Callout>}
-          <Card padded={false} className="overflow-x-auto">
-            <table className="w-full text-sm" data-testid="p9-claim-items">
-              <caption className="sr-only">{t('p9.exp.itemsCaption')}</caption>
-              <thead>
-                <tr className="border-b border-line text-left text-xs text-ink-3">
-                  <th scope="col" className="px-3 py-2 font-medium">{t('p9.date')}</th>
-                  <th scope="col" className="px-3 py-2 font-medium">{t('p9.exp.type')}</th>
-                  <th scope="col" className="px-3 py-2 font-medium">{t('p9.exp.details')}</th>
-                  <th scope="col" className="px-3 py-2 text-right font-medium">{t('p9.exp.amount')}</th>
-                  <th scope="col" className="px-3 py-2 text-right font-medium">{t('p9.exp.approvedAmount')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {d.items.map((it) => (
-                  <tr key={it.id} className="border-b border-line align-top last:border-0">
-                    <td className="px-3 py-2 whitespace-nowrap">{fmt.date(it.date)}</td>
-                    <td className="px-3 py-2">{types.label(it.typeCode)}</td>
-                    <td className="px-3 py-2">
-                      {it.description && <span className="block">{it.description}</span>}
-                      {it.distanceKm !== null && (
-                        <span className="block text-xs text-ink-3">
-                          {t('p9.exp.distance', { claimed: fmt.km(it.distanceKm), tracked: fmt.km(it.autoDistanceKm) })}
-                          {it.ratePerKm !== null && ` · ${t('p9.exp.rate', { rate: moneyIn(fmt, d.currency, it.ratePerKm) })}`}
-                        </span>
-                      )}
-                      {it.violations.map((v, i) => (
-                        <span key={i} className="mt-1 flex items-center gap-1 text-xs text-red-700">
-                          <AlertTriangle size={12} aria-hidden /> {v.message ?? codeWord('violation', v.code)}
-                        </span>
-                      ))}
-                      {it.receiptFileIds.length > 0 && (
-                        <span className="mt-1 flex flex-wrap gap-1">
-                          {it.receiptFileIds.map((f, i) => (
-                            <Button key={f} size="xs" variant="ghost" onClick={() => void openReceipt(f)}>
-                              {t('p9.exp.receiptN', { n: i + 1 })}
-                            </Button>
-                          ))}
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-3 py-2 text-right tabular-nums">{moneyIn(fmt, d.currency, it.amount)}</td>
-                    <td className="px-3 py-2 text-right">
-                      {canAct && d.actions.some((a) => isApprove(a.action)) ? (
-                        <NumberInput
-                          value={adjust[it.id] !== undefined ? adjust[it.id] : (it.approvedAmount ?? it.amount)}
-                          onChange={(v) => setAdjust((x) => ({ ...x, [it.id]: v }))}
-                          min={0}
-                          max={it.amount}
-                          step={1}
-                          aria-label={t('p9.exp.approveItem', { type: types.label(it.typeCode), date: fmt.date(it.date) })}
-                          className="w-28"
-                        />
-                      ) : (
-                        <span className="tabular-nums">{moneyIn(fmt, d.currency, it.approvedAmount)}</span>
-                      )}
-                    </td>
+          <Card padded={false}>
+            <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={t('p9.exp.itemsRegion')}>
+              <table className="w-full text-sm" data-testid="p9-claim-items">
+                <caption className="sr-only">{t('p9.exp.itemsCaption')}</caption>
+                <thead>
+                  <tr className="border-b border-line text-left text-xs text-ink-3">
+                    <th scope="col" className="px-3 py-2 font-medium">
+                      {t('p9.date')}
+                    </th>
+                    <th scope="col" className="px-3 py-2 font-medium">
+                      {t('p9.exp.type')}
+                    </th>
+                    <th scope="col" className="px-3 py-2 font-medium">
+                      {t('p9.exp.details')}
+                    </th>
+                    <th scope="col" className="px-3 py-2 text-right font-medium">
+                      {t('p9.exp.amount')}
+                    </th>
+                    <th scope="col" className="px-3 py-2 text-right font-medium">
+                      {t('p9.exp.approvedAmount')}
+                    </th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {d.items.map((it) => (
+                    <tr key={it.id} className="border-b border-line align-top last:border-0">
+                      <td className="px-3 py-2 whitespace-nowrap">{fmt.date(it.date)}</td>
+                      <td className="px-3 py-2">{types.label(it.typeCode)}</td>
+                      <td className="px-3 py-2">
+                        {it.description && <span className="block">{it.description}</span>}
+                        {it.distanceKm !== null && (
+                          <span className="block text-xs text-ink-3">
+                            {t('p9.exp.distance', { claimed: fmt.km(it.distanceKm), tracked: fmt.km(it.autoDistanceKm) })}
+                            {it.ratePerKm !== null && ` · ${t('p9.exp.rate', { rate: moneyIn(fmt, d.currency, it.ratePerKm) })}`}
+                          </span>
+                        )}
+                        {it.violations.map((v, i) => (
+                          <span key={i} className="mt-1 flex items-center gap-1 text-xs text-red-700">
+                            <AlertTriangle size={12} aria-hidden /> {codeWord('violation', v.code)}
+                          </span>
+                        ))}
+                        {it.receiptFileIds.length > 0 && (
+                          <span className="mt-1 flex flex-wrap gap-1">
+                            {it.receiptFileIds.map((f, i) => (
+                              <Button key={f} size="xs" variant="ghost" onClick={() => void openReceipt(f)}>
+                                {t('p9.exp.receiptN', { n: i + 1 })}
+                              </Button>
+                            ))}
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-3 py-2 text-right tabular-nums">{moneyIn(fmt, d.currency, it.amount)}</td>
+                      <td className="px-3 py-2 text-right">
+                        {canAct && d.actions.some((a) => isApprove(a.action)) ? (
+                          <NumberInput
+                            value={adjust[it.id] !== undefined ? adjust[it.id] : (it.approvedAmount ?? it.amount)}
+                            onChange={(v) => setAdjust((x) => ({ ...x, [it.id]: v }))}
+                            min={0}
+                            max={it.amount}
+                            step={1}
+                            aria-label={t('p9.exp.approveItem', { type: types.label(it.typeCode), date: fmt.date(it.date) })}
+                            className="w-28"
+                          />
+                        ) : (
+                          <span className="tabular-nums">{moneyIn(fmt, d.currency, it.approvedAmount)}</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </Card>
           {canAct && (
             <div className="flex flex-wrap gap-2">
               {d.actions.map((a) => (
-                <Button key={a.action} size="sm" variant={isApprove(a.action) || a.action.toLowerCase() === 'mark_paid' ? 'primary' : 'secondary'} onClick={() => setActing(a)} data-testid={`p9-claim-act-${a.action}`}>
+                <Button
+                  key={a.action}
+                  size="sm"
+                  variant={isApprove(a.action) || a.action.toLowerCase() === 'mark_paid' ? 'primary' : 'secondary'}
+                  onClick={() => setActing(a)}
+                  data-testid={`p9-claim-act-${a.action}`}
+                >
                   {labelOf(a.labels, a.action)}
                 </Button>
               ))}
@@ -248,7 +303,14 @@ function ClaimDrawer({ id, readOnly, onClose, onChanged }: { id: string; readOnl
           {d.history.length > 0 && (
             <section>
               <h3 className="mb-2 text-sm font-semibold">{t('p9.exp.history')}</h3>
-              <Timeline items={[...d.history].reverse().map((h) => ({ id: h.id, title: `${h.actor?.name ?? t('p9.system')} · ${h.action}${h.toState ? ` → ${h.toState}` : ''}`, meta: fmt.dateTime(h.at), body: h.comment ?? undefined }))} />
+              <Timeline
+                items={[...d.history].reverse().map((h) => ({
+                  id: h.id,
+                  title: `${h.actorName ?? t('p9.system')} · ${h.action ?? codeWord('claimHistory', h.kind)}${h.toState ? ` → ${h.toState}` : ''}`,
+                  meta: fmt.dateTime(h.at),
+                  body: h.comment ?? undefined,
+                }))}
+              />
             </section>
           )}
         </div>
@@ -279,7 +341,19 @@ function ClaimDrawer({ id, readOnly, onClose, onChanged }: { id: string; readOnl
   );
 }
 
-function ClaimActionDialog({ claim, action, adjustments, onClose, onDone }: { claim: ClaimDetail; action: ClaimDetail['actions'][number]; adjustments: { itemId: string; approvedAmount: number }[]; onClose: () => void; onDone: (c: ClaimDetail) => void }) {
+function ClaimActionDialog({
+  claim,
+  action,
+  adjustments,
+  onClose,
+  onDone,
+}: {
+  claim: ClaimDetail;
+  action: ClaimDetail['actions'][number];
+  adjustments: { itemId: string; approvedAmount: number }[];
+  onClose: () => void;
+  onDone: (c: ClaimDetail) => void;
+}) {
   const fmt = useFieldFormat();
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(false);
@@ -289,7 +363,14 @@ function ClaimActionDialog({ claim, action, adjustments, onClose, onDone }: { cl
     setBusy(true);
     setError(null);
     try {
-      onDone(await expensesApi.transition(claim.id, { action: action.action, version: claim.version, ...(comment.trim() ? { comment: comment.trim() } : {}), ...(adjustments.length ? { itemAdjustments: adjustments } : {}) }));
+      onDone(
+        await expensesApi.transition(claim.id, {
+          action: action.action,
+          version: claim.version,
+          ...(comment.trim() ? { comment: comment.trim() } : {}),
+          ...(adjustments.length ? { itemAdjustments: adjustments } : {}),
+        }),
+      );
     } catch (e) {
       setError(e);
     } finally {
@@ -314,7 +395,14 @@ function ClaimActionDialog({ claim, action, adjustments, onClose, onDone }: { cl
     >
       {adjustments.length > 0 && (
         <p className="mb-3 text-sm text-ink-2">
-          {t('p9.exp.adjusting', { n: adjustments.length, total: moneyIn(fmt, claim.currency, claim.items.reduce((sum, it) => sum + (adjustments.find((a) => a.itemId === it.id)?.approvedAmount ?? it.amount), 0)) })}
+          {t('p9.exp.adjusting', {
+            n: adjustments.length,
+            total: moneyIn(
+              fmt,
+              claim.currency,
+              claim.items.reduce((sum, it) => sum + (adjustments.find((a) => a.itemId === it.id)?.approvedAmount ?? it.amount), 0),
+            ),
+          })}
         </p>
       )}
       <Field label={needComment ? t('p9.commentRequired') : t('p9.commentOptional')} required={needComment} htmlFor="p9-claim-comment">
@@ -426,7 +514,12 @@ function PolicyDialog({ policy, onClose, onDone }: { policy: ExpensePolicy | nul
         name: name.trim(),
         typeCode,
         period,
-        appliesTo: { gradeCodes: grades.split(',').map((g) => g.trim()).filter(Boolean) },
+        appliesTo: {
+          gradeCodes: grades
+            .split(',')
+            .map((g) => g.trim())
+            .filter(Boolean),
+        },
         capAmount,
         ratePerKm: perKm ? ratePerKm : null,
         receiptRequiredAbove,
@@ -475,7 +568,12 @@ function PolicyDialog({ policy, onClose, onDone }: { policy: ExpensePolicy | nul
           <Select value={typeCode} onChange={setType} options={types.options} placeholder={t('p7.choose')} aria-label={t('p9.exp.type')} data-testid="p9-policy-type" />
         </Field>
         <Field label={t('p9.exp.capPeriod')} required>
-          <Select value={period} onChange={(v) => setPeriod(v as PolicyInput['period'])} options={POLICY_PERIODS.map((x) => ({ value: x, label: codeWord('policyPeriod', x) }))} aria-label={t('p9.exp.capPeriod')} />
+          <Select
+            value={period}
+            onChange={(v) => setPeriod(v as PolicyInput['period'])}
+            options={POLICY_PERIODS.map((x) => ({ value: x, label: codeWord('policyPeriod', x) }))}
+            aria-label={t('p9.exp.capPeriod')}
+          />
         </Field>
         <Field label={t('p9.exp.cap')}>
           <NumberInput value={capAmount} onChange={setCap} min={0} aria-label={t('p9.exp.cap')} />
@@ -584,7 +682,11 @@ function ExpenseExportDialog({ onClose, onDone }: { onClose: () => void; onDone:
   const today = orgDayOf();
   const [from, setFrom] = useState(addDays(today, -30));
   const [to, setTo] = useState(today);
-  const [format, setFormat] = useState<'CSV' | 'XLSX'>('CSV');
+  const [format, setFormat] = useState<'CSV'>('CSV');
+  // §11.8: export profiles are master data (`expense_export_profile`: PAYROLL per claim, ACCOUNTING per item, …).
+  const profiles = useMaster('expense_export_profile');
+  const [profile, setProfile] = useState('');
+  const chosenProfile = profile || profiles.options[0]?.value || '';
   const [markExported, setMark] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -593,9 +695,9 @@ function ExpenseExportDialog({ onClose, onDone }: { onClose: () => void; onDone:
     setBusy(true);
     setError(null);
     try {
-      const body = { from, to, format, profile: 'DEFAULT', markExported };
+      const body = { from, to, format, profile: chosenProfile, markExported };
       const job = await expensesApi.export(body, key(body));
-      toast.success(job.status === 'DONE' ? t('p9.att.exportDone', { n: job.rowCount ?? 0 }) : t('p9.att.exportQueued'));
+      toast.success(job.status === 'DONE' ? t('p9.att.exportDone', { n: job.rowCount }) : t('p9.att.exportQueued'));
       onDone();
     } catch (e) {
       setError(e);
@@ -613,7 +715,7 @@ function ExpenseExportDialog({ onClose, onDone }: { onClose: () => void; onDone:
           <Button variant="ghost" onClick={onClose} disabled={busy}>
             {t('common.cancel')}
           </Button>
-          <Button loading={busy} disabled={!from || !to || to < from} onClick={() => void go()} data-testid="p9-exp-export-run">
+          <Button loading={busy} disabled={!from || !to || to < from || !chosenProfile} onClick={() => void go()} data-testid="p9-exp-export-run">
             {t('p9.exp.runExport')}
           </Button>
         </>
@@ -627,7 +729,10 @@ function ExpenseExportDialog({ onClose, onDone }: { onClose: () => void; onDone:
           <Input id="p9-xe-to" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
         </Field>
         <Field label={t('p9.format')}>
-          <Select value={format} onChange={(v) => setFormat(v as 'CSV' | 'XLSX')} options={[{ value: 'CSV', label: 'CSV' }, { value: 'XLSX', label: 'Excel (XLSX)' }]} aria-label={t('p9.format')} />
+          <Select value={format} onChange={(v) => setFormat(v as 'CSV')} options={[{ value: 'CSV', label: 'CSV' }]} aria-label={t('p9.format')} />
+        </Field>
+        <Field label={t('p9.exp.profile')}>
+          <Select value={chosenProfile} onChange={setProfile} options={profiles.options} aria-label={t('p9.exp.profile')} data-testid="p9-exp-profile" />
         </Field>
       </div>
       <div className="mt-3">

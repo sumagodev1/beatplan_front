@@ -12,7 +12,27 @@ import { CalendarCheck, CalendarClock, ClipboardList, Clock3, Download, FilePlus
 import { t, type MessageKey } from '@/i18n';
 import { useTerm } from '@/hooks';
 import { addDays, orgDayOf } from '@/lib/time';
-import { Badge, Button, Callout, Card, DataTable, Dialog, Drawer, EmptyState, Field, FilterBar, Input, KeyValue, PageHeader, SearchInput, Select, Tabs, Textarea, Timeline, type Column } from '@/components/ui';
+import {
+  Badge,
+  Button,
+  Callout,
+  Card,
+  DataTable,
+  Dialog,
+  Drawer,
+  EmptyState,
+  Field,
+  FilterBar,
+  Input,
+  KeyValue,
+  PageHeader,
+  SearchInput,
+  Select,
+  Tabs,
+  Textarea,
+  Timeline,
+  type Column,
+} from '@/components/ui';
 import { ActionError, LoadingState, Pager, useAttemptKey, useDebounced, usePaged } from '@/features/platform/ui';
 import { errorMessage } from '@/features/platform/errors';
 import { useMaster } from '@/features/orgcore/ui';
@@ -37,7 +57,11 @@ const shiftMonth = (month: string, n: number) => {
   return d.toISOString().slice(0, 7);
 };
 /** Short cell text of a status: its label's first two letters (statuses are tenant data). */
-const shortOf = (label: string) => label.replace(/[^\p{L}\p{N}]/gu, '').slice(0, 2).toUpperCase();
+const shortOf = (label: string) =>
+  label
+    .replace(/[^\p{L}\p{N}]/gu, '')
+    .slice(0, 2)
+    .toUpperCase();
 const STATUS_TONE: Record<string, string> = {
   PRESENT: 'bg-emerald-50 text-emerald-800',
   ON_DUTY: 'bg-emerald-50 text-emerald-800',
@@ -107,7 +131,15 @@ export function TodayPanel() {
       <p className="mb-2 text-sm text-ink-2">{t('p9.att.todayOf', { date: fmt.date(d.date), late: d.counts.late })}</p>
       <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
         {tiles.map(([key, n, label]) => (
-          <Tile key={key} label={t(label as MessageKey)} value={n} active={state === key} onClick={() => setState(state === key ? '' : key)} testId={`p9-att-tile-${key}`} tone={key === 'ABSENT' && n ? 'red' : undefined} />
+          <Tile
+            key={key}
+            label={t(label as MessageKey)}
+            value={n}
+            active={state === key}
+            onClick={() => setState(state === key ? '' : key)}
+            testId={`p9-att-tile-${key}`}
+            tone={key === 'ABSENT' && n ? 'red' : undefined}
+          />
         ))}
       </div>
       {people.length === 0 ? (
@@ -119,7 +151,12 @@ export function TodayPanel() {
           pageSize={50}
           columns={[
             { key: 'name', header: t('p9.person'), cell: (r) => <span className="font-medium text-ink-1">{r.userName}</span>, sortValue: (r) => r.userName },
-            { key: 'state', header: t('p9.att.state'), cell: (r) => <Badge tone={r.state === 'CHECKED_IN' ? 'green' : r.state === 'ABSENT' ? 'red' : r.state === 'NOT_STARTED' ? 'amber' : 'neutral'}>{codeWord('personState', r.state)}</Badge>, sortValue: (r) => PERSON_STATES.indexOf(r.state) },
+            {
+              key: 'state',
+              header: t('p9.att.state'),
+              cell: (r) => <Badge tone={r.state === 'CHECKED_IN' ? 'green' : r.state === 'ABSENT' ? 'red' : r.state === 'NOT_STARTED' ? 'amber' : 'neutral'}>{codeWord('personState', r.state)}</Badge>,
+              sortValue: (r) => PERSON_STATES.indexOf(r.state),
+            },
             { key: 'in', header: t('p9.att.checkIn'), cell: (r) => fmt.time(r.checkInAt), sortValue: (r) => r.checkInAt ?? '' },
             { key: 'late', header: t('p9.att.late'), cell: (r) => (r.lateMinutes ? fmt.minutes(r.lateMinutes) : '—'), hideBelow: 'sm' },
             { key: 'work', header: t('p9.att.workType'), cell: (r) => codeWord('workType', r.workTypeCode), hideBelow: 'md' },
@@ -144,7 +181,10 @@ export function RegisterPanel({ userId }: { userId?: string }) {
   const [open, setOpen] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const { from, to } = monthBounds(month);
-  const list = usePaged((pg) => attendanceApi.register({ from, to, userId, q: dq || undefined, statusCode: status || undefined, flag: flag || undefined, page: pg, pageSize: 50 }), [from, to, userId, dq, status, flag]);
+  const list = usePaged(
+    (pg) => attendanceApi.register({ from, to, userId, q: dq || undefined, statusCode: status || undefined, flag: flag || undefined, page: pg, pageSize: 50 }),
+    [from, to, userId, dq, status, flag],
+  );
   const days = useMemo(() => {
     const out: string[] = [];
     for (let d = from; d <= to; d = addDays(d, 1)) out.push(d);
@@ -173,7 +213,15 @@ export function RegisterPanel({ userId }: { userId?: string }) {
         </div>
         {!userId && <SearchInput value={q} onChange={setQ} placeholder={t('p9.searchPerson', { employee: term.employee.toLowerCase() })} className="w-56" />}
         <Select value={status} onChange={setStatus} options={[{ value: '', label: t('p9.allStatuses') }, ...statuses.options]} aria-label={t('p9.att.status')} />
-        <Select value={flag} onChange={setFlag} options={[{ value: '', label: t('p9.allFlags') }, ...['OUTSIDE_GEOFENCE', 'MOCK_LOCATION', 'LOW_ACCURACY', 'AUTO_CHECKOUT', 'CORRECTED'].map((f) => ({ value: f, label: codeWord('flag', f) }))]} aria-label={t('p9.flags')} />
+        <Select
+          value={flag}
+          onChange={setFlag}
+          options={[
+            { value: '', label: t('p9.allFlags') },
+            ...['OUTSIDE_GEOFENCE', 'MOCK_LOCATION', 'LOW_ACCURACY', 'AUTO_CHECKOUT', 'CORRECTED'].map((f) => ({ value: f, label: codeWord('flag', f) })),
+          ]}
+          aria-label={t('p9.flags')}
+        />
       </FilterBar>
       {list.error && !list.data ? (
         <ErrorState error={list.error} onRetry={list.reload} />
@@ -183,69 +231,78 @@ export function RegisterPanel({ userId }: { userId?: string }) {
         <EmptyState icon={ClipboardList} title={t('p9.att.registerEmpty')} description={t('p9.att.registerEmptyHint')} />
       ) : (
         <>
-          <Card padded={false} className="overflow-x-auto">
-            <table className="w-full border-collapse text-xs" data-testid="p9-att-grid">
-              <caption className="sr-only">{t('p9.att.gridCaption', { from: fmt.date(from), to: fmt.date(to) })}</caption>
-              <thead>
-                <tr className="border-b border-line text-ink-3">
-                  <th scope="col" className="sticky left-0 z-[1] bg-surface px-2 py-2 text-left font-medium">
-                    {t('p9.person')}
-                  </th>
-                  {days.map((d) => (
-                    <th key={d} scope="col" className="px-0.5 py-2 text-center font-medium" title={fmt.date(d)}>
-                      {Number(d.slice(8))}
+          <Card padded={false}>
+            <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={t('p9.att.registerRegion')}>
+              <table className="w-full border-collapse text-xs" data-testid="p9-att-grid">
+                <caption className="sr-only">{t('p9.att.gridCaption', { from: fmt.date(from), to: fmt.date(to) })}</caption>
+                <thead>
+                  <tr className="border-b border-line text-ink-3">
+                    <th scope="col" className="sticky left-0 z-[1] bg-surface px-2 py-2 text-left font-medium">
+                      {t('p9.person')}
                     </th>
-                  ))}
-                  <th scope="col" className="px-2 py-2 text-right font-medium">
-                    {t('p9.att.presentShort')}
-                  </th>
-                  <th scope="col" className="px-2 py-2 text-right font-medium">
-                    {t('p9.att.absentShort')}
-                  </th>
-                  <th scope="col" className="px-2 py-2 text-right font-medium">
-                    {t('p9.att.leaveShort')}
-                  </th>
-                  <th scope="col" className="px-2 py-2 text-right font-medium">
-                    {t('p9.att.hours')}
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {list.data.rows.map((r) => (
-                  <tr key={r.userId} className="border-b border-line last:border-0">
-                    <th scope="row" className="sticky left-0 z-[1] bg-surface px-2 py-1.5 text-left font-normal whitespace-nowrap">
-                      <span className="font-medium text-ink-1">{r.userName}</span>
-                      {r.employeeCode && <span className="ml-1 text-ink-3">{r.employeeCode}</span>}
+                    {days.map((d) => (
+                      <th key={d} scope="col" className="px-0.5 py-2 text-center font-medium" title={fmt.date(d)}>
+                        {Number(d.slice(8))}
+                      </th>
+                    ))}
+                    <th scope="col" className="px-2 py-2 text-right font-medium">
+                      {t('p9.att.presentShort')}
                     </th>
-                    {r.days.map((d) => {
-                      const label = cellLabel(d);
-                      const cls = d.statusCode ? (STATUS_TONE[d.statusCode] ?? 'bg-slate-50 text-ink-2') : 'text-ink-4';
-                      const text = d.statusCode ? shortOf(label) : '·';
-                      const name = t('p9.att.cellLabel', { name: r.userName, date: fmt.date(d.date), status: label }) + (d.correctionPending ? ` · ${t('p9.att.corrPending')}` : '');
-                      return (
-                        <td key={d.date} className="px-0.5 py-1 text-center">
-                          {d.dayId ? (
-                            <button type="button" className={`relative h-7 w-7 rounded-md font-semibold ${cls} hover:ring-2 hover:ring-brand-600 focus-visible:ring-2 focus-visible:ring-brand-600`} onClick={() => setOpen(d.dayId)} aria-label={name} title={name} data-testid="p9-att-cell">
-                              {text}
-                              {(d.flags.length > 0 || d.correctionPending) && <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-amber-500" aria-hidden />}
-                            </button>
-                          ) : (
-                            <span className={`inline-flex h-7 w-7 items-center justify-center rounded-md ${cls}`} title={name}>
-                              <span aria-hidden>{text}</span>
-                              <span className="sr-only">{name}</span>
-                            </span>
-                          )}
-                        </td>
-                      );
-                    })}
-                    <td className="px-2 text-right tabular-nums">{r.totals.present + r.totals.onDuty}</td>
-                    <td className="px-2 text-right tabular-nums">{r.totals.absent}</td>
-                    <td className="px-2 text-right tabular-nums">{r.totals.leave}</td>
-                    <td className="px-2 text-right tabular-nums">{fmt.num(Math.round(r.totals.workedMinutes / 6) / 10)}</td>
+                    <th scope="col" className="px-2 py-2 text-right font-medium">
+                      {t('p9.att.absentShort')}
+                    </th>
+                    <th scope="col" className="px-2 py-2 text-right font-medium">
+                      {t('p9.att.leaveShort')}
+                    </th>
+                    <th scope="col" className="px-2 py-2 text-right font-medium">
+                      {t('p9.att.hours')}
+                    </th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {list.data.rows.map((r) => (
+                    <tr key={r.userId} className="border-b border-line last:border-0">
+                      <th scope="row" className="sticky left-0 z-[1] bg-surface px-2 py-1.5 text-left font-normal whitespace-nowrap">
+                        <span className="font-medium text-ink-1">{r.userName}</span>
+                        {r.employeeCode && <span className="ml-1 text-ink-3">{r.employeeCode}</span>}
+                      </th>
+                      {r.days.map((d) => {
+                        const label = cellLabel(d);
+                        const cls = d.statusCode ? (STATUS_TONE[d.statusCode] ?? 'bg-slate-50 text-ink-2') : 'text-ink-4';
+                        const text = d.statusCode ? shortOf(label) : '·';
+                        const name = t('p9.att.cellLabel', { name: r.userName, date: fmt.date(d.date), status: label }) + (d.correctionPending ? ` · ${t('p9.att.corrPending')}` : '');
+                        return (
+                          <td key={d.date} className="px-0.5 py-1 text-center">
+                            {d.dayId ? (
+                              <button
+                                type="button"
+                                className={`relative h-7 w-7 rounded-md font-semibold ${cls} hover:ring-2 hover:ring-brand-600 focus-visible:ring-2 focus-visible:ring-brand-600`}
+                                onClick={() => setOpen(d.dayId)}
+                                aria-label={name}
+                                title={name}
+                                data-testid="p9-att-cell"
+                              >
+                                {text}
+                                {(d.flags.length > 0 || d.correctionPending) && <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-amber-500" aria-hidden />}
+                              </button>
+                            ) : (
+                              <span className={`inline-flex h-7 w-7 items-center justify-center rounded-md ${cls}`} title={name}>
+                                <span aria-hidden>{text}</span>
+                                <span className="sr-only">{name}</span>
+                              </span>
+                            )}
+                          </td>
+                        );
+                      })}
+                      <td className="px-2 text-right tabular-nums">{r.totals.present + r.totals.onDuty}</td>
+                      <td className="px-2 text-right tabular-nums">{r.totals.absent}</td>
+                      <td className="px-2 text-right tabular-nums">{r.totals.leave}</td>
+                      <td className="px-2 text-right tabular-nums">{fmt.num(Math.round(r.totals.workedMinutes / 6) / 10)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </Card>
           <Pager page={list.page} pageSize={list.data.pageSize} total={list.data.total} hasMore={list.data.hasMore} onPage={list.setPage} />
           <p className="mt-2 text-xs text-ink-3">{t('p9.att.legend')}</p>
@@ -297,7 +354,12 @@ function DayDrawer({ id, onClose }: { id: string; onClose: () => void }) {
               { label: t('p9.att.earlyExit'), value: d.day.earlyExitMinutes ? fmt.minutes(d.day.earlyExitMinutes) : '—' },
               { label: t('p9.att.workType'), value: codeWord('workType', d.day.workTypeCode) },
               { label: t('p9.att.source'), value: codeWord('source', d.day.source) },
-              { label: t('p9.att.geofence'), value: d.day.checkInGeofence ? `${codeWord('geofence', d.day.checkInGeofence.result)}${d.day.checkInGeofence.distanceM !== null ? ` · ${fmt.meters(d.day.checkInGeofence.distanceM)}` : ''}` : '—' },
+              {
+                label: t('p9.att.geofence'),
+                value: d.day.checkInGeofence
+                  ? `${codeWord('geofence', d.day.checkInGeofence.result)}${d.day.checkInGeofence.distanceM !== null ? ` · ${fmt.meters(d.day.checkInGeofence.distanceM)}` : ''}`
+                  : '—',
+              },
               { label: t('p9.att.visitsDay'), value: t('p9.att.visitsOf', { done: d.visits.completed, planned: d.visits.planned }) },
             ]}
           />
@@ -319,7 +381,15 @@ function DayDrawer({ id, onClose }: { id: string; onClose: () => void }) {
                 items={d.events.map((e) => ({
                   id: e.id,
                   title: codeWord('attEvent', e.kind),
-                  meta: [fmt.dateTime(e.at), e.clientAt && e.clientAt !== e.at ? t('p9.att.phoneTime', { time: fmt.time(e.clientAt) }) : null, e.geofence?.result ? codeWord('geofence', e.geofence.result) : null, e.accuracyM !== null ? t('p9.accuracy', { m: e.accuracyM }) : null, e.source ? codeWord('source', e.source) : null].filter(Boolean).join(' · '),
+                  meta: [
+                    fmt.dateTime(e.at),
+                    e.clientAt && e.clientAt !== e.at ? t('p9.att.phoneTime', { time: fmt.time(e.clientAt) }) : null,
+                    e.geofence?.result ? codeWord('geofence', e.geofence.result) : null,
+                    e.accuracyM !== null ? t('p9.accuracy', { m: e.accuracyM }) : null,
+                    e.source ? codeWord('source', e.source) : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · '),
                 }))}
               />
             ) : (
@@ -348,7 +418,7 @@ function DayDrawer({ id, onClose }: { id: string; onClose: () => void }) {
 function ExportDialog({ from: f0, to: t0, onClose }: { from: string; to: string; onClose: () => void }) {
   const [from, setFrom] = useState(f0);
   const [to, setTo] = useState(t0);
-  const [format, setFormat] = useState<'CSV' | 'XLSX'>('CSV');
+  const [format, setFormat] = useState<'CSV'>('CSV');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const key = useAttemptKey();
@@ -390,7 +460,7 @@ function ExportDialog({ from: f0, to: t0, onClose }: { from: string; to: string;
           <Input id="p9-exp-to" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
         </Field>
         <Field label={t('p9.format')}>
-          <Select value={format} onChange={(v) => setFormat(v as 'CSV' | 'XLSX')} options={[{ value: 'CSV', label: 'CSV' }, { value: 'XLSX', label: 'Excel (XLSX)' }]} aria-label={t('p9.format')} />
+          <Select value={format} onChange={(v) => setFormat(v as 'CSV')} options={[{ value: 'CSV', label: 'CSV' }]} aria-label={t('p9.format')} />
         </Field>
       </div>
       <p className="mt-2 text-xs text-ink-3">{t('p9.att.exportHint')}</p>
@@ -416,7 +486,10 @@ export function CorrectionsPanel({ canDecide, mine = false }: { canDecide: boole
       hideBelow: 'md',
       cell: (r) => (
         <span className="text-[13px]">
-          {fmt.time(r.original.checkInAt)}–{fmt.time(r.original.checkOutAt)} → <strong>{fmt.time(r.requested.checkInAt ?? r.original.checkInAt)}–{fmt.time(r.requested.checkOutAt ?? r.original.checkOutAt)}</strong>
+          {fmt.time(r.original.checkInAt)}–{fmt.time(r.original.checkOutAt)} →{' '}
+          <strong>
+            {fmt.time(r.requested.checkInAt ?? r.original.checkInAt)}–{fmt.time(r.requested.checkOutAt ?? r.original.checkOutAt)}
+          </strong>
         </span>
       ),
     },
@@ -441,9 +514,19 @@ export function CorrectionsPanel({ canDecide, mine = false }: { canDecide: boole
   ];
   return (
     <div data-testid="p9-corrections">
-      {canDecide && <Callout tone="info" className="mb-3">{t('p9.att.corrHint')}</Callout>}
+      {canDecide && (
+        <Callout tone="info" className="mb-3">
+          {t('p9.att.corrHint')}
+        </Callout>
+      )}
       <FilterBar>
-        <Select value={status} onChange={setStatus} options={[{ value: '', label: t('p9.allStatuses') }, ...['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'].map((s) => ({ value: s, label: codeWord('req', s) }))]} aria-label={t('p9.status')} data-testid="p9-corr-status" />
+        <Select
+          value={status}
+          onChange={setStatus}
+          options={[{ value: '', label: t('p9.allStatuses') }, ...['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'].map((s) => ({ value: s, label: codeWord('req', s) }))]}
+          aria-label={t('p9.status')}
+          data-testid="p9-corr-status"
+        />
       </FilterBar>
       {list.error && !list.data ? (
         <ErrorState error={list.error} onRetry={list.reload} />
@@ -459,7 +542,11 @@ export function CorrectionsPanel({ canDecide, mine = false }: { canDecide: boole
       )}
       {deciding && (
         <DecideDialog
-          title={deciding.decision === 'APPROVE' ? t('p9.att.approveTitle', { name: deciding.row.userName ?? '—', date: fmt.date(deciding.row.date) }) : t('p9.att.rejectTitle', { name: deciding.row.userName ?? '—', date: fmt.date(deciding.row.date) })}
+          title={
+            deciding.decision === 'APPROVE'
+              ? t('p9.att.approveTitle', { name: deciding.row.userName ?? '—', date: fmt.date(deciding.row.date) })
+              : t('p9.att.rejectTitle', { name: deciding.row.userName ?? '—', date: fmt.date(deciding.row.date) })
+          }
           decision={deciding.decision}
           onClose={() => setDeciding(null)}
           onConfirm={async (comment) => {
@@ -475,7 +562,19 @@ export function CorrectionsPanel({ canDecide, mine = false }: { canDecide: boole
 }
 
 /** Approve / reject with a comment (required to reject). */
-export function DecideDialog({ title, decision, onClose, onConfirm, children }: { title: string; decision: 'APPROVE' | 'REJECT'; onClose: () => void; onConfirm: (comment: string) => Promise<void>; children?: ReactNode }) {
+export function DecideDialog({
+  title,
+  decision,
+  onClose,
+  onConfirm,
+  children,
+}: {
+  title: string;
+  decision: 'APPROVE' | 'REJECT';
+  onClose: () => void;
+  onConfirm: (comment: string) => Promise<void>;
+  children?: ReactNode;
+}) {
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -539,7 +638,14 @@ export function CorrectionRequestDialog({ onClose, onDone }: { onClose: () => vo
     setBusy(true);
     setError(null);
     try {
-      const body: CorrectionCreate = { date, kind, reasonCode, ...(needIn ? { requestedCheckInAt: iso(inAt) } : {}), ...(needOut ? { requestedCheckOutAt: iso(outAt) } : {}), ...(remark.trim() ? { remark: remark.trim() } : {}) };
+      const body: CorrectionCreate = {
+        date,
+        kind,
+        reasonCode,
+        ...(needIn ? { requestedCheckInAt: iso(inAt) } : {}),
+        ...(needOut ? { requestedCheckOutAt: iso(outAt) } : {}),
+        ...(remark.trim() ? { remark: remark.trim() } : {}),
+      };
       await attendanceApi.requestCorrection(body, key(body));
       toast.success(t('p9.att.corrSent'));
       onDone();
@@ -570,7 +676,13 @@ export function CorrectionRequestDialog({ onClose, onDone }: { onClose: () => vo
           <Input id="p9-corr-date" type="date" value={date} max={today} onChange={(e) => setDate(e.target.value)} />
         </Field>
         <Field label={t('p9.att.corrKind')} required>
-          <Select value={kind} onChange={(v) => setKind(v as CorrectionKind)} options={CORRECTION_KINDS.map((k) => ({ value: k, label: codeWord('corrKind', k) }))} aria-label={t('p9.att.corrKind')} data-testid="p9-corr-kind" />
+          <Select
+            value={kind}
+            onChange={(v) => setKind(v as CorrectionKind)}
+            options={CORRECTION_KINDS.map((k) => ({ value: k, label: codeWord('corrKind', k) }))}
+            aria-label={t('p9.att.corrKind')}
+            data-testid="p9-corr-kind"
+          />
         </Field>
         {needIn && (
           <Field label={t('p9.att.checkIn')} htmlFor="p9-corr-in">

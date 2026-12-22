@@ -51,7 +51,8 @@ export const notificationsApi = {
 };
 export const notifyAdminApi = {
   events: () => get('/admin/notifications/events', z.array(S.adminEventSchema)),
-  updateEvent: (code: string, body: { version?: number; enabled?: boolean; urgent?: boolean; defaultChannels?: string[] }) => patch(`/admin/notifications/events/${enc(code)}`, body, S.adminEventSchema),
+  updateEvent: (code: string, body: { version?: number; enabled?: boolean; urgent?: boolean; defaultChannels?: string[] }) =>
+    patch(`/admin/notifications/events/${enc(code)}`, body, S.adminEventSchema),
   templates: (q: { templateKey?: string; eventCode?: string; channel?: string; locale?: string } = {}) => get('/admin/notifications/templates', z.array(S.adminTemplateSchema), q),
   saveTemplate: (key: string, channel: string, locale: string, body: { version?: number; subject?: string; body: string }) =>
     put(`/admin/notifications/templates/${enc(key)}/${enc(channel)}/${enc(locale)}`, body, S.adminTemplateSchema),
@@ -92,7 +93,7 @@ export const attendanceApi = {
   register: (q: RegisterQuery) => paged('/admin/attendance/register', S.registerRowSchema, { ...q }),
   today: (q: { nodeId?: string; teamId?: string; state?: string } & Paging = {}) => get('/admin/attendance/today', S.attendanceTodaySchema, q),
   day: (id: string) => get(`/admin/attendance/days/${enc(id)}`, S.attendanceDayDetailSchema),
-  export: (body: { from: string; to: string; nodeId?: string; format: 'CSV' | 'XLSX'; profile?: string }, key?: string) => postIdem('/admin/attendance/exports', body, S.exportJobSchema, key),
+  export: (body: { from: string; to: string; nodeId?: string; format: 'CSV'; profile?: string }, key?: string) => postIdem('/admin/attendance/exports', body, S.exportJobSchema, key),
   corrections: (q: { status?: string; userId?: string; from?: string; to?: string } & Paging) => paged('/admin/attendance/corrections', S.correctionRowSchema, q),
   requestCorrection: (body: CorrectionCreate, key?: string) => postIdem('/admin/attendance/corrections', body, S.correctionRowSchema, key),
   decideCorrection: (id: string, body: { decision: 'APPROVE' | 'REJECT'; comment?: string } & Ver) => post(`/admin/attendance/corrections/${enc(id)}/decision`, body, S.correctionRowSchema),
@@ -125,7 +126,8 @@ export const trackingApi = {
   live: (q: { nodeId?: string; teamId?: string; status?: string; bbox?: string } = {}) => get('/admin/tracking/live', z.array(S.livePositionSchema), q),
   timeline: (q: { userId: string; date: string }) => get('/admin/tracking/timeline', S.timelineSchema, q),
   distance: (q: { userId: string; from: string; to: string }) => get('/admin/tracking/distance', z.array(S.distanceRowSchema), q),
-  geofenceEvents: (q: { userId?: string; geofenceId?: string; customerId?: string; kind?: string; from?: string; to?: string } & Paging) => paged('/admin/tracking/geofence-events', S.geofenceEventRowSchema, q),
+  geofenceEvents: (q: { userId?: string; geofenceId?: string; customerId?: string; kind?: string; from?: string; to?: string } & Paging) =>
+    paged('/admin/tracking/geofence-events', S.geofenceEventRowSchema, q),
   alerts: (q: { kind?: string; userId?: string; from?: string; to?: string } & Paging) => paged('/admin/tracking/alerts', S.trackingAlertSchema, q),
   compliance: (q: { date?: string; nodeId?: string } & Paging) => paged('/admin/tracking/compliance', S.complianceRowSchema, q),
   accessAudit: (q: { subjectUserId?: string; actorUserId?: string; from?: string; to?: string } & Paging) => paged('/admin/tracking/access-audit', S.accessAuditSchema, q),
@@ -186,9 +188,20 @@ export const tasksApi = {
   get: (id: string) => get(`/admin/tasks/${enc(id)}`, S.taskDetailSchema),
   create: (body: TaskCreate, key?: string) => postIdem('/admin/tasks', body, S.taskCreateResultSchema, key),
   transition: (id: string, body: { action: string; comment?: string; evidence?: { fileIds?: string[] } } & Ver) => post(`/admin/tasks/${enc(id)}/transitions`, body, S.taskDetailSchema),
-  update: (id: string, body: { title?: string; description?: string; dueAt?: string; priorityCode?: string } & Ver) => patch(`/admin/tasks/${enc(id)}`, body, S.taskDetailSchema),
-  reassign: (id: string, body: { userId: string; reason: string } & Ver) => post(`/admin/tasks/${enc(id)}/reassign`, body, S.taskDetailSchema),
-  comment: (id: string, body: { body: string }) => post(`/admin/tasks/${enc(id)}/comments`, body, S.taskDetailSchema),
+  /** §11.7: PATCH / reassign / comments answer a TaskRow — the detail is read again for the drawer. */
+  update: async (id: string, body: { title?: string; description?: string; dueAt?: string; priorityCode?: string } & Ver) => {
+    await patch(`/admin/tasks/${enc(id)}`, body, S.taskRowSchema);
+    return get(`/admin/tasks/${enc(id)}`, S.taskDetailSchema);
+  },
+  reassign: async (id: string, body: { userId: string; reason: string } & Ver) => {
+    await post(`/admin/tasks/${enc(id)}/reassign`, body, S.taskRowSchema);
+    return get(`/admin/tasks/${enc(id)}`, S.taskDetailSchema);
+  },
+  comment: async (id: string, body: { body: string }) => {
+    await post(`/admin/tasks/${enc(id)}/comments`, body, S.taskRowSchema);
+    return get(`/admin/tasks/${enc(id)}`, S.taskDetailSchema);
+  },
+  states: () => get('/admin/tasks/states', z.array(S.workflowStateSchema)),
 };
 
 /* ---------------- §8 expenses ---------------- */
@@ -217,6 +230,7 @@ export interface PolicyInput {
   effectiveTo?: string | null;
 }
 export const expensesApi = {
+  states: () => get('/admin/expense-claims/states', z.array(S.workflowStateSchema)),
   claims: (q: ClaimQuery) => paged('/admin/expense-claims', S.claimRowSchema, { ...q }),
   claim: (id: string) => get(`/admin/expense-claims/${enc(id)}`, S.claimDetailSchema),
   transition: (id: string, body: { action: string; comment?: string; itemAdjustments?: { itemId: string; approvedAmount: number; comment?: string }[] } & Ver) =>
@@ -226,8 +240,9 @@ export const expensesApi = {
   updatePolicy: (id: string, body: Partial<PolicyInput> & Ver) => patch(`/admin/expense-policies/${enc(id)}`, body, S.expensePolicySchema),
   deactivatePolicy: (id: string, body: Ver) => post(`/admin/expense-policies/${enc(id)}/deactivate`, body, S.expensePolicySchema),
   exports: (q: Paging = {}) => paged('/admin/expense-exports', S.expenseExportRowSchema, q),
-  export: (body: { from: string; to: string; status?: string; format: 'CSV' | 'XLSX'; profile: string; markExported: boolean }, key?: string) =>
-    postIdem('/admin/expense-exports', body, S.exportJobSchema, key),
+  /** §11.8: CSV only (XLSX → 400 NOT_SUPPORTED); answers the ExpenseExportRow. */
+  export: (body: { from: string; to: string; status?: string; format: 'CSV'; profile: string; markExported: boolean }, key?: string) =>
+    postIdem('/admin/expense-exports', body, S.expenseExportRowSchema, key),
 };
 
 /* ---------------- §9 approvals completion ---------------- */

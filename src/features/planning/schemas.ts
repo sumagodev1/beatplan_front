@@ -515,8 +515,10 @@ export const exceptionActionEntrySchema = z
 export const carryRecordSchema = z
   .object({
     id: s,
-    originItemId: s,
-    fromItemId: s,
+    originItemId: opt(s),
+    fromItemId: opt(s),
+    /** PHASE9 §11.6: FOLLOW_UP of an unplanned visit (no plan item). */
+    fromVisitId: opt(s),
     toItemId: opt(s),
     exceptionId: opt(s),
     decision: s,

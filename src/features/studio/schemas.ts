@@ -613,7 +613,7 @@ export const approvalInboxItemSchema = z.object({
   toStateLabels: partialLabelsSchema.nullish(),
   ruleLabels: partialLabelsSchema.nullish(),
   /** PHASE9 §9: the period the request covers (plan, plan change, leave, claim, correction), its amount, whose request. */
-  period: z.object({ start: z.string(), end: z.string(), label: z.string().nullish() }).nullish(),
+  period: z.object({ start: z.string(), end: z.string(), label: z.string() }).nullish(),
   amount: z.object({ value: z.number(), currency: z.string() }).nullish(),
   subject: userRef.nullish(),
 });

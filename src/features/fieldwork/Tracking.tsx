@@ -12,7 +12,24 @@ import { Activity, AlertTriangle, BatteryLow, Map as MapIcon, MapPin, Route, Shi
 import { t } from '@/i18n';
 import { useTerm } from '@/hooks';
 import { orgDayOf } from '@/lib/time';
-import { Badge, Button, Callout, Card, DataTable, EmptyState, FilterBar, Input, KeyValue, PageHeader, SearchInput, Select, SimulatedBadge, Tabs, Timeline as TimelineList, type Column } from '@/components/ui';
+import {
+  Badge,
+  Button,
+  Callout,
+  Card,
+  DataTable,
+  EmptyState,
+  FilterBar,
+  Input,
+  KeyValue,
+  PageHeader,
+  SearchInput,
+  Select,
+  SimulatedBadge,
+  Tabs,
+  Timeline as TimelineList,
+  type Column,
+} from '@/components/ui';
 import { MapLegend, MAP_COLORS, SimulatedMap, type MapMarker, type MapPath } from '@/components/domain/SimulatedMap';
 import { LoadingState, Pager, usePaged } from '@/features/platform/ui';
 import { PersonSelect } from '@/features/orgcore/ui';
@@ -187,7 +204,15 @@ export function LivePanel({ onTimeline }: { onTimeline?: (userId: string) => voi
     <div data-testid="p9-trk-live">
       <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-5">
         {TRACK_STATUSES.map((s) => (
-          <Tile key={s} label={codeWord('track', s)} value={counts[s]} active={status === s} onClick={() => setStatus(status === s ? '' : s)} testId={`p9-trk-tile-${s}`} tone={(s === 'OFFLINE' || s === 'GPS_OFF') && counts[s] ? 'red' : undefined} />
+          <Tile
+            key={s}
+            label={codeWord('track', s)}
+            value={counts[s]}
+            active={status === s}
+            onClick={() => setStatus(status === s ? '' : s)}
+            testId={`p9-trk-tile-${s}`}
+            tone={(s === 'OFFLINE' || s === 'GPS_OFF') && counts[s] ? 'red' : undefined}
+          />
         ))}
       </div>
       <FilterBar
@@ -223,7 +248,7 @@ export function LivePanel({ onTimeline }: { onTimeline?: (userId: string) => voi
                     { label: t('p9.trk.lastSeen'), value: sel.recordedAt ? fmt.dateTime(sel.recordedAt) : '—' },
                     { label: t('p9.accuracyLabel'), value: fmt.meters(sel.accuracyM) },
                     { label: t('p9.trk.speed'), value: sel.speedKmh !== null ? t('p9.trk.kmh', { v: fmt.num(sel.speedKmh) }) : '—' },
-                    { label: t('p9.trk.attendance'), value: codeWord('personState', sel.attendanceState) },
+                    { label: t('p9.trk.attendance'), value: codeWord('attState', sel.attendanceState) },
                     { label: t('p9.trk.nowAt'), value: sel.currentVisit?.customerName ?? '—' },
                   ]}
                 />
@@ -248,11 +273,27 @@ export function TimelinePanel({ userId, onUser }: { userId: string | null; onUse
     if (!d) return null;
     const paths: MapPath[] = d.points.length > 1 ? [{ id: 'path', points: d.points.map((p) => ({ lat: p.lat, lng: p.lng })), color: MAP_COLORS.route, width: 3 }] : [];
     const markers: MapMarker[] = [
-      ...d.stops.map((s, i) => ({ id: `stop-${i}`, pos: { lat: s.lat, lng: s.lng }, kind: 'stop' as const, color: MAP_COLORS.draft, text: String(i + 1), title: `${fmt.time(s.from)}–${fmt.time(s.to)} · ${fmt.minutes(s.durationMin)}${s.customerName ? ` · ${s.customerName}` : ''}` })),
+      ...d.stops.map((s, i) => ({
+        id: `stop-${i}`,
+        pos: { lat: s.lat, lng: s.lng },
+        kind: 'stop' as const,
+        color: MAP_COLORS.draft,
+        text: String(i + 1),
+        title: `${fmt.time(s.from)}–${fmt.time(s.to)} · ${fmt.minutes(s.durationMin)}${s.customerName ? ` · ${s.customerName}` : ''}`,
+      })),
       ...d.visits
         .filter((v) => v.lat !== null && v.lng !== null)
-        .map((v) => ({ id: `visit-${v.visitId}`, pos: { lat: v.lat!, lng: v.lng! }, kind: 'customer' as const, color: MAP_COLORS.customer, label: v.customerName ?? undefined, title: `${v.customerName ?? ''} · ${fmt.time(v.checkInAt)}` })),
-      ...d.points.filter((p) => p.mock).map((p, i) => ({ id: `mock-${i}`, pos: { lat: p.lat, lng: p.lng }, kind: 'point' as const, color: 'var(--color-red-600, #dc2626)', title: codeWord('flag', 'MOCK_LOCATION') })),
+        .map((v) => ({
+          id: `visit-${v.visitId}`,
+          pos: { lat: v.lat!, lng: v.lng! },
+          kind: 'customer' as const,
+          color: MAP_COLORS.customer,
+          label: v.customerName ?? undefined,
+          title: `${v.customerName ?? ''} · ${fmt.time(v.checkInAt)}`,
+        })),
+      ...d.points
+        .filter((p) => p.mock)
+        .map((p, i) => ({ id: `mock-${i}`, pos: { lat: p.lat, lng: p.lng }, kind: 'point' as const, color: 'var(--color-red-600, #dc2626)', title: codeWord('flag', 'MOCK_LOCATION') })),
     ];
     return { paths, markers };
   }, [d, fmt]);
@@ -263,7 +304,17 @@ export function TimelinePanel({ userId, onUser }: { userId: string | null; onUse
     if (d.attendance?.checkInAt) out.push({ id: 'in', at: d.attendance.checkInAt, title: t('p9.att.checkIn'), tone: 'green' });
     if (d.attendance?.checkOutAt) out.push({ id: 'out', at: d.attendance.checkOutAt, title: t('p9.att.checkOut'), tone: 'neutral' });
     d.stops.forEach((s, i) => out.push({ id: `s${i}`, at: s.from, title: t('p9.trk.stopN', { n: i + 1, min: fmt.minutes(s.durationMin) }), meta: s.customerName ?? undefined, tone: 'amber' }));
-    d.visits.forEach((v) => v.checkInAt && out.push({ id: `v${v.visitId}`, at: v.checkInAt, title: t('p9.trk.visitAt', { customer: v.customerName ?? '—' }), meta: v.distanceFromCustomerM !== null ? t('p9.trk.fromCustomer', { d: fmt.meters(v.distanceFromCustomerM) }) : undefined, tone: 'blue' }));
+    d.visits.forEach(
+      (v) =>
+        v.checkInAt &&
+        out.push({
+          id: `v${v.visitId}`,
+          at: v.checkInAt,
+          title: t('p9.trk.visitAt', { customer: v.customerName ?? '—' }),
+          meta: v.distanceFromCustomerM !== null ? t('p9.trk.fromCustomer', { d: fmt.meters(v.distanceFromCustomerM) }) : undefined,
+          tone: 'blue',
+        }),
+    );
     d.geofenceEvents.forEach((g, i) => out.push({ id: `g${i}`, at: g.at, title: `${codeWord('fenceEvent', g.kind)}${g.name ? ` · ${g.name}` : ''}`, tone: 'neutral' }));
     d.gaps.forEach((g, i) => out.push({ id: `gap${i}`, at: g.from, title: t('p9.trk.gap', { from: fmt.time(g.from), to: fmt.time(g.to) }), meta: codeWord('gap', g.reason), tone: 'red' }));
     return out.sort((a, b) => a.at.localeCompare(b.at));
@@ -284,7 +335,16 @@ export function TimelinePanel({ userId, onUser }: { userId: string | null; onUse
             testId="p9-trk-person"
           />
         </div>
-        <Input type="date" value={date} max={orgDayOf()} onChange={(e) => e.target.value && setDate(e.target.value)} aria-label={t('p9.date')} inputSize="sm" className="w-40" data-testid="p9-trk-date" />
+        <Input
+          type="date"
+          value={date}
+          max={orgDayOf()}
+          onChange={(e) => e.target.value && setDate(e.target.value)}
+          aria-label={t('p9.date')}
+          inputSize="sm"
+          className="w-40"
+          data-testid="p9-trk-date"
+        />
       </FilterBar>
       {!userId ? (
         <EmptyState icon={Route} title={t('p9.trk.pickPerson')} description={t('p9.trk.pickPersonHint')} />
@@ -323,7 +383,11 @@ export function TimelinePanel({ userId, onUser }: { userId: string | null; onUse
           </div>
           <Card>
             <h3 className="mb-2 text-sm font-semibold">{t('p9.trk.dayEvents', { date: fmt.date(d.date) })}</h3>
-            {events.length ? <TimelineList items={events.map((e) => ({ id: e.id, title: e.title, meta: [fmt.time(e.at), e.meta].filter(Boolean).join(' · '), tone: e.tone }))} /> : <p className="text-sm text-ink-3">{t('p9.trk.noEvents')}</p>}
+            {events.length ? (
+              <TimelineList items={events.map((e) => ({ id: e.id, title: e.title, meta: [fmt.time(e.at), e.meta].filter(Boolean).join(' · '), tone: e.tone }))} />
+            ) : (
+              <p className="text-sm text-ink-3">{t('p9.trk.noEvents')}</p>
+            )}
           </Card>
         </div>
       )}
@@ -340,7 +404,12 @@ function AlertsPanel({ onTimeline }: { onTimeline?: (userId: string) => void }) 
     { key: 'at', header: t('p9.trk.when'), cell: (r) => fmt.dateTime(r.startedAt) },
     { key: 'who', header: t('p9.person'), cell: (r) => <span className="font-medium text-ink-1">{r.userName ?? '—'}</span> },
     { key: 'kind', header: t('p9.trk.alertKind'), cell: (r) => <Badge tone={r.kind === 'MOCK_LOCATION' ? 'red' : 'amber'}>{codeWord('alert', r.kind)}</Badge> },
-    { key: 'until', header: t('p9.trk.until'), cell: (r) => (r.open ? t('p9.trk.ongoing') : `${fmt.time(r.endedAt)}${r.durationMinutes !== null ? ` · ${fmt.minutes(r.durationMinutes)}` : ''}`), hideBelow: 'md' },
+    {
+      key: 'until',
+      header: t('p9.trk.until'),
+      cell: (r) => (r.open ? t('p9.trk.ongoing') : `${fmt.time(r.endedAt)}${r.durationMinutes !== null ? ` · ${fmt.minutes(r.durationMinutes)}` : ''}`),
+      hideBelow: 'md',
+    },
     {
       key: 'act',
       header: <span className="sr-only">{t('p9.actions')}</span>,
@@ -356,7 +425,12 @@ function AlertsPanel({ onTimeline }: { onTimeline?: (userId: string) => void }) 
   return (
     <div data-testid="p9-trk-alerts">
       <FilterBar>
-        <Select value={kind} onChange={setKind} options={[{ value: '', label: t('p9.trk.allKinds') }, ...ALERT_KINDS.map((k) => ({ value: k, label: codeWord('alert', k) }))]} aria-label={t('p9.trk.alertKind')} />
+        <Select
+          value={kind}
+          onChange={setKind}
+          options={[{ value: '', label: t('p9.trk.allKinds') }, ...ALERT_KINDS.map((k) => ({ value: k, label: codeWord('alert', k) }))]}
+          aria-label={t('p9.trk.alertKind')}
+        />
       </FilterBar>
       {list.error && !list.data ? (
         <ErrorState error={list.error} onRetry={list.reload} />
@@ -441,7 +515,12 @@ function AuditPanel() {
               { key: 'actor', header: t('p9.trk.viewer'), cell: (r) => r.actorName ?? '—' },
               { key: 'kind', header: t('p9.trk.viewKind'), cell: (r) => codeWord('access', r.kind) },
               { key: 'subject', header: t('p9.trk.subject'), cell: (r) => r.subjectName ?? t('p9.trk.people', { n: r.subjects }), hideBelow: 'sm' },
-              { key: 'range', header: t('p9.trk.range'), cell: (r) => (r.rangeFrom ? `${fmt.dateTime(r.rangeFrom)}${r.rangeTo && r.rangeTo !== r.rangeFrom ? ` – ${fmt.dateTime(r.rangeTo)}` : ''}` : '—'), hideBelow: 'lg' },
+              {
+                key: 'range',
+                header: t('p9.trk.range'),
+                cell: (r) => (r.rangeFrom ? `${fmt.dateTime(r.rangeFrom)}${r.rangeTo && r.rangeTo !== r.rangeFrom ? ` – ${fmt.dateTime(r.rangeTo)}` : ''}` : '—'),
+                hideBelow: 'lg',
+              },
               { key: 'channel', header: t('p9.trk.channel'), cell: (r) => codeWord('loginChannel', r.channel), hideBelow: 'md' },
             ]}
           />

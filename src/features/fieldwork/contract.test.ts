@@ -15,6 +15,7 @@ import { describe, expect, it } from 'vitest';
 import type { z } from 'zod';
 import { contractSpecPath, requireSpecInCi } from '@/test/contractSpec';
 import * as S from './schemas';
+import { carryRecordSchema } from '@/features/planning/schemas';
 
 const OPENAPI = contractSpecPath(resolve(__dirname, '../../../../beatplan_back/docs/openapi.json'));
 const available = existsSync(OPENAPI);
@@ -190,7 +191,9 @@ const MODULES: Module[] = [
     pairs: [
       ['VisitRow', S.visitRowSchema],
       ['VisitSummary', S.visitSummarySchema],
-      ['VisitEvent', S.visitEventSchema],
+      ['VisitEventRow', S.visitEventSchema],
+      ['VisitOutcomeRow', S.visitOutcomeSchema],
+      ['VisitParticipantRow', S.visitParticipantSchema],
       ['VisitDetail', S.visitDetailSchema],
     ],
     calls: [
@@ -205,8 +208,12 @@ const MODULES: Module[] = [
       ['TaskRow', S.taskRowSchema],
       ['TaskDetail', S.taskDetailSchema],
       ['TaskHistoryEntry', S.taskHistorySchema],
+      ['TaskEvidenceRule', S.taskEvidenceRuleSchema],
+      ['TaskCreateResult', S.taskCreateResultSchema],
+      ['PlanStateEntry', S.workflowStateSchema],
     ],
     calls: [
+      ['get', '/admin/tasks/states'],
       ['get', '/admin/tasks'],
       ['post', '/admin/tasks'],
       ['get', '/admin/tasks/{id}'],
@@ -219,10 +226,17 @@ const MODULES: Module[] = [
   {
     name: 'expenses',
     pairs: [
-      ['ExpenseClaim', S.claimDetailSchema],
+      ['ExpenseClaimRow', S.claimRowSchema],
+      ['ExpenseClaim', S.claimSchema],
+      ['ExpenseClaimDetail', S.claimDetailSchema],
+      ['ExpenseClaimHistoryEntry', S.claimHistorySchema],
       ['ExpenseItem', S.expenseItemSchema],
+      ['ExpenseViolation', S.violationSchema],
+      ['ExpensePolicyRow', S.expensePolicySchema],
+      ['ExpenseExportRow', S.expenseExportRowSchema],
     ],
     calls: [
+      ['get', '/admin/expense-claims/states'],
       ['get', '/admin/expense-claims'],
       ['get', '/admin/expense-claims/{id}'],
       ['post', '/admin/expense-claims/{id}/transitions'],
@@ -236,12 +250,15 @@ const MODULES: Module[] = [
   },
   {
     name: 'team live',
-    pairs: [['TeamLiveTree', S.teamLiveSchema]],
+    pairs: [
+      ['TeamLiveTree', S.teamLiveSchema],
+      ['TeamLivePerson', S.teamPersonSchema],
+    ],
     calls: [['get', '/admin/team/live']],
   },
   {
     name: 'carry-forward reassign',
-    pairs: [],
+    pairs: [['CarryForwardRecordRow', carryRecordSchema]],
     calls: [['post', '/admin/carry-forwards/{id}/reassign']],
   },
 ];

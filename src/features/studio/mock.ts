@@ -991,7 +991,23 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       createdAt: r.createdAt,
       updatedAt: r.updatedAt,
       ...approvalLabels(c.t, r),
+      ...approvalFacts(c, r),
     };
+  };
+  /**
+   * PHASE9 §11.9: period / amount / subject from the request snapshot — periodStart/periodEnd, else periodFrom/periodTo,
+   * fromDate/toDate, date; label = periodLabel, else "start – end" (or the day); amount = totalAmount + currency;
+   * subject = the record owner, else the requester.
+   */
+  const approvalFacts = (c: Caller, r: MRequest) => {
+    const v = (r.snapshot ?? {}) as Record<string, unknown>;
+    const str = (k: string) => (typeof v[k] === 'string' && v[k] ? (v[k] as string) : null);
+    const start = str('periodStart') ?? str('periodFrom') ?? str('fromDate') ?? str('date');
+    const end = str('periodEnd') ?? str('periodTo') ?? str('toDate') ?? start;
+    const period = start && end ? { start, end, label: str('periodLabel') ?? (start === end ? start : `${start} – ${end}`) } : null;
+    const amount = typeof v.totalAmount === 'number' && str('currency') ? { value: v.totalAmount, currency: str('currency')! } : null;
+    const subjectId = r.ownerUserId || r.requesterId;
+    return { period, amount, subject: { id: subjectId, name: userName(c.tenantId, subjectId) ?? '—' } };
   };
   /** §11.7.3: display labels of the codes (`{}` when there is none — the client falls back to the key). */
   const approvalLabels = (t: TStudio, r: MRequest) => {

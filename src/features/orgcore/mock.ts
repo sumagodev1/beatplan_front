@@ -3028,6 +3028,7 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
         timeline,
         notes: notesOf(c, x.id).slice(0, 20),
         modules: { orders: false, collections: false },
+        tasks: [],
       };
     })
     .on('GET', '/admin/customers/:id/notes', (req) => {

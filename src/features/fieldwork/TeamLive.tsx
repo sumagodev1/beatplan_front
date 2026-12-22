@@ -54,7 +54,7 @@ export function TeamLivePage() {
       cell: (r) =>
         r.attendance ? (
           <span>
-            <Badge tone={r.attendance.state === 'CHECKED_IN' ? 'green' : r.attendance.state === 'ABSENT' ? 'red' : r.attendance.state === 'NOT_STARTED' ? 'amber' : 'neutral'}>{codeWord('personState', r.attendance.state)}</Badge>
+            <Badge tone={r.attendance.state === 'CHECKED_IN' ? 'green' : r.attendance.state === 'NOT_CHECKED_IN' ? 'amber' : 'neutral'}>{codeWord('attState', r.attendance.state)}</Badge>
             {r.attendance.checkInAt && <span className="ml-1 text-xs text-ink-3">{fmt.time(r.attendance.checkInAt)}</span>}
             {r.attendance.lateMinutes ? <span className="ml-1 text-xs text-amber-800">{t('p9.team.late', { m: fmt.minutes(r.attendance.lateMinutes) })}</span> : null}
           </span>
@@ -68,9 +68,14 @@ export function TeamLivePage() {
       cell: (r) => (r.tracking && (TRACK_STATUSES as readonly string[]).includes(r.tracking.status) ? <TrackBadge status={r.tracking.status as TrackStatus} /> : '—'),
       hideBelow: 'md',
     },
-    { key: 'vis', header: t('p9.trk.visits'), cell: (r) => (r.visits ? `${r.visits.done}/${r.visits.planned}${r.visits.missed ? ` · ${t('p9.team.missed', { n: r.visits.missed })}` : ''}` : '—'), hideBelow: 'sm' },
-    { key: 'tasks', header: t('p9.team.overdueTasks'), cell: (r) => (r.tasks ? (r.tasks.overdue ? <Badge tone="red">{r.tasks.overdue}</Badge> : '0') : '—'), align: 'right', hideBelow: 'lg' },
-    { key: 'exc', header: t('p9.team.exceptions'), cell: (r) => (r.exceptions ? (r.exceptions.open ? <Badge tone="amber">{r.exceptions.open}</Badge> : '0') : '—'), align: 'right', hideBelow: 'lg' },
+    {
+      key: 'vis',
+      header: t('p9.trk.visits'),
+      cell: (r) => (r.visits ? `${r.visits.done}/${r.visits.planned}${r.visits.missed ? ` · ${t('p9.team.missed', { n: r.visits.missed })}` : ''}` : '—'),
+      hideBelow: 'sm',
+    },
+    { key: 'tasks', header: t('p9.team.overdueTasks'), cell: (r) => (r.tasks ? r.tasks.overdue ? <Badge tone="red">{r.tasks.overdue}</Badge> : '0' : '—'), align: 'right', hideBelow: 'lg' },
+    { key: 'exc', header: t('p9.team.exceptions'), cell: (r) => (r.exceptions ? r.exceptions.open ? <Badge tone="amber">{r.exceptions.open}</Badge> : '0' : '—'), align: 'right', hideBelow: 'lg' },
     { key: 'flags', header: t('p9.flags'), cell: (r) => <FlagBadges flags={r.flags} max={2} />, hideBelow: 'xl' },
   ];
   return (
@@ -94,7 +99,12 @@ export function TeamLivePage() {
                 </span>
               ))}
             </nav>
-            <Select value={String(depth)} onChange={(v) => setDepth(Number(v))} options={[1, 2, 3, 4, 5, 6].map((n) => ({ value: String(n), label: t('p9.team.depth', { n }) }))} aria-label={t('p9.team.depthLabel')} />
+            <Select
+              value={String(depth)}
+              onChange={(v) => setDepth(Number(v))}
+              options={[1, 2, 3, 4, 5, 6].map((n) => ({ value: String(n), label: t('p9.team.depth', { n }) }))}
+              aria-label={t('p9.team.depthLabel')}
+            />
             <Button size="sm" variant="ghost" onClick={res.reload}>
               {t('p9.refresh')}
             </Button>

@@ -56,7 +56,9 @@ beforeAll(() => {
   useSession.setState({ tenantId: 'ten_nova' });
   const ws = getWs('ten_nova');
   admin = ws.employees.find((e) => e.roleIds.includes('role_org_admin'))!.id;
-  field = ws.employees.find((e) => e.id !== admin && !e.roleIds.includes('role_org_admin') && e.roleIds.some((r) => r.includes('field') || r.includes('sales')))?.id ?? ws.employees.find((e) => e.id !== admin)!.id;
+  field =
+    ws.employees.find((e) => e.id !== admin && !e.roleIds.includes('role_org_admin') && e.roleIds.some((r) => r.includes('field') || r.includes('sales')))?.id ??
+    ws.employees.find((e) => e.id !== admin)!.id;
   setMockPlanningNow(() => NOW);
   setMockFieldworkNow(() => NOW);
 });
@@ -131,7 +133,9 @@ describe('attendance (§3)', () => {
   });
   it('corrections: no future day, nobody approves their own; approval applies the day', async () => {
     caller = { tenantId: 'ten_nova', userId: field };
-    const future = await fail(api.post('/admin/attendance/corrections', { date: '2026-12-20', kind: 'MISSED_CHECK_OUT', reasonCode: 'FORGOT_CHECK_OUT', requestedCheckOutAt: '2026-12-20T13:00:00.000Z' }));
+    const future = await fail(
+      api.post('/admin/attendance/corrections', { date: '2026-12-20', kind: 'MISSED_CHECK_OUT', reasonCode: 'FORGOT_CHECK_OUT', requestedCheckOutAt: '2026-12-20T13:00:00.000Z' }),
+    );
     expect(future.status).toBe(400);
     caller = { tenantId: 'ten_nova', userId: admin };
     const waiting = new Set((await get(`/admin/attendance/corrections?status=PENDING&userId=${field}&pageSize=100`, z.array(S.correctionRowSchema))).map((r) => r.date));
@@ -195,6 +199,9 @@ describe('visits (§6)', () => {
     if (rows.length) {
       const d = await get(`/admin/visits/${rows[0].id}`, S.visitDetailSchema);
       expect(d.id).toBe(rows[0].id);
+      // §11.6: each detail read is audited as VISIT_DETAIL.
+      const audit = await get('/admin/tracking/access-audit?pageSize=50', z.array(S.accessAuditSchema));
+      expect(audit.some((x) => x.kind === 'VISIT_DETAIL')).toBe(true);
     }
   });
 });
@@ -205,14 +212,33 @@ describe('tasks (§7)', () => {
     const res = await post('/admin/tasks', { title: 'Check display', categoryCode, dueAt: '2026-12-17T12:00:00.000Z', assignees: { userIds: [field, admin] } }, S.taskCreateResultSchema);
     expect(res.tasks).toHaveLength(2);
     expect(new Set(res.tasks.map((x) => x.batchId)).size).toBe(1);
-    const other = res.tasks.find((x) => x.assignee.id === field)!;
+    const other = res.tasks.find((x) => x.assignee?.id === field)!;
     const d = await get(`/admin/tasks/${other.id}`, S.taskDetailSchema);
     // The web user is not the assignee: accept / start / submit are not offered, cancel (creator) is.
     expect(d.actions.map((a) => a.action)).toEqual(['cancel']);
     const e = await fail(api.post(`/admin/tasks/${d.id}/transitions`, { action: 'accept', version: d.version }));
     expect(e.status).toBe(403);
-    const commented = await post(`/admin/tasks/${d.id}/comments`, { body: 'Please add a photo' }, S.taskDetailSchema);
-    expect(commented.history.at(-1)?.comment).toBe('Please add a photo');
+    // §11.7: comments answer the TaskRow; the history entry has kind COMMENT and no action.
+    const commented = await post(`/admin/tasks/${d.id}/comments`, { body: 'Please add a photo' }, S.taskRowSchema);
+    expect(commented.commentCount).toBe(d.commentCount + 1);
+    const after = await get(`/admin/tasks/${d.id}`, S.taskDetailSchema);
+    expect(after.history.at(-1)).toMatchObject({ kind: 'COMMENT', action: null, comment: 'Please add a photo', actorUserId: admin });
+    expect(after.history[0]).toMatchObject({ kind: 'CREATED' });
+    // A stale version is refused with the current one.
+    const stale = await fail(api.patch(`/admin/tasks/${d.id}`, { version: d.version - 1, title: 'x' }));
+    expect(stale).toMatchObject({ status: 409, code: 'CONFLICT', details: { reason: 'VERSION_CONFLICT', currentVersion: d.version } });
+  });
+  it('the task and claim workflow states come from the published workflows (§11.7 / §11.8)', async () => {
+    const tasks = await get('/admin/tasks/states', z.array(S.workflowStateSchema));
+    expect(tasks.find((x) => x.initial)?.code).toBe('OPEN');
+    expect(
+      tasks
+        .filter((x) => x.terminal)
+        .map((x) => x.category)
+        .sort(),
+    ).toEqual(['CANCELLED', 'DONE']);
+    const claims = await get('/admin/expense-claims/states', z.array(S.workflowStateSchema));
+    expect(claims.map((x) => x.code)).toContain('SUBMITTED');
   });
 });
 async function firstCode(list: string) {
@@ -228,11 +254,35 @@ describe('expenses (§8)', () => {
     const approve = d.actions.find((a) => a.action === 'approve');
     if (!approve) return;
     const item = d.items[0];
-    const next = await post(`/admin/expense-claims/${d.id}/transitions`, { action: 'approve', version: d.version, comment: 'capped', itemAdjustments: [{ itemId: item.id, approvedAmount: Math.floor(item.amount / 2) }] }, S.claimDetailSchema);
+    const next = await post(
+      `/admin/expense-claims/${d.id}/transitions`,
+      { action: 'approve', version: d.version, comment: 'capped', itemAdjustments: [{ itemId: item.id, approvedAmount: Math.floor(item.amount / 2) }] },
+      S.claimDetailSchema,
+    );
     expect(next.approvedAmount).toBeLessThan(d.totalAmount);
   });
+  it('claim numbers read CLM-YYYY-NNNNN; history rows carry kind and actor; exports are CSV only (XLSX → NOT_SUPPORTED)', async () => {
+    const claims = await get('/admin/expense-claims?pageSize=50', z.array(S.claimRowSchema));
+    expect(claims.every((x) => /^CLM-\d{4}-\d{5}$/.test(x.number))).toBe(true);
+    const submitted = claims.find((x) => x.submittedAt);
+    if (submitted) {
+      const d = await get(`/admin/expense-claims/${submitted.id}`, S.claimDetailSchema);
+      expect(d.history[0]).toMatchObject({ kind: 'TRANSITION', action: 'submit', toState: 'SUBMITTED' });
+    }
+    const x = await fail(api.post('/admin/expense-exports', { from: '2026-11-01', to: TODAY, format: 'XLSX', profile: 'PAYROLL', markExported: false }));
+    expect(x).toMatchObject({ status: 400, code: 'VALIDATION_FAILED' });
+    expect(JSON.stringify(x.details)).toContain('NOT_SUPPORTED');
+    const row = await post('/admin/expense-exports', { from: '2026-11-01', to: TODAY, format: 'CSV', profile: 'PAYROLL', markExported: false }, S.expenseExportRowSchema);
+    expect(row).toMatchObject({ profile: 'PAYROLL', format: 'CSV', markExported: false, createdBy: { id: admin } });
+    const list = await get('/admin/expense-exports', z.array(S.expenseExportRowSchema));
+    expect(list[0].id).toBe(row.id);
+  });
   it('policies: create, update, deactivate', async () => {
-    const p = await post('/admin/expense-policies', { code: 'TEST_CAP', name: 'Test cap', typeCode: 'MISC', appliesTo: {}, period: 'PER_DAY', capAmount: 500, effectiveFrom: TODAY }, S.expensePolicySchema);
+    const p = await post(
+      '/admin/expense-policies',
+      { code: 'TEST_CAP', name: 'Test cap', typeCode: 'MISC', appliesTo: {}, period: 'PER_DAY', capAmount: 500, effectiveFrom: TODAY },
+      S.expensePolicySchema,
+    );
     const u = (await api.patch(`/admin/expense-policies/${p.id}`, { version: p.version, capAmount: 600 })).data as { capAmount: number; version: number };
     expect(u.capAmount).toBe(600);
     const off = await post(`/admin/expense-policies/${p.id}/deactivate`, { version: u.version }, S.expensePolicySchema);
@@ -244,6 +294,7 @@ describe('team live (§10.1) and files (§1)', () => {
   it('the tree parses; a selfie downloads through a short-lived link', async () => {
     const tree = await get('/admin/team/live?depth=3', S.teamLiveSchema);
     expect(tree.root.id).toBe(admin);
+    expect(tree.people.every((p) => p.depth >= 1 && p.depth <= 3)).toBe(true);
     const rows = await get(`/admin/attendance/register?from=2026-12-01&to=2026-12-15&pageSize=10`, z.array(S.registerRowSchema));
     const day = rows.flatMap((r) => r.days).find((d) => d.dayId && (d.statusCode === 'PRESENT' || d.statusCode === 'LATE'));
     if (!day) return;
@@ -267,6 +318,11 @@ describe('carry-forward reassignment (§9)', () => {
     const next = await post(`/admin/carry-forwards/${r.id}/reassign`, { userId: other, date: r.newDate < TODAY ? TODAY : r.newDate, reason: 'covering' }, carryRecordSchema);
     expect(next.newUserId).toBe(other);
     const again = await fail(api.post(`/admin/carry-forwards/${r.id}/reassign`, { userId: other, reason: 'again' }));
-    expect(again.status).toBe(409);
+    expect(again).toMatchObject({ status: 409, details: { reason: 'NOT_WAITING' } });
+    const same = await fail(api.post(`/admin/carry-forwards/${next.id}/reassign`, { userId: other, reason: 'same' }));
+    expect(same.status).toBe(400);
+    expect(JSON.stringify(same.details)).toContain('SAME_USER');
+    const past = await fail(api.post(`/admin/carry-forwards/${next.id}/reassign`, { userId: r.newUserId, date: '2026-12-01', reason: 'past' }));
+    expect(JSON.stringify(past.details)).toContain('PAST_DAY');
   });
 });

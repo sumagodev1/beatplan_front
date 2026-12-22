@@ -3679,13 +3679,31 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       if (r.newItemId || r.supersededBy) throw err('CONFLICT', 'This work is no longer waiting', 409, { reason: 'NOT_WAITING' });
       const b = body(req);
       const userId = str(b.userId);
-      if (!userId || !users(c.tenantId).some((u) => u.id === userId) || !sees(c, 'exceptionAction', userId)) throw invalid('userId', 'Not an active person in your scope', 'NOT_IN_SCOPE');
-      if (userId === (r.newUserId ?? r.originalUserId)) throw invalid('userId', 'The work already waits for this person', 'SAME_USER');
+      // PHASE9 §11.9 order: SAME_USER, then scope, then INACTIVE, then PAST_DAY.
+      if (userId && userId === (r.newUserId ?? r.originalUserId)) throw invalid('userId', 'Choose another employee', 'SAME_USER');
+      if (!userId || !sees(c, 'exceptionAction', userId)) throw notFound('Employee');
+      if (!users(c.tenantId).some((u) => u.id === userId)) throw invalid('userId', 'The employee is not active', 'INACTIVE');
       const reason = nstr(b.reason);
       if (!reason) throw invalid('reason', 'Give a reason', 'REQUIRED');
       const date = b.date === undefined || b.date === null || b.date === '' ? (r.newDate ?? r.originalDate) : dateOf(b.date, 'date');
-      if (date < today()) throw invalid('date', 'Today or later', 'PAST_DATE');
-      const next: MCarry = { id: uuid(), exceptionId: r.exceptionId ?? null, originItemId: r.originItemId, itemId: r.itemId, newItemId: null, originalDate: r.newDate ?? r.originalDate, originalUserId: r.newUserId ?? r.originalUserId, customerId: r.customerId, reasonCode: reason, decision: 'REASSIGN', newDate: date, newUserId: userId, remark: nstr(b.remark), actorId: c.userId, at: nowIso() };
+      if (date < today()) throw invalid('date', 'The new day is in the past', 'PAST_DAY');
+      const next: MCarry = {
+        id: uuid(),
+        exceptionId: r.exceptionId ?? null,
+        originItemId: r.originItemId,
+        itemId: r.itemId,
+        newItemId: null,
+        originalDate: r.newDate ?? r.originalDate,
+        originalUserId: r.newUserId ?? r.originalUserId,
+        customerId: r.customerId,
+        reasonCode: reason,
+        decision: 'REASSIGN',
+        newDate: date,
+        newUserId: userId,
+        remark: nstr(b.remark),
+        actorId: c.userId,
+        at: nowIso(),
+      };
       r.supersededBy = next.id;
       c.t.carries.push(next);
       const plan = livePlanFor(c.t, userId, date);
@@ -3693,7 +3711,14 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       audit(c, 'carry_forward.reassign', 'carry_forward', next.id, reason, { from: r.id, userId, date });
       save();
       const chain = chainRecs(c.t, next.itemId);
-      return carryRow(c, next, Math.max(0, chain.findIndex((x) => x.id === next.id)));
+      return carryRow(
+        c,
+        next,
+        Math.max(
+          0,
+          chain.findIndex((x) => x.id === next.id),
+        ),
+      );
     })
     .on('GET', '/admin/carry-forwards', (req) => {
       const c = need(req, 'beat_planning', 'exceptionView', 'exceptionAction', 'planView');

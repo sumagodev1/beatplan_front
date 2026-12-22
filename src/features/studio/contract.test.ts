@@ -35,7 +35,9 @@ interface OA {
   minItems?: number;
   minimum?: number;
 }
-const doc = available ? (JSON.parse(readFileSync(OPENAPI, 'utf8')) as { components: { schemas: Record<string, OA> }; paths: Record<string, Record<string, unknown>> }) : { components: { schemas: {} }, paths: {} };
+const doc = available
+  ? (JSON.parse(readFileSync(OPENAPI, 'utf8')) as { components: { schemas: Record<string, OA> }; paths: Record<string, Record<string, unknown>> })
+  : { components: { schemas: {} }, paths: {} };
 const all = doc.components.schemas;
 
 function deref(s: OA): OA {
@@ -124,7 +126,7 @@ const PAIRS: [string, z.ZodType][] = [
 /** Properties the web reads (optionally) before the server declares them. Keep empty unless a GAPS row says why. */
 // §11.7.3: the inbox / request detail label fields are on the server now.
 /** PHASE9_CONTRACT §9: inbox rows gain period / amount / subject (backend module pending). */
-const PENDING: Record<string, string[]> = { ApprovalInboxItem: ['period', 'amount', 'subject'], ApprovalRequestDetail: ['period', 'amount', 'subject'] };
+const PENDING: Record<string, string[]> = {};
 
 const shapeKeys = (schema: z.ZodType): string[] | null => {
   let inner: unknown = schema;
@@ -153,7 +155,10 @@ describe.skipIf(!available)('Phase 6 web ↔ backend contract (docs/openapi.json
   const top = (name: string, nulls: boolean) => {
     const v = sample(all[name], nulls) as Record<string, unknown>;
     for (const [k, comp] of Object.entries(UNTYPED[name] ?? {})) {
-      expect(Object.keys(deref(all[name]).properties?.[k] ?? { x: 1 }).filter((x) => x !== 'nullable'), `${name}.${k} is typed now: drop it from UNTYPED`).toEqual([]);
+      expect(
+        Object.keys(deref(all[name]).properties?.[k] ?? { x: 1 }).filter((x) => x !== 'nullable'),
+        `${name}.${k} is typed now: drop it from UNTYPED`,
+      ).toEqual([]);
       v[k] = OPEN[comp] ? OPEN[comp]() : sample(all[comp], nulls);
     }
     return v;
@@ -181,7 +186,7 @@ describe.skipIf(!available)('Phase 6 web ↔ backend contract (docs/openapi.json
     expect(req('TransitionRequest')).toEqual(['operationId', 'transition', 'version']);
     const gps = deref(deref(all.TransitionEvidence).properties!.gps);
     expect([...(gps.required ?? [])].sort()).toEqual(['accuracy', 'capturedAt', 'lat', 'lng']);
-    expect(props('ApprovalActionRequest').sort()).toEqual(['action', 'comment', 'delegateToUserId', 'operationId', 'version']);
+    expect(props('ApprovalActionRequest').sort()).toEqual(['action', 'comment', 'delegateToUserId', 'itemAdjustments', 'operationId', 'version']); // itemAdjustments: PHASE9 §11.8 (claims are adjusted on the claim screen)
     expect(props('ApprovalBulkRequest').sort()).toEqual(['action', 'comment', 'items']);
   });
 

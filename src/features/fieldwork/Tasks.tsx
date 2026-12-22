@@ -11,7 +11,26 @@ import { ClipboardList, ListTodo, MessageSquare, Plus, UserRoundCog } from 'luci
 import { t } from '@/i18n';
 import { useTerm } from '@/hooks';
 import { addDays, orgDayOf } from '@/lib/time';
-import { Badge, Button, Checkbox, DataTable, Dialog, Drawer, EmptyState, Field, FilterBar, Input, KeyValue, PageHeader, SearchInput, Select, Tabs, Textarea, Timeline, type Column } from '@/components/ui';
+import {
+  Badge,
+  Button,
+  Checkbox,
+  DataTable,
+  Dialog,
+  Drawer,
+  EmptyState,
+  Field,
+  FilterBar,
+  Input,
+  KeyValue,
+  PageHeader,
+  SearchInput,
+  Select,
+  Tabs,
+  Textarea,
+  Timeline,
+  type Column,
+} from '@/components/ui';
 import { ActionError, LoadingState, Pager, useAttemptKey, useDebounced, usePaged } from '@/features/platform/ui';
 import { useMaster, PersonSelect } from '@/features/orgcore/ui';
 import { teamsApi } from '@/features/orgcore/api';
@@ -21,7 +40,7 @@ import { DeniedState } from '@/features/rbac/ui';
 import { toast } from '@/store/toast';
 import { tasksApi, type TaskCreate } from './api';
 import type { TaskAction, TaskDetail, TaskRow } from './schemas';
-import { StateLabel, useData, useFieldFormat, useP9 } from './ui';
+import { codeWord, StateLabel, useWorkflowStateOptions, useData, useFieldFormat, useP9 } from './ui';
 
 type Scope = 'all' | 'mine' | 'created';
 export function TasksPage({ mine = false }: { mine?: boolean }) {
@@ -41,12 +60,23 @@ export function TasksPage({ mine = false }: { mine?: boolean }) {
   const open = params.get('task');
   const setOpen = (id: string | null) => setParams(id ? { task: id } : {}, { replace: true });
   const list = usePaged(
-    p.taskView ? (pg) => tasksApi.list({ mine: scope === 'mine' || undefined, createdByMe: scope === 'created' || undefined, category: category || undefined, status: statusCat || undefined, overdue: overdue || undefined, q: dq || undefined, page: pg, pageSize: 25 }) : null,
+    p.taskView
+      ? (pg) =>
+          tasksApi.list({
+            mine: scope === 'mine' || undefined,
+            createdByMe: scope === 'created' || undefined,
+            category: category || undefined,
+            status: statusCat || undefined,
+            overdue: overdue || undefined,
+            q: dq || undefined,
+            page: pg,
+            pageSize: 25,
+          })
+      : null,
     [scope, category, statusCat, overdue, dq, p.taskView],
   );
-  // The task workflow's states are tenant data: offer the ones the server has shown (labels from the rows).
-  const [seen] = useState(() => new Map<string, string>());
-  for (const r of list.data?.rows ?? []) if (!seen.has(r.status)) seen.set(r.status, labelOf(r.statusLabels, r.status));
+  // §11.7: the task workflow's states are tenant data (GET /admin/tasks/states).
+  const stateOptions = useWorkflowStateOptions(tasksApi.states);
   const cols: Column<TaskRow>[] = [
     {
       key: 'title',
@@ -59,7 +89,7 @@ export function TasksPage({ mine = false }: { mine?: boolean }) {
       ),
     },
     { key: 'cat', header: t('p9.task.category'), cell: (r) => categories.label(r.categoryCode), hideBelow: 'md' },
-    { key: 'assignee', header: t('p9.task.assignee'), cell: (r) => r.assignee.name, hideBelow: 'sm' },
+    { key: 'assignee', header: t('p9.task.assignee'), cell: (r) => r.assignee?.name ?? '—', hideBelow: 'sm' },
     {
       key: 'due',
       header: t('p9.task.due'),
@@ -74,7 +104,12 @@ export function TasksPage({ mine = false }: { mine?: boolean }) {
         </span>
       ),
     },
-    { key: 'prio', header: t('p9.task.priority'), cell: (r) => (r.priorityCode ? <Badge tone={r.priorityCode === 'HIGH' ? 'red' : r.priorityCode === 'LOW' ? 'neutral' : 'amber'}>{priorities.label(r.priorityCode)}</Badge> : '—'), hideBelow: 'lg' },
+    {
+      key: 'prio',
+      header: t('p9.task.priority'),
+      cell: (r) => (r.priorityCode ? <Badge tone={r.priorityCode === 'HIGH' ? 'red' : r.priorityCode === 'LOW' ? 'neutral' : 'amber'}>{priorities.label(r.priorityCode)}</Badge> : '—'),
+      hideBelow: 'lg',
+    },
     { key: 'status', header: t('p9.status'), cell: (r) => <StateLabel code={r.status} labels={r.statusLabels} category={r.statusCategory} /> },
   ];
   return (
@@ -111,7 +146,7 @@ export function TasksPage({ mine = false }: { mine?: boolean }) {
           <FilterBar>
             <SearchInput value={q} onChange={setQ} placeholder={t('p9.task.search')} className="w-56" />
             <Select value={category} onChange={setCategory} options={[{ value: '', label: t('p9.task.allCategories') }, ...categories.options]} aria-label={t('p9.task.category')} />
-            <Select value={statusCat} onChange={setStatusCat} options={[{ value: '', label: t('p9.allStatuses') }, ...[...seen.entries()].map(([value, label]) => ({ value, label }))]} aria-label={t('p9.status')} />
+            <Select value={statusCat} onChange={setStatusCat} options={[{ value: '', label: t('p9.allStatuses') }, ...stateOptions]} aria-label={t('p9.status')} />
             <Checkbox checked={overdue} onChange={setOverdue} label={t('p9.task.onlyOverdue')} />
           </FilterBar>
           {list.error && !list.data ? (
@@ -244,7 +279,13 @@ function CreateDialog({ onClose, onDone }: { onClose: () => void; onDone: () => 
           </div>
         ) : (
           <Field label={t('p9.task.team')} required className="sm:col-span-2">
-            <Select value={teamId} onChange={setTeamId} options={(teams.data ?? []).map((x) => ({ value: x.id, label: t('p9.task.teamOption', { name: x.name, n: x.memberCount }) }))} placeholder={teams.loading ? t('common.loading') : t('p7.choose')} aria-label={t('p9.task.team')} />
+            <Select
+              value={teamId}
+              onChange={setTeamId}
+              options={(teams.data ?? []).map((x) => ({ value: x.id, label: t('p9.task.teamOption', { name: x.name, n: x.memberCount }) }))}
+              placeholder={teams.loading ? t('common.loading') : t('p7.choose')}
+              aria-label={t('p9.task.team')}
+            />
           </Field>
         )}
       </div>
@@ -285,7 +326,13 @@ export function TaskDrawer({ id, onClose, onChanged }: { id: string; onClose: ()
     }
   };
   return (
-    <Drawer open onClose={onClose} title={d?.title ?? t('common.loading')} width="lg" description={d ? <StateLabel code={d.status} labels={d.statusLabels} category={d.statusCategory} testId="p9-task-state" /> : undefined}>
+    <Drawer
+      open
+      onClose={onClose}
+      title={d?.title ?? t('common.loading')}
+      width="lg"
+      description={d ? <StateLabel code={d.status} labels={d.statusLabels} category={d.statusCategory} testId="p9-task-state" /> : undefined}
+    >
       {res.error && !d ? (
         <ErrorState error={res.error} onRetry={res.reload} />
       ) : !d ? (
@@ -298,16 +345,36 @@ export function TaskDrawer({ id, onClose, onChanged }: { id: string; onClose: ()
               { label: t('p9.task.category'), value: categories.label(d.categoryCode) },
               { label: t('p9.task.priority'), value: priorities.label(d.priorityCode) },
               { label: t('p9.task.due'), value: fmt.dateTime(d.dueAt) + (d.overdue ? ` · ${t('p9.task.overdue')}` : '') },
-              { label: t('p9.task.assignee'), value: d.assignee.name },
+              { label: t('p9.task.assignee'), value: d.assignee?.name ?? '—' },
               { label: t('p9.task.assignedBy'), value: d.assignedBy?.name ?? '—' },
               ...(d.customer ? [{ label: t('p9.task.customer'), value: d.customer.name }] : []),
-              ...(d.evidenceRule ? [{ label: t('p9.task.evidence'), value: [d.evidenceRule.photo ? t('p9.task.evPhoto', { n: d.evidenceRule.minPhotos ?? 1 }) : null, d.evidenceRule.gps ? t('p9.task.evGps') : null, d.evidenceRule.comment ? t('p9.task.evComment') : null].filter(Boolean).join(', ') || '—' }] : []),
+              ...(d.evidenceRule
+                ? [
+                    {
+                      label: t('p9.task.evidence'),
+                      value:
+                        [
+                          d.evidenceRule.photo ? t('p9.task.evPhoto', { n: d.evidenceRule.minPhotos ?? 1 }) : null,
+                          d.evidenceRule.gps ? t('p9.task.evGps') : null,
+                          d.evidenceRule.comment ? t('p9.task.evComment') : null,
+                        ]
+                          .filter(Boolean)
+                          .join(', ') || '—',
+                    },
+                  ]
+                : []),
             ]}
           />
           {(d.actions.length > 0 || d.statusCategory === 'OPEN' || d.statusCategory === 'IN_PROGRESS') && (
             <div className="flex flex-wrap gap-2">
               {d.actions.map((a) => (
-                <Button key={a.action} size="sm" variant={['cancel', 'return'].includes(a.action.toLowerCase()) ? 'secondary' : 'primary'} onClick={() => setActing(a)} data-testid={`p9-task-act-${a.action}`}>
+                <Button
+                  key={a.action}
+                  size="sm"
+                  variant={['cancel', 'return'].includes(a.action.toLowerCase()) ? 'secondary' : 'primary'}
+                  onClick={() => setActing(a)}
+                  data-testid={`p9-task-act-${a.action}`}
+                >
                   {labelOf(a.labels, a.action)}
                 </Button>
               ))}
@@ -325,7 +392,7 @@ export function TaskDrawer({ id, onClose, onChanged }: { id: string; onClose: ()
             <Timeline
               items={[...d.history].reverse().map((h) => ({
                 id: h.id,
-                title: `${h.actor?.name ?? t('p9.system')} · ${h.action === 'COMMENT' ? t('p9.task.commented') : h.toState ? `${h.action} → ${h.toState}` : h.action}`,
+                title: `${h.actorName ?? t('p9.system')} · ${h.kind === 'COMMENT' ? t('p9.task.commented') : h.toState ? `${h.action ?? codeWord('taskHistory', h.kind)} → ${h.toState}` : (h.action ?? codeWord('taskHistory', h.kind))}`,
                 meta: fmt.dateTime(h.at),
                 body: h.comment ?? undefined,
               }))}
@@ -359,7 +426,7 @@ export function TaskDrawer({ id, onClose, onChanged }: { id: string; onClose: ()
           onDone={(next) => {
             setReassigning(false);
             apply(next);
-            toast.success(t('p9.task.reassigned', { name: next.assignee.name }));
+            toast.success(t('p9.task.reassigned', { name: next.assignee?.name ?? '—' }));
           }}
         />
       )}
@@ -445,7 +512,7 @@ function ReassignTaskDialog({ task, onClose, onDone }: { task: TaskDetail; onClo
         value={userId}
         name={name}
         allowNone={false}
-        exclude={[task.assignee.id]}
+        exclude={task.assignee ? [task.assignee.id] : []}
         onChange={(id, n) => {
           setUserId(id);
           setName(n);

@@ -125,7 +125,12 @@ export function RequestsPanel({ canDecide, mine = false, epoch = 0 }: { canDecid
   return (
     <div data-testid="p9-leave-requests">
       <FilterBar>
-        <Select value={status} onChange={setStatus} options={[{ value: '', label: t('p9.allStatuses') }, ...REQ_STATUSES.map((s) => ({ value: s, label: codeWord('req', s) }))]} aria-label={t('p9.status')} />
+        <Select
+          value={status}
+          onChange={setStatus}
+          options={[{ value: '', label: t('p9.allStatuses') }, ...REQ_STATUSES.map((s) => ({ value: s, label: codeWord('req', s) }))]}
+          aria-label={t('p9.status')}
+        />
         <Select value={typeCode} onChange={setType} options={[{ value: '', label: t('p9.leave.allTypes') }, ...types.options]} aria-label={t('p9.leave.type')} />
       </FilterBar>
       {list.error && !list.data ? (
@@ -203,51 +208,56 @@ function CalendarPanel() {
       ) : res.data.length === 0 ? (
         <EmptyState icon={CalendarDays} title={t('p9.leave.calEmpty')} description={t('p9.leave.calEmptyHint')} />
       ) : (
-        <Card padded={false} className="overflow-x-auto">
-          <table className="w-full border-collapse text-xs">
-            <caption className="sr-only">{t('p9.leave.calCaption', { range: fmt.range(from, to) })}</caption>
-            <thead>
-              <tr className="border-b border-line text-ink-3">
-                <th scope="col" className="px-2 py-2 text-left font-medium">
-                  {t('p9.person')}
-                </th>
-                {days.map((d) => (
-                  <th key={d} scope="col" className="px-1 py-2 text-center font-medium">
-                    {fmt.date(d).slice(0, 6)}
+        <Card padded={false}>
+          <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={t('p9.leave.calendarRegion')}>
+            <table className="w-full border-collapse text-xs">
+              <caption className="sr-only">{t('p9.leave.calCaption', { range: fmt.range(from, to) })}</caption>
+              <thead>
+                <tr className="border-b border-line text-ink-3">
+                  <th scope="col" className="px-2 py-2 text-left font-medium">
+                    {t('p9.person')}
                   </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {res.data.map((r) => (
-                <tr key={r.userId} className="border-b border-line last:border-0">
-                  <th scope="row" className="px-2 py-1.5 text-left font-medium whitespace-nowrap text-ink-1">
-                    {r.userName}
-                  </th>
-                  {days.map((d) => {
-                    const hit = r.days.find((x) => x.date === d);
-                    return (
-                      <td key={d} className="px-1 py-1 text-center">
-                        {hit ? (
-                          <span className={`inline-block rounded px-1 py-0.5 ${hit.status === 'APPROVED' ? 'bg-sky-100 text-sky-900' : 'bg-amber-50 text-amber-900'}`} title={`${types.label(hit.typeCode)} · ${codeWord('req', hit.status)}`}>
-                            {hit.typeCode.slice(0, 2)}
-                            {hit.half ? '½' : ''}
-                            <span className="sr-only">
-                              {fmt.date(d)} {types.label(hit.typeCode)} {codeWord('req', hit.status)}
-                            </span>
-                          </span>
-                        ) : (
-                          <span className="text-ink-4" aria-hidden>
-                            ·
-                          </span>
-                        )}
-                      </td>
-                    );
-                  })}
+                  {days.map((d) => (
+                    <th key={d} scope="col" className="px-1 py-2 text-center font-medium">
+                      {fmt.date(d).slice(0, 6)}
+                    </th>
+                  ))}
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {res.data.map((r) => (
+                  <tr key={r.userId} className="border-b border-line last:border-0">
+                    <th scope="row" className="px-2 py-1.5 text-left font-medium whitespace-nowrap text-ink-1">
+                      {r.userName}
+                    </th>
+                    {days.map((d) => {
+                      const hit = r.days.find((x) => x.date === d);
+                      return (
+                        <td key={d} className="px-1 py-1 text-center">
+                          {hit ? (
+                            <span
+                              className={`inline-block rounded px-1 py-0.5 ${hit.status === 'APPROVED' ? 'bg-sky-100 text-sky-900' : 'bg-amber-50 text-amber-900'}`}
+                              title={`${types.label(hit.typeCode)} · ${codeWord('req', hit.status)}`}
+                            >
+                              {hit.typeCode.slice(0, 2)}
+                              {hit.half ? '½' : ''}
+                              <span className="sr-only">
+                                {fmt.date(d)} {types.label(hit.typeCode)} {codeWord('req', hit.status)}
+                              </span>
+                            </span>
+                          ) : (
+                            <span className="text-ink-4" aria-hidden>
+                              ·
+                            </span>
+                          )}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </Card>
       )}
     </div>
@@ -283,7 +293,13 @@ export function BalancesPanel({ canAdjust, userId }: { canAdjust: boolean; userI
             {t('p9.leave.ledger')}
           </Button>
           {canAdjust && (
-            <Button size="xs" variant="secondary" onClick={() => setAdjusting(r)} aria-label={t('p9.leave.adjustOf', { name: r.userName ?? '—', type: types.label(r.typeCode) })} data-testid="p9-leave-adjust">
+            <Button
+              size="xs"
+              variant="secondary"
+              onClick={() => setAdjusting(r)}
+              aria-label={t('p9.leave.adjustOf', { name: r.userName ?? '—', type: types.label(r.typeCode) })}
+              data-testid="p9-leave-adjust"
+            >
               {t('p9.leave.adjust')}
             </Button>
           )}
@@ -353,7 +369,12 @@ function LedgerDrawer({ balance, onClose }: { balance: LeaveBalance; onClose: ()
           columns={[
             { key: 'at', header: t('p9.date'), cell: (r) => fmt.dateTime(r.createdAt) },
             { key: 'kind', header: t('p9.leave.entry'), cell: (r) => codeWord('ledger', r.kind) },
-            { key: 'amount', header: t('p9.leave.days'), cell: (r) => <span className={r.amount < 0 ? 'text-red-700' : 'text-emerald-800'}>{(r.amount > 0 ? '+' : '') + fmt.num(r.amount)}</span>, align: 'right' },
+            {
+              key: 'amount',
+              header: t('p9.leave.days'),
+              cell: (r) => <span className={r.amount < 0 ? 'text-red-700' : 'text-emerald-800'}>{(r.amount > 0 ? '+' : '') + fmt.num(r.amount)}</span>,
+              align: 'right',
+            },
             { key: 'reason', header: t('p9.reason'), cell: (r) => [r.reason, r.actorName].filter(Boolean).join(' · ') || '—' },
           ]}
         />
@@ -451,7 +472,14 @@ function ApplyDialog({ onClose, onDone }: { onClose: () => void; onDone: () => v
     setBusy(true);
     setError(null);
     try {
-      const body: LeaveCreate = { typeCode, fromDate, toDate, reason: reason.trim(), ...(fromHalf ? { fromHalf: fromHalf as 'FIRST' | 'SECOND' } : {}), ...(toHalf && toDate !== fromDate ? { toHalf: toHalf as 'FIRST' | 'SECOND' } : {}) };
+      const body: LeaveCreate = {
+        typeCode,
+        fromDate,
+        toDate,
+        reason: reason.trim(),
+        ...(fromHalf ? { fromHalf: fromHalf as 'FIRST' | 'SECOND' } : {}),
+        ...(toHalf && toDate !== fromDate ? { toHalf: toHalf as 'FIRST' | 'SECOND' } : {}),
+      };
       await leaveApi.create(body, key(body));
       toast.success(t('p9.leave.sent'));
       onDone();

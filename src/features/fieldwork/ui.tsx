@@ -104,9 +104,42 @@ export interface P9Paths {
   notifications: string;
   exceptions: string;
 }
-const ORG: P9Paths = { portal: 'ORG', visits: '/org/visits', visit: (id) => `/org/visits/${id}`, tasks: '/org/tasks', attendance: '/org/attendance', leave: '/org/leave', tracking: '/org/tracking', expenses: '/org/expenses', notifications: '/org/notifications', exceptions: '/org/exceptions' };
-const MGR: P9Paths = { portal: 'MANAGER', visits: '/mgr/visits', visit: (id) => `/mgr/visits/${id}`, tasks: '/mgr/tasks', attendance: '/mgr/attendance', leave: '/mgr/leave', tracking: '/mgr/location', expenses: '/mgr/expenses', notifications: '/mgr/notifications', exceptions: '/mgr/exceptions' };
-const ME: P9Paths = { portal: 'EMPLOYEE', visits: '/me/visits', visit: (id) => `/me/visits/${id}`, tasks: '/me/tasks', attendance: '/me/attendance', leave: '/me/leave', tracking: '/me', expenses: '/me/expenses', notifications: '/me/notifications', exceptions: '/me/beat-plan' };
+const ORG: P9Paths = {
+  portal: 'ORG',
+  visits: '/org/visits',
+  visit: (id) => `/org/visits/${id}`,
+  tasks: '/org/tasks',
+  attendance: '/org/attendance',
+  leave: '/org/leave',
+  tracking: '/org/tracking',
+  expenses: '/org/expenses',
+  notifications: '/org/notifications',
+  exceptions: '/org/exceptions',
+};
+const MGR: P9Paths = {
+  portal: 'MANAGER',
+  visits: '/mgr/visits',
+  visit: (id) => `/mgr/visits/${id}`,
+  tasks: '/mgr/tasks',
+  attendance: '/mgr/attendance',
+  leave: '/mgr/leave',
+  tracking: '/mgr/location',
+  expenses: '/mgr/expenses',
+  notifications: '/mgr/notifications',
+  exceptions: '/mgr/exceptions',
+};
+const ME: P9Paths = {
+  portal: 'EMPLOYEE',
+  visits: '/me/visits',
+  visit: (id) => `/me/visits/${id}`,
+  tasks: '/me/tasks',
+  attendance: '/me/attendance',
+  leave: '/me/leave',
+  tracking: '/me',
+  expenses: '/me/expenses',
+  notifications: '/me/notifications',
+  exceptions: '/me/beat-plan',
+};
 export function useP9Paths(): P9Paths {
   const { pathname } = useLocation();
   return pathname.startsWith('/mgr') ? MGR : pathname.startsWith('/me') ? ME : ORG;
@@ -138,6 +171,15 @@ export function useData<T>(fn: (() => Promise<T>) | null, deps: unknown[]) {
   const [local, setLocal] = useState<{ base: T | undefined; value: T } | null>(null);
   const data = local && local.base === res.data ? local.value : res.data;
   return { ...res, data, setData: (value: T) => setLocal({ base: res.data, value }) };
+}
+
+/** Status filter options from a workflow's states (`WorkflowStateList`; one per code across versions in use). */
+export function useWorkflowStateOptions(fetch: () => Promise<{ code: string; labels: unknown }[]>): { value: string; label: string }[] {
+  const res = useAsync(fetch, []);
+  return useMemo(() => {
+    const seen = new Set<string>();
+    return (res.data ?? []).filter((x) => !seen.has(x.code) && Boolean(seen.add(x.code))).map((x) => ({ value: x.code, label: labelOf(x.labels as never, x.code) }));
+  }, [res.data]);
 }
 
 /** The signed-in person (the tenant session; in mock mode the acting persona). */

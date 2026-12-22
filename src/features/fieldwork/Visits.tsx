@@ -44,7 +44,21 @@ export function VisitMonitorPage({ mine = false }: { mine?: boolean }) {
   const dq = useDebounced(q.trim(), 300);
   const summary = useData(!mine && p.visitView ? () => visitsApi.summary({ date }) : null, [date, mine, p.visitView]);
   const list = usePaged(
-    p.visitView ? (pg) => visitsApi.list({ date, status: status || undefined, category: category || undefined, source: source || undefined, flag: flag || undefined, productive: productive === '' ? undefined : productive === 'yes', mine: mine || undefined, q: dq || undefined, page: pg, pageSize: 50 }) : null,
+    p.visitView
+      ? (pg) =>
+          visitsApi.list({
+            date,
+            status: status || undefined,
+            category: category || undefined,
+            source: source || undefined,
+            flag: flag || undefined,
+            productive: productive === '' ? undefined : productive === 'yes',
+            mine: mine || undefined,
+            q: dq || undefined,
+            page: pg,
+            pageSize: 50,
+          })
+      : null,
     [date, status, category, source, flag, productive, mine, dq, p.visitView],
   );
   const purposes = useMaster('visit_purpose');
@@ -93,7 +107,11 @@ export function VisitMonitorPage({ mine = false }: { mine?: boolean }) {
   ];
   return (
     <>
-      <PageHeader icon={Footprints} title={mine ? t('p9.vis.myTitle') : t('p9.vis.title')} description={mine ? t('p9.vis.mySubtitle') : t('p9.vis.subtitle', { customers: term.customers.toLowerCase() })} />
+      <PageHeader
+        icon={Footprints}
+        title={mine ? t('p9.vis.myTitle') : t('p9.vis.title')}
+        description={mine ? t('p9.vis.mySubtitle') : t('p9.vis.subtitle', { customers: term.customers.toLowerCase() })}
+      />
       {!p.visitView ? (
         <DeniedState />
       ) : (
@@ -101,9 +119,24 @@ export function VisitMonitorPage({ mine = false }: { mine?: boolean }) {
           <FilterBar>
             <Input type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} aria-label={t('p9.date')} inputSize="sm" className="w-40" data-testid="p9-visit-date" />
             <SearchInput value={q} onChange={setQ} placeholder={t('p9.vis.search', { customer: term.customer.toLowerCase() })} className="w-56" />
-            <Select value={status} onChange={setStatus} options={[{ value: '', label: t('p9.allStatuses') }, ...(summary.data?.byStatus ?? []).map((s) => ({ value: s.status, label: labelOf(s.labels, s.status) }))]} aria-label={t('p9.status')} />
-            <Select value={source} onChange={setSource} options={[{ value: '', label: t('p9.vis.allSources') }, ...VISIT_SOURCES.map((s) => ({ value: s, label: codeWord('visitSource', s) }))]} aria-label={t('p9.vis.source')} />
-            <Select value={flag} onChange={setFlag} options={[{ value: '', label: t('p9.allFlags') }, ...FLAG_FILTERS.map((f) => ({ value: f, label: codeWord('flag', f) }))]} aria-label={t('p9.flags')} />
+            <Select
+              value={status}
+              onChange={setStatus}
+              options={[{ value: '', label: t('p9.allStatuses') }, ...(summary.data?.byStatus ?? []).map((s) => ({ value: s.status, label: labelOf(s.labels, s.status) }))]}
+              aria-label={t('p9.status')}
+            />
+            <Select
+              value={source}
+              onChange={setSource}
+              options={[{ value: '', label: t('p9.vis.allSources') }, ...VISIT_SOURCES.map((s) => ({ value: s, label: codeWord('visitSource', s) }))]}
+              aria-label={t('p9.vis.source')}
+            />
+            <Select
+              value={flag}
+              onChange={setFlag}
+              options={[{ value: '', label: t('p9.allFlags') }, ...FLAG_FILTERS.map((f) => ({ value: f, label: codeWord('flag', f) }))]}
+              aria-label={t('p9.flags')}
+            />
           </FilterBar>
           {summary.data && (
             <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-8" data-testid="p9-visit-summary">
@@ -111,10 +144,22 @@ export function VisitMonitorPage({ mine = false }: { mine?: boolean }) {
               <Tile label={t('p9.vis.completed')} value={summary.data.completed} tone="green" active={category === 'DONE'} onClick={() => tileFilter('category', 'DONE')} testId="p9-visit-tile-done" />
               <Tile label={t('p9.vis.inProgress')} value={summary.data.inProgress} active={category === 'IN_PROGRESS'} onClick={() => tileFilter('category', 'IN_PROGRESS')} />
               <Tile label={t('p9.vis.pending')} value={summary.data.pending} active={category === 'OPEN'} onClick={() => tileFilter('category', 'OPEN')} />
-              <Tile label={t('p9.vis.missed')} value={summary.data.missed} tone={summary.data.missed ? 'red' : undefined} active={category === 'CANCELLED'} onClick={() => tileFilter('category', 'CANCELLED')} />
+              <Tile
+                label={t('p9.vis.missed')}
+                value={summary.data.missed}
+                tone={summary.data.missed ? 'red' : undefined}
+                active={category === 'CANCELLED'}
+                onClick={() => tileFilter('category', 'CANCELLED')}
+              />
               <Tile label={t('p9.vis.unplanned')} value={summary.data.unplanned} active={source === 'UNPLANNED'} onClick={() => tileFilter('source', 'UNPLANNED')} />
               <Tile label={t('p9.vis.productive')} value={summary.data.productive} active={productive === 'yes'} onClick={() => tileFilter('productive', 'yes')} />
-              <Tile label={t('p9.vis.outOfRadius')} value={summary.data.outOfRadius} tone={summary.data.outOfRadius ? 'amber' : undefined} active={flag === 'OUT_OF_RADIUS'} onClick={() => tileFilter('flag', 'OUT_OF_RADIUS')} />
+              <Tile
+                label={t('p9.vis.outOfRadius')}
+                value={summary.data.outOfRadius}
+                tone={summary.data.outOfRadius ? 'amber' : undefined}
+                active={flag === 'OUT_OF_RADIUS'}
+                onClick={() => tileFilter('flag', 'OUT_OF_RADIUS')}
+              />
             </div>
           )}
           {list.error && !list.data ? (
@@ -162,6 +207,7 @@ function VisitDetailBody({ v }: { v: VisitDetail }) {
   const fmt = useFieldFormat();
   const term = useTerm();
   const purposes = useMaster('visit_purpose');
+  const missed = useMaster('missed_reason');
   const paths = useP9Paths();
   const checkIn = v.events.find((e) => e.kind === 'CHECK_IN' && e.lat !== null);
   const map = useMemo(() => {
@@ -174,7 +220,16 @@ function VisitDetailBody({ v }: { v: VisitDetail }) {
     }
     v.events
       .filter((e) => e.lat !== null && e.lng !== null && (e.kind === 'CHECK_IN' || e.kind === 'CHECK_OUT'))
-      .forEach((e) => markers.push({ id: e.id, pos: { lat: e.lat!, lng: e.lng! }, kind: 'pin', color: e.kind === 'CHECK_IN' ? MAP_COLORS.route : MAP_COLORS.draft, title: `${codeWord('visitEvent', e.kind)} · ${fmt.time(e.at)}`, accuracyM: e.accuracyM ?? undefined }));
+      .forEach((e) =>
+        markers.push({
+          id: e.id,
+          pos: { lat: e.lat!, lng: e.lng! },
+          kind: 'pin',
+          color: e.kind === 'CHECK_IN' ? MAP_COLORS.route : MAP_COLORS.draft,
+          title: `${codeWord('visitEvent', e.kind)} · ${fmt.time(e.at)}`,
+          accuracyM: e.accuracyM ?? undefined,
+        }),
+      );
     return { markers, circles };
   }, [v, fmt]);
   const openFile = async (fileId: string) => {
@@ -211,6 +266,7 @@ function VisitDetailBody({ v }: { v: VisitDetail }) {
                 { label: t('p9.vis.productiveLabel'), value: v.productive === null ? '—' : v.productive ? t('p9.yes') : t('p9.no') },
                 { label: t('p9.flags'), value: <FlagBadges flags={v.flags} max={8} /> },
                 ...(v.unplannedApproval ? [{ label: t('p9.vis.unplannedApproval'), value: codeWord('req', v.unplannedApproval.status) }] : []),
+                ...(v.missedReason ? [{ label: t('p9.vis.missedReason'), value: missed.label(v.missedReason) }] : []),
                 ...(v.notes ? [{ label: t('p9.vis.notes'), value: v.notes }] : []),
               ]}
             />
@@ -256,7 +312,7 @@ function VisitDetailBody({ v }: { v: VisitDetail }) {
           {v.form && (
             <Card data-testid="p9-visit-form">
               <h2 className="mb-2 text-sm font-semibold">{t('p9.vis.form', { key: v.form.formKey, version: v.form.formVersion })}</h2>
-              <KeyValue items={Object.entries(v.form.values).map(([k, val]) => ({ label: formLabel(v.form!.schema, k), value: formValue(val) }))} />
+              <KeyValue items={Object.entries(v.form.values).map(([k, val]) => ({ label: formLabel(v.form!.schema as Record<string, unknown>, k), value: formValue(val) }))} />
             </Card>
           )}
           <Card>
@@ -287,7 +343,15 @@ function VisitDetailBody({ v }: { v: VisitDetail }) {
                 items={v.events.map((e) => ({
                   id: e.id,
                   title: codeWord('visitEvent', e.kind) + (e.toState ? ` → ${e.toState}` : ''),
-                  meta: [fmt.dateTime(e.at), e.clientAt && e.clientAt !== e.at ? t('p9.att.phoneTime', { time: fmt.time(e.clientAt) }) : null, e.accuracyM !== null ? t('p9.accuracy', { m: e.accuracyM }) : null, e.actor?.name ?? null, codeWord('eventSource', e.source)].filter(Boolean).join(' · '),
+                  meta: [
+                    fmt.dateTime(e.at),
+                    e.clientAt && e.clientAt !== e.at ? t('p9.att.phoneTime', { time: fmt.time(e.clientAt) }) : null,
+                    e.accuracyM !== null ? t('p9.accuracy', { m: e.accuracyM }) : null,
+                    e.actorName ?? null,
+                    codeWord('eventSource', e.source),
+                  ]
+                    .filter(Boolean)
+                    .join(' · '),
                 }))}
               />
             ) : (
@@ -301,7 +365,12 @@ function VisitDetailBody({ v }: { v: VisitDetail }) {
             {origin ? (
               <Timeline
                 items={[
-                  { id: 'origin', title: t('p9.vis.originally', { date: fmt.date(origin.date), name: origin.userName ?? '—' }), meta: origin.reasonCode ? codeWord('reason', origin.reasonCode) : undefined, tone: 'neutral' as const },
+                  {
+                    id: 'origin',
+                    title: t('p9.vis.originally', { date: fmt.date(origin.date), name: origin.userName ?? '—' }),
+                    meta: origin.reasonCode ? codeWord('reason', origin.reasonCode) : undefined,
+                    tone: 'neutral' as const,
+                  },
                   ...origin.moves.map((m, i) => ({
                     id: `m${i}`,
                     title: `${codeWord('move', m.action)}${m.toDate ? ` → ${fmt.date(m.toDate)}` : ''}`,
@@ -330,7 +399,12 @@ function VisitDetailBody({ v }: { v: VisitDetail }) {
                 {v.participants.map((x) => (
                   <li key={x.userId}>
                     <strong>{x.name}</strong> · {codeWord('participant', x.role)}
-                    {x.joinedAt && <span className="text-ink-3"> · {fmt.time(x.joinedAt)}–{x.leftAt ? fmt.time(x.leftAt) : '…'}</span>}
+                    {x.joinedAt && (
+                      <span className="text-ink-3">
+                        {' '}
+                        · {fmt.time(x.joinedAt)}–{x.leftAt ? fmt.time(x.leftAt) : '…'}
+                      </span>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -344,16 +418,17 @@ function VisitDetailBody({ v }: { v: VisitDetail }) {
                 <MapPin size={15} aria-hidden /> {t('p9.vis.followUps')}
               </h2>
               <ul className="space-y-1 text-sm">
-                {v.followUps.map((f) => (
-                  <li key={f.id}>
-                    {f.kind === 'TASK' ? (
+                {v.followUps.map((f, i) => (
+                  <li key={f.id ?? `${f.kind}-${f.date}-${i}`}>
+                    {f.kind === 'TASK' && f.id ? (
                       <Link to={`${paths.tasks}?task=${f.id}`} className="text-brand-700 hover:underline">
                         {codeWord('followUp', f.kind)}
                       </Link>
                     ) : (
                       codeWord('followUp', f.kind)
                     )}{' '}
-                    · {fmt.date(f.date)} · {f.status}
+                    · {fmt.date(f.date)}
+                    {f.status ? ` · ${f.status}` : ''}
                   </li>
                 ))}
               </ul>

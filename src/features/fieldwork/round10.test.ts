@@ -79,8 +79,18 @@ describe('§11.13 notifications and policy', () => {
   });
   it('the future flags (six new + visit.customerOtp) are marked, read without "(future)", and default off; staleAfterHours is a normal number field', () => {
     const FUTURE = ['attendance.faceMatch', 'notification.digest', 'tasks.autoEscalate', 'tasks.recurring', 'tasks.subTasks', 'tracking.routePlayback', 'visit.customerOtp'];
-    // §11.14: the server marks future flags (`PolicyFieldView.future`); the label is not parsed.
-    const fields = SERVER_SEED.policyFields.map((f) => toFieldMeta({ ...f, orgOnly: f.orgOnly ?? undefined, future: FUTURE.includes(f.path) }));
+    // §11.14: future flags come from the server (`PolicyFieldView.future`, also in the generated seed); no label parsing.
+    const fields = SERVER_SEED.policyFields.map((f) => toFieldMeta(f));
+    expect(
+      SERVER_SEED.policyFields
+        .filter((f) => f.future)
+        .map((f) => f.path)
+        .sort(),
+    ).toEqual(FUTURE);
+    // The field view wins over the seed fallback; without it the seed decides.
+    const face = SERVER_SEED.policyFields.find((f) => f.path === 'attendance.faceMatch')!;
+    expect(toFieldMeta({ ...face, future: false }).future).toBe(false);
+    expect(toFieldMeta({ ...face, future: undefined }).future).toBe(true);
     const future = fields.filter(isFuturePolicyField);
     expect(future.map((f) => f.path).sort()).toEqual([
       'attendance.faceMatch',

@@ -4543,6 +4543,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": "PERIODIC",
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Tracking mode"
       }
@@ -4558,6 +4559,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": "min",
       "default": 15,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Periodic interval"
       }
@@ -4573,6 +4575,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": "sec",
       "default": 60,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Live interval"
       }
@@ -4588,6 +4591,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": true,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Track only inside work window"
       }
@@ -4606,6 +4610,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": "FLAG",
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Mock location detected"
       }
@@ -4621,6 +4626,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": true,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Selfie at check-in"
       }
@@ -4636,6 +4642,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": true,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Geofence check"
       }
@@ -4654,6 +4661,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": "FIRST_CUSTOMER",
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Geofence anchor"
       }
@@ -4669,6 +4677,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": "m",
       "default": 300,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Geofence radius"
       }
@@ -4684,6 +4693,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": false,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Offline attendance"
       }
@@ -4699,6 +4709,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": "22:00",
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Auto check-out at"
       }
@@ -4714,6 +4725,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": "min",
       "default": 15,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Late grace"
       }
@@ -4729,6 +4741,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": "h",
       "default": 4,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Half-day below"
       }
@@ -4744,6 +4757,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": "h",
       "default": 8,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Full day from"
       }
@@ -4759,6 +4773,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": "days",
       "default": 7,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Correction window"
       }
@@ -4774,6 +4789,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": "m",
       "default": 200,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Check-in radius"
       }
@@ -4792,6 +4808,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": "FLAG",
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Out of radius"
       }
@@ -4807,6 +4824,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": true,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Allow unplanned visits"
       }
@@ -4822,6 +4840,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": false,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Unplanned visits need approval"
       }
@@ -4837,6 +4856,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": "min",
       "default": 5,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Minimum duration"
       }
@@ -4852,6 +4872,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": true,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Photo required"
       }
@@ -4867,6 +4888,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": false,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Customer signature required"
       }
@@ -4882,6 +4904,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": false,
       "orgOnly": false,
+      "future": true,
       "labels": {
         "en": "Customer OTP confirmation (future)"
       }
@@ -4897,6 +4920,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": true,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Plans need approval"
       }
@@ -4912,6 +4936,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": "18:00",
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Lock time"
       }
@@ -4927,6 +4952,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": "days",
       "default": 1,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Lock days before start"
       }
@@ -4942,6 +4968,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": true,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Allow ad-hoc stops"
       }
@@ -4957,6 +4984,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": 12,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Max stops per day"
       }
@@ -4972,6 +5000,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": 1,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Devices per user"
       }
@@ -4987,6 +5016,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": true,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Device binding"
       }
@@ -5002,6 +5032,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": true,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Biometric unlock"
       }
@@ -5017,6 +5048,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": true,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Mobile onboarding needs verification"
       }
@@ -5032,6 +5064,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": "m",
       "default": 200,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Duplicate check radius"
       }
@@ -5047,6 +5080,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": true,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Fuzzy name matching"
       }
@@ -5062,6 +5096,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": "21:00",
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Quiet hours from"
       }
@@ -5077,6 +5112,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": "07:00",
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Quiet hours to"
       }
@@ -5092,6 +5128,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": true,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Daily digest email"
       }
@@ -5112,6 +5149,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": "WORK_DAYS",
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Tracking days"
       }
@@ -5127,6 +5165,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": "09:00",
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Tracking from"
       }
@@ -5142,6 +5181,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": "19:00",
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Tracking to"
       }
@@ -5157,6 +5197,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": "m",
       "default": 50,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Accuracy threshold (points less accurate are flagged)"
       }
@@ -5172,6 +5213,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": true,
       "orgOnly": true,
+      "future": false,
       "labels": {
         "en": "Allow role policy overrides"
       }
@@ -5187,6 +5229,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": true,
       "orgOnly": true,
+      "future": false,
       "labels": {
         "en": "Allow employee policy overrides"
       }
@@ -5202,6 +5245,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": 0.8,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Duplicate name similarity"
       }
@@ -5217,6 +5261,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": "m",
       "default": 100,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Weak GPS accuracy warning above"
       }
@@ -5232,6 +5277,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": 5,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Contacts per customer"
       }
@@ -5247,6 +5293,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": 20,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Planned visits per day (capacity)"
       }
@@ -5262,6 +5309,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": false,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Allow two visits to one customer a day"
       }
@@ -5277,6 +5325,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": true,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Re-approval after an approved plan changes"
       }
@@ -5292,6 +5341,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": false,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Employees may create their own weekly plan"
       }
@@ -5307,6 +5357,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": true,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Field users may propose plan changes"
       }
@@ -5322,6 +5373,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": 3,
       "orgOnly": true,
+      "future": false,
       "labels": {
         "en": "Escalate after this many carry-forwards"
       }
@@ -5337,6 +5389,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": "14:00",
       "orgOnly": true,
+      "future": false,
       "labels": {
         "en": "Present but no visit — check at"
       }
@@ -5352,6 +5405,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": "23:00",
       "orgOnly": true,
+      "future": false,
       "labels": {
         "en": "Close the week at (last day)"
       }
@@ -5367,6 +5421,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": "h",
       "default": 24,
       "orgOnly": true,
+      "future": false,
       "labels": {
         "en": "Issue reply due within"
       }
@@ -5382,6 +5437,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": "d",
       "default": 35,
       "orgOnly": true,
+      "future": false,
       "labels": {
         "en": "Phone keeps plans that ended up to this many days ago"
       }
@@ -5397,6 +5453,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": "d",
       "default": 7,
       "orgOnly": true,
+      "future": false,
       "labels": {
         "en": "Flag still-planned visits as pending for this many past days"
       }
@@ -5412,6 +5469,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": "d",
       "default": 35,
       "orgOnly": true,
+      "future": false,
       "labels": {
         "en": "Close ended weeks up to this many days late"
       }
@@ -5427,6 +5485,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": "d",
       "default": 31,
       "orgOnly": true,
+      "future": false,
       "labels": {
         "en": "Longest absence that can be marked at once"
       }
@@ -5442,6 +5501,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": 3,
       "orgOnly": true,
+      "future": false,
       "labels": {
         "en": "Teammates suggested per affected visit"
       }
@@ -5460,6 +5520,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": "WARN",
       "orgOnly": true,
+      "future": false,
       "labels": {
         "en": "Monthly commitments above the target"
       }
@@ -5475,6 +5536,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": "h",
       "default": 72,
       "orgOnly": true,
+      "future": false,
       "labels": {
         "en": "Evidence not uploaded after this many hours is marked missing"
       }
@@ -5493,6 +5555,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": "FLAG",
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Check-in outside the geofence"
       }
@@ -5508,6 +5571,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": false,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Track breaks"
       }
@@ -5523,6 +5587,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": "min",
       "default": 10,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Phone clock difference tolerated"
       }
@@ -5541,6 +5606,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": "FLAG",
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Check-in without the required selfie"
       }
@@ -5556,6 +5622,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": "11:00",
       "orgOnly": true,
+      "future": false,
       "labels": {
         "en": "No check-in by this time starts absence replanning (empty = off)"
       }
@@ -5571,6 +5638,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": false,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Allow leave beyond the balance"
       }
@@ -5586,6 +5654,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": "days",
       "default": 7,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Leave can be applied for past days up to"
       }
@@ -5601,6 +5670,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": 1,
       "orgOnly": true,
+      "future": false,
       "labels": {
         "en": "Leave year starts in month"
       }
@@ -5616,6 +5686,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": "min",
       "default": 30,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Alert the manager when no location for"
       }
@@ -5631,6 +5702,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": "km/h",
       "default": 150,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Ignore jumps faster than"
       }
@@ -5646,6 +5718,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": "m",
       "default": 100,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Stop radius"
       }
@@ -5661,6 +5734,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": "min",
       "default": 5,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Stop after staying at least"
       }
@@ -5676,6 +5750,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": "days",
       "default": 90,
       "orgOnly": true,
+      "future": false,
       "labels": {
         "en": "Keep raw location points for"
       }
@@ -5691,6 +5766,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": "months",
       "default": 13,
       "orgOnly": true,
+      "future": false,
       "labels": {
         "en": "Keep daily distance summaries for"
       }
@@ -5706,6 +5782,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": true,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Check in to attendance before a visit"
       }
@@ -5725,6 +5802,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": "OUTCOME",
       "orgOnly": true,
+      "future": false,
       "labels": {
         "en": "A visit is productive when"
       }
@@ -5740,6 +5818,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": "days",
       "default": 30,
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Submit expenses within (days after the expense)"
       }
@@ -5758,6 +5837,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": "BLOCK",
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Missing photo / signature on completion"
       }
@@ -5776,6 +5856,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": "BLOCK",
       "orgOnly": false,
+      "future": false,
       "labels": {
         "en": "Visit shorter than the minimum duration"
       }
@@ -5791,6 +5872,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": false,
       "orgOnly": true,
+      "future": false,
       "labels": {
         "en": "Approver may approve more than the claimed amount"
       }
@@ -5806,6 +5888,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": "days",
       "default": 7,
       "orgOnly": true,
+      "future": false,
       "labels": {
         "en": "Files attached to no record are removed after"
       }
@@ -5821,6 +5904,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": "18:00",
       "orgOnly": true,
+      "future": false,
       "labels": {
         "en": "New tasks are due by default at (next day)"
       }
@@ -5836,6 +5920,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": false,
       "orgOnly": true,
+      "future": true,
       "labels": {
         "en": "Selfie face match (future)"
       }
@@ -5851,6 +5936,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": false,
       "orgOnly": true,
+      "future": true,
       "labels": {
         "en": "Route playback (future)"
       }
@@ -5866,6 +5952,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": false,
       "orgOnly": true,
+      "future": true,
       "labels": {
         "en": "Automatic task escalation (future)"
       }
@@ -5881,6 +5968,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": false,
       "orgOnly": true,
+      "future": true,
       "labels": {
         "en": "Recurring tasks (future)"
       }
@@ -5896,6 +5984,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": false,
       "orgOnly": true,
+      "future": true,
       "labels": {
         "en": "Sub-tasks (future)"
       }
@@ -5911,6 +6000,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": null,
       "default": false,
       "orgOnly": true,
+      "future": true,
       "labels": {
         "en": "Notification digest (future)"
       }
@@ -5926,6 +6016,7 @@ export const SERVER_SEED: ServerSeed = {
       "unit": "h",
       "default": 24,
       "orgOnly": true,
+      "future": false,
       "labels": {
         "en": "Do not push notifications older than"
       }

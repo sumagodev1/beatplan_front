@@ -35,6 +35,7 @@ type FieldDef = Pick<PolicyField, 'path' | 'section' | 'kind' | 'options' | 'min
 };
 
 const SEED_ORG_ONLY = new Set(SEED_POLICY_FIELDS.filter((f) => f.orgOnly).map((f) => f.path));
+const SEED_FUTURE = new Set(SEED_POLICY_FIELDS.filter((f) => f.future).map((f) => f.path));
 
 /** PHASE9 §11.13 / §11.14 (A2.6): a future flag — data only, off, nothing reads it yet (server `future`). */
 export function isFuturePolicyField(f: Pick<P4PolicyField, 'future'>): boolean {
@@ -56,7 +57,8 @@ export function toFieldMeta(f: FieldDef): P4PolicyField {
     labels: f.labels,
     // The field view may not carry the flag (older server): the generated seed knows it.
     orgOnly: f.orgOnly ?? SEED_ORG_ONLY.has(f.path),
-    future: f.future === true,
+    // The field view carries the flag; the generated seed is the fallback (§11.14).
+    future: f.future ?? SEED_FUTURE.has(f.path),
   };
 }
 

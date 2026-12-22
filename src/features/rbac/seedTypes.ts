@@ -46,6 +46,8 @@ export interface ServerSeed {
     default: boolean | number | string;
     /** Organization-level only: never in a role / employee override. */
     orgOnly: boolean;
+    /** §11.14: A2.6 future flag (off, nothing reads it yet). */
+    future: boolean;
     labels: SeedLabels;
   }[];
   /** A2.4 example roles (seeded in the demo organization). */

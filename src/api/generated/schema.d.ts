@@ -11218,6 +11218,8 @@ export interface components {
             templateKey: string;
             title: string;
             body: string;
+            titleLabels: components["schemas"]["LanguageLabels"];
+            bodyLabels: components["schemas"]["LanguageLabels"];
             link: components["schemas"]["NotificationLink"] | null;
             urgent: boolean;
             mandatory: boolean;
@@ -13533,6 +13535,8 @@ export interface components {
             /** Format: date-time */
             deviceTime?: string;
         };
+        /** @enum {string} */
+        SyncErrorReason: "ATTENDANCE_REQUIRED" | "DAY_CHECKED_OUT" | "NOT_OWN_VISIT" | "NOT_ASSIGNEE" | "NOT_DRAFT" | "MOCK_LOCATION" | "OUT_OF_RADIUS" | "OUTSIDE_GEOFENCE" | "OFFLINE_NOT_ALLOWED" | "UNPLANNED_NOT_ALLOWED" | "LOCATION_DISCLOSURE" | "OPEN_DAY_EXISTS" | "DAY_CLOSED" | "DATE_MISMATCH" | "APPROVAL_PENDING" | "CORRECTION_PENDING" | "ALREADY_DECIDED" | "SELF_APPROVAL_FORBIDDEN" | "NOT_JOINABLE" | "GUARD_FAILED" | "DUPLICATE" | "VERSION_CONFLICT";
         SyncPushResult: {
             operationId: string;
             /** @enum {string} */
@@ -13546,7 +13550,8 @@ export interface components {
                 message: string;
                 details?: {
                     permission?: string;
-                    reason?: string;
+                    reason?: components["schemas"]["SyncErrorReason"] | string;
+                    permanent?: boolean;
                     candidates?: {
                         [key: string]: unknown;
                     }[];
@@ -13735,6 +13740,7 @@ export interface components {
             integer: boolean;
             unit: string | null;
             orgOnly: boolean;
+            future: boolean;
             default: boolean | number | string;
             labels: components["schemas"]["LanguageLabels"];
         };
@@ -16251,6 +16257,17 @@ export interface components {
             actorName: string | null;
             source: string;
             at: string;
+            /** Format: uuid */
+            escalatedTo: string | null;
+            escalatedToName: string | null;
+            level: number | null;
+        };
+        TaskEscalation: {
+            level: number | null;
+            /** Format: uuid */
+            escalatedTo: string | null;
+            escalatedToName: string | null;
+            at: string;
         };
         TaskEvidenceRule: {
             photo: boolean;
@@ -16379,6 +16396,7 @@ export interface components {
             attachmentFileIds: string[];
             progressNote: string | null;
             lastComment: string | null;
+            escalation: components["schemas"]["TaskEscalation"] | null;
             customData: {
                 [key: string]: unknown;
             };

@@ -2885,6 +2885,78 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
         "hi": "रद्द",
         "mr": "रद्द"
       }
+    },
+    {
+      "key": "status_pending",
+      "group": "status",
+      "labels": {
+        "en": "Pending",
+        "hi": "लंबित",
+        "mr": "प्रलंबित"
+      }
+    },
+    {
+      "key": "status_approved",
+      "group": "status",
+      "labels": {
+        "en": "Approved",
+        "hi": "स्वीकृत",
+        "mr": "मंजूर"
+      }
+    },
+    {
+      "key": "status_rejected",
+      "group": "status",
+      "labels": {
+        "en": "Rejected",
+        "hi": "अस्वीकृत",
+        "mr": "नाकारले"
+      }
+    },
+    {
+      "key": "status_returned",
+      "group": "status",
+      "labels": {
+        "en": "Returned for changes",
+        "hi": "बदलाव के लिए लौटाया",
+        "mr": "बदलासाठी परत पाठवले"
+      }
+    },
+    {
+      "key": "status_cancelled",
+      "group": "status",
+      "labels": {
+        "en": "Cancelled",
+        "hi": "रद्द",
+        "mr": "रद्द"
+      }
+    },
+    {
+      "key": "status_paid",
+      "group": "status",
+      "labels": {
+        "en": "Paid",
+        "hi": "भुगतान हुआ",
+        "mr": "पैसे दिले"
+      }
+    },
+    {
+      "key": "status_active",
+      "group": "status",
+      "labels": {
+        "en": "Active",
+        "hi": "सक्रिय",
+        "mr": "सक्रिय"
+      }
+    },
+    {
+      "key": "status_suspended",
+      "group": "status",
+      "labels": {
+        "en": "Suspended",
+        "hi": "निलंबित",
+        "mr": "निलंबित"
+      }
     }
   ]
 };

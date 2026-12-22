@@ -368,13 +368,13 @@ function VisitDetailBody({ v }: { v: VisitDetail }) {
                   {
                     id: 'origin',
                     title: t('p9.vis.originally', { date: fmt.date(origin.date), name: origin.userName ?? '—' }),
-                    meta: origin.reasonCode ? codeWord('reason', origin.reasonCode) : undefined,
+                    meta: origin.reasonCode ? missed.label(origin.reasonCode) : undefined,
                     tone: 'neutral' as const,
                   },
                   ...origin.moves.map((m, i) => ({
                     id: `m${i}`,
                     title: `${codeWord('move', m.action)}${m.toDate ? ` → ${fmt.date(m.toDate)}` : ''}`,
-                    meta: [fmt.dateTime(m.at), m.reasonCode ? codeWord('reason', m.reasonCode) : null, m.remark].filter(Boolean).join(' · '),
+                    meta: [fmt.dateTime(m.at), m.reasonCode ? missed.label(m.reasonCode) : null, m.remark].filter(Boolean).join(' · '),
                     tone: 'amber' as const,
                   })),
                 ]}

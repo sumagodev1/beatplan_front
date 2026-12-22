@@ -3660,7 +3660,7 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
             const a = openApproval(c, 'MOVE', e.id, e.userId, later ? 'carry_forward' : 'reassign');
             if (a) {
               e.approvalRequestId = a.id;
-              e.pendingAction = { action, date: x.date, userId: x.userId, reason: x.reason, remark: x.remark };
+              e.pendingAction = { action, date: x.date, userId: x.userId ?? e.userId, reason: x.reason, remark: x.remark };
               return e;
             }
           }

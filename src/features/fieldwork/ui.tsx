@@ -8,6 +8,7 @@ import { useLocation } from 'react-router';
 import { hasMessage, t, type MessageKey } from '@/i18n';
 import { usePerms } from '@/hooks';
 import { useAsync } from '@/auth/hooks';
+import { apiConfig } from '@/api';
 import { tenantAuth } from '@/auth';
 import { useSession } from '@/store/session';
 import { Badge } from '@/components/ui';
@@ -182,9 +183,32 @@ export function useWorkflowStateOptions(fetch: () => Promise<{ code: string; lab
   }, [res.data]);
 }
 
+/**
+ * Review L3: one history line — what happened (the workflow action's label when the server still offers it, else
+ * the entry kind) and the state it led to (the workflow state's label), never raw codes.
+ */
+export function historyTitle(
+  h: { kind: string; action: string | null; toState: string | null; actorName: string | null },
+  ns: 'taskHistory' | 'claimHistory',
+  stateLabel: (code: string) => string,
+  actionLabel: (code: string) => string | null,
+): string {
+  const what = (h.kind === 'TRANSITION' && h.action ? actionLabel(h.action) : null) ?? codeWord(ns, h.kind);
+  return `${h.actorName ?? t('p9.system')} · ${what}${h.kind === 'TRANSITION' && h.toState ? ` → ${stateLabel(h.toState)}` : ''}`;
+}
+/** Label lookup over a workflow's states (one entry per code). */
+export function useStateLabel(fetch: () => Promise<{ code: string; labels: unknown }[]>): (code: string) => string {
+  const options = useWorkflowStateOptions(fetch);
+  return useMemo(() => {
+    const m = new Map(options.map((o) => [o.value, o.label]));
+    return (code: string) => m.get(code) ?? code;
+  }, [options]);
+}
+
 /** The signed-in person (the tenant session; in mock mode the acting persona). */
 export function useMyUserId(): string | null {
   const fromToken = tenantAuth.use((s) => s.user?.user.id ?? null);
   const persona = useSession((s) => s.userId);
-  return fromToken ?? (persona || null);
+  // Review L11: the acting persona is a mock-mode stand-in only; live mode has the token's user or nobody.
+  return fromToken ?? (apiConfig.mode === 'mock' ? persona || null : null);
 }

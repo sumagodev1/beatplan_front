@@ -87,6 +87,9 @@ test('employee attendance: read-only register, no punch button, a correction req
   if (!(await ask.count())) return; // the persona holds no correction key
   await ask.click();
   const dialog = page.getByRole('dialog');
+  // Review M3: times start empty (filled in the org time zone); the reason comes from the master.
+  await expect(dialog.getByTestId('p9-corr-send')).toBeDisabled();
+  await dialog.getByLabel('Check-out').fill('18:30');
   await dialog.getByTestId('p9-corr-reason').selectOption({ index: 1 });
   await dialog.getByTestId('p9-corr-send').click();
   // Sent, or the server explains why not (e.g. a correction already waiting for that day) — never a silent failure.

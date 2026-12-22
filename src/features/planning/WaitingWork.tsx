@@ -80,7 +80,7 @@ export function WaitingForPlan() {
         <span className="flex justify-end gap-1">
           {r.pendingRequestId && (
             <span className="self-center text-xs font-medium text-amber-800" data-testid="p9-carry-pending">
-              {t('p9.carry.awaiting')}
+              {r.pendingAction?.date ? t('p9.carry.awaitingOn', { date: fmt.date(r.pendingAction.date) }) : t('p9.carry.awaiting')}
             </span>
           )}
           {p.exceptionAction && !r.pendingRequestId && (

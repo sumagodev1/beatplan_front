@@ -450,6 +450,10 @@ export type ExceptionAction = (typeof EXCEPTION_ACTIONS)[number];
 /** §11.9 ExceptionActionOption (master `exception_action`). */
 export const exceptionActionOptionSchema = z.object({ action: s, labels: labelsSchema, reasonRequired: z.boolean(), dateRequired: z.boolean(), userRequired: z.boolean() }).loose();
 export type ExceptionActionOption = z.infer<typeof exceptionActionOptionSchema>;
+/** PHASE9 §11.11 `PendingAction`: what an exception / carry-forward does once its pending approval is granted. */
+export const PENDING_ACTIONS = ['RESCHEDULE', 'REASSIGN', 'CARRY_FORWARD'] as const;
+export const pendingActionSchema = z.object({ action: z.enum(PENDING_ACTIONS), userId: s, date: opt(s), reason: opt(s), remark: opt(s) }).loose();
+export type PendingAction = z.infer<typeof pendingActionSchema>;
 const exceptionRowShape = {
   id: s,
   kind: z.enum(EXCEPTION_KINDS),
@@ -472,7 +476,7 @@ const exceptionRowShape = {
   /** CARRY_FORWARD moves of the chain so far. */
   carryForwardCount: n,
   /** A carry-forward waiting for approval (other actions → 409 APPROVAL_PENDING). */
-  pendingAction: opt(z.record(z.string(), z.unknown())),
+  pendingAction: opt(pendingActionSchema),
   approvalRequestId: opt(s),
   lastAction: opt(s),
   version: n,
@@ -538,7 +542,7 @@ export const carryRecordSchema = z
     actorUserId: opt(s),
     /** PHASE9 §11.11: a reassignment waiting in the approvals inbox, and what it will do once approved. */
     pendingRequestId: opt(s),
-    pendingAction: opt(z.object({ action: opt(s), userId: opt(s), date: opt(s), reason: opt(s), remark: opt(s) }).loose()),
+    pendingAction: opt(pendingActionSchema),
     at: s,
   })
   .loose();

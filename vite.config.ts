@@ -16,7 +16,9 @@ export default defineConfig({
   // VITE_API_BASE_URL=/api/v1 from any dev port without CORS (used by the opt-in `live` Playwright project).
   server: {
     port: 5173,
-    proxy: process.env.VITE_PROXY_TARGET ? { '/api': { target: process.env.VITE_PROXY_TARGET, changeOrigin: true } } : undefined,
+    proxy: process.env.VITE_PROXY_TARGET
+      ? { '/api': { target: process.env.VITE_PROXY_TARGET, changeOrigin: true }, '/ws': { target: process.env.VITE_PROXY_TARGET, changeOrigin: true, ws: true } }
+      : undefined,
   },
   build: {
     rolldownOptions: {

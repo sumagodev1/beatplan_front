@@ -6,7 +6,7 @@
  * view is itself audited by the server. Tracking happens only inside working hours after consent (§5.1); people who
  * are not tracking show why.
  */
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { Activity, AlertTriangle, BatteryLow, Map as MapIcon, MapPin, Route, ShieldCheck, ScrollText } from 'lucide-react';
 import { t } from '@/i18n';
@@ -35,6 +35,10 @@ import { LoadingState, Pager, usePaged } from '@/features/platform/ui';
 import { PersonSelect } from '@/features/orgcore/ui';
 import { ErrorState } from '@/features/planning/states';
 import { DeniedState } from '@/features/rbac/ui';
+import { apiConfig } from '@/api';
+import { tenantAuth } from '@/auth';
+import { openLiveSocket } from '@/lib/liveSocket';
+import { teamsApi } from '@/features/orgcore/api';
 import { trackingApi } from './api';
 import { ALERT_KINDS, TRACK_STATUSES, type ComplianceRow, type LivePosition, type TrackStatus, type TrackingAlert } from './schemas';
 import { codeWord, Tile, useData, useFieldFormat, useP9 } from './ui';
@@ -114,31 +118,144 @@ export function TrackingPage({ compliance = false }: { compliance?: boolean }) {
 }
 
 /* ---------------- live (OA-16 / MG-03) ---------------- */
+/**
+ * Review L1: display-only emphasis thresholds (no business rule depends on them; the server's alerts and policies
+ * decide what is a problem) — logged in DECISIONS_LOG.
+ */
+const LOW_BATTERY_PCT = 20;
+const LOW_COVERAGE_PCT = 70;
+/** Above this many people on the map, markers are grouped into clusters and names are hidden (review M6). */
+const CLUSTER_ABOVE = 200;
+/** Fallback refresh while the `/ws` socket is down (review H3); paused while the page is hidden. */
+const LIVE_POLL_MS = 45_000;
+
+/**
+ * Review H3: live positions arrive on `/ws` (`tracking.subscribe { nodeId? }` → `tracking.position`) and are merged
+ * into the rows; a poll every 45 s runs while the socket is not connected and the page is visible.
+ */
+function useLivePositions(filters: { nodeId?: string; teamId?: string }) {
+  const res = useData(() => trackingApi.live(filters), [filters.nodeId, filters.teamId]);
+  // Pushed positions belong to the server read they arrived on; a fresh read replaces them.
+  const [pushed, setPushed] = useState<{ base: unknown; byUser: Record<string, Partial<LivePosition>> }>({ base: null, byUser: {} });
+  const baseRef = useRef<unknown>(null);
+  const [socketUp, setSocketUp] = useState(false);
+  const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
+  const { reload } = res;
+  useEffect(() => {
+    baseRef.current = res.data;
+    if (res.data) setUpdatedAt(new Date());
+  }, [res.data]);
+  useEffect(() => {
+    if (apiConfig.mode !== 'live') return;
+    const sock = openLiveSocket({
+      baseUrl: apiConfig.baseUrl,
+      token: () => tenantAuth.accessToken(),
+      onStatus: setSocketUp,
+      onConnect: (emit) => emit('tracking.subscribe', filters.nodeId ? { nodeId: filters.nodeId } : {}),
+      onEvent: (name, payload) => {
+        if (name !== 'tracking.position' || !payload || typeof payload !== 'object') return;
+        const p = payload as { userId?: string; lat?: number; lng?: number; accuracyM?: number | null; recordedAt?: string; batteryPct?: number | null; isMock?: boolean; speedKmh?: number | null };
+        if (typeof p.userId !== 'string' || typeof p.lat !== 'number' || typeof p.lng !== 'number') return;
+        const patch: Partial<LivePosition> = {
+          lat: p.lat,
+          lng: p.lng,
+          accuracyM: p.accuracyM ?? null,
+          recordedAt: p.recordedAt ?? null,
+          batteryPct: p.batteryPct ?? null,
+          isMock: Boolean(p.isMock),
+          speedKmh: p.speedKmh ?? null,
+          status: 'LIVE',
+        };
+        const base = baseRef.current;
+        setPushed((cur) => ({ base, byUser: { ...(cur.base === base ? cur.byUser : {}), [p.userId!]: patch } }));
+        setUpdatedAt(new Date());
+      },
+    });
+    return () => sock.close();
+  }, [filters.nodeId]);
+  useEffect(() => {
+    if (socketUp) return;
+    const tick = () => {
+      if (typeof document === 'undefined' || !document.hidden) reload();
+    };
+    const id = setInterval(tick, LIVE_POLL_MS);
+    return () => clearInterval(id);
+  }, [socketUp, reload]);
+  const byUser = pushed.base === res.data ? pushed.byUser : null;
+  const data = useMemo(() => (res.data && byUser ? res.data.map((r) => (byUser[r.userId] ? { ...r, ...byUser[r.userId] } : r)) : res.data), [res.data, byUser]);
+  return { ...res, data, socketUp, updatedAt };
+}
+
+/** Groups placed people into grid cells (cluster markers) when there are too many to draw one by one. */
+function clusterOf(placed: (LivePosition & { lat: number; lng: number })[], cells = 24) {
+  const lats = placed.map((r) => r.lat);
+  const lngs = placed.map((r) => r.lng);
+  const [minLat, maxLat, minLng, maxLng] = [Math.min(...lats), Math.max(...lats), Math.min(...lngs), Math.max(...lngs)];
+  const dLat = (maxLat - minLat || 1e-6) / cells;
+  const dLng = (maxLng - minLng || 1e-6) / cells;
+  const groups = new Map<string, (LivePosition & { lat: number; lng: number })[]>();
+  for (const r of placed) {
+    const k = `${Math.min(cells - 1, Math.floor((r.lat - minLat) / dLat))}:${Math.min(cells - 1, Math.floor((r.lng - minLng) / dLng))}`;
+    groups.set(k, [...(groups.get(k) ?? []), r]);
+  }
+  return [...groups.entries()].map(([key, people]) => ({
+    key,
+    people,
+    pos: { lat: people.reduce((a, r) => a + r.lat, 0) / people.length, lng: people.reduce((a, r) => a + r.lng, 0) / people.length },
+  }));
+}
+
 export function LivePanel({ onTimeline }: { onTimeline?: (userId: string) => void }) {
   const fmt = useFieldFormat();
   const term = useTerm();
   const [status, setStatus] = useState('');
   const [q, setQ] = useState('');
+  const [teamId, setTeamId] = useState('');
+  const [cluster, setCluster] = useState<string[] | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
-  const res = useData(() => trackingApi.live({}), []);
-  const rows = useMemo(() => (res.data ?? []).filter((r) => (!status || r.status === status) && (!q.trim() || r.userName.toLowerCase().includes(q.trim().toLowerCase()))), [res.data, status, q]);
+  const teams = useData(() => teamsApi.list({ active: 'true' }), []);
+  // Review M6: team (and node) narrow on the server; the status tiles count the whole team, so the status filter
+  // and the name search stay a view filter (DECISIONS_LOG).
+  const res = useLivePositions({ teamId: teamId || undefined });
+  const rows = useMemo(
+    () => (res.data ?? []).filter((r) => (!status || r.status === status) && (!cluster || cluster.includes(r.userId)) && (!q.trim() || r.userName.toLowerCase().includes(q.trim().toLowerCase()))),
+    [res.data, status, q, cluster],
+  );
   if (res.error && !res.data) return <ErrorState error={res.error} onRetry={res.reload} />;
   if (!res.data) return <LoadingState />;
   const counts = Object.fromEntries(TRACK_STATUSES.map((s) => [s, res.data!.filter((r) => r.status === s).length])) as Record<TrackStatus, number>;
   const placed = rows.filter((r): r is LivePosition & { lat: number; lng: number } => r.lat !== null && r.lng !== null);
-  const markers: MapMarker[] = placed.map((r) => ({
-    id: r.userId,
-    pos: { lat: r.lat, lng: r.lng },
-    kind: 'person',
-    color: TRACK_COLOR[r.status],
-    label: r.userName,
-    title: `${r.userName} · ${codeWord('track', r.status)}${r.recordedAt ? ` · ${fmt.time(r.recordedAt)}` : ''}`,
-    pulse: r.status === 'LIVE',
-    faded: r.status === 'OFFLINE' || r.status === 'NOT_TRACKING',
-    selected: selected === r.userId,
-    accuracyM: selected === r.userId ? (r.accuracyM ?? undefined) : undefined,
-    onClick: () => setSelected(r.userId),
-  }));
+  const many = placed.length > CLUSTER_ABOVE;
+  const clusterMarkers: MapMarker[] = many
+    ? clusterOf(placed).map((g) =>
+        g.people.length === 1
+          ? { id: g.people[0].userId, pos: g.pos, kind: 'person' as const, color: TRACK_COLOR[g.people[0].status], title: g.people[0].userName, onClick: () => setSelected(g.people[0].userId) }
+          : {
+              id: `cluster-${g.key}`,
+              pos: g.pos,
+              kind: 'point' as const,
+              text: String(g.people.length),
+              color: MAP_COLORS.selected,
+              title: t('p9.trk.clusterTitle', { n: g.people.length }),
+              onClick: () => setCluster(g.people.map((x) => x.userId)),
+            },
+      )
+    : [];
+  const markers: MapMarker[] = many
+    ? clusterMarkers
+    : placed.map((r) => ({
+        id: r.userId,
+        pos: { lat: r.lat, lng: r.lng },
+        kind: 'person',
+        color: TRACK_COLOR[r.status],
+        label: r.userName,
+        title: `${r.userName} · ${codeWord('track', r.status)}${r.recordedAt ? ` · ${fmt.time(r.recordedAt)}` : ''}`,
+        pulse: r.status === 'LIVE',
+        faded: r.status === 'OFFLINE' || r.status === 'NOT_TRACKING',
+        selected: selected === r.userId,
+        accuracyM: selected === r.userId ? (r.accuracyM ?? undefined) : undefined,
+        onClick: () => setSelected(r.userId),
+      }));
   const sel = rows.find((r) => r.userId === selected) ?? null;
   const cols: Column<LivePosition>[] = [
     {
@@ -173,8 +290,8 @@ export function LivePanel({ onTimeline }: { onTimeline?: (userId: string) => voi
         r.batteryPct === null ? (
           '—'
         ) : (
-          <span className={`inline-flex items-center gap-1 ${r.batteryPct < 20 ? 'text-red-700' : ''}`}>
-            {r.batteryPct < 20 && <BatteryLow size={14} aria-hidden />}
+          <span className={`inline-flex items-center gap-1 ${r.batteryPct < LOW_BATTERY_PCT ? 'text-red-700' : ''}`}>
+            {r.batteryPct < LOW_BATTERY_PCT && <BatteryLow size={14} aria-hidden />}
             {fmt.pct(r.batteryPct)}
           </span>
         ),
@@ -217,12 +334,32 @@ export function LivePanel({ onTimeline }: { onTimeline?: (userId: string) => voi
       </div>
       <FilterBar
         right={
-          <Button size="sm" variant="ghost" onClick={res.reload}>
-            {t('p9.refresh')}
-          </Button>
+          <span className="flex items-center gap-2">
+            <span className="text-xs text-ink-3" data-testid="p9-trk-updated" aria-live="polite">
+              {res.updatedAt ? t(res.socketUp ? 'p9.trk.updatedLive' : 'p9.trk.updatedAt', { time: fmt.time(res.updatedAt.toISOString()) }) : ''}
+            </span>
+            <Button size="sm" variant="ghost" onClick={res.reload}>
+              {t('p9.refresh')}
+            </Button>
+          </span>
         }
       >
         <SearchInput value={q} onChange={setQ} placeholder={t('p9.searchPerson', { employee: term.employee.toLowerCase() })} className="w-56" />
+        <Select
+          value={teamId}
+          onChange={(v) => {
+            setTeamId(v);
+            setCluster(null);
+          }}
+          options={[{ value: '', label: t('p9.trk.allTeams') }, ...(teams.data ?? []).map((x) => ({ value: x.id, label: x.name }))]}
+          aria-label={t('p9.trk.team')}
+          data-testid="p9-trk-team"
+        />
+        {cluster && (
+          <Button size="sm" variant="ghost" onClick={() => setCluster(null)} data-testid="p9-trk-cluster-clear">
+            {t('p9.trk.clusterClear', { n: cluster.length })}
+          </Button>
+        )}
       </FilterBar>
       {res.data.length === 0 ? (
         <EmptyState icon={MapIcon} title={t('p9.trk.nobody')} description={t('p9.trk.nobodyHint')} />
@@ -233,10 +370,11 @@ export function LivePanel({ onTimeline }: { onTimeline?: (userId: string) => voi
               markers={markers}
               height={440}
               seed="live"
-              showLabels
+              showLabels={!many}
               legend={<MapLegend items={TRACK_STATUSES.map((s) => ({ key: s, label: codeWord('track', s), color: TRACK_COLOR[s], shape: 'dot' as const }))} />}
             />
             <p className="mt-1 text-xs text-ink-3">{t('p9.trk.mapA11y', { placed: placed.length, total: rows.length })}</p>
+            {many && <p className="mt-1 text-xs text-ink-3">{t('p9.trk.clustered', { n: CLUSTER_ABOVE })}</p>}
             {sel && (
               <Card className="mt-3" data-testid="p9-trk-selected">
                 <div className="mb-2 flex items-center justify-between gap-2">
@@ -462,7 +600,7 @@ function CompliancePanel() {
     {
       key: 'coverage',
       header: t('p9.trk.coverage'),
-      cell: (r) => <span className={r.coveragePct !== null && r.coveragePct < 70 ? 'font-semibold text-red-700' : ''}>{fmt.pct(r.coveragePct)}</span>,
+      cell: (r) => <span className={r.coveragePct !== null && r.coveragePct < LOW_COVERAGE_PCT ? 'font-semibold text-red-700' : ''}>{fmt.pct(r.coveragePct)}</span>,
       align: 'right',
     },
     { key: 'mock', header: t('p9.trk.mockCount'), cell: (r) => (r.mockCount ? <Badge tone="red">{r.mockCount}</Badge> : '0'), align: 'right' },

@@ -11,7 +11,7 @@ import { Link, useSearchParams } from 'react-router';
 import { CalendarCheck, CalendarClock, ClipboardList, Clock3, Download, FilePlus2, LayoutDashboard } from 'lucide-react';
 import { t, type MessageKey } from '@/i18n';
 import { useTerm } from '@/hooks';
-import { addDays, orgDayOf } from '@/lib/time';
+import { addDays, orgDayOf, orgLocalToInstant } from '@/lib/time';
 import {
   Badge,
   Button,
@@ -56,13 +56,30 @@ const shiftMonth = (month: string, n: number) => {
   d.setUTCMonth(d.getUTCMonth() + n);
   return d.toISOString().slice(0, 7);
 };
-/** Short cell text of a status: its label's first two letters (statuses are tenant data). */
-const shortOf = (label: string) =>
-  label
-    .replace(/[^\p{L}\p{N}]/gu, '')
-    .slice(0, 2)
-    .toUpperCase();
-const STATUS_TONE: Record<string, string> = {
+/** Grapheme clusters of a label's letters and digits (keeps Devanagari vowel signs with their letter — review L4). */
+function graphemes(label: string): string[] {
+  const clean = label.replace(/[^\p{L}\p{M}\p{N}]/gu, '');
+  const Seg = (Intl as unknown as { Segmenter?: new (l?: string, o?: { granularity: 'grapheme' }) => { segment(s: string): Iterable<{ segment: string }> } }).Segmenter;
+  return Seg ? [...new Seg(undefined, { granularity: 'grapheme' }).segment(clean)].map((x) => x.segment) : Array.from(clean);
+}
+/**
+ * Short cell text per status (statuses are tenant data): the master's `shortLabel` metadata when set, else the
+ * label's first two characters; a clash with an earlier status takes the first and a later character (review L4).
+ */
+export function shortLabels(values: { code: string; label: string; short?: unknown }[]): Map<string, string> {
+  const out = new Map<string, string>();
+  const used = new Set<string>();
+  for (const v of values) {
+    const g = graphemes(v.label).map((x) => x.toUpperCase());
+    const tries = typeof v.short === 'string' && v.short ? [v.short] : [g.slice(0, 2).join(''), ...g.slice(2).map((x) => `${g[0] ?? ''}${x}`)];
+    const pick = tries.find((x) => x && !used.has(x)) ?? `${g[0] ?? v.code[0]}${used.size + 1}`;
+    used.add(pick);
+    out.set(v.code, pick);
+  }
+  return out;
+}
+/** Register cell colours by the status kind (master metadata `kind`, the server's fixed set — review M2). */
+const KIND_TONE: Record<string, string> = {
   PRESENT: 'bg-emerald-50 text-emerald-800',
   ON_DUTY: 'bg-emerald-50 text-emerald-800',
   LATE: 'bg-amber-50 text-amber-900',
@@ -110,14 +127,18 @@ export function AttendancePage() {
 }
 
 /* ---------------- today (MG-04) ---------------- */
+const TODAY_PAGE_SIZE = 100;
 export function TodayPanel() {
   const fmt = useFieldFormat();
+  const workTypes = useMaster('work_type');
   const [state, setState] = useState('');
-  const res = useData(() => attendanceApi.today({}), []);
+  const [page, setPage] = useState(1);
+  // Review H4: the server pages the people and filters by state; the tiles count everybody.
+  const res = useData(() => attendanceApi.today({ state: state || undefined, page, pageSize: TODAY_PAGE_SIZE }), [state, page]);
   if (res.error && !res.data) return <ErrorState error={res.error} onRetry={res.reload} />;
   if (!res.data) return <LoadingState />;
   const d: AttendanceToday = res.data;
-  const people = d.people.filter((x) => !state || x.state === state);
+  const people = d.people;
   const tiles: [string, number, string][] = [
     ['CHECKED_IN', d.counts.checkedIn, 'p9.att.checkedIn'],
     ['NOT_STARTED', d.counts.notCheckedIn, 'p9.att.notCheckedIn'],
@@ -136,7 +157,10 @@ export function TodayPanel() {
             label={t(label as MessageKey)}
             value={n}
             active={state === key}
-            onClick={() => setState(state === key ? '' : key)}
+            onClick={() => {
+              setState(state === key ? '' : key);
+              setPage(1);
+            }}
             testId={`p9-att-tile-${key}`}
             tone={key === 'ABSENT' && n ? 'red' : undefined}
           />
@@ -145,24 +169,29 @@ export function TodayPanel() {
       {people.length === 0 ? (
         <EmptyState icon={CalendarClock} title={t('p9.att.nobody')} description={t('p9.att.nobodyHint')} />
       ) : (
-        <DataTable
-          rows={people}
-          rowKey={(r) => r.userId}
-          pageSize={50}
-          columns={[
-            { key: 'name', header: t('p9.person'), cell: (r) => <span className="font-medium text-ink-1">{r.userName}</span>, sortValue: (r) => r.userName },
-            {
-              key: 'state',
-              header: t('p9.att.state'),
-              cell: (r) => <Badge tone={r.state === 'CHECKED_IN' ? 'green' : r.state === 'ABSENT' ? 'red' : r.state === 'NOT_STARTED' ? 'amber' : 'neutral'}>{codeWord('personState', r.state)}</Badge>,
-              sortValue: (r) => PERSON_STATES.indexOf(r.state),
-            },
-            { key: 'in', header: t('p9.att.checkIn'), cell: (r) => fmt.time(r.checkInAt), sortValue: (r) => r.checkInAt ?? '' },
-            { key: 'late', header: t('p9.att.late'), cell: (r) => (r.lateMinutes ? fmt.minutes(r.lateMinutes) : '—'), hideBelow: 'sm' },
-            { key: 'work', header: t('p9.att.workType'), cell: (r) => codeWord('workType', r.workTypeCode), hideBelow: 'md' },
-            { key: 'flags', header: t('p9.flags'), cell: (r) => <FlagBadges flags={r.flags} />, hideBelow: 'lg' },
-          ]}
-        />
+        <>
+          <DataTable
+            rows={people}
+            rowKey={(r) => r.userId}
+            pageSize={TODAY_PAGE_SIZE}
+            columns={[
+              { key: 'name', header: t('p9.person'), cell: (r) => <span className="font-medium text-ink-1">{r.userName}</span>, sortValue: (r) => r.userName },
+              {
+                key: 'state',
+                header: t('p9.att.state'),
+                cell: (r) => (
+                  <Badge tone={r.state === 'CHECKED_IN' ? 'green' : r.state === 'ABSENT' ? 'red' : r.state === 'NOT_STARTED' ? 'amber' : 'neutral'}>{codeWord('personState', r.state)}</Badge>
+                ),
+                sortValue: (r) => PERSON_STATES.indexOf(r.state),
+              },
+              { key: 'in', header: t('p9.att.checkIn'), cell: (r) => fmt.time(r.checkInAt), sortValue: (r) => r.checkInAt ?? '' },
+              { key: 'late', header: t('p9.att.late'), cell: (r) => (r.lateMinutes ? fmt.minutes(r.lateMinutes) : '—'), hideBelow: 'sm' },
+              { key: 'work', header: t('p9.att.workType'), cell: (r) => workTypes.label(r.workTypeCode), hideBelow: 'md' },
+              { key: 'flags', header: t('p9.flags'), cell: (r) => <FlagBadges flags={r.flags} />, hideBelow: 'lg' },
+            ]}
+          />
+          <Pager page={d.page} pageSize={d.pageSize} total={d.total} hasMore={d.page * d.pageSize < d.total} onPage={setPage} />
+        </>
       )}
     </div>
   );
@@ -191,6 +220,8 @@ export function RegisterPanel({ userId }: { userId?: string }) {
     return out;
   }, [from, to]);
   const cellLabel = (d: RegisterDay) => (d.statusCode ? statuses.label(d.statusCode) : t('p9.att.noRecord'));
+  const shorts = useMemo(() => shortLabels(statuses.options.map((o) => ({ code: o.value, label: o.label, short: statuses.metaOf(o.value)?.shortLabel }))), [statuses]);
+  const toneOf = (code: string) => KIND_TONE[String(statuses.metaOf(code)?.kind ?? '')] ?? 'bg-slate-50 text-ink-2';
   return (
     <div data-testid="p9-att-register">
       <FilterBar
@@ -268,8 +299,8 @@ export function RegisterPanel({ userId }: { userId?: string }) {
                       </th>
                       {r.days.map((d) => {
                         const label = cellLabel(d);
-                        const cls = d.statusCode ? (STATUS_TONE[d.statusCode] ?? 'bg-slate-50 text-ink-2') : 'text-ink-4';
-                        const text = d.statusCode ? shortOf(label) : '·';
+                        const cls = d.statusCode ? toneOf(d.statusCode) : 'text-ink-4';
+                        const text = d.statusCode ? (shorts.get(d.statusCode) ?? graphemes(label).slice(0, 2).join('').toUpperCase()) : '·';
                         const name = t('p9.att.cellLabel', { name: r.userName, date: fmt.date(d.date), status: label }) + (d.correctionPending ? ` · ${t('p9.att.corrPending')}` : '');
                         return (
                           <td key={d.date} className="px-0.5 py-1 text-center">
@@ -315,6 +346,7 @@ export function RegisterPanel({ userId }: { userId?: string }) {
 }
 
 function DayDrawer({ id, onClose }: { id: string; onClose: () => void }) {
+  const workTypes = useMaster('work_type');
   const fmt = useFieldFormat();
   const statuses = useMaster('attendance_status');
   const res = useData(() => attendanceApi.day(id), [id]);
@@ -352,7 +384,7 @@ function DayDrawer({ id, onClose }: { id: string; onClose: () => void }) {
               { label: t('p9.att.worked'), value: fmt.minutes(d.day.workedMinutes) },
               { label: t('p9.att.late'), value: d.day.lateMinutes ? fmt.minutes(d.day.lateMinutes) : '—' },
               { label: t('p9.att.earlyExit'), value: d.day.earlyExitMinutes ? fmt.minutes(d.day.earlyExitMinutes) : '—' },
-              { label: t('p9.att.workType'), value: codeWord('workType', d.day.workTypeCode) },
+              { label: t('p9.att.workType'), value: workTypes.label(d.day.workTypeCode) },
               { label: t('p9.att.source'), value: codeWord('source', d.day.source) },
               {
                 label: t('p9.att.geofence'),
@@ -617,15 +649,20 @@ export function DecideDialog({
 }
 
 /* ---------------- correction request ---------------- */
-const FALLBACK_REASONS = ['FORGOT_CHECK_IN', 'FORGOT_CHECK_OUT', 'APP_PROBLEM', 'NO_NETWORK', 'WRONG_TIME', 'OFFICIAL_DUTY', 'OTHER'];
+/**
+ * Review M3: reasons are the `attendance_correction_reason` master (a remark is required when its metadata says
+ * `remarkRequired`); WORK_TYPE corrections pick a `work_type` value; times start empty (the employee knows them —
+ * the web has no own-shift read).
+ */
 export function CorrectionRequestDialog({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
   const reasons = useMaster('attendance_correction_reason');
-  const reasonOptions = reasons.options.length ? reasons.options : FALLBACK_REASONS.map((r) => ({ value: r, label: codeWord('corrReason', r) }));
+  const workTypes = useMaster('work_type');
   const today = orgDayOf();
   const [date, setDate] = useState(addDays(today, -1));
   const [kind, setKind] = useState<CorrectionKind>('MISSED_CHECK_OUT');
-  const [inAt, setInAt] = useState('09:30');
-  const [outAt, setOutAt] = useState('18:30');
+  const [inAt, setInAt] = useState('');
+  const [outAt, setOutAt] = useState('');
+  const [workTypeCode, setWorkType] = useState('');
   const [reasonCode, setReason] = useState('');
   const [remark, setRemark] = useState('');
   const [busy, setBusy] = useState(false);
@@ -633,7 +670,10 @@ export function CorrectionRequestDialog({ onClose, onDone }: { onClose: () => vo
   const key = useAttemptKey();
   const needIn = kind === 'MISSED_CHECK_IN' || kind === 'WRONG_TIME' || kind === 'MARK_PRESENT';
   const needOut = kind === 'MISSED_CHECK_OUT' || kind === 'WRONG_TIME' || kind === 'MARK_PRESENT';
-  const iso = (hhmm: string) => new Date(`${date}T${hhmm}:00`).toISOString();
+  const needWork = kind === 'WORK_TYPE';
+  const remarkNeeded = reasons.metaOf(reasonCode)?.remarkRequired === true;
+  const ready = Boolean(reasonCode && date && (!needIn || inAt) && (!needOut || outAt) && (!needWork || workTypeCode) && (!remarkNeeded || remark.trim()));
+  const iso = (hhmm: string) => orgLocalToInstant(date, hhmm);
   const run = async () => {
     setBusy(true);
     setError(null);
@@ -644,6 +684,7 @@ export function CorrectionRequestDialog({ onClose, onDone }: { onClose: () => vo
         reasonCode,
         ...(needIn ? { requestedCheckInAt: iso(inAt) } : {}),
         ...(needOut ? { requestedCheckOutAt: iso(outAt) } : {}),
+        ...(needWork ? { workTypeCode } : {}),
         ...(remark.trim() ? { remark: remark.trim() } : {}),
       };
       await attendanceApi.requestCorrection(body, key(body));
@@ -665,7 +706,7 @@ export function CorrectionRequestDialog({ onClose, onDone }: { onClose: () => vo
           <Button variant="ghost" onClick={onClose} disabled={busy}>
             {t('common.cancel')}
           </Button>
-          <Button loading={busy} disabled={!reasonCode || !date || (reasonCode === 'OTHER' && !remark.trim())} onClick={() => void run()} data-testid="p9-corr-send">
+          <Button loading={busy} disabled={!ready || reasons.options.length === 0} onClick={() => void run()} data-testid="p9-corr-send">
             {t('p9.att.corrSend')}
           </Button>
         </>
@@ -685,20 +726,37 @@ export function CorrectionRequestDialog({ onClose, onDone }: { onClose: () => vo
           />
         </Field>
         {needIn && (
-          <Field label={t('p9.att.checkIn')} htmlFor="p9-corr-in">
+          <Field label={t('p9.att.checkIn')} htmlFor="p9-corr-in" required>
             <Input id="p9-corr-in" type="time" value={inAt} onChange={(e) => setInAt(e.target.value)} />
           </Field>
         )}
         {needOut && (
-          <Field label={t('p9.att.checkOut')} htmlFor="p9-corr-out">
+          <Field label={t('p9.att.checkOut')} htmlFor="p9-corr-out" required>
             <Input id="p9-corr-out" type="time" value={outAt} onChange={(e) => setOutAt(e.target.value)} />
           </Field>
         )}
+        {needWork && (
+          <Field label={t('p9.att.workType')} required>
+            <Select value={workTypeCode} onChange={setWorkType} options={workTypes.options} placeholder={t('p7.choose')} aria-label={t('p9.att.workType')} data-testid="p9-corr-worktype" />
+          </Field>
+        )}
         <Field label={t('p9.reason')} required>
-          <Select value={reasonCode} onChange={setReason} options={reasonOptions} placeholder={t('p7.choose')} aria-label={t('p9.reason')} data-testid="p9-corr-reason" />
+          <Select
+            value={reasonCode}
+            onChange={setReason}
+            options={reasons.options}
+            placeholder={reasons.loading ? t('common.loading') : t('p7.choose')}
+            aria-label={t('p9.reason')}
+            data-testid="p9-corr-reason"
+          />
         </Field>
       </div>
-      <Field label={reasonCode === 'OTHER' ? t('p9.remarkRequired') : t('p9.remarkOptional')} htmlFor="p9-corr-remark" className="mt-3">
+      {!reasons.loading && reasons.options.length === 0 && (
+        <Callout tone="warning" className="mt-3">
+          {t('p9.att.corrNoReasons')}
+        </Callout>
+      )}
+      <Field label={remarkNeeded ? t('p9.remarkRequired') : t('p9.remarkOptional')} required={remarkNeeded} htmlFor="p9-corr-remark" className="mt-3">
         <Textarea id="p9-corr-remark" rows={2} maxLength={500} value={remark} onChange={(e) => setRemark(e.target.value)} />
       </Field>
       <ActionError error={error} />

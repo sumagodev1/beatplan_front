@@ -15,7 +15,7 @@ import { describe, expect, it } from 'vitest';
 import type { z } from 'zod';
 import { contractSpecPath, requireSpecInCi } from '@/test/contractSpec';
 import * as S from './schemas';
-import { carryRecordSchema } from '@/features/planning/schemas';
+import { carryRecordSchema, exceptionRowSchema, pendingActionSchema } from '@/features/planning/schemas';
 
 const OPENAPI = contractSpecPath(resolve(__dirname, '../../../../beatplan_back/docs/openapi.json'));
 const available = existsSync(OPENAPI);
@@ -258,7 +258,11 @@ const MODULES: Module[] = [
   },
   {
     name: 'carry-forward reassign',
-    pairs: [['CarryForwardRecordRow', carryRecordSchema]],
+    pairs: [
+      ['CarryForwardRecordRow', carryRecordSchema],
+      ['PendingAction', pendingActionSchema],
+      ['ExceptionRow', exceptionRowSchema],
+    ],
     calls: [['post', '/admin/carry-forwards/{id}/reassign']],
   },
 ];
@@ -267,6 +271,35 @@ const shapeOf = (schema: z.ZodType): Record<string, z.ZodType> => {
   const inner = (schema as unknown as { _def?: { getter?: () => z.ZodType } })._def?.getter?.() ?? schema;
   return (inner as unknown as { shape?: Record<string, z.ZodType> }).shape ?? {};
 };
+/** The options of a zod enum behind optional / nullable / default / transform wrappers (array → its element). */
+function enumOf(schema: z.ZodType | undefined, el = false): string[] | null {
+  let cur = schema as unknown as { _def?: Record<string, unknown> } | undefined;
+  for (let i = 0; cur?._def && i < 12; i++) {
+    const d = cur._def as { type?: string; innerType?: unknown; in?: unknown; element?: unknown; entries?: Record<string, string> };
+    if (d.type === 'enum') return Object.values(d.entries ?? {}).map(String);
+    if (d.type === 'array') {
+      if (el) return null;
+      cur = d.element as typeof cur;
+      el = true;
+      continue;
+    }
+    const next = d.innerType ?? d.in;
+    if (!next) return null;
+    cur = next as typeof cur;
+  }
+  return null;
+}
+/** The server enum of a property (array → its items). */
+function serverEnumOf(raw: OA | undefined): string[] | null {
+  if (!raw) return null;
+  const p = deref(raw);
+  if (p.enum) return p.enum.map(String);
+  if (p.type === 'array' && p.items) {
+    const it = deref(p.items);
+    return it.enum ? it.enum.map(String) : null;
+  }
+  return null;
+}
 const keysOf = (name: string) => Object.keys(deref(all[name] ?? {}).properties ?? {});
 const hasPath = (method: string, path: string) => Boolean(doc.paths[`/api/v1${path}`]?.[method]);
 /** Landed: any component (or, for a module without components, any path) is on the server. */
@@ -292,6 +325,18 @@ describe.skipIf(!available)('Phase 9 web ↔ backend contract (docs/openapi.json
           const shape = shapeOf(schema);
           const lenient = new Set(['customData', 'flags', 'history']);
           expect(required.filter((k) => !lenient.has(k) && shape[k]?.safeParse(undefined).success)).toEqual([]);
+        });
+        it.each(m.pairs)('%s: every enum the web declares has exactly the server values (and a server enum is an enum on the web)', (name, schema) => {
+          const props = deref(all[name]).properties ?? {};
+          const shape = shapeOf(schema);
+          const diffs: string[] = [];
+          for (const [k, raw] of Object.entries(props)) {
+            const server = serverEnumOf(raw);
+            const web = enumOf(shape[k]);
+            if (!server && !web) continue;
+            if (!server || !web || [...server].sort().join() !== [...web].sort().join()) diffs.push(`${k}: server ${JSON.stringify(server)} web ${JSON.stringify(web)}`);
+          }
+          expect(diffs).toEqual([]);
         });
         it.each(m.pairs)('%s: a server sample (nullable fields filled) parses', (name, schema) => {
           const r = schema.safeParse(sample(all[name], false));

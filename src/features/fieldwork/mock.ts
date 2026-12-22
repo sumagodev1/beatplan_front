@@ -2232,8 +2232,10 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     const ok = inScope(c, 'gpsLive');
     const d0 = today();
     const st = qp(req, 'status');
+    const teamId = qp(req, 'teamId');
+    const team = teamId ? new Set((mockOrgCoreTenant(c.tenantId)?.members ?? []).filter((m) => m.teamId === teamId && !m.effectiveTo).map((m) => m.userId)) : null;
     const rows = fieldUsers(c.tenantId)
-      .filter((u) => ok(u.id) && c.t.days.some((d) => d.userId === u.id))
+      .filter((u) => ok(u.id) && c.t.days.some((d) => d.userId === u.id) && (!team || team.has(u.id)))
       .map((u) => {
         const d = c.t.days.find((x) => x.userId === u.id && x.date === d0);
         const pts = d ? trackOf(c, d) : [];

@@ -9,7 +9,7 @@ import { ChevronRight, Network, Users } from 'lucide-react';
 import { t } from '@/i18n';
 import { useTerm } from '@/hooks';
 import { Badge, Button, DataTable, EmptyState, FilterBar, PageHeader, Select, type Column } from '@/components/ui';
-import { LoadingState } from '@/features/platform/ui';
+import { LoadingState, Pager } from '@/features/platform/ui';
 import { ErrorState } from '@/features/planning/states';
 import { DeniedState } from '@/features/rbac/ui';
 import { teamApi } from './api';
@@ -18,6 +18,7 @@ import { TrackBadge } from './Tracking';
 import { TRACK_STATUSES, type TrackStatus } from './schemas';
 import { codeWord, FlagBadges, useData, useFieldFormat, useP9, useP9Paths } from './ui';
 
+const TEAM_PAGE_SIZE = 200;
 export function TeamLivePage() {
   const p = useP9();
   const term = useTerm();
@@ -26,7 +27,13 @@ export function TeamLivePage() {
   const [depth, setDepth] = useState(3);
   const [trail, setTrail] = useState<{ id: string; name: string }[]>([]);
   const root = trail.at(-1)?.id;
-  const res = useData(p.teamLive ? () => teamApi.live({ rootUserId: root, depth, pageSize: 200 }) : null, [root, depth, p.teamLive]);
+  // A new root or depth starts at page 1.
+  const viewKey = `${root ?? ''}|${depth}`;
+  const [pageOf, setPageOf] = useState({ key: viewKey, page: 1 });
+  const page = pageOf.key === viewKey ? pageOf.page : 1;
+  const setPage = (n: number) => setPageOf({ key: viewKey, page: n });
+  // Review M5: the server pages the tree (≤ 200 a page); the pager walks it, nothing is cut silently.
+  const res = useData(p.teamLive ? () => teamApi.live({ rootUserId: root, depth, page, pageSize: TEAM_PAGE_SIZE }) : null, [root, depth, page, p.teamLive]);
   const d = res.data;
   const cols: Column<TeamPerson>[] = [
     {
@@ -117,7 +124,8 @@ export function TeamLivePage() {
             <EmptyState icon={Users} title={t('p9.team.empty')} description={t('p9.team.emptyHint')} />
           ) : (
             <>
-              <DataTable rows={d.people} columns={cols} rowKey={(r) => r.userId} pageSize={200} sortMode="none" />
+              <DataTable rows={d.people} columns={cols} rowKey={(r) => r.userId} pageSize={TEAM_PAGE_SIZE} sortMode="none" />
+              <Pager page={d.page} pageSize={d.pageSize} total={d.total} hasMore={d.page * d.pageSize < d.total} onPage={setPage} />
               <p className="mt-2 text-xs text-ink-3">
                 {t('p9.team.links')}{' '}
                 <Link to={paths.tracking} className="text-brand-700 hover:underline">

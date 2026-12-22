@@ -5,7 +5,7 @@
  * policies (caps, rate per km, receipt thresholds, distance tolerance, who they apply to, effective dates) and the
  * finance export. Claims are filed on the phone; my expenses (employee portal) is read-only.
  */
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { AlertTriangle, Download, FileSpreadsheet, Plus, Receipt, ScrollText, ShieldCheck, Wallet } from 'lucide-react';
 import { t } from '@/i18n';
@@ -43,10 +43,20 @@ import { DeniedState } from '@/features/rbac/ui';
 import { toast } from '@/store/toast';
 import { expensesApi, filesApi, type PolicyInput } from './api';
 import { POLICY_PERIODS, type ClaimDetail, type ClaimRow, type ExpenseExportRow, type ExpensePolicy } from './schemas';
-import { codeWord, StateLabel, useData, useFieldFormat, useP9, useMyUserId, useWorkflowStateOptions } from './ui';
+import { codeWord, StateLabel, useData, useFieldFormat, useP9, useMyUserId, useWorkflowStateOptions, historyTitle, useStateLabel } from './ui';
 
-/** Workflow action codes are tenant data; `approve` is the move that carries item adjustments (§8). */
-const isApprove = (action: string) => action.toLowerCase() === 'approve';
+/**
+ * Review M1 (interim, DECISIONS_LOG): the server applies `itemAdjustments` only on the claim action `approve`
+ * (beatplan_back expenses.service.ts) — the web mirrors exactly that one server rule here, in one place, until the
+ * server marks such actions (`allowsItemAdjustments`, requested). Other action codes are tenant data.
+ */
+const ITEM_ADJUSTMENT_ACTION = 'approve';
+const isApprove = (action: string) => action.toLowerCase() === ITEM_ADJUSTMENT_ACTION;
+/** Categories of the claim workflow's states (GET /admin/expense-claims/states), for the action buttons' emphasis. */
+function useClaimStateCategories() {
+  const res = useData(() => expensesApi.states(), []);
+  return useMemo(() => new Map((res.data ?? []).map((x) => [x.code, x.category])), [res.data]);
+}
 const useMe = useMyUserId;
 const moneyIn = (fmt: ReturnType<typeof useFieldFormat>, currency: string, v: number | null | undefined) => {
   if (v === null || v === undefined) return '—';
@@ -171,6 +181,8 @@ export function ClaimsPanel({ mine = false }: { mine?: boolean }) {
 }
 
 function ClaimDrawer({ id, readOnly, onClose, onChanged }: { id: string; readOnly: boolean; onClose: () => void; onChanged: () => void }) {
+  const stateCats = useClaimStateCategories();
+  const stateLabel = useStateLabel(expensesApi.states);
   const fmt = useFieldFormat();
   const types = useMaster('expense_type');
   const me = useMe();
@@ -291,7 +303,7 @@ function ClaimDrawer({ id, readOnly, onClose, onChanged }: { id: string; readOnl
                 <Button
                   key={a.action}
                   size="sm"
-                  variant={isApprove(a.action) || a.action.toLowerCase() === 'mark_paid' ? 'primary' : 'secondary'}
+                  variant={['IN_PROGRESS', 'DONE'].includes(stateCats.get(a.to) ?? '') ? 'primary' : 'secondary'}
                   onClick={() => setActing(a)}
                   data-testid={`p9-claim-act-${a.action}`}
                 >
@@ -306,7 +318,10 @@ function ClaimDrawer({ id, readOnly, onClose, onChanged }: { id: string; readOnl
               <Timeline
                 items={[...d.history].reverse().map((h) => ({
                   id: h.id,
-                  title: `${h.actorName ?? t('p9.system')} · ${h.action ?? codeWord('claimHistory', h.kind)}${h.toState ? ` → ${h.toState}` : ''}`,
+                  title: historyTitle(h, 'claimHistory', stateLabel, (a) => {
+                    const x = d.actions.find((y) => y.action === a);
+                    return x ? labelOf(x.labels, a) : null;
+                  }),
                   meta: fmt.dateTime(h.at),
                   body: h.comment ?? undefined,
                 }))}
@@ -489,7 +504,7 @@ function PoliciesPanel() {
   );
 }
 
-function PolicyDialog({ policy, onClose, onDone }: { policy: ExpensePolicy | null; onClose: () => void; onDone: () => void }) {
+export function PolicyDialog({ policy, onClose, onDone }: { policy: ExpensePolicy | null; onClose: () => void; onDone: () => void }) {
   const types = useMaster('expense_type');
   const [code, setCode] = useState(policy?.code ?? '');
   const [name, setName] = useState(policy?.name ?? '');
@@ -504,7 +519,8 @@ function PolicyDialog({ policy, onClose, onDone }: { policy: ExpensePolicy | nul
   const [effectiveTo, setTo] = useState(policy?.effectiveTo ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const perKm = types.metaOf(typeCode)?.perKm === true || typeCode === 'FUEL';
+  // Phase 9 review H2: distance-based types are master data (`expense_type` metadata `distanceBased`), never a code.
+  const perKm = types.metaOf(typeCode)?.distanceBased === true;
   const go = async () => {
     setBusy(true);
     setError(null);

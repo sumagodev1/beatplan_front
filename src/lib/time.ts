@@ -220,3 +220,28 @@ export function orgDayOf(now: Date = new Date(), tz: string | null = getOrgTimeZ
   const v = (k: string) => parts.find((p) => p.type === k)?.value ?? '';
   return `${v('year')}-${v('month')}-${v('day')}`;
 }
+
+/**
+ * Phase 9 review H1: the instant of a wall-clock time on a calendar day in the organization's time zone (not the
+ * browser's). `hhmm` is `HH:mm` (seconds optional). Without an org time zone the browser's zone is used.
+ * DST-safe: the offset is taken at the guessed instant and re-checked once.
+ */
+export function orgLocalToInstant(date: string, hhmm: string, tz: string | null = getOrgTimeZone()): string {
+  const [h = 0, m = 0, sec = 0] = hhmm.split(':').map(Number);
+  const [y, mo, d] = date.split('-').map(Number);
+  if (!tz) return new Date(y, mo - 1, d, h, m, sec).toISOString();
+  const wall = Date.UTC(y, mo - 1, d, h, m, sec);
+  const offsetAt = (t: number) => {
+    const parts = new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(new Date(t));
+    const v = (k: string) => Number(parts.find((p) => p.type === k)?.value ?? 0);
+    return Date.UTC(v('year'), v('month') - 1, v('day'), v('hour') % 24, v('minute'), v('second')) - t;
+  };
+  let t = wall - offsetAt(wall);
+  t = wall - offsetAt(t);
+  return new Date(t).toISOString();
+}
+/** `YYYY-MM-DDTHH:mm` (a datetime-local value) → the instant in the organization's time zone. */
+export function orgDateTimeLocalToInstant(value: string, tz: string | null = getOrgTimeZone()): string {
+  const [date, time = '00:00'] = value.split('T');
+  return orgLocalToInstant(date, time, tz);
+}

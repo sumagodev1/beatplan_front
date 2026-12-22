@@ -97,7 +97,6 @@ export const attendanceApi = {
   corrections: (q: { status?: string; userId?: string; from?: string; to?: string } & Paging) => paged('/admin/attendance/corrections', S.correctionRowSchema, q),
   requestCorrection: (body: CorrectionCreate, key?: string) => postIdem('/admin/attendance/corrections', body, S.correctionRowSchema, key),
   decideCorrection: (id: string, body: { decision: 'APPROVE' | 'REJECT'; comment?: string } & Ver) => post(`/admin/attendance/corrections/${enc(id)}/decision`, body, S.correctionRowSchema),
-  /** EW: own days (register rows for the caller only — `mine`). */
 };
 
 /* ---------------- §4 leave ---------------- */

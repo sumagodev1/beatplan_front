@@ -10,7 +10,7 @@ import { useSearchParams } from 'react-router';
 import { ClipboardList, ListTodo, MessageSquare, Plus, UserRoundCog } from 'lucide-react';
 import { t } from '@/i18n';
 import { useTerm } from '@/hooks';
-import { addDays, orgDayOf } from '@/lib/time';
+import { addDays, orgDateTimeLocalToInstant, orgDayOf } from '@/lib/time';
 import {
   Badge,
   Button,
@@ -40,7 +40,7 @@ import { DeniedState } from '@/features/rbac/ui';
 import { toast } from '@/store/toast';
 import { tasksApi, type TaskCreate } from './api';
 import type { TaskAction, TaskDetail, TaskRow } from './schemas';
-import { codeWord, StateLabel, useWorkflowStateOptions, useData, useFieldFormat, useP9 } from './ui';
+import { StateLabel, useWorkflowStateOptions, useData, useFieldFormat, useP9, historyTitle, useStateLabel } from './ui';
 
 type Scope = 'all' | 'mine' | 'created';
 export function TasksPage({ mine = false }: { mine?: boolean }) {
@@ -107,7 +107,16 @@ export function TasksPage({ mine = false }: { mine?: boolean }) {
     {
       key: 'prio',
       header: t('p9.task.priority'),
-      cell: (r) => (r.priorityCode ? <Badge tone={r.priorityCode === 'HIGH' ? 'red' : r.priorityCode === 'LOW' ? 'neutral' : 'amber'}>{priorities.label(r.priorityCode)}</Badge> : '—'),
+      // Review L2: priority is a master — its colour comes from the master value, never from the code.
+      cell: (r) =>
+        r.priorityCode ? (
+          <span className="inline-flex items-center gap-1.5">
+            <span aria-hidden className="h-2.5 w-2.5 rounded-full bg-slate-300" style={priorities.colors.get(r.priorityCode) ? { background: priorities.colors.get(r.priorityCode)! } : undefined} />
+            {priorities.label(r.priorityCode)}
+          </span>
+        ) : (
+          '—'
+        ),
       hideBelow: 'lg',
     },
     { key: 'status', header: t('p9.status'), cell: (r) => <StateLabel code={r.status} labels={r.statusLabels} category={r.statusCategory} /> },
@@ -201,7 +210,7 @@ function CreateDialog({ onClose, onDone }: { onClose: () => void; onDone: () => 
       const body: TaskCreate = {
         title: title.trim(),
         categoryCode,
-        dueAt: new Date(due).toISOString(),
+        dueAt: orgDateTimeLocalToInstant(due),
         assignees: mode === 'people' ? { userIds: people.map((x) => x.id) } : { teamId },
         ...(description.trim() ? { description: description.trim() } : {}),
         ...(priorityCode ? { priorityCode } : {}),
@@ -298,6 +307,7 @@ function CreateDialog({ onClose, onDone }: { onClose: () => void; onDone: () => 
 }
 
 export function TaskDrawer({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => void }) {
+  const stateLabel = useStateLabel(tasksApi.states);
   const fmt = useFieldFormat();
   const categories = useMaster('task_category');
   const priorities = useMaster('priority');
@@ -392,7 +402,13 @@ export function TaskDrawer({ id, onClose, onChanged }: { id: string; onClose: ()
             <Timeline
               items={[...d.history].reverse().map((h) => ({
                 id: h.id,
-                title: `${h.actorName ?? t('p9.system')} · ${h.kind === 'COMMENT' ? t('p9.task.commented') : h.toState ? `${h.action ?? codeWord('taskHistory', h.kind)} → ${h.toState}` : (h.action ?? codeWord('taskHistory', h.kind))}`,
+                title:
+                  h.kind === 'COMMENT'
+                    ? `${h.actorName ?? t('p9.system')} · ${t('p9.task.commented')}`
+                    : historyTitle(h, 'taskHistory', stateLabel, (a) => {
+                        const x = d.actions.find((y) => y.action === a);
+                        return x ? labelOf(x.labels, a) : null;
+                      }),
                 meta: fmt.dateTime(h.at),
                 body: h.comment ?? undefined,
               }))}

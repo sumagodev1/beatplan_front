@@ -372,3 +372,16 @@ describe('file uploads (Phase 10 §8.1)', () => {
     expect((await post(`/files/${tk.fileId}/complete`, { sha256: 'b'.repeat(64) }, S.fileMetaSchema)).status).toBe('REJECTED');
   });
 });
+
+describe('Phase 10 §11.4 field-work fields on the mock', () => {
+  it('register days and the day detail carry fieldWorkStartedAt with its FIELD_WORK_STARTED event; compliance carries droppedOnDevice / providers', async () => {
+    const rows = await get(`/admin/attendance/register?from=2026-12-01&to=2026-12-15&pageSize=50`, z.array(S.registerRowSchema));
+    const day = rows.flatMap((r) => r.days).find((d) => d.fieldWorkStartedAt && d.dayId);
+    expect(day).toBeTruthy();
+    const detail = await get(`/admin/attendance/days/${day!.dayId}`, S.attendanceDayDetailSchema);
+    expect(detail.day.fieldWorkStartedAt).toBe(day!.fieldWorkStartedAt);
+    expect(detail.events.map((e) => e.kind)).toContain('FIELD_WORK_STARTED');
+    const comp = await get('/admin/tracking/compliance?date=2026-12-10&pageSize=200', z.array(S.complianceRowSchema));
+    expect(comp.every((r) => typeof r.droppedOnDevice === 'number' && Array.isArray(r.providers))).toBe(true);
+  });
+});

@@ -920,6 +920,10 @@ function seedDay(_tenantId: string, t: TField, rng: ReturnType<typeof createRng>
     source: 'SYNC',
     actorId: userId,
   });
+  // Phase 10 §11.4: a quarter of the days also have Start field work (policy attendance.startFieldWorkStep), ten
+  // minutes after check-in — derived from the person and date so the seeded random sequence does not move.
+  if (hashString(`${userId}:${date}:fw`) % 4 === 0 && (!isToday || inMin + 10 <= nowMin))
+    day.events.push({ id: uuid(), kind: 'FIELD_WORK_STARTED', at: at(date, inMin + 10), clientAt: at(date, inMin + 10), lat: home.lat, lng: home.lng, accuracyM: 12, geofenceResult: null, source: 'SYNC', actorId: userId });
   if (outMin !== null && (!isToday || outMin <= nowMin)) {
     day.checkOutAt = at(date, outMin);
     day.workedMinutes = outMin - inMin;
@@ -1559,6 +1563,7 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
 
   /* ---------- §3 attendance ---------- */
   // §11.3 AttendanceRecord (the person is on the day detail, not on the record).
+  const fieldWorkOf = (d: MDay) => d.events.find((e) => e.kind === 'FIELD_WORK_STARTED')?.at ?? null;
   const dayDto = (c: Caller, d: MDay) => ({
     id: d.id,
     date: d.date,
@@ -1602,6 +1607,7 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     clientCheckOutAt: d.checkOutAt,
     source: d.source,
     leaveTypeCode: d.leaveTypeCode,
+    fieldWorkStartedAt: fieldWorkOf(d),
   });
   const pendingCorr = (t: TField, userId: string, date: string) => t.corrections.some((x) => x.userId === userId && x.date === date && x.status === 'PENDING');
   server.on('GET', '/admin/attendance/register', (req) => {
@@ -1635,6 +1641,7 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
             flags: d?.flags ?? [],
             correctionPending: pendingCorr(c.t, u.id, date),
             leaveTypeCode: d?.leaveTypeCode ?? null,
+            fieldWorkStartedAt: d ? fieldWorkOf(d) : null,
           };
         })
           // Like the server (attendance-admin.service): only days that have a record — `days` is sparse.

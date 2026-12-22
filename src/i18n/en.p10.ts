@@ -33,6 +33,10 @@ export const enP10 = {
   // studio entity (§8.3)
   'eb.mobileOffline': 'Available offline on the phone',
   'eb.mobileOfflineHint': 'People get their own records of this type on the phone and can add or change them without a network; they sync when the phone is back online. Records of other people stay online only.',
+  // Super Admin app versions (§8.4, D-12)
+  'sa.app.deviceTime': 'Phone time required from build',
+  'sa.app.deviceTimeHint': 'Builds from this number must send the phone time with every sync, or the sync is refused. Leave empty to not require it; set it once this build is the minimum supported.',
+  'sa.app.deviceTimeFrom': 'Phone time required from build {build}',
   // attendance / tracking (§8.5)
   'p10.att.fieldWorkStarted': 'Field work started',
   'p10.att.fieldWorkAt': 'field work from {time}',

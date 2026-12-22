@@ -991,6 +991,12 @@ const paged = <T>(req: MockRequest, rows: T[]) => {
   return mockPage(rows, page, pageSize);
 };
 const invalid = (path: string, message: string) => err('VALIDATION_FAILED', 'Validation failed', 400, [{ path, message }]);
+/** Phase 10 §11.1: `deviceTimeRequiredFromBuild` — absent (undefined), null (clears) or an integer ≥ 0. */
+const deviceTimeFrom = (v: unknown): number | null | undefined => {
+  if (v === undefined || v === null) return v;
+  if (typeof v !== 'number' || !Number.isInteger(v) || v < 0) throw invalid('deviceTimeRequiredFromBuild', 'Whole number from 0');
+  return v;
+};
 
 /** D3: replay the stored result of a write sent again with the same Idempotency-Key (24 h on the server). */
 const idemResults = new Map<string, unknown>();
@@ -2191,6 +2197,7 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
         blockedBuilds: (b.blockedBuilds as number[]) ?? [],
         forceUpdate: Boolean(b.forceUpdate),
         gracePeriodHours: b.gracePeriodHours === undefined ? null : Number(b.gracePeriodHours),
+        deviceTimeRequiredFromBuild: deviceTimeFrom(b.deviceTimeRequiredFromBuild) ?? null,
         configurationVersion: 1,
         createdAt: ts,
         updatedAt: ts,
@@ -2206,8 +2213,10 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
       const b = body(req);
       const reason = needReason(b, CLOSEOUT_REASON_MIN);
       const before = { ...row };
+      const dt = deviceTimeFrom(b.deviceTimeRequiredFromBuild);
       for (const k of ['versionName', 'releaseNotes', 'storeUrl', 'minimumSupportedBuild', 'latestBuild', 'blockedBuilds', 'forceUpdate', 'gracePeriodHours'] as const)
         if (b[k] !== undefined) (row as unknown as Record<string, unknown>)[k] = b[k];
+      if (dt !== undefined) row.deviceTimeRequiredFromBuild = dt;
       if (row.minimumSupportedBuild > row.latestBuild) throw invalid('minimumSupportedBuild', 'Cannot be above the latest build');
       row.configurationVersion += 1;
       row.updatedAt = nowIso();
@@ -2217,8 +2226,8 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
         row.id,
         null,
         reason,
-        { minimumSupportedBuild: before.minimumSupportedBuild, forceUpdate: before.forceUpdate },
-        { minimumSupportedBuild: row.minimumSupportedBuild, forceUpdate: row.forceUpdate },
+        { minimumSupportedBuild: before.minimumSupportedBuild, forceUpdate: before.forceUpdate, deviceTimeRequiredFromBuild: before.deviceTimeRequiredFromBuild ?? null },
+        { minimumSupportedBuild: row.minimumSupportedBuild, forceUpdate: row.forceUpdate, deviceTimeRequiredFromBuild: row.deviceTimeRequiredFromBuild ?? null },
       );
       return done(row);
     })

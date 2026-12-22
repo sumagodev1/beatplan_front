@@ -426,3 +426,18 @@ describe('mock matches the backend rules (D9, M8, D3–D6)', () => {
     expect((await call('POST', `/platform/tenants/${id}/support-access`, { durationMinutes: 60, reason: 'Investigating sync issue' })).error?.code).toBe('CONFLICT');
   });
 });
+
+describe('app versions — deviceTimeRequiredFromBuild (Phase 10 §11.1, D-12)', () => {
+  beforeEach(() => resetMockPlatform());
+  it('create / patch accept a whole number ≥ 0 or null (clears); anything else is 400', async () => {
+    const { call } = setup();
+    const created = await call('POST', '/platform/app-versions', { platform: 'android', versionName: '9.0.0', buildNumber: 900, storeUrl: 'https://play.example/app', minimumSupportedBuild: 1, latestBuild: 900, deviceTimeRequiredFromBuild: 900, reason: 'Phase 10 build' });
+    expect(created.success).toBe(true);
+    const row = created.data as { id: string; deviceTimeRequiredFromBuild: number | null };
+    expect(row.deviceTimeRequiredFromBuild).toBe(900);
+    const bad = await call('PATCH', `/platform/app-versions/${row.id}`, { deviceTimeRequiredFromBuild: -1, reason: 'wrong value' });
+    expect(bad.error?.code).toBe('VALIDATION_FAILED');
+    const cleared = await call('PATCH', `/platform/app-versions/${row.id}`, { deviceTimeRequiredFromBuild: null, reason: 'not yet required' });
+    expect((cleared.data as { deviceTimeRequiredFromBuild: number | null }).deviceTimeRequiredFromBuild).toBeNull();
+  });
+});

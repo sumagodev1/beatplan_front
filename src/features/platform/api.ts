@@ -201,6 +201,8 @@ export interface AppVersionInput {
   blockedBuilds?: number[];
   forceUpdate?: boolean;
   gracePeriodHours?: number | null;
+  /** Phase 10 §11.1 (D-12): builds from this number must send deviceTime on sync push; null clears. */
+  deviceTimeRequiredFromBuild?: number | null;
   /** E9: required (min 5), stored in the audit row. */
   reason: string;
 }

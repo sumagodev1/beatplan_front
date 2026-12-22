@@ -90,6 +90,12 @@ export default function AppVersionsPage() {
                     <div className="flex flex-wrap gap-1 border-b border-line px-4 py-2">
                       {policy.forceUpdate ? <Badge tone="red">{t('sa.app.forced')}</Badge> : <Badge tone="neutral">{t('sa.app.notForced')}</Badge>}
                       {policy.gracePeriodHours !== null && <Badge tone="amber">{t('sa.app.grace', { h: policy.gracePeriodHours })}</Badge>}
+                      {/* Phase 10 §11.1 (D-12): sync push from these builds needs the phone's time */}
+                      {policy.deviceTimeRequiredFromBuild != null && (
+                        <span data-testid={`app-device-time-${p}`}>
+                          <Badge tone="sky">{t('sa.app.deviceTimeFrom', { build: policy.deviceTimeRequiredFromBuild })}</Badge>
+                        </span>
+                      )}
                       {policy.blockedBuilds.length > 0 && <Badge tone="red">{t('sa.app.blocked', { builds: policy.blockedBuilds.join(', ') })}</Badge>}
                       <Badge tone="neutral">{t('sa.app.configVersion', { v: policy.configurationVersion })}</Badge>
                     </div>
@@ -152,6 +158,7 @@ function VersionDialog({ row, platform, latest, builds, onClose, onSaved }: { ro
     blocked: base?.blockedBuilds.join(', ') ?? '',
     forceUpdate: base?.forceUpdate ?? false,
     gracePeriodHours: base?.gracePeriodHours ?? null,
+    deviceTimeRequiredFromBuild: base?.deviceTimeRequiredFromBuild ?? null,
   });
   const blockedBuilds = f.blocked
     .split(/[\s,]+/)
@@ -168,7 +175,7 @@ function VersionDialog({ row, platform, latest, builds, onClose, onSaved }: { ro
   const impact = appVersionImpact(base, { minimumSupportedBuild: f.minimumSupportedBuild, blockedBuilds, forceUpdate: f.forceUpdate, latestBuild: f.latestBuild }, builds);
   const devices = (n: number | null) => (n === null ? t('sa.app.devicesUnknown') : tn('sa.app.devices', n));
   const save = async (reason: string) => {
-    const body: AppVersionInput = { versionName: f.versionName, releaseNotes: f.releaseNotes || null, storeUrl: f.storeUrl, minimumSupportedBuild: f.minimumSupportedBuild, latestBuild: f.latestBuild, blockedBuilds, forceUpdate: f.forceUpdate, gracePeriodHours: f.gracePeriodHours, reason };
+    const body: AppVersionInput = { versionName: f.versionName, releaseNotes: f.releaseNotes || null, storeUrl: f.storeUrl, minimumSupportedBuild: f.minimumSupportedBuild, latestBuild: f.latestBuild, blockedBuilds, forceUpdate: f.forceUpdate, gracePeriodHours: f.gracePeriodHours, deviceTimeRequiredFromBuild: f.deviceTimeRequiredFromBuild, reason };
     if (row) await platformApi.updateAppVersion(row.id, body);
     else await platformApi.createAppVersion({ ...body, platform: f.platform, buildNumber: f.buildNumber });
     toast.success(t('sa.app.saved', { v: f.versionName }));
@@ -219,6 +226,9 @@ function VersionDialog({ row, platform, latest, builds, onClose, onSaved }: { ro
         </Field>
         <Field label={t('sa.app.graceHours')} hint={t('p.optional')}>
           <NumberInput value={f.gracePeriodHours} min={0} max={720} onChange={(v) => setF((x) => ({ ...x, gracePeriodHours: v }))} />
+        </Field>
+        <Field label={t('sa.app.deviceTime')} hint={t('sa.app.deviceTimeHint')} className="sm:col-span-2">
+          <NumberInput value={f.deviceTimeRequiredFromBuild} min={0} onChange={(v) => setF((x) => ({ ...x, deviceTimeRequiredFromBuild: v }))} />
         </Field>
         <Field label={t('sa.app.notes')} className="sm:col-span-2">
           <Textarea value={f.releaseNotes} rows={2} onChange={(e) => setF((x) => ({ ...x, releaseNotes: e.target.value }))} />

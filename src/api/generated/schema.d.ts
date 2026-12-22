@@ -15306,6 +15306,16 @@ export interface components {
             actorName: string | null;
             at: string;
         };
+        PendingAction: {
+            /** @enum {string} */
+            action: "RESCHEDULE" | "REASSIGN" | "CARRY_FORWARD";
+            /** Format: uuid */
+            userId: string;
+            /** Format: date */
+            date: string | null;
+            reason: string | null;
+            remark: string | null;
+        };
         CarryForwardRecordRow: {
             id: string;
             originItemId: string | null;
@@ -15330,9 +15340,7 @@ export interface components {
             actorUserId: string | null;
             /** Format: uuid */
             pendingRequestId: string | null;
-            pendingAction: {
-                [key: string]: unknown;
-            } | null;
+            pendingAction: components["schemas"]["PendingAction"] | null;
             at: string;
         };
         CarryForwardRecordList: components["schemas"]["CarryForwardRecordRow"][];
@@ -15367,9 +15375,7 @@ export interface components {
             source: string;
             replanningEventId: string | null;
             carryForwardCount: number;
-            pendingAction: {
-                [key: string]: unknown;
-            } | null;
+            pendingAction: components["schemas"]["PendingAction"] | null;
             approvalRequestId: string | null;
             lastAction: string | null;
             version: number;
@@ -15399,9 +15405,7 @@ export interface components {
             source: string;
             replanningEventId: string | null;
             carryForwardCount: number;
-            pendingAction: {
-                [key: string]: unknown;
-            } | null;
+            pendingAction: components["schemas"]["PendingAction"] | null;
             approvalRequestId: string | null;
             lastAction: string | null;
             version: number;

@@ -40,7 +40,7 @@ import { DeniedState } from '@/features/rbac/ui';
 import { toast } from '@/store/toast';
 import { tasksApi, type TaskCreate } from './api';
 import type { TaskAction, TaskDetail, TaskRow } from './schemas';
-import { StateLabel, useWorkflowStateOptions, useData, useFieldFormat, useP9, historyTitle, useStateLabel, useMyUserId } from './ui';
+import { StateLabel, useWorkflowStateOptions, useData, useFieldFormat, useP9, historyTitle, useStateLabel, useMyUserId, usePolicyValue } from './ui';
 
 type Scope = 'all' | 'mine' | 'created';
 export function TasksPage({ mine = false }: { mine?: boolean }) {
@@ -194,7 +194,12 @@ function CreateDialog({ onClose, onDone }: { onClose: () => void; onDone: () => 
   const [description, setDescription] = useState('');
   const [categoryCode, setCategory] = useState('');
   const [priorityCode, setPriority] = useState('');
-  const [due, setDue] = useState(`${addDays(orgDayOf(), 1)}T18:00`);
+  // §11.12: tomorrow at the organization's policy task.defaultDueTime (seed default until the policy loads).
+  const dueTime = usePolicyValue<string>('task.defaultDueTime');
+  const defaultDue = dueTime ? `${addDays(orgDayOf(), 1)}T${dueTime.slice(0, 5)}` : '';
+  const [dueEdited, setDueEdited] = useState<string | null>(null);
+  const due = dueEdited ?? defaultDue;
+  const setDue = (v: string) => setDueEdited(v);
   const [mode, setMode] = useState<'people' | 'team'>('people');
   const [people, setPeople] = useState<{ id: string; name: string }[]>([]);
   const [teamId, setTeamId] = useState('');

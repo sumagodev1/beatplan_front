@@ -543,6 +543,8 @@ export const carryRecordSchema = z
     /** PHASE9 §11.11: a reassignment waiting in the approvals inbox, and what it will do once approved. */
     pendingRequestId: opt(s),
     pendingAction: opt(pendingActionSchema),
+    /** §11.12: optimistic version for reassign (409 VERSION_CONFLICT when stale). */
+    version: n,
     at: s,
   })
   .loose();

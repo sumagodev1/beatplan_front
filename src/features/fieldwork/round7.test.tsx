@@ -1,0 +1,337 @@
+/**
+ * Phase 9 backend review head (§11.12) — web wiring: H5 "Correct this day" (on behalf, filer never decides), M15 leave
+ * row `actions[]`, M3 INSUFFICIENT_BALANCE, M5 MAX on item adjustments, EW "My attendance" on GET /me/attendance,
+ * policy activate, apply-leave server preview, `notTrackingReason` words and "My leave" denied for admins.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { hasMessage, t } from '@/i18n';
+import { ApiError } from '@/api/errors';
+import { useConfirmStore } from '@/store/toast';
+import { useSession } from '@/store/session';
+import { invalidateStudio } from '@/features/studio/hooks';
+import { api, grant, pageOf, renderScreen, resetApis, stubBrowser } from '@/features/planning/screenStates.helpers';
+import { NOT_TRACKING_REASONS, type ClaimDetail, type CorrectionRow, type LeaveRequest } from './schemas';
+
+type Fn = ReturnType<typeof vi.fn<(...a: never[]) => Promise<unknown>>>;
+const fw = vi.hoisted(() => ({}) as Record<string, Fn>);
+
+vi.mock('@/hooks', async (orig) => (await import('@/features/planning/screenStates.helpers')).mockHooks(await orig()));
+vi.mock('@/features/studio/api', async (orig) => (await import('@/features/planning/screenStates.helpers')).mockStudioApi(await orig()));
+vi.mock('@/features/fieldwork/api', async (orig) => {
+  const real = (await orig()) as Record<string, Record<string, unknown>>;
+  const wrap = (group: string, methods: string[]) => ({ ...real[group], ...Object.fromEntries(methods.map((m) => [m, (...a: never[]) => fw[`${group}.${m}`](...a)])) });
+  return {
+    ...real,
+    attendanceApi: wrap('attendanceApi', ['day', 'myDay', 'mine', 'requestCorrection', 'corrections']),
+    leaveApi: wrap('leaveApi', ['requests', 'adjust', 'balances', 'preview']),
+    expensesApi: wrap('expensesApi', ['policies', 'activatePolicy', 'transition']),
+  };
+});
+
+const { DayDrawer, CorrectionsPanel, MyAttendancePage } = await import('./Attendance');
+const { AdjustDialog, ApplyDialog, RequestsPanel, MyLeavePage } = await import('./Leave');
+const { ExpensesPage, ClaimActionDialog } = await import('./Expenses');
+
+const mv = (code: string, en: string, metadata: Record<string, unknown> = {}) => ({ id: code, code, labels: { en }, color: null, metadata, parentValueId: null, parentCode: null, sortOrder: 1 });
+const MASTERS: Record<string, unknown[]> = {
+  attendance_status: [mv('PRESENT', 'Present', { kind: 'PRESENT' }), mv('ABSENT', 'Absent', { kind: 'ABSENT' })],
+  attendance_correction_reason: [mv('FORGOT', 'Forgot to mark')],
+  leave_type: [mv('CASUAL', 'Casual', { allowNegative: false })],
+  expense_type: [mv('FOOD', 'Food')],
+  work_type: [mv('FIELD', 'Field work')],
+};
+const answer = (ok: boolean) => useConfirmStore.getState().close(ok ? '' : false);
+const ME = 'me-1';
+
+beforeEach(() => {
+  stubBrowser();
+  resetApis();
+  for (const k of Object.keys(fw)) delete fw[k];
+  useSession.setState({ userId: ME });
+  api.masterValues.mockImplementation(((key: string) => Promise.resolve({ values: MASTERS[key] ?? [] })) as never);
+});
+afterEach(() => {
+  invalidateStudio();
+  if (useConfirmStore.getState().open) answer(false);
+});
+
+const correction = (over: Partial<CorrectionRow> = {}): CorrectionRow => ({
+  id: 'c1',
+  userId: 'u2',
+  userName: 'Asha',
+  date: '2026-12-21',
+  dayId: 'd1',
+  kind: 'MISSED_CHECK_OUT',
+  requested: { checkInAt: null, checkOutAt: '2026-12-21T13:00:00Z', workTypeCode: null },
+  original: { checkInAt: '2026-12-21T04:00:00Z', checkOutAt: null, workTypeCode: null, statusCode: 'PRESENT' },
+  reasonCode: 'FORGOT',
+  reasonLabels: { en: 'Forgot to mark' },
+  remark: null,
+  evidenceFileIds: [],
+  status: 'PENDING',
+  statusLabels: { en: 'Pending' },
+  approvalRequestId: null,
+  decidedBy: null,
+  decidedByName: null,
+  decidedAt: null,
+  decisionComment: null,
+  version: 1,
+  createdAt: '2026-12-22T05:00:00Z',
+  ...over,
+});
+const detail = (userId: string, userName: string) => ({
+  day: {
+    id: 'd1',
+    date: '2026-12-21',
+    checkInAt: '2026-12-21T04:00:00Z',
+    checkInLat: null,
+    checkInLng: null,
+    checkOutAt: null,
+    checkOutLat: null,
+    checkOutLng: null,
+    version: 2,
+    statusCode: 'PRESENT',
+    statusCodes: ['PRESENT'],
+    statusLabels: { en: 'Present' },
+    workTypeCode: 'FIELD',
+    shiftCode: 'GENERAL',
+    expectedStart: '09:30',
+    expectedEnd: '18:30',
+    lateMinutes: null,
+    earlyExitMinutes: null,
+    workedMinutes: null,
+    breakMinutes: 0,
+    onBreakSince: null,
+    checkInAccuracyM: null,
+    checkOutAccuracyM: null,
+    checkInGeofence: null,
+    checkOutGeofence: null,
+    selfieFileId: null,
+    flags: [],
+    autoCheckedOut: false,
+    clientCheckInAt: null,
+    clientCheckOutAt: null,
+    source: 'APP',
+    leaveTypeCode: null,
+  },
+  userId,
+  userName,
+  events: [],
+  corrections: [],
+  selfie: null,
+  visits: { planned: 0, completed: 0 },
+});
+
+describe('H5: "Correct this day" in the day drawer', () => {
+  it('an approver files on behalf (userId, fixed date, shift times) and then cannot decide it', async () => {
+    grant('att.record.view', 'att.correction.approve');
+    fw['attendanceApi.day'] = vi.fn(() => Promise.resolve(detail('u2', 'Asha'))) as unknown as Fn;
+    fw['attendanceApi.requestCorrection'] = vi.fn(() => Promise.resolve(correction({ id: 'c-onbehalf' }))) as unknown as Fn;
+    renderScreen(<DayDrawer id="d1" onClose={() => undefined} />);
+    fireEvent.click(await screen.findByTestId('p9-att-correct-day'));
+    expect(await screen.findByTestId('p9-corr-onbehalf')).toHaveTextContent('Asha');
+    expect(screen.getByLabelText(new RegExp(`^${t('p9.date')}`))).toBeDisabled();
+    expect((screen.getByLabelText(new RegExp(`^${t('p9.att.checkOut')}`)) as HTMLInputElement).value).toBe('18:30');
+    fireEvent.change(screen.getByTestId('p9-corr-reason'), { target: { value: 'FORGOT' } });
+    fireEvent.click(screen.getByTestId('p9-corr-send'));
+    await waitFor(() => expect(fw['attendanceApi.requestCorrection']).toHaveBeenCalled());
+    const body = (fw['attendanceApi.requestCorrection'].mock.calls[0] as unknown as [Record<string, unknown>])[0];
+    expect(body).toMatchObject({ userId: 'u2', date: '2026-12-21', kind: 'MISSED_CHECK_OUT', reasonCode: 'FORGOT' });
+
+    // The filer sees no Approve / Reject on that row; another pending row keeps them.
+    fw['attendanceApi.corrections'] = vi.fn(() => Promise.resolve(pageOf([correction({ id: 'c-onbehalf' }), correction({ id: 'c-other', userId: 'u3', userName: 'Ravi' })]))) as unknown as Fn;
+    renderScreen(<CorrectionsPanel canDecide />);
+    await waitFor(() => expect(screen.getAllByTestId('p9-corr-approve')).toHaveLength(1));
+  });
+  it('without approve (and not my day) there is no button; my own day needs the request key', async () => {
+    grant('att.record.view');
+    fw['attendanceApi.day'] = vi.fn(() => Promise.resolve(detail('u2', 'Asha'))) as unknown as Fn;
+    renderScreen(<DayDrawer id="d1" onClose={() => undefined} />);
+    expect(await screen.findByTestId('p9-att-day')).toBeInTheDocument();
+    expect(screen.queryByTestId('p9-att-correct-day')).toBeNull();
+  });
+});
+
+describe('EW: My attendance on GET /me/attendance', () => {
+  const myDay = (date: string, over: Record<string, unknown> = {}) => ({
+    date,
+    dayId: `d-${date}`,
+    statusCode: 'PRESENT',
+    statusCodes: ['PRESENT'],
+    checkInAt: `${date}T04:00:00Z`,
+    checkOutAt: `${date}T13:00:00Z`,
+    workedMinutes: 540,
+    lateMinutes: null,
+    flags: [],
+    correctionPending: false,
+    leaveTypeCode: null,
+    nonWorking: null,
+    shift: { code: 'GENERAL', start: '09:30', end: '18:30', graceMinutes: 15 },
+    expectedStart: '09:30',
+    expectedEnd: '18:30',
+    ...over,
+  });
+  it('shows my days, a weekly off in words and correction defaults from the shift', async () => {
+    grant('att.record.mark', 'att.correction.request');
+    fw['attendanceApi.mine'] = vi.fn(() =>
+      Promise.resolve({
+        userId: ME,
+        from: '2026-12-01',
+        to: '2026-12-22',
+        days: [
+          myDay('2026-12-20', { dayId: null, statusCode: null, statusCodes: [], checkInAt: null, checkOutAt: null, workedMinutes: null, nonWorking: { kind: 'WEEKLY_OFF', label: null }, shift: null }),
+          myDay('2026-12-21'),
+        ],
+        totals: { present: 1, absent: 0, late: 0, earlyExit: 0, halfDay: 0, leave: 0, weeklyOff: 1, holiday: 0, onDuty: 0, workedMinutes: 540 },
+      }),
+    ) as unknown as Fn;
+    fw['attendanceApi.corrections'] = vi.fn(() => Promise.resolve(pageOf([]))) as unknown as Fn;
+    renderScreen(<MyAttendancePage />, { path: '/me/attendance' });
+    expect(await screen.findByText(t('p9.nonWorking.WEEKLY_OFF'))).toBeInTheDocument();
+    expect(screen.getByTestId('p9-my-att-totals')).toBeInTheDocument();
+    expect(fw['attendanceApi.mine']).toHaveBeenCalledWith(expect.objectContaining({ from: expect.stringMatching(/-01$/) }));
+    // Only the worked day offers a correction; the dialog starts from that day's shift.
+    const correct = screen.getAllByTestId('p9-my-day-correct');
+    expect(correct).toHaveLength(1);
+    fireEvent.click(correct[0]);
+    expect(((await screen.findByLabelText(new RegExp(`^${t('p9.att.checkOut')}`))) as HTMLInputElement).value).toBe('18:30');
+    expect(screen.getByLabelText(new RegExp(`^${t('p9.date')}`))).toHaveValue('2026-12-21');
+  });
+  it('is denied without any of the my-attendance keys', async () => {
+    grant('leave.request.approve');
+    renderScreen(<MyAttendancePage />, { path: '/me/attendance' });
+    expect(await screen.findByTestId('denied-state')).toBeInTheDocument();
+  });
+});
+
+describe('M15: leave rows show only the server actions', () => {
+  const leave = (id: string, actions: LeaveRequest['actions']): LeaveRequest => ({
+    id,
+    userId: `u-${id}`,
+    userName: `Person ${id}`,
+    typeCode: 'CASUAL',
+    typeLabels: { en: 'Casual' },
+    fromDate: '2026-12-28',
+    toDate: '2026-12-28',
+    fromHalf: null,
+    toHalf: null,
+    days: 1,
+    status: 'PENDING',
+    statusLabels: { en: 'Pending' },
+    reason: 'x',
+    documentFileId: null,
+    approvalRequestId: null,
+    decidedBy: null,
+    decidedByName: null,
+    decidedAt: null,
+    decisionComment: null,
+    balance: null,
+    impact: { plannedVisits: 0, replanningEventId: null },
+    version: 1,
+    createdAt: '2026-12-22T00:00:00Z',
+    actions,
+  });
+  it('DIRECT → buttons (reasonRequired drives the comment), INBOX → approvals link, none → nothing', async () => {
+    grant('leave.request.approve');
+    fw['leaveApi.requests'] = vi.fn(() =>
+      Promise.resolve(
+        pageOf([
+          leave('a', [
+            { action: 'APPROVE', via: 'DIRECT', reasonRequired: true },
+            { action: 'REJECT', via: 'DIRECT', reasonRequired: true },
+          ]),
+          leave('b', [{ action: 'APPROVE', via: 'INBOX', reasonRequired: false }]),
+          leave('c', []),
+        ]),
+      ),
+    ) as unknown as Fn;
+    renderScreen(<RequestsPanel canDecide />, { path: '/org/leave' });
+    expect(await screen.findAllByTestId('p9-leave-approve')).toHaveLength(1);
+    expect(screen.getAllByTestId('p9-leave-reject')).toHaveLength(1);
+    expect(screen.getByTestId('p9-leave-inbox')).toHaveAttribute('href', '/org/approvals');
+    fireEvent.click(screen.getByTestId('p9-leave-approve'));
+    expect(await screen.findByTestId('p9-decide-confirm')).toBeDisabled();
+  });
+});
+
+describe('M3 / M5: server refusals in words', () => {
+  it('leave adjust: INSUFFICIENT_BALANCE shows the available figure', async () => {
+    grant('leave.balance.manage');
+    fw['leaveApi.adjust'] = vi.fn(() => Promise.reject(new ApiError({ code: 'INSUFFICIENT_BALANCE', message: 'x', status: 400, details: { available: 2, requested: 5 } }))) as unknown as Fn;
+    const bal = { userId: 'u2', userName: 'Asha', typeCode: 'CASUAL', typeLabels: { en: 'Casual' }, year: 2026, opening: 0, accrued: 0, used: 0, pending: 0, adjusted: 0, available: 2 };
+    renderScreen(<AdjustDialog balance={bal as never} year={2026} onClose={() => undefined} onDone={() => undefined} />);
+    fireEvent.change(screen.getByLabelText(new RegExp(`^${t('p9.leave.delta')}`)), { target: { value: '-1' } });
+    fireEvent.change(screen.getByLabelText(new RegExp(`^${t('p9.reason')}`)), { target: { value: 'fix' } });
+    fireEvent.click(screen.getByTestId('p9-leave-adjust-save'));
+    expect(await screen.findByTestId('p9-leave-insufficient')).toHaveTextContent('2');
+  });
+  it('claim approve: MAX on itemAdjustments is explained', async () => {
+    fw['expensesApi.transition'] = vi.fn(() =>
+      Promise.reject(new ApiError({ code: 'VALIDATION_FAILED', message: 'x', status: 400, details: [{ path: 'itemAdjustments.approvedAmount', code: 'MAX', params: { max: 100 } }] })),
+    ) as unknown as Fn;
+    const claim = { id: 'cl1', number: 'EXP-1', version: 1, currency: 'INR', items: [{ id: 'i1', amount: 100 }] } as unknown as ClaimDetail;
+    const action = { action: 'approve', to: 'APPROVED', labels: { en: 'Approve' }, reasonRequired: false, allowsItemAdjustments: true };
+    renderScreen(<ClaimActionDialog claim={claim} action={action} adjustments={[{ itemId: 'i1', approvedAmount: 150 }]} onClose={() => undefined} onDone={() => undefined} />);
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'ok' } });
+    fireEvent.click(screen.getByTestId('p9-claim-act-confirm'));
+    expect(await screen.findByTestId('p9-claim-over-max')).toBeInTheDocument();
+  });
+});
+
+describe('policy activate replaces "Use again"', () => {
+  it('asks first, then switches the policy back on with its version', async () => {
+    grant('exp.policy.manage');
+    const pol = {
+      id: 'p1',
+      code: 'FOOD_CAP',
+      name: 'Food cap',
+      typeCode: 'FOOD',
+      appliesTo: { roleIds: [], gradeCodes: [] },
+      period: 'PER_DAY',
+      capAmount: 500,
+      ratePerKm: null,
+      receiptRequiredAbove: null,
+      distanceTolerancePct: 0,
+      effectiveFrom: '2026-01-01',
+      effectiveTo: null,
+      active: false,
+      version: 4,
+      updatedAt: '2026-01-01T00:00:00Z',
+    };
+    fw['expensesApi.policies'] = vi.fn(() => Promise.resolve([pol])) as unknown as Fn;
+    fw['expensesApi.activatePolicy'] = vi.fn(() => Promise.resolve({ ...pol, active: true, version: 5 })) as unknown as Fn;
+    renderScreen(<ExpensesPage policies />, { path: '/org/expenses/policies' });
+    fireEvent.click(await screen.findByTestId('p9-policy-activate'));
+    await waitFor(() => expect(useConfirmStore.getState().open?.title).toContain('Food cap'));
+    answer(true);
+    await waitFor(() => expect(fw['expensesApi.activatePolicy']).toHaveBeenCalledWith('p1', { version: 4 }));
+    expect(screen.queryByTestId('p9-policy-reuse')).toBeNull();
+  });
+});
+
+describe('apply leave: the server preview', () => {
+  it('shows working days, balance after and blocks an overlapping request', async () => {
+    grant('leave.request.create');
+    fw['leaveApi.preview'] = vi.fn(() => Promise.resolve({ days: 2, dayList: [], available: 5, afterApproval: 3, plannedVisits: 1, documentRequired: false, overlapping: 'l-9' })) as unknown as Fn;
+    renderScreen(<ApplyDialog onClose={() => undefined} onDone={() => undefined} />);
+    fireEvent.change(await screen.findByTestId('p9-leave-type'), { target: { value: 'CASUAL' } });
+    expect(await screen.findByTestId('p9-leave-overlap')).toBeInTheDocument();
+    expect(screen.getByTestId('p9-leave-span')).toHaveTextContent('2');
+    expect(screen.getByTestId('p9-leave-available')).toHaveTextContent('5');
+    fireEvent.change(screen.getByTestId('p9-leave-reason'), { target: { value: 'family' } });
+    expect(screen.getByTestId('p9-leave-send')).toBeDisabled();
+  });
+});
+
+describe('notTrackingReason and My leave', () => {
+  it('every server reason has words', () => {
+    for (const r of NOT_TRACKING_REASONS) expect(hasMessage(`p9.trk.why.${r}`)).toBe(true);
+  });
+  it('an admin without leave.request.create gets the denied state on My leave', async () => {
+    grant('att.record.view', 'leave.request.approve');
+    renderScreen(<MyLeavePage />, { path: '/me/leave' });
+    expect(await screen.findByTestId('denied-state')).toBeInTheDocument();
+    expect(screen.queryByTestId('p9-leave-apply')).toBeNull();
+  });
+});

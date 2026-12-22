@@ -175,6 +175,19 @@ export type RegisterDay = z.infer<typeof registerDaySchema>;
 export const registerTotalsSchema = z.object({ present: n, absent: n, late: n, earlyExit: n, halfDay: n, leave: n, weeklyOff: n, holiday: n, onDuty: n, workedMinutes: n }).loose();
 export const registerRowSchema = z.object({ userId: s, userName: s, employeeCode: opt(s), nodeName: opt(s), days: z.array(registerDaySchema), totals: registerTotalsSchema }).loose();
 export type RegisterRow = z.infer<typeof registerRowSchema>;
+/** §11.12 `GET /me/attendance` — every date of the range (oldest first), with the shift for correction defaults. */
+export const NON_WORKING_KINDS = ['HOLIDAY', 'WEEKLY_OFF'] as const;
+export const myAttendanceDaySchema = registerDaySchema
+  .extend({
+    nonWorking: opt(z.object({ kind: z.enum(NON_WORKING_KINDS), label: opt(s) }).loose()),
+    shift: opt(z.object({ code: s, start: s, end: s, graceMinutes: n }).loose()),
+    expectedStart: s,
+    expectedEnd: s,
+  })
+  .loose();
+export type MyAttendanceDay = z.infer<typeof myAttendanceDaySchema>;
+export const myAttendanceSchema = z.object({ userId: s, from: s, to: s, days: z.array(myAttendanceDaySchema), totals: registerTotalsSchema }).loose();
+export type MyAttendance = z.infer<typeof myAttendanceSchema>;
 export const PERSON_STATES = ['NOT_STARTED', 'CHECKED_IN', 'ON_BREAK', 'CHECKED_OUT', 'ON_LEAVE', 'OFF_DAY', 'ABSENT'] as const;
 /** §11.3 AttendanceTeamToday (people paged inside the object). */
 export const attendanceTodaySchema = z
@@ -288,6 +301,8 @@ export type AttendanceDayDetail = z.infer<typeof attendanceDayDetailSchema>;
 
 /* ---------------- §4 leave (§11.4) ---------------- */
 export const HALVES = ['FIRST', 'SECOND'] as const;
+export const LEAVE_ROW_ACTIONS = ['APPROVE', 'REJECT'] as const;
+export const LEAVE_ACTION_VIAS = ['DIRECT', 'INBOX'] as const;
 export const leaveRequestSchema = z
   .object({
     id: s,
@@ -313,9 +328,24 @@ export const leaveRequestSchema = z
     impact: z.object({ plannedVisits: n, replanningEventId: opt(s) }).loose(),
     version: n,
     createdAt: s,
+    /** §11.12 (UI M15): what the caller may do — decided here (DIRECT) or in the approvals inbox (INBOX). */
+    actions: z.array(z.object({ action: z.enum(LEAVE_ROW_ACTIONS), via: z.enum(LEAVE_ACTION_VIAS), reasonRequired: b }).loose()),
   })
   .loose();
 export type LeaveRequest = z.infer<typeof leaveRequestSchema>;
+/** §11.12 LeavePreview (`GET /admin/leave/preview`, the caller's own). */
+export const leavePreviewSchema = z
+  .object({
+    days: n,
+    dayList: z.array(z.object({ date: s, amount: n }).loose()),
+    available: n,
+    afterApproval: n,
+    plannedVisits: n,
+    documentRequired: b,
+    overlapping: opt(s),
+  })
+  .loose();
+export type LeavePreview = z.infer<typeof leavePreviewSchema>;
 /** §11.4 LeaveBalanceRow — one per employee × active type (`version` 0 = no row yet). */
 export const leaveBalanceSchema = z
   .object({ userId: s, userName: opt(s), typeCode: s, typeLabels: reqLabels, year: n, opening: n, accrued: n, used: n, pending: n, adjusted: n, available: n, version: n })
@@ -351,6 +381,7 @@ export type LeaveCalendarRow = z.infer<typeof leaveCalendarRowSchema>;
 /* ---------------- §5 tracking (§11.5) ---------------- */
 export const TRACK_STATUSES = ['LIVE', 'STALE', 'OFFLINE', 'NOT_TRACKING', 'GPS_OFF'] as const;
 export type TrackStatus = (typeof TRACK_STATUSES)[number];
+export const NOT_TRACKING_REASONS = ['TRACKING_DISABLED', 'ON_LEAVE', 'NOT_CHECKED_IN', 'CHECKED_OUT', 'OUTSIDE_WORK_WINDOW', 'NO_CONSENT', 'GPS_OFF', 'OFFLINE'] as const;
 export const LIVE_ATTENDANCE_STATES = ['NOT_CHECKED_IN', 'CHECKED_IN', 'ON_BREAK', 'CHECKED_OUT'] as const;
 export const livePositionSchema = z
   .object({
@@ -363,6 +394,8 @@ export const livePositionSchema = z
     accuracyM: opt(n),
     recordedAt: opt(s),
     status: z.enum(TRACK_STATUSES),
+    /** §11.12: why there is no live position (null while LIVE / STALE); fixed engine codes, translated here. */
+    notTrackingReason: opt(z.enum(NOT_TRACKING_REASONS)),
     attendanceState: z.enum(LIVE_ATTENDANCE_STATES),
     batteryPct: opt(n),
     isMock: b,
@@ -454,6 +487,9 @@ export type AccessAudit = z.infer<typeof accessAuditSchema>;
 /* ---------------- workflow states (§11.7 / §11.8: GET /admin/tasks/states, /admin/expense-claims/states) ---------------- */
 /** `WorkflowStateList` entry (same shape as GET /admin/plans/states): one per code and workflow version in use. */
 export const workflowStateSchema = z.object({ code: s, labels: reqLabels, category: s, initial: b, terminal: b, version: n }).loose();
+/** §11.12 VisitStateView (`GET /admin/visits/states`, published visit workflow order). */
+export const visitStateSchema = z.object({ code: s, category: s, labels: reqLabels, color: opt(s), initial: b, terminal: b }).loose();
+export type VisitState = z.infer<typeof visitStateSchema>;
 export type WorkflowStateEntry = z.infer<typeof workflowStateSchema>;
 const personRef = z.object({ id: s, name: opt(s) }).loose();
 const anyRecord = z.record(z.string(), z.unknown());
@@ -675,7 +711,8 @@ export type ClaimHistory = z.infer<typeof claimHistorySchema>;
 const claimShape = {
   ...claimRowShape,
   items: z.array(expenseItemSchema),
-  actions: z.array(z.object({ action: s, to: s, labels: reqLabels, reasonRequired: b }).loose()),
+  /** §11.12: `allowsItemAdjustments` marks the moves that take per-item approved amounts. */
+  actions: z.array(z.object({ action: s, to: s, labels: reqLabels, reasonRequired: b, allowsItemAdjustments: b }).loose()),
   customData: anyRecord,
 };
 /** §11.8 ExpenseClaim (row + items + actions). */

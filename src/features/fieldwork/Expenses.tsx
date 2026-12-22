@@ -45,15 +45,10 @@ import { confirm, toast } from '@/store/toast';
 import { expensesApi, filesApi, type PolicyInput } from './api';
 import { useFileViewer } from './FileViewer';
 import { POLICY_PERIODS, type ClaimDetail, type ClaimRow, type ExpenseExportRow, type ExpensePolicy } from './schemas';
-import { codeWord, StateLabel, useData, useFieldFormat, useP9, useMyUserId, useWorkflowStateOptions, historyTitle, useStateLabel } from './ui';
+import { codeWord, errorFacts, StateLabel, useData, useFieldFormat, useP9, useMyUserId, usePolicyValue, useWorkflowStateOptions, historyTitle, useStateLabel } from './ui';
 
-/**
- * Review M1 (interim, DECISIONS_LOG): the server applies `itemAdjustments` only on the claim action `approve`
- * (beatplan_back expenses.service.ts) — the web mirrors exactly that one server rule here, in one place, until the
- * server marks such actions (`allowsItemAdjustments`, requested). Other action codes are tenant data.
- */
-const ITEM_ADJUSTMENT_ACTION = 'approve';
-const isApprove = (action: string) => action.toLowerCase() === ITEM_ADJUSTMENT_ACTION;
+/** §11.12: the workflow marks the claim actions that take item adjustments (no action code is known to the web). */
+const takesAdjustments = (a: { allowsItemAdjustments: boolean }) => a.allowsItemAdjustments;
 /** A move back to an open state (return) or to a cancelled one (reject) is shown as a danger action. */
 const isBackward = (category: string | undefined) => category === 'CANCELLED' || category === 'OPEN';
 /** Categories of the claim workflow's states (GET /admin/expense-claims/states), for the action buttons' emphasis. */
@@ -198,11 +193,14 @@ function ClaimDrawer({ id, readOnly, onClose, onChanged }: { id: string; readOnl
   const canAct = !readOnly && d && d.userId !== me && d.actions.length > 0;
   // Review UI M5: an approved amount above the claimed one is an inline error (approve stays disabled), and the
   // running "approving A of B" total sits above the actions.
-  const canAdjust = Boolean(canAct && d?.actions.some((a) => isApprove(a.action)));
+  const canAdjust = Boolean(canAct && d?.actions.some(takesAdjustments));
+  // §11.12: above the claimed amount only when the organization policy expense.approveAboveClaimed allows it
+  // (the server applies the approver's effective policy and answers MAX otherwise).
+  const aboveAllowed = usePolicyValue<boolean>('expense.approveAboveClaimed') === true;
   const valueOf = (it: ClaimDetail['items'][number]) => (adjust[it.id] !== undefined && adjust[it.id] !== null ? adjust[it.id]! : (it.approvedAmount ?? it.amount));
-  const overOf = (it: ClaimDetail['items'][number]) => valueOf(it) > it.amount;
+  const overOf = (it: ClaimDetail['items'][number]) => !aboveAllowed && valueOf(it) > it.amount;
   const anyOver = Boolean(d?.items.some(overOf));
-  const approvingTotal = d ? d.items.reduce((sum, it) => sum + Math.min(valueOf(it), it.amount), 0) : 0;
+  const approvingTotal = d ? d.items.reduce((sum, it) => sum + (aboveAllowed ? valueOf(it) : Math.min(valueOf(it), it.amount)), 0) : 0;
   return (
     <Drawer
       open
@@ -287,7 +285,7 @@ function ClaimDrawer({ id, readOnly, onClose, onChanged }: { id: string; readOnl
                               value={adjust[it.id] !== undefined ? adjust[it.id] : (it.approvedAmount ?? it.amount)}
                               onChange={(v) => setAdjust((x) => ({ ...x, [it.id]: v }))}
                               min={0}
-                              max={it.amount}
+                              max={aboveAllowed ? undefined : it.amount}
                               step={1}
                               aria-label={t('p9.exp.approveItem', { type: types.label(it.typeCode), date: fmt.date(it.date) })}
                               aria-invalid={overOf(it) ? true : undefined}
@@ -330,7 +328,7 @@ function ClaimDrawer({ id, readOnly, onClose, onChanged }: { id: string; readOnl
                   size="sm"
                   variant={isBackward(stateCats.get(a.to)) ? 'danger' : ['IN_PROGRESS', 'DONE'].includes(stateCats.get(a.to) ?? '') ? 'primary' : 'secondary'}
                   onClick={() => setActing(a)}
-                  disabled={isApprove(a.action) && anyOver}
+                  disabled={takesAdjustments(a) && anyOver}
                   data-testid={`p9-claim-act-${a.action}`}
                 >
                   {labelOf(a.labels, a.action)}
@@ -363,7 +361,7 @@ function ClaimDrawer({ id, readOnly, onClose, onChanged }: { id: string; readOnl
           action={acting}
           danger={isBackward(stateCats.get(acting.to))}
           adjustments={
-            isApprove(acting.action)
+            takesAdjustments(acting)
               ? d.items.flatMap((it) => {
                   const v = adjust[it.id];
                   return v !== undefined && v !== null && v !== it.amount ? [{ itemId: it.id, approvedAmount: v }] : [];
@@ -384,7 +382,7 @@ function ClaimDrawer({ id, readOnly, onClose, onChanged }: { id: string; readOnl
   );
 }
 
-function ClaimActionDialog({
+export function ClaimActionDialog({
   claim,
   action,
   danger = false,
@@ -404,6 +402,7 @@ function ClaimActionDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const needComment = action.reasonRequired || adjustments.length > 0;
+  const [overMax, setOverMax] = useState(false);
   const go = async () => {
     setBusy(true);
     setError(null);
@@ -417,7 +416,11 @@ function ClaimActionDialog({
         }),
       );
     } catch (e) {
-      setError(e);
+      // §11.12 (UI M5): an approved amount above the claimed one → VALIDATION_FAILED MAX on itemAdjustments.
+      const f = errorFacts(e);
+      const over = f.issues.find((i) => i.code === 'MAX' && String(i.path ?? '').startsWith('itemAdjustments'));
+      if (over) setOverMax(true);
+      else setError(e);
     } finally {
       setBusy(false);
     }
@@ -453,6 +456,11 @@ function ClaimActionDialog({
       <Field label={needComment ? t('p9.commentRequired') : t('p9.commentOptional')} required={needComment} htmlFor="p9-claim-comment">
         <Textarea id="p9-claim-comment" rows={3} maxLength={1000} value={comment} onChange={(e) => setComment(e.target.value)} />
       </Field>
+      {overMax && (
+        <div data-testid="p9-claim-over-max">
+          <Callout tone="danger">{t('p9.exp.overMaxServer')}</Callout>
+        </div>
+      )}
       <ActionError error={error} />
     </Dialog>
   );
@@ -464,7 +472,6 @@ function PoliciesPanel() {
   const types = useMaster('expense_type');
   const res = useData(() => expensesApi.policies(), []);
   const [editing, setEditing] = useState<ExpensePolicy | 'new' | null>(null);
-  const [copying, setCopying] = useState<ExpensePolicy | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   // Review UI H3: deactivating says what stops, asks first (danger) and toasts the result.
   const deactivate = async (pol: ExpensePolicy) => {
@@ -483,6 +490,28 @@ function PoliciesPanel() {
       res.reload();
     } catch (e) {
       toast.error(errorMessage(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+  // §11.12: a deactivated policy is switched back on (versioned, audited) after a confirm.
+  const activate = async (pol: ExpensePolicy) => {
+    const ok = await confirm({
+      title: t('p9.exp.activateTitle', { name: pol.name }),
+      message: t('p9.exp.activateBody', { type: types.label(pol.typeCode), date: fmt.date(orgDayOf()) }),
+      confirmLabel: t('p9.exp.activate'),
+      cancelLabel: t('common.cancel'),
+      tone: 'primary',
+    });
+    if (!ok) return;
+    setBusy(pol.id);
+    try {
+      await expensesApi.activatePolicy(pol.id, { version: pol.version });
+      toast.success(t('p9.exp.policyOn', { name: pol.name }));
+      res.reload();
+    } catch (e) {
+      toast.error(errorMessage(e));
+      res.reload();
     } finally {
       setBusy(null);
     }
@@ -512,10 +541,9 @@ function PoliciesPanel() {
             </Button>
           </span>
         ) : (
-          // The server has no reactivate call: an inactive policy comes back as a new policy copied from it.
           <span className="flex justify-end gap-1">
-            <Button size="xs" variant="secondary" onClick={() => setCopying(r)} aria-label={t('p9.exp.reuseOf', { name: r.name })} data-testid="p9-policy-reuse">
-              {t('p9.exp.reuse')}
+            <Button size="xs" variant="secondary" loading={busy === r.id} onClick={() => void activate(r)} aria-label={t('p9.exp.activateOf', { name: r.name })} data-testid="p9-policy-activate">
+              {t('p9.exp.activate')}
             </Button>
           </span>
         ),
@@ -537,17 +565,6 @@ function PoliciesPanel() {
       ) : (
         <DataTable rows={res.data} columns={cols} rowKey={(r) => r.id} pageSize={50} />
       )}
-      {copying && (
-        <PolicyDialog
-          policy={null}
-          copyOf={copying}
-          onClose={() => setCopying(null)}
-          onDone={() => {
-            setCopying(null);
-            res.reload();
-          }}
-        />
-      )}
       {editing && (
         <PolicyDialog
           policy={editing === 'new' ? null : editing}
@@ -562,10 +579,10 @@ function PoliciesPanel() {
   );
 }
 
-export function PolicyDialog({ policy, copyOf = null, onClose, onDone }: { policy: ExpensePolicy | null; copyOf?: ExpensePolicy | null; onClose: () => void; onDone: () => void }) {
+export function PolicyDialog({ policy, onClose, onDone }: { policy: ExpensePolicy | null; onClose: () => void; onDone: () => void }) {
   const types = useMaster('expense_type');
   const gradeMaster = useMaster('grade');
-  const src = policy ?? copyOf;
+  const src = policy;
   const [code, setCode] = useState(policy?.code ?? '');
   const [name, setName] = useState(src?.name ?? '');
   const [typeCode, setType] = useState(src?.typeCode ?? '');
@@ -616,7 +633,7 @@ export function PolicyDialog({ policy, copyOf = null, onClose, onDone }: { polic
     <Dialog
       open
       onClose={() => !busy && onClose()}
-      title={policy ? t('p9.exp.editPolicy', { name: policy.name }) : copyOf ? t('p9.exp.reuseOf', { name: copyOf.name }) : t('p9.exp.newPolicy')}
+      title={policy ? t('p9.exp.editPolicy', { name: policy.name }) : t('p9.exp.newPolicy')}
       size="lg"
       footer={
         <>

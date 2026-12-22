@@ -3297,6 +3297,8 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
     // §11.11: the mock routes no carry-forward reassignment for approval.
     pendingRequestId: null,
     pendingAction: null,
+    // §11.12: a waiting record is version 1; superseding it (reassign) bumps it.
+    version: r.supersededBy ? 2 : 1,
     at: r.at,
     /** Mock-internal (not sent to the screens' schema checks): closed by a direct reassign. */
     closed: Boolean(r.supersededBy),
@@ -3679,8 +3681,11 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       const c = need(req, 'beat_planning', 'exceptionAction');
       const r = c.t.carries.find((x) => x.id === req.params.id);
       if (!r || !sees(c, 'exceptionAction', r.newUserId ?? r.originalUserId)) throw notFound('Carry-forward');
-      if (r.newItemId || r.supersededBy) throw err('CONFLICT', 'This work is no longer waiting', 409, { reason: 'NOT_WAITING' });
       const b = body(req);
+      const current = r.supersededBy ? 2 : 1;
+      if (b.version !== undefined && b.version !== current)
+        throw err('CONFLICT', 'Someone else changed this in the meantime. Reload and try again.', 409, { reason: 'VERSION_CONFLICT', currentVersion: current });
+      if (r.newItemId || r.supersededBy) throw err('CONFLICT', 'This work is no longer waiting', 409, { reason: 'NOT_WAITING' });
       const userId = str(b.userId);
       // PHASE9 §11.9 order: SAME_USER, then scope, then INACTIVE, then PAST_DAY.
       if (userId && userId === (r.newUserId ?? r.originalUserId)) throw invalid('userId', 'Choose another employee', 'SAME_USER');

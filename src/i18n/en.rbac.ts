@@ -430,6 +430,7 @@ export const enRbac = {
   'rbac.policy.section.files': 'Files and evidence',
   'rbac.policy.section.leave': 'Leave',
   'rbac.policy.section.expense': 'Expenses',
+  'rbac.policy.section.task': '{Tasks}',
   'rbac.policy.f.planning.maxVisitsPerDay': 'Planned {visits} per day (capacity)',
   'rbac.policy.f.planning.allowDuplicateVisits': 'Allow two {visits} to one {customer} a day',
   'rbac.policy.f.planning.reapproveOnEdit': 'Re-approval after an approved plan changes',

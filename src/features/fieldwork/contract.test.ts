@@ -134,6 +134,8 @@ const MODULES: Module[] = [
       ['AttendanceRecord', S.attendanceRecordSchema],
       ['AttendanceDayDetail', S.attendanceDayDetailSchema],
       ['AttendanceCorrectionRow', S.correctionRowSchema],
+      ['MyAttendance', S.myAttendanceSchema],
+      ['MyAttendanceDay', S.myAttendanceDaySchema],
       ['ExportJobView', S.exportJobSchema],
     ],
     calls: [
@@ -144,6 +146,8 @@ const MODULES: Module[] = [
       ['get', '/admin/attendance/corrections'],
       ['post', '/admin/attendance/corrections'],
       ['post', '/admin/attendance/corrections/{id}/decision'],
+      ['get', '/me/attendance'],
+      ['get', '/me/attendance/days/{id}'],
     ],
   },
   {
@@ -153,6 +157,7 @@ const MODULES: Module[] = [
       ['LeaveBalanceRow', S.leaveBalanceSchema],
       ['LeaveLedgerEntry', S.ledgerEntrySchema],
       ['LeaveCalendarRow', S.leaveCalendarRowSchema],
+      ['LeavePreview', S.leavePreviewSchema],
     ],
     calls: [
       ['get', '/admin/leave/requests'],
@@ -163,6 +168,7 @@ const MODULES: Module[] = [
       ['post', '/admin/leave/balances/adjust'],
       ['get', '/admin/leave/ledger'],
       ['get', '/admin/leave/calendar'],
+      ['get', '/admin/leave/preview'],
     ],
   },
   {
@@ -195,11 +201,13 @@ const MODULES: Module[] = [
       ['VisitOutcomeRow', S.visitOutcomeSchema],
       ['VisitParticipantRow', S.visitParticipantSchema],
       ['VisitDetail', S.visitDetailSchema],
+      ['VisitStateView', S.visitStateSchema],
     ],
     calls: [
       ['get', '/admin/visits'],
       ['get', '/admin/visits/summary'],
       ['get', '/admin/visits/{id}'],
+      ['get', '/admin/visits/states'],
     ],
   },
   {
@@ -244,6 +252,7 @@ const MODULES: Module[] = [
       ['post', '/admin/expense-policies'],
       ['patch', '/admin/expense-policies/{id}'],
       ['post', '/admin/expense-policies/{id}/deactivate'],
+      ['post', '/admin/expense-policies/{id}/activate'],
       ['get', '/admin/expense-exports'],
       ['post', '/admin/expense-exports'],
     ],
@@ -300,6 +309,34 @@ function serverEnumOf(raw: OA | undefined): string[] | null {
   }
   return null;
 }
+/** The zod object behind optional / nullable / transform / array wrappers, or null. */
+function objectOf(schema: z.ZodType | undefined): Record<string, z.ZodType> | null {
+  let cur = schema as unknown as { _def?: Record<string, unknown>; shape?: Record<string, z.ZodType> } | undefined;
+  for (let i = 0; cur && i < 12; i++) {
+    if (cur.shape && typeof cur.shape === 'object') return cur.shape;
+    const d = (cur._def ?? {}) as { innerType?: unknown; in?: unknown; element?: unknown; getter?: () => unknown };
+    const next = d.innerType ?? d.in ?? d.element ?? d.getter?.();
+    if (!next) return null;
+    cur = next as typeof cur;
+  }
+  return null;
+}
+/** Zero tolerance one level down and further: every nested object the web models has exactly the server's keys. */
+function nestedDiffs(raw: OA, schema: z.ZodType, path: string, depth = 0): string[] {
+  const s = deref(raw);
+  const node = s.type === 'array' && s.items ? deref(s.items) : s;
+  const props = node.properties;
+  const shape = objectOf(schema);
+  if (!props || !shape || depth > 4) return [];
+  const out: string[] = [];
+  if (depth > 0) {
+    const sk = Object.keys(props).sort().join();
+    const wk = Object.keys(shape).sort().join();
+    if (sk !== wk) out.push(`${path}: server [${sk}] web [${wk}]`);
+  }
+  for (const [k, v] of Object.entries(props)) if (shape[k]) out.push(...nestedDiffs(v, shape[k], `${path}.${k}`, depth + 1));
+  return out;
+}
 const keysOf = (name: string) => Object.keys(deref(all[name] ?? {}).properties ?? {});
 const hasPath = (method: string, path: string) => Boolean(doc.paths[`/api/v1${path}`]?.[method]);
 /** Landed: any component (or, for a module without components, any path) is on the server. */
@@ -337,6 +374,9 @@ describe.skipIf(!available)('Phase 9 web ↔ backend contract (docs/openapi.json
             if (!server || !web || [...server].sort().join() !== [...web].sort().join()) diffs.push(`${k}: server ${JSON.stringify(server)} web ${JSON.stringify(web)}`);
           }
           expect(diffs).toEqual([]);
+        });
+        it.each(m.pairs)('%s: nested objects (and array items) declare exactly the server fields too', (name, schema) => {
+          expect(nestedDiffs(all[name], schema, name)).toEqual([]);
         });
         it.each(m.pairs)('%s: a server sample (nullable fields filled) parses', (name, schema) => {
           const r = schema.safeParse(sample(all[name], false));

@@ -11,6 +11,10 @@ export const PERMS9 = {
   corrRequest: ['att.correction.request'],
   corrApprove: ['att.correction.approve'],
   corrList: ['att.correction.approve', 'att.record.view'],
+  /** §11.12 `GET /me/attendance` (own days, WEB). */
+  myAttendance: ['att.record.mark', 'att.correction.request', 'att.record.view'],
+  /** §11.12 correction on behalf of someone in my approve scope (H5). */
+  corrOnBehalf: ['att.correction.request', 'att.correction.approve'],
   leaveRequest: ['leave.request.create'],
   leaveApprove: ['leave.request.approve'],
   /** New in Phase 9 (§10.5, WEB). */

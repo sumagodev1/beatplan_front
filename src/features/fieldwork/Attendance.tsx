@@ -41,8 +41,18 @@ import { DeniedState } from '@/features/rbac/ui';
 import { toast } from '@/store/toast';
 import { attendanceApi, filesApi, type CorrectionCreate } from './api';
 import { useFileViewer } from './FileViewer';
-import { CORRECTION_KINDS, PERSON_STATES, type AttendanceToday, type CorrectionKind, type CorrectionRow, type ExportJob, type RegisterDay } from './schemas';
+import { create } from 'zustand';
+import { CORRECTION_KINDS, PERSON_STATES, type AttendanceToday, type CorrectionKind, type CorrectionRow, type ExportJob, type MyAttendanceDay, type RegisterDay } from './schemas';
 import { codeWord, FlagBadges, requestTone, Tile, useData, useFieldFormat, useP9, useMyUserId } from './ui';
+
+/**
+ * Corrections this browser session filed on someone's behalf. The correction row does not name its filer (backend
+ * gap, GAPS), so the web remembers its own filings to hide Approve / Reject; the server refuses them anyway (403).
+ */
+const useFiledByMe = create<{ ids: Set<string>; add: (id: string) => void }>((set) => ({
+  ids: new Set(),
+  add: (id) => set((x) => ({ ids: new Set(x.ids).add(id) })),
+}));
 
 const monthBounds = (month: string) => {
   const from = `${month}-01`;
@@ -397,13 +407,20 @@ export function RegisterPanel({ userId }: { userId?: string }) {
   );
 }
 
-function DayDrawer({ id, onClose }: { id: string; onClose: () => void }) {
+export function DayDrawer({ id, onClose, mine = false, onChanged }: { id: string; onClose: () => void; mine?: boolean; onChanged?: () => void }) {
   const workTypes = useMaster('work_type');
   const fmt = useFieldFormat();
   const statuses = useMaster('attendance_status');
-  const res = useData(() => attendanceApi.day(id), [id]);
+  const p = useP9();
+  const me = useMyUserId();
+  const res = useData(() => (mine ? attendanceApi.myDay(id) : attendanceApi.day(id)), [id, mine]);
   const d = res.data;
   const [viewFile, viewer] = useFileViewer();
+  const [correcting, setCorrecting] = useState(false);
+  // §11.12 (UI H5): my own day needs the request key; someone else's needs approve (the server checks the scope).
+  const own = Boolean(d && d.userId === me);
+  const canCorrect = Boolean(d && (own ? p.corrRequest : p.corrApprove && !mine));
+  const pending = Boolean(d?.corrections.some((c) => c.status === 'PENDING'));
   return (
     <Drawer open onClose={onClose} title={d ? t('p9.att.dayTitle', { name: d.userName, date: fmt.date(d.day.date) }) : t('common.loading')} width="lg">
       {res.error && !d ? (
@@ -476,8 +493,27 @@ function DayDrawer({ id, onClose }: { id: string; onClose: () => void }) {
               <p className="text-sm text-ink-3">{t('p9.att.noEvents')}</p>
             )}
           </section>
-          {/* Review UI H5 (interim): the web cannot correct a day on someone's behalf yet (backend gap). */}
-          <Callout tone="info">{t('p9.att.fixDayHint')}</Callout>
+          {canCorrect && (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button size="sm" variant="secondary" icon={FilePlus2} onClick={() => setCorrecting(true)} disabled={pending} data-testid="p9-att-correct-day">
+                {t('p9.att.correctDay')}
+              </Button>
+              {pending && <span className="text-xs text-ink-3">{t('p9.att.corrPendingHint')}</span>}
+            </div>
+          )}
+          {correcting && (
+            <CorrectionRequestDialog
+              subject={own ? undefined : { userId: d.userId, name: d.userName }}
+              fixedDate={d.day.date}
+              shift={{ start: d.day.expectedStart, end: d.day.expectedEnd }}
+              onClose={() => setCorrecting(false)}
+              onDone={() => {
+                setCorrecting(false);
+                res.reload();
+                onChanged?.();
+              }}
+            />
+          )}
           {viewer}
           {d.corrections.length > 0 && (
             <section>
@@ -591,6 +627,8 @@ export function CorrectionsPanel({ canDecide, mine = false }: { canDecide: boole
   const me = useMyUserId();
   const [status, setStatus] = useState('PENDING');
   const [deciding, setDeciding] = useState<{ row: CorrectionRow; decision: 'APPROVE' | 'REJECT' } | null>(null);
+  // §11.12: a correction I filed on someone's behalf is never mine to decide (the server answers 403).
+  const filedByMe = useFiledByMe((x) => x.ids);
   const list = usePaged((pg) => attendanceApi.corrections({ status: status || undefined, userId: mine ? (me ?? undefined) : undefined, page: pg, pageSize: 25 }), [status, mine, me]);
   const cols: Column<CorrectionRow>[] = [
     { key: 'who', header: t('p9.person'), cell: (r) => <span className="font-medium text-ink-1">{r.userName}</span> },
@@ -615,7 +653,7 @@ export function CorrectionsPanel({ canDecide, mine = false }: { canDecide: boole
       header: <span className="sr-only">{t('p9.actions')}</span>,
       align: 'right',
       cell: (r) =>
-        canDecide && r.status === 'PENDING' && r.userId !== me ? (
+        canDecide && r.status === 'PENDING' && r.userId !== me && !filedByMe.has(r.id) ? (
           <span className="flex justify-end gap-1">
             <Button size="xs" onClick={() => setDeciding({ row: r, decision: 'APPROVE' })} aria-label={t('p9.approveFor', { name: r.userName ?? '—' })} data-testid="p9-corr-approve">
               {t('p9.approve')}
@@ -722,17 +760,21 @@ export function DecideDialog({
   onClose,
   onConfirm,
   children,
+  reasonRequired,
 }: {
   title: string;
   decision: 'APPROVE' | 'REJECT';
   onClose: () => void;
   onConfirm: (comment: string) => Promise<void>;
   children?: ReactNode;
+  /** §11.12: the server says whether this action needs a comment (else: a rejection does). */
+  reasonRequired?: boolean;
 }) {
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const need = decision === 'REJECT';
+  const danger = decision === 'REJECT';
+  const need = reasonRequired ?? danger;
   const go = async () => {
     setBusy(true);
     setError(null);
@@ -749,14 +791,14 @@ export function DecideDialog({
       open
       onClose={() => !busy && onClose()}
       title={title}
-      tone={need ? 'danger' : 'default'}
+      tone={danger ? 'danger' : 'default'}
       footer={
         <>
           <Button variant="ghost" onClick={onClose} disabled={busy}>
             {t('common.cancel')}
           </Button>
-          <Button variant={need ? 'danger' : 'primary'} loading={busy} disabled={need && !comment.trim()} onClick={() => void go()} data-testid="p9-decide-confirm">
-            {need ? t('p9.reject') : t('p9.approve')}
+          <Button variant={danger ? 'danger' : 'primary'} loading={busy} disabled={need && !comment.trim()} onClick={() => void go()} data-testid="p9-decide-confirm">
+            {danger ? t('p9.reject') : t('p9.approve')}
           </Button>
         </>
       }
@@ -776,15 +818,30 @@ export function DecideDialog({
  * `remarkRequired`); WORK_TYPE corrections pick a `work_type` value; times start empty (the employee knows them —
  * the web has no own-shift read).
  */
-export function CorrectionRequestDialog({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+export function CorrectionRequestDialog({
+  onClose,
+  onDone,
+  subject,
+  fixedDate,
+  shift,
+}: {
+  onClose: () => void;
+  onDone: (row: CorrectionRow) => void;
+  /** §11.12 (UI H5): a correction on behalf of this person (in my approve scope); I can never decide it. */
+  subject?: { userId: string; name: string };
+  /** The day being corrected (the date is then fixed). */
+  fixedDate?: string;
+  /** The day's shift — the requested times start from it. */
+  shift?: { start: string | null; end: string | null };
+}) {
   const reasons = useMaster('attendance_correction_reason');
   const workTypes = useMaster('work_type');
   const fmt = useFieldFormat();
   const today = orgDayOf();
-  const [date, setDate] = useState(addDays(today, -1));
+  const [date, setDate] = useState(fixedDate ?? addDays(today, -1));
   const [kind, setKind] = useState<CorrectionKind>('MISSED_CHECK_OUT');
-  const [inAt, setInAt] = useState('');
-  const [outAt, setOutAt] = useState('');
+  const [inAt, setInAt] = useState(shift?.start?.slice(0, 5) ?? '');
+  const [outAt, setOutAt] = useState(shift?.end?.slice(0, 5) ?? '');
   const [workTypeCode, setWorkType] = useState('');
   const [reasonCode, setReason] = useState('');
   const [remark, setRemark] = useState('');
@@ -809,10 +866,12 @@ export function CorrectionRequestDialog({ onClose, onDone }: { onClose: () => vo
         ...(needOut ? { requestedCheckOutAt: iso(outAt) } : {}),
         ...(needWork ? { workTypeCode } : {}),
         ...(remark.trim() ? { remark: remark.trim() } : {}),
+        ...(subject ? { userId: subject.userId } : {}),
       };
-      await attendanceApi.requestCorrection(body, key(body));
-      toast.success(t('p9.att.corrSent'));
-      onDone();
+      const row = await attendanceApi.requestCorrection(body, key(body));
+      if (subject) useFiledByMe.getState().add(row.id);
+      toast.success(subject ? t('p9.att.corrSentFor', { name: subject.name }) : t('p9.att.corrSent'));
+      onDone(row);
     } catch (e) {
       setError(e);
     } finally {
@@ -823,7 +882,7 @@ export function CorrectionRequestDialog({ onClose, onDone }: { onClose: () => vo
     <Dialog
       open
       onClose={() => !busy && onClose()}
-      title={t('p9.att.corrRequest')}
+      title={subject ? t('p9.att.corrFor', { name: subject.name, date: fmt.date(date) }) : t('p9.att.corrRequest')}
       footer={
         <>
           <Button variant="ghost" onClick={onClose} disabled={busy}>
@@ -837,7 +896,7 @@ export function CorrectionRequestDialog({ onClose, onDone }: { onClose: () => vo
     >
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label={t('p9.date')} htmlFor="p9-corr-date" required hint={date ? fmt.date(date) : undefined}>
-          <Input id="p9-corr-date" type="date" value={date} max={today} onChange={(e) => setDate(e.target.value)} />
+          <Input id="p9-corr-date" type="date" value={date} max={today} onChange={(e) => setDate(e.target.value)} disabled={Boolean(fixedDate)} />
         </Field>
         <Field label={t('p9.att.corrKind')} required>
           <Select
@@ -882,17 +941,77 @@ export function CorrectionRequestDialog({ onClose, onDone }: { onClose: () => vo
       <Field label={remarkNeeded ? t('p9.remarkRequired') : t('p9.remarkOptional')} required={remarkNeeded} htmlFor="p9-corr-remark" className="mt-3">
         <Textarea id="p9-corr-remark" rows={2} maxLength={500} value={remark} onChange={(e) => setRemark(e.target.value)} />
       </Field>
+      {subject && (
+        <div data-testid="p9-corr-onbehalf" className="mt-3">
+          <Callout tone="info">{t('p9.att.corrOnBehalfHint', { name: subject.name })}</Callout>
+        </div>
+      )}
       <ActionError error={error} />
     </Dialog>
   );
 }
 
 /* ---------------- my attendance (employee portal, EW) ---------------- */
+/** §11.12: my own days from GET /me/attendance (one month, every date) and my day via /me/attendance/days/:id. */
 export function MyAttendancePage() {
   const p = useP9();
-  const me = useMyUserId();
-  const [asking, setAsking] = useState(false);
+  const fmt = useFieldFormat();
+  const statuses = useMaster('attendance_status');
+  const [month, setMonth] = useState(orgDayOf().slice(0, 7));
+  const [asking, setAsking] = useState<MyAttendanceDay | 'new' | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
   const [epoch, setEpoch] = useState(0);
+  const { from, to } = monthBounds(month);
+  const today = orgDayOf();
+  const res = useData(p.myAttendance ? () => attendanceApi.mine({ from, to: to > today ? today : to }) : null, [from, to, today, p.myAttendance, epoch]);
+  const done = () => {
+    setAsking(null);
+    setOpen(null);
+    setEpoch((x) => x + 1);
+  };
+  const statusText = (d: MyAttendanceDay) =>
+    d.statusCode ? statuses.label(d.statusCode) : d.nonWorking ? d.nonWorking.label || codeWord('nonWorking', d.nonWorking.kind) : d.date > today ? '—' : t('p9.att.noRecord');
+  const cols: Column<MyAttendanceDay>[] = [
+    {
+      key: 'date',
+      header: t('p9.date'),
+      cell: (d) =>
+        d.dayId ? (
+          <button type="button" className="text-left font-medium text-brand-700 hover:underline" onClick={() => setOpen(d.dayId)} data-testid="p9-my-day-open">
+            {fmt.date(d.date)}
+          </button>
+        ) : (
+          <span className="font-medium text-ink-1">{fmt.date(d.date)}</span>
+        ),
+    },
+    { key: 'status', header: t('p9.att.status'), cell: (d) => <span className={d.nonWorking && !d.statusCode ? 'text-ink-3' : undefined}>{statusText(d)}</span> },
+    { key: 'in', header: t('p9.att.checkIn'), cell: (d) => fmt.time(d.checkInAt) },
+    { key: 'out', header: t('p9.att.checkOut'), cell: (d) => fmt.time(d.checkOutAt) },
+    { key: 'worked', header: t('p9.att.worked'), cell: (d) => fmt.minutes(d.workedMinutes), align: 'right', hideBelow: 'md' },
+    { key: 'shift', header: t('p9.att.shift'), cell: (d) => (d.shift ? `${d.shift.start} – ${d.shift.end}` : '—'), hideBelow: 'lg' },
+    {
+      key: 'flags',
+      header: t('p9.flags'),
+      hideBelow: 'md',
+      cell: (d) => (
+        <span className="flex flex-wrap gap-1">
+          {d.flags.length > 0 && <FlagBadges flags={d.flags} />}
+          {d.correctionPending && <Badge tone="amber">{t('p9.att.corrPending')}</Badge>}
+        </span>
+      ),
+    },
+    {
+      key: 'act',
+      header: <span className="sr-only">{t('p9.actions')}</span>,
+      align: 'right',
+      cell: (d) =>
+        p.corrRequest && !d.correctionPending && d.date <= today && !(d.nonWorking && !d.dayId) ? (
+          <Button size="xs" variant="ghost" onClick={() => setAsking(d)} aria-label={t('p9.att.correctDayOf', { date: fmt.date(d.date) })} data-testid="p9-my-day-correct">
+            {t('p9.att.correctDay')}
+          </Button>
+        ) : null,
+    },
+  ];
   return (
     <>
       <PageHeader
@@ -901,7 +1020,7 @@ export function MyAttendancePage() {
         description={t('p9.att.mySubtitle')}
         actions={
           p.corrRequest ? (
-            <Button icon={FilePlus2} onClick={() => setAsking(true)} data-testid="p9-my-corr">
+            <Button icon={FilePlus2} onClick={() => setAsking('new')} data-testid="p9-my-corr">
               {t('p9.att.corrRequest')}
             </Button>
           ) : undefined
@@ -910,20 +1029,64 @@ export function MyAttendancePage() {
       <Callout tone="info" className="mb-3">
         {t('p9.att.phoneOnly')}
       </Callout>
-      {!p.attView ? <DeniedState /> : me ? <RegisterPanel key={epoch} userId={me} /> : <LoadingState />}
+      {!p.myAttendance ? (
+        <DeniedState />
+      ) : (
+        <div data-testid="p9-my-att">
+          <FilterBar>
+            <div className="flex items-center gap-1">
+              <Button size="sm" variant="ghost" onClick={() => setMonth(shiftMonth(month, -1))} aria-label={t('p9.prevMonth')}>
+                ‹
+              </Button>
+              <Input
+                type="month"
+                value={month}
+                max={today.slice(0, 7)}
+                onChange={(e) => e.target.value && setMonth(e.target.value)}
+                aria-label={t('p9.month')}
+                inputSize="sm"
+                className="w-40"
+                data-testid="p9-my-att-month"
+              />
+              <Button size="sm" variant="ghost" onClick={() => setMonth(shiftMonth(month, 1))} disabled={month >= today.slice(0, 7)} aria-label={t('p9.nextMonth')}>
+                ›
+              </Button>
+            </div>
+          </FilterBar>
+          {res.error && !res.data ? (
+            <ErrorState error={res.error} onRetry={res.reload} />
+          ) : !res.data ? (
+            <LoadingState />
+          ) : res.data.days.length === 0 ? (
+            <EmptyState icon={CalendarCheck} title={t('p9.att.myEmpty')} description={t('p9.att.myEmptyHint')} />
+          ) : (
+            <>
+              <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6" data-testid="p9-my-att-totals">
+                <Tile label={t('p9.att.tPresent')} value={fmt.num(res.data.totals.present)} tone="green" />
+                <Tile label={t('p9.att.tAbsent')} value={fmt.num(res.data.totals.absent)} tone="red" />
+                <Tile label={t('p9.att.tLate')} value={fmt.num(res.data.totals.late)} tone="amber" />
+                <Tile label={t('p9.att.tLeave')} value={fmt.num(res.data.totals.leave)} />
+                <Tile label={t('p9.att.tOff')} value={fmt.num(res.data.totals.weeklyOff + res.data.totals.holiday)} />
+                <Tile label={t('p9.att.worked')} value={fmt.minutes(res.data.totals.workedMinutes)} />
+              </div>
+              <DataTable rows={[...res.data.days].reverse()} columns={cols} rowKey={(d) => d.date} pageSize={31} sortMode="none" />
+            </>
+          )}
+        </div>
+      )}
       {p.corrRequest && (
         <section className="mt-6">
           <h2 className="mb-2 text-base font-semibold">{t('p9.att.myCorrections')}</h2>
           <CorrectionsPanel key={epoch} canDecide={false} mine />
         </section>
       )}
+      {open && <DayDrawer id={open} mine onClose={() => setOpen(null)} onChanged={done} />}
       {asking && (
         <CorrectionRequestDialog
-          onClose={() => setAsking(false)}
-          onDone={() => {
-            setAsking(false);
-            setEpoch((x) => x + 1);
-          }}
+          fixedDate={asking === 'new' ? undefined : asking.date}
+          shift={asking === 'new' ? undefined : { start: asking.shift?.start ?? asking.expectedStart, end: asking.shift?.end ?? asking.expectedEnd }}
+          onClose={() => setAsking(null)}
+          onDone={done}
         />
       )}
       <p className="mt-4 text-xs text-ink-3">

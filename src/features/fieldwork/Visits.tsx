@@ -21,7 +21,7 @@ import { DeniedState } from '@/features/rbac/ui';
 import { visitsApi } from './api';
 import { useFileViewer } from './FileViewer';
 import { VISIT_SOURCES, type VisitDetail, type VisitRow } from './schemas';
-import { codeWord, FlagBadges, StateLabel, Tile, useData, useFieldFormat, useP9, useP9Paths } from './ui';
+import { codeWord, FlagBadges, StateLabel, Tile, useData, useFieldFormat, useP9, useP9Paths, useStateLabel } from './ui';
 
 const FLAG_FILTERS = ['OUT_OF_RADIUS', 'EVIDENCE_MISSING', 'MOCK_LOCATION', 'LOW_ACCURACY', 'SHORT_DURATION', 'UNPLANNED_PENDING_APPROVAL'];
 
@@ -234,6 +234,10 @@ function VisitDetailBody({ v }: { v: VisitDetail }) {
     return { markers, circles };
   }, [v, fmt]);
   const [viewFile, viewer] = useFileViewer();
+  // §11.12: the trail names states with the published visit workflow's labels (GET /admin/visits/states).
+  const canStates = useP9().visitView;
+  const stateLabel = useStateLabel(() => (canStates ? visitsApi.states() : Promise.resolve([])));
+  const stateWord = (code: string) => (code === v.status ? labelOf(v.statusLabels, stateLabel(code)) : stateLabel(code) !== code ? stateLabel(code) : codeWord('visitState', code));
   const origin = v.planItem?.origin ?? null;
   return (
     <div data-testid="p9-visit-detail">
@@ -347,8 +351,7 @@ function VisitDetailBody({ v }: { v: VisitDetail }) {
                 items={v.events.map((e) => ({
                   id: e.id,
                   // Review UI M11: the state in words (the visit's own labels for its current state; no visit states read yet).
-                  title:
-                    codeWord('visitEvent', e.kind) + (e.toState ? ` → ${e.toState === v.status ? labelOf(v.statusLabels, codeWord('visitState', e.toState)) : codeWord('visitState', e.toState)}` : ''),
+                  title: codeWord('visitEvent', e.kind) + (e.toState ? ` → ${stateWord(e.toState)}` : ''),
                   meta: [
                     fmt.dateTime(e.at),
                     e.clientAt && e.clientAt !== e.at ? t('p9.att.phoneTime', { time: fmt.time(e.clientAt) }) : null,

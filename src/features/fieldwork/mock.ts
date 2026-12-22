@@ -206,6 +206,8 @@ interface MDay {
 interface MCorr {
   id: string;
   userId: string;
+  /** §11.12: who filed it (the person, or an admin on their behalf). */
+  filedBy?: string;
   date: string;
   kind: string;
   requestedIn: string | null;
@@ -1375,11 +1377,15 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     const c = need(req, 'notifications', 'notifyAdmin');
     const b = body(req);
     const { key, channel, locale } = req.params;
-    // §11.2: `{ data? }` only (additional properties refused) — renders the saved text with the catalogue's sample data.
-    const extra = Object.keys(b).filter((k) => k !== 'data');
+    // §11.2 / §11.12: `{ data?, subject?, body? }` — a draft is checked like a save and rendered in one pass.
+    const extra = Object.keys(b).filter((k) => k !== 'data' && k !== 'subject' && k !== 'body');
     if (extra.length) throw invalid(extra[0], 'Not allowed', 'NOT_ALLOWED');
     if (!CATALOGUE.some((x) => x.templateKey === key)) throw notFound('Template');
-    const tx = templateText(c.t, key, channel, locale);
+    const saved = templateText(c.t, key, channel, locale);
+    const draftSubject = typeof b.subject === 'string' ? b.subject : null;
+    const draftBody = typeof b.body === 'string' ? b.body : null;
+    if (draftSubject !== null || draftBody !== null) checkTemplate(key, channel, draftSubject, draftBody ?? '');
+    const tx = { subject: draftSubject ?? saved.subject, body: draftBody ?? saved.body };
     const data = { ...SAMPLE, ...((b.data as Record<string, unknown>) ?? {}) };
     return { subject: tx.subject ? render(c.tenantId, tx.subject, data) : '', body: render(c.tenantId, tx.body, data) };
   });
@@ -1707,12 +1713,7 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
         : `data:image/svg+xml;charset=utf-8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240"><rect width="100%" height="100%" fill="#e2e8f0"/><text x="50%" y="50%" text-anchor="middle" font-family="sans-serif" fill="#334155">${label}</text></svg>`)}`;
     return { url: body, expiresAt: new Date(Date.now() + 5 * 60_000).toISOString() };
   });
-  server.on('GET', '/admin/attendance/days/:id', (req) => {
-    const c = need(req, 'attendance', 'attView');
-    const d = c.t.days.find((x) => x.id === req.params.id);
-    if (!d || !sees(c, d.userId, 'attView')) throw notFound('Attendance day');
-    access(c, 'DAY_DETAIL', d.userId, d.date, d.date);
-    save();
+  const dayDetail = (c: Caller, d: MDay) => {
     const visits = c.t.visits.filter((v) => v.userId === d.userId && v.date === d.date);
     return {
       day: dayDto(c, d),
@@ -1753,6 +1754,71 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
         : null,
       visits: { planned: visits.filter((v) => v.source === 'PLANNED').length, completed: visits.filter((v) => v.status === 'COMPLETED').length },
     };
+  };
+  server.on('GET', '/admin/attendance/days/:id', (req) => {
+    const c = need(req, 'attendance', 'attView');
+    const d = c.t.days.find((x) => x.id === req.params.id);
+    if (!d || !sees(c, d.userId, 'attView')) throw notFound('Attendance day');
+    access(c, 'DAY_DETAIL', d.userId, d.date, d.date);
+    save();
+    return dayDetail(c, d);
+  });
+  /** §11.12: my own days on the web (every date, oldest first, with the shift for correction defaults). */
+  server.on('GET', '/me/attendance', (req) => {
+    const c = need(req, 'attendance', 'myAttendance');
+    const from = qp(req, 'from');
+    const to = qp(req, 'to');
+    if (!isDate(from)) throw invalid('from', 'Required');
+    if (!isDate(to) || to < from) throw invalid('to', 'Required');
+    if (datesOf(from, to).length > 31) throw invalid('to', 'At most 31 days', 'RANGE', { max: 31 });
+    const days = datesOf(from, to).map((date) => {
+      const d = c.t.days.find((x) => x.userId === c.userId && x.date === date);
+      const weekday = new Date(`${date}T12:00:00Z`).getUTCDay();
+      return {
+        date,
+        dayId: d?.id ?? null,
+        statusCode: d?.statusCode ?? null,
+        statusCodes: d?.statusCodes ?? [],
+        checkInAt: d?.checkInAt ?? null,
+        checkOutAt: d?.checkOutAt ?? null,
+        workedMinutes: d?.workedMinutes ?? null,
+        lateMinutes: d?.lateMinutes ?? null,
+        flags: d?.flags ?? [],
+        correctionPending: pendingCorr(c.t, c.userId, date),
+        leaveTypeCode: d?.leaveTypeCode ?? null,
+        nonWorking: !d && weekday === 0 ? { kind: 'WEEKLY_OFF', label: null } : null,
+        shift: weekday === 0 ? null : { code: 'GENERAL', start: '09:30', end: '18:30', graceMinutes: 15 },
+        expectedStart: '09:30',
+        expectedEnd: '18:30',
+      };
+    });
+    const count = (k: string) => days.filter((d) => d.statusCode === k || d.statusCodes.includes(k)).length;
+    return {
+      userId: c.userId,
+      from,
+      to,
+      days,
+      totals: {
+        present: count('PRESENT') + count('LATE'),
+        absent: count('ABSENT'),
+        late: count('LATE'),
+        earlyExit: count('EARLY_EXIT'),
+        halfDay: count('HALF_DAY'),
+        leave: count('LEAVE'),
+        weeklyOff: count('WEEKLY_OFF'),
+        holiday: count('HOLIDAY'),
+        onDuty: count('ON_DUTY'),
+        workedMinutes: days.reduce((sum, d) => sum + (d.workedMinutes ?? 0), 0),
+      },
+    };
+  });
+  server.on('GET', '/me/attendance/days/:id', (req) => {
+    const c = need(req, 'attendance', 'myAttendance');
+    const d = c.t.days.find((x) => x.id === req.params.id);
+    if (!d || d.userId !== c.userId) throw notFound('Attendance day');
+    access(c, 'DAY_DETAIL', d.userId, d.date, d.date);
+    save();
+    return dayDetail(c, d);
   });
   // §11.3 ExportJobView (synchronous: DONE at once; download through /files/:fileId/presign-download).
   const exportView = (job: { id: string; kind: string; status: string; format: string; rowCount: number; createdAt: string }) => ({
@@ -1823,8 +1889,13 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     return mockPage(rows, page, pageSize);
   });
   server.on('POST', '/admin/attendance/corrections', (req) => {
-    const c = need(req, 'attendance', 'corrRequest');
+    const c = need(req, 'attendance', 'corrRequest', 'corrApprove');
     const b = body(req);
+    // §11.12 (H5): on behalf of a person in my approve scope; without userId it is my own (needs the request key).
+    const onBehalf = typeof b.userId === 'string' && b.userId !== c.userId ? b.userId : null;
+    if (onBehalf && !sees(c, onBehalf, 'corrApprove')) throw notFound('Employee');
+    if (!onBehalf && !has(c, 'corrRequest')) throw err('FORBIDDEN', 'You do not have access to this function', 403, { permission: 'att.correction.request' });
+    const subject = onBehalf ?? c.userId;
     const date = b.date;
     if (!isDate(date)) throw invalid('date', 'Required');
     if (date > today()) throw invalid('date', 'A future day cannot be corrected', 'FUTURE_DAY');
@@ -1834,11 +1905,12 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     const reasonCode = str(b.reasonCode);
     if (!reasonCode) throw invalid('reasonCode', 'Required');
     if (reasonCode === 'OTHER' && !nstr(b.remark)) throw invalid('remark', 'Required', 'REMARK_REQUIRED');
-    if (pendingCorr(c.t, c.userId, date)) throw err('CONFLICT', 'A correction for this day is already waiting', 409, { reason: 'CORRECTION_PENDING' });
-    const day = c.t.days.find((d) => d.userId === c.userId && d.date === date);
+    if (pendingCorr(c.t, subject, date)) throw err('CONFLICT', 'A correction for this day is already waiting', 409, { reason: 'CORRECTION_PENDING' });
+    const day = c.t.days.find((d) => d.userId === subject && d.date === date);
     const x: MCorr = {
       id: uuid(),
-      userId: c.userId,
+      userId: subject,
+      filedBy: c.userId,
       date,
       kind,
       requestedIn: nstr(b.requestedCheckInAt),
@@ -1855,8 +1927,8 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
       createdAt: nowIso(),
     };
     c.t.corrections.push(x);
-    audit(c, 'attendance.correction.request', 'attendance_correction', x.id, x.remark);
-    const boss = managerOf(c.tenantId, c.userId);
+    audit(c, 'attendance.correction.request', 'attendance_correction', x.id, x.remark, onBehalf ? { onBehalfOf: onBehalf } : undefined);
+    const boss = managerOf(c.tenantId, subject);
     if (boss) notify(c.tenantId, c.t, boss, 'approval.requested', { title: `Attendance correction ${date}`, requester: c.name ?? '—' }, {});
     save();
     return corrDto(c, x);
@@ -1865,7 +1937,8 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     const c = need(req, 'attendance', 'corrApprove');
     const x = c.t.corrections.find((y) => y.id === req.params.id);
     if (!x || !sees(c, x.userId, 'corrApprove')) throw notFound('Correction');
-    if (x.userId === c.userId) throw selfForbidden();
+    // §11.12: the filer of an on-behalf correction can never decide it either.
+    if (x.userId === c.userId || x.filedBy === c.userId) throw selfForbidden();
     const b = body(req);
     checkVersion(b, x.version);
     if (x.status !== 'PENDING') throw err('CONFLICT', 'Already decided', 409, { reason: 'ALREADY_DECIDED' });
@@ -1978,6 +2051,14 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
       impact: { plannedVisits: planned, replanningEventId: null },
       version: x.version,
       createdAt: x.createdAt,
+      // §11.12 (UI M15): what the caller may do; the mock routes nothing to the inbox.
+      actions:
+        x.status === 'PENDING' && x.userId !== c.userId && has(c, 'leaveApprove') && inScope(c, 'leaveApprove')(x.userId)
+          ? [
+              { action: 'APPROVE', via: 'DIRECT', reasonRequired: false },
+              { action: 'REJECT', via: 'DIRECT', reasonRequired: true },
+            ]
+          : [],
     };
   };
   server.on('GET', '/admin/leave/requests', (req) => {
@@ -1999,6 +2080,32 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
       .map((x) => leaveDto(c, x));
     const { page, pageSize } = pageArgs(req);
     return mockPage(rows, page, pageSize);
+  });
+  /** §11.12: what my request would cost (same rules as the request). */
+  server.on('GET', '/admin/leave/preview', (req) => {
+    const c = need(req, 'attendance', 'leaveRequest');
+    const typeCode = qp(req, 'typeCode');
+    const fromDate = qp(req, 'fromDate');
+    const toDate = qp(req, 'toDate');
+    if (!typeCode) throw invalid('typeCode', 'Required');
+    if (!isDate(fromDate)) throw invalid('fromDate', 'Required');
+    if (!isDate(toDate) || toDate < fromDate) throw invalid('toDate', 'Must be on or after the start', 'BEFORE_START');
+    const fromHalf = qp(req, 'fromHalf') ?? null;
+    const toHalf = qp(req, 'toHalf') ?? null;
+    const days = workingDays(c, c.userId, fromDate, toDate, fromHalf, toHalf);
+    const bal = balanceOf(c, c.userId, typeCode, Number(fromDate.slice(0, 4)));
+    const overlap = c.t.leaves.find((x) => x.userId === c.userId && ['PENDING', 'APPROVED'].includes(x.status) && x.fromDate <= toDate && x.toDate >= fromDate);
+    return {
+      days,
+      dayList: datesOf(fromDate, toDate)
+        .filter((d) => new Date(`${d}T12:00:00Z`).getUTCDay() !== 0)
+        .map((date) => ({ date, amount: (date === fromDate && fromHalf) || (date === toDate && toHalf) ? 0.5 : 1 })),
+      available: bal.available,
+      afterApproval: round2(bal.available - days),
+      plannedVisits: c.t.visits.filter((v) => v.userId === c.userId && v.date >= fromDate && v.date <= toDate && v.status === 'OPEN').length,
+      documentRequired: false,
+      overlapping: overlap?.id ?? null,
+    };
   });
   server.on('POST', '/admin/leave/requests', (req) => {
     const c = need(req, 'attendance', 'leaveRequest');
@@ -2142,6 +2249,10 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     const reason = str(b.reason);
     if (!reason) throw invalid('reason', 'Required');
     const year = Number(b.year);
+    // §11.12 (UI M3): an adjustment never takes the balance below zero.
+    const before = balanceOf(c, userId, typeCode, year).available;
+    const meta = (mockMasterValues(c.tenantId, 'leave_type').find((v) => v.code === typeCode)?.metadata ?? {}) as Record<string, unknown>;
+    if (before + delta < 0 && meta.allowNegative !== true) throw err('INSUFFICIENT_BALANCE', 'Not enough leave balance', 400, { available: before, requested: -delta });
     ledger(c.t, userId, typeCode, year, 'ADJUST', delta, reason, c.userId, null);
     audit(c, 'leave.balance.adjust', 'leave_balance', `${userId}/${typeCode}/${year}`, reason, { delta });
     save();
@@ -2256,6 +2367,9 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
           accuracyM: last?.acc ?? null,
           recordedAt: last ? new Date(Math.min(Date.parse(last.t), Date.parse(nowIso()) - lagMin * 60_000)).toISOString() : null,
           status,
+          // §11.12: the first reason that applies (null while LIVE / STALE).
+          notTrackingReason:
+            status === 'LIVE' || status === 'STALE' ? null : status === 'GPS_OFF' ? 'GPS_OFF' : !d?.checkInAt ? 'NOT_CHECKED_IN' : d.checkOutAt ? 'CHECKED_OUT' : status === 'OFFLINE' ? 'OFFLINE' : 'NO_CONSENT',
           attendanceState: !d?.checkInAt ? 'NOT_CHECKED_IN' : d.checkOutAt ? 'CHECKED_OUT' : d.onBreak ? 'ON_BREAK' : 'CHECKED_IN',
           batteryPct: last ? 100 - (hashString(u.id) % 70) : null,
           isMock: Boolean(last?.mock),
@@ -2543,6 +2657,19 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
       .sort((a, b) => b.date.localeCompare(a.date) || (a.userName ?? '').localeCompare(b.userName ?? '') || (a.sequence ?? 0) - (b.sequence ?? 0));
     const { page, pageSize } = pageArgs(req);
     return mockPage(rows, page, pageSize);
+  });
+  /** §11.12: the published visit workflow's states (workflow order). */
+  server.on('GET', '/admin/visits/states', (req) => {
+    need(req, 'visits', 'visitView');
+    const codes = Object.keys(VISIT_STATES);
+    return codes.map((code, i) => ({
+      code,
+      category: VISIT_STATES[code].category,
+      labels: VISIT_STATES[code].labels,
+      color: null,
+      initial: i === 0,
+      terminal: ['DONE', 'CANCELLED'].includes(VISIT_STATES[code].category),
+    }));
   });
   server.on('GET', '/admin/visits/summary', (req) => {
     const c = need(req, 'visits', 'visitView');
@@ -3000,6 +3127,8 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
       to: m.to,
       labels: m.labels,
       reasonRequired: Boolean(m.reasonRequired),
+      // §11.12: the workflow marks the moves that take item adjustments (default: approve).
+      allowsItemAdjustments: m.action === 'approve',
     })),
     customData: {},
     history: cl.history.map((h) => {
@@ -3077,11 +3206,13 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     const comment = nstr(b.comment);
     if (move.reasonRequired && !comment) throw invalid('comment', 'Required', 'REQUIRED');
     const adj = Array.isArray(b.itemAdjustments) ? (b.itemAdjustments as { itemId: string; approvedAmount: number; comment?: string }[]) : [];
-    if (adj.length && move.action !== 'approve') throw invalid('itemAdjustments', 'Only when approving');
+    if (adj.length && move.action !== 'approve') throw invalid('itemAdjustments', 'Only when approving', 'NOT_ALLOWED');
     for (const a of adj) {
       const it = cl.items.find((i) => i.id === a.itemId);
       if (!it) throw invalid('itemAdjustments', 'Unknown item');
-      if (!(a.approvedAmount >= 0) || a.approvedAmount > it.amount) throw invalid('itemAdjustments.approvedAmount', 'Between 0 and the claimed amount', 'OUT_OF_RANGE', { max: it.amount });
+      // §11.12: above the claimed amount only with policy expense.approveAboveClaimed (off in the mock) → MAX.
+      if (!(a.approvedAmount >= 0)) throw invalid('itemAdjustments.approvedAmount', 'Not below 0', 'MIN', { min: 0 });
+      if (a.approvedAmount > it.amount) throw invalid('itemAdjustments.approvedAmount', 'Not above the claimed amount', 'MAX', { max: it.amount });
     }
     for (const a of adj)
       Object.assign(
@@ -3174,6 +3305,18 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     p.version++;
     p.updatedAt = nowIso();
     audit(c, 'expense.policy.deactivate', 'expense_policy', p.id, null);
+    save();
+    return policyDto(p);
+  });
+  server.on('POST', '/admin/expense-policies/:id/activate', (req) => {
+    const c = need(req, 'expenses', 'policyManage');
+    const p = c.t.policies.find((x) => x.id === req.params.id);
+    if (!p) throw notFound('Policy');
+    checkVersion(body(req), p.version);
+    p.active = true;
+    p.version++;
+    p.updatedAt = nowIso();
+    audit(c, 'expense_policy.activated', 'expense_policy', p.id, null);
     save();
     return policyDto(p);
   });

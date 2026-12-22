@@ -99,8 +99,11 @@ describe('notifications (§2)', () => {
     expect(bad.status).toBe(400);
     const preview = await post(`/admin/notifications/templates/${tpl.templateKey}/IN_APP/en/preview`, {}, S.templatePreviewSchema);
     expect(preview.body).not.toContain('{{');
-    // §11.2: the preview takes `{ data? }` only.
-    expect((await fail(api.post(`/admin/notifications/templates/${tpl.templateKey}/IN_APP/en/preview`, { body: 'x' }))).status).toBe(400);
+    // §11.12: a draft `{ subject?, body? }` renders with the sample data; an unknown variable is refused; other keys too.
+    const draft = await post(`/admin/notifications/templates/${tpl.templateKey}/IN_APP/en/preview`, { subject: 'S', body: 'Draft body' }, S.templatePreviewSchema);
+    expect(draft).toEqual({ subject: 'S', body: 'Draft body' });
+    expect((await fail(api.post(`/admin/notifications/templates/${tpl.templateKey}/IN_APP/en/preview`, { body: 'Hi {{nope}}' }))).status).toBe(400);
+    expect((await fail(api.post(`/admin/notifications/templates/${tpl.templateKey}/IN_APP/en/preview`, { other: 'x' }))).status).toBe(400);
     // In-app cannot be switched off (409 MANDATORY_CHANNEL).
     const inApp = await fail(api.patch('/admin/notifications/channels/IN_APP', { enabled: false }));
     expect([inApp.status, inApp.details?.reason]).toEqual([409, 'MANDATORY_CHANNEL']);

@@ -135,6 +135,31 @@ test('register: a day opens from the grid with the keyboard', async ({ page }) =
   await clean(page);
 });
 
+test('register: an approver corrects a day on behalf (§11.12 H5) and cannot decide that filing', async ({ page }) => {
+  await actAs(page, 'ORG');
+  await page.goto('/org/attendance?tab=register');
+  await expectScreenReady(page);
+  await page.getByTestId('p9-att-cell').first().click();
+  await expect(page.getByTestId('p9-att-day')).toBeVisible();
+  const fix = page.getByTestId('p9-att-correct-day');
+  if (!(await fix.count()) || (await fix.isDisabled())) return; // the persona holds no approve key, or a correction waits
+  await fix.click();
+  const dialog = page.getByRole('dialog').filter({ has: page.getByTestId('p9-corr-send') });
+  await expect(dialog.getByTestId('p9-corr-onbehalf')).toBeVisible();
+  await dialog.getByTestId('p9-corr-reason').selectOption({ index: 1 });
+  await dialog.getByTestId('p9-corr-send').click();
+  await expect(page.getByText(/sent for approval/).or(dialog.getByRole('alert'))).toBeVisible();
+  await clean(page);
+});
+
+test('my attendance: the month of my own days (GET /me/attendance)', async ({ page }) => {
+  await actAs(page, 'EMPLOYEE');
+  await page.goto('/me/attendance');
+  await expectScreenReady(page);
+  await expect(page.getByTestId('p9-my-att').or(page.getByTestId('denied-state'))).toBeVisible();
+  await clean(page);
+});
+
 test('leave: the employee applies, the organization approves', async ({ page }) => {
   await actAs(page, 'EMPLOYEE');
   await page.goto('/me/leave');

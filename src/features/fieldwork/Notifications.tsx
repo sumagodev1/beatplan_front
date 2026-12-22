@@ -12,7 +12,7 @@ import { Bell, BellOff, CheckCheck, FileText, Inbox, Radio, ScrollText, Settings
 import { hasMessage, t, type MessageKey } from '@/i18n';
 import { useSession } from '@/store/session';
 import { Badge, Button, Card, Checkbox, DataTable, Drawer, EmptyState, Field, FilterBar, Input, PageHeader, Select, Switch, Tabs, Textarea, type Column } from '@/components/ui';
-import { ActionError, LoadingState, Pager, usePaged } from '@/features/platform/ui';
+import { ActionError, LoadingState, Pager, useDebounced, usePaged } from '@/features/platform/ui';
 import { errorMessage } from '@/features/platform/errors';
 import { labelOf } from '@/features/studio/hooks';
 import { ErrorState } from '@/features/planning/states';
@@ -590,9 +590,6 @@ function TemplatesPanel({ canEdit }: { canEdit: boolean }) {
   );
 }
 
-/** The draft with `{{variable}}` shown as ‹variable› (the server preview renders only the saved text — backend gap). */
-const draftText = (text: string) => text.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (_, v: string) => `‹${v}›`);
-
 function TemplateEditor({ tpl, eventName, canEdit, onClose }: { tpl: AdminTemplate; eventName: string; canEdit: boolean; onClose: (changed: boolean) => void }) {
   const [subject, setSubject] = useState(tpl.subject ?? '');
   const [body, setBody] = useState(tpl.body);
@@ -607,9 +604,15 @@ function TemplateEditor({ tpl, eventName, canEdit, onClose }: { tpl: AdminTempla
     for (const m of `${hasSubject ? subject : ''} ${body}`.matchAll(/\{\{\s*(term\.)?([\w.]+)\s*\}\}/g)) if (!m[1] && !allowed.includes(m[2])) out.add(m[2]);
     return [...out];
   }, [subject, body, hasSubject, allowed]);
-  // §11.2: the preview renders the saved text with the catalogue's sample data (`{ data? }`), not the draft.
-  const preview = useData(() => notifyAdminApi.preview(tpl.templateKey, tpl.channel, tpl.locale), [tpl.templateKey, tpl.channel, tpl.locale]);
   const dirty = body !== tpl.body || (hasSubject && subject !== (tpl.subject ?? ''));
+  // §11.12: the server renders the draft (`{ subject?, body? }`) with the catalogue's sample data — debounced while
+  // typing; UNKNOWN_VARIABLE / PUSH_VARIABLE_NOT_ALLOWED come back as errors. The saved text renders when unchanged.
+  const draftKey = useDebounced(dirty ? JSON.stringify({ subject: hasSubject ? subject : undefined, body }) : '', 400);
+  const draft = draftKey ? (JSON.parse(draftKey) as { subject?: string; body: string }) : null;
+  const preview = useData(
+    () => notifyAdminApi.preview(tpl.templateKey, tpl.channel, tpl.locale, draft ? { ...(draft.subject !== undefined ? { subject: draft.subject } : {}), body: draft.body } : {}),
+    [tpl.templateKey, tpl.channel, tpl.locale, draftKey],
+  );
   const save = async () => {
     setBusy(true);
     setError(null);
@@ -678,19 +681,14 @@ function TemplateEditor({ tpl, eventName, canEdit, onClose }: { tpl: AdminTempla
       )}
       <Card className="mt-3" data-testid="p9-tpl-preview">
         <p className="mb-1 text-xs font-medium text-ink-3">{t('p9.nset.preview')}</p>
-        {dirty ? (
-          <div data-testid="p9-tpl-draft">
-            <p className="mb-1 text-xs text-ink-3">{t('p9.nset.previewDraft')}</p>
-            {hasSubject && subject && <p className="font-semibold text-ink-1">{draftText(subject)}</p>}
-            <p className="text-sm whitespace-pre-wrap text-ink-2">{draftText(body)}</p>
-          </div>
-        ) : preview.error ? (
+        {dirty && <p className="mb-1 text-xs text-ink-3">{t('p9.nset.previewDraft')}</p>}
+        {preview.error ? (
           <ActionError error={preview.error} />
         ) : preview.data ? (
-          <>
+          <div data-testid={dirty ? 'p9-tpl-draft' : undefined} aria-live="polite">
             {hasSubject && preview.data.subject && <p className="font-semibold text-ink-1">{preview.data.subject}</p>}
-            <p className="text-sm text-ink-2">{preview.data.body}</p>
-          </>
+            <p className="text-sm whitespace-pre-wrap text-ink-2">{preview.data.body}</p>
+          </div>
         ) : (
           <LoadingState />
         )}

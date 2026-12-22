@@ -33,6 +33,7 @@ const rec = (id: string, over: Partial<CarryRecord> = {}): CarryRecord => ({
   fromVisitId: null,
   pendingRequestId: null,
   pendingAction: null,
+  version: 1,
   toItemId: null,
   exceptionId: null,
   decision: 'REASSIGN',

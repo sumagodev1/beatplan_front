@@ -15,6 +15,8 @@ import { Badge } from '@/components/ui';
 import { labelOf } from '@/features/studio/hooks';
 import { usePlanFormat } from '@/features/planning/ui';
 import type { Tone } from '@/types';
+import { useOrgPolicy } from '@/features/rbac/hooks';
+import { SERVER_SEED } from '@/api/generated/rbac-seed';
 import { PERMS9, type Perm9 } from './perms';
 
 export type P9Perms = Record<Perm9, boolean>;
@@ -115,6 +117,8 @@ export interface P9Paths {
   expenses: string;
   notifications: string;
   exceptions: string;
+  /** The approvals inbox of the portal (null in the employee portal). */
+  approvals: string | null;
 }
 const ORG: P9Paths = {
   portal: 'ORG',
@@ -127,6 +131,7 @@ const ORG: P9Paths = {
   expenses: '/org/expenses',
   notifications: '/org/notifications',
   exceptions: '/org/exceptions',
+  approvals: '/org/approvals',
 };
 const MGR: P9Paths = {
   portal: 'MANAGER',
@@ -139,6 +144,7 @@ const MGR: P9Paths = {
   expenses: '/mgr/expenses',
   notifications: '/mgr/notifications',
   exceptions: '/mgr/exceptions',
+  approvals: '/mgr/approvals',
 };
 const ME: P9Paths = {
   portal: 'EMPLOYEE',
@@ -151,6 +157,7 @@ const ME: P9Paths = {
   expenses: '/me/expenses',
   notifications: '/me/notifications',
   exceptions: '/me/beat-plan',
+  approvals: null,
 };
 export function useP9Paths(): P9Paths {
   const { pathname } = useLocation();
@@ -214,6 +221,31 @@ export function useStateLabel(fetch: () => Promise<{ code: string; labels: unkno
     const m = new Map(options.map((o) => [o.value, o.label]));
     return (code: string) => m.get(code) ?? code;
   }, [options]);
+}
+
+/**
+ * §11.12: one effective organization policy value (`section.field`, e.g. `task.defaultDueTime`) from GET /admin/policies
+ * when the caller may read it (org.profile.view); else — or while it loads — the platform default from the seed.
+ * The server stays the judge (it applies the policy, including role / employee overrides).
+ */
+export function usePolicyValue<T>(path: string): T | undefined {
+  const p = usePerms();
+  const readable = p.has('org.profile.view');
+  const res = useOrgPolicy(readable);
+  const [section, field] = path.split('.');
+  const v = res.data?.effective?.[section]?.[field];
+  return (v === undefined || v === null ? SERVER_SEED.policyFields.find((f) => f.path === path)?.default : v) as T | undefined;
+}
+
+/** A server error's code, details and field issues (VALIDATION_FAILED details are a list of issues). */
+export function errorFacts(e: unknown): { code: string | null; details: Record<string, unknown>; issues: { path?: string; code?: string; params?: Record<string, unknown> }[] } {
+  const x = e && typeof e === 'object' ? (e as { code?: unknown; details?: unknown }) : {};
+  const details = x.details;
+  return {
+    code: typeof x.code === 'string' ? x.code : null,
+    details: details && typeof details === 'object' && !Array.isArray(details) ? (details as Record<string, unknown>) : {},
+    issues: Array.isArray(details) ? (details as { path?: string; code?: string; params?: Record<string, unknown> }[]) : [],
+  };
 }
 
 /** The signed-in person (the tenant session; in mock mode the acting persona). */

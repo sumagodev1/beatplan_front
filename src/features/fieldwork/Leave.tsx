@@ -6,7 +6,7 @@
  * my balances, apply and cancel.
  */
 import { useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { CalendarDays, CalendarOff, CalendarPlus, ListChecks, Scale, SlidersHorizontal } from 'lucide-react';
 import { t, tn } from '@/i18n';
 import { useTerm } from '@/hooks';
@@ -41,7 +41,7 @@ import { leaveApi, type LeaveCreate } from './api';
 import { HALVES, type LeaveBalance, type LeaveRequest } from './schemas';
 import { DecideDialog, shortLabels } from './Attendance';
 import { teamsApi } from '@/features/orgcore/api';
-import { codeWord, dayHead, requestTone, useData, useFieldFormat, useP9, useMyUserId } from './ui';
+import { codeWord, dayHead, errorFacts, requestTone, useData, useFieldFormat, useP9, useMyUserId, useP9Paths } from './ui';
 
 const useMe = useMyUserId;
 const REQ_STATUSES = ['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'];
@@ -93,7 +93,8 @@ export function RequestsPanel({ canDecide, mine = false, epoch = 0 }: { canDecid
   const types = useMaster('leave_type');
   const [status, setStatus] = useState(mine ? '' : 'PENDING');
   const [typeCode, setType] = useState('');
-  const [deciding, setDeciding] = useState<{ row: LeaveRequest; decision: 'APPROVE' | 'REJECT' } | null>(null);
+  const [deciding, setDeciding] = useState<{ row: LeaveRequest; decision: 'APPROVE' | 'REJECT'; reasonRequired: boolean } | null>(null);
+  const paths = useP9Paths();
   const [cancelling, setCancelling] = useState<LeaveRequest | null>(null);
   const list = usePaged((pg) => leaveApi.requests({ status: status || undefined, typeCode: typeCode || undefined, mine: mine || undefined, page: pg, pageSize: 25 }), [status, typeCode, mine, epoch]);
   const cols: Column<LeaveRequest>[] = [
@@ -123,15 +124,38 @@ export function RequestsPanel({ canDecide, mine = false, epoch = 0 }: { canDecid
       align: 'right',
       cell: (r) => (
         <span className="flex justify-end gap-1">
-          {canDecide && r.status === 'PENDING' && r.userId !== me && (
-            <>
-              <Button size="xs" onClick={() => setDeciding({ row: r, decision: 'APPROVE' })} aria-label={t('p9.approveFor', { name: r.userName ?? '—' })} data-testid="p9-leave-approve">
-                {t('p9.approve')}
-              </Button>
-              <Button size="xs" variant="secondary" onClick={() => setDeciding({ row: r, decision: 'REJECT' })} aria-label={t('p9.rejectFor', { name: r.userName ?? '—' })}>
-                {t('p9.reject')}
-              </Button>
-            </>
+          {/* §11.12 (UI M15): only what the server allows on this row — DIRECT decides here, INBOX goes to approvals. */}
+          {canDecide &&
+            r.actions
+              .filter((a) => a.via === 'DIRECT')
+              .map((a) =>
+                a.action === 'APPROVE' ? (
+                  <Button
+                    key={a.action}
+                    size="xs"
+                    onClick={() => setDeciding({ row: r, decision: 'APPROVE', reasonRequired: a.reasonRequired })}
+                    aria-label={t('p9.approveFor', { name: r.userName ?? '—' })}
+                    data-testid="p9-leave-approve"
+                  >
+                    {t('p9.approve')}
+                  </Button>
+                ) : (
+                  <Button
+                    key={a.action}
+                    size="xs"
+                    variant="secondary"
+                    onClick={() => setDeciding({ row: r, decision: 'REJECT', reasonRequired: a.reasonRequired })}
+                    aria-label={t('p9.rejectFor', { name: r.userName ?? '—' })}
+                    data-testid="p9-leave-reject"
+                  >
+                    {t('p9.reject')}
+                  </Button>
+                ),
+              )}
+          {canDecide && paths.approvals && r.actions.some((a) => a.via === 'INBOX') && (
+            <Link to={paths.approvals} className="text-xs font-medium text-brand-700 hover:underline" title={t('p9.leave.viaInboxHint')} data-testid="p9-leave-inbox">
+              {t('p9.leave.viaInbox')}
+            </Link>
           )}
           {r.userId === me && (r.status === 'PENDING' || (r.status === 'APPROVED' && r.fromDate > orgDayOf())) && (
             <Button size="xs" variant="ghost" onClick={() => setCancelling(r)} data-testid="p9-leave-cancel">
@@ -169,6 +193,7 @@ export function RequestsPanel({ canDecide, mine = false, epoch = 0 }: { canDecid
         <DecideDialog
           title={t(deciding.decision === 'APPROVE' ? 'p9.leave.approveTitle' : 'p9.leave.rejectTitle', { name: deciding.row.userName ?? '—' })}
           decision={deciding.decision}
+          reasonRequired={deciding.reasonRequired}
           onClose={() => setDeciding(null)}
           onConfirm={async (comment) => {
             await leaveApi.decide(deciding.row.id, { decision: deciding.decision, version: deciding.row.version, ...(comment ? { comment } : {}) });
@@ -529,6 +554,7 @@ export function AdjustDialog({ balance, year, onClose, onDone }: { balance: Leav
   const current = balance ?? looked.data?.rows[0] ?? null;
   const after = current && delta ? Math.round((current.available + delta) * 100) / 100 : null;
   const negativeBlocked = after !== null && after < 0 && types.metaOf(typeCode)?.allowNegative !== true;
+  const [insufficient, setInsufficient] = useState<number | null>(null);
   const go = async () => {
     if (!userId || delta === null) return;
     setBusy(true);
@@ -539,7 +565,10 @@ export function AdjustDialog({ balance, year, onClose, onDone }: { balance: Leav
       toast.success(t('p9.leave.adjusted'));
       onDone();
     } catch (e) {
-      setError(e);
+      // §11.12 (UI M3): the server refuses an adjustment below zero — say it with the server's figure.
+      const f = errorFacts(e);
+      if (f.code === 'INSUFFICIENT_BALANCE') setInsufficient(Number(f.details.available ?? current?.available ?? 0));
+      else setError(e);
     } finally {
       setBusy(false);
     }
@@ -589,6 +618,11 @@ export function AdjustDialog({ balance, year, onClose, onDone }: { balance: Leav
           </p>
         )}
         {after !== null && after < 0 && <Callout tone={negativeBlocked ? 'danger' : 'warning'}>{t(negativeBlocked ? 'p9.leave.negativeBlocked' : 'p9.leave.negativeWarn')}</Callout>}
+        {insufficient !== null && (
+          <div data-testid="p9-leave-insufficient">
+            <Callout tone="danger">{t('p9.leave.adjustInsufficient', { n: fmt.num(insufficient) })}</Callout>
+          </div>
+        )}
         <Field label={t('p9.reason')} required htmlFor="p9-adj-reason">
           <Textarea id="p9-adj-reason" rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
         </Field>
@@ -613,19 +647,15 @@ export function ApplyDialog({ onClose, onDone }: { onClose: () => void; onDone: 
   const key = useAttemptKey();
   const halfAllowed = typeCode ? types.metaOf(typeCode)?.halfDayAllowed !== false : true;
   const fmt = useFieldFormat();
-  const me = useMe();
-  // Review UI M4: the balance of the chosen type, the length of the request and an inline date error.
-  const bal = useData(me && typeCode ? () => leaveApi.balances({ userId: me, typeCode, year: Number(fromDate.slice(0, 4)) || Number(today.slice(0, 4)), page: 1, pageSize: 1 }) : null, [
-    me,
-    typeCode,
-    fromDate.slice(0, 4),
-  ]);
-  const available = bal.data?.rows[0]?.available ?? null;
+  // §11.12 (UI M4): the server's preview — working days (weekly offs / holidays left out), balance before and after,
+  // planned visits, a required document and an overlapping request — with an inline date error.
   const rangeError = fromDate && toDate && toDate < fromDate ? t('p9.leave.toBeforeFrom') : null;
-  const span =
-    !rangeError && fromDate && toDate
-      ? Math.round((Date.parse(`${toDate}T00:00:00Z`) - Date.parse(`${fromDate}T00:00:00Z`)) / 86400000) + 1 - (fromHalf ? 0.5 : 0) - (toHalf && toDate !== fromDate ? 0.5 : 0)
-      : null;
+  const effToHalf = toHalf && toDate !== fromDate ? toHalf : '';
+  const preview = useData(
+    typeCode && fromDate && toDate && !rangeError ? () => leaveApi.preview({ typeCode, fromDate, toDate, ...(fromHalf ? { fromHalf } : {}), ...(effToHalf ? { toHalf: effToHalf } : {}) }) : null,
+    [typeCode, fromDate, toDate, fromHalf, effToHalf, rangeError],
+  );
+  const pv = preview.data && !rangeError && typeCode ? preview.data : null;
   const go = async () => {
     setBusy(true);
     setError(null);
@@ -658,7 +688,7 @@ export function ApplyDialog({ onClose, onDone }: { onClose: () => void; onDone: 
           <Button variant="ghost" onClick={onClose} disabled={busy}>
             {t('common.cancel')}
           </Button>
-          <Button loading={busy} disabled={!typeCode || !fromDate || !toDate || toDate < fromDate || !reason.trim()} onClick={() => void go()} data-testid="p9-leave-send">
+          <Button loading={busy} disabled={!typeCode || !fromDate || !toDate || toDate < fromDate || !reason.trim() || Boolean(pv?.overlapping)} onClick={() => void go()} data-testid="p9-leave-send">
             {t('p9.leave.send')}
           </Button>
         </>
@@ -668,9 +698,9 @@ export function ApplyDialog({ onClose, onDone }: { onClose: () => void; onDone: 
         <Field label={t('p9.leave.type')} required className="sm:col-span-2">
           <Select value={typeCode} onChange={setType} options={types.options} placeholder={t('p7.choose')} aria-label={t('p9.leave.type')} data-testid="p9-leave-type" />
         </Field>
-        {available !== null && (
+        {pv && (
           <p className="text-sm text-ink-1 sm:col-span-2" data-testid="p9-leave-available">
-            {tn('p9.leave.availableDays', available, { n: fmt.num(available) })}
+            {tn('p9.leave.availableDays', pv.available, { n: fmt.num(pv.available) })}
           </p>
         )}
         <Field label={t('p9.from')} required htmlFor="p9-leave-from">
@@ -692,12 +722,22 @@ export function ApplyDialog({ onClose, onDone }: { onClose: () => void; onDone: 
           </>
         )}
       </div>
-      {span !== null && span > 0 && (
-        <p className="mt-3 text-sm text-ink-1" data-testid="p9-leave-span" aria-live="polite">
-          {tn('p9.leave.spanDays', span, { n: fmt.num(span) })}
-          {available !== null && span > available && <span className="ml-1 font-medium text-amber-800">{t('p9.leave.moreThanAvailable')}</span>}
-        </p>
+      {pv && (
+        <div className="mt-3 space-y-1 text-sm text-ink-1" data-testid="p9-leave-span" aria-live="polite">
+          <p>
+            {tn('p9.leave.workingDays', pv.days, { n: fmt.num(pv.days) })} {t('p9.leave.balanceAfterIs', { n: fmt.num(pv.afterApproval) })}
+            {pv.afterApproval < 0 && <span className="ml-1 font-medium text-amber-800">{t('p9.leave.moreThanAvailable')}</span>}
+          </p>
+          {pv.plannedVisits > 0 && <p className="text-amber-900">{tn('p9.leave.impactHint', pv.plannedVisits)}</p>}
+          {pv.documentRequired && <p className="text-ink-2">{t('p9.leave.documentRequired')}</p>}
+          {pv.overlapping && (
+            <p className="font-medium text-danger-700" role="alert" data-testid="p9-leave-overlap">
+              {t('p9.leave.overlapping')}
+            </p>
+          )}
+        </div>
       )}
+      {preview.error && typeCode && !rangeError ? <ActionError error={preview.error} /> : null}
       <Field label={t('p9.reason')} required htmlFor="p9-leave-reason" className="mt-3">
         <Textarea id="p9-leave-reason" rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="p9-leave-reason" />
       </Field>
@@ -727,7 +767,9 @@ export function MyLeavePage() {
           ) : undefined
         }
       />
-      {!p.leaveRequest && !p.leaveBalanceView ? (
+      {/* §11.12: "My leave" is for people who may request leave (leave.request.create); no seeded web role has it, so
+          an admin sees the permission-denied state, not someone else's balances. */}
+      {!p.leaveRequest ? (
         <DeniedState />
       ) : (
         <>

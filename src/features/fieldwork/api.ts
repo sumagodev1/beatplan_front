@@ -59,8 +59,8 @@ export const notifyAdminApi = {
   resetTemplate: async (key: string, channel: string, locale: string) => {
     await tc().delete(`/admin/notifications/templates/${enc(key)}/${enc(channel)}/${enc(locale)}`);
   },
-  /** §11.2: renders the saved template with the catalogue's sample data (optionally overridden by `data`). */
-  preview: (key: string, channel: string, locale: string, body: { data?: Record<string, string | number | boolean> } = {}) =>
+  /** §11.2 / §11.12: renders the saved template — or a draft `subject` / `body` — with the catalogue's sample data. */
+  preview: (key: string, channel: string, locale: string, body: { data?: Record<string, string | number | boolean>; subject?: string; body?: string } = {}) =>
     post(`/admin/notifications/templates/${enc(key)}/${enc(channel)}/${enc(locale)}/preview`, body, S.templatePreviewSchema),
   channels: () => get('/admin/notifications/channels', z.array(S.channelConfigSchema)),
   updateChannel: (channel: string, body: { enabled: boolean; version?: number }) => patch(`/admin/notifications/channels/${enc(channel)}`, body, S.channelConfigSchema),
@@ -88,6 +88,8 @@ export interface CorrectionCreate {
   reasonCode: string;
   remark?: string;
   evidenceFileIds?: string[];
+  /** §11.12 (UI H5): a correction on behalf of a person in my approve scope; I can never decide it myself. */
+  userId?: string;
 }
 export const attendanceApi = {
   register: (q: RegisterQuery) => paged('/admin/attendance/register', S.registerRowSchema, { ...q }),
@@ -97,6 +99,9 @@ export const attendanceApi = {
   corrections: (q: { status?: string; userId?: string; from?: string; to?: string } & Paging) => paged('/admin/attendance/corrections', S.correctionRowSchema, q),
   requestCorrection: (body: CorrectionCreate, key?: string) => postIdem('/admin/attendance/corrections', body, S.correctionRowSchema, key),
   decideCorrection: (id: string, body: { decision: 'APPROVE' | 'REJECT'; comment?: string } & Ver) => post(`/admin/attendance/corrections/${enc(id)}/decision`, body, S.correctionRowSchema),
+  /** §11.12: my own days (WEB; every date of the range, ≤ 31) and one of my days. */
+  mine: (q: { from: string; to: string }) => get('/me/attendance', S.myAttendanceSchema, q),
+  myDay: (id: string) => get(`/me/attendance/days/${enc(id)}`, S.attendanceDayDetailSchema),
 };
 
 /* ---------------- §4 leave ---------------- */
@@ -118,6 +123,8 @@ export const leaveApi = {
   adjust: (body: { userId: string; typeCode: string; year: number; delta: number; reason: string }, key?: string) => postIdem('/admin/leave/balances/adjust', body, S.leaveBalanceSchema, key),
   ledger: (q: { userId: string; typeCode?: string; year?: number }) => get('/admin/leave/ledger', z.array(S.ledgerEntrySchema), q),
   calendar: (q: { from: string; to: string; nodeId?: string; teamId?: string }) => get('/admin/leave/calendar', z.array(S.leaveCalendarRowSchema), q),
+  /** §11.12: what my request would cost (working days, balance after, overlap, planned visits). */
+  preview: (q: { typeCode: string; fromDate: string; toDate: string; fromHalf?: string; toHalf?: string }) => get('/admin/leave/preview', S.leavePreviewSchema, q),
 };
 
 /* ---------------- §5 tracking ---------------- */
@@ -153,6 +160,8 @@ export const visitsApi = {
   list: (q: VisitQuery) => paged('/admin/visits', S.visitRowSchema, { ...q }),
   summary: (q: { date: string; nodeId?: string; teamId?: string }) => get('/admin/visits/summary', S.visitSummarySchema, q),
   get: (id: string) => get(`/admin/visits/${enc(id)}`, S.visitDetailSchema),
+  /** §11.12: the published visit workflow's states (labels for the trail). */
+  states: () => get('/admin/visits/states', z.array(S.visitStateSchema)),
 };
 
 /* ---------------- §7 tasks ---------------- */
@@ -237,7 +246,8 @@ export const expensesApi = {
   policies: () => get('/admin/expense-policies', z.array(S.expensePolicySchema)),
   createPolicy: (body: PolicyInput) => post('/admin/expense-policies', body, S.expensePolicySchema),
   updatePolicy: (id: string, body: Partial<PolicyInput> & Ver) => patch(`/admin/expense-policies/${enc(id)}`, body, S.expensePolicySchema),
-  deactivatePolicy: (id: string, body: Ver) => post(`/admin/expense-policies/${enc(id)}/deactivate`, body, S.expensePolicySchema),
+  deactivatePolicy: (id: string, body: Ver & { reason?: string }) => post(`/admin/expense-policies/${enc(id)}/deactivate`, body, S.expensePolicySchema),
+  activatePolicy: (id: string, body: Ver & { reason?: string }) => post(`/admin/expense-policies/${enc(id)}/activate`, body, S.expensePolicySchema),
   exports: (q: Paging = {}) => paged('/admin/expense-exports', S.expenseExportRowSchema, q),
   /** §11.8: CSV only (XLSX → 400 NOT_SUPPORTED); answers the ExpenseExportRow. */
   export: (body: { from: string; to: string; status?: string; format: 'CSV'; profile: string; markExported: boolean }, key?: string) =>

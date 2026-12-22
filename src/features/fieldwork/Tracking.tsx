@@ -60,17 +60,9 @@ export function TrackBadge({ status }: { status: TrackStatus }) {
   );
 }
 
-/**
- * Review UI M8: why someone shows no live position, in words. The server sends no reason code yet (backend gap), so
- * this reads the attendance state the row already carries; tracking consent is on the compliance tab.
- */
+/** §11.12 (UI M8): why someone shows no live position — the server's `notTrackingReason` in words (null = tracking). */
 function whyOf(r: LivePosition): string | null {
-  if (r.status === 'LIVE' || r.status === 'STALE') return null;
-  if (r.status === 'GPS_OFF') return t('p9.trk.why.gpsOff');
-  if (r.attendanceState === 'NOT_CHECKED_IN') return t('p9.trk.why.notCheckedIn');
-  if (r.attendanceState === 'CHECKED_OUT') return t('p9.trk.why.checkedOut');
-  if (r.attendanceState === 'ON_BREAK') return t('p9.trk.why.onBreak');
-  return r.status === 'OFFLINE' ? t('p9.trk.why.offline') : t('p9.trk.why.noConsent');
+  return r.notTrackingReason ? codeWord('trk.why', r.notTrackingReason) : null;
 }
 
 type Tab = 'live' | 'timeline' | 'compliance' | 'alerts' | 'audit';

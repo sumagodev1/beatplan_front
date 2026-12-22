@@ -9,7 +9,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Bell, BellOff, CheckCheck, FileText, Inbox, Radio, ScrollText, Settings2, SlidersHorizontal } from 'lucide-react';
-import { hasMessage, t, type MessageKey } from '@/i18n';
+import { getLocale, hasMessage, t, type MessageKey } from '@/i18n';
 import { useSession } from '@/store/session';
 import { Badge, Button, Card, Checkbox, DataTable, Drawer, EmptyState, Field, FilterBar, Input, PageHeader, Select, Switch, Tabs, Textarea, type Column } from '@/components/ui';
 import { ActionError, LoadingState, Pager, useDebounced, usePaged } from '@/features/platform/ui';
@@ -203,10 +203,11 @@ export function NotificationInbox({ compact = false, onNavigate }: { compact?: b
         <ul className="divide-y divide-line rounded-xl border border-line bg-surface" aria-label={t('p9.notif.list')}>
           {rows.map((n) => {
             const to = linkTarget(n, paths);
+            const { title: nTitle, body: nBody } = notificationText(n);
             const title = (
               <span className="flex flex-wrap items-center gap-1.5">
                 {!n.readAt && <span className="h-2 w-2 rounded-full bg-brand-600" role="img" aria-label={t('p9.notif.unreadDot')} />}
-                <span className={n.readAt ? 'text-ink-2' : 'font-semibold text-ink-1'}>{n.title}</span>
+                <span className={n.readAt ? 'text-ink-2' : 'font-semibold text-ink-1'}>{nTitle}</span>
                 {n.urgent && <Badge tone="red">{t('p9.notif.urgent')}</Badge>}
                 {n.mandatory && <Badge tone="violet">{t('p9.notif.mandatory')}</Badge>}
               </span>
@@ -228,13 +229,13 @@ export function NotificationInbox({ compact = false, onNavigate }: { compact?: b
                   ) : (
                     title
                   )}
-                  <p className="mt-0.5 text-[13px] text-ink-2">{n.body}</p>
+                  <p className="mt-0.5 text-[13px] text-ink-2">{nBody}</p>
                   <p className="mt-0.5 text-xs text-ink-3">
                     {labelOf(n.eventLabels, n.eventCode)} · {fmt.dateTime(n.createdAt)}
                   </p>
                 </div>
                 {!n.readAt && (
-                  <Button size="xs" variant="ghost" onClick={() => void markRead({ ids: [n.id] })} aria-label={t('p9.notif.markReadOne', { title: n.title })}>
+                  <Button size="xs" variant="ghost" onClick={() => void markRead({ ids: [n.id] })} aria-label={t('p9.notif.markReadOne', { title: nTitle })}>
                     {t('p9.notif.markRead')}
                   </Button>
                 )}
@@ -711,6 +712,11 @@ function TemplateEditor({ tpl, eventName, canEdit, onClose }: { tpl: AdminTempla
 }
 
 /** A side panel (keyboard: Escape closes; focus returns to the opener through the shared Drawer). */
+/** §11.14: a notification in the current language — `titleLabels[lang] ?? title`, `bodyLabels[lang] ?? body`. */
+export function notificationText(n: Pick<NotificationItem, 'title' | 'body' | 'titleLabels' | 'bodyLabels'>, lang: string = getLocale()): { title: string; body: string } {
+  return { title: n.titleLabels?.[lang] || n.title, body: n.bodyLabels?.[lang] || n.body };
+}
+
 function DrawerLike({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   return (
     <Drawer open onClose={onClose} title={title} width="lg">

@@ -1050,9 +1050,15 @@ export function installRbacMock(server: MockServer, auth: RbacMockAuth, options:
       user: u.policy,
     });
   };
+  /**
+   * §11.14 `PolicyFieldView.future`: the generated authz seed does not carry the flag yet (GAPS), so the mock mirrors the
+   * backend seed-policy `future: true` rows; a seed field that carries `future` wins.
+   */
+  const MOCK_FUTURE_PATHS = new Set(['visit.customerOtp', 'attendance.faceMatch', 'tracking.routePlayback', 'tasks.autoEscalate', 'tasks.recurring', 'tasks.subTasks', 'notification.digest']);
+  const policyFieldViews = () => SEED_POLICY_FIELDS.map((f) => ({ ...f, future: (f as { future?: boolean }).future ?? MOCK_FUTURE_PATHS.has(f.path) }));
   const orgPolicyDto = (t: TState) => {
     const { effective, sources } = mergePolicy({ defaults: defaultPolicy(), org: t.orgPolicy, roles: [], user: null });
-    return { policy: t.orgPolicy, effective, sources, fields: SEED_POLICY_FIELDS, version: t.orgPolicyVersion };
+    return { policy: t.orgPolicy, effective, sources, fields: policyFieldViews(), version: t.orgPolicyVersion };
   };
   const scopedRows = (c: { tenantId: string; userId: string; t: TState }, req: MockRequest, permission: string | readonly string[] = 'employee.record.view') => {
     const vis = visibleUserIds(c.tenantId, c.userId, permission);

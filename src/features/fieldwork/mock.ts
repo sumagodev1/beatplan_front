@@ -186,6 +186,9 @@ interface MNotif {
   templateKey: string;
   title: string;
   body: string;
+  /** §11.14: the texts in every organization language (older stored rows: absent → `{}`). */
+  titleLabels?: Record<string, string>;
+  bodyLabels?: Record<string, string>;
   link: { route: string; params: Record<string, unknown> } | null;
   urgent: boolean;
   mandatory: boolean;
@@ -339,7 +342,7 @@ interface MTask {
   customerId: string | null;
   visitId: string | null;
   status: string;
-  /** `data`: stored like the server's task_history.data (§11.13 escalate: escalatedTo, level); not in TaskHistoryEntry. */
+  /** `data`: stored like the server's task_history.data (§11.13 escalate: escalatedTo, level). */
   history: { id: string; kind?: string; action: string; fromState: string | null; toState: string | null; comment: string | null; actorId: string | null; at: string; source: string; data?: Record<string, unknown> }[];
   comments: number;
   version: number;
@@ -1153,6 +1156,14 @@ function notify(tenantId: string, t: TField, userId: string, templateKey: string
     templateKey,
     title: render(tenantId, tx.subject ?? cat.eventCode, data),
     body: render(tenantId, tx.body, data),
+    // §11.14: every organization language is stored (a language without its own template text uses the default text).
+    ...(() => {
+      const per = (['en', 'hi', 'mr'] as const).map((l) => [l, templateText(t, templateKey, 'IN_APP', l)] as const);
+      return {
+        titleLabels: Object.fromEntries(per.map(([l, x]) => [l, render(tenantId, x.subject ?? cat.eventCode, data)])),
+        bodyLabels: Object.fromEntries(per.map(([l, x]) => [l, render(tenantId, x.body, data)])),
+      };
+    })(),
     link: { route: cat.route, params },
     urgent: ev.urgent,
     mandatory: ev.mandatory,
@@ -1246,7 +1257,7 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     const limit = Math.min(100, Math.max(1, Number(qp(req, 'limit') ?? 30)));
     const start = Number(qp(req, 'cursor') ?? 0) || 0;
     const mine = c.t.notifs.filter((n) => n.userId === c.userId && (status === 'all' || !n.readAt)).sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
-    const items = mine.slice(start, start + limit).map((n) => ({ ...n, eventLabels: eventMeta(c.tenantId, c.t, n.eventCode).labels }));
+    const items = mine.slice(start, start + limit).map((n) => ({ ...n, titleLabels: n.titleLabels ?? {}, bodyLabels: n.bodyLabels ?? {}, eventLabels: eventMeta(c.tenantId, c.t, n.eventCode).labels }));
     return mockCursorPage(items, start + limit < mine.length ? String(start + limit) : null);
   });
   server.on('GET', '/me/notifications/count', (req) => {
@@ -2900,6 +2911,10 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
           actorName: userName(c.tenantId, h.actorId),
           source: h.source,
           at: h.at,
+          // §11.14: escalate rows name who it went to and the level.
+          escalatedTo: typeof h.data?.escalatedTo === 'string' ? h.data.escalatedTo : null,
+          escalatedToName: typeof h.data?.escalatedTo === 'string' ? userName(c.tenantId, h.data.escalatedTo) : null,
+          level: typeof h.data?.level === 'number' ? h.data.level : null,
         };
       }),
       attachments: [],

@@ -109,6 +109,7 @@ export const enStudio = {
   'tm.group.field': 'Field work',
   'tm.group.planning': 'Planning',
   'tm.group.people': 'People',
+  'tm.group.status': 'Statuses (notification texts)',
   'tm.group.other': 'Other',
   'tm.filter': 'Filter terms',
   'tm.customized': '{n} customized',

@@ -11,19 +11,17 @@ import { factsText, masterOfFact } from '@/features/approvals/facts';
 import { fieldLabel, sectionLabel } from '@/features/rbac/policyText';
 import { isFuturePolicyField, toFieldMeta } from '@/features/rbac/policy';
 import { escalationText } from './Tasks';
+import { notificationText } from './Notifications';
 import { SUPPRESSED_REASONS, type TaskHistory } from './schemas';
 
 const h = (id: string, action: string | null, kind = 'TRANSITION', extra: Record<string, unknown> = {}): TaskHistory =>
   ({ id, kind, action, fromState: 'OPEN', toState: 'OPEN', comment: null, evidence: {}, actorUserId: null, actorName: null, source: 'WEB', at: '2026-12-22T10:00:00.000Z', ...extra }) as TaskHistory;
 
 describe('§11.13 task escalation', () => {
-  it('names the level of each escalation row (server data when sent, else its place among the escalations)', () => {
-    const all = [h('a', 'accept'), h('b', 'escalate'), h('c', null, 'COMMENT'), h('d', 'escalate')];
-    expect(escalationText(all[0], all)).toBeNull();
-    expect(escalationText(all[1], all)).toBe('escalated to level 1');
-    expect(escalationText(all[3], all)).toBe('escalated to level 2');
-    const named = h('e', 'escalate', 'TRANSITION', { data: { escalatedTo: 'u-9', escalatedToName: 'Meera S', level: 3 } });
-    expect(escalationText(named, [named])).toBe('escalated to Meera S (level 3)');
+  it('§11.14: escalation rows name who it went to and the level from the server fields', () => {
+    expect(escalationText(h('a', 'accept'))).toBeNull();
+    expect(escalationText(h('b', 'escalate', 'TRANSITION', { escalatedTo: 'u-9', escalatedToName: 'Meera S', level: 2 }))).toBe('escalated to Meera S (level 2)');
+    expect(escalationText(h('c', 'escalate', 'TRANSITION', { escalatedTo: 'u-9', escalatedToName: null, level: 1 }))).toBe('escalated to level 1');
   });
   it('409 NO_ESCALATION_TARGET reads as words', () => {
     const e = new ApiError({ code: 'CONFLICT', message: 'x', status: 409, details: { reason: 'NO_ESCALATION_TARGET', level: 1 } });
@@ -65,13 +63,24 @@ describe('§11.13 approval inbox facts', () => {
   });
 });
 
+describe('§11.14 notification texts', () => {
+  it('the current language wins over the stored recipient text; older rows fall back', () => {
+    const n = { title: 'Leave approved', body: 'Casual 22 Dec', titleLabels: { en: 'Leave approved', hi: 'छुट्टी स्वीकृत' }, bodyLabels: { en: 'Casual 22 Dec', hi: 'आकस्मिक 22 दिस' } };
+    expect(notificationText(n, 'hi')).toEqual({ title: 'छुट्टी स्वीकृत', body: 'आकस्मिक 22 दिस' });
+    expect(notificationText(n, 'mr')).toEqual({ title: 'Leave approved', body: 'Casual 22 Dec' });
+    expect(notificationText({ title: 'T', body: 'B', titleLabels: {}, bodyLabels: {} }, 'hi')).toEqual({ title: 'T', body: 'B' });
+  });
+});
+
 describe('§11.13 notifications and policy', () => {
   it('SKIPPED_STALE is a known suppressed reason with words', () => {
     expect(SUPPRESSED_REASONS).toContain('SKIPPED_STALE');
     expect(hasMessage('p9.suppressed.SKIPPED_STALE')).toBe(true);
   });
   it('the future flags (six new + visit.customerOtp) are marked, read without "(future)", and default off; staleAfterHours is a normal number field', () => {
-    const fields = SERVER_SEED.policyFields.map((f) => toFieldMeta({ ...f, orgOnly: f.orgOnly ?? undefined }));
+    const FUTURE = ['attendance.faceMatch', 'notification.digest', 'tasks.autoEscalate', 'tasks.recurring', 'tasks.subTasks', 'tracking.routePlayback', 'visit.customerOtp'];
+    // §11.14: the server marks future flags (`PolicyFieldView.future`); the label is not parsed.
+    const fields = SERVER_SEED.policyFields.map((f) => toFieldMeta({ ...f, orgOnly: f.orgOnly ?? undefined, future: FUTURE.includes(f.path) }));
     const future = fields.filter(isFuturePolicyField);
     expect(future.map((f) => f.path).sort()).toEqual([
       'attendance.faceMatch',

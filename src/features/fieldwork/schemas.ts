@@ -81,6 +81,9 @@ export const notificationItemSchema = z
     templateKey: s,
     title: s,
     body: s,
+    /** §11.14: the texts in every organization language (`{}` on older rows); `title` / `body` = the recipient's. */
+    titleLabels: z.record(z.string(), z.string()),
+    bodyLabels: z.record(z.string(), z.string()),
     link: opt(linkSchema),
     urgent: b,
     mandatory: b,
@@ -638,6 +641,10 @@ export const taskHistorySchema = z
     actorName: opt(s),
     source: s,
     at: s,
+    /** §11.14: escalate rows — who it went to and the level reached (null on other rows). */
+    escalatedTo: opt(s),
+    escalatedToName: opt(s),
+    level: opt(n),
   })
   .loose();
 export type TaskHistory = z.infer<typeof taskHistorySchema>;

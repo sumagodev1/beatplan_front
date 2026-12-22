@@ -186,16 +186,10 @@ export function TasksPage({ mine = false }: { mine?: boolean }) {
   );
 }
 
-/**
- * §11.13: an escalation history row names the level it reached — `data.level` / `data.escalatedToName` when the server
- * sends them (TaskHistoryEntry has no `data` today — GAPS), else the row's place among the task's escalations (the
- * server counts levels the same way: one per escalate row).
- */
-export function escalationText(h: TaskHistory, all: TaskHistory[]): string | null {
-  if (h.kind !== 'TRANSITION' || h.action !== 'escalate') return null;
-  const data = (h as { data?: { escalatedToName?: unknown; level?: unknown } }).data;
-  const level = typeof data?.level === 'number' ? data.level : all.filter((x) => x.kind === 'TRANSITION' && x.action === 'escalate').findIndex((x) => x.id === h.id) + 1;
-  return typeof data?.escalatedToName === 'string' ? t('p9.task.escalatedToName', { name: data.escalatedToName, level }) : t('p9.task.escalatedLevel', { level });
+/** §11.13 / §11.14: an escalation history row names who it went to and the level (server `escalatedTo*` / `level`). */
+export function escalationText(h: Pick<TaskHistory, 'level' | 'escalatedToName'>): string | null {
+  if (typeof h.level !== 'number') return null;
+  return h.escalatedToName ? t('p9.task.escalatedToName', { name: h.escalatedToName, level: h.level }) : t('p9.task.escalatedLevel', { level: h.level });
 }
 
 function CreateDialog({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
@@ -431,7 +425,7 @@ export function TaskDrawer({ id, onClose, onChanged }: { id: string; onClose: ()
                         const x = d.actions.find((y) => y.action === a);
                         return x ? labelOf(x.labels, a) : null;
                       }),
-                meta: [fmt.dateTime(h.at), escalationText(h, d.history)].filter(Boolean).join(' · '),
+                meta: [fmt.dateTime(h.at), escalationText(h)].filter(Boolean).join(' · '),
                 body: h.comment ?? undefined,
               }))}
             />

@@ -24,21 +24,22 @@ export interface P4PolicyField extends PolicyFieldMeta {
   labels: { en?: string; hi?: string; mr?: string };
   /** Organization level only: never part of a role / employee override (audit close-out). */
   orgOnly: boolean;
+  /** A2.6 future flag: shown off and "coming later", not editable. */
+  future: boolean;
 }
 
-type FieldDef = Pick<PolicyField, 'path' | 'section' | 'kind' | 'options' | 'min' | 'max' | 'integer' | 'unit' | 'default'> & { labels: { en?: string; hi?: string; mr?: string }; orgOnly?: boolean };
+type FieldDef = Pick<PolicyField, 'path' | 'section' | 'kind' | 'options' | 'min' | 'max' | 'integer' | 'unit' | 'default'> & {
+  labels: { en?: string; hi?: string; mr?: string };
+  orgOnly?: boolean;
+  future?: boolean;
+};
 
 const SEED_ORG_ONLY = new Set(SEED_POLICY_FIELDS.filter((f) => f.orgOnly).map((f) => f.path));
 
-/**
- * PHASE9 §11.13 (A2.6): a future flag — data only, off, nothing reads it yet. The server marks it in its English label
- * ("… (future)"); the screens show it switched off and "coming later" (no `future` attribute on the wire — GAPS).
- */
-const FUTURE_MARK = /\s*\(future\)\s*$/i;
-export function isFuturePolicyField(f: Pick<P4PolicyField, 'label' | 'labels'>): boolean {
-  return FUTURE_MARK.test(f.labels?.en || f.label || '');
+/** PHASE9 §11.13 / §11.14 (A2.6): a future flag — data only, off, nothing reads it yet (server `future`). */
+export function isFuturePolicyField(f: Pick<P4PolicyField, 'future'>): boolean {
+  return f.future === true;
 }
-export const withoutFutureMark = (label: string) => label.replace(FUTURE_MARK, '');
 
 export function toFieldMeta(f: FieldDef): P4PolicyField {
   return {
@@ -55,6 +56,7 @@ export function toFieldMeta(f: FieldDef): P4PolicyField {
     labels: f.labels,
     // The field view may not carry the flag (older server): the generated seed knows it.
     orgOnly: f.orgOnly ?? SEED_ORG_ONLY.has(f.path),
+    future: f.future === true,
   };
 }
 

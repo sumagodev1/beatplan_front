@@ -208,6 +208,8 @@ export const policyFieldSchema = z.object({
   labels,
   /** Organization level only (audit close-out; the generated seed is the fallback when absent). */
   orgOnly: z.boolean().optional(),
+  /** §11.14: A2.6 future flag (off, nothing reads it yet). */
+  future: z.boolean().optional(),
 });
 export type PolicyField = z.infer<typeof policyFieldSchema>;
 

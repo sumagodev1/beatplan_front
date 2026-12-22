@@ -1809,7 +1809,7 @@ export const SERVER_SEED: ServerSeed = {
         "hi": "अनुपस्थिति पुनर्योजना",
         "mr": "गैरहजेरी पुनर्नियोजन"
       },
-      "channel": "WEB",
+      "channel": "BOTH",
       "sensitive": false,
       "sortOrder": 1250
     },
@@ -2500,6 +2500,14 @@ export const SERVER_SEED: ServerSeed = {
     ],
     "mobile.task.execute": [
       "task.record.execute"
+    ],
+    "mobile.records": [
+      "entity.*.view",
+      "entity.*.create",
+      "entity.*.update"
+    ],
+    "mobile.forms": [
+      "form.submission.create"
     ],
     "hierarchy.tree.TERRITORY.view": [
       "hierarchy.node.view",
@@ -4244,6 +4252,44 @@ export const SERVER_SEED: ServerSeed = {
       "moduleKey": null
     },
     {
+      "key": "team",
+      "surface": "MOBILE_TAB",
+      "parentKey": null,
+      "labels": {
+        "en": "Team",
+        "hi": "टीम",
+        "mr": "टीम"
+      },
+      "icon": "people",
+      "route": "team",
+      "order": 20,
+      "permissionKeys": [
+        "gps.live.view",
+        "att.record.view",
+        "visit.record.view"
+      ],
+      "gateKey": null,
+      "moduleKey": null
+    },
+    {
+      "key": "approvals",
+      "surface": "MOBILE_TAB",
+      "parentKey": null,
+      "labels": {
+        "en": "Approvals",
+        "hi": "अनुमोदन",
+        "mr": "मंजुरी"
+      },
+      "icon": "checkmark-done",
+      "route": "approvals",
+      "order": 30,
+      "permissionKeys": [
+        "approval.inbox.view"
+      ],
+      "gateKey": null,
+      "moduleKey": "approvals"
+    },
+    {
       "key": "today",
       "surface": "MOBILE_TAB",
       "parentKey": null,
@@ -4254,7 +4300,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "today",
       "route": "today",
-      "order": 20,
+      "order": 40,
       "permissionKeys": [
         "visit.record.view",
         "visit.record.create"
@@ -4273,7 +4319,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "storefront",
       "route": "outlets",
-      "order": 30,
+      "order": 50,
       "permissionKeys": [
         "customer.record.view",
         "customer.field.create",
@@ -4293,7 +4339,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "sync",
       "route": "sync",
-      "order": 40,
+      "order": 60,
       "permissionKeys": [],
       "gateKey": null,
       "moduleKey": null
@@ -4445,6 +4491,203 @@ export const SERVER_SEED: ServerSeed = {
       "moduleKey": "beat_planning"
     },
     {
+      "key": "tasks",
+      "surface": "MOBILE_DRAWER",
+      "parentKey": null,
+      "labels": {
+        "en": "Tasks",
+        "hi": "कार्य",
+        "mr": "कामे"
+      },
+      "icon": "checkbox",
+      "route": "tasks",
+      "order": 90,
+      "permissionKeys": [
+        "task.record.view",
+        "task.record.execute"
+      ],
+      "gateKey": "mobile.tasks",
+      "moduleKey": "tasks"
+    },
+    {
+      "key": "expenses",
+      "surface": "MOBILE_DRAWER",
+      "parentKey": null,
+      "labels": {
+        "en": "Expenses",
+        "hi": "खर्च",
+        "mr": "खर्च"
+      },
+      "icon": "receipt",
+      "route": "expenses",
+      "order": 100,
+      "permissionKeys": [
+        "exp.claim.view",
+        "exp.claim.submit"
+      ],
+      "gateKey": "mobile.expenses",
+      "moduleKey": "expenses"
+    },
+    {
+      "key": "leave",
+      "surface": "MOBILE_DRAWER",
+      "parentKey": null,
+      "labels": {
+        "en": "Leave",
+        "hi": "छुट्टी",
+        "mr": "रजा"
+      },
+      "icon": "airplane",
+      "route": "leave",
+      "order": 110,
+      "permissionKeys": [
+        "leave.request.create",
+        "att.record.mark"
+      ],
+      "gateKey": "mobile.leave",
+      "moduleKey": "attendance"
+    },
+    {
+      "key": "records",
+      "surface": "MOBILE_DRAWER",
+      "parentKey": null,
+      "labels": {
+        "en": "Records",
+        "hi": "रिकॉर्ड",
+        "mr": "नोंदी"
+      },
+      "icon": "albums",
+      "route": "records",
+      "order": 120,
+      "permissionKeys": [
+        "entity.*.view"
+      ],
+      "gateKey": null,
+      "moduleKey": "dynamic_entities"
+    },
+    {
+      "key": "forms",
+      "surface": "MOBILE_DRAWER",
+      "parentKey": null,
+      "labels": {
+        "en": "Forms",
+        "hi": "फ़ॉर्म",
+        "mr": "फॉर्म"
+      },
+      "icon": "document-text",
+      "route": "forms",
+      "order": 130,
+      "permissionKeys": [
+        "form.submission.create"
+      ],
+      "gateKey": null,
+      "moduleKey": "dynamic_entities"
+    },
+    {
+      "key": "team-exceptions",
+      "surface": "MOBILE_DRAWER",
+      "parentKey": null,
+      "labels": {
+        "en": "Team exceptions",
+        "hi": "टीम अपवाद",
+        "mr": "टीम अपवाद"
+      },
+      "icon": "alert-circle",
+      "route": "team-exceptions",
+      "order": 140,
+      "permissionKeys": [
+        "exception.record.view",
+        "exception.record.action"
+      ],
+      "gateKey": null,
+      "moduleKey": "beat_planning"
+    },
+    {
+      "key": "team-tasks",
+      "surface": "MOBILE_DRAWER",
+      "parentKey": null,
+      "labels": {
+        "en": "Team tasks",
+        "hi": "टीम के कार्य",
+        "mr": "टीमची कामे"
+      },
+      "icon": "list",
+      "route": "team-tasks",
+      "order": 150,
+      "permissionKeys": [
+        "task.record.create",
+        "task.record.close"
+      ],
+      "gateKey": null,
+      "moduleKey": "tasks"
+    },
+    {
+      "key": "map",
+      "surface": "MOBILE_DRAWER",
+      "parentKey": null,
+      "labels": {
+        "en": "My day map",
+        "hi": "मेरे दिन का नक्शा",
+        "mr": "माझ्या दिवसाचा नकाशा"
+      },
+      "icon": "navigate",
+      "route": "map",
+      "order": 160,
+      "permissionKeys": [
+        "att.record.mark"
+      ],
+      "gateKey": "mobile.tracking",
+      "moduleKey": "gps_tracking"
+    },
+    {
+      "key": "activity",
+      "surface": "MOBILE_DRAWER",
+      "parentKey": null,
+      "labels": {
+        "en": "My activity",
+        "hi": "मेरी गतिविधि",
+        "mr": "माझी कृती"
+      },
+      "icon": "time",
+      "route": "activity",
+      "order": 170,
+      "permissionKeys": [],
+      "gateKey": null,
+      "moduleKey": null
+    },
+    {
+      "key": "permissions",
+      "surface": "MOBILE_DRAWER",
+      "parentKey": null,
+      "labels": {
+        "en": "App permissions",
+        "hi": "ऐप अनुमतियाँ",
+        "mr": "ॲप परवानग्या"
+      },
+      "icon": "key",
+      "route": "permissions",
+      "order": 180,
+      "permissionKeys": [],
+      "gateKey": null,
+      "moduleKey": null
+    },
+    {
+      "key": "settings",
+      "surface": "MOBILE_DRAWER",
+      "parentKey": null,
+      "labels": {
+        "en": "Settings",
+        "hi": "सेटिंग्स",
+        "mr": "सेटिंग्ज"
+      },
+      "icon": "settings",
+      "route": "settings",
+      "order": 190,
+      "permissionKeys": [],
+      "gateKey": null,
+      "moduleKey": null
+    },
+    {
       "key": "language",
       "surface": "MOBILE_DRAWER",
       "parentKey": null,
@@ -4455,7 +4698,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "language",
       "route": "language",
-      "order": 90,
+      "order": 200,
       "permissionKeys": [],
       "gateKey": null,
       "moduleKey": null
@@ -4471,7 +4714,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "shield",
       "route": "security",
-      "order": 100,
+      "order": 210,
       "permissionKeys": [],
       "gateKey": null,
       "moduleKey": null
@@ -4487,7 +4730,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "download",
       "route": "updates",
-      "order": 110,
+      "order": 220,
       "permissionKeys": [],
       "gateKey": null,
       "moduleKey": null
@@ -4503,7 +4746,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "info",
       "route": "about",
-      "order": 120,
+      "order": 230,
       "permissionKeys": [],
       "gateKey": null,
       "moduleKey": null
@@ -4519,7 +4762,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "logout",
       "route": "logout",
-      "order": 130,
+      "order": 240,
       "permissionKeys": [],
       "gateKey": null,
       "moduleKey": null
@@ -4545,7 +4788,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Tracking mode"
+        "en": "Tracking mode",
+        "hi": "ट्रैकिंग मोड",
+        "mr": "ट्रॅकिंग मोड"
       }
     },
     {
@@ -4561,7 +4806,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Periodic interval"
+        "en": "Periodic interval",
+        "hi": "नियमित अंतराल",
+        "mr": "नियमित अंतर"
       }
     },
     {
@@ -4577,7 +4824,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Live interval"
+        "en": "Live interval",
+        "hi": "लाइव अंतराल",
+        "mr": "लाइव्ह अंतर"
       }
     },
     {
@@ -4593,7 +4842,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Track only inside work window"
+        "en": "Track only inside work window",
+        "hi": "केवल काम के समय में ट्रैक करें",
+        "mr": "फक्त कामाच्या वेळेत ट्रॅक करा"
       }
     },
     {
@@ -4612,7 +4863,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Mock location detected"
+        "en": "Mock location detected",
+        "hi": "नकली लोकेशन पकड़ी गई",
+        "mr": "बनावट स्थान आढळले"
       }
     },
     {
@@ -4628,7 +4881,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Selfie at check-in"
+        "en": "Selfie at check-in",
+        "hi": "चेक-इन पर सेल्फ़ी",
+        "mr": "चेक-इनला सेल्फी"
       }
     },
     {
@@ -4644,7 +4899,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Geofence check"
+        "en": "Geofence check",
+        "hi": "जियोफ़ेंस जाँच",
+        "mr": "जिओफेन्स तपासणी"
       }
     },
     {
@@ -4663,7 +4920,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Geofence anchor"
+        "en": "Geofence anchor",
+        "hi": "जियोफ़ेंस का केंद्र",
+        "mr": "जिओफेन्सचा केंद्रबिंदू"
       }
     },
     {
@@ -4679,7 +4938,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Geofence radius"
+        "en": "Geofence radius",
+        "hi": "जियोफ़ेंस त्रिज्या",
+        "mr": "जिओफेन्स त्रिज्या"
       }
     },
     {
@@ -4695,7 +4956,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Offline attendance"
+        "en": "Offline attendance",
+        "hi": "ऑफ़लाइन उपस्थिति",
+        "mr": "ऑफलाइन उपस्थिती"
       }
     },
     {
@@ -4711,7 +4974,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Auto check-out at"
+        "en": "Auto check-out at",
+        "hi": "अपने-आप चेक-आउट का समय",
+        "mr": "आपोआप चेक-आउटची वेळ"
       }
     },
     {
@@ -4727,7 +4992,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Late grace"
+        "en": "Late grace",
+        "hi": "देरी की छूट",
+        "mr": "उशिराची सवलत"
       }
     },
     {
@@ -4743,7 +5010,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Half-day below"
+        "en": "Half-day below",
+        "hi": "इससे कम पर आधा दिन",
+        "mr": "यापेक्षा कमी असल्यास अर्धा दिवस"
       }
     },
     {
@@ -4759,7 +5028,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Full day from"
+        "en": "Full day from",
+        "hi": "इतने से पूरा दिन",
+        "mr": "इतक्यापासून पूर्ण दिवस"
       }
     },
     {
@@ -4775,7 +5046,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Correction window"
+        "en": "Correction window",
+        "hi": "सुधार की अवधि",
+        "mr": "दुरुस्तीची मुदत"
       }
     },
     {
@@ -4791,7 +5064,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Check-in radius"
+        "en": "Check-in radius",
+        "hi": "चेक-इन त्रिज्या",
+        "mr": "चेक-इन त्रिज्या"
       }
     },
     {
@@ -4810,7 +5085,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Out of radius"
+        "en": "Out of radius",
+        "hi": "त्रिज्या से बाहर",
+        "mr": "त्रिज्येबाहेर"
       }
     },
     {
@@ -4826,7 +5103,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Allow unplanned visits"
+        "en": "Allow unplanned visits",
+        "hi": "बिना योजना की विज़िट की अनुमति",
+        "mr": "नियोजनाबाहेरील भेटींना परवानगी"
       }
     },
     {
@@ -4842,7 +5121,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Unplanned visits need approval"
+        "en": "Unplanned visits need approval",
+        "hi": "बिना योजना की विज़िट को अनुमोदन चाहिए",
+        "mr": "नियोजनाबाहेरील भेटींना मंजुरी लागते"
       }
     },
     {
@@ -4858,7 +5139,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Minimum duration"
+        "en": "Minimum duration",
+        "hi": "न्यूनतम अवधि",
+        "mr": "किमान कालावधी"
       }
     },
     {
@@ -4874,7 +5157,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Photo required"
+        "en": "Photo required",
+        "hi": "फ़ोटो ज़रूरी",
+        "mr": "फोटो आवश्यक"
       }
     },
     {
@@ -4890,7 +5175,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Customer signature required"
+        "en": "Customer signature required",
+        "hi": "ग्राहक के हस्ताक्षर ज़रूरी",
+        "mr": "ग्राहकाची सही आवश्यक"
       }
     },
     {
@@ -4906,7 +5193,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": true,
       "labels": {
-        "en": "Customer OTP confirmation (future)"
+        "en": "Customer OTP confirmation (future)",
+        "hi": "ग्राहक OTP पुष्टि (भविष्य में)",
+        "mr": "ग्राहक OTP पुष्टी (भविष्यात)"
       }
     },
     {
@@ -4922,7 +5211,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Plans need approval"
+        "en": "Plans need approval",
+        "hi": "प्लान को अनुमोदन चाहिए",
+        "mr": "प्लॅनला मंजुरी लागते"
       }
     },
     {
@@ -4938,7 +5229,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Lock time"
+        "en": "Lock time",
+        "hi": "लॉक का समय",
+        "mr": "लॉकची वेळ"
       }
     },
     {
@@ -4954,7 +5247,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Lock days before start"
+        "en": "Lock days before start",
+        "hi": "शुरुआत से इतने दिन पहले लॉक",
+        "mr": "सुरुवातीच्या इतके दिवस आधी लॉक"
       }
     },
     {
@@ -4970,7 +5265,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Allow ad-hoc stops"
+        "en": "Allow ad-hoc stops",
+        "hi": "अचानक के पड़ाव की अनुमति",
+        "mr": "अचानक थांब्यांना परवानगी"
       }
     },
     {
@@ -4986,7 +5283,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Max stops per day"
+        "en": "Max stops per day",
+        "hi": "प्रति दिन अधिकतम पड़ाव",
+        "mr": "दररोज कमाल थांबे"
       }
     },
     {
@@ -5002,7 +5301,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Devices per user"
+        "en": "Devices per user",
+        "hi": "प्रति उपयोगकर्ता डिवाइस",
+        "mr": "प्रति वापरकर्ता डिव्हाइस"
       }
     },
     {
@@ -5018,7 +5319,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Device binding"
+        "en": "Device binding",
+        "hi": "डिवाइस बाइंडिंग",
+        "mr": "डिव्हाइस बाइंडिंग"
       }
     },
     {
@@ -5034,7 +5337,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Biometric unlock"
+        "en": "Biometric unlock",
+        "hi": "बायोमेट्रिक अनलॉक",
+        "mr": "बायोमेट्रिक अनलॉक"
       }
     },
     {
@@ -5050,7 +5355,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Mobile onboarding needs verification"
+        "en": "Mobile onboarding needs verification",
+        "hi": "मोबाइल से जोड़े गए ग्राहकों का सत्यापन ज़रूरी",
+        "mr": "मोबाइलवरून जोडलेल्या ग्राहकांची पडताळणी आवश्यक"
       }
     },
     {
@@ -5066,7 +5373,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Duplicate check radius"
+        "en": "Duplicate check radius",
+        "hi": "डुप्लिकेट जाँच त्रिज्या",
+        "mr": "डुप्लिकेट तपासणी त्रिज्या"
       }
     },
     {
@@ -5082,7 +5391,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Fuzzy name matching"
+        "en": "Fuzzy name matching",
+        "hi": "मिलते-जुलते नामों का मिलान",
+        "mr": "मिळत्याजुळत्या नावांची जुळणी"
       }
     },
     {
@@ -5098,7 +5409,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Quiet hours from"
+        "en": "Quiet hours from",
+        "hi": "शांत समय से",
+        "mr": "शांत वेळ पासून"
       }
     },
     {
@@ -5114,7 +5427,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Quiet hours to"
+        "en": "Quiet hours to",
+        "hi": "शांत समय तक",
+        "mr": "शांत वेळ पर्यंत"
       }
     },
     {
@@ -5130,7 +5445,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Daily digest email"
+        "en": "Daily digest email",
+        "hi": "दैनिक सारांश ई-मेल",
+        "mr": "दैनिक सारांश ई-मेल"
       }
     },
     {
@@ -5151,7 +5468,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Tracking days"
+        "en": "Tracking days",
+        "hi": "ट्रैकिंग के दिन",
+        "mr": "ट्रॅकिंगचे दिवस"
       }
     },
     {
@@ -5167,7 +5486,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Tracking from"
+        "en": "Tracking from",
+        "hi": "ट्रैकिंग से",
+        "mr": "ट्रॅकिंग पासून"
       }
     },
     {
@@ -5183,7 +5504,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Tracking to"
+        "en": "Tracking to",
+        "hi": "ट्रैकिंग तक",
+        "mr": "ट्रॅकिंग पर्यंत"
       }
     },
     {
@@ -5199,7 +5522,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Accuracy threshold (points less accurate are flagged)"
+        "en": "Accuracy threshold (points less accurate are flagged)",
+        "hi": "सटीकता सीमा (इससे कम सटीक पॉइंट चिह्नित होते हैं)",
+        "mr": "अचूकता मर्यादा (यापेक्षा कमी अचूक बिंदू चिन्हांकित होतात)"
       }
     },
     {
@@ -5215,7 +5540,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": true,
       "future": false,
       "labels": {
-        "en": "Allow role policy overrides"
+        "en": "Allow role policy overrides",
+        "hi": "भूमिका नीति बदलाव की अनुमति",
+        "mr": "भूमिका धोरण बदलांना परवानगी"
       }
     },
     {
@@ -5231,7 +5558,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": true,
       "future": false,
       "labels": {
-        "en": "Allow employee policy overrides"
+        "en": "Allow employee policy overrides",
+        "hi": "कर्मचारी नीति बदलाव की अनुमति",
+        "mr": "कर्मचारी धोरण बदलांना परवानगी"
       }
     },
     {
@@ -5247,7 +5576,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Duplicate name similarity"
+        "en": "Duplicate name similarity",
+        "hi": "डुप्लिकेट नाम समानता",
+        "mr": "डुप्लिकेट नाव साम्य"
       }
     },
     {
@@ -5263,7 +5594,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Weak GPS accuracy warning above"
+        "en": "Weak GPS accuracy warning above",
+        "hi": "इससे ऊपर कमज़ोर GPS सटीकता की चेतावनी",
+        "mr": "यापेक्षा जास्त असल्यास कमकुवत GPS अचूकतेची सूचना"
       }
     },
     {
@@ -5279,7 +5612,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Contacts per customer"
+        "en": "Contacts per customer",
+        "hi": "प्रति ग्राहक संपर्क",
+        "mr": "प्रति ग्राहक संपर्क"
       }
     },
     {
@@ -5295,7 +5630,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Planned visits per day (capacity)"
+        "en": "Planned visits per day (capacity)",
+        "hi": "प्रति दिन योजनाबद्ध विज़िट (क्षमता)",
+        "mr": "दररोज नियोजित भेटी (क्षमता)"
       }
     },
     {
@@ -5311,7 +5648,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Allow two visits to one customer a day"
+        "en": "Allow two visits to one customer a day",
+        "hi": "एक ग्राहक की एक दिन में दो विज़िट की अनुमति",
+        "mr": "एका ग्राहकाला एका दिवशी दोन भेटींना परवानगी"
       }
     },
     {
@@ -5327,7 +5666,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Re-approval after an approved plan changes"
+        "en": "Re-approval after an approved plan changes",
+        "hi": "स्वीकृत प्लान बदलने पर फिर से अनुमोदन",
+        "mr": "मंजूर प्लॅन बदलल्यास पुन्हा मंजुरी"
       }
     },
     {
@@ -5343,7 +5684,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Employees may create their own weekly plan"
+        "en": "Employees may create their own weekly plan",
+        "hi": "कर्मचारी अपना साप्ताहिक प्लान बना सकते हैं",
+        "mr": "कर्मचारी स्वतःचा साप्ताहिक प्लॅन बनवू शकतात"
       }
     },
     {
@@ -5359,7 +5702,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Field users may propose plan changes"
+        "en": "Field users may propose plan changes",
+        "hi": "फ़ील्ड उपयोगकर्ता प्लान बदलाव सुझा सकते हैं",
+        "mr": "फील्ड वापरकर्ते प्लॅन बदल सुचवू शकतात"
       }
     },
     {
@@ -5375,7 +5720,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": true,
       "future": false,
       "labels": {
-        "en": "Escalate after this many carry-forwards"
+        "en": "Escalate after this many carry-forwards",
+        "hi": "इतनी बार आगे बढ़ाने के बाद ऊपर भेजें",
+        "mr": "इतक्या वेळा पुढे ढकलल्यानंतर वरिष्ठांकडे पाठवा"
       }
     },
     {
@@ -5391,7 +5738,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": true,
       "future": false,
       "labels": {
-        "en": "Present but no visit — check at"
+        "en": "Present but no visit — check at",
+        "hi": "उपस्थित पर कोई विज़िट नहीं — जाँच का समय",
+        "mr": "उपस्थित पण भेट नाही — तपासणीची वेळ"
       }
     },
     {
@@ -5407,7 +5756,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": true,
       "future": false,
       "labels": {
-        "en": "Close the week at (last day)"
+        "en": "Close the week at (last day)",
+        "hi": "सप्ताह बंद करने का समय (अंतिम दिन)",
+        "mr": "आठवडा बंद करण्याची वेळ (शेवटचा दिवस)"
       }
     },
     {
@@ -5423,7 +5774,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": true,
       "future": false,
       "labels": {
-        "en": "Issue reply due within"
+        "en": "Issue reply due within",
+        "hi": "समस्या का जवाब इतने समय में",
+        "mr": "अडचणीला उत्तर इतक्या वेळेत"
       }
     },
     {
@@ -5439,7 +5792,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": true,
       "future": false,
       "labels": {
-        "en": "Phone keeps plans that ended up to this many days ago"
+        "en": "Phone keeps plans that ended up to this many days ago",
+        "hi": "फ़ोन इतने दिन पहले खत्म हुए प्लान रखता है",
+        "mr": "फोन इतके दिवस आधी संपलेले प्लॅन ठेवतो"
       }
     },
     {
@@ -5455,7 +5810,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": true,
       "future": false,
       "labels": {
-        "en": "Flag still-planned visits as pending for this many past days"
+        "en": "Flag still-planned visits as pending for this many past days",
+        "hi": "पिछले इतने दिनों की योजनाबद्ध विज़िट लंबित मानें",
+        "mr": "मागील इतक्या दिवसांच्या नियोजित भेटी प्रलंबित माना"
       }
     },
     {
@@ -5471,7 +5828,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": true,
       "future": false,
       "labels": {
-        "en": "Close ended weeks up to this many days late"
+        "en": "Close ended weeks up to this many days late",
+        "hi": "खत्म हुए सप्ताह इतने दिन देर तक बंद करें",
+        "mr": "संपलेले आठवडे इतके दिवस उशिरापर्यंत बंद करा"
       }
     },
     {
@@ -5487,7 +5846,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": true,
       "future": false,
       "labels": {
-        "en": "Longest absence that can be marked at once"
+        "en": "Longest absence that can be marked at once",
+        "hi": "एक बार में दर्ज की जा सकने वाली सबसे लंबी अनुपस्थिति",
+        "mr": "एकाच वेळी नोंदवता येणारी सर्वात मोठी अनुपस्थिती"
       }
     },
     {
@@ -5503,7 +5864,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": true,
       "future": false,
       "labels": {
-        "en": "Teammates suggested per affected visit"
+        "en": "Teammates suggested per affected visit",
+        "hi": "हर प्रभावित विज़िट के लिए सुझाए गए साथी",
+        "mr": "प्रत्येक प्रभावित भेटीसाठी सुचवलेले सहकारी"
       }
     },
     {
@@ -5522,7 +5885,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": true,
       "future": false,
       "labels": {
-        "en": "Monthly commitments above the target"
+        "en": "Monthly commitments above the target",
+        "hi": "लक्ष्य से ऊपर मासिक प्रतिबद्धता",
+        "mr": "लक्ष्यापेक्षा जास्त मासिक वचनबद्धता"
       }
     },
     {
@@ -5538,7 +5903,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": true,
       "future": false,
       "labels": {
-        "en": "Evidence not uploaded after this many hours is marked missing"
+        "en": "Evidence not uploaded after this many hours is marked missing",
+        "hi": "इतने समय में अपलोड न हुआ सबूत गायब माना जाएगा",
+        "mr": "इतक्या वेळेत अपलोड न झालेला पुरावा गहाळ मानला जाईल"
       }
     },
     {
@@ -5557,7 +5924,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Check-in outside the geofence"
+        "en": "Check-in outside the geofence",
+        "hi": "जियोफ़ेंस के बाहर चेक-इन",
+        "mr": "जिओफेन्सबाहेर चेक-इन"
       }
     },
     {
@@ -5573,7 +5942,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Track breaks"
+        "en": "Track breaks",
+        "hi": "ब्रेक ट्रैक करें",
+        "mr": "विश्रांती ट्रॅक करा"
       }
     },
     {
@@ -5589,7 +5960,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Phone clock difference tolerated"
+        "en": "Phone clock difference tolerated",
+        "hi": "फ़ोन घड़ी का स्वीकार्य अंतर",
+        "mr": "फोनच्या घड्याळातील मान्य फरक"
       }
     },
     {
@@ -5608,7 +5981,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Check-in without the required selfie"
+        "en": "Check-in without the required selfie",
+        "hi": "ज़रूरी सेल्फ़ी के बिना चेक-इन",
+        "mr": "आवश्यक सेल्फीशिवाय चेक-इन"
       }
     },
     {
@@ -5624,7 +5999,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": true,
       "future": false,
       "labels": {
-        "en": "No check-in by this time starts absence replanning (empty = off)"
+        "en": "No check-in by this time starts absence replanning (empty = off)",
+        "hi": "इस समय तक चेक-इन नहीं तो अनुपस्थिति री-प्लानिंग (खाली = बंद)",
+        "mr": "या वेळेपर्यंत चेक-इन नसल्यास अनुपस्थिती पुनर्नियोजन (रिकामे = बंद)"
       }
     },
     {
@@ -5640,7 +6017,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Allow leave beyond the balance"
+        "en": "Allow leave beyond the balance",
+        "hi": "शेष से अधिक छुट्टी की अनुमति",
+        "mr": "शिलकीपेक्षा जास्त रजेला परवानगी"
       }
     },
     {
@@ -5656,7 +6035,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Leave can be applied for past days up to"
+        "en": "Leave can be applied for past days up to",
+        "hi": "पिछले इतने दिनों तक की छुट्टी माँगी जा सकती है",
+        "mr": "मागील इतक्या दिवसांपर्यंत रजा मागता येते"
       }
     },
     {
@@ -5672,7 +6053,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": true,
       "future": false,
       "labels": {
-        "en": "Leave year starts in month"
+        "en": "Leave year starts in month",
+        "hi": "छुट्टी वर्ष इस महीने से शुरू",
+        "mr": "रजा वर्ष या महिन्यापासून सुरू"
       }
     },
     {
@@ -5688,7 +6071,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Alert the manager when no location for"
+        "en": "Alert the manager when no location for",
+        "hi": "इतने समय तक लोकेशन न मिलने पर मैनेजर को सूचना",
+        "mr": "इतका वेळ स्थान न मिळाल्यास व्यवस्थापकाला सूचना"
       }
     },
     {
@@ -5704,7 +6089,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Ignore jumps faster than"
+        "en": "Ignore jumps faster than",
+        "hi": "इससे तेज़ छलाँग अनदेखी करें",
+        "mr": "यापेक्षा वेगवान उड्या दुर्लक्षित करा"
       }
     },
     {
@@ -5720,7 +6107,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Stop radius"
+        "en": "Stop radius",
+        "hi": "ठहराव त्रिज्या",
+        "mr": "थांबा त्रिज्या"
       }
     },
     {
@@ -5736,7 +6125,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Stop after staying at least"
+        "en": "Stop after staying at least",
+        "hi": "कम से कम इतना रुकने पर ठहराव",
+        "mr": "किमान इतका वेळ थांबल्यास थांबा"
       }
     },
     {
@@ -5752,7 +6143,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": true,
       "future": false,
       "labels": {
-        "en": "Keep raw location points for"
+        "en": "Keep raw location points for",
+        "hi": "कच्चे लोकेशन पॉइंट इतने समय तक रखें",
+        "mr": "कच्चे स्थान बिंदू इतका काळ ठेवा"
       }
     },
     {
@@ -5768,7 +6161,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": true,
       "future": false,
       "labels": {
-        "en": "Keep daily distance summaries for"
+        "en": "Keep daily distance summaries for",
+        "hi": "दैनिक दूरी सारांश इतने समय तक रखें",
+        "mr": "दैनिक अंतर सारांश इतका काळ ठेवा"
       }
     },
     {
@@ -5784,7 +6179,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Check in to attendance before a visit"
+        "en": "Check in to attendance before a visit",
+        "hi": "विज़िट से पहले उपस्थिति चेक-इन",
+        "mr": "भेटीपूर्वी उपस्थिती चेक-इन"
       }
     },
     {
@@ -5804,7 +6201,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": true,
       "future": false,
       "labels": {
-        "en": "A visit is productive when"
+        "en": "A visit is productive when",
+        "hi": "विज़िट उत्पादक तब है जब",
+        "mr": "भेट उत्पादक तेव्हा जेव्हा"
       }
     },
     {
@@ -5820,7 +6219,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Submit expenses within (days after the expense)"
+        "en": "Submit expenses within (days after the expense)",
+        "hi": "खर्च इतने दिनों में जमा करें (खर्च के बाद)",
+        "mr": "खर्च इतक्या दिवसांत सादर करा (खर्चानंतर)"
       }
     },
     {
@@ -5839,7 +6240,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Missing photo / signature on completion"
+        "en": "Missing photo / signature on completion",
+        "hi": "पूरा करते समय फ़ोटो / हस्ताक्षर गायब",
+        "mr": "पूर्ण करताना फोटो / सही गहाळ"
       }
     },
     {
@@ -5858,7 +6261,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": false,
       "future": false,
       "labels": {
-        "en": "Visit shorter than the minimum duration"
+        "en": "Visit shorter than the minimum duration",
+        "hi": "न्यूनतम अवधि से छोटी विज़िट",
+        "mr": "किमान कालावधीपेक्षा लहान भेट"
       }
     },
     {
@@ -5874,7 +6279,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": true,
       "future": false,
       "labels": {
-        "en": "Approver may approve more than the claimed amount"
+        "en": "Approver may approve more than the claimed amount",
+        "hi": "अनुमोदक दावे से अधिक राशि स्वीकृत कर सकता है",
+        "mr": "मंजूरकर्ता दाव्यापेक्षा जास्त रक्कम मंजूर करू शकतो"
       }
     },
     {
@@ -5890,7 +6297,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": true,
       "future": false,
       "labels": {
-        "en": "Files attached to no record are removed after"
+        "en": "Files attached to no record are removed after",
+        "hi": "किसी रिकॉर्ड से न जुड़ी फ़ाइलें इतने समय बाद हटाई जाती हैं",
+        "mr": "कोणत्याही नोंदीशी न जोडलेल्या फाइल्स इतक्या काळानंतर काढल्या जातात"
       }
     },
     {
@@ -5906,7 +6315,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": true,
       "future": false,
       "labels": {
-        "en": "New tasks are due by default at (next day)"
+        "en": "New tasks are due by default at (next day)",
+        "hi": "नए कार्य डिफ़ॉल्ट रूप से इस समय तक (अगले दिन)",
+        "mr": "नवीन कामे डीफॉल्टने या वेळेपर्यंत (पुढील दिवशी)"
       }
     },
     {
@@ -5922,7 +6333,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": true,
       "future": true,
       "labels": {
-        "en": "Selfie face match (future)"
+        "en": "Selfie face match (future)",
+        "hi": "सेल्फ़ी चेहरा मिलान (भविष्य में)",
+        "mr": "सेल्फी चेहरा जुळणी (भविष्यात)"
       }
     },
     {
@@ -5938,7 +6351,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": true,
       "future": true,
       "labels": {
-        "en": "Route playback (future)"
+        "en": "Route playback (future)",
+        "hi": "रूट प्लेबैक (भविष्य में)",
+        "mr": "मार्ग प्लेबॅक (भविष्यात)"
       }
     },
     {
@@ -5954,7 +6369,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": true,
       "future": true,
       "labels": {
-        "en": "Automatic task escalation (future)"
+        "en": "Automatic task escalation (future)",
+        "hi": "कार्य अपने-आप ऊपर भेजना (भविष्य में)",
+        "mr": "कामे आपोआप वरिष्ठांकडे (भविष्यात)"
       }
     },
     {
@@ -5970,7 +6387,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": true,
       "future": true,
       "labels": {
-        "en": "Recurring tasks (future)"
+        "en": "Recurring tasks (future)",
+        "hi": "दोहराए जाने वाले कार्य (भविष्य में)",
+        "mr": "पुनरावृत्ती होणारी कामे (भविष्यात)"
       }
     },
     {
@@ -5986,7 +6405,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": true,
       "future": true,
       "labels": {
-        "en": "Sub-tasks (future)"
+        "en": "Sub-tasks (future)",
+        "hi": "उप-कार्य (भविष्य में)",
+        "mr": "उप-कामे (भविष्यात)"
       }
     },
     {
@@ -6002,7 +6423,9 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": true,
       "future": true,
       "labels": {
-        "en": "Notification digest (future)"
+        "en": "Notification digest (future)",
+        "hi": "सूचना सारांश (भविष्य में)",
+        "mr": "सूचना सारांश (भविष्यात)"
       }
     },
     {
@@ -6018,7 +6441,27 @@ export const SERVER_SEED: ServerSeed = {
       "orgOnly": true,
       "future": false,
       "labels": {
-        "en": "Do not push notifications older than"
+        "en": "Do not push notifications older than",
+        "hi": "इससे पुरानी सूचनाएँ पुश न करें",
+        "mr": "यापेक्षा जुन्या सूचना पुश करू नका"
+      }
+    },
+    {
+      "path": "attendance.startFieldWorkStep",
+      "section": "attendance",
+      "kind": "bool",
+      "options": [],
+      "min": null,
+      "max": null,
+      "integer": false,
+      "unit": null,
+      "default": false,
+      "orgOnly": false,
+      "future": false,
+      "labels": {
+        "en": "Start field work step after check-in",
+        "hi": "चेक-इन के बाद \"फ़ील्ड काम शुरू करें\" चरण",
+        "mr": "चेक-इननंतर \"फील्ड काम सुरू करा\" पायरी"
       }
     }
   ],

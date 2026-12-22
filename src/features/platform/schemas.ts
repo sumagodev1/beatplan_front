@@ -502,6 +502,8 @@ export const appVersionRowSchema = z.object({
   minimumSupportedBuild: int,
   latestBuild: int,
   blockedBuilds: z.array(int),
+  /** Phase 10 §11.1 (D-12): builds from this number must send deviceTime with every sync push; null = not required. */
+  deviceTimeRequiredFromBuild: nint.optional(),
   forceUpdate: z.boolean(),
   gracePeriodHours: nint,
   configurationVersion: int,

@@ -1012,6 +1012,9 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
             "en": "Instruction",
             "hi": "निर्देश",
             "mr": "सूचना"
+          },
+          "metadata": {
+            "plannable": true
           }
         },
         {
@@ -2956,6 +2959,87 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
         "en": "Suspended",
         "hi": "निलंबित",
         "mr": "निलंबित"
+      }
+    },
+    {
+      "key": "role_org_admin",
+      "group": "role",
+      "labels": {
+        "en": "Organization Admin",
+        "hi": "संगठन एडमिन",
+        "mr": "संस्था ॲडमिन"
+      }
+    },
+    {
+      "key": "role_business_head",
+      "group": "role",
+      "labels": {
+        "en": "Business Head",
+        "hi": "बिज़नेस हेड",
+        "mr": "व्यवसाय प्रमुख"
+      }
+    },
+    {
+      "key": "role_regional_manager",
+      "group": "role",
+      "labels": {
+        "en": "Regional / Area Manager",
+        "hi": "क्षेत्रीय / एरिया मैनेजर",
+        "mr": "प्रादेशिक / क्षेत्र व्यवस्थापक"
+      }
+    },
+    {
+      "key": "role_manager",
+      "group": "role",
+      "labels": {
+        "en": "Manager",
+        "hi": "मैनेजर",
+        "mr": "व्यवस्थापक"
+      }
+    },
+    {
+      "key": "role_team_leader",
+      "group": "role",
+      "labels": {
+        "en": "Team Leader",
+        "hi": "टीम लीडर",
+        "mr": "टीम लीडर"
+      }
+    },
+    {
+      "key": "role_field_employee",
+      "group": "role",
+      "labels": {
+        "en": "Field Employee",
+        "hi": "फ़ील्ड कर्मचारी",
+        "mr": "फील्ड कर्मचारी"
+      }
+    },
+    {
+      "key": "role_dealer",
+      "group": "role",
+      "labels": {
+        "en": "Dealer / Distributor",
+        "hi": "डीलर / वितरक",
+        "mr": "डीलर / वितरक"
+      }
+    },
+    {
+      "key": "role_auditor",
+      "group": "role",
+      "labels": {
+        "en": "Auditor / Viewer",
+        "hi": "ऑडिटर / दर्शक",
+        "mr": "लेखापरीक्षक / दर्शक"
+      }
+    },
+    {
+      "key": "role_configurator",
+      "group": "role",
+      "labels": {
+        "en": "Configurator",
+        "hi": "कॉन्फ़िगरेटर",
+        "mr": "कॉन्फिगरेटर"
       }
     }
   ]

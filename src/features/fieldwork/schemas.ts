@@ -172,6 +172,8 @@ export const registerDaySchema = z
     flags: z.array(s),
     correctionPending: b,
     leaveTypeCode: opt(s),
+    /** Phase 10 §11.4: when the person tapped Start field work (policy attendance.startFieldWorkStep). */
+    fieldWorkStartedAt: opt(s),
   })
   .loose();
 export type RegisterDay = z.infer<typeof registerDaySchema>;
@@ -181,6 +183,7 @@ export type RegisterRow = z.infer<typeof registerRowSchema>;
 /** §11.12 `GET /me/attendance` — every date of the range (oldest first), with the shift for correction defaults. */
 export const NON_WORKING_KINDS = ['HOLIDAY', 'WEEKLY_OFF'] as const;
 export const myAttendanceDaySchema = registerDaySchema
+  .omit({ fieldWorkStartedAt: true }) // Phase 10: the register row has it, the own-attendance day does not (§11.4)
   .extend({
     nonWorking: opt(z.object({ kind: z.enum(NON_WORKING_KINDS), label: opt(s) }).loose()),
     shift: opt(z.object({ code: s, start: s, end: s, graceMinutes: n }).loose()),
@@ -256,6 +259,8 @@ export const attendanceRecordSchema = z
     clientCheckOutAt: opt(s),
     source: opt(s),
     leaveTypeCode: opt(s),
+    /** Phase 10 §11.4: Start field work time (null until tapped, or when the step is off). */
+    fieldWorkStartedAt: opt(s),
   })
   .loose();
 export type AttendanceRecord = z.infer<typeof attendanceRecordSchema>;
@@ -467,6 +472,10 @@ export const complianceRowSchema = z
     expectedMinutes: n,
     coveragePct: opt(n),
     mockCount: n,
+    /** Phase 10 §11.4 (D-9): samples the phone dropped from its full buffer that day (0 when none / older server). */
+    droppedOnDevice: n.nullish().transform((v) => v ?? 0),
+    /** Distinct location providers the day's batches came from (expo / licensed / mock). */
+    providers: z.array(s).nullish().transform((v) => v ?? []),
   })
   .loose();
 export type ComplianceRow = z.infer<typeof complianceRowSchema>;

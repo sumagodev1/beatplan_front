@@ -41,7 +41,7 @@ export type Period = z.infer<typeof periodSchema>;
 export const PLAN_KINDS = PERIOD_KINDS;
 export type PlanKind = PeriodKind;
 /** Item origin (§11.1): how the item came into the plan; carried / pending / reassigned items keep their history. */
-export const ITEM_SOURCES = ['GENERATED', 'MANUAL', 'CARRY_FORWARD', 'PENDING', 'REASSIGNED', 'RESCHEDULED', 'RECURRENCE', 'TEMPLATE', 'COPY', 'DUE'] as const;
+export const ITEM_SOURCES = ['GENERATED', 'MANUAL', 'CARRY_FORWARD', 'PENDING', 'REASSIGNED', 'RESCHEDULED', 'RECURRENCE', 'TEMPLATE', 'COPY', 'DUE', 'TASK', 'ISSUE'] as const;
 export type ItemSource = (typeof ITEM_SOURCES)[number];
 export const ITEM_TYPES = ['VISIT', 'COMMITMENT', 'ACTIVITY'] as const;
 export type ItemType = (typeof ITEM_TYPES)[number];
@@ -129,6 +129,8 @@ export const planItemSchema = z
     source: z.enum(ITEM_SOURCES),
     originItemId: opt(s),
     sourceItemId: opt(s),
+    /** Phase 10 §11.4: the plannable issue a generated visit came from (source ISSUE). */
+    originIssueId: opt(s),
     state: z.enum(ITEM_STATES),
     visitId: opt(s),
     visitStatus: opt(s),

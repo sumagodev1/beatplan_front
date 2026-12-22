@@ -280,6 +280,8 @@ export interface NavNode {
   /** Any-of permission keys of the item (informational: the server already filtered). */
   permissionKeys: string[];
   moduleKey: string | null;
+  /** Phase 10 §11.1: pinned mobile tabs always keep a slot (present only when true). */
+  pinned?: boolean;
   children: NavNode[];
 }
 export const navNodeSchema: z.ZodType<NavNode> = z.lazy(() =>
@@ -291,6 +293,7 @@ export const navNodeSchema: z.ZodType<NavNode> = z.lazy(() =>
     order: z.number().default(0),
     permissionKeys: z.array(z.string()).default([]),
     moduleKey: z.string().nullable().default(null),
+    pinned: z.boolean().optional(),
     children: z.array(navNodeSchema).default([]),
   }),
 ) as unknown as z.ZodType<NavNode>;

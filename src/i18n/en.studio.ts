@@ -299,6 +299,8 @@ export const enStudio = {
   'fd.unique': 'Unique',
   'fd.min': 'Minimum',
   'fd.max': 'Maximum',
+  'fd.dtBoundZone': 'Dates and times on the organization clock ({zone}).',
+  'fd.dtBoundRaw': 'Not a date and time with a time zone. Clear it and pick it again.',
   'fd.step': 'Step',
   'fd.minLength': 'Minimum length',
   'fd.maxLength': 'Maximum length',

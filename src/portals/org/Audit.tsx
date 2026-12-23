@@ -8,7 +8,7 @@ import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { ScrollText } from 'lucide-react';
 import { t } from '@/i18n';
-import { fmtDateTime, addDays } from '@/lib/time';
+import { fmtDateTime, addDays, orgLocalToInstant } from '@/lib/time';
 import { usePerms } from '@/hooks';
 import { useAsync } from '@/auth/hooks';
 import { Button, Callout, DataTable, Drawer, EmptyState, Field, FilterBar, Input, KeyValue, PageHeader, Panel } from '@/components/ui';
@@ -23,9 +23,13 @@ export function orgAuditActionLabel(action: string): string {
   return codeLabel('org.auditAction', action);
 }
 
-/** Calendar days of the filter → the server's ISO date-times (local midnight; `to` is exclusive → the next day). */
+/**
+ * Calendar days of the filter → the server's ISO date-times: midnight on the ORGANIZATION's clock (`to` is exclusive →
+ * the next day), the same clock the rows are shown on, so a row shown on a day is inside that day's filter and in its
+ * export (the CSV keeps the instants).
+ */
 export function auditRange(from: string, to: string): Pick<AuditQuery, 'from' | 'to'> {
-  const at = (d: string) => new Date(`${d}T00:00:00`).toISOString();
+  const at = (d: string) => orgLocalToInstant(d, '00:00');
   return { ...(from ? { from: at(from) } : {}), ...(to ? { to: at(addDays(to, 1)) } : {}) };
 }
 

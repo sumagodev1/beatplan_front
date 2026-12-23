@@ -10,7 +10,7 @@ import { getLocale, hasMessage, t, type MessageKey } from '@/i18n';
 import { Button, Callout, Checkbox, Field as FieldBox, IconButton, Input, MultiSelect, Radio, Select, Spinner, Textarea } from '@/components/ui';
 import { cn, uuid } from '@/lib/utils';
 import { useServerAuthz, type ServerAuthz } from '@/store/serverMe';
-import { orgDayOf } from '@/lib/time';
+import { orgDayOf, orgInputToInstant, orgInstantToInput } from '@/lib/time';
 import { currencySymbol } from '@/lib/format';
 import { cachedOptions, useOptionEpoch } from './optionCache';
 import { FileField, SignatureField, UploadStatusContext, type UploadBlocker } from './FileFields';
@@ -335,21 +335,36 @@ function FieldControl({ f, path, value, onChange, env, compact, hiddenForMe }: {
       break;
     case 'date':
     case 'time':
-    case 'datetime':
+      // A calendar day and a wall-clock time have no time zone: stored as typed.
       control = (
         <Input
           {...common}
-          type={f.type === 'datetime' ? 'datetime-local' : f.type}
-          value={typeof value === 'string' ? (f.type === 'datetime' ? value.slice(0, 16) : value) : ''}
+          type={f.type}
+          value={typeof value === 'string' ? value : ''}
           min={typeof f.min === 'string' ? f.min : undefined}
           max={typeof f.max === 'string' ? f.max : undefined}
-          onChange={(e) => {
-            const v = e.target.value;
-            onChange(!v ? undefined : f.type === 'datetime' ? new Date(v).toISOString() : v);
-          }}
+          onChange={(e) => onChange(e.target.value || undefined)}
         />
       );
       break;
+    case 'datetime': {
+      // An instant, shown and typed on the organization's clock (never the browser's, never UTC). An untouched field
+      // fires no change, so its stored value — seconds included — is never re-saved.
+      const shown = orgInstantToInput(value);
+      const bound = (b: unknown) => orgInstantToInput(b) || undefined;
+      control = (
+        <Input
+          {...common}
+          type="datetime-local"
+          value={shown}
+          step={shown.length > 16 ? 1 : undefined}
+          min={bound(f.min)}
+          max={bound(f.max)}
+          onChange={(e) => onChange(orgInputToInstant(e.target.value) ?? undefined)}
+        />
+      );
+      break;
+    }
     case 'dropdown':
       control = <Select {...common} value={typeof value === 'string' ? value : ''} placeholder={optsState === 'loading' ? t('common.loading') : '—'} options={opts.map((o) => ({ value: o.value, label: o.label }))} onChange={(v) => onChange(v || undefined)} />;
       break;

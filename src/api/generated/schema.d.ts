@@ -14088,6 +14088,8 @@ export interface components {
             createdAt: string;
             updatedAt: string;
             ownPlan?: boolean;
+            canDecide?: boolean;
+            origin?: string | null;
         };
         WorkPlanList: components["schemas"]["WorkPlanRow"][];
         PlanAction: {
@@ -14191,6 +14193,8 @@ export interface components {
             createdAt: string;
             updatedAt: string;
             ownPlan?: boolean;
+            canDecide?: boolean;
+            origin?: string | null;
             policy: components["schemas"]["PlanPolicyView"];
             notes: string | null;
             customData: {
@@ -15887,6 +15891,14 @@ export interface components {
             deleted: boolean;
             record?: {
                 [key: string]: unknown;
+            };
+            cancellation?: {
+                status: string;
+                reason: string | null;
+                kind: string;
+                date: string;
+                /** Format: uuid */
+                weekPlanId: string | null;
             };
         };
         SyncPullResponse: {

@@ -4,15 +4,15 @@
  * `custom`-purpose form on the web. Forms of other purposes are filled where they belong (visits, tasks, claims,
  * entity records).
  */
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { ClipboardCheck, Send } from 'lucide-react';
 import { t } from '@/i18n';
 import { useAsync } from '@/auth/hooks';
-import { Badge, Button, Callout, Card, DataTable, Drawer, KeyValue, PageHeader, Select, Tabs, type Column, type TabItem } from '@/components/ui';
+import { Badge, Button, Callout, Card, DataTable, Drawer, PageHeader, Select, Tabs, type Column, type TabItem } from '@/components/ui';
 import { ActionError, ErrorState, LoadingState } from '@/features/platform/ui';
 import { FormRenderer, type Values } from '@/features/forms/FormRenderer';
-import type { Field, FieldError, FormSchema } from '@/features/forms/engine';
+import type { FieldError, FormSchema } from '@/features/forms/engine';
 import { toast } from '@/store/toast';
 import { uuid } from '@/lib/utils';
 import { fmtDateTime } from '@/lib/time';
@@ -20,8 +20,7 @@ import { formsApi } from './api';
 import { labelOf, useStudioPerms } from './hooks';
 import { loadOptions } from './publish';
 import { serverFieldErrors } from './RecordsWorkspace';
-import { fieldLabel, fieldMap } from './display';
-import { DetailValue, UntypedValue, wideValue } from './DetailValue';
+import { FormAnswers } from './FormAnswers';
 import { UploadGuardMessage, useUploadGuard } from '@/features/forms/FileFields';
 import { Gate } from './ui';
 import type { FormSubmission } from './schemas';
@@ -117,17 +116,10 @@ function SubmissionDrawer({ submission: s, onClose }: { submission: FormSubmissi
   const perms = useStudioPerms();
   // The schema of the version that was filled in (needs form.submission.create); otherwise the values by key.
   const schema = useAsync(perms.has('form.submission.create') ? () => formsApi.published(s.formKey, s.formVersion).then((f) => f.schema as FormSchema) : null, [s.formKey, s.formVersion]);
-  const fields = useMemo(() => (schema.data ? [...fieldMap(schema.data).values()] : []), [schema.data]);
   return (
     <Drawer open onClose={onClose} width="lg" title={t('sub.detail', { when: fmtDateTime(s.createdAt) })} description={s.submittedByName ?? undefined}>
       <div className="space-y-3" data-testid="sub-detail">
-        {schema.data ? (
-          <KeyValue cols={2} items={fields.filter((f: Field) => s.data[f.key] !== undefined).map((f) => ({ label: fieldLabel(f), value: <DetailValue f={f} value={s.data[f.key]} testId={`sub-value-${f.key}`} />, full: wideValue(f) }))} />
-        ) : schema.loading ? (
-          <LoadingState />
-        ) : (
-          <KeyValue cols={2} items={Object.entries(s.data).map(([k, v]) => ({ label: k, value: <UntypedValue value={v} testId={`sub-value-${k}`} /> }))} />
-        )}
+        {schema.loading && !schema.data ? <LoadingState /> : <FormAnswers schema={schema.data ?? null} values={s.data} testId="sub-value" />}
         <p className="text-xs text-ink-3">{t('sub.meta', { v: s.formVersion })}</p>
       </div>
     </Drawer>

@@ -664,6 +664,7 @@ export const enP9 = {
   'p9.vis.noOutcomes': 'No outcome recorded',
   'p9.vis.form': 'Form {key} (version {version})',
   'p9.vis.formFallback': 'Visit form',
+  'p9.vis.formEmpty': 'The form was sent without answers.',
   'p9.vis.evidence': 'Evidence',
   'p9.vis.noEvidence': 'No evidence',
   'p9.vis.openFile': 'Open {name}',

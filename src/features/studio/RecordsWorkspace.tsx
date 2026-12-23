@@ -13,22 +13,22 @@ import { Boxes, Download, FileUp, GitBranch, Link2, Pencil, Plus, Trash2 } from 
 import { fmtDateTimeIn, t } from '@/i18n';
 import { ApiError } from '@/api/errors';
 import { useAsync } from '@/auth/hooks';
-import { Badge, Button, Callout, Card, DataTable, Dialog, Drawer, EmptyState, Field as FieldBox, FilterBar, IconButton, KeyValue, PageHeader, SearchInput, Select, Tabs, Textarea, Timeline, type Column } from '@/components/ui';
+import { Badge, Button, Callout, Card, DataTable, Dialog, Drawer, EmptyState, Field as FieldBox, FilterBar, IconButton, PageHeader, SearchInput, Select, Tabs, Textarea, Timeline, type Column } from '@/components/ui';
 import { ActionError, ErrorState, ExportButton, LoadingState, ReasonDialog, useDebounced, useDialog } from '@/features/platform/ui';
 import { errorMessage } from '@/features/platform/errors';
-import { cachedOptions, useOptionEpoch } from '@/features/forms/optionCache';
-import { FormRenderer, type ResolvedOption, type Values } from '@/features/forms/FormRenderer';
+import { FormRenderer, type Values } from '@/features/forms/FormRenderer';
 import { UploadGuardMessage, useUploadGuard } from '@/features/forms/FileFields';
-import { DetailValue, wideValue } from './DetailValue';
 import type { Field, FieldError, FormSchema } from '@/features/forms/engine';
 import { hierarchyApi } from '@/features/hierarchy/api';
 import { orgAdminApi } from '@/features/platform/api';
 import { toast } from '@/store/toast';
 import { uuid } from '@/lib/utils';
-import { formsApi, loadSourceOptions, recordsApi, RECORD_SORTABLE_TYPES, userNamesApi, type RecordQuery } from './api';
+import { formsApi, loadSourceOptions, recordsApi, RECORD_SORTABLE_TYPES, type RecordQuery } from './api';
 import { invalidateStudio, labelOf, useStudioCached, useStudioEpoch } from './hooks';
 import { loadOptions } from './publish';
-import { displayValue, fieldLabel, fieldMap, sourcesOf, type OptionMaps } from './display';
+import { displayValue, fieldLabel, fieldMap } from './display';
+import { useLookupTitles, useOptionMaps } from './optionMaps';
+import { FormAnswers } from './FormAnswers';
 import type { AvailableTransition, DataJob, EntityRecord, PublishedEntity, RecordWorkflowView, RelationDef } from './schemas';
 
 /* ---------------- shared helpers ---------------- */
@@ -39,66 +39,6 @@ export function serverFieldErrors(e: unknown, prefix = ''): FieldError[] {
   return (e.details as Detail[])
     .filter((d) => d.code && d.path)
     .map((d) => ({ path: prefix && d.path!.startsWith(prefix) ? d.path!.slice(prefix.length) : d.path!, code: d.code as FieldError['code'], params: d.params }));
-}
-
-const UUIDISH = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-/**
- * §11.7.2: titles of entity-lookup values that are not in the loaded option page (records beyond the first 100) come
- * from `GET /entities/:key/records?ids=` (scoped; unknown ids stay as they are). People: `GET /admin/users/names`.
- */
-function useLookupTitles(fields: readonly Field[], records: readonly { data: Record<string, unknown> }[], maps: OptionMaps): OptionMaps {
-  const [extra, setExtra] = useState<OptionMaps>({});
-  const want = useMemo(() => {
-    const out: Record<string, string[]> = {};
-    for (const f of fields) {
-      if (f.type !== 'lookup') continue;
-      const src = sourcesOf([f])[0];
-      if (!src?.startsWith('entity:') || src === 'entity:customer' || !maps[src]) continue;
-      const known = new Set([...(maps[src] ?? []), ...(extra[src] ?? [])].map((o) => o.value));
-      for (const r of records) for (const v of [r.data[f.key]].flat()) if (typeof v === 'string' && UUIDISH.test(v) && !known.has(v)) (out[src] ??= []).includes(v) || out[src].push(v);
-    }
-    return out;
-  }, [fields, records, maps, extra]);
-  const wantKey = JSON.stringify(want);
-  useEffect(() => {
-    let live = true;
-    for (const [src, ids] of Object.entries(JSON.parse(wantKey) as Record<string, string[]>)) {
-      const key = src.slice('entity:'.length);
-      const load: Promise<ResolvedOption[]> =
-        key === 'user'
-          ? userNamesApi.names(ids).then((rows) => rows.map((u) => ({ value: u.id, label: u.employeeCode ? `${u.name} (${u.employeeCode})` : u.name })))
-          : recordsApi.byIds(key, ids).then((rows) => rows.map((r) => ({ value: r.id, label: r.title || r.id })));
-      // ids that do not resolve are remembered as themselves, so they are not asked for again
-      load.then(
-        (rows) => live && setExtra((m) => ({ ...m, [src]: [...(m[src] ?? []), ...rows, ...ids.filter((id) => !rows.some((r) => r.value === id)).map((id) => ({ value: id, label: id }))] })),
-        () => live && setExtra((m) => ({ ...m, [src]: [...(m[src] ?? []), ...ids.map((id) => ({ value: id, label: id }))] })),
-      );
-    }
-    return () => {
-      live = false;
-    };
-  }, [wantKey]);
-  return useMemo(() => {
-    if (!Object.keys(extra).length) return maps;
-    const out: OptionMaps = { ...maps };
-    for (const [src, rows] of Object.entries(extra)) out[src] = [...(maps[src] ?? []), ...(rows ?? []).filter((r) => r.label !== r.value)];
-    return out;
-  }, [maps, extra]);
-}
-
-/** Option lists of the fields' sources, from the shared option cache (code review L4). */
-export function useOptionMaps(fields: readonly Field[]): OptionMaps {
-  const sources = useMemo(() => sourcesOf(fields), [fields]);
-  const [maps, setMaps] = useState<OptionMaps>({});
-  const epoch = useOptionEpoch((s) => s.epoch);
-  useEffect(() => {
-    let live = true;
-    for (const s of sources) cachedOptions(loadOptions, s).then((rows: ResolvedOption[]) => live && setMaps((m) => ({ ...m, [s]: rows })), () => undefined);
-    return () => {
-      live = false;
-    };
-  }, [sources, epoch]);
-  return maps;
 }
 
 /**
@@ -466,12 +406,9 @@ function RecordDrawer({ entity, id, states, onClose, onEdit }: { entity: Publish
 }
 
 function RecordValues({ entity, record }: { entity: PublishedEntity; record: EntityRecord }) {
-  const fields = useMemo(() => [...fieldMap(entity.definition.schema as FormSchema).values()], [entity.definition.schema]);
-  const maps = useLookupTitles(fields, [record], useOptionMaps(fields));
-  const shown = fields.filter((f) => record.data[f.key] !== undefined);
   return (
     <div className="space-y-3" data-testid="rec-values">
-      {shown.length ? <KeyValue cols={2} items={shown.map((f) => ({ label: fieldLabel(f), value: <DetailValue f={f} value={record.data[f.key]} maps={maps} testId={`rec-value-${f.key}`} />, full: wideValue(f) }))} /> : <p className="text-sm text-ink-3">{t('rec.noValues')}</p>}
+      <FormAnswers schema={entity.definition.schema} values={record.data} testId="rec-value" others={false} empty={t('rec.noValues')} />
       <p className="text-xs text-ink-3">
         {t('rec.meta', { v: record.version, ev: record.entityVersion, at: fmtDateTimeIn(record.updatedAt) })}
       </p>

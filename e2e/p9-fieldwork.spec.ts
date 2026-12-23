@@ -210,6 +210,34 @@ test('visit detail: event trail and carry-forward history', async ({ page }) => 
   await clean(page);
 });
 
+test('visit detail: the purpose form reads as questions and answers, with the photo and signature as pictures (sim run 2 N1)', async ({ page }) => {
+  await actAs(page, 'ORG');
+  const today = new Date().toISOString().slice(0, 10);
+  const from = new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10);
+  const rows = await api<{ id: string; status: string }[]>(page, 'GET', `/admin/visits?from=${from}&to=${today}&status=COMPLETED&pageSize=5`);
+  const done = rows.find((r) => r.status === 'COMPLETED');
+  expect(done, 'the sample data has a completed visit').toBeTruthy();
+  await page.goto(`/org/visits/${done!.id}`);
+  await expectScreenReady(page);
+  const card = page.getByTestId('p9-visit-form');
+  await expect(card).toBeVisible();
+  // question labels of the form version, readable answers
+  for (const [label, answer] of [['Shelf share (%)', '35'], ['Stock available', 'Yes'], ['Display', 'Good'], ['Remarks', 'Display set up']] as const)
+    await expect(card.getByText(label, { exact: true }).locator('xpath=following-sibling::dd')).toContainText(answer);
+  // pictures: the shelf photo and the signature are shown as images and open in the viewer
+  await expect(page.getByTestId('p9-visit-answer-shelf-thumb')).toBeVisible();
+  await expect(page.getByTestId('p9-visit-answer-sign-thumb')).toBeVisible();
+  await expect(page.getByAltText('Owner signature', { exact: false })).toBeVisible();
+  // no keys, no file ids, no raw values
+  const text = (await card.innerText()).toLowerCase();
+  for (const raw of ['shelfshare', 'stockavailable', 'nextvisit', 'true', 'good,']) expect(text).not.toContain(raw);
+  expect(await card.innerText()).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/);
+  await page.getByTestId('p9-visit-answer-sign-view').click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await clean(page);
+});
+
 test('tasks: assign to a person, comment in the detail', async ({ page }) => {
   await actAs(page, 'ORG');
   await page.goto('/org/tasks');

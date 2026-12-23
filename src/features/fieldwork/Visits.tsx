@@ -19,6 +19,7 @@ import { labelOf } from '@/features/studio/hooks';
 import { ErrorState } from '@/features/planning/states';
 import { DeniedState } from '@/features/rbac/ui';
 import { visitsApi } from './api';
+import { FormAnswers } from '@/features/studio/FormAnswers';
 import { useFileViewer } from './FileViewer';
 import { VISIT_SOURCES, type VisitDetail, type VisitRow } from './schemas';
 import { codeWord, FlagBadges, StateLabel, Tile, useData, useFieldFormat, useP9, useP9Paths, useStateLabel, VISIT_FLAGS } from './ui';
@@ -346,7 +347,7 @@ function VisitDetailBody({ v }: { v: VisitDetail }) {
               <h2 className="mb-2 text-sm font-semibold" title={t('p9.vis.form', { key: v.form.formKey, version: v.form.formVersion })}>
                 {formTitle(v.form.schema)}
               </h2>
-              <KeyValue items={Object.entries(v.form.values).map(([k, val]) => ({ label: formLabel(v.form!.schema as Record<string, unknown>, k), value: formValue(val) }))} />
+              <FormAnswers schema={v.form.schema} values={v.form.values} testId="p9-visit-answer" empty={t('p9.vis.formEmpty')} />
             </Card>
           )}
           <Card>
@@ -481,23 +482,11 @@ function VisitDetailBody({ v }: { v: VisitDetail }) {
   );
 }
 
-/** A form field's label from the published form schema (`fields[].key/label`), else the key. */
+/** The form's title when the schema carries one, else a neutral word (key and version stay in the tooltip). */
 function formTitle(schema: unknown): string {
   const sc = schema && typeof schema === 'object' ? (schema as Record<string, unknown>) : {};
   const title = sc.title ?? sc.labels ?? sc.name;
   if (typeof title === 'string' && title) return title;
   if (title && typeof title === 'object') return labelOf(title as never, t('p9.vis.formFallback'));
   return t('p9.vis.formFallback');
-}
-function formLabel(schema: Record<string, unknown>, key: string): string {
-  const fields = Array.isArray(schema.fields) ? (schema.fields as { key?: string; label?: unknown }[]) : [];
-  const f = fields.find((x) => x.key === key);
-  return f ? labelOf(f.label as never, key) : key;
-}
-function formValue(v: unknown): string {
-  if (v === null || v === undefined || v === '') return '—';
-  if (Array.isArray(v)) return v.map(formValue).join(', ');
-  if (typeof v === 'boolean') return v ? t('p9.yes') : t('p9.no');
-  if (typeof v === 'object') return JSON.stringify(v);
-  return String(v);
 }

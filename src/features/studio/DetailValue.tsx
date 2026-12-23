@@ -50,5 +50,8 @@ export function DetailValue({ f, value, maps = {}, testId }: { f: Field; value: 
 export function UntypedValue({ value, testId }: { value: unknown; testId: string }) {
   const ids = Array.isArray(value) ? value : [value];
   if (ids.length && ids.every(isFileId)) return <StoredFilesView type="file" value={value} label="" testId={testId} />;
-  return <>{typeof value === 'object' && value !== null ? t('sub.complexValue') : String(value)}</>;
+  if (value === null || value === '' || (Array.isArray(value) && !value.length)) return <>—</>;
+  if (typeof value === 'boolean') return <>{value ? t('rec.yes') : t('rec.no')}</>;
+  if (Array.isArray(value) && value.every((x) => typeof x === 'string' || typeof x === 'number')) return <>{value.join(', ')}</>;
+  return <>{typeof value === 'object' ? t('sub.complexValue') : String(value)}</>;
 }

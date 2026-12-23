@@ -522,6 +522,44 @@ const invalid = (path: string, message: string, code?: string, params?: Record<s
 const notFound = (what: string) => err('NOT_FOUND', `${what} not found`, 404);
 /** A stable 64-hex digest for mock file metadata (the server stores the real SHA-256). */
 const hashHex = (seed: string) => Array.from({ length: 8 }, (_, i) => (hashString(`${seed}:${i}`) >>> 0).toString(16).padStart(8, '0')).join('');
+/** A stable file id (UUID shape, like the server's) derived from a seed. */
+const fileIdFrom = (seed: string) => {
+  const h = hashHex(seed);
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
+};
+
+/**
+ * The visit purpose form as the server stores a published version and returns it in the visit detail
+ * (`formVersion.schema`): schemaVersion 1, `labels` per language, options with labels, a photo (list of file ids) and
+ * a signature (one file id) — the shape of backend test/integration/phase10-sim2-fixes (`outlet_proof`) and of the
+ * form-engine fixtures, never a hand-made `label`.
+ */
+export const MOCK_VISIT_FORM = {
+  key: 'visit_report',
+  version: 1,
+  schema: {
+    schemaVersion: 1,
+    fields: [
+      { key: 'shelfShare', type: 'number', labels: { en: 'Shelf share (%)', hi: 'शेल्फ हिस्सा (%)', mr: 'शेल्फ वाटा (%)' }, min: 0, max: 100 },
+      { key: 'stockAvailable', type: 'checkbox', labels: { en: 'Stock available', hi: 'स्टॉक उपलब्ध', mr: 'स्टॉक उपलब्ध' } },
+      {
+        key: 'display',
+        type: 'radio',
+        labels: { en: 'Display', hi: 'डिस्प्ले', mr: 'डिस्प्ले' },
+        options: [
+          { value: 'GOOD', labels: { en: 'Good', hi: 'अच्छा', mr: 'चांगला' } },
+          { value: 'NEEDS_WORK', labels: { en: 'Needs work', hi: 'सुधार चाहिए', mr: 'सुधारणा हवी' } },
+        ],
+      },
+      { key: 'nextVisit', type: 'date', labels: { en: 'Next visit', hi: 'अगली भेट', mr: 'पुढची भेट' } },
+      { key: 'shelf', type: 'photo', labels: { en: 'Shelf photo', hi: 'शेल्फ फोटो', mr: 'शेल्फ फोटो' } },
+      { key: 'sign', type: 'signature', labels: { en: 'Owner signature', hi: 'मालिक के हस्ताक्षर', mr: 'मालकाची सही' } },
+      { key: 'remarks', type: 'longtext', labels: { en: 'Remarks', hi: 'टिप्पणी', mr: 'शेरा' } },
+    ],
+  },
+} as const;
+const visitFormFiles = (visitId: string) => ({ shelf: fileIdFrom(`${visitId}:form:shelf`), sign: fileIdFrom(`${visitId}:form:sign`) });
+
 const body = (req: MockRequest) => (req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {});
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
 const nstr = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
@@ -1865,6 +1903,29 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
           createdAt: d.checkInAt,
           completedAt: d.checkInAt,
         };
+    // the files of a completed visit's purpose form (parent: its form submission)
+    for (const v of c.t.visits) {
+      if (v.status !== 'COMPLETED' || !sees(c, v.userId, 'visitView')) continue;
+      const files = visitFormFiles(v.id);
+      const which = id === files.shelf ? 'shelf' : id === files.sign ? 'sign' : null;
+      if (which)
+        return {
+          id,
+          purpose: 'FORM_FILE',
+          mime: which === 'sign' ? 'image/png' : 'image/jpeg',
+          sizeBytes: which === 'sign' ? 12_000 : 210_000,
+          sha256: hashHex(id),
+          fileName: which === 'sign' ? 'signature.png' : 'shelf.jpg',
+          status: 'READY' as const,
+          ownerUserId: v.userId,
+          parent: { type: 'form_submission', id: `sub-${v.id}` },
+          capturedAt: v.checkOutAt,
+          exif: null,
+          flags: [],
+          createdAt: v.checkOutAt ?? v.date,
+          completedAt: v.checkOutAt ?? v.date,
+        };
+    }
     for (const v of c.t.visits)
       for (const e of v.evidence)
         if (e.id === id && sees(c, v.userId, 'visitView'))
@@ -2997,7 +3058,13 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
       outcomes: v.outcomes.map((o) => ({ code: o.code, labels: masterLabels(c.tenantId, 'visit_outcome', o.code), value: o.value, note: o.note })),
       form:
         v.status === 'COMPLETED'
-          ? { formKey: 'visit_report', formVersion: 1, submissionId: `sub-${v.id}`, values: { shelfShare: 35, stockAvailable: true, remarks: 'Display set up' }, schema: {} }
+          ? {
+              formKey: MOCK_VISIT_FORM.key,
+              formVersion: MOCK_VISIT_FORM.version,
+              submissionId: `sub-${v.id}`,
+              values: { shelfShare: 35, stockAvailable: true, display: 'GOOD', nextVisit: addDays(v.date, 7), shelf: [visitFormFiles(v.id).shelf], sign: visitFormFiles(v.id).sign, remarks: 'Display set up' },
+              schema: MOCK_VISIT_FORM.schema,
+            }
           : null,
       evidence: v.evidence.map((e) => ({
         id: e.id,

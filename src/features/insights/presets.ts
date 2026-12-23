@@ -4,6 +4,7 @@
  * exists, so reports and dashboards agree) and one chart.
  */
 import type { Terminology, Workspace } from '@/types';
+import { t as tr } from '@/i18n';
 import type { ReportDef } from '@/data/reports';
 import { REPORT_CATALOG } from '@/data/reports';
 import type { DonutDatum, SeriesDef } from '@/components/charts';
@@ -208,7 +209,7 @@ export const PRESETS: Record<string, ReportPreset> = {
         { label: 'Avg. minutes late', value: late.length ? fmtNumber(Math.round(sumOf(late, 'lateMinutes') / late.length)) : '—' },
       ];
     },
-    chart: (rows) => hbarTop('Late arrivals by employee', countByKey(rows.filter((r) => n(r.lateMinutes) > 0), 'employee'), 'Late arrivals'),
+    chart: (rows) => hbarTop(tr('p10.term.lateBy'), countByKey(rows.filter((r) => n(r.lateMinutes) > 0), 'employee'), 'Late arrivals'),
   },
   'RPT-03': {
     columns: [],
@@ -225,7 +226,7 @@ export const PRESETS: Record<string, ReportPreset> = {
     },
     tiles: (rows, { kpi }) => [
       { label: 'Attendance %', value: fmtPct(kpi.attendancePct, 1), hint: 'KPI engine · working days' },
-      { label: 'Employees', value: fmtNumber(new Set(rows.map((r) => r._emp)).size) },
+      { label: tr('p10.term.People'), value: fmtNumber(new Set(rows.map((r) => r._emp)).size) },
       { label: 'Absent days', value: fmtNumber(count(rows, (r) => r.status === 'ABSENT')) },
       { label: 'Leave days', value: fmtNumber(count(rows, (r) => r.status === 'ON_LEAVE')) },
     ],
@@ -327,7 +328,7 @@ export const PRESETS: Record<string, ReportPreset> = {
       { label: 'Unplanned', value: fmtNumber(kpi.unplannedVisits) },
       { label: 'Flagged', value: fmtNumber(kpi.flaggedVisits) },
     ],
-    chart: (rows, { term }) => hbarTop(`Completed ${term.visits.toLowerCase()} by employee`, countByKey(rows.filter((r) => r.status === 'COMPLETED'), 'employee'), 'Completed'),
+    chart: (rows) => hbarTop(tr('p10.term.completedBy'), countByKey(rows.filter((r) => r.status === 'COMPLETED'), 'employee'), 'Completed'),
   },
   'RPT-09': {
     columns: ['date', 'employee', 'customer', 'class', 'planned', 'missedReason'],
@@ -337,13 +338,13 @@ export const PRESETS: Record<string, ReportPreset> = {
     tiles: (rows, { kpi }) => {
       const top = countByKey(rows, 'missedReason')[0];
       return [
-        { label: 'Missed visits', value: fmtNumber(rows.length) },
-        { label: 'Missed / skipped stops', value: fmtNumber(kpi.missedStops), hint: 'From beat plans (KPI engine)' },
+        { label: tr('p10.term.missedVisits'), value: fmtNumber(rows.length) },
+        { label: 'Missed / skipped stops', value: fmtNumber(kpi.missedStops), hint: tr('p10.term.fromBeatPlans') },
         { label: 'Top reason', value: top ? top[0] : '—', hint: top ? `${top[1]} times` : undefined },
         { label: 'Class A missed', value: fmtNumber(count(rows, (r) => r.class === 'A')) },
       ];
     },
-    chart: (rows) => hbarTop('Missed visits by reason', countByKey(rows, 'missedReason'), 'Missed'),
+    chart: (rows) => hbarTop(tr('p10.term.missedByReason'), countByKey(rows, 'missedReason'), 'Missed'),
   },
   'RPT-10': {
     columns: ['date', 'employee', 'customer', 'planned', 'status', 'distanceM', 'withinRadius', 'flagged', 'flagReason', 'mockLocation'],
@@ -361,7 +362,7 @@ export const PRESETS: Record<string, ReportPreset> = {
       if (!emps.length) return null;
       return {
         kind: 'stacked',
-        title: 'Exceptions by employee',
+        title: tr('p10.term.exceptionsBy'),
         data: emps.map((e) => ({ name: e, unplanned: count(rows, (r) => r.employee === e && r.planned === false), radius: count(rows, (r) => r.employee === e && r.planned !== false) })),
         xKey: 'name',
         series: [
@@ -380,7 +381,7 @@ export const PRESETS: Record<string, ReportPreset> = {
       { label: `${term.customers} in scope`, value: fmtNumber(kpi.customersInScope) },
       { label: 'Visited in period', value: fmtNumber(kpi.customersVisited) },
       { label: 'Coverage', value: fmtPct(kpi.coveragePct, 1) },
-      { label: 'Frequency compliance', value: fmtPct(kpi.frequencyCompliancePct, 1), hint: 'Class-wise visit norms' },
+      { label: 'Frequency compliance', value: fmtPct(kpi.frequencyCompliancePct, 1), hint: tr('p10.term.classNorms') },
     ],
     chart: (rows) => ({
       kind: 'stacked',
@@ -418,12 +419,12 @@ export const PRESETS: Record<string, ReportPreset> = {
         { label: 'Filtered distance', value: `${fmtNumber(Math.round(km))} km` },
         { label: 'Avg. per working day', value: rows.length ? `${(km / rows.length).toFixed(1)} km` : '—' },
         { label: 'Removed by filter', value: `${fmtNumber(Math.round(raw - km))} km`, hint: `${fmtNumber(sumOf(rows, 'droppedPoints'))} jump / low-accuracy points dropped` },
-        { label: 'Employee-days', value: fmtNumber(rows.length) },
+        { label: tr('p10.term.personDays'), value: fmtNumber(rows.length) },
       ];
     },
     chart: (rows) => {
       const dates = [...new Set(rows.map((r) => String(r.date)))].sort();
-      if (dates.length < 2) return hbarTop('Filtered km by employee', sumByKey(rows, 'employee', 'filteredKm'), 'km');
+      if (dates.length < 2) return hbarTop(tr('p10.term.kmBy'), sumByKey(rows, 'employee', 'filteredKm'), 'km');
       return { kind: 'bar', title: 'Filtered distance per day (km)', data: dates.map((d) => ({ date: fmtShortDate(d), km: Math.round(sumOf(rows.filter((r) => r.date === d), 'filteredKm')) })), xKey: 'date', series: [{ key: 'km', label: 'Filtered km' }] };
     },
   },
@@ -483,7 +484,7 @@ export const PRESETS: Record<string, ReportPreset> = {
       { label: 'Events', value: fmtNumber(rows.length) },
       { label: 'Enter', value: fmtNumber(count(rows, (r) => r.type === 'ENTER')) },
       { label: 'Exit', value: fmtNumber(count(rows, (r) => r.type === 'EXIT')) },
-      { label: 'Employees', value: fmtNumber(new Set(rows.map((r) => r._emp)).size) },
+      { label: tr('p10.term.People'), value: fmtNumber(new Set(rows.map((r) => r._emp)).size) },
     ],
     chart: (rows) => byDateStacked('Geofence events per day', rows, 'date', 'type', [
       { key: 'ENTER', label: 'Enter', color: SERIES[0] },
@@ -513,7 +514,7 @@ export const PRESETS: Record<string, ReportPreset> = {
         ['8–14 days', (d) => d >= 8 && d <= 14],
         ['15+ days', (d) => d >= 15],
       ];
-      return barOf('Open tasks by age', buckets.map(([l, f]) => [l, count(open, (r) => f(n(r.ageDays)))] as [string, number]), 'Open tasks');
+      return barOf(tr('p10.term.openTasksByAge'), buckets.map(([l, f]) => [l, count(open, (r) => f(n(r.ageDays)))] as [string, number]), tr('p10.term.openTasks'));
     },
   },
   'RPT-17': {
@@ -528,7 +529,7 @@ export const PRESETS: Record<string, ReportPreset> = {
       { label: 'Avg. days overdue', value: rows.length ? (sumOf(rows, 'overdueDays') / rows.length).toFixed(1) : '—' },
       { label: 'People affected', value: fmtNumber(new Set(rows.map((r) => r._emp)).size) },
     ],
-    chart: (rows) => hbarTop('Overdue tasks by assignee', countByKey(rows, 'assignee'), 'Overdue'),
+    chart: (rows) => hbarTop(tr('p10.term.overdueByAssignee'), countByKey(rows, 'assignee'), 'Overdue'),
   },
   'RPT-18': {
     columns: ['claimNo', 'employee', 'title', 'periodFrom', 'periodTo', 'items', 'total', 'violations', 'status', 'submittedAt', 'paidAt'],
@@ -589,10 +590,10 @@ export const PRESETS: Record<string, ReportPreset> = {
     tiles: (rows) => {
       const top = [...rows].sort((a, b) => n(b.score) - n(a.score))[0];
       return [
-        { label: 'Average score', value: rows.length ? fmtNumber(Math.round(sumOf(rows, 'score') / rows.length)) : '—', hint: 'Adherence 35 · Productive 25 · Attendance 25 · Tasks 15' },
+        { label: 'Average score', value: rows.length ? fmtNumber(Math.round(sumOf(rows, 'score') / rows.length)) : '—', hint: tr('p10.term.scoreWeights') },
         { label: 'Top performer', value: top ? String(top.employee) : '—', hint: top ? `Score ${top.score}` : undefined },
         { label: 'Below 60', value: fmtNumber(count(rows, (r) => n(r.score) < 60)) },
-        { label: 'Employees scored', value: fmtNumber(rows.length) },
+        { label: tr('p10.term.peopleScored'), value: fmtNumber(rows.length) },
       ];
     },
     chart: (rows) => hbarTop('Productivity score', rows.map((r) => [String(r.employee), n(r.score)] as [string, number]).sort((a, b) => b[1] - a[1]), 'Score', 12),
@@ -619,7 +620,7 @@ export const PRESETS: Record<string, ReportPreset> = {
       },
     },
     tiles: (_rows, { kpi, currency }) => [
-      { label: 'Outlet coverage', value: fmtPct(kpi.coveragePct, 1), hint: `${kpi.customersVisited} of ${kpi.customersInScope}` },
+      { label: tr('p10.term.customerCoverage'), value: fmtPct(kpi.coveragePct, 1), hint: `${kpi.customersVisited} of ${kpi.customersInScope}` },
       { label: 'Productive calls', value: fmtPct(kpi.productivePct, 1) },
       { label: 'Calls made', value: fmtNumber(kpi.completedVisits) },
       { label: 'Order value', value: fmtMoneyCompact(kpi.orderValue, currency) },
@@ -649,7 +650,7 @@ export const PRESETS: Record<string, ReportPreset> = {
       { label: 'Orders', value: fmtNumber(rows.length) },
       { label: 'Order value', value: fmtMoneyCompact(sumOf(rows, 'order_value'), currency) },
       { label: 'Avg. order', value: rows.length ? fmtMoneyCompact(sumOf(rows, 'order_value') / rows.length, currency) : '—' },
-      { label: 'Outlets ordering', value: fmtNumber(new Set(rows.map((r) => r.outlet)).size) },
+      { label: tr('p10.term.customersOrdering'), value: fmtNumber(new Set(rows.map((r) => r.outlet)).size) },
     ],
     chart: (rows, { ws }) => barOf('Order value by status', sumByKey(rows, 'status', 'order_value').map(([k, v]) => [recordStatusLabel(ws, 'order', k), v] as [string, number]), 'Value', true),
   },
@@ -667,7 +668,7 @@ export const PRESETS: Record<string, ReportPreset> = {
       const pairs = countByKey(rows, 'stock_status');
       if (!pairs.length) return null;
       const col: Record<string, string> = { 'In stock': STATE_COLORS.good, 'Low stock': STATE_COLORS.warning, 'Out of stock': STATE_COLORS.critical };
-      return { kind: 'donut', title: 'Stock status at outlets', centerLabel: 'audits', donut: pairs.map(([k, v]) => ({ key: k, label: k, value: v, color: col[k] ?? '#94a3b8' })) };
+      return { kind: 'donut', title: tr('p10.term.stockAt'), centerLabel: 'audits', donut: pairs.map(([k, v]) => ({ key: k, label: k, value: v, color: col[k] ?? '#94a3b8' })) };
     },
   },
   'RPT-33': {

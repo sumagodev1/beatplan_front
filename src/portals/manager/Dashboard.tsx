@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { t as tr } from '@/i18n';
 import { Link, useNavigate } from 'react-router';
 import { BadgeCheck, CalendarCheck, ClipboardCheck, Clock, Gauge, Inbox, LayoutDashboard, ListTodo, Lock, MapPin, Route, Target, TrendingUp, Users } from 'lucide-react';
 import { computeKpis, dailyVisitSeries, presetRange, scorecards, KPI_ENGINE } from '@/lib/kpi';
@@ -108,7 +109,7 @@ export default function ManagerDashboard() {
       </div>
 
       {team.length === 0 ? (
-        <EmptyState icon={Users} title="No team members in your scope" description="Nobody reports to your hierarchy node yet. Ask your administrator to assign employees below you in the hierarchy." />
+        <EmptyState icon={Users} title="No team members in your scope" description={tr('p10.term.mgrNoTeamHint')} />
       ) : (
         <>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
@@ -145,7 +146,7 @@ export default function ManagerDashboard() {
                 columns={[
                   {
                     key: 'name',
-                    header: 'Employee',
+                    header: term.employee,
                     sortValue: (x) => x.employee.fullName,
                     cell: (x) => (
                       <span className="flex items-center gap-2">
@@ -262,12 +263,12 @@ export default function ManagerDashboard() {
               }
               bodyClassName="pb-2"
             >
-              {cards.length ? <RankingList title="Ranked by score" cards={cards.slice(0, 8)} to={(c) => `/mgr/performance?id=${c.employee.id}`} /> : <EmptyState title="No field employees" compact />}
+              {cards.length ? <RankingList title="Ranked by score" cards={cards.slice(0, 8)} to={(c) => `/mgr/performance?id=${c.employee.id}`} /> : <EmptyState title={tr('p10.term.noFieldPeople')} compact />}
             </Panel>
           </div>
 
           <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
-            <Panel title="Alerts" description="Missed visits, overdue work, late check-ins, device issues" bodyClassName="p-0">
+            <Panel title="Alerts" description={tr('p10.term.mgrAlertsHint')} bodyClassName="p-0">
               <AlertList alerts={alerts} />
             </Panel>
             <Panel

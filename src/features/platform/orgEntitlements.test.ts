@@ -1,0 +1,72 @@
+/**
+ * Fail-safe module gating (review: a malformed GET /admin/entitlements answer must never show a module as on): the
+ * last good answer of the organization is kept; without one no module counts as on, and the error is kept for the
+ * shell to say so and retry.
+ */
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ApiError, createHttpClient, createMockServer } from '@/api';
+import { orgAdminApi } from './api';
+import { tenantEntitlementsSchema, type TenantEntitlements } from './schemas';
+import { loadOrgEntitlements, moduleEnabled, useOrgEntitlements } from './orgEntitlements';
+
+const GOOD = { modules: ['visits', 'tasks'], subscriptionActive: true } as unknown as TenantEntitlements;
+
+/** The error the HTTP client gives for an answer that does not pass the schema. */
+async function schemaError(body: unknown): Promise<unknown> {
+  const server = createMockServer();
+  server.on('GET', '/admin/entitlements', () => body);
+  const client = createHttpClient({ baseUrl: '/api/v1', fetch: server.fetch, maxRetries: 0 });
+  return client.get('/admin/entitlements', { schema: tenantEntitlementsSchema }).then(
+    () => null,
+    (e: unknown) => e,
+  );
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  useOrgEntitlements.setState({ tenantKey: '', modules: null, data: null, error: null });
+});
+
+describe('org entitlements fail safe', () => {
+  it('a malformed answer is an error from the client (not a partial object)', async () => {
+    const e = await schemaError({ modules: 'visits', subscriptionActive: 'yes' });
+    expect(e).toBeInstanceOf(ApiError);
+  });
+
+  it('first load malformed → no module is on, the error is kept', async () => {
+    const bad = await schemaError({ nonsense: true });
+    vi.spyOn(orgAdminApi, 'entitlements').mockRejectedValue(bad);
+    await loadOrgEntitlements('ten_a');
+    const s = useOrgEntitlements.getState();
+    expect([s.tenantKey, s.data, s.error]).toEqual(['ten_a', null, bad]);
+    expect(moduleEnabled(s.modules, 'visits')).toBe(false);
+    expect(moduleEnabled(s.modules, undefined)).toBe(true); // items without a module stay
+  });
+
+  it('a malformed answer after a good one keeps the last good modules', async () => {
+    const spy = vi.spyOn(orgAdminApi, 'entitlements').mockResolvedValue(GOOD);
+    await loadOrgEntitlements('ten_b');
+    expect(moduleEnabled(useOrgEntitlements.getState().modules, 'expenses')).toBe(false);
+    spy.mockRejectedValue(await schemaError({ nonsense: true }));
+    await loadOrgEntitlements('ten_b');
+    const s = useOrgEntitlements.getState();
+    expect(s.data).toBe(GOOD);
+    expect(s.error).not.toBeNull();
+    expect(moduleEnabled(s.modules, 'visits')).toBe(true);
+    expect(moduleEnabled(s.modules, 'expenses')).toBe(false);
+    // and a good answer clears the error
+    spy.mockResolvedValue(GOOD);
+    await loadOrgEntitlements('ten_b');
+    expect(useOrgEntitlements.getState().error).toBeNull();
+  });
+
+  it('the last good answer of another organization is never reused', async () => {
+    const spy = vi.spyOn(orgAdminApi, 'entitlements').mockResolvedValue(GOOD);
+    await loadOrgEntitlements('ten_c');
+    spy.mockRejectedValue(new Error('offline'));
+    await loadOrgEntitlements('ten_d');
+    const s = useOrgEntitlements.getState();
+    expect([s.tenantKey, s.data]).toEqual(['ten_d', null]);
+    expect(moduleEnabled(s.modules, 'visits')).toBe(false);
+  });
+});

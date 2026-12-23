@@ -8,6 +8,7 @@ import { mockPlatformState } from '@/features/platform/mock';
 import { mockGrantToUserRoles } from '@/features/rbac/mock';
 import { mockSetMoveApprovalRule, mockSetOwnDayRule } from '@/features/planning/mock';
 import { tenantAuth } from '@/auth';
+import { MOCK_FAULTS_KEY, mockServer } from '@/api';
 
 function persistNow() {
   saveJSON('session', useSession.getState());
@@ -57,6 +58,14 @@ export function installDevtools() {
     /** Mock only: an organization approval rule for planned moves (reassign / into a later week) on or off. */
     moveApprovalRule(on: boolean) {
       mockSetMoveApprovalRule(useSession.getState().tenantId, on);
+    },
+    /** Mock only: answer `GET path` with this (malformed) body; null = back to the normal handler. Fail-safe checks. */
+    mockFault(path: string, body: unknown) {
+      mockServer.fault('GET', path, body === null ? undefined : body);
+      const saved = JSON.parse(localStorage.getItem(MOCK_FAULTS_KEY) ?? '{}') as Record<string, unknown>;
+      if (body === null) delete saved[path];
+      else saved[path] = body;
+      localStorage.setItem(MOCK_FAULTS_KEY, JSON.stringify(saved));
     },
     /** Mock only: the seeded approval rule `plan_daily_own` (§11.9.6) on or off (off = an organization without it). */
     ownDayRule(on: boolean) {

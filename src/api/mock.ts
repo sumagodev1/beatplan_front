@@ -69,6 +69,11 @@ export interface MockServer {
   gate(ready: Promise<unknown>): void;
   /** Idempotency keys already seen → replayed response (mirrors the server contract). */
   readonly seenIdempotencyKeys: ReadonlyMap<string, unknown>;
+  /**
+   * Tests only: answer `method path` (exact path, no query) with this body and status 200 instead of the handler —
+   * e.g. a malformed answer to check that a screen fails safe. `undefined` removes it.
+   */
+  fault(method: HttpMethod, path: string, body: unknown): void;
 }
 
 export function createMockServer(opts: { baseUrl?: string; latencyMs?: number } = {}): MockServer {
@@ -79,7 +84,12 @@ export function createMockServer(opts: { baseUrl?: string; latencyMs?: number } 
   const json = (status: number, body: unknown, requestId: string) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'X-Request-Id': requestId } });
 
   let gates: Promise<unknown>[] = [];
+  const faults = new Map<string, unknown>();
   const server: MockServer = {
+    fault(method, path, body) {
+      if (body === undefined) faults.delete(`${method} ${path}`);
+      else faults.set(`${method} ${path}`, body);
+    },
     seenIdempotencyKeys: idem,
     gate(ready) {
       gates.push(ready.catch(() => undefined));
@@ -101,6 +111,7 @@ export function createMockServer(opts: { baseUrl?: string; latencyMs?: number } 
       const requestId = headers.get('X-Request-Id') ?? 'mock';
       let path = url.pathname;
       if (path.startsWith(base)) path = path.slice(base.length) || '/';
+      if (faults.has(`${method} ${path}`)) return json(200, faults.get(`${method} ${path}`), requestId);
       const key = headers.get('Idempotency-Key');
       if (key && idem.has(key)) return json(200, idem.get(key), requestId);
 

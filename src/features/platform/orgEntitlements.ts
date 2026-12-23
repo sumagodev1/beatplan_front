@@ -1,7 +1,9 @@
 /**
  * The signed-in organization's enabled modules (GET /admin/entitlements) for menu filtering in the Organization
- * portal. Fails open: while loading, or if the call fails, nothing is hidden — the backend still enforces every
- * module (MODULE_NOT_ENABLED), so the menu is a convenience, not the security boundary.
+ * portal. While loading nothing is hidden (the backend still enforces every module, MODULE_NOT_ENABLED). When the
+ * answer cannot be read (failed call or an answer that does not pass the schema) it fails SAFE: the last good answer
+ * of this organization is kept, or — without one — no module counts as on; `error` lets the shell say so and retry.
+ * A module is never shown as on because its answer could not be read.
  */
 import { useEffect } from 'react';
 import { create } from 'zustand';
@@ -11,9 +13,10 @@ import type { TenantEntitlements } from './schemas';
 interface OrgEntitlementsState {
   /** Tenant the data belongs to ('' = not loaded). */
   tenantKey: string;
-  /** Enabled module keys; null = unknown (fail open). */
+  /** Enabled module keys; null = not loaded yet (nothing hidden); empty after a failed first load. */
   modules: Set<string> | null;
   data: TenantEntitlements | null;
+  /** The last load failed; with `data` set, that is the last good answer kept. */
   error: unknown;
 }
 
@@ -39,7 +42,11 @@ export async function loadOrgEntitlements(tenantKey: string): Promise<void> {
       if (latestTenant === tenantKey) useOrgEntitlements.setState({ tenantKey, data, modules: enabledModules(data), error: null });
     })
     .catch((error: unknown) => {
-      if (latestTenant === tenantKey) useOrgEntitlements.setState({ tenantKey, data: null, modules: null, error });
+      if (latestTenant !== tenantKey) return;
+      const prev = useOrgEntitlements.getState();
+      // Keep the last good answer of this organization; without one, no module is on (never on by default).
+      if (prev.tenantKey === tenantKey && prev.data) useOrgEntitlements.setState({ error });
+      else useOrgEntitlements.setState({ tenantKey, data: null, modules: new Set(), error });
     })
     .finally(() => {
       inflight.delete(tenantKey);

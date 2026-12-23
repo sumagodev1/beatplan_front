@@ -33,14 +33,14 @@ export function SubmissionsWorkspace() {
   const canView = perms.has('form.submission.view');
   const canCreate = perms.has('form.submission.create');
   const [params, setParams] = useSearchParams();
-  // Studio managers see every form; others the published forms they may fill in.
+  // Studio managers see every form; others the published forms they may fill in or read (create or view, sim run 2).
   const forms = useAsync<FormOption[]>(
     perms.formManage
       ? () => formsApi.list().then((rows) => rows.filter((f) => f.publishedVersion !== null).map((f) => ({ key: f.key, label: labelOf(f.labels, f.key), purpose: f.purpose })))
-      : canCreate
+      : canCreate || canView
         ? () => formsApi.publishedList().then((rows) => rows.map((f) => ({ key: f.key, label: labelOf(f.labels, f.key), purpose: f.purpose })))
         : null,
-    [perms.formManage, canCreate],
+    [perms.formManage, canCreate, canView],
   );
   const formKey = params.get('form') ?? '';
   const form = forms.data?.find((f) => f.key === formKey) ?? null;
@@ -115,8 +115,8 @@ function SubmissionList({ formKey, custom }: { formKey: string; custom: boolean 
 
 function SubmissionDrawer({ submission: s, onClose }: { submission: FormSubmission; onClose: () => void }) {
   const perms = useStudioPerms();
-  // The schema of the version that was filled in (needs form.submission.create); otherwise the values by key.
-  const schema = useAsync(perms.has('form.submission.create') ? () => formsApi.published(s.formKey, s.formVersion).then((f) => f.schema as FormSchema) : null, [s.formKey, s.formVersion]);
+  // The schema of the version that was filled in (form.submission.create or .view); otherwise the values by key.
+  const schema = useAsync(perms.has('form.submission.create') || perms.has('form.submission.view') ? () => formsApi.published(s.formKey, s.formVersion).then((f) => f.schema as FormSchema) : null, [s.formKey, s.formVersion]);
   return (
     <Drawer open onClose={onClose} width="lg" title={t('sub.detail', { when: fmtDateTime(s.createdAt) })} description={s.submittedByName ?? undefined}>
       <div className="space-y-3" data-testid="sub-detail">

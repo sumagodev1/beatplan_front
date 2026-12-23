@@ -1258,7 +1258,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Active published forms (current versions), optionally of one purpose */
+        /** Active published forms (current versions), optionally of one purpose (form.submission.create or form.submission.view) */
         get: operations["FormsController_list"];
         put?: never;
         post?: never;
@@ -1292,7 +1292,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Published schema of a form (current, or ?version= an older published one) */
+        /** Published schema of a form (current, or ?version= an older published one). form.submission.view alone: the current version, or an older one only when a submission I may read was made with it */
         get: operations["FormsController_published"];
         put?: never;
         post?: never;

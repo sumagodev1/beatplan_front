@@ -1901,7 +1901,8 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
 
     /* ================= §11.4 forms for clients ================= */
     .on('GET', '/forms', (req) => {
-      const c = need(req, ['form.submission.create'], 'dynamic_entities');
+      // sim run 2 (backend 1b71746): fill in or read submissions
+      const c = need(req, ['form.submission.create', 'form.submission.view'], 'dynamic_entities');
       const purpose = req.query.get('purpose');
       if (purpose && !FORM_PURPOSES.includes(purpose)) throw invalid('purpose', 'custom, visit, task, claim or entity');
       return c.t.forms.filter((f) => f.status === 'ACTIVE' && published(f) && (!purpose || f.purpose === purpose)).map((f) => publishedFormDto(f, published(f)!));
@@ -1913,11 +1914,19 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       return submissionDto(c, s);
     })
     .on('GET', '/forms/:key/published', (req) => {
-      const c = need(req, ['form.submission.create'], 'dynamic_entities');
+      const c = need(req, ['form.submission.create', 'form.submission.view'], 'dynamic_entities');
       const f = c.t.forms.find((x) => x.key === req.params.key && x.status === 'ACTIVE');
       const want = req.query.get('version');
-      const v = f && (want ? versionAt(f, Number(want)) : published(f));
-      if (!f || !v) throw notFound('Form');
+      // server publishedIn: no published form → FORM_WITHDRAWN; a version that is missing — or, for a viewer without
+      // create, an older version none of its readable submissions used — → FORM_VERSION_GONE
+      const current = f && published(f);
+      if (!f || !current) throw err('NOT_FOUND', 'Form not found', 404, { reason: 'FORM_WITHDRAWN' });
+      const version = want ? Number(want) : current.version;
+      const gone = () => err('NOT_FOUND', 'Form version not found', 404, { reason: 'FORM_VERSION_GONE', version });
+      const viewerOnly = !c.perms.has('form.submission.create');
+      if (version !== current.version && viewerOnly && !c.t.submissions.some((x) => x.formKey === f.key && x.formVersion === version && submissionVisible(c, x))) throw gone();
+      const v = versionAt(f, version);
+      if (!v) throw gone();
       return publishedFormDto(f, v);
     })
     .on('POST', '/forms/:key/submissions', (req) => {

@@ -7,7 +7,7 @@ import { hasMessage } from '@/i18n';
 import { ApiError } from '@/api/errors';
 import { errorMessage } from '@/features/platform/errors';
 import { SERVER_SEED } from '@/api/generated/rbac-seed';
-import { factsText, masterOfFact } from '@/features/approvals/facts';
+import { factsBesideTitle, factsText, masterOfFact, titleText } from '@/features/approvals/facts';
 import { fieldLabel, sectionLabel } from '@/features/rbac/policyText';
 import { isFuturePolicyField, toFieldMeta } from '@/features/rbac/policy';
 import { escalationText } from './Tasks';
@@ -60,6 +60,22 @@ describe('§11.13 approval inbox facts', () => {
     expect(masterOfFact('attendance_correction', 'reasonCode')).toBe('attendance_correction_reason');
     expect(masterOfFact('task', 'categoryCode')).toBe('task_category');
     expect(masterOfFact('expense_claim', 'categoryCode')).toBeNull();
+  });
+  it('sim run 2: a raw title reads as words for every approval type — one date for one day, master names for codes', () => {
+    const names = { leave_type: new Map([['CASUAL', 'Casual leave']]), attendance_correction_reason: new Map([['FORGOT', 'Forgot to mark']]), task_category: new Map([['SHELF_AUDIT', 'Shelf audit']]) };
+    const leave = { entityKey: 'leave_request', facts: { ...facts, leaveTypeCode: 'CASUAL', from: '2026-12-30', to: '2026-12-30', days: 1 } };
+    expect(titleText('CASUAL · 2026-12-30–2026-12-30', leave, names, fmt)).toBe('Casual leave · D(2026-12-30)');
+    expect(titleText('CASUAL · 2026-12-22–2026-12-24', leave, names, fmt)).toBe('Casual leave · 2026-12-22..2026-12-24');
+    expect(titleText('CASUAL · 2026-12-22 - 2026-12-24', leave, names, fmt)).toBe('Casual leave · 2026-12-22..2026-12-24');
+    // no name loaded yet: a readable form of the code, never the code
+    expect(titleText('CASUAL · 2026-12-30–2026-12-30', leave, {}, fmt)).toBe('Casual · D(2026-12-30)');
+    expect(titleText('Asha Patil · FORGOT · 2026-12-20', { entityKey: 'attendance_correction', facts: { ...facts, reasonCode: 'FORGOT', date: '2026-12-20' } }, names, fmt)).toBe('Asha Patil · Forgot to mark · D(2026-12-20)');
+    expect(titleText('SHELF_AUDIT · T-0042', { entityKey: 'task', facts: { ...facts, categoryCode: 'SHELF_AUDIT' } }, names, fmt)).toBe('Shelf audit · T-0042');
+    // titles already in words (person names, claim numbers) stay as written
+    expect(titleText('Asha Patil', leave, names, fmt)).toBe('Asha Patil');
+    expect(titleText('EXP-2026-0007', { entityKey: 'expense_claim', facts: { ...facts, number: 'EXP-2026-0007' } }, names, fmt)).toBe('EXP-2026-0007');
+    // the facts line under the title does not repeat what the title says
+    expect(factsBesideTitle('Casual leave · D(2026-12-30) · 1 day', 'Casual leave · D(2026-12-30)')).toBe('1 day');
   });
 });
 

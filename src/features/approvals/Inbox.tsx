@@ -28,7 +28,7 @@ import { historyText, reasonText, STATUS_TONE, statusText, viaText } from './rea
 import { actionLine, useApprovalLabels } from './labels';
 import { bumpApprovalsBadge } from './badge';
 import { humanTitle, periodFromData } from './period';
-import { useFactsLine } from './facts';
+import { factsBesideTitle, useFactsLine, useTitleText } from './facts';
 import { codeText, usePlanFormat } from '@/features/planning/ui';
 
 export type InboxPortal = 'ORG' | 'MANAGER';
@@ -128,16 +128,19 @@ function InboxList({ box, query, canBulk, onOpen }: { box: InboxBox; query: Para
   };
   const fmt = usePlanFormat();
   const factsLine = useFactsLine(rows ?? NO_ROWS, fmt);
+  const titleText = useTitleText(rows ?? NO_ROWS, fmt);
+  const rowTitle = (r: ApprovalInboxItem) => titleText(humanTitle(r.title, r.entityKey, fmt), r);
   const columns: Column<ApprovalInboxItem>[] = [
     {
       key: 'title',
       header: t('ai.col.record'),
       // §11.13: the entity name and the record's facts in words under the title (no codes, no ISO dates).
       cell: (r) => {
-        const line = factsLine(r);
+        const title = rowTitle(r);
+        const line = factsBesideTitle(factsLine(r), title);
         return (
           <div className="min-w-0">
-            <span className="font-medium text-ink-1">{humanTitle(r.title, r.entityKey, fmt)}</span>
+            <span className="font-medium text-ink-1" data-testid="ai-row-title">{title}</span>
             <div className="text-xs text-ink-3" data-testid="ai-row-facts">
               {[labels.entity(r.entityKey, r.entityLabels), line].filter(Boolean).join(' · ')}
             </div>
@@ -194,7 +197,7 @@ function InboxList({ box, query, canBulk, onOpen }: { box: InboxBox; query: Para
           columns={columns}
           rowKey={(r) => r.id}
           onRowClick={(r) => onOpen(r.id)}
-          rowLabel={(r) => t('ai.open', { title: humanTitle(r.title, r.entityKey, fmt) })}
+          rowLabel={(r) => t('ai.open', { title: rowTitle(r) })}
           selectable={canBulk}
           selected={selected}
           onSelectedChange={setSelected}
@@ -238,7 +241,8 @@ export function BulkDialog({ action, items: itemsNow, onClose }: { action: 'APPR
     }
   };
   const fmt = usePlanFormat();
-  const titleOf = (i: ApprovalInboxItem) => humanTitle(i.title, i.entityKey, fmt);
+  const titleText = useTitleText(items, fmt);
+  const titleOf = (i: ApprovalInboxItem) => titleText(humanTitle(i.title, i.entityKey, fmt), i);
   const title = (id: string) => {
     const i = items.find((x) => x.id === id);
     return i ? titleOf(i) : id;
@@ -292,12 +296,14 @@ function RequestDrawer({ id, onClose, onChanged }: { id: string; onClose: () => 
   const r = d.data;
   const labels = useApprovalLabels();
   const fmt = usePlanFormat();
+  const one = useMemo(() => (r ? [r] : NO_ROWS), [r]);
+  const titleText = useTitleText(one, fmt);
   const reload = () => {
     setEpoch((x) => x + 1);
     onChanged();
   };
   return (
-    <Drawer open onClose={onClose} title={r ? humanTitle(r.title, r.entityKey, fmt, r.record.data) : t('ai.request')} description={r ? <span title={`${r.action} · ${r.entityKey} · ${r.ruleKey}`}>{t('ai.requestMeta', { action: actionLine(labels, r), entity: labels.entity(r.entityKey, r.entityLabels), rule: labels.rule(r.ruleKey, r.ruleLabels), v: r.ruleVersion })}</span> : undefined} width="lg">
+    <Drawer open onClose={onClose} title={r ? titleText(humanTitle(r.title, r.entityKey, fmt, r.record.data), r) : t('ai.request')} description={r ? <span title={`${r.action} · ${r.entityKey} · ${r.ruleKey}`}>{t('ai.requestMeta', { action: actionLine(labels, r), entity: labels.entity(r.entityKey, r.entityLabels), rule: labels.rule(r.ruleKey, r.ruleLabels), v: r.ruleVersion })}</span> : undefined} width="lg">
       {d.error && !r ? (
         <ErrorState error={d.error} onRetry={() => setEpoch((x) => x + 1)} />
       ) : !r ? (

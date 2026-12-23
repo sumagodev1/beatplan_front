@@ -6,7 +6,7 @@
  * on the phone only (`att.record.mark` is MOBILE): the web never shows a punch button. My attendance (employee
  * portal) is read-only with a correction request.
  */
-import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { CalendarCheck, CalendarClock, ClipboardList, Clock3, Download, FilePlus2, LayoutDashboard } from 'lucide-react';
 import { t, tn, type MessageKey } from '@/i18n';
@@ -235,12 +235,16 @@ export function RegisterPanel({ userId }: { userId?: string }) {
   const fmt = useFieldFormat();
   const term = useTerm();
   const statuses = useMaster('attendance_status');
-  const [month, setMonth] = useState(orgDayOf().slice(0, 7));
+  // UI review M3: a notification link names the day (`?date=`, `?user=`, `?day=<day id>`): its month opens with that day.
+  const [params] = useSearchParams();
+  const linkDate = /^\d{4}-\d{2}-\d{2}$/.test(params.get('date') ?? '') ? params.get('date')! : null;
+  const [month, setMonth] = useState((linkDate ?? orgDayOf()).slice(0, 7));
   const [q, setQ] = useState('');
   const dq = useDebounced(q.trim(), 300);
   const [status, setStatus] = useState('');
   const [flag, setFlag] = useState('');
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(() => params.get('day'));
+  const [linkUser, setLinkUser] = useState<string | null>(() => (params.get('day') ? null : params.get('user')));
   const [exporting, setExporting] = useState(false);
   const { from, to } = monthBounds(month);
   const list = usePaged(
@@ -252,6 +256,13 @@ export function RegisterPanel({ userId }: { userId?: string }) {
     for (let d = from; d <= to; d = addDays(d, 1)) out.push(d);
     return out;
   }, [from, to]);
+  // A link with the person and date but no day id: open that person's day once the register is loaded.
+  useEffect(() => {
+    if (!linkUser || !linkDate || !list.data) return;
+    const dayId = list.data.rows.find((r) => r.userId === linkUser)?.days.find((d) => d.date === linkDate)?.dayId;
+    if (dayId) setOpen(dayId);
+    setLinkUser(null);
+  }, [linkUser, linkDate, list.data]);
   const cellLabel = (d: RegisterDay) => (d.statusCode ? statuses.label(d.statusCode) : t('p9.att.noRecord'));
   const shorts = useMemo(() => shortLabels(statuses.options.map((o) => ({ code: o.value, label: o.label, short: statuses.metaOf(o.value)?.shortLabel }))), [statuses]);
   const toneOf = (code: string) => KIND_TONE[String(statuses.metaOf(code)?.kind ?? '')] ?? 'bg-slate-50 text-ink-2';

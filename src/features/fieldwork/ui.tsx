@@ -119,6 +119,8 @@ export interface P9Paths {
   exceptions: string;
   /** The approvals inbox of the portal (null in the employee portal). */
   approvals: string | null;
+  /** Records of studio entities (`<records>/<entityKey>`); null where the portal has no records screen. */
+  records: string | null;
 }
 const ORG: P9Paths = {
   portal: 'ORG',
@@ -132,6 +134,7 @@ const ORG: P9Paths = {
   notifications: '/org/notifications',
   exceptions: '/org/exceptions',
   approvals: '/org/approvals',
+  records: '/org/records',
 };
 const MGR: P9Paths = {
   portal: 'MANAGER',
@@ -145,6 +148,7 @@ const MGR: P9Paths = {
   notifications: '/mgr/notifications',
   exceptions: '/mgr/exceptions',
   approvals: '/mgr/approvals',
+  records: '/mgr/records',
 };
 const ME: P9Paths = {
   portal: 'EMPLOYEE',
@@ -158,6 +162,7 @@ const ME: P9Paths = {
   notifications: '/me/notifications',
   exceptions: '/me/beat-plan',
   approvals: null,
+  records: null,
 };
 export function useP9Paths(): P9Paths {
   const { pathname } = useLocation();

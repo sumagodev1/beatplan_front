@@ -619,6 +619,36 @@ const haversineM = (a: { lat: number; lng: number }, b: { lat: number; lng: numb
   return 2 * R * Math.asin(Math.sqrt(x));
 };
 
+/**
+ * Totals of a range (server attendance-admin.service `totals`, review H1 #2): every day with a status counts once in
+ * attended / absent / leave / weeklyOff / holiday; a worked day (check-in or a correction) is `attended` unless its
+ * primary status is ABSENT and never adds to leave / weeklyOff / holiday — it is `halfDayLeave` (approved half-day
+ * leave) or `workedOnOffDay` instead. present / late / earlyExit / halfDay / onDuty count status kinds as before.
+ */
+function attendanceTotals(t: TField, userId: string, days: MDay[]) {
+  const tot = { present: 0, absent: 0, late: 0, earlyExit: 0, halfDay: 0, leave: 0, weeklyOff: 0, holiday: 0, onDuty: 0, workedMinutes: 0, attended: 0, halfDayLeave: 0, workedOnOffDay: 0 };
+  const work: Record<string, 'present' | 'late' | 'earlyExit' | 'halfDay' | 'onDuty'> = { PRESENT: 'present', LATE: 'late', EARLY_EXIT: 'earlyExit', HALF_DAY: 'halfDay', ON_DUTY: 'onDuty' };
+  const off: Record<string, 'absent' | 'leave' | 'weeklyOff' | 'holiday'> = { ABSENT: 'absent', LEAVE: 'leave', WEEKLY_OFF: 'weeklyOff', HOLIDAY: 'holiday' };
+  const halfLeave = (date: string) =>
+    t.leaves.some((l) => l.userId === userId && l.status === 'APPROVED' && l.fromDate <= date && l.toDate >= date && ((l.fromDate === date && l.fromHalf) || (l.toDate === date && l.toHalf)));
+  for (const d of days) {
+    tot.workedMinutes += d.workedMinutes ?? 0;
+    const primary = d.statusCode;
+    if (!primary) continue;
+    const kinds = new Set([primary, ...d.statusCodes]);
+    for (const k of kinds) if (work[k]) tot[work[k]]++;
+    const worked = Boolean(d.checkInAt) || d.source === 'CORRECTION' || !off[primary];
+    if (!worked) {
+      tot[off[primary]]++;
+      continue;
+    }
+    if (primary === 'ABSENT') tot.absent++;
+    else tot.attended++;
+    if (kinds.has('LEAVE') && halfLeave(d.date)) tot.halfDayLeave++;
+    else if (kinds.has('LEAVE') || kinds.has('WEEKLY_OFF') || kinds.has('HOLIDAY')) tot.workedOnOffDay++;
+  }
+  return tot;
+}
 function tenantState(tenantId: string): TField {
   return (state.tenants[tenantId] ??= {
     seededFor: null,
@@ -707,6 +737,7 @@ function seed(tenantId: string, t: TField) {
     }
   }
   seedNoFix(t, d0);
+  seedTotalsCases(tenantId, t, people, d0);
   seedPlanned(tenantId, t);
   // Leave requests, corrections, tasks, claims, policies, notifications.
   for (const [i, u] of people.slice(0, 6).entries()) {
@@ -967,17 +998,17 @@ function seedDay(_tenantId: string, t: TField, rng: ReturnType<typeof createRng>
     events: [],
   };
   if (dow === 7) {
-    t.days.push({ ...base, statusCode: 'WEEKLY_OFF', workTypeCode: null, source: 'CALENDAR' });
+    t.days.push({ ...base, statusCode: 'WEEKLY_OFF', statusCodes: ['WEEKLY_OFF'], workTypeCode: null, source: 'CALENDAR' });
     return;
   }
   const isToday = todayIndex >= 0;
   const roll = rng.next();
   if (!isToday && roll < 0.04) {
-    t.days.push({ ...base, statusCode: 'LEAVE', workTypeCode: null, source: 'LEAVE', leaveTypeCode: rng.pick(leaveTypes) });
+    t.days.push({ ...base, statusCode: 'LEAVE', statusCodes: ['LEAVE'], workTypeCode: null, source: 'LEAVE', leaveTypeCode: rng.pick(leaveTypes) });
     return;
   }
   if (!isToday && roll < 0.07) {
-    t.days.push({ ...base, statusCode: 'ABSENT', workTypeCode: null, source: 'JOB' });
+    t.days.push({ ...base, statusCode: 'ABSENT', statusCodes: ['ABSENT'], workTypeCode: null, source: 'JOB' });
     return;
   }
   // Today: a third not yet started (no row), the rest checked in; a few already out.
@@ -1027,15 +1058,118 @@ function seedDay(_tenantId: string, t: TField, rng: ReturnType<typeof createRng>
   computeStatus(day);
   t.days.push(day);
 }
-function computeStatus(day: MDay) {
+/**
+ * Like the server (attendance-rules computeStatus + attendance-context statusFields): `statusCodes` holds every kind of
+ * the day, the primary included; the primary is the first of ABSENT / HALF_DAY / LATE / EARLY_EXIT, else the work type's
+ * kind. A day worked although off (P10-BF87): half-day leave halves the hour thresholds; full-day leave, weekly off or
+ * holiday has no expected window (no late / early exit / hour thresholds); the off kind is kept as a second code.
+ */
+function computeStatus(day: MDay, off: { kind: 'LEAVE' | 'WEEKLY_OFF' | 'HOLIDAY'; half: boolean } | null = null) {
+  const full = Boolean(off && !off.half);
+  if (full) {
+    day.lateMinutes = null;
+    day.earlyExitMinutes = null;
+  }
   const codes: string[] = [];
   if (day.lateMinutes) codes.push('LATE');
   if (day.earlyExitMinutes) codes.push('EARLY_EXIT');
-  let primary = day.workTypeCode === 'FIELD' ? 'ON_DUTY' : 'PRESENT';
-  if (day.workedMinutes !== null && day.workedMinutes < 6 * 60) primary = day.workedMinutes < 4 * 60 ? 'ABSENT' : 'HALF_DAY';
-  else if (day.lateMinutes) primary = 'LATE';
+  const scale = full ? 0 : off ? 0.5 : 1;
+  if (day.workedMinutes !== null && scale > 0) {
+    if (day.workedMinutes < 4 * 60 * scale) codes.unshift('ABSENT');
+    else if (day.workedMinutes < 6 * 60 * scale) codes.unshift('HALF_DAY');
+  }
+  const primary = ['ABSENT', 'HALF_DAY', 'LATE', 'EARLY_EXIT'].find((k) => codes.includes(k)) ?? (day.workTypeCode === 'FIELD' ? 'ON_DUTY' : 'PRESENT');
+  if (!codes.includes(primary)) codes.unshift(primary);
+  if (off && !codes.includes(off.kind)) codes.push(off.kind);
   day.statusCode = primary;
   day.statusCodes = codes;
+}
+/**
+ * Review H1 #2: one week (Monday to Sunday, three weeks back) with the cases the totals must count once — written
+ * without drawing from the seeded random stream, for the last two seeded people:
+ * - the last person is late every working day (present 0, worked 6, late 6, weekly off 1);
+ * - the one before works Monday, half-day leave (morning) worked Tuesday, a day closed under the minimum hours
+ *   Wednesday (absent), Thursday, full-day leave Friday (not worked), Saturday and the weekly off Sunday (worked):
+ *   worked 5, absent 1, leave 1, half-day leave 1, worked on a day off 1.
+ */
+export function totalsCaseWeek(d0: string): string[] {
+  let mon = addDays(d0, -21);
+  while (isoDow(mon) !== 1) mon = addDays(mon, -1);
+  return Array.from({ length: 7 }, (_, i) => addDays(mon, i));
+}
+function seedTotalsCases(tenantId: string, t: TField, people: { id: string }[], d0: string) {
+  if (people.length < 2) return;
+  const week = totalsCaseWeek(d0);
+  const lateOne = people[people.length - 1].id;
+  const mixed = people[people.length - 2].id;
+  t.days = t.days.filter((x) => !((x.userId === lateOne || x.userId === mixed) && week.includes(x.date)));
+  const leaveType = masterCodes(tenantId, 'leave_type', ['CASUAL'])[0];
+  const blank = (userId: string, date: string): MDay => ({
+    id: uuid(),
+    userId,
+    date,
+    statusCode: 'PRESENT',
+    statusCodes: [],
+    workTypeCode: 'FIELD',
+    checkInAt: null,
+    checkOutAt: null,
+    lateMinutes: null,
+    earlyExitMinutes: null,
+    workedMinutes: null,
+    flags: [],
+    source: 'SYNC',
+    leaveTypeCode: null,
+    lat: BASE.lat,
+    lng: BASE.lng,
+    events: [],
+  });
+  const worked = (userId: string, date: string, inMin: number, outMin: number, off: Parameters<typeof computeStatus>[1] = null, window = { start: POLICY.shiftStart, end: POLICY.shiftEnd }) => {
+    const d = blank(userId, date);
+    d.checkInAt = at(date, inMin);
+    d.checkOutAt = at(date, outMin);
+    d.workedMinutes = outMin - inMin;
+    const late = inMin - window.start;
+    d.lateMinutes = late > POLICY.lateGraceMin ? late : null;
+    d.earlyExitMinutes = outMin < window.end - POLICY.lateGraceMin ? window.end - outMin : null;
+    for (const [kind, m] of [['CHECK_IN', inMin], ['CHECK_OUT', outMin]] as const)
+      d.events.push({ id: uuid(), kind, at: at(date, m), clientAt: at(date, m), lat: BASE.lat, lng: BASE.lng, accuracyM: 10, geofenceResult: 'INSIDE', source: 'SYNC', actorId: userId });
+    computeStatus(d, off);
+    t.days.push(d);
+    return d;
+  };
+  const [mon, tue, wed, thu, fri, sat, sun] = week;
+  for (const date of [mon, tue, wed, thu, fri, sat]) worked(lateOne, date, POLICY.shiftStart + 40, POLICY.shiftEnd + 15);
+  t.days.push({ ...blank(lateOne, sun), statusCode: 'WEEKLY_OFF', statusCodes: ['WEEKLY_OFF'], workTypeCode: null, source: 'CALENDAR' });
+  const mid = Math.round((POLICY.shiftStart + POLICY.shiftEnd) / 2);
+  worked(mixed, mon, POLICY.shiftStart - 10, POLICY.shiftEnd + 10);
+  worked(mixed, tue, mid, POLICY.shiftEnd + 5, { kind: 'LEAVE', half: true }, { start: mid, end: POLICY.shiftEnd }).leaveTypeCode = leaveType;
+  worked(mixed, wed, POLICY.shiftStart, POLICY.shiftStart + 120);
+  worked(mixed, thu, POLICY.shiftStart - 5, POLICY.shiftEnd + 5);
+  t.days.push({ ...blank(mixed, fri), statusCode: 'LEAVE', statusCodes: ['LEAVE'], workTypeCode: null, source: 'LEAVE', leaveTypeCode: leaveType });
+  worked(mixed, sat, POLICY.shiftStart - 5, POLICY.shiftEnd + 5);
+  worked(mixed, sun, POLICY.shiftStart + 30, POLICY.shiftStart + 210, { kind: 'WEEKLY_OFF', half: false });
+  const approver = managerOf(tenantId, mixed);
+  for (const [date, half, days] of [[tue, 'FIRST', 0.5], [fri, null, 1]] as const) {
+    const lv: MLeave = {
+      id: uuid(),
+      userId: mixed,
+      typeCode: leaveType,
+      fromDate: date,
+      toDate: date,
+      fromHalf: half,
+      toHalf: null,
+      days,
+      status: 'APPROVED',
+      reason: half ? 'Doctor in the morning' : 'Family function',
+      decidedBy: approver,
+      decidedAt: at(addDays(date, -2), 600),
+      decisionComment: null,
+      version: 1,
+      createdAt: at(addDays(date, -3), 610),
+    };
+    t.leaves.push(lv);
+    ledger(t, mixed, leaveType, Number(date.slice(0, 4)), 'USE', -days, null, approver, lv.id);
+  }
 }
 /**
  * Phase 10 §11.8 (H8): a few check-ins without a position, like the server records them (radiusResult NO_FIX, flag
@@ -1790,25 +1924,13 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
         })
           // Like the server (attendance-admin.service): only days that have a record — `days` is sparse.
           .filter((d) => d.dayId !== null);
-        const count = (k: string) => days.filter((d) => d.statusCode === k || d.statusCodes.includes(k)).length;
         return {
           userId: u.id,
           userName: u.name,
           employeeCode: u.employeeCode,
           nodeName: nodeName(c.tenantId, u.id),
           days,
-          totals: {
-            present: count('PRESENT') + count('LATE'),
-            absent: count('ABSENT'),
-            late: count('LATE'),
-            earlyExit: count('EARLY_EXIT'),
-            halfDay: count('HALF_DAY'),
-            leave: count('LEAVE'),
-            weeklyOff: count('WEEKLY_OFF'),
-            holiday: count('HOLIDAY'),
-            onDuty: count('ON_DUTY'),
-            workedMinutes: days.reduce((s, d) => s + (d.workedMinutes ?? 0), 0),
-          },
+          totals: attendanceTotals(c.t, u.id, c.t.days.filter((x) => x.userId === u.id && x.date >= from && x.date <= to)),
         };
       })
       .filter((r) => (!statusCode || r.days.some((d) => d.statusCode === statusCode || d.statusCodes.includes(statusCode))) && (!flag || r.days.some((d) => d.flags.includes(flag))));
@@ -2141,24 +2263,12 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
         expectedEnd: orgLocalToInstant(date, '18:30'),
       };
     });
-    const count = (k: string) => days.filter((d) => d.statusCode === k || d.statusCodes.includes(k)).length;
     return {
       userId: c.userId,
       from,
       to,
       days,
-      totals: {
-        present: count('PRESENT') + count('LATE'),
-        absent: count('ABSENT'),
-        late: count('LATE'),
-        earlyExit: count('EARLY_EXIT'),
-        halfDay: count('HALF_DAY'),
-        leave: count('LEAVE'),
-        weeklyOff: count('WEEKLY_OFF'),
-        holiday: count('HOLIDAY'),
-        onDuty: count('ON_DUTY'),
-        workedMinutes: days.reduce((sum, d) => sum + (d.workedMinutes ?? 0), 0),
-      },
+      totals: attendanceTotals(c.t, c.userId, c.t.days.filter((x) => x.userId === c.userId && x.date >= from && x.date <= to)),
     };
   });
   server.on('GET', '/me/attendance/days/:id', (req) => {
@@ -2527,14 +2637,16 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
       for (const d of datesOf(x.fromDate, x.toDate)) {
         if (isoDow(d) === 7) continue;
         const day = c.t.days.find((y) => y.userId === x.userId && y.date === d);
-        if (day && !day.checkInAt) Object.assign(day, { statusCode: 'LEAVE', leaveTypeCode: x.typeCode, source: 'LEAVE' });
-        else if (!day && d <= today())
+        if (day && !day.checkInAt) Object.assign(day, { statusCode: 'LEAVE', statusCodes: ['LEAVE'], leaveTypeCode: x.typeCode, source: 'LEAVE' });
+        // Server (8251ad2, leave after the work): a worked day keeps its work; the leave is a second status code.
+        else if (day) computeStatus(day, { kind: 'LEAVE', half: Boolean((d === x.fromDate && x.fromHalf) || (d === x.toDate && x.toHalf)) });
+        else if (d <= today())
           c.t.days.push({
             id: uuid(),
             userId: x.userId,
             date: d,
             statusCode: 'LEAVE',
-            statusCodes: [],
+            statusCodes: ['LEAVE'],
             workTypeCode: null,
             checkInAt: null,
             checkOutAt: null,

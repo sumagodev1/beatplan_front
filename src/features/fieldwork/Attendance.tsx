@@ -44,6 +44,7 @@ import { useFileViewer } from './FileViewer';
 import { CORRECTION_KINDS, PERSON_STATES, type AttendanceToday, type CorrectionKind, type CorrectionRow, type ExportJob, type MyAttendanceDay, type RegisterDay } from './schemas';
 import { ATTENDANCE_FLAGS, codeWord, FlagBadges, requestTone, Tile, useData, useFieldFormat, useP9, useMyUserId } from './ui';
 import { visitsDoneText } from './visitsText';
+import { attendanceTotalsView, otherStatusCodes } from './attendanceTotals';
 
 const monthBounds = (month: string) => {
   const from = `${month}-01`;
@@ -201,6 +202,55 @@ export function TodayPanel() {
 }
 
 /* ---------------- register (OA-17) ---------------- */
+type TotalKey = 'worked' | 'absent' | 'leave' | 'off' | 'days' | 'late' | 'halfDayLeave' | 'workedOnOffDay' | 'hours';
+/** Review H1 #2: the register's total columns — the first five add up, the next three are details, then hours. */
+const TOTAL_COLS: { key: TotalKey; short: MessageKey; long: MessageKey; divider?: boolean }[] = [
+  { key: 'worked', short: 'p10.att.col.worked', long: 'p10.att.colLong.worked' },
+  { key: 'absent', short: 'p9.att.absentShort', long: 'p10.att.colLong.absent' },
+  { key: 'leave', short: 'p9.att.leaveShort', long: 'p10.att.colLong.leave' },
+  { key: 'off', short: 'p10.att.col.off', long: 'p10.att.colLong.off' },
+  { key: 'days', short: 'p10.att.col.days', long: 'p10.att.colLong.days' },
+  { key: 'late', short: 'p10.att.col.late', long: 'p10.att.colLong.late', divider: true },
+  { key: 'halfDayLeave', short: 'p10.att.col.halfDayLeave', long: 'p10.att.colLong.halfDayLeave' },
+  { key: 'workedOnOffDay', short: 'p10.att.col.workedOnOffDay', long: 'p10.att.colLong.workedOnOffDay' },
+  { key: 'hours', short: 'p9.att.hours', long: 'p10.att.colLong.hours', divider: true },
+];
+
+/** My attendance totals (review H1 #2): the sum first, in words, then the details that explain it. */
+function MyTotals({ totals }: { totals: Parameters<typeof attendanceTotalsView>[0] }) {
+  const fmt = useFieldFormat();
+  const v = attendanceTotalsView(totals);
+  return (
+    <div className="mb-3" data-testid="p9-my-att-totals">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-5">
+        <Tile label={t('p10.att.tAttended')} value={fmt.num(v.worked)} tone="green" testId="p9-my-att-attended" />
+        <Tile label={t('p9.att.tAbsent')} value={fmt.num(v.absent)} tone="red" testId="p9-my-att-absent" />
+        <Tile label={t('p9.att.tLeave')} value={fmt.num(v.leave)} testId="p9-my-att-leave" />
+        <Tile label={t('p9.att.tOff')} value={fmt.num(v.off)} testId="p9-my-att-off" />
+        <Tile label={t('p9.att.worked')} value={fmt.minutes(v.workedMinutes)} />
+      </div>
+      {v.days === null ? (
+        <p className="mt-1.5 text-xs text-ink-3" data-testid="p9-my-att-legacy">
+          {t('p10.att.totalsLegacy')}
+        </p>
+      ) : (
+        <p className="mt-1.5 text-xs text-ink-2" data-testid="p9-my-att-sum">
+          {t('p10.att.sumLine', { worked: fmt.num(v.worked), absent: fmt.num(v.absent), leave: fmt.num(v.leave), off: fmt.num(v.off), days: fmt.num(v.days) })}
+        </p>
+      )}
+      <p className="mt-0.5 text-xs text-ink-2" data-testid="p9-my-att-details">
+        {[
+          t('p10.att.detailLate', { count: fmt.num(v.late) }),
+          v.halfDayLeave !== null ? t('p10.att.detailHalfDayLeave', { count: fmt.num(v.halfDayLeave) }) : null,
+          v.workedOnOffDay !== null ? t('p10.att.detailWorkedOff', { count: fmt.num(v.workedOnOffDay) }) : null,
+        ]
+          .filter(Boolean)
+          .join(' · ')}
+      </p>
+    </div>
+  );
+}
+
 /** Review UI M1: the legend is the `attendance_status` master itself — cell text → name, in the cell's colours. */
 function RegisterLegend({ shorts, toneOf, options }: { shorts: Map<string, string>; toneOf: (code: string) => string; options: { value: string; label: string }[] }) {
   if (!options.length) return null;
@@ -226,12 +276,22 @@ function RegisterLegend({ shorts, toneOf, options }: { shorts: Map<string, strin
           <span className="h-2 w-2 rounded-full bg-amber-500" aria-hidden />
           {t('p9.att.legendFlag')}
         </li>
+        <li className="inline-flex items-center gap-1.5">
+          <span className="relative inline-flex h-6 min-w-6 items-center justify-center rounded-md bg-slate-50 px-1 font-semibold text-ink-2" aria-hidden>
+            ·
+            <span className="absolute -right-1 -bottom-1 rounded-sm bg-surface px-0.5 text-[0.625rem] leading-tight ring-1 ring-line">·</span>
+          </span>
+          {t('p10.att.legendAlso')}
+        </li>
         {/* UI review L2: days on which field work was started (time in the cell's label and the day drawer). */}
         <li className="inline-flex items-center gap-1.5">
           <span className="h-2 w-2 rounded-full bg-brand-600" aria-hidden />
           {t('p10.att.legendFieldWork')}
         </li>
       </ul>
+      <p className="mt-1 text-xs text-ink-3" data-testid="p10-att-sum-rule">
+        {t('p10.att.sumRule')}
+      </p>
       <p className="mt-1 text-xs text-ink-3">{t('p9.att.gridKeys')}</p>
     </div>
   );
@@ -272,6 +332,7 @@ export function RegisterPanel({ userId }: { userId?: string }) {
   const cellLabel = (d: RegisterDay) => (d.statusCode ? statuses.label(d.statusCode) : t('p9.att.noRecord'));
   const shorts = useMemo(() => shortLabels(statuses.options.map((o) => ({ code: o.value, label: o.label, short: statuses.metaOf(o.value)?.shortLabel }))), [statuses]);
   const toneOf = (code: string) => KIND_TONE[String(statuses.metaOf(code)?.kind ?? '')] ?? 'bg-slate-50 text-ink-2';
+  const shortOf = (code: string) => shorts.get(code) ?? graphemes(statuses.label(code)).slice(0, 2).join('').toUpperCase();
   // Review UI M1: the grid is one Tab stop — arrow keys / Home / End move between cells, Enter or Space opens a day.
   const gridRef = useRef<HTMLTableElement>(null);
   const [cur, setCur] = useState({ r: 0, c: 0 });
@@ -340,18 +401,14 @@ export function RegisterPanel({ userId }: { userId?: string }) {
                         {Number(d.slice(8))}
                       </th>
                     ))}
-                    <th scope="col" className="px-2 py-2 text-right font-medium">
-                      {t('p9.att.presentShort')}
-                    </th>
-                    <th scope="col" className="px-2 py-2 text-right font-medium">
-                      {t('p9.att.absentShort')}
-                    </th>
-                    <th scope="col" className="px-2 py-2 text-right font-medium">
-                      {t('p9.att.leaveShort')}
-                    </th>
-                    <th scope="col" className="px-2 py-2 text-right font-medium">
-                      {t('p9.att.hours')}
-                    </th>
+                    {/* Review H1 #2: worked + absent + leave + off = days (each day with a status once); the
+                        three detail columns after the divider explain days, they are not added. */}
+                    {TOTAL_COLS.map((c) => (
+                      <th key={c.key} scope="col" className={`px-2 py-2 text-right font-medium whitespace-nowrap ${c.divider ? 'border-l border-line' : ''}`} title={t(c.long)}>
+                        <span aria-hidden>{t(c.short)}</span>
+                        <span className="sr-only">{t(c.long)}</span>
+                      </th>
+                    ))}
                   </tr>
                 </thead>
                 <tbody>
@@ -369,8 +426,10 @@ export function RegisterPanel({ userId }: { userId?: string }) {
                           const d = byDate.get(date) ?? null;
                           const label = d ? cellLabel(d) : t('p9.att.noRecord');
                           const cls = d?.statusCode ? toneOf(d.statusCode) : 'text-ink-4';
-                          const text = d?.statusCode ? (shorts.get(d.statusCode) ?? graphemes(label).slice(0, 2).join('').toUpperCase()) : '·';
-                          const name = t('p9.att.cellLabel', { name: r.userName, date: fmt.date(date), status: label }) + (d?.fieldWorkStartedAt ? ` · ${t('p10.att.fieldWorkAt', { time: fmt.time(d.fieldWorkStartedAt) })}` : '') + (d?.correctionPending ? ` · ${t('p9.att.corrPending')}` : '');
+                          const text = d?.statusCode ? shortOf(d.statusCode) : '·';
+                          // Review H1 #2: a day with two statuses (e.g. worked on a leave day) says so in text, not only colour.
+                          const also = d ? otherStatusCodes(d.statusCode, d.statusCodes) : [];
+                          const name = t('p9.att.cellLabel', { name: r.userName, date: fmt.date(date), status: label }) + (also.length ? ` · ${t('p10.att.alsoStatus', { statuses: also.map((c) => statuses.label(c)).join(', ') })}` : '') + (d?.fieldWorkStartedAt ? ` · ${t('p10.att.fieldWorkAt', { time: fmt.time(d.fieldWorkStartedAt) })}` : '') + (d?.correctionPending ? ` · ${t('p9.att.corrPending')}` : '');
                           const here = at.r === ri && at.c === ci;
                           return (
                             <td key={date} role="gridcell" className="px-0.5 py-1 text-center">
@@ -390,6 +449,12 @@ export function RegisterPanel({ userId }: { userId?: string }) {
                                 data-testid={d?.dayId ? 'p9-att-cell' : 'p9-att-cell-empty'}
                               >
                                 <span aria-hidden>{text}</span>
+                                {also.length > 0 && (
+                                  <span className="absolute -right-1 -bottom-1 rounded-sm bg-surface px-0.5 text-[0.625rem] leading-tight font-semibold text-ink-1 ring-1 ring-line" aria-hidden data-testid="p10-att-also">
+                                    {shortOf(also[0])}
+                                    {also.length > 1 ? '+' : ''}
+                                  </span>
+                                )}
                                 {d && (d.flags.length > 0 || d.correctionPending) && <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-amber-500" aria-hidden />}
                                 {d?.fieldWorkStartedAt && <span className="absolute -bottom-0.5 -left-0.5 h-2 w-2 rounded-full bg-brand-600" aria-hidden data-testid="p10-att-fw-dot" />}
                               </button>
@@ -397,10 +462,26 @@ export function RegisterPanel({ userId }: { userId?: string }) {
                           );
                         });
                       })()}
-                      <td className="px-2 text-right tabular-nums">{r.totals.present + r.totals.onDuty}</td>
-                      <td className="px-2 text-right tabular-nums">{r.totals.absent}</td>
-                      <td className="px-2 text-right tabular-nums">{r.totals.leave}</td>
-                      <td className="px-2 text-right tabular-nums">{fmt.num(Math.round(r.totals.workedMinutes / 6) / 10)}</td>
+                      {(() => {
+                        const v = attendanceTotalsView(r.totals);
+                        const val = (x: number | null) => (x === null ? '—' : fmt.num(x));
+                        const cells: Record<TotalKey, string> = {
+                          worked: val(v.worked),
+                          absent: val(v.absent),
+                          leave: val(v.leave),
+                          off: val(v.off),
+                          days: val(v.days),
+                          late: val(v.late),
+                          halfDayLeave: val(v.halfDayLeave),
+                          workedOnOffDay: val(v.workedOnOffDay),
+                          hours: fmt.num(Math.round(v.workedMinutes / 6) / 10),
+                        };
+                        return TOTAL_COLS.map((c) => (
+                          <td key={c.key} className={`px-2 text-right tabular-nums ${c.key === 'days' ? 'font-semibold' : ''} ${c.divider ? 'border-l border-line' : ''}`} data-testid={`p9-reg-${c.key}`}>
+                            {cells[c.key]}
+                          </td>
+                        ));
+                      })()}
                     </tr>
                   ))}
                 </tbody>
@@ -994,7 +1075,9 @@ export function MyAttendancePage() {
     setEpoch((x) => x + 1);
   };
   const statusText = (d: MyAttendanceDay) =>
-    d.statusCode ? statuses.label(d.statusCode) : d.nonWorking ? d.nonWorking.label || codeWord('nonWorking', d.nonWorking.kind) : d.date > today ? '—' : t('p9.att.noRecord');
+    d.statusCode
+      ? [statuses.label(d.statusCode), ...otherStatusCodes(d.statusCode, d.statusCodes).map((c) => t('p10.att.alsoStatus', { statuses: statuses.label(c) }))].join(' · ')
+      : d.nonWorking ? d.nonWorking.label || codeWord('nonWorking', d.nonWorking.kind) : d.date > today ? '—' : t('p9.att.noRecord');
   const cols: Column<MyAttendanceDay>[] = [
     {
       key: 'date',
@@ -1085,14 +1168,7 @@ export function MyAttendancePage() {
             <EmptyState icon={CalendarCheck} title={t('p9.att.myEmpty')} description={t('p9.att.myEmptyHint')} />
           ) : (
             <>
-              <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6" data-testid="p9-my-att-totals">
-                <Tile label={t('p9.att.tPresent')} value={fmt.num(res.data.totals.present)} tone="green" />
-                <Tile label={t('p9.att.tAbsent')} value={fmt.num(res.data.totals.absent)} tone="red" />
-                <Tile label={t('p9.att.tLate')} value={fmt.num(res.data.totals.late)} tone="amber" />
-                <Tile label={t('p9.att.tLeave')} value={fmt.num(res.data.totals.leave)} />
-                <Tile label={t('p9.att.tOff')} value={fmt.num(res.data.totals.weeklyOff + res.data.totals.holiday)} />
-                <Tile label={t('p9.att.worked')} value={fmt.minutes(res.data.totals.workedMinutes)} />
-              </div>
+              <MyTotals totals={res.data.totals} />
               <DataTable rows={[...res.data.days].reverse()} columns={cols} rowKey={(d) => d.date} pageSize={31} sortMode="none" />
             </>
           )}

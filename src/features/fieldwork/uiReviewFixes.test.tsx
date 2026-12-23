@@ -74,7 +74,7 @@ describe('H1 register: the server sends only recorded days', () => {
       employeeCode: null,
       nodeName: null,
       days: [day('2026-12-03', 'PRESENT')],
-      totals: { present: 1, absent: 0, late: 0, earlyExit: 0, halfDay: 0, leave: 0, weeklyOff: 0, holiday: 0, onDuty: 0, workedMinutes: 480 },
+      totals: { present: 1, absent: 0, late: 0, earlyExit: 0, halfDay: 0, leave: 0, weeklyOff: 0, holiday: 0, onDuty: 0, workedMinutes: 480, attended: 1, halfDayLeave: 0, workedOnOffDay: 0 },
     });
     expect(row.days).toHaveLength(1);
   });
@@ -88,7 +88,7 @@ describe('H1 register: the server sends only recorded days', () => {
             employeeCode: null,
             nodeName: null,
             days: [day(`${q.from.slice(0, 8)}03`, 'PRESENT'), day(`${q.from.slice(0, 8)}10`, 'ABSENT')],
-            totals: { present: 1, absent: 1, late: 0, earlyExit: 0, halfDay: 0, leave: 0, weeklyOff: 0, holiday: 0, onDuty: 0, workedMinutes: 480 },
+            totals: { present: 1, absent: 1, late: 0, earlyExit: 0, halfDay: 0, leave: 0, weeklyOff: 0, holiday: 0, onDuty: 0, workedMinutes: 480, attended: 1, halfDayLeave: 0, workedOnOffDay: 0 },
           },
         ]),
       ),

@@ -20,7 +20,7 @@ import { installOrgCoreMock, mockOrgCoreState } from '@/features/orgcore/mock';
 import { installPlanningMock, mockPlanningState, setMockPlanningNow } from '@/features/planning/mock';
 import { carryRecordSchema } from '@/features/planning/schemas';
 import { mockMasterValues } from '@/features/studio/mock';
-import { installFieldworkMock, mockFieldworkState, setMockFieldworkNow } from './mock';
+import { installFieldworkMock, mockFieldworkState, setMockFieldworkNow, totalsCaseWeek } from './mock';
 import * as S from './schemas';
 
 const server = createMockServer();
@@ -111,6 +111,34 @@ describe('notifications (§2)', () => {
     expect(sent.deliveries.map((d) => d.channel)).toContain('IN_APP');
     const saved = await put(`/admin/notifications/templates/${tpl.templateKey}/IN_APP/en`, { version: tpl.version, subject: tpl.subject, body: `${tpl.body} !` }, S.adminTemplateSchema);
     expect(saved.source).toBe('TENANT');
+  });
+});
+
+describe('attendance totals count each day once (review H1 #2, backend 1b2980a)', () => {
+  it('every row adds up: attended + absent + leave + weeklyOff + holiday = days with a status', async () => {
+    caller = { tenantId: 'ten_nova', userId: admin };
+    const rows = await get(`/admin/attendance/register?from=2026-11-16&to=2026-12-15&pageSize=50`, z.array(S.registerRowSchema));
+    expect(rows.length).toBeGreaterThan(2);
+    for (const r of rows) {
+      const t = r.totals;
+      expect((t.attended ?? -1) + t.absent + t.leave + t.weeklyOff + t.holiday, r.userName).toBe(r.days.filter((d) => d.statusCode).length);
+    }
+  });
+  it('the seeded week: late every day, half-day leave worked, a day closed under the minimum, the weekly off worked', async () => {
+    const week = totalsCaseWeek(TODAY);
+    const rows = await get(`/admin/attendance/register?from=${week[0]}&to=${week[6]}&pageSize=50`, z.array(S.registerRowSchema));
+    const pick = (t: Record<string, unknown>) => ({ attended: t.attended, absent: t.absent, leave: t.leave, weeklyOff: t.weeklyOff, present: t.present, late: t.late, halfDayLeave: t.halfDayLeave, workedOnOffDay: t.workedOnOffDay });
+    const all = rows.map((r) => pick(r.totals));
+    expect(all).toContainEqual({ attended: 6, absent: 0, leave: 0, weeklyOff: 1, present: 0, late: 6, halfDayLeave: 0, workedOnOffDay: 0 });
+    expect(all).toContainEqual({ attended: 5, absent: 1, leave: 1, weeklyOff: 0, present: 0, late: 0, halfDayLeave: 1, workedOnOffDay: 1 });
+    const mixed = rows.find((r) => r.totals.workedOnOffDay === 1 && r.totals.halfDayLeave === 1)!;
+    const codes = Object.fromEntries(mixed.days.map((d) => [d.date, [d.statusCode, ...d.statusCodes.filter((c) => c !== d.statusCode)].join('+')]));
+    expect(codes).toEqual({ [week[0]]: 'ON_DUTY', [week[1]]: 'ON_DUTY+LEAVE', [week[2]]: 'ABSENT+EARLY_EXIT', [week[3]]: 'ON_DUTY', [week[4]]: 'LEAVE', [week[5]]: 'ON_DUTY', [week[6]]: 'ON_DUTY+WEEKLY_OFF' });
+    // My attendance gives the same totals to the person.
+    caller = { tenantId: 'ten_nova', userId: mixed.userId };
+    const mine = await get(`/me/attendance?from=${week[0]}&to=${week[6]}`, S.myAttendanceSchema);
+    expect(pick(mine.totals)).toEqual(pick(mixed.totals));
+    caller = { tenantId: 'ten_nova', userId: admin };
   });
 });
 

@@ -202,7 +202,7 @@ describe('EW: My attendance on GET /me/attendance', () => {
           myDay('2026-12-20', { dayId: null, statusCode: null, statusCodes: [], checkInAt: null, checkOutAt: null, workedMinutes: null, nonWorking: { kind: 'WEEKLY_OFF', label: null }, shift: null }),
           myDay('2026-12-21'),
         ],
-        totals: { present: 1, absent: 0, late: 0, earlyExit: 0, halfDay: 0, leave: 0, weeklyOff: 1, holiday: 0, onDuty: 0, workedMinutes: 540 },
+        totals: { present: 1, absent: 0, late: 0, earlyExit: 0, halfDay: 0, leave: 0, weeklyOff: 1, holiday: 0, onDuty: 0, workedMinutes: 540, attended: 1, halfDayLeave: 0, workedOnOffDay: 0 },
       }),
     ) as unknown as Fn;
     fw['attendanceApi.corrections'] = vi.fn(() => Promise.resolve(pageOf([]))) as unknown as Fn;

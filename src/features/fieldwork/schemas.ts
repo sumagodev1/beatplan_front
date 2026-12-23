@@ -177,7 +177,17 @@ export const registerDaySchema = z
   })
   .loose();
 export type RegisterDay = z.infer<typeof registerDaySchema>;
-export const registerTotalsSchema = z.object({ present: n, absent: n, late: n, earlyExit: n, halfDay: n, leave: n, weeklyOff: n, holiday: n, onDuty: n, workedMinutes: n }).loose();
+/**
+ * Review H1 #2 (backend 1b2980a): each day with a status is in exactly one of attended / absent / leave / weeklyOff /
+ * holiday; leave / weeklyOff / holiday are days WITHOUT work. `attended` is the number of days worked (use it for
+ * "days present" and an attendance %); `present` counts only days whose status kind is PRESENT (a late day is not).
+ * The three new numbers are required on the server; an older server omits them and the screens fall back
+ * (attendanceTotals.ts), so they are optional here — a missing one never turns the register into an error.
+ */
+const newer = n.nullish().transform((v) => v ?? null);
+export const registerTotalsSchema = z
+  .object({ present: n, absent: n, late: n, earlyExit: n, halfDay: n, leave: n, weeklyOff: n, holiday: n, onDuty: n, workedMinutes: n, attended: newer, halfDayLeave: newer, workedOnOffDay: newer })
+  .loose();
 export const registerRowSchema = z.object({ userId: s, userName: s, employeeCode: opt(s), nodeName: opt(s), days: z.array(registerDaySchema), totals: registerTotalsSchema }).loose();
 export type RegisterRow = z.infer<typeof registerRowSchema>;
 /** §11.12 `GET /me/attendance` — every date of the range (oldest first), with the shift for correction defaults. */

@@ -621,22 +621,24 @@ function CompliancePanel() {
       align: 'right',
     },
     { key: 'mock', header: t('p9.trk.mockCount'), cell: (r) => (r.mockCount ? <Badge tone="red">{r.mockCount}</Badge> : '0'), align: 'right' },
-    // Phase 10 §11.4 (D-9): points the phone had to drop from its full buffer — a visible gap, never a silent one.
+    // Phase 10 §11.4 (D-9): points the phone had to drop from its full buffer — a visible gap, never a silent one. The
+    // day's location sources ride on the cell's title (one narrow column keeps the table inside the page).
     {
       key: 'dropped',
       header: t('p10.trk.dropped'),
-      cell: (r) =>
-        r.droppedOnDevice ? (
-          <span title={t('p10.trk.droppedHint')} data-testid="p10-trk-dropped">
+      cell: (r) => {
+        const sources = r.providers.length ? `${t('p10.trk.providers')}: ${r.providers.map((x) => codeWord('locProvider', x)).join(', ')}` : undefined;
+        return r.droppedOnDevice ? (
+          <span title={[t('p10.trk.droppedHint'), sources].filter(Boolean).join(' ')} data-testid="p10-trk-dropped">
             <Badge tone="amber">{fmt.num(r.droppedOnDevice)}</Badge>
           </span>
         ) : (
-          '0'
-        ),
+          <span title={sources}>0</span>
+        );
+      },
       align: 'right',
-      hideBelow: 'md',
+      hideBelow: 'lg',
     },
-    { key: 'providers', header: t('p10.trk.providers'), cell: (r) => (r.providers.length ? r.providers.map((x) => codeWord('locProvider', x)).join(', ') : '—'), hideBelow: 'lg' },
   ];
   return (
     <div data-testid="p9-trk-compliance">

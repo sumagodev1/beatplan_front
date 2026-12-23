@@ -8,12 +8,12 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import { LocateFixed, Minus, Plus, Star } from 'lucide-react';
 import { getLocale, hasMessage, t, type MessageKey } from '@/i18n';
 import { Button, Callout, Checkbox, Field as FieldBox, IconButton, Input, MultiSelect, Radio, Select, Spinner, Textarea } from '@/components/ui';
-import { cn } from '@/lib/utils';
+import { cn, uuid } from '@/lib/utils';
 import { useServerAuthz, type ServerAuthz } from '@/store/serverMe';
 import { orgDayOf } from '@/lib/time';
 import { currencySymbol } from '@/lib/format';
 import { cachedOptions, useOptionEpoch } from './optionCache';
-import { FileField, SignatureField } from './FileFields';
+import { FileField, SignatureField, UploadStatusContext, type UploadBlocker } from './FileFields';
 import { FORM_FILE_PURPOSE } from './uploads';
 import { buildContextData, evaluate, labelIn, optionSource, type EngineContext, type ExprContextData, type Evaluation, type Field, type FieldError, type FieldOption, type FormSchema, type Labels } from './engine';
 
@@ -64,6 +64,11 @@ export interface FormRendererProps {
   reviewMode?: boolean;
   /** Phase 10 §8.1: file purpose of photo / file / signature uploads (default FORM_FILE, what the forms service references). */
   uploadPurpose?: string;
+  /**
+   * UI review H1: fields with unfinished uploads (running, failed, a drawn signature not saved), in form order. Screens
+   * block Save / Submit while the list is not empty (useUploadGuard).
+   */
+  onPendingChange?: (blockers: UploadBlocker[]) => void;
 }
 
 const L = (labels: Labels | undefined, fallback = '') => labelIn(labels, getLocale(), fallback);
@@ -125,7 +130,7 @@ export function engineContextOf(authz: Pick<ServerAuthz, 'userId' | 'roleKeys'> 
   return { ...context, today: context?.today ?? orgDayOf(now), data: engineContextData(authz, context?.data) };
 }
 
-export function FormRenderer({ schema, values, onChange, context, loadOptions, showAllErrors, serverErrors, disabled, compact, idPrefix = 'f', onEvaluate, lockedFields, autoNumberField, reviewMode, uploadPurpose = FORM_FILE_PURPOSE }: FormRendererProps) {
+export function FormRenderer({ schema, values, onChange, context, loadOptions, showAllErrors, serverErrors, disabled, compact, idPrefix = 'f', onEvaluate, lockedFields, autoNumberField, reviewMode, uploadPurpose = FORM_FILE_PURPOSE, onPendingChange }: FormRendererProps) {
   const options = useOptionSources(schema, loadOptions);
   const [touched, setTouched] = useState<Set<string>>(new Set());
   const authz = useServerAuthz((s) => s.authz);
@@ -163,8 +168,28 @@ export function FormRenderer({ schema, values, onChange, context, loadOptions, s
     latest.current = next;
     emit.current(next);
   }, []);
+  // Unfinished uploads reported by the file fields (H1), passed on in document order.
+  const blockers = useRef(new Map<string, UploadBlocker>());
+  const pendingCb = useRef(onPendingChange);
+  useLayoutEffect(() => {
+    pendingCb.current = onPendingChange;
+  }, [onPendingChange]);
+  const report = useCallback((key: string, b: UploadBlocker | null) => {
+    const m = blockers.current;
+    if (b) m.set(key, b);
+    else if (!m.delete(key)) return;
+    // Document order, so the first named field is the first one on screen.
+    const at = (k: string) => (typeof document !== 'undefined' ? document.getElementById(`${k}-group`) : null);
+    const list = [...m.values()].sort((a, c) => {
+      const x = at(a.key);
+      const y = at(c.key);
+      return x && y ? (x.compareDocumentPosition(y) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1) : 0;
+    });
+    pendingCb.current?.(list);
+  }, []);
   const env: Env = { uploadPurpose, ev, errorsAt, showAll: Boolean(showAllErrors), touched, touch, options, disabled: Boolean(disabled) || Boolean(reviewMode), idPrefix, values, locked, autoNumberField: autoNumberField ?? null, review: Boolean(reviewMode) };
   return (
+    <UploadStatusContext.Provider value={report}>
     <SetAtContext.Provider value={setAt}>
     <div className={cn('grid gap-4', !compact && 'sm:grid-cols-2')} data-testid="form-renderer">
       {formErrors.length > 0 && (showAllErrors || serverErrors?.length) ? (
@@ -177,6 +202,7 @@ export function FormRenderer({ schema, values, onChange, context, loadOptions, s
       {renderFields(schema.fields, values, (next) => onChange(next), '', env, compact)}
     </div>
     </SetAtContext.Provider>
+    </UploadStatusContext.Provider>
   );
 }
 
@@ -217,7 +243,7 @@ function renderFields(fields: Field[], vals: Values, onChange: (v: Values) => vo
     if (hiddenForMe && !(env.review && f.type !== 'section' && hasStored(vals[f.key]))) return null;
     if (f.type === 'section') {
       return (
-        <div key={path} className={cn('border-b border-line pb-1 pt-2', !compact && 'sm:col-span-2')} data-testid={`section-${f.key}`}>
+        <div key={f.key} className={cn('border-b border-line pb-1 pt-2', !compact && 'sm:col-span-2')} data-testid={`section-${f.key}`}>
           <h3 className="text-sm font-semibold text-ink-1">{L(f.labels, f.key)}</h3>
           {f.help && <p className="text-xs text-ink-3">{L(f.help)}</p>}
         </div>
@@ -225,7 +251,7 @@ function renderFields(fields: Field[], vals: Values, onChange: (v: Values) => vo
     }
     const wide = ['longtext', 'repeat', 'signature', 'photo', 'file', 'geo'].includes(f.type) || f.ui?.width === 'full';
     return (
-      <div key={path} className={cn('min-w-0', wide && !compact && 'sm:col-span-2')}>
+      <div key={f.key} className={cn('min-w-0', wide && !compact && 'sm:col-span-2')}>
         <FieldControl f={f} path={path} value={f.type === 'calculated' && !env.review ? env.ev.calculated[path] : vals[f.key]} onChange={(v) => onChange(setValue(vals, f.key, v))} env={env} compact={compact} hiddenForMe={hiddenForMe} />
       </div>
     );
@@ -376,10 +402,10 @@ function FieldControl({ f, path, value, onChange, env, compact, hiddenForMe }: {
     case 'photo':
     case 'file':
       // Phase 10 §8.1: uploads through the files API; an upload ends later, so it writes on the latest values.
-      control = <FileField id={id} f={f} value={value} disabled={readOnly} label={label} purposeKey={env.uploadPurpose} onChange={(v) => { onChange(v); blur(); }} setLatest={(v) => { setAt(path, v); blur(); }} testId={`field-${path}`} />;
+      control = <FileField id={id} f={f} value={value} disabled={readOnly} label={label} purposeKey={env.uploadPurpose} required={required} onChange={(v) => { onChange(v); blur(); }} setLatest={(v) => { setAt(path, v); blur(); }} testId={`field-${path}`} />;
       break;
     case 'signature':
-      control = <SignatureField id={id} value={typeof value === 'string' ? value : ''} disabled={readOnly} label={label} purposeKey={env.uploadPurpose} onChange={(v) => { onChange(v); blur(); }} setLatest={(v) => { setAt(path, v); blur(); }} testId={`field-${path}`} />;
+      control = <SignatureField id={id} value={typeof value === 'string' ? value : ''} disabled={readOnly} label={label} purposeKey={env.uploadPurpose} required={required} onChange={(v) => { onChange(v); blur(); }} setLatest={(v) => { setAt(path, v); blur(); }} testId={`field-${path}`} />;
       break;
     case 'geo':
       control = <GeoInput id={id} value={value} disabled={readOnly} onChange={(v) => { onChange(v); blur(); }} testId={`field-${path}`} />;
@@ -523,6 +549,21 @@ function GeoInput({ id, value, disabled, onChange, testId }: { id: string; value
 function Repeat({ f, path, value, onChange, env, label, hint, error, required, readOnly, compact }: { f: Field; path: string; value: unknown; onChange: (v: unknown) => void; env: Env; label: string; hint?: string; error: string | null; required: boolean; readOnly: boolean; compact?: boolean }) {
   const rows = Array.isArray(value) ? (value as Values[]) : [];
   const max = f.maxRows ?? 50;
+  // H3: a stable client id per row (React key), so a row's fields — and an upload running in one — stay with that row
+  // when an earlier row is removed. The ids are not part of the value; they follow add / remove made here.
+  const [ids, setIds] = useState<string[]>(() => rows.map(() => uuid()));
+  const rowIds = ids.length === rows.length ? ids : rows.map((_, i) => ids[i] ?? `${path}-${i}`);
+  useEffect(() => {
+    if (ids.length !== rows.length) setIds((xs) => (xs.length === rows.length ? xs : rows.map((_, i) => xs[i] ?? uuid())));
+  }, [ids.length, rows]);
+  const removeRow = (i: number) => {
+    setIds(rowIds.filter((_, j) => j !== i));
+    onChange(rows.filter((_, j) => j !== i));
+  };
+  const addRow = () => {
+    setIds([...rowIds, uuid()]);
+    onChange([...rows, {}]);
+  };
   return (
     <fieldset className="rounded-lg border border-line p-3" data-testid={`field-${path}`}>
       <legend className="px-1 text-[13px] font-medium text-ink-2">
@@ -533,10 +574,10 @@ function Repeat({ f, path, value, onChange, env, label, hint, error, required, r
       {!rows.length && <p className="text-sm text-ink-3">{t('form.noRows')}</p>}
       <ol className="space-y-3">
         {rows.map((row, i) => (
-          <li key={i} className="rounded-md bg-surface-2 p-3" aria-label={t('form.rowN', { n: i + 1 })}>
+          <li key={rowIds[i]} className="rounded-md bg-surface-2 p-3" aria-label={t('form.rowN', { n: i + 1 })}>
             <div className="mb-2 flex items-center justify-between">
               <span className="text-xs font-medium text-ink-3">{t('form.rowN', { n: i + 1 })}</span>
-              {!readOnly && <IconButton icon={Minus} size="sm" label={t('form.removeRow', { n: i + 1 })} onClick={() => onChange(rows.filter((_, j) => j !== i))} />}
+              {!readOnly && <IconButton icon={Minus} size="sm" label={t('form.removeRow', { n: i + 1 })} onClick={() => removeRow(i)} />}
             </div>
             <div className={cn('grid gap-3', !compact && 'sm:grid-cols-2')}>
               {renderFields(f.fields ?? [], row, (next) => onChange(rows.map((r, j) => (j === i ? next : r))), `${path}.${i}`, env, compact)}
@@ -545,7 +586,7 @@ function Repeat({ f, path, value, onChange, env, label, hint, error, required, r
         ))}
       </ol>
       {!readOnly && rows.length < max && (
-        <Button variant="secondary" size="sm" icon={Plus} className="mt-2" onClick={() => onChange([...rows, {}])} data-testid={`add-row-${path}`}>
+        <Button variant="secondary" size="sm" icon={Plus} className="mt-2" onClick={addRow} data-testid={`add-row-${path}`}>
           {t('form.addRow')}
         </Button>
       )}

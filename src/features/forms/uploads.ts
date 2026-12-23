@@ -2,8 +2,8 @@
  * Phase 10 (PHASE10_CONTRACT §8.1): web uploads of photo / file / signature form values through the Phase 9 files API
  * (PHASE9_CONTRACT §1, §11.1): `POST /files/presign-upload` → PUT the bytes to the returned link → `POST
  * /files/:id/complete` → the file id goes into the form value. Type / size limits come from `GET /files/purposes`
- * (platform data); nothing here hard-codes a purpose's limits. Images are shrunk like the phone does (D-5: long edge
- * 1600 px, JPEG quality 0.7) before hashing and upload.
+ * (platform data); nothing here hard-codes a purpose's limits. Photos are always re-encoded like the phone does (D-5:
+ * long edge 1600 px, JPEG quality 0.7, no EXIF) before hashing and upload.
  *
  * In VITE_API_MODE=mock the upload link is `mock://files/blob/<id>` and the PUT goes to the in-browser mock instead of
  * the network (same steps, same states).
@@ -81,34 +81,46 @@ export async function sha256Hex(blob: Blob): Promise<string> {
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-const SHRINKABLE = new Set(['image/jpeg', 'image/png', 'image/webp']);
 /**
- * Shrinks a photo to the long edge / quality of the phone (D-5) and re-encodes it as JPEG, which also drops EXIF. Any
- * failure (no canvas, undecodable image such as HEIC in most browsers, a bigger result) keeps the original file.
+ * A photo the browser cannot decode (HEIC in most browsers, a damaged file). Code review LOW 10: a photo is never sent
+ * with its original bytes (EXIF: GPS position, device), so such a file is refused with a clear message instead.
+ */
+export class PhotoUnreadable extends Error {
+  constructor(readonly fileName: string) {
+    super('The photo cannot be read in this browser');
+    this.name = 'PhotoUnreadable';
+  }
+}
+
+/**
+ * Re-encodes a photo as JPEG at the long edge / quality of the phone (D-5). Re-encoding is always done — also when the
+ * result is not smaller — because it is what drops the EXIF block (location, device) of the original. A photo that
+ * cannot be decoded is refused (PhotoUnreadable); the original bytes are never uploaded.
  */
 export async function compressImage(file: File): Promise<File> {
-  if (!SHRINKABLE.has(file.type) || typeof createImageBitmap !== 'function' || typeof document === 'undefined') return file;
+  if (typeof createImageBitmap !== 'function' || typeof document === 'undefined') throw new PhotoUnreadable(file.name);
+  let bmp: ImageBitmap;
   try {
-    const bmp = await createImageBitmap(file);
-    const scale = Math.min(1, IMAGE_MAX_EDGE / Math.max(bmp.width, bmp.height));
-    const w = Math.max(1, Math.round(bmp.width * scale));
-    const h = Math.max(1, Math.round(bmp.height * scale));
-    const canvas = document.createElement('canvas');
-    canvas.width = w;
-    canvas.height = h;
-    const g = canvas.getContext('2d');
-    if (!g) return file;
-    g.fillStyle = '#ffffff'; // transparent PNG areas become white, not black, in JPEG
-    g.fillRect(0, 0, w, h);
-    g.drawImage(bmp, 0, 0, w, h);
-    bmp.close?.();
-    const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, 'image/jpeg', IMAGE_QUALITY));
-    if (!blob || blob.size >= file.size) return file;
-    const name = file.name.replace(/\.[^.]+$/, '') + '.jpg';
-    return new File([blob], name, { type: 'image/jpeg', lastModified: file.lastModified });
+    bmp = await createImageBitmap(file);
   } catch {
-    return file;
+    throw new PhotoUnreadable(file.name);
   }
+  const scale = Math.min(1, IMAGE_MAX_EDGE / Math.max(bmp.width, bmp.height));
+  const w = Math.max(1, Math.round(bmp.width * scale));
+  const h = Math.max(1, Math.round(bmp.height * scale));
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const g = canvas.getContext('2d');
+  if (!g) throw new PhotoUnreadable(file.name);
+  g.fillStyle = '#ffffff'; // transparent PNG areas become white, not black, in JPEG
+  g.fillRect(0, 0, w, h);
+  g.drawImage(bmp, 0, 0, w, h);
+  bmp.close?.();
+  const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, 'image/jpeg', IMAGE_QUALITY));
+  if (!blob) throw new PhotoUnreadable(file.name);
+  const name = file.name.replace(/\.[^.]+$/, '') + '.jpg';
+  return new File([blob], name, { type: 'image/jpeg', lastModified: file.lastModified });
 }
 
 export class UploadCancelled extends Error {
@@ -168,6 +180,8 @@ export interface UploadOptions {
   signal?: AbortSignal;
   /** Resume: ask for a fresh link of a file id that is still waiting (PENDING_UPLOAD). */
   fileId?: string;
+  /** Called with the server's file id as soon as it is known, so a retry can resume it (code review LOW 11). */
+  onFileId?: (fileId: string) => void;
 }
 
 /**
@@ -182,13 +196,23 @@ export async function uploadBlob(blob: Blob, o: UploadOptions): Promise<FileMeta
   progress(0);
   const sha256 = await sha256Hex(blob);
   cancelled();
-  const ticket = (
-    await tc().post(
-      '/files/presign-upload',
-      { ...(o.fileId ? { fileId: o.fileId } : {}), purpose: o.purpose, mime: blob.type || 'application/octet-stream', sizeBytes: blob.size, sha256, fileName: o.fileName.slice(0, 255) },
-      { schema: uploadTicketSchema },
-    )
-  ).data;
+  const presign = async (fileId?: string) =>
+    (
+      await tc().post(
+        '/files/presign-upload',
+        { ...(fileId ? { fileId } : {}), purpose: o.purpose, mime: blob.type || 'application/octet-stream', sizeBytes: blob.size, sha256, fileName: o.fileName.slice(0, 255) },
+        { schema: uploadTicketSchema },
+      )
+    ).data;
+  let ticket: UploadTicket;
+  try {
+    ticket = await presign(o.fileId);
+  } catch (e) {
+    // A resumed id the server no longer accepts (used by other bytes, rejected, another purpose) → start a new file.
+    if (!o.fileId || !(e instanceof ApiError) || !['CONFLICT', 'VALIDATION_FAILED', 'NOT_FOUND'].includes(e.code)) throw e;
+    ticket = await presign();
+  }
+  o.onFileId?.(ticket.fileId);
   progress(0.05);
   cancelled();
   if (ticket.status !== 'READY') {

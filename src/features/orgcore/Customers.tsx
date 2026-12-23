@@ -22,6 +22,7 @@ import { Button, Callout, Checkbox, DataTable, Dialog, EmptyState, Field, Filter
 import { ActionError, ErrorState, LoadingState, Pager, useAttemptKey, useDebounced, usePaged, useUrlPage } from '@/features/platform/ui';
 import { DeniedState } from '@/features/rbac/ui';
 import { FormRenderer } from '@/features/forms/FormRenderer';
+import { UploadGuardMessage, useUploadGuard } from '@/features/forms/FileFields';
 import type { FieldError } from '@/features/forms/engine';
 import { loadOptions } from '@/features/studio/publish';
 import { serverFieldErrors } from '@/features/studio/RecordsWorkspace';
@@ -380,6 +381,7 @@ export function CustomerFormDialog({ customer, onClose, onSaved }: { customer: C
   const [custom, setCustom] = useState<Record<string, unknown>>(customer?.customData ?? {});
   const [initialCustom] = useState(() => JSON.stringify(customer?.customData ?? {}));
   const [customBad, setCustomBad] = useState(false);
+  const uploads = useUploadGuard();
   const [reason, setReason] = useState('');
   const [tried, setTried] = useState(false);
   const [focusTick, setFocusTick] = useState(0);
@@ -428,6 +430,7 @@ export function CustomerFormDialog({ customer, onClose, onSaved }: { customer: C
   }, [focusTick]);
   const submit = async (override?: { reason: string; remark?: string | null; candidateIds?: string[] }) => {
     setTried(true);
+    if (!uploads.check()) return;
     if (Object.keys(errs).length || customBad) {
       setFocusTick((n) => n + 1);
       return;
@@ -619,7 +622,8 @@ export function CustomerFormDialog({ customer, onClose, onSaved }: { customer: C
           {cf.schema && (
             <fieldset className="rounded-xl border border-line p-3" data-testid="p7-cust-custom">
               <legend className="px-1 text-[13px] font-medium text-ink-2">{t('p7.customFields')}</legend>
-              <FormRenderer schema={cf.schema} values={custom} onChange={setCustom} loadOptions={loadOptions} showAllErrors={tried} serverErrors={serverErrs} idPrefix="custcf" onEvaluate={(ev) => setCustomBad(ev.errors.length > 0)} />
+              <FormRenderer schema={cf.schema} values={custom} onChange={setCustom} loadOptions={loadOptions} showAllErrors={tried} serverErrors={serverErrs} idPrefix="custcf" onEvaluate={(ev) => setCustomBad(ev.errors.length > 0)} onPendingChange={uploads.onPendingChange} />
+              <UploadGuardMessage message={uploads.message} className="mt-2" />
             </fieldset>
           )}
           {customer && (

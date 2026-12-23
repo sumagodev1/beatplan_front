@@ -7,6 +7,10 @@ const control =
 
 /** Set by <Field>: the control inside it points `aria-describedby` at the field's error / hint and marks itself invalid. */
 const FieldContext = createContext<{ describedBy?: string; invalid: boolean; controlId?: string } | null>(null);
+/** The surrounding Field's error / hint id and invalid state, for composite controls (file pickers, pads). */
+export function useFieldContext() {
+  return useContext(FieldContext);
+}
 
 /**
  * aria props for a control inside a Field (explicit props win). The Field's label is tied to the control through

@@ -100,6 +100,8 @@ const CATALOGUE: { templateKey: string; eventCode: string; variables: string[]; 
   { templateKey: 'plan.approved', eventCode: 'PLAN_APPROVED', variables: ['date', 'planId'], pushVariables: ['date'], route: 'plans' },
   { templateKey: 'plan.rejected', eventCode: 'PLAN_REJECTED', variables: ['date', 'planId'], pushVariables: ['date'], route: 'plans' },
   { templateKey: 'plan.submitted', eventCode: 'PLAN_SUBMITTED', variables: ['date', 'ownerName'], pushVariables: ['date'], route: 'plans' },
+  // Phase 10 §11.9.7: the owner of an own daily plan the system cancelled (week covers, non-working day, nothing left).
+  { templateKey: 'plan.cancelled', eventCode: 'WORKFLOW_UPDATE', variables: ['date'], pushVariables: ['date'], route: 'plans' },
   { templateKey: 'assignment.new', eventCode: 'ASSIGNMENT_NEW', variables: ['kind', 'name', 'count', 'from'], pushVariables: ['name'], route: 'plans' },
   { templateKey: 'user.role_changed', eventCode: 'ROLE_CHANGE', variables: ['roles'], pushVariables: [], route: 'home' },
   { templateKey: 'subscription.expiring', eventCode: 'SUBSCRIPTION_EXPIRING', variables: ['daysLeft', 'periodEnd'], pushVariables: ['daysLeft'], route: 'home' },
@@ -124,6 +126,7 @@ const DEFAULT_TEXT: Record<string, { subject: string; body: string }> = {
   'plan.approved': { subject: 'Plan approved', body: 'Your plan for {{date}} was approved.' },
   'plan.rejected': { subject: 'Plan returned', body: 'Your plan for {{date}} was rejected.' },
   'plan.submitted': { subject: 'Plan submitted', body: '{{ownerName}} submitted the plan for {{date}}.' },
+  'plan.cancelled': { subject: 'Plan cancelled', body: 'Your plan from {{date}} was cancelled.' },
   'assignment.new': { subject: 'New assignment', body: 'You now have {{name}} ({{count}}).' },
   'user.role_changed': { subject: 'Your access changed', body: 'Your roles are now: {{roles}}.' },
   'subscription.expiring': { subject: 'Subscription ends soon', body: 'The subscription ends in {{daysLeft}} days ({{periodEnd}}).' },

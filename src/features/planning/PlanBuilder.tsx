@@ -57,6 +57,7 @@ import { lassoRing } from './geo';
 import {
   planState,
   waitsOnPlan,
+  madeByOwner,
   type Candidate,
   type ItemType,
   type PlanBulkResult,
@@ -232,14 +233,24 @@ export function editBodyOf(version: number, original: readonly Draft[], items: r
  * The reason of the rejection that put the plan in its current state (code review H3): only while the plan is in a
  * CANCELLED-category state, and only a REJECT among the newest versions that share the current status.
  */
+/** Reasons the system gives when it closes an own daily plan by itself (§11.9.6 / §11.9.7). */
+export const SYSTEM_CANCEL_REASONS = ['WEEK_PLAN_COVERS', 'NON_WORKING_DAY', 'NO_VALID_ITEMS', 'DAY_PASSED'] as const;
+export type SystemCancelReason = (typeof SYSTEM_CANCEL_REASONS)[number];
 /**
- * §11.9.6: the plan was closed by the planning job because its day passed before it was approved and published
- * (newest version with the current status: CANCEL, reason DAY_PASSED, no actor).
+ * The system closed the plan (newest version with the current status: CANCEL without an actor, one of the system
+ * reasons): which reason, else null.
  */
-export function expiredOf(plan: Pick<PlanDetailWeb, 'status' | 'statusCategory' | 'versions'>): boolean {
-  if (plan.statusCategory !== 'CANCELLED') return false;
+export function systemCancelOf(plan: Pick<PlanDetailWeb, 'status' | 'statusCategory' | 'versions'>): SystemCancelReason | null {
+  if (plan.statusCategory !== 'CANCELLED') return null;
   const v = [...plan.versions].sort((a, b) => b.version - a.version)[0];
-  return !!v && v.status === plan.status && v.action === 'CANCEL' && v.reason === 'DAY_PASSED';
+  if (!v || v.status !== plan.status || v.action !== 'CANCEL' || v.actorUserId) return null;
+  return (SYSTEM_CANCEL_REASONS as readonly string[]).includes(v.reason ?? '') ? (v.reason as SystemCancelReason) : null;
+}
+/** §11.9.6: closed because its day passed before a decision. */
+export const expiredOf = (plan: Pick<PlanDetailWeb, 'status' | 'statusCategory' | 'versions'>) => systemCancelOf(plan) === 'DAY_PASSED';
+/** §11.9.7 ITEMS_LEFT_OUT: published by the system with customers that were no longer available left out. */
+export function itemsLeftOutOf(plan: Pick<PlanDetailWeb, 'publishedAt' | 'versions'>): boolean {
+  return !!plan.publishedAt && plan.versions.some((v) => v.action === 'PUBLISH' && v.reason === 'ITEMS_LEFT_OUT');
 }
 /** A reason code the server writes for its own steps (DAY_PASSED, AUTO_APPROVED) as words; people's reasons as written. */
 export function versionReasonText(reason: string | null): string | undefined {
@@ -426,8 +437,11 @@ function Builder({ plan, reload, keptDay = null, onDay }: { plan: PlanDetailWeb;
     return m;
   }, [items]);
   // Decisions come from the server's `actions[]`, or the approvals engine while it holds the request (code review H3).
+  // §11.9.7: the server's `canDecide` (pending approver of the request's current step, or the approve transition);
+  // older servers: the plan's actions or the approvals engine as before.
   const canDecide =
-    plan.ownerUserId !== me && (plan.actions.some((a) => a.action === 'approve' || a.action === 'reject') || (p.planApprove && plan.pendingApproval && Boolean(plan.approvalRequestId)));
+    plan.ownerUserId !== me &&
+    (plan.canDecide ?? (plan.actions.some((a) => a.action === 'approve' || a.action === 'reject') || (p.planApprove && plan.pendingApproval && Boolean(plan.approvalRequestId))));
   const submit = plan.actions.find((a) => a.action === 'submit');
   const moves = plan.actions.filter((a) => !['submit', 'approve', 'reject'].includes(a.action));
   // Moves into a CANCELLED-category state are destructive: kept apart in an overflow menu, confirmed in a danger dialog.
@@ -438,7 +452,7 @@ function Builder({ plan, reload, keptDay = null, onDay }: { plan: PlanDetailWeb;
   const who = monthly ? (plan.nodeName ?? '—') : (plan.ownerName ?? '—');
   const subject = `${who} · ${fmt.range(plan.periodStart, plan.periodEnd)}`;
   const rejection = rejectionOf(plan);
-  const expired = expiredOf(plan);
+  const closedBy = systemCancelOf(plan);
   const pendingChange = plan.changeRequests.find((c) => c.status === 'PENDING') ?? null;
   // §11.9 P8-B4 planned moves: still-PLANNED visits from today on, unless a move of them waits for approval.
   const canMove = p.exceptionAction && !monthly;
@@ -456,7 +470,7 @@ function Builder({ plan, reload, keptDay = null, onDay }: { plan: PlanDetailWeb;
         badge={
           <span className="inline-flex flex-wrap items-center gap-1.5">
             <StateBadge state={planState(plan)} testId="p8-builder-status" />
-            {plan.ownPlan && plan.kind === 'DAY' && <OwnPlanBadge name={who} />}
+            {madeByOwner(plan) && <OwnPlanBadge name={who} />}
           </span>
         }
         actions={
@@ -550,19 +564,23 @@ function Builder({ plan, reload, keptDay = null, onDay }: { plan: PlanDetailWeb;
       )}
       {plan.pendingApproval && !canDecide && (
         <Callout tone="info" className="mb-3">
-          {t('p8.plan.inInbox')}
+          <span data-testid="p10-plan-waiting-manager">{t('p10.plan.awaitingManager')}</span>
         </Callout>
       )}
-      {plan.ownPlan && plan.kind === 'DAY' && (
+      {madeByOwner(plan) && (
         // §11.9.5 / §11.9.6: an own daily plan is decided in the approvals inbox (or on the plan where the organization
         // has no rule for it); once approved the server publishes it at once (no Publish step); a day that passes
         // without that closes it.
-        <Callout tone={expired ? 'warning' : 'info'} className="mb-3" title={expired ? t('p10.plan.expiredTitle') : t('p10.plan.ownTitle', { name: who })}>
-          <span data-testid={expired ? 'p10-plan-expired' : 'p10-plan-own-note'}>
-            {expired
-              ? t('p10.plan.expired', { name: who })
+        <Callout
+          tone={closedBy ? 'warning' : 'info'}
+          className="mb-3"
+          title={closedBy ? t(`p10.plan.closed.${closedBy}.title` as MessageKey) : t('p10.plan.ownTitle', { name: who })}
+        >
+          <span data-testid={closedBy === 'DAY_PASSED' ? 'p10-plan-expired' : closedBy ? 'p10-plan-system-cancelled' : 'p10-plan-own-note'} data-reason={closedBy ?? undefined}>
+            {closedBy
+              ? t(`p10.plan.closed.${closedBy}` as MessageKey, { name: who })
               : plan.publishedAt
-                ? t('p10.plan.ownPublished', { name: who, time: fmt.dateTime(plan.publishedAt) })
+                ? `${t('p10.plan.ownPublished', { name: who, time: fmt.dateTime(plan.publishedAt) })}${itemsLeftOutOf(plan) ? ` ${t('p10.plan.itemsLeftOut')}` : ''}`
                 : plan.statusCategory === 'CANCELLED'
                   ? t('p10.plan.ownClosed')
                   : plan.pendingApproval

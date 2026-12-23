@@ -87,7 +87,12 @@ const planRowShape = {
   createdAt: s,
   updatedAt: s,
   /** §11.9: the owner made this plan themself (owner = creator), e.g. an own daily plan from the phone. */
+  /** My own plan (§11.9.7: made through the phone's own-plan route and I am its owner). */
   ownPlan: z.boolean().optional(),
+  /** §11.9.7: may the caller approve / reject this plan now (approver of the waiting request's current step, or the plan's approve transition). */
+  canDecide: z.boolean().optional(),
+  /** `plans.origin` (§11.9.7): OWN = the owner made it through the phone's own-plan route; the same for every caller. */
+  origin: z.string().nullable().optional(),
 };
 export const planRowSchema = z.object(planRowShape).loose();
 export type PlanRow = z.infer<typeof planRowSchema>;
@@ -727,3 +732,7 @@ export type PlanItemsMoveResult = z.infer<typeof planItemsMoveResultSchema>;
  * manager approves or rejects it here; with a request it waits in the approvals inbox (`pendingApproval`).
  */
 export const waitsOnPlan = (r: Pick<PlanRow, 'pendingApproval' | 'lockedReason' | 'statusCategory'>) => !r.pendingApproval && r.statusCategory === 'OPEN' && r.lockedReason === 'SUBMITTED';
+
+/** The person made this daily plan themself on the phone (origin OWN; `ownPlan` when it is mine). */
+// §11.9.7: `ownPlan` means "mine" (the phone's view); `origin` is what a manager reads.
+export const madeByOwner = (r: { origin?: string | null; ownPlan?: boolean; kind: string }) => r.kind === 'DAY' && (r.origin === 'OWN' || r.ownPlan === true);

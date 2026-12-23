@@ -11,7 +11,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { actAs, axeScan, dismissToasts, expectScreenReady, trackErrors } from './helpers';
 
-type Row = { id: string; version: number; ownPlan?: boolean; ownerName: string | null; statusCategory: string; approvalRequestId: string | null; pendingApproval: boolean };
+type Row = { id: string; version: number; ownPlan?: boolean; origin?: string | null; canDecide?: boolean; ownerName: string | null; statusCategory: string; approvalRequestId: string | null; pendingApproval: boolean };
 type Bp = {
   tenantApi(m: string, p: string, b?: unknown): Promise<unknown>;
   mockGrant(keys: string[], userId?: string): void;
@@ -24,7 +24,7 @@ const PUBLISHED = 'Approved and published automatically';
 
 /** Own daily plans waiting in the inbox (as the Org Admin, who sees them all) with the approver of each. */
 async function waitingInInbox(page: Page) {
-  const rows = (await api<Row[]>(page, 'GET', '/admin/plans?kind=DAY&status=SUBMITTED&pageSize=100')).filter((r) => r.ownPlan && r.pendingApproval && r.approvalRequestId);
+  const rows = (await api<Row[]>(page, 'GET', '/admin/plans?kind=DAY&status=SUBMITTED&pageSize=100')).filter((r) => r.origin === 'OWN' && r.pendingApproval && r.approvalRequestId);
   const out: { row: Row; approver: string }[] = [];
   for (const row of rows) {
     const req = await api<{ steps: { approvers: { userId: string }[] }[] }>(page, 'GET', `/approvals/requests/${row.approvalRequestId}`);
@@ -49,6 +49,26 @@ async function expectPublishedOnThePlan(page: Page) {
 }
 
 test.describe('§11.9 own daily plans', () => {
+  test('an Org Admin who is not the approver sees who it waits for, and no Approve / Reject (§11.9.7 canDecide)', async ({ page }) => {
+    const errors = trackErrors(page);
+    await actAs(page, 'ORG');
+    await page.goto('/org/beat-plans?kind=DAY&waiting=1');
+    await expectScreenReady(page);
+    const [first] = await waitingInInbox(page);
+    expect(first.row.canDecide).toBe(false);
+    const own = page.locator('tr', { has: page.getByTestId('p10-plan-own') }).filter({ hasText: first.row.ownerName ?? '' }).first();
+    await expect(own.getByTestId('p10-plan-waiting-manager')).toHaveText('Waiting for the manager');
+    await expect(own.getByTestId('p8-plan-approve')).toHaveCount(0);
+    expect(await axeScan(page)).toEqual([]);
+    await page.goto(`/org/beat-plans/${first.row.id}`);
+    await expectScreenReady(page);
+    await expect(page.getByTestId('p10-plan-waiting-manager')).toBeVisible();
+    await expect(page.getByTestId('p8-builder-approve')).toHaveCount(0);
+    await expect(page.getByTestId('p8-builder-reject')).toHaveCount(0);
+    expect(await axeScan(page)).toEqual([]);
+    expect(errors()).toEqual([]);
+  });
+
   test('the manager decides an own plan in the approvals inbox; the count drops and the plan is published', async ({ page }) => {
     const errors = trackErrors(page);
     await actAs(page, 'ORG');
@@ -144,7 +164,7 @@ test.describe('§11.9 own daily plans', () => {
     await actAs(page, 'ORG');
     await page.goto('/org/beat-plans');
     await expectScreenReady(page);
-    const closed = (await api<Row[]>(page, 'GET', '/admin/plans?kind=DAY&status=CANCELLED&pageSize=100')).filter((r) => r.ownPlan);
+    const closed = (await api<Row[]>(page, 'GET', '/admin/plans?kind=DAY&status=CANCELLED&pageSize=100')).filter((r) => r.origin === 'OWN');
     expect(closed.length).toBeGreaterThan(0);
     await page.goto(`/org/beat-plans/${closed[0].id}`);
     await expectScreenReady(page);

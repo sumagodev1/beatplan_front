@@ -21,7 +21,7 @@ import { TerritorySelect } from '@/features/orgcore/ui';
 import { REPORTING_TREE } from '@/features/hierarchy/schemas';
 import { toast } from '@/store/toast';
 import { dailyApi, periodsApi, plansApi } from './api';
-import { planState, waitsOnPlan, type DailyGenerateResult, type DailyPublishResult, type PlanRow } from './schemas';
+import { madeByOwner, planState, waitsOnPlan, type DailyGenerateResult, type DailyPublishResult, type PlanRow } from './schemas';
 import { ActionDialog, OwnPlanBadge, StateBadge, usePlanFormat, useP8, weekdayOf } from './ui';
 import { labelOf } from '@/features/studio/hooks';
 
@@ -121,7 +121,7 @@ export default function DailyPublishPage() {
         cell: (r) => (
           <span className="flex flex-wrap items-center gap-1.5">
             <StateBadge state={planState(r)} />
-            {r.ownPlan && <OwnPlanBadge name={r.ownerName ?? r.title} />}
+            {madeByOwner(r) && <OwnPlanBadge name={r.ownerName ?? r.title} />}
             {waitsOnPlan(r) && <span className="text-xs text-ink-3">{t('p10.plan.decideFirst')}</span>}
           </span>
         ),

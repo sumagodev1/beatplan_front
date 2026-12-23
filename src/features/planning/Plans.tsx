@@ -21,7 +21,7 @@ import { REPORTING_TREE } from '@/features/hierarchy/schemas';
 import { toast } from '@/store/toast';
 import { changeRequestsApi, plansApi } from './api';
 import { DecisionDialog } from './decide';
-import { planState, waitsOnPlan, type ChangeRequest, type PlanKind, type PlanRow } from './schemas';
+import { madeByOwner, planState, waitsOnPlan, type ChangeRequest, type PlanKind, type PlanRow } from './schemas';
 import { currentPeriod, OwnPlanBadge, PeriodPicker, StateBadge, usePeriods, usePlanFormat, usePlanStates, useP8, waitingStates } from './ui';
 import { labelOf } from '@/features/studio/hooks';
 import { Link, Navigate, useLocation } from 'react-router';
@@ -160,7 +160,10 @@ function PlanList({ mine = false }: { mine?: boolean }) {
   }, [states, list.data]);
   // A row waiting in the approvals engine for someone (code review H3): open the plan / inbox to decide it.
   // A plan waiting on the plan itself (§11.9.5: an own daily plan has no request by default) is decided here too.
-  const canDecide = (r: PlanRow) => !mine && p.planApprove && (r.pendingApproval || waitsOnPlan(r)) && r.statusCategory === 'OPEN' && r.ownerUserId !== me;
+  // §11.9.7: the server says whether I may decide now (approver of the waiting request's current step, or the plan's
+  // approve transition); older servers without `canDecide`: the permission and state as before.
+  const canDecide = (r: PlanRow) =>
+    !mine && r.statusCategory === 'OPEN' && r.ownerUserId !== me && (r.canDecide ?? (p.planApprove && (r.pendingApproval || waitsOnPlan(r))));
   const cols: Column<PlanRow>[] = [
     {
       key: 'owner',
@@ -169,7 +172,7 @@ function PlanList({ mine = false }: { mine?: boolean }) {
         <div>
           <p className="flex flex-wrap items-center gap-1.5 font-medium text-ink-1">
             {planSubject(r)}
-            {r.ownPlan && r.kind === 'DAY' && <OwnPlanBadge name={planSubject(r)} />}
+            {madeByOwner(r) && <OwnPlanBadge name={planSubject(r)} />}
           </p>
           {kind !== 'MONTH' && r.nodeName && <p className="text-xs text-ink-3">{r.nodeName}</p>}
         </div>
@@ -189,7 +192,9 @@ function PlanList({ mine = false }: { mine?: boolean }) {
               <Badge tone="amber">{t('p8.plan.awaitingYou')}</Badge>
             </span>
           ) : (
-            <span className="text-[13px] text-ink-2">{t('p8.plan.inInbox')}</span>
+            <span className="text-[13px] text-ink-2" data-testid="p10-plan-waiting-manager">
+              {t('p10.plan.awaitingManager')}
+            </span>
           )
         ) : waitsOnPlan(r) ? (
           canDecide(r) ? (

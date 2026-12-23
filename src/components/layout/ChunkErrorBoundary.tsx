@@ -55,16 +55,16 @@ export class ChunkErrorBoundary extends Component<Props, State> {
     const { error, failedRetries } = this.state;
     if (!error) return this.props.children;
     if (!isChunkLoadError(error)) throw error;
-    return <ChunkError reason={error.reason} afterRetry={failedRetries > 0} onRetry={this.retry} variant={this.props.variant ?? 'page'} />;
+    return <ChunkError reason={error.reason} url={error.url} afterRetry={failedRetries > 0} onRetry={this.retry} variant={this.props.variant ?? 'page'} />;
   }
 }
 
-function ChunkError({ reason, afterRetry, onRetry, variant }: { reason: ChunkLoadError['reason']; afterRetry: boolean; onRetry: () => void; variant: 'page' | 'inline' }) {
+function ChunkError({ reason, url, afterRetry, onRetry, variant }: { reason: ChunkLoadError['reason']; url?: string; afterRetry: boolean; onRetry: () => void; variant: 'page' | 'inline' }) {
   const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
   const Title = variant === 'page' ? 'h1' : 'p';
   const body = offline ? t('chunk.bodyOffline') : reason === 'timeout' ? t('chunk.bodyTimeout') : t('chunk.body');
   return (
-    <div role="alert" data-chunk-error="" className={cn('flex flex-col items-center justify-center text-center', variant === 'page' ? 'py-14' : 'py-8')}>
+    <div role="alert" data-chunk-error="" data-chunk-url={url} className={cn('flex flex-col items-center justify-center text-center', variant === 'page' ? 'py-14' : 'py-8')}>
       <span className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-50 text-amber-700 ring-1 ring-amber-200 ring-inset">
         <CloudOff size={21} strokeWidth={1.8} aria-hidden />
       </span>

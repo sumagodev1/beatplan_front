@@ -13,10 +13,14 @@ import { createElement, lazy, type ComponentType, type LazyExoticComponent } fro
 /** A screen chunk could not be downloaded (network or missing file), or it did not arrive in time. */
 export class ChunkLoadError extends Error {
   readonly reason: 'network' | 'timeout';
+  /** The file the browser names in its message (the imported chunk), when it names one. */
+  readonly url?: string;
   constructor(reason: 'network' | 'timeout', cause?: unknown) {
-    super(reason === 'timeout' ? 'Loading a screen chunk timed out' : `Loading a screen chunk failed: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
+    const detail = cause instanceof Error ? cause.message : cause === undefined ? '' : String(cause);
+    super(reason === 'timeout' ? 'Loading a screen chunk timed out' : `Loading a screen chunk failed: ${detail}`, { cause });
     this.name = 'ChunkLoadError';
     this.reason = reason;
+    this.url = /(?:https?:\/\/|\/)\S+/.exec(detail)?.[0];
   }
 }
 

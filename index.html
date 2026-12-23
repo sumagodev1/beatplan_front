@@ -20,8 +20,13 @@
       // replaced the files): show the plain message below instead of a blank page. It never reloads by itself.
       window.addEventListener('error', function (e) {
         var el = e.target;
-        // The app's own module scripts only (the build moves the entry into <head>; dev adds /@vite/client).
-        if (!el || el.tagName !== 'SCRIPT' || el.type !== 'module' || !el.src || /\/@(vite|react-refresh|id)\//.test(el.src)) return;
+        if (!el || !el.tagName) return;
+        // The app's own module scripts (the build moves the entry into <head>; dev adds /@vite/client), and the
+        // stylesheets of the page itself — not those a screen adds later (main.tsx marks <html data-booted>), which the
+        // screen reports itself.
+        var script = el.tagName === 'SCRIPT' && el.type === 'module' && el.src && !/\/@(vite|react-refresh|id)\//.test(el.src);
+        var style = el.tagName === 'LINK' && el.rel === 'stylesheet' && !document.documentElement.hasAttribute('data-booted');
+        if (!script && !style) return;
         var root = document.getElementById('root');
         var box = document.getElementById('boot-error');
         if (box && !(root && root.hasChildNodes())) box.hidden = false;

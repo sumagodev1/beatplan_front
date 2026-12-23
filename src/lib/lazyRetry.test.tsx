@@ -81,6 +81,13 @@ describe('lazyRetry + ChunkErrorBoundary', () => {
     expect(isChunkFetchFailure(new Error('x is not a function'))).toBe(false);
   });
 
+  it('keeps the file the browser names, for the message (data-chunk-url)', () => {
+    expect(new ChunkLoadError('network', fetchFailure()).url).toBe('http://x/assets/Screen-abc.js');
+    expect(new ChunkLoadError('network', new TypeError('Unable to preload CSS for /assets/a.css')).url).toBe('/assets/a.css');
+    expect(new ChunkLoadError('network', new TypeError('Importing a module script failed.')).url).toBeUndefined();
+    expect(new ChunkLoadError('timeout').url).toBeUndefined();
+  });
+
   it('time limit: VITE_CHUNK_TIMEOUT_MS, else 30 s', () => {
     expect(chunkTimeoutMs({})).toBe(30_000);
     expect(chunkTimeoutMs({ VITE_CHUNK_TIMEOUT_MS: '5000' })).toBe(5000);

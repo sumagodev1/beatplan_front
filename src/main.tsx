@@ -30,10 +30,14 @@ if (import.meta.env.DEV) {
   void import('./devtools').then((m) => m.installDevtools());
 }
 
-// The entry script ran: the static "could not start" message in index.html is not needed.
-document.getElementById('boot-error')?.remove();
+// The entry script runs. If index.html already shows its "could not start" message (the stylesheet did not download),
+// the app is not started unstyled: the message with its Try again stays. Otherwise the message is not needed.
+document.documentElement.dataset.booted = '';
+const bootError = document.getElementById('boot-error');
+const styleLost = !!bootError && !bootError.hidden;
+if (!styleLost) bootError?.remove();
 
-createRoot(document.getElementById('root')!, {
+if (!styleLost) createRoot(document.getElementById('root')!, {
   // A screen chunk that could not be downloaded is shown on the page with "Try again" (ChunkErrorBoundary): it is an
   // expected network condition, not an application error, so it is logged as a warning. Other caught errors are logged
   // as errors with their component stack.

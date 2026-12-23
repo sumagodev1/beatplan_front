@@ -72,7 +72,7 @@ export function SubmissionsWorkspace() {
             {form && canCreate && form.purpose !== 'custom' && <p className="mt-2 text-xs text-ink-3">{t('sub.fillElsewhere')}</p>}
           </Card>
           {form && items.length > 1 && <Tabs items={items} value={tab} onChange={(k) => set('tab', k)} />}
-          {form && tab === 'list' && canView && <SubmissionList key={form.key} formKey={form.key} />}
+          {form && tab === 'list' && canView && <SubmissionList key={form.key} formKey={form.key} custom={form.purpose === 'custom'} />}
           {form && tab === 'fill' && canFill && <FillForm key={form.key} formKey={form.key} onDone={() => canView && set('tab', null)} />}
         </div>
       )}
@@ -80,7 +80,8 @@ export function SubmissionsWorkspace() {
   );
 }
 
-function SubmissionList({ formKey }: { formKey: string }) {
+/** `custom`: filled in on this page; otherwise the form belongs to work (a visit purpose, a task, a claim). */
+function SubmissionList({ formKey, custom }: { formKey: string; custom: boolean }) {
   const [cursor, setCursor] = useState<string | null>(null);
   const [rows, setRows] = useState<FormSubmission[]>([]);
   const page = useAsync(() => formsApi.submissions(formKey, {}, cursor).then((p) => { setRows((r) => (cursor ? [...r, ...p.items] : p.items)); return p; }), [formKey, cursor]);
@@ -103,7 +104,7 @@ function SubmissionList({ formKey }: { formKey: string }) {
           rowLabel={(r) => t('sub.open', { when: fmtDateTime(r.createdAt) })}
           pageSize={Math.max(50, rows.length)}
           emptyTitle={t('sub.none')}
-          emptyDescription={t('sub.noneBody')}
+          emptyDescription={custom ? t('sub.noneBody') : t('sub.noneBodyWork')}
           footer={page.data?.hasMore ? <div className="p-3 text-center"><Button variant="secondary" size="sm" loading={page.loading} onClick={() => setCursor(page.data?.nextCursor ?? null)} data-testid="sub-more">{t('common.loadMore')}</Button></div> : undefined}
         />
       </Card>

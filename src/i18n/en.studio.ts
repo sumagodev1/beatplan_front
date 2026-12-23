@@ -667,6 +667,7 @@ export const enStudio = {
   'sub.open': 'Open the submission of {when}',
   'sub.none': 'No submissions yet',
   'sub.noneBody': 'Submissions appear here when people send this form.',
+  'sub.noneBodyWork': 'Answers appear here when people complete the work this form belongs to (a visit, task or claim) — also those sent from the phone.',
   'sub.detail': 'Submission of {when}',
   'sub.complexValue': 'Details (several values)',
   'sub.meta': 'Filled in with form version {v}.',

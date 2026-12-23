@@ -195,6 +195,12 @@ test.describe('Phase 10 web', () => {
     await expectScreenReady(page);
     await expect(page.getByLabel('Flags')).toHaveValue('NO_FIX');
     const rows = page.getByTestId('p9-visit-link');
+    if (!(await rows.count())) {
+      // Before the first visit of the day (after midnight) the seeded check-ins without a position are yesterday's.
+      const date = page.getByTestId('p9-visit-date');
+      await date.fill(new Date(Date.parse(`${await date.inputValue()}T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10));
+      await expectScreenReady(page);
+    }
     await expect(rows.first()).toBeVisible();
     const wide = (page.viewportSize()?.width ?? 0) >= 640;
     if (wide) await expect(page.getByTestId('p10-visit-nofix').first()).toBeVisible();

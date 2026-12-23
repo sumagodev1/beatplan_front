@@ -1178,7 +1178,9 @@ function seedTotalsCases(tenantId: string, t: TField, people: { id: string }[], 
  */
 const NO_FIX_REASONS = ['PERMISSION_DENIED', 'UNAVAILABLE', null] as const;
 function seedNoFix(t: TField, d0: string) {
-  const picked = t.visits.filter((v) => v.radiusResult === 'INSIDE' && v.sequence === 2 && v.date === d0).slice(0, NO_FIX_REASONS.length);
+  // The latest day with visits: today, or (before the first check-in after midnight) yesterday.
+  const day = [d0, addDays(d0, -1)].find((d) => t.visits.some((v) => v.radiusResult === 'INSIDE' && v.sequence === 2 && v.date === d)) ?? d0;
+  const picked = t.visits.filter((v) => v.radiusResult === 'INSIDE' && v.sequence === 2 && v.date === day).slice(0, NO_FIX_REASONS.length);
   picked.forEach((v, i) => {
     v.radiusResult = 'NO_FIX';
     v.noFixReason = NO_FIX_REASONS[i];

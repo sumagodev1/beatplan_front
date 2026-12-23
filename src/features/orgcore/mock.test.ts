@@ -52,6 +52,7 @@ import {
   territoryBoundarySchema,
 } from './schemas';
 import { REPORTING_TREE, TERRITORY_TREE } from '@/features/hierarchy/schemas';
+import { orgDayOf } from '@/lib/time';
 
 const server = createMockServer();
 const api = createHttpClient({ baseUrl: '/api/v1', fetch: server.fetch, maxRetries: 0, defaultHeaders: { 'X-App-Platform': 'web' } });
@@ -72,7 +73,8 @@ async function fail(p: Promise<unknown>): Promise<{ code: string; status: number
   throw new Error('expected the request to fail');
 }
 const R = 'unit test reason';
-const today = () => new Date().toISOString().slice(0, 10);
+// The organization's day, like the mock (a UTC date differs from 00:00 to 05:30 IST).
+const today = () => orgDayOf();
 
 beforeAll(() => {
   usePlatform.setState(seedPlatform('SAMPLE'));

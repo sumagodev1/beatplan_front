@@ -36,6 +36,7 @@ import {
   workflowSummarySchema,
 } from './schemas';
 import type { FormSchema } from '@/features/forms/engine';
+import { orgDayOf } from '@/lib/time';
 
 const server = createMockServer();
 const api = createHttpClient({ baseUrl: '/api/v1', fetch: server.fetch, maxRetries: 0, defaultHeaders: { 'X-App-Platform': 'web' } });
@@ -390,7 +391,7 @@ describe('Asset exit scenario (mock)', () => {
 
     // delegations
     caller = { tenantId: 'ten_nova', userId: manager };
-    const today = new Date().toISOString().slice(0, 10);
+    const today = orgDayOf(); // the organization's day, like the mock (not the UTC date)
     expect(await fail(api.post('/approvals/delegations', { toUserId: manager, startsOn: today, endsOn: today, reason: R }))).toMatchObject({ details: [{ path: 'toUserId', code: 'SELF' }] });
     expect(await fail(api.post('/approvals/delegations', { toUserId: admin, startsOn: '2999-01-02', endsOn: '2999-01-01', reason: R }))).toMatchObject({ details: [{ path: 'endsOn', code: 'BEFORE_START' }] });
     const dl = delegationSchema.parse((await api.post('/approvals/delegations', { toUserId: admin, startsOn: today, endsOn: '2999-12-31', entityKeys: ['asset'], reason: R })).data);

@@ -190,7 +190,8 @@ test('live map: the people list opens a timeline (keyboard alternative to the ma
   await expect(page.getByTestId('p9-trk-live')).toBeVisible();
   await page.getByTestId('p9-trk-open-timeline').first().click();
   await expect(page).toHaveURL(/tab=timeline/);
-  await expect(page.getByTestId('p9-trk-distance').or(page.getByText('No locations on this day'))).toBeVisible();
+  // Before the first check-in after midnight the day has no locations yet: the empty state (shown in two places).
+  await expect(page.getByTestId('p9-trk-distance').or(page.getByText('No locations on this day')).first()).toBeVisible();
   await clean(page);
 });
 
@@ -218,7 +219,13 @@ test('visit detail: event trail and carry-forward history', async ({ page }) => 
   await expectScreenReady(page);
   const link = page.getByTestId('p9-visit-link').first();
   if (!(await link.count())) {
-    await expect(page.getByText('No visits')).toBeVisible();
+    // Before the first visit of the day (e.g. after midnight): yesterday's visits.
+    const date = page.getByTestId('p9-visit-date');
+    await date.fill(new Date(Date.parse(`${await date.inputValue()}T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10));
+    await expectScreenReady(page);
+  }
+  if (!(await link.count())) {
+    await expect(page.getByText('No visits').first()).toBeVisible();
     return;
   }
   await link.click();

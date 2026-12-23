@@ -46,6 +46,7 @@ import type {
   UsageDailyRow,
   UsageNow,
 } from './schemas';
+import { orgDayOf } from '@/lib/time';
 
 /* ---------------- catalogue (mirrors the backend seed) ---------------- */
 type Kind = 'MODULE' | 'LIMIT' | 'FEATURE';
@@ -1747,7 +1748,8 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
         // D5 payment rules.
         if (Number(amount) <= 0) throw invalid('amount', 'Must be more than 0');
         if ((s(b.currency) || 'INR') !== sub.currency) throw invalid('currency', `Must be the subscription currency ${sub.currency}`);
-        if (s(b.paidOn) && s(b.paidOn) > today()) throw invalid('paidOn', 'Cannot be in the future');
+        // Like the server (subscriptions.service recordPayment): not after the organization's day, in its time zone.
+        if (s(b.paidOn) && s(b.paidOn) > orgDayOf(new Date(nowIso()), tn.timezone || 'Asia/Kolkata')) throw invalid('paidOn', 'Cannot be in the future');
         if (s(b.periodStart) && s(b.periodEnd) && s(b.periodStart) > s(b.periodEnd)) throw invalid('periodEnd', 'Must not be before the period start');
         const row: PaymentRow = {
           id: uuid(),

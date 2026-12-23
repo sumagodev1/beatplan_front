@@ -27,7 +27,14 @@ export function QuotaAlerts({ alerts, audience }: { alerts: QuotaAlert[] | undef
       <ul className="space-y-1" data-testid="quota-alerts">
         {alerts.map((a) => (
           <li key={`${a.metric}-${a.thresholdPct}`} data-metric={a.metric} data-threshold={a.thresholdPct}>
-            {t('quota.alerts.row', { metric: featureName(a.metric), pct: a.thresholdPct, usage: fmt(a.usage), limit: fmt(a.limit), date: fmtDate(a.createdAt) })}
+            {t('quota.alerts.row', {
+              metric: featureName(a.metric),
+              pct: a.thresholdPct,
+              // storage: whole GB rounded up (§11.9.8), said as such
+              usage: a.metric === 'storage_gb' ? t('p10.storage.upTo', { n: fmt(a.usage) }) : fmt(a.usage),
+              limit: a.metric === 'storage_gb' ? t('p10.storage.gb', { n: fmt(a.limit) }) : fmt(a.limit),
+              date: fmtDate(a.createdAt),
+            })}
           </li>
         ))}
       </ul>

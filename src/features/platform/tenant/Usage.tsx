@@ -6,7 +6,7 @@ import { fmtShortDate } from '@/lib/time';
 import { ChartCard, LineChartX, SERIES } from '@/components/charts';
 import { EmptyState, Field, Input } from '@/components/ui';
 import { platformApi } from '../api';
-import { Async, Metric } from '../ui';
+import { Async, Metric, fmtGb } from '../ui';
 
 export function UsageTab({ tenantId }: { tenantId: string }) {
   const [from, setFrom] = useState('');
@@ -31,7 +31,7 @@ export function UsageTab({ tenantId }: { tenantId: string }) {
               <Metric label={t('sa.usage.totalUsers')} value={u.current.totalUsers} />
               <Metric label={t('sa.usage.depth')} value={u.current.hierarchyDepthUsed} />
               <Metric label={t('sa.usage.devices')} value={u.current.maxDevicesOfOneUser} />
-              <Metric label={t('sa.usage.storage')} value={`${u.current.storageGb} GB`} />
+              <Metric label={t('sa.usage.storage')} value={fmtGb(u.current.storageGb)} />
             </div>
             <ChartCard
               title={t('sa.usage.daily')}

@@ -13,7 +13,7 @@ import { codeLabel, featureName, planName, rememberFeatureLabels } from '@/featu
 import { GrantTable, RevokeDialog } from '@/features/platform/tenant/Support';
 import { QuotaAlerts } from '@/features/platform/tenant/QuotaAlerts';
 import type { SupportGrantRow } from '@/features/platform/schemas';
-import { Async, ErrorState, LoadingState, Metric, Pager, limitText, usePaged } from '@/features/platform/ui';
+import { Async, ErrorState, LoadingState, Metric, Pager, fmtGb, limitText, usePaged, usedOfLimit } from '@/features/platform/ui';
 
 export default function OrgSubscriptionPage() {
   const ent = useAsync(() => orgAdminApi.entitlements(), []);
@@ -43,7 +43,7 @@ export default function OrgSubscriptionPage() {
               <Metric label={t('sa.usage.totalUsers')} value={e.usage.totalUsers} testId="org-total-users" />
               <Metric label={t('sa.usage.depth')} value={e.usage.hierarchyDepthUsed} />
               <Metric label={t('sa.usage.devices')} value={e.usage.maxDevicesOfOneUser} />
-              <Metric label={t('sa.usage.storage')} value={`${e.usage.storageGb} GB`} />
+              <Metric label={t('sa.usage.storage')} value={fmtGb(e.usage.storageGb)} />
             </div>
             <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
               <Panel title={t('sa.ent.modules')} bodyClassName="p-0">
@@ -65,7 +65,7 @@ export default function OrgSubscriptionPage() {
                     .map((i) => (
                       <li key={i.key} className="flex items-center justify-between px-4 py-2 text-[13px]" data-testid={`org-limit-${i.key}`}>
                         <span>{featureName(i.key)}</span>
-                        <span className="tabular text-ink-2">{i.used !== null ? t('sa.ent.used', { used: i.used, limit: limitText(i.limit) }) : limitText(i.limit)}</span>
+                        <span className="tabular text-ink-2">{i.used !== null ? usedOfLimit(i.key, i.used, i.limit, e.usage.storageGb) : limitText(i.limit)}</span>
                       </li>
                     ))}
                 </ul>

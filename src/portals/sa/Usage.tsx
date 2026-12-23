@@ -14,7 +14,7 @@ import { platformApi } from '@/features/platform/api';
 import { codeLabel, rememberPlanNames } from '@/features/platform/errors';
 import { TENANT_STATUSES, localToday, type UsageReportRow } from '@/features/platform/schemas';
 import { utilizationOf } from '@/features/platform/rules';
-import { ErrorState, ExportButton, Pager, TEXT_TONE, TenantStatusBadge, limitText, usePagedReport, useUrlFilters, useUrlPage, useUrlText } from '@/features/platform/ui';
+import { ErrorState, ExportButton, Pager, TEXT_TONE, TenantStatusBadge, fmtGb, limitText, usePagedReport, useUrlFilters, useUrlPage, useUrlText } from '@/features/platform/ui';
 
 const pct = (n: number) => `${Math.round(n)}%`;
 
@@ -91,7 +91,7 @@ export default function UsageReportPage() {
                 hint={d && d.totals.licensedUsers ? t('sa.usage.licensedPct', { pct: pct((d.totals.activeUsers / d.totals.licensedUsers) * 100) }) : undefined}
               />
               <StatCard label={t('sa.ur.devices')} value={d?.totals.devices ?? '—'} icon={Smartphone} />
-              <StatCard label={t('sa.usage.storage')} value={d ? `${d.totals.storageGb} GB` : '—'} icon={HardDrive} />
+              <StatCard label={t('sa.usage.storage')} value={d ? fmtGb(d.totals.storageGb) : '—'} icon={HardDrive} />
             </div>
           </section>
           <Panel
@@ -147,7 +147,7 @@ export default function UsageReportPage() {
                 { key: 'devices', header: t('sa.ur.devices'), sortable: false, align: 'right', cell: (r) => r.devices, hideBelow: 'md' },
                 { key: 'depth', header: t('sa.usage.depth'), sortable: false, cell: (r) => t('sa.usage.depthOf', { used: r.hierarchyDepthUsed, max: r.maxHierarchyLevels }), hideBelow: 'lg' },
                 { key: 'modules', header: t('sa.usage.modules'), sortable: false, align: 'right', cell: (r) => r.modulesEnabled, hideBelow: 'xl' },
-                { key: 'storage', header: t('sa.usage.storage'), sortable: false, align: 'right', cell: (r) => `${r.storageGb} GB`, hideBelow: 'lg' },
+                { key: 'storage', header: t('sa.usage.storage'), sortable: false, align: 'right', cell: (r) => fmtGb(r.storageGb), hideBelow: 'lg' },
                 { key: 'measured', header: t('sa.usage.measured'), sortable: false, cell: (r) => (r.measuredOn ? fmtDate(r.measuredOn) : t('sa.usage.notMeasured')), hideBelow: 'xl' },
               ]}
             />

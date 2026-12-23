@@ -462,7 +462,11 @@ export function PreflightView({ preflight }: { preflight: PlanPreflight | Overri
               <span>
                 {v.kind === 'MODULE'
                   ? t('p.preflight.moduleData', { module: featureName(v.featureKey), used: v.used })
-                  : t('p.preflight.limit', { feature: featureName(v.featureKey), used: v.used, limit: v.newLimit ?? t('p.unlimited') })}
+                  : t('p.preflight.limit', {
+                      feature: featureName(v.featureKey),
+                      used: v.featureKey === STORAGE_KEY ? t('p10.storage.upTo', { n: v.used }) : v.used,
+                      limit: v.newLimit ?? t('p.unlimited'),
+                    })}
               </span>
             </li>
           ))}
@@ -591,6 +595,24 @@ export function money(amount: string | null | undefined, currency = 'INR'): stri
 /** `null` limits are unlimited. */
 export function limitText(v: number | null | undefined): string {
   return v === null || v === undefined ? t('p.unlimited') : String(v);
+}
+
+/** The storage limit key; its `used` on quota answers is whole GB rounded up (§11.9.8: a started GB counts). */
+export const STORAGE_KEY = 'storage_gb';
+/** An exact storage figure in GB (`usage.storageGb`): two decimals at most; a few files read "less than 0.01 GB". */
+export function fmtGb(gb: number): string {
+  if (gb <= 0) return t('p10.storage.gb', { n: '0' });
+  if (gb < 0.01) return t('p10.storage.underHundredth');
+  return t('p10.storage.gb', { n: String(Math.round(gb * 100) / 100) });
+}
+/**
+ * "{used} of {limit} used" for a limit. Storage: the exact figure when the screen has `usage.storageGb`, else the
+ * rounded-up whole GB said as such ("up to 1 GB"), so a few files never read as a whole GB used.
+ */
+export function usedOfLimit(key: string, used: number, limit: number | null, exactStorageGb?: number | null): string {
+  if (key !== STORAGE_KEY) return t('sa.ent.used', { used, limit: limitText(limit) });
+  const shown = exactStorageGb !== undefined && exactStorageGb !== null ? fmtGb(exactStorageGb) : t('p10.storage.upTo', { n: used });
+  return limit === null ? t('p10.storage.used', { used: shown }) : t('p10.storage.usedOf', { used: shown, limit: t('p10.storage.gb', { n: String(limit) }) });
 }
 
 /* ---------------- tone tokens ---------------- */

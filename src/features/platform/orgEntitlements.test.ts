@@ -70,3 +70,16 @@ describe('org entitlements fail safe', () => {
     expect(moduleEnabled(s.modules, 'visits')).toBe(false);
   });
 });
+
+describe('storage wording (§11.9.8: `used` of storage_gb is whole GB rounded up)', () => {
+  it('exact figure when the screen has it; otherwise the rounded figure said as "up to"', async () => {
+    const { fmtGb, usedOfLimit } = await import('./ui');
+    expect(fmtGb(0)).toBe('0 GB');
+    expect(fmtGb(0.0000047)).toBe('less than 0.01 GB');
+    expect(fmtGb(2.3456)).toBe('2.35 GB');
+    expect(usedOfLimit('storage_gb', 1, 10, 0.0000047)).toBe('less than 0.01 GB of 10 GB used');
+    expect(usedOfLimit('storage_gb', 1, 10)).toBe('up to 1 GB of 10 GB used');
+    expect(usedOfLimit('storage_gb', 1, null)).toBe('up to 1 GB used (no limit)');
+    expect(usedOfLimit('max_users', 4, 10)).toBe('4 of 10 used');
+  });
+});

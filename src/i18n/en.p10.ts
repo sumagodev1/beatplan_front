@@ -60,6 +60,9 @@ export const enP10 = {
   'sa.app.deviceTime': 'Phone time required from build',
   'sa.app.deviceTimeHint': 'Builds from this number must send the phone time with every sync, or the sync is refused. Leave empty to not require it; set it once this build is the minimum supported.',
   'sa.app.deviceTimeFrom': 'Phone time required from build {build}',
+  'sa.app.deviceTimeWhole': 'Enter a whole build number (0 or more), or leave it empty.',
+  'sa.app.deviceTimeLater': 'No published build is that high yet (latest {latest}): nothing changes until that build is released.',
+  'sa.app.impactDeviceTime': 'Builds {build} and newer must send the phone time, while builds from {min} still work: an installed build that does not send it has its sync refused ({devices}).',
   // attendance / tracking (§8.5)
   'p10.att.fieldWorkStarted': 'Field work started',
   'p10.att.fieldWorkAt': 'field work from {time}',

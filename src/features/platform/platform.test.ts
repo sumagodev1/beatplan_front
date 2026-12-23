@@ -441,3 +441,17 @@ describe('app versions — deviceTimeRequiredFromBuild (Phase 10 §11.1, D-12)',
     expect((cleared.data as { deviceTimeRequiredFromBuild: number | null }).deviceTimeRequiredFromBuild).toBeNull();
   });
 });
+
+describe('app version impact: phone time required from build (Phase 10 UI review M8)', () => {
+  it('warns when installed builds above the minimum must start sending the phone time; above the latest it is "later"', async () => {
+    const { appVersionImpact } = await import('@/portals/sa/AppVersions');
+    const before = { minimumSupportedBuild: 10, blockedBuilds: [], forceUpdate: false, deviceTimeRequiredFromBuild: null };
+    const builds = { '10': 4, '11': 6, '12': 2 };
+    const now = appVersionImpact(before, { ...before, latestBuild: 12, deviceTimeRequiredFromBuild: 11 }, builds);
+    expect(now).toMatchObject({ deviceTimeNow: true, onDeviceTime: 8, risky: true, deviceTimeLater: false });
+    const later = appVersionImpact(before, { ...before, latestBuild: 12, deviceTimeRequiredFromBuild: 13 }, builds);
+    expect(later).toMatchObject({ deviceTimeNow: false, deviceTimeLater: true, risky: false });
+    // equal to the minimum: every supported build must send it already — no warning
+    expect(appVersionImpact(before, { ...before, latestBuild: 12, deviceTimeRequiredFromBuild: 10 }, builds).deviceTimeNow).toBe(false);
+  });
+});

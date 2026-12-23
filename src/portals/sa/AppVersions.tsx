@@ -30,22 +30,30 @@ export function buildsFor(deviceBuilds: Record<string, Record<string, number>> |
  * (`null` when unknown).
  */
 export function appVersionImpact(
-  before: { minimumSupportedBuild: number; blockedBuilds: number[]; forceUpdate: boolean } | undefined,
-  after: { minimumSupportedBuild: number; blockedBuilds: number[]; forceUpdate: boolean; latestBuild: number },
+  before: { minimumSupportedBuild: number; blockedBuilds: number[]; forceUpdate: boolean; deviceTimeRequiredFromBuild?: number | null } | undefined,
+  after: { minimumSupportedBuild: number; blockedBuilds: number[]; forceUpdate: boolean; latestBuild: number; deviceTimeRequiredFromBuild?: number | null },
   builds: Builds | null,
 ) {
   const count = (pred: (b: number) => boolean) => (builds ? Object.entries(builds).reduce((n, [b, c]) => (pred(Number(b)) ? n + c : n), 0) : null);
   const minRaised = Boolean(before && after.minimumSupportedBuild > before.minimumSupportedBuild);
   const newlyBlocked = after.blockedBuilds.filter((b) => !(before?.blockedBuilds ?? []).includes(b));
   const forceOn = after.forceUpdate && !before?.forceUpdate;
+  // Phase 10 (UI review M8): requiring the phone time from a build that phones already run makes the server refuse
+  // their sync when they do not send it; above the latest build it has no effect yet.
+  const dt = after.deviceTimeRequiredFromBuild ?? null;
+  const deviceTimeChanged = dt !== null && dt !== (before?.deviceTimeRequiredFromBuild ?? null);
+  const deviceTimeNow = deviceTimeChanged && dt! <= after.latestBuild && dt! > after.minimumSupportedBuild;
   return {
+    deviceTimeNow,
+    deviceTimeLater: dt !== null && dt > after.latestBuild,
+    onDeviceTime: deviceTimeNow ? count((b) => b >= dt!) : 0,
     minRaised,
     belowMin: minRaised ? count((b) => b < after.minimumSupportedBuild && (before ? b >= before.minimumSupportedBuild : true)) : 0,
     newlyBlocked,
     onBlocked: newlyBlocked.length ? count((b) => newlyBlocked.includes(b)) : 0,
     forceOn,
     belowLatest: after.forceUpdate ? count((b) => b < after.latestBuild) : 0,
-    risky: minRaised || newlyBlocked.length > 0 || forceOn,
+    risky: minRaised || newlyBlocked.length > 0 || forceOn || deviceTimeNow,
   };
 }
 
@@ -169,10 +177,11 @@ function VersionDialog({ row, platform, latest, builds, onClose, onSaved }: { ro
     storeUrl: /^https:\/\/\S+$/.test(f.storeUrl) ? null : t('v.https'),
     min: f.minimumSupportedBuild <= f.latestBuild ? null : t('v.minAboveLatest'),
     blocked: blockedBuilds.every((n) => Number.isInteger(n) && n > 0) ? null : t('v.builds'),
+    deviceTime: f.deviceTimeRequiredFromBuild === null || (Number.isInteger(f.deviceTimeRequiredFromBuild) && f.deviceTimeRequiredFromBuild >= 0) ? null : t('sa.app.deviceTimeWhole'),
   };
-  const labels: Record<keyof typeof errs, string> = { versionName: t('sa.app.versionName'), storeUrl: t('sa.app.storeUrl'), min: t('sa.app.minBuild'), blocked: t('sa.app.blockedBuilds') };
+  const labels: Record<keyof typeof errs, string> = { versionName: t('sa.app.versionName'), storeUrl: t('sa.app.storeUrl'), min: t('sa.app.minBuild'), blocked: t('sa.app.blockedBuilds'), deviceTime: t('sa.app.deviceTime') };
   const missing = [...(Object.keys(errs) as (keyof typeof errs)[]).filter((k) => errs[k]).map((k) => labels[k]), ...(f.buildNumber >= 1 ? [] : [t('sa.app.buildNumber')])];
-  const impact = appVersionImpact(base, { minimumSupportedBuild: f.minimumSupportedBuild, blockedBuilds, forceUpdate: f.forceUpdate, latestBuild: f.latestBuild }, builds);
+  const impact = appVersionImpact(base, { minimumSupportedBuild: f.minimumSupportedBuild, blockedBuilds, forceUpdate: f.forceUpdate, latestBuild: f.latestBuild, deviceTimeRequiredFromBuild: f.deviceTimeRequiredFromBuild }, builds);
   const devices = (n: number | null) => (n === null ? t('sa.app.devicesUnknown') : tn('sa.app.devices', n));
   const save = async (reason: string) => {
     const body: AppVersionInput = { versionName: f.versionName, releaseNotes: f.releaseNotes || null, storeUrl: f.storeUrl, minimumSupportedBuild: f.minimumSupportedBuild, latestBuild: f.latestBuild, blockedBuilds, forceUpdate: f.forceUpdate, gracePeriodHours: f.gracePeriodHours, deviceTimeRequiredFromBuild: f.deviceTimeRequiredFromBuild, reason };
@@ -199,6 +208,7 @@ function VersionDialog({ row, platform, latest, builds, onClose, onSaved }: { ro
             {impact.minRaised && <span className="block">{t('sa.app.impactMin', { min: f.minimumSupportedBuild, devices: devices(impact.belowMin) })}</span>}
             {impact.newlyBlocked.length > 0 && <span className="block">{t('sa.app.impactBlocked', { builds: impact.newlyBlocked.join(', '), devices: devices(impact.onBlocked) })}</span>}
             {impact.forceOn && <span className="block">{t('sa.app.impactForce', { latest: f.latestBuild, devices: devices(impact.belowLatest) })}</span>}
+            {impact.deviceTimeNow && <span className="block">{t('sa.app.impactDeviceTime', { build: f.deviceTimeRequiredFromBuild ?? 0, min: f.minimumSupportedBuild, devices: devices(impact.onDeviceTime) })}</span>}
           </span>
         </Callout>
       )}
@@ -227,8 +237,8 @@ function VersionDialog({ row, platform, latest, builds, onClose, onSaved }: { ro
         <Field label={t('sa.app.graceHours')} hint={t('p.optional')}>
           <NumberInput value={f.gracePeriodHours} min={0} max={720} onChange={(v) => setF((x) => ({ ...x, gracePeriodHours: v }))} />
         </Field>
-        <Field label={t('sa.app.deviceTime')} hint={t('sa.app.deviceTimeHint')} className="sm:col-span-2">
-          <NumberInput value={f.deviceTimeRequiredFromBuild} min={0} onChange={(v) => setF((x) => ({ ...x, deviceTimeRequiredFromBuild: v }))} />
+        <Field label={t('sa.app.deviceTime')} hint={impact.deviceTimeLater ? t('sa.app.deviceTimeLater', { latest: f.latestBuild }) : t('sa.app.deviceTimeHint')} error={errs.deviceTime} className="sm:col-span-2">
+          <NumberInput value={f.deviceTimeRequiredFromBuild} min={0} step={1} onChange={(v) => setF((x) => ({ ...x, deviceTimeRequiredFromBuild: v }))} />
         </Field>
         <Field label={t('sa.app.notes')} className="sm:col-span-2">
           <Textarea value={f.releaseNotes} rows={2} onChange={(e) => setF((x) => ({ ...x, releaseNotes: e.target.value }))} />

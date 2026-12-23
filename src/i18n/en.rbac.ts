@@ -60,6 +60,7 @@ export const enRbac = {
   'org.auditAction.role.updated': 'Role changed',
   'org.auditAction.role.channel_confirmed': 'Role login channel confirmed',
   'org.auditAction.role.channel_recalculated': 'Role login channel recalculated',
+  'rbac.permHelp.plan.own.create': 'Phone only. People plan their own day (their own {visits}) for a day no weekly plan covers and send it for approval; their manager approves it on the plan and it is published at once. It never reaches anyone else\'s plan. No role has it until you add it.',
   'org.auditAction.role.permissions_repaired': 'Role given permissions added by a Sumago release',
   'org.auditAction.role.repair_skipped': 'Edited role left unchanged by a Sumago release',
   'org.auditAction.role.deactivated': 'Role deactivated',

@@ -146,6 +146,11 @@ test('register: an approver corrects a day on behalf (§11.12 H5) and cannot dec
   await fix.click();
   const dialog = page.getByRole('dialog').filter({ has: page.getByTestId('p9-corr-send') });
   await expect(dialog.getByTestId('p9-corr-onbehalf')).toBeVisible();
+  // The times start from the day's shift; a day without one (leave, weekly off — the seed differs per day) needs them.
+  for (const [label, time] of [['Check-in', '09:30'], ['Check-out', '18:30']] as const) {
+    const field = dialog.getByLabel(label);
+    if ((await field.count()) && !(await field.inputValue())) await field.fill(time);
+  }
   await dialog.getByTestId('p9-corr-reason').selectOption({ index: 1 });
   await dialog.getByTestId('p9-corr-send').click();
   await expect(page.getByText(/sent for approval/).or(dialog.getByRole('alert'))).toBeVisible();

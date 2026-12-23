@@ -511,3 +511,18 @@ describe('records sort (Phase 10 §11.2)', () => {
     expect(off.draft).not.toHaveProperty('mobileOffline');
   });
 });
+
+describe('EntityAccessNotice holders (Phase 10 §11.8 follow-up)', () => {
+  it('counts only roles that still grant access and hold the entity view key', async () => {
+    const { entityViewHolders } = await import('./EntityAccessNotice');
+    const m = {
+      roles: [
+        { name: 'Sales manager', status: 'ACTIVE', permissionKeys: ['entity.asset.view'] },
+        { name: 'Old role', status: 'INACTIVE', permissionKeys: ['entity.meter.view'] },
+        { name: 'Creator', status: 'ACTIVE', permissionKeys: ['entity.meter.create'] },
+      ],
+    };
+    expect(entityViewHolders(m, 'asset')).toEqual(['Sales manager']);
+    expect(entityViewHolders(m, 'meter')).toEqual([]);
+  });
+});

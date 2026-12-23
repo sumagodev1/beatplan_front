@@ -108,6 +108,23 @@ test.describe('Phase 10 web', () => {
     await expect(offline).toContainText('Available offline on the phone');
     await offline.getByRole('checkbox').check();
     await expect(page.getByTestId('eb-save')).toBeEnabled();
+    // the admin's role holds entity.meter.view (granted above): no access notice
+    await expect(page.getByTestId('eb-no-role-notice')).toHaveCount(0);
+
+    // a published entity nobody can see yet: the notice links to the role editor; it goes once a role holds the key
+    const g = (await api(page, 'POST', '/admin/studio/entities', { key: 'gauge', labels: { en: 'Gauge' }, pluralLabels: { en: 'Gauges' }, reason: REASON })) as { version: number };
+    const gd = (await api(page, 'PATCH', '/admin/studio/entities/gauge', { definition: { schema: { schemaVersion: 1, fields: [{ key: 'tag', type: 'text', labels: { en: 'Tag' } }] }, searchFields: ['tag'], listColumns: ['tag'], titleTemplate: '{tag}' }, version: g.version, reason: REASON })) as { version: number };
+    await api(page, 'POST', '/admin/studio/entities/gauge/publish', { version: gd.version, reason: REASON });
+    await page.goto('/org/studio/entities?entity=gauge');
+    await expectScreenReady(page);
+    await expect(page.getByTestId('eb-no-role-notice')).toContainText('No role can see these records yet');
+    await expect(page.getByTestId('eb-no-role-link')).toHaveAttribute('href', '/org/roles');
+    expect(await axeScan(page)).toEqual([]);
+    await grant(page, ['entity.gauge.view']);
+    await page.reload();
+    await expectScreenReady(page);
+    await expect(page.getByTestId('eb-editor')).toBeVisible();
+    await expect(page.getByTestId('eb-no-role-notice')).toHaveCount(0);
 
     const list = (await api(page, 'GET', '/me/notifications?status=all&limit=5')) as { id: string }[];
     expect(list.length).toBeGreaterThan(0);

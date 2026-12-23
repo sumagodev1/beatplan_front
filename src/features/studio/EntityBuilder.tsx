@@ -23,6 +23,7 @@ import { ProblemList, PublishDialog, problemDetails, useDesignerSources } from '
 import { CORE_TARGETS, ENTITY_KEY_RE, SEARCHABLE_TYPES, definitionIssues } from './rules';
 import { fieldLabel } from './display';
 import { AutoNumberSettings } from './AutoNumberSettings';
+import { EntityAccessNotice } from './EntityAccessNotice';
 import { DiscardDialog, useUnsavedGuard } from './unsaved';
 import { DefStatusBadge, Gate, LabelsFields, keyFromLabel, labelsBody, labelsDraft, type LabelsDraft } from './ui';
 import type { EntityDefinition, EntityDetail, RelationDef } from './schemas';
@@ -102,6 +103,7 @@ function EntityEditorLoaded({ def }: { def: EntityDetail }) {
   const saveDlg = useDialog();
   const publish = useDialog();
   const toggle = useDialog();
+  const [justPublished, setJustPublished] = useState(false);
   const dirty = JSON.stringify(draft) !== JSON.stringify(base);
   const schema = draft.def.schema as FormSchema;
   const issues = useMemo(() => [...checkSchema(schema), ...definitionIssues(draft.def)], [schema, draft.def]);
@@ -154,6 +156,7 @@ function EntityEditorLoaded({ def }: { def: EntityDetail }) {
           </Callout>
         )}
       </Card>
+      <EntityAccessNotice entityKey={def.key} entityName={labelOf(def.labels, def.key)} published={Boolean(def.publishedVersion) && def.status === 'ACTIVE'} justPublished={justPublished} epoch={def.publishedVersion} />
       <Tabs items={tabs} value={tab} onChange={setTab} />
       {tab === 'fields' && <SchemaDesigner value={schema} onChange={(s) => setDef({ schema: s })} sources={sources} loadOptions={loadOptions} lockedKeys={lockedKeys} onKeyRename={renameInSettings} testId="eb-designer" />}
       {tab === 'settings' && <SettingsPanel draft={draft} setDraft={setDraft} setDef={setDef} />}
@@ -204,6 +207,7 @@ function EntityEditorLoaded({ def }: { def: EntityDetail }) {
         onPublished={() => {
           publish.close();
           invalidateStudio();
+          setJustPublished(true);
           toast.success(def.publishedVersion ? t('fb.published') : t('eb.firstPublished'));
         }}
       />

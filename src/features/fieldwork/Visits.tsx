@@ -23,7 +23,14 @@ import { useFileViewer } from './FileViewer';
 import { VISIT_SOURCES, type VisitDetail, type VisitRow } from './schemas';
 import { codeWord, FlagBadges, StateLabel, Tile, useData, useFieldFormat, useP9, useP9Paths, useStateLabel } from './ui';
 
-const FLAG_FILTERS = ['OUT_OF_RADIUS', 'EVIDENCE_MISSING', 'MOCK_LOCATION', 'LOW_ACCURACY', 'SHORT_DURATION', 'UNPLANNED_PENDING_APPROVAL'];
+const FLAG_FILTERS = ['OUT_OF_RADIUS', 'NO_FIX', 'EVIDENCE_MISSING', 'MOCK_LOCATION', 'LOW_ACCURACY', 'SHORT_DURATION', 'UNPLANNED_PENDING_APPROVAL'];
+/** Flags a reviewer must see first in the narrow flag cell (a check-in without a position, §11.8 H8). */
+const FIRST_FLAGS = ['NO_FIX', 'MOCK_LOCATION'];
+const reviewOrder = (flags: readonly string[]) => [...flags].sort((a, b) => Number(FIRST_FLAGS.includes(b)) - Number(FIRST_FLAGS.includes(a)));
+/** "No position at check-in · Location permission off" — the reason is null when an older app build did not send one. */
+export function noFixText(reason: string | null | undefined) {
+  return reason ? `${codeWord('flag', 'NO_FIX')} · ${codeWord('noFix', reason)}` : `${codeWord('flag', 'NO_FIX')} · ${t('p10.vis.noFixUnknown')}`;
+}
 
 /* ---------------- monitor (OA-19 / MG-06 / my visits) ---------------- */
 export function VisitMonitorPage({ mine = false }: { mine?: boolean }) {
@@ -37,7 +44,9 @@ export function VisitMonitorPage({ mine = false }: { mine?: boolean }) {
   const [status, setStatus] = useState('');
   const [category, setCategory] = useState('');
   const [source, setSource] = useState('');
-  const [flag, setFlag] = useState('');
+  // the flag filter is kept in the address (?flag=NO_FIX) so monitoring links and reloads keep it
+  const flag = params.get('flag') ?? '';
+  const setFlag = (v: string) => setParams((x) => (v ? x.set('flag', v) : x.delete('flag'), x), { replace: true });
   const [productive, setProductive] = useState('');
   const [q, setQ] = useState('');
   const dq = useDebounced(q.trim(), 300);
@@ -86,7 +95,20 @@ export function VisitMonitorPage({ mine = false }: { mine?: boolean }) {
     {
       key: 'time',
       header: t('p9.vis.time'),
-      cell: (r) => (r.checkInAt ? `${fmt.time(r.checkInAt)}–${r.checkOutAt ? fmt.time(r.checkOutAt) : '…'}` : '—'),
+      cell: (r) =>
+        r.checkInAt ? (
+          <span className="flex flex-wrap items-center gap-1">
+            {`${fmt.time(r.checkInAt)}–${r.checkOutAt ? fmt.time(r.checkOutAt) : '…'}`}
+            {r.radiusResult === 'NO_FIX' && (
+              <span title={noFixText(r.noFixReason)} data-testid="p10-visit-nofix">
+                <Badge tone="amber">{t('p10.vis.noFixShort')}</Badge>
+                <span className="sr-only">{noFixText(r.noFixReason)}</span>
+              </span>
+            )}
+          </span>
+        ) : (
+          '—'
+        ),
       sortValue: (r) => r.checkInAt ?? '',
       hideBelow: 'sm',
     },
@@ -102,7 +124,7 @@ export function VisitMonitorPage({ mine = false }: { mine?: boolean }) {
       ),
       hideBelow: 'md',
     },
-    { key: 'flags', header: t('p9.flags'), cell: (r) => <FlagBadges flags={r.flags} max={2} />, hideBelow: 'lg' },
+    { key: 'flags', header: t('p9.flags'), cell: (r) => <FlagBadges flags={reviewOrder(r.flags)} max={2} />, hideBelow: 'lg' },
   ];
   return (
     <>
@@ -261,9 +283,19 @@ function VisitDetailBody({ v }: { v: VisitDetail }) {
                 { label: t('p9.att.checkIn'), value: fmt.dateTime(v.checkInAt) },
                 { label: t('p9.att.checkOut'), value: fmt.dateTime(v.checkOutAt) },
                 { label: t('p9.vis.duration'), value: fmt.minutes(v.durationMin) },
-                { label: t('p9.vis.radius'), value: v.radiusResult ? `${codeWord('radius', v.radiusResult)}${v.checkInDistanceM !== null ? ` · ${fmt.meters(v.checkInDistanceM)}` : ''}` : '—' },
+                {
+                  label: t('p9.vis.radius'),
+                  value:
+                    v.radiusResult === 'NO_FIX' ? (
+                      <span data-testid="p10-visit-nofix-detail">{noFixText(v.noFixReason)}</span>
+                    ) : v.radiusResult ? (
+                      `${codeWord('radius', v.radiusResult)}${v.checkInDistanceM !== null ? ` · ${fmt.meters(v.checkInDistanceM)}` : ''}`
+                    ) : (
+                      '—'
+                    ),
+                },
                 { label: t('p9.vis.productiveLabel'), value: v.productive === null ? '—' : v.productive ? t('p9.yes') : t('p9.no') },
-                { label: t('p9.flags'), value: <FlagBadges flags={v.flags} max={8} /> },
+                { label: t('p9.flags'), value: <FlagBadges flags={reviewOrder(v.flags)} max={8} /> },
                 ...(v.unplannedApproval ? [{ label: t('p9.vis.unplannedApproval'), value: codeWord('req', v.unplannedApproval.status) }] : []),
                 ...(v.missedReason ? [{ label: t('p9.vis.missedReason'), value: missed.label(v.missedReason) }] : []),
                 ...(v.notes ? [{ label: t('p9.vis.notes'), value: v.notes }] : []),

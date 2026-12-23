@@ -209,6 +209,27 @@ describe('visits (§6)', () => {
   });
 });
 
+describe('§11.8 final backend shapes (visits without a position, field-work start on the timeline)', () => {
+  it('a check-in without a position: radiusResult NO_FIX, flag NO_FIX, noFixReason on row and detail; ?flag=NO_FIX filters', async () => {
+    const all = await get(`/admin/visits?date=${TODAY}&pageSize=200`, z.array(S.visitRowSchema));
+    const noFix = await get(`/admin/visits?date=${TODAY}&flag=NO_FIX&pageSize=200`, z.array(S.visitRowSchema));
+    expect(noFix.length).toBeGreaterThan(0);
+    expect(noFix.every((r) => r.flags.includes('NO_FIX') && r.radiusResult === 'NO_FIX' && r.checkInDistanceM === null)).toBe(true);
+    expect(all.filter((r) => r.flags.includes('NO_FIX')).map((r) => r.id).sort()).toEqual(noFix.map((r) => r.id).sort());
+    // every row carries the field (null when the visit had a position, or an older build sent no reason)
+    expect(all.every((r) => 'noFixReason' in r)).toBe(true);
+    expect(all.filter((r) => r.radiusResult !== 'NO_FIX').every((r) => r.noFixReason === null)).toBe(true);
+    expect(noFix.some((r) => r.noFixReason === 'PERMISSION_DENIED')).toBe(true);
+    const d = await get(`/admin/visits/${noFix[0].id}`, S.visitDetailSchema);
+    expect([d.radiusResult, d.noFixReason]).toEqual(['NO_FIX', noFix[0].noFixReason]);
+  });
+  it('the GPS timeline attendance block carries fieldWorkStartedAt (always sent, null without a start)', async () => {
+    const live = await get('/admin/tracking/live', z.array(S.livePositionSchema));
+    const tl = await get(`/admin/tracking/timeline?userId=${live[0].userId}&date=${TODAY}`, S.timelineSchema);
+    if (tl.attendance) expect(tl.attendance).toHaveProperty('fieldWorkStartedAt');
+  });
+});
+
 describe('tasks (§7)', () => {
   it('assigns to people in one batch; execution steps belong to the assignee on the phone', async () => {
     const categoryCode = (await firstCode('task_category'))!;

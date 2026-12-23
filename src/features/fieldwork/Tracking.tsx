@@ -459,8 +459,7 @@ export function TimelinePanel({ userId, onUser }: { userId: string | null; onUse
     if (d.attendance?.checkInAt) out.push({ id: 'in', at: d.attendance.checkInAt, title: t('p9.att.checkIn'), tone: 'green' });
     if (d.attendance?.checkOutAt) out.push({ id: 'out', at: d.attendance.checkOutAt, title: t('p9.att.checkOut'), tone: 'neutral' });
     // UI review L1: with the start-field-work step the tracked window opens here, not at check-in.
-    // Not in the timeline response yet (backend follow-up): read through the loose schema when the server adds it.
-    const fieldWorkAt = (d.attendance as { fieldWorkStartedAt?: string | null } | null)?.fieldWorkStartedAt;
+    const fieldWorkAt = d.attendance?.fieldWorkStartedAt;
     if (fieldWorkAt) out.push({ id: 'fw', at: fieldWorkAt, title: t('p9.attEvent.FIELD_WORK_STARTED'), meta: t('p10.trk.fieldWorkMeta'), tone: 'green' });
     d.stops.forEach((s, i) => out.push({ id: `s${i}`, at: s.from, title: t('p9.trk.stopN', { n: i + 1, min: fmt.minutes(s.durationMin) }), meta: s.customerName ?? undefined, tone: 'amber' }));
     d.visits.forEach(

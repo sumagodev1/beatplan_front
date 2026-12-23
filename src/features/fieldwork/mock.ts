@@ -304,6 +304,8 @@ interface MVisit {
   outcomes: { code: string; value: number | null; note: string | null }[];
   productive: boolean | null;
   radiusResult: string | null;
+  /** Phase 10 §11.8 (H8): why a check-in had no position (PERMISSION_DENIED / UNAVAILABLE / SKIPPED; null = older build). */
+  noFixReason?: string | null;
   distanceM: number | null;
   flags: string[];
   participants: { userId: string; role: string; joinedAt: string | null; leftAt: string | null }[];
@@ -632,6 +634,7 @@ function seed(tenantId: string, t: TField) {
       picked.forEach((c, i) => seedVisit(tenantId, t, rng, u.id, date, i + 1, c?.id ?? null, purposes, outcomes, date === d0, day));
     }
   }
+  seedNoFix(t, d0);
   seedPlanned(tenantId, t);
   // Leave requests, corrections, tasks, claims, policies, notifications.
   for (const [i, u] of people.slice(0, 6).entries()) {
@@ -955,6 +958,29 @@ function computeStatus(day: MDay) {
   day.statusCode = primary;
   day.statusCodes = codes;
 }
+/**
+ * Phase 10 §11.8 (H8): a few check-ins without a position, like the server records them (radiusResult NO_FIX, flag
+ * NO_FIX, no distance, noFixReason from the phone or null for an older build). Picked without drawing from the seeded
+ * random stream, so every other seeded value stays as it was.
+ */
+const NO_FIX_REASONS = ['PERMISSION_DENIED', 'UNAVAILABLE', null] as const;
+function seedNoFix(t: TField, d0: string) {
+  const picked = t.visits.filter((v) => v.radiusResult === 'INSIDE' && v.sequence === 2 && v.date === d0).slice(0, NO_FIX_REASONS.length);
+  picked.forEach((v, i) => {
+    v.radiusResult = 'NO_FIX';
+    v.noFixReason = NO_FIX_REASONS[i];
+    v.distanceM = null;
+    v.flags = [...v.flags, 'NO_FIX'];
+    for (const e of v.events)
+      if (e.kind === 'CHECK_IN') {
+        e.lat = null;
+        e.lng = null;
+        e.accuracyM = null;
+        e.data = { ...e.data, distanceM: null };
+      }
+  });
+}
+
 function seedVisit(
   tenantId: string,
   t: TField,
@@ -2597,7 +2623,7 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
       userId,
       userName: userName(c.tenantId, userId) ?? '—',
       date,
-      attendance: d ? { checkInAt: d.checkInAt, checkOutAt: d.checkOutAt, statusCode: d.statusCode } : null,
+      attendance: d ? { checkInAt: d.checkInAt, checkOutAt: d.checkOutAt, statusCode: d.statusCode, fieldWorkStartedAt: fieldWorkOf(d) } : null,
       points: pts.map((p) => ({ t: p.t, lat: p.lat, lng: p.lng, acc: p.acc, mock: p.mock })),
       stops: vs.map((v) => ({
         from: v.checkInAt!,
@@ -2817,6 +2843,7 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
       outcomeCodes: v.outcomes.map((o) => o.code),
       productive: v.productive === true,
       radiusResult: v.radiusResult,
+      noFixReason: v.noFixReason ?? null,
       checkInDistanceM: v.distanceM,
       flags: v.flags,
       participantCount: v.participants.length,

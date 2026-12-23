@@ -423,7 +423,7 @@ export const timelineSchema = z
     userId: s,
     userName: s,
     date: s,
-    attendance: opt(z.object({ checkInAt: opt(s), checkOutAt: opt(s), statusCode: opt(s) }).loose()),
+    attendance: opt(z.object({ checkInAt: opt(s), checkOutAt: opt(s), statusCode: opt(s), fieldWorkStartedAt: s.nullish() }).loose()),
     points: z.array(z.object({ t: s, lat: n, lng: n, acc: opt(n), mock: b }).loose()),
     stops: z.array(z.object({ from: s, to: s, lat: n, lng: n, durationMin: n, visitId: opt(s), customerName: opt(s) }).loose()),
     visits: z.array(z.object({ visitId: s, customerName: opt(s), checkInAt: opt(s), checkOutAt: opt(s), lat: opt(n), lng: opt(n), distanceFromCustomerM: opt(n), statusCode: opt(s) }).loose()),
@@ -532,6 +532,8 @@ const visitRowShape = {
   outcomeCodes: z.array(s),
   productive: b,
   radiusResult: opt(s),
+  /** Phase 10 §11.8 (H8): why the check-in had no position (null: an older build did not say). */
+  noFixReason: s.nullish(),
   checkInDistanceM: opt(n),
   flags: z.array(s),
   participantCount: n,

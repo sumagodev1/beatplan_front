@@ -189,4 +189,21 @@ test.describe('Phase 10 web', () => {
     expect(await axeScan(page)).toEqual([]);
     void info;
   });
+
+  test('visit monitor: a check-in without a position is labelled with its reason and ?flag=NO_FIX filters (§11.8 H8)', async ({ page }) => {
+    await page.goto('/org/visits?flag=NO_FIX');
+    await expectScreenReady(page);
+    await expect(page.getByLabel('Flags')).toHaveValue('NO_FIX');
+    const rows = page.getByTestId('p9-visit-link');
+    await expect(rows.first()).toBeVisible();
+    const wide = (page.viewportSize()?.width ?? 0) >= 640;
+    if (wide) await expect(page.getByTestId('p10-visit-nofix').first()).toBeVisible();
+    expect(await rows.count()).toBe(await page.getByTestId('p10-visit-nofix').count());
+    expect(await axeScan(page)).toEqual([]);
+    await rows.first().click();
+    await expect(page.getByTestId('p10-visit-nofix-detail')).toContainText('No position at check-in · ');
+    // the filter is kept in the address: Back returns to the filtered list
+    await page.goBack();
+    await expect(page).toHaveURL(/flag=NO_FIX/);
+  });
 });

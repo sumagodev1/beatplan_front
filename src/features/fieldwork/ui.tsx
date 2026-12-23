@@ -69,6 +69,7 @@ export function dayHead(date: string): { weekday: string; day: string } {
 const FLAG_TONE: Record<string, Tone> = {
   MOCK_LOCATION: 'red',
   OUT_OF_RADIUS: 'amber',
+  NO_FIX: 'amber',
   OUTSIDE_GEOFENCE: 'amber',
   EVIDENCE_MISSING: 'red',
   UNPLANNED_REJECTED: 'red',

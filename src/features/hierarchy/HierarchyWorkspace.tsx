@@ -5,7 +5,7 @@
  * people, history and a read-only "view as of date". Every state (loading, empty, error, not yet served by the
  * backend, permission denied) is handled; the URL keeps tree, tab, view, date and selected node.
  */
-import { Suspense, lazy, useCallback, useEffect, useId, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { Suspense, useCallback, useEffect, useId, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import { CalendarClock, ChevronsDown, GitBranch, History, Layers, ListTree, Network, Plus, Gauge, UserX, X, Search } from 'lucide-react';
 import { t, tn } from '@/i18n';
@@ -26,8 +26,10 @@ import { HistoryPanel, IntegrityPanel, LevelsPanel, QuotaPanel, UnplacedPanel } 
 import { Crumbs, LevelChip, dateText } from './ui';
 import { REPORTING_TREE, type HNode, type Level, type NodeDetail } from './schemas';
 import { cn } from '@/lib/utils';
+import { lazyRetry } from '@/lib/lazyRetry';
+import { ChunkErrorBoundary } from '@/components/layout/ChunkErrorBoundary';
 
-const TreeChart = lazy(() => import('./TreeChart'));
+const TreeChart = lazyRetry(() => import('./TreeChart'));
 
 type Tab = 'tree' | 'levels' | 'quotas' | 'unplaced' | 'history';
 type View = 'outline' | 'chart';
@@ -323,20 +325,22 @@ function TreeTab({ treeKey, treeLabel, view, asOf, selected, set }: { treeKey: s
           }
         />
       ) : view === 'chart' ? (
-        <Suspense fallback={<LoadingState />}>
-          <TreeChart
-            rows={lazyTree.rows}
-            levels={levels}
-            selectedId={selected}
-            onSelect={select}
-            onToggle={lazyTree.toggle}
-            label={t('h.chart.label', { tree: treeLabel })}
-            canDrag={canDrag}
-            checkDrop={checkDrop}
-            onDropMove={onDropMove}
-            onDropRefused={onDropRefused}
-          />
-        </Suspense>
+        <ChunkErrorBoundary variant="inline">
+          <Suspense fallback={<LoadingState />}>
+            <TreeChart
+              rows={lazyTree.rows}
+              levels={levels}
+              selectedId={selected}
+              onSelect={select}
+              onToggle={lazyTree.toggle}
+              label={t('h.chart.label', { tree: treeLabel })}
+              canDrag={canDrag}
+              checkDrop={checkDrop}
+              onDropMove={onDropMove}
+              onDropRefused={onDropRefused}
+            />
+          </Suspense>
+        </ChunkErrorBoundary>
       ) : (
         <TreeOutline
           rows={lazyTree.rows}

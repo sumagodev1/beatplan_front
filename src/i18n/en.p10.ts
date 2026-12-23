@@ -158,4 +158,12 @@ export const enP10 = {
   'p8.source.TASK': 'From {task}',
   'p8.source.DUE': 'Due',
   'p8.source.RESCHEDULED': 'Rescheduled',
+  // A lazily loaded screen (or part of one) whose code could not be downloaded — ChunkErrorBoundary.
+  'chunk.titlePage': 'This page could not be loaded',
+  'chunk.titlePart': 'This part of the page could not be loaded',
+  'chunk.body': 'The connection dropped or changed while the page was loading. Check your connection and try again.',
+  'chunk.bodyOffline': 'You are offline. Connect to the internet and try again.',
+  'chunk.bodyTimeout': 'The page is taking too long to load. Check your connection and try again.',
+  'chunk.afterRetry': 'Still not loading. If Beatplan was just updated, reload the page to get the new version. Reloading discards changes on this page that are not saved yet.',
+  'chunk.reload': 'Reload page',
 } as const;

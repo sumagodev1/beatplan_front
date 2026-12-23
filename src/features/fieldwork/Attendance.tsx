@@ -252,7 +252,7 @@ function MyTotals({ totals }: { totals: Parameters<typeof attendanceTotalsView>[
 }
 
 /** Review UI M1: the legend is the `attendance_status` master itself — cell text → name, in the cell's colours. */
-function RegisterLegend({ shorts, toneOf, options }: { shorts: Map<string, string>; toneOf: (code: string) => string; options: { value: string; label: string }[] }) {
+function RegisterLegend({ shorts, toneOf, options, example }: { shorts: Map<string, string>; toneOf: (code: string) => string; options: { value: string; label: string }[]; example: [string, string] | null }) {
   if (!options.length) return null;
   return (
     <div className="mt-2" data-testid="p9-att-legend">
@@ -277,9 +277,9 @@ function RegisterLegend({ shorts, toneOf, options }: { shorts: Map<string, strin
           {t('p9.att.legendFlag')}
         </li>
         <li className="inline-flex items-center gap-1.5">
-          <span className="relative inline-flex h-6 min-w-6 items-center justify-center rounded-md bg-slate-50 px-1 font-semibold text-ink-2" aria-hidden>
-            ·
-            <span className="absolute -right-1 -bottom-1 rounded-sm bg-surface px-0.5 text-[0.625rem] leading-tight ring-1 ring-line">·</span>
+          <span className={`inline-flex min-h-7 min-w-6 flex-col items-center justify-center rounded-md px-1 leading-none font-semibold ${example ? toneOf(example[0]) : 'bg-slate-50 text-ink-2'}`} aria-hidden>
+            <span>{example ? (shorts.get(example[0]) ?? '·') : '·'}</span>
+            <span className="mt-0.5 text-[0.625rem] text-ink-1">{example ? (shorts.get(example[1]) ?? '·') : '·'}</span>
           </span>
           {t('p10.att.legendAlso')}
         </li>
@@ -332,6 +332,13 @@ export function RegisterPanel({ userId }: { userId?: string }) {
   const cellLabel = (d: RegisterDay) => (d.statusCode ? statuses.label(d.statusCode) : t('p9.att.noRecord'));
   const shorts = useMemo(() => shortLabels(statuses.options.map((o) => ({ code: o.value, label: o.label, short: statuses.metaOf(o.value)?.shortLabel }))), [statuses]);
   const toneOf = (code: string) => KIND_TONE[String(statuses.metaOf(code)?.kind ?? '')] ?? 'bg-slate-50 text-ink-2';
+  // The legend's two-code example: a worked day on a leave day, by the master's kinds (organizations rename codes).
+  const codeOfKind = (kind: string) => statuses.options.find((o) => statuses.metaOf(o.value)?.kind === kind)?.value ?? null;
+  const legendExample: [string, string] | null = (() => {
+    const a = codeOfKind('PRESENT');
+    const b = codeOfKind('LEAVE');
+    return a && b ? [a, b] : null;
+  })();
   const shortOf = (code: string) => shorts.get(code) ?? graphemes(statuses.label(code)).slice(0, 2).join('').toUpperCase();
   // Review UI M1: the grid is one Tab stop — arrow keys / Home / End move between cells, Enter or Space opens a day.
   const gridRef = useRef<HTMLTableElement>(null);
@@ -438,7 +445,7 @@ export function RegisterPanel({ userId }: { userId?: string }) {
                                 tabIndex={here ? 0 : -1}
                                 data-cell={`${ri}:${ci}`}
                                 aria-disabled={d?.dayId ? undefined : true}
-                                className={`relative h-7 w-7 rounded-md font-semibold ${cls} ${d?.dayId ? 'hover:ring-2 hover:ring-brand-600' : 'cursor-default font-normal'} focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:outline-none`}
+                                className={`relative flex min-h-7 w-7 flex-col items-center justify-center rounded-md py-0.5 leading-none font-semibold ${cls} ${d?.dayId ? 'hover:ring-2 hover:ring-brand-600' : 'cursor-default font-normal'} focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:outline-none`}
                                 onClick={() => {
                                   setCur({ r: ri, c: ci });
                                   if (d?.dayId) setOpen(d.dayId);
@@ -449,14 +456,16 @@ export function RegisterPanel({ userId }: { userId?: string }) {
                                 data-testid={d?.dayId ? 'p9-att-cell' : 'p9-att-cell-empty'}
                               >
                                 <span aria-hidden>{text}</span>
+                                {/* The second status under the first, inside the cell; the markers sit in the top corners, inside
+                                    too — nothing reaches into a neighbouring cell or covers a code, at any zoom. */}
                                 {also.length > 0 && (
-                                  <span className="absolute -right-1 -bottom-1 rounded-sm bg-surface px-0.5 text-[0.625rem] leading-tight font-semibold text-ink-1 ring-1 ring-line" aria-hidden data-testid="p10-att-also">
+                                  <span className="mt-0.5 text-[0.625rem] font-semibold text-ink-1" aria-hidden data-testid="p10-att-also">
                                     {shortOf(also[0])}
                                     {also.length > 1 ? '+' : ''}
                                   </span>
                                 )}
-                                {d && (d.flags.length > 0 || d.correctionPending) && <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-amber-500" aria-hidden />}
-                                {d?.fieldWorkStartedAt && <span className="absolute -bottom-0.5 -left-0.5 h-2 w-2 rounded-full bg-brand-600" aria-hidden data-testid="p10-att-fw-dot" />}
+                                {d && (d.flags.length > 0 || d.correctionPending) && <span className="absolute top-0.5 right-0.5 h-1.5 w-1.5 rounded-full bg-amber-500" aria-hidden />}
+                                {d?.fieldWorkStartedAt && <span className="absolute top-0.5 left-0.5 h-1.5 w-1.5 rounded-full bg-brand-600" aria-hidden data-testid="p10-att-fw-dot" />}
                               </button>
                             </td>
                           );
@@ -489,7 +498,7 @@ export function RegisterPanel({ userId }: { userId?: string }) {
             </div>
           </Card>
           <Pager page={list.page} pageSize={list.data.pageSize} total={list.data.total} hasMore={list.data.hasMore} onPage={list.setPage} />
-          <RegisterLegend shorts={shorts} toneOf={toneOf} options={statuses.options} />
+          <RegisterLegend shorts={shorts} toneOf={toneOf} options={statuses.options} example={legendExample} />
         </>
       )}
       {open && <DayDrawer id={open} onClose={() => setOpen(null)} />}

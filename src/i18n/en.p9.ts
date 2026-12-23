@@ -431,7 +431,7 @@ export const enP9 = {
   'p9.nonWorking.WEEKLY_OFF': 'Weekly off',
   'p9.att.myEmptyHint': 'Choose an earlier month.',
   'p9.att.legendTitle': 'What the cells mean',
-  'p9.att.legendFlag': 'Has a flag or a correction waiting',
+  'p9.att.legendFlag': 'Dot top right: has a flag or a correction waiting',
   'p9.att.gridKeys': 'Use the arrow keys to move between days and Enter to open one.',
   'p9.att.dayTitle': '{name} · {date}',
   'p9.att.auto': 'Automatic',

@@ -1015,7 +1015,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** CSV of the records in scope (entity.<key>.export + view; ≤ EXPORT_MAX_ROWS) */
+        /** CSV of the records in scope (entity.<key>.export + view; ≤ EXPORT_MAX_ROWS). Phase 10: accepts the list query (state, ownerUserId, nodeId, ids, near me, search, f.<searchField>, sort, order) with the same validation, so the file holds what the list shows, in its order; cursor / limit are ignored (every matching row) */
         get: operations["EntityRecordsController_exportCsv"];
         put?: never;
         post?: never;
@@ -9296,6 +9296,7 @@ export interface components {
                 checkInAt: string | null;
                 checkOutAt: string | null;
                 statusCode: string | null;
+                fieldWorkStartedAt?: string | null;
             } | null;
             points: {
                 t: string;
@@ -13396,6 +13397,7 @@ export interface components {
             /** Format: uuid */
             planItemId?: string | null;
             radiusResult?: string | null;
+            noFixReason?: string | null;
             checkInDistanceM?: number | null;
             checkInAccuracyM?: number | null;
             durationMin?: number | null;
@@ -14922,6 +14924,8 @@ export interface components {
             }[];
             suggestions: {
                 exceptionId: string;
+                customerId?: string | null;
+                customerName?: string | null;
                 userId: string;
                 userName: string;
                 date: string;
@@ -15556,6 +15560,8 @@ export interface components {
             comment?: string | null;
             accuracyM?: number | null;
             isMock?: boolean | null;
+            /** @enum {string|null} */
+            noFixReason?: "PERMISSION_DENIED" | "UNAVAILABLE" | "SKIPPED" | null;
             outcomes?: {
                 code: string;
                 value?: number | null;
@@ -17013,6 +17019,7 @@ export interface components {
             outcomeCodes: string[];
             productive: boolean;
             radiusResult: string | null;
+            noFixReason?: string | null;
             checkInDistanceM: number | null;
             flags: string[];
             participantCount: number;
@@ -17132,6 +17139,7 @@ export interface components {
             outcomeCodes: string[];
             productive: boolean;
             radiusResult: string | null;
+            noFixReason?: string | null;
             checkInDistanceM: number | null;
             flags: string[];
             participantCount: number;
@@ -20388,7 +20396,12 @@ export interface operations {
     };
     EntityRecordsController_exportCsv: {
         parameters: {
-            query?: never;
+            query?: {
+                state?: unknown;
+                search?: unknown;
+                order?: "asc" | "desc";
+                sort?: unknown;
+            };
             header?: never;
             path: {
                 key: string;

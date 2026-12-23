@@ -1185,7 +1185,7 @@ export const SERVER_SEED: ServerSeed = {
         "hi": "एक साथ स्वीकृत / अस्वीकृत करें",
         "mr": "एकत्र मंजूर / नामंजूर करणे"
       },
-      "channel": "WEB",
+      "channel": "BOTH",
       "sensitive": false,
       "sortOrder": 770
     },

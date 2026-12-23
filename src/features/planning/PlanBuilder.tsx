@@ -252,11 +252,18 @@ export const expiredOf = (plan: Pick<PlanDetailWeb, 'status' | 'statusCategory' 
 export function itemsLeftOutOf(plan: Pick<PlanDetailWeb, 'publishedAt' | 'versions'>): boolean {
   return !!plan.publishedAt && plan.versions.some((v) => v.action === 'PUBLISH' && v.reason === 'ITEMS_LEFT_OUT');
 }
-/** A reason code the server writes for its own steps (DAY_PASSED, AUTO_APPROVED) as words; people's reasons as written. */
-export function versionReasonText(reason: string | null): string | undefined {
+/**
+ * The reason of a plan version as words. A known code (DAY_PASSED, WEEK_PLAN_COVERS, AUTO_APPROVED, …) reads as its
+ * sentence; any other reason of a SYSTEM entry (no actor) is a code we do not know yet and reads as a general
+ * sentence, never as the code; a reason a person wrote is shown as written.
+ */
+export function versionReasonText(reason: string | null, entry?: { actorUserId?: string | null; action?: string }): string | undefined {
   if (!reason) return undefined;
   const key = `p10.planReason.${reason}`;
-  return hasMessage(key) ? t(key as MessageKey) : reason;
+  if (hasMessage(key)) return t(key as MessageKey);
+  const system = entry !== undefined && !entry.actorUserId;
+  if (!system) return reason;
+  return entry.action === 'CANCEL' ? t('p10.planReason.systemClosed') : t('p10.planReason.systemOther');
 }
 export function rejectionOf(plan: Pick<PlanDetailWeb, 'status' | 'statusCategory' | 'versions'>): string | null {
   if (plan.statusCategory !== 'CANCELLED') return null;
@@ -1788,7 +1795,7 @@ function Versions({ plan, onClose }: { plan: PlanDetailWeb; onClose: () => void 
           id: String(v.version) + v.at,
           title: `${codeText('p8.versionAction', v.action)} · ${t('p8.versions.n', { v: v.version })}`,
           meta: `${fmt.dateTime(v.at)} · ${v.actorName ?? (v.actorUserId ? '—' : t('p9.system'))} · ${t('p8.versions.items', { n: v.itemCount })}`,
-          body: versionReasonText(v.reason),
+          body: versionReasonText(v.reason, v),
         }))}
       />
     );

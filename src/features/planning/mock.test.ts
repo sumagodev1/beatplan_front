@@ -839,6 +839,11 @@ describe('§11.9 own daily plans (mock = server rules)', () => {
     expect([last.action, last.reason, last.actorUserId ?? null]).toEqual(['CANCEL', 'DAY_PASSED', null]);
     expect(versionReasonText('DAY_PASSED')).toMatch(/day passed/);
     expect(versionReasonText('Too many visits')).toBe('Too many visits');
+    // an unknown reason of a system entry never shows as a code; a person's comment stays as written
+    expect(versionReasonText('SOME_NEW_REASON', { actorUserId: null, action: 'CANCEL' })).toBe('Closed by the system');
+    expect(versionReasonText('SOME_NEW_REASON', { actorUserId: null, action: 'PUBLISH' })).toBe('Done by the system');
+    expect(versionReasonText('SOME_NEW_REASON', { actorUserId: 'u1', action: 'CANCEL' })).toBe('SOME_NEW_REASON');
+    expect(versionReasonText('Visit the new outlets first', { actorUserId: 'u1', action: 'REJECT' })).toBe('Visit the new outlets first');
   });
   it('an organization without the rule: the own plan waits on the plan and is decided there', async () => {
     caller = { tenantId: 'ten_nova', userId: admin };

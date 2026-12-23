@@ -156,7 +156,12 @@ let receiver: UserRow | null = null;
 /** A running weekly plan with still-planned visits from today, and another active person in scope sharing the owner's role. */
 async function findMoveSetup() {
   if (week && receiver) return;
-  orgToday = await appToday(admin);
+  // "Today" computed independently of the app: the organization's zone from the server, the page's clock, Intl here.
+  const zone = (await call<{ tenant: { timezone: string } }>(admin, 'GET', '/auth/me')).tenant.timezone;
+  const now = await admin.evaluate(() => Date.now());
+  orgToday = new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(now));
+  // …and the app must agree with it (a wrong app day fails here instead of being taken as the truth).
+  expect(await appToday(admin), `the app's day is the organization's day in ${zone}`).toBe(orgToday);
   const rows = await call<PlanRow[]>(admin, 'GET', '/admin/plans?kind=WEEK&pageSize=100');
   // The running week first (today inside its period), then later approved weeks.
   const running = rows

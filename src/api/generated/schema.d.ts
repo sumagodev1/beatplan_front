@@ -27937,7 +27937,7 @@ export interface operations {
                     "application/json": {
                         /** @enum {boolean} */
                         success: true;
-                        data: components["schemas"]["TerritoryBoundary"];
+                        data: components["schemas"]["TerritoryBoundary"] | null;
                         meta: components["schemas"]["ResponseMeta"];
                     };
                 };
@@ -33779,7 +33779,7 @@ export interface operations {
                     "application/json": {
                         /** @enum {boolean} */
                         success: true;
-                        data: components["schemas"]["AttendanceRegisterRow"];
+                        data: components["schemas"]["AttendanceRegisterRow"][];
                         meta: components["schemas"]["ResponseMeta"];
                         pagination?: components["schemas"]["Pagination"];
                     };
@@ -33931,7 +33931,7 @@ export interface operations {
                     "application/json": {
                         /** @enum {boolean} */
                         success: true;
-                        data: components["schemas"]["AttendanceCorrectionRow"];
+                        data: components["schemas"]["AttendanceCorrectionRow"][];
                         meta: components["schemas"]["ResponseMeta"];
                         pagination?: components["schemas"]["Pagination"];
                     };
@@ -34308,7 +34308,7 @@ export interface operations {
                     "application/json": {
                         /** @enum {boolean} */
                         success: true;
-                        data: components["schemas"]["LeaveRequestRow"];
+                        data: components["schemas"]["LeaveRequestRow"][];
                         meta: components["schemas"]["ResponseMeta"];
                         pagination?: components["schemas"]["Pagination"];
                     };
@@ -34542,7 +34542,7 @@ export interface operations {
                     "application/json": {
                         /** @enum {boolean} */
                         success: true;
-                        data: components["schemas"]["LeaveBalanceRow"];
+                        data: components["schemas"]["LeaveBalanceRow"][];
                         meta: components["schemas"]["ResponseMeta"];
                         pagination?: components["schemas"]["Pagination"];
                     };
@@ -34951,7 +34951,7 @@ export interface operations {
                     "application/json": {
                         /** @enum {boolean} */
                         success: true;
-                        data: components["schemas"]["GeofenceEventRow"];
+                        data: components["schemas"]["GeofenceEventRow"][];
                         meta: components["schemas"]["ResponseMeta"];
                         pagination?: components["schemas"]["Pagination"];
                     };
@@ -34993,7 +34993,7 @@ export interface operations {
                     "application/json": {
                         /** @enum {boolean} */
                         success: true;
-                        data: components["schemas"]["TrackingAlertRow"];
+                        data: components["schemas"]["TrackingAlertRow"][];
                         meta: components["schemas"]["ResponseMeta"];
                         pagination?: components["schemas"]["Pagination"];
                     };
@@ -35032,7 +35032,7 @@ export interface operations {
                     "application/json": {
                         /** @enum {boolean} */
                         success: true;
-                        data: components["schemas"]["TrackingComplianceRow"];
+                        data: components["schemas"]["TrackingComplianceRow"][];
                         meta: components["schemas"]["ResponseMeta"];
                         pagination?: components["schemas"]["Pagination"];
                     };
@@ -35074,7 +35074,7 @@ export interface operations {
                     "application/json": {
                         /** @enum {boolean} */
                         success: true;
-                        data: components["schemas"]["LocationAccessAuditRow"];
+                        data: components["schemas"]["LocationAccessAuditRow"][];
                         meta: components["schemas"]["ResponseMeta"];
                         pagination?: components["schemas"]["Pagination"];
                     };
@@ -35108,7 +35108,7 @@ export interface operations {
                     "application/json": {
                         /** @enum {boolean} */
                         success: true;
-                        data: components["schemas"]["VisitRow"];
+                        data: components["schemas"]["VisitRow"][];
                         meta: components["schemas"]["ResponseMeta"];
                         pagination?: components["schemas"]["Pagination"];
                     };
@@ -35276,7 +35276,7 @@ export interface operations {
                     "application/json": {
                         /** @enum {boolean} */
                         success: true;
-                        data: components["schemas"]["TaskRow"];
+                        data: components["schemas"]["TaskRow"][];
                         meta: components["schemas"]["ResponseMeta"];
                         pagination?: components["schemas"]["Pagination"];
                     };
@@ -35538,7 +35538,7 @@ export interface operations {
                     "application/json": {
                         /** @enum {boolean} */
                         success: true;
-                        data: components["schemas"]["TaskRow"];
+                        data: components["schemas"]["TaskRow"][];
                         meta: components["schemas"]["ResponseMeta"];
                         pagination?: components["schemas"]["Pagination"];
                     };
@@ -35827,7 +35827,7 @@ export interface operations {
                     "application/json": {
                         /** @enum {boolean} */
                         success: true;
-                        data: components["schemas"]["ExpenseClaim"];
+                        data: components["schemas"]["ExpenseClaim"][];
                         meta: components["schemas"]["ResponseMeta"];
                         pagination?: components["schemas"]["Pagination"];
                     };
@@ -36044,7 +36044,7 @@ export interface operations {
                     "application/json": {
                         /** @enum {boolean} */
                         success: true;
-                        data: components["schemas"]["ExpenseClaimRow"];
+                        data: components["schemas"]["ExpenseClaimRow"][];
                         meta: components["schemas"]["ResponseMeta"];
                         pagination?: components["schemas"]["Pagination"];
                     };
@@ -36339,7 +36339,7 @@ export interface operations {
                     "application/json": {
                         /** @enum {boolean} */
                         success: true;
-                        data: components["schemas"]["ExpenseExportRow"];
+                        data: components["schemas"]["ExpenseExportRow"][];
                         meta: components["schemas"]["ResponseMeta"];
                         pagination?: components["schemas"]["Pagination"];
                     };

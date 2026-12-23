@@ -4,7 +4,7 @@
  * "Available offline on the phone" setting, and the notification deep link `?open=<id>`. axe (wcag22aa).
  */
 import { expect, test, type Page } from './fixtures';
-import { actAs, axeScan, expectScreenReady, trackErrors } from './helpers';
+import { actAs, axeScan, expectScreenReady, orgToday, shiftDay, trackErrors } from './helpers';
 
 const REASON = 'Phase 10 end-to-end check';
 type Bp = { tenantApi(m: string, p: string, b?: unknown): Promise<unknown>; mockGrant(keys: string[], userId?: string): void };
@@ -174,8 +174,9 @@ test.describe('Phase 10 web', () => {
     await expectScreenReady(page);
     // find a day the sample data has a full phone buffer on (deterministic per person)
     let date = '';
+    const today = await orgToday(page);
     for (let i = 0; i < 7 && !date; i++) {
-      const d = new Date(Date.now() - i * 86_400_000).toISOString().slice(0, 10);
+      const d = shiftDay(today, -i);
       const rows = (await api(page, 'GET', `/admin/tracking/compliance?date=${d}&pageSize=100`)) as { droppedOnDevice?: number }[];
       if (rows.some((r) => (r.droppedOnDevice ?? 0) > 0)) date = d;
     }
@@ -198,7 +199,7 @@ test.describe('Phase 10 web', () => {
     if (!(await rows.count())) {
       // Before the first visit of the day (after midnight) the seeded check-ins without a position are yesterday's.
       const date = page.getByTestId('p9-visit-date');
-      await date.fill(new Date(Date.parse(`${await date.inputValue()}T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10));
+      await date.fill(shiftDay(await date.inputValue(), -1));
       await expectScreenReady(page);
     }
     await expect(rows.first()).toBeVisible();

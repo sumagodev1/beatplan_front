@@ -18,7 +18,7 @@
  * waiting is rejected in `finally`, so the organization keeps no active test rule.
  */
 import { expect, installLoadRecovery, test, type Browser, type Page } from '../fixtures';
-import { expectScreenReady } from '../helpers';
+import { expectScreenReady, orgToday as appToday } from '../helpers';
 
 const ADMIN_ID = process.env.E2E_ORG_IDENTIFIER ?? '';
 const PASSWORD = process.env.E2E_ORG_PASSWORD ?? '';
@@ -156,7 +156,7 @@ let receiver: UserRow | null = null;
 /** A running weekly plan with still-planned visits from today, and another active person in scope sharing the owner's role. */
 async function findMoveSetup() {
   if (week && receiver) return;
-  orgToday = await admin.evaluate(() => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date()));
+  orgToday = await appToday(admin);
   const rows = await call<PlanRow[]>(admin, 'GET', '/admin/plans?kind=WEEK&pageSize=100');
   // The running week first (today inside its period), then later approved weeks.
   const running = rows

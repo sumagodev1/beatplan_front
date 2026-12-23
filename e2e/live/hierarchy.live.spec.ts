@@ -11,7 +11,7 @@
  * the restructure step is only a *preview*, which changes nothing.
  */
 import { expect, installLoadRecovery, test, type Page } from '../fixtures';
-import { expectScreenReady } from '../helpers';
+import { expectScreenReady, orgToday, shiftDay } from '../helpers';
 
 const IDENTIFIER = process.env.E2E_ORG_IDENTIFIER ?? '';
 const PASSWORD = process.env.E2E_ORG_PASSWORD ?? '';
@@ -78,7 +78,7 @@ test('chart view, levels, quotas, unplaced and history answer', async () => {
 });
 
 test('view as of yesterday renders the tree read-only', async () => {
-  const d = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+  const d = shiftDay(await orgToday(page), -1);
   await visit(`/org/hierarchy?asOf=${d}`);
   await expect(page.getByTestId('as-of-banner')).toHaveAttribute('data-as-of', d);
   await expect(row('India')).toBeVisible();

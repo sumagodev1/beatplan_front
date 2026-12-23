@@ -8,7 +8,7 @@
  * daily plans are prepared from approved weeks and published (§11.2).
  */
 import { expect, test, type Page } from './fixtures';
-import { actAs, axeScan, dismissToasts, expectScreenReady, trackErrors } from './helpers';
+import { actAs, axeScan, dismissToasts, expectScreenReady, orgToday, shiftDay, trackErrors } from './helpers';
 
 type Bp = { tenantApi(m: string, p: string, b?: unknown): Promise<unknown> };
 type Row = { id: string; status: string; kind: string; ownerUserId: string | null; itemCount: number; version: number; approvalRequestId: string | null };
@@ -131,7 +131,7 @@ test('daily plans: prepare from approved weeks, publish the selection (§11.2)',
   await actAs(page, 'ORG');
   await page.goto('/org/beat-plans');
   await expectScreenReady(page);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = await orgToday(page);
   const weeks = await api<Row[]>(page, 'GET', '/admin/plans?kind=WEEK&pageSize=100');
   let date = '';
   for (const w of weeks.filter((x) => ['APPROVED', 'IN_PROGRESS'].includes(x.status))) {
@@ -204,7 +204,7 @@ test('absence replanning: the wizard shows affected visits, team room and sugges
   await actAs(page, 'ORG');
   await page.goto('/org/exceptions/replanning');
   await expectScreenReady(page);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = await orgToday(page);
   let target: { userId: string; date: string } | null = null;
   for (const row of (await api<Row[]>(page, 'GET', '/admin/plans?kind=WEEK&pageSize=100')).filter((x) => ['APPROVED', 'IN_PROGRESS'].includes(x.status))) {
     const d = await api<Detail>(page, 'GET', `/admin/plans/${row.id}`);
@@ -228,11 +228,10 @@ test('absence replanning: the wizard shows affected visits, team room and sugges
   await expect(page.getByTestId('p8-replan-line').first()).toBeVisible();
   // Every line needs a person or a date: carry each forward a week when no suggestion filled it.
   const lines = page.getByTestId('p8-replan-line');
-  const next = new Date(`${target!.date}T00:00:00Z`);
-  next.setUTCDate(next.getUTCDate() + 7);
+  const next = shiftDay(target!.date, 7);
   for (let i = 0; i < (await lines.count()); i++) {
     const date = lines.nth(i).locator('input[type="date"]');
-    if ((await date.count()) && !(await date.inputValue())) await date.fill(next.toISOString().slice(0, 10));
+    if ((await date.count()) && !(await date.inputValue())) await date.fill(next);
   }
   await clean(page);
   await page.getByTestId('p8-replan-apply').click();
@@ -352,7 +351,7 @@ test('planned moves: reschedule a still-planned visit of a running week with a p
   await actAs(page, 'ORG');
   await page.goto('/org/beat-plans');
   await expectScreenReady(page);
-  const today = await page.evaluate(() => new Date().toISOString().slice(0, 10));
+  const today = await orgToday(page);
   const weeks = await api<(Row & { periodEnd: string })[]>(page, 'GET', '/admin/plans?kind=WEEK&pageSize=100');
   let plan: (Detail & { periodEnd: string }) | null = null;
   let item: Detail['items'][number] | undefined;
@@ -365,11 +364,7 @@ test('planned moves: reschedule a still-planned visit of a running week with a p
     }
   }
   if (!plan || !item) test.skip(true, 'no running weekly plan with planned work before its last day in the seed');
-  const next = await page.evaluate((d) => {
-    const x = new Date(`${d}T00:00:00Z`);
-    x.setUTCDate(x.getUTCDate() + 1);
-    return x.toISOString().slice(0, 10);
-  }, item!.date!);
+  const next = shiftDay(item!.date!, 1);
   await page.goto(`/org/beat-plans/${plan!.id}`);
   await expectScreenReady(page);
   await page.getByTestId(`p8-day-${item!.date}`).click();
@@ -399,7 +394,7 @@ test('planned moves: a reassignment an organization rule routes for approval sho
   await actAs(page, 'ORG');
   await page.goto('/org/beat-plans');
   await expectScreenReady(page);
-  const today = await page.evaluate(() => new Date().toISOString().slice(0, 10));
+  const today = await orgToday(page);
   const weeks = await api<Row[]>(page, 'GET', '/admin/plans?kind=WEEK&pageSize=100');
   let plan: Detail | null = null;
   let item: Detail['items'][number] | undefined;
@@ -443,7 +438,14 @@ test('planned moves: a reassignment an organization rule routes for approval sho
     expect(open.some((m) => m.planItemId === item!.id && m.approvalRequestId)).toBe(true);
     expect(errors()).toEqual([]);
   } finally {
-    await page.evaluate(() => (window as unknown as { __bp: { moveApprovalRule(on: boolean): void } }).__bp.moveApprovalRule(false));
+    // The rule lives in this test's own browser context: once the page is closed (a timeout tears it down) the rule is
+    // gone with it, and a clean-up error must not replace the test's first error. On an open page a failing clean-up
+    // still fails the test.
+    await page
+      .evaluate(() => (window as unknown as { __bp: { moveApprovalRule(on: boolean): void } }).__bp.moveApprovalRule(false))
+      .catch((e: unknown) => {
+        if (!page.isClosed()) throw e;
+      });
   }
 });
 
@@ -452,16 +454,12 @@ test('moved work never disappears: a visit moved into a week without a plan wait
   await actAs(page, 'ORG');
   await page.goto('/org/beat-plans');
   await expectScreenReady(page);
-  const today = await page.evaluate(() => new Date().toISOString().slice(0, 10));
+  const today = await orgToday(page);
   const weeks = await api<(Row & { periodStart: string; periodEnd: string })[]>(page, 'GET', '/admin/plans?kind=WEEK&pageSize=100');
   let plan: (Detail & { periodEnd: string; ownerName: string | null }) | null = null;
   let item: Detail['items'][number] | undefined;
   for (const w of weeks.filter((x) => ['APPROVED', 'IN_PROGRESS'].includes(x.status) && x.periodEnd >= today)) {
-    const next = await page.evaluate((d) => {
-      const x = new Date(`${d}T00:00:00Z`);
-      x.setUTCDate(x.getUTCDate() + 1);
-      return x.toISOString().slice(0, 10);
-    }, w.periodEnd);
+    const next = shiftDay(w.periodEnd, 1);
     // The owner must have no plan for the next week (the work then waits).
     const theirs = await api<Row[]>(page, 'GET', `/admin/plans?kind=WEEK&ownerUserId=${w.ownerUserId}&from=${next}&to=${next}`);
     if (theirs.some((x) => x.status !== 'CANCELLED')) continue;
@@ -473,11 +471,7 @@ test('moved work never disappears: a visit moved into a week without a plan wait
     }
   }
   if (!plan || !item) test.skip(true, 'no running weekly plan whose owner has no plan next week');
-  const nextMonday = await page.evaluate((d) => {
-    const x = new Date(`${d}T00:00:00Z`);
-    x.setUTCDate(x.getUTCDate() + 1);
-    return x.toISOString().slice(0, 10);
-  }, plan!.periodEnd);
+  const nextMonday = shiftDay(plan!.periodEnd, 1);
   await page.goto(`/org/beat-plans/${plan!.id}`);
   await expectScreenReady(page);
   await page.getByTestId(`p8-day-${item!.date}`).click();
@@ -550,7 +544,7 @@ test('monthly plan: commitments are a measure and a value, compared with the tar
   if (!id) {
     // No editable monthly plan in the seed: create this month's plan for the top of the reporting tree.
     const root = await api<{ subjectId: string }>(page, 'GET', '/admin/targets/achievement?periodKind=MONTH');
-    const today = await page.evaluate(() => new Date().toISOString().slice(0, 10));
+    const today = await orgToday(page);
     const created = await api<{ id: string }>(page, 'POST', '/admin/plans', { kind: 'MONTH', date: today, nodeId: root.subjectId }).catch(() => null);
     id = created?.id ?? '';
   }

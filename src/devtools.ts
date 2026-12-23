@@ -9,6 +9,7 @@ import { mockGrantToUserRoles } from '@/features/rbac/mock';
 import { mockSetMoveApprovalRule, mockSetOwnDayRule } from '@/features/planning/mock';
 import { tenantAuth } from '@/auth';
 import { MOCK_FAULTS_KEY, mockServer } from '@/api';
+import { orgDayOf } from '@/lib/time';
 
 function persistNow() {
   saveJSON('session', useSession.getState());
@@ -18,6 +19,8 @@ export function installDevtools() {
   (window as unknown as Record<string, unknown>).__bp = {
     session: () => useSession.getState(),
     personas: () => personasOf(getWs()),
+    /** The organization's day as the app computes it (e2e: never the UTC date — between 00:00 and 05:30 IST that is yesterday). */
+    orgToday: () => orgDayOf(),
     /** Act as the first persona whose suggested portal matches (ORG | MANAGER | EMPLOYEE). */
     actAs(portal: PortalKey) {
       const p = personasOf(getWs()).find((x) => x.suggestedPortal === portal);

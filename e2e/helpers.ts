@@ -44,6 +44,22 @@ export async function expectScreenReady(page: Page) {
   await expect(page.locator('h1').first()).toBeVisible();
 }
 
+/**
+ * The organization's day as the app sees it (src/lib/time `orgDayOf`, run in the page, so it follows the page clock
+ * and the organization's time zone). Use this for "today" in every spec: `new Date().toISOString().slice(0, 10)` is the
+ * UTC date, which is yesterday between 00:00 and 05:30 IST. Needs a page of the app (dev hooks) to be loaded.
+ */
+export async function orgToday(page: Page): Promise<string> {
+  await page.waitForFunction(() => '__bp' in window);
+  return page.evaluate(() => (window as unknown as { __bp: { orgToday(): string } }).__bp.orgToday());
+}
+
+/** A calendar day `n` days from `day` (`YYYY-MM-DD` arithmetic; a day has no time zone). */
+export function shiftDay(day: string, n: number): string {
+  const [y, m, d] = day.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
+}
+
 /** Dev-only hook installed by src/devtools.ts. */
 export async function actAs(page: Page, portal: 'ORG' | 'MANAGER' | 'EMPLOYEE') {
   await page.goto('/');

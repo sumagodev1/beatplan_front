@@ -7,7 +7,7 @@
  * no punch button (marking attendance is phone-only).
  */
 import { expect, test, type Page } from './fixtures';
-import { actAs, axeScan, dismissToasts, expectScreenReady, trackErrors } from './helpers';
+import { actAs, axeScan, dismissToasts, expectScreenReady, orgToday, shiftDay, trackErrors } from './helpers';
 
 type Bp = { tenantApi(m: string, p: string, b?: unknown): Promise<unknown> };
 async function api<T>(page: Page, method: string, path: string, body?: unknown): Promise<T> {
@@ -221,7 +221,7 @@ test('visit detail: event trail and carry-forward history', async ({ page }) => 
   if (!(await link.count())) {
     // Before the first visit of the day (e.g. after midnight): yesterday's visits.
     const date = page.getByTestId('p9-visit-date');
-    await date.fill(new Date(Date.parse(`${await date.inputValue()}T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10));
+    await date.fill(shiftDay(await date.inputValue(), -1));
     await expectScreenReady(page);
   }
   if (!(await link.count())) {
@@ -237,8 +237,8 @@ test('visit detail: event trail and carry-forward history', async ({ page }) => 
 
 test('visit detail: the purpose form reads as questions and answers, with the photo and signature as pictures (sim run 2 N1)', async ({ page }) => {
   await actAs(page, 'ORG');
-  const today = new Date().toISOString().slice(0, 10);
-  const from = new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10);
+  const today = await orgToday(page);
+  const from = shiftDay(today, -30);
   const rows = await api<{ id: string; status: string }[]>(page, 'GET', `/admin/visits?from=${from}&to=${today}&status=COMPLETED&pageSize=5`);
   const done = rows.find((r) => r.status === 'COMPLETED');
   expect(done, 'the sample data has a completed visit').toBeTruthy();

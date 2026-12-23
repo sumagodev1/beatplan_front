@@ -5,7 +5,7 @@
  * surfaces.
  */
 import { expect, test } from './fixtures';
-import { actAs, axeScan, dismissToasts, expectScreenReady, trackErrors } from './helpers';
+import { actAs, axeScan, dismissToasts, expectScreenReady, orgToday, trackErrors } from './helpers';
 
 test('modules: menu route, switch off with a reason (data kept), switch on, settings', async ({ page }) => {
   const errors = trackErrors(page);
@@ -90,7 +90,7 @@ test('employee: role history and the roles held on a day', async ({ page }) => {
   const hist = page.getByTestId('p7-emp-role-history');
   await expect(hist).toContainText('Role history');
   await expect(hist.getByTestId('p7-emp-role-history-row').first()).toContainText('Current');
-  await page.getByTestId('p7-emp-asof-date').fill(new Date().toISOString().slice(0, 10));
+  await page.getByTestId('p7-emp-asof-date').fill(await orgToday(page));
   await page.getByTestId('p7-emp-asof-go').click();
   await expect(page.getByTestId('p7-emp-asof-roles')).not.toHaveText('—');
   expect(await axeScan(page)).toEqual([]);

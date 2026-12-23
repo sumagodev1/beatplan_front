@@ -10,7 +10,7 @@
  * Credentials come from the environment only — never commit them.
  */
 import { expect, installLoadRecovery, test, type Page } from '../fixtures';
-import { expectScreenReady } from '../helpers';
+import { expectScreenReady, orgToday } from '../helpers';
 
 const ADMIN_ID = process.env.E2E_ORG_IDENTIFIER ?? '';
 const PASSWORD = process.env.E2E_ORG_PASSWORD ?? '';
@@ -54,7 +54,7 @@ test('settings, calendars, holidays, import templates, employees and teams load 
   // One holiday, created and removed again.
   const name = `E2E holiday ${RUN}`;
   await page.getByTestId('p7-hol-add').click();
-  await page.getByTestId('p7-hol-date').fill(`${new Date().getFullYear()}-12-30`);
+  await page.getByTestId('p7-hol-date').fill(`${(await orgToday(page)).slice(0, 4)}-12-30`);
   await page.getByTestId('p7-hol-name').fill(name);
   await page.getByTestId('p7-hol-type').selectOption({ index: 1 });
   const dlg = page.getByRole('dialog', { name: /Add holiday/ });
@@ -181,7 +181,7 @@ test('§11.9 against the final backend (read-only except one note)', async () =>
   await expectScreenReady(page);
   await page.getByRole('tab', { name: 'History' }).click();
   await expect(page.getByTestId('p7-emp-role-history-row').first()).toBeVisible();
-  await page.getByTestId('p7-emp-asof-date').fill(new Date().toISOString().slice(0, 10));
+  await page.getByTestId('p7-emp-asof-date').fill(await orgToday(page));
   await page.getByTestId('p7-emp-asof-go').click();
   await expect(page.getByTestId('p7-emp-asof-roles')).not.toHaveText('—');
   await expect(page.getByTestId('error-state')).toHaveCount(0);

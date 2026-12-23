@@ -5,7 +5,7 @@
  * entitlement override, renew / extend / add-on, app versions and maintenance with a required reason, Blueprint Studio.
  */
 import { expect, test, type Page } from './fixtures';
-import { axeScan, expectScreenReady, trackErrors } from './helpers';
+import { axeScan, expectScreenReady, shiftDay, trackErrors } from './helpers';
 
 const ORG = 'ten_nova';
 
@@ -265,9 +265,7 @@ test.describe('P3-B10 organization editors', () => {
     await page.getByRole('button', { name: 'Extend', exact: true }).click();
     let dialog = page.getByRole('dialog');
     const end = await dialog.getByLabel(/^New end date/).getAttribute('min');
-    const later = new Date(`${end ?? '2027-01-01'}T00:00:00Z`);
-    later.setUTCDate(later.getUTCDate() + 30);
-    await dialog.getByLabel(/^New end date/).fill(later.toISOString().slice(0, 10));
+    await dialog.getByLabel(/^New end date/).fill(shiftDay(end ?? '2027-01-01', 30));
     await confirmReason(page, 'Goodwill extension', 'Extend');
     await expect(toast(page, /Extended to/)).toBeVisible();
 

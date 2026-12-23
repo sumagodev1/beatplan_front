@@ -4,7 +4,7 @@
  * operation through preview → apply (and a stale preview), the as-of-date view, and placing a person.
  */
 import { expect, test, type Locator, type Page } from './fixtures';
-import { actAs, axeScan, expectScreenReady, trackErrors } from './helpers';
+import { actAs, axeScan, expectScreenReady, orgToday, shiftDay, trackErrors } from './helpers';
 
 const REASON = 'Phase 5 end-to-end check';
 
@@ -16,11 +16,8 @@ const rows = (page: Page) => page.getByTestId('tree-outline').getByTestId('tree-
 const rowByName = (page: Page, name: string) => rows(page).filter({ hasText: name }).first();
 /** The node drawer (a dialog named after the node) — its footer holds the actions. */
 const drawerOf = (page: Page, name: string) => page.getByRole('dialog', { name, exact: true });
-const isoIn = (days: number) => {
-  const d = new Date();
-  d.setDate(d.getDate() + days);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-};
+/** A day `days` from the organization's today (never the browser's or the UTC date). */
+const isoIn = async (page: Page, days: number) => shiftDay(await orgToday(page), days);
 
 async function confirmWithReason(dialog: Locator, button: string | RegExp) {
   await dialog.getByLabel(/^Reason/).fill(REASON);
@@ -198,7 +195,7 @@ test.describe('Phase 5 hierarchy builder', () => {
     expect(await axeScan(page)).toEqual([]);
     await dialog.getByRole('option', { name: new RegExp(person) }).first().click();
     await expect(picker).toHaveValue(new RegExp(person));
-    await dialog.getByLabel('Effective from').fill(isoIn(7));
+    await dialog.getByLabel('Effective from').fill(await isoIn(page, 7));
     // a secondary position (the person may already have a primary one)
     const primary = dialog.getByRole('checkbox', { name: /Primary position/ });
     if (await primary.isChecked()) await primary.uncheck();
@@ -209,7 +206,7 @@ test.describe('Phase 5 hierarchy builder', () => {
 
     await row.getByRole('button', { name: `End the assignment of ${person}` }).click();
     const end = page.getByRole('dialog', { name: new RegExp(`^End ${person}`) });
-    await end.getByLabel('Last day').fill(isoIn(30));
+    await end.getByLabel('Last day').fill(await isoIn(page, 30));
     await confirmWithReason(end, 'End');
     await expect(end).toBeHidden();
     await expect(drawer.getByTestId('node-person').filter({ hasText: person })).toContainText(/–/);
@@ -228,9 +225,9 @@ test.describe('Phase 5 hierarchy builder', () => {
     await expect(rowByName(page, 'E2E Today Only')).toBeVisible();
     await page.keyboard.press('Escape');
 
-    await page.getByTestId('as-of-input').fill(isoIn(-1));
+    await page.getByTestId('as-of-input').fill(await isoIn(page, -1));
     await page.getByRole('button', { name: 'View', exact: true }).click();
-    await expect(page.getByTestId('as-of-banner')).toHaveAttribute('data-as-of', isoIn(-1));
+    await expect(page.getByTestId('as-of-banner')).toHaveAttribute('data-as-of', await isoIn(page, -1));
     await expect(page.getByRole('button', { name: 'Add top-level node' })).toHaveCount(0);
     await expandRow(page, rowByName(page, s.root.name));
     for (const k of s.l2) await expect(rowByName(page, k.name)).toBeVisible();
@@ -256,7 +253,7 @@ test.describe('Phase 5 hierarchy builder', () => {
     const s = await shape(page);
     await dialog.getByRole('textbox', { name: /^Search: Node/ }).fill(s.root.name);
     await dialog.getByTestId('node-picker').getByText(s.root.name, { exact: true }).click();
-    await dialog.getByLabel('Effective from').fill(isoIn(0));
+    await dialog.getByLabel('Effective from').fill(await isoIn(page, 0));
     await confirmWithReason(dialog, 'Place');
     await expect(dialog).toBeHidden();
     await expect(list.getByTestId('unplaced-row')).toHaveCount(count - 1);

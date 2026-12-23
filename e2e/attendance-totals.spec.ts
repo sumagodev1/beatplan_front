@@ -5,7 +5,7 @@
  * + leave + off = days), a day with two statuses says both in text, and My attendance gives the same sum in words.
  */
 import { expect, test, type Page } from './fixtures';
-import { actAs, axeScan, dismissToasts, expectScreenReady, trackErrors } from './helpers';
+import { actAs, axeScan, dismissToasts, expectScreenReady, orgToday, shiftDay, trackErrors } from './helpers';
 
 type Bp = { tenantApi(m: string, p: string, b?: unknown): Promise<unknown>; actAsUser(id: string): void };
 const api = <T>(page: Page, method: string, path: string) => page.evaluate(([m, p]) => (window as unknown as { __bp: Bp }).__bp.tenantApi(m, p), [method, path] as const) as Promise<T>;
@@ -21,16 +21,15 @@ interface Row {
   days: Day[];
   totals: Record<string, number>;
 }
-const shift = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
 /** The seeded week and its two people, found from the server's own answer. */
 async function caseWeek(page: Page) {
-  const now = new Date().toISOString().slice(0, 10);
-  const rows = await api<Row[]>(page, 'GET', `/admin/attendance/register?from=${shift(now, -29)}&to=${shift(now, -13)}&pageSize=200`);
+  const now = await orgToday(page);
+  const rows = await api<Row[]>(page, 'GET', `/admin/attendance/register?from=${shiftDay(now, -29)}&to=${shiftDay(now, -13)}&pageSize=200`);
   const mixed = rows.find((r) => r.days.some((d) => d.checkInAt && d.statusCodes.includes('WEEKLY_OFF')));
   expect(mixed, 'the seeded person who worked a weekly off').toBeTruthy();
   const sunday = mixed!.days.find((d) => d.checkInAt && d.statusCodes.includes('WEEKLY_OFF'))!.date;
-  const week = Array.from({ length: 7 }, (_, i) => shift(sunday, i - 6));
+  const week = Array.from({ length: 7 }, (_, i) => shiftDay(sunday, i - 6));
   const late = rows.find((r) => week.slice(0, 6).every((date) => r.days.find((d) => d.date === date)?.statusCode === 'LATE'));
   expect(late, 'the seeded person late every working day').toBeTruthy();
   return { week, mixed: mixed!, late: late! };

@@ -40,6 +40,8 @@ export default defineConfig({
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }], ['github']] : [['list'], ['html', { open: 'never' }]],
   use: {
     baseURL,
+    // E2E_TZ: the browser's time zone (e.g. UTC, to tell the organization's zone from the browser's); see E2E_CLOCK in e2e/fixtures.ts.
+    ...(process.env.E2E_TZ ? { timezoneId: process.env.E2E_TZ } : {}),
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },

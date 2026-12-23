@@ -165,10 +165,20 @@ function recordRecovery(info: TestInfo, description: string) {
   appendFileSync(file, `${JSON.stringify(line)}\n`);
 }
 
+/**
+ * A fixed start for the browser's clock (`E2E_CLOCK`, an ISO instant — `npm run test:e2e:night` uses Sunday
+ * 27 Dec 2026, 00:30 IST, when the UTC date is still the day before). Every page's clock starts there and then runs on
+ * as usual, so the app, the in-browser mock and `orgToday(page)` all see that day; the specs' own Node code takes
+ * "today" from the page. The machine's real clock is used when it is not set. `E2E_TZ` (config) sets the browser's zone.
+ */
+export const E2E_CLOCK = process.env.E2E_CLOCK ? new Date(process.env.E2E_CLOCK) : null;
+if (E2E_CLOCK && Number.isNaN(E2E_CLOCK.getTime())) throw new Error(`E2E_CLOCK is not a date: ${process.env.E2E_CLOCK}`);
+
 export const test = base.extend<{ recoverableLoadError: string }>({
   /** The error that counts as a network change; e2e/load-recovery.spec.ts swaps in one `route.abort` can make. */
   recoverableLoadError: [NETWORK_CHANGED, { option: true }],
   page: async ({ page, recoverableLoadError }, provide, testInfo) => {
+    if (E2E_CLOCK) await page.clock.install({ time: E2E_CLOCK });
     await installLoadRecovery(page, testInfo, recoverableLoadError);
     await provide(page);
   },

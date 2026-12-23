@@ -18,6 +18,8 @@ import { ActionError, ErrorState, ExportButton, LoadingState, ReasonDialog, useD
 import { errorMessage } from '@/features/platform/errors';
 import { cachedOptions, useOptionEpoch } from '@/features/forms/optionCache';
 import { FormRenderer, type ResolvedOption, type Values } from '@/features/forms/FormRenderer';
+import { UploadGuardMessage, useUploadGuard } from '@/features/forms/FileFields';
+import { DetailValue, wideValue } from './DetailValue';
 import type { Field, FieldError, FormSchema } from '@/features/forms/engine';
 import { hierarchyApi } from '@/features/hierarchy/api';
 import { orgAdminApi } from '@/features/platform/api';
@@ -257,9 +259,10 @@ function RecordEditor({ entity, record, onClose, onSaved }: { entity: PublishedE
   const [idem] = useState(() => uuid());
   const name = labelOf(entity.labels, entity.key);
   const recordCtx = useMemo(() => ({ data: { entityKey: entity.key, recordId: record?.id ?? null, state: record?.stateKey ?? null } }), [entity.key, record?.id, record?.stateKey]);
+  const uploads = useUploadGuard();
   const save = async () => {
     setTried(true);
-    if (hasErrors) return;
+    if (!uploads.check() || hasErrors) return;
     setBusy(true);
     setError(null);
     setErrors([]);
@@ -301,9 +304,10 @@ function RecordEditor({ entity, record, onClose, onSaved }: { entity: PublishedE
     >
       <div className="space-y-4" data-testid="rec-editor">
         {record && record.lockedFields.length > 0 && <div data-testid="rec-locked-fields"><Callout tone="info">{record.lockedFields.includes('*') ? t('rec.lockedAll') : t('rec.lockedSome')}</Callout></div>}
-        <FormRenderer schema={schema} values={values} onChange={setValues} loadOptions={loadOptions} showAllErrors={tried} serverErrors={errors} idPrefix="rec" onEvaluate={(ev) => setHasErrors(ev.errors.length > 0)} lockedFields={record?.lockedFields} autoNumberField={def.autoNumber?.field} context={recordCtx} />
+        <FormRenderer schema={schema} values={values} onChange={setValues} loadOptions={loadOptions} showAllErrors={tried} serverErrors={errors} idPrefix="rec" onEvaluate={(ev) => setHasErrors(ev.errors.length > 0)} lockedFields={record?.lockedFields} autoNumberField={def.autoNumber?.field} context={recordCtx} onPendingChange={uploads.onPendingChange} />
         {def.nodeTreeKey && <NodePicker treeKey={def.nodeTreeKey} value={nodeId} onChange={setNodeId} />}
         {def.ownerMode === 'ASSIGNED' && <UserPicker label={t('rec.owner')} value={ownerUserId} onChange={setOwner} testId="rec-owner" />}
+        <UploadGuardMessage message={uploads.message} />
         {tried && hasErrors && <Callout tone="danger">{t('rec.fixErrors')}</Callout>}
         <ActionError error={errors.length ? null : error} />
       </div>
@@ -441,7 +445,7 @@ function RecordValues({ entity, record }: { entity: PublishedEntity; record: Ent
   const shown = fields.filter((f) => record.data[f.key] !== undefined);
   return (
     <div className="space-y-3" data-testid="rec-values">
-      {shown.length ? <KeyValue cols={2} items={shown.map((f) => ({ label: fieldLabel(f), value: displayValue(f, record.data[f.key], maps), full: f.type === 'longtext' || f.type === 'repeat' }))} /> : <p className="text-sm text-ink-3">{t('rec.noValues')}</p>}
+      {shown.length ? <KeyValue cols={2} items={shown.map((f) => ({ label: fieldLabel(f), value: <DetailValue f={f} value={record.data[f.key]} maps={maps} testId={`rec-value-${f.key}`} />, full: wideValue(f) }))} /> : <p className="text-sm text-ink-3">{t('rec.noValues')}</p>}
       <p className="text-xs text-ink-3">
         {t('rec.meta', { v: record.version, ev: record.entityVersion, at: fmtDateTimeIn(record.updatedAt) })}
       </p>
@@ -543,9 +547,10 @@ export function TransitionDialog({ entity, record, view, transition, toLabel, on
   const [formErrors, setFormErrors] = useState<FieldError[]>([]);
   // One operation id per dialog: a retried submit replays the first result (§11.5).
   const [operationId] = useState(() => uuid());
+  const uploads = useUploadGuard();
   const submit = async () => {
     setTried(true);
-    if (mobileOnly || evBad || gpsNoAccuracy || (formKey && (fvBad || !form.data))) return;
+    if (!uploads.check() || mobileOnly || evBad || gpsNoAccuracy || (formKey && (fvBad || !form.data))) return;
     setBusy(true);
     setError(null);
     setFormErrors([]);
@@ -602,9 +607,10 @@ export function TransitionDialog({ entity, record, view, transition, toLabel, on
         {formKey && (
           <fieldset className="rounded-lg border border-line p-3" data-testid="transition-form">
             <legend className="px-1 text-sm font-medium text-ink-1">{form.data ? labelOf(form.data.labels, formKey) : t('rec.ev.form')}</legend>
-            {form.error ? <ErrorState error={form.error} onRetry={form.reload} compact /> : !form.data ? <LoadingState /> : <FormRenderer schema={form.data.schema} values={fv} onChange={setFv} loadOptions={loadOptions} showAllErrors={tried} serverErrors={formErrors} idPrefix="evf" onEvaluate={(x) => setFvBad(x.errors.length > 0)} />}
+            {form.error ? <ErrorState error={form.error} onRetry={form.reload} compact /> : !form.data ? <LoadingState /> : <FormRenderer schema={form.data.schema} values={fv} onChange={setFv} loadOptions={loadOptions} showAllErrors={tried} serverErrors={formErrors} idPrefix="evf" onEvaluate={(x) => setFvBad(x.errors.length > 0)} onPendingChange={uploads.onPendingChange} />}
           </fieldset>
         )}
+        <UploadGuardMessage message={uploads.message} />
         {missing.length > 0 && <Callout tone="danger" title={t('err.EVIDENCE_REQUIRED')}>{missing.map((m) => t(`rec.ev.${m}` as 'rec.ev.photo')).join(', ')}</Callout>}
         {stale ? (
           <div data-testid="transition-stale">

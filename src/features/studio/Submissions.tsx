@@ -20,7 +20,9 @@ import { formsApi } from './api';
 import { labelOf, useStudioPerms } from './hooks';
 import { loadOptions } from './publish';
 import { serverFieldErrors } from './RecordsWorkspace';
-import { displayValue, fieldLabel, fieldMap } from './display';
+import { fieldLabel, fieldMap } from './display';
+import { DetailValue, UntypedValue, wideValue } from './DetailValue';
+import { UploadGuardMessage, useUploadGuard } from '@/features/forms/FileFields';
 import { Gate } from './ui';
 import type { FormSubmission } from './schemas';
 
@@ -87,7 +89,7 @@ function SubmissionList({ formKey }: { formKey: string }) {
   const cols: Column<FormSubmission>[] = [
     { key: 'createdAt', header: t('sub.when'), cell: (r) => fmtDateTime(r.createdAt), sortable: false },
     { key: 'by', header: t('sub.by'), cell: (r) => r.submittedByName ?? t('rec.unknownPerson'), sortable: false },
-    { key: 'formVersion', header: t('sub.version'), cell: (r) => <Badge>{t('rec.wfVersion', { n: r.formVersion })}</Badge>, sortable: false, hideBelow: 'sm' },
+    { key: 'formVersion', header: t('sub.version'), cell: (r) => <Badge>{t('sub.versionN', { n: r.formVersion })}</Badge>, sortable: false, hideBelow: 'sm' },
   ];
   if (page.error && !rows.length) return <ErrorState error={page.error} onRetry={page.reload} />;
   if (!page.data && !rows.length) return <LoadingState />;
@@ -120,11 +122,11 @@ function SubmissionDrawer({ submission: s, onClose }: { submission: FormSubmissi
     <Drawer open onClose={onClose} width="lg" title={t('sub.detail', { when: fmtDateTime(s.createdAt) })} description={s.submittedByName ?? undefined}>
       <div className="space-y-3" data-testid="sub-detail">
         {schema.data ? (
-          <KeyValue cols={2} items={fields.filter((f: Field) => s.data[f.key] !== undefined).map((f) => ({ label: fieldLabel(f), value: displayValue(f, s.data[f.key], {}), full: f.type === 'longtext' || f.type === 'repeat' }))} />
+          <KeyValue cols={2} items={fields.filter((f: Field) => s.data[f.key] !== undefined).map((f) => ({ label: fieldLabel(f), value: <DetailValue f={f} value={s.data[f.key]} testId={`sub-value-${f.key}`} />, full: wideValue(f) }))} />
         ) : schema.loading ? (
           <LoadingState />
         ) : (
-          <KeyValue cols={2} items={Object.entries(s.data).map(([k, v]) => ({ label: k, value: typeof v === 'object' ? t('sub.complexValue') : String(v) }))} />
+          <KeyValue cols={2} items={Object.entries(s.data).map(([k, v]) => ({ label: k, value: <UntypedValue value={v} testId={`sub-value-${k}`} /> }))} />
         )}
         <p className="text-xs text-ink-3">{t('sub.meta', { v: s.formVersion })}</p>
       </div>
@@ -142,11 +144,12 @@ function FillForm({ formKey, onDone }: { formKey: string; onDone: () => void }) 
   const [errors, setErrors] = useState<FieldError[]>([]);
   // One operation id per filled form: a retried submit is the same submission (§11.4).
   const [operationId, setOperationId] = useState(() => uuid());
+  const uploads = useUploadGuard();
   if (form.error && !form.data) return <ErrorState error={form.error} onRetry={form.reload} />;
   if (!form.data) return <LoadingState />;
   const submit = async () => {
     setTried(true);
-    if (bad) return;
+    if (!uploads.check() || bad) return;
     setBusy(true);
     setError(null);
     setErrors([]);
@@ -166,7 +169,8 @@ function FillForm({ formKey, onDone }: { formKey: string; onDone: () => void }) 
   };
   return (
     <Card className="space-y-4" data-testid="sub-fill">
-      <FormRenderer schema={form.data.schema as FormSchema} values={values} onChange={setValues} loadOptions={loadOptions} showAllErrors={tried} serverErrors={errors} idPrefix="sub" onEvaluate={(ev) => setBad(ev.errors.length > 0)} />
+      <FormRenderer schema={form.data.schema as FormSchema} values={values} onChange={setValues} loadOptions={loadOptions} showAllErrors={tried} serverErrors={errors} idPrefix="sub" onEvaluate={(ev) => setBad(ev.errors.length > 0)} onPendingChange={uploads.onPendingChange} />
+      <UploadGuardMessage message={uploads.message} />
       {tried && bad && <Callout tone="danger">{t('rec.fixErrors')}</Callout>}
       <ActionError error={errors.length ? null : error} />
       <div className="flex justify-end">

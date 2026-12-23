@@ -8,14 +8,14 @@ import { toast } from '@/store/toast';
 import { Badge, DataTable, EmptyState, Field, Input, PageHeader, Panel } from '@/components/ui';
 import { platformApi } from '@/features/platform/api';
 import { codeLabel } from '@/features/platform/errors';
-import { jobAsOfError, localToday, type JobRow } from '@/features/platform/schemas';
+import { jobAsOfError, platformToday, type JobRow } from '@/features/platform/schemas';
 import { Async, ReasonDialog, TEXT_TONE, WriteButton } from '@/features/platform/ui';
 
 export default function JobsPage() {
   const jobs = useAsync(() => platformApi.jobs(), []);
   const [running, setRunning] = useState<JobRow | null>(null);
   const [asOf, setAsOf] = useState('');
-  const today = localToday();
+  const today = platformToday();
   // D4: the server refuses a future day (400); say so before sending.
   const asOfError = jobAsOfError(asOf, today);
   return (

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { ApiError, createMockServer, type MockServer } from '@/api';
 import { installPlatformMock, mockDates, resetMockPlatform, rollbackPreviewOf } from './mock';
 import { featureName, isForbidden, isMissingEndpoint, isNotFound, isSubscriptionExpired, pickLabel, planName, platformErrorView, preflightOf, rememberFeatureLabels, rememberPlanNames } from './errors';
-import { jobAsOfError, localToday, onboardTenantRequestSchema, paymentRuleErrors, type OnboardTenantRequest } from './schemas';
+import { jobAsOfError, platformToday, tenantToday, onboardTenantRequestSchema, paymentRuleErrors, type OnboardTenantRequest } from './schemas';
 import { enabledModules, moduleEnabled } from './orgEntitlements';
 import { canWritePlatform, initials } from './ui';
 import { localOverridePreflight } from './tenant/Entitlements';
@@ -253,7 +253,14 @@ describe('client-side rules', () => {
     expect(jobAsOfError('', today)).toBeNull();
     expect(jobAsOfError(today, today)).toBeNull();
     expect(jobAsOfError('2026-12-15', today)).toBe('v.notFuture');
-    expect(localToday(new Date(2026, 0, 5))).toBe('2026-01-05');
+  });
+
+  it('the platform day and a tenant day come from their own zone, never the UTC or browser date (00:30 IST)', () => {
+    const night = new Date('2026-12-23T19:00:00Z'); // 24 Dec 00:30 IST; the UTC date is still the 23rd
+    expect(platformToday(night)).toBe('2026-12-24');
+    expect(tenantToday('Asia/Kolkata', night)).toBe('2026-12-24');
+    expect(tenantToday('Europe/London', night)).toBe('2026-12-23');
+    expect(tenantToday(null, night)).toBe('2026-12-24');
   });
 
   it('edit-organization validation', () => {
@@ -386,7 +393,7 @@ describe('mock matches the backend rules (D9, M8, D3–D6)', () => {
     body.subscription = { ...body.subscription, trial: false };
     const a = await call('POST', '/platform/tenants', body, 'kp');
     const id = (a.data as { tenant: { id: string } }).tenant.id;
-    const base = { amount: '100', currency: 'INR', paidOn: localToday(), method: 'UPI', markPaid: true, reason: 'paid' };
+    const base = { amount: '100', currency: 'INR', paidOn: tenantToday('Asia/Kolkata'), method: 'UPI', markPaid: true, reason: 'paid' };
     expect((await call('POST', `/platform/tenants/${id}/payments`, { ...base, amount: '0' })).error?.code).toBe('VALIDATION_FAILED');
     expect((await call('POST', `/platform/tenants/${id}/payments`, { ...base, currency: 'USD' })).error?.code).toBe('VALIDATION_FAILED');
     expect((await call('POST', `/platform/tenants/${id}/payments`, { ...base, paidOn: '2999-01-01' })).error?.code).toBe('VALIDATION_FAILED');

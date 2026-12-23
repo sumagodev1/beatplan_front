@@ -5,6 +5,7 @@
  */
 import { en, type MessageKey } from './en';
 import { DEFAULT_TERMINOLOGY } from '@/lib/terminology';
+import { getOrgTimeZone } from '@/lib/time';
 
 export type { MessageKey };
 export type Messages = Record<MessageKey, string>;
@@ -91,7 +92,10 @@ export function fmtDateTimeIn(iso: string | null | undefined): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '—';
   const tag = `${getLocale()}-IN`;
-  let f = dateTimeFmts.get(tag);
-  if (!f) dateTimeFmts.set(tag, (f = new Intl.DateTimeFormat(tag, { dateStyle: 'medium', timeStyle: 'short' })));
+  // In the organization's time zone (the browser's only when none is known), like every other instant on screen.
+  const zone = getOrgTimeZone() ?? undefined;
+  const key = `${tag}|${zone ?? ''}`;
+  let f = dateTimeFmts.get(key);
+  if (!f) dateTimeFmts.set(key, (f = new Intl.DateTimeFormat(tag, { dateStyle: 'medium', timeStyle: 'short', timeZone: zone })));
   return f.format(d);
 }

@@ -67,6 +67,7 @@ import {
 } from './seed';
 import type { PartialPolicy } from './schemas';
 import { ROLE_MANAGE, roleGrantBlock, userManageBlock, type GrantBlock } from './grants';
+import { orgDayOf } from '@/lib/time';
 
 const POLICY_SECTIONS = sectionsOf(P4_POLICY_FIELDS);
 
@@ -165,6 +166,8 @@ const save = () => {
   if (persist) saveJSON(KEY, state);
 };
 const nowIso = () => new Date().toISOString();
+/** File names carry the organization's day (server 27be09c), not the UTC date. */
+const todayOrg = () => orgDayOf();
 const err = (code: string, message: string, status: number, details?: unknown) => new ApiError({ code, message, status, details });
 /** 400 VALIDATION_FAILED with field issues `[{ path, message }]` (the server's shape). */
 /** The server's PageQuery: 1..100, a larger value is a 400. */
@@ -1380,7 +1383,7 @@ export function installRbacMock(server: MockServer, auth: RbacMockAuth, options:
       save();
       return new Response(`\uFEFF${toCsv(cols, rows as unknown as Record<string, unknown>[])}`, {
         status: 200,
-        headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="users-${nowIso().slice(0, 10)}.csv"` },
+        headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="users-${todayOrg()}.csv"` },
       });
     })
     .on('GET', '/admin/users/:id/policy-overrides', (req) => {
@@ -1597,7 +1600,7 @@ export function installRbacMock(server: MockServer, auth: RbacMockAuth, options:
       const out = rows.map((r) => ({ ...r, before: json(r.before), after: json(r.after), metadata: json(r.metadata) }));
       return new Response(`\uFEFF${toCsv(cols, out as unknown as Record<string, unknown>[])}`, {
         status: 200,
-        headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="audit-${nowIso().slice(0, 10)}.csv"` },
+        headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="audit-${todayOrg()}.csv"` },
       });
     })
 

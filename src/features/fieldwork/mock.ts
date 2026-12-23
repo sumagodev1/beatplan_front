@@ -520,6 +520,8 @@ export function mockFieldworkState(): MockState {
 }
 const nowIso = () => nowFn().toISOString();
 const today = () => orgDayOf(nowFn());
+/** The organization's day of an instant (filters, due days, file names), like the server — never its UTC date. */
+const dayOf = (iso: string) => orgDayOf(new Date(iso));
 /** ISO instant of `minutes` after midnight of an organization day (the sample organization runs on IST). */
 const at = (date: string, minutes: number) => new Date(Date.parse(`${date}T00:00:00+05:30`) + minutes * 60_000).toISOString();
 const minutesOf = (iso: string) => {
@@ -1792,8 +1794,8 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
           (!f('channel') || d.channel === f('channel')) &&
           (!f('eventCode') || d.eventCode === f('eventCode')) &&
           (!f('userId') || d.userId === f('userId')) &&
-          (!f('from') || d.createdAt.slice(0, 10) >= f('from')!) &&
-          (!f('to') || d.createdAt.slice(0, 10) <= f('to')!),
+          (!f('from') || dayOf(d.createdAt) >= f('from')!) &&
+          (!f('to') || dayOf(d.createdAt) <= f('to')!),
       )
       .map((d) => {
         const u = mockTenantUsers(c.tenantId).find((x) => x.id === d.userId);
@@ -2288,7 +2290,7 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     status: job.status,
     rowCount: job.rowCount,
     fileId: `export-${job.id}`,
-    fileName: `${job.kind.toLowerCase()}-${job.createdAt.slice(0, 10)}.${job.format.toLowerCase()}`,
+    fileName: `${job.kind.toLowerCase()}-${dayOf(job.createdAt)}.${job.format.toLowerCase()}`,
     createdAt: job.createdAt,
     finishedAt: job.createdAt,
   });
@@ -3283,7 +3285,7 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
         joinedAt: p.joinedAt ?? v.checkInAt ?? `${v.date}T00:00:00.000Z`,
         leftAt: p.leftAt,
       })),
-      followUps: c.t.tasks.filter((x) => x.visitId === v.id).map((x) => ({ kind: 'TASK', id: x.id, date: x.dueAt.slice(0, 10), status: x.status })),
+      followUps: c.t.tasks.filter((x) => x.visitId === v.id).map((x) => ({ kind: 'TASK', id: x.id, date: dayOf(x.dueAt), status: x.status })),
       planItem: item ? { id: item.id, planId: item.planId, source: item.source, state: v.status === 'COMPLETED' ? 'EXECUTED' : v.status === 'MISSED' ? 'MISSED' : 'PLANNED', origin } : null,
       exception: null,
       unplannedApproval: v.source === 'UNPLANNED' ? { status: v.flags.includes('UNPLANNED_REJECTED') ? 'REJECTED' : 'PENDING', requestId: `req-${v.id}` } : null,
@@ -3399,8 +3401,8 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
           (!qbool(req, 'overdue') || r.overdue) &&
           (!f('customerId') || r.customer?.id === f('customerId')) &&
           (!f('batchId') || r.batchId === f('batchId')) &&
-          (!f('dueFrom') || r.dueAt.slice(0, 10) >= f('dueFrom')!) &&
-          (!f('dueTo') || r.dueAt.slice(0, 10) <= f('dueTo')!) &&
+          (!f('dueFrom') || dayOf(r.dueAt) >= f('dueFrom')!) &&
+          (!f('dueTo') || dayOf(r.dueAt) <= f('dueTo')!) &&
           (!q || `${r.title} ${r.assignee?.name ?? ''} ${r.customer?.name ?? ''}`.toLowerCase().includes(q)),
       )
       .sort((a, b) => a.dueAt.localeCompare(b.dueAt));
@@ -3458,7 +3460,7 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
         updatedAt: nowIso(),
       };
       c.t.tasks.push(x);
-      notify(c.tenantId, c.t, uid, 'task.assigned', { title, dueAt: x.dueAt.slice(0, 10), assignedBy: c.name ?? '—' }, { id: x.id });
+      notify(c.tenantId, c.t, uid, 'task.assigned', { title, dueAt: dayOf(x.dueAt), assignedBy: c.name ?? '—' }, { id: x.id });
       return x;
     });
     audit(c, 'task.create', 'task', batchId, null, { title, count: created.length });
@@ -3543,7 +3545,7 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     x.status = 'OPEN';
     x.version++;
     x.updatedAt = nowIso();
-    notify(c.tenantId, c.t, to, 'task.assigned', { title: x.title, dueAt: x.dueAt.slice(0, 10), assignedBy: c.name ?? '—' }, { id: x.id });
+    notify(c.tenantId, c.t, to, 'task.assigned', { title: x.title, dueAt: dayOf(x.dueAt), assignedBy: c.name ?? '—' }, { id: x.id });
     audit(c, 'task.reassign', 'task', x.id, reason);
     save();
     return taskRow(c, x); // §11.7: PATCH / reassign / comments answer a TaskRow
@@ -3849,7 +3851,7 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     rowCount: x.rowCount,
     claimCount: x.claimCount,
     fileId: x.status === 'DONE' ? `export-${x.id}` : null,
-    fileName: x.status === 'DONE' ? `expenses-${x.createdAt.slice(0, 10)}.csv` : null,
+    fileName: x.status === 'DONE' ? `expenses-${dayOf(x.createdAt)}.csv` : null,
     markExported: x.markExported ?? false,
     createdBy: x.createdBy ? { id: x.createdBy, name: userName(c.tenantId, x.createdBy) } : null,
     createdAt: x.createdAt,

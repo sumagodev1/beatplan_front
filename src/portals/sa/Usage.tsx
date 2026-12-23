@@ -12,7 +12,7 @@ import { cn } from '@/lib/utils';
 import { DataTable, EmptyState, Field, FilterBar, Input, PageHeader, Panel, Progress, SearchInput, Select, StatCard } from '@/components/ui';
 import { platformApi } from '@/features/platform/api';
 import { codeLabel, rememberPlanNames } from '@/features/platform/errors';
-import { TENANT_STATUSES, localToday, type UsageReportRow } from '@/features/platform/schemas';
+import { TENANT_STATUSES, platformToday, type UsageReportRow } from '@/features/platform/schemas';
 import { utilizationOf } from '@/features/platform/rules';
 import { ErrorState, ExportButton, Pager, TEXT_TONE, TenantStatusBadge, fmtGb, limitText, usePagedReport, useUrlFilters, useUrlPage, useUrlText } from '@/features/platform/ui';
 
@@ -24,7 +24,7 @@ export default function UsageReportPage() {
   const asOf = get('asOf');
   const status = get('status');
   const planKey = get('plan');
-  const today = localToday();
+  const today = platformToday();
   const futureDay = Boolean(asOf && asOf > today);
   const plans = useAsync(() => platformApi.plans(), []);
   if (plans.data) rememberPlanNames(plans.data);

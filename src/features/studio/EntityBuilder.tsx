@@ -27,6 +27,7 @@ import { EntityAccessNotice } from './EntityAccessNotice';
 import { DiscardDialog, useUnsavedGuard } from './unsaved';
 import { DefStatusBadge, Gate, LabelsFields, keyFromLabel, labelsBody, labelsDraft, type LabelsDraft } from './ui';
 import type { EntityDefinition, EntityDetail, RelationDef } from './schemas';
+import { formatOrgDateTime } from '@/lib/orgFormat';
 
 const TREES = ['ORG_REPORTING', 'TERRITORY'] as const;
 
@@ -169,7 +170,7 @@ function EntityEditorLoaded({ def }: { def: EntityDetail }) {
             {def.versions.map((v) => (
               <li key={v.version} className="flex flex-wrap gap-2 text-ink-2">
                 <Badge>{t('st.version', { n: v.version })}</Badge>
-                <span>{new Date(v.publishedAt).toLocaleString()}</span>
+                <span>{formatOrgDateTime(v.publishedAt)}</span>
                 {v.reason && <span className="text-ink-3">— {v.reason}</span>}
               </li>
             ))}

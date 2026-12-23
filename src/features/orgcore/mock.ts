@@ -416,6 +416,8 @@ export function mockOrgCoreState(): MockState {
 }
 const nowIso = () => nowFn().toISOString();
 const today = () => orgDayOf(nowFn());
+/** The organization's day of an instant (filters, due days, file names), like the server — never its UTC date. */
+const dayOf = (iso: string) => orgDayOf(new Date(iso));
 const err = (code: string, message: string, status: number, details?: unknown) => new ApiError({ code, message, status, details });
 const invalid = (path: string, message: string, code?: string) => err('VALIDATION_FAILED', 'Invalid request', 400, [{ path, message, ...(code ? { code } : {}) }]);
 const notFound = (what: string) => err('NOT_FOUND', `${what} not found`, 404);
@@ -1735,7 +1737,7 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
   const rolePeriods = (c: Caller, userId: string) => {
     const closed = (c.t.roleHistory ?? []).filter((r) => r.userId === userId);
     const u = userRow(c.tenantId, userId);
-    const from = (u?.createdAt ?? '2020-01-01').slice(0, 10);
+    const from = (u?.createdAt ? dayOf(u.createdAt) : '2020-01-01');
     const exit = c.t.employeeHistory.find((h) => h.userId === userId && h.type === 'EXIT');
     const open = mockRolesOf(c.tenantId, userId)
       .filter((r) => !closed.some((x) => x.roleId === r.id && x.validTo === null))
@@ -3550,7 +3552,7 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
       { key: 'duplicate_override_reason', en: 'Duplicate override reason', format: 'master:duplicate_override_reason', example: '' },
     ],
     HOLIDAY: [
-      { key: 'date', required: true, en: 'Date', hi: 'तारीख', mr: 'तारीख', format: 'YYYY-MM-DD', example: `${new Date().getFullYear()}-11-01` },
+      { key: 'date', required: true, en: 'Date', hi: 'तारीख', mr: 'तारीख', format: 'YYYY-MM-DD', example: `${today().slice(0, 4)}-11-01` },
       { key: 'name', required: true, en: 'Name', hi: 'नाम', mr: 'नाव', example: 'Company day' },
       { key: 'type', required: true, en: 'Type', format: 'master:holiday_type', example: 'COMPANY' },
       { key: 'optional', en: 'Optional', format: 'yes/no', example: 'no' },

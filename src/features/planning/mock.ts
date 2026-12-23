@@ -478,6 +478,8 @@ export function mockSetOwnDayRule(tenantId: string, on: boolean) {
 }
 const nowIso = () => nowFn().toISOString();
 const today = () => orgDayOf(nowFn());
+/** The organization's day of an instant (filters, due days, file names), like the server — never its UTC date. */
+const dayOf = (iso: string) => orgDayOf(new Date(iso));
 const err = (code: string, message: string, status: number, details?: unknown) => new ApiError({ code, message, status, details });
 const invalid = (path: string, message: string, code?: string) => err('VALIDATION_FAILED', 'Invalid request', 400, [{ path, message, ...(code ? { code } : {}) }]);
 const notFound = (what: string) => err('NOT_FOUND', `${what} not found`, 404);
@@ -3072,7 +3074,7 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
     else if (typeCode === 'COLLECTION') actual = done.reduce((s, v) => s + v.collection, 0);
     else if (typeCode === 'NEW_CUSTOMER')
       actual = assigned.filter(
-        (x) => x.createdAt.slice(0, 10) >= per.startDate && x.createdAt.slice(0, 10) <= per.endDate && x.verificationStatus !== 'REJECTED' && x.verificationStatus !== 'PENDING_VERIFICATION',
+        (x) => dayOf(x.createdAt) >= per.startDate && dayOf(x.createdAt) <= per.endDate && x.verificationStatus !== 'REJECTED' && x.verificationStatus !== 'PENDING_VERIFICATION',
       ).length;
     else if (typeCode === 'COVERAGE') {
       const n = assigned.length;

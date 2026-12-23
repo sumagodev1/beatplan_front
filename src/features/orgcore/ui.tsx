@@ -23,6 +23,7 @@ import { DEFAULT_ORG_FORMAT, formatOrgDate, formatOrgDateTime, formatOrgDistance
 import { orgSettingsApi } from './api';
 import { PERMS7, type Perm7 } from './perms';
 import type { Impact } from './schemas';
+import { orgDayOf } from '@/lib/time';
 
 export type P7Perms = Record<Perm7, boolean>;
 /** What the caller may do (any-of sets of ./perms); the server stays the judge of every call. */
@@ -275,10 +276,8 @@ export const PENDING_VERIFICATION_CATEGORIES: ReadonlySet<string> = new Set(['OP
 export const isPendingVerification = (category: string | null | undefined) => Boolean(category && PENDING_VERIFICATION_CATEGORIES.has(category));
 export const verificationTone = (category: string | null | undefined) => (category === 'DONE' ? 'green' : category === 'CANCELLED' ? 'red' : category ? 'amber' : 'neutral');
 
-export const todayIso = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-};
+/** The organization's day (effective dates, as-of), never the browser's or the UTC date. */
+export const todayIso = () => orgDayOf();
 
 /** Reads a chosen file: text for CSV / GeoJSON / KML, base64 for XLSX (the server parses it). */
 export function readFile(file: File): Promise<{ name: string; text?: string; base64?: string }> {

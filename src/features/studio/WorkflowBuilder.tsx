@@ -32,6 +32,7 @@ import { initialStateOf, workflowIssues } from './rules';
 import { fieldLabel } from './display';
 import { DefStatusBadge, Gate, LabelsFields, keyFromLabel, labelsBody, labelsDraft, type LabelsDraft } from './ui';
 import { ACTION_RE, STATE_CODE_RE, WORKFLOW_KEY_RE, type StateCategory, type WfState, type WfTransition, type WorkflowDefinition, type WorkflowDetail, type WorkflowPublishResult } from './schemas';
+import { formatOrgDateTime } from '@/lib/orgFormat';
 
 const CATEGORIES: StateCategory[] = ['OPEN', 'IN_PROGRESS', 'DONE', 'CANCELLED'];
 /** Category colours come from the design tokens (index.css `--color-state-*`). */
@@ -289,7 +290,7 @@ function WorkflowEditorLoaded({ def }: { def: WorkflowDetail }) {
           <h3 className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-ink-1"><History className="h-4 w-4" aria-hidden />{t('fb.versions')}</h3>
           <ul className="space-y-1 text-sm" data-testid="wb-versions">
             {def.versions.map((v) => (
-              <li key={v.version} className="flex flex-wrap gap-2 text-ink-2"><Badge>{t('st.version', { n: v.version })}</Badge><span>{new Date(v.publishedAt).toLocaleString()}</span>{v.reason && <span className="text-ink-3">— {v.reason}</span>}</li>
+              <li key={v.version} className="flex flex-wrap gap-2 text-ink-2"><Badge>{t('st.version', { n: v.version })}</Badge><span>{formatOrgDateTime(v.publishedAt)}</span>{v.reason && <span className="text-ink-3">— {v.reason}</span>}</li>
             ))}
           </ul>
         </Card>

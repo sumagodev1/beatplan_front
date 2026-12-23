@@ -7,6 +7,7 @@ import { getLocale, t } from '@/i18n';
 import { labelIn, optionSource, staticOptions, type Field, type FormSchema } from '@/features/forms/engine';
 import type { ResolvedOption } from '@/features/forms/FormRenderer';
 import { fmtNumber } from '@/lib/format';
+import { formatOrgDate, formatOrgDateTime } from '@/lib/orgFormat';
 
 export type OptionMaps = Record<string, ResolvedOption[] | undefined>;
 
@@ -52,9 +53,9 @@ export function displayValue(f: Field, v: unknown, maps: OptionMaps = {}): strin
     case 'currency':
       return typeof v === 'number' && Number.isFinite(v) ? fmtNumber(v) : String(v);
     case 'date':
-      return typeof v === 'string' ? new Date(`${v}T00:00:00`).toLocaleDateString() : String(v);
+      return typeof v === 'string' ? formatOrgDate(v) : String(v);
     case 'datetime':
-      return typeof v === 'string' ? new Date(v).toLocaleString() : String(v);
+      return typeof v === 'string' ? formatOrgDateTime(v) : String(v);
     default:
       if (typeof v === 'object') return JSON.stringify(v);
       return String(v);

@@ -5,6 +5,7 @@
  * Response schemas validate shape and enums, not formats (the server already validated them).
  */
 import { z } from 'zod';
+import { orgDayOf } from '@/lib/time';
 
 const str = z.string();
 const nstr = z.string().nullable();
@@ -659,10 +660,18 @@ export function jobAsOfError(asOf: string, today: string): string | null {
   return asOf > today ? 'v.notFuture' : null;
 }
 
-/** Calendar day of the browser (YYYY-MM-DD, local time). */
-export function localToday(now = new Date()): string {
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
+/**
+ * The platform's business day zone: the backend's JOBS_TIMEZONE (default Asia/Kolkata), which jobs, usage and
+ * platform exports go by. The API does not publish it yet (docs/GAPS.md); this is that default.
+ */
+export const PLATFORM_TIME_ZONE = 'Asia/Kolkata';
+/** Today on the platform's calendar (jobs `asOf`, usage), never the browser's or the UTC date. */
+export function platformToday(now = new Date()): string {
+  return orgDayOf(now, PLATFORM_TIME_ZONE);
+}
+/** Today in a tenant's time zone (its payments, subscription days), like the server's `todayIn(tenant.timezone)`. */
+export function tenantToday(tz: string | null | undefined, now = new Date()): string {
+  return orgDayOf(now, tz || PLATFORM_TIME_ZONE);
 }
 
 /** Field errors keyed by dotted path from a zod error (messages are i18n keys under `p.`). */

@@ -1,5 +1,6 @@
 import type { ConditionRow, JsonLogic } from '@/types';
 import { applyLogic, truthy as engineTruthy } from '@/generated/form-engine';
+import { orgDayOf } from '@/lib/time';
 
 /**
  * JSONLogic for the sample-data screens, evaluated by the generated form engine (src/generated/form-engine — the
@@ -8,7 +9,7 @@ import { applyLogic, truthy as engineTruthy } from '@/generated/form-engine';
  */
 export function evaluate(logic: unknown, data: Record<string, unknown>): unknown {
   try {
-    return applyLogic(logic, data);
+    return applyLogic(logic, data, { today: orgDayOf() });
   } catch {
     return false;
   }

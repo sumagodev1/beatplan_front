@@ -100,6 +100,38 @@ test.describe('§11.9 own daily plans', () => {
     expect(errors()).toEqual([]);
   });
 
+  test('the approval of a daily plan lists its stops in order: customer, area, purpose, time (sim run 2 N4)', async ({ page }) => {
+    const errors = trackErrors(page);
+    await actAs(page, 'ORG');
+    await page.goto('/org/beat-plans');
+    await expectScreenReady(page);
+    const [first] = await waitingInInbox(page);
+    expect(first, 'a seeded own daily plan waits in an approvals inbox').toBeTruthy();
+    type Item = { itemType: string; customerName: string | null; sequence: number | null; date: string | null; state: string };
+    const plan = await api<{ items: Item[] }>(page, 'GET', `/admin/plans/${first.row.id}`);
+    const visits = plan.items
+      .filter((i) => i.itemType === 'VISIT' && ['PLANNED', 'EXECUTED', 'MISSED', 'PENDING'].includes(i.state))
+      .sort((a, b) => (a.date ?? '').localeCompare(b.date ?? '') || (a.sequence ?? 0) - (b.sequence ?? 0));
+    expect(visits.length, 'the seeded plan has visits').toBeGreaterThan(0);
+    await becomeApprover(page, first.approver);
+    await page.goto(`/mgr/approvals?request=${first.row.approvalRequestId}`);
+    const detail = page.getByTestId('ai-detail');
+    await expect(detail).toHaveAttribute('data-status', 'PENDING');
+    const stops = detail.getByTestId('ai-plan-stops');
+    await expect(stops.getByRole('heading')).toHaveText(`Stops in order (${visits.length})`);
+    const rows = stops.getByTestId('ai-plan-stop');
+    await expect(rows).toHaveCount(visits.length);
+    for (const [i, v] of visits.entries()) await expect(rows.nth(i)).toContainText(v.customerName ?? '');
+    // words, never codes: no SCREAMING_CASE purpose code and no raw HH:MM:SS in a stop line
+    for (const line of await rows.allInnerTexts()) expect(line).not.toMatch(/\b[A-Z]{2,}_[A-Z_]+\b|\d{2}:\d{2}:\d{2}/);
+    // §11.11: the drawer title is the person and the day in words, never an ISO date
+    const title = page.getByRole('dialog').getByRole('heading').first();
+    await expect(title).toContainText(first.row.ownerName ?? '');
+    await expect(title).not.toHaveText(/\d{4}-\d{2}-\d{2}/);
+    expect(await axeScan(page)).toEqual([]);
+    expect(errors()).toEqual([]);
+  });
+
   test('the manager decides an own plan from the plan itself, with the same result', async ({ page }) => {
     const errors = trackErrors(page);
     await actAs(page, 'ORG');

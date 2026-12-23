@@ -22,7 +22,7 @@ import { addDays, orgDayOf } from '@/lib/time';
 import { mockEnabledModules, mockTenantUsers } from '@/features/platform/mock';
 import { addMockImpliedGrants, authzOf, mockAppendAudit, mockOrgPolicyValues, mockUsersWithRoleKey, mockVisibleUsers } from '@/features/rbac/mock';
 import { mockHierarchyState, mockReportingChain, mockSubtreeNodeIds, mockTreeNodes } from '@/features/hierarchy/mock';
-import { REPORTING_TREE } from '@/features/hierarchy/schemas';
+import { REPORTING_TREE, TERRITORY_TREE } from '@/features/hierarchy/schemas';
 import { mockMasterCodes, mockMasterValues, setMockExternalApprovals } from '@/features/studio/mock';
 import { mockOrgCoreTenant } from '@/features/orgcore/mock';
 import { PERMS8, P8_IMPLIED_GRANTS, type Perm8 } from './perms';
@@ -92,6 +92,11 @@ interface MPeriod {
 }
 /** §11.1 period label. */
 const periodLabel = (p: MPeriod) => (p.kind === 'MONTH' ? p.startDate.slice(0, 7) : p.kind === 'WEEK' ? `${p.startDate} – ${p.endDate}` : p.startDate);
+/** Server LIVE_ITEM_STATES (plans.service.ts) and the plan-stops cap of an approval detail. */
+const LIVE_ITEM_STATES = ['PLANNED', 'EXECUTED', 'MISSED', 'PENDING'];
+const PLAN_STOPS_MAX = 500;
+/** §11.13: an approval item's facts with nothing known. */
+const NO_FACTS = { leaveTypeCode: null, from: null, to: null, date: null, days: null, kindCode: null, reasonCode: null, categoryCode: null, purposeCode: null, dueAt: null, number: null };
 interface MItem {
   id: string;
   planId: string;
@@ -1412,7 +1417,41 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       createdAt: a.createdAt,
       updatedAt: a.createdAt,
       entityLabels: a.kind === 'PLAN' ? L('Plan', 'योजना', 'योजना') : L('Plan change', 'योजना बदलाव', 'योजना बदल'),
+      // PHASE9 §11.9 / §11.13 / simulator part 2: period, subject, facts and the title's parts from the snapshot
+      // (periodStart/periodEnd + kind / planKind) — a plan title is only derived parts (`text` null).
+      period: per ? { start: per.startDate, end: per.endDate, label: code } : null,
+      amount: null,
+      subject: p ? ref(c.tenantId, p.ownerUserId) : null,
+      facts: { ...NO_FACTS, from: per?.startDate ?? null, to: per?.endDate ?? null },
+      titleParts: { personName: owner, customerName: null, number: null, periodKind: p && per ? p.kind : null, text: null },
     };
+  };
+  /**
+   * Simulator part 2 N4 (server PlansService.stopsOf): the live VISIT items of a plan by day, sequence, time — customer,
+   * city, territory node, purpose, time; at most `limit`.
+   */
+  const planStopsOf = (c: Caller, planId: string, limit: number) => {
+    const terr = new Map(mockTreeNodes(c.tenantId, TERRITORY_TREE).map((n) => [n.id, n.name]));
+    return c.t.items
+      .filter((i) => i.planId === planId && !i.removed && i.itemType === 'VISIT' && LIVE_ITEM_STATES.includes(itemState(c.t, i)))
+      .sort((a, b) => a.date.localeCompare(b.date) || a.sequence - b.sequence || (a.timeFrom ?? '~').localeCompare(b.timeFrom ?? '~') || a.id.localeCompare(b.id))
+      .slice(0, limit)
+      .map((i) => {
+        const cu = customerOf(c.tenantId, i.customerId);
+        return {
+          itemId: i.id,
+          date: i.noDate ? null : i.date,
+          sequence: i.sequence,
+          customerId: i.customerId,
+          customerName: cu?.name ?? null,
+          customerCode: cu?.code ?? null,
+          city: cu?.city ?? null,
+          areaName: cu?.territoryNodeId ? (terr.get(cu.territoryNodeId) ?? null) : null,
+          purposeCode: i.purposeCode,
+          timeFrom: i.timeFrom,
+          timeTo: i.timeTo,
+        };
+      });
   };
   const moveInboxItemOf = (c: Caller, a: MApproval) => {
     const e = c.t.exceptions.find((x) => x.id === a.subjectId);
@@ -1435,6 +1474,11 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       createdAt: a.createdAt,
       updatedAt: a.createdAt,
       entityLabels: L('Carry forward', 'आगे बढ़ाना', 'पुढे नेणे'),
+      period: e ? { start: e.date, end: e.date, label: e.date } : null,
+      amount: null,
+      subject: e ? ref(c.tenantId, e.userId) : null,
+      facts: { ...NO_FACTS, from: e?.date ?? null, date: p.date ?? null },
+      titleParts: { personName: e ? userName(c.tenantId, e.userId) : null, customerName: e ? (customerOf(c.tenantId, e.customerId)?.name ?? null) : null, number: null, periodKind: e ? ('RANGE' as const) : null, text: null },
     };
   };
   /** A decided move: approved → applied as requested (from today when its day has passed); otherwise the item stays. */
@@ -1502,6 +1546,11 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
         },
         form: { key: item.entityKey, version: 1, schema: null },
         workflow: { key: a.kind === 'MOVE' ? 'carry_forward' : 'plan', version: 1 },
+        ...(() => {
+          if (!p) return { planStops: null, planStopsTruncated: false };
+          const rows = planStopsOf(c, p.id, PLAN_STOPS_MAX + 1);
+          return { planStops: rows.slice(0, PLAN_STOPS_MAX), planStopsTruncated: rows.length > PLAN_STOPS_MAX };
+        })(),
         steps: [
           {
             index: 0,
@@ -1741,6 +1790,7 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
     // §11.9 own daily plans: three people sent a plan from the phone for the first working day of next week (a day
     // no weekly plan covers yet); it waits in their manager's approvals inbox (§11.9.6).
     const nextDay = datesOf(addDays(thisWeek.endDate, 1), addDays(thisWeek.endDate, 7)).find((x) => !blockedOf(tenantId, x));
+    const ownPurposes = [...mockMasterCodes(tenantId, 'visit_purpose')];
     if (nextDay)
       field.slice(3, 6).forEach((u, k) => {
         ensurePeriods(tenantId, t, nextDay);
@@ -1771,7 +1821,20 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
           .filter((x) => x.assignedUserId === u.id)
           .concat(custs.slice(10 + k * 3))
           .slice(0, 3)
-          .forEach((cu, i) => t.items.push(newItem(own.id, { customerId: cu.id, date: nextDay, sequence: i + 1, source: 'MANUAL' })));
+          .forEach((cu, i) =>
+            // the phone sends a purpose and a time slot with each stop (simulator part 2 N4: the approver sees them)
+            t.items.push(
+              newItem(own.id, {
+                customerId: cu.id,
+                date: nextDay,
+                sequence: i + 1,
+                source: 'MANUAL',
+                purposeCode: ownPurposes[i % Math.max(ownPurposes.length, 1)] ?? null,
+                timeFrom: `${String(10 + i * 2).padStart(2, '0')}:00`,
+                timeTo: i === 2 ? null : `${String(11 + i * 2).padStart(2, '0')}:00`,
+              }),
+            ),
+          );
         own.version = 1;
         addVersion(t, own, 'CREATE', u.id, null);
         own.version = 2;

@@ -19,7 +19,8 @@ import { installHierarchyMock, mockReportingChain, mockTreeNodes } from '@/featu
 import { installStudioMock } from '@/features/studio/mock';
 import { installOrgCoreMock, mockOrgCoreState } from '@/features/orgcore/mock';
 import { REPORTING_TREE } from '@/features/hierarchy/schemas';
-import { installPlanningMock, mockPlanningState, mockSetMoveApprovalRule, setMockPlanningNow } from './mock';
+import { installPlanningMock, mockPlanningState, mockSetMoveApprovalRule, mockSetOwnDayRule, setMockPlanningNow } from './mock';
+import { expiredOf, versionReasonText } from './PlanBuilder';
 import * as S from './schemas';
 import { approvalRequestDetailSchema } from '@/features/studio/schemas';
 
@@ -788,30 +789,79 @@ describe('Phase 8 review additions (§11.9, mirrored ahead of the backend)', () 
 });
 
 describe('§11.9 own daily plans (mock = server rules)', () => {
-  it('seeded own plans wait on the plan (no request); approving publishes at once with visits; rejecting cancels', async () => {
-    const waiting = (await plans('&kind=DAY&status=SUBMITTED')).filter((r) => r.ownPlan);
+  const approverOf = (requestId: string) => mockPlanningState().tenants.ten_nova.approvals.find((a) => a.id === requestId)!.approverIds[0];
+  const ownWaiting = async () => (await plans('&kind=DAY&status=SUBMITTED')).filter((r) => r.ownPlan);
+  it('§11.9.6 seeded own plans wait in the manager\'s approvals inbox; approving there publishes at once; on the plan → APPROVAL_PENDING', async () => {
+    caller = { tenantId: 'ten_nova', userId: admin };
+    const waiting = await ownWaiting();
     expect(waiting.length).toBeGreaterThan(0);
     for (const r of waiting) {
-      expect([r.pendingApproval, r.approvalRequestId, r.lockedReason, r.statusCategory]).toEqual([false, null, 'SUBMITTED', 'OPEN']);
-      expect(S.waitsOnPlan(r)).toBe(true);
+      expect([r.pendingApproval, r.lockedReason, r.statusCategory]).toEqual([true, 'PENDING_APPROVAL', 'OPEN']);
+      expect(r.approvalRequestId).toBeTruthy();
+      expect(S.waitsOnPlan(r)).toBe(false);
     }
-    // a plan.record.approve holder in scope decides on the plan (nobody approves their own plan)
     const [a, b] = waiting;
-    expect(a.ownerUserId).not.toBe(admin);
-    const detail = await get(`/admin/plans/${a.id}`, S.planDetailWebSchema);
-    expect(detail.actions.map((x) => x.action)).toEqual(expect.arrayContaining(['approve', 'reject']));
-    const done = await post(`/admin/plans/${a.id}/transitions`, { action: 'approve', version: detail.version }, S.planDetailWebSchema);
-    expect(done.statusCategory).toBe('IN_PROGRESS');
+    const approver = approverOf(a.approvalRequestId!);
+    expect(approver).not.toBe(a.ownerUserId);
+    caller = { tenantId: 'ten_nova', userId: approver };
+    const direct = await fail(api.post(`/admin/plans/${a.id}/transitions`, { action: 'approve', version: a.version }));
+    expect([direct.status, (direct.details as unknown as { reason: string }).reason]).toEqual([409, 'APPROVAL_PENDING']);
+    const inbox = (await api.get('/approvals/inbox?box=mine')).data as { id: string; ruleKey: string; entityKey: string }[];
+    expect(inbox.find((x) => x.id === a.approvalRequestId)).toMatchObject({ ruleKey: 'plan_daily_own', entityKey: 'plan' });
+    const req = (await api.get(`/approvals/requests/${a.approvalRequestId}`)).data as { version: number };
+    await api.post(`/approvals/requests/${a.approvalRequestId}/actions`, { action: 'APPROVE', operationId: crypto.randomUUID(), version: req.version });
+    caller = { tenantId: 'ten_nova', userId: admin };
+    const done = await get(`/admin/plans/${a.id}`, S.planDetailWebSchema);
+    expect([done.statusCategory, done.pendingApproval]).toEqual(['IN_PROGRESS', false]);
     expect(done.publishedAt).not.toBeNull();
     expect(done.items.every((i) => i.itemType !== 'VISIT' || i.visitId)).toBe(true);
     expect(done.actions.some((x) => x.action === 'publish')).toBe(false);
     if (b) {
-      const d2 = await get(`/admin/plans/${b.id}`, S.planDetailWebSchema);
-      const rej = await post(`/admin/plans/${b.id}/transitions`, { action: 'reject', comment: 'Visit the new outlets first', version: d2.version }, S.planDetailWebSchema);
+      caller = { tenantId: 'ten_nova', userId: approverOf(b.approvalRequestId!) };
+      const r2 = (await api.get(`/approvals/requests/${b.approvalRequestId}`)).data as { version: number };
+      await api.post(`/approvals/requests/${b.approvalRequestId}/actions`, { action: 'REJECT', operationId: crypto.randomUUID(), version: r2.version, comment: 'Visit the new outlets first' });
+      caller = { tenantId: 'ten_nova', userId: admin };
+      const rej = await get(`/admin/plans/${b.id}`, S.planDetailWebSchema);
       expect([rej.status, rej.statusCategory, rej.publishedAt]).toEqual(['REJECTED', 'CANCELLED', null]);
     }
   });
-  it('a daily plan a manager made is not own and keeps the publish step; submitting a daily plan opens no request', async () => {
+  it('§11.9.6 an own plan whose day passed undecided is closed by the system (DAY_PASSED, no actor, no actions)', async () => {
+    caller = { tenantId: 'ten_nova', userId: admin };
+    const rows = (await plans('&kind=DAY')).filter((r) => r.ownPlan && r.statusCategory === 'CANCELLED' && !r.publishedAt);
+    const details = await Promise.all(rows.map((r) => get(`/admin/plans/${r.id}`, S.planDetailWebSchema)));
+    const expired = details.filter((d) => expiredOf(d));
+    expect(expired.length).toBe(1);
+    const p = expired[0];
+    expect(p.periodStart < '2026-12-16').toBe(true);
+    expect([p.status, p.pendingApproval, p.approvalRequestId]).toEqual(['CANCELLED', false, null]);
+    expect(p.actions.filter((x) => ['approve', 'reject', 'publish'].includes(x.action))).toEqual([]);
+    const last = [...p.versions].sort((x, y) => y.version - x.version)[0];
+    expect([last.action, last.reason, last.actorUserId ?? null]).toEqual(['CANCEL', 'DAY_PASSED', null]);
+    expect(versionReasonText('DAY_PASSED')).toMatch(/day passed/);
+    expect(versionReasonText('Too many visits')).toBe('Too many visits');
+  });
+  it('an organization without the rule: the own plan waits on the plan and is decided there', async () => {
+    caller = { tenantId: 'ten_nova', userId: admin };
+    mockSetOwnDayRule('ten_nova', false);
+    try {
+      const t = mockPlanningState().tenants.ten_nova;
+      const own = t.plans.find((p) => p.kind === 'DAY' && p.status === 'SUBMITTED' && p.createdBy === p.ownerUserId && p.approvalId)!;
+      if (!own) return;
+      // stand-in for a submit under no rule: the request is not there
+      const a = t.approvals.find((x) => x.id === own.approvalId)!;
+      a.status = 'CANCELLED';
+      own.approvalId = null;
+      const row = (await plans('&kind=DAY&status=SUBMITTED')).find((r) => r.id === own.id)!;
+      expect([row.pendingApproval, row.lockedReason]).toEqual([false, 'SUBMITTED']);
+      expect(S.waitsOnPlan(row)).toBe(true);
+      const done = await post(`/admin/plans/${own.id}/transitions`, { action: 'approve', version: row.version }, S.planDetailWebSchema);
+      expect([done.statusCategory, done.publishedAt === null]).toEqual(['IN_PROGRESS', false]);
+    } finally {
+      mockSetOwnDayRule('ten_nova', true);
+    }
+  });
+  it('a daily plan a manager made is not own; weekly plans are not own', async () => {
+    caller = { tenantId: 'ten_nova', userId: admin };
     const day = (await plans('&kind=DAY')).find((r) => !r.ownPlan);
     if (day) expect(day.ownPlan).toBe(false);
     const weekly = (await plans('&kind=WEEK')).find((r) => r.ownerUserId && r.ownerUserId !== admin);

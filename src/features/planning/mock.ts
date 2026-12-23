@@ -437,6 +437,12 @@ interface TPlan {
    * on, a planned move that reassigns or crosses into a later week waits for approval (e2e: __bp.moveApprovalRule).
    */
   moveApprovalRule?: boolean;
+  /**
+   * Stand-in for the seeded approval rule `plan_daily_own` (§11.9.6): on unless switched off, a submitted own daily plan
+   * opens an approval request for the person's manager; off = an organization without that rule (the plan waits on the
+   * plan itself; e2e: __bp.ownDayRule).
+   */
+  ownDayRule?: boolean;
 }
 interface MockState {
   tenants: Record<string, TPlan>;
@@ -457,6 +463,10 @@ export function mockPlanningState(): MockState {
 /** Test hook: turns the mock's planned-move approval rule on / off for a tenant. */
 export function mockSetMoveApprovalRule(tenantId: string, on: boolean) {
   tenantState(tenantId).moveApprovalRule = on;
+  save();
+}
+export function mockSetOwnDayRule(tenantId: string, on: boolean) {
+  tenantState(tenantId).ownDayRule = on;
   save();
 }
 const nowIso = () => nowFn().toISOString();
@@ -708,6 +718,7 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
     ensurePeriods(c.tenantId, t, today());
     seed(c.tenantId, t);
     sweep(c.tenantId, t);
+    expireOwnPlans(c.tenantId, t);
     return { tenantId: c.tenantId, userId: c.userId, t, perms, name: userName(c.tenantId, c.userId) };
   };
   const has = (c: Caller, s: Perm8) => PERMS8[s].some((k) => c.perms.has(k));
@@ -1291,6 +1302,8 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
   };
 
   /* ---------- approvals (§11.0 core-object approvals: one level up; decided on the Phase 6 endpoint) ---------- */
+  /** Which seeded rule matches a submitted plan: weekly / monthly always, daily only when it is the person's own (§11.9.6). */
+  const needsRequest = (t: TPlan, p: MPlan) => p.kind !== 'DAY' || (isOwnPlan(p) && t.ownDayRule !== false);
   const openApproval = (c: Caller | { tenantId: string; userId: string; t: TPlan }, kind: MApproval['kind'], subjectId: string, ownerUserId: string, action?: string): MApproval | null => {
     // Self-approval forbidden: never the owner, and for a move never the requester either.
     const approverIds = managersOf(c.tenantId, ownerUserId).filter((u) => u !== ownerUserId && (kind !== 'MOVE' || u !== c.userId));
@@ -1374,7 +1387,7 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       toState: 'APPROVED',
       status: a.status,
       requester: ref(c.tenantId, a.requesterId),
-      ruleKey: a.kind === 'PLAN' ? (p?.kind === 'MONTH' ? 'plan_monthly_manager' : 'plan_weekly_manager') : 'plan_change_manager',
+      ruleKey: a.kind === 'PLAN' ? (p?.kind === 'MONTH' ? 'plan_monthly_manager' : p?.kind === 'DAY' ? 'plan_daily_own' : 'plan_weekly_manager') : 'plan_change_manager',
       step: { index: 0, count: 1, mode: 'ANY' as const, dueAt: null, overdue: false },
       mine: mine ? { via: 'REPORTING_LINE', delegatedFrom: null } : null,
       version: a.version,
@@ -1538,6 +1551,34 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
     },
   });
 
+  /**
+   * §11.9.6 planning job step `ownPlanExpiry`: an own daily plan whose day is before today and that was never
+   * published is cancelled by the system (reason DAY_PASSED, no actor) through the workflow's `cancel`; a waiting
+   * request is cancelled with it (items of a cancelled plan read CANCELLED). Published and manager-made plans are untouched.
+   */
+  function expireOwnPlans(tenantId: string, t: TPlan) {
+    const d = today();
+    let changed = false;
+    for (const p of t.plans) {
+      if (p.kind !== 'DAY' || !isOwnPlan(p) || p.publishedAt || !['DRAFT', 'SUBMITTED', 'APPROVED'].includes(p.status)) continue;
+      const day = periodOf(t, p.periodId)?.startDate;
+      if (!day || day >= d) continue;
+      const a = p.approvalId ? t.approvals.find((x) => x.id === p.approvalId && x.status === 'PENDING') : undefined;
+      if (a) {
+        a.status = 'CANCELLED';
+        a.version++;
+      }
+      p.approvalId = null;
+      p.status = 'CANCELLED';
+      p.version++;
+      p.updatedAt = nowIso();
+      addVersion(t, p, 'CANCEL', null, 'DAY_PASSED');
+      mockAppendAudit(tenantId, { action: 'plan.cancel', entity: 'plan', entityId: p.id, actorUserId: null, actorName: null, reason: 'DAY_PASSED', after: { version: p.version, auto: true }, before: null });
+      changed = true;
+    }
+    if (changed) save();
+  }
+
   /* ---------- exceptions: end-of-day sweep (PENDING) ---------- */
   function sweep(tenantId: string, t: TPlan) {
     const d = today();
@@ -1655,7 +1696,7 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       }
     });
     // §11.9 own daily plans: three people sent a plan from the phone for the first working day of next week (a day
-    // no weekly plan covers yet); it waits on the plan for their manager (no approval request for daily plans).
+    // no weekly plan covers yet); it waits in their manager's approvals inbox (§11.9.6).
     const nextDay = datesOf(addDays(thisWeek.endDate, 1), addDays(thisWeek.endDate, 7)).find((x) => !blockedOf(tenantId, x));
     if (nextDay)
       field.slice(3, 6).forEach((u, k) => {
@@ -1687,9 +1728,51 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
           .concat(custs.slice(10 + k * 3))
           .slice(0, 3)
           .forEach((cu, i) => t.items.push(newItem(own.id, { customerId: cu.id, date: nextDay, sequence: i + 1, source: 'MANUAL' })));
+        own.version = 1;
         addVersion(t, own, 'CREATE', u.id, null);
+        own.version = 2;
         addVersion(t, own, 'SUBMIT', u.id, null);
+        // §11.9.6: the seeded rule `plan_daily_own` sends it to the person's manager (approvals inbox)
+        if (t.ownDayRule !== false) own.approvalId = openApproval({ ...sys, userId: u.id }, 'PLAN', own.id, u.id)?.id ?? null;
       });
+    // §11.9.6 expiry: one own daily plan sent for a day that has passed without a decision; the planning job closes it
+    // (DAY_PASSED) on the next request.
+    const pastDay = datesOf(addDays(d, -7), addDays(d, -1)).reverse().find((x) => !blockedOf(tenantId, x));
+    const late = field[0];
+    if (pastDay && late) {
+      ensurePeriods(tenantId, t, pastDay);
+      const per = dayPeriod(t, pastDay);
+      const own: MPlan = {
+        id: uuid(),
+        kind: 'DAY',
+        title: `${userName(tenantId, late.id) ?? ''} · ${pastDay}`,
+        notes: null,
+        publishedAt: null,
+        parentPlanId: null,
+        periodId: per.id,
+        nodeId: null,
+        ownerUserId: late.id,
+        status: 'SUBMITTED',
+        version: 2,
+        lockedAt: null,
+        submittedAt: nowIso(),
+        approvedAt: null,
+        updatedAt: nowIso(),
+        createdBy: late.id,
+        approvalId: null,
+        rejectionComment: null,
+      };
+      t.plans.push(own);
+      custs
+        .filter((x) => x.assignedUserId === late.id)
+        .slice(0, 2)
+        .forEach((cu, i) => t.items.push(newItem(own.id, { customerId: cu.id, date: pastDay, sequence: i + 1, source: 'MANUAL' })));
+      own.version = 1;
+      addVersion(t, own, 'CREATE', late.id, null);
+      own.version = 2;
+      addVersion(t, own, 'SUBMIT', late.id, null);
+      if (t.ownDayRule !== false) own.approvalId = openApproval({ ...sys, userId: late.id }, 'PLAN', own.id, late.id)?.id ?? null;
+    }
     // Targets: the month at the top of the reporting tree.
     const month = t.periods.find((p) => p.kind === 'MONTH' && p.startDate <= d && p.endDate >= d);
     const roots = mockTreeNodes(tenantId, REPORTING_TREE).filter((n) => n.parentId === null);
@@ -2086,8 +2169,9 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       if (action === 'submit') {
         if (!itemsOf(c.t, p.id).length) throw err('CONFLICT', 'An empty plan cannot be submitted', 409, { reason: 'PLAN_EMPTY' });
         refuseIfBlocking(impactOf(c, p, itemsOf(c.t, p.id)));
-        // §11.9.5: the seeded approval rules cover weekly and monthly plans; a submitted daily plan waits on the plan
-        p.approvalId = p.kind === 'DAY' ? null : (openApproval(c, 'PLAN', p.id, p.ownerUserId ?? c.userId)?.id ?? null);
+        // §11.9.6: the seeded rules cover weekly, monthly and OWN daily plans (`plan_daily_own`); a daily plan a manager
+        // made (or an own one where the organization has no such rule) waits on the plan
+        p.approvalId = needsRequest(c.t, p) ? (openApproval(c, 'PLAN', p.id, p.ownerUserId ?? c.userId)?.id ?? null) : null;
         p.submittedAt = nowIso();
       }
       if (action === 'withdraw') {

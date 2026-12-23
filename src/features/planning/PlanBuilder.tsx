@@ -37,7 +37,7 @@ import {
   Wand2,
   X,
 } from 'lucide-react';
-import { t, tn, type MessageKey } from '@/i18n';
+import { hasMessage, t, tn, type MessageKey } from '@/i18n';
 import { useTerm } from '@/hooks';
 import { useAsync } from '@/auth/hooks';
 import { Badge, Button, Callout, Card, Checkbox, Dialog, Drawer, EmptyState, Field, Input, Menu, NumberInput, PageHeader, SearchInput, Select, Timeline } from '@/components/ui';
@@ -232,6 +232,21 @@ export function editBodyOf(version: number, original: readonly Draft[], items: r
  * The reason of the rejection that put the plan in its current state (code review H3): only while the plan is in a
  * CANCELLED-category state, and only a REJECT among the newest versions that share the current status.
  */
+/**
+ * §11.9.6: the plan was closed by the planning job because its day passed before it was approved and published
+ * (newest version with the current status: CANCEL, reason DAY_PASSED, no actor).
+ */
+export function expiredOf(plan: Pick<PlanDetailWeb, 'status' | 'statusCategory' | 'versions'>): boolean {
+  if (plan.statusCategory !== 'CANCELLED') return false;
+  const v = [...plan.versions].sort((a, b) => b.version - a.version)[0];
+  return !!v && v.status === plan.status && v.action === 'CANCEL' && v.reason === 'DAY_PASSED';
+}
+/** A reason code the server writes for its own steps (DAY_PASSED, AUTO_APPROVED) as words; people's reasons as written. */
+export function versionReasonText(reason: string | null): string | undefined {
+  if (!reason) return undefined;
+  const key = `p10.planReason.${reason}`;
+  return hasMessage(key) ? t(key as MessageKey) : reason;
+}
 export function rejectionOf(plan: Pick<PlanDetailWeb, 'status' | 'statusCategory' | 'versions'>): string | null {
   if (plan.statusCategory !== 'CANCELLED') return null;
   for (const v of [...plan.versions].sort((a, b) => b.version - a.version)) {
@@ -423,6 +438,7 @@ function Builder({ plan, reload, keptDay = null, onDay }: { plan: PlanDetailWeb;
   const who = monthly ? (plan.nodeName ?? '—') : (plan.ownerName ?? '—');
   const subject = `${who} · ${fmt.range(plan.periodStart, plan.periodEnd)}`;
   const rejection = rejectionOf(plan);
+  const expired = expiredOf(plan);
   const pendingChange = plan.changeRequests.find((c) => c.status === 'PENDING') ?? null;
   // §11.9 P8-B4 planned moves: still-PLANNED visits from today on, unless a move of them waits for approval.
   const canMove = p.exceptionAction && !monthly;
@@ -538,16 +554,26 @@ function Builder({ plan, reload, keptDay = null, onDay }: { plan: PlanDetailWeb;
         </Callout>
       )}
       {plan.ownPlan && plan.kind === 'DAY' && (
-        // §11.9.5: an own daily plan is approved on the plan and the server publishes it at once (no Publish step)
-        <Callout tone="info" className="mb-3" title={t('p10.plan.ownTitle', { name: who })}>
-          <span data-testid="p10-plan-own-note">
-            {plan.publishedAt
-              ? t('p10.plan.ownPublished', { name: who, time: fmt.dateTime(plan.publishedAt) })
-              : waitsOnPlan(plan)
-                ? canDecide
-                  ? t('p10.plan.ownDecide')
-                  : t('p10.plan.ownWaiting')
-                : t('p10.plan.ownAfterApproval')}
+        // §11.9.5 / §11.9.6: an own daily plan is decided in the approvals inbox (or on the plan where the organization
+        // has no rule for it); once approved the server publishes it at once (no Publish step); a day that passes
+        // without that closes it.
+        <Callout tone={expired ? 'warning' : 'info'} className="mb-3" title={expired ? t('p10.plan.expiredTitle') : t('p10.plan.ownTitle', { name: who })}>
+          <span data-testid={expired ? 'p10-plan-expired' : 'p10-plan-own-note'}>
+            {expired
+              ? t('p10.plan.expired', { name: who })
+              : plan.publishedAt
+                ? t('p10.plan.ownPublished', { name: who, time: fmt.dateTime(plan.publishedAt) })
+                : plan.statusCategory === 'CANCELLED'
+                  ? t('p10.plan.ownClosed')
+                  : plan.pendingApproval
+                    ? canDecide
+                      ? t('p10.plan.ownDecideInbox')
+                      : t('p10.plan.ownWaitingInbox')
+                    : waitsOnPlan(plan)
+                      ? canDecide
+                        ? t('p10.plan.ownDecide')
+                        : t('p10.plan.ownWaiting')
+                      : t('p10.plan.ownAfterApproval')}
           </span>
         </Callout>
       )}
@@ -1743,8 +1769,8 @@ function Versions({ plan, onClose }: { plan: PlanDetailWeb; onClose: () => void 
         items={res.data.map((v) => ({
           id: String(v.version) + v.at,
           title: `${codeText('p8.versionAction', v.action)} · ${t('p8.versions.n', { v: v.version })}`,
-          meta: `${fmt.dateTime(v.at)} · ${v.actorName ?? '—'} · ${t('p8.versions.items', { n: v.itemCount })}`,
-          body: v.reason ?? undefined,
+          meta: `${fmt.dateTime(v.at)} · ${v.actorName ?? (v.actorUserId ? '—' : t('p9.system'))} · ${t('p8.versions.items', { n: v.itemCount })}`,
+          body: versionReasonText(v.reason),
         }))}
       />
     );

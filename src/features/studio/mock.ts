@@ -595,7 +595,7 @@ export interface MockExternalApprovals {
   owns(tenantId: string, requestId: string): boolean;
   act(req: MockRequest, requestId: string): unknown;
   /** Inbox rows (ApprovalInboxItem) of the caller for a box; merged with the engine's own. */
-  inbox?(req: MockRequest, box: string): { id: string; createdAt: string; entityKey: string; status: string; step: { overdue: boolean } }[];
+  inbox?(req: MockRequest, box: string): { id: string; createdAt: string; entityKey: string; status: string; step: { overdue: boolean }; mine?: { delegatedFrom: string | null } | null }[];
   /** ApprovalRequestDetail of an owned request. */
   detail?(req: MockRequest, requestId: string): unknown;
 }
@@ -2538,10 +2538,12 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       const c = need(req, PERMS.inboxView, 'approvals');
       runMaintenance(c.tenantId, c.t);
       const mine = c.t.requests.filter((r) => r.status === 'PENDING' && myPending(r, c.userId).length > 0);
+      // the same requests as box "mine" lists: core-object approvals of other modules (plans, plan changes, moves) too
+      const ext = (externalApprovals?.inbox?.(req, 'mine') ?? []).filter((r) => r.status === 'PENDING');
       return {
-        mine: mine.length,
-        delegated: mine.filter((r) => myPending(r, c.userId).some((a) => a.delegatedFrom)).length,
-        overdue: mine.filter((r) => { const st = r.steps[r.currentStep]; return Boolean(st?.dueAt && st.dueAt < nowIso()); }).length,
+        mine: mine.length + ext.length,
+        delegated: mine.filter((r) => myPending(r, c.userId).some((a) => a.delegatedFrom)).length + ext.filter((r) => r.mine?.delegatedFrom).length,
+        overdue: mine.filter((r) => { const st = r.steps[r.currentStep]; return Boolean(st?.dueAt && st.dueAt < nowIso()); }).length + ext.filter((r) => r.step.overdue).length,
       };
     })
     .on('GET', '/approvals/inbox', (req) => {

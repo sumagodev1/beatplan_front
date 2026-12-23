@@ -185,7 +185,9 @@ function PlanList({ mine = false }: { mine?: boolean }) {
       cell: (r) =>
         r.pendingApproval ? (
           canDecide(r) ? (
-            <Badge tone="amber">{t('p8.plan.awaitingYou')}</Badge>
+            <span data-testid="p10-plan-awaiting">
+              <Badge tone="amber">{t('p8.plan.awaitingYou')}</Badge>
+            </span>
           ) : (
             <span className="text-[13px] text-ink-2">{t('p8.plan.inInbox')}</span>
           )

@@ -6,7 +6,7 @@ import { usePlatform } from '@/store/platform';
 import { personasOf, switchTenant } from '@/hooks';
 import { mockPlatformState } from '@/features/platform/mock';
 import { mockGrantToUserRoles } from '@/features/rbac/mock';
-import { mockSetMoveApprovalRule } from '@/features/planning/mock';
+import { mockSetMoveApprovalRule, mockSetOwnDayRule } from '@/features/planning/mock';
 import { tenantAuth } from '@/auth';
 
 function persistNow() {
@@ -57,6 +57,10 @@ export function installDevtools() {
     /** Mock only: an organization approval rule for planned moves (reassign / into a later week) on or off. */
     moveApprovalRule(on: boolean) {
       mockSetMoveApprovalRule(useSession.getState().tenantId, on);
+    },
+    /** Mock only: the seeded approval rule `plan_daily_own` (§11.9.6) on or off (off = an organization without it). */
+    ownDayRule(on: boolean) {
+      mockSetOwnDayRule(useSession.getState().tenantId, on);
     },
     tenantApi: (method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown) =>
       (method === 'GET'

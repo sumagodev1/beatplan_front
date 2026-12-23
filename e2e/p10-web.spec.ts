@@ -183,7 +183,7 @@ test.describe('Phase 10 web', () => {
     await page.goto('/org/tracking/compliance');
     await expectScreenReady(page);
     await page.getByLabel('Date').fill(date);
-    await expect(page.getByTestId('p10-trk-dropped-callout')).toContainText('storage buffer was full');
+    await expect(page.getByTestId('p10-trk-dropped-callout')).toContainText('storage full or invalid reading');
     const wide = (page.viewportSize()?.width ?? 0) >= 1024;
     await expect(page.getByTestId(wide ? 'p10-trk-dropped' : 'p10-trk-dropped-inline').first()).toBeVisible();
     expect(await axeScan(page)).toEqual([]);
@@ -201,7 +201,7 @@ test.describe('Phase 10 web', () => {
     expect(await rows.count()).toBe(await page.getByTestId('p10-visit-nofix').count());
     expect(await axeScan(page)).toEqual([]);
     await rows.first().click();
-    await expect(page.getByTestId('p10-visit-nofix-detail')).toContainText('No position at check-in · ');
+    await expect(page.getByTestId('p10-visit-nofix-detail')).toContainText('No location at check-in · ');
     // the filter is kept in the address: Back returns to the filtered list
     await page.goBack();
     await expect(page).toHaveURL(/flag=NO_FIX/);

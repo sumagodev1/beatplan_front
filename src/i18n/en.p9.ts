@@ -93,7 +93,7 @@ export const enP9 = {
   'p9.flag.NOT_CHECKED_IN': 'Not checked in',
   'p9.flag.OFFLINE': 'Phone offline',
   'p9.flag.GPS_OFF': 'GPS off',
-  'p9.flag.TASKS_OVERDUE': 'Overdue tasks',
+  'p9.flag.TASKS_OVERDUE': 'Overdue {tasks}',
   'p9.flag.EXCEPTIONS_OPEN': 'Open exceptions',
   // codes: request states (leave, corrections)
   'p9.req.PENDING': 'Pending',

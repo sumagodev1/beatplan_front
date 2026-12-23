@@ -21,13 +21,13 @@ import { DeniedState } from '@/features/rbac/ui';
 import { visitsApi } from './api';
 import { useFileViewer } from './FileViewer';
 import { VISIT_SOURCES, type VisitDetail, type VisitRow } from './schemas';
-import { codeWord, FlagBadges, StateLabel, Tile, useData, useFieldFormat, useP9, useP9Paths, useStateLabel } from './ui';
+import { codeWord, FlagBadges, StateLabel, Tile, useData, useFieldFormat, useP9, useP9Paths, useStateLabel, VISIT_FLAGS } from './ui';
 
-const FLAG_FILTERS = ['OUT_OF_RADIUS', 'NO_FIX', 'EVIDENCE_MISSING', 'MOCK_LOCATION', 'LOW_ACCURACY', 'SHORT_DURATION', 'UNPLANNED_PENDING_APPROVAL'];
+const FLAG_FILTERS = VISIT_FLAGS;
 /** Flags a reviewer must see first in the narrow flag cell (a check-in without a position, §11.8 H8). */
 const FIRST_FLAGS = ['NO_FIX', 'MOCK_LOCATION'];
 const reviewOrder = (flags: readonly string[]) => [...flags].sort((a, b) => Number(FIRST_FLAGS.includes(b)) - Number(FIRST_FLAGS.includes(a)));
-/** "No position at check-in · Location permission off" — the reason is null when an older app build did not send one. */
+/** "No location at check-in · Location permission off" — the reason is null when an older app build did not send one. */
 export function noFixText(reason: string | null | undefined) {
   return reason ? `${codeWord('flag', 'NO_FIX')} · ${codeWord('noFix', reason)}` : `${codeWord('flag', 'NO_FIX')} · ${t('p10.vis.noFixUnknown')}`;
 }

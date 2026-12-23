@@ -42,7 +42,7 @@ import { toast } from '@/store/toast';
 import { attendanceApi, filesApi, type CorrectionCreate } from './api';
 import { useFileViewer } from './FileViewer';
 import { CORRECTION_KINDS, PERSON_STATES, type AttendanceToday, type CorrectionKind, type CorrectionRow, type ExportJob, type MyAttendanceDay, type RegisterDay } from './schemas';
-import { codeWord, FlagBadges, requestTone, Tile, useData, useFieldFormat, useP9, useMyUserId } from './ui';
+import { ATTENDANCE_FLAGS, codeWord, FlagBadges, requestTone, Tile, useData, useFieldFormat, useP9, useMyUserId } from './ui';
 
 const monthBounds = (month: string) => {
   const from = `${month}-01`;
@@ -312,7 +312,7 @@ export function RegisterPanel({ userId }: { userId?: string }) {
           onChange={setFlag}
           options={[
             { value: '', label: t('p9.allFlags') },
-            ...['OUTSIDE_GEOFENCE', 'MOCK_LOCATION', 'LOW_ACCURACY', 'AUTO_CHECKOUT', 'CORRECTED'].map((f) => ({ value: f, label: codeWord('flag', f) })),
+            ...ATTENDANCE_FLAGS.map((f) => ({ value: f, label: codeWord('flag', f) })),
           ]}
           aria-label={t('p9.flags')}
         />

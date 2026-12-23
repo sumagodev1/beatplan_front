@@ -252,6 +252,7 @@ test.describe('Phase 4 RBAC', () => {
     await open(page, '/mgr');
     nav = await sidebar();
     await expect(nav.getByRole('link', { name: 'Team reports' })).toHaveCount(0);
-    await expect(nav.getByRole('link', { name: 'Employee performance' })).toHaveCount(0);
+    // by address: the label follows the organization's term for an employee
+    await expect(nav.locator('a[href="/mgr/performance"]')).toHaveCount(0);
   });
 });

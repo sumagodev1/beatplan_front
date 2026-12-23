@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { t } from '@/i18n';
 import { useSearchParams } from 'react-router';
 import { CalendarClock, Camera, CircleAlert, Clock, Download, Edit3, MapPin, Plus, ShieldAlert, WifiOff } from 'lucide-react';
 import type { AttendanceCorrection, AttendanceRecord, AttendanceStatus, Employee, LeaveRequest, Shift } from '@/types';
@@ -305,7 +306,7 @@ export function AttendanceRegister({ employeeIds, initialDays = 7 }: { employeeI
             ]}
             className="w-44"
           />
-          <SearchInput value={q} onChange={setQ} placeholder="Search employee" className="w-48" />
+          <SearchInput value={q} onChange={setQ} placeholder={t('p10.term.searchPerson')} className="w-48" />
         </div>
         <DataTable rows={rows} columns={columns} rowKey={(a) => a.id} onRowClick={(a) => open(a.id)} initialSort={{ key: 'date', dir: 'desc' }} pageSize={15} emptyTitle="No attendance records" emptyDescription="Widen the date range or clear filters." rowClassName={(a) => (a.checkIn?.mockDetected ? 'bg-red-50/40' : undefined)} />
       </Panel>
@@ -508,7 +509,7 @@ export function LeavePanel({ employeeIds }: { employeeIds: Set<string> }) {
           <>
             <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3">
               <Segmented size="sm" value={status} onChange={setStatus} options={[{ key: 'PENDING', label: 'Pending' }, { key: 'APPROVED', label: 'Approved' }, { key: 'REJECTED', label: 'Rejected' }, { key: 'CANCELLED', label: 'Cancelled' }, { key: '', label: 'All' }]} />
-              <SearchInput value={q} onChange={setQ} placeholder="Search employee" className="w-48" />
+              <SearchInput value={q} onChange={setQ} placeholder={t('p10.term.searchPerson')} className="w-48" />
               <span className="ml-auto text-xs text-ink-3">Routed by approval rules “Short leave (≤ 3 days)” / “Long leave (&gt; 3 days)”</span>
             </div>
             <DataTable rows={rows} columns={columns} rowKey={(l) => l.id} onRowClick={(l) => openLeave(l.id)} initialSort={{ key: 'applied', dir: 'desc' }} emptyTitle="No leave requests" />

@@ -223,7 +223,7 @@ export const MGR_NAV: NavGroup[] = [
   {
     label: 'Performance',
     items: [
-      { key: 'mgr-perf', label: 'Employee performance', to: '/mgr/performance', icon: TrendingUp, perm: ['dashboard.team.view', 'report.standard.view'] },
+      { key: 'mgr-perf', label: () => t('p10.term.perfTitle'), to: '/mgr/performance', icon: TrendingUp, perm: ['dashboard.team.view', 'report.standard.view'] },
       { key: 'mgr-reports', label: 'Team reports', to: '/mgr/reports', icon: FileBarChart, perm: 'report.standard.view', module: 'reports' },
     ],
   },

@@ -43,4 +43,5 @@ export const enP10Terms = {
   'p10.term.overdueTasks': 'Overdue {tasks}',
   'p10.term.overdueTasksHint': 'Past the due date and not yet submitted or closed.',
   'p10.term.taskDisciplineRule': '{Task} discipline = 100 − 20 per overdue {task} · team average {avg}',
+  'p10.term.searchPeople': 'Search {employees}…',
 } as const;

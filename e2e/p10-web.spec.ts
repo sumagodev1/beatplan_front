@@ -148,13 +148,14 @@ test.describe('Phase 10 web', () => {
     await actAs(page, 'MANAGER');
     await page.goto('/mgr/records');
     await expectScreenReady(page);
-    // without an entity view key there is no Records item and the page lists nothing
-    await expect(page.getByRole('navigation').getByRole('link', { name: 'Records', exact: true })).toHaveCount(0);
+    // without an entity view key there is no Records item in the manager menu (the sidebar is collapsed on tablets)
+    const navKeys = async () => JSON.stringify(await api(page, 'GET', '/me/navigation?surface=WEB_MANAGER'));
+    expect(await navKeys()).not.toContain('mgr-records');
     await grant(page, ['entity.meter.view', 'entity.meter.create']);
     await api(page, 'POST', '/entities/meter/records', { data: { tag: 'M-9', reading: 9 } });
     await page.goto('/mgr/records');
     await expectScreenReady(page);
-    await expect(page.getByRole('navigation').getByRole('link', { name: 'Records', exact: true })).toBeVisible();
+    expect(await navKeys()).toContain('mgr-records');
     await page.getByTestId('mgr-records-meter').click();
     await expect(page).toHaveURL(/\/mgr\/records\/meter/);
     await expect(page.getByRole('row', { name: /M-9/ })).toBeVisible();

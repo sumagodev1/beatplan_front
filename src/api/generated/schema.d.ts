@@ -14037,7 +14037,7 @@ export interface components {
             value: number | null;
             title: string | null;
             /** @enum {string} */
-            source: "GENERATED" | "MANUAL" | "CARRY_FORWARD" | "PENDING" | "REASSIGNED" | "RESCHEDULED" | "RECURRENCE" | "TEMPLATE" | "COPY" | "DUE" | "TASK" | "ISSUE";
+            source: "GENERATED" | "MANUAL" | "CARRY_FORWARD" | "PENDING" | "REASSIGNED" | "RESCHEDULED" | "RECURRENCE" | "TEMPLATE" | "COPY" | "DUE" | "TASK" | "ISSUE" | "FOLLOW_UP";
             /** Format: uuid */
             originItemId: string | null;
             /** Format: uuid */

@@ -113,12 +113,73 @@ export function fillParams(path: string, params: Record<string, string>): string
 
 export const SERIOUS = ['serious', 'critical'];
 
+/** Content still loading: the scan waits for it, so it never passes only because the content had not appeared. */
+const LOADING = '[data-screen-skeleton], [aria-busy="true"], .animate-spin';
+
+/**
+ * Wait until the page is still: no finite CSS animation or transition running or about to run (infinite ones such as
+ * spinners' pulses are ignored), checked over two animation frames in a row so one starting on the next frame is
+ * seen. Each running one is awaited to its end (`finished`); bounded so a page that never settles cannot hang a test.
+ */
+async function settleAnimations(page: Page, boundMs = 5_000) {
+  await page.evaluate(async (bound) => {
+    const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
+    const finite = () => document.getAnimations().filter((a) => a.playState !== 'finished' && a.playState !== 'idle' && a.effect?.getComputedTiming().iterations !== Infinity);
+    const until = performance.now() + bound;
+    let quiet = 0;
+    while (quiet < 2 && performance.now() < until) {
+      await frame();
+      const running = finite();
+      if (running.length === 0) {
+        quiet++;
+        continue;
+      }
+      quiet = 0;
+      const left = Math.max(0, until - performance.now());
+      await Promise.race([Promise.allSettled(running.map((a) => a.finished)), new Promise((r) => setTimeout(r, left))]);
+    }
+  }, boundMs);
+}
+
+/**
+ * While axe measures, an animation that starts (a toast, a late dialog) is put at its end state at once: contrast is
+ * measured on what people see, never on a frame of a fade. Returns the function that stops this.
+ */
+async function finishAnimationsDuringScan(page: Page) {
+  await page.evaluate(() => {
+    const end = (e: Event) => {
+      for (const a of (e.target as Element).getAnimations?.() ?? []) if (a.effect?.getComputedTiming().iterations !== Infinity) a.finish();
+    };
+    (window as unknown as { __axeEnd?: (e: Event) => void }).__axeEnd = end;
+    document.addEventListener('animationstart', end, true);
+    document.addEventListener('transitionrun', end, true);
+  });
+  return () =>
+    page.evaluate(() => {
+      const w = window as unknown as { __axeEnd?: (e: Event) => void };
+      if (!w.__axeEnd) return;
+      document.removeEventListener('animationstart', w.__axeEnd, true);
+      document.removeEventListener('transitionrun', w.__axeEnd, true);
+      delete w.__axeEnd;
+    });
+}
+
+/**
+ * The one axe scan of the suite (WCAG 2.0/2.1 A + AA, 2.2 AA; serious and critical only). Before it measures: the
+ * content has loaded (no skeleton, busy region or spinner) and the page is still (animations and transitions done);
+ * while it measures, a late animation is shown at its end state.
+ */
 export async function axeScan(page: Page) {
-  // Drawers and dialogs slide / fade in: contrast measured mid-animation is not what people see.
-  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running' || a.effect?.getComputedTiming().iterations === Infinity));
-  // [data-a11y-preview]: live previews of an organization's own brand colours (contrast is reported in the UI instead).
-  const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).exclude('[data-a11y-preview]').analyze();
-  return results.violations.filter((v) => SERIOUS.includes(v.impact ?? ''));
+  await expect(page.locator(LOADING)).toHaveCount(0, { timeout: 15_000 });
+  await settleAnimations(page);
+  const stop = await finishAnimationsDuringScan(page);
+  try {
+    // [data-a11y-preview]: live previews of an organization's own brand colours (contrast is reported in the UI instead).
+    const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).exclude('[data-a11y-preview]').analyze();
+    return results.violations.filter((v) => SERIOUS.includes(v.impact ?? ''));
+  } finally {
+    await stop();
+  }
 }
 
 /** Toasts fade in over the page: close them before an axe scan (contrast is measured mid-animation otherwise). */

@@ -108,6 +108,8 @@ export type Draft = {
   carryCount: number;
   origin: PlanItem['origin'];
   visitStatus: string | null;
+  /** Phase 10 §11.4: the issue a generated visit came from (source ISSUE). */
+  originIssueId?: string | null;
 };
 const fromItem = (i: PlanItem, fallbackDate: string): Draft => ({
   key: i.id,
@@ -137,6 +139,7 @@ const fromItem = (i: PlanItem, fallbackDate: string): Draft => ({
   carryCount: i.origin?.carryForwardCount ?? 0,
   origin: i.origin,
   visitStatus: i.visitStatus,
+  originIssueId: i.originIssueId ?? null,
 });
 const FIELDS = ['customerId', 'beatId', 'date', 'endDate', 'timeFrom', 'timeTo', 'purposeCode', 'priorityCode', 'expectedOutcome', 'title', 'metricCode', 'value', 'targetRef'] as const;
 const toInput = (d: Draft): PlanItemInput => ({
@@ -799,6 +802,8 @@ function ItemRow({
   onChange: (patch: Partial<Draft>) => void;
 }) {
   const fmt = usePlanFormat();
+  const paths = useP8Paths();
+  const perms = useP8();
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: d.key, disabled: !canEdit });
   const [moving, setMoving] = useState(false);
   const [details, setDetails] = useState(false);
@@ -830,7 +835,14 @@ function ItemRow({
           <span className="font-medium text-ink-1">{name}</span>
           {d.customerCode && <span className="ml-2 font-mono text-[12px] whitespace-nowrap text-ink-3">{d.customerCode}</span>}
           <span className="ml-2 inline-flex flex-wrap gap-1 align-middle">
-            <SourceBadge source={d.source} />
+            {/* UI review L9: "From issue" opens the issue where the portal has an issue screen and the person may see it. */}
+            {d.source === 'ISSUE' && d.originIssueId && perms.issueView && paths.issue(d.originIssueId) !== paths.plans ? (
+              <Link to={paths.issue(d.originIssueId)} className="rounded focus-visible:outline-2 focus-visible:outline-brand-600" data-testid="p10-item-issue-link" aria-label={t('p10.plan.openIssue')}>
+                <SourceBadge source={d.source} />
+              </Link>
+            ) : (
+              <SourceBadge source={d.source} />
+            )}
             {d.carryCount > 0 && <Badge tone="amber">{t('p8.builder.carried', { n: d.carryCount })}</Badge>}
             {d.priorityCode && <Badge tone="neutral">{priority.label(d.priorityCode)}</Badge>}
             {movePending && (

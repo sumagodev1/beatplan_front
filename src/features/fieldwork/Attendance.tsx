@@ -225,6 +225,11 @@ function RegisterLegend({ shorts, toneOf, options }: { shorts: Map<string, strin
           <span className="h-2 w-2 rounded-full bg-amber-500" aria-hidden />
           {t('p9.att.legendFlag')}
         </li>
+        {/* UI review L2: days on which field work was started (time in the cell's label and the day drawer). */}
+        <li className="inline-flex items-center gap-1.5">
+          <span className="h-2 w-2 rounded-full bg-brand-600" aria-hidden />
+          {t('p10.att.legendFieldWork')}
+        </li>
       </ul>
       <p className="mt-1 text-xs text-ink-3">{t('p9.att.gridKeys')}</p>
     </div>
@@ -385,6 +390,7 @@ export function RegisterPanel({ userId }: { userId?: string }) {
                               >
                                 <span aria-hidden>{text}</span>
                                 {d && (d.flags.length > 0 || d.correctionPending) && <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-amber-500" aria-hidden />}
+                                {d?.fieldWorkStartedAt && <span className="absolute -bottom-0.5 -left-0.5 h-2 w-2 rounded-full bg-brand-600" aria-hidden data-testid="p10-att-fw-dot" />}
                               </button>
                             </td>
                           );

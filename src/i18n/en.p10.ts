@@ -71,11 +71,19 @@ export const enP10 = {
   'p10.trk.droppedHint': 'Location points the phone could not keep because its storage buffer was full. Coverage for this day is lower than what was recorded.',
   'p10.trk.providers': 'Location source',
   'p10.trk.droppedShort': '{n} dropped on phone',
+  'p10.notif.gone': 'This notification is no longer available',
+  'p10.notif.goneBody': 'It may have been removed, or the link is incomplete. Your other notifications are in the inbox.',
+  'p10.plan.openIssue': 'From issue: open the issue',
+  'p10.att.legendFieldWork': 'Field work started (time shown when you open the day)',
+  'p10.trk.fieldWorkMeta': 'Location tracking for the work day starts here.',
   'p9.locProvider.expo': 'Phone location',
+  'p9.source.SYNC': 'Phone (sent when back online)',
+  'p9.source.APP': 'Phone',
   'p9.locProvider.licensed': 'Licensed tracker',
   'p9.locProvider.mock': 'Test data',
   // policy (§8.4): the server labels it in en / hi / mr; the web bundle keeps the English wording of the other fields
   'rbac.policy.f.attendance.startFieldWorkStep': 'Start field work step after check-in',
+  'rbac.policy.h.attendance.startFieldWorkStep': 'People tap Start field work on the phone before their first {visit_l}; location tracking for the day starts then, not at check-in.',
   // notification deep links (§11.5)
   'p10.notif.toInbox': 'Go to the inbox',
   // plan item sources (§8.5)

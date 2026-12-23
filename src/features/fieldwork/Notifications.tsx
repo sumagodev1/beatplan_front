@@ -11,6 +11,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router';
 import { Bell, BellOff, CheckCheck, FileText, Inbox, Radio, ScrollText, Settings2, SlidersHorizontal } from 'lucide-react';
 import { getLocale, hasMessage, t, type MessageKey } from '@/i18n';
 import { useSession } from '@/store/session';
+import { ApiError } from '@/api';
 import { Badge, Button, Card, Checkbox, DataTable, Drawer, EmptyState, Field, FilterBar, Input, PageHeader, Select, Switch, Tabs, Textarea, type Column } from '@/components/ui';
 import { ActionError, LoadingState, Pager, useDebounced, usePaged } from '@/features/platform/ui';
 import { errorMessage } from '@/features/platform/errors';
@@ -423,6 +424,17 @@ function OpenNotification({ id, onDone }: { id: string; onDone: () => void }) {
       live = false;
     };
   }, [id, paths, navigate, onDone, tick]);
+  // UI review L10: a malformed or unknown id (400 / 404) is a notification that is gone, not a form or page error.
+  const gone = error instanceof ApiError && (error.status === 404 || error.status === 400);
+  if (error && gone)
+    return (
+      <div className="mb-4" data-testid="p10-notif-open-error">
+        <EmptyState icon={BellOff} title={t('p10.notif.gone')} description={t('p10.notif.goneBody')} compact />
+        <Button variant="secondary" size="sm" className="mt-2" onClick={onDone}>
+          {t('p10.notif.toInbox')}
+        </Button>
+      </div>
+    );
   if (error)
     return (
       <div className="mb-4" data-testid="p10-notif-open-error">

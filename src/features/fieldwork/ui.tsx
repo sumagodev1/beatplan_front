@@ -27,7 +27,12 @@ export function useP9(): P9Perms {
 }
 
 /** A code in words: `p9.<ns>.<CODE>` when the app knows it, else the code itself. */
-export const codeWord = (ns: string, code: string | null | undefined) => (!code ? '—' : hasMessage(`p9.${ns}.${code}`) ? t(`p9.${ns}.${code}` as MessageKey) : code.replace(/_/g, ' ').toLowerCase());
+/** Words of a server code; the server sends some codes in lower case (`denied`, `sync` — UI review L11), so the upper-case key is tried too. */
+export const codeWord = (ns: string, code: string | null | undefined) => {
+  if (!code) return '—';
+  for (const c of [code, code.toUpperCase()]) if (hasMessage(`p9.${ns}.${c}`)) return t(`p9.${ns}.${c}` as MessageKey);
+  return code.replace(/_/g, ' ').toLowerCase();
+};
 
 /** Dates / times / distance in the organization's formats + numbers and money (Phase 8), minutes in words. */
 export function useFieldFormat() {

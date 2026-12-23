@@ -9,6 +9,14 @@ const PORT = Number(process.env.E2E_PORT ?? 5179);
 const baseURL = `http://localhost:${PORT}`;
 
 /**
+ * `preview` project: the production build (`vite build` + `vite preview`, mock API) on E2E_PREVIEW_PORT (default: the
+ * dev port + 1), for what only a real build shows — hashed chunks, the entry in <head>, a chunk that is gone after a
+ * deployment (e2e/preview/).
+ */
+const PREVIEW_PORT = Number(process.env.E2E_PREVIEW_PORT ?? PORT + 1);
+const PREVIEW_DIR = 'dist-e2e';
+
+/**
  * Opt-in `live` project (E2E_LIVE=1): a smoke against the real API (E2E_API_URL, default http://localhost:3000)
  * through a second dev server in live mode that proxies /api. Credentials come only from the environment
  * (E2E_SA_EMAIL / E2E_SA_PASSWORD) — never from the repository.
@@ -36,15 +44,20 @@ export default defineConfig({
     { name: 'setup', testMatch: /sample-data\.setup\.ts/ },
     {
       name: 'desktop',
-      testIgnore: /live\//,
+      testIgnore: /(live|preview)\//,
       use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 }, storageState: 'test-results/.state/sample.json' },
       dependencies: ['setup'],
     },
     {
       name: 'tablet',
-      testIgnore: /live\//,
+      testIgnore: /(live|preview)\//,
       use: { ...devices['Desktop Chrome'], viewport: { width: 768, height: 1024 }, hasTouch: true, storageState: 'test-results/.state/sample.json' },
       dependencies: ['setup'],
+    },
+    {
+      name: 'preview',
+      testMatch: /preview\/.*\.spec\.ts/,
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 }, baseURL: `http://localhost:${PREVIEW_PORT}` },
     },
     {
       name: 'live',
@@ -59,6 +72,13 @@ export default defineConfig({
       reuseExistingServer: !process.env.CI,
       timeout: 120_000,
       env: { VITE_CACHE_DIR: 'node_modules/.vite-e2e' },
+    },
+    {
+      command: `npx vite build --outDir ${PREVIEW_DIR} --emptyOutDir && npx vite preview --outDir ${PREVIEW_DIR} --port ${PREVIEW_PORT} --strictPort`,
+      url: `http://localhost:${PREVIEW_PORT}`,
+      reuseExistingServer: false,
+      timeout: 120_000,
+      env: { VITE_API_MODE: 'mock' },
     },
     ...(LIVE
       ? [

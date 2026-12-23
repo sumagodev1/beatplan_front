@@ -21,8 +21,8 @@ import { TerritorySelect } from '@/features/orgcore/ui';
 import { REPORTING_TREE } from '@/features/hierarchy/schemas';
 import { toast } from '@/store/toast';
 import { dailyApi, periodsApi, plansApi } from './api';
-import { planState, type DailyGenerateResult, type DailyPublishResult, type PlanRow } from './schemas';
-import { ActionDialog, StateBadge, usePlanFormat, useP8, weekdayOf } from './ui';
+import { planState, waitsOnPlan, type DailyGenerateResult, type DailyPublishResult, type PlanRow } from './schemas';
+import { ActionDialog, OwnPlanBadge, StateBadge, usePlanFormat, useP8, weekdayOf } from './ui';
 import { labelOf } from '@/features/studio/hooks';
 
 /**
@@ -30,7 +30,8 @@ import { labelOf } from '@/features/studio/hooks';
  * vocabulary), and — when the server lists the moves — offering `publish`. The server still decides.
  */
 export const isReady = (r: PlanRow) => {
-  if (r.publishedAt || r.pendingApproval || r.statusCategory !== 'OPEN') return false;
+  // §11.9.5: a submitted plan (e.g. an own daily plan from the phone) waits for a decision, not for Publish
+  if (r.publishedAt || r.pendingApproval || waitsOnPlan(r) || r.statusCategory !== 'OPEN') return false;
   const acts = (r as { actions?: { action?: string }[] }).actions;
   return !Array.isArray(acts) || acts.some((a) => a?.action === 'publish');
 };
@@ -114,7 +115,17 @@ export default function DailyPublishPage() {
       },
       { key: 'items', header: t('p8.daily.items'), align: 'right', cell: (r) => r.itemCount },
       { key: 'visits', header: t('p8.daily.visits'), align: 'right', hideBelow: 'md', cell: (r) => r.visitCount },
-      { key: 'state', header: t('p8.plan.status'), cell: (r) => <StateBadge state={planState(r)} /> },
+      {
+        key: 'state',
+        header: t('p8.plan.status'),
+        cell: (r) => (
+          <span className="flex flex-wrap items-center gap-1.5">
+            <StateBadge state={planState(r)} />
+            {r.ownPlan && <OwnPlanBadge name={r.ownerName ?? r.title} />}
+            {waitsOnPlan(r) && <span className="text-xs text-ink-3">{t('p10.plan.decideFirst')}</span>}
+          </span>
+        ),
+      },
       {
         key: 'published',
         header: t('p8.daily.published'),

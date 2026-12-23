@@ -106,7 +106,22 @@ export const enP10 = {
   // notification deep links (§11.5)
   'p10.notif.toInbox': 'Go to the inbox',
   // plan item sources (§8.5)
+  // §11.9 own daily plans (made on the phone)
+  'p10.plan.own': 'Own plan',
+  'p10.plan.ownHint': '{name} made this plan on the phone',
+  'p10.plan.ownTitle': '{name} made this daily plan on the phone',
+  'p10.plan.ownDecide': 'It waits for your decision. When you approve it, it is published at once and the {visits} appear on the phone; there is no separate Publish step.',
+  'p10.plan.ownWaiting': 'It waits for a decision by the manager. When it is approved it is published at once.',
+  'p10.plan.ownAfterApproval': 'When it is approved it is published at once; there is no separate Publish step.',
+  'p10.plan.ownPublished': 'Approved and published automatically on {time}. The {visits} are on the phone of {name}.',
+  'p10.plan.awaitingManager': 'Waiting for the manager',
+  'p10.plan.waitingOnly': 'Only plans waiting for a decision',
+  'p10.plan.waitingNone': 'No plans are waiting for a decision',
+  'p10.plan.waitingNoneHint': 'Plans sent for approval in any period appear here until someone approves or rejects them.',
+  'p10.plan.decideFirst': 'Approve or reject it first',
   'p8.source.ISSUE': 'From issue',
+  'p8.source.FOLLOW_UP': 'Follow-up',
+  'p10.source.unknown': 'Other source',
   'p8.source.TASK': 'From {task}',
   'p8.source.DUE': 'Due',
   'p8.source.RESCHEDULED': 'Rescheduled',

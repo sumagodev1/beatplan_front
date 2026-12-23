@@ -730,6 +730,8 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
   const itemsOf = (t: TPlan, planId: string) => t.items.filter((i) => i.planId === planId && !i.removed).sort((a, b) => a.date.localeCompare(b.date) || a.sequence - b.sequence);
   const stateDto = (key: string, map = PLAN_STATES) => ({ key, labels: map[key]?.labels ?? { en: key }, category: map[key]?.category ?? 'OPEN' });
   const periodOf = (t: TPlan, id: string) => t.periods.find((p) => p.id === id);
+  /** §11.9: owner = creator (e.g. an own daily plan made on the phone with plan.own.create). */
+  const isOwnPlan = (p: MPlan) => p.ownerUserId !== null && p.createdBy === p.ownerUserId;
   const pendingApproval = (c: Caller, p: MPlan) => c.t.approvals.find((a) => a.id === p.approvalId && a.status === 'PENDING') ?? null;
   /** §11.1 lock state: editable in an OPEN state with a submit / publish move, no pending request, before the time lock. */
   const lockedReasonOf = (c: Caller, p: MPlan): string | null => {
@@ -778,6 +780,7 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       version: p.version,
       createdAt: c.t.versions.find((v) => v.planId === p.id)?.at ?? p.updatedAt,
       updatedAt: p.updatedAt,
+      ownPlan: isOwnPlan(p),
     };
   };
   const visitOf = (t: TPlan, id: string | null) => (id ? (t.visits.find((v) => v.id === id) ?? null) : null);
@@ -1306,6 +1309,18 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       p.rejectionComment = null;
     } else p.rejectionComment = comment;
     bump(c, p, approve ? 'APPROVE' : 'REJECT', comment);
+    // §11.9.5 auto-publish: an approved OWN daily plan dated today or later is published by the system at once
+    // (visits created); a daily plan a manager made keeps the manager's publish step.
+    const day = periodOf(c.t, p.periodId)?.startDate ?? '';
+    if (approve && p.kind === 'DAY' && isOwnPlan(p) && day >= today()) {
+      p.status = 'IN_PROGRESS';
+      p.publishedAt = nowIso();
+      publishDay(c, p);
+      // the system publishes (no actor), as on the server
+      p.version++;
+      addVersion(c.t, p, 'PUBLISH', null, null);
+      mockAppendAudit(c.tenantId, { action: 'plan.publish', entity: 'plan', entityId: p.id, actorUserId: null, actorName: null, reason: null, after: { version: p.version, auto: true }, before: null });
+    }
   };
   const decideChange = (c: Caller, ch: MChange, approve: boolean, comment: string | null) => {
     ch.status = approve ? 'APPROVED' : 'REJECTED';
@@ -1639,6 +1654,42 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
         addVersion(t, tw, 'APPROVED', null, null);
       }
     });
+    // §11.9 own daily plans: three people sent a plan from the phone for the first working day of next week (a day
+    // no weekly plan covers yet); it waits on the plan for their manager (no approval request for daily plans).
+    const nextDay = datesOf(addDays(thisWeek.endDate, 1), addDays(thisWeek.endDate, 7)).find((x) => !blockedOf(tenantId, x));
+    if (nextDay)
+      field.slice(3, 6).forEach((u, k) => {
+        ensurePeriods(tenantId, t, nextDay);
+        const per = dayPeriod(t, nextDay);
+        const own: MPlan = {
+          id: uuid(),
+          kind: 'DAY',
+          title: `${userName(tenantId, u.id) ?? ''} · ${nextDay}`,
+          notes: null,
+          publishedAt: null,
+          parentPlanId: null,
+          periodId: per.id,
+          nodeId: null,
+          ownerUserId: u.id,
+          status: 'SUBMITTED',
+          version: 2,
+          lockedAt: null,
+          submittedAt: nowIso(),
+          approvedAt: null,
+          updatedAt: nowIso(),
+          createdBy: u.id,
+          approvalId: null,
+          rejectionComment: null,
+        };
+        t.plans.push(own);
+        custs
+          .filter((x) => x.assignedUserId === u.id)
+          .concat(custs.slice(10 + k * 3))
+          .slice(0, 3)
+          .forEach((cu, i) => t.items.push(newItem(own.id, { customerId: cu.id, date: nextDay, sequence: i + 1, source: 'MANUAL' })));
+        addVersion(t, own, 'CREATE', u.id, null);
+        addVersion(t, own, 'SUBMIT', u.id, null);
+      });
     // Targets: the month at the top of the reporting tree.
     const month = t.periods.find((p) => p.kind === 'MONTH' && p.startDate <= d && p.endDate >= d);
     const roots = mockTreeNodes(tenantId, REPORTING_TREE).filter((n) => n.parentId === null);
@@ -2035,7 +2086,8 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       if (action === 'submit') {
         if (!itemsOf(c.t, p.id).length) throw err('CONFLICT', 'An empty plan cannot be submitted', 409, { reason: 'PLAN_EMPTY' });
         refuseIfBlocking(impactOf(c, p, itemsOf(c.t, p.id)));
-        p.approvalId = openApproval(c, 'PLAN', p.id, p.ownerUserId ?? c.userId)?.id ?? null;
+        // §11.9.5: the seeded approval rules cover weekly and monthly plans; a submitted daily plan waits on the plan
+        p.approvalId = p.kind === 'DAY' ? null : (openApproval(c, 'PLAN', p.id, p.ownerUserId ?? c.userId)?.id ?? null);
         p.submittedAt = nowIso();
       }
       if (action === 'withdraw') {

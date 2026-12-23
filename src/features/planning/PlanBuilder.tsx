@@ -56,6 +56,7 @@ import { plansApi, recurrencesApi, templatesApi, type CandidateQuery } from './a
 import { lassoRing } from './geo';
 import {
   planState,
+  waitsOnPlan,
   type Candidate,
   type ItemType,
   type PlanBulkResult,
@@ -67,7 +68,7 @@ import {
   type Recurrence,
   type RecurrenceKind,
 } from './schemas';
-import { ActionDialog, categoryOf, codeText, SourceBadge, StateBadge, usePlanFormat, usePlanStates, useP8, weekdayOf } from './ui';
+import { ActionDialog, categoryOf, codeText, OwnPlanBadge, SourceBadge, StateBadge, usePlanFormat, usePlanStates, useP8, weekdayOf } from './ui';
 import { impactPolicyOf, savePlanEdit, type PlanEditBody } from './adapters';
 import { CLOSED_LOCK_REASONS, countsAsLoad, isFinishedCategory } from './policy';
 import { orgDayOf } from '@/lib/time';
@@ -436,7 +437,12 @@ function Builder({ plan, reload, keptDay = null, onDay }: { plan: PlanDetailWeb;
         breadcrumbs={[{ label: term.beatPlans, to: paths.plans }, { label: subject }]}
         title={monthly ? t('p8.builder.titleMonthly', { name: who }) : t('p8.builder.title', { name: who })}
         description={`${codeText('p8.kind', plan.kind)} · ${fmt.range(plan.periodStart, plan.periodEnd)}`}
-        badge={<StateBadge state={planState(plan)} testId="p8-builder-status" />}
+        badge={
+          <span className="inline-flex flex-wrap items-center gap-1.5">
+            <StateBadge state={planState(plan)} testId="p8-builder-status" />
+            {plan.ownPlan && plan.kind === 'DAY' && <OwnPlanBadge name={who} />}
+          </span>
+        }
         actions={
           <div className="flex flex-wrap gap-2">
             <Button size="sm" variant="ghost" icon={History} onClick={() => setDialog('versions')} data-testid="p8-builder-versions">
@@ -529,6 +535,20 @@ function Builder({ plan, reload, keptDay = null, onDay }: { plan: PlanDetailWeb;
       {plan.pendingApproval && !canDecide && (
         <Callout tone="info" className="mb-3">
           {t('p8.plan.inInbox')}
+        </Callout>
+      )}
+      {plan.ownPlan && plan.kind === 'DAY' && (
+        // §11.9.5: an own daily plan is approved on the plan and the server publishes it at once (no Publish step)
+        <Callout tone="info" className="mb-3" title={t('p10.plan.ownTitle', { name: who })}>
+          <span data-testid="p10-plan-own-note">
+            {plan.publishedAt
+              ? t('p10.plan.ownPublished', { name: who, time: fmt.dateTime(plan.publishedAt) })
+              : waitsOnPlan(plan)
+                ? canDecide
+                  ? t('p10.plan.ownDecide')
+                  : t('p10.plan.ownWaiting')
+                : t('p10.plan.ownAfterApproval')}
+          </span>
         </Callout>
       )}
       {pendingChange && (

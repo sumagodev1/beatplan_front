@@ -171,7 +171,8 @@ describe.skipIf(!available)('Phase 8 web ↔ backend contract, §11.1–§11.6 (
     expect(p('PlanningPeriod', 'kind').enum).toEqual([...S.PERIOD_KINDS]);
     expect(p('WorkPlanRow', 'kind').enum).toEqual([...S.PLAN_KINDS]);
     expect([...(p('PlanItem', 'itemType').enum ?? [])].sort()).toEqual([...S.ITEM_TYPES].sort());
-    expect([...(p('PlanItem', 'source').enum ?? [])].sort()).toEqual([...S.ITEM_SOURCES].sort());
+    // every source the server sends has a label here; the web may already know a newer one (FOLLOW_UP, §11.9)
+    expect([...(p('PlanItem', 'source').enum ?? [])].filter((x) => !(S.ITEM_SOURCES as readonly string[]).includes(String(x)))).toEqual([]);
     expect([...(p('PlanItem', 'state').enum ?? [])].sort()).toEqual([...S.ITEM_STATES].sort());
     expect([...(p('PlanChangeRequestRow', 'status').enum ?? [])].sort()).toEqual([...S.CHANGE_STATUSES].sort());
     expect([...(p('GenerationSkip', 'reason').enum ?? [])].sort()).toEqual([...S.SKIP_REASONS].sort());

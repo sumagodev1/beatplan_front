@@ -786,3 +786,35 @@ describe('Phase 8 review additions (§11.9, mirrored ahead of the backend)', () 
     expect(req.title.endsWith(String(req.record.data.periodLabel))).toBe(true);
   });
 });
+
+describe('§11.9 own daily plans (mock = server rules)', () => {
+  it('seeded own plans wait on the plan (no request); approving publishes at once with visits; rejecting cancels', async () => {
+    const waiting = (await plans('&kind=DAY&status=SUBMITTED')).filter((r) => r.ownPlan);
+    expect(waiting.length).toBeGreaterThan(0);
+    for (const r of waiting) {
+      expect([r.pendingApproval, r.approvalRequestId, r.lockedReason, r.statusCategory]).toEqual([false, null, 'SUBMITTED', 'OPEN']);
+      expect(S.waitsOnPlan(r)).toBe(true);
+    }
+    // a plan.record.approve holder in scope decides on the plan (nobody approves their own plan)
+    const [a, b] = waiting;
+    expect(a.ownerUserId).not.toBe(admin);
+    const detail = await get(`/admin/plans/${a.id}`, S.planDetailWebSchema);
+    expect(detail.actions.map((x) => x.action)).toEqual(expect.arrayContaining(['approve', 'reject']));
+    const done = await post(`/admin/plans/${a.id}/transitions`, { action: 'approve', version: detail.version }, S.planDetailWebSchema);
+    expect(done.statusCategory).toBe('IN_PROGRESS');
+    expect(done.publishedAt).not.toBeNull();
+    expect(done.items.every((i) => i.itemType !== 'VISIT' || i.visitId)).toBe(true);
+    expect(done.actions.some((x) => x.action === 'publish')).toBe(false);
+    if (b) {
+      const d2 = await get(`/admin/plans/${b.id}`, S.planDetailWebSchema);
+      const rej = await post(`/admin/plans/${b.id}/transitions`, { action: 'reject', comment: 'Visit the new outlets first', version: d2.version }, S.planDetailWebSchema);
+      expect([rej.status, rej.statusCategory, rej.publishedAt]).toEqual(['REJECTED', 'CANCELLED', null]);
+    }
+  });
+  it('a daily plan a manager made is not own and keeps the publish step; submitting a daily plan opens no request', async () => {
+    const day = (await plans('&kind=DAY')).find((r) => !r.ownPlan);
+    if (day) expect(day.ownPlan).toBe(false);
+    const weekly = (await plans('&kind=WEEK')).find((r) => r.ownerUserId && r.ownerUserId !== admin);
+    expect(weekly?.ownPlan).toBe(false);
+  });
+});

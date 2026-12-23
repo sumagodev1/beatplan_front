@@ -41,7 +41,8 @@ export type Period = z.infer<typeof periodSchema>;
 export const PLAN_KINDS = PERIOD_KINDS;
 export type PlanKind = PeriodKind;
 /** Item origin (§11.1): how the item came into the plan; carried / pending / reassigned items keep their history. */
-export const ITEM_SOURCES = ['GENERATED', 'MANUAL', 'CARRY_FORWARD', 'PENDING', 'REASSIGNED', 'RESCHEDULED', 'RECURRENCE', 'TEMPLATE', 'COPY', 'DUE', 'TASK', 'ISSUE'] as const;
+/** Plan item sources the web knows (labels `p8.source.<CODE>`); the server may add more — any other reads "Other source". */
+export const ITEM_SOURCES = ['GENERATED', 'MANUAL', 'CARRY_FORWARD', 'PENDING', 'REASSIGNED', 'RESCHEDULED', 'RECURRENCE', 'TEMPLATE', 'COPY', 'DUE', 'TASK', 'ISSUE', 'FOLLOW_UP'] as const;
 export type ItemSource = (typeof ITEM_SOURCES)[number];
 export const ITEM_TYPES = ['VISIT', 'COMMITMENT', 'ACTIVITY'] as const;
 export type ItemType = (typeof ITEM_TYPES)[number];
@@ -85,6 +86,8 @@ const planRowShape = {
   version: n,
   createdAt: s,
   updatedAt: s,
+  /** §11.9: the owner made this plan themself (owner = creator), e.g. an own daily plan from the phone. */
+  ownPlan: z.boolean().optional(),
 };
 export const planRowSchema = z.object(planRowShape).loose();
 export type PlanRow = z.infer<typeof planRowSchema>;
@@ -126,7 +129,8 @@ export const planItemSchema = z
     value: opt(n),
     /** Commitments / activities (monthly plans: campaigns, strategic activities). */
     title: opt(s),
-    source: z.enum(ITEM_SOURCES),
+    /** A known ITEM_SOURCES code, or a newer one (never refused: the row still shows, the badge says "Other source"). */
+    source: s,
     originItemId: opt(s),
     sourceItemId: opt(s),
     /** Phase 10 §11.4: the plannable issue a generated visit came from (source ISSUE). */
@@ -717,3 +721,9 @@ export type WeekSummary = z.infer<typeof weekSummarySchema>;
 
 export const planItemsMoveResultSchema = z.object({ moved: z.array(exceptionRowSchema), plan: planDetailSchema }).loose();
 export type PlanItemsMoveResult = z.infer<typeof planItemsMoveResultSchema>;
+
+/**
+ * §11.9.5: a plan waits for a decision on the plan itself (no approval request, submitted, still OPEN) — the owner's
+ * manager approves or rejects it here; with a request it waits in the approvals inbox (`pendingApproval`).
+ */
+export const waitsOnPlan = (r: Pick<PlanRow, 'pendingApproval' | 'lockedReason' | 'statusCategory'>) => !r.pendingApproval && r.statusCategory === 'OPEN' && r.lockedReason === 'SUBMITTED';

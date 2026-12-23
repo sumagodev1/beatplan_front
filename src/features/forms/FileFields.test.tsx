@@ -146,4 +146,23 @@ describe('signature field', () => {
     render(<Harness up={up} initial={{ sign: 'data:image/png;base64,QUJD' }} />);
     expect(screen.getByTestId('field-sign-stored').querySelector('img')?.getAttribute('src')).toBe('data:image/png;base64,QUJD');
   });
+  it('a drawn signature saves as a PNG file: progress updates do not cancel it, and the value becomes the file id', async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(function (cb: BlobCallback) {
+      cb(new Blob([new Uint8Array(8)], { type: 'image/png' }));
+    });
+    const { up, calls } = fakeUploader();
+    render(<Harness up={up} />);
+    const pad = screen.getByRole('img', { name: /draw your signature/ });
+    fireEvent.pointerDown(pad, { clientX: 5, clientY: 5 });
+    fireEvent.pointerUp(pad);
+    await waitFor(() => expect((screen.getByTestId('field-sign-save') as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByTestId('field-sign-save'));
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0].blob.type).toBe('image/png');
+    act(() => calls[0].o.onProgress?.(0.3));
+    act(() => calls[0].o.onProgress?.(0.8));
+    expect(calls[0].o.signal?.aborted).toBe(false);
+    await act(async () => calls[0].resolve(meta(ID2, 'signature.png', 'image/png')));
+    await waitFor(() => expect(values().sign).toBe(ID2));
+  });
 });

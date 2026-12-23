@@ -359,7 +359,9 @@ export function SignatureField({
   const thumb = useThumb(fileId, meta);
   const legacy = value.startsWith('data:image') ? value : null;
   const hasValue = Boolean(value);
-  useEffect(() => () => busy?.ctrl.abort(), [busy]);
+  // Abort an upload still running when the field goes away (not on every progress update).
+  const running = useRef<AbortController | null>(null);
+  useEffect(() => () => running.current?.abort(), []);
 
   const save = async () => {
     const c = ref.current;
@@ -372,6 +374,7 @@ export function SignatureField({
       if (bad) return setFailure(precheckText(bad));
     }
     const ctrl = new AbortController();
+    running.current = ctrl;
     setBusy({ progress: 0, ctrl });
     try {
       const m = await up.upload(blob, { purpose: purposeKey, fileName: 'signature.png', signal: ctrl.signal, onProgress: (fr) => setBusy((b) => (b ? { ...b, progress: fr } : b)) });

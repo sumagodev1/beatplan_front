@@ -1,0 +1,100 @@
+/**
+ * Phase 10 web changes (PHASE10_CONTRACT §8) against the in-browser mock: form uploads (photo through the files
+ * API with progress → file id; typed signature saved as a PNG file), records column sort on the server, the entity
+ * "Available offline on the phone" setting, and the notification deep link `?open=<id>`. axe (wcag22aa).
+ */
+import { expect, test, type Page } from '@playwright/test';
+import { actAs, axeScan, expectScreenReady, trackErrors } from './helpers';
+
+const REASON = 'Phase 10 end-to-end check';
+type Bp = { tenantApi(m: string, p: string, b?: unknown): Promise<unknown>; mockGrant(keys: string[], userId?: string): void };
+const api = (page: Page, method: string, path: string, body?: unknown) => page.evaluate(([m, p, b]) => (window as unknown as { __bp: Bp }).__bp.tenantApi(m as string, p as string, b), [method, path, body] as const);
+const grant = (page: Page, keys: string[]) => page.evaluate((k) => (window as unknown as { __bp: Bp }).__bp.mockGrant(k), keys);
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// 1×1 transparent PNG
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+
+async function defineMeter(page: Page) {
+  const schema = {
+    schemaVersion: 1,
+    fields: [
+      { key: 'tag', type: 'text', labels: { en: 'Tag' }, required: true },
+      { key: 'reading', type: 'number', labels: { en: 'Reading' } },
+      { key: 'photos', type: 'photo', labels: { en: 'Photos' }, maxFiles: 2 },
+      { key: 'sign', type: 'signature', labels: { en: 'Signature' } },
+    ],
+  };
+  const e = (await api(page, 'POST', '/admin/studio/entities', { key: 'meter', labels: { en: 'Meter' }, pluralLabels: { en: 'Meters' }, reason: REASON })) as { version: number };
+  const d = (await api(page, 'PATCH', '/admin/studio/entities/meter', { definition: { schema, searchFields: ['tag'], listColumns: ['tag', 'reading'], titleTemplate: '{tag}' }, version: e.version, reason: REASON })) as { version: number };
+  await api(page, 'POST', '/admin/studio/entities/meter/publish', { version: d.version, reason: REASON });
+  await grant(page, ['entity.meter.view', 'entity.meter.create', 'entity.meter.update']);
+}
+
+test.describe('Phase 10 web', () => {
+  test.beforeEach(async ({ page }) => actAs(page, 'ORG'));
+
+  test('records: photo upload and typed signature become file ids; server column sort', async ({ page }) => {
+    const errors = trackErrors(page);
+    await page.goto('/org');
+    await expectScreenReady(page);
+    await defineMeter(page);
+    for (const [tag, reading] of [['M-1', 30], ['M-2', 10], ['M-3', 20]] as const) await api(page, 'POST', '/entities/meter/records', { data: { tag, reading } });
+
+    await page.goto('/org/records/meter');
+    await expectScreenReady(page);
+    await expect(page.getByRole('row', { name: /M-3/ })).toBeVisible();
+    // server sort: Reading ascending
+    await page.getByRole('columnheader', { name: /Reading/ }).getByRole('button').click();
+    await expect(page.getByRole('row').nth(1)).toContainText('M-2');
+    await page.getByRole('columnheader', { name: /Reading/ }).getByRole('button').click();
+    await expect(page.getByRole('row').nth(1)).toContainText('M-1');
+
+    await page.getByTestId('rec-new').click();
+    const editor = page.getByTestId('rec-editor');
+    await editor.getByLabel(/^Tag/).fill('M-4');
+    await expect(editor.getByTestId('field-photos-drop')).toContainText('up to 20 MB');
+    await editor.getByTestId('field-photos-input').setInputFiles({ name: 'dial.png', mimeType: 'image/png', buffer: PNG });
+    await expect(editor.getByTestId('field-photos-stored')).toContainText('dial.png');
+    // a type the purpose does not allow is refused before upload
+    await editor.getByTestId('field-photos-input').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('x') });
+    await expect(editor.getByTestId('field-photos-issue')).toContainText('not allowed');
+    await editor.getByTestId('field-sign-typed').fill('Asha Patil');
+    await editor.getByTestId('field-sign-typed-sign').click();
+    await expect(editor.getByTestId('field-sign-stored')).toBeVisible();
+    expect(await axeScan(page)).toEqual([]);
+    await page.getByTestId('rec-save').click();
+    await expect(page.getByTestId('rec-drawer')).toBeVisible();
+
+    const rows = (await api(page, 'GET', '/entities/meter/records?search=M-4')) as { data: { photos?: string[]; sign?: string } }[];
+    expect(rows).toHaveLength(1);
+    expect(rows[0].data.photos).toHaveLength(1);
+    expect(rows[0].data.photos![0]).toMatch(UUID);
+    expect(rows[0].data.sign).toMatch(UUID);
+    expect(errors()).toEqual([]);
+  });
+
+  test('entity builder: Available offline on the phone; notification ?open= deep link', async ({ page }) => {
+    const errors = trackErrors(page);
+    await page.goto('/org');
+    await expectScreenReady(page);
+    await defineMeter(page);
+    await page.goto('/org/studio/entities?entity=meter');
+    await expectScreenReady(page);
+    await page.getByRole('tab', { name: 'Settings' }).click();
+    const offline = page.getByTestId('eb-mobile-offline');
+    await expect(offline).toContainText('Available offline on the phone');
+    await offline.getByRole('checkbox').check();
+    await expect(page.getByTestId('eb-save')).toBeEnabled();
+
+    const list = (await api(page, 'GET', '/me/notifications?status=all&limit=5')) as { id: string }[];
+    expect(list.length).toBeGreaterThan(0);
+    await page.goto(`/org/notifications?open=${list[0].id}`);
+    await expectScreenReady(page);
+    await expect(page).not.toHaveURL(/open=/);
+    await page.goto('/org/notifications?open=00000000-0000-4000-8000-000000000000');
+    await expect(page.getByTestId('p10-notif-open-error')).toBeVisible();
+    await page.getByRole('button', { name: 'Go to the inbox' }).click();
+    await expect(page).not.toHaveURL(/open=/);
+    expect(errors().filter((e) => !/404|not found/i.test(e))).toEqual([]);
+  });
+});

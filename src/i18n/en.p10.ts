@@ -67,6 +67,7 @@ export const enP10 = {
   'p10.trk.dropped': 'Dropped on phone',
   'p10.trk.droppedHint': 'Location points the phone could not keep because its storage buffer was full. Coverage for this day is lower than what was recorded.',
   'p10.trk.providers': 'Location source',
+  'p10.trk.droppedShort': '{n} dropped on phone',
   'p9.locProvider.expo': 'Phone location',
   'p9.locProvider.licensed': 'Licensed tracker',
   'p9.locProvider.mock': 'Test data',

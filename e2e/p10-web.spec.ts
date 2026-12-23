@@ -167,4 +167,25 @@ test.describe('Phase 10 web', () => {
     expect(await axeScan(page)).toEqual([]);
     expect(errors()).toEqual([]);
   });
+
+  test('compliance: dropped points are explained in text and shown under Coverage where the column is hidden (M1)', async ({ page }, info) => {
+    await page.goto('/org');
+    await expectScreenReady(page);
+    // find a day the sample data has a full phone buffer on (deterministic per person)
+    let date = '';
+    for (let i = 0; i < 7 && !date; i++) {
+      const d = new Date(Date.now() - i * 86_400_000).toISOString().slice(0, 10);
+      const rows = (await api(page, 'GET', `/admin/tracking/compliance?date=${d}&pageSize=100`)) as { droppedOnDevice?: number }[];
+      if (rows.some((r) => (r.droppedOnDevice ?? 0) > 0)) date = d;
+    }
+    test.skip(!date, 'no sample day with dropped points');
+    await page.goto('/org/tracking/compliance');
+    await expectScreenReady(page);
+    await page.getByLabel('Date').fill(date);
+    await expect(page.getByTestId('p10-trk-dropped-callout')).toContainText('storage buffer was full');
+    const wide = (page.viewportSize()?.width ?? 0) >= 1024;
+    await expect(page.getByTestId(wide ? 'p10-trk-dropped' : 'p10-trk-dropped-inline').first()).toBeVisible();
+    expect(await axeScan(page)).toEqual([]);
+    void info;
+  });
 });

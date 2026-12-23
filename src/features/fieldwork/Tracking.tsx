@@ -609,7 +609,21 @@ function CompliancePanel() {
   const [date, setDate] = useState(orgDayOf());
   const list = usePaged((pg) => trackingApi.compliance({ date, page: pg, pageSize: 50 }), [date]);
   const cols: Column<ComplianceRow>[] = [
-    { key: 'who', header: t('p9.person'), cell: (r) => <span className="font-medium text-ink-1">{r.userName}</span> },
+    {
+      key: 'who',
+      header: t('p9.person'),
+      cell: (r) => (
+        <span className="flex flex-col items-start gap-0.5">
+          <span className="font-medium text-ink-1">{r.userName}</span>
+          {/* UI review M1: below lg the Dropped column is hidden, so the gap shows with the person. */}
+          {r.droppedOnDevice > 0 && (
+            <span className="text-xs font-medium text-amber-800 lg:hidden" data-testid="p10-trk-dropped-inline">
+              {t('p10.trk.droppedShort', { n: fmt.num(r.droppedOnDevice) })}
+            </span>
+          )}
+        </span>
+      ),
+    },
     { key: 'consent', header: t('p9.trk.consent'), cell: (r) => <Badge tone={r.consent === 'ACCEPTED' ? 'green' : r.consent === 'NEVER' ? 'red' : 'amber'}>{codeWord('consent', r.consent)}</Badge> },
     { key: 'version', header: t('p9.trk.consentVersion'), cell: (r) => r.acceptedVersion ?? '—', hideBelow: 'lg' },
     { key: 'perm', header: t('p9.trk.permission'), cell: (r) => codeWord('locPerm', r.permission), hideBelow: 'md' },
@@ -629,7 +643,7 @@ function CompliancePanel() {
       cell: (r) => {
         const sources = r.providers.length ? `${t('p10.trk.providers')}: ${r.providers.map((x) => codeWord('locProvider', x)).join(', ')}` : undefined;
         return r.droppedOnDevice ? (
-          <span title={[t('p10.trk.droppedHint'), sources].filter(Boolean).join(' ')} data-testid="p10-trk-dropped">
+          <span title={sources} data-testid="p10-trk-dropped">
             <Badge tone="amber">{fmt.num(r.droppedOnDevice)}</Badge>
           </span>
         ) : (
@@ -645,6 +659,18 @@ function CompliancePanel() {
       <Callout tone="info" className="mb-3">
         {t('p9.trk.consentHint')}
       </Callout>
+      {/* M1: the meaning of dropped points (and the day's location sources) in visible text, not a hover title. */}
+      {list.data && list.data.rows.some((r) => r.droppedOnDevice > 0) && (
+        <div data-testid="p10-trk-dropped-callout">
+          <Callout tone="warning" className="mb-3" title={t('p10.trk.dropped')}>
+            {t('p10.trk.droppedHint')}{' '}
+            {(() => {
+              const sources = [...new Set(list.data.rows.flatMap((r) => r.providers))];
+              return sources.length ? `${t('p10.trk.providers')}: ${sources.map((x) => codeWord('locProvider', x)).join(', ')}.` : '';
+            })()}
+          </Callout>
+        </div>
+      )}
       <FilterBar>
         <Input type="date" value={date} max={orgDayOf()} onChange={(e) => e.target.value && setDate(e.target.value)} aria-label={t('p9.date')} inputSize="sm" className="w-40" />
       </FilterBar>

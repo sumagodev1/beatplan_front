@@ -1,4 +1,5 @@
 import { test as base, type Page, type Request, type Response, type TestInfo } from '@playwright/test';
+import { appendFileSync } from 'node:fs';
 
 /**
  * Every spec imports `test` from here (lint enforces it), so every `page` has one narrow recovery:
@@ -78,19 +79,30 @@ export function isRecoveredLoadNoise(page: Page, text: string, url: string | und
 export async function installLoadRecovery(page: Page, info: TestInfo, errorText = NETWORK_CHANGED) {
   const state: Recovery = { recovered: new Set(), errorText };
   recoveries.set(page, state);
-  // Scripts cancelled with the recoverable error since the last check, for the "Try again" handler below. A reload
-  // below starts the app afresh and clears them.
-  let lateFailures: FailedLoad[] = [];
+  // Script requests and recoverable script failures of the current document, in one order, so a lazy screen's
+  // message is matched only to failures that happened while that screen's file was being loaded (see the handler).
+  let seq = 0;
+  const lastRequest = new Map<string, number>();
+  let lateFailures: (FailedLoad & { seq: number })[] = [];
+  page.on('request', (req) => {
+    if (req.resourceType() === 'script') lastRequest.set(withoutQuery(req.url()), ++seq);
+  });
   page.on('requestfailed', (req) => {
     const f = toFailed(req);
-    if (f.resourceType === 'script' && isRecoverableLoadFailure(f, errorText)) lateFailures.push(f);
+    if (f.resourceType === 'script' && isRecoverableLoadFailure(f, errorText)) lateFailures.push({ ...f, seq: ++seq });
   });
+  const note = (description: string) => {
+    info.annotations.push({ type: 'load-recovered', description });
+    recordRecovery(info, description);
+  };
 
   const goto = page.goto.bind(page);
   const reload = page.reload.bind(page);
 
   async function recover(navigate: () => Promise<Response | null>): Promise<Response | null> {
     let nav = navigate;
+    // A new document: what failed in the previous one cannot belong to anything on this one.
+    lateFailures = [];
     for (let reloads = 0; ; reloads++) {
       const failures: FailedLoad[] = [];
       const onFailed = (req: Request) => failures.push(toFailed(req));
@@ -105,7 +117,7 @@ export async function installLoadRecovery(page: Page, info: TestInfo, errorText 
         }
         const lost = failures.filter((f) => isRecoverableLoadFailure(f, errorText));
         lost.forEach((f) => state.recovered.add(f.url));
-        info.annotations.push({ type: 'load-recovered', description: `${errorText} on ${lost.map((f) => f.url).join(', ')}; app did not start; reload ${reloads + 1}/${MAX_RELOADS}` });
+        note(`${errorText} on ${lost.map((f) => f.url).join(', ')}; app did not start; reload ${reloads + 1}/${MAX_RELOADS}`);
         lateFailures = [];
         nav = () => reload();
       } finally {
@@ -118,21 +130,39 @@ export async function installLoadRecovery(page: Page, info: TestInfo, errorText 
   page.reload = (options) => recover(() => reload(options));
 
   // A lazily loaded screen lost to the recoverable error shows the app's message: press its "Try again" (at most
-  // MAX_RELOADS times per test). The message for any other reason is left alone, so the test fails as before.
+  // MAX_RELOADS times per test) — only when a script failed with that error after the file the message names
+  // (`data-chunk-url`) was requested, i.e. while that screen was loading. A message for any other reason, or with only
+  // older failures around, is left alone, so the test fails as before.
   let retries = 0;
   await page.addLocatorHandler(
     page.locator('[data-chunk-error]'),
     async (message) => {
-      const lost = lateFailures;
-      lateFailures = [];
-      if (!lost.length || retries >= MAX_RELOADS) return;
+      if (retries >= MAX_RELOADS) return;
+      const url = await message.getAttribute('data-chunk-url');
+      const started = url ? lastRequest.get(withoutQuery(new URL(url, page.url()).href)) : undefined;
+      if (started === undefined) return;
+      const lost = lateFailures.filter((f) => f.seq > started);
+      if (!lost.length) return;
       retries++;
+      lateFailures = [];
       lost.forEach((f) => state.recovered.add(f.url));
-      info.annotations.push({ type: 'load-recovered', description: `${errorText} on ${lost.map((f) => f.url).join(', ')}; pressed "Try again" ${retries}/${MAX_RELOADS}` });
+      note(`${errorText} on ${lost.map((f) => f.url).join(', ')} while loading ${url}; pressed "Try again" ${retries}/${MAX_RELOADS}`);
       await message.getByRole('button', { name: 'Try again' }).click();
     },
     { noWaitAfter: true },
   );
+}
+
+const withoutQuery = (url: string) => url.replace(/[?#].*$/, '');
+
+/** Where this run's recoveries are listed for the summary printed at the end (e2e/global-teardown.ts). */
+export const RECOVERY_LOG_ENV = 'E2E_LOAD_RECOVERY_LOG';
+
+function recordRecovery(info: TestInfo, description: string) {
+  const file = process.env[RECOVERY_LOG_ENV];
+  if (!file) return;
+  const line = { test: `[${info.project.name}] ${info.titlePath.join(' › ')}`, description };
+  appendFileSync(file, `${JSON.stringify(line)}\n`);
 }
 
 export const test = base.extend<{ recoverableLoadError: string }>({

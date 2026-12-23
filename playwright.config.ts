@@ -27,6 +27,9 @@ const LIVE_API = process.env.E2E_API_URL ?? 'http://localhost:3000';
 
 export default defineConfig({
   testDir: './e2e',
+  // Lists the network-change load recoveries of the run and prints their number at the end (e2e/fixtures.ts).
+  globalSetup: './e2e/global-setup.ts',
+  globalTeardown: './e2e/global-teardown.ts',
   outputDir: './test-results/artifacts',
   fullyParallel: true,
   forbidOnly: !!process.env.CI,

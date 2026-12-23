@@ -23,6 +23,13 @@ async function failFirst(page: Page, re: RegExp, code: string, times = 1) {
   return () => n;
 }
 
+/** Client-side navigation (no new document), as a click on a menu link does. */
+const spaNavigate = (page: Page, path: string) =>
+  page.evaluate((p) => {
+    history.pushState(null, '', p);
+    dispatchEvent(new PopStateEvent('popstate'));
+  }, path);
+
 const recovered = (info: { annotations: { type: string; description?: string }[] }) => info.annotations.filter((a) => a.type === 'load-recovered');
 
 test.describe('the decision (real error text)', () => {
@@ -109,6 +116,35 @@ test.describe('during a test (the app is running)', () => {
     await actAs(page, 'ORG');
     const requests = await failFirst(page, SCREEN, 'failed');
     await page.goto('/org/departments');
+    await expect(page.getByRole('heading', { level: 1, name: 'This page could not be loaded' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+    expect(requests()).toBe(1);
+    expect(recovered(info)).toHaveLength(0);
+  });
+
+  test('client-side navigation to a screen lost to the error: "Try again" pressed, the screen loads, same document', async ({ page }, info) => {
+    await actAs(page, 'ORG');
+    await page.goto('/org');
+    await expectScreenReady(page);
+    const requests = await failFirst(page, SCREEN, 'internetdisconnected');
+    await spaNavigate(page, '/org/departments');
+    await expect(page.getByRole('heading', { level: 1, name: 'Departments' })).toBeVisible();
+    await expect(page.locator('[data-chunk-error]')).toHaveCount(0);
+    expect(requests()).toBe(2);
+    expect(recovered(info)).toHaveLength(1);
+    expect(recovered(info)[0].description).toMatch(/Departments\.tsx while loading .*Departments\.tsx; pressed "Try again" 1\/2/);
+  });
+
+  test('an older lost script does not make a later chunk error with another cause recoverable', async ({ page }, info) => {
+    await actAs(page, 'ORG');
+    await page.goto('/org');
+    await expectScreenReady(page);
+    // A script lost to the recoverable error earlier in this document, unrelated to the screen below.
+    await failFirst(page, /\/src\/lib\/utils\.ts\?stale$/, 'internetdisconnected');
+    expect(await page.evaluate((u) => import(/* @vite-ignore */ u).then(() => 'loaded', () => 'lost'), '/src/lib/utils.ts?stale')).toBe('lost');
+    // Later the screen's own file fails for another reason: its message stays and nothing is pressed.
+    const requests = await failFirst(page, SCREEN, 'failed');
+    await spaNavigate(page, '/org/departments');
     await expect(page.getByRole('heading', { level: 1, name: 'This page could not be loaded' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
     expect(requests()).toBe(1);

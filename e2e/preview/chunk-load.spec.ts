@@ -9,6 +9,8 @@ import { expect, test, type Page } from '../fixtures';
 
 /** The Super Admin "Organizations" screen chunk of the build (hashed name). */
 const TENANTS_CHUNK = /\/assets\/Tenants-[\w-]+\.js$/;
+/** The page's own stylesheet of the build (in <head>). */
+const ENTRY_STYLE = /\/assets\/index-[\w-]+\.css$/;
 /** The entry chunk of the build (in <head>). */
 const ENTRY_CHUNK = /\/assets\/index-[\w-]+\.js$/;
 
@@ -114,4 +116,37 @@ test('a chunk that never arrives: the message after the time limit, not an endle
   await expect(pageMessage(page)).toBeVisible();
   await expect(page.getByText('The page is taking too long to load.')).toBeVisible();
   await expect(page.locator('[data-screen-skeleton]')).toHaveCount(0);
+});
+
+test('the page stylesheet cannot be downloaded: the same plain message, not an unstyled app; Try again starts it styled', async ({ page }) => {
+  let n = 0;
+  await page.route(ENTRY_STYLE, (route) => (n++ === 0 ? route.abort('internetdisconnected') : route.continue()));
+  const loads = countLoads(page);
+  await page.goto('/');
+  const box = page.getByRole('alert');
+  await expect(box.getByRole('heading', { name: 'Beatplan could not start' })).toBeVisible();
+  await expect(page.locator('#root')).toBeEmpty();
+  expect(loads()).toBe(1);
+  await box.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.locator('#root')).not.toBeEmpty();
+  await expect(page.locator('#boot-error')).toHaveCount(0);
+  expect(n).toBe(2);
+  expect(await page.evaluate(() => Array.from(document.styleSheets).some((s) => /\/assets\/index-[\w-]+\.css$/.test(s.href ?? '') && s.cssRules.length > 0))).toBe(true);
+});
+
+test('a stylesheet a screen adds after the start fails: the app stays (the screen reports it), no static message', async ({ page }) => {
+  await signInPlatform(page);
+  await page.route(/\/assets\/late-[\w-]+\.css$/, (route) => route.abort('internetdisconnected'));
+  const failed = await page.evaluate(
+    () =>
+      new Promise<boolean>((resolve) => {
+        const link = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: '/assets/late-x1.css' });
+        link.onerror = () => resolve(true);
+        link.onload = () => resolve(false);
+        document.head.appendChild(link);
+      }),
+  );
+  expect(failed).toBe(true);
+  await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible();
+  await expect(page.getByText('Beatplan could not start')).toHaveCount(0);
 });

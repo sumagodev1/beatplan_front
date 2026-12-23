@@ -8,7 +8,7 @@
  *  - a plan whose day passed undecided was closed by the system: a clear state and no action.
  * Desktop and tablet projects; axe (wcag22aa) on every screen visited.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 import { actAs, axeScan, dismissToasts, expectScreenReady, trackErrors } from './helpers';
 
 type Row = { id: string; version: number; ownPlan?: boolean; origin?: string | null; canDecide?: boolean; ownerName: string | null; statusCategory: string; approvalRequestId: string | null; pendingApproval: boolean };

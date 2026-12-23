@@ -3,7 +3,7 @@
  * API with progress → file id; typed signature saved as a PNG file), records column sort on the server, the entity
  * "Available offline on the phone" setting, and the notification deep link `?open=<id>`. axe (wcag22aa).
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 import { actAs, axeScan, expectScreenReady, trackErrors } from './helpers';
 
 const REASON = 'Phase 10 end-to-end check';

@@ -4,7 +4,7 @@
  * prefilling the visit frequency, deactivation effects, and the employee role history + as-of roles. axe on the new
  * surfaces.
  */
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 import { actAs, axeScan, dismissToasts, expectScreenReady, trackErrors } from './helpers';
 
 test('modules: menu route, switch off with a reason (data kept), switch on, settings', async ({ page }) => {

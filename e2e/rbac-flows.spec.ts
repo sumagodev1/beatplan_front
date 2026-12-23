@@ -3,7 +3,7 @@
  * reassignment and activated again from the role editor; an Org Admin who removes their own last role-managing role
  * gets the SELF_LOCKOUT explanation and nothing changes.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 import { actAs, expectScreenReady, trackErrors } from './helpers';
 
 async function open(page: Page, path: string) {

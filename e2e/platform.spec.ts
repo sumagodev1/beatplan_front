@@ -3,7 +3,7 @@
  * preflight, configuration rollback, support access grant / revoke, entitlement-gated menu, user-limit error and
  * audit-log filters.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 import { actAs, expectScreenReady, trackErrors } from './helpers';
 
 /** The sample organization the ORG persona belongs to. */

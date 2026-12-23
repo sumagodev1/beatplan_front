@@ -3,7 +3,7 @@
  * states (graph + keyboard lists), transitions with evidence and a reason, a guard, local publish checks
  * (final state with an outgoing transition), draft save and publish with the dry-run diff / impact. axe (wcag22aa).
  */
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from './fixtures';
 import { actAs, axeScan, dismissToasts, expectScreenReady, trackErrors } from './helpers';
 
 const REASON = 'Phase 6 end-to-end check';

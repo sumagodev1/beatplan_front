@@ -12,7 +12,7 @@
  * must load without an error state or a missing endpoint and show words — never message keys. Nothing is written:
  * no decision, no create, no export. Credentials come from the environment only — never commit them.
  */
-import { expect, test, type Browser, type Page } from '@playwright/test';
+import { expect, installLoadRecovery, test, type Browser, type Page } from '../fixtures';
 import { expectScreenReady } from '../helpers';
 
 const ADMIN_ID = process.env.E2E_ORG_IDENTIFIER ?? '';
@@ -26,6 +26,7 @@ test.describe.configure({ mode: 'serial' });
 
 async function signIn(browser: Browser, identifier: string, password: string, home: RegExp): Promise<Page> {
   const page = await (await browser.newContext()).newPage();
+  await installLoadRecovery(page, test.info());
   await page.goto(`/login/${ORG_CODE}`);
   await page.getByLabel('Mobile number, employee code or e-mail').fill(identifier);
   await page.getByLabel('Password', { exact: true }).fill(password);

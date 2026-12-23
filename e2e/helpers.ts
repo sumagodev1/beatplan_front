@@ -1,4 +1,4 @@
-import { expect, type Page, type TestInfo } from '@playwright/test';
+import { expect, isRecoveredLoadNoise, type Page, type TestInfo } from './fixtures';
 import AxeBuilder from '@axe-core/playwright';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -9,17 +9,20 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 /** Console noise that is not an application error. */
 const IGNORED_CONSOLE = [/Download the React DevTools/i, /\[vite\]/i];
 
-/** Collects console errors and uncaught exceptions for the lifetime of the page. */
+/**
+ * Collects console errors and uncaught exceptions for the lifetime of the page. The browser's own "Failed to load
+ * resource" line for a request the load recovery in e2e/fixtures.ts handled (and only that) is not counted.
+ */
 export function trackErrors(page: Page): () => string[] {
-  const errors: string[] = [];
+  const errors: { line: string; text: string; url?: string }[] = [];
   page.on('console', (msg) => {
     if (msg.type() !== 'error') return;
     const text = msg.text();
     if (IGNORED_CONSOLE.some((re) => re.test(text))) return;
-    errors.push(`console.error: ${text}`);
+    errors.push({ line: `console.error: ${text}`, text, url: msg.location().url });
   });
-  page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
-  return () => errors;
+  page.on('pageerror', (err) => errors.push({ line: `pageerror: ${err.message}`, text: err.message }));
+  return () => errors.filter((e) => !isRecoveredLoadNoise(page, e.text, e.url)).map((e) => e.line);
 }
 
 export function slug(path: string): string {

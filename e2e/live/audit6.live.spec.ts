@@ -17,7 +17,7 @@
  * Cleanup (afterAll): the terminology override set and the role permissions are put back, records deleted, the entity
  * and rule deactivated (studio keys `e2e_*` are unique per run).
  */
-import { expect, test, type Browser, type Page } from '@playwright/test';
+import { expect, installLoadRecovery, test, type Browser, type Page } from '../fixtures';
 import { expectScreenReady } from '../helpers';
 
 const ADMIN_ID = process.env.E2E_ORG_IDENTIFIER ?? '';
@@ -71,6 +71,7 @@ const recordIds: string[] = [];
 
 async function signIn(browser: Browser, identifier: string, password: string): Promise<Page> {
   const page = await (await browser.newContext()).newPage();
+  await installLoadRecovery(page, test.info());
   await page.goto(`/login/${ORG_CODE}`);
   await page.getByLabel('Mobile number, employee code or e-mail').fill(identifier);
   await page.getByLabel('Password', { exact: true }).fill(password);

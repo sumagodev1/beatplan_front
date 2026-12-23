@@ -4,7 +4,7 @@
  * dashboard filters, organization Users / Devices / Hierarchy / Audit tabs, exports, quota editor, branding & domains,
  * entitlement override, renew / extend / add-on, app versions and maintenance with a required reason, Blueprint Studio.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 import { axeScan, expectScreenReady, trackErrors } from './helpers';
 
 const ORG = 'ten_nova';

@@ -6,7 +6,7 @@
  * and commented, a claim is approved with an item adjustment, a policy is added, and the employee attendance page has
  * no punch button (marking attendance is phone-only).
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 import { actAs, axeScan, dismissToasts, expectScreenReady, trackErrors } from './helpers';
 
 type Bp = { tenantApi(m: string, p: string, b?: unknown): Promise<unknown> };

@@ -4,7 +4,7 @@
  * with the point list, the legend, the level path kept in the URL, area (polygon) geofences, and the geofence list with
  * target names and a delete preview. axe (wcag22aa) on the screens.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 import { actAs, axeScan, dismissToasts, expectScreenReady, trackErrors } from './helpers';
 
 const reason = async (page: Page, name: RegExp, text = 'E2E change') => {

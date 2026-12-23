@@ -3,7 +3,7 @@
  * shared schema designer, publish it as version 1 with a reason, read it back through the client endpoint; a target
  * not wired yet says so. axe (wcag22aa).
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 import { actAs, axeScan, dismissToasts, expectScreenReady, trackErrors } from './helpers';
 
 type Bp = { tenantApi(m: string, p: string, b?: unknown): Promise<unknown> };

@@ -4,7 +4,7 @@
  * an automatic Employee ID, transfer wizard), teams, the import centre (template → upload → preview → partial commit),
  * territory map (typed boundary, geofence). axe (wcag22aa) on every screen.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 import { actAs, axeScan, dismissToasts, expectScreenReady, trackErrors } from './helpers';
 
 const reason = async (page: Page, name: RegExp, text = 'E2E change') => {

@@ -14,7 +14,7 @@
  * entity are deactivated. Studio definitions have no delete endpoint, so the deactivated `e2e_*` entity, rule and
  * workflow keys stay (unique per run).
  */
-import { expect, test, type Browser, type Page } from '@playwright/test';
+import { expect, installLoadRecovery, test, type Browser, type Page } from '../fixtures';
 import { expectScreenReady } from '../helpers';
 
 const ADMIN_ID = process.env.E2E_ORG_IDENTIFIER ?? '';
@@ -53,6 +53,7 @@ const restoreRoles: { id: string; keys: string[] }[] = [];
 
 async function signIn(browser: Browser, identifier: string, password: string): Promise<Page> {
   const page = await (await browser.newContext()).newPage();
+  await installLoadRecovery(page, test.info());
   await page.goto(`/login/${ORG_CODE}`);
   await page.getByLabel('Mobile number, employee code or e-mail').fill(identifier);
   await page.getByLabel('Password', { exact: true }).fill(password);

@@ -3,7 +3,7 @@
  * breadcrumbs, keyboard tree, add / move node, assignment with an effective date, quota exceeded, every restructure
  * operation through preview → apply (and a stale preview), the as-of-date view, and placing a person.
  */
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from './fixtures';
 import { actAs, axeScan, expectScreenReady, trackErrors } from './helpers';
 
 const REASON = 'Phase 5 end-to-end check';

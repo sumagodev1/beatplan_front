@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 import { actAs, expectScreenReady, fillParams, reviewShot, routeParams, routeTable, slug, trackErrors } from './helpers';
 
 /**

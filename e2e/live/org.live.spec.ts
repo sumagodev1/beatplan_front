@@ -11,7 +11,7 @@
  * The browser is a fresh context and never loads sample data: in live mode the org shell starts from the server
  * (`/auth/me`, `/auth/discover`, `/me/navigation`); screens not yet on the API show "being connected".
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, installLoadRecovery, test, type Page } from '../fixtures';
 import { expectScreenReady } from '../helpers';
 
 const IDENTIFIER = process.env.E2E_ORG_IDENTIFIER ?? '';
@@ -44,6 +44,7 @@ test.beforeAll(async ({ browser }) => {
   // A fresh context: no sample data, no stored session.
   const context = await browser.newContext();
   page = await context.newPage();
+  await installLoadRecovery(page, test.info());
   await page.goto(`/login/${ORG_CODE}`);
   await page.getByLabel('Mobile number, employee code or e-mail').fill(IDENTIFIER);
   await page.getByLabel('Password', { exact: true }).fill(PASSWORD);

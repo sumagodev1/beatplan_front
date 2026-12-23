@@ -9,7 +9,7 @@
  * created and deleted again; one Customer 360 note "Live check <run>" is added (notes are append-only); the transfer wizard is opened up to its dependents step and closed (nothing committed).
  * Credentials come from the environment only — never commit them.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, installLoadRecovery, test, type Page } from '../fixtures';
 import { expectScreenReady } from '../helpers';
 
 const ADMIN_ID = process.env.E2E_ORG_IDENTIFIER ?? '';
@@ -24,6 +24,7 @@ const RUN = Date.now().toString(36).toUpperCase();
 let shared: Page;
 test.beforeAll(async ({ browser }) => {
   shared = await browser.newPage();
+  await installLoadRecovery(shared, test.info());
   await signIn(shared);
 });
 test.afterAll(async () => {

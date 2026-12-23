@@ -7,7 +7,7 @@
  * (default http://localhost:3000). Credentials are read from the environment only — never commit them. Skipped
  * unless E2E_LIVE=1 and both credentials are set. Read-only: nothing is created or changed.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, installLoadRecovery, test, type Page } from '../fixtures';
 import { expectScreenReady, trackErrors } from '../helpers';
 
 const EMAIL = process.env.E2E_SA_EMAIL ?? '';
@@ -33,6 +33,7 @@ let page: Page;
 
 test.beforeAll(async ({ browser }) => {
   page = await browser.newPage();
+  await installLoadRecovery(page, test.info());
   await page.goto('/sa/login');
   await page.getByLabel('Work e-mail').fill(EMAIL);
   await page.getByLabel('Password', { exact: true }).fill(PASSWORD);

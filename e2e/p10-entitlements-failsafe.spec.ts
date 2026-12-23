@@ -4,7 +4,7 @@
  * retry (the built-in menu hides them; the server's menu is filtered by the server); with one, the last good modules stay. /org/subscription shows a clear error.
  * The in-browser mock answers malformed through `__bp.mockFault`. Desktop and tablet; axe (wcag22aa).
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 import { actAs, axeScan, expectScreenReady, trackErrors } from './helpers';
 
 const BAD = { nonsense: true, modules: 'everything' };

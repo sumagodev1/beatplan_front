@@ -7,7 +7,7 @@ import reactRefresh from 'eslint-plugin-react-refresh';
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
-  { ignores: ['dist', 'coverage', 'node_modules', 'playwright-report', 'test-results', 'src/api/generated', 'src/generated'] },
+  { ignores: ['dist', 'dist-e2e', 'coverage', 'node_modules', 'playwright-report', 'test-results', 'src/api/generated', 'src/generated'] },
   {
     files: ['**/*.{ts,tsx}'],
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
@@ -41,6 +41,14 @@ export default tseslint.config(
   {
     files: ['*.config.{ts,js,mjs}', 'scripts/**/*.{js,mjs}', 'e2e/**/*.ts'],
     languageOptions: { globals: globals.node },
+  },
+  {
+    // Every spec gets its `test` (and `page`) from e2e/fixtures.ts, which carries the one narrow load recovery.
+    files: ['e2e/**/*.ts'],
+    ignores: ['e2e/fixtures.ts'],
+    rules: {
+      'no-restricted-imports': ['error', { paths: [{ name: '@playwright/test', message: "Import from e2e/fixtures.ts ('./fixtures'): it adds the network-change load recovery to every page." }] }],
+    },
   },
   {
     files: ['scripts/**/*.{js,mjs}'],

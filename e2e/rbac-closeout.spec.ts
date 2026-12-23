@@ -4,7 +4,7 @@
  * editors give way to a notice; organization-only fields never appear in an override), role override counts from
  * the role rows, and the organization's audit log with its export.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 import { actAs, axeScan, expectScreenReady, trackErrors } from './helpers';
 
 async function open(page: Page, path: string) {

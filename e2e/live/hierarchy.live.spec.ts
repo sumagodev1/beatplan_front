@@ -10,7 +10,7 @@
  * server except one test that adds a clearly named leaf node (with the now-required reason) and deletes it again;
  * the restructure step is only a *preview*, which changes nothing.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, installLoadRecovery, test, type Page } from '../fixtures';
 import { expectScreenReady } from '../helpers';
 
 const IDENTIFIER = process.env.E2E_ORG_IDENTIFIER ?? '';
@@ -45,6 +45,7 @@ test.beforeAll(async ({ browser }) => {
   test.setTimeout(120_000);
   const context = await browser.newContext();
   page = await context.newPage();
+  await installLoadRecovery(page, test.info());
   await page.goto(`/login/${ORG_CODE}`);
   await page.getByLabel('Mobile number, employee code or e-mail').fill(IDENTIFIER);
   await page.getByLabel('Password', { exact: true }).fill(PASSWORD);

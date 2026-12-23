@@ -3,7 +3,7 @@
  * fade-in under load). The fade is slowed on purpose and starts just after the scan is asked for — the moment the
  * old helper checked "no animation running" and then measured the half-transparent text.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 import { actAs, axeScan, expectScreenReady } from './helpers';
 
 /** Slow every fade-in to 3 s and add body text that starts fading in 20 ms from now (inside the scan's window). */

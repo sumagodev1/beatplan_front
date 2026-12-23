@@ -17,7 +17,7 @@
  * is approved through the API and then applies. The rule is deactivated (rules cannot be deleted) and a request left
  * waiting is rejected in `finally`, so the organization keeps no active test rule.
  */
-import { expect, test, type Browser, type Page } from '@playwright/test';
+import { expect, installLoadRecovery, test, type Browser, type Page } from '../fixtures';
 import { expectScreenReady } from '../helpers';
 
 const ADMIN_ID = process.env.E2E_ORG_IDENTIFIER ?? '';
@@ -31,6 +31,7 @@ test.describe.configure({ mode: 'serial' });
 
 async function signIn(browser: Browser, identifier: string, password: string, home: RegExp): Promise<Page> {
   const page = await (await browser.newContext()).newPage();
+  await installLoadRecovery(page, test.info());
   await page.goto(`/login/${ORG_CODE}`);
   await page.getByLabel('Mobile number, employee code or e-mail').fill(identifier);
   await page.getByLabel('Password', { exact: true }).fill(password);

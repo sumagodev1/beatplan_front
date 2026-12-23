@@ -4,7 +4,7 @@
  * through the impact preview, move to position and keyboard drag, a pending order kept across tabs and the
  * leave-without-saving guard. Runs against the in-browser mock.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 import { actAs, axeScan, dismissToasts, expectScreenReady, trackErrors } from './helpers';
 
 type Bp = { tenantApi(m: string, p: string, b?: unknown): Promise<unknown> };

@@ -6,7 +6,7 @@
  * needs a reason (field error), the duplicate compare drawer deactivates the chosen record after the impact preview,
  * and the verification queue approves several customers at once. axe (wcag22aa) on the new surfaces.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 import { actAs, axeScan, dismissToasts, expectScreenReady, trackErrors } from './helpers';
 
 const openList = async (page: Page, query = '') => {

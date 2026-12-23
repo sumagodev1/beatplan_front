@@ -7,7 +7,7 @@
  * gets a reply; the last week is closed (impact listed first) and shows frozen (§11.6);
  * daily plans are prepared from approved weeks and published (§11.2).
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 import { actAs, axeScan, dismissToasts, expectScreenReady, trackErrors } from './helpers';
 
 type Bp = { tenantApi(m: string, p: string, b?: unknown): Promise<unknown> };

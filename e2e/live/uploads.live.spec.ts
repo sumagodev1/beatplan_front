@@ -9,7 +9,7 @@
  * Writes one small file owned by the signed-in person (not attached to any record; the files service's pending /
  * retention rules apply). Credentials come from the environment only — never commit them.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from '../fixtures';
 
 const ADMIN_ID = process.env.E2E_ORG_IDENTIFIER ?? '';
 const PASSWORD = process.env.E2E_ORG_PASSWORD ?? '';

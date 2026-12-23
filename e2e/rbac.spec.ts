@@ -3,7 +3,7 @@
  * (create → pending → confirm → active → permission change → reconfirm), the multi-role union on user detail,
  * the effective policy with its sources, the access matrix and permission-gated navigation; axe on every screen.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 import { actAs, axeScan, expectScreenReady, trackErrors } from './helpers';
 
 async function open(page: Page, path: string) {

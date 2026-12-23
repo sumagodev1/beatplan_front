@@ -1337,6 +1337,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mobile/work-forms/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Published schema of a work form (purpose visit / task / claim; current or ?version=) for the person doing that work: the purpose's module on + its sync gate (visit edit / task execute / claim submit); other purposes 404 */
+        get: operations["MobileWorkFormsController_published"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/studio/workflows": {
         parameters: {
             query?: never;
@@ -13566,6 +13583,7 @@ export interface components {
             customData?: {
                 [key: string]: unknown;
             };
+            customerName?: string | null;
             /** @enum {string} */
             role?: "OWNER" | "JOINT";
             version: number;
@@ -21442,6 +21460,43 @@ export interface operations {
                         /** @enum {boolean} */
                         success: true;
                         data: components["schemas"]["MyFormSubmissionPage"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    MobileWorkFormsController_published: {
+        parameters: {
+            query?: {
+                version?: unknown;
+            };
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["PublishedForm"];
                         meta: components["schemas"]["ResponseMeta"];
                     };
                 };

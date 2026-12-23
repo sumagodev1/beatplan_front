@@ -42,6 +42,7 @@ import { teamsApi } from '@/features/orgcore/api';
 import { trackingApi } from './api';
 import { ALERT_KINDS, TRACK_STATUSES, type ComplianceRow, type LivePosition, type TrackStatus, type TrackingAlert } from './schemas';
 import { codeWord, Tile, useData, useFieldFormat, useP9 } from './ui';
+import { visitsDoneText } from './visitsText';
 
 export const TRACK_COLOR: Record<TrackStatus, string> = {
   LIVE: 'var(--color-emerald-600, #059669)',
@@ -296,7 +297,7 @@ export function LivePanel({ onTimeline }: { onTimeline?: (userId: string) => voi
     },
     { key: 'seen', header: t('p9.trk.lastSeen'), cell: (r) => (r.recordedAt ? fmt.dateTime(r.recordedAt) : '—'), sortValue: (r) => r.recordedAt ?? '' },
     { key: 'visit', header: t('p9.trk.nowAt'), cell: (r) => r.currentVisit?.customerName ?? '—', hideBelow: 'lg' },
-    { key: 'visits', header: t('p9.trk.visits'), cell: (r) => `${r.visits.done}/${r.visits.planned}`, hideBelow: 'md' },
+    { key: 'visits', header: t('p9.trk.visits'), cell: (r) => visitsDoneText(r.visits, r.visits.done), hideBelow: 'md' },
     {
       key: 'battery',
       header: t('p9.trk.battery'),

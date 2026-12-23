@@ -305,7 +305,8 @@ export const attendanceDayDetailSchema = z
     events: z.array(attendanceEventSchema),
     corrections: z.array(correctionRowSchema),
     selfie: opt(fileMetaSchema),
-    visits: z.object({ planned: n, completed: n }).loose(),
+    /** Simulator part 2: plannedDone + unplannedDone = completed (null from older servers). */
+    visits: z.object({ planned: n, completed: n, plannedDone: opt(n), unplannedDone: opt(n) }).loose(),
   })
   .loose();
 export type AttendanceDayDetail = z.infer<typeof attendanceDayDetailSchema>;
@@ -411,7 +412,7 @@ export const livePositionSchema = z
     batteryPct: opt(n),
     isMock: b,
     currentVisit: opt(z.object({ visitId: s, customerId: s, customerName: s }).loose()),
-    visits: z.object({ done: n, planned: n }).loose(),
+    visits: z.object({ done: n, planned: n, plannedDone: opt(n), unplannedDone: opt(n) }).loose(),
     speedKmh: opt(n),
   })
   .loose();
@@ -549,6 +550,8 @@ export const visitSummarySchema = z
     date: s,
     planned: n,
     completed: n,
+    plannedDone: n,
+    unplannedDone: n,
     inProgress: n,
     missed: n,
     pending: n,
@@ -557,7 +560,7 @@ export const visitSummarySchema = z
     outOfRadius: n,
     evidenceMissing: n,
     byStatus: z.array(z.object({ status: s, labels: reqLabels, category: opt(s), count: n }).loose()),
-    byUser: z.array(z.object({ userId: s, userName: opt(s), planned: n, completed: n, missed: n, productive: n }).loose()),
+    byUser: z.array(z.object({ userId: s, userName: opt(s), planned: n, completed: n, plannedDone: opt(n), unplannedDone: opt(n), missed: n, productive: n }).loose()),
   })
   .loose();
 export type VisitSummary = z.infer<typeof visitSummarySchema>;
@@ -794,7 +797,7 @@ export const teamPersonSchema = z
     directReports: n,
     attendance: opt(z.object({ state: z.enum(LIVE_ATTENDANCE_STATES), checkInAt: opt(s), lateMinutes: opt(n) }).loose()),
     tracking: opt(z.object({ status: z.enum(TRACK_STATUSES), lastSeenAt: opt(s), batteryPct: opt(n) }).loose()),
-    visits: opt(z.object({ planned: n, done: n, missed: n, inProgress: n }).loose()),
+    visits: opt(z.object({ planned: n, done: n, plannedDone: opt(n), unplannedDone: opt(n), missed: n, inProgress: n }).loose()),
     tasks: opt(z.object({ overdue: n }).loose()),
     exceptions: opt(z.object({ open: n }).loose()),
     flags: z.array(z.enum(TEAM_FLAGS)),

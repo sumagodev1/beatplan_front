@@ -166,4 +166,8 @@ export const enP10 = {
   'chunk.bodyTimeout': 'The page is taking too long to load. Check your connection and try again.',
   'chunk.afterRetry': 'Still not loading. If Beatplan was just updated, reload the page to get the new version. Reloading discards changes on this page that are not saved yet.',
   'chunk.reload': 'Reload page',
+  // Simulator part 2: done of planned, unplanned apart
+  'p10.visits.plannedOf': '{done} of {planned} planned',
+  'p10.visits.plannedOfUnplanned': '{done} of {planned} planned, {unplanned} unplanned',
+  'p10.visits.unplannedOnly': 'No plan, {unplanned} unplanned',
 } as const;

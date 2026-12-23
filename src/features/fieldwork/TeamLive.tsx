@@ -17,6 +17,7 @@ import type { TeamPerson } from './schemas';
 import { TrackBadge } from './Tracking';
 import { TRACK_STATUSES, type TrackStatus } from './schemas';
 import { codeWord, FlagBadges, useData, useFieldFormat, useP9, useP9Paths } from './ui';
+import { visitsDoneText } from './visitsText';
 
 const TEAM_PAGE_SIZE = 200;
 export function TeamLivePage() {
@@ -81,8 +82,8 @@ export function TeamLivePage() {
       header: <span title={t('p9.team.visitsHint')}>{t('p9.team.visitsToday')}</span>,
       cell: (r) =>
         r.visits ? (
-          <span title={t('p9.team.visitsCell', { done: r.visits.done, planned: r.visits.planned })}>
-            {t('p9.team.visitsCell', { done: r.visits.done, planned: r.visits.planned })}
+          <span>
+            {visitsDoneText(r.visits, r.visits.done)}
             {r.visits.missed ? ` · ${t('p9.team.missed', { n: r.visits.missed })}` : ''}
           </span>
         ) : (

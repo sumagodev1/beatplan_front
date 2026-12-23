@@ -534,6 +534,15 @@ const fileIdFrom = (seed: string) => {
  * a signature (one file id) — the shape of backend test/integration/phase10-sim2-fixes (`outlet_proof`) and of the
  * form-engine fixtures, never a hand-made `label`.
  */
+/**
+ * Simulator part 2 (server): completed visits split by whether a live plan item points at them; plannedDone +
+ * unplannedDone = the completed figure.
+ */
+function doneSplit(vs: { status: string; planItemId: string | null }[]) {
+  const done = vs.filter((v) => v.status === 'COMPLETED');
+  const plannedDone = done.filter((v) => v.planItemId !== null).length;
+  return { plannedDone, unplannedDone: done.length - plannedDone };
+}
 export const MOCK_VISIT_FORM = {
   key: 'visit_report',
   version: 1,
@@ -2037,7 +2046,7 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
             completedAt: d.checkInAt,
           }
         : null,
-      visits: { planned: visits.filter((v) => v.source === 'PLANNED').length, completed: visits.filter((v) => v.status === 'COMPLETED').length },
+      visits: { planned: visits.filter((v) => v.source === 'PLANNED').length, completed: visits.filter((v) => v.status === 'COMPLETED').length, ...doneSplit(visits) },
     };
   };
   server.on('GET', '/admin/attendance/days/:id', (req) => {
@@ -2661,7 +2670,7 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
           batteryPct: last ? 100 - (hashString(u.id) % 70) : null,
           isMock: Boolean(last?.mock),
           currentVisit: cur && cur.customerId ? { visitId: cur.id, customerId: cur.customerId, customerName: customerOf(c.tenantId, cur.customerId)?.name ?? '—' } : null,
-          visits: { done: vs.filter((v) => v.status === 'COMPLETED').length, planned: vs.length },
+          visits: { done: vs.filter((v) => v.status === 'COMPLETED').length, planned: vs.filter((v) => v.source === 'PLANNED').length, ...doneSplit(vs) },
           speedKmh: status === 'LIVE' && !cur ? 18 : 0,
         };
       })
@@ -2974,6 +2983,7 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
       date,
       planned: n((v) => v.source === 'PLANNED'),
       completed: n((v) => v.status === 'COMPLETED'),
+      ...doneSplit(vs),
       inProgress: n((v) => v.status === 'IN_PROGRESS'),
       missed: n((v) => v.status === 'MISSED'),
       pending: n((v) => v.status === 'OPEN'),
@@ -2987,6 +2997,7 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
         userName: userName(c.tenantId, userId),
         planned: list.filter((v) => v.source === 'PLANNED').length,
         completed: list.filter((v) => v.status === 'COMPLETED').length,
+        ...doneSplit(list),
         missed: list.filter((v) => v.status === 'MISSED').length,
         productive: list.filter((v) => v.productive).length,
       })),
@@ -3754,8 +3765,9 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
           : null,
         visits: show.visits
           ? {
-              planned: vs.length,
+              planned: vs.filter((v) => v.source === 'PLANNED').length,
               done: vs.filter((v) => v.status === 'COMPLETED').length,
+              ...doneSplit(vs),
               missed: vs.filter((v) => v.status === 'MISSED').length,
               inProgress: vs.filter((v) => v.status === 'IN_PROGRESS').length,
             }

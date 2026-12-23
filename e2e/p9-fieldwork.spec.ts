@@ -194,6 +194,24 @@ test('live map: the people list opens a timeline (keyboard alternative to the ma
   await clean(page);
 });
 
+test('live list and team: visits read as planned done of planned, unplanned ones apart (sim run 2)', async ({ page }) => {
+  await actAs(page, 'ORG');
+  await page.goto('/org/tracking');
+  await expectScreenReady(page);
+  type Live = { userId: string; userName: string; visits: { done: number; planned: number; plannedDone: number; unplannedDone: number } };
+  const rows = await api<Live[]>(page, 'GET', '/admin/tracking/live');
+  expect(rows.length).toBeGreaterThan(0);
+  for (const r of rows) expect(r.visits.plannedDone + r.visits.unplannedDone, 'the split adds up to done').toBe(r.visits.done);
+  const text = (v: Live['visits']) =>
+    !v.planned ? (v.unplannedDone ? `No plan, ${v.unplannedDone} unplanned` : '0 of 0 planned') : `${v.plannedDone} of ${v.planned} planned${v.unplannedDone ? `, ${v.unplannedDone} unplanned` : ''}`;
+  const live = page.getByTestId('p9-trk-live');
+  const someone = rows.find((r) => r.visits.planned > 0) ?? rows[0];
+  await expect(live.getByRole('row', { name: new RegExp(someone.userName) }).first()).toContainText(text(someone.visits));
+  // never the old "done/planned" pair
+  await expect(live.getByText(/^\d+\/\d+$/)).toHaveCount(0);
+  await clean(page);
+});
+
 test('visit detail: event trail and carry-forward history', async ({ page }) => {
   await actAs(page, 'ORG');
   await page.goto('/org/visits');

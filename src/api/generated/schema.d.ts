@@ -9386,6 +9386,8 @@ export interface components {
             visits: {
                 done: number;
                 planned: number;
+                plannedDone: number;
+                unplannedDone: number;
             };
             speedKmh: number | null;
         };
@@ -9548,6 +9550,8 @@ export interface components {
             visits: {
                 planned: number;
                 done: number;
+                plannedDone: number;
+                unplannedDone: number;
                 missed: number;
                 inProgress: number;
             } | null;
@@ -9591,6 +9595,8 @@ export interface components {
             visits: {
                 planned: number;
                 done: number;
+                plannedDone: number;
+                unplannedDone: number;
                 missed: number;
                 inProgress: number;
             } | null;
@@ -13732,6 +13738,8 @@ export interface components {
             visits: {
                 planned: number;
                 completed: number;
+                plannedDone: number;
+                unplannedDone: number;
                 missed: number;
                 pending: number;
                 unplanned: number;
@@ -13971,6 +13979,8 @@ export interface components {
             visits: {
                 planned: number;
                 completed: number;
+                plannedDone: number;
+                unplannedDone: number;
             };
         };
         AttendanceExportRequest: {
@@ -17302,6 +17312,8 @@ export interface components {
             date: string;
             planned: number;
             completed: number;
+            plannedDone: number;
+            unplannedDone: number;
             inProgress: number;
             missed: number;
             pending: number;
@@ -17323,6 +17335,8 @@ export interface components {
                 userName: string | null;
                 planned: number;
                 completed: number;
+                plannedDone: number;
+                unplannedDone: number;
                 missed: number;
                 productive: number;
             }[];

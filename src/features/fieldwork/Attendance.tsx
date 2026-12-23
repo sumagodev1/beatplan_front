@@ -43,6 +43,7 @@ import { attendanceApi, filesApi, type CorrectionCreate } from './api';
 import { useFileViewer } from './FileViewer';
 import { CORRECTION_KINDS, PERSON_STATES, type AttendanceToday, type CorrectionKind, type CorrectionRow, type ExportJob, type MyAttendanceDay, type RegisterDay } from './schemas';
 import { ATTENDANCE_FLAGS, codeWord, FlagBadges, requestTone, Tile, useData, useFieldFormat, useP9, useMyUserId } from './ui';
+import { visitsDoneText } from './visitsText';
 
 const monthBounds = (month: string) => {
   const from = `${month}-01`;
@@ -468,7 +469,7 @@ export function DayDrawer({ id, onClose, mine = false, onChanged }: { id: string
                   ? `${codeWord('geofence', d.day.checkInGeofence.result)}${d.day.checkInGeofence.distanceM !== null ? ` · ${fmt.meters(d.day.checkInGeofence.distanceM)}` : ''}`
                   : '—',
               },
-              { label: t('p9.att.visitsDay'), value: t('p9.att.visitsOf', { done: d.visits.completed, planned: d.visits.planned }) },
+              { label: t('p9.att.visitsDay'), value: visitsDoneText(d.visits, d.visits.completed) },
             ]}
           />
           {d.selfie && (

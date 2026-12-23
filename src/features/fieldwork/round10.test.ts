@@ -12,6 +12,7 @@ import { fieldLabel, sectionLabel } from '@/features/rbac/policyText';
 import { isFuturePolicyField, toFieldMeta } from '@/features/rbac/policy';
 import { escalationText } from './Tasks';
 import { notificationText } from './Notifications';
+import { visitsDoneText } from './visitsText';
 import { SUPPRESSED_REASONS, type TaskHistory } from './schemas';
 
 const h = (id: string, action: string | null, kind = 'TRANSITION', extra: Record<string, unknown> = {}): TaskHistory =>
@@ -146,3 +147,14 @@ describe('§11.13 notifications and policy', () => {
     expect(sectionLabel('tasks')).not.toBe('tasks');
   });
 });
+
+describe('sim run 2: visits done of planned, unplanned apart', () => {
+  it('progress counts planned visits only; unplanned ones are named apart; older servers read done of planned', () => {
+    expect(visitsDoneText({ planned: 13, plannedDone: 8, unplannedDone: 2 }, 10)).toBe('8 of 13 planned, 2 unplanned');
+    expect(visitsDoneText({ planned: 13, plannedDone: 8, unplannedDone: 0 }, 8)).toBe('8 of 13 planned');
+    expect(visitsDoneText({ planned: 0, plannedDone: 0, unplannedDone: 3 }, 3)).toBe('No plan, 3 unplanned');
+    expect(visitsDoneText({ planned: 0, plannedDone: 0, unplannedDone: 0 }, 0)).toBe('0 of 0 planned');
+    expect(visitsDoneText({ planned: 5 }, 4)).toBe('4 of 5 planned');
+  });
+});
+

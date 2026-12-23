@@ -26,20 +26,32 @@ test('form file upload pipeline: presign → PUT → complete → download link'
   await page.waitForFunction(() => '__bp' in window);
 
   const result = await page.evaluate(async () => {
-    type Bp = { tenantApi(m: string, p: string, b?: unknown): Promise<{ data: unknown }> };
+    type Bp = { tenantApi(m: string, p: string, b?: unknown): Promise<unknown> }; // already unwrapped from the { data } envelope
     const bp = (window as unknown as { __bp: Bp }).__bp;
     const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='), (c) => c.charCodeAt(0));
     const sha256 = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', png)), (b) => b.toString(16).padStart(2, '0')).join('');
-    const purposes = (await bp.tenantApi('GET', '/files/purposes')).data as { key: string; allowedMime: string[] }[];
-    const ticket = (await bp.tenantApi('POST', '/files/presign-upload', { purpose: 'FORM_FILE', mime: 'image/png', sizeBytes: png.byteLength, sha256, fileName: 'e2e-live.png' })).data as { fileId: string; url: string; headers: Record<string, string> };
+    const purposes = (await bp.tenantApi('GET', '/files/purposes')) as { key: string; allowedMime: string[] }[];
+    const ticket = (await bp.tenantApi('POST', '/files/presign-upload', { purpose: 'FORM_FILE', mime: 'image/png', sizeBytes: png.byteLength, sha256, fileName: 'e2e-live.png' })) as {
+      fileId: string;
+      url: string;
+      headers: Record<string, string>;
+    };
     const put = await fetch(ticket.url, { method: 'PUT', headers: ticket.headers, body: png });
-    const meta = (await bp.tenantApi('POST', `/files/${ticket.fileId}/complete`, { sha256 })).data as { status: string; mime: string };
-    const dl = (await bp.tenantApi('POST', `/files/${ticket.fileId}/presign-download`, {})).data as { url: string };
-    return { formFile: purposes.find((p) => p.key === 'FORM_FILE')?.allowedMime ?? [], putStatus: put.status, status: meta.status, mime: meta.mime, url: dl.url };
+    const meta = (await bp.tenantApi('POST', `/files/${ticket.fileId}/complete`, { sha256 })) as { status: string; mime: string };
+    const dl = (await bp.tenantApi('POST', `/files/${ticket.fileId}/presign-download`, {})) as { url: string };
+    // The viewers show photos with <img src=link>: a too strict Cross-Origin-Resource-Policy would leave them blank.
+    const shown = await new Promise<boolean>((done) => {
+      const img = new Image();
+      img.onload = () => done(true);
+      img.onerror = () => done(false);
+      img.src = dl.url;
+    });
+    return { shown, formFile: purposes.find((p) => p.key === 'FORM_FILE')?.allowedMime ?? [], putStatus: put.status, status: meta.status, mime: meta.mime, url: dl.url };
   });
   expect(result.formFile).toContain('image/png');
   expect(result.putStatus).toBeLessThan(300);
   expect(result.status).toBe('READY');
   expect(result.mime).toBe('image/png');
   expect(result.url).toMatch(/^https?:\/\//);
+  expect(result.shown, 'the uploaded image displays from the web origin').toBe(true);
 });

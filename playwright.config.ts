@@ -65,7 +65,8 @@ export default defineConfig({
           {
             command: `npx vite --port ${LIVE_PORT} --strictPort`,
             url: `http://localhost:${LIVE_PORT}`,
-            reuseExistingServer: false,
+            // an explicit E2E_LIVE_PORT may point at a live-mode dev server already running (its origin must be in CORS_ORIGINS)
+            reuseExistingServer: !!process.env.E2E_LIVE_PORT,
             timeout: 120_000,
             env: { VITE_CACHE_DIR: 'node_modules/.vite-e2e-live', VITE_API_MODE: 'live', VITE_API_BASE_URL: '/api/v1', VITE_PROXY_TARGET: LIVE_API },
           },

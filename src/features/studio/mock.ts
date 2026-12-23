@@ -1002,8 +1002,8 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
   const approvalFacts = (c: Caller, r: MRequest) => {
     const v = (r.snapshot ?? {}) as Record<string, unknown>;
     const str = (k: string) => (typeof v[k] === 'string' && v[k] ? (v[k] as string) : null);
-    const start = str('periodStart') ?? str('periodFrom') ?? str('fromDate') ?? str('date');
-    const end = str('periodEnd') ?? str('periodTo') ?? str('toDate') ?? start;
+    const start = str('periodStart') ?? str('periodFrom') ?? str('fromDate') ?? str('date') ?? str('fromDay');
+    const end = str('periodEnd') ?? str('periodTo') ?? str('toDate') ?? str('date') ?? str('toDay') ?? start;
     const period = start && end ? { start, end, label: str('periodLabel') ?? (start === end ? start : `${start} – ${end}`) } : null;
     const amount = typeof v.totalAmount === 'number' && str('currency') ? { value: v.totalAmount, currency: str('currency')! } : null;
     const subjectId = r.ownerUserId || r.requesterId;
@@ -1021,8 +1021,19 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       dueAt: str('dueAt'),
       number: str('number'),
     };
-    return { period, amount, subject: { id: subjectId, name: userName(c.tenantId, subjectId) ?? '—' }, facts };
+    // Simulator part 2 (§11.11): the parts of the title; `text` only for titles the person typed (task, dynamic record).
+    const kind = str('kind') ?? str('planKind') ?? str('periodKind');
+    const titleParts = {
+      personName: userName(c.tenantId, subjectId) || str('ownerName') || str('userName'),
+      customerName: str('customerName') ?? (r.entityKey === 'customer_verification' ? str('name') : null),
+      number: str('number'),
+      periodKind: !start ? null : kind === 'DAY' || kind === 'WEEK' || kind === 'MONTH' ? kind : ('RANGE' as const),
+      text: DERIVED_TITLE.has(r.entityKey) ? null : r.title || null,
+    };
+    return { period, amount, subject: { id: subjectId, name: userName(c.tenantId, subjectId) ?? '—' }, facts, titleParts };
   };
+  /** Server DERIVED_TITLE: core objects whose request title is only derived parts (titleParts.text null). */
+  const DERIVED_TITLE = new Set(['leave_request', 'attendance_correction', 'plan', 'plan_change', 'visit', 'carry_forward', 'target', 'customer_verification', 'expense_claim']);
   /** §11.13: names of the Phase 9 core entities (server: en / hi / mr for every core entity). */
   const CORE_ENTITY_LABELS: Record<string, { en: string; hi: string; mr: string }> = {
     leave_request: { en: 'Leave request', hi: 'छुट्टी अनुरोध', mr: 'रजा विनंती' },
@@ -1079,6 +1090,9 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       })),
       history: [...r.actions].reverse().map((a) => ({ id: a.id, action: a.action, stepIndex: a.stepIndex, actor: ref(c, a.actorId), onBehalfOf: ref(c, a.onBehalfOf), comment: a.comment, details: a.details, createdAt: a.at })),
       can: { approve: canDecide_, reject: canDecide_, return: canDecide_, delegate: canDecide_ && def.delegationAllowed, comment: pending && participant, cancel: pending && r.requesterId === c.userId },
+      // Simulator part 2 N4: stops only for `plan` requests (answered by the planning mock); none here.
+      planStops: null,
+      planStopsTruncated: false,
     };
   };
   const forbiddenReason = (reason: string, message: string, extra: Record<string, unknown> = {}) => err('FORBIDDEN', message, 403, { reason, ...extra });

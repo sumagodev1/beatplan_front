@@ -45,4 +45,17 @@ describe('notification links', () => {
     expect(linkTarget(link('targets'), paths('EMPLOYEE', '/me'))).toBe('/me/targets');
     expect(linkTarget(link('sync'), paths('ORG', '/org'))).toBeNull();
   });
+  it('sim run 2 N3: approval.decided opens the requester’s own item (every params object also carries requestId)', () => {
+    const me = paths('EMPLOYEE', '/me');
+    const rq = { requestId: 'rq-1' };
+    expect(linkTarget(link('leave', { id: 'lv-1', ...rq }), me)).toBe('/me/leave');
+    expect(linkTarget(link('expenses', { id: 'cl-1', ...rq }), me)).toBe('/me/expenses?claim=cl-1');
+    expect(linkTarget(link('attendance', { date: '2026-12-22', ...rq }), me)).toBe('/me/attendance');
+    expect(linkTarget(link('plans', { id: 'p-1', date: '2026-12-23', ...rq }), me)).toBe('/me/beat-plan/p-1');
+    expect(linkTarget(link('visit', { id: 'v-1', ...rq }), me)).toBe('/me/visits/v-1');
+    expect(linkTarget(link('tasks', { id: 't-1', ...rq }), me)).toBe('/me/tasks?task=t-1');
+    expect(linkTarget(link('targets', rq), me)).toBe('/me/targets');
+    expect(linkTarget(link('customer', { id: 'c-1', ...rq }), paths('ORG', '/org'))).toBe('/org/customers/c-1');
+    expect(linkTarget(link('record', { entityKey: 'asset', id: 'r-1', ...rq }), paths('MANAGER', '/mgr'))).toBe('/mgr/records/asset?record=r-1');
+  });
 });

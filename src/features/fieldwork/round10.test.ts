@@ -7,7 +7,7 @@ import { hasMessage } from '@/i18n';
 import { ApiError } from '@/api/errors';
 import { errorMessage } from '@/features/platform/errors';
 import { SERVER_SEED } from '@/api/generated/rbac-seed';
-import { factsBesideTitle, factsText, masterOfFact, titleText } from '@/features/approvals/facts';
+import { factsBesideTitle, factsText, masterOfFact, partsTitle, titleText } from '@/features/approvals/facts';
 import { fieldLabel, sectionLabel } from '@/features/rbac/policyText';
 import { isFuturePolicyField, toFieldMeta } from '@/features/rbac/policy';
 import { escalationText } from './Tasks';
@@ -76,6 +76,23 @@ describe('§11.13 approval inbox facts', () => {
     expect(titleText('EXP-2026-0007', { entityKey: 'expense_claim', facts: { ...facts, number: 'EXP-2026-0007' } }, names, fmt)).toBe('EXP-2026-0007');
     // the facts line under the title does not repeat what the title says
     expect(factsBesideTitle('Casual leave · D(2026-12-30) · 1 day', 'Casual leave · D(2026-12-30)')).toBe('1 day');
+  });
+  it('§11.11: titleParts build the title — person, customer, number, names of codes, the period by its kind; typed text wins', () => {
+    const names = { leave_type: new Map([['CASUAL', 'Casual leave']]), visit_purpose: new Map([['AUDIT', 'Shelf audit']]) };
+    const f = { ...fmt, period: (kind: string | null | undefined, a: string, b: string) => `${kind}(${a}..${b})` };
+    const tp = { personName: 'Asha Patil', customerName: null, number: null, periodKind: null, text: null };
+    const leave = { entityKey: 'leave_request', facts: { ...facts, leaveTypeCode: 'CASUAL' }, period: { start: '2026-12-30', end: '2026-12-30', label: '' } };
+    expect(partsTitle({ ...leave, titleParts: { ...tp, periodKind: 'RANGE' } }, names, f, 'Leave request')).toBe('Asha Patil · Casual leave · D(2026-12-30)');
+    expect(partsTitle({ ...leave, period: { start: '2026-12-22', end: '2026-12-24', label: '' }, titleParts: { ...tp, periodKind: 'RANGE' } }, names, f, 'Leave request')).toBe('Asha Patil · Casual leave · 2026-12-22..2026-12-24');
+    const plan = { entityKey: 'plan', facts, period: { start: '2026-12-21', end: '2026-12-27', label: '' } };
+    expect(partsTitle({ ...plan, titleParts: { ...tp, periodKind: 'WEEK' } }, names, f, 'Plan')).toBe('Asha Patil · WEEK(2026-12-21..2026-12-27)');
+    expect(partsTitle({ ...plan, period: { start: '2026-12-23', end: '2026-12-23', label: '' }, titleParts: { ...tp, periodKind: 'DAY' } }, names, f, 'Plan')).toBe('Asha Patil · D(2026-12-23)');
+    expect(partsTitle({ entityKey: 'visit', facts: { ...facts, purposeCode: 'AUDIT' }, titleParts: { ...tp, customerName: 'Shree Traders' } }, names, f, 'Visit')).toBe('Asha Patil · Shree Traders · Shelf audit');
+    expect(partsTitle({ entityKey: 'expense_claim', facts, titleParts: { ...tp, number: 'EXP-2026-0007' } }, names, f, 'Expense claim')).toBe('Asha Patil · EXP-2026-0007');
+    // a title the person typed is theirs, as written; nothing known → the entity's name; older servers → null (titleText)
+    expect(partsTitle({ entityKey: 'task', facts, titleParts: { ...tp, text: 'Fix the shelf at Shree Traders' } }, names, f, 'Task')).toBe('Fix the shelf at Shree Traders');
+    expect(partsTitle({ entityKey: 'asset', facts, titleParts: { ...tp, personName: null } }, names, f, 'Asset')).toBe('Asset');
+    expect(partsTitle({ entityKey: 'asset', facts }, names, f, 'Asset')).toBeNull();
   });
 });
 

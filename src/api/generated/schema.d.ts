@@ -12309,6 +12309,14 @@ export interface components {
             dueAt: string | null;
             number: string | null;
         };
+        ApprovalTitleParts: {
+            personName: string | null;
+            customerName: string | null;
+            number: string | null;
+            /** @enum {string|null} */
+            periodKind: "DAY" | "WEEK" | "MONTH" | "RANGE" | null;
+            text: string | null;
+        };
         ApprovalInboxItem: {
             /** Format: uuid */
             id: string;
@@ -12366,6 +12374,7 @@ export interface components {
                 name: string;
             } | null;
             facts: components["schemas"]["ApprovalFacts"];
+            titleParts: components["schemas"]["ApprovalTitleParts"];
         };
         ApprovalInboxList: components["schemas"]["ApprovalInboxItem"][];
         ApprovalInboxCount: {
@@ -12417,6 +12426,21 @@ export interface components {
             };
             createdAt: string;
         };
+        ApprovalPlanStops: {
+            /** Format: uuid */
+            itemId: string;
+            date: string | null;
+            sequence: number | null;
+            /** Format: uuid */
+            customerId: string | null;
+            customerName: string | null;
+            customerCode: string | null;
+            city: string | null;
+            areaName: string | null;
+            purposeCode: string | null;
+            timeFrom: string | null;
+            timeTo: string | null;
+        }[] | null;
         ApprovalRequestDetail: {
             /** Format: uuid */
             id: string;
@@ -12474,6 +12498,7 @@ export interface components {
                 name: string;
             } | null;
             facts: components["schemas"]["ApprovalFacts"];
+            titleParts: components["schemas"]["ApprovalTitleParts"];
             ruleVersion: number;
             comment: string | null;
             decidedAt: string | null;
@@ -12503,6 +12528,8 @@ export interface components {
             };
             steps: components["schemas"]["ApprovalStepView"][];
             history: components["schemas"]["ApprovalHistoryEntry"][];
+            planStops: components["schemas"]["ApprovalPlanStops"];
+            planStopsTruncated: boolean;
             can: {
                 approve: boolean;
                 reject: boolean;
@@ -14410,10 +14437,37 @@ export interface components {
             /** @default true */
             submit: boolean;
         };
+        MobileClosedPlan: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "WEEK" | "DAY";
+            status: string;
+            workflowVersion: number;
+            action: string;
+            periodStart: string;
+            periodEnd: string;
+            reason: string | null;
+            decidedBy: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            } | null;
+            decidedAt: string;
+        };
+        MobileOwnDayStart: {
+            firstDay: string | null;
+            lockTime: string;
+            todayLocked: boolean;
+            horizonEnd: string;
+        };
         MobilePlans: {
             date: string;
             week: components["schemas"]["WorkPlanDetail"] | null;
             day: components["schemas"]["WorkPlanDetail"] | null;
+            closedWeek: components["schemas"]["MobileClosedPlan"] | null;
+            closedDay: components["schemas"]["MobileClosedPlan"] | null;
+            ownDay: components["schemas"]["MobileOwnDayStart"] | null;
         };
         GenerationSkip: {
             customerId: string;
@@ -16971,6 +17025,8 @@ export interface components {
             /** @enum {string} */
             kind: "VISIT" | "TASK" | "NOTE" | "ISSUE" | "VERIFICATION";
             at: string;
+            dateOnly: boolean;
+            date: string | null;
             title: string;
             statusCode: string | null;
             actorName: string | null;

@@ -23,7 +23,8 @@ export function masterOfFact(entityKey: string, fact: 'leaveTypeCode' | 'reasonC
   return null;
 }
 
-function useMasterNames(listKey: string, enabled: boolean) {
+/** Code → name of one master list (read only when `enabled`, cached per session). */
+export function useMasterNames(listKey: string, enabled: boolean) {
   const res = useStudioCached(`p7-master:${listKey}`, () => masterOptionsApi.values(listKey), enabled);
   return useMemo(() => new Map((res.data?.values ?? []).map((v) => [v.code, labelOf(v.labels, v.code)])), [res.data]);
 }
@@ -58,13 +59,45 @@ export function useFactsLine(rows: Row[], fmt: Fmt) {
 }
 
 /**
- * Simulator run 2: a request title as words, for every approval type. The server's title joins codes and ISO dates
- * with " · " (e.g. "CASUAL · 2026-12-30–2026-12-30"); each part that is one of the row's master codes reads as its
- * name, a date as the organization's date, a range as one date when it is one day. Other parts stay as written.
+ * Simulator run 2: a request title as words, for every approval type.
+ * §11.11: from `titleParts` — the title the person typed (`text`), else the person, the customer, the number, the leave type / task category / visit purpose by name and the period in the organization's format
+ * (`periodKind`: one day, a range — one date when it is one day — a week or a month). Older servers without
+ * `titleParts`: the server title read part by part (titleText). `title` itself is never shown raw.
  */
-export function useTitleText(rows: Row[], fmt: Fmt) {
+export function useTitleText(rows: Row[], fmt: Fmt & Pick<PlanFormat, 'period'>) {
   const names = useFactNames(rows);
-  return useCallback((title: string, r: Row) => titleText(title, r, names, fmt), [names, fmt]);
+  return useCallback(
+    (title: string, r: TitledRow, entity: string) => partsTitle(r, names, fmt, entity) ?? titleText(title, r, names, fmt),
+    [names, fmt],
+  );
+}
+
+type TitledRow = Row & Partial<Pick<ApprovalInboxItem, 'titleParts' | 'period'>>;
+
+const TITLE_FACTS = ['leaveTypeCode', 'categoryCode', 'purposeCode'] as const;
+
+export function partsTitle(r: TitledRow, names: Record<string, Map<string, string> | undefined>, fmt: Pick<Fmt, 'date' | 'range'> & Pick<PlanFormat, 'period'>, entity: string): string | null {
+  const p = r.titleParts;
+  if (!p) return null;
+  if (p.text) return p.text;
+  const f = r.facts ?? {};
+  const named = TITLE_FACTS.map((k) => {
+    const code = f[k];
+    if (!code) return null;
+    const m = masterOfFact(r.entityKey, k);
+    return (m && names[m]?.get(code)) || humanize(code);
+  });
+  const span = r.period;
+  const period = !span
+    ? null
+    : p.periodKind === 'WEEK' || p.periodKind === 'MONTH'
+      ? fmt.period(p.periodKind, span.start, span.end)
+      : span.start === span.end || p.periodKind === 'DAY'
+        ? fmt.date(span.start)
+        : fmt.range(span.start, span.end);
+  // The entity's name is already beside the title (row line, drawer description): it is the title only when nothing else is known.
+  const parts = [p.personName, p.customerName, p.number, ...named, period].filter((x): x is string => Boolean(x));
+  return parts.length ? parts.join(' · ') : entity;
 }
 
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;

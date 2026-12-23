@@ -1,10 +1,10 @@
 /**
  * Language review (Phase 10): every review flag the server writes reads as words, never as a code. The known lists
- * live in `ui.tsx`; with BACKEND_SRC (a beatplan_back `src` folder, e.g. a `git archive` of the head) the test also
- * scans the backend for flags it writes and fails on one the web does not list. An unknown flag reads "Marked for review".
+ * live in `ui.tsx`; the test also scans the backend checkout next to this repository (BACKEND_SRC overrides its `src`
+ * folder) for flags it writes and fails on one the web does not list. An unknown flag reads "Marked for review".
  */
-import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { hasMessage, setTermVars, t } from '@/i18n';
 import { buildTerminology, DEFAULT_TERMINOLOGY } from '@/lib/terminology';
@@ -17,6 +17,8 @@ const NOT_FLAGS = new Set(['CORRECTION', 'REJECTED', 'RETURNED', 'FLAG', 'BLOCK'
 function filesOf(dir: string): string[] {
   return readdirSync(dir).flatMap((n) => {
     const p = join(dir, n);
+    // the generated Prisma client holds the whole schema in one line
+    if (n === 'generated') return [];
     return statSync(p).isDirectory() ? filesOf(p) : p.endsWith('.ts') && !p.endsWith('.spec.ts') ? [p] : [];
   });
 }
@@ -45,10 +47,10 @@ describe('review flags read as words', () => {
   it('a flag this build does not know reads "Marked for review"', () => {
     expect(codeWord('flag', 'SOMETHING_NEW')).toBe('Marked for review');
   });
-  const src = process.env.BACKEND_SRC;
-  it.skipIf(!src)('every flag the backend writes is known to the web (BACKEND_SRC)', () => {
+  const src = process.env.BACKEND_SRC ?? resolve(__dirname, '../../../../beatplan_back/src');
+  it.skipIf(!existsSync(src))('every flag the backend writes is known to the web', () => {
     const found = new Set<string>();
-    for (const file of filesOf(src!))
+    for (const file of filesOf(src))
       for (const line of readFileSync(file, 'utf8').split('\n')) {
         if (!/flags?\b/i.test(line) || /^\s*(\*|\/\/)/.test(line)) continue;
         for (const m of line.matchAll(/'([A-Z][A-Z_]{3,})'/g)) if (!NOT_FLAGS.has(m[1])) found.add(m[1]);

@@ -2805,7 +2805,7 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
       "labels": {
         "en": "Attendance",
         "hi": "उपस्थिति",
-        "mr": "उपस्थिती"
+        "mr": "हजेरी"
       }
     },
     {

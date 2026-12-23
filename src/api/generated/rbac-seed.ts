@@ -1877,6 +1877,19 @@ export const SERVER_SEED: ServerSeed = {
       "channel": "WEB",
       "sensitive": false,
       "sortOrder": 1300
+    },
+    {
+      "key": "plan.own.create",
+      "groupKey": "bpl",
+      "moduleKey": "beat_planning",
+      "labels": {
+        "en": "Create own daily plan",
+        "hi": "अपना दैनिक प्लान बनाएँ",
+        "mr": "स्वतःचा दैनंदिन प्लॅन तयार करणे"
+      },
+      "channel": "MOBILE",
+      "sensitive": false,
+      "sortOrder": 1310
     }
   ],
   "templates": [
@@ -2471,6 +2484,9 @@ export const SERVER_SEED: ServerSeed = {
       "issue.record.create",
       "issue.record.view",
       "visit.record.create"
+    ],
+    "mobile.plan.own": [
+      "plan.own.create"
     ],
     "mobile.plan.change": [
       "plan.change.request",

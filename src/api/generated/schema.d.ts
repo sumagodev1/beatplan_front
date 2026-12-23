@@ -1320,6 +1320,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mobile/forms/submissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My own form submissions (all forms or ?formKey=), newest first, keyset cursor; submissions about a record I can no longer see are left out */
+        get: operations["MobileFormsController_mine"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/studio/workflows": {
         parameters: {
             query?: never;
@@ -4084,6 +4101,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mobile/customers/{id}/photos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** READY images of a customer assigned to me or in my customer.record.view / edit scope, newest first (≤ 50), each with a 5-minute download link; otherwise 404 */
+        get: operations["MobileCustomersController_photos"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mobile/customers/{id}/timeline": {
         parameters: {
             query?: never;
@@ -4748,8 +4782,42 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Workflow action on my own weekly plan from a draft-side state (submit, withdraw) — the permission of the transition is checked (plan.record.submit by default) */
+        /** Workflow action on my own weekly plan from a draft-side state (submit, withdraw) — the permission of the transition is checked (plan.record.submit by default). Phase 10 (§11.9.1): also my own daily plan that I made, with plan.own.create (submit after today’s lock time → 409 PLAN_LOCKED) */
         post: operations["MobilePlansController_transitionMine"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mobile/plans/day": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create my own daily plan (plan.own.create; online, Idempotency-Key), submitted in the same transaction unless submit=false. 409 WEEK_PLAN_COVERS / DUPLICATE PLAN_EXISTS / PLAN_LOCKED (LOCK_TIME); 400 date NON_WORKING_DAY, item issues */
+        post: operations["MobilePlansController_createDay"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mobile/plans/{id}/edit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** One all-or-nothing edit of my own daily plan that I made (plan.own.create), while editable: 404 not mine, 409 PLAN_LOCKED / VERSION_CONFLICT */
+        post: operations["MobilePlansController_editDay"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6974,6 +7042,23 @@ export interface paths {
         };
         /** Reporting tree below a root (default me, ≤ 6 levels) with today’s attendance / tracking / visits / tasks / exceptions blocks — each only with its permission + module */
         get: operations["TeamLiveMobileController_live"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mobile/team/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Counts of my whole team (people of the live tree, no paging): attendance, tracking, visits, tasks, exceptions — each block with its permission + module + scope */
+        get: operations["TeamLiveMobileController_summary"];
         put?: never;
         post?: never;
         delete?: never;
@@ -9468,6 +9553,36 @@ export interface components {
             total: number;
             page: number;
             pageSize: number;
+        };
+        TeamLiveSummary: {
+            generatedAt: string;
+            total: number;
+            attendance: {
+                checkedIn: number;
+                onBreak: number;
+                checkedOut: number;
+                notCheckedIn: number;
+                late: number;
+            } | null;
+            tracking: {
+                live: number;
+                stale: number;
+                offline: number;
+                gpsOff: number;
+                notTracking: number;
+            } | null;
+            visits: {
+                planned: number;
+                done: number;
+                missed: number;
+                inProgress: number;
+            } | null;
+            tasks: {
+                overdue: number;
+            } | null;
+            exceptions: {
+                open: number;
+            } | null;
         };
         BootstrapTeam: {
             hasTeam: boolean;
@@ -13106,6 +13221,33 @@ export interface components {
             createdAt: string;
         };
         FormSubmissionList: components["schemas"]["FormSubmission"][];
+        MyFormSubmission: {
+            /** Format: uuid */
+            id: string;
+            formKey: string;
+            formVersion: number;
+            entityKey: string | null;
+            /** Format: uuid */
+            recordId: string | null;
+            /** Format: uuid */
+            customerId: string | null;
+            data: {
+                [key: string]: unknown;
+            };
+            /** Format: uuid */
+            submittedBy: string;
+            submittedByName: string | null;
+            /** Format: uuid */
+            operationId: string;
+            clientTime: string | null;
+            createdAt: string;
+            formLabels: components["schemas"]["LanguageLabels"] | null;
+        };
+        MyFormSubmissionPage: {
+            data: components["schemas"]["MyFormSubmission"][];
+            nextCursor: string | null;
+            hasMore: boolean;
+        };
         WorkflowCreateRequest: {
             key: string;
             labels: components["schemas"]["LanguageLabels"];
@@ -13945,6 +14087,7 @@ export interface components {
             version: number;
             createdAt: string;
             updatedAt: string;
+            ownPlan?: boolean;
         };
         WorkPlanList: components["schemas"]["WorkPlanRow"][];
         PlanAction: {
@@ -14047,6 +14190,7 @@ export interface components {
             version: number;
             createdAt: string;
             updatedAt: string;
+            ownPlan?: boolean;
             policy: components["schemas"]["PlanPolicyView"];
             notes: string | null;
             customData: {
@@ -14234,6 +14378,15 @@ export interface components {
         PlanChangeCancelRequest: {
             version: number;
             comment?: string;
+        };
+        MobileDayPlanCreateRequest: {
+            /** Format: date */
+            date: string;
+            items: components["schemas"]["PlanItemInput"][];
+            title?: string;
+            notes?: string;
+            /** @default true */
+            submit: boolean;
         };
         MobilePlans: {
             date: string;
@@ -16797,6 +16950,18 @@ export interface components {
         CustomerTimelinePage: {
             items: components["schemas"]["CustomerTimelineItem"][];
             nextCursor: string | null;
+        };
+        CustomerPhotoList: {
+            items: {
+                /** Format: uuid */
+                fileId: string;
+                purpose: string;
+                contentType: string;
+                sizeBytes: number | null;
+                createdAt: string;
+                downloadUrl: string;
+                expiresAt: string;
+            }[];
         };
         LeaveRequestCreate: {
             /** Format: uuid */
@@ -21228,6 +21393,43 @@ export interface operations {
                         /** @enum {boolean} */
                         success: true;
                         data: components["schemas"]["FormSubmission"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    MobileFormsController_mine: {
+        parameters: {
+            query?: {
+                formKey?: string;
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["MyFormSubmissionPage"];
                         meta: components["schemas"]["ResponseMeta"];
                     };
                 };
@@ -28758,6 +28960,41 @@ export interface operations {
             };
         };
     };
+    MobileCustomersController_photos: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["CustomerPhotoList"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     MobileCustomersController_timeline: {
         parameters: {
             query?: never;
@@ -30537,6 +30774,82 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["PlanTransitionRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["WorkPlanDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    MobilePlansController_createDay: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MobileDayPlanCreateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["WorkPlanDetail"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    MobilePlansController_editDay: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlanEditRequest"];
             };
         };
         responses: {
@@ -36129,6 +36442,41 @@ export interface operations {
                         /** @enum {boolean} */
                         success: true;
                         data: components["schemas"]["TeamLiveTree"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    TeamLiveMobileController_summary: {
+        parameters: {
+            query?: {
+                depth?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["TeamLiveSummary"];
                         meta: components["schemas"]["ResponseMeta"];
                     };
                 };

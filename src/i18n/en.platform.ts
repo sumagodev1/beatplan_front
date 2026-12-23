@@ -765,6 +765,7 @@ export const enPlatform = {
   'sa.mnt.window': 'Window',
   'sa.mnt.open': 'until ended',
   'sa.mnt.starts': 'Starts',
+  'sa.mnt.zone': 'Times are on the platform clock ({zone}).',
   'sa.mnt.ends': 'Ends',
   'sa.mnt.allowLogin': 'Allow sign-in',
   'sa.mnt.allowLoginHint': 'Users can still sign in and see the message.',

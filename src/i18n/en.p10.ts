@@ -170,4 +170,8 @@ export const enP10 = {
   'p10.visits.plannedOf': '{done} of {planned} planned',
   'p10.visits.plannedOfUnplanned': '{done} of {planned} planned, {unplanned} unplanned',
   'p10.visits.unplannedOnly': 'No plan, {unplanned} unplanned',
+  // round 3: who decided a claim and why
+  'p10.exp.decidedBy': 'Decided by',
+  'p10.exp.decidedByAt': '{name}, {at}',
+  'p10.exp.decisionReason': 'Reason given:',
 } as const;

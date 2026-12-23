@@ -366,6 +366,8 @@ export const formSubmissionSchema = z.object({
   entityKey: nstr,
   recordId: nstr,
   customerId: nstr,
+  /** Round 3: the customer's name (visit form answers keep the visit's customer). */
+  customerName: nstr,
   data: z.record(z.string(), z.unknown()),
   submittedBy: z.string(),
   submittedByName: nstr,

@@ -13259,6 +13259,7 @@ export interface components {
             recordId: string | null;
             /** Format: uuid */
             customerId: string | null;
+            customerName: string | null;
             data: {
                 [key: string]: unknown;
             };
@@ -13281,6 +13282,7 @@ export interface components {
             recordId: string | null;
             /** Format: uuid */
             customerId: string | null;
+            customerName: string | null;
             data: {
                 [key: string]: unknown;
             };
@@ -17562,6 +17564,8 @@ export interface components {
             /** Format: uuid */
             userId: string;
             userName: string | null;
+            decisionComment: string | null;
+            decidedByName: string | null;
             periodFrom: string;
             periodTo: string;
             title: string | null;
@@ -17609,6 +17613,8 @@ export interface components {
             /** Format: uuid */
             userId: string;
             userName: string | null;
+            decisionComment: string | null;
+            decidedByName: string | null;
             periodFrom: string;
             periodTo: string;
             title: string | null;
@@ -17652,6 +17658,8 @@ export interface components {
             /** Format: uuid */
             userId: string;
             userName: string | null;
+            decisionComment: string | null;
+            decidedByName: string | null;
             periodFrom: string;
             periodTo: string;
             title: string | null;

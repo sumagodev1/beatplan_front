@@ -23,7 +23,7 @@ import { addDays, orgDayOf, orgLocalToInstant } from '@/lib/time';
 import { mockEnabledModules, mockTenantUsers } from '@/features/platform/mock';
 import { authzOf, mockAppendAudit, mockUsersWithRoleKey, mockVisibleUsers } from '@/features/rbac/mock';
 import { mockReportingChain } from '@/features/hierarchy/mock';
-import { mockMasterValues } from '@/features/studio/mock';
+import { mockMasterValues, setMockWorkForms } from '@/features/studio/mock';
 import { mockOrgCoreTenant } from '@/features/orgcore/mock';
 import { mockPlanningState } from '@/features/planning/mock';
 import { MODULES9, PERMS9, type Perm9 } from './perms';
@@ -86,12 +86,16 @@ const CATALOGUE: { templateKey: string; eventCode: string; variables: string[]; 
   { templateKey: 'planning.absence', eventCode: 'ABSENCE_REPLANNING', variables: ['employeeName', 'fromDate', 'toDate'], pushVariables: ['employeeName'], route: 'replanning' },
   { templateKey: 'planning.carry_forward', eventCode: 'CARRY_FORWARD', variables: ['customerName', 'date'], pushVariables: ['date'], route: 'exceptions' },
   { templateKey: 'leave.requested', eventCode: 'LEAVE_REQUEST', variables: ['employeeName', 'fromDate', 'toDate', 'days'], pushVariables: ['employeeName', 'days'], route: 'leave' },
-  { templateKey: 'leave.decided', eventCode: 'LEAVE_REQUEST', variables: ['decision', 'fromDate', 'toDate'], pushVariables: ['decision'], route: 'leave' },
+  // round 3 (server catalogue): the one decision notice of a leave request, with the decider's reason
+  { templateKey: 'leave.decided', eventCode: 'LEAVE_REQUEST', variables: ['leaveType', 'period', 'from', 'to', 'status', 'comment'], pushVariables: ['period', 'status'], route: 'leave' },
   { templateKey: 'attendance.late_check_in', eventCode: 'LATE_CHECK_IN', variables: ['employeeName', 'minutes'], pushVariables: ['employeeName', 'minutes'], route: 'attendance' },
   { templateKey: 'attendance.correction_decided', eventCode: 'ATTENDANCE_CORRECTION', variables: ['decision', 'date'], pushVariables: ['decision', 'date'], route: 'attendance' },
   { templateKey: 'task.assigned', eventCode: 'TASK_ASSIGNED', variables: ['title', 'dueAt', 'assignedBy'], pushVariables: ['title'], route: 'tasks' },
   { templateKey: 'task.overdue', eventCode: 'TASK_OVERDUE', variables: ['title', 'dueAt'], pushVariables: ['title'], route: 'tasks' },
-  { templateKey: 'expense.decided', eventCode: 'EXPENSE', variables: ['number', 'decision', 'amount'], pushVariables: ['number', 'decision'], route: 'expenses' },
+  // round 3: one notice per claim decision — decided (approve / reject), returned, paid — with the reason
+  { templateKey: 'expense.decided', eventCode: 'EXPENSE', variables: ['number', 'period', 'status', 'comment'], pushVariables: ['number', 'status'], route: 'expenses' },
+  { templateKey: 'expense.returned', eventCode: 'EXPENSE', variables: ['number', 'comment'], pushVariables: ['number'], route: 'expenses' },
+  { templateKey: 'expense.paid', eventCode: 'EXPENSE', variables: ['number'], pushVariables: ['number'], route: 'expenses' },
   { templateKey: 'approval.requested', eventCode: 'APPROVAL_PENDING', variables: ['title', 'requester'], pushVariables: ['title'], route: 'approvals' },
   { templateKey: 'approval.decided', eventCode: 'APPROVAL_DECIDED', variables: ['title', 'decision'], pushVariables: ['title', 'decision'], route: 'approvals' },
   { templateKey: 'tracking.offline', eventCode: 'EMPLOYEE_OFFLINE', variables: ['employeeName', 'minutes'], pushVariables: ['employeeName'], route: 'tracking' },
@@ -113,12 +117,14 @@ const DEFAULT_TEXT: Record<string, { subject: string; body: string }> = {
   'planning.absence': { subject: 'Absence to replan', body: '{{employeeName}} is away from {{fromDate}} to {{toDate}}. Their planned work needs a new owner.' },
   'planning.carry_forward': { subject: 'Work carried forward', body: 'The {{term.visit}} to {{customerName}} moved to {{date}}.' },
   'leave.requested': { subject: 'Leave request', body: '{{employeeName}} asks for {{days}} day(s) of leave from {{fromDate}} to {{toDate}}.' },
-  'leave.decided': { subject: 'Leave {{decision}}', body: 'Your leave from {{fromDate}} to {{toDate}} was {{decision}}.' },
+  'leave.decided': { subject: 'Leave decided', body: 'Your leave ({{leaveType}}) {{period}}: {{status}}. {{comment}}' },
   'attendance.late_check_in': { subject: 'Late check-in', body: '{{employeeName}} checked in {{minutes}} minutes late.' },
   'attendance.correction_decided': { subject: 'Attendance correction {{decision}}', body: 'Your correction for {{date}} was {{decision}}.' },
   'task.assigned': { subject: 'New {{term.task}}', body: '{{assignedBy}} gave you "{{title}}", due {{dueAt}}.' },
   'task.overdue': { subject: '{{term.task}} overdue', body: '"{{title}}" was due {{dueAt}}.' },
-  'expense.decided': { subject: '{{term.claim}} {{number}} {{decision}}', body: 'Your {{term.claim}} {{number}} for {{amount}} was {{decision}}.' },
+  'expense.decided': { subject: 'Expense claim decided', body: 'Claim {{number}} ({{period}}): {{status}}. {{comment}}' },
+  'expense.returned': { subject: 'Expense claim returned', body: 'Claim {{number}} was returned: {{comment}}' },
+  'expense.paid': { subject: 'Expense claim paid', body: 'Claim {{number}} was paid.' },
   'approval.requested': { subject: 'Waiting for your approval', body: '{{requester}} asks you to approve {{title}}.' },
   'approval.decided': { subject: 'Request {{decision}}', body: '{{title}} was {{decision}}.' },
   'tracking.offline': { subject: 'Location not received', body: 'No location from {{employeeName}} for {{minutes}} minutes.' },
@@ -162,6 +168,10 @@ const SAMPLE: Record<string, string> = {
   target: '₹60,000',
   userName: 'Asha Rao',
   comment: 'Customer asked for a manager',
+  leaveType: 'Casual leave',
+  period: '22/12/2026 – 24/12/2026',
+  to: '24/12/2026',
+  status: 'Approved',
 };
 const CHANNEL_PROVIDERS: Record<string, string> = { IN_APP: 'IN_APP', PUSH: 'MOCK_PUSH', EMAIL: 'CONSOLE', SMS: 'MOCK_SMS', WHATSAPP: 'MOCK_WHATSAPP' };
 /** Platform-mandatory events (security, approvals assigned to me). */
@@ -546,6 +556,7 @@ function doneSplit(vs: { status: string; planItemId: string | null }[]) {
 export const MOCK_VISIT_FORM = {
   key: 'visit_report',
   version: 1,
+  labels: { en: 'Visit report', hi: 'विज़िट रिपोर्ट', mr: 'भेट अहवाल' },
   schema: {
     schemaVersion: 1,
     fields: [
@@ -568,6 +579,17 @@ export const MOCK_VISIT_FORM = {
   },
 } as const;
 const visitFormFiles = (visitId: string) => ({ shelf: fileIdFrom(`${visitId}:form:shelf`), sign: fileIdFrom(`${visitId}:form:sign`) });
+/** The purpose-form answers of a completed visit (one form submission, about the visit's customer — round 3). */
+const visitFormSubmissionId = (visitId: string) => fileIdFrom(`${visitId}:form:submission`);
+const visitFormValues = (v: { id: string; date: string }) => ({
+  shelfShare: 35,
+  stockAvailable: true,
+  display: 'GOOD',
+  nextVisit: addDays(v.date, 7),
+  shelf: [visitFormFiles(v.id).shelf],
+  sign: visitFormFiles(v.id).sign,
+  remarks: 'Display set up',
+});
 
 const body = (req: MockRequest) => (req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {});
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
@@ -874,6 +896,13 @@ function seed(tenantId: string, t: TField) {
       version: 1,
     };
     if (claim.submittedAt) claim.history.push({ id: uuid(), action: 'submit', fromState: 'DRAFT', toState: 'SUBMITTED', comment: null, actorId: u.id, at: claim.submittedAt });
+    // the manager's decision (and the payment) — round 3: the claim says who decided and why
+    const decider = managerOf(tenantId, u.id);
+    if (claim.decidedAt && decider) {
+      const rejected = status === 'REJECTED';
+      claim.history.push({ id: uuid(), action: rejected ? 'reject' : 'approve', fromState: 'SUBMITTED', toState: rejected ? 'REJECTED' : 'APPROVED', comment: rejected ? 'Fuel bills are missing for two days' : null, actorId: decider, at: claim.decidedAt });
+      if (claim.paidAt) claim.history.push({ id: uuid(), action: 'mark_paid', fromState: 'APPROVED', toState: 'PAID', comment: null, actorId: decider, at: claim.paidAt });
+    }
     t.claims.push(claim);
   }
   const everyone = users(tenantId);
@@ -1329,6 +1358,32 @@ interface Caller {
 export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth, options: { persist?: boolean } = {}) {
   persist = options.persist ?? true;
   state = (persist && loadJSON<MockState>(KEY)) || { tenants: {} };
+  // the visit purpose form and its answers, read through the forms API (server: one form_submissions row per
+  // completed visit, with the visit's customer)
+  setMockWorkForms({
+    forms: () => [{ key: MOCK_VISIT_FORM.key, labels: MOCK_VISIT_FORM.labels, purpose: 'visit', schema: MOCK_VISIT_FORM.schema as never }],
+    submissions: (tenantId, formKey) => {
+      if (formKey !== MOCK_VISIT_FORM.key) return [];
+      const t = tenantState(tenantId);
+      seed(tenantId, t);
+      return t.visits
+        .filter((v) => v.status === 'COMPLETED')
+        .map((v) => ({
+          id: visitFormSubmissionId(v.id),
+          formKey: MOCK_VISIT_FORM.key,
+          formVersion: MOCK_VISIT_FORM.version,
+          entityKey: null,
+          recordId: null,
+          customerId: v.customerId,
+          data: visitFormValues(v),
+          submittedBy: v.userId,
+          operationId: fileIdFrom(`${v.id}:form:op`),
+          clientTime: v.checkOutAt,
+          createdAt: v.checkOutAt ?? `${v.date}T12:00:00.000Z`,
+        }));
+    },
+    customerName: (tenantId, id) => customerOf(tenantId, id)?.name ?? null,
+  });
 
   const caller = (req: MockRequest, module: Module | null): Caller => {
     const c = auth.tenantCaller(req);
@@ -1927,7 +1982,7 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
           fileName: which === 'sign' ? 'signature.png' : 'shelf.jpg',
           status: 'READY' as const,
           ownerUserId: v.userId,
-          parent: { type: 'form_submission', id: `sub-${v.id}` },
+          parent: { type: 'form_submission', id: visitFormSubmissionId(v.id) },
           capturedAt: v.checkOutAt,
           exif: null,
           flags: [],
@@ -2500,7 +2555,21 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     x.decidedAt = nowIso();
     x.decisionComment = nstr(b.comment);
     x.version++;
-    notify(c.tenantId, c.t, x.userId, 'leave.decided', { decision: x.status.toLowerCase(), fromDate: x.fromDate, toDate: x.toDate }, { id: x.id });
+    notify(
+      c.tenantId,
+      c.t,
+      x.userId,
+      'leave.decided',
+      {
+        leaveType: masterLabels(c.tenantId, 'leave_type', x.typeCode).en || x.typeCode,
+        period: x.fromDate === x.toDate ? x.fromDate : `${x.fromDate} – ${x.toDate}`,
+        from: x.fromDate,
+        to: x.toDate,
+        status: REQ_STATES[x.status]?.en ?? x.status,
+        comment: x.decisionComment ?? '',
+      },
+      { id: x.id },
+    );
     audit(c, `leave.request.${decision.toLowerCase()}`, 'leave_request', x.id, x.decisionComment);
     save();
     return leaveDto(c, x);
@@ -3072,8 +3141,8 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
           ? {
               formKey: MOCK_VISIT_FORM.key,
               formVersion: MOCK_VISIT_FORM.version,
-              submissionId: `sub-${v.id}`,
-              values: { shelfShare: 35, stockAvailable: true, display: 'GOOD', nextVisit: addDays(v.date, 7), shelf: [visitFormFiles(v.id).shelf], sign: visitFormFiles(v.id).sign, remarks: 'Display set up' },
+              submissionId: visitFormSubmissionId(v.id),
+              values: visitFormValues(v),
               schema: MOCK_VISIT_FORM.schema,
             }
           : null,
@@ -3397,6 +3466,11 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     if (it.date < cl.periodFrom || it.date > cl.periodTo) out.push({ code: 'OUTSIDE_CLAIM_PERIOD', policyId: null, params: {}, message: 'Policy check' });
     return out;
   };
+  /** Round 3 (server): the latest move into the current status by someone other than the claimant — reason and name. */
+  const claimDecision = (c: Caller, cl: MClaim) => {
+    const h = [...cl.history].reverse().find((x) => (x.kind ?? 'TRANSITION') === 'TRANSITION' && x.toState === cl.status && x.actorId && x.actorId !== cl.userId);
+    return { decisionComment: h?.comment ?? null, decidedByName: h ? userName(c.tenantId, h.actorId) : null };
+  };
   const claimRow = (c: Caller, cl: MClaim) => {
     const st = CLAIM_STATES[cl.status] ?? { labels: { en: cl.status }, category: 'OPEN' };
     const approved = cl.items.some((i) => i.approvedAmount !== null)
@@ -3423,6 +3497,7 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
       approvalRequestId: null,
       submittedAt: cl.submittedAt,
       decidedAt: cl.decidedAt,
+      ...claimDecision(c, cl),
       paidAt: cl.paidAt,
       exportedAt: cl.exportedAt,
       version: cl.version,
@@ -3551,14 +3626,17 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     if (['approve', 'reject'].includes(move.action)) cl.decidedAt = nowIso();
     if (move.action === 'mark_paid') cl.paidAt = nowIso();
     cl.version++;
-    notify(
-      c.tenantId,
-      c.t,
-      cl.userId,
-      'expense.decided',
-      { number: cl.number, decision: move.to.toLowerCase(), amount: String(claimRow(c, cl).approvedAmount ?? claimRow(c, cl).totalAmount) },
-      { id: cl.id },
-    );
+    // round 3 (server notifyOwner): the claimant's one notice for this move, with the reason
+    const template = move.action === 'return' ? 'expense.returned' : move.action === 'mark_paid' ? 'expense.paid' : ['approve', 'reject'].includes(move.action) ? 'expense.decided' : null;
+    if (template)
+      notify(
+        c.tenantId,
+        c.t,
+        cl.userId,
+        template,
+        { number: cl.number, period: `${cl.periodFrom} – ${cl.periodTo}`, status: CLAIM_STATES[cl.status]?.labels.en ?? cl.status, comment: comment ?? '' },
+        { id: cl.id },
+      );
     audit(c, `expense.claim.${move.action}`, 'expense_claim', cl.id, comment, { itemAdjustments: adj });
     save();
     return claimDetail(c, cl);

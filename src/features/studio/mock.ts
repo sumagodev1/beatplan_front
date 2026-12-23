@@ -256,7 +256,7 @@ interface MJob {
   createdAt: string;
   finishedAt: string;
 }
-interface MSubmission {
+export interface MSubmission {
   id: string;
   formKey: string;
   formVersion: number;
@@ -382,7 +382,14 @@ function tenant(tenantId: string): TStudio {
     seedLists(state.tenants[tenantId], withP7Masters(MASTER_SEED), nowIso());
     if (state.tenants[tenantId].lists.length !== before) save();
   }
-  return state.tenants[tenantId];
+  const t = state.tenants[tenantId];
+  for (const w of workForms?.forms() ?? []) {
+    if (t.forms.some((f) => f.key === w.key)) continue;
+    const at = nowIso();
+    t.forms.push({ id: uuid(), key: w.key, labels: w.labels, description: {}, purpose: w.purpose, entityKey: null, status: 'ACTIVE', draft: structuredClone(w.schema), draftDirty: false, versions: [{ version: 1, body: structuredClone(w.schema), publishedAt: at, publishedBy: null, reason: 'Default form' }], version: 1, updatedAt: at });
+    save();
+  }
+  return t;
 }
 
 /* ---------------- helpers ---------------- */
@@ -598,6 +605,20 @@ export interface MockExternalApprovals {
   inbox?(req: MockRequest, box: string): { id: string; createdAt: string; entityKey: string; status: string; step: { overdue: boolean }; mine?: { delegatedFrom: string | null } | null }[];
   /** ApprovalRequestDetail of an owned request. */
   detail?(req: MockRequest, requestId: string): unknown;
+}
+/**
+ * Work forms another mock owns (the visit purpose form of the fieldwork mock): their definitions are published here
+ * (key, labels, purpose, schema — version 1), their answers are the other mock's (a submission per completed visit,
+ * with the visit's customer, as the server stores them, round 3), merged into the client reads; customer names too.
+ */
+export interface MockWorkForms {
+  forms(): { key: string; labels: Labels; purpose: string; schema: FormSchema }[];
+  submissions(tenantId: string, formKey: string): MSubmission[];
+  customerName(tenantId: string, id: string): string | null;
+}
+let workForms: MockWorkForms | null = null;
+export function setMockWorkForms(x: MockWorkForms | null) {
+  workForms = x;
 }
 let externalApprovals: MockExternalApprovals | null = null;
 export function setMockExternalApprovals(x: MockExternalApprovals | null) {
@@ -1909,22 +1930,37 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
     })
     .on('GET', '/forms/submissions/:id', (req) => {
       const c = need(req, ['form.submission.view'], 'dynamic_entities');
-      const s = c.t.submissions.find((x) => x.id === req.params.id);
+      const s = allSubmissions(c).find((x) => x.id === req.params.id);
       if (!s || !submissionVisible(c, s)) throw notFound('Submission');
       return submissionDto(c, s);
     })
     .on('GET', '/forms/:key/published', (req) => {
       const c = need(req, ['form.submission.create', 'form.submission.view'], 'dynamic_entities');
-      const f = c.t.forms.find((x) => x.key === req.params.key && x.status === 'ACTIVE');
       const want = req.query.get('version');
-      // server publishedIn: no published form → FORM_WITHDRAWN; a version that is missing — or, for a viewer without
-      // create, an older version none of its readable submissions used — → FORM_VERSION_GONE
-      const current = f && published(f);
-      if (!f || !current) throw err('NOT_FOUND', 'Form not found', 404, { reason: 'FORM_WITHDRAWN' });
-      const version = want ? Number(want) : current.version;
+      const asked = want ? Number(want) : null;
+      // server publishedIn / readsSubmissionOf: a submission of this version the caller may read — their own, or in
+      // form.submission.view scope
+      const readsSubmissionOf = (key: string, n: number) => {
+        const scope = c.perms.has('form.submission.view') ? mockVisibleUsers(c.tenantId, c.userId, 'form.submission.view') : new Set<string>();
+        return allSubmissions(c, key).some((x) => x.formKey === key && x.formVersion === n && (x.submittedBy === c.userId || scope === 'ALL' || scope.has(x.submittedBy)));
+      };
+      const withdrawn = () => err('NOT_FOUND', 'Form not found', 404, { reason: 'FORM_WITHDRAWN' });
+      const active = c.t.forms.find((x) => x.key === req.params.key && x.status === 'ACTIVE');
+      const current = active && published(active);
+      if (!active || !current) {
+        // round 3 W1: a deactivated / withdrawn form stays readable at a version a readable submission used
+        const closed = c.t.forms.find((x) => x.key === req.params.key);
+        const v = closed && asked !== null && readsSubmissionOf(closed.key, asked) ? versionAt(closed, asked) : null;
+        if (!closed || !v) throw withdrawn();
+        return publishedFormDto(closed, v);
+      }
+      const f = active;
+      const version = asked ?? current.version;
+      // a version that is missing — or, for a viewer without create, an older one none of its readable submissions
+      // used — is FORM_VERSION_GONE
       const gone = () => err('NOT_FOUND', 'Form version not found', 404, { reason: 'FORM_VERSION_GONE', version });
       const viewerOnly = !c.perms.has('form.submission.create');
-      if (version !== current.version && viewerOnly && !c.t.submissions.some((x) => x.formKey === f.key && x.formVersion === version && submissionVisible(c, x))) throw gone();
+      if (version !== current.version && viewerOnly && !readsSubmissionOf(f.key, version)) throw gone();
       const v = versionAt(f, version);
       if (!v) throw gone();
       return publishedFormDto(f, v);
@@ -1961,7 +1997,7 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       const c = need(req, ['form.submission.view'], 'dynamic_entities');
       formOr404(c.t, req.params.key);
       const q = req.query;
-      const rows = c.t.submissions
+      const rows = allSubmissions(c, req.params.key)
         .filter((s) => s.formKey === req.params.key && submissionVisible(c, s))
         .filter((s) => (!q.get('recordId') || s.recordId === q.get('recordId')) && (!q.get('customerId') || s.customerId === q.get('customerId')) && (!q.get('submittedBy') || s.submittedBy === q.get('submittedBy')) && (!q.get('formVersion') || s.formVersion === Number(q.get('formVersion'))))
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
@@ -2730,12 +2766,20 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
     return { key: f.key, labels: f.labels, description: f.description, purpose: f.purpose, entityKey: f.entityKey, version: v.version, schema: v.body, publishedAt: v.publishedAt };
   }
   function submissionDto(c: Caller, s: MSubmission) {
-    return { id: s.id, formKey: s.formKey, formVersion: s.formVersion, entityKey: s.entityKey, recordId: s.recordId, customerId: s.customerId, data: s.data, submittedBy: s.submittedBy, submittedByName: userName(c.tenantId, s.submittedBy), operationId: s.operationId, clientTime: s.clientTime, createdAt: s.createdAt };
+    return { id: s.id, formKey: s.formKey, formVersion: s.formVersion, entityKey: s.entityKey, recordId: s.recordId, customerId: s.customerId, customerName: s.customerId ? (workForms?.customerName(c.tenantId, s.customerId) ?? null) : null, data: s.data, submittedBy: s.submittedBy, submittedByName: userName(c.tenantId, s.submittedBy), operationId: s.operationId, clientTime: s.clientTime, createdAt: s.createdAt };
   }
   /** Submission scope = the submitter within the caller's scope of form.submission.view. */
   function submissionVisible(c: Caller, s: MSubmission) {
-    const v = mockVisibleUsers(c.tenantId, c.userId, 'form.submission.view');
+    // server (N2): answers of a visit form — the owner, or visit.record.view in scope of the owner
+    const visit = c.t.forms.find((f) => f.key === s.formKey)?.purpose === 'visit';
+    if (visit && s.submittedBy === c.userId) return true;
+    const v = mockVisibleUsers(c.tenantId, c.userId, visit ? 'visit.record.view' : 'form.submission.view');
     return v === 'ALL' || v.has(s.submittedBy);
+  }
+  /** The tenant's own submissions plus the work-form answers of other mocks (never stored twice). */
+  function allSubmissions(c: Caller, formKey?: string): MSubmission[] {
+    const keys = formKey ? [formKey] : c.t.forms.filter((f) => f.purpose !== 'custom' && f.purpose !== 'entity').map((f) => f.key);
+    return [...c.t.submissions, ...keys.flatMap((k) => workForms?.submissions(c.tenantId, k) ?? [])];
   }
   /** Keyset page over rows already sorted newest first by (sortKey desc, id desc). */
   function keysetPage<T extends { id: string }>(rows: T[], q: URLSearchParams, dto: (r: T) => unknown, sortKey: (r: T) => string) {

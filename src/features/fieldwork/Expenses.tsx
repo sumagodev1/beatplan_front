@@ -153,7 +153,21 @@ export function ClaimsPanel({ mine = false }: { mine?: boolean }) {
     { key: 'approved', header: t('p9.exp.approvedAmount'), cell: (r) => moneyIn(fmt, r.currency, r.approvedAmount), align: 'right', hideBelow: 'lg' },
     { key: 'items', header: t('p9.exp.items'), cell: (r) => String(r.itemCount), align: 'right', hideBelow: 'xl' },
     { key: 'viol', header: t('p9.exp.violations'), cell: (r) => (r.violationCount ? <Badge tone="red">{r.violationCount}</Badge> : '—'), hideBelow: 'sm' },
-    { key: 'status', header: t('p9.status'), cell: (r) => <StateLabel code={r.status} labels={r.statusLabels} category={r.statusCategory} /> },
+    {
+      key: 'status',
+      header: t('p9.status'),
+      cell: (r) => (
+        <div className="min-w-0">
+          <StateLabel code={r.status} labels={r.statusLabels} category={r.statusCategory} />
+          {/* round 3: why it was decided this way (returned / rejected / approved with a note) */}
+          {r.decisionComment && (
+            <span className="mt-0.5 block max-w-[16rem] truncate text-xs text-ink-3" title={r.decisionComment} data-testid="p9-claim-reason">
+              {r.decisionComment}
+            </span>
+          )}
+        </div>
+      ),
+    },
   ];
   return (
     <div data-testid="p9-claims">
@@ -221,10 +235,16 @@ function ClaimDrawer({ id, readOnly, onClose, onChanged }: { id: string; readOnl
               { label: t('p9.exp.amount'), value: moneyIn(fmt, d.currency, d.totalAmount) },
               { label: t('p9.exp.approvedAmount'), value: moneyIn(fmt, d.currency, d.approvedAmount) },
               { label: t('p9.exp.submitted'), value: fmt.dateTime(d.submittedAt) },
+              ...(d.decidedByName ? [{ label: t('p10.exp.decidedBy'), value: d.decidedAt ? t('p10.exp.decidedByAt', { name: d.decidedByName, at: fmt.dateTime(d.decidedAt) }) : d.decidedByName }] : []),
               ...(d.paidAt ? [{ label: t('p9.exp.paid'), value: fmt.dateTime(d.paidAt) }] : []),
               ...(d.exportedAt ? [{ label: t('p9.exp.exported'), value: fmt.dateTime(d.exportedAt) }] : []),
             ]}
           />
+          {d.decisionComment && (
+            <p className="rounded bg-surface-2 p-2 text-sm text-ink-2" data-testid="p9-claim-decision">
+              <span className="font-medium">{t('p10.exp.decisionReason')}</span> {d.decisionComment}
+            </p>
+          )}
           {d.violationCount > 0 && <Callout tone="warning">{tn('p9.exp.violationHint', d.violationCount)}</Callout>}
           <Card padded={false}>
             <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={t('p9.exp.itemsRegion')}>

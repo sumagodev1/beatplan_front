@@ -719,6 +719,9 @@ const claimRowShape = {
   approvalRequestId: opt(s),
   submittedAt: opt(s),
   decidedAt: opt(s),
+  /** Round 3: the latest move into the current status by someone other than the claimant — their reason and name. */
+  decisionComment: opt(s),
+  decidedByName: opt(s),
   paidAt: opt(s),
   exportedAt: opt(s),
   version: n,

@@ -23,6 +23,7 @@ import { serverFieldErrors } from './RecordsWorkspace';
 import { FormAnswers } from './FormAnswers';
 import { UploadGuardMessage, useUploadGuard } from '@/features/forms/FileFields';
 import { Gate } from './ui';
+import { useTerm } from '@/hooks';
 import type { FormSubmission } from './schemas';
 
 type TabKey = 'list' | 'fill';
@@ -43,6 +44,8 @@ export function SubmissionsWorkspace() {
     [perms.formManage, canCreate, canView],
   );
   const formKey = params.get('form') ?? '';
+  // round 3: answers about one customer (server `?customerId=`; visit form answers keep the visit's customer)
+  const customerId = params.get('customer') ?? '';
   const form = forms.data?.find((f) => f.key === formKey) ?? null;
   const canFill = canCreate && form?.purpose === 'custom';
   const tab: TabKey = params.get('tab') === 'fill' && canFill ? 'fill' : canView ? 'list' : 'fill';
@@ -53,7 +56,7 @@ export function SubmissionsWorkspace() {
       <PageHeader icon={ClipboardCheck} title={t('sub.title')} description={t('sub.subtitle')} />
       {forms.error && !forms.data ? (
         <ErrorState error={forms.error} onRetry={forms.reload} />
-      ) : !forms.data && (perms.formManage || canCreate) ? (
+      ) : !forms.data && (perms.formManage || canCreate || canView) ? (
         <LoadingState />
       ) : (
         <div className="space-y-4">
@@ -61,7 +64,7 @@ export function SubmissionsWorkspace() {
             <div className="max-w-md">
               <Select
                 value={formKey}
-                onChange={(v) => setParams((p) => { const n = new URLSearchParams(p); n.set('form', v); n.delete('tab'); return n; }, { replace: true })}
+                onChange={(v) => setParams((p) => { const n = new URLSearchParams(p); n.set('form', v); n.delete('tab'); n.delete('customer'); return n; }, { replace: true })}
                 placeholder={t('sub.pickForm')}
                 options={(forms.data ?? []).map((f) => ({ value: f.key, label: f.label }))}
                 aria-label={t('sub.form')}
@@ -72,7 +75,15 @@ export function SubmissionsWorkspace() {
             {form && canCreate && form.purpose !== 'custom' && <p className="mt-2 text-xs text-ink-3">{t('sub.fillElsewhere')}</p>}
           </Card>
           {form && items.length > 1 && <Tabs items={items} value={tab} onChange={(k) => set('tab', k)} />}
-          {form && tab === 'list' && canView && <SubmissionList key={form.key} formKey={form.key} custom={form.purpose === 'custom'} />}
+          {form && tab === 'list' && canView && (
+            <SubmissionList
+              key={`${form.key}|${customerId}`}
+              formKey={form.key}
+              custom={form.purpose === 'custom'}
+              customerId={customerId || null}
+              onCustomer={(id) => set('customer', id)}
+            />
+          )}
           {form && tab === 'fill' && canFill && <FillForm key={form.key} formKey={form.key} onDone={() => canView && set('tab', null)} />}
         </div>
       )}
@@ -81,20 +92,58 @@ export function SubmissionsWorkspace() {
 }
 
 /** `custom`: filled in on this page; otherwise the form belongs to work (a visit purpose, a task, a claim). */
-function SubmissionList({ formKey, custom }: { formKey: string; custom: boolean }) {
+function SubmissionList({ formKey, custom, customerId, onCustomer }: { formKey: string; custom: boolean; customerId: string | null; onCustomer: (id: string | null) => void }) {
+  const term = useTerm();
   const [cursor, setCursor] = useState<string | null>(null);
   const [rows, setRows] = useState<FormSubmission[]>([]);
-  const page = useAsync(() => formsApi.submissions(formKey, {}, cursor).then((p) => { setRows((r) => (cursor ? [...r, ...p.items] : p.items)); return p; }), [formKey, cursor]);
+  const page = useAsync(() => formsApi.submissions(formKey, customerId ? { customerId } : {}, cursor).then((p) => { setRows((r) => (cursor ? [...r, ...p.items] : p.items)); return p; }), [formKey, customerId, cursor]);
   const [open, setOpen] = useState<FormSubmission | null>(null);
+  const withCustomer = customerId !== null || rows.some((r) => r.customerId);
+  // the filtered customer's name comes from its answers (no customer permission needed)
+  const filteredName = customerId ? (rows.find((r) => r.customerId === customerId)?.customerName ?? null) : null;
   const cols: Column<FormSubmission>[] = [
     { key: 'createdAt', header: t('sub.when'), cell: (r) => fmtDateTime(r.createdAt), sortable: false },
     { key: 'by', header: t('sub.by'), cell: (r) => r.submittedByName ?? t('rec.unknownPerson'), sortable: false },
+    ...(withCustomer
+      ? [
+          {
+            key: 'customer',
+            header: term.customer,
+            sortable: false,
+            cell: (r: FormSubmission) =>
+              r.customerId && !customerId ? (
+                <button
+                  type="button"
+                  className="text-left text-brand-700 underline-offset-2 hover:underline focus-visible:underline"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onCustomer(r.customerId);
+                  }}
+                  aria-label={t('sub.customer.only', { name: r.customerName ?? t('sub.customer.unknown', { customer: term.customer.toLowerCase() }) })}
+                  data-testid="sub-customer"
+                >
+                  {r.customerName ?? t('sub.customer.unknown', { customer: term.customer.toLowerCase() })}
+                </button>
+              ) : (
+                (r.customerName ?? (r.customerId ? t('sub.customer.unknown', { customer: term.customer.toLowerCase() }) : '—'))
+              ),
+          } satisfies Column<FormSubmission>,
+        ]
+      : []),
     { key: 'formVersion', header: t('sub.version'), cell: (r) => <Badge>{t('sub.versionN', { n: r.formVersion })}</Badge>, sortable: false, hideBelow: 'sm' },
   ];
   if (page.error && !rows.length) return <ErrorState error={page.error} onRetry={page.reload} />;
   if (!page.data && !rows.length) return <LoadingState />;
   return (
     <>
+      {customerId && (
+        <div className="mb-3 flex flex-wrap items-center gap-2 text-sm text-ink-2" data-testid="sub-customer-filter">
+          <span>{t('sub.customer.filtered', { customer: term.customer.toLowerCase(), name: filteredName ?? t('sub.customer.unknown', { customer: term.customer.toLowerCase() }) })}</span>
+          <Button size="xs" variant="secondary" onClick={() => onCustomer(null)} data-testid="sub-customer-clear">
+            {t('sub.customer.clear')}
+          </Button>
+        </div>
+      )}
       <Card padded={false}>
         <DataTable
           rows={rows}
@@ -103,8 +152,8 @@ function SubmissionList({ formKey, custom }: { formKey: string; custom: boolean 
           onRowClick={setOpen}
           rowLabel={(r) => t('sub.open', { when: fmtDateTime(r.createdAt) })}
           pageSize={Math.max(50, rows.length)}
-          emptyTitle={t('sub.none')}
-          emptyDescription={custom ? t('sub.noneBody') : t('sub.noneBodyWork')}
+          emptyTitle={customerId ? t('sub.customer.none', { customer: term.customer.toLowerCase() }) : t('sub.none')}
+          emptyDescription={customerId ? undefined : custom ? t('sub.noneBody') : t('sub.noneBodyWork')}
           footer={page.data?.hasMore ? <div className="p-3 text-center"><Button variant="secondary" size="sm" loading={page.loading} onClick={() => setCursor(page.data?.nextCursor ?? null)} data-testid="sub-more">{t('common.loadMore')}</Button></div> : undefined}
         />
       </Card>
@@ -118,7 +167,7 @@ function SubmissionDrawer({ submission: s, onClose }: { submission: FormSubmissi
   // The schema of the version that was filled in (form.submission.create or .view); otherwise the values by key.
   const schema = useAsync(perms.has('form.submission.create') || perms.has('form.submission.view') ? () => formsApi.published(s.formKey, s.formVersion).then((f) => f.schema as FormSchema) : null, [s.formKey, s.formVersion]);
   return (
-    <Drawer open onClose={onClose} width="lg" title={t('sub.detail', { when: fmtDateTime(s.createdAt) })} description={s.submittedByName ?? undefined}>
+    <Drawer open onClose={onClose} width="lg" title={t('sub.detail', { when: fmtDateTime(s.createdAt) })} description={[s.submittedByName, s.customerName].filter(Boolean).join(' · ') || undefined}>
       <div className="space-y-3" data-testid="sub-detail">
         {schema.loading && !schema.data ? <LoadingState /> : <FormAnswers schema={schema.data ?? null} values={s.data} testId="sub-value" />}
         <p className="text-xs text-ink-3">{t('sub.meta', { v: s.formVersion })}</p>

@@ -8,7 +8,7 @@
 import { humanize, useApprovalLabels } from '@/features/approvals/labels';
 import { rememberUserName, useUserNames } from './userNames';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { Link, useLocation, useSearchParams } from 'react-router';
 import { Boxes, Download, FileUp, GitBranch, Link2, Pencil, Plus, Trash2 } from 'lucide-react';
 import { fmtDateTimeIn, t } from '@/i18n';
 import { ApiError } from '@/api/errors';
@@ -392,6 +392,8 @@ function RecordDrawer({ entity, id, states, onClose, onEdit }: { entity: Publish
   const def = entity.definition;
   const [tab, setTab] = useState<DrawerTab>(def.workflowKey ? 'workflow' : 'details');
   const del = useDialog();
+  // The approvals inbox of the portal the records page is in (org or manager, §11.8).
+  const portalBase = useLocation().pathname.startsWith('/mgr') ? '/mgr' : '/org';
   const r = rec.data;
   // §11.8.2 edit policy: records in a locked state category cannot be edited. The server sends the policy with the
   // published definition; the fallback only mirrors the server default for an older definition (UI hint — the server
@@ -431,7 +433,7 @@ function RecordDrawer({ entity, id, states, onClose, onEdit }: { entity: Publish
         <div className="space-y-4" data-testid="rec-drawer">
           {r.pendingApprovalRequestId && (
             <Callout tone="warning" title={t('rec.awaitingApproval')}>
-              {t('rec.awaitingBody')} <Link className="font-medium underline" to={`/org/approvals?request=${r.pendingApprovalRequestId}`}>{t('rec.openRequest')}</Link>
+              {t('rec.awaitingBody')} <Link className="font-medium underline" to={`${portalBase}/approvals?request=${r.pendingApprovalRequestId}`}>{t('rec.openRequest')}</Link>
             </Callout>
           )}
           {stateLocked && entity.can.update && <div data-testid="rec-state-locked"><Callout tone="info">{t('rec.lockedByState', { state: states.get(r.stateKey ?? '')?.label ?? r.stateKey ?? '' })}</Callout></div>}

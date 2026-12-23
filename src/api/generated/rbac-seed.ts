@@ -3991,6 +3991,24 @@ export const SERVER_SEED: ServerSeed = {
       "moduleKey": "expenses"
     },
     {
+      "key": "mgr-records",
+      "surface": "WEB_MANAGER",
+      "parentKey": "mgr.work",
+      "labels": {
+        "en": "Records",
+        "hi": "रिकॉर्ड",
+        "mr": "नोंदी"
+      },
+      "icon": "Database",
+      "route": "/mgr/records",
+      "order": 120,
+      "permissionKeys": [
+        "entity.*.view"
+      ],
+      "gateKey": null,
+      "moduleKey": "dynamic_entities"
+    },
+    {
       "key": "mgr.performance",
       "surface": "WEB_MANAGER",
       "parentKey": null,

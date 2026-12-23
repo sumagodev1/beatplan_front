@@ -120,4 +120,34 @@ test.describe('Phase 10 web', () => {
     await expect(page).not.toHaveURL(/open=/);
     expect(errors().filter((e) => !/404|not found/i.test(e))).toEqual([]);
   });
+
+  test('manager portal: Records lists the entities the manager may view and opens the records page (§11.8)', async ({ page }) => {
+    const errors = trackErrors(page);
+    await page.goto('/org');
+    await expectScreenReady(page);
+    await defineMeter(page);
+    // the admin's record is outside the manager's data scope (the server applies it)
+    await api(page, 'POST', '/entities/meter/records', { data: { tag: 'M-ADMIN', reading: 1 } });
+    await actAs(page, 'MANAGER');
+    await page.goto('/mgr/records');
+    await expectScreenReady(page);
+    // without an entity view key there is no Records item and the page lists nothing
+    await expect(page.getByRole('navigation').getByRole('link', { name: 'Records', exact: true })).toHaveCount(0);
+    await grant(page, ['entity.meter.view', 'entity.meter.create']);
+    await api(page, 'POST', '/entities/meter/records', { data: { tag: 'M-9', reading: 9 } });
+    await page.goto('/mgr/records');
+    await expectScreenReady(page);
+    await expect(page.getByRole('navigation').getByRole('link', { name: 'Records', exact: true })).toBeVisible();
+    await page.getByTestId('mgr-records-meter').click();
+    await expect(page).toHaveURL(/\/mgr\/records\/meter/);
+    await expect(page.getByRole('row', { name: /M-9/ })).toBeVisible();
+    await expect(page.getByRole('row', { name: /M-ADMIN/ })).toHaveCount(0);
+    // actions follow the person's keys: create yes, import / export no
+    await expect(page.getByTestId('rec-new')).toBeVisible();
+    await expect(page.getByTestId('rec-export')).toHaveCount(0);
+    await page.getByRole('row', { name: /M-9/ }).click();
+    await expect(page.getByTestId('rec-drawer')).toBeVisible();
+    expect(await axeScan(page)).toEqual([]);
+    expect(errors()).toEqual([]);
+  });
 });

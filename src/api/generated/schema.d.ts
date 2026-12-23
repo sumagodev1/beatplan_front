@@ -32265,7 +32265,7 @@ export interface operations {
                     "application/json": {
                         /** @enum {boolean} */
                         success: true;
-                        data: components["schemas"]["FilePurposeView"];
+                        data: components["schemas"]["FilePurposeView"][];
                         meta: components["schemas"]["ResponseMeta"];
                     };
                 };

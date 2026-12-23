@@ -217,6 +217,7 @@ export const MGR_NAV: NavGroup[] = [
       { key: 'mgr-visits', label: (t) => `${t.visit} monitoring`, to: '/mgr/visits', icon: ClipboardCheck, perm: 'visit.record.view', module: 'visits' },
       { key: 'mgr-tasks', label: (t) => `${t.task} assignment`, to: '/mgr/tasks', icon: ListTodo, perm: ['task.record.create', 'task.record.view'], module: 'tasks' },
       { key: 'mgr-expenses', label: () => t('p9.nav.claims'), to: '/mgr/expenses', icon: Receipt, perm: [...PERMS9.claimView, ...PERMS9.claimApprove], module: 'expenses' },
+      { key: 'mgr-records', label: () => t('p10.mgrRec.nav'), to: '/mgr/records', icon: Database, perm: 'entity.*.view', module: 'dynamic_entities' },
     ],
   },
   {

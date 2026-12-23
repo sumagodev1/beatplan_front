@@ -141,6 +141,9 @@ export const MANAGER_ROUTES: ScreenRoute[] = [
   { path: 'visits/:id', title: 'p9.vis.visit', Component: lazy(() => import('@/features/fieldwork/pages').then((m) => ({ default: m.VisitDetailPage }))), navKey: 'mgr-visits', live: true },
   { path: 'tasks', title: 'route.mgr.tasks', Component: lazy(() => import('@/features/fieldwork/pages').then((m) => ({ default: m.TeamTasksPage }))), navKey: 'mgr-tasks', live: true },
   { path: 'expenses', title: 'p9.nav.claims', Component: lazy(() => import('@/features/fieldwork/pages').then((m) => ({ default: m.ExpensesPage }))), navKey: 'mgr-expenses', live: true },
+  // Phase 10 §11.8 (web review H5): records of studio entities the manager may view (server menu item mgr-records).
+  { path: 'records', title: 'route.mgr.records', Component: lazy(() => import('@/portals/manager/Records')), navKey: 'mgr-records', live: true },
+  { path: 'records/:entityKey', title: 'route.mgr.records', Component: lazy(() => import('@/portals/org/EntityRecords')), navKey: 'mgr-records', live: true },
   { path: 'notifications', title: 'route.org.notifications', Component: lazy(() => import('@/features/fieldwork/pages').then((m) => ({ default: m.NotificationCentrePage }))), open: true, live: true },
   { path: 'performance', title: 'route.mgr.performance', Component: lazy(() => import('@/portals/manager/Performance')) },
   { path: 'approvals', title: 'route.mgr.approvals', Component: lazy(() => import('@/portals/manager/Approvals')), live: true },

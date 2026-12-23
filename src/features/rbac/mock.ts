@@ -17,6 +17,7 @@
  * roles, policy overrides) so the sample-data screens that still read the workspace agree with the API.
  */
 import { bumpPersonaPermissions, setPersonaPermissions } from '@/lib/personaPerms';
+import { holdsKey } from '@/lib/permKey';
 import { ApiError, mockPage, type MockRequest, type MockServer } from '@/api';
 import { loadJSON, saveJSON } from '@/store/persist';
 import { usePlatform } from '@/store/platform';
@@ -1610,7 +1611,7 @@ export function installRbacMock(server: MockServer, auth: RbacMockAuth, options:
       if (!perms.has(SURFACE_PORTAL_KEY[surface])) return [];
       const modules = mockEnabledModules(c.tenantId);
       const items = [...navRowsWithExtras().filter((i) => i.surface === surface), ...entityNavRows(c.tenantId, surface)];
-      const visible = (i: SeedNavItem) => (!i.permissionKeys.length || i.permissionKeys.some((k) => perms.has(k))) && (!i.moduleKey || modules === null || modules.has(i.moduleKey));
+      const visible = (i: SeedNavItem) => (!i.permissionKeys.length || i.permissionKeys.some((k) => holdsKey(perms, k))) && (!i.moduleKey || modules === null || modules.has(i.moduleKey));
       type Node = Omit<SeedNavItem, 'surface' | 'parentKey' | 'gateKey'> & { children: Node[] };
       const node = (i: SeedNavItem): Node => ({
         key: i.key,

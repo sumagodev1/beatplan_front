@@ -16,6 +16,7 @@ import { tenantMeSchema } from '@/auth/schemas';
 import { SEED_GATES, SEED_NAV_KEYS_FOR_TEST, SEED_PERMISSIONS, SEED_POLICY_FIELDS, SEED_TEMPLATES } from './seed';
 import { SERVER_SEED } from '@/api/generated/rbac-seed';
 import { saveableKeys, saveChannelEffect } from './roleEdit';
+import { holdsKey } from '@/lib/permKey';
 
 const OPENAPI = contractSpecPath(resolve(__dirname, '../../../../beatplan_back/docs/openapi.json'));
 const available = existsSync(OPENAPI);
@@ -230,10 +231,10 @@ describe('Phase 4 seed (backend platform data)', () => {
     const calc = Object.fromEntries(SEED_TEMPLATES.map((t) => [t.key, t.calculatedChannel]));
     expect(calc).toMatchObject({ FIELD_EMPLOYEE: 'MOBILE', MANAGER: 'BOTH', ORG_ADMIN: 'BOTH' });
   });
-  it('has the 92 policy fields of fifteen sections (Phase 10 §11.1 attendance.startFieldWorkStep; Phase 9 §11.13 six future flags + notification.staleAfterHours; Phase 9 review §11.12 expense.approveAboveClaimed + task.defaultDueTime …; Phase 9 §11.6 visit.requireAttendance + productiveRule, §11.8 expense, §11.1 files, §11.3 attendance, §11.4 leave, §11.5 gps; Phase 8 planning §11.0 + §11.9 P8-S4 planning windows + §11.10 commitmentOverTarget) (tracking window, override layers) and 123 navigation items (Phase 10 §11.1 mobile tabs team / approvals + drawer tasks, expenses, leave, records, forms, team-exceptions, team-tasks, map, permissions, settings …; Phase 9 mobile drawer notifications; §11.3 six field rows; Phase 8 planning nav §11.0; customer weakAccuracyM + maxContacts §11.9.8; Phase 7 org setup + org-modules §11.9.2)', () => {
+  it('has the 92 policy fields of fifteen sections (Phase 10 §11.1 attendance.startFieldWorkStep; Phase 9 §11.13 six future flags + notification.staleAfterHours; Phase 9 review §11.12 expense.approveAboveClaimed + task.defaultDueTime …; Phase 9 §11.6 visit.requireAttendance + productiveRule, §11.8 expense, §11.1 files, §11.3 attendance, §11.4 leave, §11.5 gps; Phase 8 planning §11.0 + §11.9 P8-S4 planning windows + §11.10 commitmentOverTarget) (tracking window, override layers) and 124 navigation items (Phase 10 §11.8 mgr-records; §11.1 mobile tabs team / approvals + drawer tasks, expenses, leave, records, forms, team-exceptions, team-tasks, map, permissions, settings …; Phase 9 mobile drawer notifications; §11.3 six field rows; Phase 8 planning nav §11.0; customer weakAccuracyM + maxContacts §11.9.8; Phase 7 org setup + org-modules §11.9.2)', () => {
     expect(SEED_POLICY_FIELDS).toHaveLength(92);
     expect([...new Set(SEED_POLICY_FIELDS.map((f) => f.section))]).toEqual([...S.POLICY_SECTION_KEYS]);
-    expect(SEED_NAV_KEYS_FOR_TEST()).toHaveLength(123);
+    expect(SEED_NAV_KEYS_FOR_TEST()).toHaveLength(124);
   });
 });
 
@@ -253,6 +254,13 @@ describe('Phase 4 seed — gates and limits (authz-seed.json)', () => {
     const known = (k: string) => (k.includes('*') ? k.split('.').length >= 2 && /^[a-z_]+(\.(\*|[a-z_]+))+$/.test(k) : keys.includes(k));
     for (const set of Object.values(SEED_GATES)) for (const k of set) expect(known(k), k).toBe(true);
     expect(SEED_GATES['mobile.records']).toEqual(expect.arrayContaining(['entity.*.view']));
+  });
+  it('§11.8 manager Records item: any entity view key, module dynamic_entities; the web gate honours `*`', () => {
+    const n = (SERVER_SEED.navigation as unknown as { key: string }[]).find((x) => x.key === 'mgr-records');
+    expect(n).toMatchObject({ surface: 'WEB_MANAGER', parentKey: 'mgr.work', route: '/mgr/records', permissionKeys: ['entity.*.view'], moduleKey: 'dynamic_entities' });
+    expect(holdsKey(new Set(['entity.asset.view']), 'entity.*.view')).toBe(true);
+    expect(holdsKey(new Set(['entity.asset.create']), 'entity.*.view')).toBe(false);
+    expect(holdsKey(new Set(['entity.asset.view']), 'entity.asset.view')).toBe(true);
   });
   it('device limit is the server one (max 20)', () => {
     expect(SEED_POLICY_FIELDS.find((f) => f.path === 'device.maxDevicesPerUser')?.max).toBe(20);

@@ -19,7 +19,7 @@ import { ApiError, mockCursorPage, mockPage, type MockRequest, type MockServer }
 import { loadJSON, saveJSON } from '@/store/persist';
 import { createRng } from '@/lib/random';
 import { hashString, uuid } from '@/lib/utils';
-import { addDays, orgDayOf } from '@/lib/time';
+import { addDays, orgDayOf, orgLocalToInstant } from '@/lib/time';
 import { mockEnabledModules, mockTenantUsers } from '@/features/platform/mock';
 import { authzOf, mockAppendAudit, mockUsersWithRoleKey, mockVisibleUsers } from '@/features/rbac/mock';
 import { mockReportingChain } from '@/features/hierarchy/mock';
@@ -1589,8 +1589,9 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     statusLabels: masterLabels(c.tenantId, 'attendance_status', d.statusCode),
     workTypeCode: d.workTypeCode,
     shiftCode: d.workTypeCode ? 'GENERAL' : null,
-    expectedStart: d.workTypeCode ? '09:30' : null,
-    expectedEnd: d.workTypeCode ? '18:30' : null,
+    // The server sends the expected window as instants (shift times on the day, org time zone) — UI review H4.
+    expectedStart: d.workTypeCode ? orgLocalToInstant(d.date, '09:30') : null,
+    expectedEnd: d.workTypeCode ? orgLocalToInstant(d.date, '18:30') : null,
     checkInAt: d.checkInAt,
     checkOutAt: d.checkOutAt,
     lateMinutes: d.lateMinutes,
@@ -1982,8 +1983,8 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
         leaveTypeCode: d?.leaveTypeCode ?? null,
         nonWorking: !d && weekday === 0 ? { kind: 'WEEKLY_OFF', label: null } : null,
         shift: weekday === 0 ? null : { code: 'GENERAL', start: '09:30', end: '18:30', graceMinutes: 15 },
-        expectedStart: '09:30',
-        expectedEnd: '18:30',
+        expectedStart: orgLocalToInstant(date, '09:30'),
+        expectedEnd: orgLocalToInstant(date, '18:30'),
       };
     });
     const count = (k: string) => days.filter((d) => d.statusCode === k || d.statusCodes.includes(k)).length;

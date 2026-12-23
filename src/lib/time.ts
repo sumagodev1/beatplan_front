@@ -240,6 +240,20 @@ export function orgLocalToInstant(date: string, hhmm: string, tz: string | null 
   t = wall - offsetAt(t);
   return new Date(t).toISOString();
 }
+/**
+ * `HH:mm` of a time value for a time input: a wall-clock time (`09:30`, `09:30:00`) is kept; an instant
+ * (`2026-12-22T04:00:00.000Z`) is converted to the organization's time zone. Anything else is ''.
+ */
+export function orgHHmm(value: string | null | undefined, tz: string | null = getOrgTimeZone()): string {
+  if (!value) return '';
+  if (/^\d{2}:\d{2}(:\d{2})?$/.test(value)) return value.slice(0, 5);
+  const at = new Date(value);
+  if (!/^\d{4}-\d{2}-\d{2}T/.test(value) || Number.isNaN(at.getTime())) return '';
+  if (!tz) return hhmm(value);
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', hour: '2-digit', minute: '2-digit' }).formatToParts(at);
+  const v = (k: string) => (parts.find((p) => p.type === k)?.value ?? '00').padStart(2, '0');
+  return `${v('hour') === '24' ? '00' : v('hour')}:${v('minute')}`;
+}
 /** `YYYY-MM-DDTHH:mm` (a datetime-local value) → the instant in the organization's time zone. */
 export function orgDateTimeLocalToInstant(value: string, tz: string | null = getOrgTimeZone()): string {
   const [date, time = '00:00'] = value.split('T');

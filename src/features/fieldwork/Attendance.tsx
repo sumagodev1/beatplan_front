@@ -11,7 +11,7 @@ import { Link, useSearchParams } from 'react-router';
 import { CalendarCheck, CalendarClock, ClipboardList, Clock3, Download, FilePlus2, LayoutDashboard } from 'lucide-react';
 import { t, tn, type MessageKey } from '@/i18n';
 import { useTerm } from '@/hooks';
-import { addDays, orgDayOf, orgLocalToInstant } from '@/lib/time';
+import { addDays, orgDayOf, orgHHmm, orgLocalToInstant } from '@/lib/time';
 import {
   Badge,
   Button,
@@ -51,6 +51,8 @@ const monthBounds = (month: string) => {
   d.setUTCDate(0);
   return { from, to: d.toISOString().slice(0, 10) };
 };
+/** A complete time input value (H4: a cut instant like '2026-' is not a time). */
+const HHMM = /^\d\d:\d\d$/;
 const shiftMonth = (month: string, n: number) => {
   const d = new Date(`${month}-01T00:00:00Z`);
   d.setUTCMonth(d.getUTCMonth() + n);
@@ -437,7 +439,7 @@ export function DayDrawer({ id, onClose, mine = false, onChanged }: { id: string
               // Phase 10 §11.4: shown only when the person tapped Start field work (policy attendance.startFieldWorkStep).
               ...(d.day.fieldWorkStartedAt ? [{ label: t('p10.att.fieldWorkStarted'), value: <span data-testid="p10-att-field-work">{fmt.time(d.day.fieldWorkStartedAt)}</span> }] : []),
               { label: t('p9.att.checkOut'), value: d.day.checkOutAt ? fmt.time(d.day.checkOutAt) : d.day.autoCheckedOut ? t('p9.att.auto') : '—' },
-              { label: t('p9.att.shift'), value: d.day.expectedStart ? `${d.day.expectedStart} – ${d.day.expectedEnd}` : '—' },
+              { label: t('p9.att.shift'), value: d.day.expectedStart ? `${orgHHmm(d.day.expectedStart) || '—'} – ${orgHHmm(d.day.expectedEnd) || '—'}` : '—' },
               { label: t('p9.att.worked'), value: fmt.minutes(d.day.workedMinutes) },
               { label: t('p9.att.late'), value: d.day.lateMinutes ? fmt.minutes(d.day.lateMinutes) : '—' },
               { label: t('p9.att.earlyExit'), value: d.day.earlyExitMinutes ? fmt.minutes(d.day.earlyExitMinutes) : '—' },
@@ -844,8 +846,9 @@ export function CorrectionRequestDialog({
   const today = orgDayOf();
   const [date, setDate] = useState(fixedDate ?? addDays(today, -1));
   const [kind, setKind] = useState<CorrectionKind>('MISSED_CHECK_OUT');
-  const [inAt, setInAt] = useState(shift?.start?.slice(0, 5) ?? '');
-  const [outAt, setOutAt] = useState(shift?.end?.slice(0, 5) ?? '');
+  // Shift times arrive as HH:mm (the shift) or as instants (expectedStart / End): both become HH:mm here (H4).
+  const [inAt, setInAt] = useState(orgHHmm(shift?.start));
+  const [outAt, setOutAt] = useState(orgHHmm(shift?.end));
   const [workTypeCode, setWorkType] = useState('');
   const [reasonCode, setReason] = useState('');
   const [remark, setRemark] = useState('');
@@ -856,7 +859,7 @@ export function CorrectionRequestDialog({
   const needOut = kind === 'MISSED_CHECK_OUT' || kind === 'WRONG_TIME' || kind === 'MARK_PRESENT';
   const needWork = kind === 'WORK_TYPE';
   const remarkNeeded = reasons.metaOf(reasonCode)?.remarkRequired === true;
-  const ready = Boolean(reasonCode && date && (!needIn || inAt) && (!needOut || outAt) && (!needWork || workTypeCode) && (!remarkNeeded || remark.trim()));
+  const ready = Boolean(reasonCode && date && (!needIn || HHMM.test(inAt)) && (!needOut || HHMM.test(outAt)) && (!needWork || workTypeCode) && (!remarkNeeded || remark.trim()));
   const iso = (hhmm: string) => orgLocalToInstant(date, hhmm);
   const run = async () => {
     setBusy(true);

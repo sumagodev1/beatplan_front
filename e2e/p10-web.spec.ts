@@ -48,13 +48,28 @@ test.describe('Phase 10 web', () => {
     await expect(page.getByRole('row').nth(1)).toContainText('M-2');
     await page.getByRole('columnheader', { name: /Reading/ }).getByRole('button').click();
     await expect(page.getByRole('row').nth(1)).toContainText('M-1');
+    // L8: the order is in the address and survives a reload
+    await expect(page).toHaveURL(/sort=f\.reading&order=desc/);
+    await page.reload();
+    await expectScreenReady(page);
+    await expect(page.getByRole('row').nth(1)).toContainText('M-1');
+    // M2: the open record follows the address (row click writes it, Back closes it)
+    await page.getByRole('row', { name: /M-2/ }).click();
+    await expect(page.getByTestId('rec-drawer')).toBeVisible();
+    await expect(page).toHaveURL(/record=/);
+    await page.goBack();
+    await expect(page.getByTestId('rec-drawer')).toHaveCount(0);
+    await page.goForward();
+    await expect(page.getByTestId('rec-drawer')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page).not.toHaveURL(/record=/);
 
     await page.getByTestId('rec-new').click();
     const editor = page.getByTestId('rec-editor');
     await editor.getByLabel(/^Tag/).fill('M-4');
     await expect(editor.getByTestId('field-photos-drop')).toContainText('up to 20 MB');
     await editor.getByTestId('field-photos-input').setInputFiles({ name: 'dial.png', mimeType: 'image/png', buffer: PNG });
-    await expect(editor.getByTestId('field-photos-stored')).toContainText('dial.png');
+    await expect(editor.getByTestId('field-photos-stored')).toContainText('dial.jpg');
     // a type the purpose does not allow is refused before upload
     await editor.getByTestId('field-photos-input').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('x') });
     await expect(editor.getByTestId('field-photos-issue')).toContainText('not allowed');
@@ -64,6 +79,14 @@ test.describe('Phase 10 web', () => {
     expect(await axeScan(page)).toEqual([]);
     await page.getByTestId('rec-save').click();
     await expect(page.getByTestId('rec-drawer')).toBeVisible();
+    // H2: the saved photo and signature show in the record details, with the viewer
+    const drawer = page.getByTestId('rec-drawer');
+    await expect(drawer.getByTestId('rec-value-photos-stored')).toContainText('dial');
+    await expect(drawer.getByTestId('rec-value-photos-thumb')).toBeVisible();
+    await expect(drawer.getByTestId('rec-value-sign-thumb')).toBeVisible();
+    await drawer.getByTestId('rec-value-photos-view').click();
+    await expect(page.getByTestId('p9-file-viewer').locator('img')).toBeVisible();
+    await page.keyboard.press('Escape');
 
     const rows = (await api(page, 'GET', '/entities/meter/records?search=M-4')) as { data: { photos?: string[]; sign?: string } }[];
     expect(rows).toHaveLength(1);

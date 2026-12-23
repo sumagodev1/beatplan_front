@@ -430,11 +430,13 @@ export function FileField({
         </label>
       )}
       {issues.length > 0 && (
-        <ul id={`${id}-issue`} className="mt-1 space-y-0.5 text-xs text-red-700" role="alert" data-testid={`${testId}-issue`}>
-          {issues.map((x, i) => (
-            <li key={i}>{x}</li>
-          ))}
-        </ul>
+        <div id={`${id}-issue`} className="mt-1 text-xs text-red-700" role="alert" data-testid={`${testId}-issue`}>
+          <ul className="space-y-0.5">
+            {issues.map((x, i) => (
+              <li key={i}>{x}</li>
+            ))}
+          </ul>
+        </div>
       )}
       <p id={`${id}-count`} className="mt-1 text-xs text-ink-3">
         {t('form.filesCount', { n: list.length, max })}

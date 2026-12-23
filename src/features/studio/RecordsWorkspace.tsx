@@ -148,7 +148,21 @@ function RecordsLoaded({ entity }: { entity: PublishedEntity }) {
   const q = useDebounced(search.trim(), 300);
   const [state, setState] = useState('');
   // Phase 10 §11.2: column sort on the server (keyset pages per sort + order); none = newest change first.
-  const [sort, setSort] = useState<{ key: string; dir: 'asc' | 'desc' } | null>(null);
+  // UI review L8: the order is kept in the address (`?sort=<column>&order=asc|desc`), so reload and Back keep it.
+  const [params, setParams] = useSearchParams();
+  const sortKey = params.get('sort');
+  const sort = useMemo(() => (sortKey ? { key: sortKey, dir: params.get('order') === 'desc' ? ('desc' as const) : ('asc' as const) } : null), [sortKey, params]);
+  const setSort = (next: { key: string; dir: 'asc' | 'desc' } | null) => {
+    const p = new URLSearchParams(params);
+    if (next) {
+      p.set('sort', next.key);
+      p.set('order', next.dir);
+    } else {
+      p.delete('sort');
+      p.delete('order');
+    }
+    setParams(p, { replace: true });
+  };
   const sortParam = sort ? (sort.key === 'state' ? 'status' : sort.key.startsWith('f.') ? sort.key.slice(2) : sort.key) : undefined;
   const query: RecordQuery = { search: q || undefined, state: state || undefined, ...(sort ? { sort: sortParam, order: sort.dir } : {}) };
   const [extra, setExtra] = useState<{ items: EntityRecord[]; cursor: string | null; hasMore: boolean } | null>(null);
@@ -170,16 +184,14 @@ function RecordsLoaded({ entity }: { entity: PublishedEntity }) {
       setMoreBusy(false);
     }
   };
-  // Phase 10 §11.5: a notification link opens the record (`?record=<id>`); the drawer re-checks access.
-  const [params, setParams] = useSearchParams();
-  const [openId, setOpenIdState] = useState<string | null>(() => params.get('record'));
+  // Phase 10 §11.5: a notification link opens the record (`?record=<id>`); the drawer re-checks access. The open
+  // record follows the address (UI review M2): a row click writes it, closing removes it, Back / links change it.
+  const openId = params.get('record');
   const setOpenId = (id: string | null) => {
-    setOpenIdState(id);
-    if (!id && params.has('record')) {
-      const next = new URLSearchParams(params);
-      next.delete('record');
-      setParams(next, { replace: true });
-    }
+    const next = new URLSearchParams(params);
+    if (id) next.set('record', id);
+    else next.delete('record');
+    setParams(next, { replace: !id });
   };
   const editor = useDialog<EntityRecord | 'new'>();
   const importer = useDialog();
@@ -213,6 +225,18 @@ function RecordsLoaded({ entity }: { entity: PublishedEntity }) {
       <FilterBar>
         <SearchInput value={search} onChange={setSearch} placeholder={t('rec.search')} className="w-full sm:w-72" />
         {def.workflowKey && <Select value={state} onChange={setState} options={stateOptions} aria-label={t('rec.state')} data-testid="rec-state-filter" className="w-48" />}
+        {/* L8: below md the sortable columns are hidden, so the order is picked here. */}
+        <Select
+          value={sort ? `${sort.key}:${sort.dir}` : ''}
+          onChange={(v) => {
+            const [key, dir] = v.split(':');
+            setSort(key ? { key, dir: dir === 'desc' ? 'desc' : 'asc' } : null);
+          }}
+          options={[{ value: '', label: t('rec.sortDefault') }, ...cols.filter((c) => c.sortable === true).flatMap((c) => [{ value: `${c.key}:asc`, label: t('rec.sortAsc', { col: String(c.header) }) }, { value: `${c.key}:desc`, label: t('rec.sortDesc', { col: String(c.header) }) }])]}
+          aria-label={t('rec.sortBy')}
+          data-testid="rec-sort-select"
+          className="w-full sm:w-56 md:hidden"
+        />
       </FilterBar>
       {first.error && !first.data ? (
         <ErrorState error={first.error} onRetry={first.reload} />

@@ -40,6 +40,10 @@ export const enP10 = {
   'upload.said.removed': '{name} removed',
   'upload.signatureNotSaved': 'Not saved yet',
   'sub.versionN': 'Form v{n}',
+  'rec.sortBy': 'Sort by',
+  'rec.sortDefault': 'Latest change first',
+  'rec.sortAsc': '{col}: ascending',
+  'rec.sortDesc': '{col}: descending',
   // studio entity (§8.3)
   'eb.mobileOffline': 'Available offline on the phone',
   'eb.mobileOfflineHint': 'People get their own records of this type on the phone and can add or change them without a network; they sync when the phone is back online. Records of other people stay online only.',

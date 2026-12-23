@@ -591,7 +591,8 @@ export type ReplanEvent = z.infer<typeof replanEventSchema>;
 export const availabilitySchema = z.object({ userId: s, userName: s, days: z.array(z.object({ date: s, planned: n, capacity: n, free: n, available: z.boolean() }).loose()) }).loose();
 export type Availability = z.infer<typeof availabilitySchema>;
 export const SUGGESTION_BASES = ['SAME_BEAT', 'NEAREST', 'CAPACITY'] as const;
-export const suggestionSchema = z.object({ exceptionId: s, userId: s, userName: s, date: s, basis: z.enum(SUGGESTION_BASES), distanceKm: opt(n), free: n }).loose();
+/** §11.8 M5: `customerId` / `customerName` name the outlet of the exception (the web groups ideas under it already). */
+export const suggestionSchema = z.object({ exceptionId: s, customerId: s.nullish(), customerName: s.nullish(), userId: s, userName: s, date: s, basis: z.enum(SUGGESTION_BASES), distanceKm: opt(n), free: n }).loose();
 export type Suggestion = z.infer<typeof suggestionSchema>;
 export const replanDetailSchema = z
   .object({

@@ -3849,10 +3849,11 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
         const it = c.t.items.find((i) => i.id === e.itemId);
         const date = e.date >= today() ? e.date : today();
         const ok = mates.filter((u) => !absentOn(c.t, u.id, date) && !blockedOf(c.tenantId, date) && load(u.id, date) < cap);
-        const out: { exceptionId: string; userId: string; userName: string; date: string; basis: 'SAME_BEAT' | 'NEAREST' | 'CAPACITY'; distanceKm: number | null; free: number }[] = [];
+        const out: { exceptionId: string; customerId: string | null; customerName: string | null; userId: string; userName: string; date: string; basis: 'SAME_BEAT' | 'NEAREST' | 'CAPACITY'; distanceKm: number | null; free: number }[] = [];
+        const outlet = customerOf(c.tenantId, e.customerId);
         const add = (uid: string, basis: 'SAME_BEAT' | 'NEAREST' | 'CAPACITY', distanceKm: number | null) => {
           if (out.length < 3 && !out.some((x) => x.userId === uid))
-            out.push({ exceptionId: e.id, userId: uid, userName: userName(c.tenantId, uid) ?? '', date, basis, distanceKm, free: cap - load(uid, date) });
+            out.push({ exceptionId: e.id, customerId: e.customerId ?? null, customerName: outlet?.name ?? null, userId: uid, userName: userName(c.tenantId, uid) ?? '', date, basis, distanceKm, free: cap - load(uid, date) });
         };
         // Same beat that day → nearest by km to the teammate's planned customers that day → most free capacity.
         if (it?.beatId)

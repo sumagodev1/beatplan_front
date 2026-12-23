@@ -245,7 +245,12 @@ export const recordsApi = {
   addRelation: (key: string, id: string, body: { relationKey: string; toId: string }) => post(`${R(key)}/records/${enc(id)}/relations`, body, entityRelationSchema),
   removeRelation: (key: string, id: string, relId: string) => del(`${R(key)}/records/${enc(id)}/relations/${enc(relId)}`, undefined, ok),
   // the export keeps the server's order (no sort / order parameters on export.csv)
-  exportCsv: (key: string, q: RecordQuery) => download(`${R(key)}/records/export.csv`, recordQuery({ ...q, sort: undefined, order: undefined })),
+  /**
+   * §11.8 (web ask): the export takes the list query (search, state, field filters, sort, order), so the file holds what
+   * the list shows. The list's own default order (last changed first) is sent explicitly: without a sort the server
+   * writes creation order.
+   */
+  exportCsv: (key: string, q: RecordQuery) => download(`${R(key)}/records/export.csv`, recordQuery({ ...q, sort: q.sort ?? 'updatedAt', order: q.order ?? 'desc' })),
   import: (key: string, body: { csv: string; dryRun: boolean }) => post(`${R(key)}/imports`, body, dataJobSchema),
   importJob: (key: string, id: string) => get(`${R(key)}/imports/${enc(id)}`, dataJobSchema),
   /* Workflow runtime (§11.5). */

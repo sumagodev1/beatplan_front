@@ -60,6 +60,8 @@ export const enRbac = {
   'org.auditAction.role.updated': 'Role changed',
   'org.auditAction.role.channel_confirmed': 'Role login channel confirmed',
   'org.auditAction.role.channel_recalculated': 'Role login channel recalculated',
+  'org.auditAction.role.permissions_repaired': 'Role given permissions added by a Sumago release',
+  'org.auditAction.role.repair_skipped': 'Edited role left unchanged by a Sumago release',
   'org.auditAction.role.deactivated': 'Role deactivated',
   'org.auditAction.role.activated': 'Role activated',
   'org.auditAction.role.deleted': 'Role deleted',

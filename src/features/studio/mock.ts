@@ -2191,9 +2191,19 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       if (!c.perms.has(entityPerm(req.params.key, 'view'))) throw err('FORBIDDEN', 'You do not have access to this function', 403, { permission: entityPerm(req.params.key, 'view') });
       const { e, p } = liveEntity(c.t, req.params.key);
       const keys = p.body.schema.fields.filter((f) => SCALAR_TYPES.has(f.type)).map((f) => f.key);
-      const rows = filteredRecords(c, e.key, p.body, req.query, 'export');
+      // §11.8 (web ask): the list query applies; no sort → creation order, a sort → exactly the list's order
+      const q = req.query;
+      const found = filteredRecords(c, e.key, p.body, q, 'export');
+      const asked = q.get('sort') !== null || q.get('order') !== null;
+      const sortKey = q.get('sort') ?? 'updatedAt';
+      const rows = asked ? sortRecords(found, p.body, sortKey, q.get('order') ?? 'desc') : [...found].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
       if (rows.length > EXPORT_MAX_ROWS) throw invalid('limit', `At most ${EXPORT_MAX_ROWS} rows`, 'TOO_MANY_ROWS');
-      audit(c, 'entity_records.exported', `entity_record:${e.key}`, null, null, { rows: rows.length });
+      const filters = Object.fromEntries([...q.entries()].filter(([k]) => k.startsWith('f.')).map(([k, v]) => [k.slice(2), v]));
+      const described = q.get('search') || q.get('state') || Object.keys(filters).length || asked;
+      audit(c, 'entity_records.exported', `entity_record:${e.key}`, null, null, {
+        rows: rows.length,
+        ...(described ? { query: { search: q.get('search'), state: q.get('state'), filters, sort: asked ? sortKey : null } } : {}),
+      });
       const csv = toCsv(['id', 'title', 'state', 'node_id', 'owner_user_id', ...keys, 'updated_at'], rows.map((r) => [r.id, titleOf(c.t, r), r.stateKey ?? '', r.nodeId ?? '', r.ownerUserId ?? '', ...keys.map((k) => toCsvCell(r.data[k])), r.updatedAt]));
       return new Response(csv, { status: 200, headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${e.key}-${todayIso()}.csv"` } });
     })
@@ -2731,7 +2741,8 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
    */
   const SORTABLE_TYPES = new Set(['text', 'qr', 'dropdown', 'radio', 'number', 'decimal', 'currency', 'rating', 'date', 'datetime']);
   const NUMERIC_TYPES = new Set(['number', 'decimal', 'currency', 'rating']);
-  function sortedRecordPage(rows: MRecord[], def: EntityDefinition, sort: string, order: string, q: URLSearchParams, dto: (r: MRecord) => unknown) {
+  /** Order of the list (and of the export when it names a sort, §11.8): empty values last, ties by id. */
+  function sortRecords(rows: MRecord[], def: EntityDefinition, sort: string, order: string) {
     if (order !== 'asc' && order !== 'desc') throw invalid('order', 'asc or desc');
     const field = (def.schema as { fields?: { key: string; type: string }[] }).fields?.find((f) => f.key === sort);
     if (!['updatedAt', 'createdAt', 'status'].includes(sort) && !(field && SORTABLE_TYPES.has(field.type))) throw invalid('sort', 'This column cannot be sorted', 'NOT_SORTABLE');
@@ -2743,13 +2754,16 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       return typeof v === 'string' || typeof v === 'number' ? String(v) : null;
     };
     const dir = order === 'asc' ? 1 : -1;
-    const sorted = [...rows].sort((a, b) => {
+    return [...rows].sort((a, b) => {
       const x = valueOf(a);
       const y = valueOf(b);
       if (x === null || y === null) return x === y ? a.id.localeCompare(b.id) : x === null ? 1 : -1;
       const cmp = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y));
       return cmp ? cmp * dir : a.id.localeCompare(b.id) * dir;
     });
+  }
+  function sortedRecordPage(rows: MRecord[], def: EntityDefinition, sort: string, order: string, q: URLSearchParams, dto: (r: MRecord) => unknown) {
+    const sorted = sortRecords(rows, def, sort, order);
     const limitRaw = q.get('limit');
     const limit = limitRaw === null ? 50 : Number(limitRaw);
     if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw invalid('limit', '1–200');

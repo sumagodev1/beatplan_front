@@ -3,7 +3,7 @@
  * `details.reason`, never on the server's message text. Codes not listed here fall back to the auth mapping.
  */
 import { SEED_PERMISSIONS } from '@/features/rbac/seed';
-import { ApiError } from '@/api';
+import { ApiError, isAlreadySaved, isResultUnknown, isServerBusy, isStillSaving } from '@/api';
 import { authErrorView } from '@/auth';
 import { fmtDate, orgDayOf } from '@/lib/time';
 import { getLocale, hasMessage, t, type MessageKey } from '@/i18n';
@@ -19,6 +19,14 @@ export interface PlatformErrorView {
   fields?: Record<string, string>;
   /** The organization should upgrade (MODULE_NOT_ENABLED, limits). */
   upgradeHint?: boolean;
+  /** How the callout looks: an answer about an earlier attempt is no failure (default danger). */
+  tone?: 'danger' | 'warning' | 'success';
+  /**
+   * What a write's answer says about the action (beatplan_back P11-K25 / K27): ALREADY_SAVED — a success, close the
+   * form and load again, never offer to send it again; STILL_SAVING — wait a moment; RESULT_UNKNOWN — check the list
+   * before sending again (offer to load it).
+   */
+  outcome?: 'ALREADY_SAVED' | 'STILL_SAVING' | 'RESULT_UNKNOWN';
 }
 
 /** Level id → the organization's label in the current language (registered by the hierarchy feature, review M13). */
@@ -203,6 +211,13 @@ export function platformErrorView(e: unknown): PlatformErrorView {
   const d = (e.details ?? {}) as Details;
   const key = (k: string) => k as MessageKey;
   const title = (code: string) => (hasMessage(`err.${code}.title`) ? t(key(`err.${code}.title`)) : t('err.generic.title'));
+  if (isAlreadySaved(e)) return { code: e.code, outcome: 'ALREADY_SAVED', tone: 'success', title: t('err.CONFLICT.ALREADY_SAVED.title'), message: t('err.CONFLICT.ALREADY_SAVED') };
+  if (isStillSaving(e)) return { code: e.code, outcome: 'STILL_SAVING', tone: 'warning', title: t('err.CONFLICT.STILL_SAVING.title'), message: t('err.CONFLICT.STILL_SAVING') };
+  if (isResultUnknown(e)) return { code: e.code, outcome: 'RESULT_UNKNOWN', tone: 'warning', title: t('err.RESULT_UNKNOWN.title'), message: t('err.RESULT_UNKNOWN') };
+  if (isServerBusy(e)) {
+    const v = authErrorView(e);
+    return { code: v.code, tone: 'warning', title: v.title, message: v.message };
+  }
   switch (e.code) {
     case 'MODULE_NOT_ENABLED':
     case 'FEATURE_NOT_INCLUDED':

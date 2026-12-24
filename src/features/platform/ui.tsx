@@ -5,14 +5,15 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useInRouterContext, useSearchParams } from 'react-router';
 import { AlertTriangle, CalendarX2, ChevronLeft, ChevronRight, Download, Hourglass, Lock, RefreshCw, ShieldCheck } from 'lucide-react';
-import { newIdempotencyKey, type DownloadResult } from '@/api/http';
+import { type DownloadResult } from '@/api/http';
+import { openKeyFor } from '@/api/keyMemory';
 import { toast } from '@/store/toast';
 import { isMockMode, platformAuth } from '@/auth';
 import { useAsync, type AsyncState } from '@/auth/hooks';
 import { t, tn } from '@/i18n';
 import { cn } from '@/lib/utils';
-import { Badge, Button, Callout, Dialog, EmptyState, Field, IconButton, Select, ServerFieldErrors, Spinner, StatusBadge, Textarea, useClaimedFieldPaths, type ButtonProps, type IconButtonProps } from '@/components/ui';
-import { ApiError } from '@/api';
+import { Badge, Button, Callout, Dialog, EmptyState, Field, IconButton, Select, ServerFieldErrors, Spinner, StatusBadge, Textarea, useClaimedFieldPaths, useOverlayClose, type ButtonProps, type IconButtonProps } from '@/components/ui';
+import { ApiError, reloadAll } from '@/api';
 import { diffRows } from '@/features/org-admin/JsonDiff';
 import { codeLabel, featureName, isForbidden, isMissingEndpoint, isSubscriptionExpired, platformErrorView, yearRangeOf } from './errors';
 import { EXPORT_MAX_ROWS, type OverridePreflight, type PlanPreflight, type TenantListRow } from './schemas';
@@ -121,7 +122,7 @@ function PlainErrorState({ error, onRetry, title, compact }: { error: unknown; o
   return (
     <div className={compact ? '' : 'p-4'} data-testid="error-state" data-code={v.code}>
       <Callout
-        tone="danger"
+        tone={v.tone ?? 'danger'}
         title={title ?? v.title}
         action={
           onRetry ? (
@@ -161,17 +162,37 @@ export function Async<T>({
   return <>{children(state.data)}</>;
 }
 
-/** Inline action error (keeps the dialog / form open). */
+/**
+ * Inline action error (keeps the dialog / form open). An answer about an earlier attempt of the same action
+ * (beatplan_back P11-K25 / K27) is no failure: ALREADY_SAVED closes the dialog or drawer around it (the app announces it
+ * and loads the lists again, src/api/saveEvents); RESULT_UNKNOWN asks to check the list first and offers to load it.
+ */
 export function ActionError({ error }: { error: unknown }) {
   const claimed = useClaimedFieldPaths();
-  if (!error) return null;
-  const v = platformErrorView(error);
+  const close = useOverlayClose();
+  const v = error ? platformErrorView(error) : null;
+  const closeNow = v?.outcome === 'ALREADY_SAVED' ? close : null;
+  useEffect(() => {
+    closeNow?.();
+  }, [error, closeNow]);
+  if (!error || !v) return null;
   // §13.B0: issues a field of the form shows itself (Field `path`) are not repeated here.
   const listed = v.fields ? Object.entries(v.fields).filter(([k]) => !claimed.has(k)) : [];
   const allAtFields = Boolean(v.fields) && listed.length === 0;
   return (
-    <Callout tone="danger" title={v.title} className="mt-3">
-      <span data-testid="action-error" data-code={v.code}>
+    <Callout
+      tone={v.tone ?? 'danger'}
+      title={v.title}
+      className="mt-3"
+      action={
+        v.outcome === 'RESULT_UNKNOWN' ? (
+          <Button size="xs" icon={RefreshCw} onClick={reloadAll} data-testid="action-error-reload">
+            {t('err.RESULT_UNKNOWN.reload')}
+          </Button>
+        ) : undefined
+      }
+    >
+      <span data-testid="action-error" data-code={v.code} data-outcome={v.outcome}>
         {allAtFields ? t('err.checkMarkedFields') : v.message}
       </span>
       {v.upgradeHint && <p className="mt-1" data-testid="upgrade-hint">{t('err.upgradeHint')}</p>}
@@ -750,16 +771,14 @@ export function ReadOnlyNotice() {
 
 /* ---------------- idempotency (D3) ---------------- */
 /**
- * One Idempotency-Key per user attempt: the same payload (a retry of the same submit, e.g. after a network error)
- * reuses the key, so the server never applies it twice; a changed payload gets a new key.
+ * One Idempotency-Key per user action: the same payload on the same page (a retry of the same submit after a network
+ * error, a reopened dialog, a reload) reuses the key while its outcome is open, so the server never applies it twice;
+ * a changed payload gets a new key. The key lives in the open-key memory (src/api/keyMemory.ts): the HTTP client ends
+ * it with the first definite answer, so after a success the same payload — "Publish all" again later, a second equal
+ * payment, the same comment once more — is a new action with a new key, never the replay of the first.
  */
 export function useAttemptKey() {
-  const ref = useRef<{ payload: string; key: string } | null>(null);
-  return useCallback((payload: unknown) => {
-    const p = JSON.stringify(payload);
-    if (!ref.current || ref.current.payload !== p) ref.current = { payload: p, key: newIdempotencyKey() };
-    return ref.current.key;
-  }, []);
+  return useCallback((payload: unknown) => openKeyFor(`attempt ${typeof location === 'undefined' ? '' : location.pathname} ${JSON.stringify(payload ?? null)}`), []);
 }
 
 /** IANA time zones offered in the wizard (the browser's list; a short fallback where it is not available). */

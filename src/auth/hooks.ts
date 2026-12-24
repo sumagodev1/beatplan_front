@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { onSaveEvent } from '@/api/saveEvents';
 
 /** Seconds remaining until a deadline set with `start(seconds)`; ticks every second. */
 export function useCountdown(initialSeconds = 0) {
@@ -64,6 +65,9 @@ export function useAsync<T>(fn: (() => Promise<T>) | null, deps: unknown[]): Asy
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [...deps, nonce, Boolean(fn)]);
   const reload = useCallback(() => setNonce((n) => n + 1), []);
+  // An earlier attempt of a write turned out saved (409 ALREADY_SAVED), or the person asked to check after an unknown
+  // result: every loaded list and record on the page loads again.
+  useEffect(() => onSaveEvent((e) => (e.kind === 'ALREADY_SAVED' || e.kind === 'RELOAD' ? reload() : undefined)), [reload]);
   return { data, error, loading, reload };
 }
 

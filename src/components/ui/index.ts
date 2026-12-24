@@ -6,6 +6,7 @@ export * from './ServerFieldErrors';
 export * from './serverFieldErrorsContext';
 export * from './UrlDateFilter';
 export * from './Overlay';
+export { useOverlayClose } from './overlayClose';
 export * from './Tabs';
 export * from './DataTable';
 export * from './Feedback';

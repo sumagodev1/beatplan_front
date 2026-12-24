@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { AlertTriangle, CheckCircle2, Info, Inbox, Loader2, X, XCircle } from 'lucide-react';
 import type { Tone } from '@/types';
@@ -8,6 +8,7 @@ import { Button } from './Button';
 import { Dialog } from './Overlay';
 import { Field, Textarea } from './Form';
 import { t } from '@/i18n';
+import { onSaveEvent } from '@/api/saveEvents';
 
 /** `heading`: render the title as a heading (e.g. 'h1' when the state replaces a whole page). */
 export function EmptyState({ icon: Icon = Inbox, title, description, action, compact, className, heading }: { icon?: LucideIcon; title: string; description?: ReactNode; action?: ReactNode; compact?: boolean; className?: string; heading?: 'h1' | 'h2' }) {
@@ -98,7 +99,16 @@ const TOAST_ICON = { success: CheckCircle2, error: XCircle, info: Info, warning:
 const TOAST_CLS = { success: 'text-emerald-600', error: 'text-red-600', info: 'text-brand-600', warning: 'text-amber-600' };
 
 export function Toaster() {
-  const { items, dismiss } = useToasts();
+  const { items, dismiss, push } = useToasts();
+  // beatplan_back P11-K25 / d18d853: a write answered from its first attempt, or already saved — said once for the app.
+  useEffect(
+    () =>
+      onSaveEvent((e) => {
+        if (e.kind === 'REPLAYED') push({ tone: 'info', title: t('save.replayed.title'), description: t('save.replayed') });
+        if (e.kind === 'ALREADY_SAVED') push({ tone: 'success', title: t('save.alreadySaved.title'), description: t('save.alreadySaved') });
+      }),
+    [push],
+  );
   return (
     <div className="pointer-events-none fixed right-4 bottom-4 z-[100] flex w-[min(380px,calc(100vw-2rem))] flex-col gap-2" aria-live="polite">
       {items.map((t) => {

@@ -6,13 +6,12 @@
  * line editable before it is applied. Lines are acted on with the exception actions (bulk, results per line);
  * acted lines stay as history. The event is closed when done, or cancelled when the person is available after all.
  */
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useP8Paths } from './paths';
 import { CheckCheck, Plus, UserMinus } from 'lucide-react';
 import { t, tn, type MessageKey } from '@/i18n';
 import { ApiError } from '@/api/errors';
-import { newIdempotencyKey } from '@/api/http';
 import { useTerm } from '@/hooks';
 import { useAsync } from '@/auth/hooks';
 import { orgDayOf } from '@/lib/time';
@@ -146,9 +145,9 @@ export function ReplanningEventPage() {
   const p = useP8();
   const canView = p.replanManage || p.exceptionView;
   const res = useAsync(canView ? () => replanApi.get(eventId) : null, [eventId, canView]);
-  // Kept across the reload after applying (the wizard remounts on the new version): results and per-group keys.
+  // Kept across the reload after applying (the wizard remounts on the new version). The per-group Idempotency-Keys live
+  // in the open-key memory (useAttemptKey), so they survive the remount too.
   const [results, setResults] = useState<LineResult[] | null>(null);
-  const keys = useRef(new Map<string, string>());
   if (!canView) return <DeniedState error={{ code: 'FORBIDDEN', details: { permission: 'replan.record.manage' } }} />;
   if (res.error && !res.data) {
     if (isNotFound(res.error))
@@ -167,7 +166,7 @@ export function ReplanningEventPage() {
     return <ErrorState error={res.error} onRetry={res.reload} />;
   }
   if (!res.data) return <LoadingState />;
-  return <Wizard key={`${res.data.id}:${res.data.version}:${res.data.openCount}`} ev={res.data} reload={res.reload} results={results} setResults={setResults} keys={keys.current} />;
+  return <Wizard key={`${res.data.id}:${res.data.version}:${res.data.openCount}`} ev={res.data} reload={res.reload} results={results} setResults={setResults} />;
 }
 
 type LineAction = 'REASSIGN' | 'RESCHEDULE' | 'CARRY_FORWARD' | 'CANCEL';
@@ -214,19 +213,8 @@ export function groupLines(picked: ExceptionRow[], plan: Record<string, Line>, r
   return [...groups.values()];
 }
 
-function Wizard({
-  ev,
-  reload,
-  results,
-  setResults,
-  keys,
-}: {
-  ev: ReplanDetail;
-  reload: () => void;
-  results: LineResult[] | null;
-  setResults: (r: LineResult[] | null) => void;
-  keys: Map<string, string>;
-}) {
+function Wizard({ ev, reload, results, setResults }: { ev: ReplanDetail; reload: () => void; results: LineResult[] | null; setResults: (r: LineResult[] | null) => void }) {
+  const attemptKey = useAttemptKey();
   const paths = useP8Paths();
   const p = useP8();
   const term = useTerm();
@@ -275,11 +263,8 @@ function Wizard({
     let okGroups = 0;
     for (const g of groups) {
       const body = { ...g.input, items: g.rows.map((e) => ({ id: e.id, version: e.version })) };
-      const sig = JSON.stringify(body);
-      const key = keys.get(sig) ?? newIdempotencyKey();
-      keys.set(sig, key);
       try {
-        const r = await exceptionsApi.bulk(body, key);
+        const r = await exceptionsApi.bulk(body, attemptKey(body));
         okGroups++;
         out.push(
           ...r.map((x) => ({ id: x.id, ok: x.ok, message: x.error ? errorMessage(new ApiError({ code: x.error.code, message: x.error.message, status: 409, details: x.error.details })) : null })),

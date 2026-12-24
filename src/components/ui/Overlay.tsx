@@ -5,6 +5,7 @@ import type { LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { t } from '@/i18n';
 import { findIncompleteDate } from './incompleteDate';
+import { OverlayCloseContext } from './overlayClose';
 
 function useLockScroll(active: boolean) {
   useEffect(() => {
@@ -168,7 +169,9 @@ export function Dialog({ open, onClose, title, description, children, footer, si
             <X size={18} />
           </button>
         </div>
-        <div className={cn('min-h-0 flex-1 overflow-y-auto px-5 py-4', bodyClassName)}>{children}</div>
+        <div className={cn('min-h-0 flex-1 overflow-y-auto px-5 py-4', bodyClassName)}>
+          <OverlayCloseContext.Provider value={onClose}>{children}</OverlayCloseContext.Provider>
+        </div>
         {footer && (
           <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line bg-slate-50/60 px-5 py-3" onClickCapture={dateGuard.onClickCapture}>
             {dateGuard.message}
@@ -217,7 +220,9 @@ export function Drawer({ open, onClose, title, description, children, footer, wi
           </div>
           {headerExtra && <div className="mt-3">{headerExtra}</div>}
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+          <OverlayCloseContext.Provider value={onClose}>{children}</OverlayCloseContext.Provider>
+        </div>
         {footer && (
           <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line bg-slate-50/60 px-5 py-3" onClickCapture={dateGuard.onClickCapture}>
             {dateGuard.message}

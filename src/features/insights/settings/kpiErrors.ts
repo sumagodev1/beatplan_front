@@ -2,12 +2,20 @@
  * §13.B3a: the KPI endpoints' answers in plain words — 409 SCHEDULED_CHANGE / VERSION_CONFLICT / IN_USE /
  * LIMIT_REACHED, 409 DUPLICATE and the coded 400 issues ({path, code, params}, no message).
  */
-import { ApiError } from '@/api';
+import { ApiError, isAlreadySaved, isResultUnknown } from '@/api';
 import { t, hasMessage, type MessageKey } from '@/i18n';
 import { platformErrorView } from '@/features/platform/errors';
 
 export type KpiIssue = { path: string; code: string; params?: Record<string, unknown> };
-export type KpiSaveProblem = { kind: 'SCHEDULED'; version: number; from: string } | { kind: 'STALE' } | { kind: 'MESSAGE'; text: string } | { kind: 'ISSUES'; issues: KpiIssue[] };
+export type KpiSaveProblem =
+  | { kind: 'SCHEDULED'; version: number; from: string }
+  | { kind: 'STALE' }
+  | { kind: 'MESSAGE'; text: string }
+  | { kind: 'ISSUES'; issues: KpiIssue[] }
+  /** P11-K25: the first attempt was saved, its answer is gone — a success; the editor closes, the list loads again. */
+  | { kind: 'ALREADY_SAVED' }
+  /** P11-K27: not known whether it was saved — check the list before saving again (offer to load it). */
+  | { kind: 'UNKNOWN' };
 
 export interface KpiNames {
   measure: (key: string) => string;
@@ -20,6 +28,8 @@ const reasonOf = (e: ApiError) => String((e.details as { reason?: unknown } | nu
 const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
 
 export function kpiSaveProblem(e: unknown, names: KpiNames): KpiSaveProblem {
+  if (isAlreadySaved(e)) return { kind: 'ALREADY_SAVED' };
+  if (isResultUnknown(e)) return { kind: 'UNKNOWN' };
   if (e instanceof ApiError) {
     const d = (e.details ?? {}) as Record<string, unknown>;
     if (e.code === 'CONFLICT') {

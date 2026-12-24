@@ -80,6 +80,8 @@ export function KpiEditor({ row, rows, catalogue, names, today, onClose, onSaved
       }
     } catch (e) {
       const p = kpiSaveProblem(e, names);
+      // Saved by the first attempt: the app says so and loads the list again (src/api/saveEvents); nothing to send again.
+      if (p.kind === 'ALREADY_SAVED') return onClose();
       if (p.kind === 'SCHEDULED' && !replaceScheduled) {
         setBusy(false);
         const ok = await confirm({
@@ -112,7 +114,9 @@ export function KpiEditor({ row, rows, catalogue, names, today, onClose, onSaved
     try {
       onSaved(await kpiDefinitionsApi.update(row.code, { version: row.version, replaceScheduled: true }), false);
     } catch (e) {
-      setProblem(kpiSaveProblem(e, names));
+      const p = kpiSaveProblem(e, names);
+      if (p.kind === 'ALREADY_SAVED') return onClose();
+      setProblem(p);
     } finally {
       setBusy(false);
     }
@@ -212,6 +216,20 @@ export function KpiEditor({ row, rows, catalogue, names, today, onClose, onSaved
             }
           >
             {t('insights.kpi.conflict.version')}
+          </Callout>
+        )}
+        {problem?.kind === 'UNKNOWN' && (
+          <Callout
+            tone="warning"
+            icon={AlertTriangle}
+            title={t('err.RESULT_UNKNOWN.title')}
+            action={
+              <Button size="xs" onClick={onReload} data-testid="kpi-reload">
+                {t('err.RESULT_UNKNOWN.reload')}
+              </Button>
+            }
+          >
+            <span data-testid="kpi-unknown">{t('err.RESULT_UNKNOWN')}</span>
           </Callout>
         )}
         {problem?.kind === 'MESSAGE' && (

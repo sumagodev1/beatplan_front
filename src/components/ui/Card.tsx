@@ -5,7 +5,8 @@ import { cn } from '@/lib/utils';
 
 export function Card({ children, className, padded = true, as: As = 'section', 'data-testid': testId }: { children: ReactNode; className?: string; padded?: boolean; as?: 'section' | 'div' | 'article'; 'data-testid'?: string }) {
   return (
-    <As className={cn('rounded-2xl border border-line/70 bg-surface shadow-card', padded && 'p-5', className)} data-testid={testId}>
+    // data-date-scope: a save button in the card checks its date fields (GAPS P10-W49)
+    <As className={cn('rounded-2xl border border-line/70 bg-surface shadow-card', padded && 'p-5', className)} data-testid={testId} data-date-scope="">
       {children}
     </As>
   );
@@ -82,7 +83,7 @@ export function Panel({
   footer?: ReactNode;
 }) {
   return (
-    <section className={cn('flex min-w-0 flex-col overflow-hidden rounded-2xl border border-line/70 bg-surface shadow-card', className)}>
+    <section className={cn('flex min-w-0 flex-col overflow-hidden rounded-2xl border border-line/70 bg-surface shadow-card', className)} data-date-scope="">
       {(title || actions) && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-3.5">
           <div className="min-w-0">

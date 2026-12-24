@@ -2,6 +2,7 @@ import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { holdForIncompleteDate } from './incompleteDate';
 
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'subtle' | 'link' | 'success';
 export type ButtonSize = 'xs' | 'sm' | 'md' | 'lg';
@@ -16,6 +17,9 @@ const VARIANT: Record<ButtonVariant, string> = {
   subtle: 'bg-mint text-brand-700 hover:bg-mint-strong disabled:text-brand-300',
   link: 'text-brand-700 hover:underline underline-offset-2 px-0 h-auto disabled:text-ink-4',
 };
+
+/** Buttons that save, submit or decide (the ones a half-cleared date holds back). */
+const ACTING: ReadonlySet<ButtonVariant> = new Set(['primary', 'danger', 'success']);
 
 const SIZE: Record<ButtonSize, string> = {
   xs: 'h-7 px-2 text-xs gap-1 rounded-md',
@@ -35,7 +39,7 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
-  { variant = 'secondary', size = 'md', icon: Icon, iconRight: IconRight, loading, block, className, children, type = 'button', disabled, ...rest },
+  { variant = 'secondary', size = 'md', icon: Icon, iconRight: IconRight, loading, block, className, children, type = 'button', disabled, onClick, ...rest },
   ref,
 ) {
   const iconSize = size === 'xs' ? 13 : size === 'sm' ? 14 : 16;
@@ -54,6 +58,14 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
         className,
       )}
       {...rest}
+      onClick={(e) => {
+        // GAPS P10-W49: a save / submit next to a date cleared only in part is held back (one place for every form)
+        if ((ACTING.has(variant) || type === 'submit') && holdForIncompleteDate(e.currentTarget)) {
+          e.preventDefault();
+          return;
+        }
+        onClick?.(e);
+      }}
     >
       {loading ? <Loader2 size={iconSize} className="animate-spin" /> : Icon ? <Icon size={iconSize} aria-hidden /> : null}
       {children}

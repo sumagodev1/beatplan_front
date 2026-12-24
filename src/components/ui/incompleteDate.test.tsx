@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { Button } from './Button';
 import { Dialog, Drawer } from './Overlay';
+import { Card } from './Card';
 
 function halfClear(el: HTMLElement) {
   Object.defineProperty(el, 'validity', { configurable: true, value: { ...(el as HTMLInputElement).validity, badInput: true } });
@@ -24,7 +25,21 @@ describe.each([
     const save = vi.fn();
     const cancel = vi.fn();
     render(
-      <Overlay open onClose={cancel} title="Edit" footer={<><Button variant="ghost" onClick={cancel}>Cancel</Button><Button variant="primary" onClick={save}>Save</Button></>}>
+      <Overlay
+        open
+        onClose={cancel}
+        title="Edit"
+        footer={
+          <>
+            <Button variant="ghost" onClick={cancel}>
+              Cancel
+            </Button>
+            <Button variant="primary" onClick={save}>
+              Save
+            </Button>
+          </>
+        }
+      >
         <input type="date" aria-label="Ends on" defaultValue="" />
       </Overlay>,
     );
@@ -47,7 +62,16 @@ describe.each([
   it('an empty or complete date does not hold anything back', () => {
     const save = vi.fn();
     render(
-      <Overlay open onClose={() => {}} title="Edit" footer={<Button variant="danger" onClick={save}>Delete</Button>}>
+      <Overlay
+        open
+        onClose={() => {}}
+        title="Edit"
+        footer={
+          <Button variant="danger" onClick={save}>
+            Delete
+          </Button>
+        }
+      >
         <input type="date" aria-label="Ends on" defaultValue="" />
         <input type="date" aria-label="Starts on" defaultValue="2027-01-11" />
       </Overlay>,
@@ -55,5 +79,72 @@ describe.each([
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
     expect(save).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId('overlay-incomplete-date')).toBeNull();
+  });
+});
+
+describe('outside dialogs: forms, cards (settings tabs, wizard steps) and table rows (inline edits)', () => {
+  it.each([
+    ['a form', (children: React.ReactNode) => <form onSubmit={(e) => e.preventDefault()}>{children}</form>],
+    ['a card', (children: React.ReactNode) => <Card>{children}</Card>],
+    [
+      'a table row',
+      (children: React.ReactNode) => (
+        <table>
+          <tbody>
+            <tr>
+              <td>{children}</td>
+            </tr>
+          </tbody>
+        </table>
+      ),
+    ],
+  ])('in %s, Save is held back with the reason next to the date; secondary buttons are not', (_n, wrap) => {
+    const save = vi.fn();
+    const other = vi.fn();
+    render(
+      wrap(
+        <>
+          <input type="date" aria-label="Valid until" defaultValue="" />
+          <Button onClick={other}>Add a row</Button>
+          <Button variant="primary" onClick={save}>
+            Save
+          </Button>
+        </>,
+      ),
+    );
+    const date = screen.getByLabelText('Valid until') as HTMLInputElement;
+    halfClear(date);
+    const report = vi.fn(() => false);
+    date.reportValidity = report;
+    const custom = vi.spyOn(date, 'setCustomValidity');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(save).not.toHaveBeenCalled();
+    expect(date).toHaveFocus();
+    expect(report).toHaveBeenCalled();
+    expect(custom).toHaveBeenLastCalledWith(expect.stringContaining('A date here is not complete'));
+    fireEvent.click(screen.getByRole('button', { name: 'Add a row' }));
+    expect(other).toHaveBeenCalled();
+    finish(date);
+    fireEvent.input(date);
+    expect(custom).toHaveBeenLastCalledWith('');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it("a date outside the button's form or card (e.g. a page filter) does not hold it back", () => {
+    const save = vi.fn();
+    render(
+      <>
+        <input type="date" aria-label="Filter from" defaultValue="" />
+        <Card>
+          <Button variant="primary" onClick={save}>
+            Save
+          </Button>
+        </Card>
+      </>,
+    );
+    halfClear(screen.getByLabelText('Filter from'));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(save).toHaveBeenCalledTimes(1);
   });
 });

@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Play, Timer } from 'lucide-react';
 import { useAsync } from '@/auth/hooks';
 import { t } from '@/i18n';
-import { fmtDateTime } from '@/lib/time';
+import { fmtDate, fmtDateTime } from '@/lib/time';
 import { toast } from '@/store/toast';
 import { Badge, DataTable, EmptyState, Field, Input, PageHeader, Panel } from '@/components/ui';
 import { platformApi } from '@/features/platform/api';
@@ -18,6 +18,8 @@ export default function JobsPage() {
   const today = platformToday();
   // D4: the server refuses a future day (400); say so before sending.
   const asOfError = jobAsOfError(asOf, today);
+  // P10-W49: the day the run is for, as the field is now (an empty or half-cleared field runs for today).
+  const runDay = asOf || today;
   return (
     <>
       <PageHeader title={t('sa.jobs.title')} icon={Timer} description={t('sa.jobs.description')} />
@@ -65,6 +67,7 @@ export default function JobsPage() {
         description={t('sa.jobs.runBody')}
         confirmLabel={t('sa.jobs.run')}
         missing={asOfError ? [t('sa.jobs.asOf')] : []}
+        footerNote={t(runDay === today ? 'sa.jobs.runsForToday' : 'sa.jobs.runsFor', { day: fmtDate(runDay) })}
         onClose={() => {
           setRunning(null);
           setAsOf('');
@@ -84,7 +87,7 @@ export default function JobsPage() {
         }}
       >
         <Field label={t('sa.jobs.asOf')} hint={t('sa.jobs.asOfHint')} error={asOfError ? t(asOfError as 'v.notFuture') : null}>
-          <Input filter type="date" value={asOf} max={today} onChange={(e) => setAsOf(e.target.value)} />
+          <Input type="date" value={asOf} max={today} onChange={(e) => setAsOf(e.target.value)} />
         </Field>
       </ReasonDialog>
     </>

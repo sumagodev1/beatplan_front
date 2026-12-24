@@ -221,10 +221,64 @@ describe('token refresh', () => {
   });
 });
 
-describe('timeouts and retries', () => {
-  it('retries retryable errors with backoff, keeping the same idempotency key', async () => {
+const busy = (after: string | null = '2') =>
+  jsonResponse(503, fail('INTERNAL_ERROR', 'The server is busy. Please try again in a moment.', { retryable: true, details: { reason: 'SERVER_BUSY', retryAfterSeconds: 2 } }), after === null ? {} : { 'Retry-After': after });
+
+describe('SERVER_BUSY (503, Retry-After)', () => {
+  it('waits as long as Retry-After says (with a little spread), at most the usual retries, same key', async () => {
     const sleep = vi.fn((_ms: number) => Promise.resolve());
-    const { fetch, calls } = mockFetch(jsonResponse(503, fail('MAINTENANCE_BLOCKED', 'Busy', { retryable: true })), new TypeError('Failed to fetch'), jsonResponse(201, ok({ id: 'v1' })));
+    const { fetch, calls } = mockFetch(busy(), busy(), jsonResponse(201, ok({ id: 'n1' })));
+    const res = await client(fetch, { sleep, maxRetries: 2, retryBaseDelayMs: 300 }).post('/admin/customers', { name: 'A' });
+    expect(res.data).toEqual({ id: 'n1' });
+    expect(calls).toHaveLength(3);
+    expect(new Set(calls.map((c) => c.headers.get('Idempotency-Key'))).size).toBe(1);
+    for (const [ms] of sleep.mock.calls) {
+      expect(ms).toBeGreaterThanOrEqual(2000);
+      expect(ms).toBeLessThanOrEqual(2400);
+    }
+    const again = mockFetch(busy(), busy(), busy());
+    const err = await caught(client(again.fetch, { sleep, maxRetries: 2 }).post('/admin/customers', { name: 'A' }));
+    expect(again.calls).toHaveLength(3);
+    expect(err).toMatchObject({ code: 'INTERNAL_ERROR', status: 503, retryAfterSeconds: 2 });
+  });
+
+  it('does not wait by itself for a Retry-After above the limit; the header wins over details', async () => {
+    const sleep = vi.fn((_ms: number) => Promise.resolve());
+    const { fetch, calls } = mockFetch(busy('120'));
+    const err = await caught(client(fetch, { sleep, maxRetries: 2 }).get('/x'));
+    expect(calls).toHaveLength(1);
+    expect(sleep).not.toHaveBeenCalled();
+    expect(err.retryAfterSeconds).toBe(120);
+  });
+
+  it('a write sent again unchanged after an unknown outcome keeps its key; a changed one or one after a definitive answer gets a new key', async () => {
+    const { fetch, calls } = mockFetch(busy(), new TypeError('Failed to fetch'), jsonResponse(201, ok('a')), jsonResponse(201, ok('b')), jsonResponse(409, fail('DUPLICATE', 'Taken')), jsonResponse(201, ok('c')));
+    const api = client(fetch, { sleep: noSleep, maxRetries: 0 });
+    await expect(api.post('/admin/customers', { name: 'A' })).rejects.toMatchObject({ status: 503 });
+    await expect(api.post('/admin/customers', { name: 'A' })).rejects.toMatchObject({ code: 'NETWORK_ERROR' });
+    await api.post('/admin/customers', { name: 'A' });
+    const k = calls.map((c) => c.headers.get('Idempotency-Key'));
+    expect(k[1]).toBe(k[0]);
+    expect(k[2]).toBe(k[0]);
+    // after success the same form is a new write
+    await api.post('/admin/customers', { name: 'A' });
+    expect(calls[3].headers.get('Idempotency-Key')).not.toBe(k[0]);
+    await expect(api.post('/admin/customers', { name: 'B' })).rejects.toMatchObject({ code: 'DUPLICATE' });
+    await api.post('/admin/customers', { name: 'B' });
+    expect(calls[5].headers.get('Idempotency-Key')).not.toBe(calls[4].headers.get('Idempotency-Key'));
+  });
+
+  it('sends the caller\'s key from the Idempotency-Key header instead of a new one', async () => {
+    const { fetch, calls } = mockFetch(jsonResponse(201, ok('a')));
+    await client(fetch).post('/x', {}, { headers: { 'Idempotency-Key': 'attempt-1' } });
+    expect(calls[0].headers.get('Idempotency-Key')).toBe('attempt-1');
+  });
+});
+
+describe('timeouts and retries', () => {
+  it('repeats a write only when nothing was done, keeping the same idempotency key', async () => {
+    const sleep = vi.fn((_ms: number) => Promise.resolve());
+    const { fetch, calls } = mockFetch(jsonResponse(503, fail('MAINTENANCE_BLOCKED', 'Busy', { retryable: true })), jsonResponse(429, fail('RATE_LIMITED', 'Slow', { retryable: true })), jsonResponse(201, ok({ id: 'v1' })));
     const res = await client(fetch, { sleep, maxRetries: 2, retryBaseDelayMs: 100 }).post('/visits', { a: 1 });
     expect(res.data).toEqual({ id: 'v1' });
     expect(res.status).toBe(201);
@@ -237,6 +291,17 @@ describe('timeouts and retries', () => {
     expect(sleep.mock.calls[1][0]).toBeGreaterThanOrEqual(200);
   });
 
+  it('never repeats a write by itself after a lost connection, a timeout or another server error; reads are repeated', async () => {
+    const a = mockFetch(new TypeError('Failed to fetch'), jsonResponse(201, ok('x')));
+    await expect(client(a.fetch, { maxRetries: 2 }).post('/visits', { a: 1 })).rejects.toMatchObject({ code: 'NETWORK_ERROR' });
+    expect(a.calls).toHaveLength(1);
+    const b = mockFetch(jsonResponse(500, fail('INTERNAL_ERROR', 'Boom', { retryable: true })));
+    await expect(client(b.fetch, { maxRetries: 2 }).patch('/visits/1', { a: 1 })).rejects.toMatchObject({ code: 'INTERNAL_ERROR' });
+    expect(b.calls).toHaveLength(1);
+    const c = mockFetch(new TypeError('Failed to fetch'), jsonResponse(200, ok('ok')));
+    await expect(client(c.fetch, { maxRetries: 2 }).get('/visits')).resolves.toMatchObject({ data: 'ok' });
+    expect(c.calls).toHaveLength(2);
+  });
   it('gives up after maxRetries and does not retry non-retryable errors', async () => {
     const r = () => jsonResponse(429, fail('RATE_LIMITED', 'Slow down', { retryable: true }));
     const a = mockFetch(r(), r(), r());

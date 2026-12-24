@@ -46,4 +46,13 @@ describe('auth error view', () => {
     expect(fmtSeconds(65)).toBe('1 min 05 s');
     expect(interpolate('Hi {name} {x}', { name: 'A' })).toBe('Hi A {x}');
   });
+
+  it('says a busy server in plain words (503 INTERNAL_ERROR + SERVER_BUSY), also through the platform view', async () => {
+    const busy = err('INTERNAL_ERROR', { reason: 'SERVER_BUSY', retryAfterSeconds: 2 }, 503);
+    expect(authErrorView(busy)).toMatchObject({ code: 'SERVER_BUSY', tone: 'warning', message: 'The server is busy, try again in a moment.' });
+    const { platformErrorView } = await import('@/features/platform/errors');
+    expect(platformErrorView(busy).message).toBe('The server is busy, try again in a moment.');
+    // another 503 or a 500 is not "busy"
+    expect(authErrorView(err('INTERNAL_ERROR', undefined, 500)).code).toBe('INTERNAL_ERROR');
+  });
 });

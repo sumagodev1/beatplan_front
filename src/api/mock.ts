@@ -75,6 +75,13 @@ export interface MockServer {
    * e.g. a malformed answer to check that a screen fails safe. `undefined` removes it.
    */
   fault(method: HttpMethod, path: string, body: unknown): void;
+  /**
+   * Tests only: answer the next `times` requests `method path` (exact path, no query) as a busy server does — 503
+   * INTERNAL_ERROR, `details.reason: SERVER_BUSY`, `Retry-After` (beatplan_back P11-K13). 0 removes it.
+   */
+  busy(method: HttpMethod, path: string, times: number, retryAfterSeconds?: number): void;
+  /** Tests only: the Idempotency-Key of every request answered busy (newest last). */
+  readonly busyKeys: readonly (string | null)[];
   /** Tests only: the last requests answered (`METHOD /path?query`, newest last, at most 200). */
   readonly log: readonly string[];
 }
@@ -88,9 +95,16 @@ export function createMockServer(opts: { baseUrl?: string; latencyMs?: number } 
 
   let gates: Promise<unknown>[] = [];
   const faults = new Map<string, unknown>();
+  const busy = new Map<string, { times: number; after: number }>();
+  const busyKeys: (string | null)[] = [];
   const log: string[] = [];
   const server: MockServer = {
     log,
+    busyKeys,
+    busy(method, path, times, retryAfterSeconds = 2) {
+      if (times > 0) busy.set(`${method} ${path}`, { times, after: retryAfterSeconds });
+      else busy.delete(`${method} ${path}`);
+    },
     fault(method, path, body) {
       if (body === undefined) faults.delete(`${method} ${path}`);
       else faults.set(`${method} ${path}`, body);
@@ -119,6 +133,13 @@ export function createMockServer(opts: { baseUrl?: string; latencyMs?: number } 
       log.push(`${method} ${path}${url.search}`);
       if (log.length > 200) log.splice(0, log.length - 200);
       if (faults.has(`${method} ${path}`)) return json(200, faults.get(`${method} ${path}`), requestId);
+      const b = busy.get(`${method} ${path}`);
+      if (b) {
+        if (--b.times <= 0) busy.delete(`${method} ${path}`);
+        busyKeys.push(headers.get('Idempotency-Key'));
+        const env = fail('INTERNAL_ERROR', 'The server is busy. Please try again in a moment.', { details: { reason: 'SERVER_BUSY', retryAfterSeconds: b.after }, retryable: true, requestId });
+        return new Response(JSON.stringify(env), { status: 503, headers: { 'Content-Type': 'application/json', 'X-Request-Id': requestId, 'Retry-After': String(b.after) } });
+      }
       const key = headers.get('Idempotency-Key');
       if (key && idem.has(key)) return json(200, idem.get(key), requestId);
 

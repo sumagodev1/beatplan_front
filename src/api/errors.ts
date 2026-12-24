@@ -72,6 +72,8 @@ export interface ApiErrorInit {
   retryable?: boolean;
   requestId?: string;
   cause?: unknown;
+  /** The response's `Retry-After` header in seconds (wins over `details.retryAfterSeconds`). */
+  retryAfterSeconds?: number;
 }
 
 export class ApiError extends Error {
@@ -80,6 +82,7 @@ export class ApiError extends Error {
   readonly details: unknown;
   readonly retryable: boolean;
   readonly requestId?: string;
+  private readonly retryAfterHeader?: number;
 
   constructor(init: ApiErrorInit) {
     super(init.message, init.cause !== undefined ? { cause: init.cause } : undefined);
@@ -89,10 +92,12 @@ export class ApiError extends Error {
     this.details = init.details;
     this.retryable = init.retryable ?? DEFAULT_RETRYABLE.includes(init.code);
     this.requestId = init.requestId;
+    this.retryAfterHeader = init.retryAfterSeconds;
   }
 
-  /** Seconds to wait before retrying (RATE_LIMITED / ACCOUNT_LOCKED `details.retryAfterSeconds`). */
+  /** Seconds to wait before retrying: the `Retry-After` header, else `details.retryAfterSeconds` (RATE_LIMITED / ACCOUNT_LOCKED / SERVER_BUSY). */
   get retryAfterSeconds(): number | undefined {
+    if (this.retryAfterHeader !== undefined && this.retryAfterHeader > 0) return this.retryAfterHeader;
     const d = this.details as { retryAfterSeconds?: unknown } | undefined;
     const n = d && typeof d === 'object' ? Number(d.retryAfterSeconds) : NaN;
     return Number.isFinite(n) && n > 0 ? n : undefined;
@@ -107,6 +112,14 @@ export class ApiError extends Error {
     const d = this.details as { fields?: Record<string, string> } | undefined;
     return d && typeof d === 'object' && d.fields && typeof d.fields === 'object' ? d.fields : {};
   }
+}
+
+/**
+ * Phase 11 (beatplan_back P11-K13): the database had no connection or time for the request — 503 `INTERNAL_ERROR` with
+ * `details.reason: SERVER_BUSY` and `Retry-After`. Nothing of the request was done, so it may be sent again.
+ */
+export function isServerBusy(e: unknown): boolean {
+  return e instanceof ApiError && e.status === 503 && e.code === 'INTERNAL_ERROR' && (e.details as { reason?: unknown } | null | undefined)?.reason === 'SERVER_BUSY';
 }
 
 export function isApiError(e: unknown): e is ApiError {

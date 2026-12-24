@@ -1,5 +1,5 @@
 /** Turns an auth API error into what the sign-in pages show (title, message, countdown). */
-import { ApiError } from '@/api';
+import { ApiError, isServerBusy } from '@/api';
 import { t, type MessageKey } from '@/i18n';
 
 export interface AuthErrorView {
@@ -19,6 +19,8 @@ export interface AuthErrorView {
 export function authErrorView(e: unknown, realm: 'platform' | 'tenant' = 'tenant', notFound?: MessageKey): AuthErrorView {
   const err = e instanceof ApiError ? e : new ApiError({ code: 'UNKNOWN', message: e instanceof Error ? e.message : String(e) });
   const retry = err.retryAfterSeconds;
+  // beatplan_back P11-K13: 503 INTERNAL_ERROR + SERVER_BUSY — nothing was done; the same action can be tried again soon.
+  if (isServerBusy(err)) return { code: 'SERVER_BUSY', tone: 'warning', title: t('auth.err.SERVER_BUSY.title'), message: t('auth.err.SERVER_BUSY') };
   switch (err.code) {
     case 'INVALID_CREDENTIALS':
       return { code: err.code, tone: 'danger', title: t('auth.err.INVALID_CREDENTIALS.title'), message: t('auth.err.INVALID_CREDENTIALS') };

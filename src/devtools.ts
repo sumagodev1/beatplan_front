@@ -65,6 +65,12 @@ export function installDevtools() {
     moveApprovalRule(on: boolean) {
       mockSetMoveApprovalRule(useSession.getState().tenantId, on);
     },
+    /** Mock only: the next `times` requests `METHOD path` answer 503 SERVER_BUSY with Retry-After (seconds, default 2). */
+    mockBusy(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, times: number, retryAfterSeconds?: number) {
+      mockServer.busy(method, path, times, retryAfterSeconds);
+    },
+    /** Mock only: the Idempotency-Key of every request answered busy. */
+    mockBusyKeys: () => [...mockServer.busyKeys],
     /** Mock only: answer `GET path` with this (malformed) body; null = back to the normal handler. Fail-safe checks. */
     mockFault(path: string, body: unknown) {
       mockServer.fault('GET', path, body === null ? undefined : body);

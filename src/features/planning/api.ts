@@ -6,7 +6,6 @@
  */
 import { z, type ZodType } from 'zod';
 import type { QueryValue } from '@/api';
-import { newIdempotencyKey } from '@/api/http';
 import { tenantAuth } from '@/auth';
 import { toPage, type PageResult } from '@/features/platform/api';
 import {
@@ -56,16 +55,16 @@ const post = async <T>(path: string, body: unknown, schema: ZodType<T>): Promise
 const put = async <T>(path: string, body: unknown, schema: ZodType<T>): Promise<T> => (await tc().put(path, body, { schema })).data;
 const patch = async <T>(path: string, body: unknown, schema: ZodType<T>): Promise<T> => (await tc().patch(path, body, { schema })).data;
 /** A write the server de-duplicates by `Idempotency-Key` (one key per user attempt: `useAttemptKey`). */
-const postIdem = async <T>(path: string, body: unknown, schema: ZodType<T>, key: string = newIdempotencyKey()): Promise<T> =>
-  (await tc().post(path, body, { schema, headers: { 'Idempotency-Key': key } })).data;
+const postIdem = async <T>(path: string, body: unknown, schema: ZodType<T>, key?: string): Promise<T> =>
+  (await tc().post(path, body, { schema, ...(key ? { idempotencyKey: key } : {}) })).data;
 async function paged<T>(path: string, row: ZodType<T>, q: Record<string, unknown> & { page?: number; pageSize?: number }): Promise<PageResult<T>> {
   const page = q.page ?? 1;
   const pageSize = q.pageSize ?? 25;
   const res = await tc().get(path, { schema: z.array(row), query: clean({ ...q, page, pageSize }) });
   return toPage(res.data, res.pagination, page, pageSize);
 }
-const putIdem = async <T>(path: string, body: unknown, schema: ZodType<T>, key: string = newIdempotencyKey()): Promise<T> =>
-  (await tc().put(path, body, { schema, headers: { 'Idempotency-Key': key } })).data;
+const putIdem = async <T>(path: string, body: unknown, schema: ZodType<T>, key?: string): Promise<T> =>
+  (await tc().put(path, body, { schema, ...(key ? { idempotencyKey: key } : {}) })).data;
 /** Soft delete with `?version=` (§11.2 templates / recurrences). */
 const delVersion = async (path: string, version: number): Promise<void> => {
   await tc().delete(path, { query: { version } });

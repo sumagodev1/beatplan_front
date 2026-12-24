@@ -6,7 +6,6 @@
  */
 import { z, type ZodType } from 'zod';
 import type { QueryValue } from '@/api';
-import { newIdempotencyKey } from '@/api/http';
 import { tenantAuth } from '@/auth';
 import { toPage, type PageResult } from '@/features/platform/api';
 import { carryRecordSchema } from '@/features/planning/schemas';
@@ -19,8 +18,8 @@ const get = async <T>(path: string, schema: ZodType<T>, query?: object): Promise
 const post = async <T>(path: string, body: unknown, schema: ZodType<T>): Promise<T> => (await tc().post(path, body, { schema })).data;
 const put = async <T>(path: string, body: unknown, schema: ZodType<T>): Promise<T> => (await tc().put(path, body, { schema })).data;
 const patch = async <T>(path: string, body: unknown, schema: ZodType<T>): Promise<T> => (await tc().patch(path, body, { schema })).data;
-const postIdem = async <T>(path: string, body: unknown, schema: ZodType<T>, key: string = newIdempotencyKey()): Promise<T> =>
-  (await tc().post(path, body, { schema, headers: { 'Idempotency-Key': key } })).data;
+const postIdem = async <T>(path: string, body: unknown, schema: ZodType<T>, key?: string): Promise<T> =>
+  (await tc().post(path, body, { schema, ...(key ? { idempotencyKey: key } : {}) })).data;
 async function paged<T>(path: string, row: ZodType<T>, q: Record<string, unknown> & { page?: number; pageSize?: number }): Promise<PageResult<T>> {
   const page = q.page ?? 1;
   const pageSize = q.pageSize ?? 25;

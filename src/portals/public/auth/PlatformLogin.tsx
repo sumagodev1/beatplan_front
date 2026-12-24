@@ -62,7 +62,7 @@ export default function PlatformLogin() {
         <form className="space-y-3" onSubmit={submit} noValidate>
           <TextField label={t('auth.platform.emailLabel')} type="email" autoComplete="username" value={email} onChange={setEmail} error={errors.email} autoFocus />
           <TextField label={t('auth.platform.passwordLabel')} type="password" autoComplete="current-password" value={password} onChange={setPassword} error={errors.password} />
-          <AuthErrorCallout error={apiError} realm="platform" onCountdown={setBlocked} />
+          <AuthErrorCallout error={apiError} realm="platform" onCountdown={setBlocked} busy="auth.err.SERVER_BUSY.password" />
           <Button type="submit" variant="primary" block icon={ShieldCheck} loading={busy} disabled={blocked}>
             {t('auth.platform.signIn')}
           </Button>

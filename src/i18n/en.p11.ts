@@ -38,6 +38,11 @@ export const enP11 = {
   'err.CONFLICT.OVERLAPPING_LEAVE': 'You already have leave on these days. Change the dates or withdraw the other request.',
   'err.CONFLICT.OVERLAPPING_LEAVE.MORNING': 'You already have leave for the morning of {date}. Ask for the afternoon, or change the other request.',
   'err.CONFLICT.OVERLAPPING_LEAVE.AFTERNOON': 'You already have leave for the afternoon of {date}. Ask for the morning, or change the other request.',
+  // beatplan_back P11-K13: 503 INTERNAL_ERROR with details.reason SERVER_BUSY and Retry-After
+  'auth.err.SERVER_BUSY.title': 'The server is busy',
+  'auth.err.SERVER_BUSY': 'The server is busy, try again in a moment.',
+  'auth.err.SERVER_BUSY.password': 'The server is busy, try again in a moment. Enter your password again to sign in.',
+  'auth.err.SERVER_BUSY.otp': 'The server is busy, try again in a moment. Enter the code again to sign in.',
   // GAPS P10-W49: a date with only some parts cleared, in a dialog or drawer
   'p11.date.halfCleared': 'A date here is not complete. Finish it, or clear all of its parts to leave it empty.',
   // §9 (v2.1): menu entries whose screen is not built yet

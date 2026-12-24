@@ -8,7 +8,6 @@ import { AlertTriangle, CalendarClock, Plus, Trash2 } from 'lucide-react';
 import { t } from '@/i18n';
 import { Button, Callout, Drawer, Field, Input, NumberInput, Radio, Select, Switch, Textarea, type SelectOption } from '@/components/ui';
 import { confirm } from '@/store/toast';
-import { newIdempotencyKey } from '@/api/http';
 import { kpiDefinitionsApi } from './api';
 import type { KpiDefinition, MeasureCatalogue } from './schemas';
 import { createBodyOf, definitionChanges, draftOf, formulaWords, draftProblems, plannedChange, restateMonths, standardFormulaOf, updateBodyOf, type KpiDraft, type Part } from './kpiModel';
@@ -36,7 +35,6 @@ export function KpiEditor({ row, rows, catalogue, names, today, onClose, onSaved
   const [busy, setBusy] = useState(false);
   const [checked, setChecked] = useState(false);
   const [problem, setProblem] = useState<KpiSaveProblem | null>(null);
-  const [key] = useState(() => newIdempotencyKey());
   const set = (patch: Partial<KpiDraft>) => setD((x) => ({ ...x, ...patch }));
   const target = row?.formula?.kind === 'TARGET';
   const fixed = !!row?.standard;
@@ -74,7 +72,7 @@ export function KpiEditor({ row, rows, catalogue, names, today, onClose, onSaved
     setProblem(null);
     try {
       if (isNew) {
-        onSaved(await kpiDefinitionsApi.create(createBodyOf(d), key), true);
+        onSaved(await kpiDefinitionsApi.create(createBodyOf(d)), true);
       } else {
         const b = updateBodyOf(row, d, replaceScheduled);
         if (!b) return;

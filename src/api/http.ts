@@ -13,7 +13,7 @@
  * Not wired into screens yet: the prototype still reads local zustand state.
  */
 import type { ZodType } from 'zod';
-import { ApiError, codeForStatus } from './errors';
+import { ApiError, codeForStatus, isServerBusy } from './errors';
 import { envelopeSchema, type ApiMeta, type Page, type Pagination } from './envelope';
 import { parseOrThrow } from './validation';
 import { uuid } from '@/lib/utils';
@@ -137,10 +137,43 @@ export function buildUrl(baseUrl: string, path: string, query?: Record<string, Q
 }
 
 const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+/** Longest `Retry-After` the client waits for by itself; a longer one is left to the person. */
+export const RETRY_AFTER_CAP_MS = 10_000;
+const RETRY_SPREAD_MAX_MS = 1_000;
+/** Answers that say the request was refused before anything was done. */
+const NOT_DONE_CODES: readonly string[] = ['RATE_LIMITED', 'MAINTENANCE_BLOCKED'];
+const OPEN_KEY_TTL_MS = 30 * 60_000;
+const OPEN_KEY_MAX = 100;
+const headerKey = (h: Record<string, string> | undefined) => (h ? Object.entries(h).find(([k]) => k.toLowerCase() === 'idempotency-key')?.[1] : undefined);
+/** Same method, path, query and JSON body = the same write (files and form data are not remembered). */
+function signatureOf(method: HttpMethod, path: string, o: RequestOptions<unknown>): string | null {
+  const b = o.body;
+  if ((typeof FormData !== 'undefined' && b instanceof FormData) || (typeof Blob !== 'undefined' && b instanceof Blob)) return null;
+  try {
+    return `${method} ${path} ${JSON.stringify(o.query ?? {})} ${JSON.stringify(b ?? null)}`;
+  } catch {
+    return null;
+  }
+}
+/**
+ * No definitive answer yet: any 5xx (also SERVER_BUSY — until the server guarantees that a repeat with the same key never
+ * saves twice, a create is never sent again with a new key), 408 / 429, a lost connection, a timeout.
+ */
+const outcomeUnknown = (e: ApiError) => e.status >= 500 || e.status === 0 || e.status === 408 || e.status === 429 || e.code === 'NETWORK_ERROR' || e.code === 'TIMEOUT';
+/** `Retry-After` in seconds (a number or an HTTP date); undefined when absent or unreadable. */
+function retryAfterOf(h: Headers): number | undefined {
+  const v = h.get('retry-after');
+  if (!v) return undefined;
+  if (/^\d+$/.test(v.trim())) return Number(v.trim());
+  const at = Date.parse(v);
+  return Number.isNaN(at) ? undefined : Math.max(0, Math.ceil((at - Date.now()) / 1000));
+}
 
 export class HttpClient {
   private readonly opts: Required<Pick<HttpClientOptions, 'timeoutMs' | 'maxRetries' | 'retryBaseDelayMs'>> & HttpClientOptions;
   private refreshing: Promise<RefreshResult> | null = null;
+  /** Writes whose outcome is unknown (503, lost connection …), by signature: sent again unchanged, they keep their key. */
+  private readonly openKeys = new Map<string, { key: string; at: number }>();
 
   constructor(options: HttpClientOptions) {
     this.opts = { timeoutMs: 15000, maxRetries: 2, retryBaseDelayMs: 300, ...options };
@@ -176,33 +209,70 @@ export class HttpClient {
   async request<T>(method: HttpMethod, path: string, options: RequestOptions<T> = {}): Promise<ApiResult<T>> {
     // P10-W49: a form value still marked as an unfinished date (src/features/forms/unfinished.ts) never leaves the browser.
     if (MUTATING.has(method) && holdsUnfinishedMarker(options.body)) throw unfinishedDateError();
-    const idempotencyKey = options.idempotencyKey === false ? undefined : (options.idempotencyKey ?? (MUTATING.has(method) ? newIdempotencyKey() : undefined));
+    // The caller's key (option or header) wins; else a write sent again unchanged after an unknown outcome keeps its key.
+    const explicitKey = options.idempotencyKey === false ? undefined : (options.idempotencyKey ?? headerKey(options.headers));
+    const sig = MUTATING.has(method) && options.idempotencyKey !== false && !explicitKey ? signatureOf(method, path, options) : null;
+    const idempotencyKey = options.idempotencyKey === false ? undefined : (explicitKey ?? (sig ? this.openKey(sig) : undefined));
     const maxRetries = options.retries ?? this.opts.maxRetries;
     let refreshed = false;
     let attempt = 0;
     for (;;) {
       try {
-        return await this.attempt<T>(method, path, options, idempotencyKey, attempt);
+        const res = await this.attempt<T>(method, path, options, idempotencyKey, attempt);
+        if (sig) this.openKeys.delete(sig);
+        return res;
       } catch (e) {
         const err = e instanceof ApiError ? e : new ApiError({ code: 'UNKNOWN', message: e instanceof Error ? e.message : String(e), cause: e });
         if (!options.anonymous && err.status === 401 && REFRESHABLE.includes(err.code) && !refreshed && this.opts.auth?.refresh) {
           refreshed = true;
           const r = await this.refreshToken();
           if (r.ok) continue;
+          if (sig) this.openKeys.delete(sig);
           // Transient refresh failure (network, 5xx, 429, 409): the session is not gone — surface that failure.
           if (!r.definitive && r.error) throw r.error;
           this.opts.auth.onAuthFailure?.(err);
           throw err;
         }
         if (!options.anonymous && SESSION_ENDING_CODES.includes(err.code)) this.opts.auth?.onAuthFailure?.(err);
-        if (err.retryable && attempt < maxRetries && !options.signal?.aborted) {
-          await (this.opts.sleep ?? defaultSleep)(this.backoff(attempt));
+        const delay = attempt < maxRetries && !options.signal?.aborted ? this.retryDelay(method, err, attempt) : null;
+        if (delay !== null) {
+          await (this.opts.sleep ?? defaultSleep)(delay);
           attempt++;
           continue;
         }
+        // A definitive answer ends the attempt; after a 5xx, 408 / 429, a lost connection or a timeout the key stays open.
+        if (sig && !outcomeUnknown(err)) this.openKeys.delete(sig);
         throw err;
       }
     }
+  }
+
+  /** The key of a write that is still open (same method, path, query and body), else a new one. */
+  private openKey(sig: string): string {
+    const now = Date.now();
+    for (const [k, v] of this.openKeys) if (now - v.at > OPEN_KEY_TTL_MS) this.openKeys.delete(k);
+    const hit = this.openKeys.get(sig);
+    if (hit) return hit.key;
+    const key = newIdempotencyKey();
+    this.openKeys.set(sig, { key, at: now });
+    if (this.openKeys.size > OPEN_KEY_MAX) this.openKeys.delete(this.openKeys.keys().next().value as string);
+    return key;
+  }
+
+  /**
+   * When to send a request again by itself (null = not): reads always on a retryable error; a write only when the server
+   * said that nothing was done (SERVER_BUSY, RATE_LIMITED, MAINTENANCE_BLOCKED) — never after a timeout, a lost
+   * connection or another server error, where it may have been saved. `Retry-After` is respected up to a limit (beyond
+   * it the person decides), with a little random spread so that many clients do not come back at the same moment.
+   */
+  private retryDelay(method: HttpMethod, err: ApiError, attempt: number): number | null {
+    if (!err.retryable) return null;
+    if (MUTATING.has(method) && !(isServerBusy(err) || NOT_DONE_CODES.includes(err.code))) return null;
+    const after = err.retryAfterSeconds;
+    if (after === undefined) return this.backoff(attempt);
+    const ms = after * 1000;
+    if (ms > RETRY_AFTER_CAP_MS) return null;
+    return Math.round(ms + Math.random() * Math.min(RETRY_SPREAD_MAX_MS, ms * 0.2));
   }
 
   /** Single-flight refresh: concurrent callers share one in-flight refresh. */
@@ -288,7 +358,14 @@ export class HttpClient {
     if (!parsed.success) {
       if (!res.ok) {
         const code = codeForStatus(res.status);
-        throw new ApiError({ code, message: res.statusText || `HTTP ${res.status}`, status: res.status, requestId: serverRequestId, retryable: res.status >= 500 || res.status === 429 || undefined });
+        throw new ApiError({
+          code,
+          message: res.statusText || `HTTP ${res.status}`,
+          status: res.status,
+          requestId: serverRequestId,
+          retryable: res.status >= 500 || res.status === 429 || undefined,
+          retryAfterSeconds: retryAfterOf(res.headers),
+        });
       }
       throw new ApiError({ code: 'INVALID_RESPONSE', message: 'Response is not a standard API envelope', status: res.status, requestId: serverRequestId, details: body });
     }
@@ -302,6 +379,7 @@ export class HttpClient {
         retryable: env.error.retryable,
         status: res.status,
         requestId: reqId,
+        retryAfterSeconds: retryAfterOf(res.headers),
       });
     }
     const data = options.schema ? parseOrThrow(options.schema, env.data, 'Response did not match the expected schema') : (env.data as T);

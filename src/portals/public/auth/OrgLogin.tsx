@@ -252,7 +252,7 @@ export default function OrgLogin() {
             <form className="space-y-3" onSubmit={submitPassword} noValidate>
               <TextField label={t('auth.org.identifierLabel')} value={identifier} onChange={setIdentifier} error={errors.identifier} placeholder={t('auth.org.identifierPlaceholder')} autoComplete="username" autoFocus />
               <TextField label={t('auth.org.passwordLabel')} type="password" value={password} onChange={setPassword} error={errors.password} autoComplete="current-password" />
-              <AuthErrorCallout error={apiError} onCountdown={setBlocked} />
+              <AuthErrorCallout error={apiError} onCountdown={setBlocked} busy="auth.err.SERVER_BUSY.password" />
               <Button type="submit" variant="primary" block icon={Lock} loading={busy} disabled={blocked}>
                 {t('auth.org.signIn')}
               </Button>
@@ -301,7 +301,7 @@ export default function OrgLogin() {
               {notice}
             </p>
           )}
-          <AuthErrorCallout error={apiError} onCountdown={setBlocked} notFound="auth.err.NOT_FOUND.mobile" />
+          <AuthErrorCallout error={apiError} onCountdown={setBlocked} notFound="auth.err.NOT_FOUND.mobile" busy="auth.err.SERVER_BUSY.otp" />
           <Button type="submit" variant="primary" block icon={Lock} loading={busy} disabled={blocked}>
             {t('auth.org.verify')}
           </Button>

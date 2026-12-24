@@ -6,7 +6,6 @@
  */
 import { z, type ZodType } from 'zod';
 import type { DownloadResult, QueryValue } from '@/api';
-import { newIdempotencyKey } from '@/api/http';
 import { tenantAuth } from '@/auth';
 import { toPage, type PageResult } from '@/features/platform/api';
 import {
@@ -76,8 +75,8 @@ const post = async <T>(path: string, body: unknown, schema: ZodType<T>): Promise
 const patch = async <T>(path: string, body: unknown, schema: ZodType<T>): Promise<T> => (await tc().patch(path, body, { schema })).data;
 const put = async <T>(path: string, body: unknown, schema: ZodType<T>): Promise<T> => (await tc().put(path, body, { schema })).data;
 /** A write the server de-duplicates by `Idempotency-Key` (one key per user attempt: `useAttemptKey`). */
-const postIdem = async <T>(path: string, body: unknown, schema: ZodType<T>, key: string = newIdempotencyKey()): Promise<T> =>
-  (await tc().post(path, body, { schema, headers: { 'Idempotency-Key': key } })).data;
+const postIdem = async <T>(path: string, body: unknown, schema: ZodType<T>, key?: string): Promise<T> =>
+  (await tc().post(path, body, { schema, ...(key ? { idempotencyKey: key } : {}) })).data;
 const del = async <T>(path: string, body: unknown, schema: ZodType<T>): Promise<T> => (await tc().delete(path, { body, schema })).data;
 async function paged<T>(path: string, row: ZodType<T>, q: object & { page?: number; pageSize?: number }): Promise<PageResult<T>> {
   const page = q.page ?? 1;

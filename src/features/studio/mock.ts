@@ -292,12 +292,21 @@ export interface TStudio {
   configVersion: number;
   /** §11.9.3 auto-number counters: `<entityKey>|<period>` → last value. */
   counters?: Record<string, number>;
+  /** beatplan_back bef66f6: operationId → the content first sent with it (other content: 409 OPERATION_ID_REUSED). */
+  opContent?: Record<string, string>;
 }
 interface MockState {
   tenants: Record<string, TStudio>;
 }
 
 let state: MockState = { tenants: {} };
+
+/** beatplan_back bef66f6: an operation id sent again with other content is refused, never answered with the first result. */
+const operationIdReused = () => err('CONFLICT', 'This operation id was already used', 409, { reason: 'OPERATION_ID_REUSED' });
+const contentDiffers = (t: TStudio, operationId: string, sent: string) => t.opContent?.[operationId] !== undefined && t.opContent[operationId] !== sent;
+function rememberContent(t: TStudio, operationId: string, sent: string) {
+  (t.opContent ??= {})[operationId] = sent;
+}
 let persist = true;
 const save = () => {
   if (persist) saveJSON(KEY, state);
@@ -1160,6 +1169,7 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
 
   /** One action, checked in the server's order (§11.6). */
   const act = (c: Caller, id: string, b: Record<string, unknown>) => {
+    const sent = JSON.stringify([id, str(b.action), typeof b.comment === 'string' ? b.comment.trim() || null : null, b.delegateToUserId ?? null]);
     const action = str(b.action);
     if (!(APPROVAL_ACTIONS as readonly string[]).includes(action)) throw invalid('action', 'Invalid option');
     const operationId = str(b.operationId);
@@ -1168,9 +1178,10 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
     const comment = typeof b.comment === 'string' ? b.comment.trim() : '';
     const prior = c.t.requests.flatMap((r) => r.actions.map((a) => ({ r, a }))).find((x) => x.a.operationId === operationId);
     if (prior) {
-      if (prior.r.id !== id || prior.a.actorId !== c.userId) throw err('CONFLICT', 'This operation id was already used', 409, { reason: 'OPERATION_ID_REUSED' });
+      if (prior.r.id !== id || prior.a.actorId !== c.userId || contentDiffers(c.t, operationId, sent)) throw operationIdReused();
       return actionResult(prior.r, prior.a.action, true);
     }
+    rememberContent(c.t, operationId, sent);
     const r = c.t.requests.find((x) => x.id === id);
     if (!r) throw notFound('Approval request');
     const isRequester = r.requesterId === c.userId;
@@ -1974,10 +1985,12 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       const f = c.t.forms.find((x) => x.key === req.params.key && x.status === 'ACTIVE');
       if (!f || !published(f)) throw notFound('Form');
       const first = c.t.submissions.find((x) => x.operationId === operationId);
+      const sent = JSON.stringify([f.key, b.formVersion ?? null, b.values ?? null, str(b.recordId) || null, str(b.customerId) || null]);
       if (first) {
-        if (first.submittedBy === c.userId && first.formKey === f.key) return submissionDto(c, first);
-        throw err('CONFLICT', 'This operation id was already used', 409, { reason: 'OPERATION_ID_REUSED' });
+        if (first.submittedBy === c.userId && first.formKey === f.key && !contentDiffers(c.t, operationId, sent)) return submissionDto(c, first);
+        throw operationIdReused();
       }
+      rememberContent(c.t, operationId, sent);
       const v = b.formVersion === undefined ? published(f)! : versionAt(f, Number(b.formVersion));
       if (!v) throw notFound('Form version');
       let recordId: string | null = null;
@@ -2504,10 +2517,12 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       // user → 409).
       const r = recordOr404(c, req.params.key, req.params.id);
       const prior = c.t.history.find((h) => h.operationId === operationId);
+      const sent = JSON.stringify([r.id, str(b.transition), comment || null, b.evidence ?? null, b.formValues ?? null]);
       if (prior) {
-        if (prior.recordId !== r.id || prior.actorId !== c.userId) throw err('CONFLICT', 'This operation id was already used', 409, { reason: 'OPERATION_ID_REUSED' });
+        if (prior.recordId !== r.id || prior.actorId !== c.userId || contentDiffers(c.t, operationId, sent)) throw operationIdReused();
         return { outcome: prior.outcome, replayed: true, log: logDto(c, prior), record: recordDto(c, r) };
       }
+      rememberContent(c.t, operationId, sent);
       const spec = wfVersionOf(c.t, r);
       if (!r.workflowKey || !r.workflowVersion || !spec) throw err('INVALID_TRANSITION', 'This record has no workflow', 409, { reason: 'NO_WORKFLOW' });
       if (r.version !== b.version) throw err('CONFLICT', 'The record was changed by someone else. Reload and try again.', 409, { reason: 'VERSION_CONFLICT', currentVersion: r.version });

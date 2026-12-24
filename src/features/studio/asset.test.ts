@@ -198,7 +198,10 @@ describe('Asset exit scenario (mock)', () => {
     const opS = crypto.randomUUID();
     expect(await fail(api.post('/forms/asset_inspection/submissions', { operationId: opS, values: { ok: true } }))).toMatchObject({ details: [{ path: 'recordId', code: 'REQUIRED' }] });
     const s1 = formSubmissionSchema.parse((await api.post('/forms/asset_inspection/submissions', { operationId: opS, values: { ok: true }, recordId: rec.id })).data);
-    expect(formSubmissionSchema.parse((await api.post('/forms/asset_inspection/submissions', { operationId: opS, values: { ok: false }, recordId: rec.id })).data).id).toBe(s1.id);
+    // the same operationId with the same content → the first submission; with other content → 409 OPERATION_ID_REUSED
+    // (beatplan_back bef66f6: a corrected form is never told that it is saved)
+    expect(formSubmissionSchema.parse((await api.post('/forms/asset_inspection/submissions', { operationId: opS, values: { ok: true }, recordId: rec.id })).data).id).toBe(s1.id);
+    expect(await fail(api.post('/forms/asset_inspection/submissions', { operationId: opS, values: { ok: false }, recordId: rec.id }))).toMatchObject({ code: 'CONFLICT', status: 409, details: { reason: 'OPERATION_ID_REUSED' } });
     caller = { tenantId: 'ten_nova', userId: fieldUser };
 
     // the record's workflow: state, what the caller may run now, history
@@ -256,7 +259,9 @@ describe('Asset exit scenario (mock)', () => {
     const opA = crypto.randomUUID();
     const res = approvalActionResultSchema.parse((await api.post(`/approvals/requests/${reqId}/actions`, { action: 'APPROVE', comment: 'ok', operationId: opA, version: 1 })).data);
     expect(res).toMatchObject({ status: 'APPROVED', replayed: false, version: 2 });
-    expect(approvalActionResultSchema.parse((await api.post(`/approvals/requests/${reqId}/actions`, { action: 'APPROVE', operationId: opA, version: 1 })).data)).toMatchObject({ replayed: true, status: 'APPROVED' });
+    expect(approvalActionResultSchema.parse((await api.post(`/approvals/requests/${reqId}/actions`, { action: 'APPROVE', comment: 'ok', operationId: opA, version: 1 })).data)).toMatchObject({ replayed: true, status: 'APPROVED' });
+    // the same operationId with another comment is refused, never answered with the first result (bef66f6)
+    expect(await fail(api.post(`/approvals/requests/${reqId}/actions`, { action: 'APPROVE', comment: 'ok, see X', operationId: opA, version: 1 }))).toMatchObject({ code: 'CONFLICT', details: { reason: 'OPERATION_ID_REUSED' } });
     expect(await fail(api.post(`/approvals/requests/${reqId}/actions`, { action: 'APPROVE', operationId: crypto.randomUUID(), version: 2 }))).toMatchObject({ code: 'CONFLICT', details: { reason: 'ALREADY_DECIDED', status: 'APPROVED' } });
     expect(z.array(approvalInboxItemSchema).parse((await api.get('/approvals/inbox', { query: { box: 'decided' } })).data).map((r) => r.id)).toContain(reqId);
     const h = approvalRequestDetailSchema.parse((await api.get(`/approvals/requests/${reqId}`)).data).history.map((x) => x.action);

@@ -169,7 +169,7 @@ export const enP11 = {
   'insights.kpi.words.target': '{top} compared with {bottom}',
   'insights.kpi.words.scaled': '{text}, multiplied by {n}',
   'insights.kpi.words.composite': 'Weighted mix of {parts}',
-  'insights.kpi.words.share': '{name} {n} %',
+  'insights.kpi.words.share': '{name}: {n} %',
   // callouts
   'insights.kpi.needs.title': 'These KPIs could not be taken over and are switched off',
   'insights.kpi.needs.body': 'The update could not translate how they were counted. Define them again, then switch them on. Until then they show no figures.',

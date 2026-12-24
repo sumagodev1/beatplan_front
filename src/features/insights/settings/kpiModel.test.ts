@@ -39,7 +39,7 @@ describe('formula words', () => {
     expect(formulaWords({ kind: 'SUM', numerator: { completed_visits: 1, missed_visits: -1, planned_visits: 2 }, scale: 1 }, 'COUNT', name, kpi)).toMatch(/^.+ − .+ \+ 2 × .+$/);
     expect(formulaWords({ kind: 'RATIO', numerator: { completed_visits: 1 }, denominator: { planned_visits: 1 }, scale: 100 }, 'PERCENT', name, kpi)).toContain('as a share of');
     expect(formulaWords({ kind: 'COMPOSITE', components: { attendance_pct: 60, visit_adherence_pct: 40 }, scale: 1 }, 'PERCENT', name, kpi)).toBe(
-      'Weighted mix of Attendance 60 %, Visit adherence 40 %',
+      'Weighted mix of Attendance: 60 %, Visit adherence: 40 %',
     );
     expect(formulaWords({ kind: 'SUM', numerator: { completed_visits: 1 }, scale: 1000 }, 'COUNT', name, kpi)).toContain('multiplied by');
     expect(formulaWords(null, 'COUNT', name, kpi)).toMatch(/Not defined/);

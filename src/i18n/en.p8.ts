@@ -611,6 +611,8 @@ export const enP8 = {
   'p8.exc.bulkTitle': '{action} — {n} exceptions',
   'p8.exc.bulkHint': 'Each exception is checked on its own; the result lists any that could not be done.',
   'p8.exc.bulkDone': '{ok} of {n} done.',
+  'p8.exc.alreadyProcessed': 'Already processed. Some lines may have been saved by the first attempt; check the list before you do anything again.',
+  'p8.exc.waiting': 'Still being saved or not known yet: {n}. Load the list again in a moment.',
   'p8.exc.detail': 'Exception',
   'p8.exc.chain': 'Carry-forward history',
   'p8.exc.noChain': 'Not carried forward yet.',

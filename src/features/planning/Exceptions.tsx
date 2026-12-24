@@ -28,6 +28,7 @@ import { MasterSelect, PersonSelect, useMaster } from '@/features/orgcore/ui';
 import { toast } from '@/store/toast';
 import { orgDayOf } from '@/lib/time';
 import { exceptionsApi, plansApi, type ExceptionActionInput } from './api';
+import { bulkAlreadyProcessed } from './bulkOutcome';
 import { EXCEPTION_KINDS, type ExceptionAction, type ExceptionDetail, type ExceptionKind, type ExceptionRow } from './schemas';
 import { codeText, usePlanFormat, useP8 } from './ui';
 import { labelOf } from '@/features/studio/hooks';
@@ -468,6 +469,8 @@ function ActionDialog({ rows, detail, action, onClose, onDone }: { rows: Excepti
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [results, setResults] = useState<{ id: string; ok: boolean; name: string; message: string | null }[] | null>(null);
+  // A bulk call answered ALREADY_SAVED: processed by the first attempt, perhaps only in part (second review of eeab479).
+  const [processed, setProcessed] = useState<string | null>(null);
   const key = useAttemptKey();
   const needsDate = needs.date;
   const needsUser = needs.user;
@@ -513,7 +516,11 @@ function ActionDialog({ rows, detail, action, onClose, onDone }: { rows: Excepti
         onDone();
       }
     } catch (e) {
-      setError(e);
+      const note = single ? null : bulkAlreadyProcessed(e);
+      if (note) {
+        setProcessed(note);
+        onDone();
+      } else setError(e);
     } finally {
       setBusy(false);
     }
@@ -530,7 +537,7 @@ function ActionDialog({ rows, detail, action, onClose, onDone }: { rows: Excepti
       tone={action === 'CANCEL' ? 'danger' : 'default'}
       size="md"
       footer={
-        results ? (
+        results || processed ? (
           <Button variant="primary" onClick={onClose}>
             {t('common.close')}
           </Button>
@@ -553,7 +560,11 @@ function ActionDialog({ rows, detail, action, onClose, onDone }: { rows: Excepti
       }
     >
       <div className="space-y-3" data-testid="p8-exc-action">
-        {results ? (
+        {processed ? (
+          <Callout tone="info" data-testid="p8-exc-processed">
+            {processed}
+          </Callout>
+        ) : results ? (
           <div data-testid="p8-exc-results">
             <Callout tone={okCount === results.length ? 'success' : 'warning'}>{t('p8.exc.bulkDone', { ok: okCount, n: results.length })}</Callout>
             <ul className="mt-2 space-y-1 text-[13px]">

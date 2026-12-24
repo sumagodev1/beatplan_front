@@ -23,6 +23,7 @@ import { DeniedState } from '@/features/rbac/ui';
 import { PersonSelect } from '@/features/orgcore/ui';
 import { toast } from '@/store/toast';
 import { exceptionsApi, replanApi, type ExceptionActionInput } from './api';
+import { linesOfFailedGroup, type LineResult } from './bulkOutcome';
 import { REPLAN_STATUSES, type ExceptionRow, type ReplanDetail, type ReplanEvent, type ReplanStatus } from './schemas';
 import { ActionDialog, codeText, usePlanFormat, useP8, weekdayOf } from './ui';
 
@@ -171,7 +172,6 @@ export function ReplanningEventPage() {
 
 type LineAction = 'REASSIGN' | 'RESCHEDULE' | 'CARRY_FORWARD' | 'CANCEL';
 type Line = { pick: boolean; action: LineAction; userId: string | null; date: string | null };
-type LineResult = { id: string; ok: boolean; message: string | null };
 
 /** The working day after the absence (weekends are not known here: the server checks the day; code review M5). */
 export function dayAfter(date: string): string {
@@ -267,16 +267,26 @@ function Wizard({ ev, reload, results, setResults }: { ev: ReplanDetail; reload:
         const r = await exceptionsApi.bulk(body, attemptKey(body));
         okGroups++;
         out.push(
-          ...r.map((x) => ({ id: x.id, ok: x.ok, message: x.error ? errorMessage(new ApiError({ code: x.error.code, message: x.error.message, status: 409, details: x.error.details })) : null })),
+          ...r.map((x): LineResult => ({
+            id: x.id,
+            ok: x.ok,
+            state: x.ok ? 'done' : 'failed',
+            message: x.error ? errorMessage(new ApiError({ code: x.error.code, message: x.error.message, status: 409, details: x.error.details })) : null,
+          })),
         );
       } catch (err) {
-        const message = errorMessage(err);
-        out.push(...g.rows.map((e) => ({ id: e.id, ok: false, message })));
+        // ALREADY_SAVED: processed by the first attempt (done); still being saved / not known: waiting, not failed.
+        const lines = linesOfFailedGroup(
+          g.rows.map((e) => e.id),
+          err,
+        );
+        if (lines.every((l) => l.state === 'done')) okGroups++;
+        out.push(...lines);
       }
     }
     const ok = out.filter((x) => x.ok).length;
     if (ok === out.length) toast.success(t('p8.replan.applied', { n: ok }));
-    else if (okGroups < groups.length) toast.warning(t('p8.replan.partial', { ok: okGroups, n: groups.length }));
+    else if (okGroups < groups.length && out.some((x) => x.state === 'failed')) toast.warning(t('p8.replan.partial', { ok: okGroups, n: groups.length }));
     setResults(out.filter((x) => !x.ok).length ? out : null);
     setApplying(false);
     reload();
@@ -310,17 +320,22 @@ function Wizard({ ev, reload, results, setResults }: { ev: ReplanDetail; reload:
           {t('p8.exc.bulkDone', { ok: results.filter((r) => r.ok).length, n: results.length })}
           <ul className="mt-1 text-[13px]">
             {results
-              .filter((r) => !r.ok)
+              .filter((r) => r.state === 'failed')
               .map((r) => {
                 const e = ev.affected.find((x) => x.id === r.id);
                 return (
-                  <li key={r.id}>
+                  <li key={r.id} data-testid="p8-replan-result-failed">
                     {e ? `${e.customerName ?? '—'} · ${fmt.date(e.date)}: ` : ''}
                     {r.message}
                   </li>
                 );
               })}
           </ul>
+          {results.some((r) => r.state === 'waiting') && (
+            <p className="mt-1 text-[13px]" data-testid="p8-replan-waiting">
+              {t('p8.exc.waiting', { n: results.filter((r) => r.state === 'waiting').length })}
+            </p>
+          )}
         </Callout>
       )}
       {step === 0 && (

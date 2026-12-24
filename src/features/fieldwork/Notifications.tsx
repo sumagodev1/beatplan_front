@@ -73,8 +73,17 @@ export function useUnreadCount(enabled: boolean): number | null {
   return n;
 }
 
+/**
+ * Notices the server sends without a link whose place the client knows by the notice code (no server change): the
+ * productive-rule notice (§13.B1) opens the Policy Center of the organization portal — only its policy editors get it.
+ */
+const NOTICE_LINKS: Record<string, (paths: ReturnType<typeof useP9Paths>) => string | null> = {
+  'policy.productive_rule_option': (paths) => (paths.portal === 'ORG' ? '/org/settings?tab=policies' : null),
+};
+
 /** Where a notification's link opens in this portal (the target screen re-checks permission and scope). */
-export function linkTarget(n: Pick<NotificationItem, 'link'>, paths: ReturnType<typeof useP9Paths>): string | null {
+export function linkTarget(n: Pick<NotificationItem, 'link'> & { templateKey?: string }, paths: ReturnType<typeof useP9Paths>): string | null {
+  if (!n.link?.route && n.templateKey && Object.hasOwn(NOTICE_LINKS, n.templateKey)) return NOTICE_LINKS[n.templateKey](paths);
   const r = n.link?.route;
   const p = n.link?.params ?? {};
   // §11.2: params come from the event data (`id`, `date`, `userId`); older keys are read too.

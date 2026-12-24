@@ -109,3 +109,12 @@ test('an own KPI is added; switching off a KPI a target type uses is refused in 
   await page.getByTestId('kpi-save').click();
   await expect(page.getByTestId('kpi-problem')).toContainText('cannot be switched off: the target types');
 });
+
+test('the productive-rule notice opens the Policy Center (decided by its notice code on the web)', async ({ page }) => {
+  await actAs(page, 'ORG');
+  await page.goto('/org/notifications');
+  const notice = page.getByTestId('p9-notif').filter({ hasText: 'New rule for productive' });
+  await expect(notice).toHaveCount(1);
+  await notice.getByRole('link').first().click();
+  await expect(page).toHaveURL(/\/org\/settings\?tab=policies/);
+});

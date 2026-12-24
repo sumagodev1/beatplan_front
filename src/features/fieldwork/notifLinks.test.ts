@@ -58,4 +58,15 @@ describe('notification links', () => {
     expect(linkTarget(link('customer', { id: 'c-1', ...rq }), paths('ORG', '/org'))).toBe('/org/customers/c-1');
     expect(linkTarget(link('record', { entityKey: 'asset', id: 'r-1', ...rq }), paths('MANAGER', '/mgr'))).toBe('/mgr/records/asset?record=r-1');
   });
+
+  it('opens the Policy Center for the productive-rule notice by its code (the server sends no link)', () => {
+    const notice = { templateKey: 'policy.productive_rule_option', link: null } as never;
+    expect(linkTarget(notice, paths('ORG', '/org'))).toBe('/org/settings?tab=policies');
+    expect(linkTarget(notice, paths('MANAGER', '/mgr'))).toBeNull();
+    // other notices without a link stay without one
+    expect(linkTarget({ templateKey: 'export.ready', link: null } as never, paths('ORG', '/org'))).toBeNull();
+    // a link the server sends wins
+    expect(linkTarget({ templateKey: 'policy.productive_rule_option', link: { route: 'notifications', params: {} } } as never, paths('ORG', '/org'))).toBe('/org/notifications');
+  });
 });
+

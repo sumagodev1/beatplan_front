@@ -1789,6 +1789,26 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
         addVersion(t, tw, 'APPROVED', null, null);
       }
     });
+    // Next week: one approved plan (the third field person), so planning always has work ahead — also on the last day
+    // of a week (the night run's Sunday clock, GAPS P10-W45). The people with own daily plans below (4th to 6th) keep
+    // next week free, and nobody has a plan for the week after (moved work then waits, §11.10).
+    const nextWeekStart = addDays(thisWeek.endDate, 1);
+    field.slice(2, 3).forEach((u) => {
+      const nw = weeklyPlanFor(sys, u.id, nextWeekStart);
+      const per = weekOf(t, nextWeekStart)!;
+      generateWeekly(tenantId, t, nw);
+      if (!itemsOf(t, nw.id).length) {
+        const mine = custs.filter((x) => x.assignedUserId === u.id).concat(custs.filter((x) => !x.assignedUserId).slice(16)).slice(0, 10);
+        datesOf(per.startDate, per.endDate)
+          .filter((x) => !blockedOf(tenantId, x))
+          .slice(0, 5)
+          .forEach((day, di) => mine.slice(di * 2, di * 2 + 2).forEach((cu, k) => t.items.push(newItem(nw.id, { customerId: cu.id, date: day, sequence: k + 1, source: 'GENERATED' }))));
+      }
+      nw.status = 'APPROVED';
+      nw.approvedAt = nowIso();
+      nw.lockedAt = nowIso();
+      addVersion(t, nw, 'APPROVED', null, null);
+    });
     // §11.9 own daily plans: three people sent a plan from the phone for the first working day of next week (a day
     // no weekly plan covers yet); it waits in their manager's approvals inbox (§11.9.6).
     const nextDay = datesOf(addDays(thisWeek.endDate, 1), addDays(thisWeek.endDate, 7)).find((x) => !blockedOf(tenantId, x));

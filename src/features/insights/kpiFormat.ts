@@ -18,7 +18,8 @@ import type { Dec, KpiDirection, KpiUnit, KpiValue } from './types';
 export const NUMBER_LOCALE = 'en-IN';
 
 /** Currency format of the organization written around the given digits: Intl reads a template, never the figure. */
-function currencyAround(grouped: string, negative: boolean, currency: string): string {
+function currencyAround(grouped: string, negative: boolean, currency: string | undefined): string {
+  if (!currency) return `${negative ? '-' : ''}${grouped}`;
   let parts: Intl.NumberFormatPart[];
   try {
     parts = new Intl.NumberFormat(NUMBER_LOCALE, { style: 'currency', currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).formatToParts(negative ? -1 : 1);
@@ -47,7 +48,8 @@ function duration(value: Dec): string {
 }
 
 /** A figure on a tile (§2.2a). `null` → "—" (the reason is said beside it, never 0). */
-export function formatTile(value: Dec | null | undefined, unit: KpiUnit, currency = 'INR'): string {
+/** `currency` is the answer's (`KpiValues.currency`); without it a money figure is written without a symbol. */
+export function formatTile(value: Dec | null | undefined, unit: KpiUnit, currency?: string): string {
   if (value === null || value === undefined) return '—';
   switch (unit) {
     case 'PERCENT':
@@ -66,7 +68,7 @@ export function formatTile(value: Dec | null | undefined, unit: KpiUnit, currenc
 }
 
 /** The unshortened figure (2 decimals as sent) for tables, reports and screen readers. */
-export function formatFull(value: Dec | null | undefined, unit: KpiUnit, currency = 'INR'): string {
+export function formatFull(value: Dec | null | undefined, unit: KpiUnit, currency?: string): string {
   if (value === null || value === undefined) return '—';
   if (unit === 'CURRENCY') return formatTile(value, unit, currency);
   const grouped = groupDigits(value, NUMBER_LOCALE);
@@ -94,7 +96,7 @@ export interface ChangeView {
 }
 
 /** The change to the period before (§8.2a): points for PERCENT, % for every other unit; the sign says up or down. */
-export function changeView(kv: Pick<KpiValue, 'unit' | 'direction' | 'previous' | 'changePct' | 'changePoints'>, currency = 'INR'): ChangeView {
+export function changeView(kv: Pick<KpiValue, 'unit' | 'direction' | 'previous' | 'changePct' | 'changePoints'>, currency?: string): ChangeView {
   const raw = kv.unit === 'PERCENT' ? kv.changePoints : kv.changePct;
   const previous = kv.previous === undefined ? null : t('insights.previous', { value: formatTile(kv.previous, kv.unit, currency) });
   if (raw === null || raw === undefined) return { text: null, arrow: null, tone: 'neutral', previous };

@@ -8,11 +8,11 @@
 import type { ReactNode } from 'react';
 import { CalendarClock, Hourglass, Lock, RefreshCcw, SearchX, Timer } from 'lucide-react';
 import { t } from '@/i18n';
-import { fmtDate, fmtDateTime } from '@/lib/time';
 import { Button, Callout, EmptyState } from '@/components/ui';
 import { ErrorState, ForbiddenState } from '@/features/platform/ui';
 import { answerKind } from './states';
 import type { KpiAnswerHead } from './types';
+import { useInsightFormat } from './useInsightFormat';
 
 export interface InsightAnswerProps {
   loading?: boolean;
@@ -100,10 +100,11 @@ export function InsightAnswer({ loading, error, empty, onRetry, skeleton, emptyT
 
 /** The notes of one answer, said once above its figures (never on every tile). */
 export function InsightNotes({ answer, className }: { answer: Pick<KpiAnswerHead, 'asOf' | 'generatedAt' | 'building' | 'restated'>; className?: string }) {
+  const fmt = useInsightFormat();
   const notes: { key: string; node: ReactNode }[] = [];
-  if (answer.asOf !== answer.generatedAt) notes.push({ key: 'asOf', node: t('insights.asOf', { time: fmtDateTime(answer.asOf) }) });
+  if (answer.asOf !== answer.generatedAt) notes.push({ key: 'asOf', node: t('insights.asOf', { time: fmt.dateTime(answer.asOf) }) });
   if (answer.building) notes.push({ key: 'building', node: t('insights.building') });
-  if (answer.restated) notes.push({ key: 'restated', node: t('insights.restated', { date: fmtDate(answer.restated.on) }) });
+  if (answer.restated) notes.push({ key: 'restated', node: t('insights.restated', { date: fmt.date(answer.restated.on) }) });
   if (!notes.length) return null;
   return (
     <Callout tone="info" icon={CalendarClock} className={className}>

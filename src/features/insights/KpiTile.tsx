@@ -14,11 +14,11 @@
 import { ArrowDownRight, ArrowUpRight, CircleAlert, CircleCheck, CircleMinus } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { t } from '@/i18n';
-import { fmtDate } from '@/lib/time';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui';
 import { changeView, formatBase, formatFull, formatTile } from './kpiFormat';
 import type { KpiLevel, KpiValue, OmitReason } from './types';
+import { useInsightFormat } from './useInsightFormat';
 
 const LEVEL: Record<KpiLevel, { tone: 'green' | 'amber' | 'red'; icon: ReactNode; key: 'insights.level.GOOD' | 'insights.level.WARN' | 'insights.level.LOW' }> = {
   GOOD: { tone: 'green', icon: <CircleCheck size={12} aria-hidden />, key: 'insights.level.GOOD' },
@@ -34,11 +34,13 @@ export interface KpiTileProps {
   /** The KPI is in `omitted` of the answer: the tile is left out. */
   omitted?: OmitReason;
   loading?: boolean;
+  /** The answer's currency (`KpiValues.currency`). */
   currency?: string;
   className?: string;
 }
 
-export function KpiTile({ value: kv, omitted, loading, currency = 'INR', className }: KpiTileProps) {
+export function KpiTile({ value: kv, omitted, loading, currency, className }: KpiTileProps) {
+  const fmt = useInsightFormat();
   if (omitted) return null;
   if (loading || !kv) {
     return (
@@ -96,7 +98,7 @@ export function KpiTile({ value: kv, omitted, loading, currency = 'INR', classNa
       )}
       {kv.definitionChanged && (
         <p data-testid="kpi-tile-definition" className="mt-1 text-xs text-ink-3">
-          {t('insights.definitionChanged', { date: fmtDate(kv.definitionChanged.from), version: String(kv.definitionChanged.version) })}
+          {t('insights.definitionChanged', { date: fmt.date(kv.definitionChanged.from), version: String(kv.definitionChanged.version) })}
         </p>
       )}
     </div>

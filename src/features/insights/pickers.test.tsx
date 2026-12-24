@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
+import { tenantAuth } from '@/auth';
 import { FilterPicker, type FetchFilterOptions } from './FilterPicker';
 import { PeriodPicker } from './PeriodPicker';
 import type { FilterOptions, FilterOptionsQuery, Period } from './types';
@@ -38,6 +39,17 @@ describe('PeriodPicker', () => {
     fireEvent.change(from, { target: { value: '2027-01-20' } });
     fireEvent.blur(from);
     expect(screen.getByTestId('value').textContent).toBe('{"from":"2027-01-10","to":"2027-01-20"}');
+  });
+
+  it('takes the organization date format and week start from /auth/me', () => {
+    const user = { user: { id: 'u', name: 'U' }, tenant: { id: 't', name: 'T', orgCode: 'DEMO', status: 'ACTIVE', formats: { timezone: 'Asia/Kolkata', dateFormat: 'YYYY-MM-DD', timeFormat: 'HH:mm', currency: 'INR', locale: 'en', language: 'en', distanceUnit: 'KM', weekStart: 7 } }, channels: ['WEB'], roles: [], permissions: [], dataScope: 'ORG', authzVersion: 1 };
+    tenantAuth.store.setState({ status: 'authenticated', user } as never);
+    try {
+      render(<PeriodPicker value={{ preset: 'THIS_WEEK' }} onChange={() => {}} today="2027-01-11" />);
+      expect(screen.getByTestId('period-hint')).toHaveTextContent('2027-01-10 – 2027-01-16');
+    } finally {
+      tenantAuth.store.setState({ status: 'anonymous', user: null });
+    }
   });
 
   it('a screen may offer fewer presets', () => {

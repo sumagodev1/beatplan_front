@@ -6,18 +6,19 @@
  */
 import { useId } from 'react';
 import { t } from '@/i18n';
-import { fmtDate, orgDayOf } from '@/lib/time';
+import { orgDayOf } from '@/lib/time';
 import { cn } from '@/lib/utils';
 import { Field, Select, UrlDateFilter } from '@/components/ui';
 import { orderedRange, presetDays } from './period';
 import { PERIOD_PRESETS, type Period, type PeriodPreset } from './types';
+import { useInsightFormat } from './useInsightFormat';
 
 export interface PeriodPickerProps {
   value: Period;
   onChange: (p: Period) => void;
   /** The organization's day (default: today in its time zone). */
   today?: string;
-  /** ISO weekday the organization's week starts on (1 = Monday). */
+  /** ISO weekday the organization's week starts on (1 = Monday); default: the organization's setting. */
   weekStart?: number;
   /** Presets this screen offers (default: all eight). */
   presets?: readonly PeriodPreset[];
@@ -26,11 +27,13 @@ export interface PeriodPickerProps {
 
 const CUSTOM = 'CUSTOM';
 
-export function PeriodPicker({ value, onChange, today = orgDayOf(), weekStart = 1, presets = PERIOD_PRESETS, className }: PeriodPickerProps) {
+export function PeriodPicker({ value, onChange, today = orgDayOf(), weekStart: weekStartProp, presets = PERIOD_PRESETS, className }: PeriodPickerProps) {
   const id = useId();
+  const fmt = useInsightFormat();
+  const weekStart = weekStartProp ?? fmt.weekStart;
   const choice = 'preset' in value ? value.preset : CUSTOM;
   const days = 'preset' in value ? presetDays(value.preset, today, weekStart) : 'from' in value ? value : null;
-  const hint = days ? (days.from === days.to ? fmtDate(days.from) : t('insights.period.range', { from: fmtDate(days.from), to: fmtDate(days.to) })) : null;
+  const hint = days ? (days.from === days.to ? fmt.date(days.from) : t('insights.period.range', { from: fmt.date(days.from), to: fmt.date(days.to) })) : null;
   const pick = (v: string) => {
     if (v === CUSTOM) onChange(days ?? presetDays('LAST_7_DAYS', today, weekStart));
     else onChange({ preset: v as PeriodPreset });

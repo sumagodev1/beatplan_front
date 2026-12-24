@@ -43,7 +43,8 @@ describe('formatTile — units of §2.2a', () => {
     expect(formatFull('63.15', 'PERCENT')).toBe('63.15%');
     expect(formatFull('19.00', 'COUNT')).toBe('19.00');
     expect(formatFull('105.00', 'DURATION')).toBe('105.00 min');
-    expect(formatFull('2400.75', 'CURRENCY')).toBe('₹2,400.75');
+    expect(formatFull('2400.75', 'CURRENCY', 'INR')).toBe('₹2,400.75');
+    expect(formatFull('2400.75', 'CURRENCY')).toBe('2,400.75');
     expect(formatFull(null, 'COUNT')).toBe('—');
   });
 

@@ -5,13 +5,14 @@
  * submitted form, evidence files, participants, follow-ups and the carry-forward history of its plan item (where the
  * work started, every move since). Visits are executed on the phone; the web watches, it never checks in.
  */
+import { usableDate } from '@/lib/dateEntry';
 import { useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { ArrowLeft, Footprints, History, Image as ImageIcon, MapPin, Users } from 'lucide-react';
 import { t } from '@/i18n';
 import { useTerm } from '@/hooks';
 import { orgDayOf } from '@/lib/time';
-import { Badge, Button, Card, DataTable, EmptyState, FilterBar, Input, KeyValue, PageHeader, SearchInput, Select, Timeline, type Column } from '@/components/ui';
+import { Badge, Button, Card, DataTable, EmptyState, FilterBar, KeyValue, PageHeader, SearchInput, Select, Timeline, type Column, UrlDateFilter } from '@/components/ui';
 import { MapLegend, MAP_COLORS, SimulatedMap, type MapCircle, type MapMarker } from '@/components/domain/SimulatedMap';
 import { LoadingState, Pager, useDebounced, usePaged } from '@/features/platform/ui';
 import { useMaster } from '@/features/orgcore/ui';
@@ -40,7 +41,7 @@ export function VisitMonitorPage({ mine = false }: { mine?: boolean }) {
   const fmt = useFieldFormat();
   const paths = useP9Paths();
   const [params, setParams] = useSearchParams();
-  const date = params.get('date') ?? orgDayOf();
+  const date = usableDate(params.get('date')) || orgDayOf();
   const setDate = (d: string) => setParams((x) => (x.set('date', d), x), { replace: true });
   const [status, setStatus] = useState('');
   const [category, setCategory] = useState('');
@@ -140,7 +141,7 @@ export function VisitMonitorPage({ mine = false }: { mine?: boolean }) {
         <div data-testid="p9-visits">
           <FilterBar>
             <div className="w-40 shrink-0">
-              <Input filter type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} aria-label={t('p9.date')} inputSize="sm" className="w-40" data-testid="p9-visit-date" />
+              <UrlDateFilter value={date} onChange={(v) => v && setDate(v)} aria-label={t('p9.date')} inputSize="sm" className="w-40" data-testid="p9-visit-date" />
             </div>
             <SearchInput value={q} onChange={setQ} placeholder={t('p9.vis.search', { customer: term.customer.toLowerCase() })} className="w-56" />
             <Select

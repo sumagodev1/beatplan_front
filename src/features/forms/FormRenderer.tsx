@@ -12,6 +12,7 @@ import { cn, uuid } from '@/lib/utils';
 import { useServerAuthz, type ServerAuthz } from '@/store/serverMe';
 import { getOrgTimeZone, orgDayOf, orgInputToInstant, orgInstantToInput } from '@/lib/time';
 import { unfinished, unfinishedPaths, unfinishedText } from './unfinished';
+import { TypedDateInput } from './TypedDateInput';
 import { currencySymbol } from '@/lib/format';
 import { cachedOptions, useOptionEpoch } from './optionCache';
 import { FileField, SignatureField, UploadStatusContext, type UploadBlocker } from './FileFields';
@@ -340,21 +341,33 @@ function FieldControl({ f, path, value, onChange, env, compact, hiddenForMe }: {
       );
       break;
     case 'date':
-    case 'time':
-      // A calendar day and a wall-clock time have no time zone: stored as typed. A day left unfinished (a year still
-      // being typed, a cleared segment) is kept as an invalid value, so the normal field error shows and blocks saving.
+      // A calendar day has no time zone: stored as typed. A day left unfinished (a year still being typed, a cleared
+      // segment) is kept as an invalid value, so the normal field error shows and blocks saving.
       control = (
-        <Input
+        <TypedDateInput
           {...common}
-          type={f.type}
-          value={typeof value === 'string' ? unfinishedText(value) ?? value : ''}
+          type="date"
+          value={typeof value === 'string' ? (unfinishedText(value) ?? value) : ''}
           min={typeof f.min === 'string' ? f.min : undefined}
           max={typeof f.max === 'string' ? f.max : undefined}
-          onChange={(e) => onChange(e.target.value || undefined)}
+          onChange={(v) => onChange(v || undefined)}
           onIncomplete={(text) => {
             onChange(unfinished(text));
             blur();
           }}
+        />
+      );
+      break;
+    case 'time':
+      // A wall-clock time has no time zone: stored as typed.
+      control = (
+        <Input
+          {...common}
+          type="time"
+          value={typeof value === 'string' ? value : ''}
+          min={typeof f.min === 'string' ? f.min : undefined}
+          max={typeof f.max === 'string' ? f.max : undefined}
+          onChange={(e) => onChange(e.target.value || undefined)}
         />
       );
       break;
@@ -617,14 +630,12 @@ export function FormLoading() {
  * nothing is sent; an untouched field sends nothing, so its stored value (seconds included) is never re-saved; a field
  * the person empties sends `undefined`. Used by the form renderer and the form designer's bounds.
  */
-export function DateTimeInput({ value, min, max, onChange, tz, keepUnfinished = true, onSettled, ...rest }: Omit<ComponentProps<typeof Input>, 'value' | 'min' | 'max' | 'onChange' | 'type' | 'step' | 'onIncomplete'> & {
+export function DateTimeInput({ value, min, max, onChange, tz, onSettled, ...rest }: Omit<ComponentProps<typeof Input>, 'value' | 'min' | 'max' | 'onChange' | 'type' | 'step'> & {
   value: unknown;
   min?: unknown;
   max?: unknown;
   onChange: (v: string | undefined) => void;
   tz?: string | null;
-  /** false: an unfinished value is not kept — the field goes back to its last complete value and says so (form designer). */
-  keepUnfinished?: boolean;
   /** Called after an unfinished value was kept (blur or Enter), so the field shows its error. */
   onSettled?: () => void;
 }) {
@@ -632,26 +643,18 @@ export function DateTimeInput({ value, min, max, onChange, tz, keepUnfinished = 
   const shown = unfinishedText(value) ?? orgInstantToInput(value, zone);
   const bound = (b: unknown) => orgInstantToInput(b, zone) || undefined;
   return (
-    <Input
+    <TypedDateInput
       {...rest}
       type="datetime-local"
       value={shown}
       step={/T\d{2}:\d{2}:\d{2}/.test(shown) ? 1 : undefined}
       min={bound(min)}
       max={bound(max)}
-      onChange={(e) => {
-        if (!e.target.value) return onChange(undefined);
-        const at = orgInputToInstant(e.target.value, zone);
-        if (at || keepUnfinished) onChange(at ?? unfinished(e.target.value));
+      onChange={(v) => onChange(v ? (orgInputToInstant(v, zone) ?? unfinished(v)) : undefined)}
+      onIncomplete={(text) => {
+        onChange(unfinished(text));
+        onSettled?.();
       }}
-      onIncomplete={
-        keepUnfinished
-          ? (text) => {
-              onChange(unfinished(text));
-              onSettled?.();
-            }
-          : undefined
-      }
     />
   );
 }

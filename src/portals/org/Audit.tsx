@@ -4,6 +4,7 @@
  * `audit.log.view` sees rows by or about the people in it). Filters (action prefix, entity, who, date range) live in
  * the URL. The CSV export needs `audit.log.export` as well (sensitive; the export is itself audited).
  */
+import { usableDate } from '@/lib/dateEntry';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { ScrollText } from 'lucide-react';
@@ -11,7 +12,7 @@ import { t } from '@/i18n';
 import { fmtDateTime, addDays, orgLocalToInstant } from '@/lib/time';
 import { usePerms } from '@/hooks';
 import { useAsync } from '@/auth/hooks';
-import { Button, Callout, DataTable, Drawer, EmptyState, Field, FilterBar, Input, KeyValue, PageHeader, Panel } from '@/components/ui';
+import { Button, Callout, DataTable, Drawer, EmptyState, Field, FilterBar, Input, KeyValue, PageHeader, Panel, UrlDateFilter } from '@/components/ui';
 import { codeLabel } from '@/features/platform/errors';
 import { DiffTable, ErrorState, ExportButton, LoadingState, Pager, usePaged, useUrlPage, useUrlText } from '@/features/platform/ui';
 import { rbacApi } from '@/features/rbac/api';
@@ -52,8 +53,8 @@ export default function OrgAuditPage() {
   const [action, setAction, a] = useUrlText('action');
   const [entity, setEntity, e] = useUrlText('entity');
   const actorId = get('actor');
-  const from = get('from');
-  const to = get('to');
+  const from = usableDate(get('from'));
+  const to = usableDate(get('to'));
   const bad = Boolean(from && to && from > to);
   const filters: AuditQuery = { action: a || undefined, entity: e || undefined, actorUserId: actorId || undefined, ...auditRange(from, to) };
   const rows = usePaged(bad ? null : (page) => rbacApi.auditLogs({ ...filters, page }), [a, e, actorId, from, to], useUrlPage());
@@ -101,10 +102,10 @@ export default function OrgAuditPage() {
             />
           </Field>
           <Field label={t('p.from')}>
-            <Input filter type="date" inputSize="sm" value={from} max={to || undefined} onChange={(ev) => set('from', ev.target.value)} />
+            <UrlDateFilter inputSize="sm" value={from} max={to || undefined} onChange={(v) => set('from', v)} />
           </Field>
           <Field label={t('p.to')} error={bad ? t('v.dateOrder') : null}>
-            <Input filter type="date" inputSize="sm" value={to} min={from || undefined} onChange={(ev) => set('to', ev.target.value)} />
+            <UrlDateFilter inputSize="sm" value={to} min={from || undefined} onChange={(v) => set('to', v)} />
           </Field>
         </FilterBar>
         {bad ? (

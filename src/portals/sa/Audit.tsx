@@ -2,12 +2,13 @@
  * Super Admin → platform audit log and security events (J.2 SA-12, PHASE3_CONTRACT §6). Server-side filters
  * (action prefix, entity, organization, date range / event type) and pagination; filters live in the URL.
  */
+import { usableDate } from '@/lib/dateEntry';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { FileClock, ShieldAlert } from 'lucide-react';
 import { t } from '@/i18n';
 import { fmtDateTime } from '@/lib/time';
-import { Button, Callout, DataTable, Drawer, EmptyState, Field, FilterBar, Input, KeyValue, PageHeader, Panel, Tabs } from '@/components/ui';
+import { Button, Callout, DataTable, Drawer, EmptyState, Field, FilterBar, Input, KeyValue, PageHeader, Panel, Tabs, UrlDateFilter } from '@/components/ui';
 import { platformApi } from '@/features/platform/api';
 import { codeLabel } from '@/features/platform/errors';
 import type { PlatformAuditRow } from '@/features/platform/schemas';
@@ -65,14 +66,16 @@ interface FilterProps {
 }
 
 function DateRange({ get, set }: Pick<FilterProps, 'get' | 'set'>) {
-  const bad = badRange(get('from'), get('to'));
+  const from = usableDate(get('from'));
+  const to = usableDate(get('to'));
+  const bad = badRange(from, to);
   return (
     <>
       <Field label={t('p.from')}>
-        <Input filter type="date" inputSize="sm" value={get('from')} max={get('to') || undefined} onChange={(e) => set('from', e.target.value)} />
+        <UrlDateFilter inputSize="sm" value={from} max={to || undefined} onChange={(v) => set('from', v)} />
       </Field>
       <Field label={t('p.to')} error={bad ? t('v.dateOrder') : null}>
-        <Input filter type="date" inputSize="sm" value={get('to')} min={get('from') || undefined} onChange={(e) => set('to', e.target.value)} />
+        <UrlDateFilter inputSize="sm" value={to} min={from || undefined} onChange={(v) => set('to', v)} />
       </Field>
     </>
   );
@@ -85,8 +88,8 @@ function AuditLog({ get, set, reset }: FilterProps) {
   const [action, setAction, a] = useUrlText('action');
   const [entity, setEntity, e] = useUrlText('entity');
   const tenantId = get('tenant');
-  const from = get('from');
-  const to = get('to');
+  const from = usableDate(get('from'));
+  const to = usableDate(get('to'));
   const bad = badRange(from, to);
   const filters = { action: a || undefined, entity: e || undefined, tenantId: tenantId || undefined, from: day(from), to: day(to) };
   const rows = usePaged(bad ? null : (page) => platformApi.auditLogs({ ...filters, page }), [a, e, tenantId, from, to], useUrlPage());
@@ -185,8 +188,8 @@ function AuditLog({ get, set, reset }: FilterProps) {
 
 function SecurityEvents({ get, set, reset }: FilterProps) {
   const [type, setType, ty] = useUrlText('type');
-  const from = get('from');
-  const to = get('to');
+  const from = usableDate(get('from'));
+  const to = usableDate(get('to'));
   const bad = badRange(from, to);
   const rows = usePaged(bad ? null : (page) => platformApi.securityEvents({ type: ty || undefined, from: day(from), to: day(to), page }), [ty, from, to], useUrlPage());
   return (

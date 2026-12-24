@@ -21,6 +21,7 @@ import { ConditionEditor, contextSummary, contextVars, CTX_ROLES_SOURCE, describ
 import { FormulaEditor } from './FormulaEditor';
 import { keyFromLabel } from './keys';
 import { DateTimeInput, FormRenderer, type OptionLoader, type Values } from './FormRenderer';
+import { unfinishedText } from './unfinished';
 
 const KEY_RE = /^[a-z][a-zA-Z0-9_]{0,63}$/;
 export const PALETTE: { type: FieldType; icon: LucideIcon }[] = [
@@ -541,13 +542,15 @@ export function conditionSummary(schema: FormSchema, sel: { i: number; j?: numbe
  * hand before) is shown as it is, marked, and kept until it is changed — never silently dropped or shifted.
  */
 function DateTimeBound({ label, value, onChange, testId }: { label: string; value: unknown; onChange: (v: string | undefined) => void; testId: string }) {
-  const raw = typeof value === 'string' && value !== '' && !orgInstantToInput(value);
+  // P10-W49: a bound left unfinished is kept as typed and marked; it is never replaced by an old value (and never sent).
+  const open = unfinishedText(value) !== null;
+  const raw = typeof value === 'string' && value !== '' && !open && !orgInstantToInput(value);
   return (
-    <FieldBox label={label} error={raw ? t('fd.dtBoundRaw') : null}>
+    <FieldBox label={label} error={raw ? t('fd.dtBoundRaw') : open ? t('form.error.TYPE.datetime') : null}>
       {raw ? (
         <Input type="text" value={value} onChange={(e) => onChange(e.target.value || undefined)} data-testid={testId} />
       ) : (
-        <DateTimeInput value={value} onChange={onChange} keepUnfinished={false} data-testid={testId} />
+        <DateTimeInput value={value} onChange={onChange} invalid={open} data-testid={testId} />
       )}
     </FieldBox>
   );

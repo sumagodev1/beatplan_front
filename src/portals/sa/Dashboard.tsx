@@ -5,13 +5,14 @@
  * compliance, all for the filters in the URL (period, plan, status, industry, country). A section whose field the
  * backend does not serve yet is not shown.
  */
+import { usableDate } from '@/lib/dateEntry';
 import { Link, useNavigate } from 'react-router';
 import { Activity, Building2, CalendarClock, Gauge, KeyRound, LayoutDashboard, Megaphone, ReceiptText, RefreshCw, ShieldAlert, ShieldCheck, Smartphone, Users } from 'lucide-react';
 import { useAsync } from '@/auth/hooks';
 import { t, tn } from '@/i18n';
 import { fmtDate, fmtDateTime } from '@/lib/time';
 import { BarChartX, ChartCard, DonutChart, SERIES, STATE_COLORS } from '@/components/charts';
-import { Badge, Button, DataTable, EmptyState, Field, FilterBar, Input, PageHeader, Panel, Progress, Select, StatCard } from '@/components/ui';
+import { Badge, Button, DataTable, EmptyState, Field, FilterBar, PageHeader, Panel, Progress, Select, StatCard, UrlDateFilter } from '@/components/ui';
 import { platformApi, type DashboardQuery } from '@/features/platform/api';
 import { codeLabel, featureName, planName, rememberFeatureLabels, rememberPlanNames } from '@/features/platform/errors';
 import { Async, PaymentBadge, SubStatusBadge, WriteButton, useUrlFilters } from '@/features/platform/ui';
@@ -24,8 +25,10 @@ const FILTER_KEYS = ['from', 'to', 'plan', 'status', 'industry', 'country'] as c
 
 export default function SaDashboardPage() {
   const { get, set, reset } = useUrlFilters();
-  const q: DashboardQuery = { from: get('from') || undefined, to: get('to') || undefined, planKey: get('plan') || undefined, status: get('status') || undefined, industry: get('industry') || undefined, country: get('country') || undefined };
-  const bad = badRange(get('from'), get('to'));
+  const from = usableDate(get('from'));
+  const to = usableDate(get('to'));
+  const q: DashboardQuery = { from: from || undefined, to: to || undefined, planKey: get('plan') || undefined, status: get('status') || undefined, industry: get('industry') || undefined, country: get('country') || undefined };
+  const bad = badRange(from, to);
   const dash = useAsync(bad ? null : () => platformApi.dashboard(q), [bad, ...FILTER_KEYS.map(get)]);
   const plans = useAsync(() => platformApi.plans(), []);
   if (plans.data) rememberPlanNames(plans.data);
@@ -65,10 +68,10 @@ export default function SaDashboardPage() {
           }
         >
           <Field label={t('p.from')}>
-            <Input filter type="date" inputSize="sm" value={get('from')} max={get('to') || undefined} onChange={(e) => set('from', e.target.value)} data-testid="dash-from" />
+            <UrlDateFilter inputSize="sm" value={from} max={to || undefined} onChange={(v) => set('from', v)} data-testid="dash-from" />
           </Field>
           <Field label={t('p.to')} error={bad ? t('v.dateOrder') : null}>
-            <Input filter type="date" inputSize="sm" value={get('to')} min={get('from') || undefined} onChange={(e) => set('to', e.target.value)} />
+            <UrlDateFilter inputSize="sm" value={to} min={from || undefined} onChange={(v) => set('to', v)} />
           </Field>
           <Field label={t('p.col.plan')}>
             <Select selectSize="sm" value={get('plan')} onChange={(v) => set('plan', v)} placeholder={t('sa.tenants.anyPlan')} options={(plans.data ?? []).map((p) => ({ value: p.key, label: p.name }))} className="w-36" data-testid="dash-plan" />

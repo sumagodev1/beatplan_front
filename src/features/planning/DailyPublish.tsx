@@ -5,6 +5,7 @@
  * and publishes the selection (`POST /admin/planning/daily/publish`), which creates the day's visits. Past days cannot
  * be published (400 PAST_DAY), so the button is off for them.
  */
+import { usableDate } from '@/lib/dateEntry';
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useP8Paths } from './paths';
@@ -13,7 +14,7 @@ import { t } from '@/i18n';
 import { useTerm } from '@/hooks';
 import { useAsync } from '@/auth/hooks';
 import { orgDayOf } from '@/lib/time';
-import { Badge, Callout, DataTable, EmptyState, Field, FilterBar, Input, PageHeader, SearchInput, Button, type Column } from '@/components/ui';
+import { Badge, Button, Callout, DataTable, EmptyState, Field, FilterBar, PageHeader, SearchInput, type Column, UrlDateFilter } from '@/components/ui';
 import { LoadingState, Pager, useAttemptKey, useDebounced, usePaged, useUrlPage } from '@/features/platform/ui';
 import { ErrorState } from './states';
 import { DeniedState } from '@/features/rbac/ui';
@@ -52,7 +53,7 @@ export default function DailyPublishPage() {
     setParams(n, { replace: true });
   };
   const today = orgDayOf();
-  const date = /^\d{4}-\d{2}-\d{2}$/.test(f('date')) ? f('date') : today;
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(f('date')) ? usableDate(f('date')) || today : today;
   const past = date < today;
   const [q, setQ] = useState(f('q'));
   const dq = useDebounced(q.trim(), 300);
@@ -173,7 +174,7 @@ export default function DailyPublishPage() {
       />
       <FilterBar>
         <Field label={t('p8.daily.date')} className="w-44">
-          <Input filter type="date" inputSize="sm" value={date} onChange={(e) => setF('date', e.target.value)} data-testid="p8-daily-date" />
+          <UrlDateFilter inputSize="sm" value={date} onChange={(v) => setF('date', v)} data-testid="p8-daily-date" />
         </Field>
         <SearchInput
           value={q}

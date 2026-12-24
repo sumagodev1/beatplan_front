@@ -73,10 +73,10 @@ export default function SubscriptionsPage() {
         <FilterBar className="border-b border-line px-4 py-3">
           <TenantPicker allowAll value={tenantId} onChange={(v) => set('tenant', v)} className="w-60" />
           <Field label={t('p.from')}>
-            <Input filter type="date" inputSize="sm" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} />
+            <Input type="date" inputSize="sm" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} />
           </Field>
           <Field label={t('p.to')} error={bad ? t('v.dateOrder') : null}>
-            <Input filter type="date" inputSize="sm" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} />
+            <Input type="date" inputSize="sm" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} />
           </Field>
         </FilterBar>
         {bad ? (

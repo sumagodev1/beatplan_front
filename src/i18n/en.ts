@@ -26,7 +26,6 @@ const base = {
   'common.cancel': 'Cancel',
   'common.retry': 'Try again',
   'common.loading': 'Loading…',
-  'ui.date.incomplete': 'Enter a complete date',
   'common.close': 'Close',
   'common.never': 'Never',
   'common.unknown': 'Unknown',

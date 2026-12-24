@@ -699,6 +699,8 @@ export const enPlatform = {
   'sa.jobs.runNamed': 'Run {key} now',
   'sa.jobs.runBody': 'The job runs once now, in addition to its schedule.',
   'sa.jobs.asOf': 'Run for date',
+  'sa.jobs.runsFor': 'Runs for {day}',
+  'sa.jobs.runsForToday': 'Runs for {day} (today)',
   'sa.jobs.asOfHint': 'Optional; today if empty. Today or an earlier day.',
   'sa.jobs.ran': '{key}: {status}',
 

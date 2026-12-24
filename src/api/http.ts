@@ -17,7 +17,7 @@ import { ApiError, codeForStatus } from './errors';
 import { envelopeSchema, type ApiMeta, type Page, type Pagination } from './envelope';
 import { parseOrThrow } from './validation';
 import { uuid } from '@/lib/utils';
-import { anyDateFieldUnfinished, isUnfinishedDate, unfinishedDateIn } from '@/lib/dateEntry';
+import { holdsUnfinishedMarker } from '@/lib/dateEntry';
 import { t } from '@/i18n';
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
@@ -173,11 +173,9 @@ export class HttpClient {
     return { items: res.data, nextCursor: res.pagination?.nextCursor ?? null, hasMore: res.pagination?.hasMore ?? false };
   }
 
-  async request<T>(method: HttpMethod, path: string, rawOptions: RequestOptions<T> = {}): Promise<ApiResult<T>> {
-    // Phase 10 review: dates left unfinished never leave the browser (src/lib/dateEntry.ts).
-    const guarded = guardDates(method, path, rawOptions);
-    path = guarded.path;
-    const options = guarded.options;
+  async request<T>(method: HttpMethod, path: string, options: RequestOptions<T> = {}): Promise<ApiResult<T>> {
+    // P10-W49: a form value still marked as an unfinished date (src/features/forms/unfinished.ts) never leaves the browser.
+    if (MUTATING.has(method) && holdsUnfinishedMarker(options.body)) throw unfinishedDateError();
     const idempotencyKey = options.idempotencyKey === false ? undefined : (options.idempotencyKey ?? (MUTATING.has(method) ? newIdempotencyKey() : undefined));
     const maxRetries = options.retries ?? this.opts.maxRetries;
     let refreshed = false;
@@ -315,46 +313,7 @@ export function createHttpClient(options: HttpClientOptions): HttpClient {
   return new HttpClient(options);
 }
 
-/** The normal validation error for a date left unfinished (a year still being typed, a half-cleared field). */
+/** The normal validation error for a form date left unfinished (a year still being typed, a half-cleared field). */
 export function unfinishedDateError(): ApiError {
-  return new ApiError({ code: 'VALIDATION_FAILED', status: 400, message: t('ui.date.incomplete'), details: { reason: 'DATE_INCOMPLETE' }, retryable: false });
-}
-
-/**
- * Every request of every live screen passes here (one HttpClient per realm). A write is refused in the browser when
- * its body, query or path holds an unfinished date (year below 1000 or not 4 digits; the form renderer's
- * `unfinished:` marker) or while a date field on screen shows an unfinished date — nothing is sent. A read leaves such
- * a date out of its query (the filter counts as not set); a read whose path holds one is refused.
- */
-function guardDates<T>(method: HttpMethod, path: string, options: RequestOptions<T>): { path: string; options: RequestOptions<T> } {
-  const [base, qs] = path.split('?') as [string, string | undefined];
-  const segmentBad = base.split('/').some((seg) => {
-    try {
-      return isUnfinishedDate(decodeURIComponent(seg));
-    } catch {
-      return false;
-    }
-  });
-  if (segmentBad) throw unfinishedDateError();
-  if (MUTATING.has(method)) {
-    const inQs = qs ? [...new URLSearchParams(qs).values()].some(isUnfinishedDate) : false;
-    // Sign-in, token refresh and sign-out carry no dates and must never wait for a field on screen.
-    const session = options.anonymous || /^\/?(platform\/)?auth\//.test(base);
-    if (inQs || unfinishedDateIn(options.body) !== null || unfinishedDateIn(options.query) !== null || (!session && anyDateFieldUnfinished())) throw unfinishedDateError();
-    return { path, options };
-  }
-  let nextPath = path;
-  if (qs) {
-    const sp = new URLSearchParams(qs);
-    const bad = [...sp.entries()].filter(([, v]) => isUnfinishedDate(v)).map(([k]) => k);
-    if (bad.length) {
-      bad.forEach((k) => sp.delete(k));
-      const rest = sp.toString();
-      nextPath = rest ? `${base}?${rest}` : base;
-    }
-  }
-  const q = options.query;
-  const badValue = (v: QueryValue) => (Array.isArray(v) ? v.some(isUnfinishedDate) : isUnfinishedDate(v));
-  if (q && Object.values(q).some(badValue)) return { path: nextPath, options: { ...options, query: Object.fromEntries(Object.entries(q).filter(([, v]) => !badValue(v))) } };
-  return { path: nextPath, options };
+  return new ApiError({ code: 'VALIDATION_FAILED', status: 400, message: t('err.VALIDATION_FAILED.DATE_INCOMPLETE'), details: { reason: 'DATE_INCOMPLETE' }, retryable: false });
 }

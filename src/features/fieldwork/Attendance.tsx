@@ -369,7 +369,7 @@ export function RegisterPanel({ userId }: { userId?: string }) {
           <Button size="sm" variant="ghost" onClick={() => setMonth(shiftMonth(month, -1))} aria-label={t('p9.prevMonth')}>
             ‹
           </Button>
-          <Input filter type="month" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} aria-label={t('p9.month')} inputSize="sm" className="w-40" data-testid="p9-att-month" />
+          <Input type="month" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} aria-label={t('p9.month')} inputSize="sm" className="w-40" data-testid="p9-att-month" />
           <Button size="sm" variant="ghost" onClick={() => setMonth(shiftMonth(month, 1))} aria-label={t('p9.nextMonth')}>
             ›
           </Button>
@@ -1155,7 +1155,6 @@ export function MyAttendancePage() {
                 ‹
               </Button>
               <Input
-                filter
                 type="month"
                 value={month}
                 max={today.slice(0, 7)}

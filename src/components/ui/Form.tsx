@@ -1,8 +1,6 @@
-import { createContext, forwardRef, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
+import { createContext, forwardRef, useContext, useEffect, useId, useRef, useState, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
 import { Check, ChevronDown, Search, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { t } from '@/i18n';
-import { completeDateText, setDateFieldUnfinished } from '@/lib/dateEntry';
 
 const control =
   'w-full rounded-lg border border-line-strong bg-surface px-3 text-sm text-ink placeholder:text-ink-4 shadow-xs transition-colors hover:border-brand-300 focus:border-brand-500 focus:ring-3 focus:ring-brand-100 focus:outline-none disabled:bg-slate-50 disabled:text-ink-3';
@@ -27,184 +25,12 @@ function useFieldAria(props: { id?: string; 'aria-label'?: string; 'aria-describ
   };
 }
 
-type InputProps = InputHTMLAttributes<HTMLInputElement> & {
-  invalid?: boolean;
-  inputSize?: 'sm' | 'md';
-  /**
-   * date / datetime-local / month only: the owner shows its own error for a value left unfinished (the form renderer).
-   * Called on blur / Enter / a press elsewhere instead of onChange, with what the field shows ('' when half cleared).
-   */
-  onIncomplete?: (text: string) => void;
-  /**
-   * date / datetime-local / month only: a read filter. A half-cleared filter is cleared (the filter is not set); a year
-   * still being typed is shown with the message, and the API client leaves it out of the request.
-   */
-  filter?: boolean;
-};
-
-export const Input = forwardRef<HTMLInputElement, InputProps>(function Input({ className, invalid, inputSize = 'md', onIncomplete, filter, ...rest }, ref) {
-  const aria = useFieldAria(rest, invalid);
-  const cls = cn(control, inputSize === 'sm' ? 'h-8 text-[13px]' : 'h-9', invalid && 'border-red-400 focus:border-red-500 focus:ring-red-100', className);
-  if ((rest.type === 'date' || rest.type === 'datetime-local' || rest.type === 'month') && typeof rest.value === 'string' && rest.onChange)
-    return <DateTextInput ref={ref} className={cls} onIncomplete={onIncomplete} filter={filter} {...rest} {...aria} value={rest.value} onChange={rest.onChange} />;
-  return <input ref={ref} className={cls} {...rest} {...aria} />;
-});
-
-type ChangeHandler = NonNullable<InputHTMLAttributes<HTMLInputElement>['onChange']>;
-
-/**
- * Phase 10 review — what the person sees is what the screen has; an old value is never put back.
- * - While typing, the browser's in-between steps (year 0002, 0020, 0202; a cleared segment = '' with badInput) are held
- *   back; a complete value (4-digit year ≥ 1000) or a really emptied field goes to the screen at once.
- * - On blur, on Enter (before the screen's own handler) and on a press anywhere else, the screen gets exactly what the
- *   field shows — the typed date even with year 0027, or '' for a half-cleared field — before the click or submit is
- *   handled, so the screen's own checks (a disabled Send, a required field) work as before.
- * - While the field shows an unfinished date, "Enter a complete date" is shown under it (out of the layout flow, so no
- *   button moves between press and release) and the API client refuses writes (src/lib/dateEntry.ts). It goes away
- *   when the date is completed, emptied, or changed from outside.
- * - A filter (`filter`) that ignores the value (keeps its date when the field is cleared) gets its own value shown
- *   back after leaving the field: the field shows the value really in use.
- */
-const DateTextInput = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement> & { value: string; onChange: ChangeHandler; onIncomplete?: (text: string) => void; filter?: boolean }>(function DateTextInput(
-  { value, onChange, onIncomplete, filter, onBlur, onKeyDown, ...rest },
+export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement> & { invalid?: boolean; inputSize?: 'sm' | 'md' }>(function Input(
+  { className, invalid, inputSize = 'md', ...rest },
   ref,
 ) {
-  const [text, setText] = useState(value);
-  const [outside, setOutside] = useState(value);
-  // What this field last handed to the screen (its echo is not a change "from outside"), and whether to check after a
-  // hand-over that the screen took it.
-  const [sent, setSent] = useState<string | null>(null);
-  const [check, setCheck] = useState(false);
-  // The field shows an unfinished date: a year below 1000 / not 4 digits, or half cleared ('' with badInput).
-  const [unfinished, setUnfinished] = useState(false);
-  const [clearDom, setClearDom] = useState(0);
-  if (value !== outside) {
-    setOutside(value);
-    setText(value);
-    if (sent !== null && value === sent) {
-      // the screen took what was handed over (at once or after a navigation): '' keeps the half-cleared state
-      if (value) setUnfinished(!completeDateText(value));
-    } else {
-      // changed from outside (or cleared by the screen): show it; a date from outside with a year below 1000 says so
-      setSent(null);
-      setUnfinished(value !== '' && !completeDateText(value));
-      if (!value) setClearDom((n) => n + 1);
-    }
-  } else if (check) {
-    setCheck(false);
-    if (filter && sent !== null && value !== sent && value) {
-      // a filter that keeps its own date (it ignores a cleared field): show the date really in use
-      setText(value);
-      setUnfinished(false);
-    }
-  }
-  const own = useRef<HTMLInputElement | null>(null);
-  const id = useRef<symbol | null>(null);
-  // React does not write '' over '' — clear half-typed segments itself when the value became empty from outside.
-  useLayoutEffect(() => {
-    if (clearDom && own.current && own.current.value === '') own.current.value = '';
-  }, [clearDom]);
-  // Unfinished, and no owner showing its own error: writes are refused until it is finished (src/lib/dateEntry.ts).
-  const blocking = unfinished && !onIncomplete && !filter;
-  useEffect(() => {
-    if (!blocking) return;
-    const key = (id.current ??= Symbol('date-field'));
-    setDateFieldUnfinished(key, true);
-    return () => setDateFieldUnfinished(key, false);
-  }, [blocking]);
-
-  // Latest handlers for the hand-over (it also runs from a document listener).
-  const latest = useRef({ onChange, onIncomplete, filter });
-  useLayoutEffect(() => {
-    latest.current = { onChange, onIncomplete, filter };
-  });
-  const dirty = useRef(false);
-  const handOver = () => {
-    const el = own.current;
-    if (!el || !dirty.current) return;
-    dirty.current = false;
-    const { onChange: change, onIncomplete: incomplete, filter: isFilter } = latest.current;
-    let shown = el.value;
-    let half = shown === '' && el.validity.badInput;
-    if (half && isFilter) {
-      // a half-cleared filter: the filter is not set, and the field says so by being empty
-      el.value = '';
-      shown = '';
-      half = false;
-    }
-    const open = half || (shown !== '' && !completeDateText(shown));
-    setText(shown);
-    setSent(shown);
-    setCheck(true);
-    setUnfinished(open);
-    if (open && incomplete) incomplete(shown);
-    else change({ target: el, currentTarget: el } as unknown as Parameters<ChangeHandler>[0]);
-  };
-  const handOverRef = useRef(handOver);
-  useLayoutEffect(() => {
-    handOverRef.current = handOver;
-  });
-  // A press anywhere else hands over first (before that press's click is handled); the browser's own input event also
-  // marks the field changed when clearing the last segment leaves the value at '' (no change React reports).
-  useEffect(() => {
-    const el = own.current;
-    if (!el) return;
-    const mark = () => {
-      dirty.current = true;
-    };
-    const press = (e: PointerEvent) => {
-      if (e.target instanceof Node && el.contains(e.target)) return;
-      handOverRef.current();
-    };
-    el.addEventListener('input', mark);
-    document.addEventListener('pointerdown', press, true);
-    return () => {
-      el.removeEventListener('input', mark);
-      document.removeEventListener('pointerdown', press, true);
-    };
-  }, []);
-
-  return (
-    <>
-      <input
-        ref={(el) => {
-          own.current = el;
-          if (typeof ref === 'function') ref(el);
-          else if (ref) ref.current = el;
-        }}
-        {...rest}
-        value={text}
-        aria-invalid={unfinished && !onIncomplete ? true : rest['aria-invalid']}
-        onChange={(e) => {
-          const v = e.target.value;
-          setText(v);
-          dirty.current = true;
-          if (v === '' ? !e.target.validity.badInput : completeDateText(v)) {
-            // complete, or really emptied: the screen gets it now
-            dirty.current = false;
-            setSent(v);
-            setCheck(true);
-            setUnfinished(false);
-            onChange(e);
-          }
-        }}
-        onBlur={(e) => {
-          handOver();
-          onBlur?.(e);
-        }}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') handOver();
-          onKeyDown?.(e);
-        }}
-      />
-      {unfinished && !onIncomplete && (
-        // Out of the layout flow (absolute, at its place under the field): nothing moves between press and release.
-        <p className="pointer-events-none absolute z-10 mt-0.5 block text-xs whitespace-nowrap text-red-700" role="status" data-testid="date-incomplete">
-          {t('ui.date.incomplete')}
-        </p>
-      )}
-    </>
-  );
+  const aria = useFieldAria(rest, invalid);
+  return <input ref={ref} className={cn(control, inputSize === 'sm' ? 'h-8 text-[13px]' : 'h-9', invalid && 'border-red-400 focus:border-red-500 focus:ring-red-100', className)} {...rest} {...aria} />;
 });
 
 export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<HTMLTextAreaElement> & { invalid?: boolean }>(function Textarea({ className, invalid, rows = 3, ...rest }, ref) {

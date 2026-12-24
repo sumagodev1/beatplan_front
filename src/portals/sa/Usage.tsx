@@ -3,13 +3,14 @@
  * day (`usage_daily`) on or before `asOf` per organization, platform totals, licence utilization bars, CSV export
  * with the same filters (E8 cap). Filters and the page live in the URL.
  */
+import { usableDate } from '@/lib/dateEntry';
 import { Link } from 'react-router';
 import { BarChart3, Building2, Database, Gauge, HardDrive, Smartphone, Users } from 'lucide-react';
 import { useAsync } from '@/auth/hooks';
 import { t, tn } from '@/i18n';
 import { fmtDate } from '@/lib/time';
 import { cn } from '@/lib/utils';
-import { DataTable, EmptyState, Field, FilterBar, Input, PageHeader, Panel, Progress, SearchInput, Select, StatCard } from '@/components/ui';
+import { DataTable, EmptyState, Field, FilterBar, PageHeader, Panel, Progress, SearchInput, Select, StatCard, UrlDateFilter } from '@/components/ui';
 import { platformApi } from '@/features/platform/api';
 import { codeLabel, rememberPlanNames } from '@/features/platform/errors';
 import { TENANT_STATUSES, platformToday, type UsageReportRow } from '@/features/platform/schemas';
@@ -21,7 +22,7 @@ const pct = (n: number) => `${Math.round(n)}%`;
 export default function UsageReportPage() {
   const { get, set, reset } = useUrlFilters();
   const [search, setSearch, q] = useUrlText('q');
-  const asOf = get('asOf');
+  const asOf = usableDate(get('asOf'));
   const status = get('status');
   const planKey = get('plan');
   const today = platformToday();
@@ -58,7 +59,7 @@ export default function UsageReportPage() {
           }
         >
           <Field label={t('sa.usage.asOf')} error={futureDay ? t('v.notFuture') : null}>
-            <Input filter type="date" inputSize="sm" value={asOf} max={today} onChange={(e) => set('asOf', e.target.value)} data-testid="usage-asof" />
+            <UrlDateFilter inputSize="sm" value={asOf} max={today} onChange={(v) => set('asOf', v)} data-testid="usage-asof" />
           </Field>
           <Field label={t('p.col.plan')}>
             <Select selectSize="sm" value={planKey} onChange={(v) => set('plan', v)} placeholder={t('sa.tenants.anyPlan')} options={(plans.data ?? []).map((p) => ({ value: p.key, label: p.name }))} className="w-36" />

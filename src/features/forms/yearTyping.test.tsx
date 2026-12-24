@@ -3,14 +3,14 @@
  * cleared segment as '' while the other segments stay (validity.badInput). The field must not be emptied, must not
  * store year 2, and an unfinished value must never be saved silently. These replay Chromium's sequence.
  */
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { useState } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { FormRenderer, type Values } from './FormRenderer';
 import type { FormSchema } from './engine';
-import { Input } from '@/components/ui';
+import { TypedDateInput } from './TypedDateInput';
+import { unfinished } from './unfinished';
 import { setServerTimeZone } from '@/lib/time';
-import { anyDateFieldUnfinished } from '@/lib/dateEntry';
 import { createHttpClient } from '@/api/http';
 import { ApiError } from '@/api/errors';
 
@@ -111,12 +111,12 @@ describe('typing a year by keyboard', () => {
     expect(screen.queryByText(/Enter a complete date/)).toBeNull();
   });
 
-  it('the text follows a value changed from outside', () => {
+  it('the typed text follows a value changed from outside', () => {
     function Outside() {
       const [v, setV] = useState('2026-12-24');
       return (
         <>
-          <Input type="date" value={v} onChange={(e) => setV(e.target.value)} data-testid="d" />
+          <TypedDateInput type="date" value={v} onChange={setV} onIncomplete={() => undefined} data-testid="d" />
           <button onClick={() => setV('2026-01-05')}>reset</button>
         </>
       );
@@ -128,120 +128,14 @@ describe('typing a year by keyboard', () => {
     expect(d.value).toBe('2026-01-05');
   });
 
-  it('a plain date input hands the screen what it shows, says "Enter a complete date", and blocks writes until finished', () => {
-    const got: string[] = [];
-    function Dialog() {
-      const [v, setV] = useState('2026-12-30');
-      return (
-        <>
-          <Input
-            type="date"
-            value={v}
-            onChange={(e) => {
-              got.push(e.target.value);
-              setV(e.target.value);
-            }}
-            data-testid="d"
-          />
-          <button disabled={!/^\d{4}-/.test(v) || v < '1000'}>Send</button>
-        </>
-      );
-    }
-    render(<Dialog />);
-    const d = screen.getByTestId('d') as HTMLInputElement;
-    key(d, '0002-12-30');
-    key(d, '0027-12-30');
-    expect(got).toEqual([]);
-    // a press elsewhere hands over first: the screen has what the field shows, its own check disables Send
-    fireEvent.pointerDown(document.body);
-    expect(got).toEqual(['0027-12-30']);
-    expect(d.value).toBe('0027-12-30');
-    expect(screen.getByText('Send').hasAttribute('disabled')).toBe(true);
-    expect(screen.getByTestId('date-incomplete').textContent).toBe('Enter a complete date');
-    expect(anyDateFieldUnfinished()).toBe(true);
-    key(d, '2027-12-30');
-    expect(got.at(-1)).toBe('2027-12-30');
-    expect(screen.queryByTestId('date-incomplete')).toBeNull();
-    expect(anyDateFieldUnfinished()).toBe(false);
-  });
-
-  it('Enter hands over before the handler of the screen sees the value', () => {
-    const submitted: string[] = [];
-    function AsOf() {
-      const [v, setV] = useState('2026-12-20');
-      return (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            submitted.push(v);
-          }}
-        >
-          <Input type="date" value={v} onChange={(e) => setV(e.target.value)} data-testid="d" />
-        </form>
-      );
-    }
-    render(<AsOf />);
-    const d = screen.getByTestId('d') as HTMLInputElement;
-    key(d, '0027-12-20');
-    fireEvent.keyDown(d, { key: 'Enter' });
-    fireEvent.submit(d.closest('form')!);
-    expect(submitted).toEqual(['0027-12-20']);
-  });
-
-  it('a half-cleared optional field gives the screen "" but blocks writes; emptying it fully unblocks', () => {
-    const got: string[] = [];
-    function Opt() {
-      const [v, setV] = useState('2026-12-31');
-      return <Input type="date" value={v} onChange={(e) => (got.push(e.target.value), setV(e.target.value))} data-testid="d" />;
-    }
-    render(<Opt />);
-    const d = screen.getByTestId('d') as HTMLInputElement;
-    key(d, '', true);
-    fireEvent.blur(d);
-    expect(got).toEqual(['']);
-    expect(screen.getByTestId('date-incomplete')).toBeTruthy();
-    expect(anyDateFieldUnfinished()).toBe(true);
-    key(d, '', false);
-    fireEvent.blur(d);
-    expect(screen.queryByTestId('date-incomplete')).toBeNull();
-    expect(anyDateFieldUnfinished()).toBe(false);
-  });
-
-  it('a filter that ignores a cleared date shows the date really in use after leaving the field; no write block', () => {
-    function Visits() {
-      const [v, setV] = useState('2026-12-24');
-      return <Input filter type="date" value={v} onChange={(e) => e.target.value && setV(e.target.value)} data-testid="d" />;
-    }
-    render(<Visits />);
-    const d = screen.getByTestId('d') as HTMLInputElement;
-    key(d, '', true);
-    fireEvent.blur(d);
-    expect(d.value).toBe('2026-12-24');
-    expect(screen.queryByTestId('date-incomplete')).toBeNull();
-    expect(anyDateFieldUnfinished()).toBe(false);
-  });
-
-  it('a filter with a year still being typed shows the message; "Clear filters" clears it with one click', () => {
-    function Audit() {
-      const [v, setV] = useState('2026-12-24');
-      return (
-        <>
-          <Input filter type="date" value={v} onChange={(e) => setV(e.target.value)} data-testid="d" />
-          <button onClick={() => setV('')}>Clear filters</button>
-          <span data-testid="state">{v}</span>
-        </>
-      );
-    }
-    render(<Audit />);
-    const d = screen.getByTestId('d') as HTMLInputElement;
-    key(d, '0020-12-24');
-    fireEvent.pointerDown(screen.getByText('Clear filters'));
-    expect(screen.getByTestId('state').textContent).toBe('0020-12-24');
-    expect(screen.getByTestId('date-incomplete')).toBeTruthy();
-    fireEvent.click(screen.getByText('Clear filters'));
-    expect(screen.getByTestId('state').textContent).toBe('');
-    expect(d.value).toBe('');
-    expect(screen.queryByTestId('date-incomplete')).toBeNull();
+  it('Enter keeps an unfinished day before the form handles the key; a 5-digit year is not complete', () => {
+    const log: Values[] = [];
+    render(<Harness initial={{ day: '2026-12-24' }} log={log} />);
+    key(el('day'), '20270-12-24');
+    expect(stored().day).toBe('2026-12-24');
+    fireEvent.keyDown(el('day'), { key: 'Enter' });
+    expect(stored().day).toBe(unfinished('20270-12-24'));
+    expect(screen.getByText('Enter a complete date')).toBeTruthy();
   });
 
   it('an unfinished date of a field hidden by a condition is dropped; shown again it is empty, not stuck', () => {
@@ -264,7 +158,7 @@ describe('typing a year by keyboard', () => {
     render(<H />);
     key(el('until'), '0020-12-31');
     fireEvent.blur(el('until'));
-    expect(stored().until).toBe('unfinished:0020-12-31');
+    expect(stored().until).toBe(unfinished('0020-12-31'));
     fireEvent.change(el('kind'), { target: { value: 'X' } });
     expect(screen.queryByTestId('field-until')).toBeNull();
     expect(stored().until).toBeUndefined();
@@ -274,7 +168,7 @@ describe('typing a year by keyboard', () => {
   });
 });
 
-describe('the API client never sends an unfinished date', () => {
+describe('the API client refuses only the form renderer marker of an unfinished date', () => {
   const okFetch = () => {
     const urls: string[] = [];
     const fetch = vi.fn(async (u: RequestInfo | URL) => {
@@ -283,27 +177,20 @@ describe('the API client never sends an unfinished date', () => {
     });
     return { urls, fetch: fetch as unknown as typeof globalThis.fetch };
   };
-  afterEach(() => vi.restoreAllMocks());
-  it('refuses a write whose body holds a year below 1000, an over-long year or the unfinished marker', async () => {
+  it('a write holding the marker is refused and nothing is sent', async () => {
     const f = okFetch();
     const c = createHttpClient({ baseUrl: 'http://x', fetch: f.fetch, maxRetries: 0 });
-    for (const body of [{ toDate: '0027-12-30' }, { items: [{ at: '0027-12-30T04:30:00.000Z' }] }, { d: '20270-12-30' }, { data: { until: 'unfinished:0020-12-31' } }]) {
-      const e = await c.post('/leave/requests', body).catch((x: unknown) => x);
-      expect(e).toBeInstanceOf(ApiError);
-      expect((e as ApiError).code).toBe('VALIDATION_FAILED');
-      expect((e as ApiError).message).toBe('Enter a complete date');
-    }
+    const e = await c.post('/entities/x/records', { data: { rows: [{ until: unfinished('0020-12-31') }] } }).catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(ApiError);
+    expect((e as ApiError).code).toBe('VALIDATION_FAILED');
+    expect((e as ApiError).details).toEqual({ reason: 'DATE_INCOMPLETE' });
     expect(f.urls).toEqual([]);
-    // codes and real dates pass
-    await c.post('/x', { code: '123-45', d: '2027-12-30', at: '2027-12-30T04:30:00.000Z' });
-    expect(f.urls).toHaveLength(1);
   });
-  it('a read drops the unfinished date (the filter counts as not set)', async () => {
+  it('ordinary text and any date pass untouched (no date rule in the client)', async () => {
     const f = okFetch();
     const c = createHttpClient({ baseUrl: 'http://x', fetch: f.fetch, maxRetries: 0 });
-    await c.get('/admin/audit-logs', { query: { from: '0002-12-24', to: '2026-12-31' } });
-    await c.get('/admin/visits?date=0020-12-24&scope=team');
-    expect(f.urls[0]).toBe('http://x/admin/audit-logs?to=2026-12-31');
-    expect(f.urls[1]).toBe('http://x/admin/visits?scope=team');
+    await c.post('/x', { code: '101-02-03', ref: '12-10-25', d: '0027-12-30', note: 'unfinished: work' });
+    await c.get('/x', { query: { from: '0002-12-24' } });
+    expect(f.urls).toEqual(['http://x/x', 'http://x/x?from=0002-12-24']);
   });
 });

@@ -84,7 +84,7 @@ async function valueImports(file) {
   for (const m of code.matchAll(/^(?:import|export)\s+(.+?)\s+from\s+["']([^"']+)["'];?$/gms)) {
     const [, what, spec] = m;
     const id = (await server.pluginContainer.resolveId(spec, file, { ssr: true }))?.id?.split('?')[0];
-    out.push({ file: relative(root, file), from: id && id.startsWith(SRC) ? aliasOf(id) : spec, names: namesOf(what) });
+    out.push({ file: relative(root, file), from: id && id.startsWith(SRC) ? aliasOf(id) : spec, names: namesOf(what), id });
   }
   return out;
 }
@@ -114,15 +114,17 @@ try {
       // shared infrastructure (dynamic imports, e.g. sampleOnly() parts, are loaded only when rendered and not followed).
       const imports = [];
       const seen = new Set();
-      const walk = async (m) => {
-        if (!m?.file || seen.has(m.file) || !inside(m.file) || boundary(m.file)) return;
-        seen.add(m.file);
-        imports.push(...(await valueImports(m.file)));
-        for (const c of m.ssrImportedModules ?? m.importedModules) await walk(c);
+      const walk = async (file) => {
+        if (!file || seen.has(file) || !inside(file) || boundary(file)) return;
+        seen.add(file);
+        const own = await valueImports(file);
+        imports.push(...own);
+        // Only the static imports and re-exports the file itself writes (Vite's module graph also lists dynamic ones).
+        for (const i of own) await walk(i.id);
       };
-      await walk(page);
+      await walk(page?.file);
       // A page that wraps the placeholder shows it too.
-      const placeholder = component !== notAvailable && seen.has(placeholderFile);
+      const placeholder = component !== notAvailable && imports.some((i) => i.id === placeholderFile);
       routes.push({ list, path: r.path, live: !!r.live, component: placeholder ? notAvailable : component, samples: r.live ? sampleImports(imports) : [] });
     }
   }

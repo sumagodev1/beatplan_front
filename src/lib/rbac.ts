@@ -4,14 +4,13 @@
  */
 import type { DataScope, Employee, Role, Workspace } from '@/types';
 import { ENTITY_ACTIONS, entityPerm } from '@/data/permissions';
+import { t, type MessageKey } from '@/i18n';
 import { activeAssignments, descendantsOf, subordinateIds, territorySubtreeIds } from './hierarchy';
 
-export const SCOPE_META: Record<DataScope, { label: string; description: string }> = {
-  OWN: { label: 'Own', description: 'Only records the person owns or created' },
-  REPORTING_SUBTREE: { label: 'Reporting subtree', description: 'Everyone below the person in the reporting tree (forward traversal)' },
-  TERRITORY_SUBTREE: { label: 'Territory subtree', description: 'All records in assigned territory nodes and their children' },
-  ORG: { label: 'Organization', description: 'Tenant-wide' },
-};
+/** A data scope's name and what it covers, from the message catalogue (review of 9e7203e: no English in code). */
+export function scopeMeta(scope: DataScope): { label: string; description: string } {
+  return { label: t(`rbac.scope.${scope}` as MessageKey), description: t(`rbac.scope.${scope}.hint` as MessageKey) };
+}
 
 const SCOPE_RANK: Record<DataScope, number> = { OWN: 0, TERRITORY_SUBTREE: 1, REPORTING_SUBTREE: 2, ORG: 3 };
 

@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { useSearchParams } from 'react-router';
 import { FileBarChart, Lock } from 'lucide-react';
 import { REPORT_CATALOG } from '@/data/reports';
-import { SCOPE_META } from '@/lib/rbac';
+import { scopeMeta } from '@/lib/rbac';
 import { cn } from '@/lib/utils';
 import { useMe, usePerms, useScope, useTenant } from '@/hooks';
 import { EmptyState, PageHeader, Panel, Select } from '@/components/ui';
@@ -45,7 +45,7 @@ export default function TeamReportsPage() {
 
   return (
     <>
-      <PageHeader title="Team reports" icon={FileBarChart} description={`${reports.length} standard reports, limited to your ${SCOPE_META[scope.scope].label.toLowerCase()} scope (${teamIds.size} people).`} />
+      <PageHeader title="Team reports" icon={FileBarChart} description={`${reports.length} standard reports, limited to your ${scopeMeta(scope.scope).label.toLowerCase()} scope (${teamIds.size} people).`} />
       <div className="mb-4 lg:hidden">
         <Select
           value={active.id}

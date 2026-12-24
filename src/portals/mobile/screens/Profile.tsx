@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { BellOff, Fingerprint, Globe, Lock, LogOut, ShieldCheck, Smartphone } from 'lucide-react';
-import { SCOPE_META } from '@/lib/rbac';
+import { scopeMeta } from '@/lib/rbac';
 import { fmtDate, fmtDateTime } from '@/lib/time';
 import { Avatar, Badge } from '@/components/ui';
 import { NodePath } from '@/components/domain/Common';
@@ -78,7 +78,7 @@ export function ProfileScreen() {
           <KV label="Email" value={me.email} />
           <KV label="Department" value={me.department} />
           <KV label="Grade" value={me.grade} />
-          <KV label="Data scope" value={roles.map((r) => SCOPE_META[r.dataScope].label).filter((v, i, a) => a.indexOf(v) === i).join(', ')} />
+          <KV label="Data scope" value={roles.map((r) => scopeMeta(r.dataScope).label).filter((v, i, a) => a.indexOf(v) === i).join(', ')} />
           <KV label="Territory" value={terr.map((t) => t.name).join(', ') || '—'} />
           <KV label="Joined" value={fmtDate(me.joinedOn)} />
           <div className="border-t border-line pt-2 text-[12.5px] text-ink-3">

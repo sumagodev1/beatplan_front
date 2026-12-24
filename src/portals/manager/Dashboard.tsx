@@ -5,7 +5,7 @@ import { BadgeCheck, CalendarCheck, ClipboardCheck, Clock, Gauge, Inbox, LayoutD
 import { computeKpis, dailyVisitSeries, presetRange, scorecards, KPI_ENGINE } from '@/lib/kpi';
 import { REQUEST_TYPES, currentStep, isStepOverdue, pendingFor } from '@/lib/approvals';
 import { liveView } from '@/lib/gps';
-import { SCOPE_META } from '@/lib/rbac';
+import { scopeMeta } from '@/lib/rbac';
 import { fmtMoneyCompact, fmtNumber, fmtPct } from '@/lib/format';
 import { fmtShortDate, hhmm, relativeTime, todayISO } from '@/lib/time';
 import { cn } from '@/lib/utils';
@@ -94,7 +94,7 @@ export default function ManagerDashboard() {
       <PageHeader
         title="Team dashboard"
         icon={LayoutDashboard}
-        description={`${team.length} people in your ${SCOPE_META[scope.scope].label.toLowerCase()} scope`}
+        description={`${team.length} people in your ${scopeMeta(scope.scope).label.toLowerCase()} scope`}
         actions={
           <Button icon={TrendingUp} onClick={() => navigate('/mgr/performance')}>
             Performance

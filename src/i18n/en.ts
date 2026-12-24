@@ -342,7 +342,7 @@ const base = {
   'profile.access.title': 'Roles & access',
   'profile.access.description': 'What your roles let you do in Beatplan',
   'profile.access.scope': 'Data scope:',
-  'profile.access.scopeHint': '{description}. Lists, dashboards and reports only show records inside this scope.',
+  'profile.access.scopeHint': '{description} Lists, dashboards and reports only show records inside this scope.',
   'profile.access.fullAccess': 'Organization admin — full access',
   'profile.access.summary': 'You can do {n} things across {areas} areas',
   'profile.access.audited': 'audited',

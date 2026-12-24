@@ -14,7 +14,7 @@ import { AlertTriangle, Check, ChevronDown, KeyRound, LogOut, MapPinned, Network
 import { ApiError, apiConfig } from '@/api';
 import { SEED_GROUPS, SEED_PERMISSIONS } from '@/features/rbac/seed';
 import { pickLabel } from '@/features/platform/errors';
-import { SCOPE_META } from '@/lib/rbac';
+import { scopeMeta } from '@/lib/rbac';
 import { sampleOnly } from '@/lib/sampleOnly';
 import { positionPath } from '@/features/hierarchy/engine';
 import { changePasswordFormFor, DEFAULT_PASSWORD_POLICY, discoverResponseSchema, fieldErrors, passwordFieldError, passwordPolicyHint, signOutTenant, tenantAuth, type PasswordPolicy } from '@/auth';
@@ -260,9 +260,9 @@ export default function ProfilePage() {
               <ShieldCheck size={18} className="mt-0.5 shrink-0 text-brand-600" aria-hidden />
               <div className="min-w-0 flex-1 text-[13px]">
                 <div>
-                  {t('profile.access.scope')} <span className="font-semibold">{SCOPE_META[perms.scope].label}</span>
+                  {t('profile.access.scope')} <span className="font-semibold">{scopeMeta(perms.scope).label}</span>
                 </div>
-                <div className="text-xs text-ink-3">{t('profile.access.scopeHint', { description: SCOPE_META[perms.scope].description })}</div>
+                <div className="text-xs text-ink-3">{t('profile.access.scopeHint', { description: scopeMeta(perms.scope).description })}</div>
               </div>
               {perms.isOrgAdmin && <Badge tone="blue">{t('profile.access.fullAccess')}</Badge>}
             </div>

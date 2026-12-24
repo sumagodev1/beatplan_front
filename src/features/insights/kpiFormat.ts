@@ -11,7 +11,7 @@
  * Tables, reports, exports and screen-reader text use the unshortened value (`formatFull`).
  */
 import { t } from '@/i18n';
-import { dropZeroDecimal, groupDigits, minutesParts, shorten } from './decimal';
+import { dropZeroDecimal, groupDigits, isDecimalString, minutesParts, shorten } from './decimal';
 import type { Dec, KpiDirection, KpiUnit, KpiValue } from './types';
 
 /** The number locale of the web (the same as `fmtNumber` / `fmtMoney`). */
@@ -43,14 +43,35 @@ function unsigned(value: string): { negative: boolean; abs: string } {
 
 function duration(value: Dec): string {
   const { negative, hours, minutes } = minutesParts(value);
-  const text = hours > 0n ? (minutes > 0n ? t('insights.fmt.hoursMinutes', { h: String(hours), m: String(minutes) }) : t('insights.fmt.hours', { h: String(hours) })) : t('insights.fmt.minutes', { m: String(minutes) });
+  const text =
+    hours > 0n
+      ? minutes > 0n
+        ? t('insights.fmt.hoursMinutes', { h: String(hours), m: String(minutes) })
+        : t('insights.fmt.hours', { h: String(hours) })
+      : t('insights.fmt.minutes', { m: String(minutes) });
   return negative && (hours > 0n || minutes > 0n) ? `-${text}` : text;
+}
+
+/**
+ * The figure as a decimal string the functions here can write, or null: a figure the server should never send ("1e3",
+ * "abc", "") is logged and shown as "—" instead of breaking the page; spaces around it are dropped and "-0.00" loses
+ * its minus.
+ */
+function checked(value: Dec | null | undefined, unit: KpiUnit): Dec | null {
+  if (value === null || value === undefined) return null;
+  const v = typeof value === 'string' ? value.trim() : '';
+  if (!isDecimalString(v)) {
+    console.warn(`[insights] unexpected figure ${JSON.stringify(value)} (${unit}) shown as —`);
+    return null;
+  }
+  return v.startsWith('-') && !/[1-9]/.test(v) ? v.slice(1) : v;
 }
 
 /** A figure on a tile (§2.2a). `null` → "—" (the reason is said beside it, never 0). */
 /** `currency` is the answer's (`KpiValues.currency`); without it a money figure is written without a symbol. */
-export function formatTile(value: Dec | null | undefined, unit: KpiUnit, currency?: string): string {
-  if (value === null || value === undefined) return '—';
+export function formatTile(raw: Dec | null | undefined, unit: KpiUnit, currency?: string): string {
+  const value = checked(raw, unit);
+  if (value === null) return '—';
   switch (unit) {
     case 'PERCENT':
       return t('insights.fmt.percent', { value: groupDigits(shorten(value, 1), NUMBER_LOCALE) });
@@ -68,8 +89,9 @@ export function formatTile(value: Dec | null | undefined, unit: KpiUnit, currenc
 }
 
 /** The unshortened figure (2 decimals as sent) for tables, reports and screen readers. */
-export function formatFull(value: Dec | null | undefined, unit: KpiUnit, currency?: string): string {
-  if (value === null || value === undefined) return '—';
+export function formatFull(raw: Dec | null | undefined, unit: KpiUnit, currency?: string): string {
+  const value = checked(raw, unit);
+  if (value === null) return '—';
   if (unit === 'CURRENCY') return formatTile(value, unit, currency);
   const grouped = groupDigits(value, NUMBER_LOCALE);
   if (unit === 'PERCENT') return t('insights.fmt.percent', { value: grouped });
@@ -97,9 +119,9 @@ export interface ChangeView {
 
 /** The change to the period before (§8.2a): points for PERCENT, % for every other unit; the sign says up or down. */
 export function changeView(kv: Pick<KpiValue, 'unit' | 'direction' | 'previous' | 'changePct' | 'changePoints'>, currency?: string): ChangeView {
-  const raw = kv.unit === 'PERCENT' ? kv.changePoints : kv.changePct;
+  const raw = checked(kv.unit === 'PERCENT' ? kv.changePoints : kv.changePct, 'PERCENT');
   const previous = kv.previous === undefined ? null : t('insights.previous', { value: formatTile(kv.previous, kv.unit, currency) });
-  if (raw === null || raw === undefined) return { text: null, arrow: null, tone: 'neutral', previous };
+  if (raw === null) return { text: null, arrow: null, tone: 'neutral', previous };
   const short = shorten(raw, 1);
   const up = !short.startsWith('-') && short !== '0.0';
   const down = short.startsWith('-');

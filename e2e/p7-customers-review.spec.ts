@@ -26,10 +26,13 @@ test('customers list: import kind in the URL, export progress, server sort, more
   await expect(page.getByTestId('p7-cust-more')).toBeVisible();
   expect(await axeScan(page)).toEqual([]);
 
-  // M9: export downloads (the button shows progress while it runs).
-  const download = page.waitForEvent('download');
+  // M9 / Phase 11 §6.9: export opens the dialog; a list up to the server's limit downloads at once.
   await page.getByTestId('p7-cust-export').click();
+  await expect(page.getByTestId('list-export-mode')).toHaveAttribute('data-mode', 'direct');
+  const download = page.waitForEvent('download');
+  await page.getByTestId('list-export-start').click();
   expect((await download).suggestedFilename()).toMatch(/customers.*\.csv$/);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await dismissToasts(page);
 
   // M8: header sort is the server's and lives in the URL (code: desktop only, the column is hidden on tablets).

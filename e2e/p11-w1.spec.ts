@@ -1,11 +1,12 @@
 /**
- * Phase 11 W1 (PHASE11_CONTRACT §9 v2.1, §13.B1): the eight new menu entries open "Not available yet" in every portal,
+ * Phase 11 W1 (PHASE11_CONTRACT §9 v2.1, §13.B1): the new menu entries without a screen yet (W4 built my exports, W6 the
+ * KPI settings) open "Not available yet" in every portal,
  * and a missing permission or a module that is off wins over that page (the route keeps its menu item's gate).
  */
 import { expect, test } from './fixtures';
 import { actAs, axeScan, expectScreenReady, SERIOUS } from './helpers';
 
-const ORG = ['/org/reports/exports', '/org/calendar', '/org/map', '/org/settings/dashboards'];
+const ORG = ['/org/calendar', '/org/map', '/org/settings/dashboards'];
 
 test('the new organization, manager and employee entries say "Not available yet" with a way home, axe-clean', async ({ page }) => {
   await actAs(page, 'ORG');
@@ -61,6 +62,7 @@ test('with the Reports module off the KPI settings and exports say so, not "Not 
     await expect(page.getByTestId('module-not-enabled')).toBeVisible();
     await expect(page.getByTestId('not-available-yet')).toHaveCount(0);
     await expect(page.getByTestId('kpi-settings')).toHaveCount(0);
+    await expect(page.getByTestId('exports-list')).toHaveCount(0);
   }
   // Dashboards settings and the calendar have no module: still the honest placeholder
   await page.goto('/org/settings/dashboards');

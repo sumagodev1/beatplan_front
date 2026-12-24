@@ -67,6 +67,8 @@ type Details = Record<string, unknown>;
 /** Today as YYYY-MM-DD in the organization's time zone (review M3). */
 const localToday = () => orgDayOf();
 const num = (v: unknown) => (typeof v === 'number' ? v : typeof v === 'string' && v !== '' ? Number(v) : undefined);
+/** A count with digit groups (export rows), or the plain label. */
+const grouped = (v: unknown) => (typeof v === 'number' ? v.toLocaleString('en-IN') : label(v));
 const label = (v: unknown) => (v === null ? t('p.unlimited') : v === undefined ? '—' : String(v));
 
 export function isApiError(e: unknown, code?: string): e is ApiError {
@@ -242,6 +244,9 @@ export function platformErrorView(e: unknown): PlatformErrorView {
         const later = typeof d.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d.day) && d.day > localToday() ? ` ${t('err.QUOTA_EXCEEDED.onDay', { day: fmtDate(d.day) })}` : '';
         return { code: e.code, title: title(e.code), message: base + later, upgradeHint: true };
       }
+      // Phase 11 §6.4: the monthly export rows (`limitKey`, `used`, `limit`, `requested`).
+      if (typeof d.limitKey === 'string' && hasMessage(`err.QUOTA_EXCEEDED.${d.limitKey}`))
+        return { code: e.code, title: title(e.code), message: t(key(`err.QUOTA_EXCEEDED.${d.limitKey}`), { limit: grouped(limit ?? null), used: grouped(d.used), requested: grouped(d.requested) }), upgradeHint: true };
       // Phase 6: studio quotas name the entitlement (`details.key`: max_custom_entities / max_forms / max_workflows).
       if (typeof d.key === 'string' && hasMessage(`err.QUOTA_EXCEEDED.${d.key}`))
         return { code: e.code, title: title(e.code), message: t(key(`err.QUOTA_EXCEEDED.${d.key}`), { limit: label(limit ?? null), used: label(d.used) }), upgradeHint: true };
@@ -280,6 +285,17 @@ export function platformErrorView(e: unknown): PlatformErrorView {
         return { code: e.code, title: title(e.code), message: t(d.part === 'MORNING' ? 'err.CONFLICT.OVERLAPPING_LEAVE.MORNING' : 'err.CONFLICT.OVERLAPPING_LEAVE.AFTERNOON', { date: fmtDate(d.date) }) };
       return { code: e.code, title: title(e.code), message: hasMessage(`err.CONFLICT.${reason}`) ? t(key(`err.CONFLICT.${reason}`)) : t('err.CONFLICT') };
     }
+    // Phase 11 §6 / §13.B7b: the download of an export job.
+    case 'EXPORT_NOT_READY':
+    case 'EXPORT_EXPIRED':
+    case 'EXPORT_SCOPE_CHANGED':
+      return { code: e.code, title: title(e.code), message: t(key(`err.${e.code}`)) };
+    case 'RATE_LIMITED':
+      if (d.reason === 'TOO_MANY_WAITING') return { code: e.code, tone: 'warning', title: title(e.code), message: t('err.RATE_LIMITED.TOO_MANY_WAITING', { max: label(d.max) }) };
+      {
+        const v = authErrorView(e);
+        return { code: v.code, tone: 'warning', title: v.title, message: v.message };
+      }
     case 'DUPLICATE':
       // Phase 7: `details.field` names the taken value (customer / beat / geofence `code`).
       if (typeof d.field === 'string' && hasMessage(`err.DUPLICATE.${d.field}`)) return { code: e.code, title: title(e.code), message: t(key(`err.DUPLICATE.${d.field}`)) };
@@ -332,7 +348,8 @@ export function platformErrorView(e: unknown): PlatformErrorView {
       return { code: e.code, title: t('rbac.denied.channel.title'), message: t('rbac.denied.channel.body') };
     case 'VALIDATION_FAILED':
       // E8: an export above the row cap is refused with `details.reason: TOO_MANY_ROWS`.
-      if (detailReason(e.details) === 'TOO_MANY_ROWS') return { code: e.code, title: t('err.TOO_MANY_ROWS.title'), message: t('err.TOO_MANY_ROWS', { max: EXPORT_MAX_ROWS.toLocaleString('en-IN') }) };
+      // Phase 11 §13.B7b: the background export names its own limit (`max`); the direct exports keep EXPORT_MAX_ROWS.
+      if (detailReason(e.details) === 'TOO_MANY_ROWS') return { code: e.code, title: t('err.TOO_MANY_ROWS.title'), message: t('err.TOO_MANY_ROWS', { max: (num(d.max) ?? EXPORT_MAX_ROWS).toLocaleString('en-IN') }) };
       {
         // Phase 4: `details.reason` (CYCLE …) or a known field rule (an active role emptied of permissions).
         const reason = detailReason(e.details) ?? '';

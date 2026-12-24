@@ -111,7 +111,7 @@ export const ORG_ROUTES: ScreenRoute[] = [
   { path: 'reports/builder', title: 'route.org.reports.builder', Component: lazyRetry(() => import('@/portals/org/ReportBuilder')), navKey: 'org-builder' },
   // Phase 11 §9 (v2.1): every menu entry the server sends has its route from the start, with its navKey; until its
   // module lands it shows NotAvailableYet in live and mock mode (`npm run check:release` fails while one is left).
-  { path: 'reports/exports', title: 'insights.nav.exports', Component: lazyRetry(() => import('@/features/insights/NotAvailableYet')), navKey: 'org-exports', live: true },
+  { path: 'reports/exports', title: 'insights.nav.exports', Component: lazyRetry(() => import('@/features/insights/exports/ExportsPage')), navKey: 'org-exports', live: true },
   { path: 'calendar', title: 'insights.nav.calendar', Component: lazyRetry(() => import('@/features/insights/NotAvailableYet')), navKey: 'org-calendar-view', live: true },
   { path: 'map', title: 'insights.nav.map', Component: lazyRetry(() => import('@/features/insights/NotAvailableYet')), navKey: 'org-map', live: true },
   { path: 'settings/dashboards', title: 'insights.nav.dashboards', Component: lazyRetry(() => import('@/features/insights/NotAvailableYet')), navKey: 'org-dashboards', live: true },

@@ -2,8 +2,8 @@
  * OA-10 Customer list and OA-11 Customer create / edit (PHASE7_CONTRACT §11.5; field names §11.0) on the API: filters
  * kept in the URL (search, status, territory inline; verification, type, class, category, priority, assigned person,
  * unassigned under "More filters"), server paging, server sort (`?sort=` name / code / last change — the server's
- * fixed direction per key) and data scope, CSV / Excel export of the filtered list (scope-limited by the server; the
- * buttons show progress and errors), bulk reassignment with an impact preview (Idempotency-Key), and the create /
+ * fixed direction per key) and data scope, CSV / Excel export of the filtered list (Phase 11 §6.9: one Export dialog —
+ * the direct download up to the server's `syncMaxRows`, a background job above it; scope-limited by the server), bulk reassignment with an impact preview (Idempotency-Key), and the create /
  * edit form with contacts, flat address, location (typed or picked on the map), master lists and the organization's
  * custom fields. A suspected duplicate (409 DUPLICATE_SUSPECTED) opens a dialog with each candidate's address,
  * territory, assignee and distance: open the existing customer, or save anyway with a reason from the
@@ -14,7 +14,8 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import { ArrowRightLeft, Copy, EyeOff, MapPin, Plus, SlidersHorizontal, Store, Trash2, Upload, X } from 'lucide-react';
+import { ArrowRightLeft, Copy, Download, EyeOff, MapPin, Plus, SlidersHorizontal, Store, Trash2, Upload, X } from 'lucide-react';
+import { ListExportDialog } from '@/features/insights/exports/ListExportDialog';
 import { t, type MessageKey } from '@/i18n';
 import { humanize } from '@/lib/format';
 import { useTerm } from '@/hooks';
@@ -35,7 +36,7 @@ import { ApiError } from '@/api';
 import { customersApi, type CustomerInput, type CustomerQuery, type ReassignBody } from './api';
 import { isOutOfScope, type ContactInput, type CustomerDetail, type CustomerRow, type DuplicateCandidate, type Impact } from './schemas';
 import { useCustomSchema } from './Employees';
-import { CodePill, DownloadButton, ImpactDialog, MasterSelect, PersonSelect, TerritorySelect, useCloseGuard, useMaster, useOrgFormat, useP7, verificationTone } from './ui';
+import { CodePill, ImpactDialog, MasterSelect, PersonSelect, TerritorySelect, useCloseGuard, useMaster, useOrgFormat, useP7, verificationTone } from './ui';
 
 /** Sort keys the server orders by (fixed direction each: name / code ascending, last change newest first). */
 const SORTS = { name: 'asc', code: 'asc', updatedAt: 'desc' } as const;
@@ -80,6 +81,7 @@ export default function CustomersPage() {
   const [creating, setCreating] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [reassigning, setReassigning] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const moreCount = MORE_FILTERS.filter((k) => f(k)).length;
   const [more, setMore] = useState(moreCount > 0);
   const cls = useMaster('customer_class');
@@ -101,6 +103,19 @@ export default function CustomersPage() {
     assignedUserId: f('user') || undefined,
     unassigned: f('unassigned') === 'true' ? ('true' as const) : undefined,
   };
+  // Phase 11 §6.9: the filters in force, in words, for the export dialog.
+  const exportFilterWords = [
+    dq ? { label: t('insights.export.f.search'), value: dq } : null,
+    f('status') ? { label: t('p7.status'), value: st.label(f('status')) } : null,
+    f('node') ? { label: term.territory, value: names.node ?? f('node') } : null,
+    f('verification') ? { label: t('p7.cust.verification'), value: f('verification') === 'NONE' ? t('p7.cust.verificationNone') : (ver.options.find((o) => o.value === f('verification'))?.label ?? f('verification')) } : null,
+    f('type') ? { label: t('p7.cust.type'), value: typ.label(f('type')) } : null,
+    f('class') ? { label: t('p7.cust.class'), value: cls.label(f('class')) } : null,
+    f('category') ? { label: t('p7.cust.category'), value: cat.label(f('category')) } : null,
+    f('priority') ? { label: t('p7.cust.priority'), value: pri.label(f('priority')) } : null,
+    f('user') ? { label: t('p7.cust.assigned'), value: names.user ?? f('user') } : null,
+    f('unassigned') === 'true' ? { label: t('p7.cust.unassigned'), value: t('insights.export.f.yes') } : null,
+  ].filter((x): x is { label: string; value: string } => x !== null);
   const list = usePaged(p.customerView ? (pg) => customersApi.list({ ...query, sort: sortKey, page: pg, pageSize: 25 }) : null, [JSON.stringify(query), sortKey], [page, setPage]);
   if (!p.customerView) return <DeniedState error={{ code: 'FORBIDDEN', details: { permission: 'customer.record.view' } }} />;
   const rows = list.data?.rows ?? [];
@@ -160,10 +175,9 @@ export default function CustomersPage() {
         actions={
           <div className="flex flex-wrap gap-2">
             {p.customerExport && (
-              <>
-                <DownloadButton run={() => customersApi.export(query, 'csv')} fileName="customers.csv" label={t('p7.cust.export')} testId="p7-cust-export" />
-                <DownloadButton run={() => customersApi.export(query, 'xlsx')} fileName="customers.xlsx" label={t('p7.cust.exportXlsx')} variant="ghost" testId="p7-cust-export-xlsx" />
-              </>
+              <Button icon={Download} onClick={() => setExporting(true)} data-testid="p7-cust-export">
+                {t('insights.export.dialog.open')}
+              </Button>
             )}
             {p.customerImport && (
               <Button icon={Upload} onClick={() => navigate('/org/imports?kind=CUSTOMER')} data-testid="p7-cust-import">
@@ -254,6 +268,20 @@ export default function CustomersPage() {
           />
           <Pager page={list.page} pageSize={list.data.pageSize} total={list.data.total} hasMore={list.data.hasMore} onPage={list.setPage} />
         </>
+      )}
+      {p.customerExport && (
+        <ListExportDialog
+          open={exporting}
+          onClose={() => setExporting(false)}
+          list="CUSTOMERS"
+          listLabel={term.customers}
+          filters={Object.fromEntries(Object.entries(query).filter((e): e is [string, string] => typeof e[1] === 'string' && e[1] !== ''))}
+          filterWords={exportFilterWords}
+          rows={list.data?.total ?? null}
+          direct={(format) => customersApi.export(query, format === 'XLSX' ? 'xlsx' : 'csv')}
+          directFileName={(format) => (format === 'XLSX' ? 'customers.xlsx' : 'customers.csv')}
+          exportsPath="/org/reports/exports"
+        />
       )}
       {creating && <CustomerFormDialog customer={null} onClose={() => setCreating(false)} onSaved={(c) => navigate(`/org/customers/${c.id}`)} />}
       {reassigning && <ReassignDialog ids={[...selected]} onClose={() => setReassigning(false)} onDone={() => { setSelected(new Set()); setReassigning(false); }} />}

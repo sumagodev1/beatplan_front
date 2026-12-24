@@ -1,5 +1,7 @@
 import { create } from 'zustand';
 import { uid } from '@/lib/utils';
+import { isAlreadySaved, isResultUnknown, isStillSaving } from '@/api/errors';
+import { t } from '@/i18n';
 
 export type ToastTone = 'success' | 'error' | 'info' | 'warning';
 
@@ -31,6 +33,18 @@ export const toast = {
   error: (title: string, description?: string) => useToasts.getState().push({ tone: 'error', title, description }),
   info: (title: string, description?: string) => useToasts.getState().push({ tone: 'info', title, description }),
   warning: (title: string, description?: string) => useToasts.getState().push({ tone: 'warning', title, description }),
+  /**
+   * A failed action (second review of eeab479): 409 ALREADY_SAVED is no error — the app already says "Already saved" as a
+   * success and loads the lists again, so nothing more is shown; "still being saved" and an unknown result are warnings
+   * in their own words; anything else is the caller's error toast.
+   */
+  failed: (error: unknown, title: string, description?: string) => {
+    if (isAlreadySaved(error)) return;
+    const push = useToasts.getState().push;
+    if (isStillSaving(error)) return push({ tone: 'warning', title: t('err.CONFLICT.STILL_SAVING.title'), description: t('err.CONFLICT.STILL_SAVING') });
+    if (isResultUnknown(error)) return push({ tone: 'warning', title: t('err.RESULT_UNKNOWN.title'), description: t('err.RESULT_UNKNOWN') });
+    push({ tone: 'error', title, description });
+  },
 };
 
 /* ---------------- confirm dialog ---------------- */

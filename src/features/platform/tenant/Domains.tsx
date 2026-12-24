@@ -27,7 +27,7 @@ export function DomainsTab({ tenantId }: { tenantId: string }) {
       else toast.error(t('sa.domain.failed', { domain: r.domain }), r.lastError ?? undefined);
       domains.reload();
     } catch (e) {
-      toast.error(t('sa.domain.failed', { domain: d.domain }), errorMessage(e));
+      toast.failed(e, t('sa.domain.failed', { domain: d.domain }), errorMessage(e));
     } finally {
       setVerifying(null);
     }

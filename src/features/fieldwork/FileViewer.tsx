@@ -26,7 +26,7 @@ export function useFileViewer(): [(fileId: string, title: string) => Promise<voi
       setV({ title, url: ticket.url, broken: false });
     } catch (e) {
       setV(null);
-      toast.error(errorMessage(e));
+      toast.failed(e, errorMessage(e));
     }
   };
   const element = v ? (

@@ -37,7 +37,7 @@ export function OverviewTab({ tenant, onChanged }: { tenant: TenantDetail; onCha
       if (r.status === 'SENT') toast.success(t('sa.overview.inviteSent'));
       else toast.error(t('sa.overview.inviteFailed'));
     } catch (e) {
-      toast.error(t('sa.overview.inviteFailed'), errorMessage(e));
+      toast.failed(e, t('sa.overview.inviteFailed'), errorMessage(e));
     } finally {
       setResending(false);
     }

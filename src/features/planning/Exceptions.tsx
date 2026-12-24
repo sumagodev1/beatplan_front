@@ -135,7 +135,7 @@ export default function ExceptionsPage() {
       setPicked(new Map(all.map((r) => [r.id, r])));
       setSelected(all.map((r) => r.id));
     } catch (e) {
-      toast.error(errorMessage(e));
+      toast.failed(e, errorMessage(e));
     } finally {
       setSelectingAll(false);
     }

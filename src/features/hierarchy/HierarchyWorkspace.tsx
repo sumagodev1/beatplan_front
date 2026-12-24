@@ -208,7 +208,7 @@ function TreeTab({ treeKey, treeLabel, view, asOf, selected, set }: { treeKey: s
       const r = await lazyTree.expandBelow(n.id);
       if (r.truncated) toast.info(t('h.tree.expandBelowCapped', { n: DESCENDANTS_CAP }));
     } catch (e) {
-      toast.error(errorMessage(e));
+      toast.failed(e, errorMessage(e));
     } finally {
       setExpanding(false);
     }
@@ -411,7 +411,7 @@ function DropMoveDialog({ nodeId, target, levels, onClose, onDone }: { nodeId: s
   const detail = useAsync(() => hierarchyApi.node(nodeId), [nodeId]);
   useEffect(() => {
     if (!detail.error) return;
-    toast.error(errorMessage(detail.error));
+    toast.failed(detail.error, errorMessage(detail.error));
     onClose();
   }, [detail.error, onClose]);
   if (!detail.data) return null;

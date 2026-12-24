@@ -45,7 +45,7 @@ export function useCreateWeekFor() {
       // A plan of that week exists (still being prepared / waiting for approval): the work joins it — open it.
       const existing = e instanceof ApiError && e.code === 'DUPLICATE' ? (e.details as { existingId?: string } | undefined)?.existingId : undefined;
       if (existing) navigate(paths.plan(existing));
-      else toast.error(errorMessage(e));
+      else toast.failed(e, errorMessage(e));
     } finally {
       setBusy(null);
     }

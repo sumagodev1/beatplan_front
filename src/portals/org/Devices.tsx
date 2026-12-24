@@ -104,7 +104,7 @@ function useDevicePages(status: string, userId: string) {
       const seen = new Set(data.rows.map((d) => d.id));
       setData({ rows: [...data.rows, ...p.rows.filter((d) => !seen.has(d.id))], page: p.page, hasMore: p.hasMore, total: p.total ?? data.total });
     } catch (e) {
-      if (id === seq.current) toast.error(t('devices.loadError'), errorText(e));
+      if (id === seq.current) toast.failed(e, t('devices.loadError'), errorText(e));
     } finally {
       setLoadingMore(false);
     }
@@ -188,7 +188,7 @@ function DevicesTab({ canRevoke, employeeTerm }: { canRevoke: boolean; employeeT
       toast.success(t('devices.reactivated'), `${d.user.name} · ${d.model ?? ''}`);
       list.reload();
     } catch (e) {
-      toast.error(t('devices.reactivateFailed'), errorText(e));
+      toast.failed(e, t('devices.reactivateFailed'), errorText(e));
     }
   };
 
@@ -496,7 +496,7 @@ function SessionsTab({ canRevoke, employeeTerm }: { canRevoke: boolean; employee
       toast.success(t('sessions.revoked'));
       list.reload();
     } catch (e) {
-      toast.error(t('sessions.revokeFailed'), errorText(e));
+      toast.failed(e, t('sessions.revokeFailed'), errorText(e));
     }
     setBusyId(null);
   };
@@ -554,7 +554,7 @@ export function EmployeeDevicesPanel({ userId, name }: { userId: string; name: s
       toast.success(t('devices.reactivated'), `${name} · ${d.model ?? ''}`);
       list.reload();
     } catch (e) {
-      toast.error(t('devices.reactivateFailed'), errorText(e));
+      toast.failed(e, t('devices.reactivateFailed'), errorText(e));
     }
   };
 

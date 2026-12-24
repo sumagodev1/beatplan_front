@@ -97,7 +97,7 @@ function OwnSessions({ realm, title, description, needText }: { realm: 'tenant' 
       toast.success(t('sessions.revoked'));
       list.reload();
     } catch (e) {
-      toast.error(t('sessions.revokeFailed'), errorText(e));
+      toast.failed(e, t('sessions.revokeFailed'), errorText(e));
     }
     setBusyId(null);
   };
@@ -111,7 +111,7 @@ function OwnSessions({ realm, title, description, needText }: { realm: 'tenant' 
     const done = results.filter((r) => r.status === 'fulfilled').length;
     const firstError = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
     if (!firstError) toast.success(t('sessions.revokedAll', { n: done, m: others.length }));
-    else toast.error(t('sessions.revokedSome', { n: done, m: others.length }), errorText(firstError.reason));
+    else toast.failed(firstError.reason, t('sessions.revokedSome', { n: done, m: others.length }), errorText(firstError.reason));
     setBusyId(null);
     list.reload();
   };

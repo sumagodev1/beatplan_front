@@ -119,7 +119,7 @@ function RecordsLoaded({ entity }: { entity: PublishedEntity }) {
       const p = await recordsApi.list(entity.key, query, cursor, 50);
       setExtra((x) => ({ items: [...(x?.items ?? []), ...p.items], cursor: p.nextCursor, hasMore: p.hasMore }));
     } catch (e) {
-      toast.error(errorMessage(e));
+      toast.failed(e, errorMessage(e));
     } finally {
       setMoreBusy(false);
     }
@@ -648,7 +648,7 @@ function RecordRelations({ entity, record }: { entity: PublishedEntity; record: 
                             await recordsApi.removeRelation(entity.key, record.id, x.id);
                             invalidateStudio();
                           } catch (e) {
-                            toast.error(errorMessage(e));
+                            toast.failed(e, errorMessage(e));
                           }
                         }}
                       />

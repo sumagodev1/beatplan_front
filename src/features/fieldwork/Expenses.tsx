@@ -509,7 +509,7 @@ function PoliciesPanel() {
       toast.success(t('p9.exp.policyOff', { name: pol.name }));
       res.reload();
     } catch (e) {
-      toast.error(errorMessage(e));
+      toast.failed(e, errorMessage(e));
     } finally {
       setBusy(null);
     }
@@ -530,7 +530,7 @@ function PoliciesPanel() {
       toast.success(t('p9.exp.policyOn', { name: pol.name }));
       res.reload();
     } catch (e) {
-      toast.error(errorMessage(e));
+      toast.failed(e, errorMessage(e));
       res.reload();
     } finally {
       setBusy(null);
@@ -731,7 +731,7 @@ function ExportsPanel() {
       const ticket = await filesApi.download(r.fileId);
       window.open(ticket.url, '_blank', 'noopener');
     } catch (e) {
-      toast.error(errorMessage(e));
+      toast.failed(e, errorMessage(e));
     }
   };
   return (

@@ -122,7 +122,7 @@ function InboxList({ box, query, canBulk, onOpen }: { box: InboxBox; query: Para
       setCursor(p.nextCursor);
       setHasMore(p.hasMore);
     } catch (e) {
-      toast.error(errorMessage(e));
+      toast.failed(e, errorMessage(e));
     } finally {
       setLoadingMore(false);
     }

@@ -205,7 +205,7 @@ export function NotificationInbox({ compact = false, onNavigate }: { compact?: b
       setCursor(p.nextCursor);
       setHasMore(p.hasMore);
     } catch (e) {
-      toast.error(errorMessage(e));
+      toast.failed(e, errorMessage(e));
     }
   };
   const markRead = async (body: { ids?: string[]; all?: true }) => {
@@ -215,7 +215,7 @@ export function NotificationInbox({ compact = false, onNavigate }: { compact?: b
       bumpNotificationBell();
       setRows((r) => (r ?? []).map((n) => (body.all || body.ids?.includes(n.id) ? { ...n, readAt: n.readAt ?? new Date().toISOString() } : n)).filter((n) => status === 'all' || !n.readAt));
     } catch (e) {
-      toast.error(errorMessage(e));
+      toast.failed(e, errorMessage(e));
     } finally {
       setBusy(false);
     }
@@ -557,7 +557,7 @@ function EventsPanel({ canEdit }: { canEdit: boolean }) {
       res.setData((res.data ?? []).map((x) => (x.eventCode === next.eventCode ? next : x)));
       toast.success(t('p9.nset.eventSaved', { event: labelOf(next.labels, next.eventCode) }));
     } catch (err) {
-      toast.error(errorMessage(err));
+      toast.failed(err, errorMessage(err));
     } finally {
       setBusy(null);
     }
@@ -848,7 +848,7 @@ function ChannelsPanel() {
       res.setData((res.data ?? []).map((c) => (c.channel === channel ? next : c)));
       toast.success(t(enabled ? 'p9.nset.channelOn' : 'p9.nset.channelOff', { channel: name }));
     } catch (e) {
-      toast.error(errorMessage(e));
+      toast.failed(e, errorMessage(e));
     } finally {
       setBusy(null);
     }
@@ -860,7 +860,7 @@ function ChannelsPanel() {
       toast.success(t('p9.nset.testSent'));
       bumpNotificationBell();
     } catch (e) {
-      toast.error(errorMessage(e));
+      toast.failed(e, errorMessage(e));
     }
   };
   return (

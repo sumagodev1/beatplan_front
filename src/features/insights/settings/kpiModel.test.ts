@@ -132,6 +132,40 @@ describe('review of e427812: planned changes, repeated figures, signs and bracke
       ['2027-02-01', 4],
     ]);
   });
+  it('rulesOf / versionState: a planned change replaced by a newer one, or taken back, is no longer planned (review of 1287b86)', async () => {
+    const { rulesOf, versionState } = await import('./kpiModel');
+    const v = (version: number, effectiveFrom: string, inForce: boolean, key: string | null) => ({
+      version,
+      effectiveFrom,
+      inForce,
+      formula: key ? { kind: 'SUM' as const, numerator: { [key]: 1 }, scale: 1 } : null,
+      direction: 'UP' as const,
+      thresholds: null,
+      changeNote: null,
+      release: null,
+      actor: null,
+      createdAt: '',
+    });
+    const today = '2026-12-24';
+    // replaced: version 4 is planned for the same day as version 3
+    const replaced = [v(4, '2027-01-10', false, 'missed_visits'), v(3, '2027-01-10', false, 'planned_visits'), v(2, '2026-01-01', true, 'completed_visits')];
+    expect(rulesOf(planned, replaced, today).planned.map((p) => p.version)).toEqual([4]);
+    expect(replaced.map((x) => versionState(x, replaced, today))).toEqual(['planned', 'replaced', 'inForce']);
+    // taken back (version 4 from today with the old formula), then planned anew (version 5)
+    const takenBack = [
+      v(5, '2027-02-01', false, 'missed_visits'),
+      v(4, '2026-12-24', true, 'completed_visits'),
+      v(3, '2027-01-10', false, 'planned_visits'),
+      v(2, '2026-01-01', false, 'completed_visits'),
+    ];
+    const r = rulesOf(planned, takenBack, today);
+    expect(r.planned.map((p) => [p.from, p.version])).toEqual([['2027-02-01', 5]]);
+    expect(r.inForce.formula?.numerator).toEqual({ completed_visits: 1 });
+    expect(takenBack.map((x) => versionState(x, takenBack, today))).toEqual(['planned', 'inForce', 'replaced', 'replaced']);
+    // a newer version without a formula (labels / thresholds only) does not end a planned change
+    const labelsOnly = [v(4, '2026-12-20', true, null), v(3, '2027-01-10', false, 'planned_visits')];
+    expect(rulesOf(planned, labelsOnly, today).planned.map((p) => p.version)).toEqual([3]);
+  });
   it('the same figure on two lines is a message with its name', async () => {
     const { draftProblems } = await import('./kpiModel');
     const d = {

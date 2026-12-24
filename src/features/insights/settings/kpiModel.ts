@@ -43,6 +43,20 @@ export type KpiPlanned = { from: string; version: number; rule: KpiRule };
 export const ruleOfRow = (row: KpiDefinition): KpiRule => ({ formula: row.formula, direction: row.direction, thresholds: row.thresholds });
 const ruleOfVersion = (v: KpiVersion): KpiRule => ({ formula: v.formula, direction: v.direction, thresholds: v.thresholds });
 /** Today's rule (the version in force) and every change planned after today, oldest first. */
+/**
+ * A version is overtaken when a newer version with a formula starts on the same day or earlier: a planned change that
+ * was replaced, or taken back (the server writes the old rule again as a newer version), never comes into force.
+ */
+export function isOvertaken(v: Pick<KpiVersion, 'version' | 'effectiveFrom'>, versions: readonly Pick<KpiVersion, 'version' | 'effectiveFrom' | 'formula'>[]): boolean {
+  return v.effectiveFrom !== null && versions.some((w) => w.formula && w.effectiveFrom !== null && w.version > v.version && w.effectiveFrom <= v.effectiveFrom!);
+}
+
+/** How the history names a version: in force, planned for later, or replaced (also a planned change that was overtaken). */
+export function versionState(v: KpiVersion, versions: readonly KpiVersion[], today: string): 'inForce' | 'planned' | 'replaced' {
+  if (v.inForce) return 'inForce';
+  return v.effectiveFrom && v.effectiveFrom > today && !isOvertaken(v, versions) ? 'planned' : 'replaced';
+}
+
 export function rulesOf(row: KpiDefinition, versions: KpiVersion[] | null | undefined, today: string): { inForce: KpiRule; planned: KpiPlanned[] } {
   if (!versions?.length) return { inForce: ruleOfRow(row), planned: [] };
   const started = versions
@@ -50,7 +64,7 @@ export function rulesOf(row: KpiDefinition, versions: KpiVersion[] | null | unde
     .sort((a, b) => (a.effectiveFrom! < b.effectiveFrom! ? 1 : a.effectiveFrom! > b.effectiveFrom! ? -1 : b.version - a.version));
   const current = versions.find((v) => v.inForce) ?? started[0];
   const planned = versions
-    .filter((v) => v.effectiveFrom !== null && v.effectiveFrom > today)
+    .filter((v) => v.effectiveFrom !== null && v.effectiveFrom > today && !isOvertaken(v, versions))
     .sort((a, b) => (a.effectiveFrom! < b.effectiveFrom! ? -1 : a.effectiveFrom! > b.effectiveFrom! ? 1 : a.version - b.version))
     .map((v) => ({ from: v.effectiveFrom!, version: v.version, rule: ruleOfVersion(v) }));
   return { inForce: current ? ruleOfVersion(current) : ruleOfRow(row), planned };

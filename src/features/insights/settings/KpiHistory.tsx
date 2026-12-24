@@ -6,7 +6,7 @@ import { useAsync } from '@/auth/hooks';
 import { ErrorState, LoadingState } from '@/features/platform/ui';
 import { kpiDefinitionsApi } from './api';
 import type { KpiDefinition } from './schemas';
-import { formulaWords, thresholdWords } from './kpiModel';
+import { formulaWords, thresholdWords, versionState } from './kpiModel';
 import type { KpiNames } from './kpiErrors';
 
 export function KpiHistory({ row, names, today, dateTime, onClose }: { row: KpiDefinition; names: KpiNames; today: string; dateTime: (iso: string) => string; onClose: () => void }) {
@@ -23,7 +23,7 @@ export function KpiHistory({ row, names, today, dateTime, onClose }: { row: KpiD
       ) : (
         <ol className="space-y-3" data-testid="kpi-history">
           {res.data.map((v) => {
-            const state = v.inForce ? 'inForce' : v.effectiveFrom && v.effectiveFrom > today ? 'planned' : 'replaced';
+            const state = versionState(v, res.data!, today);
             return (
               <li key={v.version} className="rounded-xl border border-line p-3" data-testid={`kpi-version-${v.version}`}>
                 <div className="flex flex-wrap items-center gap-2">

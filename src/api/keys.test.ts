@@ -204,15 +204,34 @@ describe('one key per action until a definite answer', () => {
     expect(s.sent[0]).not.toBe(s.sent[1]);
   });
 
-  it('a reload of the page keeps an open key (only a hash of the request and the key are stored)', async () => {
+  it('a reload of the page keeps an open key of a signed-in request (only a hash of the request and the key are stored)', async () => {
     const s = fakeServer();
+    const signedIn = { auth: { getAccessToken: () => 't' } };
     s.set('lost');
-    await press(mk(s).post('/t', { title: 'Asha Patil' }));
+    await press(mk(s, signedIn).post('/t', { title: 'Asha Patil' }));
+    expect(sessionStorage.getItem('bp:openKeys')).toBeTruthy();
     expect(JSON.stringify(sessionStorage)).not.toContain('Asha');
     clearOpenKeys({ memoryOnly: true });
-    await press(mk(s).post('/t', { title: 'Asha Patil' }));
+    await press(mk(s, signedIn).post('/t', { title: 'Asha Patil' }));
     expect(s.sent[0]).toBe(s.sent[1]);
     expect(s.saved.length).toBe(1);
+  });
+
+  it('sign-in and other anonymous requests keep their open key in memory only, never in sessionStorage (second review)', async () => {
+    const s = fakeServer();
+    const anon = mk(s);
+    const login = { identifier: 'asha', password: 'Secret#1' };
+    s.set('lost');
+    await press(anon.post('/auth/login', login));
+    expect(sessionStorage.getItem('bp:openKeys')).toBeNull();
+    const signedIn = mk(s, { auth: { getAccessToken: () => 't' } });
+    s.set('lost');
+    await press(signedIn.post('/auth/otp/verify', { code: '123456' }, { anonymous: true }));
+    expect(sessionStorage.getItem('bp:openKeys')).toBeNull();
+    // in this page the key is still open: pressed again, the server answers from the first attempt
+    await press(anon.post('/auth/login', login));
+    expect(s.sent[2]).toBe(s.sent[0]);
+    expect(s.saved.filter((h) => h.includes('/auth/login')).length).toBe(1);
   });
 
   it('signing out forgets open keys', async () => {

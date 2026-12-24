@@ -242,7 +242,9 @@ export class HttpClient {
     const explicitKey = options.idempotencyKey === false ? undefined : (options.idempotencyKey ?? headerKey(options.headers));
     const sig = MUTATING.has(method) && options.idempotencyKey !== false && !explicitKey ? signatureOf(method, path, options) : null;
     const now = this.opts.now ?? Date.now;
-    const idempotencyKey = options.idempotencyKey === false ? undefined : (explicitKey ?? (sig ? openKeyFor(sig, now(), path) : undefined));
+    // Only a signed-in request's key goes to sessionStorage: an anonymous one (sign-in, OTP, reset) stays in memory.
+    const memoryOnly = Boolean(options.anonymous) || !this.opts.auth;
+    const idempotencyKey = options.idempotencyKey === false ? undefined : (explicitKey ?? (sig ? openKeyFor(sig, now(), path, memoryOnly) : undefined));
     const maxRetries = options.retries ?? this.opts.maxRetries;
     let refreshed = false;
     let attempt = 0;

@@ -1,6 +1,8 @@
 import { createContext, forwardRef, useContext, useEffect, useId, useRef, useState, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
 import { Check, ChevronDown, Search, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { t } from '@/i18n';
+import { completeDateText } from '@/lib/time';
 
 const control =
   'w-full rounded-lg border border-line-strong bg-surface px-3 text-sm text-ink placeholder:text-ink-4 shadow-xs transition-colors hover:border-brand-300 focus:border-brand-500 focus:ring-3 focus:ring-brand-100 focus:outline-none disabled:bg-slate-50 disabled:text-ink-3';
@@ -25,12 +27,102 @@ function useFieldAria(props: { id?: string; 'aria-label'?: string; 'aria-describ
   };
 }
 
-export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement> & { invalid?: boolean; inputSize?: 'sm' | 'md' }>(function Input(
-  { className, invalid, inputSize = 'md', ...rest },
+type InputProps = InputHTMLAttributes<HTMLInputElement> & {
+  invalid?: boolean;
+  inputSize?: 'sm' | 'md';
+  /**
+   * date / datetime-local / month only: called on blur (or Enter) when the person left the value unfinished — a year still being
+   * typed (Chromium reports 0002, 0020, 0202 before 2027) or a segment left empty (`text` is then ''). Without it the
+   * field goes back to the last complete value and says so under the field.
+   */
+  onIncomplete?: (text: string) => void;
+};
+
+export const Input = forwardRef<HTMLInputElement, InputProps>(function Input({ className, invalid, inputSize = 'md', onIncomplete, ...rest }, ref) {
+  const aria = useFieldAria(rest, invalid);
+  const cls = cn(control, inputSize === 'sm' ? 'h-8 text-[13px]' : 'h-9', invalid && 'border-red-400 focus:border-red-500 focus:ring-red-100', className);
+  if ((rest.type === 'date' || rest.type === 'datetime-local' || rest.type === 'month') && typeof rest.value === 'string' && rest.onChange)
+    return <DateTextInput ref={ref} className={cls} onIncomplete={onIncomplete} {...rest} {...aria} value={rest.value} onChange={rest.onChange} />;
+  return <input ref={ref} className={cls} {...rest} {...aria} />;
+});
+
+/**
+ * Phase 10 review: a controlled date / datetime-local / month input keeps what the person types. A year typed by keyboard
+ * passes through 0002, 0020 and 0202 before 2027, and a cleared segment makes the value '' while the other segments are
+ * still filled (`validity.badInput`): neither reaches the screen's onChange, so the stored value is not emptied, not
+ * replaced by year 2 and no filter is sent with it. Only a complete value, or a field the person really emptied, is
+ * passed on. When the value changes from outside, the typed text follows it.
+ */
+const DateTextInput = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement> & { value: string; onChange: NonNullable<InputHTMLAttributes<HTMLInputElement>['onChange']>; onIncomplete?: (text: string) => void }>(function DateTextInput(
+  { value, onChange, onIncomplete, onBlur, onKeyDown, ...rest },
   ref,
 ) {
-  const aria = useFieldAria(rest, invalid);
-  return <input ref={ref} className={cn(control, inputSize === 'sm' ? 'h-8 text-[13px]' : 'h-9', invalid && 'border-red-400 focus:border-red-500 focus:ring-red-100', className)} {...rest} {...aria} />;
+  const [text, setText] = useState(value);
+  const [outside, setOutside] = useState(value);
+  const [reverted, setReverted] = useState(false);
+  // '' while other segments are still filled (validity.badInput): a cleared segment, not an emptied field
+  const [partial, setPartial] = useState(false);
+  if (value !== outside) {
+    setOutside(value);
+    setText(value);
+    // a value written from outside fills every segment; '' leaves a partly cleared field as it is
+    if (value) setPartial(false);
+  }
+  // Clearing the last segment of a partly cleared field leaves the value at '' with no event React reports, so the
+  // field's own state is read when the person leaves it.
+  const own = useRef<HTMLInputElement | null>(null);
+  const settle = () => {
+    const el = own.current;
+    if (!text && partial && el && el.value === '' && !el.validity.badInput) {
+      // every segment cleared: the person emptied the field
+      setPartial(false);
+      setReverted(false);
+      onChange({ target: el, currentTarget: el } as unknown as Parameters<typeof onChange>[0]);
+      return;
+    }
+    const unfinished = text ? !completeDateText(text) : partial;
+    if (!unfinished) return;
+    if (onIncomplete) return onIncomplete(text);
+    setText(value);
+    // React does not write '' over '' — clear the half-typed segments of an empty field itself
+    if (!value && own.current) own.current.value = '';
+    setPartial(false);
+    setReverted(true);
+  };
+  return (
+    <>
+      <input
+        ref={(el) => {
+          own.current = el;
+          if (typeof ref === 'function') ref(el);
+          else if (ref) ref.current = el;
+        }}
+        {...rest}
+        value={text}
+        onChange={(e) => {
+          const v = e.target.value;
+          setText(v);
+          setReverted(false);
+          const cut = v === '' && e.target.validity.badInput;
+          setPartial(cut);
+          if (v === '' ? !cut : completeDateText(v)) onChange(e);
+        }}
+        onBlur={(e) => {
+          settle();
+          onBlur?.(e);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') settle();
+          onKeyDown?.(e);
+        }}
+      />
+      {reverted && (
+        <p className="mt-1 text-xs text-amber-800" role="status" data-testid="date-reverted">
+          {t('ui.date.reverted')}
+        </p>
+      )}
+    </>
+  );
 });
 
 export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<HTMLTextAreaElement> & { invalid?: boolean }>(function Textarea({ className, invalid, rows = 3, ...rest }, ref) {

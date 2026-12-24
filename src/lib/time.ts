@@ -318,3 +318,9 @@ export function orgInputToInstant(value: string, tz: string | null = getOrgTimeZ
   if (real.getUTCFullYear() !== y || real.getUTCMonth() !== mo - 1 || real.getUTCDate() !== d || h > 23 || mi > 59 || s > 59) return null;
   return orgLocalToInstant(`${m[1]}-${m[2]}-${m[3]}`, `${m[4]}:${m[5]}:${pad2(s)}`, tz);
 }
+
+/** A date / datetime-local / month text with a full year (1000 or later); '' is not complete. */
+export function completeDateText(v: string): boolean {
+  const m = /^(\d{4,6})-\d{2}/.exec(v);
+  return Boolean(m) && Number(m![1]) >= 1000;
+}

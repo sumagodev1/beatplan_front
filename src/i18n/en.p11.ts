@@ -38,4 +38,17 @@ export const enP11 = {
   'err.CONFLICT.OVERLAPPING_LEAVE': 'You already have leave on these days. Change the dates or withdraw the other request.',
   'err.CONFLICT.OVERLAPPING_LEAVE.MORNING': 'You already have leave for the morning of {date}. Ask for the afternoon, or change the other request.',
   'err.CONFLICT.OVERLAPPING_LEAVE.AFTERNOON': 'You already have leave for the afternoon of {date}. Ask for the morning, or change the other request.',
+  // §9 (v2.1): menu entries whose screen is not built yet
+  'insights.notYet.title': 'Not available yet',
+  'insights.notYet.body': 'This page is still being built. Your data is not affected.',
+  'insights.notYet.home': 'Go to my start page',
+  // §13.B1 menu entries (built-in labels; the server sends the same words)
+  'insights.nav.exports': 'Exports',
+  'insights.nav.calendar': 'Calendar',
+  'insights.nav.map': 'Map',
+  'insights.nav.dashboards': 'Dashboards',
+  'insights.nav.kpis': 'KPI definitions',
+  'insights.nav.teamCalendar': 'Team calendar',
+  'insights.nav.teamMap': 'Team map',
+  'insights.nav.myCalendar': 'My calendar',
 } as const;

@@ -9,6 +9,7 @@ import {
   Megaphone, Network, Package, Palette, Plug, Receipt, Route, ScrollText, Settings, ShieldCheck, SlidersHorizontal, Smartphone, Sparkles,
   Store, TrendingUp, UserCheck, UserCog, UserRound, Users, Workflow, Waypoints, Layers, Timer, Gauge, UserPlus,
   BadgeCheck, Briefcase, ToggleRight, CircleDot, Copy, Upload, UsersRound, AlertTriangle, UserX, MessageSquareWarning, CalendarOff, Settings2,
+  Download, Calendar, LayoutTemplate, Sigma,
 } from 'lucide-react';
 import type { Terminology } from '@/types';
 import type { PortalKey } from '@/store/session';
@@ -16,6 +17,11 @@ import { hasMessage, t } from '@/i18n';
 import { portalAccessKey } from '@/features/rbac/surfaces';
 import { PERMS8 } from '@/features/planning/perms';
 import { PERMS9 } from '@/features/fieldwork/perms';
+
+/** Phase 11 §13.B1: any of these opens the calendar entries (each layer still checks its own key). */
+const CALENDAR_KEYS = ['plan.record.view', 'visit.record.view', 'task.record.view', 'att.record.view'];
+/** Phase 11 §13.B1: any of these opens the map entries (each layer still checks its own key). */
+const MAP_KEYS = ['customer.record.view', 'visit.record.view', 'plan.record.view', 'territory.node.view', 'beat.record.view', 'geofence.record.view', 'gps.live.view'];
 
 export interface NavItem {
   key: string;
@@ -162,8 +168,12 @@ export const ORG_NAV: NavGroup[] = [
   {
     label: 'Insights',
     items: [
-      { key: 'org-reports', label: 'Reports & analytics', to: '/org/reports', icon: FileBarChart, perm: ['report.standard.view', 'dashboard.org.view'], end: true, module: 'reports' },
+      // §13.B1: opens with report.standard.view only (dashboard.org.view alone led to an empty page)
+      { key: 'org-reports', label: 'Reports & analytics', to: '/org/reports', icon: FileBarChart, perm: 'report.standard.view', end: true, module: 'reports' },
       { key: 'org-builder', label: 'Report builder', to: '/org/reports/builder', icon: BarChart3, perm: 'report.builder.use', module: 'report_builder' },
+      { key: 'org-exports', label: () => t('insights.nav.exports'), to: '/org/reports/exports', icon: Download, perm: 'report.export.run', module: 'reports' },
+      { key: 'org-calendar-view', label: () => t('insights.nav.calendar'), to: '/org/calendar', icon: Calendar, perm: CALENDAR_KEYS },
+      { key: 'org-map', label: () => t('insights.nav.map'), to: '/org/map', icon: Map, perm: MAP_KEYS },
     ],
   },
   {
@@ -172,6 +182,8 @@ export const ORG_NAV: NavGroup[] = [
       { key: 'org-subscription', label: 'Subscription & usage', to: '/org/subscription', icon: Gauge, perm: ['org.profile.view', 'org.profile.manage'] },
       { key: 'org-users', label: 'Users & licences', to: '/org/users', icon: UserPlus, perm: 'employee.record.view' },
       { key: 'org-calendars', label: () => t('p7.nav.calendars'), to: '/org/settings/calendars', icon: CalendarDays, perm: ['org.calendar.view', 'org.calendar.manage'] },
+      { key: 'org-dashboards', label: () => t('insights.nav.dashboards'), to: '/org/settings/dashboards', icon: LayoutTemplate, perm: 'dashboard.template.manage' },
+      { key: 'org-kpis', label: () => t('insights.nav.kpis'), to: '/org/settings/kpis', icon: Sigma, perm: 'kpi.definition.manage', module: 'reports' },
       { key: 'org-modules', label: () => t('p7.mod.title'), to: '/org/settings/modules', icon: ToggleRight, perm: 'org.module.manage' },
       { key: 'org-settings', label: 'Organization settings', to: '/org/settings', icon: Settings, perm: ['org.profile.view', 'org.profile.manage', 'org.policy.manage'] },
       { key: 'org-integrations', label: 'Webhooks & API', to: '/org/integrations', icon: Plug, perm: ['integration.webhook.manage', 'integration.apikey.manage'], module: 'integrations' },
@@ -225,6 +237,8 @@ export const MGR_NAV: NavGroup[] = [
     items: [
       { key: 'mgr-perf', label: () => t('p10.term.perfTitle'), to: '/mgr/performance', icon: TrendingUp, perm: ['dashboard.team.view', 'report.standard.view'] },
       { key: 'mgr-reports', label: 'Team reports', to: '/mgr/reports', icon: FileBarChart, perm: 'report.standard.view', module: 'reports' },
+      { key: 'mgr-calendar', label: () => t('insights.nav.teamCalendar'), to: '/mgr/calendar', icon: Calendar, perm: CALENDAR_KEYS },
+      { key: 'mgr-map', label: () => t('insights.nav.teamMap'), to: '/mgr/map', icon: Map, perm: MAP_KEYS },
     ],
   },
 ];
@@ -238,6 +252,8 @@ export const EMP_NAV: NavGroup[] = [
       { key: 'me-targets', label: () => t('p8.me.targets'), to: '/me/targets', icon: TrendingUp, perm: [...PERMS8.targetView], module: 'targets' },
       { key: 'me-visits', label: (t) => `My ${t.visits.toLowerCase()}`, to: '/me/visits', icon: ClipboardCheck, perm: 'visit.record.view', module: 'visits' },
       { key: 'me-tasks', label: (t) => `My ${t.tasks.toLowerCase()}`, to: '/me/tasks', icon: ListTodo, perm: 'task.record.view', badge: 'tasks', module: 'tasks' },
+      // §13.B1: the own calendar needs no key
+      { key: 'me-calendar', label: () => t('insights.nav.myCalendar'), to: '/me/calendar', icon: Calendar },
     ],
   },
   {

@@ -75,3 +75,16 @@ it('the server refusal has its own words; an older server without beatGaps still
   const { beatGaps: _omit, ...old } = emptyImpact();
   expect(planImpactSchema.parse(old).beatGaps).toEqual([]);
 });
+
+it('more reasons than sent → the rest as a number; a beat the reader may not see → no name, no link', async () => {
+  api.plansImpact.mockResolvedValue({ ...emptyImpact(), beatGaps: [NO_DAYS], beatGapsTotal: 23 });
+  const { unmount } = show();
+  expect(await screen.findByTestId('p8-beat-gaps-more')).toHaveTextContent(t('p8.gap.more', { n: 22 }));
+  unmount();
+  api.plansImpact.mockResolvedValue({ ...emptyImpact(), beatGaps: [{ code: 'NO_DAYS', beatId: null, beatName: null }], beatGapsTotal: 1 });
+  show();
+  const list = await screen.findByTestId('p8-beat-gaps');
+  expect(list).toHaveTextContent(t('p8.gap.NO_DAYS.unnamed'));
+  expect(within(list).queryByRole('link')).toBeNull();
+  expect(screen.queryByTestId('p8-beat-gaps-more')).toBeNull();
+});

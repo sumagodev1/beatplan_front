@@ -608,7 +608,7 @@ function Builder({ plan, reload, keptDay = null, onDay }: { plan: PlanDetailWeb;
         </Callout>
       )}
       {!monthly && <WaitingCallout plan={plan} />}
-      {plan.kind === 'WEEK' && canEdit && items.length === 0 && impact.data && <BeatGapsCallout gaps={impact.data.beatGaps} />}
+      {plan.kind === 'WEEK' && canEdit && items.length === 0 && impact.data && <BeatGapsCallout gaps={impact.data.beatGaps} total={impact.data.beatGapsTotal} />}
       {pendingMoves.size > 0 && (
         <Callout tone="info" className="mb-3">
           <span data-testid="p8-builder-moves-pending">{tn('p8.move.pendingN', pendingMoves.size)}</span>
@@ -1461,22 +1461,29 @@ function TargetWarnings({ warnings, submitting }: { warnings: PlanImpact['target
 }
 
 /** Why the owner's beats filled nothing into an empty weekly plan (impact `beatGaps`), with the way to fix it. */
-export function BeatGapsCallout({ gaps }: { gaps: PlanImpact['beatGaps'] }) {
+export function BeatGapsCallout({ gaps, total }: { gaps: PlanImpact['beatGaps']; total?: number | null }) {
   const org = useP8Paths() === ORG_P8;
   if (!gaps.length) return null;
+  const more = (total ?? 0) - gaps.length;
+  // Without the right to see beats the server sends the reason only, no name.
+  const text = (g: (typeof gaps)[number]) => {
+    const key = g.beatName || g.code === 'NO_BEATS' ? `p8.gap.${g.code}` : `p8.gap.${g.code}.unnamed`;
+    return hasMessage(key) ? t(key as MessageKey, { name: g.beatName ?? '' }) : (g.beatName ?? g.code);
+  };
   return (
     <Callout tone="warning" className="mb-3" title={t('p8.gap.title')}>
       <ul className="list-disc space-y-1 pl-4" data-testid="p8-beat-gaps">
         {gaps.map((g) => (
           <li key={`${g.code}:${g.beatId ?? ''}`} data-code={g.code}>
-            {hasMessage(`p8.gap.${g.code}`) ? t(`p8.gap.${g.code}` as MessageKey, { name: g.beatName ?? '' }) : (g.beatName ?? g.code)}{' '}
-            {org && (
+            {text(g)}{' '}
+            {org && (g.beatId || g.code === 'NO_BEATS') && (
               <Link to={g.beatId ? `/org/beats/${g.beatId}` : '/org/beats'} className="text-brand-700 underline underline-offset-2">
                 {t(g.beatId ? 'p8.gap.open' : 'p8.gap.openAll')}
               </Link>
             )}
           </li>
         ))}
+        {more > 0 && <li data-testid="p8-beat-gaps-more">{t('p8.gap.more', { n: more })}</li>}
       </ul>
     </Callout>
   );

@@ -9,7 +9,7 @@ import { useSearchParams } from 'react-router';
 import { ClipboardCheck, Send } from 'lucide-react';
 import { t } from '@/i18n';
 import { useAsync } from '@/auth/hooks';
-import { Badge, Button, Callout, Card, DataTable, Drawer, PageHeader, Select, Tabs, type Column, type TabItem } from '@/components/ui';
+import { Badge, Button, Callout, Card, DataTable, Drawer, PageHeader, SavingFieldset, Select, Tabs, type Column, type TabItem } from '@/components/ui';
 import { ActionError, ErrorState, LoadingState } from '@/features/platform/ui';
 import { OverlapNote, useOperationId } from '@/features/platform/operation';
 import { FormRenderer, type Values } from '@/features/forms/FormRenderer';
@@ -212,7 +212,9 @@ function FillForm({ formKey, onDone }: { formKey: string; onDone: () => void }) 
   };
   return (
     <Card className="space-y-4" data-testid="sub-fill">
-      <FormRenderer schema={form.data.schema as FormSchema} values={values} onChange={setValues} loadOptions={loadOptions} showAllErrors={tried} serverErrors={errors} idPrefix="sub" onEvaluate={(ev) => setBad(ev.errors.length > 0)} onPendingChange={uploads.onPendingChange} />
+      <SavingFieldset busy={busy}>
+        <FormRenderer schema={form.data.schema as FormSchema} values={values} onChange={setValues} loadOptions={loadOptions} showAllErrors={tried} serverErrors={errors} idPrefix="sub" onEvaluate={(ev) => setBad(ev.errors.length > 0)} onPendingChange={uploads.onPendingChange} />
+      </SavingFieldset>
       <UploadGuardMessage message={uploads.message} />
       {tried && bad && <Callout tone="danger">{t('rec.fixErrors')}</Callout>}
       <ActionError

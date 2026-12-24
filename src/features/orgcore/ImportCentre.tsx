@@ -10,7 +10,7 @@ import { useSearchParams } from 'react-router';
 import { FileSpreadsheet, History, Upload, XCircle } from 'lucide-react';
 import { hasMessage, t, type MessageKey } from '@/i18n';
 import { useTerm } from '@/hooks';
-import { Badge, Button, Callout, Card, Checkbox, DataTable, Dialog, EmptyState, PageHeader, Progress, Tabs, type Column } from '@/components/ui';
+import { Badge, Button, Callout, Card, Checkbox, DataTable, Dialog, EmptyState, PageHeader, Progress, SavingFieldset, Tabs, type Column } from '@/components/ui';
 import { ActionError, ErrorState, LoadingState, Pager, usePaged } from '@/features/platform/ui';
 import { DeniedState } from '@/features/rbac/ui';
 import { yearRangeOf } from '@/features/platform/errors';
@@ -116,8 +116,10 @@ export function ImportWizard({ kind, onCompleted, testId = 'import' }: { kind: I
               <label htmlFor={`${testId}-file`} className="block text-xs text-ink-3">
                 {t('p7.import.fileHint')}
               </label>
-              <input id={`${testId}-file`} type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="block min-h-8 text-[13px]" data-testid={`${testId}-file`} />
-              <Checkbox checked={partial} onChange={setPartial} label={t('p7.import.partial')} description={t('p7.import.partialHint')} />
+              <SavingFieldset busy={busy} className="space-y-3">
+                <input id={`${testId}-file`} type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="block min-h-8 text-[13px]" data-testid={`${testId}-file`} />
+                <Checkbox checked={partial} onChange={setPartial} label={t('p7.import.partial')} description={t('p7.import.partialHint')} />
+              </SavingFieldset>
               <Button variant="primary" size="sm" icon={Upload} disabled={!file} loading={busy} onClick={upload} data-testid={`${testId}-upload`}>
                 {t('p7.import.validate')}
               </Button>

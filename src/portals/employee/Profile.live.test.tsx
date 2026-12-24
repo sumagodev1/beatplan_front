@@ -90,3 +90,33 @@ describe('my profile, live mode', () => {
     expect(screen.getByTestId('p9-prefs')).toBeTruthy();
   });
 });
+
+describe('while a save runs (review of 9e7203e)', () => {
+  it('the language and the notification choices are locked, so nothing is changed that the answer would drop', async () => {
+    let doneLang!: (v: { language: string | null }) => void;
+    vi.spyOn(mePreferencesApi, 'set').mockReturnValue(new Promise((r) => (doneLang = r)));
+    let donePrefs!: (v: unknown) => void;
+    vi.spyOn(notificationsApi, 'savePreferences').mockReturnValue(new Promise((r) => (donePrefs = r)) as never);
+    page();
+    const select = (await screen.findByTestId('profile-language')) as HTMLSelectElement;
+    const box = (await screen.findByRole('checkbox', { name: /Task assigned to me/ })) as HTMLInputElement;
+    fireEvent.change(select, { target: { value: 'hi' } });
+    fireEvent.click(screen.getByTestId('profile-language-save'));
+    await waitFor(() => expect(select.matches(':disabled')).toBe(true));
+    fireEvent.click(box);
+    fireEvent.click(screen.getByTestId('p9-prefs-save'));
+    await waitFor(() => expect(box.matches(':disabled')).toBe(true));
+    doneLang({ language: 'hi' });
+    donePrefs({ version: 3, quietHours: { start: '21:00', end: '08:00', editable: false }, events: [] });
+    await waitFor(() => expect(select.matches(':disabled')).toBe(false));
+  });
+
+  it('a language that cannot be loaded says so and offers to try again', async () => {
+    const get = vi.mocked(mePreferencesApi.get);
+    get.mockRejectedValueOnce(new Error('down'));
+    page();
+    fireEvent.click(await screen.findByRole('button', { name: /try again|retry/i }));
+    expect(await screen.findByTestId('profile-language')).toBeTruthy();
+    expect(get).toHaveBeenCalledTimes(2);
+  });
+});

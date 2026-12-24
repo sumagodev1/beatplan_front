@@ -369,3 +369,16 @@ export function NumberInput({
     </div>
   );
 }
+
+/**
+ * The fields of a form while its save runs: locked (a native disabled fieldset — every input, select, checkbox and
+ * button inside), so nothing is typed or ticked that the save's answer would then drop without a word (review of
+ * 9e7203e). Put the save / cancel buttons outside it.
+ */
+export function SavingFieldset({ busy, children, className, 'data-testid': testId }: { busy: boolean; children: ReactNode; className?: string; 'data-testid'?: string }) {
+  return (
+    <fieldset disabled={busy} aria-busy={busy || undefined} className={cn('m-0 min-w-0 border-0 p-0', className)} data-testid={testId}>
+      {children}
+    </fieldset>
+  );
+}

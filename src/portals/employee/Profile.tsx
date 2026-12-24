@@ -25,12 +25,12 @@ import { errorText } from '@/features/security/api';
 import { mePreferencesApi } from '@/features/fieldwork/api';
 import { PreferencesPanel } from '@/features/fieldwork/Notifications';
 import { useMaster, useOrgFormat } from '@/features/orgcore/ui';
-import { ActionError } from '@/features/platform/ui';
+import { ActionError, ErrorState } from '@/features/platform/ui';
 import { toast } from '@/store/toast';
 import { t, type MessageKey } from '@/i18n';
 import { PLATFORM_LANGUAGES } from '@/i18n/languages';
 import { usePerms, useTerm } from '@/hooks';
-import { Avatar, Badge, Button, Callout, Dialog, EmptyState, Field, Input, KeyValue, PageHeader, Panel, Select } from '@/components/ui';
+import { Avatar, Badge, Button, Callout, Dialog, EmptyState, Field, Input, KeyValue, PageHeader, Panel, SavingFieldset, Select } from '@/components/ui';
 
 /** The sample-data parts of the page (mock mode only; never loaded in live mode). */
 const SampleProfilePart = sampleOnly(() => import('./ProfileSample'));
@@ -169,22 +169,24 @@ function LiveLanguagePanel() {
       bodyClassName="space-y-3 p-4"
     >
       {res.error && !res.data ? (
-        <ActionError error={res.error} />
+        <ErrorState error={res.error} onRetry={res.reload} compact />
       ) : !res.data ? (
         <p className="text-[13px] text-ink-3">{t('common.loading')}</p>
       ) : (
-        <Field label={t('profile.prefs.language')} htmlFor={id} hint={t('profile.prefs.languageHint')}>
-          <Select
-            id={id}
-            value={value ?? ''}
-            onChange={(v) => setDraft(v || null)}
-            options={[
-              { value: '', label: orgLanguage ? t('profile.prefs.orgDefaultOf', { language: langLabel(orgLanguage) }) : t('profile.prefs.orgDefault') },
-              ...PLATFORM_LANGUAGES.map((l) => ({ value: l, label: langLabel(l) })),
-            ]}
-            data-testid="profile-language"
-          />
-        </Field>
+        <SavingFieldset busy={busy}>
+          <Field label={t('profile.prefs.language')} htmlFor={id} hint={t('profile.prefs.languageHint')}>
+            <Select
+              id={id}
+              value={value ?? ''}
+              onChange={(v) => setDraft(v || null)}
+              options={[
+                { value: '', label: orgLanguage ? t('profile.prefs.orgDefaultOf', { language: langLabel(orgLanguage) }) : t('profile.prefs.orgDefault') },
+                ...PLATFORM_LANGUAGES.map((l) => ({ value: l, label: langLabel(l) })),
+              ]}
+              data-testid="profile-language"
+            />
+          </Field>
+        </SavingFieldset>
       )}
       {error ? (
         <ActionError

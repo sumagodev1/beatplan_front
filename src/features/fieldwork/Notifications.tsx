@@ -12,7 +12,7 @@ import { Bell, BellOff, CheckCheck, FileText, Inbox, Radio, ScrollText, Settings
 import { getLocale, hasMessage, t, type MessageKey } from '@/i18n';
 import { useSession } from '@/store/session';
 import { ApiError } from '@/api';
-import { Badge, Button, Card, Checkbox, DataTable, Drawer, EmptyState, Field, FilterBar, Input, PageHeader, Select, Switch, Tabs, Textarea, type Column } from '@/components/ui';
+import { Badge, Button, Card, Checkbox, DataTable, Drawer, EmptyState, Field, FilterBar, Input, PageHeader, SavingFieldset, Select, Switch, Tabs, Textarea, type Column } from '@/components/ui';
 import { ActionError, LoadingState, Pager, useDebounced, usePaged } from '@/features/platform/ui';
 import { errorMessage } from '@/features/platform/errors';
 import { labelOf } from '@/features/studio/hooks';
@@ -329,7 +329,7 @@ export function PreferencesPanel() {
         {prefs.quietHours.start && prefs.quietHours.end ? t('p9.pref.quiet', { start: prefs.quietHours.start, end: prefs.quietHours.end }) : t('p9.pref.noQuiet')}
       </p>
       <Card padded={false}>
-        <div className="overflow-x-auto">
+        <SavingFieldset busy={busy} className="overflow-x-auto">
           <table className="w-full text-sm">
             <caption className="sr-only">{t('p9.pref.caption')}</caption>
             <thead>
@@ -380,7 +380,7 @@ export function PreferencesPanel() {
               ))}
             </tbody>
           </table>
-        </div>
+        </SavingFieldset>
       </Card>
       <div className="mt-3 flex items-center gap-2">
         <Button disabled={!changes.length} loading={busy} onClick={() => void save()} data-testid="p9-prefs-save">
@@ -763,23 +763,25 @@ function TemplateEditor({ tpl, eventName, canEdit, onClose }: { tpl: AdminTempla
       <p className="mb-3 text-[13px] text-ink-2" data-testid="p9-tpl-vars">
         {t('p9.nset.variables')} {allowed.map((v) => `{{${v}}}`).join(', ') || '—'} · {t('p9.nset.termHint')}
       </p>
-      {hasSubject && (
-        <Field label={t('p9.nset.subject')} htmlFor="p9-tpl-subject">
-          <Input id="p9-tpl-subject" value={subject} onChange={(e) => setSubject(e.target.value)} disabled={!canEdit} maxLength={300} />
+      <SavingFieldset busy={busy}>
+        {hasSubject && (
+          <Field label={t('p9.nset.subject')} htmlFor="p9-tpl-subject">
+            <Input id="p9-tpl-subject" value={subject} onChange={(e) => setSubject(e.target.value)} disabled={!canEdit} maxLength={300} />
+          </Field>
+        )}
+        <Field label={t('p9.nset.body')} htmlFor="p9-tpl-body" required>
+          <Textarea
+            id="p9-tpl-body"
+            rows={5}
+            value={body}
+            onChange={(e) => setBody(e.target.value)}
+            disabled={!canEdit}
+            maxLength={4000}
+            data-testid="p9-tpl-body"
+            aria-describedby={unknown.length ? 'p9-tpl-unknown' : undefined}
+          />
         </Field>
-      )}
-      <Field label={t('p9.nset.body')} htmlFor="p9-tpl-body" required>
-        <Textarea
-          id="p9-tpl-body"
-          rows={5}
-          value={body}
-          onChange={(e) => setBody(e.target.value)}
-          disabled={!canEdit}
-          maxLength={4000}
-          data-testid="p9-tpl-body"
-          aria-describedby={unknown.length ? 'p9-tpl-unknown' : undefined}
-        />
-      </Field>
+      </SavingFieldset>
       {unknown.length > 0 && (
         <p id="p9-tpl-unknown" role="alert" className="mt-1 text-[13px] text-danger-700" data-testid="p9-tpl-unknown">
           {t('p9.nset.unknownVars', { list: unknown.map((v) => `{{${v}}}`).join(', ') })}

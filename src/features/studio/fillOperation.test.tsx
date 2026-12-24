@@ -94,4 +94,20 @@ describe('form submit after a lost answer', () => {
     await waitFor(() => expect(titles()).toContain('Form submitted'));
     expect(titles()).not.toContain('The first version may be saved too');
   });
+
+  it('the fields are locked while the submit runs (nothing typed then is dropped by the reset)', async () => {
+    let done!: (v: unknown) => void;
+    vi.spyOn(formsApi, 'submit').mockReturnValue(new Promise((r) => (done = r)) as never);
+    render(
+      <MemoryRouter initialEntries={['/?form=visit_note&tab=fill']}>
+        <SubmissionsWorkspace />
+      </MemoryRouter>,
+    );
+    await fill('10');
+    const input = screen.getByTestId('sub-fill').querySelector('input') as HTMLInputElement;
+    fireEvent.click(screen.getByTestId('sub-submit'));
+    await waitFor(() => expect(input.matches(':disabled')).toBe(true));
+    done({ id: 'x' });
+    await waitFor(() => expect(titles()).toContain('Form submitted'));
+  });
 });

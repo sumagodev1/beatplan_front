@@ -259,6 +259,13 @@ export const planImpactSchema = z
     ok: z.boolean(),
     days: z.array(z.object({ date: s, working: z.boolean(), reason: opt(s), planned: n, capacity: opt(n), overCapacity: z.boolean() }).loose()),
     capacity: z.array(z.object({ date: s, planned: n, max: opt(n) }).loose()),
+    /** WEEK plans: why the owner's beats fill nothing (NO_BEATS / NO_DAYS / NO_DAY_LEFT / NO_CUSTOMERS). */
+    beatGaps: z
+      .array(z.object({ code: s, beatId: opt(s), beatName: opt(s) }).loose())
+      .nullish()
+      .transform((v) => v ?? []),
+    /** All reasons; `beatGaps` holds the first 20. */
+    beatGapsTotal: n.nullish(),
     duplicates: z.array(z.object({ date: s, customerId: s, itemIds: z.array(s) }).loose()),
     nonWorkingConflicts: z.array(z.object({ itemId: s, date: s, reason: s }).loose()),
     inactiveCustomers: z.array(z.object({ itemId: s, customerId: opt(s) }).loose()),

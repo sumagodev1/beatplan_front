@@ -9,7 +9,7 @@
  */
 import { useMemo, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
-import { useP8Paths } from './paths';
+import { ORG_P8, useP8Paths } from './paths';
 import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useDroppable, useSensor, useSensors, type Announcements, type DragEndEvent } from '@dnd-kit/core';
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
@@ -608,6 +608,7 @@ function Builder({ plan, reload, keptDay = null, onDay }: { plan: PlanDetailWeb;
         </Callout>
       )}
       {!monthly && <WaitingCallout plan={plan} />}
+      {plan.kind === 'WEEK' && canEdit && items.length === 0 && impact.data && <BeatGapsCallout gaps={impact.data.beatGaps} total={impact.data.beatGapsTotal} />}
       {pendingMoves.size > 0 && (
         <Callout tone="info" className="mb-3">
           <span data-testid="p8-builder-moves-pending">{tn('p8.move.pendingN', pendingMoves.size)}</span>
@@ -1397,6 +1398,8 @@ function ImpactConfirm({
   const res = useAsync(() => plansApi.impact(plan.id), []);
   const allowDup = impactPolicyOf(res.data).allowDuplicateVisits;
   const check = useMemo(() => (res.data ? checkDraft(res.data, original, items, allowDup) : null), [res.data, original, items, allowDup]);
+  // The server refuses it too (PLAN_EMPTY): a weekly plan without work is not sent for approval.
+  const empty = mode === 'submit' && plan.kind === 'WEEK' && items.length === 0;
   const title = mode === 'submit' ? submitLabel : mode === 'request' ? t('p8.builder.requestChange') : t('p8.builder.save');
   const key = useAttemptKey();
   return (
@@ -1406,7 +1409,7 @@ function ImpactConfirm({
       confirmLabel={title}
       reasonLabel={mode === 'submit' ? t('p8.builder.submitNote') : t('p.reason')}
       defaultReason={mode === 'submit' ? t('p8.builder.submitDefault') : mode === 'save' ? t('p8.builder.saveDefault') : ''}
-      canConfirm={Boolean(check) || Boolean(res.error)}
+      canConfirm={!empty && (Boolean(check) || Boolean(res.error))}
       onClose={onClose}
       onConfirm={async (reason) => {
         if (mode === 'save') {
@@ -1424,6 +1427,11 @@ function ImpactConfirm({
         onDone();
       }}
     >
+      {empty && (
+        <Callout tone="danger" className="mb-3">
+          <span data-testid="p8-submit-empty">{t('err.CONFLICT.PLAN_EMPTY')}</span>
+        </Callout>
+      )}
       <div data-testid="p8-impact">{res.error && !res.data ? <ErrorState error={res.error} onRetry={res.reload} compact /> : !check ? <LoadingState /> : <ImpactSummary check={check} />}</div>
       {res.data && res.data.targetWarnings.length > 0 && <TargetWarnings warnings={res.data.targetWarnings} submitting={mode === 'submit'} />}
     </ReasonDialog>
@@ -1448,6 +1456,35 @@ function TargetWarnings({ warnings, submitting }: { warnings: PlanImpact['target
         })}
       </ul>
       {blocking && <p className="mt-1 font-medium">{submitting ? t('p8.commit.overTargetBlocks') : t('p8.commit.overTargetBlocksLater')}</p>}
+    </Callout>
+  );
+}
+
+/** Why the owner's beats filled nothing into an empty weekly plan (impact `beatGaps`), with the way to fix it. */
+export function BeatGapsCallout({ gaps, total }: { gaps: PlanImpact['beatGaps']; total?: number | null }) {
+  const org = useP8Paths() === ORG_P8;
+  if (!gaps.length) return null;
+  const more = (total ?? 0) - gaps.length;
+  // Without the right to see beats the server sends the reason only, no name.
+  const text = (g: (typeof gaps)[number]) => {
+    const key = g.beatName || g.code === 'NO_BEATS' ? `p8.gap.${g.code}` : `p8.gap.${g.code}.unnamed`;
+    return hasMessage(key) ? t(key as MessageKey, { name: g.beatName ?? '' }) : (g.beatName ?? g.code);
+  };
+  return (
+    <Callout tone="warning" className="mb-3" title={t('p8.gap.title')}>
+      <ul className="list-disc space-y-1 pl-4" data-testid="p8-beat-gaps">
+        {gaps.map((g) => (
+          <li key={`${g.code}:${g.beatId ?? ''}`} data-code={g.code}>
+            {text(g)}{' '}
+            {org && (g.beatId || g.code === 'NO_BEATS') && (
+              <Link to={g.beatId ? `/org/beats/${g.beatId}` : '/org/beats'} className="text-brand-700 underline underline-offset-2">
+                {t(g.beatId ? 'p8.gap.open' : 'p8.gap.openAll')}
+              </Link>
+            )}
+          </li>
+        ))}
+        {more > 0 && <li data-testid="p8-beat-gaps-more">{t('p8.gap.more', { n: more })}</li>}
+      </ul>
     </Callout>
   );
 }

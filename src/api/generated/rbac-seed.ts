@@ -1890,6 +1890,58 @@ export const SERVER_SEED: ServerSeed = {
       "channel": "MOBILE",
       "sensitive": false,
       "sortOrder": 1310
+    },
+    {
+      "key": "kpi.definition.manage",
+      "groupKey": "report",
+      "moduleKey": "reports",
+      "labels": {
+        "en": "Manage KPI definitions",
+        "hi": "KPI परिभाषाएँ प्रबंधित करें",
+        "mr": "KPI व्याख्या व्यवस्थापन"
+      },
+      "channel": "WEB",
+      "sensitive": true,
+      "sortOrder": 1320
+    },
+    {
+      "key": "dashboard.template.manage",
+      "groupKey": "report",
+      "moduleKey": null,
+      "labels": {
+        "en": "Configure dashboards and standard reports",
+        "hi": "डैशबोर्ड और मानक रिपोर्ट कॉन्फ़िगर करें",
+        "mr": "डॅशबोर्ड आणि मानक अहवाल संरचना"
+      },
+      "channel": "WEB",
+      "sensitive": true,
+      "sortOrder": 1330
+    },
+    {
+      "key": "report.view.share",
+      "groupKey": "report",
+      "moduleKey": "reports",
+      "labels": {
+        "en": "Share report views",
+        "hi": "रिपोर्ट व्यू साझा करें",
+        "mr": "अहवाल दृश्ये शेअर करणे"
+      },
+      "channel": "WEB",
+      "sensitive": false,
+      "sortOrder": 1340
+    },
+    {
+      "key": "report.data.view",
+      "groupKey": "report",
+      "moduleKey": "reports",
+      "labels": {
+        "en": "Read report data (read-only)",
+        "hi": "रिपोर्ट डेटा पढ़ें (केवल पढ़ना)",
+        "mr": "अहवाल माहिती वाचणे (फक्त वाचन)"
+      },
+      "channel": "WEB",
+      "sensitive": true,
+      "sortOrder": 1350
     }
   ],
   "templates": [
@@ -2065,7 +2117,11 @@ export const SERVER_SEED: ServerSeed = {
         "issue.record.create",
         "issue.record.respond",
         "period.record.close",
-        "leave.balance.manage"
+        "leave.balance.manage",
+        "kpi.definition.manage",
+        "dashboard.template.manage",
+        "report.view.share",
+        "report.data.view"
       ],
       "platformOnly": false
     },
@@ -2139,6 +2195,7 @@ export const SERVER_SEED: ServerSeed = {
         "customer.record.export",
         "target.record.edit",
         "target.record.publish",
+        "report.view.share",
         "portal.mobile.access"
       ],
       "platformOnly": false
@@ -2395,7 +2452,8 @@ export const SERVER_SEED: ServerSeed = {
         "report.standard.view",
         "audit.log.view",
         "team.record.view",
-        "org.calendar.view"
+        "org.calendar.view",
+        "report.data.view"
       ],
       "platformOnly": false
     },
@@ -3486,8 +3544,7 @@ export const SERVER_SEED: ServerSeed = {
       "route": "/org/reports",
       "order": 10,
       "permissionKeys": [
-        "report.standard.view",
-        "dashboard.org.view"
+        "report.standard.view"
       ],
       "gateKey": null,
       "moduleKey": "reports"
@@ -3509,6 +3566,69 @@ export const SERVER_SEED: ServerSeed = {
       ],
       "gateKey": null,
       "moduleKey": "report_builder"
+    },
+    {
+      "key": "org-exports",
+      "surface": "WEB_ORG",
+      "parentKey": "org.insights",
+      "labels": {
+        "en": "Exports",
+        "hi": "एक्सपोर्ट",
+        "mr": "एक्सपोर्ट"
+      },
+      "icon": "Download",
+      "route": "/org/reports/exports",
+      "order": 30,
+      "permissionKeys": [
+        "report.export.run"
+      ],
+      "gateKey": null,
+      "moduleKey": "reports"
+    },
+    {
+      "key": "org-calendar-view",
+      "surface": "WEB_ORG",
+      "parentKey": "org.insights",
+      "labels": {
+        "en": "Calendar",
+        "hi": "कैलेंडर",
+        "mr": "दिनदर्शिका"
+      },
+      "icon": "Calendar",
+      "route": "/org/calendar",
+      "order": 40,
+      "permissionKeys": [
+        "plan.record.view",
+        "visit.record.view",
+        "task.record.view",
+        "att.record.view"
+      ],
+      "gateKey": null,
+      "moduleKey": null
+    },
+    {
+      "key": "org-map",
+      "surface": "WEB_ORG",
+      "parentKey": "org.insights",
+      "labels": {
+        "en": "Map",
+        "hi": "नक्शा",
+        "mr": "नकाशा"
+      },
+      "icon": "Map",
+      "route": "/org/map",
+      "order": 50,
+      "permissionKeys": [
+        "customer.record.view",
+        "visit.record.view",
+        "plan.record.view",
+        "territory.node.view",
+        "beat.record.view",
+        "geofence.record.view",
+        "gps.live.view"
+      ],
+      "gateKey": null,
+      "moduleKey": null
     },
     {
       "key": "org.admin",
@@ -3674,6 +3794,42 @@ export const SERVER_SEED: ServerSeed = {
       ],
       "gateKey": null,
       "moduleKey": null
+    },
+    {
+      "key": "org-dashboards",
+      "surface": "WEB_ORG",
+      "parentKey": "org.admin",
+      "labels": {
+        "en": "Dashboards",
+        "hi": "डैशबोर्ड",
+        "mr": "डॅशबोर्ड"
+      },
+      "icon": "LayoutTemplate",
+      "route": "/org/settings/dashboards",
+      "order": 90,
+      "permissionKeys": [
+        "dashboard.template.manage"
+      ],
+      "gateKey": null,
+      "moduleKey": null
+    },
+    {
+      "key": "org-kpis",
+      "surface": "WEB_ORG",
+      "parentKey": "org.admin",
+      "labels": {
+        "en": "KPI definitions",
+        "hi": "KPI परिभाषाएँ",
+        "mr": "KPI व्याख्या"
+      },
+      "icon": "Sigma",
+      "route": "/org/settings/kpis",
+      "order": 100,
+      "permissionKeys": [
+        "kpi.definition.manage"
+      ],
+      "gateKey": null,
+      "moduleKey": "reports"
     },
     {
       "key": "mgr.team",
@@ -4078,6 +4234,51 @@ export const SERVER_SEED: ServerSeed = {
       "moduleKey": "reports"
     },
     {
+      "key": "mgr-calendar",
+      "surface": "WEB_MANAGER",
+      "parentKey": "mgr.performance",
+      "labels": {
+        "en": "Team calendar",
+        "hi": "टीम कैलेंडर",
+        "mr": "टीम दिनदर्शिका"
+      },
+      "icon": "Calendar",
+      "route": "/mgr/calendar",
+      "order": 30,
+      "permissionKeys": [
+        "plan.record.view",
+        "visit.record.view",
+        "task.record.view",
+        "att.record.view"
+      ],
+      "gateKey": null,
+      "moduleKey": null
+    },
+    {
+      "key": "mgr-map",
+      "surface": "WEB_MANAGER",
+      "parentKey": "mgr.performance",
+      "labels": {
+        "en": "Team map",
+        "hi": "टीम नक्शा",
+        "mr": "टीम नकाशा"
+      },
+      "icon": "Map",
+      "route": "/mgr/map",
+      "order": 40,
+      "permissionKeys": [
+        "customer.record.view",
+        "visit.record.view",
+        "plan.record.view",
+        "territory.node.view",
+        "beat.record.view",
+        "geofence.record.view",
+        "gps.live.view"
+      ],
+      "gateKey": null,
+      "moduleKey": null
+    },
+    {
       "key": "me.work",
       "surface": "WEB_EMPLOYEE",
       "parentKey": null,
@@ -4180,6 +4381,22 @@ export const SERVER_SEED: ServerSeed = {
       ],
       "gateKey": null,
       "moduleKey": "tasks"
+    },
+    {
+      "key": "me-calendar",
+      "surface": "WEB_EMPLOYEE",
+      "parentKey": "me.work",
+      "labels": {
+        "en": "My calendar",
+        "hi": "मेरा कैलेंडर",
+        "mr": "माझी दिनदर्शिका"
+      },
+      "icon": "Calendar",
+      "route": "/me/calendar",
+      "order": 60,
+      "permissionKeys": [],
+      "gateKey": null,
+      "moduleKey": null
     },
     {
       "key": "me.me",
@@ -4674,6 +4891,57 @@ export const SERVER_SEED: ServerSeed = {
       "moduleKey": "gps_tracking"
     },
     {
+      "key": "my-figures",
+      "surface": "MOBILE_DRAWER",
+      "parentKey": null,
+      "labels": {
+        "en": "My figures",
+        "hi": "मेरे आँकड़े",
+        "mr": "माझे आकडे"
+      },
+      "icon": "stats-chart",
+      "route": "my-figures",
+      "order": 170,
+      "permissionKeys": [],
+      "gateKey": null,
+      "moduleKey": null
+    },
+    {
+      "key": "team-figures",
+      "surface": "MOBILE_DRAWER",
+      "parentKey": null,
+      "labels": {
+        "en": "Team figures",
+        "hi": "टीम के आँकड़े",
+        "mr": "टीमचे आकडे"
+      },
+      "icon": "bar-chart",
+      "route": "team-figures",
+      "order": 180,
+      "permissionKeys": [
+        "dashboard.team.view",
+        "dashboard.org.view"
+      ],
+      "gateKey": null,
+      "moduleKey": null
+    },
+    {
+      "key": "calendar",
+      "surface": "MOBILE_DRAWER",
+      "parentKey": null,
+      "labels": {
+        "en": "Calendar",
+        "hi": "कैलेंडर",
+        "mr": "दिनदर्शिका"
+      },
+      "icon": "calendar-number",
+      "route": "calendar",
+      "order": 190,
+      "permissionKeys": [],
+      "gateKey": null,
+      "moduleKey": null
+    },
+    {
       "key": "activity",
       "surface": "MOBILE_DRAWER",
       "parentKey": null,
@@ -4684,7 +4952,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "time",
       "route": "activity",
-      "order": 170,
+      "order": 200,
       "permissionKeys": [],
       "gateKey": null,
       "moduleKey": null
@@ -4700,7 +4968,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "key",
       "route": "permissions",
-      "order": 180,
+      "order": 210,
       "permissionKeys": [],
       "gateKey": null,
       "moduleKey": null
@@ -4716,7 +4984,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "settings",
       "route": "settings",
-      "order": 190,
+      "order": 220,
       "permissionKeys": [],
       "gateKey": null,
       "moduleKey": null
@@ -4732,7 +5000,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "language",
       "route": "language",
-      "order": 200,
+      "order": 230,
       "permissionKeys": [],
       "gateKey": null,
       "moduleKey": null
@@ -4748,7 +5016,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "shield",
       "route": "security",
-      "order": 210,
+      "order": 240,
       "permissionKeys": [],
       "gateKey": null,
       "moduleKey": null
@@ -4764,7 +5032,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "download",
       "route": "updates",
-      "order": 220,
+      "order": 250,
       "permissionKeys": [],
       "gateKey": null,
       "moduleKey": null
@@ -4780,7 +5048,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "info",
       "route": "about",
-      "order": 230,
+      "order": 260,
       "permissionKeys": [],
       "gateKey": null,
       "moduleKey": null
@@ -4796,7 +5064,7 @@ export const SERVER_SEED: ServerSeed = {
       },
       "icon": "logout",
       "route": "logout",
-      "order": 240,
+      "order": 270,
       "permissionKeys": [],
       "gateKey": null,
       "moduleKey": null
@@ -6225,13 +6493,14 @@ export const SERVER_SEED: ServerSeed = {
       "options": [
         "OUTCOME",
         "OUTCOME_OR_FORM",
-        "OUTCOME_OR_TASK"
+        "OUTCOME_OR_TASK",
+        "OUTCOME_OR_FORM_OR_TASK"
       ],
       "min": null,
       "max": null,
       "integer": false,
       "unit": null,
-      "default": "OUTCOME",
+      "default": "OUTCOME_OR_FORM_OR_TASK",
       "orgOnly": true,
       "future": false,
       "labels": {
@@ -6497,6 +6766,60 @@ export const SERVER_SEED: ServerSeed = {
         "hi": "चेक-इन के बाद \"फ़ील्ड काम शुरू करें\" चरण",
         "mr": "चेक-इननंतर \"फील्ड काम सुरू करा\" पायरी"
       }
+    },
+    {
+      "path": "targets.shortfallNotify",
+      "section": "targets",
+      "kind": "bool",
+      "options": [],
+      "min": null,
+      "max": null,
+      "integer": false,
+      "unit": null,
+      "default": true,
+      "orgOnly": false,
+      "future": false,
+      "labels": {
+        "en": "Tell people when a target falls behind",
+        "hi": "लक्ष्य पीछे रहने पर लोगों को बताएँ",
+        "mr": "लक्ष्य मागे पडल्यास लोकांना कळवा"
+      }
+    },
+    {
+      "path": "targets.shortfallPoints",
+      "section": "targets",
+      "kind": "number",
+      "options": [],
+      "min": 1,
+      "max": 100,
+      "integer": true,
+      "unit": "%",
+      "default": 20,
+      "orgOnly": false,
+      "future": false,
+      "labels": {
+        "en": "Behind by more than (percentage points of the elapsed time)",
+        "hi": "इससे अधिक पीछे (बीते समय के प्रतिशत अंक)",
+        "mr": "यापेक्षा जास्त मागे (गेलेल्या वेळेचे टक्के गुण)"
+      }
+    },
+    {
+      "path": "targets.shortfallFromElapsedPct",
+      "section": "targets",
+      "kind": "number",
+      "options": [],
+      "min": 0,
+      "max": 100,
+      "integer": true,
+      "unit": "%",
+      "default": 50,
+      "orgOnly": false,
+      "future": false,
+      "labels": {
+        "en": "Check from this share of the period onwards",
+        "hi": "अवधि के इतने हिस्से के बाद से जाँचें",
+        "mr": "कालावधीच्या इतक्या भागानंतर तपासा"
+      }
     }
   ],
   "demoRoles": [
@@ -6634,7 +6957,9 @@ export const SERVER_SEED: ServerSeed = {
         "report.standard.view",
         "report.builder.use",
         "report.export.run",
-        "notify.center.view"
+        "notify.center.view",
+        "report.view.share",
+        "report.data.view"
       ],
       "calculatedChannel": "BOTH"
     },

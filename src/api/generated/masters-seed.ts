@@ -1621,6 +1621,40 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
               "PUSH"
             ]
           }
+        },
+        {
+          "code": "EXPORT_READY",
+          "sort": 33,
+          "labels": {
+            "en": "Exports",
+            "hi": "एक्सपोर्ट",
+            "mr": "एक्सपोर्ट"
+          },
+          "metadata": {
+            "enabled": true,
+            "urgent": false,
+            "mandatory": false,
+            "defaultChannels": [
+              "IN_APP"
+            ]
+          }
+        },
+        {
+          "code": "PRODUCT_NOTICE",
+          "sort": 34,
+          "labels": {
+            "en": "Product notices",
+            "hi": "उत्पाद सूचनाएँ",
+            "mr": "उत्पादन सूचना"
+          },
+          "metadata": {
+            "enabled": true,
+            "urgent": false,
+            "mandatory": false,
+            "defaultChannels": [
+              "IN_APP"
+            ]
+          }
         }
       ]
     },

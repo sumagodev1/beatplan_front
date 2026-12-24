@@ -17,6 +17,8 @@ import { ApiError, codeForStatus } from './errors';
 import { envelopeSchema, type ApiMeta, type Page, type Pagination } from './envelope';
 import { parseOrThrow } from './validation';
 import { uuid } from '@/lib/utils';
+import { holdsUnfinishedMarker } from '@/lib/dateEntry';
+import { t } from '@/i18n';
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 export type QueryValue = string | number | boolean | null | undefined | (string | number | boolean)[];
@@ -76,6 +78,29 @@ export interface RequestOptions<T> {
   retries?: number;
   /** Skip the bearer token (sign-in, OTP, public config). */
   anonymous?: boolean;
+  /** `blob`: a file download (CSV export) — a 2xx body is returned as `{ blob, filename }` (`DownloadResult`); errors are still envelopes. */
+  responseType?: 'json' | 'blob';
+}
+
+/** A downloaded file: the body and the file name from Content-Disposition (null when the header is absent or not exposed). */
+export interface DownloadResult {
+  blob: Blob;
+  filename: string | null;
+}
+
+/** File name from a Content-Disposition header (`filename*=UTF-8''…` preferred over `filename="…"`). */
+export function filenameFromDisposition(header: string | null): string | null {
+  if (!header) return null;
+  const star = /filename\*\s*=\s*(?:UTF-8'')?([^;]+)/i.exec(header);
+  if (star) {
+    try {
+      return decodeURIComponent(star[1].trim().replace(/^"|"$/g, ''));
+    } catch {
+      /* fall through to the plain name */
+    }
+  }
+  const plain = /filename\s*=\s*"?([^";]+)"?/i.exec(header);
+  return plain ? plain[1].trim() : null;
 }
 
 export interface ApiResult<T> {
@@ -149,6 +174,8 @@ export class HttpClient {
   }
 
   async request<T>(method: HttpMethod, path: string, options: RequestOptions<T> = {}): Promise<ApiResult<T>> {
+    // P10-W49: a form value still marked as an unfinished date (src/features/forms/unfinished.ts) never leaves the browser.
+    if (MUTATING.has(method) && holdsUnfinishedMarker(options.body)) throw unfinishedDateError();
     const idempotencyKey = options.idempotencyKey === false ? undefined : (options.idempotencyKey ?? (MUTATING.has(method) ? newIdempotencyKey() : undefined));
     const maxRetries = options.retries ?? this.opts.maxRetries;
     let refreshed = false;
@@ -204,7 +231,10 @@ export class HttpClient {
     const defaults = typeof this.opts.defaultHeaders === 'function' ? this.opts.defaultHeaders() : (this.opts.defaultHeaders ?? {});
     const headers: Record<string, string> = { Accept: 'application/json', ...defaults, 'X-Request-Id': requestId, ...options.headers };
     const isForm = typeof FormData !== 'undefined' && options.body instanceof FormData;
-    if (options.body !== undefined && !isForm) headers['Content-Type'] = 'application/json';
+    // Raw uploads (CSV / XLSX imports): a Blob is sent as-is with the caller's Content-Type (else the blob's type).
+    const isRaw = typeof Blob !== 'undefined' && options.body instanceof Blob;
+    if (isRaw && !headers['Content-Type']) headers['Content-Type'] = (options.body as Blob).type || 'application/octet-stream';
+    if (options.body !== undefined && !isForm && !isRaw) headers['Content-Type'] = 'application/json';
     if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
     if (!options.anonymous && this.opts.auth) {
       const token = await this.opts.auth.getAccessToken();
@@ -228,7 +258,7 @@ export class HttpClient {
       res = await doFetch(url, {
         method,
         headers,
-        body: options.body === undefined ? undefined : isForm ? (options.body as FormData) : JSON.stringify(options.body),
+        body: options.body === undefined ? undefined : isForm ? (options.body as FormData) : isRaw ? (options.body as Blob) : JSON.stringify(options.body),
         signal: controller.signal,
       });
     } catch (e) {
@@ -241,6 +271,10 @@ export class HttpClient {
     }
 
     const serverRequestId = res.headers.get('x-request-id') ?? requestId;
+    if (options.responseType === 'blob' && res.ok) {
+      const file: DownloadResult = { blob: await res.blob(), filename: filenameFromDisposition(res.headers.get('content-disposition')) };
+      return { data: file as T, meta: { requestId: serverRequestId }, status: res.status, requestId: serverRequestId };
+    }
     if (res.status === 204) return { data: undefined as T, meta: { requestId: serverRequestId }, status: 204, requestId: serverRequestId };
 
     let body: unknown;
@@ -277,4 +311,9 @@ export class HttpClient {
 
 export function createHttpClient(options: HttpClientOptions): HttpClient {
   return new HttpClient(options);
+}
+
+/** The normal validation error for a form date left unfinished (a year still being typed, a half-cleared field). */
+export function unfinishedDateError(): ApiError {
+  return new ApiError({ code: 'VALIDATION_FAILED', status: 400, message: t('err.VALIDATION_FAILED.DATE_INCOMPLETE'), details: { reason: 'DATE_INCOMPLETE' }, retryable: false });
 }

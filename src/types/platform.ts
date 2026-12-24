@@ -124,20 +124,15 @@ export interface Plan {
   isActive: boolean;
 }
 
-export type PlatformRole =
-  | 'Platform Owner'
-  | 'Platform Admin'
-  | 'Support Engineer'
-  | 'Billing Manager'
-  | 'Blueprint Designer'
-  | 'Read-only Auditor';
+/** Platform role keys (data on `platform_users.role_keys`, PHASE3_CONTRACT §0; names / descriptions come from GET /platform/roles). */
+export type PlatformRole = 'SUPER_ADMIN' | 'PLATFORM_SUPPORT' | 'PLATFORM_VIEWER';
 
 export interface PlatformUser {
   id: string;
   name: string;
   email: string;
-  role: PlatformRole;
-  status: 'ACTIVE' | 'INVITED' | 'DISABLED';
+  roles: PlatformRole[];
+  status: 'ACTIVE' | 'DISABLED';
   mfa: boolean;
   lastLoginAt?: string;
   createdAt: string;

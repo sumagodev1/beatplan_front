@@ -36,7 +36,7 @@ import { ProfileScreen } from './screens/Profile';
 import { MoreScreen, NotificationsScreen } from './screens/More';
 import { FormFillScreen, FormsScreen } from './screens/Forms';
 
-const NOT_NATIVE = 'Web prototype of the React Native field app — not a native build';
+const NOT_NATIVE = 'Web demo of the React Native field app (sample data) — not a native build';
 const FRAME_W = 390;
 const FRAME_H = 844;
 const BEZEL = 12;
@@ -76,7 +76,7 @@ export default function MobileApp() {
   const [panel, setPanel] = useState(false);
   useEffect(() => {
     const prev = document.title;
-    document.title = `${tenant.branding.appName} · Mobile prototype`;
+    document.title = `${tenant.branding.appName} · Mobile demo`;
     return () => {
       document.title = prev;
     };

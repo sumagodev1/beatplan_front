@@ -1,4 +1,4 @@
-import { expect, test as setup } from '@playwright/test';
+import { expect, test as setup } from './fixtures';
 import { mkdirSync } from 'node:fs';
 
 /** Loads the 12 sample organizations once and saves the browser storage for the other projects. */

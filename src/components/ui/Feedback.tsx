@@ -9,13 +9,15 @@ import { Dialog } from './Overlay';
 import { Field, Textarea } from './Form';
 import { t } from '@/i18n';
 
-export function EmptyState({ icon: Icon = Inbox, title, description, action, compact, className }: { icon?: LucideIcon; title: string; description?: ReactNode; action?: ReactNode; compact?: boolean; className?: string }) {
+/** `heading`: render the title as a heading (e.g. 'h1' when the state replaces a whole page). */
+export function EmptyState({ icon: Icon = Inbox, title, description, action, compact, className, heading }: { icon?: LucideIcon; title: string; description?: ReactNode; action?: ReactNode; compact?: boolean; className?: string; heading?: 'h1' | 'h2' }) {
+  const Title = heading ?? 'p';
   return (
     <div className={cn('flex flex-col items-center justify-center text-center', compact ? 'py-8' : 'py-14', className)}>
       <span className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-mint text-brand-700 ring-1 ring-mint-strong ring-inset">
         <Icon size={21} strokeWidth={1.8} aria-hidden />
       </span>
-      <p className="text-sm font-medium text-ink">{title}</p>
+      <Title className="text-sm font-medium text-ink">{title}</Title>
       {description && <p className="mt-1 max-w-sm text-[13px] text-ink-3">{description}</p>}
       {action && <div className="mt-4">{action}</div>}
     </div>

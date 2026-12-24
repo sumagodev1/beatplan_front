@@ -1,5 +1,23 @@
 /** English messages. Keep keys grouped by feature; other languages override a subset. */
-export const en = {
+import { enPlatform } from './en.platform';
+import { enCloseout } from './en.closeout';
+import { enRbac } from './en.rbac';
+import { enHierarchy } from './en.hierarchy';
+import { enStudio } from './en.studio';
+import { enRecords } from './en.records';
+import { enAudit6 } from './en.audit6';
+import { enOrgcore } from './en.orgcore';
+import { enP7ui } from './en.p7ui';
+import { enP7beats } from './en.p7beats';
+import { enP7map } from './en.p7map';
+import { enP7cust } from './en.p7cust';
+import { enRoutes } from './en.routes';
+import { enP8 } from './en.p8';
+import { enP9 } from './en.p9';
+import { enP10 } from './en.p10';
+import { enP10Terms } from './en.p10terms';
+
+const base = {
   'time.seconds': '{s} s',
   'time.minutes': '{m} min',
   'time.minutesSeconds': '{m} min {s} s',
@@ -12,7 +30,7 @@ export const en = {
   'common.never': 'Never',
   'common.unknown': 'Unknown',
   'common.loadMore': 'Load more',
-  'common.portalHome': 'Back to portal home',
+  'common.portalHome': 'Back to the demo launcher',
   'common.required': 'Required',
   'common.confirm': 'Confirm',
   'common.closeDialog': 'Close dialog',
@@ -60,7 +78,7 @@ export const en = {
   'auth.org.resendIn': 'Resend code in {time}',
   'auth.org.codeResent': 'A new code has been sent.',
   'auth.org.forgot': 'Forgot password?',
-  'auth.org.platformLink': 'Sumago team? Sign in to the platform console',
+  'auth.org.platformLink': 'Platform administrators',
   'auth.org.noOtherMethods': 'Your organization does not allow web sign-in. Contact your administrator.',
 
   'auth.platform.title': 'Platform console',
@@ -131,6 +149,7 @@ export const en = {
   'auth.err.RATE_LIMITED.title': 'Please wait',
   'auth.err.RATE_LIMITED': 'Too many requests. Try again in {time}.',
   'auth.err.RATE_LIMITED.now': 'Too many requests. Wait a moment and try again.',
+  'auth.err.RATE_LIMITED.orgLookup': 'Too many organization look-ups from this network. Wait a minute, then check the code and try again.',
   'auth.err.NETWORK.title': 'Cannot reach the server',
   'auth.err.NETWORK': 'Check your connection and try again.',
   'auth.err.NOT_FOUND': 'No organization found. Check the code or e-mail and try again.',
@@ -281,6 +300,10 @@ export const en = {
   'devices.policyChange': 'Change in Settings › Policies →',
 
   'shell.myProfile': 'My profile',
+  'shell.env.mockTitle': 'Frontend demo',
+  'shell.env.mockBody': 'Data is mock and stored in this browser.',
+  'shell.env.liveTitle': 'Connected to the server',
+  'shell.env.liveBody': 'Some organization screens still use sample data until their phase is built.',
   'shell.noPortal.title': 'No access to the {portal} portal',
   'shell.noPortal.body': 'Your account does not include this portal. Open your own home page instead, or ask your administrator.',
   'shell.noPortal.mockBody': 'Sample data: the current user’s roles ({roles}) do not open this portal. Act as a user who can open it.',
@@ -328,7 +351,7 @@ export const en = {
   'profile.hierarchy.chain': 'Reporting chain',
   'profile.hierarchy.noManager': 'No manager above you — requests route to the organization admin.',
   'profile.hierarchy.territories': '{territory} assignments',
-  'profile.hierarchy.noTerritory': 'No {territory} assigned.',
+  'profile.hierarchy.noTerritory': '{territory}: none assigned.',
   'profile.leave.title': 'Leave balances',
   'profile.leave.description': 'Days available this year',
   'profile.leave.none': 'No leave balances',
@@ -366,5 +389,8 @@ export const en = {
   'profile.password.changedBody': 'Your other sessions have been signed out.',
   'profile.password.needSession': 'Sign in with your organization code to change your password. The sample-data persona view has no server session.',
 } as const;
+
+/** Phase 3 (Super Admin, subscriptions, entitlements) messages live in en.platform.ts. */
+export const en = { ...base, ...enPlatform, ...enCloseout, ...enRbac, ...enHierarchy, ...enStudio, ...enRecords, ...enAudit6, ...enOrgcore, ...enP7ui, ...enP7beats, ...enP7map, ...enP7cust, ...enRoutes, ...enP8, ...enP9, ...enP10, ...enP10Terms } as const;
 
 export type MessageKey = keyof typeof en;

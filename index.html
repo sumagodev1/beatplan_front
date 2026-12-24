@@ -4,11 +4,43 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="Sumago Beatplan — dynamic multi-tenant workforce and field force management platform (UI prototype)" />
+    <meta name="description" content="Sumago Beatplan — dynamic multi-tenant workforce and field force management platform" />
     <title>Sumago Beatplan</title>
+    <!-- Static copies of the design tokens (--brand, --color-ink, --color-ink-3): the stylesheet may be what failed. -->
+    <style>
+      #boot-error[hidden] { display: none; }
+      #boot-error { max-width: 32rem; margin: 15vh auto 0; padding: 0 1.5rem; text-align: center; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; color: #0f1f1e; }
+      #boot-error h1 { font-size: 1.125rem; font-weight: 600; margin: 0 0 0.5rem; }
+      #boot-error p { font-size: 0.875rem; line-height: 1.5; color: #526765; margin: 0 0 1.25rem; }
+      #boot-error button { font: inherit; font-size: 0.875rem; font-weight: 500; padding: 0.5rem 1rem; border: 0; border-radius: 0.5rem; background: #0f5c57; color: #fff; cursor: pointer; }
+      #boot-error button:focus-visible { outline: 2px solid #0f5c57; outline-offset: 2px; }
+    </style>
+    <script>
+      // The app could not start because its code did not download (the connection dropped or changed, or an update
+      // replaced the files): show the plain message below instead of a blank page. It never reloads by itself.
+      window.addEventListener('error', function (e) {
+        var el = e.target;
+        if (!el || !el.tagName) return;
+        // The app's own module scripts (the build moves the entry into <head>; dev adds /@vite/client), and the
+        // stylesheets of the page itself — not those a screen adds later (main.tsx marks <html data-booted>), which the
+        // screen reports itself.
+        var script = el.tagName === 'SCRIPT' && el.type === 'module' && el.src && !/\/@(vite|react-refresh|id)\//.test(el.src);
+        var style = el.tagName === 'LINK' && el.rel === 'stylesheet' && !document.documentElement.hasAttribute('data-booted');
+        if (!script && !style) return;
+        var root = document.getElementById('root');
+        var box = document.getElementById('boot-error');
+        if (box && !(root && root.hasChildNodes())) box.hidden = false;
+      }, true);
+    </script>
   </head>
   <body>
     <div id="root"></div>
+    <div id="boot-error" role="alert" data-boot-error hidden>
+      <h1>Beatplan could not start</h1>
+      <p>Part of the app did not download. The connection may have dropped or changed, or Beatplan was just updated. Check your connection and try again.</p>
+      <button type="button" onclick="location.reload()">Try again</button>
+    </div>
+    <noscript>Beatplan needs JavaScript. Turn it on in your browser and reload the page.</noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

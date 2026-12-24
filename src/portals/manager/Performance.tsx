@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { t as tr } from '@/i18n';
 import { useNavigate, useSearchParams } from 'react-router';
 import { GitCompareArrows, Info, Target, TrendingUp, X } from 'lucide-react';
 import type { Employee } from '@/types';
@@ -14,11 +15,12 @@ import { RangePicker } from '@/features/insights/RangePicker';
 import { rangeState, rangeText, toRange, type RangeState } from '@/features/insights/range';
 import { toast } from '@/store/toast';
 
+/** Score weights; labels read at render time so they follow the organization's terms. */
 const WEIGHTS = [
-  { key: 'adherence', label: 'Beat adherence', weight: 35 },
-  { key: 'productive', label: 'Productive calls', weight: 25 },
-  { key: 'attendance', label: 'Attendance', weight: 25 },
-  { key: 'tasks', label: 'Task discipline', weight: 15 },
+  { key: 'adherence', label: () => tr('p10.term.beatAdherence'), weight: 35 },
+  { key: 'productive', label: () => 'Productive calls', weight: 25 },
+  { key: 'attendance', label: () => 'Attendance', weight: 25 },
+  { key: 'tasks', label: () => tr('p10.term.taskDiscipline'), weight: 15 },
 ] as const;
 
 const taskScore = (overdue: number) => (overdue === 0 ? 100 : Math.max(0, 100 - overdue * 20));
@@ -58,9 +60,9 @@ export default function PerformancePage() {
   return (
     <>
       <PageHeader
-        title="Employee performance"
+        title={tr('p10.term.perfTitle')}
         icon={TrendingUp}
-        description={`${cards.length} field employees in your scope · KPI engine v${KPI_ENGINE.version}`}
+        description={tr('p10.term.perfSubtitle', { n: cards.length, version: KPI_ENGINE.version })}
         actions={
           <Button icon={Target} onClick={() => navigate('/mgr/reports?report=RPT-21')}>
             Scorecard report
@@ -69,7 +71,7 @@ export default function PerformancePage() {
       />
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <RangePicker value={range} onChange={setRange} presets={['7d', '30d', 'mtd', 'custom']} />
-        <SearchInput value={q} onChange={setQ} placeholder="Search employee…" className="w-full sm:ml-auto sm:w-64" />
+        <SearchInput value={q} onChange={setQ} placeholder={tr('p10.term.searchPerson')} className="w-full sm:ml-auto sm:w-64" />
       </div>
 
       <Panel bodyClassName="flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3" className="mb-4">
@@ -78,20 +80,20 @@ export default function PerformancePage() {
         </span>
         {WEIGHTS.map((w) => (
           <span key={w.key} className="text-[13px] text-ink-2">
-            {w.label} <span className="tabular font-semibold text-ink">{w.weight}%</span>
+            {w.label()} <span className="tabular font-semibold text-ink">{w.weight}%</span>
           </span>
         ))}
-        <span className="text-xs text-ink-3">Task discipline = 100 − 20 per overdue {term.task.toLowerCase()} · team average {teamAvg}</span>
+        <span className="text-xs text-ink-3">{tr('p10.term.taskDisciplineRule', { avg: teamAvg })}</span>
       </Panel>
 
       {cards.length === 0 ? (
-        <EmptyState title="No field employees in your scope" description="Performance scorecards appear for active field employees below you in the hierarchy." />
+        <EmptyState title={tr('p10.term.noFieldPeopleScope')} description={tr('p10.term.perfEmptyHint')} />
       ) : (
         <>
           {compare.length >= 2 && (
             <ChartCard
               className="mb-4"
-              title={`Comparing ${compare.length} employees`}
+              title={tr('p10.term.comparing', { n: compare.length })}
               description={rangeText(range)}
               actions={
                 <Button size="xs" variant="ghost" icon={X} onClick={() => setSelected([])}>
@@ -106,7 +108,7 @@ export default function PerformancePage() {
 
           <Panel
             title="Scorecards"
-            description={compare.length < 2 ? `Select 2–${MAX_COMPARE} employees to compare · click a row for details` : `${compare.length} selected for comparison`}
+            description={compare.length < 2 ? tr('p10.term.compareHint', { max: MAX_COMPARE }) : `${compare.length} selected for comparison`}
             actions={compare.length === 1 ? <Badge icon={<GitCompareArrows size={11} />}>Select one more to compare</Badge> : undefined}
             bodyClassName="p-0"
           >
@@ -116,7 +118,7 @@ export default function PerformancePage() {
               selectable
               selected={selected}
               onSelectedChange={(ids) => {
-                if (ids.length > MAX_COMPARE) toast.info(`Compare up to ${MAX_COMPARE} employees`);
+                if (ids.length > MAX_COMPARE) toast.info(tr('p10.term.compareMax', { max: MAX_COMPARE }));
                 setSelected(ids.slice(0, MAX_COMPARE));
               }}
               onRowClick={(c) => setParams({ id: c.employee.id })}
@@ -126,7 +128,7 @@ export default function PerformancePage() {
               columns={[
                 {
                   key: 'name',
-                  header: 'Employee',
+                  header: term.employee,
                   sortValue: (c) => c.employee.fullName,
                   cell: (c) => (
                     <span className="flex items-center gap-2">
@@ -160,7 +162,7 @@ export default function PerformancePage() {
                 pageSize={10}
                 initialSort={{ key: 'pct', dir: 'desc' }}
                 columns={[
-                  { key: 'emp', header: 'Employee', sortValue: (t) => ws.employees.find((e) => e.id === t.employeeId)?.fullName ?? '', cell: (t) => ws.employees.find((e) => e.id === t.employeeId)?.fullName ?? '—' },
+                  { key: 'emp', header: term.employee, sortValue: (t) => ws.employees.find((e) => e.id === t.employeeId)?.fullName ?? '', cell: (t) => ws.employees.find((e) => e.id === t.employeeId)?.fullName ?? '—' },
                   { key: 'target', header: 'Target', align: 'right', sortValue: (t) => t.target, cell: (t) => <span className="tabular">{fmtMoneyCompact(t.target, tenant.currency)}</span> },
                   { key: 'ach', header: 'Achieved', align: 'right', sortValue: (t) => t.achieved, cell: (t) => <span className="tabular">{fmtMoneyCompact(t.achieved, tenant.currency)}</span> },
                   {
@@ -240,10 +242,10 @@ function EmployeeDrill({ card, range }: { card: Scorecard; range: RangeState }) 
     .slice(0, 6);
 
   const comp = [
-    { label: 'Beat adherence', value: kpi.beatAdherencePct, weight: 35, detail: `${kpi.visitedStops} of ${kpi.plannedStops} planned stops` },
+    { label: tr('p10.term.beatAdherence'), value: kpi.beatAdherencePct, weight: 35, detail: `${kpi.visitedStops} of ${kpi.plannedStops} planned stops` },
     { label: 'Productive calls', value: kpi.productivePct, weight: 25, detail: `${kpi.completedVisits} completed ${term.visits.toLowerCase()}` },
     { label: 'Attendance', value: kpi.attendancePct, weight: 25, detail: `${rangeText(range)}` },
-    { label: 'Task discipline', value: taskScore(kpi.tasksOverdue), weight: 15, detail: `${kpi.tasksOverdue} overdue · ${kpi.tasksClosed} closed` },
+    { label: tr('p10.term.taskDiscipline'), value: taskScore(kpi.tasksOverdue), weight: 15, detail: `${kpi.tasksOverdue} overdue · ${kpi.tasksClosed} closed` },
   ];
 
   return (
@@ -258,7 +260,7 @@ function EmployeeDrill({ card, range }: { card: Scorecard; range: RangeState }) 
           cols={2}
           items={[
             { label: `${term.customer} coverage`, value: fmtPct(kpi.coveragePct, 1) },
-            { label: 'Avg visit', value: `${kpi.avgVisitMin} min` },
+            { label: tr('p10.term.avgVisit'), value: `${kpi.avgVisitMin} min` },
             { label: 'Order value', value: kpi.orderValue ? fmtMoneyCompact(kpi.orderValue, tenant.currency) : '—' },
             { label: 'Target (month)', value: kpi.targetValue ? fmtPct(kpi.targetAchievementPct) : 'No target' },
           ]}

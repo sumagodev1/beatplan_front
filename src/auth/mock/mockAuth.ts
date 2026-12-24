@@ -20,6 +20,7 @@ import { ensureWorkspace, getWs, mutateWs } from '@/store/workspaces';
 import { loadJSON, saveJSON } from '@/store/persist';
 import { permissionView, personasOf } from '@/hooks';
 import { hashString, uid } from '@/lib/utils';
+import { mockTenantBranding } from '@/features/platform/mock';
 import { DEFAULT_PASSWORD_POLICY, newPasswordSchemaFor, PLATFORM_PASSWORD_POLICY, type PasswordPolicy } from '../schemas';
 
 export const MOCK_DEV = {
@@ -36,7 +37,7 @@ export const MOCK_DEV = {
 } as const;
 
 /** `refreshGrace`: a retried refresh with the just-rotated token within this window is not reuse (C5). */
-export const MOCK_POLICY = { maxFailures: 5, lockSeconds: 15 * 60, accessTtl: 15 * 60, otpResend: 30, otpTtl: 5 * 60, resetTtl: 30 * 60, refreshGrace: 30 };
+export const MOCK_POLICY = { maxFailures: 5, lockSeconds: 15 * 60, accessTtl: 15 * 60, otpResend: 30, otpTtl: 5 * 60, resetTtl: 30 * 60, refreshGrace: 30, lookupIpMax: 60, lookupTtl: 60 };
 
 type Realm = 'platform' | 'tenant';
 type Channel = 'WEB' | 'MOBILE';
@@ -110,6 +111,39 @@ export function maskIdentifier(identifier: string): string {
   return v.length > 4 ? `${'*'.repeat(v.length - 4)}${v.slice(-4)}` : '****';
 }
 
+/**
+ * Phase 4: effective authorization of a tenant user, served by the RBAC mock (src/features/rbac/mock.ts) once it is
+ * installed. Without a provider the Phase 2 rule (portal permissions of the sample workspace) applies.
+ */
+export interface MockAuthz {
+  permissions: string[];
+  channels: Channel[];
+  dataScope: string;
+  roles: { key: string; name: string; dataScope?: string; scopeMaxDepth?: number | null }[];
+  authzVersion: number;
+  /** CR-006: the scope of each effective permission. */
+  scopesByPermission?: Record<string, { dataScope: string; maxDepth: number | null }>;
+}
+export interface MockAuthzProvider {
+  authz(tenantId: string, userId: string): MockAuthz;
+}
+let authzProvider: MockAuthzProvider | null = null;
+export function setMockAuthzProvider(p: MockAuthzProvider | null) {
+  authzProvider = p;
+}
+/** Phase 5 `/auth/me` → hierarchy (the primary positions), from the hierarchy mock when it is installed. */
+export type MockMeHierarchy = (tenantId: string, userId: string) => unknown;
+let meHierarchy: MockMeHierarchy | null = null;
+export function setMockMeHierarchy(p: MockMeHierarchy | null) {
+  meHierarchy = p;
+}
+/** Phase 8 review M7: `/auth/me` → tenant.formats (the organization settings mock, when installed). */
+export type MockMeFormats = (tenantId: string) => Record<string, unknown> | null;
+let meFormats: MockMeFormats | null = null;
+export function setMockMeFormats(p: MockMeFormats | null) {
+  meFormats = p;
+}
+
 interface AdminSessionDto {
   id: string;
   userId: string;
@@ -136,6 +170,7 @@ export function installMockAuth(server: MockServer, options: MockAuthOptions = {
     if (persist) saveJSON(KEY, state);
   };
   const iso = (ms = now()) => new Date(ms).toISOString();
+  const lookups: number[] = [];
   const token = (p: string) => `${p}_${uid('t')}${Math.random().toString(36).slice(2, 12)}`;
   const userAgent = () => (typeof navigator !== 'undefined' ? navigator.userAgent : 'unknown');
   const ipFor = (seed: string) => `10.20.${hashString(seed) % 200}.${(hashString(`${seed}x`) % 250) + 2}`;
@@ -181,18 +216,20 @@ export function installMockAuth(server: MockServer, options: MockAuthOptions = {
     return ws.employees.find((e) => e.mobile === id || e.email.toLowerCase() === id || e.employeeCode.toLowerCase() === id);
   };
   const channelsOf = (ws: Workspace, userId: string): Channel[] => {
+    if (authzProvider) return authzProvider.authz(ws.tenantId, userId).channels;
     const pv = permissionView(ws, userId);
     if (pv.has('portal.org.access')) return ['WEB'];
     if (pv.has('portal.manager.access')) return ['WEB', 'MOBILE'];
     return ['MOBILE'];
   };
   const roleKeysOf = (ws: Workspace, e: Employee) => {
+    if (authzProvider) return authzProvider.authz(ws.tenantId, e.id).roles;
     const pv = permissionView(ws, e.id);
     const key = pv.has('portal.org.access') ? 'ORG_ADMIN' : pv.has('portal.manager.access') ? 'MANAGER' : 'FIELD_EMPLOYEE';
     const role = ws.roles.find((r) => r.id === e.roleIds[0]);
     return [{ key, name: role?.name ?? key }];
   };
-  const isAdmin = (ws: Workspace, userId: string) => permissionView(ws, userId).has('portal.org.access');
+  const isAdmin = (ws: Workspace, userId: string) => (authzProvider ? authzProvider.authz(ws.tenantId, userId).permissions.includes('portal.org.access') : permissionView(ws, userId).has('portal.org.access'));
 
   /* ---------------- lockout ---------------- */
   const lockKey = (realm: Realm, scope: string, subject: string) => `${realm}:${scope}:${subject.toLowerCase()}`;
@@ -392,7 +429,9 @@ export function installMockAuth(server: MockServer, options: MockAuthOptions = {
     if (e === MOCK_DEV.platformEmail) return platformUsers().find((u) => u.status === 'ACTIVE') ?? platformUsers()[0];
     return platformUsers().find((u) => u.email.toLowerCase() === e);
   };
-  const platformDto = (u: LocalPlatformUser) => ({ id: u.id, name: u.name, email: u.email, roles: [u.role] });
+  /** Platform role keys (contract §0) of a sample platform user. */
+  const platformRoleKeys = (u: LocalPlatformUser): string[] => (u.roles?.length ? [...u.roles] : ['PLATFORM_VIEWER']);
+  const platformDto = (u: LocalPlatformUser) => ({ id: u.id, name: u.name, email: u.email, roles: platformRoleKeys(u) });
   const assertWeb = (req: MockRequest) => {
     if (channelOf(req) !== 'WEB') throw fail('CHANNEL_NOT_ALLOWED', 'Platform accounts sign in on the web only', 403);
   };
@@ -462,12 +501,27 @@ export function installMockAuth(server: MockServer, options: MockAuthOptions = {
 
     /* ---- tenant auth ---- */
     .on('POST', '/auth/discover', (req) => {
+      // §11.9.9 (SEC2-M3): per-IP ceiling over all look-ups (the browser is one IP); the server's throttler answers a
+      // bare 429 RATE_LIMITED without retryAfterSeconds.
+      const t0 = now();
+      lookups.splice(0, lookups.length, ...lookups.filter((x) => x > t0 - MOCK_POLICY.lookupTtl * 1000));
+      if (lookups.length >= MOCK_POLICY.lookupIpMax) throw fail('RATE_LIMITED', 'Too many requests, slow down', 429);
+      lookups.push(t0);
       const b = body<{ orgCode: string; email: string }>(req);
       const t = b.email ? tenantByEmail(str(b.email)) : tenantByCode(str(b.orgCode));
       if (!t) throw fail('NOT_FOUND', 'Organization not found', 404);
       assertTenantOpen(t);
       const orgCode = b.email ? (str(b.email).toLowerCase().endsWith(`@${MOCK_DEV.orgEmailDomain}`) ? MOCK_DEV.orgCode : t.code) : str(b.orgCode).toUpperCase();
-      return { tenantName: t.name, orgCode, loginMethods: ['PASSWORD', 'OTP'], passwordPolicy: DEFAULT_PASSWORD_POLICY };
+      // Phase 3: branding (live Super Admin branding when the platform mock knows the organization) and country.
+      const brand = mockTenantBranding(t.id);
+      return {
+        tenantName: t.name,
+        orgCode,
+        loginMethods: ['PASSWORD', 'OTP'],
+        passwordPolicy: DEFAULT_PASSWORD_POLICY,
+        branding: brand?.branding ?? { primaryColor: t.branding.primary, secondaryColor: t.branding.secondary || null, logoUrl: null, appName: t.branding.appName || null },
+        country: brand?.country ?? t.country,
+      };
     })
     .on('POST', '/auth/password/login', (req) => {
       const b = body<{ orgCode: string; identifier: string; password: string }>(req);
@@ -521,9 +575,30 @@ export function installMockAuth(server: MockServer, options: MockAuthOptions = {
       save();
       return {
         user: { id: e.id, name: e.fullName, mobile: e.mobile, email: e.email, employeeCode: e.employeeCode, profileConfirmedAt: null },
-        tenant: { id: t.id, name: t.name, orgCode: t.code, status: t.status },
+        tenant: {
+          id: t.id,
+          name: t.name,
+          orgCode: t.code,
+          status: t.status,
+          timezone: ws.localization?.timezone ?? 'Asia/Kolkata',
+          // §11.9: always sent; the organization settings mock supplies the tenant's values when installed.
+          formats: {
+            timezone: ws.localization?.timezone ?? 'Asia/Kolkata',
+            dateFormat: 'DD/MM/YYYY',
+            timeFormat: 'HH:mm',
+            currency: 'INR',
+            locale: 'en',
+            language: 'en',
+            distanceUnit: 'KM',
+            weekStart: 1,
+            ...(meFormats?.(t.id) ?? {}),
+          },
+        },
         channels: channelsOf(ws, e.id),
         roles: roleKeysOf(ws, e),
+        // Phase 4 (§8): effective permissions, scope and the authorization version.
+        ...(authzProvider ? (({ permissions, dataScope, authzVersion, scopesByPermission }) => ({ permissions, dataScope, authzVersion, ...(scopesByPermission ? { scopesByPermission } : {}) }))(authzProvider.authz(t.id, e.id)) : {}),
+        ...(meHierarchy ? { hierarchy: meHierarchy(t.id, e.id) } : {}),
       };
     })
     .on('GET', '/auth/sessions', (req) => {
@@ -673,6 +748,46 @@ export function installMockAuth(server: MockServer, options: MockAuthOptions = {
   }
 
   return {
+    /** Phase 3 mock: the platform user of a request (null = sample-data persona view without a token). */
+    platformCaller(req: MockRequest): { id: string; name: string; roles: string[] } | null {
+      if (!req.headers.get('Authorization')) return null;
+      const s = authed(req, 'platform');
+      const u = platformUsers().find((x) => x.id === s.subjectId);
+      if (!u) throw fail('UNAUTHENTICATED', 'User not found', 401);
+      save();
+      return { id: u.id, name: u.name, roles: platformRoleKeys(u) };
+    },
+    /** E1 mock: disabling a platform user ends all their platform sessions. */
+    revokePlatformSessions(platformUserId: string): number {
+      const live = state.sessions.filter((x) => x.realm === 'platform' && x.subjectId === platformUserId && !x.revokedAt);
+      live.forEach((x) => revokeSession(x, 'platform user disabled'));
+      save();
+      return live.length;
+    },
+    /**
+     * Phase 4 mock: the tenant user of a request — from the bearer token, or (sample-data persona view, no token) the
+     * hub's current organization and persona.
+     */
+    tenantCaller(req: MockRequest): { tenantId: string; userId: string; viaToken: boolean } {
+      if (req.headers.get('Authorization')) {
+        const { s } = tenantSession(req);
+        save();
+        return { tenantId: s.tenantId!, userId: s.subjectId, viaToken: true };
+      }
+      const { tenantId, userId } = useSession.getState();
+      return { tenantId, userId, viaToken: false };
+    },
+    /** Phase 4 mock: end a user's tenant sessions on channels they no longer have; returns how many ended. */
+    revokeTenantSessions(tenantId: string, userId: string, keep: Channel[]): number {
+      const live = state.sessions.filter((x) => x.realm === 'tenant' && x.tenantId === tenantId && x.subjectId === userId && !x.revokedAt && !keep.includes(x.channel));
+      live.forEach((x) => revokeSession(x, 'login channel removed'));
+      if (live.length) save();
+      return live.length;
+    },
+    /** Phase 3 mock: the organization of an `/admin/*` request. */
+    adminTenant(req: MockRequest): string {
+      return adminContext(req).tenantId;
+    },
     /** Dev-only mock e-mail outbox: the last platform reset link. */
     lastResetLink: () => state.lastResetLink ?? null,
     reset() {

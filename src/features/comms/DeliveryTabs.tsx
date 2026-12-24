@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { t } from '@/i18n';
 import { Bell, Clock, Lock, Moon, PenLine, Plus, Save, Send, Settings2, Smartphone, Trash2, Zap } from 'lucide-react';
 import {
   Badge,
@@ -534,7 +535,7 @@ export function QuietHoursTab() {
         bodyClassName="p-0"
       >
         <div className="border-b border-line p-3">
-          <SearchInput value={q} onChange={setQ} placeholder="Search employees…" className="w-full sm:w-64" />
+          <SearchInput value={q} onChange={setQ} placeholder={t('p10.term.searchPeople')} className="w-full sm:w-64" />
         </div>
         <DataTable rows={overrides} columns={cols} rowKey={(e) => e.id} pageSize={10} emptyTitle="No personal overrides" />
       </Panel>

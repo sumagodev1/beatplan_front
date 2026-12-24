@@ -7,19 +7,28 @@ import { fmtSeconds, t, type MessageKey } from '@/i18n';
 import { authErrorView, isMockMode, type AuthErrorView, type SignOutReason } from '@/auth';
 import { useCountdown } from '@/auth/hooks';
 
-export function AuthLayout({ title, subtitle, children, footer, logo = 'SB', brand }: { title: string; subtitle?: string; children: ReactNode; footer?: ReactNode; logo?: string; brand?: string }) {
+/** Logo mark: the organization's logo image when it has one (from discover branding), else initials. */
+function LogoMark({ logo, logoUrl, brand, className }: { logo: string; logoUrl?: string | null; brand?: string; className: string }) {
+  const [broken, setBroken] = useState(false);
+  if (logoUrl && !broken) return <img src={logoUrl} alt={t('auth.logoAlt', { name: brand ?? t('auth.brand') })} className={`${className} object-contain bg-white p-1`} referrerPolicy="no-referrer" onError={() => setBroken(true)} data-testid="org-logo" />;
+  return (
+    <span className={`${className} flex items-center justify-center text-sm font-bold`} aria-hidden>
+      {logo}
+    </span>
+  );
+}
+
+export function AuthLayout({ title, subtitle, children, footer, logo = 'SB', brand, logoUrl }: { title: string; subtitle?: string; children: ReactNode; footer?: ReactNode; logo?: string; brand?: string; logoUrl?: string | null }) {
   useEffect(() => {
-    document.title = `${title} · ${t('auth.brand')}`;
-  }, [title]);
+    document.title = `${title} · ${brand ?? t('auth.brand')}`;
+  }, [title, brand]);
   return (
     <div className="flex min-h-full bg-canvas">
-      <AuthHero logo={logo} brand={brand} />
+      <AuthHero logo={logo} brand={brand} logoUrl={logoUrl} />
       <div className="flex min-w-0 flex-1 items-center justify-center p-4 sm:p-8">
         <main className="w-full max-w-[420px]">
           <div className="mb-6 flex items-center justify-center gap-2.5 lg:hidden">
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-600 text-sm font-bold text-brand-contrast" aria-hidden>
-              {logo}
-            </span>
+            <LogoMark logo={logo} logoUrl={logoUrl} brand={brand} className="h-10 w-10 rounded-xl bg-brand-600 text-brand-contrast" />
             <div className="text-[15px] leading-5 font-semibold">{brand ?? t('auth.brand')}</div>
           </div>
           <div className="rounded-3xl border border-line/70 bg-surface p-6 shadow-soft sm:p-7">
@@ -44,7 +53,7 @@ export function AuthLayout({ title, subtitle, children, footer, logo = 'SB', bra
 }
 
 /** Brand side panel of the auth pages (desktop): dark brand surface with white text. */
-function AuthHero({ logo, brand }: { logo: string; brand?: string }) {
+function AuthHero({ logo, brand, logoUrl }: { logo: string; brand?: string; logoUrl?: string | null }) {
   const features = [
     { icon: Route, text: t('auth.hero.f1') },
     { icon: MapPinned, text: t('auth.hero.f2') },
@@ -56,9 +65,7 @@ function AuthHero({ logo, brand }: { logo: string; brand?: string }) {
       <span className="pointer-events-none absolute -top-24 -right-24 h-80 w-80 rounded-full bg-white/[0.06]" aria-hidden />
       <span className="pointer-events-none absolute -bottom-32 -left-20 h-96 w-96 rounded-full bg-white/[0.05]" aria-hidden />
       <div className="relative flex items-center gap-3">
-        <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-mint-strong text-sm font-bold text-hero" aria-hidden>
-          {logo}
-        </span>
+        <LogoMark logo={logo} logoUrl={logoUrl} brand={brand} className="h-11 w-11 rounded-2xl bg-mint-strong text-hero" />
         <span className="text-base font-semibold">{brand ?? t('auth.brand')}</span>
       </div>
       <div className="relative max-w-md">
@@ -92,8 +99,13 @@ export function FooterLink({ to, children }: { to: string; children: ReactNode }
 }
 
 /** Error callout with a live countdown for ACCOUNT_LOCKED / RATE_LIMITED. */
-export function AuthErrorCallout({ error, realm = 'tenant', onCountdown, notFound }: { error: unknown; realm?: 'platform' | 'tenant'; onCountdown?: (active: boolean) => void; notFound?: MessageKey }) {
-  const view: AuthErrorView | null = useMemo(() => (error ? authErrorView(error, realm, notFound) : null), [error, realm, notFound]);
+export function AuthErrorCallout({ error, realm = 'tenant', onCountdown, notFound, rateLimited }: { error: unknown; realm?: 'platform' | 'tenant'; onCountdown?: (active: boolean) => void; notFound?: MessageKey; rateLimited?: MessageKey }) {
+  const view: AuthErrorView | null = useMemo(() => {
+    if (!error) return null;
+    const v = authErrorView(error, realm, notFound);
+    // A screen-specific wording for a bare 429 (no countdown), e.g. the organization look-up's per-IP limit.
+    return rateLimited && v.code === 'RATE_LIMITED' && v.retryAfterSeconds === undefined ? { ...v, message: t(rateLimited) } : v;
+  }, [error, realm, notFound, rateLimited]);
   const cd = useCountdown();
   const { start } = cd;
   useEffect(() => {

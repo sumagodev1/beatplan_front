@@ -17,10 +17,17 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "test:e2e": "playwright test",
+    "test:e2e:night": "E2E_CLOCK=2026-12-27T00:30:00+05:30 playwright test",
     "test:e2e:install": "playwright install chromium",
-    "gen:api": "node scripts/gen-api.mjs"
+    "gen:api": "node scripts/gen-api.mjs",
+    "gen:api:check": "node scripts/gen-api.mjs --check"
   },
   "dependencies": {
+    "@dagrejs/dagre": "^3.1.5",
+    "@dnd-kit/core": "^6.3.1",
+    "@dnd-kit/sortable": "^10.0.0",
+    "@dnd-kit/utilities": "^3.2.2",
+    "@xyflow/react": "^13.1.0",
     "immer": "^11.2.14",
     "lucide-react": "^1.89.0",
     "react": "^19.3.1",

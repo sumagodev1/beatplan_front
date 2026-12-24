@@ -35,6 +35,14 @@ export const ERROR_CODES = [
   'ACCOUNT_LOCKED',
   'DEVICE_LIMIT_REACHED',
   'PASSWORD_POLICY_FAILED',
+  // Phase 7 (PHASE7_CONTRACT §11.5, §11.6)
+  'DUPLICATE_SUSPECTED',
+  'IMPACT_CONFIRMATION_REQUIRED',
+  // Phase 8 (PHASE8_CONTRACT §11.0): a target / commitment above what its parent allows
+  'EXCEEDS_PARENT',
+  // Phase 9 (PHASE9_CONTRACT §11.2): tracking without accepted consent; leave above the available balance
+  'CONSENT_REQUIRED',
+  'INSUFFICIENT_BALANCE',
 ] as const;
 
 export type KnownErrorCode = (typeof ERROR_CODES)[number];

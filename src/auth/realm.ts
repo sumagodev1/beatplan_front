@@ -87,6 +87,10 @@ export interface AuthRealm<U> {
   signOut(reason: SignOutReason | null): void;
   clearReason(): void;
   hasRefreshToken(): boolean;
+  /** Phase 4: load `/me` again (after an authorization change: permissions, channels, scope). */
+  reloadMe(): Promise<U | null>;
+  /** Phase 9 review H3: a current access token (refreshed when close to expiry) for the `/ws` handshake; null = none. */
+  accessToken(): Promise<string | null>;
 }
 
 /**
@@ -200,14 +204,8 @@ export function createAuthRealm<U>(opts: RealmOptions<U>): AuthRealm<U> {
     return refreshing;
   };
 
-  const client = createHttpClient({
-    baseUrl: opts.baseUrl,
-    fetch: opts.fetch,
-    timeoutMs: opts.timeoutMs,
-    maxRetries: opts.maxRetries,
-    defaultHeaders: WEB_HEADERS,
-    auth: {
-      async getAccessToken() {
+  const tokenAuth = {
+      async getAccessToken(): Promise<string | null> {
         // Proactive refresh 30 s before expiry. If it fails transiently, the current token is still valid until
         // `expiresAt`: keep using it (the server answers 401 TOKEN_EXPIRED once it really expires).
         if (accessToken && now() > expiresAt - 30_000) {
@@ -218,6 +216,15 @@ export function createAuthRealm<U>(opts: RealmOptions<U>): AuthRealm<U> {
         }
         return accessToken;
       },
+  };
+  const client = createHttpClient({
+    baseUrl: opts.baseUrl,
+    fetch: opts.fetch,
+    timeoutMs: opts.timeoutMs,
+    maxRetries: opts.maxRetries,
+    defaultHeaders: WEB_HEADERS,
+    auth: {
+      getAccessToken: tokenAuth.getAccessToken,
       refresh,
       onAuthFailure(error) {
         if (store.getState().status !== 'authenticated') return;
@@ -257,6 +264,7 @@ export function createAuthRealm<U>(opts: RealmOptions<U>): AuthRealm<U> {
     storageKey,
     getState: () => store.getState(),
     use: (selector) => useStore(store, selector),
+    accessToken: () => tokenAuth.getAccessToken(),
     async establish(tokens) {
       generation++;
       saveTokens(tokens);
@@ -297,6 +305,14 @@ export function createAuthRealm<U>(opts: RealmOptions<U>): AuthRealm<U> {
     signOut,
     clearReason: () => store.setState({ signedOutReason: null }),
     hasRefreshToken: () => Boolean(readRt()),
+    async reloadMe() {
+      if (store.getState().status !== 'authenticated') return null;
+      try {
+        return await loadMe();
+      } catch {
+        return null;
+      }
+    },
   };
   return realm;
 }

@@ -3,6 +3,7 @@ node_modules/
 
 # Build output — recreated with `npm run build`
 dist/
+dist-e2e/
 dist-ssr/
 *.local
 

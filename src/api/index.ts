@@ -14,7 +14,7 @@ export * from './envelope';
 export * from './validation';
 export * from './http';
 export * from './config';
-export { createMockServer, mockPage, type MockServer, type MockHandler, type MockRequest } from './mock';
+export { createMockServer, mockPage, mockCursorPage, type MockServer, type MockHandler, type MockRequest } from './mock';
 
 export const apiConfig = readApiConfig();
 
@@ -23,6 +23,17 @@ export const WEB_PLATFORM_HEADERS: Readonly<Record<string, string>> = { 'X-App-P
 
 /** In-browser mock backend used when VITE_API_MODE=mock. */
 export const mockServer = createMockServer({ baseUrl: apiConfig.baseUrl });
+
+/** Mock mode, tests only: faulty answers set with `__bp.mockFault` survive a page load (key `bp:mockFaults`). */
+export const MOCK_FAULTS_KEY = 'bp:mockFaults';
+if (apiConfig.mode === 'mock' && typeof localStorage !== 'undefined') {
+  try {
+    const saved = JSON.parse(localStorage.getItem(MOCK_FAULTS_KEY) ?? '{}') as Record<string, unknown>;
+    for (const [path, body] of Object.entries(saved)) mockServer.fault('GET', path, body);
+  } catch {
+    localStorage.removeItem(MOCK_FAULTS_KEY);
+  }
+}
 
 let authProvider: AuthProvider | undefined;
 

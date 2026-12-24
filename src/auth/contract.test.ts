@@ -6,14 +6,15 @@
  */
 // @vitest-environment node
 import { existsSync, readFileSync } from 'node:fs';
+import { contractSpecPath, requireSpecInCi } from '@/test/contractSpec';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ERROR_CODES } from '@/api/errors';
 import { DEVICE_STATUSES, deviceSchema, discoverResponseSchema, loginHistorySchema, otpSentSchema, platformLoginResponseSchema, sessionSchema, tenantMeSchema, tokenResponseSchema } from './schemas';
 
-const OPENAPI = resolve(__dirname, '../../../beatplan_back/docs/openapi.json');
+const OPENAPI = contractSpecPath(resolve(__dirname, '../../../beatplan_back/docs/openapi.json'));
 const available = existsSync(OPENAPI);
-if (!available) console.warn(`[contract] SKIPPED: ${OPENAPI} not found (backend checkout missing)`);
+requireSpecInCi(available, OPENAPI, 'auth contract');
 
 type Schema = { properties?: Record<string, Schema>; enum?: string[] };
 const schemas = (): Record<string, Schema> => (JSON.parse(readFileSync(OPENAPI, 'utf8')) as { components: { schemas: Record<string, Schema> } }).components.schemas;
@@ -27,14 +28,22 @@ const samples = {
     orgCode: 'DEMO',
     loginMethods: ['OTP', 'PASSWORD'],
     passwordPolicy: { minLength: 8, upper: true, lower: true, digit: true, special: false },
+    branding: { primaryColor: '#0F766E', secondaryColor: null, logoUrl: null, appName: 'Demo Field' },
+    country: 'IN',
   },
   OtpRequestResponse: { resendAfterSeconds: 30, expiresInSeconds: 300 },
   TokenResponse: { accessToken: 'a', refreshToken: 'r', expiresIn: 900 },
   MeResponse: {
     user: { id: uuid, name: 'N', mobile: '9876543211', email: null, employeeCode: 'E1', profileConfirmedAt: null },
-    tenant: { id: uuid, name: 'T', orgCode: 'DEMO', status: 'ACTIVE' },
+    tenant: { id: uuid, name: 'T', orgCode: 'DEMO', status: 'ACTIVE', timezone: 'Asia/Kolkata', formats: { timezone: 'Asia/Kolkata', dateFormat: 'DD/MM/YYYY', timeFormat: 'HH:mm', currency: 'INR', locale: 'en', language: 'en', distanceUnit: 'KM', weekStart: 1 } },
     channels: ['WEB'],
-    roles: [{ key: 'ORG_ADMIN', name: 'Organization Admin' }],
+    roles: [{ key: 'ORG_ADMIN', name: 'Organization Admin', dataScope: 'ORG', scopeMaxDepth: null }],
+    permissions: ['role.record.view'],
+    dataScope: 'ORG',
+    authzVersion: 1,
+    scopesByPermission: { 'role.record.view': { dataScope: 'ORG', maxDepth: null } },
+    hierarchy: { reporting: { nodeId: uuid, nodeName: 'Pune', nodeCode: 'PUN', levelLabel: { en: 'Area' }, breadcrumb: [{ id: '6b0c1f8e-2d4a-4c1e-9f3a-1a2b3c4d5e6f', name: 'West', levelLabel: { en: 'Region' } }, { id: uuid, name: 'Pune', levelLabel: { en: 'Area' } }] }, territory: null },
+    employeeProfile: { departmentCode: 'SALES', designationCode: null, gradeCode: null, employmentTypeCode: null, joiningDate: null, team: null, territory: null, manager: null, correctionRequest: null },
   },
   SessionInfo: {
     id: uuid,

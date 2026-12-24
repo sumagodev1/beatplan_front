@@ -8,11 +8,13 @@ import { Building2, KeyRound, Lock, Mail, MessageSquareText } from 'lucide-react
 import { Button, Segmented, Spinner } from '@/components/ui';
 import { fmtSeconds, t } from '@/i18n';
 import { maskMobile } from '@/lib/format';
+import { brandVars, DEFAULT_BRAND } from '@/lib/theme';
 import {
   discoverByCodeForm,
   discoverByEmailForm,
   discoverResponseSchema,
   fieldErrors,
+  isMockMode,
   MOCK_DEV_HINTS,
   otpRequestForm,
   otpSentSchema,
@@ -95,6 +97,18 @@ export default function OrgLogin() {
     else setErrors(fieldErrors(parsed.error));
   }, [params.orgCode, discover]);
 
+  // White-label: the organization's colour, logo and app name once it is known (discover `branding`).
+  const branding = step !== 'org' ? org?.branding : undefined;
+  useEffect(() => {
+    if (!branding?.primaryColor) return;
+    const root = document.documentElement;
+    for (const [k, v] of Object.entries(brandVars(branding.primaryColor))) root.style.setProperty(k, v);
+    return () => {
+      for (const [k, v] of Object.entries(brandVars(DEFAULT_BRAND))) root.style.setProperty(k, v);
+    };
+  }, [branding?.primaryColor]);
+  const brandName = branding?.appName ?? undefined;
+
   if (status === 'authenticated' && user) return <Navigate to={next ?? tenantHome(user)} replace />;
 
   const finish = async (tokens: unknown) => {
@@ -164,12 +178,15 @@ export default function OrgLogin() {
 
   return (
     <AuthLayout
+      brand={brandName}
+      logo={brandName ? brandName.slice(0, 2).toUpperCase() : undefined}
+      logoUrl={branding?.logoUrl}
       title={org ? org.tenantName : t('auth.org.title')}
       subtitle={org ? `${t('auth.org.codeLabel')}: ${org.orgCode}` : t('auth.tagline')}
       footer={
         <>
           <FooterLink to="/sa/login">{t('auth.org.platformLink')}</FooterLink>
-          <FooterLink to="/">{t('common.portalHome')}</FooterLink>
+          {isMockMode && <FooterLink to="/">{t('common.portalHome')}</FooterLink>}
         </>
       }
     >
@@ -185,7 +202,7 @@ export default function OrgLogin() {
           ) : (
             <TextField label={t('auth.org.codeLabel')} hint={t('auth.org.codeHint')} value={orgCode} onChange={(v) => setOrgCode(v.toUpperCase())} error={errors.orgCode} placeholder={t('auth.org.codePlaceholder')} className="font-mono uppercase" autoComplete="organization" autoFocus maxLength={32} />
           )}
-          <AuthErrorCallout error={apiError} />
+          <AuthErrorCallout error={apiError} rateLimited="auth.err.RATE_LIMITED.orgLookup" />
           <Button type="submit" variant="primary" block icon={Building2} loading={busy}>
             {t('auth.org.continue')}
           </Button>

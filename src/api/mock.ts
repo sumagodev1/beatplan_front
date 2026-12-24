@@ -32,6 +32,11 @@ export function mockPage<T>(all: T[], page: number, pageSize: number): PagedResu
   return { [PAGED]: true, items, pagination: { page, pageSize, total: all.length, hasMore, nextCursor: hasMore ? String(page + 1) : null } };
 }
 
+/** Return a keyset page from a mock handler: `data` is the items, the envelope carries `pagination { nextCursor, hasMore }`. */
+export function mockCursorPage<T>(items: T[], nextCursor: string | null): PagedResult {
+  return { [PAGED]: true, items, pagination: { nextCursor, hasMore: nextCursor !== null } };
+}
+
 const isPaged = (v: unknown): v is PagedResult => typeof v === 'object' && v !== null && PAGED in v;
 
 interface Route {
@@ -60,8 +65,17 @@ function compile(path: string): { pattern: RegExp; keys: string[] } {
 export interface MockServer {
   on(method: HttpMethod, path: string, handler: MockHandler): MockServer;
   fetch: typeof fetch;
+  /** Requests wait for this (a handler set loaded on demand, e.g. a dynamically imported mock module). */
+  gate(ready: Promise<unknown>): void;
   /** Idempotency keys already seen → replayed response (mirrors the server contract). */
   readonly seenIdempotencyKeys: ReadonlyMap<string, unknown>;
+  /**
+   * Tests only: answer `method path` (exact path, no query) with this body and status 200 instead of the handler —
+   * e.g. a malformed answer to check that a screen fails safe. `undefined` removes it.
+   */
+  fault(method: HttpMethod, path: string, body: unknown): void;
+  /** Tests only: the last requests answered (`METHOD /path?query`, newest last, at most 200). */
+  readonly log: readonly string[];
 }
 
 export function createMockServer(opts: { baseUrl?: string; latencyMs?: number } = {}): MockServer {
@@ -71,13 +85,29 @@ export function createMockServer(opts: { baseUrl?: string; latencyMs?: number } 
 
   const json = (status: number, body: unknown, requestId: string) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'X-Request-Id': requestId } });
 
+  let gates: Promise<unknown>[] = [];
+  const faults = new Map<string, unknown>();
+  const log: string[] = [];
   const server: MockServer = {
+    log,
+    fault(method, path, body) {
+      if (body === undefined) faults.delete(`${method} ${path}`);
+      else faults.set(`${method} ${path}`, body);
+    },
     seenIdempotencyKeys: idem,
+    gate(ready) {
+      gates.push(ready.catch(() => undefined));
+    },
     on(method, path, handler) {
       routes.push({ method, ...compile(path), handler });
       return server;
     },
     fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (gates.length) {
+        const pending = gates;
+        await Promise.all(pending);
+        gates = gates.filter((g) => !pending.includes(g));
+      }
       if (opts.latencyMs) await new Promise((r) => setTimeout(r, opts.latencyMs));
       const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, 'http://mock.local');
       const method = (init?.method ?? 'GET').toUpperCase() as HttpMethod;
@@ -85,6 +115,9 @@ export function createMockServer(opts: { baseUrl?: string; latencyMs?: number } 
       const requestId = headers.get('X-Request-Id') ?? 'mock';
       let path = url.pathname;
       if (path.startsWith(base)) path = path.slice(base.length) || '/';
+      log.push(`${method} ${path}${url.search}`);
+      if (log.length > 200) log.splice(0, log.length - 200);
+      if (faults.has(`${method} ${path}`)) return json(200, faults.get(`${method} ${path}`), requestId);
       const key = headers.get('Idempotency-Key');
       if (key && idem.has(key)) return json(200, idem.get(key), requestId);
 
@@ -101,6 +134,8 @@ export function createMockServer(opts: { baseUrl?: string; latencyMs?: number } 
         }
         try {
           const data = await r.handler({ method, path, params, query: url.searchParams, body, headers });
+          // A handler may answer with a ready-made Response (file downloads such as CSV exports).
+          if (data instanceof Response) return data;
           const env = isPaged(data) ? ok(data.items, { requestId }, data.pagination) : ok(data, { requestId });
           if (key) idem.set(key, env);
           return json(method === 'POST' ? 201 : 200, env, requestId);

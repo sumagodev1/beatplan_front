@@ -3,8 +3,12 @@ import type { LucideIcon } from 'lucide-react';
 import { ArrowDownRight, ArrowUpRight, Info } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
-export function Card({ children, className, padded = true, as: As = 'section' }: { children: ReactNode; className?: string; padded?: boolean; as?: 'section' | 'div' | 'article' }) {
-  return <As className={cn('rounded-2xl border border-line/70 bg-surface shadow-card', padded && 'p-5', className)}>{children}</As>;
+export function Card({ children, className, padded = true, as: As = 'section', 'data-testid': testId }: { children: ReactNode; className?: string; padded?: boolean; as?: 'section' | 'div' | 'article'; 'data-testid'?: string }) {
+  return (
+    <As className={cn('rounded-2xl border border-line/70 bg-surface shadow-card', padded && 'p-5', className)} data-testid={testId}>
+      {children}
+    </As>
+  );
 }
 
 /** Dark brand feature card (white text) — hero summaries and promotional panels. */
@@ -82,7 +86,7 @@ export function Panel({
       {(title || actions) && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-3.5">
           <div className="min-w-0">
-            {title && <h3 className="text-[15px] leading-6 font-semibold">{title}</h3>}
+            {title && <h2 className="text-[15px] leading-6 font-semibold">{title}</h2>}
             {description && <p className="text-[13px] text-ink-3">{description}</p>}
           </div>
           {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}

@@ -173,6 +173,18 @@ describe('token refresh', () => {
     await expect(c2.get('/me')).rejects.toMatchObject({ code: 'UNAUTHENTICATED' });
   });
 
+  it('ACCOUNT_INACTIVE ends the session on 401 and on 403 alike, without a refresh (the code decides, not the status)', async () => {
+    for (const status of [401, 403]) {
+      const refresh = vi.fn();
+      const onAuthFailure = vi.fn();
+      const { fetch } = mockFetch(jsonResponse(status, fail('ACCOUNT_INACTIVE', 'Account inactive')));
+      await expect(client(fetch, { auth: { getAccessToken: () => 'x', refresh, onAuthFailure } }).get('/admin/users')).rejects.toMatchObject({ code: 'ACCOUNT_INACTIVE', status });
+      expect(refresh).not.toHaveBeenCalled();
+      expect(onAuthFailure).toHaveBeenCalledTimes(1);
+      expect(onAuthFailure.mock.calls[0][0]).toMatchObject({ code: 'ACCOUNT_INACTIVE' });
+    }
+  });
+
   it('never refreshes on INVALID_CREDENTIALS or other non-session 401s', async () => {
     const refresh = vi.fn();
     const onAuthFailure = vi.fn();

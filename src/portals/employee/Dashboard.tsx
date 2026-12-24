@@ -53,7 +53,7 @@ export default function EmployeeDashboard() {
 
   const quick = [
     { label: 'Open field app', icon: Smartphone, to: '/m', show: true },
-    { label: `My ${term.beatPlan.toLowerCase()}`, icon: Route, to: '/me/beat-plan', show: perms.has('bpl.plan.view') },
+    { label: `My ${term.beatPlan.toLowerCase()}`, icon: Route, to: '/me/beat-plan', show: perms.has('plan.record.view') },
     { label: 'Apply leave', icon: CalendarPlus, to: '/me/leave', show: perms.has('leave.request.create') },
     { label: 'New expense', icon: Receipt, to: '/me/expenses', show: perms.has('exp.claim.submit') },
   ].filter((q) => q.show);

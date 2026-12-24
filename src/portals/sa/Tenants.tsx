@@ -1,163 +1,122 @@
-import { useMemo, useState } from 'react';
+/**
+ * Super Admin → Organization directory (J.2 SA-3, GET /platform/tenants): server-side search, filters, sort and
+ * pagination. Rows open the organization detail.
+ */
 import { useNavigate, useSearchParams } from 'react-router';
-import { Download, ExternalLink, Eye, LifeBuoy, MoreHorizontal, Sparkles } from 'lucide-react';
-import type { Tenant, TenantStatus } from '@/types';
-import { daysBetween, fmtDate, todayISO } from '@/lib/time';
-import { downloadText, toCsv } from '@/lib/utils';
-import { usePlatform } from '@/store/platform';
-import { Button, DataTable, FilterBar, IconButton, Menu, PageHeader, Panel, Progress, SearchInput, Select, StatusBadge, Tabs, type Column, type MenuItem } from '@/components/ui';
-import { STATUS_ORDER, StartSupportDialog, StatusChangeDialog, TenantCell, TRANSITIONS, openOrgPortal } from '@/features/sa/shared';
+import { Building2, Plus } from 'lucide-react';
+import { useAsync } from '@/auth/hooks';
+import { t, tn } from '@/i18n';
+import { fmtDate } from '@/lib/time';
+import { DataTable, EmptyState, FilterBar, PageHeader, Panel, SearchInput, Select } from '@/components/ui';
+import { platformApi, type TenantListQuery } from '@/features/platform/api';
+import { codeLabel } from '@/features/platform/errors';
+import { ErrorState, ExportButton, PaymentBadge, Pager, TenantStatusBadge, WriteButton, usePaged, useUrlPage, useUrlText } from '@/features/platform/ui';
+import { TENANT_STATUSES, type TenantListRow } from '@/features/platform/schemas';
+
+type Sort = NonNullable<TenantListQuery['sort']>;
 
 export default function TenantsPage() {
-  const { tenants, plans, blueprints } = usePlatform();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const tab = (params.get('tab') ?? 'ALL') as TenantStatus | 'ALL';
-  const [q, setQ] = useState('');
-  const [plan, setPlan] = useState('');
-  const [industry, setIndustry] = useState('');
-  const [statusDlg, setStatusDlg] = useState<{ tenant: Tenant; to: TenantStatus } | null>(null);
-  const [supportFor, setSupportFor] = useState<string | null>(null);
-  const today = todayISO();
-
-  const industries = useMemo(() => [...new Set(tenants.map((t) => t.industry))].sort(), [tenants]);
-  const rows = useMemo(() => {
-    const s = q.trim().toLowerCase();
-    return tenants.filter(
-      (t) =>
-        (tab === 'ALL' || t.status === tab) &&
-        (!plan || t.planId === plan) &&
-        (!industry || t.industry === industry) &&
-        (!s || [t.name, t.code, t.legalName, t.orgAdmin.email, t.orgAdmin.name].some((v) => v.toLowerCase().includes(s))),
-    );
-  }, [tenants, tab, plan, industry, q]);
-
-  const actions = (t: Tenant): MenuItem[] => [
-    { label: 'Open details', icon: Eye, onClick: () => navigate(`/sa/tenants/${t.id}`) },
-    { label: 'Open org portal', icon: ExternalLink, disabled: t.status === 'ARCHIVED', onClick: () => openOrgPortal(t.id, navigate) },
-    { label: 'Start support session', icon: LifeBuoy, onClick: () => setSupportFor(t.id) },
-    ...(TRANSITIONS[t.status].length ? [{ divider: true, label: '' } as MenuItem] : []),
-    ...TRANSITIONS[t.status].map<MenuItem>((tr) => ({ label: tr.label, icon: tr.icon, danger: tr.danger, onClick: () => setStatusDlg({ tenant: t, to: tr.to }) })),
-  ];
-
-  const columns: Column<Tenant>[] = [
-    { key: 'name', header: 'Organization', cell: (t) => <TenantCell tenant={t} />, sortValue: (t) => t.name },
-    {
-      key: 'industry',
-      header: 'Industry · blueprint',
-      cell: (t) => (
-        <div className="min-w-0">
-          <div className="truncate">{t.industry}</div>
-          <div className="truncate text-xs text-ink-3">{t.blueprintCode ? (blueprints.find((b) => b.code === t.blueprintCode)?.name ?? t.blueprintCode) : 'Blank configuration'}</div>
-        </div>
-      ),
-      sortValue: (t) => t.industry,
-      hideBelow: 'md',
-    },
-    {
-      key: 'plan',
-      header: 'Plan',
-      cell: (t) => (
-        <div>
-          <div>{plans.find((p) => p.id === t.planId)?.name ?? t.planId}</div>
-          <div className="text-xs text-ink-3">{t.billingCycle === 'ANNUAL' ? 'Annual' : 'Monthly'}</div>
-        </div>
-      ),
-      sortValue: (t) => t.planId,
-    },
-    { key: 'status', header: 'Status', cell: (t) => <StatusBadge status={t.status} />, sortValue: (t) => STATUS_ORDER.indexOf(t.status) },
-    {
-      key: 'users',
-      header: 'Licences',
-      cell: (t) => (
-        <div className="w-28">
-          <div className="text-xs tabular">
-            {t.usage.activeUsers} / {t.limits.maxUsers ?? '∞'}
-          </div>
-          {t.limits.maxUsers ? <Progress value={t.usage.activeUsers} max={t.limits.maxUsers} auto size="sm" className="mt-1" /> : null}
-        </div>
-      ),
-      sortValue: (t) => t.usage.activeUsers,
-      hideBelow: 'sm',
-    },
-    {
-      key: 'renewal',
-      header: 'Trial / renewal',
-      cell: (t) => {
-        const d = t.status === 'TRIAL' ? t.trialEndsAt : t.subscriptionEnd;
-        const n = d ? daysBetween(today, d) : null;
-        return (
-          <div>
-            <div>{fmtDate(d)}</div>
-            <div className={n !== null && n < 0 ? 'text-xs text-red-700' : n !== null && n <= 7 ? 'text-xs text-amber-700' : 'text-xs text-ink-3'}>
-              {t.status === 'ARCHIVED' ? 'closed' : n === null ? '' : n < 0 ? `${-n} days ago` : `in ${n} days`}
-            </div>
-          </div>
-        );
+  const [search, setSearch, q] = useUrlText('q');
+  const status = params.get('status') ?? '';
+  const planKey = params.get('plan') ?? '';
+  const sort = (params.get('sort') as Sort) || 'createdAt';
+  const order = params.get('order') === 'asc' ? 'asc' : 'desc';
+  const update = (patch: Record<string, string>) =>
+    setParams(
+      (prev) => {
+        const n = new URLSearchParams(prev);
+        for (const [k, v] of Object.entries(patch)) {
+          if (v) n.set(k, v);
+          else n.delete(k);
+        }
+        n.delete('page');
+        return n;
       },
-      sortValue: (t) => (t.status === 'TRIAL' ? t.trialEndsAt : t.subscriptionEnd) ?? '',
-      hideBelow: 'lg',
-    },
-    { key: 'cfg', header: 'Config', cell: (t) => <span className="font-mono text-xs text-ink-2">v{t.configVersion}</span>, sortValue: (t) => t.configVersion, hideBelow: 'xl' },
-    { key: 'created', header: 'Onboarded', cell: (t) => fmtDate(t.createdAt), sortValue: (t) => t.createdAt, hideBelow: 'xl' },
-    {
-      key: 'actions',
-      header: '',
-      sortable: false,
-      align: 'right',
-      cell: (t) => (
-        <span onClick={(e) => e.stopPropagation()}>
-          <Menu items={actions(t)} trigger={(p) => <IconButton icon={MoreHorizontal} label={`Actions for ${t.name}`} size="sm" {...p} />} />
-        </span>
-      ),
-    },
-  ];
-
-  const counts = (s: TenantStatus | 'ALL') => (s === 'ALL' ? tenants.length : tenants.filter((t) => t.status === s).length);
-
-  const exportCsv = () => {
-    downloadText(
-      `tenants-${today}.csv`,
-      toCsv(
-        rows.map((t) => ({ code: t.code, name: t.name, legalName: t.legalName, industry: t.industry, plan: t.planId, cycle: t.billingCycle, status: t.status, users: t.usage.activeUsers, maxUsers: t.limits.maxUsers ?? 'unlimited', subscriptionEnd: t.subscriptionEnd, trialEndsAt: t.trialEndsAt ?? '', orgAdmin: t.orgAdmin.email, configVersion: t.configVersion })),
-      ),
-      'text/csv',
+      { replace: true },
     );
-  };
+  const setParam = (k: string, v: string) => update({ [k]: v });
+  const plans = useAsync(() => platformApi.plans(), []);
+  const list = usePaged((page) => platformApi.tenants({ search: q || undefined, status: status || undefined, planKey: planKey || undefined, sort, order, page }), [q, status, planKey, sort, order], useUrlPage());
 
   return (
     <>
       <PageHeader
-        title="Organizations"
-        description="Every tenant on the platform with its lifecycle status, plan and licence usage."
+        title={t('sa.tenants.title')}
+        icon={Building2}
+        description={t('sa.tenants.description')}
         actions={
           <>
-            <Button icon={Download} onClick={exportCsv}>
-              Export CSV
-            </Button>
-            <Button variant="primary" icon={Sparkles} onClick={() => navigate('/sa/tenants/new')}>
-              Onboard tenant
-            </Button>
+            <ExportButton testId="tenants-export" fileName="organizations.csv" onExport={() => platformApi.exportTenants({ search: q || undefined, status: status || undefined, planKey: planKey || undefined, sort, order })} />
+            <WriteButton variant="primary" icon={Plus} onClick={() => navigate('/sa/tenants/new')}>
+              {t('sa.tenants.onboard')}
+            </WriteButton>
           </>
         }
       />
-      <Panel>
-        <div className="px-4 pt-1">
-          <Tabs
-            value={tab}
-            onChange={(k) => setParams(k === 'ALL' ? {} : { tab: k })}
-            items={(['ALL', ...STATUS_ORDER] as const).map((s) => ({ key: s, label: s === 'ALL' ? 'All' : s.charAt(0) + s.slice(1).toLowerCase(), count: counts(s) }))}
+      <Panel
+        title={list.data ? tn('sa.tenants.count', list.data.total) : t('sa.tenants.title')}
+        bodyClassName="p-0"
+        actions={
+          <FilterBar>
+            <SearchInput value={search} onChange={setSearch} placeholder={t('sa.tenants.search')} className="w-full sm:w-56" />
+            <Select selectSize="sm" aria-label={t('p.col.status')} value={status} onChange={(v) => setParam('status', v)} placeholder={t('sa.tenants.anyStatus')} options={TENANT_STATUSES.map((s) => ({ value: s, label: codeLabel('p.status', s) }))} className="w-36" />
+            <Select selectSize="sm" aria-label={t('p.col.plan')} value={planKey} onChange={(v) => setParam('plan', v)} placeholder={t('sa.tenants.anyPlan')} options={(plans.data ?? []).map((p) => ({ value: p.key, label: p.name }))} className="w-36" />
+            <Select
+              selectSize="sm"
+              aria-label={t('sa.tenants.sort')}
+              value={`${sort}:${order}`}
+              onChange={(v) => {
+                const [s, o] = v.split(':');
+                update({ sort: s, order: o });
+              }}
+              options={[
+                { value: 'createdAt:desc', label: t('sa.tenants.sort.newest') },
+                { value: 'createdAt:asc', label: t('sa.tenants.sort.oldest') },
+                { value: 'name:asc', label: t('sa.tenants.sort.name') },
+                { value: 'code:asc', label: t('sa.tenants.sort.code') },
+                { value: 'status:asc', label: t('sa.tenants.sort.status') },
+              ]}
+              className="w-40"
+            />
+          </FilterBar>
+        }
+        footer={list.data ? <Pager page={list.page} pageSize={list.data.pageSize} total={list.data.total} hasMore={list.data.hasMore} onPage={list.setPage} className="px-0 py-0" /> : undefined}
+      >
+        {list.error ? (
+          <ErrorState error={list.error} onRetry={list.reload} />
+        ) : (
+          <DataTable<TenantListRow>
+            rows={list.data?.rows ?? []}
+            rowKey={(r) => r.id}
+            onRowClick={(r) => navigate(`/sa/tenants/${r.id}`)}
+            rowLabel={(r) => t('sa.tenants.open', { name: r.name })}
+            pageSize={100}
+            empty={list.loading ? <EmptyState title={t('common.loading')} compact /> : <EmptyState icon={Building2} title={q || status || planKey ? t('sa.tenants.noMatch') : t('sa.tenants.empty')} compact />}
+            columns={[
+              {
+                key: 'name',
+                header: t('p.col.org'),
+                cell: (r) => (
+                  <span className="min-w-0">
+                    <span className="block truncate font-medium text-brand-700">{r.name}</span>
+                    <span className="block font-mono text-xs text-ink-3">{r.code}</span>
+                  </span>
+                ),
+                sortable: false,
+              },
+              { key: 'status', header: t('p.col.status'), cell: (r) => <TenantStatusBadge status={r.status} />, sortable: false },
+              { key: 'plan', header: t('p.col.plan'), cell: (r) => (r.subscription ? `${r.subscription.planName} · ${codeLabel('p.cycle', r.subscription.billingCycle)}` : '—'), sortable: false, hideBelow: 'md' },
+              { key: 'end', header: t('p.col.endDate'), cell: (r) => fmtDate(r.subscription?.endDate), sortable: false, hideBelow: 'lg' },
+              { key: 'pay', header: t('p.col.payment'), cell: (r) => (r.subscription ? <PaymentBadge status={r.subscription.paymentStatus} /> : '—'), sortable: false, hideBelow: 'lg' },
+              { key: 'industry', header: t('p.col.industry'), cell: (r) => r.industry ?? '—', sortable: false, hideBelow: 'xl' },
+              { key: 'levels', header: t('p.col.levels'), cell: (r) => r.maxHierarchyLevels, align: 'right', sortable: false, hideBelow: 'xl' },
+              { key: 'created', header: t('p.col.created'), cell: (r) => fmtDate(r.createdAt), sortable: false, hideBelow: 'md' },
+            ]}
           />
-        </div>
-        <FilterBar className="px-4 py-3">
-          <SearchInput value={q} onChange={setQ} placeholder="Search name, code or admin email" className="w-full sm:w-72" />
-          <Select value={plan} onChange={setPlan} placeholder="All plans" options={plans.map((p) => ({ value: p.id, label: p.name }))} className="w-full sm:w-40" />
-          <Select value={industry} onChange={setIndustry} placeholder="All industries" options={industries} className="w-full sm:w-56" />
-        </FilterBar>
-        <DataTable rows={rows} columns={columns} rowKey={(t) => t.id} onRowClick={(t) => navigate(`/sa/tenants/${t.id}`)} initialSort={{ key: 'name', dir: 'asc' }} emptyTitle="No organizations match these filters" />
+        )}
       </Panel>
-      <StatusChangeDialog tenant={statusDlg?.tenant ?? null} to={statusDlg?.to ?? null} onClose={() => setStatusDlg(null)} />
-      <StartSupportDialog open={Boolean(supportFor)} tenantId={supportFor ?? undefined} onClose={() => setSupportFor(null)} />
     </>
   );
 }

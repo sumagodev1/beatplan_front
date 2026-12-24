@@ -1,313 +1,202 @@
-import { useMemo, useState } from 'react';
-import { AlertTriangle, Copy, Info, Megaphone, MoreHorizontal, OctagonAlert, Pencil, Plus, Power, Square, Trash2, X } from 'lucide-react';
-import type { MaintenanceBanner } from '@/types';
-import { cn, uid } from '@/lib/utils';
-import { addMinutes, fmtDateTime, nowISO, relativeTime } from '@/lib/time';
-import { mutatePlatform, platformActor, usePlatform } from '@/store/platform';
-import { confirm, toast } from '@/store/toast';
-import { Badge, Button, Callout, Checkbox, Dialog, EmptyState, Field, IconButton, Input, Menu, MultiSelect, PageHeader, Panel, Radio, Segmented, StatCard, Switch, Textarea } from '@/components/ui';
+/**
+ * Super Admin → maintenance windows (J.2 SA-11; PHASE2_CONTRACT /platform/maintenance, wired in Phase 3): list, enable
+ * (global or one organization, platforms, en/hi/mr message, window, allow login) and disable — both with a reason.
+ */
+import { useState } from 'react';
+import { Construction, Plus, PowerOff } from 'lucide-react';
+import { useAsync } from '@/auth/hooks';
+import { t } from '@/i18n';
+import { fmtDateTime, orgInputToInstant, orgInstantToInput } from '@/lib/time';
+import { DEFAULT_ORG_FORMAT, formatOrgDateTime } from '@/lib/orgFormat';
+import { toast } from '@/store/toast';
+import { Badge, Callout, Checkbox, DataTable, EmptyState, Field, Input, PageHeader, Panel, Select, Switch, Textarea } from '@/components/ui';
+import { platformApi } from '@/features/platform/api';
+import { codeLabel, pickLabel } from '@/features/platform/errors';
+import { CLOSEOUT_REASON_MIN, MAINTENANCE_PLATFORMS, PLATFORM_TIME_ZONE, type MaintenanceWindowRow } from '@/features/platform/schemas';
+import { Async, ErrorState, Pager, ReasonDialog, TenantPicker, WriteButton, usePaged, useTenantNames } from '@/features/platform/ui';
 
-type Derived = 'LIVE' | 'SCHEDULED' | 'ENDED' | 'INACTIVE';
-const DERIVED_META: Record<Derived, { label: string; tone: 'green' | 'blue' | 'neutral' | 'amber' }> = {
-  LIVE: { label: 'Live', tone: 'green' },
-  SCHEDULED: { label: 'Scheduled', tone: 'blue' },
-  ENDED: { label: 'Ended', tone: 'neutral' },
-  INACTIVE: { label: 'Inactive', tone: 'amber' },
-};
-const SEV = {
-  INFO: { icon: Info, cls: 'border-sky-200 bg-sky-50 text-sky-900', tone: 'sky' as const },
-  WARNING: { icon: AlertTriangle, cls: 'border-amber-200 bg-amber-50 text-amber-900', tone: 'amber' as const },
-  CRITICAL: { icon: OctagonAlert, cls: 'border-red-200 bg-red-50 text-red-900', tone: 'red' as const },
-};
+type MPlatform = (typeof MAINTENANCE_PLATFORMS)[number];
+/**
+ * Maintenance windows are platform-wide: typed and shown on the platform clock (PLATFORM_TIME_ZONE, the server's
+ * JOBS_TIMEZONE default), named next to the inputs — never the browser's own zone (Phase 10 review).
+ */
+const windowInput = (at: number) => orgInstantToInput(new Date(Math.floor(at / 60_000) * 60_000).toISOString(), PLATFORM_TIME_ZONE);
+const windowInstant = (v: string) => orgInputToInstant(v, PLATFORM_TIME_ZONE);
+const windowText = (iso: string) => formatOrgDateTime(iso, { ...DEFAULT_ORG_FORMAT, timeZone: PLATFORM_TIME_ZONE });
 
-function derive(b: MaintenanceBanner, now = nowISO()): Derived {
-  if (b.endsAt < now) return 'ENDED';
-  if (!b.active) return 'INACTIVE';
-  return b.startsAt > now ? 'SCHEDULED' : 'LIVE';
-}
-
-/** ISO ⇄ value for <input type="datetime-local"> (local time). */
-const toLocal = (iso: string) => {
-  const d = new Date(iso);
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
-};
-const fromLocal = (v: string) => (v ? new Date(v).toISOString() : '');
-
-export default function BannersPage() {
-  const banners = usePlatform((s) => s.banners);
-  const tenants = usePlatform((s) => s.tenants);
-  const [edit, setEdit] = useState<{ banner: MaintenanceBanner; isNew: boolean } | null>(null);
-  const [filter, setFilter] = useState<'ALL' | Derived>('ALL');
-  const now = nowISO();
-  const withStatus = useMemo(() => banners.map((b) => ({ b, s: derive(b, now) })).sort((x, y) => y.b.startsAt.localeCompare(x.b.startsAt)), [banners, now]);
-  const count = (s: Derived) => withStatus.filter((x) => x.s === s).length;
-  const list = withStatus.filter((x) => filter === 'ALL' || x.s === filter);
-  const tenantName = (id: string) => tenants.find((t) => t.id === id)?.name ?? id;
-
-  const blank = (): MaintenanceBanner => ({
-    id: uid('ban'),
-    title: '',
-    message: '',
-    severity: 'INFO',
-    audience: 'ALL',
-    tenantIds: [],
-    channels: ['WEB', 'MOBILE'],
-    startsAt: nowISO(),
-    endsAt: addMinutes(nowISO(), 24 * 60),
-    active: true,
-    dismissible: true,
-    createdBy: platformActor().name.replace(/ \(.*\)$/, ''),
-    createdAt: nowISO(),
-  });
-
-  const toggle = (b: MaintenanceBanner) =>
-    mutatePlatform((d) => void (d.banners.find((x) => x.id === b.id)!.active = !b.active), { module: 'Banners', action: b.active ? 'banner.deactivated' : 'banner.activated', target: b.title, before: { active: b.active }, after: { active: !b.active } }) &&
-    toast.success(b.active ? 'Banner deactivated' : 'Banner activated');
-
-  const endNow = (b: MaintenanceBanner) => {
-    const t = nowISO();
-    mutatePlatform((d) => void (d.banners.find((x) => x.id === b.id)!.endsAt = t), { module: 'Banners', action: 'banner.ended', target: b.title, before: { endsAt: b.endsAt }, after: { endsAt: t } }) && toast.success('Banner ended');
+export default function MaintenancePage() {
+  const windows = useAsync(() => platformApi.maintenance(), []);
+  const [nonce, setNonce] = useState(0);
+  const history = usePaged((page) => platformApi.maintenanceHistory(page), [nonce]);
+  const [enabling, setEnabling] = useState(false);
+  const [disabling, setDisabling] = useState<MaintenanceWindowRow | null>(null);
+  const names = useTenantNames();
+  const changed = () => {
+    windows.reload();
+    setNonce((n) => n + 1);
   };
-
-  const remove = async (b: MaintenanceBanner) => {
-    if (!(await confirm({ title: `Delete “${b.title}”?`, message: 'The banner is removed. Its history remains in the audit log.', confirmLabel: 'Delete', tone: 'danger' }))) return;
-    mutatePlatform((d) => void (d.banners = d.banners.filter((x) => x.id !== b.id)), { module: 'Banners', action: 'banner.deleted', target: b.title, before: { severity: b.severity, startsAt: b.startsAt, endsAt: b.endsAt } }) && toast.success('Banner deleted');
-  };
-
   return (
     <>
       <PageHeader
-        title="Maintenance banners"
-        icon={Megaphone}
-        description="Announcements shown across tenant web portals and the mobile app — planned maintenance, incidents and notices."
+        title={t('sa.mnt.title')}
+        icon={Construction}
+        description={t('sa.mnt.description')}
         actions={
-          <Button variant="primary" icon={Plus} onClick={() => setEdit({ banner: blank(), isNew: true })}>
-            New banner
-          </Button>
+          <WriteButton variant="primary" icon={Plus} onClick={() => setEnabling(true)}>
+            {t('sa.mnt.enable')}
+          </WriteButton>
         }
       />
-      <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {(['LIVE', 'SCHEDULED', 'INACTIVE', 'ENDED'] as Derived[]).map((s) => (
-          <StatCard key={s} label={DERIVED_META[s].label} value={count(s)} onClick={() => setFilter(filter === s ? 'ALL' : s)} className={cn(filter === s && 'ring-2 ring-brand-500')} />
-        ))}
-      </div>
-      <Panel
-        title={filter === 'ALL' ? 'All banners' : `${DERIVED_META[filter].label} banners`}
-        actions={
-          <Segmented<'ALL' | Derived>
-            size="sm"
-            value={filter}
-            onChange={setFilter}
-            options={[{ key: 'ALL', label: 'All' }, ...(['LIVE', 'SCHEDULED', 'INACTIVE', 'ENDED'] as Derived[]).map((s) => ({ key: s, label: DERIVED_META[s].label }))]}
-          />
-        }
-      >
-        {list.length === 0 ? (
-          <EmptyState compact icon={Megaphone} title="No banners here" description="Create one to announce maintenance or an incident." />
+      <Panel title={t('sa.mnt.windows')} bodyClassName="p-0">
+        <Async state={windows} isEmpty={(r) => r.length === 0} empty={<EmptyState icon={Construction} title={t('sa.mnt.none')} compact />}>
+          {(rows) => (
+            <DataTable
+              rows={rows}
+              rowKey={(r) => r.id}
+              dense
+              columns={[
+                { key: 'state', header: t('p.col.status'), cell: (r) => (r.active ? <Badge tone="red">{t('sa.mnt.active')}</Badge> : r.disabledAt ? <Badge tone="neutral">{t('sa.mnt.disabled')}</Badge> : <Badge tone="sky">{t('sa.mnt.scheduled')}</Badge>), sortable: false },
+                { key: 'scope', header: t('sa.mnt.scope'), cell: (r) => (r.scope === 'GLOBAL' ? t('sa.mnt.global') : t('sa.mnt.tenant', { id: names.get(r.tenantId ?? '') ?? r.tenantId ?? '' })), sortable: false },
+                { key: 'platforms', header: t('sa.mnt.platforms'), cell: (r) => r.platforms.map((p) => codeLabel('p.platform', p)).join(', '), sortable: false, hideBelow: 'md' },
+                { key: 'msg', header: t('sa.mnt.message'), cell: (r) => pickLabel(r.message, undefined, '—'), sortable: false },
+                { key: 'window', header: t('sa.mnt.window'), cell: (r) => `${windowText(r.startsAt)} – ${r.endsAt ? windowText(r.endsAt) : t('sa.mnt.open')}`, sortable: false, hideBelow: 'lg' },
+                { key: 'login', header: t('sa.mnt.allowLogin'), cell: (r) => (r.allowLogin ? t('p.yes') : t('p.no')), sortable: false, hideBelow: 'lg' },
+                {
+                  key: 'actions',
+                  header: <span className="sr-only">{t('p.col.actions')}</span>,
+                  sortable: false,
+                  cell: (r) =>
+                    r.disabledAt ? null : (
+                      <WriteButton size="xs" variant="danger" icon={PowerOff} onClick={() => setDisabling(r)} aria-label={t('sa.mnt.disableNamed', { message: pickLabel(r.message, undefined, r.id) })}>
+                        {t('sa.mnt.disable')}
+                      </WriteButton>
+                    ),
+                },
+              ]}
+            />
+          )}
+        </Async>
+      </Panel>
+      <Panel className="mt-4" title={t('sa.mnt.history')} bodyClassName="p-0" footer={history.data ? <Pager page={history.page} pageSize={history.data.pageSize} total={history.data.total} hasMore={history.data.hasMore} onPage={history.setPage} className="p-0" /> : undefined}>
+        {history.error ? (
+          <ErrorState error={history.error} onRetry={history.reload} />
         ) : (
-          <ul className="divide-y divide-line">
-            {list.map(({ b, s }) => {
-              const S = SEV[b.severity];
-              return (
-                <li key={b.id} className="flex items-start gap-3 px-4 py-3">
-                  <span className={cn('mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border', S.cls)}>
-                    <S.icon size={15} />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="font-medium">{b.title}</span>
-                      <Badge tone={DERIVED_META[s].tone} dot>
-                        {DERIVED_META[s].label}
-                      </Badge>
-                      <Badge tone={S.tone}>{b.severity.toLowerCase()}</Badge>
-                    </div>
-                    <p className="mt-0.5 line-clamp-2 text-[13px] text-ink-2">{b.message}</p>
-                    <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-ink-3">
-                      <span>
-                        {fmtDateTime(b.startsAt)} – {fmtDateTime(b.endsAt)}
-                      </span>
-                      <span>{b.audience === 'ALL' ? 'All tenants' : `${b.tenantIds.length} tenant(s): ${b.tenantIds.slice(0, 2).map(tenantName).join(', ')}${b.tenantIds.length > 2 ? '…' : ''}`}</span>
-                      <span>{b.channels.map((c) => (c === 'WEB' ? 'Web' : 'Mobile')).join(' + ')}</span>
-                      <span>{b.dismissible ? 'Dismissible' : 'Not dismissible'}</span>
-                      <span>
-                        by {b.createdBy} · {relativeTime(b.createdAt)}
-                      </span>
-                    </div>
-                  </div>
-                  <Menu
-                    trigger={(p) => <IconButton icon={MoreHorizontal} label={`Actions for ${b.title}`} size="sm" {...p} />}
-                    items={[
-                      { label: 'Edit', icon: Pencil, onClick: () => setEdit({ banner: structuredClone(b), isNew: false }) },
-                      { label: 'Duplicate', icon: Copy, onClick: () => setEdit({ banner: { ...structuredClone(b), id: uid('ban'), title: `${b.title} (copy)`, startsAt: nowISO(), endsAt: addMinutes(nowISO(), 24 * 60), active: true, createdAt: nowISO() }, isNew: true }) },
-                      { label: b.active ? 'Deactivate' : 'Activate', icon: Power, onClick: () => toggle(b), disabled: s === 'ENDED', hint: s === 'ENDED' ? 'Ended' : undefined },
-                      { label: 'End now', icon: Square, onClick: () => endNow(b), disabled: s !== 'LIVE' },
-                      { label: 'Delete', icon: Trash2, danger: true, divider: true, onClick: () => remove(b) },
-                    ]}
-                  />
-                </li>
-              );
-            })}
-          </ul>
+          <DataTable
+            rows={history.data?.rows ?? []}
+            rowKey={(r) => r.id}
+            dense
+            pageSize={100}
+            emptyTitle={history.loading ? t('common.loading') : t('sa.mnt.noHistory')}
+            columns={[
+              { key: 'at', header: t('p.col.when'), cell: (r) => fmtDateTime(r.createdAt), sortable: false },
+              { key: 'action', header: t('p.col.action'), cell: (r) => codeLabel('p.auditAction', r.action.replace(/^platform\./, '')), sortable: false },
+              { key: 'actor', header: t('p.col.actor'), cell: (r) => r.actorName ?? '—', sortable: false, hideBelow: 'md' },
+              { key: 'reason', header: t('p.col.reason'), cell: (r) => r.reason ?? '—', sortable: false },
+            ]}
+          />
         )}
       </Panel>
-      {edit && <BannerDialog key={edit.banner.id} initial={edit.banner} isNew={edit.isNew} onClose={() => setEdit(null)} />}
+      {enabling && <EnableDialog onClose={() => setEnabling(false)} onDone={changed} />}
+      <ReasonDialog
+        open={Boolean(disabling)}
+        tone="danger"
+        title={t('sa.mnt.disable')}
+        description={disabling ? pickLabel(disabling.message) : undefined}
+        confirmLabel={t('sa.mnt.disable')}
+        minReason={CLOSEOUT_REASON_MIN}
+        onClose={() => setDisabling(null)}
+        onConfirm={async (reason) => {
+          await platformApi.disableMaintenance(disabling!.id, reason);
+          toast.success(t('sa.mnt.disabledToast'));
+          setDisabling(null);
+          changed();
+        }}
+      />
     </>
   );
 }
 
-function BannerDialog({ initial, isNew, onClose }: { initial: MaintenanceBanner; isNew: boolean; onClose: () => void }) {
-  const tenants = usePlatform((s) => s.tenants);
-  const [b, setB] = useState<MaintenanceBanner>(initial);
-  const [touched, setTouched] = useState(false);
-  const set = (p: Partial<MaintenanceBanner>) => setB((x) => ({ ...x, ...p }));
-  const errs: Record<string, string | null> = {
-    title: !b.title.trim() ? 'Required' : null,
-    message: !b.message.trim() ? 'Required' : b.message.length > 240 ? 'Max 240 characters' : null,
-    window: !b.startsAt || !b.endsAt ? 'Start and end are required' : b.endsAt <= b.startsAt ? 'End must be after start' : null,
-    audience: b.audience === 'SELECTED' && b.tenantIds.length === 0 ? 'Pick at least one tenant' : null,
-    channels: b.channels.length === 0 ? 'Pick at least one channel' : null,
-  };
-  const valid = Object.values(errs).every((e) => !e);
-  const status = derive(b);
-
-  const save = () => {
-    setTouched(true);
-    if (!valid) return;
-    const clean = { ...b, title: b.title.trim(), message: b.message.trim(), tenantIds: b.audience === 'ALL' ? [] : b.tenantIds };
-    mutatePlatform(
-      (d) => {
-        const i = d.banners.findIndex((x) => x.id === b.id);
-        if (i >= 0) d.banners[i] = clean;
-        else d.banners.unshift(clean);
-      },
-      {
-        module: 'Banners',
-        action: isNew ? 'banner.created' : 'banner.updated',
-        target: clean.title,
-        before: isNew ? undefined : { severity: initial.severity, audience: initial.audience, channels: initial.channels, startsAt: initial.startsAt, endsAt: initial.endsAt, active: initial.active },
-        after: { severity: clean.severity, audience: clean.audience, tenants: clean.tenantIds.length, channels: clean.channels, startsAt: clean.startsAt, endsAt: clean.endsAt, active: clean.active },
-      },
-    ) && (toast.success(isNew ? 'Banner created' : 'Banner updated'), onClose());
-  };
-
-  const toggleChannel = (c: 'WEB' | 'MOBILE', on: boolean) => set({ channels: on ? [...new Set([...b.channels, c])] : b.channels.filter((x) => x !== c) });
-  const S = SEV[b.severity];
-
+function EnableDialog({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+  const [f, setF] = useState(() => ({ scope: 'GLOBAL' as 'GLOBAL' | 'TENANT', tenantId: '', platforms: ['android', 'ios', 'web'] as MPlatform[], en: '', hi: '', mr: '', startsAt: windowInput(Date.now()), endsAt: '', allowLogin: true }));
+  const missing = [
+    ...(f.en.trim().length >= 5 ? [] : [t('sa.mnt.messageEn')]),
+    ...(f.platforms.length > 0 ? [] : [t('sa.mnt.platforms')]),
+    ...(windowInstant(f.startsAt) ? [] : [t('sa.mnt.starts')]),
+    ...(f.scope === 'GLOBAL' || f.tenantId ? [] : [t('p.col.org')]),
+    ...(!f.endsAt || f.endsAt > f.startsAt ? [] : [t('sa.mnt.ends')]),
+  ];
   return (
-    <Dialog
+    <ReasonDialog
       open
+      tone="danger"
+      title={t('sa.mnt.enable')}
+      confirmLabel={t('sa.mnt.enable')}
+      minReason={CLOSEOUT_REASON_MIN}
+      missing={missing}
       onClose={onClose}
-      size="xl"
-      title={isNew ? 'New maintenance banner' : 'Edit banner'}
-      description={`Status when saved: ${DERIVED_META[status].label}`}
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button variant="primary" onClick={save}>
-            {isNew ? 'Create banner' : 'Save changes'}
-          </Button>
-        </>
-      }
+      onConfirm={async (reason) => {
+        await platformApi.enableMaintenance({
+          scope: f.scope,
+          tenantId: f.scope === 'TENANT' ? f.tenantId : undefined,
+          platforms: f.platforms,
+          message: { en: f.en.trim(), ...(f.hi.trim() ? { hi: f.hi.trim() } : {}), ...(f.mr.trim() ? { mr: f.mr.trim() } : {}) },
+          startsAt: windowInstant(f.startsAt) ?? '',
+          endsAt: (f.endsAt && windowInstant(f.endsAt)) || undefined,
+          allowLogin: f.allowLogin,
+          reason,
+        });
+        toast.success(t('sa.mnt.enabledToast'));
+        onClose();
+        onDone();
+      }}
     >
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <div className="space-y-3">
-          <Field label="Title" required error={touched ? errs.title : null}>
-            <Input value={b.title} maxLength={60} onChange={(e) => set({ title: e.target.value })} placeholder="Scheduled maintenance" />
-          </Field>
-          <Field label="Message" required error={touched ? errs.message : null} hint={`${b.message.length}/240`}>
-            <Textarea value={b.message} rows={3} onChange={(e) => set({ message: e.target.value })} />
-          </Field>
-          <Field label="Severity">
-            <Segmented<MaintenanceBanner['severity']>
-              value={b.severity}
-              onChange={(v) => set({ severity: v, ...(v === 'CRITICAL' ? { dismissible: false } : {}) })}
+      <div className="space-y-3">
+        <Callout tone="warning">{t('sa.mnt.warning')}</Callout>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <Field label={t('sa.mnt.scope')}>
+            <Select
+              value={f.scope}
+              onChange={(v) => setF((x) => ({ ...x, scope: v as 'GLOBAL' | 'TENANT' }))}
               options={[
-                { key: 'INFO', label: 'Info', icon: Info },
-                { key: 'WARNING', label: 'Warning', icon: AlertTriangle },
-                { key: 'CRITICAL', label: 'Critical', icon: OctagonAlert },
+                { value: 'GLOBAL', label: t('sa.mnt.global') },
+                { value: 'TENANT', label: t('sa.mnt.oneTenant') },
               ]}
             />
           </Field>
-          <Field label="Audience" error={touched ? errs.audience : null}>
-            <div className="flex flex-wrap gap-4">
-              <Radio name="aud" checked={b.audience === 'ALL'} onChange={() => set({ audience: 'ALL' })} label="All tenants" />
-              <Radio name="aud" checked={b.audience === 'SELECTED'} onChange={() => set({ audience: 'SELECTED' })} label="Selected tenants" />
-            </div>
-            {b.audience === 'SELECTED' && (
-              <div className="mt-2">
-                <MultiSelect value={b.tenantIds} onChange={(v) => set({ tenantIds: v })} options={tenants.filter((t) => t.status !== 'ARCHIVED').map((t) => ({ value: t.id, label: t.name }))} placeholder="Choose tenants" />
-              </div>
-            )}
+          {f.scope === 'TENANT' && (
+            <Field label={t('p.col.org')} required>
+              <TenantPicker value={f.tenantId} onChange={(v) => setF((x) => ({ ...x, tenantId: v }))} />
+            </Field>
+          )}
+          <p className="text-xs text-ink-3 sm:col-span-2" data-testid="mnt-zone">{t('sa.mnt.zone', { zone: PLATFORM_TIME_ZONE })}</p>
+          <Field label={t('sa.mnt.starts')} required>
+            <Input type="datetime-local" value={f.startsAt} onChange={(e) => setF((x) => ({ ...x, startsAt: e.target.value }))} />
           </Field>
-          <Field label="Channels" error={touched ? errs.channels : null}>
-            <div className="flex gap-4">
-              <Checkbox checked={b.channels.includes('WEB')} onChange={(v) => toggleChannel('WEB', v)} label="Web portals" />
-              <Checkbox checked={b.channels.includes('MOBILE')} onChange={(v) => toggleChannel('MOBILE', v)} label="Mobile app" />
-            </div>
+          <Field label={t('sa.mnt.ends')} hint={t('p.optional')} error={f.endsAt && f.endsAt <= f.startsAt ? t('v.range') : null}>
+            <Input type="datetime-local" value={f.endsAt} onChange={(e) => setF((x) => ({ ...x, endsAt: e.target.value }))} />
           </Field>
-          <Field label="Display window (local time)" error={touched ? errs.window : null}>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <Input type="datetime-local" value={toLocal(b.startsAt)} onChange={(e) => set({ startsAt: fromLocal(e.target.value) })} aria-label="Starts at" />
-              <Input type="datetime-local" value={toLocal(b.endsAt)} onChange={(e) => set({ endsAt: fromLocal(e.target.value) })} aria-label="Ends at" />
-            </div>
-          </Field>
-          <div className="flex flex-wrap gap-x-6 gap-y-2">
-            <Switch checked={b.dismissible} onChange={(v) => set({ dismissible: v })} label="Users can dismiss" />
-            <Switch checked={b.active} onChange={(v) => set({ active: v })} label="Active" />
-          </div>
-          {b.severity === 'CRITICAL' && b.dismissible && <Callout tone="warning">Critical banners are usually not dismissible.</Callout>}
         </div>
-        <div className="min-w-0 space-y-4">
-          <div>
-            <div className="mb-1.5 text-xs font-medium text-ink-3">Web portal preview</div>
-            <div className={cn('overflow-hidden rounded-lg border border-line', !b.channels.includes('WEB') && 'opacity-40')}>
-              <div className="flex h-7 items-center gap-1.5 border-b border-line bg-slate-50 px-2">
-                <span className="h-2 w-2 rounded-full bg-slate-300" />
-                <span className="h-2 w-2 rounded-full bg-slate-300" />
-                <span className="h-2 w-2 rounded-full bg-slate-300" />
-              </div>
-              <div className={cn('flex items-start gap-2 border-b px-3 py-2 text-[13px]', S.cls)}>
-                <S.icon size={15} className="mt-0.5 shrink-0" />
-                <div className="min-w-0 flex-1">
-                  <span className="font-medium">{b.title || 'Banner title'}</span> <span className="opacity-90">{b.message || 'Banner message…'}</span>
-                  <span className="ml-1 text-xs">
-                    ({fmtDateTime(b.startsAt)} – {fmtDateTime(b.endsAt)})
-                  </span>
-                </div>
-                {b.dismissible && <X size={14} className="shrink-0 opacity-60" />}
-              </div>
-              <div className="flex gap-2 p-3">
-                <div className="h-16 w-16 rounded bg-slate-100" />
-                <div className="flex-1 space-y-1.5">
-                  <div className="h-2.5 w-2/3 rounded bg-slate-100" />
-                  <div className="h-2.5 w-1/2 rounded bg-slate-100" />
-                </div>
-              </div>
-            </div>
+        <fieldset>
+          <legend className="mb-1 text-[13px] font-medium text-ink-2">{t('sa.mnt.platforms')}</legend>
+          <div className="flex flex-wrap gap-4">
+            {MAINTENANCE_PLATFORMS.map((p) => (
+              <Checkbox key={p} checked={f.platforms.includes(p)} onChange={(v) => setF((x) => ({ ...x, platforms: v ? [...x.platforms, p] : x.platforms.filter((y) => y !== p) }))} label={codeLabel('p.platform', p)} />
+            ))}
           </div>
-          <div>
-            <div className="mb-1.5 text-xs font-medium text-ink-3">Mobile app preview</div>
-            <div className={cn('mx-auto w-[240px] overflow-hidden rounded-[22px] border-4 border-slate-800 bg-white', !b.channels.includes('MOBILE') && 'opacity-40')}>
-              <div className="bg-slate-800 py-1 text-center text-[9px] text-white">9:41</div>
-              <div className={cn('m-2 rounded-lg border p-2 text-[11px]', S.cls)}>
-                <div className="flex items-center gap-1 font-medium">
-                  <S.icon size={12} /> {b.title || 'Banner title'}
-                  {b.dismissible && <X size={11} className="ml-auto opacity-60" />}
-                </div>
-                <div className="mt-0.5 opacity-90">{b.message || 'Banner message…'}</div>
-              </div>
-              <div className="space-y-1.5 p-2">
-                <div className="h-8 rounded bg-slate-100" />
-                <div className="h-8 rounded bg-slate-100" />
-                <div className="h-8 rounded bg-slate-100" />
-              </div>
-            </div>
-          </div>
+        </fieldset>
+        <Field label={t('sa.mnt.messageEn')} required error={f.en && f.en.trim().length < 5 ? t('v.message') : null}>
+          <Textarea value={f.en} rows={2} onChange={(e) => setF((x) => ({ ...x, en: e.target.value }))} />
+        </Field>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <Field label={t('sa.mnt.messageHi')}>
+            <Textarea value={f.hi} rows={2} lang="hi" onChange={(e) => setF((x) => ({ ...x, hi: e.target.value }))} />
+          </Field>
+          <Field label={t('sa.mnt.messageMr')}>
+            <Textarea value={f.mr} rows={2} lang="mr" onChange={(e) => setF((x) => ({ ...x, mr: e.target.value }))} />
+          </Field>
         </div>
+        <Switch checked={f.allowLogin} onChange={(v) => setF((x) => ({ ...x, allowLogin: v }))} label={t('sa.mnt.allowLogin')} description={t('sa.mnt.allowLoginHint')} />
       </div>
-    </Dialog>
+    </ReasonDialog>
   );
 }

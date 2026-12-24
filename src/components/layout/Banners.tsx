@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 import { useMemo } from 'react';
 import { useNavigate } from 'react-router';
 import { AlertTriangle, Info, LifeBuoy, Lock, OctagonAlert, X } from 'lucide-react';
@@ -6,6 +7,16 @@ import { daysBetween, fmtDateTime, nowISO, relativeTime, todayISO } from '@/lib/
 import { useSession, type PortalKey } from '@/store/session';
 import { mutatePlatform, usePlatform } from '@/store/platform';
 import { useTenant } from '@/hooks';
+import { isMockMode } from '@/auth';
+
+/**
+ * The browser sample store feeds banners only in mock mode. In live mode no portal reads it (the Super Admin console's
+ * maintenance windows come from the API; the tenant shell starts from the server).
+ */
+export function readsSampleBanners(isSA: boolean, mock: boolean): boolean {
+  void isSA;
+  return mock;
+}
 
 /** Platform maintenance banners, read-only support session and tenant lifecycle notices. */
 export function Banners({ portal }: { portal: Exclude<PortalKey, 'MOBILE'> }) {
@@ -17,19 +28,20 @@ export function Banners({ portal }: { portal: Exclude<PortalKey, 'MOBILE'> }) {
   const isSA = portal === 'SUPER_ADMIN';
   const now = nowISO();
 
+  const useSample = readsSampleBanners(isSA, isMockMode);
   const active = useMemo(
     () =>
-      banners.filter(
+      (useSample ? banners : []).filter(
         (b) => b.active && b.channels.includes('WEB') && b.startsAt <= now && b.endsAt >= now && !dismissed.includes(b.id) && (isSA || b.audience === 'ALL' || b.tenantIds.includes(tenant.id)),
       ),
-    [banners, dismissed, isSA, tenant.id, now],
+    [useSample, banners, dismissed, isSA, tenant.id, now],
   );
 
   const supportActive = !isSA && support && support.tenantId === tenant.id && support.expiresAt > now;
   const trialDays = tenant.status === 'TRIAL' && tenant.trialEndsAt ? daysBetween(todayISO(), tenant.trialEndsAt) : null;
 
   return (
-    <div className="shrink-0">
+    <aside className="shrink-0" aria-label={t('shell.banners')}>
       {active.map((b) => {
         const Icon = b.severity === 'CRITICAL' ? OctagonAlert : b.severity === 'WARNING' ? AlertTriangle : Info;
         return (
@@ -87,6 +99,6 @@ export function Banners({ portal }: { portal: Exclude<PortalKey, 'MOBILE'> }) {
           <span>Trial · {trialDays >= 0 ? `${trialDays} day${trialDays === 1 ? '' : 's'} left` : 'ended'} on the {tenant.planId.toLowerCase()} plan.</span>
         </div>
       )}
-    </div>
+    </aside>
   );
 }

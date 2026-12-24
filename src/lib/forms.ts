@@ -1,4 +1,6 @@
 import type { FieldDef, FieldType, VisibilityRule } from '@/types';
+import { applyLogic, truthy as engineTruthy, type Logic } from '@/generated/form-engine';
+import { orgDayOf } from '@/lib/time';
 
 export interface FieldTypeMeta {
   label: string;
@@ -32,30 +34,41 @@ export function isEmptyValue(v: unknown): boolean {
   return v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0);
 }
 
-export function ruleMatches(rule: VisibilityRule, values: Record<string, unknown>): boolean {
-  const v = values[rule.fieldKey];
+/**
+ * A builder visibility rule as JSONLogic for the generated form engine (the backend's own evaluator), so the old
+ * sample-data forms decide visibility exactly like the server and the phone.
+ */
+export function ruleLogic(rule: VisibilityRule): Logic {
+  const v = { var: rule.fieldKey };
+  const filled = { and: [{ '!': { missing: [rule.fieldKey] } }, { '!==': [v, false] }, { '!==': [v, []] }] };
   switch (rule.operator) {
     case 'filled':
-      return !isEmptyValue(v) && v !== false;
+      return filled;
     case 'empty':
-      return isEmptyValue(v) || v === false;
+      return { '!': filled };
     case 'eq':
-      if (typeof rule.value === 'boolean') return !!v === rule.value;
-      return String(v ?? '') === String(rule.value ?? '');
-    case 'neq':
-      if (typeof rule.value === 'boolean') return !!v !== rule.value;
-      return String(v ?? '') !== String(rule.value ?? '');
+    case 'neq': {
+      const same = typeof rule.value === 'boolean' ? { '===': [{ '!!': v }, rule.value] } : { '===': [{ cat: [{ if: [{ '==': [v, null] }, '', v] }] }, String(rule.value ?? '')] };
+      return rule.operator === 'eq' ? same : { '!': same };
+    }
     case 'gt':
-      return Number(v) > Number(rule.value);
+      return { '>': [v, Number(rule.value)] };
     case 'lt':
-      return Number(v) < Number(rule.value);
+      return { '<': [v, Number(rule.value)] };
     case 'in': {
-      const list = Array.isArray(rule.value) ? rule.value : String(rule.value ?? '').split(',').map((s) => s.trim());
-      if (Array.isArray(v)) return v.some((x) => list.includes(String(x)));
-      return list.includes(String(v ?? ''));
+      const list = Array.isArray(rule.value) ? rule.value.map(String) : String(rule.value ?? '').split(',').map((x) => x.trim());
+      return { or: [{ some: [{ if: [{ '==': [v, null] }, [], v] }, { in: [{ cat: [{ var: '' }] }, list] }] }, { in: [{ cat: [{ if: [{ '==': [v, null] }, '', v] }] }, list] }] };
     }
     default:
       return true;
+  }
+}
+
+export function ruleMatches(rule: VisibilityRule, values: Record<string, unknown>): boolean {
+  try {
+    return engineTruthy(applyLogic(ruleLogic(rule), values, { today: orgDayOf() }));
+  } catch {
+    return false;
   }
 }
 

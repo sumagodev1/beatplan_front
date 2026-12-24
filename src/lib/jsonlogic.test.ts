@@ -13,7 +13,8 @@ describe('jsonlogic evaluate', () => {
     expect(evaluate([1, 2], data)).toEqual([1, 2]);
     expect(evaluate({ var: 'amount' }, data)).toBe(6000);
     expect(evaluate({ var: ['nested.days'] }, data)).toBe(4);
-    expect(evaluate({ var: 'nested.missing.deep' }, data)).toBeUndefined();
+    // the server engine reads a missing path as null (JSONLogic default)
+    expect(evaluate({ var: 'nested.missing.deep' }, data)).toBeNull();
   });
 
   it('supports comparison operators with numeric coercion', () => {

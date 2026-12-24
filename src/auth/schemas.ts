@@ -109,6 +109,9 @@ export const discoverResponseSchema = z.object({
   orgCode: z.string(),
   loginMethods: z.array(z.string()),
   passwordPolicy: passwordPolicySchema.optional(),
+  /** Phase 3: tenant branding for the credentials step (logo, colour) and country. */
+  branding: z.object({ primaryColor: z.string(), secondaryColor: z.string().nullable(), logoUrl: z.string().nullable(), appName: z.string().nullable() }).optional(),
+  country: z.string().optional(),
 });
 export type DiscoverResponse = z.infer<typeof discoverResponseSchema>;
 
@@ -119,6 +122,29 @@ export const platformUserSchema = z.object({ id: z.string(), name: z.string(), e
 export type PlatformUser = z.infer<typeof platformUserSchema>;
 export const platformLoginResponseSchema = tokenResponseSchema.extend({ user: platformUserSchema });
 
+const posLabels = z.object({ en: z.string().nullish(), hi: z.string().nullish(), mr: z.string().nullish() });
+/** A primary position in a hierarchy tree with its path from the top (`/auth/me` → hierarchy). */
+export const hierarchyPositionSchema = z.object({
+  nodeId: z.string(),
+  nodeName: z.string(),
+  nodeCode: z.string(),
+  levelLabel: posLabels,
+  breadcrumb: z.array(z.object({ id: z.string(), name: z.string(), levelLabel: posLabels })),
+});
+/** Organization display formats on `/auth/me` (§11.9: every signed-in user, web and mobile — the primary path). */
+export const orgDisplayFormatsSchema = z
+  .object({
+    timezone: z.string(),
+    dateFormat: z.string(),
+    timeFormat: z.string(),
+    currency: z.string(),
+    locale: z.string(),
+    language: z.string(),
+    distanceUnit: z.string(),
+    weekStart: z.number(),
+  })
+  .loose();
+export type OrgDisplayFormats = z.infer<typeof orgDisplayFormatsSchema>;
 export const tenantMeSchema = z.object({
   user: z.object({
     id: z.string(),
@@ -128,11 +154,34 @@ export const tenantMeSchema = z.object({
     employeeCode: z.string().nullish(),
     profileConfirmedAt: z.string().nullish(),
   }),
-  tenant: z.object({ id: z.string(), name: z.string(), orgCode: z.string(), status: z.string() }),
+  /** §11.10.2: `timezone` (IANA) — the organization day for the form engine (optional for an older server). */
+  tenant: z.object({
+    id: z.string(),
+    name: z.string(),
+    orgCode: z.string(),
+    status: z.string(),
+    timezone: z.string().optional(),
+    /** §11.9: the organization's display formats, readable by every user. */
+    formats: orgDisplayFormatsSchema,
+  }),
   channels: z.array(z.string()),
-  roles: z.array(z.object({ key: z.string(), name: z.string() })),
+  roles: z.array(z.object({ key: z.string(), name: z.string(), dataScope: z.string().optional(), scopeMaxDepth: z.number().nullish() })),
+  /** Phase 4 (§8): effective permissions, data scope and authorization version; absent on a Phase 3 backend. */
+  permissions: z.array(z.string()).optional(),
+  dataScope: z.string().optional(),
+  authzVersion: z.number().optional(),
+  /** Audit close-out (CR-006): the scope of each effective permission. */
+  scopesByPermission: z.record(z.string(), z.object({ dataScope: z.string(), maxDepth: z.number().nullable() })).optional(),
+  /** Phase 5 (PHASE5_CONTRACT §8): the caller's primary positions (read by the mobile header; optional on the web). */
+  hierarchy: z.object({ reporting: hierarchyPositionSchema.nullable(), territory: hierarchyPositionSchema.nullable() }).nullish(),
+  /** Phase 7 (PHASE7_CONTRACT §11.2): the caller's employee profile (codes → labels via masters; read by the mobile app). */
+  employeeProfile: z.record(z.string(), z.unknown()).nullish(),
 });
 export type TenantMe = z.infer<typeof tenantMeSchema>;
+/** Phase 6 review H1 / §11.10.2: the organization's IANA time zone from `/auth/me` (null from an older server). */
+export function tenantTimeZoneOf(me: TenantMe): string | null {
+  return me.tenant.timezone || null;
+}
 
 export const sessionSchema = z.object({
   id: z.string(),

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, ChevronsUpDown } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { t } from '@/i18n';
 import { EmptyState } from './Feedback';
 
 export interface Column<T> {
@@ -29,6 +30,8 @@ export interface DataTableProps<T> {
   selectable?: boolean;
   selected?: string[];
   onSelectedChange?: (ids: string[]) => void;
+  /** A row that cannot be selected: return the reason (shown as the checkbox title); `true` / undefined = selectable. */
+  rowSelectable?: (row: T) => true | string;
   pageSize?: number;
   initialSort?: { key: string; dir: 'asc' | 'desc' };
   empty?: ReactNode;
@@ -40,6 +43,14 @@ export interface DataTableProps<T> {
   stickyHeader?: boolean;
   /** Rendered under the table (e.g. totals). */
   footer?: ReactNode;
+  /**
+   * Server-paged lists (UI review M8): `rows` is one page of a longer list, so sorting it here would mislead.
+   * `'server'` — the header asks the caller (`sort` / `onSortChange`, e.g. kept in the URL and sent with the query);
+   * only columns marked `sortable: true` sort. `'none'` — no column sorts. Default `'local'`.
+   */
+  sortMode?: 'local' | 'server' | 'none';
+  sort?: { key: string; dir: 'asc' | 'desc' } | null;
+  onSortChange?: (sort: { key: string; dir: 'asc' | 'desc' } | null) => void;
 }
 
 const HIDE: Record<NonNullable<Column<unknown>['hideBelow']>, string> = {
@@ -58,6 +69,7 @@ export function DataTable<T>({
   selectable,
   selected = [],
   onSelectedChange,
+  rowSelectable,
   pageSize = 15,
   initialSort,
   empty,
@@ -68,12 +80,16 @@ export function DataTable<T>({
   rowClassName,
   stickyHeader,
   footer,
+  sortMode = 'local',
+  sort: serverSort,
+  onSortChange,
 }: DataTableProps<T>) {
-  const [sort, setSort] = useState<{ key: string; dir: 'asc' | 'desc' } | null>(initialSort ?? null);
+  const [localSort, setSort] = useState<{ key: string; dir: 'asc' | 'desc' } | null>(initialSort ?? null);
+  const sort = sortMode === 'server' ? (serverSort ?? null) : sortMode === 'none' ? null : localSort;
   const [page, setPage] = useState(0);
 
   const sorted = useMemo(() => {
-    if (!sort) return rows;
+    if (!sort || sortMode !== 'local') return rows;
     const col = columns.find((c) => c.key === sort.key);
     if (!col) return rows;
     const get = col.sortValue ?? ((r: T) => (r as Record<string, unknown>)[col.key] as string | number | null | undefined);
@@ -87,19 +103,21 @@ export function DataTable<T>({
       return sort.dir === 'asc' ? cmp : -cmp;
     });
     return out;
-  }, [rows, sort, columns]);
+  }, [rows, sort, columns, sortMode]);
 
   const pages = Math.max(1, Math.ceil(sorted.length / pageSize));
   useEffect(() => {
     if (page > pages - 1) setPage(0);
   }, [pages, page]);
   const visible = sorted.slice(page * pageSize, page * pageSize + pageSize);
-  const visibleIds = visible.map(rowKey);
+  const visibleIds = visible.filter((r) => !rowSelectable || rowSelectable(r) === true).map(rowKey);
   const allChecked = visibleIds.length > 0 && visibleIds.every((id) => selected.includes(id));
   const someChecked = visibleIds.some((id) => selected.includes(id));
 
+  const nextSort = (s: { key: string; dir: 'asc' | 'desc' } | null, key: string) => (s?.key !== key ? { key, dir: 'asc' as const } : s.dir === 'asc' ? { key, dir: 'desc' as const } : null);
   const toggleSort = (key: string) => {
-    setSort((s) => (s?.key !== key ? { key, dir: 'asc' } : s.dir === 'asc' ? { key, dir: 'desc' } : null));
+    if (sortMode === 'server') onSortChange?.(nextSort(sort, key));
+    else setSort((s) => nextSort(s, key));
   };
 
   if (rows.length === 0) {
@@ -116,7 +134,8 @@ export function DataTable<T>({
                 <th className="w-10 px-3 py-2">
                   <input
                     type="checkbox"
-                    aria-label="Select all on page"
+                    disabled={visibleIds.length === 0}
+                    aria-label={t('table.selectAllPage')}
                     checked={allChecked}
                     ref={(el) => {
                       if (el) el.indeterminate = !allChecked && someChecked;
@@ -129,7 +148,7 @@ export function DataTable<T>({
                 </th>
               )}
               {columns.map((c) => {
-                const canSort = c.sortable !== false && (c.sortValue || typeof c.header === 'string');
+                const canSort = sortMode === 'server' ? c.sortable === true : sortMode === 'local' && c.sortable !== false && (c.sortValue || typeof c.header === 'string');
                 const active = sort?.key === c.key;
                 return (
                   <th
@@ -185,14 +204,22 @@ export function DataTable<T>({
                   )}
                 >
                   {selectable && (
-                    <td className="w-10 px-3" onClick={(e) => e.stopPropagation()}>
-                      <input
-                        type="checkbox"
-                        aria-label="Select row"
-                        checked={isSel}
-                        onChange={() => onSelectedChange?.(isSel ? selected.filter((x) => x !== id) : [...selected, id])}
-                        className="h-4 w-4 accent-[var(--brand)]"
-                      />
+                    <td className="w-10 px-2" onClick={(e) => e.stopPropagation()}>
+                      {(() => {
+                        const why = rowSelectable ? rowSelectable(row) : true;
+                        return (
+                          <label className={cn('inline-flex h-6 w-6 items-center justify-center', why === true ? 'cursor-pointer' : 'cursor-not-allowed')} title={why === true ? undefined : why}>
+                            <input
+                              type="checkbox"
+                              aria-label={why === true ? t('table.selectRow') : `${t('table.selectRow')} — ${why}`}
+                              checked={isSel && why === true}
+                              disabled={why !== true}
+                              onChange={() => onSelectedChange?.(isSel ? selected.filter((x) => x !== id) : [...selected, id])}
+                              className="h-4 w-4 accent-[var(--brand)]"
+                            />
+                          </label>
+                        );
+                      })()}
                     </td>
                   )}
                   {columns.map((c) => (
@@ -220,18 +247,18 @@ export function DataTable<T>({
       {(pages > 1 || selectable) && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-3 py-2 text-xs text-ink-3">
           <span>
-            {selectable && selected.length > 0 ? `${selected.length} selected · ` : ''}
-            {page * pageSize + 1}–{Math.min(sorted.length, (page + 1) * pageSize)} of {sorted.length}
+            {selectable && selected.length > 0 ? t('table.selectedN', { n: selected.length }) : ''}
+            {t('table.range', { from: page * pageSize + 1, to: Math.min(sorted.length, (page + 1) * pageSize), total: sorted.length })}
           </span>
           {pages > 1 && (
             <div className="flex items-center gap-1">
-              <button type="button" disabled={page === 0} onClick={() => setPage((p) => p - 1)} className="rounded-lg p-1 hover:bg-mint disabled:opacity-40" aria-label="Previous page">
+              <button type="button" disabled={page === 0} onClick={() => setPage((p) => p - 1)} className="rounded-lg p-1 hover:bg-mint disabled:opacity-40" aria-label={t('table.prevPage')}>
                 <ChevronLeft size={16} />
               </button>
               <span className="tabular px-1">
-                Page {page + 1} / {pages}
+                {t('table.page', { page: page + 1, pages })}
               </span>
-              <button type="button" disabled={page >= pages - 1} onClick={() => setPage((p) => p + 1)} className="rounded-lg p-1 hover:bg-mint disabled:opacity-40" aria-label="Next page">
+              <button type="button" disabled={page >= pages - 1} onClick={() => setPage((p) => p + 1)} className="rounded-lg p-1 hover:bg-mint disabled:opacity-40" aria-label={t('table.nextPage')}>
                 <ChevronRight size={16} />
               </button>
             </div>

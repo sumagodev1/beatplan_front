@@ -504,7 +504,7 @@ describe('hierarchy mock: restructure preview → apply', () => {
   it('apply without a preview token → 400; a scoped manager may not restructure (SCOPE_TOO_NARROW)', async () => {
     const body = { operation: 'ADD_BOTTOM_LEVEL', level: { key: 'NO_TOKEN', labels: { en: 'No token' } }, reason: R };
     expect(await fail(apply(body))).toMatchObject({ code: 'VALIDATION_FAILED', details: [{ path: 'previewToken' }] });
-    expect(await fail(preview({ ...body, effectiveFrom: '2999-01-01' }))).toMatchObject({ code: 'VALIDATION_FAILED', details: [{ path: 'effectiveFrom', reason: 'FUTURE_RESTRUCTURE_NOT_SUPPORTED' }] });
+    expect(await fail(preview({ ...body, effectiveFrom: '2199-01-01' }))).toMatchObject({ code: 'VALIDATION_FAILED', details: [{ path: 'effectiveFrom', reason: 'FUTURE_RESTRUCTURE_NOT_SUPPORTED' }] });
   });
 
   it('a restructure over the plan level limit → 409 HIERARCHY_LIMIT_EXCEEDED; invalid params → 400 with paths', async () => {

@@ -18,7 +18,10 @@ import { countsAsLoad } from './policy';
 import { useTerm } from '@/hooks';
 import { useAsync } from '@/auth/hooks';
 import { Badge, Button, Callout, Checkbox, DataTable, Dialog, Drawer, EmptyState, Field, FilterBar, Input, KeyValue, PageHeader, Select, Tabs, Textarea, Timeline, type Column } from '@/components/ui';
-import { ActionError, LoadingState, Pager, useAttemptKey, usePaged, useUrlPage } from '@/features/platform/ui';
+import { ActionError, FormErrors, LoadingState, Pager, useAttemptKey, usePaged, useUrlPage } from '@/features/platform/ui';
+
+/** §13.B0: the new day is the action's `date`; the impact preview reads that day's week with query `from` / `to`. */
+const DATE_PATHS = ['date', 'from', 'to'] as const;
 import { ErrorState } from './states';
 import { DeniedState } from '@/features/rbac/ui';
 import { MasterSelect, PersonSelect, useMaster } from '@/features/orgcore/ui';
@@ -518,6 +521,7 @@ function ActionDialog({ rows, detail, action, onClose, onDone }: { rows: Excepti
   const title = action === 'CANCEL' ? (rows.length > 1 ? tn('p8.exc.cancelN', rows.length) : t('p8.exc.cancelOne')) : actionLabel(action);
   const okCount = results?.filter((r) => r.ok).length ?? 0;
   return (
+    <FormErrors error={error}>
     <Dialog
       open
       onClose={() => !busy && onClose()}
@@ -565,7 +569,7 @@ function ActionDialog({ rows, detail, action, onClose, onDone }: { rows: Excepti
         ) : (
           <>
             {needsDate || needsUser ? (
-              <Field label={needsUser ? t('p8.exc.newDateOptional') : t('p8.exc.newDate')} required={needsDate}>
+              <Field label={needsUser ? t('p8.exc.newDateOptional') : t('p8.exc.newDate')} required={needsDate} path={DATE_PATHS}>
                 <Input
                   type="date"
                   min={orgDayOf()}
@@ -635,6 +639,7 @@ function ActionDialog({ rows, detail, action, onClose, onDone }: { rows: Excepti
         )}
       </div>
     </Dialog>
+    </FormErrors>
   );
 }
 

@@ -86,8 +86,8 @@ export default function JobsPage() {
           jobs.reload();
         }}
       >
-        <Field label={t('sa.jobs.asOf')} hint={t('sa.jobs.asOfHint')} error={asOfError ? t(asOfError as 'v.notFuture') : null}>
-          <Input type="date" value={asOf} max={today} onChange={(e) => setAsOf(e.target.value)} />
+        <Field label={t('sa.jobs.asOf')} hint={t('sa.jobs.asOfHint')} error={asOfError ? t(asOfError as 'v.notFuture') : null} path="asOf">
+          <Input type="date" value={asOf} max={today} onChange={(e) => setAsOf(e.target.value)} data-testid="sa-job-asof" />
         </Field>
       </ReasonDialog>
     </>

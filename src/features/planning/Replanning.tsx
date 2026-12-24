@@ -127,10 +127,10 @@ function MarkAbsence({ onClose, onCreated }: { onClose: () => void; onCreated: (
       <div className="space-y-3" data-testid="p8-replan-create">
         <PersonSelect label={term.employee} value={user.id} name={user.name} onChange={(id, name) => setUser({ id, name })} allowNone={false} testId="p8-replan-user" />
         <div className="grid gap-2 sm:grid-cols-2">
-          <Field label={t('p8.replan.from')} required>
+          <Field label={t('p8.replan.from')} required path="fromDate">
             <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} data-testid="p8-replan-from" />
           </Field>
-          <Field label={t('p8.replan.to')} required error={to && from && to < from ? t('p8.replan.toBeforeFrom') : null}>
+          <Field label={t('p8.replan.to')} required error={to && from && to < from ? t('p8.replan.toBeforeFrom') : null} path="toDate">
             <Input type="date" min={from > today ? from : today} value={to} onChange={(e) => setTo(e.target.value)} data-testid="p8-replan-to" />
           </Field>
         </div>

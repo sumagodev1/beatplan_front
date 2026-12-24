@@ -109,6 +109,15 @@ const FIELD_CODES: { test: (m: string) => boolean; key: string }[] = [
   { test: (m) => m.startsWith('unknown or not assignable'), key: 'err.VALIDATION_FAILED.UNKNOWN_PERMISSION' },
   { test: (m) => m === 'empty', key: 'err.VALIDATION_FAILED.EMPTY_ACTIVE_ROLE' },
 ];
+/**
+ * Phase 11 §13.B0: the server's year-range texts carry its configured range — "Expected a year from 1900 to 2199" on a
+ * request field, "Use a year from 1900 to 2199" on an import row (DATE_OUT_OF_RANGE). The range is the server's
+ * configuration (DATE_MIN_YEAR / DATE_MAX_YEAR), so it is read from the answer, never assumed here.
+ */
+export function yearRangeOf(message: string | null | undefined): { min: number; max: number } | null {
+  const m = /^(?:Expected|Use) a year from (\d{1,4}) to (\d{1,4})\.?$/.exec((message ?? '').trim());
+  return m ? { min: Number(m[1]), max: Number(m[2]) } : null;
+}
 /** Issue params as message values: arrays joined; `group` (transfer / exit dependent groups) in words. */
 function paramValues(params: Record<string, unknown> | undefined): Record<string, string | number> {
   const out: Record<string, string | number> = {};
@@ -124,6 +133,9 @@ function paramValues(params: Record<string, unknown> | undefined): Record<string
  * `reassignments` of the transfer wizard vs. the hierarchy restructure).
  */
 export function fieldMessage(message: string, params?: Record<string, unknown>, path?: string): string {
+  // §13.B0: a date whose year is outside the server's range, worded with the range the server sent.
+  const years = yearRangeOf(message);
+  if (years) return t('err.field.yearRange', years);
   const hit = FIELD_CODES.find((c) => c.test(message));
   if (hit && hasMessage(hit.key)) return t(hit.key);
   // Phase 5: coded field messages (`CODE` or `CODE: detail`) with a translation under err.field.<CODE>.

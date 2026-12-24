@@ -11,7 +11,7 @@ import { Plus, Upload, Users, UsersRound } from 'lucide-react';
 import { t } from '@/i18n';
 import { useTerm } from '@/hooks';
 import { Badge, Button, Checkbox, DataTable, Dialog, EmptyState, Field, FilterBar, Input, MultiSelect, PageHeader, SearchInput, Select, type Column } from '@/components/ui';
-import { ActionError, ErrorState, LoadingState, Pager, useDebounced, usePaged, useUrlPage } from '@/features/platform/ui';
+import { ActionError, ErrorState, FormErrors, LoadingState, Pager, useDebounced, usePaged, useUrlPage } from '@/features/platform/ui';
 import { DeniedState } from '@/features/rbac/ui';
 import { FormRenderer } from '@/features/forms/FormRenderer';
 import { UploadGuardMessage, useUploadGuard } from '@/features/forms/FileFields';
@@ -235,6 +235,7 @@ export function EmployeeFormDialog({ employee, onClose, onSaved }: { employee: E
         </>
       }
     >
+      <FormErrors error={error}>
       <div className="space-y-3" data-testid="p7-emp-form">
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label={t('p7.emp.code')} required={autoOff} hint={employee ? t('p7.emp.codeLocked') : autoOff ? t('p7.emp.codeManual') : next.data?.employeeCode ? t('p7.emp.codeNext', { code: next.data.employeeCode }) : t('p7.emp.codeHint')} error={show('employeeCode')}>
@@ -253,8 +254,8 @@ export function EmployeeFormDialog({ employee, onClose, onSaved }: { employee: E
           <MasterSelect listKey="designation" label={t('p7.emp.designation')} value={v.designationCode} onChange={(x) => set({ designationCode: x })} testId="p7-emp-desig" />
           <MasterSelect listKey="grade" label={t('p7.emp.grade')} value={v.gradeCode} onChange={(x) => set({ gradeCode: x })} />
           <MasterSelect listKey="employment_type" label={t('p7.emp.employmentType')} value={v.employmentTypeCode ?? null} onChange={(x) => set({ employmentTypeCode: x })} />
-          <Field label={t('p7.emp.joining')}>
-            <Input type="date" value={v.joiningDate ?? ''} onChange={(e) => set({ joiningDate: e.target.value })} />
+          <Field label={t('p7.emp.joining')} path="profile.joiningDate">
+            <Input type="date" value={v.joiningDate ?? ''} onChange={(e) => set({ joiningDate: e.target.value })} data-testid="p7-emp-joining" />
           </Field>
         </div>
         {!employee && (
@@ -284,6 +285,7 @@ export function EmployeeFormDialog({ employee, onClose, onSaved }: { employee: E
         )}
         <ActionError error={error} />
       </div>
+      </FormErrors>
     </Dialog>
   );
 }

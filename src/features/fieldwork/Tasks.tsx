@@ -31,7 +31,7 @@ import {
   Timeline,
   type Column,
 } from '@/components/ui';
-import { ActionError, LoadingState, Pager, useAttemptKey, useDebounced, usePaged } from '@/features/platform/ui';
+import { ActionError, FormErrors, LoadingState, Pager, useAttemptKey, useDebounced, usePaged } from '@/features/platform/ui';
 import { useMaster, PersonSelect } from '@/features/orgcore/ui';
 import { teamsApi } from '@/features/orgcore/api';
 import { labelOf } from '@/features/studio/hooks';
@@ -253,6 +253,7 @@ function CreateDialog({ onClose, onDone }: { onClose: () => void; onDone: () => 
         </>
       }
     >
+      <FormErrors error={error}>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label={t('p9.task.titleLabel')} required htmlFor="p9-task-title" className="sm:col-span-2">
           <Input id="p9-task-title" value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} data-testid="p9-task-title" />
@@ -263,7 +264,7 @@ function CreateDialog({ onClose, onDone }: { onClose: () => void; onDone: () => 
         <Field label={t('p9.task.priority')}>
           <Select value={priorityCode} onChange={setPriority} options={priorities.options} placeholder={t('p7.none')} aria-label={t('p9.task.priority')} />
         </Field>
-        <Field label={t('p9.task.due')} required htmlFor="p9-task-due">
+        <Field label={t('p9.task.due')} required htmlFor="p9-task-due" path="dueAt" error={due && !dueAt ? t('v.date') : null}>
           <Input id="p9-task-due" type="datetime-local" value={due} onChange={(e) => setDue(e.target.value)} />
         </Field>
         <Field label={t('p9.task.assignTo')}>
@@ -314,6 +315,7 @@ function CreateDialog({ onClose, onDone }: { onClose: () => void; onDone: () => 
         <Textarea id="p9-task-desc" rows={3} maxLength={4000} value={description} onChange={(e) => setDescription(e.target.value)} />
       </Field>
       <ActionError error={error} />
+      </FormErrors>
     </Dialog>
   );
 }

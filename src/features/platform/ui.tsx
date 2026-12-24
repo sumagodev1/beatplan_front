@@ -3,17 +3,18 @@
  * page-numbered lists, reason dialogs, preflight results and a before/after diff table.
  */
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { useSearchParams } from 'react-router';
+import { useInRouterContext, useSearchParams } from 'react-router';
 import { AlertTriangle, CalendarX2, ChevronLeft, ChevronRight, Download, Hourglass, Lock, RefreshCw, ShieldCheck } from 'lucide-react';
 import { newIdempotencyKey, type DownloadResult } from '@/api/http';
 import { toast } from '@/store/toast';
 import { isMockMode, platformAuth } from '@/auth';
 import { useAsync, type AsyncState } from '@/auth/hooks';
-import { t } from '@/i18n';
+import { t, tn } from '@/i18n';
 import { cn } from '@/lib/utils';
-import { Badge, Button, Callout, Dialog, EmptyState, Field, IconButton, Select, Spinner, StatusBadge, Textarea, type ButtonProps, type IconButtonProps } from '@/components/ui';
+import { Badge, Button, Callout, Dialog, EmptyState, Field, IconButton, Select, ServerFieldErrors, Spinner, StatusBadge, Textarea, useClaimedFieldPaths, type ButtonProps, type IconButtonProps } from '@/components/ui';
+import { ApiError } from '@/api';
 import { diffRows } from '@/features/org-admin/JsonDiff';
-import { codeLabel, featureName, isForbidden, isMissingEndpoint, isSubscriptionExpired, platformErrorView } from './errors';
+import { codeLabel, featureName, isForbidden, isMissingEndpoint, isSubscriptionExpired, platformErrorView, yearRangeOf } from './errors';
 import { EXPORT_MAX_ROWS, type OverridePreflight, type PlanPreflight, type TenantListRow } from './schemas';
 import { platformApi, type PageResult } from './api';
 
@@ -63,9 +64,59 @@ export function PendingBackendState({ compact }: { compact?: boolean }) {
 }
 
 export function ErrorState({ error, onRetry, title, compact, missingAsPending }: { error: unknown; onRetry?: () => void; title?: string; compact?: boolean; missingAsPending?: boolean }) {
+  const inRouter = useInRouterContext();
   if (missingAsPending && isMissingEndpoint(error)) return <PendingBackendState compact={compact} />;
   if (isSubscriptionExpired(error)) return <SubscriptionExpiredState compact={compact} />;
   if (isForbidden(error)) return <ForbiddenState compact={compact} error={error} />;
+  const range = yearRangeOfError(error);
+  if (inRouter && range) return <AddressDateState error={error} range={range} compact={compact} onRetry={onRetry} title={title} />;
+  return <PlainErrorState error={error} onRetry={onRetry} title={title} compact={compact} />;
+}
+
+/**
+ * Phase 11 §13.B0: a read refused because a date of the address (`?from=2300-01-01`, `?date=…`) is outside the server's
+ * year range is no broken page: it says which date and offers the screen without it (only those dates are removed from
+ * the address, the other filters stay). Without such a date in the address it is the plain error with the server's
+ * words.
+ */
+function AddressDateState({ error, range, compact, onRetry, title }: { error: unknown; range: { min: number; max: number }; compact?: boolean; onRetry?: () => void; title?: string }) {
+  const [params, setParams] = useSearchParams();
+  const culprits = [...params.entries()].filter(([, v]) => {
+    const y = /^(\d{4,})-\d{2}(?:-\d{2})?(?:T.*)?$/.exec(v)?.[1];
+    return y !== undefined && (Number(y) < range.min || Number(y) > range.max);
+  });
+  if (!culprits.length) return <PlainErrorState error={error} onRetry={onRetry} title={title} compact={compact} />;
+  const drop = () =>
+    setParams((p) => {
+      const next = new URLSearchParams(p);
+      for (const [k] of culprits) next.delete(k);
+      return next;
+    });
+  return (
+    <div className={compact ? '' : 'p-4'} data-testid="address-date-state">
+      <Callout
+        tone="warning"
+        title={tn('p11.addressDate.title', culprits.length)}
+        action={
+          <Button size="xs" icon={CalendarX2} onClick={drop} data-testid="address-date-clear">
+            {tn('p11.addressDate.clear', culprits.length)}
+          </Button>
+        }
+      >
+        {tn('p11.addressDate.body', culprits.length, { dates: culprits.map(([, v]) => v).join(', '), min: range.min, max: range.max })}
+      </Callout>
+    </div>
+  );
+}
+
+/** The year range a VALIDATION_FAILED names when every one of its issues is a date outside it (§13.B0), else null. */
+function yearRangeOfError(error: unknown): { min: number; max: number } | null {
+  if (!(error instanceof ApiError) || error.code !== 'VALIDATION_FAILED' || !Array.isArray(error.details) || !error.details.length) return null;
+  const ranges = (error.details as { message?: unknown }[]).map((d) => yearRangeOf(typeof d?.message === 'string' ? d.message : null));
+  return ranges.every(Boolean) ? ranges[0] : null;
+}
+
+function PlainErrorState({ error, onRetry, title, compact }: { error: unknown; onRetry?: () => void; title?: string; compact?: boolean }) {
   const v = platformErrorView(error);
   return (
     <div className={compact ? '' : 'p-4'} data-testid="error-state" data-code={v.code}>
@@ -112,17 +163,21 @@ export function Async<T>({
 
 /** Inline action error (keeps the dialog / form open). */
 export function ActionError({ error }: { error: unknown }) {
+  const claimed = useClaimedFieldPaths();
   if (!error) return null;
   const v = platformErrorView(error);
+  // §13.B0: issues a field of the form shows itself (Field `path`) are not repeated here.
+  const listed = v.fields ? Object.entries(v.fields).filter(([k]) => !claimed.has(k)) : [];
+  const allAtFields = Boolean(v.fields) && listed.length === 0;
   return (
     <Callout tone="danger" title={v.title} className="mt-3">
       <span data-testid="action-error" data-code={v.code}>
-        {v.message}
+        {allAtFields ? t('err.checkMarkedFields') : v.message}
       </span>
       {v.upgradeHint && <p className="mt-1" data-testid="upgrade-hint">{t('err.upgradeHint')}</p>}
-      {v.fields && (
+      {listed.length > 0 && (
         <ul className="mt-1 list-disc pl-4">
-          {Object.entries(v.fields).map(([k, m]) => (
+          {listed.map(([k, m]) => (
             <li key={k}>
               <span className="font-mono">{k}</span>: {m}
             </li>
@@ -131,6 +186,15 @@ export function ActionError({ error }: { error: unknown }) {
       )}
     </Callout>
   );
+}
+
+/**
+ * Phase 11 §13.B0: a form whose last save failed with field issues shows each at its field (`Field path=…`) and lists
+ * only the rest in its ActionError. Wrap the form's fields and its ActionError.
+ */
+export function FormErrors({ error, children }: { error: unknown; children: ReactNode }) {
+  const messages = useMemo(() => (error instanceof ApiError && error.code === 'VALIDATION_FAILED' ? platformErrorView(error).fields : undefined), [error]);
+  return <ServerFieldErrors messages={messages}>{children}</ServerFieldErrors>;
 }
 
 /** `value` after it has not changed for `ms` (search boxes). */
@@ -427,18 +491,20 @@ export function ReasonDialog({ open, title, description, confirmLabel, cancelLab
         </>
       }
     >
-      <div ref={bodyRef}>
-        {children}
-        <Field className="mt-3" label={label} required htmlFor={id} error={reasonError} hint={minReason > 1 ? t('p.reasonMin', { n: minReason }) : t('confirm.reasonHint')}>
-          <Textarea id={id} value={reason} onChange={(e) => setReason(e.target.value)} rows={3} maxLength={500} aria-required="true" aria-invalid={reasonError ? true : undefined} />
-        </Field>
-        {checked && problems.length > 0 && (
-          <Callout tone="danger" className="mt-3" title={t('p.missing.title')}>
-            <span data-testid="dialog-missing">{t('p.missing.body', { fields: problems.join(', ') })}</span>
-          </Callout>
-        )}
-        <ActionError error={error} />
-      </div>
+      <FormErrors error={error}>
+        <div ref={bodyRef}>
+          {children}
+          <Field className="mt-3" label={label} required htmlFor={id} error={reasonError} hint={minReason > 1 ? t('p.reasonMin', { n: minReason }) : t('confirm.reasonHint')}>
+            <Textarea id={id} value={reason} onChange={(e) => setReason(e.target.value)} rows={3} maxLength={500} aria-required="true" aria-invalid={reasonError ? true : undefined} />
+          </Field>
+          {checked && problems.length > 0 && (
+            <Callout tone="danger" className="mt-3" title={t('p.missing.title')}>
+              <span data-testid="dialog-missing">{t('p.missing.body', { fields: problems.join(', ') })}</span>
+            </Callout>
+          )}
+          <ActionError error={error} />
+        </div>
+      </FormErrors>
     </Dialog>
   );
 }

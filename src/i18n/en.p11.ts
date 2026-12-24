@@ -14,4 +14,16 @@ export const enP11 = {
   'p11.leave.untilNoon': 'Until noon',
   'p11.leave.firstDayAfternoon': 'first day from the afternoon',
   'p11.leave.lastDayMorning': 'last day until noon',
+  // §13.B0 dates: a year outside the server's range (DATE_MIN_YEAR / DATE_MAX_YEAR, read from its answer)
+  'err.field.yearRange': 'Check the year: use a year from {min} to {max}.',
+  'p7.import.rowError.DATE_OUT_OF_RANGE': 'Check the year of this date: use a year from {min} to {max}.',
+  'p11.import.dateOutOfRange': 'Check the year of this date: it is outside the years that can be saved.',
+  'err.checkMarkedFields': 'Check the marked fields above.',
+  // §13.B0: a date of the address outside the server's year range (a filter link, a typed address)
+  'p11.addressDate.title': 'These dates in the address cannot be shown',
+  'p11.addressDate.title.one': 'This date in the address cannot be shown',
+  'p11.addressDate.body': 'The address asks for {dates}. Use a year from {min} to {max}: change the dates in the filters, or show the list without them.',
+  'p11.addressDate.body.one': 'The address asks for {dates}. Use a year from {min} to {max}: change the date in the filter, or show the list without it.',
+  'p11.addressDate.clear': 'Show without these dates',
+  'p11.addressDate.clear.one': 'Show without this date',
 } as const;

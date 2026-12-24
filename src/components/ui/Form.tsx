@@ -1,4 +1,5 @@
 import { createContext, forwardRef, useContext, useEffect, useId, useRef, useState, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
+import { useServerFieldError } from './serverFieldErrorsContext';
 import { Check, ChevronDown, Search, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -174,7 +175,13 @@ export function Switch({ checked, onChange, label, description, disabled, size =
   );
 }
 
-export function Field({ label, hint, error, required, children, className, htmlFor, action }: { label?: ReactNode; hint?: ReactNode; error?: string | null; required?: boolean; children: ReactNode; className?: string; htmlFor?: string; action?: ReactNode }) {
+/**
+ * `path` (Phase 11 §13.B0): the request path of this field's value (`date`, `profile.joiningDate`, query `from`); the
+ * server's message for that path (inside `ServerFieldErrors`) shows here when the form has no error of its own.
+ */
+export function Field({ label, hint, error: ownError, required, children, className, htmlFor, action, path }: { label?: ReactNode; hint?: ReactNode; error?: string | null; required?: boolean; children: ReactNode; className?: string; htmlFor?: string; action?: ReactNode; path?: string | readonly string[] }) {
+  const server = useServerFieldError(path);
+  const error = ownError || server;
   const base = useId();
   const errorId = `${base}-error`;
   const hintId = `${base}-hint`;

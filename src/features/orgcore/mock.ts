@@ -14,6 +14,7 @@
  * (`mockOrgCore.v3`), seeded from the sample workspace of a sample organization.
  */
 import { ApiError, mockCursorPage, mockPage, type MockRequest, type MockServer } from '@/api';
+import { assertChangedYear, MOCK_YEAR_RANGE, outOfYearRange } from '@/api/mockDateRange';
 import { loadJSON, saveJSON } from '@/store/persist';
 import { setMockMeFormats } from '@/auth/mock/mockAuth';
 import { usePlatform } from '@/store/platform';
@@ -1205,6 +1206,8 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
       const h = c.t.holidays.find((x) => x.id === req.params.id && !x.deleted);
       if (!h) throw notFound('Holiday');
       const b = body(req);
+      // §13.B0: an old stored date may come back unchanged; a changed one must be in the year range.
+      assertChangedYear([{ path: 'date', next: b.date, stored: h.date }]);
       checkVersion(b, h.version);
       const reason = reasonOf(b);
       const before = { ...h };
@@ -1514,6 +1517,9 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
       visibleEmployee(c, req.params.id);
       if (!userRow(c.tenantId, req.params.id)) throw notFound('Employee');
       const b = body(req);
+      // §13.B0: an old stored joining date may come back unchanged; a changed one must be in the year range.
+      const sentProfile = b.profile && typeof b.profile === 'object' ? (b.profile as Record<string, unknown>) : null;
+      assertChangedYear([{ path: 'profile.joiningDate', next: sentProfile?.joiningDate, stored: profileOf(c.t, req.params.id).joiningDate }]);
       checkVersion(b, profileOf(c.t, req.params.id).version);
       const reason = reasonOf(b);
       delete b.mobile; // §11.2: mobile, status and roles stay on the user endpoints
@@ -3622,6 +3628,17 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
     if (/^\d{4,6}$/.test(v)) return new Date(Date.UTC(1899, 11, 30) + Number(v) * 86400000).toISOString().slice(0, 10);
     return null;
   };
+  /**
+   * §13.B0 (server import-handler `parseDay` / `dayCellError`): a real date whose year is outside the range is the
+   * row error DATE_OUT_OF_RANGE "Use a year from 1900 to 2199"; anything else that is no date stays INVALID_DATE.
+   */
+  const importDayError = (column: string, v: string, invalidMessage: string): ImportRow['errors'][number] | null => {
+    const s = v.trim();
+    const day = importDate(s);
+    const year = /^(\d{4})-/.exec(day ?? s)?.[1] ?? /[/.-](\d{4})$/.exec(s)?.[1];
+    if (year && outOfYearRange(`${year}-01-01`)) return rowErr(column, 'DATE_OUT_OF_RANGE', `Use a year from ${MOCK_YEAR_RANGE.minYear} to ${MOCK_YEAR_RANGE.maxYear}`);
+    return day ? null : rowErr(column, 'INVALID_DATE', invalidMessage);
+  };
   const rowKeyOf = (kind: ImportKind, d: Record<string, string>) =>
     kind === 'EMPLOYEE' ? (d.employee_code || d.mobile).toUpperCase() : kind === 'HOLIDAY' ? [importDate(d.date) ?? d.date, d.name.toLowerCase(), d.calendar_code.toUpperCase(), d.territory_code.toUpperCase()].join('|') : kind === 'CUSTOMER' ? d.customer_code.trim().toUpperCase() : `${d.beat_code.trim().toUpperCase()}|${d.customer_code.trim().toUpperCase()}`;
   /** Import days: MON;THU or ISO numbers 1;4. */
@@ -3656,7 +3673,8 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
     if (kind === 'EMPLOYEE') {
       if (data.mobile && !/^[6-9]\d{9}$/.test(data.mobile)) errors.push(rowErr('mobile', 'INVALID_MOBILE', 'A 10-digit mobile number'));
       if (data.email && !emailOk(data.email)) errors.push(rowErr('email', 'INVALID_EMAIL', 'Not an e-mail address'));
-      if (data.joining_date && !importDate(data.joining_date)) errors.push(rowErr('joining_date', 'INVALID_DATE', 'YYYY-MM-DD or DD/MM/YYYY'));
+      const joining = data.joining_date ? importDayError('joining_date', data.joining_date, 'YYYY-MM-DD or DD/MM/YYYY') : null;
+      if (joining) errors.push(joining);
       code('department', 'department');
       code('designation', 'designation');
       code('grade', 'grade');
@@ -3699,7 +3717,8 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
         else fileCustomers.push({ ...probe, id: `file-${fileCustomers.length}`, code: data.customer_code, status: firstStatus(c, true), deleted: false } as unknown as MCustomer);
       }
     } else if (kind === 'HOLIDAY') {
-      if (data.date && !importDate(data.date)) errors.push(rowErr('date', 'INVALID_DATE', 'YYYY-MM-DD, DD/MM/YYYY or an Excel date'));
+      const day = data.date ? importDayError('date', data.date, 'YYYY-MM-DD, DD/MM/YYYY or an Excel date') : null;
+      if (day) errors.push(day);
       if (data.optional && !(data.optional.toLowerCase() in BOOL)) errors.push(rowErr('optional', 'INVALID_BOOLEAN', 'yes/no, true/false or 1/0'));
       code('type', 'holiday_type');
       if (data.calendar_code && !liveCalendars(c.t).some((x) => x.code.toUpperCase() === data.calendar_code.toUpperCase())) errors.push(rowErr('calendar_code', 'UNKNOWN_CALENDAR', 'Unknown calendar code'));

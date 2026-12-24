@@ -393,8 +393,8 @@ describe('Asset exit scenario (mock)', () => {
     caller = { tenantId: 'ten_nova', userId: manager };
     const today = orgDayOf(); // the organization's day, like the mock (not the UTC date)
     expect(await fail(api.post('/approvals/delegations', { toUserId: manager, startsOn: today, endsOn: today, reason: R }))).toMatchObject({ details: [{ path: 'toUserId', code: 'SELF' }] });
-    expect(await fail(api.post('/approvals/delegations', { toUserId: admin, startsOn: '2999-01-02', endsOn: '2999-01-01', reason: R }))).toMatchObject({ details: [{ path: 'endsOn', code: 'BEFORE_START' }] });
-    const dl = delegationSchema.parse((await api.post('/approvals/delegations', { toUserId: admin, startsOn: today, endsOn: '2999-12-31', entityKeys: ['asset'], reason: R })).data);
+    expect(await fail(api.post('/approvals/delegations', { toUserId: admin, startsOn: '2199-01-02', endsOn: '2199-01-01', reason: R }))).toMatchObject({ details: [{ path: 'endsOn', code: 'BEFORE_START' }] });
+    const dl = delegationSchema.parse((await api.post('/approvals/delegations', { toUserId: admin, startsOn: today, endsOn: '2199-12-31', entityKeys: ['asset'], reason: R })).data);
     expect(dl).toMatchObject({ from: { id: manager }, to: { id: admin }, status: 'ACTIVE', entityKeys: ['asset'] });
     expect(await fail(api.post('/approvals/delegations', { toUserId: admin, startsOn: today, endsOn: today, reason: R }))).toMatchObject({ code: 'CONFLICT', details: { reason: 'OVERLAP', delegationId: dl.id } });
     expect(z.array(delegationSchema).parse((await api.get('/approvals/delegations')).data).map((x) => x.id)).toEqual([dl.id]);

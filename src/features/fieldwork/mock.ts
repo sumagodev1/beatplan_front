@@ -15,6 +15,7 @@
  * states and policy values are seed data of this mock (the server reads them from its tables).
  * State per organization lives in localStorage (`mockFieldwork.v1`), seeded from the Phase 7 / 8 mocks.
  */
+import { assertChangedYear } from '@/api/mockDateRange';
 import { ApiError, mockCursorPage, mockPage, type MockRequest, type MockServer } from '@/api';
 import { loadJSON, saveJSON } from '@/store/persist';
 import { createRng } from '@/lib/random';
@@ -3560,6 +3561,8 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     const c = need(req, 'tasks', 'taskCreate');
     const x = taskOf(c, req.params.id);
     const b = body(req);
+    // §13.B0: an old stored due time may come back unchanged; a changed one must be in the year range.
+    assertChangedYear([{ path: 'dueAt', next: b.dueAt, stored: x.dueAt }]);
     checkVersion(b, x.version);
     if (TASK_STATES[x.status]?.category !== 'OPEN') throw err('INVALID_TRANSITION', 'Only open tasks can be edited', 409, { from: x.status });
     if (b.title !== undefined) {

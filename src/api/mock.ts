@@ -6,6 +6,7 @@
 import { ApiError } from './errors';
 import { fail, ok, type Pagination } from './envelope';
 import type { HttpMethod } from './http';
+import { yearRangeIssues } from './mockDateRange';
 
 export interface MockRequest {
   method: HttpMethod;
@@ -132,6 +133,9 @@ export function createMockServer(opts: { baseUrl?: string; latencyMs?: number } 
         } catch {
           body = init?.body;
         }
+        // Phase 11 §13.B0: a date outside the server's year range is a field error before any handler runs.
+        const years = yearRangeIssues(method, path, url.searchParams, body);
+        if (years.length) return json(400, fail('VALIDATION_FAILED', 'Request validation failed', { details: years, requestId }), requestId);
         try {
           const data = await r.handler({ method, path, params, query: url.searchParams, body, headers });
           // A handler may answer with a ready-made Response (file downloads such as CSV exports).

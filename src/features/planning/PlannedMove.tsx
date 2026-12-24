@@ -10,7 +10,10 @@ import { t, tn } from '@/i18n';
 import { useTerm } from '@/hooks';
 import { useAsync } from '@/auth/hooks';
 import { Callout, Dialog, Button, Field, Input, Select, Textarea } from '@/components/ui';
-import { ActionError, useAttemptKey } from '@/features/platform/ui';
+import { ActionError, FormErrors, useAttemptKey } from '@/features/platform/ui';
+
+/** §13.B0: the new day is the request's `date`; the impact preview reads that day's week with query `from` / `to`. */
+const DATE_PATHS = ['date', 'from', 'to'] as const;
 import { MasterSelect, PersonSelect } from '@/features/orgcore/ui';
 import { toast } from '@/store/toast';
 import { orgDayOf } from '@/lib/time';
@@ -154,6 +157,7 @@ export function PlannedMoveDialog({
   const whole = items === null;
   const title = whole ? t('p8.move.titleAll') : items.length === 1 ? t('p8.move.titleOne', { name: items[0].customerName ?? items[0].title ?? '—' }) : tn('p8.move.titleN', items.length);
   return (
+    <FormErrors error={error}>
     <Dialog
       open
       size="md"
@@ -216,7 +220,7 @@ export function PlannedMoveDialog({
             testId="p8-move-user"
           />
         )}
-        <Field label={action === 'REASSIGN' ? t('p8.exc.newDateOptional') : t('p8.exc.newDate')} required={action === 'RESCHEDULE'} error={checked ? problems.date : null}>
+        <Field label={action === 'REASSIGN' ? t('p8.exc.newDateOptional') : t('p8.exc.newDate')} required={action === 'RESCHEDULE'} error={checked ? problems.date : null} path={DATE_PATHS}>
           <Input
             type="date"
             min={today}
@@ -256,6 +260,7 @@ export function PlannedMoveDialog({
         <ActionError error={error} />
       </div>
     </Dialog>
+    </FormErrors>
   );
 }
 

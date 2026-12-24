@@ -13,6 +13,7 @@ import { useTerm } from '@/hooks';
 import { Badge, Button, Callout, Card, Checkbox, DataTable, Dialog, EmptyState, PageHeader, Progress, Tabs, type Column } from '@/components/ui';
 import { ActionError, ErrorState, LoadingState, Pager, usePaged } from '@/features/platform/ui';
 import { DeniedState } from '@/features/rbac/ui';
+import { yearRangeOf } from '@/features/platform/errors';
 import { labelOf, invalidateStudio, useStudioCached } from '@/features/studio/hooks';
 import { toast } from '@/store/toast';
 import { importsApi } from './api';
@@ -26,6 +27,11 @@ import { DownloadButton, useOrgFormat, useP7 } from './ui';
  * message (§11.9.9: `{column: status, code: FORBIDDEN}` = an active ↔ inactive move without customer.record.deactivate).
  */
 function rowErrorText(e: { column?: string | null; code?: string | null; message?: string | null }): string {
+  // §13.B0: a date whose year is outside the server's range — the range from the server's own text.
+  if (e.code === 'DATE_OUT_OF_RANGE') {
+    const years = yearRangeOf(e.message);
+    return years ? t('p7.import.rowError.DATE_OUT_OF_RANGE', years) : t('p11.import.dateOutOfRange');
+  }
   if (e.code && e.column && hasMessage(`p7.import.rowError.${e.code}.${e.column}`)) return t(`p7.import.rowError.${e.code}.${e.column}` as MessageKey);
   if (e.code && hasMessage(`p7.import.rowError.${e.code}`)) return t(`p7.import.rowError.${e.code}` as MessageKey);
   return e.message ?? e.code ?? '—';

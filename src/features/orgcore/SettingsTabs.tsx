@@ -636,7 +636,7 @@ function HolidayDialog({ h, calendars, onClose }: { h: Holiday | null; calendars
       }}
     >
       <div className="grid gap-3 sm:grid-cols-2" data-testid="p7-hol-dialog">
-        <Field label={t('p7.date')} required>
+        <Field label={t('p7.date')} required path="date">
           <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} data-testid="p7-hol-date" />
         </Field>
         <Field label={t('p7.name')} required>

@@ -86,6 +86,32 @@ beforeEach(() => {
   mockOrgCoreState().tenants = {};
 });
 
+describe('§13.B0 sensible dates', () => {
+  const YEAR = [{ path: 'date', message: 'Expected a year from 1900 to 2199' }];
+  it('a date outside 1900–2199 is a field error with the server\'s path and words; five-digit years stay "not a date"', async () => {
+    expect(await fail(api.post('/admin/holidays', { date: '2300-01-26', name: 'Far', typeCode: 'FESTIVAL', reason: R }))).toMatchObject({ code: 'VALIDATION_FAILED', status: 400, details: YEAR });
+    expect(await fail(api.post('/admin/holidays', { date: '1899-12-31', name: 'Far', typeCode: 'FESTIVAL', reason: R }))).toMatchObject({ details: YEAR });
+    // The edges are in range.
+    await api.post('/admin/holidays', { date: '1900-01-01', name: 'First', typeCode: 'FESTIVAL', reason: R });
+    await api.post('/admin/holidays', { date: '2199-12-31', name: 'Last', typeCode: 'FESTIVAL', reason: R });
+    // Query dates too (path = the query key); free text never.
+    expect(await fail(api.get('/admin/audit-logs', { query: { from: '2300-01-01T00:00:00.000Z' } }))).toMatchObject({ details: [{ path: 'from', message: 'Expected a year from 1900 to 2199' }] });
+    await api.get('/admin/employees', { query: { q: '2300-01-01' } });
+    // Nested body paths, like Zod's.
+    expect(await fail(api.post('/admin/employees', { name: 'Year', mobile: '9812300001', roleKeys: ['FIELD_EMPLOYEE'], profile: { joiningDate: '2300-01-01' } }))).toMatchObject({ details: [{ path: 'profile.joiningDate' }] });
+  });
+  it('an update may send back an old stored date unchanged; a changed one outside the range is refused', async () => {
+    const h = (await api.post('/admin/holidays', { date: '2026-03-03', name: 'Test day', typeCode: 'FESTIVAL', reason: R })).data as { id: string; version: number };
+    // A value stored before the rule (year 0027, "a year still being typed").
+    const stored = mockOrgCoreState().tenants.ten_nova.holidays.find((x) => x.id === h.id)!;
+    stored.date = '0027-01-26';
+    const same = (await api.patch(`/admin/holidays/${h.id}`, { date: '0027-01-26', name: 'Test day (old)', version: h.version, reason: R })).data as { name: string; date: string; version: number };
+    expect([same.name, same.date]).toEqual(['Test day (old)', '0027-01-26']);
+    expect(await fail(api.patch(`/admin/holidays/${h.id}`, { date: '0028-01-26', version: same.version, reason: R }))).toMatchObject({ code: 'VALIDATION_FAILED', details: YEAR });
+    await api.patch(`/admin/holidays/${h.id}`, { date: '2027-03-03', version: same.version, reason: R });
+  });
+});
+
 describe('organization settings and calendars (§1)', () => {
   it('reads defaults, updates with version + reason, refuses a stale version', async () => {
     const s = orgSettingsSchema.parse((await api.get('/admin/org-settings')).data);
@@ -422,6 +448,16 @@ describe('imports (shared framework, §11.1)', () => {
   beforeEach(() => setMockImportDelay(0));
   afterAll(() => setMockImportDelay(null));
 
+  it('§13.B0 rows: a year outside 1900–2199 is DATE_OUT_OF_RANGE with the server\'s words; a date that does not exist stays INVALID_DATE', async () => {
+    const q = await upload('HOLIDAY', 'date,name,type\n26/01/2300,Far,FESTIVAL\n2026-02-30,Never,FESTIVAL\n2026-08-15,Independence Day,FESTIVAL\n');
+    await job(q.id);
+    const rows = z.array(importRowSchema).parse((await api.get(`/admin/imports/${q.id}/rows`)).data);
+    expect(rows.map((r) => r.errors.map((e) => [e.column, e.code, e.code === 'DATE_OUT_OF_RANGE' ? e.message : '']))).toEqual([[['date', 'DATE_OUT_OF_RANGE', 'Use a year from 1900 to 2199']], [['date', 'INVALID_DATE', '']], []]);
+    const emp = await upload('EMPLOYEE', `${header}\nIMP901,Year One,9833333391,,,,,,1850-04-01,FIELD_EMPLOYEE,\n`);
+    await job(emp.id);
+    const er = z.array(importRowSchema).parse((await api.get(`/admin/imports/${emp.id}/rows`)).data);
+    expect(er[0].errors).toEqual([{ column: 'joining_date', code: 'DATE_OUT_OF_RANGE', message: 'Use a year from 1900 to 2199' }]);
+  });
   it('upload → QUEUED → PREVIEW_READY; partial commit → DONE; error report; idempotent re-import (UPDATED / UNCHANGED)', async () => {
     const csv = `${header}\nIMP001,Import One,9833333331,,SALES,,,,01/04/2026,FIELD_EMPLOYEE,\nIMP002,Import Two,123,,,,,,,FIELD_EMPLOYEE,\n`;
     const q = await upload('EMPLOYEE', csv);

@@ -184,8 +184,9 @@ describe('Asset exit scenario (mock)', () => {
     const rec = entityRecordSchema.parse((await api.post('/entities/asset/records', { data: { assetTag: 'IT-0001', name: 'Laptop', category: 'IT', registration: 'ignored', amount: 80000 } }, { idempotencyKey: op })).data);
     expect({ state: rec.stateKey, title: rec.title, owner: rec.ownerUserId, wf: rec.workflowKey }).toEqual({ state: 'DRAFT', title: 'IT-0001 — Laptop', owner: fieldUser, wf: 'asset_flow' });
     expect(rec.data).not.toHaveProperty('registration');
-    // Idempotency-Key replay → the first record
-    expect(entityRecordSchema.parse((await api.post('/entities/asset/records', { data: { assetTag: 'IT-0001', name: 'Laptop', category: 'IT', amount: 80000 } }, { idempotencyKey: op })).data).id).toBe(rec.id);
+    // Idempotency-Key replay of the same request → the first record; the same key for another body → 409 (as the server, b2e4d64)
+    expect(entityRecordSchema.parse((await api.post('/entities/asset/records', { data: { assetTag: 'IT-0001', name: 'Laptop', category: 'IT', registration: 'ignored', amount: 80000 } }, { idempotencyKey: op })).data).id).toBe(rec.id);
+    expect(await fail(api.post('/entities/asset/records', { data: { assetTag: 'IT-0001', name: 'Laptop', category: 'IT', amount: 80000 } }, { idempotencyKey: op }))).toMatchObject({ code: 'CONFLICT' });
     // unique (case-insensitive): 400 UNIQUE on the field
     expect(await fail(api.post('/entities/asset/records', { data: { assetTag: 'IT-0001', name: 'Dup', amount: 1 } }))).toMatchObject({ code: 'VALIDATION_FAILED', status: 400, details: [{ path: 'assetTag', code: 'UNIQUE' }] });
     // full-text search over title + search fields; f. only on search fields

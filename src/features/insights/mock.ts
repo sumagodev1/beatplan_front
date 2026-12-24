@@ -2,7 +2,8 @@
  * Phase 11 in-browser mock: KPI definitions and the measure catalogue (§13.B3a, beatplan_back phase-11-back-kpi
  * 2e8baf4). The measures and the seeded KPIs come from the backend through gen:api (src/api/generated/kpi-seed.ts); the
  * rules below mirror src/insights/kpi/{catalogue,definitions}.ts and kpi-definitions.service.ts, so the screen meets the
- * same answers and errors as on the server. The figures themselves (§8.2a) come with B4a.
+ * same answers and errors as on the server. The figures themselves (§8.2a) come with B4a; until then ./figuresMock
+ * answers in their shape without inventing numbers.
  */
 import { ApiError, type MockRequest, type MockServer } from '@/api';
 import { KPI_SEED } from '@/api/generated/kpi-seed';
@@ -14,6 +15,7 @@ import { mockEnabledModules, mockTenantUsers } from '@/features/platform/mock';
 import { authzOf, mockAppendAudit } from '@/features/rbac/mock';
 import { mockMasterValues, mockVisitFormNumericFields } from '@/features/studio/mock';
 import type { SeedFormula, SeedMeasure } from './kpiSeedTypes';
+import { installFiguresMock } from './figuresMock';
 
 type Formula = SeedFormula;
 type Direction = 'UP' | 'DOWN' | 'NONE';
@@ -357,6 +359,7 @@ export function installInsightsMock(server: MockServer, auth: InsightsMockAuth, 
   const writeVersion = (k: MKpi, version: number, formula: Formula, direction: Direction, thresholds: Thresholds | null, start: string, note: string | undefined, userId: string) =>
     k.versions.push({ version, effectiveFrom: start, formula, direction, thresholds, release: null, changeNote: note ?? null, actorUserId: userId, createdAt: new Date().toISOString() });
 
+  installFiguresMock(server, auth);
   server
     .on('GET', '/admin/kpi-definitions', (req) => {
       const c = need(req, READ);
@@ -557,6 +560,13 @@ export function installInsightsMock(server: MockServer, auth: InsightsMockAuth, 
       save();
       return view(c.tenantId, k, all, today);
     });
+}
+
+/** The figures mock (./figuresMock): each KPI as GET /admin/kpi-definitions shows it, and the organization's day. */
+export function mockKpiViews(tenantId: string) {
+  const all = kpisOf(tenantId);
+  const today = todayOf(tenantId);
+  return { today, kpis: all.map((k) => view(tenantId, k, all, today)) };
 }
 
 /** Dev hook (e2e): a KPI as the upgrade leaves one it could not translate — switched off, to be defined again. */

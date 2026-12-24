@@ -68,6 +68,47 @@ export interface KpiValues extends KpiAnswerHead {
   items: KpiValue[];
 }
 
+export type KpiSubject = { kind: 'ORG' } | { kind: 'NODE'; id: string } | { kind: 'USER'; id: string } | { kind: 'ME' };
+/** AND; not with a USER or ME subject. */
+export interface KpiFilters {
+  nodeId?: string;
+  territoryNodeId?: string;
+  teamId?: string;
+  userId?: string;
+}
+export type KpiBucket = 'DAY' | 'WEEK' | 'MONTH';
+export type BreakdownBy = 'CHILD_NODES' | 'PEOPLE' | 'DAY';
+
+/** POST /kpis/values (§8.2a). All objects are strict on the server: send nothing else. */
+export interface KpiValuesRequest {
+  codes: string[];
+  subject?: KpiSubject;
+  filters?: KpiFilters;
+  period: Period;
+  compare?: 'PREVIOUS';
+  bucket?: KpiBucket;
+  targetType?: string;
+}
+
+/** POST /kpis/breakdown (§8.2a). */
+export interface KpiBreakdownRequest extends Omit<KpiValuesRequest, 'bucket'> {
+  by: BreakdownBy;
+  tree?: 'ORG_REPORTING' | 'TERRITORY';
+  q?: string;
+  sort?: { by: 'NAME' | 'DATE' | 'VALUE'; code?: string; dir: 'ASC' | 'DESC' };
+  page?: number;
+  pageSize?: number;
+}
+
+export type BreakdownRowKey = { kind: 'NODE' | 'USER'; id: string; code: string | null; name: string } | { kind: 'DAY'; date: IsoDate };
+export interface KpiBreakdown extends KpiAnswerHead {
+  columns: { code: string; label: string; unit: KpiUnit; direction: KpiDirection }[];
+  rows: { key: BreakdownRowKey; values: KpiValue[] }[];
+  totals: KpiValue[];
+  pagination: { page: number; pageSize: number; total: number };
+  hiddenPeople?: true;
+}
+
 /** §8.2b `GET /insights/filter-options`. */
 export type FilterFor = 'KPI' | 'DASHBOARD' | 'REPORT' | 'DATASET' | 'CALENDAR' | 'MAP';
 export type FilterKind = 'NODE' | 'TERRITORY_NODE' | 'TEAM' | 'EMPLOYEE' | 'CUSTOMER';

@@ -9,7 +9,7 @@ import { Ban, Cpu, History, LogOut, MapPinOff, RotateCcw, ShieldAlert, Smartphon
 import { ApiError } from '@/api';
 import { DEVICE_STATUSES, revokeDeviceForm, fieldErrors, type DeviceInfo, type LoginHistoryEntry, type SessionInfo } from '@/auth';
 import { useAsync } from '@/auth/hooks';
-import { usePerms, useTerm, useWorkspace } from '@/hooks';
+import { usePerms, useTerm } from '@/hooks';
 import { fmtDateTime } from '@/lib/time';
 import { hasMessage, t, type MessageKey } from '@/i18n';
 import { confirmWithReason, toast } from '@/store/toast';
@@ -17,6 +17,8 @@ import { Badge, Button, Callout, Card, CardHeader, Checkbox, DataTable, Dialog, 
 import { PersonCell } from '@/components/domain/Common';
 import { channelLabel, describeAgent, errorText, failureReasonLabel, methodLabel, securityApi } from '@/features/security/api';
 import { LoadState, SessionsTable } from '@/features/security/SessionsPanels';
+import { rbacApi } from '@/features/rbac/api';
+import { orgAdminApi } from '@/features/platform/api';
 
 type Tab = 'devices' | 'sessions';
 
@@ -114,7 +116,6 @@ function useDevicePages(status: string, userId: string) {
 }
 
 function DevicesTab({ canRevoke, employeeTerm }: { canRevoke: boolean; employeeTerm: string }) {
-  const ws = useWorkspace();
   const [params, setParams] = useSearchParams();
   const [status, setStatus] = useState('');
   const [flag, setFlag] = useState<Flag>('');
@@ -192,7 +193,6 @@ function DevicesTab({ canRevoke, employeeTerm }: { canRevoke: boolean; employeeT
     }
   };
 
-  const pol = ws.policies.device;
   const busy = list.loading && !list.data;
   const count = (pred: (d: DeviceInfo) => boolean) => (busy ? '…' : all.filter(pred).length);
   /** Every card applies its filter the same way: status (server) + flag (local), back to page 1. */
@@ -267,13 +267,7 @@ function DevicesTab({ canRevoke, employeeTerm }: { canRevoke: boolean; employeeT
             />
           </LoadState>
         </Panel>
-        <Card>
-          <CardHeader title={t('devices.policy')} />
-          <KeyValue cols={1} items={[{ label: t('devices.policyMax', { employee: employeeTerm }), value: pol.maxDevicesPerUser }]} />
-          <Link to="/org/settings?tab=policies" className="mt-3 inline-block text-xs font-medium text-brand-700 hover:underline">
-            {t('devices.policyChange')}
-          </Link>
-        </Card>
+        <DevicePolicyCard employeeTerm={employeeTerm} />
       </div>
 
       <Drawer
@@ -345,6 +339,45 @@ function DevicesTab({ canRevoke, employeeTerm }: { canRevoke: boolean; employeeT
 }
 
 /** Status badge plus the wipe flag (C1: a wipe is a flag on a revoked device, never a status). */
+/**
+ * The organization's device limit from the server (review of eeab479: the card showed the sample workspace's default):
+ * the organization setting (GET /admin/policies, effective `device.maxDevicesPerUser`) and the plan's limit (GET
+ * /admin/entitlements, `max_devices_per_user`; the server allows the smaller of the two). Roles and people can have
+ * their own setting. Without the right to read the policy (org.profile.view) the card is not shown.
+ */
+function DevicePolicyCard({ employeeTerm }: { employeeTerm: string }) {
+  const perms = usePerms();
+  const allowed = perms.has('org.profile.view');
+  const pol = useAsync(allowed ? () => rbacApi.orgPolicy() : null, [allowed]);
+  const ent = useAsync(allowed ? () => orgAdminApi.entitlements() : null, [allowed]);
+  if (!allowed || isForbidden(pol.error)) return null;
+  const raw = pol.data?.effective.device?.maxDevicesPerUser;
+  const orgValue = typeof raw === 'number' ? raw : null;
+  const plan = ent.data?.items.find((i) => i.key === 'max_devices_per_user');
+  return (
+    <Card data-testid="devices-policy">
+      <CardHeader title={t('devices.policy')} />
+      <LoadState loading={pol.loading && !pol.data} error={pol.data ? null : pol.error} onRetry={pol.reload} errorTitle={t('devices.policyLoadError')}>
+        {orgValue !== null && (
+          <KeyValue
+            cols={1}
+            items={[
+              { label: t('devices.policyMax', { employee: employeeTerm }), value: <span data-testid="devices-policy-org">{orgValue}</span> },
+              ...(plan
+                ? [{ label: t('devices.policyPlan'), value: <span data-testid="devices-policy-plan">{plan.limit === null ? t('devices.policyUnlimited') : plan.limit}</span> }]
+                : []),
+            ]}
+          />
+        )}
+        <p className="mt-2 text-xs text-ink-3">{t('devices.policyHint')}</p>
+      </LoadState>
+      <Link to="/org/settings?tab=policies" className="mt-3 inline-block text-xs font-medium text-brand-700 hover:underline">
+        {t('devices.policyChange')}
+      </Link>
+    </Card>
+  );
+}
+
 function DeviceStatus({ device }: { device: DeviceInfo }) {
   return (
     <span className="inline-flex flex-wrap items-center gap-1">

@@ -298,6 +298,10 @@ const base = {
   'devices.forbidden': 'Only organization administrators can manage devices.',
   'devices.policy': 'Device-binding policy',
   'devices.policyMax': 'Devices per {employee}',
+  'devices.policyPlan': 'Your plan allows',
+  'devices.policyUnlimited': 'No limit',
+  'devices.policyHint': 'The smaller of the two applies. A role or a single person can have a setting of its own.',
+  'devices.policyLoadError': 'The device policy could not be loaded',
   'devices.policyChange': 'Change in Settings › Policies →',
 
   'shell.myProfile': 'My profile',

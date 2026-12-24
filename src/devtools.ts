@@ -41,6 +41,8 @@ export function installDevtools() {
     ws: () => getWs(),
     /** The in-browser platform mock's state (e2e: simulate another admin's change, e.g. a settings version conflict). */
     mockPlatform: () => mockPlatformState(),
+    /** The in-browser mock's last requests (`METHOD /path?query`), e2e: what a screen really asked for. */
+    mockRequests: () => [...mockServer.log],
     /**
      * A tenant-API call outside the UI (e2e: another admin changes this person's authorization on the server; the
      * page is not told, so only the /auth/me freshness rules can pick it up).

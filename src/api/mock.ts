@@ -74,6 +74,8 @@ export interface MockServer {
    * e.g. a malformed answer to check that a screen fails safe. `undefined` removes it.
    */
   fault(method: HttpMethod, path: string, body: unknown): void;
+  /** Tests only: the last requests answered (`METHOD /path?query`, newest last, at most 200). */
+  readonly log: readonly string[];
 }
 
 export function createMockServer(opts: { baseUrl?: string; latencyMs?: number } = {}): MockServer {
@@ -85,7 +87,9 @@ export function createMockServer(opts: { baseUrl?: string; latencyMs?: number } 
 
   let gates: Promise<unknown>[] = [];
   const faults = new Map<string, unknown>();
+  const log: string[] = [];
   const server: MockServer = {
+    log,
     fault(method, path, body) {
       if (body === undefined) faults.delete(`${method} ${path}`);
       else faults.set(`${method} ${path}`, body);
@@ -111,6 +115,8 @@ export function createMockServer(opts: { baseUrl?: string; latencyMs?: number } 
       const requestId = headers.get('X-Request-Id') ?? 'mock';
       let path = url.pathname;
       if (path.startsWith(base)) path = path.slice(base.length) || '/';
+      log.push(`${method} ${path}${url.search}`);
+      if (log.length > 200) log.splice(0, log.length - 200);
       if (faults.has(`${method} ${path}`)) return json(200, faults.get(`${method} ${path}`), requestId);
       const key = headers.get('Idempotency-Key');
       if (key && idem.has(key)) return json(200, idem.get(key), requestId);

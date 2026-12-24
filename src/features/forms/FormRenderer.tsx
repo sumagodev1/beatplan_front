@@ -4,13 +4,14 @@
  * own. Paths follow the engine (`key`, repeat rows `key.<row>.<child>`); errors are translated from
  * `form.error.<CODE>[.<kind>]`. Option sources (`master:<list>`, `entity:<key>`) load through `/lookups/:source`.
  */
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { LocateFixed, Minus, Plus, Star } from 'lucide-react';
 import { getLocale, hasMessage, t, type MessageKey } from '@/i18n';
 import { Button, Callout, Checkbox, Field as FieldBox, IconButton, Input, MultiSelect, Radio, Select, Spinner, Textarea } from '@/components/ui';
 import { cn, uuid } from '@/lib/utils';
 import { useServerAuthz, type ServerAuthz } from '@/store/serverMe';
-import { orgDayOf, orgInputToInstant, orgInstantToInput } from '@/lib/time';
+import { getOrgTimeZone, orgDayOf, orgInputToInstant, orgInstantToInput } from '@/lib/time';
+import { unfinished, unfinishedText } from './unfinished';
 import { currencySymbol } from '@/lib/format';
 import { cachedOptions, useOptionEpoch } from './optionCache';
 import { FileField, SignatureField, UploadStatusContext, type UploadBlocker } from './FileFields';
@@ -335,36 +336,26 @@ function FieldControl({ f, path, value, onChange, env, compact, hiddenForMe }: {
       break;
     case 'date':
     case 'time':
-      // A calendar day and a wall-clock time have no time zone: stored as typed.
+      // A calendar day and a wall-clock time have no time zone: stored as typed. A day left unfinished (a year still
+      // being typed, a cleared segment) is kept as an invalid value, so the normal field error shows and blocks saving.
       control = (
         <Input
           {...common}
           type={f.type}
-          value={typeof value === 'string' ? value : ''}
+          value={typeof value === 'string' ? unfinishedText(value) ?? value : ''}
           min={typeof f.min === 'string' ? f.min : undefined}
           max={typeof f.max === 'string' ? f.max : undefined}
           onChange={(e) => onChange(e.target.value || undefined)}
+          onIncomplete={(text) => {
+            onChange(unfinished(text));
+            blur();
+          }}
         />
       );
       break;
-    case 'datetime': {
-      // An instant, shown and typed on the organization's clock (never the browser's, never UTC). An untouched field
-      // fires no change, so its stored value — seconds included — is never re-saved.
-      const shown = orgInstantToInput(value);
-      const bound = (b: unknown) => orgInstantToInput(b) || undefined;
-      control = (
-        <Input
-          {...common}
-          type="datetime-local"
-          value={shown}
-          step={shown.length > 16 ? 1 : undefined}
-          min={bound(f.min)}
-          max={bound(f.max)}
-          onChange={(e) => onChange(orgInputToInstant(e.target.value) ?? undefined)}
-        />
-      );
+    case 'datetime':
+      control = <DateTimeInput {...common} value={value} min={f.min} max={f.max} onChange={onChange} onSettled={blur} />;
       break;
-    }
     case 'dropdown':
       control = <Select {...common} value={typeof value === 'string' ? value : ''} placeholder={optsState === 'loading' ? t('common.loading') : '—'} options={opts.map((o) => ({ value: o.value, label: o.label }))} onChange={(v) => onChange(v || undefined)} />;
       break;
@@ -613,4 +604,49 @@ function Repeat({ f, path, value, onChange, env, label, hint, error, required, r
 /** Spinner shown while a schema loads (kept here so screens import one module). */
 export function FormLoading() {
   return <Spinner label={t('common.loading')} />;
+}
+
+/**
+ * A date-time value on the organization's clock (never the browser's, never UTC): the stored instant is shown with
+ * orgInstantToInput and what is typed is saved with orgInputToInstant. While a year is typed by keyboard (0002 → 2027)
+ * nothing is sent; an untouched field sends nothing, so its stored value (seconds included) is never re-saved; a field
+ * the person empties sends `undefined`. Used by the form renderer and the form designer's bounds.
+ */
+export function DateTimeInput({ value, min, max, onChange, tz, keepUnfinished = true, onSettled, ...rest }: Omit<ComponentProps<typeof Input>, 'value' | 'min' | 'max' | 'onChange' | 'type' | 'step' | 'onIncomplete'> & {
+  value: unknown;
+  min?: unknown;
+  max?: unknown;
+  onChange: (v: string | undefined) => void;
+  tz?: string | null;
+  /** false: an unfinished value is not kept — the field goes back to its last complete value and says so (form designer). */
+  keepUnfinished?: boolean;
+  /** Called after an unfinished value was kept (blur or Enter), so the field shows its error. */
+  onSettled?: () => void;
+}) {
+  const zone = tz === undefined ? getOrgTimeZone() : tz;
+  const shown = unfinishedText(value) ?? orgInstantToInput(value, zone);
+  const bound = (b: unknown) => orgInstantToInput(b, zone) || undefined;
+  return (
+    <Input
+      {...rest}
+      type="datetime-local"
+      value={shown}
+      step={/T\d{2}:\d{2}:\d{2}/.test(shown) ? 1 : undefined}
+      min={bound(min)}
+      max={bound(max)}
+      onChange={(e) => {
+        if (!e.target.value) return onChange(undefined);
+        const at = orgInputToInstant(e.target.value, zone);
+        if (at || keepUnfinished) onChange(at ?? unfinished(e.target.value));
+      }}
+      onIncomplete={
+        keepUnfinished
+          ? (text) => {
+              onChange(unfinished(text));
+              onSettled?.();
+            }
+          : undefined
+      }
+    />
+  );
 }

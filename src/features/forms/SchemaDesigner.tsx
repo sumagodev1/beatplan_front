@@ -13,14 +13,14 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { getLocale, t, type MessageKey } from '@/i18n';
-import { getOrgTimeZone, orgInputToInstant, orgInstantToInput } from '@/lib/time';
+import { getOrgTimeZone, orgInstantToInput } from '@/lib/time';
 import { Badge, Button, Callout, Card, Checkbox, Field as FieldBox, IconButton, Input, Segmented, Select, Switch, Tabs } from '@/components/ui';
 import { cn } from '@/lib/utils';
 import { checkSchema, labelIn, type Field, type FieldOption, type FieldType, type FormRule, type FormSchema, type Labels, type Logic, type SchemaIssue } from './engine';
 import { ConditionEditor, contextSummary, contextVars, CTX_ROLES_SOURCE, describeCondition, varKind, type ConditionOptionLoader, type ConditionVar } from './ConditionEditor';
 import { FormulaEditor } from './FormulaEditor';
 import { keyFromLabel } from './keys';
-import { FormRenderer, type OptionLoader, type Values } from './FormRenderer';
+import { DateTimeInput, FormRenderer, type OptionLoader, type Values } from './FormRenderer';
 
 const KEY_RE = /^[a-z][a-zA-Z0-9_]{0,63}$/;
 export const PALETTE: { type: FieldType; icon: LucideIcon }[] = [
@@ -541,14 +541,13 @@ export function conditionSummary(schema: FormSchema, sel: { i: number; j?: numbe
  * hand before) is shown as it is, marked, and kept until it is changed — never silently dropped or shifted.
  */
 function DateTimeBound({ label, value, onChange, testId }: { label: string; value: unknown; onChange: (v: string | undefined) => void; testId: string }) {
-  const shown = orgInstantToInput(value);
-  const raw = typeof value === 'string' && value !== '' && !shown;
+  const raw = typeof value === 'string' && value !== '' && !orgInstantToInput(value);
   return (
     <FieldBox label={label} error={raw ? t('fd.dtBoundRaw') : null}>
       {raw ? (
         <Input type="text" value={value} onChange={(e) => onChange(e.target.value || undefined)} data-testid={testId} />
       ) : (
-        <Input type="datetime-local" value={shown} step={shown.length > 16 ? 1 : undefined} onChange={(e) => onChange(orgInputToInstant(e.target.value) ?? undefined)} data-testid={testId} />
+        <DateTimeInput value={value} onChange={onChange} keepUnfinished={false} data-testid={testId} />
       )}
     </FieldBox>
   );

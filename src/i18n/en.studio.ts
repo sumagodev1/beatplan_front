@@ -397,6 +397,8 @@ export const enStudio = {
   'form.error.MAX.rows': 'At most {limit} rows',
   'form.error.PATTERN': 'The format is not valid',
   'form.error.TYPE': 'The value is not valid',
+  'form.error.TYPE.date': 'Enter a complete date',
+  'form.error.TYPE.datetime': 'Enter a complete date and time',
   'form.error.TYPE.step': 'Use steps of {step}',
   'form.error.OPTION': 'Choose one of the offered options',
   'form.error.UNIQUE': 'Another record already uses this value',

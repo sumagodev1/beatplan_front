@@ -93,13 +93,15 @@ describe('npm run check:release follows what a page really reaches (second revie
   const script = resolve(__dirname, '../../../scripts/check-release.mjs');
   it('relative imports, re-exports in another module and a wrapped placeholder are found; a clean page passes', () => {
     const res = spawnSync(process.execPath, [script], { encoding: 'utf8', timeout: 120_000, env: { ...process.env, SCREENS_MODULE: '/src/app/releaseFixture/screens.ts' } });
-    expect(res.stdout).toContain('checked 5 routes (5 live)');
+    expect(res.stdout).toContain('checked 6 routes (6 live)');
     expect(res.stderr).toContain("FIXTURE_ROUTES 'relative' is live but reads sample data (src/app/releaseFixture/RelativeRead.tsx: getWs from @/store/workspaces)");
     expect(res.stderr).toContain("FIXTURE_ROUTES 'reexport' is live but reads sample data (src/app/releaseFixture/sampleBridge.ts: useWorkspace from @/hooks)");
     expect(res.stderr).toContain("FIXTURE_ROUTES 'wrapped' still shows NotAvailableYet");
     expect(res.stderr).not.toContain("'clean'");
     // a sampleOnly() part is a dynamic import that live mode never loads
     expect(res.stderr).not.toContain("'sample-only'");
+    // a sample part loaded lazily without sampleOnly() renders in live mode: it is found (review of 9e7203e)
+    expect(res.stderr).toContain("FIXTURE_ROUTES 'lazy-sample' is live but reads sample data (src/app/releaseFixture/RelativeRead.tsx: getWs from @/store/workspaces)");
   }, 130_000);
 });
 

@@ -86,6 +86,20 @@ async function valueImports(file) {
     const id = (await server.pluginContainer.resolveId(spec, file, { ssr: true }))?.id?.split('?')[0];
     out.push({ file: relative(root, file), from: id && id.startsWith(SRC) ? aliasOf(id) : spec, names: namesOf(what), id });
   }
+  return { imports: out, dynamic: await dynamicImports(code, file) };
+}
+
+/**
+ * Dynamic imports a file writes (`lazy(() => import('./X'))`): they render in live mode too, so they are followed —
+ * except a part loaded with `sampleOnly(() => import(...))`, which live mode never loads (review of 9e7203e).
+ */
+async function dynamicImports(code, file) {
+  const out = [];
+  for (const m of code.matchAll(/(sampleOnly\(\s*(?:async\s*)?\(\s*\)\s*=>\s*)?import\(\s*["']([^"']+)["']\s*\)/g)) {
+    if (m[1]) continue;
+    const id = (await server.pluginContainer.resolveId(m[2], file, { ssr: true }))?.id?.split('?')[0];
+    if (id) out.push(id);
+  }
   return out;
 }
 
@@ -110,17 +124,18 @@ try {
     for (const r of table) {
       const component = (await r.Component.load()).default;
       const page = [...server.moduleGraph.idToModuleMap.values()].find((m) => m.ssrModule && Object.values(m.ssrModule).includes(component));
-      // Every app module the page reaches by static imports and re-exports, across feature and portal folders, up to the
-      // shared infrastructure (dynamic imports, e.g. sampleOnly() parts, are loaded only when rendered and not followed).
+      // Every app module the page reaches by static imports, re-exports and dynamic imports, across feature and portal
+      // folders, up to the shared infrastructure; a sampleOnly() part is not followed (live mode never loads it).
       const imports = [];
       const seen = new Set();
       const walk = async (file) => {
         if (!file || seen.has(file) || !inside(file) || boundary(file)) return;
         seen.add(file);
         const own = await valueImports(file);
-        imports.push(...own);
-        // Only the static imports and re-exports the file itself writes (Vite's module graph also lists dynamic ones).
-        for (const i of own) await walk(i.id);
+        imports.push(...own.imports);
+        // The imports the file itself writes (Vite's module graph would also list what it reached at run time).
+        for (const i of own.imports) await walk(i.id);
+        for (const id of own.dynamic) await walk(id);
       };
       await walk(page?.file);
       // A page that wraps the placeholder shows it too.

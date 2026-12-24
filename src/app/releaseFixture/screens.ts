@@ -10,4 +10,5 @@ export const FIXTURE_ROUTES = [
   { path: 'wrapped', Component: lazyRetry(() => import('./WrappedPlaceholder')), live: true },
   { path: 'clean', Component: lazyRetry(() => import('./Clean')), live: true },
   { path: 'sample-only', Component: lazyRetry(() => import('./SampleOnlyPart')), live: true },
+  { path: 'lazy-sample', Component: lazyRetry(() => import('./LazyPart')), live: true },
 ];

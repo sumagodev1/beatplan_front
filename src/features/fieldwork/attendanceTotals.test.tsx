@@ -42,6 +42,12 @@ describe('attendanceTotalsView', () => {
     expect([v.worked, v.days, v.halfDayLeave, v.workedOnOffDay, v.legacy]).toEqual([3, null, null, null, true]);
     expect(myAttendanceSchema.safeParse({ userId: 'u', from: '2026-12-01', to: '2026-12-31', days: [], totals: OLD }).success).toBe(true);
   });
+  it('§13.B0: the leave total in days from the server, its half days as a count; an older server shows the day count', () => {
+    const v = attendanceTotalsView({ ...MIXED_WEEK, leave: 2, absent: 0, attended: 5, leaveDays: 1.5, halfDayLeaveNotWorked: 1 });
+    expect([v.leave, v.leaveDays, v.halfDayLeaveNotWorked, v.days]).toEqual([2, 1.5, 1, 7]);
+    const old = attendanceTotalsView(registerRowSchema.parse({ userId: 'u', userName: 'A', employeeCode: null, nodeName: null, days: [], totals: MIXED_WEEK }).totals);
+    expect([old.leave, old.leaveDays, old.halfDayLeaveNotWorked]).toEqual([1, 1, 0]);
+  });
   it('other status codes: the primary once, duplicates dropped, server order kept', () => {
     expect(otherStatusCodes('PRESENT', ['PRESENT', 'LEAVE'])).toEqual(['LEAVE']);
     expect(otherStatusCodes('ABSENT', ['ABSENT', 'LATE', 'LATE'])).toEqual(['LATE']);
@@ -95,6 +101,30 @@ describe('register screen', () => {
     expect(screen.getByTestId('p10-att-sum-rule')).toHaveTextContent('Worked + Absent + Leave + Off = Days');
     // The header names each column in full for a screen reader.
     expect(within(grid).getByRole('columnheader', { name: /Days with a status/ })).toBeInTheDocument();
+  });
+  it('§13.B0: the Leave column shows the leave in days with its half days named, singular and plural; Days still counts each day once', async () => {
+    const HALVES_WEEK = { ...MIXED_WEEK, absent: 0, leave: 2, leaveDays: 1.5, halfDayLeaveNotWorked: 1 };
+    fw.register = vi.fn(() =>
+      Promise.resolve(
+        pageOf([
+          rowOf(HALVES_WEEK, []),
+          { ...rowOf({ ...HALVES_WEEK, leave: 3, leaveDays: 2, halfDayLeaveNotWorked: 2, attended: 4 }, []), userId: 'u2', userName: 'Ravi' },
+          { ...rowOf(MIXED_WEEK, []), userId: 'u3', userName: 'Meena' },
+        ]),
+      ),
+    ) as unknown as Fn;
+    renderScreen(<RegisterPanel />);
+    const grid = await screen.findByTestId('p9-att-grid');
+    const row = async (name: string) => (await within(grid).findByRole('rowheader', { name })).closest('tr')!;
+    const asha = await row('Asha');
+    expect(within(asha).getByTestId('p9-reg-leave')).toHaveTextContent(/^1\.5incl\. 1 half day$/);
+    expect(within(asha).getByTestId('p9-reg-days')).toHaveTextContent('7');
+    expect(within(await row('Ravi')).getByTestId('p9-reg-leave-half')).toHaveTextContent('incl. 2 half days');
+    // No half days: the plain figure, no hint.
+    const meena = await row('Meena');
+    expect(within(meena).getByTestId('p9-reg-leave')).toHaveTextContent(/^1$/);
+    expect(within(meena).queryByTestId('p9-reg-leave-half')).toBeNull();
+    expect(within(grid).getByRole('columnheader', { name: /in days \(a half-day leave without work counts ½\)/ })).toBeInTheDocument();
   });
   it('an older server: the worked column keeps the old figure, the sum and details show a dash', async () => {
     fw.register = vi.fn(() => Promise.resolve(pageOf([rowOf(OLD, [])]))) as unknown as Fn;

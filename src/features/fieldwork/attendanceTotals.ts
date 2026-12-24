@@ -16,12 +16,21 @@ export interface AttendanceTotalsIn {
   attended?: number | null;
   halfDayLeave?: number | null;
   workedOnOffDay?: number | null;
+  /** Phase 11 §13.B0: the `leave` days counted in days (a half-day leave without work is 0.5). */
+  leaveDays?: number | null;
+  /** Phase 11 §13.B0: how many of the `leave` days were such halves. */
+  halfDayLeaveNotWorked?: number | null;
 }
 
 export interface AttendanceTotalsView {
   worked: number;
   absent: number;
+  /** The number of leave days (each day once) — what the sum adds. */
   leave: number;
+  /** The leave total to show (§13.B0 `leaveDays`, e.g. 1.5); the day count from an older server without it. */
+  leaveDays: number;
+  /** Of the leave days, how many were a half-day leave without work (0 from an older server). */
+  halfDayLeaveNotWorked: number;
   off: number;
   /** worked + absent + leave + off; null for an older server (its numbers do not add up). */
   days: number | null;
@@ -41,6 +50,8 @@ export function attendanceTotalsView(t: AttendanceTotalsIn): AttendanceTotalsVie
     worked,
     absent: t.absent,
     leave: t.leave,
+    leaveDays: t.leaveDays ?? t.leave,
+    halfDayLeaveNotWorked: t.halfDayLeaveNotWorked ?? 0,
     off,
     days: legacy ? null : worked + t.absent + t.leave + off,
     late: t.late,

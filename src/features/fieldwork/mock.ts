@@ -622,17 +622,52 @@ const haversineM = (a: { lat: number; lng: number }, b: { lat: number; lng: numb
 };
 
 /**
+ * Server leave-rules `leaveDays`: a request's day is half (0.5) when it is the first day and the leave starts in the
+ * SECOND half (afternoon only), or the last day and the leave ends in the FIRST half (morning only); else 1. A first
+ * day "from the FIRST half" or a last day "to the SECOND half" is a full day.
+ */
+export const leaveAmountOn = (l: Pick<MLeave, 'fromDate' | 'toDate' | 'fromHalf' | 'toHalf'>, date: string) =>
+  (date === l.fromDate && l.fromHalf === 'SECOND') || (date === l.toDate && l.toHalf === 'FIRST') ? 0.5 : 1;
+/** The days a request charges (the mock's working days: every day but Sunday), with their amounts. */
+const leaveDayList = (l: Pick<MLeave, 'fromDate' | 'toDate' | 'fromHalf' | 'toHalf'>) =>
+  datesOf(l.fromDate, l.toDate)
+    .filter((d) => isoDow(d) !== 7)
+    .map((date) => ({ date, amount: leaveAmountOn(l, date) }));
+/**
+ * Server attendance-context `leaveParts`: the approved leave of a person on a day, the morning and the afternoon OR'd
+ * across requests (a morning request and an afternoon request make a FULL day); null without approved leave.
+ */
+function leavePartOn(t: TField, userId: string, date: string): 'FULL' | 'MORNING' | 'AFTERNOON' | null {
+  let morning = false;
+  let afternoon = false;
+  for (const l of t.leaves) {
+    if (l.userId !== userId || l.status !== 'APPROVED' || l.fromDate > date || l.toDate < date || isoDow(date) === 7) continue;
+    const amount = leaveAmountOn(l, date);
+    const afternoonOnly = date === l.fromDate && l.fromHalf === 'SECOND';
+    const morningOnly = date === l.toDate && l.toHalf === 'FIRST';
+    morning ||= amount >= 1 || !afternoonOnly || morningOnly;
+    afternoon ||= amount >= 1 || !morningOnly || afternoonOnly;
+  }
+  if (!morning && !afternoon) return null;
+  return morning && afternoon ? 'FULL' : morning ? 'MORNING' : 'AFTERNOON';
+}
+
+/**
  * Totals of a range (server attendance-admin.service `totals`, review H1 #2): every day with a status counts once in
  * attended / absent / leave / weeklyOff / holiday; a worked day (check-in or a correction) is `attended` unless its
  * primary status is ABSENT and never adds to leave / weeklyOff / holiday — it is `halfDayLeave` (approved half-day
  * leave) or `workedOnOffDay` instead. present / late / earlyExit / halfDay / onDuty count status kinds as before.
+ * Phase 11 §13.B0 (server `leaveDayOf`): `leaveDays` adds 1 for a leave day without work, 0.5 when that day's leave
+ * is a half day, and `halfDayLeaveNotWorked` counts those halves.
  */
 function attendanceTotals(t: TField, userId: string, days: MDay[]) {
-  const tot = { present: 0, absent: 0, late: 0, earlyExit: 0, halfDay: 0, leave: 0, weeklyOff: 0, holiday: 0, onDuty: 0, workedMinutes: 0, attended: 0, halfDayLeave: 0, workedOnOffDay: 0 };
+  const tot = { present: 0, absent: 0, late: 0, earlyExit: 0, halfDay: 0, leave: 0, weeklyOff: 0, holiday: 0, onDuty: 0, workedMinutes: 0, attended: 0, halfDayLeave: 0, workedOnOffDay: 0, leaveDays: 0, halfDayLeaveNotWorked: 0 };
   const work: Record<string, 'present' | 'late' | 'earlyExit' | 'halfDay' | 'onDuty'> = { PRESENT: 'present', LATE: 'late', EARLY_EXIT: 'earlyExit', HALF_DAY: 'halfDay', ON_DUTY: 'onDuty' };
   const off: Record<string, 'absent' | 'leave' | 'weeklyOff' | 'holiday'> = { ABSENT: 'absent', LEAVE: 'leave', WEEKLY_OFF: 'weeklyOff', HOLIDAY: 'holiday' };
-  const halfLeave = (date: string) =>
-    t.leaves.some((l) => l.userId === userId && l.status === 'APPROVED' && l.fromDate <= date && l.toDate >= date && ((l.fromDate === date && l.fromHalf) || (l.toDate === date && l.toHalf)));
+  const halfLeave = (date: string) => {
+    const part = leavePartOn(t, userId, date);
+    return part !== null && part !== 'FULL';
+  };
   for (const d of days) {
     tot.workedMinutes += d.workedMinutes ?? 0;
     const primary = d.statusCode;
@@ -642,6 +677,11 @@ function attendanceTotals(t: TField, userId: string, days: MDay[]) {
     const worked = Boolean(d.checkInAt) || d.source === 'CORRECTION' || !off[primary];
     if (!worked) {
       tot[off[primary]]++;
+      if (primary === 'LEAVE') {
+        const amount = halfLeave(d.date) ? 0.5 : 1;
+        tot.leaveDays += amount;
+        if (amount < 1) tot.halfDayLeaveNotWorked++;
+      }
       continue;
     }
     if (primary === 'ABSENT') tot.absent++;
@@ -1093,6 +1133,8 @@ function computeStatus(day: MDay, off: { kind: 'LEAVE' | 'WEEKLY_OFF' | 'HOLIDAY
  * - the one before works Monday, half-day leave (morning) worked Tuesday, a day closed under the minimum hours
  *   Wednesday (absent), Thursday, full-day leave Friday (not worked), Saturday and the weekly off Sunday (worked):
  *   worked 5, absent 1, leave 1, half-day leave 1, worked on a day off 1.
+ * Phase 11 §13.B0: the same person has the afternoon off (half-day leave, fromHalf SECOND) on the Thursday of the week
+ * before and does not work that day — `leave` 1 and `leaveDays` 0.5 for that week, `halfDayLeaveNotWorked` 1.
  */
 export function totalsCaseWeek(d0: string): string[] {
   let mon = addDays(d0, -21);
@@ -1104,7 +1146,8 @@ function seedTotalsCases(tenantId: string, t: TField, people: { id: string }[], 
   const week = totalsCaseWeek(d0);
   const lateOne = people[people.length - 1].id;
   const mixed = people[people.length - 2].id;
-  t.days = t.days.filter((x) => !((x.userId === lateOne || x.userId === mixed) && week.includes(x.date)));
+  const halfOffDay = addDays(week[3], -7);
+  t.days = t.days.filter((x) => !((x.userId === lateOne || x.userId === mixed) && week.includes(x.date)) && !(x.userId === mixed && x.date === halfOffDay));
   const leaveType = masterCodes(tenantId, 'leave_type', ['CASUAL'])[0];
   const blank = (userId: string, date: string): MDay => ({
     id: uuid(),
@@ -1150,19 +1193,26 @@ function seedTotalsCases(tenantId: string, t: TField, people: { id: string }[], 
   t.days.push({ ...blank(mixed, fri), statusCode: 'LEAVE', statusCodes: ['LEAVE'], workTypeCode: null, source: 'LEAVE', leaveTypeCode: leaveType });
   worked(mixed, sat, POLICY.shiftStart - 5, POLICY.shiftEnd + 5);
   worked(mixed, sun, POLICY.shiftStart + 30, POLICY.shiftStart + 210, { kind: 'WEEKLY_OFF', half: false });
+  t.days.push({ ...blank(mixed, halfOffDay), statusCode: 'LEAVE', statusCodes: ['LEAVE'], workTypeCode: null, source: 'LEAVE', leaveTypeCode: leaveType });
   const approver = managerOf(tenantId, mixed);
-  for (const [date, half, days] of [[tue, 'FIRST', 0.5], [fri, null, 1]] as const) {
+  // Server halves: the morning off is "ends in the FIRST half" (toHalf), the afternoon off "starts in the SECOND half".
+  const cases = [
+    [tue, null, 'FIRST', 0.5, 'Doctor in the morning'],
+    [fri, null, null, 1, 'Family function'],
+    [halfOffDay, 'SECOND', null, 0.5, 'Bank work in the afternoon'],
+  ] as const;
+  for (const [date, fromHalf, toHalf, days, reason] of cases) {
     const lv: MLeave = {
       id: uuid(),
       userId: mixed,
       typeCode: leaveType,
       fromDate: date,
       toDate: date,
-      fromHalf: half,
-      toHalf: null,
+      fromHalf,
+      toHalf,
       days,
       status: 'APPROVED',
-      reason: half ? 'Doctor in the morning' : 'Family function',
+      reason,
       decidedBy: approver,
       decidedAt: at(addDays(date, -2), 600),
       decisionComment: null,
@@ -2479,15 +2529,12 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
       version: rows.length + 1,
     };
   };
+  // Server leave-rules `leaveDays` (P11-W4): only an afternoon start (fromHalf SECOND) or a morning end (toHalf FIRST)
+  // makes a day half; on a one-day request either does.
   const workingDays = (c: Caller, userId: string, from: string, to: string, fromHalf: string | null, toHalf: string | null) => {
-    let n = 0;
-    for (const d of datesOf(from, to)) if (isoDow(d) !== 7) n += 1;
-    if (n && fromHalf === 'SECOND') n -= 0.5;
-    if (n && toHalf === 'FIRST' && to !== from) n -= 0.5;
-    if (n && from === to && fromHalf) n = 0.5;
     void c;
     void userId;
-    return n;
+    return leaveDayList({ fromDate: from, toDate: to, fromHalf: fromHalf as MLeave['fromHalf'], toHalf: toHalf as MLeave['toHalf'] }).reduce((a, d) => a + d.amount, 0);
   };
   const leaveDto = (c: Caller, x: MLeave) => {
     const bal = balanceOf(c, x.userId, x.typeCode, Number(x.fromDate.slice(0, 4)));
@@ -2562,9 +2609,7 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     const overlap = c.t.leaves.find((x) => x.userId === c.userId && ['PENDING', 'APPROVED'].includes(x.status) && x.fromDate <= toDate && x.toDate >= fromDate);
     return {
       days,
-      dayList: datesOf(fromDate, toDate)
-        .filter((d) => new Date(`${d}T12:00:00Z`).getUTCDay() !== 0)
-        .map((date) => ({ date, amount: (date === fromDate && fromHalf) || (date === toDate && toHalf) ? 0.5 : 1 })),
+      dayList: leaveDayList({ fromDate, toDate, fromHalf: fromHalf as MLeave['fromHalf'], toHalf: toHalf as MLeave['toHalf'] }),
       available: bal.available,
       afterApproval: round2(bal.available - days),
       plannedVisits: c.t.visits.filter((v) => v.userId === c.userId && v.date >= fromDate && v.date <= toDate && v.status === 'OPEN').length,
@@ -2592,7 +2637,16 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     if ((fromHalf || toHalf) && type.metadata.halfDayAllowed === false) throw invalid('fromHalf', 'Half days are not allowed for this type', 'HALF_DAY_NOT_ALLOWED');
     const days = workingDays(c, c.userId, b.fromDate as string, b.toDate as string, fromHalf, toHalf);
     if (!days) throw invalid('toDate', 'No working days in this range', 'NO_WORKING_DAYS');
-    const overlap = c.t.leaves.find((x) => x.userId === c.userId && ['PENDING', 'APPROVED'].includes(x.status) && x.fromDate <= (b.toDate as string) && x.toDate >= (b.fromDate as string));
+    // Server: two half days of the same date (morning + afternoon) do not overlap.
+    const mine = leaveDayList({ fromDate: b.fromDate as string, toDate: b.toDate as string, fromHalf, toHalf });
+    const overlap = c.t.leaves.find(
+      (x) =>
+        x.userId === c.userId &&
+        ['PENDING', 'APPROVED'].includes(x.status) &&
+        x.fromDate <= (b.toDate as string) &&
+        x.toDate >= (b.fromDate as string) &&
+        leaveDayList(x).some((o) => (mine.find((d) => d.date === o.date)?.amount ?? 0) + o.amount > 1),
+    );
     if (overlap) throw err('CONFLICT', 'You already asked for leave on these days', 409, { reason: 'OVERLAPPING_LEAVE', requestId: overlap.id });
     const year = Number((b.fromDate as string).slice(0, 4));
     const bal = balanceOf(c, c.userId, typeCode, year);
@@ -2643,7 +2697,7 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
         const day = c.t.days.find((y) => y.userId === x.userId && y.date === d);
         if (day && !day.checkInAt) Object.assign(day, { statusCode: 'LEAVE', statusCodes: ['LEAVE'], leaveTypeCode: x.typeCode, source: 'LEAVE' });
         // Server (8251ad2, leave after the work): a worked day keeps its work; the leave is a second status code.
-        else if (day) computeStatus(day, { kind: 'LEAVE', half: Boolean((d === x.fromDate && x.fromHalf) || (d === x.toDate && x.toHalf)) });
+        else if (day) computeStatus(day, { kind: 'LEAVE', half: leaveAmountOn(x, d) < 1 });
         else if (d <= today())
           c.t.days.push({
             id: uuid(),
@@ -2777,8 +2831,10 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
       if (!ok(x.userId) || !['PENDING', 'APPROVED'].includes(x.status) || x.toDate < from || x.fromDate > to) continue;
       for (const d of datesOf(x.fromDate, x.toDate))
         if (d >= from && d <= to && isoDow(d) !== 7) {
-          const half = d === x.fromDate ? x.fromHalf : d === x.toDate ? x.toHalf : null;
-          (by.get(x.userId) ?? by.set(x.userId, []).get(x.userId)!).push({ date: d, typeCode: x.typeCode, half, amount: half ? 0.5 : 1, status: x.status, requestId: x.id });
+          // Server leave-admin calendar: a half day is SECOND (afternoon) when it is the afternoon start, else FIRST.
+          const amount = leaveAmountOn(x, d);
+          const half = amount < 1 ? (d === x.fromDate && x.fromHalf === 'SECOND' ? 'SECOND' : 'FIRST') : null;
+          (by.get(x.userId) ?? by.set(x.userId, []).get(x.userId)!).push({ date: d, typeCode: x.typeCode, half, amount, status: x.status, requestId: x.id });
         }
     }
     return [...by.entries()].map(([userId, days]) => ({ userId, userName: userName(c.tenantId, userId) ?? '—', days }));

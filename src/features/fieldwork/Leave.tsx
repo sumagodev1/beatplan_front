@@ -38,7 +38,7 @@ import { ErrorState } from '@/features/planning/states';
 import { DeniedState } from '@/features/rbac/ui';
 import { toast } from '@/store/toast';
 import { leaveApi, type LeaveCreate } from './api';
-import { HALVES, type LeaveBalance, type LeaveRequest } from './schemas';
+import { type LeaveBalance, type LeaveRequest } from './schemas';
 import { DecideDialog, shortLabels } from './Attendance';
 import { teamsApi } from '@/features/orgcore/api';
 import { codeWord, dayHead, errorFacts, requestTone, useData, useFieldFormat, useP9, useMyUserId, useP9Paths } from './ui';
@@ -81,9 +81,19 @@ export function LeavePage() {
   );
 }
 
-function halfText(r: Pick<LeaveRequest, 'fromHalf' | 'toHalf'>) {
-  const parts = [r.fromHalf ? codeWord('half', r.fromHalf) : null, r.toHalf && r.toHalf !== r.fromHalf ? codeWord('half', r.toHalf) : null].filter(Boolean);
-  return parts.length ? ` (${parts.join(' – ')})` : '';
+/**
+ * The half days of a request as the server reads them (leave-rules `leaveDays`, P11-W4): `fromHalf` SECOND = the leave
+ * starts in the afternoon, `toHalf` FIRST = it ends at noon; any other flag is a full day and is not shown.
+ */
+function halfText(r: Pick<LeaveRequest, 'fromDate' | 'toDate' | 'fromHalf' | 'toHalf'>) {
+  const afternoonStart = r.fromHalf === 'SECOND';
+  const morningEnd = r.toHalf === 'FIRST';
+  const parts =
+    r.fromDate === r.toDate
+      ? [afternoonStart ? t('p11.leave.afternoonOnly') : morningEnd ? t('p11.leave.morningOnly') : null]
+      : [afternoonStart ? t('p11.leave.firstDayAfternoon') : null, morningEnd ? t('p11.leave.lastDayMorning') : null];
+  const shown = parts.filter(Boolean);
+  return shown.length ? ` (${shown.join(' – ')})` : '';
 }
 
 /* ---------------- requests ---------------- */
@@ -639,8 +649,10 @@ export function ApplyDialog({ onClose, onDone }: { onClose: () => void; onDone: 
   const [typeCode, setType] = useState('');
   const [fromDate, setFrom] = useState(addDays(today, 1));
   const [toDate, setTo] = useState(addDays(today, 1));
-  const [fromHalf, setFromHalf] = useState('');
-  const [toHalf, setToHalf] = useState('');
+  // Server halves (P11-W4): '' or 'SECOND' (starts in the afternoon) for the first day, '' or 'FIRST' (ends at noon)
+  // for the last day; a one-day leave uses one of the two.
+  const [fromHalf, setFromHalf] = useState<'' | 'SECOND'>('');
+  const [toHalf, setToHalf] = useState<'' | 'FIRST'>('');
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -650,10 +662,14 @@ export function ApplyDialog({ onClose, onDone }: { onClose: () => void; onDone: 
   // §11.12 (UI M4): the server's preview — working days (weekly offs / holidays left out), balance before and after,
   // planned visits, a required document and an overlapping request — with an inline date error.
   const rangeError = fromDate && toDate && toDate < fromDate ? t('p9.leave.toBeforeFrom') : null;
-  const effToHalf = toHalf && toDate !== fromDate ? toHalf : '';
+  const oneDay = fromDate === toDate;
+  // A one-day leave is either a morning or an afternoon; an old choice from the other shape is dropped when the dates
+  // change (both flags on one day would be "from the afternoon to noon", which the server refuses).
+  const effFromHalf = halfAllowed && fromHalf && !(oneDay && toHalf) ? fromHalf : '';
+  const effToHalf = halfAllowed && toHalf ? toHalf : '';
   const preview = useData(
-    typeCode && fromDate && toDate && !rangeError ? () => leaveApi.preview({ typeCode, fromDate, toDate, ...(fromHalf ? { fromHalf } : {}), ...(effToHalf ? { toHalf: effToHalf } : {}) }) : null,
-    [typeCode, fromDate, toDate, fromHalf, effToHalf, rangeError],
+    typeCode && fromDate && toDate && !rangeError ? () => leaveApi.preview({ typeCode, fromDate, toDate, ...(effFromHalf ? { fromHalf: effFromHalf } : {}), ...(effToHalf ? { toHalf: effToHalf } : {}) }) : null,
+    [typeCode, fromDate, toDate, effFromHalf, effToHalf, rangeError],
   );
   const pv = preview.data && !rangeError && typeCode ? preview.data : null;
   const go = async () => {
@@ -665,8 +681,8 @@ export function ApplyDialog({ onClose, onDone }: { onClose: () => void; onDone: 
         fromDate,
         toDate,
         reason: reason.trim(),
-        ...(fromHalf ? { fromHalf: fromHalf as 'FIRST' | 'SECOND' } : {}),
-        ...(toHalf && toDate !== fromDate ? { toHalf: toHalf as 'FIRST' | 'SECOND' } : {}),
+        ...(effFromHalf ? { fromHalf: effFromHalf } : {}),
+        ...(effToHalf ? { toHalf: effToHalf } : {}),
       };
       await leaveApi.create(body, key(body));
       toast.success(t('p9.leave.sent'));
@@ -677,7 +693,12 @@ export function ApplyDialog({ onClose, onDone }: { onClose: () => void; onDone: 
       setBusy(false);
     }
   };
-  const halfOptions = [{ value: '', label: t('p9.leave.fullDay') }, ...HALVES.map((h) => ({ value: h, label: codeWord('half', h) }))];
+  const full = { value: '', label: t('p9.leave.fullDay') };
+  const dayPart = effFromHalf ? 'AFTERNOON' : effToHalf ? 'MORNING' : '';
+  const setDayPart = (v: string) => {
+    setFromHalf(v === 'AFTERNOON' ? 'SECOND' : '');
+    setToHalf(v === 'MORNING' ? 'FIRST' : '');
+  };
   return (
     <Dialog
       open
@@ -709,18 +730,27 @@ export function ApplyDialog({ onClose, onDone }: { onClose: () => void; onDone: 
         <Field label={t('p9.to')} required htmlFor="p9-leave-to" error={rangeError}>
           <Input id="p9-leave-to" type="date" value={toDate} min={fromDate} onChange={(e) => setTo(e.target.value)} />
         </Field>
-        {halfAllowed && (
-          <>
-            <Field label={t('p9.leave.fromHalf')}>
-              <Select value={fromHalf} onChange={setFromHalf} options={halfOptions} aria-label={t('p9.leave.fromHalf')} />
+        {halfAllowed &&
+          (oneDay ? (
+            <Field label={t('p11.leave.dayPart')}>
+              <Select
+                value={dayPart}
+                onChange={setDayPart}
+                options={[full, { value: 'MORNING', label: t('p11.leave.morningOnly') }, { value: 'AFTERNOON', label: t('p11.leave.afternoonOnly') }]}
+                aria-label={t('p11.leave.dayPart')}
+                data-testid="p9-leave-day-part"
+              />
             </Field>
-            {toDate !== fromDate && (
-              <Field label={t('p9.leave.toHalf')}>
-                <Select value={toHalf} onChange={setToHalf} options={halfOptions} aria-label={t('p9.leave.toHalf')} />
+          ) : (
+            <>
+              <Field label={t('p9.leave.fromHalf')}>
+                <Select value={effFromHalf} onChange={(v) => setFromHalf(v === 'SECOND' ? 'SECOND' : '')} options={[full, { value: 'SECOND', label: t('p11.leave.fromAfternoon') }]} aria-label={t('p9.leave.fromHalf')} />
               </Field>
-            )}
-          </>
-        )}
+              <Field label={t('p9.leave.toHalf')}>
+                <Select value={effToHalf} onChange={(v) => setToHalf(v === 'FIRST' ? 'FIRST' : '')} options={[full, { value: 'FIRST', label: t('p11.leave.untilNoon') }]} aria-label={t('p9.leave.toHalf')} />
+              </Field>
+            </>
+          ))}
       </div>
       {pv && (
         <div className="mt-3 space-y-1 text-sm text-ink-1" data-testid="p9-leave-span" aria-live="polite">

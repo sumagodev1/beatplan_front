@@ -183,10 +183,12 @@ export type RegisterDay = z.infer<typeof registerDaySchema>;
  * "days present" and an attendance %); `present` counts only days whose status kind is PRESENT (a late day is not).
  * The three new numbers are required on the server; an older server omits them and the screens fall back
  * (attendanceTotals.ts), so they are optional here — a missing one never turns the register into an error.
+ * Phase 11 §13.B0 adds `leaveDays` (leave in days, a half day without work 0.5) and `halfDayLeaveNotWorked`, optional
+ * for the same reason (a phase-10 server omits them; the screens then show the day count).
  */
 const newer = n.nullish().transform((v) => v ?? null);
 export const registerTotalsSchema = z
-  .object({ present: n, absent: n, late: n, earlyExit: n, halfDay: n, leave: n, weeklyOff: n, holiday: n, onDuty: n, workedMinutes: n, attended: newer, halfDayLeave: newer, workedOnOffDay: newer })
+  .object({ present: n, absent: n, late: n, earlyExit: n, halfDay: n, leave: n, weeklyOff: n, holiday: n, onDuty: n, workedMinutes: n, attended: newer, halfDayLeave: newer, workedOnOffDay: newer, leaveDays: newer, halfDayLeaveNotWorked: newer })
   .loose();
 export const registerRowSchema = z.object({ userId: s, userName: s, employeeCode: opt(s), nodeName: opt(s), days: z.array(registerDaySchema), totals: registerTotalsSchema }).loose();
 export type RegisterRow = z.infer<typeof registerRowSchema>;

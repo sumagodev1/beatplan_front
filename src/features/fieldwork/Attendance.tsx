@@ -225,7 +225,20 @@ function MyTotals({ totals }: { totals: Parameters<typeof attendanceTotalsView>[
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-5">
         <Tile label={t('p10.att.tAttended')} value={fmt.num(v.worked)} tone="green" testId="p9-my-att-attended" />
         <Tile label={t('p9.att.tAbsent')} value={fmt.num(v.absent)} tone="red" testId="p9-my-att-absent" />
-        <Tile label={t('p9.att.tLeave')} value={fmt.num(v.leave)} testId="p9-my-att-leave" />
+        <Tile
+          label={t('p9.att.tLeave')}
+          value={
+            <>
+              {fmt.num(v.leaveDays)}
+              {v.halfDayLeaveNotWorked > 0 && (
+                <span className="mt-0.5 block text-xs font-normal text-ink-2" data-testid="p9-my-att-leave-half">
+                  {tn('p11.att.inclHalfDays', v.halfDayLeaveNotWorked, { n: fmt.num(v.halfDayLeaveNotWorked) })}
+                </span>
+              )}
+            </>
+          }
+          testId="p9-my-att-leave"
+        />
         <Tile label={t('p9.att.tOff')} value={fmt.num(v.off)} testId="p9-my-att-off" />
         <Tile label={t('p9.att.worked')} value={fmt.minutes(v.workedMinutes)} />
       </div>
@@ -474,10 +487,20 @@ export function RegisterPanel({ userId }: { userId?: string }) {
                       {(() => {
                         const v = attendanceTotalsView(r.totals);
                         const val = (x: number | null) => (x === null ? '—' : fmt.num(x));
-                        const cells: Record<TotalKey, string> = {
+                        const cells: Record<TotalKey, ReactNode> = {
                           worked: val(v.worked),
                           absent: val(v.absent),
-                          leave: val(v.leave),
+                          // §13.B0: the leave total in days (a half-day leave without work is ½), the halves named below it.
+                          leave: (
+                            <>
+                              {fmt.num(v.leaveDays)}
+                              {v.halfDayLeaveNotWorked > 0 && (
+                                <span className="block text-[0.6875rem] font-normal whitespace-nowrap text-ink-2" data-testid="p9-reg-leave-half">
+                                  {tn('p11.att.inclHalfDays', v.halfDayLeaveNotWorked, { n: fmt.num(v.halfDayLeaveNotWorked) })}
+                                </span>
+                              )}
+                            </>
+                          ),
                           off: val(v.off),
                           days: val(v.days),
                           late: val(v.late),

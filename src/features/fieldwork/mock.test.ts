@@ -22,6 +22,7 @@ import { carryRecordSchema } from '@/features/planning/schemas';
 import { mockMasterValues } from '@/features/studio/mock';
 import { installFieldworkMock, mockFieldworkState, setMockFieldworkNow, totalsCaseWeek } from './mock';
 import * as S from './schemas';
+import { addDays } from '@/lib/time';
 
 const server = createMockServer();
 const api = createHttpClient({ baseUrl: '/api/v1', fetch: server.fetch, maxRetries: 0, defaultHeaders: { 'X-App-Platform': 'web' } });
@@ -140,6 +141,26 @@ describe('attendance totals count each day once (review H1 #2, backend 1b2980a)'
     expect(pick(mine.totals)).toEqual(pick(mixed.totals));
     caller = { tenantId: 'ten_nova', userId: admin };
   });
+  it('§13.B0: leave in days — a half-day leave without work is 0.5 in leaveDays and one day in leave', async () => {
+    const week = totalsCaseWeek(TODAY);
+    const prev = [addDays(week[0], -7), addDays(week[6], -7)];
+    const rows = await get(`/admin/attendance/register?from=${week[0]}&to=${week[6]}&pageSize=50`, z.array(S.registerRowSchema));
+    const mixed = rows.find((r) => r.totals.workedOnOffDay === 1 && r.totals.halfDayLeave === 1)!;
+    // The case week: the full-day leave on Friday (not worked) is 1; the half-day leave Tuesday was worked (not in leave).
+    expect([mixed.totals.leave, mixed.totals.leaveDays, mixed.totals.halfDayLeaveNotWorked]).toEqual([1, 1, 0]);
+    // The week before: the afternoon off on Thursday, not worked.
+    const one = await get(`/admin/attendance/register?from=${prev[0]}&to=${prev[1]}&userId=${mixed.userId}`, z.array(S.registerRowSchema));
+    const t = one[0].totals;
+    expect(t.halfDayLeaveNotWorked).toBe(1);
+    expect(t.leaveDays).toBe(t.leave - 0.5);
+    // Both weeks together: the totals add up by the same rule, and My attendance says the same.
+    const both = (await get(`/admin/attendance/register?from=${prev[0]}&to=${week[6]}&userId=${mixed.userId}`, z.array(S.registerRowSchema)))[0].totals;
+    expect([both.leave, both.leaveDays, both.halfDayLeaveNotWorked]).toEqual([t.leave + 1, (t.leaveDays ?? 0) + 1, 1]);
+    caller = { tenantId: 'ten_nova', userId: mixed.userId };
+    const mine = await get(`/me/attendance?from=${prev[0]}&to=${week[6]}`, S.myAttendanceSchema);
+    expect([mine.totals.leave, mine.totals.leaveDays, mine.totals.halfDayLeaveNotWorked]).toEqual([both.leave, both.leaveDays, both.halfDayLeaveNotWorked]);
+    caller = { tenantId: 'ten_nova', userId: admin };
+  });
 });
 
 describe('attendance (§3)', () => {
@@ -198,6 +219,26 @@ describe('leave (§4)', () => {
     expect(ok.status).toBe('APPROVED');
     const ledger = await get(`/admin/leave/ledger?userId=${field}&typeCode=${type.typeCode}&year=2026`, z.array(S.ledgerEntrySchema));
     expect(ledger.some((l) => l.kind === 'USE' && l.requestId === req.id)).toBe(true);
+  });
+  it('half days as the server reads them: afternoon start (fromHalf SECOND) or morning end (toHalf FIRST); a morning and an afternoon request do not overlap, a full day on top does', async () => {
+    caller = { tenantId: 'ten_nova', userId: field };
+    const bal = await get(`/admin/leave/balances?userId=${field}&year=2026&pageSize=50`, z.array(S.leaveBalanceSchema));
+    const type = bal.find((b) => b.available >= 1.5)?.typeCode ?? bal[0].typeCode;
+    const days = async (q: string) => ((await api.get(`/admin/leave/preview?typeCode=${type}&${q}`)).data as { days: number; dayList: { date: string; amount: number }[] }).days;
+    // 2026-12-30 is a Wednesday, the 31st a Thursday
+    expect(await days('fromDate=2026-12-30&toDate=2026-12-30&fromHalf=FIRST')).toBe(1);
+    expect(await days('fromDate=2026-12-30&toDate=2026-12-30&toHalf=FIRST')).toBe(0.5);
+    expect(await days('fromDate=2026-12-30&toDate=2026-12-30&fromHalf=SECOND')).toBe(0.5);
+    expect(await days('fromDate=2026-12-30&toDate=2026-12-31&fromHalf=SECOND&toHalf=FIRST')).toBe(1);
+    expect(await days('fromDate=2026-12-30&toDate=2026-12-31&toHalf=SECOND')).toBe(2);
+    const morning = await post('/admin/leave/requests', { typeCode: type, fromDate: '2026-12-30', toDate: '2026-12-30', toHalf: 'FIRST', reason: 'doctor' }, S.leaveRequestSchema);
+    expect(morning.days).toBe(0.5);
+    const afternoon = await post('/admin/leave/requests', { typeCode: type, fromDate: '2026-12-30', toDate: '2026-12-30', fromHalf: 'SECOND', reason: 'bank' }, S.leaveRequestSchema);
+    expect(afternoon.days).toBe(0.5);
+    // Server rule (leave.service): a day overlaps when the amounts on it add up to more than one day.
+    const third = await fail(api.post('/admin/leave/requests', { typeCode: type, fromDate: '2026-12-30', toDate: '2026-12-30', reason: 'again' }));
+    expect([third.status, third.details?.reason]).toEqual([409, 'OVERLAPPING_LEAVE']);
+    caller = { tenantId: 'ten_nova', userId: admin };
   });
   it('the Org Admin holds leave.balance.manage (seeded since §11.3)', () => {
     expect(authzOf('ten_nova', admin).permissions).toContain('leave.balance.manage');

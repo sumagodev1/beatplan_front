@@ -14,7 +14,7 @@
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import { useStore } from 'zustand';
 import type { ZodType } from 'zod';
-import { ApiError, createHttpClient, type HttpClient, type RefreshResult } from '@/api';
+import { ApiError, clearOpenKeys, createHttpClient, type HttpClient, type RefreshResult } from '@/api';
 import { tokenResponseSchema, type TokenResponse } from './schemas';
 
 export type RealmKind = 'platform' | 'tenant';
@@ -176,6 +176,8 @@ export function createAuthRealm<U>(opts: RealmOptions<U>): AuthRealm<U> {
     generation++;
     const wasIn = store.getState().status !== 'anonymous';
     clearTokens();
+    // The next person in this tab starts without the open Idempotency-Keys of the last one.
+    clearOpenKeys();
     store.setState({ status: 'anonymous', user: null, signedOutReason: reason });
     if (wasIn) opts.onSignedOut?.(reason);
   };

@@ -116,10 +116,37 @@ export class ApiError extends Error {
 
 /**
  * Phase 11 (beatplan_back P11-K13): the database had no connection or time for the request — 503 `INTERNAL_ERROR` with
- * `details.reason: SERVER_BUSY` and `Retry-After`. Nothing of the request was done, so it may be sent again.
+ * `details.reason: SERVER_BUSY` and `Retry-After`. Nothing of the request was saved (P11-K27), so it may be sent again.
  */
 export function isServerBusy(e: unknown): boolean {
   return e instanceof ApiError && e.status === 503 && e.code === 'INTERNAL_ERROR' && (e.details as { reason?: unknown } | null | undefined)?.reason === 'SERVER_BUSY';
+}
+
+const reasonOf = (e: ApiError) => (e.details as { reason?: unknown } | null | undefined)?.reason;
+
+/**
+ * beatplan_back P11-K25: 409 `CONFLICT`, `reason: ALREADY_SAVED`, `retryable: false` — an earlier attempt with this
+ * Idempotency-Key was saved and its answer is no longer available. A success for the person: reload, never send again.
+ */
+export function isAlreadySaved(e: unknown): boolean {
+  return e instanceof ApiError && e.code === 'CONFLICT' && reasonOf(e) === 'ALREADY_SAVED';
+}
+
+/**
+ * 409 `CONFLICT`, `retryable: true` without a reason: the first attempt with this key is still running, or a concurrent
+ * change won and this one was rolled back. Nothing of this attempt is saved; the same key may be sent again shortly.
+ */
+export function isStillSaving(e: unknown): boolean {
+  return e instanceof ApiError && e.code === 'CONFLICT' && e.retryable && reasonOf(e) === undefined;
+}
+
+/**
+ * Not known whether the write was saved: 503 `INTERNAL_ERROR` `reason: RESULT_UNKNOWN` (P11-K27 — part saved or no
+ * answer to COMMIT; repeated by the client only when the server says `retryable`), or a 2xx answer to a write that is
+ * not our envelope / not readable (client side, `INVALID_RESPONSE` with the same reason).
+ */
+export function isResultUnknown(e: unknown): boolean {
+  return e instanceof ApiError && (e.code === 'INTERNAL_ERROR' || e.code === 'INVALID_RESPONSE') && reasonOf(e) === 'RESULT_UNKNOWN';
 }
 
 export function isApiError(e: unknown): e is ApiError {

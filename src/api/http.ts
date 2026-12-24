@@ -3,7 +3,8 @@
  *
  * - Unwraps the standard `{ success, data, meta }` envelope and throws `ApiError` for failures.
  * - Sends `X-Request-Id` on every call and `Idempotency-Key` on mutating calls (POST/PUT/PATCH/DELETE).
- *   The same idempotency key is reused across automatic retries of one logical call.
+ *   The same idempotency key is reused across automatic retries of one logical call, and across presses of the same
+ *   action until a definite answer (src/api/keyMemory.ts).
  * - Bearer token from a pluggable auth provider; on 401 UNAUTHENTICATED / TOKEN_EXPIRED it refreshes once
  *   (single-flight: concurrent 401s share one refresh) and replays the request. Other 401s (e.g.
  *   INVALID_CREDENTIALS) are never refreshed. A transient refresh failure rethrows that failure (session kept).
@@ -13,7 +14,9 @@
  * Not wired into screens yet: the prototype still reads local zustand state.
  */
 import type { ZodType } from 'zod';
-import { ApiError, codeForStatus, isServerBusy } from './errors';
+import { ApiError, codeForStatus, isAlreadySaved, isResultUnknown, isServerBusy } from './errors';
+import { forgetKey, forgetScope, openKeyFor } from './keyMemory';
+import { emitSaveEvent } from './saveEvents';
 import { envelopeSchema, type ApiMeta, type Page, type Pagination } from './envelope';
 import { parseOrThrow } from './validation';
 import { uuid } from '@/lib/utils';
@@ -62,6 +65,8 @@ export interface HttpClientOptions {
   /** Hook for tests / observability. */
   onRequest?: (info: { method: HttpMethod; url: string; requestId: string; attempt: number }) => void;
   sleep?: (ms: number) => Promise<void>;
+  /** Clock for the open-key memory (tests). */
+  now?: () => number;
 }
 
 export interface RequestOptions<T> {
@@ -109,6 +114,8 @@ export interface ApiResult<T> {
   pagination?: Pagination;
   status: number;
   requestId: string;
+  /** The server answered from an earlier attempt with this Idempotency-Key (`Idempotent-Replayed: true`). */
+  replayed?: boolean;
 }
 
 const MUTATING: ReadonlySet<HttpMethod> = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
@@ -142,24 +149,49 @@ export const RETRY_AFTER_CAP_MS = 10_000;
 const RETRY_SPREAD_MAX_MS = 1_000;
 /** Answers that say the request was refused before anything was done. */
 const NOT_DONE_CODES: readonly string[] = ['RATE_LIMITED', 'MAINTENANCE_BLOCKED'];
-const OPEN_KEY_TTL_MS = 30 * 60_000;
-const OPEN_KEY_MAX = 100;
 const headerKey = (h: Record<string, string> | undefined) => (h ? Object.entries(h).find(([k]) => k.toLowerCase() === 'idempotency-key')?.[1] : undefined);
-/** Same method, path, query and JSON body = the same write (files and form data are not remembered). */
+const fileSig = (f: Blob) => `file:${typeof File !== 'undefined' && f instanceof File ? `${f.name}:${f.lastModified}` : ''}:${f.size}:${f.type}`;
+/** Same method, path, query and body = the same write; a file counts by name, size, date and type. */
 function signatureOf(method: HttpMethod, path: string, o: RequestOptions<unknown>): string | null {
   const b = o.body;
-  if ((typeof FormData !== 'undefined' && b instanceof FormData) || (typeof Blob !== 'undefined' && b instanceof Blob)) return null;
   try {
-    return `${method} ${path} ${JSON.stringify(o.query ?? {})} ${JSON.stringify(b ?? null)}`;
+    const body =
+      typeof FormData !== 'undefined' && b instanceof FormData
+        ? `form:${JSON.stringify([...b.entries()].map(([k, v]) => [k, typeof v === 'string' ? v : fileSig(v)]))}`
+        : typeof Blob !== 'undefined' && b instanceof Blob
+          ? fileSig(b)
+          : JSON.stringify(b ?? null);
+    return `${method} ${path} ${JSON.stringify(o.query ?? {})} ${body}`;
   } catch {
     return null;
   }
 }
 /**
- * No definitive answer yet: any 5xx (also SERVER_BUSY — until the server guarantees that a repeat with the same key never
- * saves twice, a create is never sent again with a new key), 408 / 429, a lost connection, a timeout.
+ * No definite answer for this key yet, so it stays open: any 5xx (SERVER_BUSY too — an earlier attempt with the key may
+ * have been lost), 408 / 429, a lost connection or a timeout, a 2xx we could not read, a 401 (the request was not
+ * looked at), and 409 CONFLICT while the first attempt is still running (P11-K25). 409 ALREADY_SAVED is definite: the
+ * app shows it and loads the lists again (saveEvents), so the next press is a new action with a new key — else the
+ * person would get the same 409 for the key's whole life on the server (24 h).
  */
-const outcomeUnknown = (e: ApiError) => e.status >= 500 || e.status === 0 || e.status === 408 || e.status === 429 || e.code === 'NETWORK_ERROR' || e.code === 'TIMEOUT';
+const keyStaysOpen = (e: ApiError) =>
+  !isAlreadySaved(e) &&
+  (e.status >= 500 ||
+    e.status === 0 ||
+    e.status === 401 ||
+    e.status === 408 ||
+    e.status === 429 ||
+    e.code === 'NETWORK_ERROR' ||
+    e.code === 'TIMEOUT' ||
+    isResultUnknown(e) ||
+    (e.code === 'CONFLICT' && e.retryable));
+/** A write that sets a resource's state: its success overtakes earlier open writes to the same address. */
+const SETS_STATE: ReadonlySet<HttpMethod> = new Set(['PUT', 'PATCH', 'DELETE']);
+/** Answers to a write that tell what happened to an earlier attempt (shown once for the whole app). */
+function announce(method: HttpMethod, res: ApiResult<unknown> | null, err: ApiError | null) {
+  if (!MUTATING.has(method)) return;
+  if (res?.replayed) emitSaveEvent({ kind: 'REPLAYED' });
+  if (err && isAlreadySaved(err)) emitSaveEvent({ kind: 'ALREADY_SAVED' });
+}
 /** `Retry-After` in seconds (a number or an HTTP date); undefined when absent or unreadable. */
 function retryAfterOf(h: Headers): number | undefined {
   const v = h.get('retry-after');
@@ -172,9 +204,6 @@ function retryAfterOf(h: Headers): number | undefined {
 export class HttpClient {
   private readonly opts: Required<Pick<HttpClientOptions, 'timeoutMs' | 'maxRetries' | 'retryBaseDelayMs'>> & HttpClientOptions;
   private refreshing: Promise<RefreshResult> | null = null;
-  /** Writes whose outcome is unknown (503, lost connection …), by signature: sent again unchanged, they keep their key. */
-  private readonly openKeys = new Map<string, { key: string; at: number }>();
-
   constructor(options: HttpClientOptions) {
     this.opts = { timeoutMs: 15000, maxRetries: 2, retryBaseDelayMs: 300, ...options };
   }
@@ -212,14 +241,18 @@ export class HttpClient {
     // The caller's key (option or header) wins; else a write sent again unchanged after an unknown outcome keeps its key.
     const explicitKey = options.idempotencyKey === false ? undefined : (options.idempotencyKey ?? headerKey(options.headers));
     const sig = MUTATING.has(method) && options.idempotencyKey !== false && !explicitKey ? signatureOf(method, path, options) : null;
-    const idempotencyKey = options.idempotencyKey === false ? undefined : (explicitKey ?? (sig ? this.openKey(sig) : undefined));
+    const now = this.opts.now ?? Date.now;
+    const idempotencyKey = options.idempotencyKey === false ? undefined : (explicitKey ?? (sig ? openKeyFor(sig, now(), path) : undefined));
     const maxRetries = options.retries ?? this.opts.maxRetries;
     let refreshed = false;
     let attempt = 0;
     for (;;) {
       try {
         const res = await this.attempt<T>(method, path, options, idempotencyKey, attempt);
-        if (sig) this.openKeys.delete(sig);
+        // A definite answer: the next press is a new action, and earlier open writes to this resource are overtaken.
+        forgetKey(idempotencyKey);
+        if (SETS_STATE.has(method)) forgetScope(path);
+        announce(method, res, null);
         return res;
       } catch (e) {
         const err = e instanceof ApiError ? e : new ApiError({ code: 'UNKNOWN', message: e instanceof Error ? e.message : String(e), cause: e });
@@ -227,8 +260,7 @@ export class HttpClient {
           refreshed = true;
           const r = await this.refreshToken();
           if (r.ok) continue;
-          if (sig) this.openKeys.delete(sig);
-          // Transient refresh failure (network, 5xx, 429, 409): the session is not gone — surface that failure.
+          // The request was not looked at: its key stays open. Transient refresh failure (network, 5xx, 429, 409): the session is not gone — surface that failure.
           if (!r.definitive && r.error) throw r.error;
           this.opts.auth.onAuthFailure?.(err);
           throw err;
@@ -240,34 +272,24 @@ export class HttpClient {
           attempt++;
           continue;
         }
-        // A definitive answer ends the attempt; after a 5xx, 408 / 429, a lost connection or a timeout the key stays open.
-        if (sig && !outcomeUnknown(err)) this.openKeys.delete(sig);
+        // A definite refusal ends the key; after an unknown outcome it stays open (keyStaysOpen).
+        if (!keyStaysOpen(err)) forgetKey(idempotencyKey);
+        announce(method, null, err);
         throw err;
       }
     }
   }
 
-  /** The key of a write that is still open (same method, path, query and body), else a new one. */
-  private openKey(sig: string): string {
-    const now = Date.now();
-    for (const [k, v] of this.openKeys) if (now - v.at > OPEN_KEY_TTL_MS) this.openKeys.delete(k);
-    const hit = this.openKeys.get(sig);
-    if (hit) return hit.key;
-    const key = newIdempotencyKey();
-    this.openKeys.set(sig, { key, at: now });
-    if (this.openKeys.size > OPEN_KEY_MAX) this.openKeys.delete(this.openKeys.keys().next().value as string);
-    return key;
-  }
-
   /**
    * When to send a request again by itself (null = not): reads always on a retryable error; a write only when the server
-   * said that nothing was done (SERVER_BUSY, RATE_LIMITED, MAINTENANCE_BLOCKED) — never after a timeout, a lost
-   * connection or another server error, where it may have been saved. `Retry-After` is respected up to a limit (beyond
+   * said that nothing was saved (SERVER_BUSY, RATE_LIMITED, MAINTENANCE_BLOCKED), or RESULT_UNKNOWN that the server
+   * marks `retryable` (the request carries its Idempotency-Key, so the repeat is answered from the first attempt,
+   * P11-K27) — never after a timeout, a lost connection or another server error, where it may have been saved. `Retry-After` is respected up to a limit (beyond
    * it the person decides), with a little random spread so that many clients do not come back at the same moment.
    */
   private retryDelay(method: HttpMethod, err: ApiError, attempt: number): number | null {
     if (!err.retryable) return null;
-    if (MUTATING.has(method) && !(isServerBusy(err) || NOT_DONE_CODES.includes(err.code))) return null;
+    if (MUTATING.has(method) && !(isServerBusy(err) || NOT_DONE_CODES.includes(err.code) || isResultUnknown(err))) return null;
     const after = err.retryAfterSeconds;
     if (after === undefined) return this.backoff(attempt);
     const ms = after * 1000;
@@ -367,6 +389,16 @@ export class HttpClient {
           retryAfterSeconds: retryAfterOf(res.headers),
         });
       }
+      // A 2xx to a write that is not our answer (a proxy page, a cut-off body): it may well be saved — not a success.
+      if (MUTATING.has(method))
+        throw new ApiError({
+          code: 'INVALID_RESPONSE',
+          message: 'Response is not a standard API envelope',
+          status: res.status,
+          requestId: serverRequestId,
+          details: { reason: 'RESULT_UNKNOWN' },
+          retryable: false,
+        });
       throw new ApiError({ code: 'INVALID_RESPONSE', message: 'Response is not a standard API envelope', status: res.status, requestId: serverRequestId, details: body });
     }
     const env = parsed.data;
@@ -382,8 +414,23 @@ export class HttpClient {
         retryAfterSeconds: retryAfterOf(res.headers),
       });
     }
-    const data = options.schema ? parseOrThrow(options.schema, env.data, 'Response did not match the expected schema') : (env.data as T);
-    return { data, meta: { ...env.meta, requestId: reqId }, pagination: env.pagination, status: res.status, requestId: reqId };
+    const replayed = res.headers.get('idempotent-replayed') === 'true';
+    let data: T;
+    try {
+      data = options.schema ? parseOrThrow(options.schema, env.data, 'Response did not match the expected schema') : (env.data as T);
+    } catch (e) {
+      // A write the server saved but whose answer this screen cannot read: unknown for the person, never "failed".
+      if (!MUTATING.has(method) || !(e instanceof ApiError)) throw e;
+      throw new ApiError({
+        code: 'INVALID_RESPONSE',
+        message: e.message,
+        status: res.status,
+        requestId: reqId,
+        details: { reason: 'RESULT_UNKNOWN', issues: (e.details as { issues?: unknown })?.issues },
+        retryable: false,
+      });
+    }
+    return { data, meta: { ...env.meta, requestId: reqId }, pagination: env.pagination, status: res.status, requestId: reqId, ...(replayed ? { replayed } : {}) };
   }
 }
 

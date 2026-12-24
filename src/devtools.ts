@@ -71,6 +71,12 @@ export function installDevtools() {
     },
     /** Mock only: the Idempotency-Key of every request answered busy. */
     mockBusyKeys: () => [...mockServer.busyKeys],
+    /** Mock only: the next `times` writes `method path` end LOST / RESULT_UNKNOWN / IN_PROGRESS (src/api/mock.ts `outcome`). */
+    mockOutcome(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, kind: 'LOST' | 'RESULT_UNKNOWN' | 'IN_PROGRESS', opts?: { times?: number; answer?: 'stored' | 'gone' }) {
+      mockServer.outcome(method, path, kind, opts);
+    },
+    /** Mock only: let writes held as IN_PROGRESS finish. */
+    mockFinishInProgress: () => mockServer.finishInProgress(),
     /** Mock only: answer `GET path` with this (malformed) body; null = back to the normal handler. Fail-safe checks. */
     mockFault(path: string, body: unknown) {
       mockServer.fault('GET', path, body === null ? undefined : body);

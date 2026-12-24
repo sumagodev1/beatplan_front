@@ -417,9 +417,11 @@ describe('mock server (VITE_API_MODE=mock)', () => {
     await expect(c.get('/employees/e%201')).resolves.toMatchObject({ data: { id: 'e 1' }, status: 200 });
     const first = await c.post('/visits', { n: 1 }, { idempotencyKey: 'k1' });
     expect(first).toMatchObject({ data: { created: { n: 1 } }, status: 201 });
-    // Same idempotency key → replayed result, not a second create.
-    const replay = await c.post('/visits', { n: 2 }, { idempotencyKey: 'k1' });
-    expect(replay.data).toEqual({ created: { n: 1 } });
+    // Same idempotency key, same request → the stored answer (marked replayed), not a second create.
+    const replay = await c.post('/visits', { n: 1 }, { idempotencyKey: 'k1' });
+    expect([replay.data, replay.status, replay.replayed]).toEqual([{ created: { n: 1 } }, 201, true]);
+    // Same key for another request → 409 CONFLICT, as the server answers.
+    await expect(c.post('/visits', { n: 2 }, { idempotencyKey: 'k1' })).rejects.toMatchObject({ code: 'CONFLICT', status: 409 });
     expect(server.seenIdempotencyKeys.size).toBe(1);
     await expect(c.get('/boom')).rejects.toMatchObject({ code: 'FORBIDDEN', status: 403 });
     await expect(c.get('/crash')).rejects.toMatchObject({ code: 'UNKNOWN', status: 500 });

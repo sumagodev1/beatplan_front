@@ -82,16 +82,54 @@ export interface MockServer {
   busy(method: HttpMethod, path: string, times: number, retryAfterSeconds?: number): void;
   /** Tests only: the Idempotency-Key of every request answered busy (newest last). */
   readonly busyKeys: readonly (string | null)[];
+  /**
+   * Tests only: the next `times` requests `method path` (exact path, no query) end as the server's idempotency layer
+   * lets them end (beatplan_back b2e4d64 / 58f69c9 / d18d853, P11-K25 – K27). The handler runs (the change is saved):
+   * - `LOST`: the answer never arrives (a network error); the key then replays the stored answer with
+   *   `Idempotent-Replayed: true` — or, with `answer: 'gone'`, answers 409 CONFLICT ALREADY_SAVED;
+   * - `RESULT_UNKNOWN`: 503 INTERNAL_ERROR `reason: RESULT_UNKNOWN`, `retryable` (and `Retry-After`) only with a key;
+   *   the key then answers 409 ALREADY_SAVED (or replays, `answer: 'stored'`);
+   * - `IN_PROGRESS`: the handler has not finished yet — a network error; the same key answers 409 CONFLICT
+   *   `retryable: true` until `finishInProgress()` runs it.
+   * Routes that recognise repetitions by the ids in their body (P11-K26: files presign, devices, sync, tracking,
+   * bootstrap) release the key instead and run again. `times: 0` removes it.
+   */
+  outcome(method: HttpMethod, path: string, kind: MockOutcome, opts?: { times?: number; answer?: 'stored' | 'gone' }): void;
+  /** Tests only: let the requests held by `IN_PROGRESS` finish (their keys then replay the answer). */
+  finishInProgress(): Promise<void>;
+  /** Tests only: requests saved under `outcome(…)` (`METHOD /path`, oldest first). */
+  readonly savedUnderOutcome: readonly string[];
   /** Tests only: the last requests answered (`METHOD /path?query`, newest last, at most 200). */
   readonly log: readonly string[];
 }
 
+export type MockOutcome = 'LOST' | 'RESULT_UNKNOWN' | 'IN_PROGRESS';
+
+/** P11-K26: these run again for a repeated key instead of answering ALREADY_SAVED (their bodies carry the ids). */
+const REPEATABLE_WRITES = [/^\/files\/presign-upload$/, /^\/devices(\/|$)/, /^\/sync(\/|$)/, /^\/tracking(\/|$)/, /^\/mobile\/bootstrap/];
+
+/** What a key stands for (beatplan_back idempotency.interceptor.ts): running, saved without its answer, or answered. */
+type IdemEntry = { sig: string; state: 'OPEN' | 'SAVED' | 'COMPLETED'; env?: unknown; status?: number };
+
+function bodySignature(body: BodyInit | null | undefined): string {
+  if (typeof body === 'string') return body;
+  if (typeof FormData !== 'undefined' && body instanceof FormData) return JSON.stringify([...body.entries()].map(([k, v]) => [k, typeof v === 'string' ? v : `${v.name}:${v.size}`]));
+  if (typeof Blob !== 'undefined' && body instanceof Blob) return `blob:${body.size}:${body.type}`;
+  return '';
+}
+
+const lostAnswer = () => new TypeError('Failed to fetch');
+
 export function createMockServer(opts: { baseUrl?: string; latencyMs?: number } = {}): MockServer {
   const routes: Route[] = [];
-  const idem = new Map<string, unknown>();
+  const idem = new Map<string, IdemEntry>();
+  const outcomes = new Map<string, { kind: MockOutcome; times: number; answer?: 'stored' | 'gone' }>();
+  const held: (() => Promise<void>)[] = [];
+  const savedUnderOutcome: string[] = [];
   const base = (opts.baseUrl ?? '/api/v1').replace(/\/+$/, '');
 
-  const json = (status: number, body: unknown, requestId: string) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'X-Request-Id': requestId } });
+  const json = (status: number, body: unknown, requestId: string, extra: Record<string, string> = {}) =>
+    new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'X-Request-Id': requestId, ...extra } });
 
   let gates: Promise<unknown>[] = [];
   const faults = new Map<string, unknown>();
@@ -110,6 +148,15 @@ export function createMockServer(opts: { baseUrl?: string; latencyMs?: number } 
       else faults.set(`${method} ${path}`, body);
     },
     seenIdempotencyKeys: idem,
+    savedUnderOutcome,
+    outcome(method, path, kind, o = {}) {
+      const times = o.times ?? 1;
+      if (times > 0) outcomes.set(`${method} ${path}`, { kind, times, answer: o.answer });
+      else outcomes.delete(`${method} ${path}`);
+    },
+    async finishInProgress() {
+      for (const run of held.splice(0)) await run();
+    },
     gate(ready) {
       gates.push(ready.catch(() => undefined));
     },
@@ -141,7 +188,27 @@ export function createMockServer(opts: { baseUrl?: string; latencyMs?: number } 
         return new Response(JSON.stringify(env), { status: 503, headers: { 'Content-Type': 'application/json', 'X-Request-Id': requestId, 'Retry-After': String(b.after) } });
       }
       const key = headers.get('Idempotency-Key');
-      if (key && idem.has(key)) return json(200, idem.get(key), requestId);
+      const sig = `${method} ${path}${url.search} ${bodySignature(init?.body)}`;
+      const repeatable = REPEATABLE_WRITES.some((re) => re.test(path));
+      const seen = key ? idem.get(key) : undefined;
+      if (seen) {
+        // The same key for another request is refused; otherwise the server tells what happened to the first one.
+        if (seen.sig !== sig) return json(409, fail('CONFLICT', 'Idempotency-Key was already used for a different request', { retryable: false, requestId }), requestId);
+        if (seen.state === 'OPEN') return json(409, fail('CONFLICT', 'A request with this Idempotency-Key is still in progress', { retryable: true, requestId }), requestId);
+        if (seen.state === 'SAVED')
+          return json(
+            409,
+            fail('CONFLICT', 'This request was already processed (at least in part) and its answer is no longer available. Reload to see the result.', {
+              details: { reason: 'ALREADY_SAVED' },
+              retryable: false,
+              requestId,
+            }),
+            requestId,
+          );
+        return json(seen.status ?? 200, seen.env, requestId, { 'Idempotent-Replayed': 'true' });
+      }
+      const planned = outcomes.get(`${method} ${path}`);
+      if (planned && --planned.times <= 0) outcomes.delete(`${method} ${path}`);
 
       for (const r of routes) {
         if (r.method !== method) continue;
@@ -157,13 +224,42 @@ export function createMockServer(opts: { baseUrl?: string; latencyMs?: number } 
         // Phase 11 §13.B0: a date outside the server's year range is a field error before any handler runs.
         const years = yearRangeIssues(method, path, url.searchParams, body);
         if (years.length) return json(400, fail('VALIDATION_FAILED', 'Request validation failed', { details: years, requestId }), requestId);
-        try {
+        const run = async (): Promise<{ response: Response } | { env: unknown; status: number }> => {
           const data = await r.handler({ method, path, params, query: url.searchParams, body, headers });
           // A handler may answer with a ready-made Response (file downloads such as CSV exports).
-          if (data instanceof Response) return data;
-          const env = isPaged(data) ? ok(data.items, { requestId }, data.pagination) : ok(data, { requestId });
-          if (key) idem.set(key, env);
-          return json(method === 'POST' ? 201 : 200, env, requestId);
+          if (data instanceof Response) return { response: data };
+          return { env: isPaged(data) ? ok(data.items, { requestId }, data.pagination) : ok(data, { requestId }), status: method === 'POST' ? 201 : 200 };
+        };
+        if (planned?.kind === 'IN_PROGRESS') {
+          if (key && !repeatable) idem.set(key, { sig, state: 'OPEN' });
+          held.push(async () => {
+            const done = await run().catch(() => null);
+            if (done && 'env' in done) savedUnderOutcome.push(`${method} ${path}`);
+            if (key && !repeatable) {
+              if (done && 'env' in done) idem.set(key, { sig, state: 'COMPLETED', env: done.env, status: done.status });
+              else idem.delete(key);
+            }
+          });
+          throw lostAnswer();
+        }
+        try {
+          const done = await run();
+          if ('response' in done) return done.response;
+          if (planned) {
+            savedUnderOutcome.push(`${method} ${path}`);
+            const gone = planned.kind === 'RESULT_UNKNOWN' ? planned.answer !== 'stored' : planned.answer === 'gone';
+            if (key && !repeatable) idem.set(key, gone ? { sig, state: 'SAVED' } : { sig, state: 'COMPLETED', env: done.env, status: done.status });
+            if (planned.kind === 'LOST') return Promise.reject(lostAnswer());
+            const again = Boolean(key) || repeatable;
+            const env = fail('INTERNAL_ERROR', 'The connection was interrupted while saving. Please check whether your change was saved before you repeat it.', {
+              details: { reason: 'RESULT_UNKNOWN', ...(again ? { retryAfterSeconds: 1 } : {}) },
+              retryable: again,
+              requestId,
+            });
+            return json(503, env, requestId, again ? { 'Retry-After': '1' } : {});
+          }
+          if (key) idem.set(key, { sig, state: 'COMPLETED', env: done.env, status: done.status });
+          return json(done.status, done.env, requestId);
         } catch (e) {
           if (e instanceof ApiError) return json(e.status || 400, fail(String(e.code), e.message, { details: e.details, retryable: e.retryable, requestId }), requestId);
           return json(500, fail('UNKNOWN', e instanceof Error ? e.message : 'Mock handler failed', { requestId }), requestId);

@@ -14,6 +14,8 @@ export * from './envelope';
 export * from './validation';
 export * from './http';
 export * from './config';
+export { clearOpenKeys, OPEN_KEY_TTL_MS } from './keyMemory';
+export { onSaveEvent, reloadAll, type SaveEvent } from './saveEvents';
 export { createMockServer, mockPage, mockCursorPage, type MockServer, type MockHandler, type MockRequest } from './mock';
 
 export const apiConfig = readApiConfig();

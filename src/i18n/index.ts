@@ -26,6 +26,11 @@ export function getLocale() {
   return locale;
 }
 
+/** Names joined in the person's language: "A, B and C". */
+export function formatList(parts: readonly string[]): string {
+  return new Intl.ListFormat(locale, { style: 'long', type: 'conjunction' }).format(parts);
+}
+
 export function interpolate(template: string, vars?: Vars): string {
   if (!vars) return template;
   return template.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m));

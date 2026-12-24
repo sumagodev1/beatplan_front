@@ -25,6 +25,8 @@ export interface KpiValue {
   direction: KpiDirection;
   value: Dec | null;
   reason?: KpiNullReason;
+  /** (v2.3) Only a COMPOSITE without a value: its parts that are BUILDING or RETENTION, in the order of the definition. */
+  missingComponents?: { code: string; label: string; reason: Exclude<KpiNullReason, 'NO_BASE'> }[];
   numerator?: Dec;
   denominator?: Dec;
   level?: KpiLevel;

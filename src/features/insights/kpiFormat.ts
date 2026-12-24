@@ -10,7 +10,7 @@
  * `previous`, `changePct`, `changePoints`, `current` and `trend` follow the same rule (the two changes as PERCENT).
  * Tables, reports, exports and screen-reader text use the unshortened value (`formatFull`).
  */
-import { t } from '@/i18n';
+import { formatList, t } from '@/i18n';
 import { dropZeroDecimal, groupDigits, isDecimalString, minutesParts, shorten } from './decimal';
 import type { Dec, KpiDirection, KpiUnit, KpiValue } from './types';
 
@@ -135,4 +135,13 @@ export function changeView(kv: Pick<KpiValue, 'unit' | 'direction' | 'previous' 
 function toneOf(direction: KpiDirection, arrow: 'up' | 'down' | null): ChangeTone {
   if (!arrow || direction === 'NONE') return 'neutral';
   return (direction === 'UP') === (arrow === 'up') ? 'good' : 'bad';
+}
+
+const REASON_KEY = { NO_BASE: 'insights.noBase', RETENTION: 'insights.retention', BUILDING: 'insights.buildingValue' } as const;
+
+/** Why a figure has no value, in words (never "0"): the missing parts of a score by the server's names (v2.3), else the reason. */
+export function reasonText(kv: Pick<KpiValue, 'reason' | 'missingComponents'>): string {
+  const parts = kv.missingComponents?.map((c) => c.label).filter(Boolean) ?? [];
+  if (parts.length) return t('insights.missingParts', { parts: formatList(parts) });
+  return t(REASON_KEY[kv.reason ?? 'NO_BASE']);
 }

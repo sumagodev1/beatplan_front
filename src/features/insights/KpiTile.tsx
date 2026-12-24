@@ -7,7 +7,10 @@
  * - no base / retention / building: "—" and the reason in words, no arrow;
  * - omitted (PERMISSION, MODULE, SCOPE, …): the tile is left out without a message (§8.2a);
  * - calculating: a skeleton of the same size while the answer is on its way;
- * - changed after closure: the closed figure, and "Now … after late data";
+ * - changed after closure: the closed figure, and "Now … after late data" (v2.3: `current` without
+ *   `changedSinceClosure`, e.g. pending visits, adds no line); a week closed before closed figures were kept
+ *   (`closedValueAvailable: false`) says the figure is today's;
+ * - a score without a value (v2.3) names the parts that are missing (`missingComponents`, labels from the server);
  * - definition changed: which definition the whole period was counted with.
  * `restated` and `building` of the answer are said once above the tiles (InsightNotes), not on every tile.
  */
@@ -16,7 +19,7 @@ import type { ReactNode } from 'react';
 import { t } from '@/i18n';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui';
-import { changeView, formatBase, formatFull, formatTile } from './kpiFormat';
+import { changeView, formatBase, formatFull, formatTile, reasonText } from './kpiFormat';
 import type { KpiLevel, KpiValue, OmitReason } from './types';
 import { useInsightFormat } from './useInsightFormat';
 
@@ -26,7 +29,6 @@ const LEVEL: Record<KpiLevel, { tone: 'green' | 'amber' | 'red'; icon: ReactNode
   LOW: { tone: 'red', icon: <CircleAlert size={12} aria-hidden />, key: 'insights.level.LOW' },
 };
 
-const REASON_KEY = { NO_BASE: 'insights.noBase', RETENTION: 'insights.retention', BUILDING: 'insights.buildingValue' } as const;
 
 export interface KpiTileProps {
   /** The figure; undefined while it is being calculated (with `loading`). */
@@ -72,7 +74,7 @@ export function KpiTile({ value: kv, omitted, loading, currency, className }: Kp
           {formatTile(kv.value, kv.unit, currency)}
         </span>
         <span className="sr-only" data-testid="kpi-tile-full">
-          {missing ? t(REASON_KEY[kv.reason ?? 'NO_BASE']) : formatFull(kv.value, kv.unit, currency)}
+          {missing ? reasonText(kv) : formatFull(kv.value, kv.unit, currency)}
         </span>
         {change?.text && (
           <span data-testid="kpi-tile-change" className={cn('inline-flex items-center text-xs font-medium', change.tone === 'good' ? 'text-emerald-700' : change.tone === 'bad' ? 'text-red-700' : 'text-ink-2')}>
@@ -82,8 +84,8 @@ export function KpiTile({ value: kv, omitted, loading, currency, className }: Kp
         )}
       </div>
       {missing ? (
-        <p data-testid="kpi-tile-reason" className="mt-0.5 text-xs text-ink-2">
-          {t(REASON_KEY[kv.reason ?? 'NO_BASE'])}
+        <p data-testid="kpi-tile-reason" className="mt-0.5 text-xs text-ink-2" aria-hidden>
+          {reasonText(kv)}
         </p>
       ) : (
         <div className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-ink-2">
@@ -94,6 +96,11 @@ export function KpiTile({ value: kv, omitted, loading, currency, className }: Kp
       {kv.changedSinceClosure && kv.current !== undefined && (
         <p data-testid="kpi-tile-after-closure" className="mt-1 text-xs text-ink-2">
           {t('insights.changedAfterClosure', { value: formatTile(kv.current, kv.unit, currency) })}
+        </p>
+      )}
+      {kv.closedValueAvailable === false && (
+        <p data-testid="kpi-tile-live-only" className="mt-1 text-xs text-ink-3">
+          {t('insights.closedNotKept')}
         </p>
       )}
       {kv.definitionChanged && (

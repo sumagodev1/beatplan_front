@@ -3,7 +3,8 @@
  * loading (the caller's skeleton of the layout), empty (reason + next step), error by code with Retry, no permission,
  * module off, too slow (REPORT_TIMEOUT: narrow the filter or export), and a filter choice this card has no figures for
  * (404 on a card, §3.3). Notes said once per answer: "Figures as of …" (only when asOf ≠ generatedAt), "Older figures
- * are still being prepared" (building), "Calculated again with the new rules on …" (restated).
+ * are still being prepared" (building), "Calculated again with the new rules on …" (restated); (v2.3, §2.7) a closed
+ * week shows the values of its closure, and a closed month says it can differ from the sum of its closed weeks.
  */
 import type { ReactNode } from 'react';
 import { CalendarClock, Hourglass, Lock, RefreshCcw, SearchX, Timer } from 'lucide-react';
@@ -99,12 +100,20 @@ export function InsightAnswer({ loading, error, empty, onRetry, skeleton, emptyT
 }
 
 /** The notes of one answer, said once above its figures (never on every tile). */
-export function InsightNotes({ answer, className }: { answer: Pick<KpiAnswerHead, 'asOf' | 'generatedAt' | 'building' | 'restated'>; className?: string }) {
+export function InsightNotes({
+  answer,
+  className,
+}: {
+  answer: Pick<KpiAnswerHead, 'asOf' | 'generatedAt' | 'building' | 'restated'> & { period?: KpiAnswerHead['period'] };
+  className?: string;
+}) {
   const fmt = useInsightFormat();
   const notes: { key: string; node: ReactNode }[] = [];
   if (answer.asOf !== answer.generatedAt) notes.push({ key: 'asOf', node: t('insights.asOf', { time: fmt.dateTime(answer.asOf) }) });
   if (answer.building) notes.push({ key: 'building', node: t('insights.building') });
   if (answer.restated) notes.push({ key: 'restated', node: t('insights.restated', { date: fmt.date(answer.restated.on) }) });
+  if (answer.period?.closed && answer.period.kind === 'WEEK') notes.push({ key: 'closedWeek', node: t('insights.closedWeek') });
+  if (answer.period?.closed && answer.period.kind === 'MONTH') notes.push({ key: 'monthLive', node: t('insights.monthLive') });
   if (!notes.length) return null;
   return (
     <Callout tone="info" icon={CalendarClock} className={className}>

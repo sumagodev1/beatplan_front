@@ -4893,23 +4893,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/kpi-definitions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** KPI definitions of the organization (BUILD_GUIDE I.7.1 catalogue, versioned) */
-        get: operations["TargetsController_kpis"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/admin/targets/{id}": {
         parameters: {
             query?: never;
@@ -7093,6 +7076,92 @@ export interface paths {
         };
         /** One team member's day: attendance, visits (joinable), tasks due, open exceptions — each block with its permission + module + scope; out of scope → 404 */
         get: operations["TeamLiveMobileController_memberDay"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/kpi-definitions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** KPI definitions: formula, version, day it starts, derived view keys and modules */
+        get: operations["KpiDefinitionsController_list"];
+        put?: never;
+        /** Add an own KPI (code x_…, at most 50) from the measure catalogue */
+        post: operations["KpiDefinitionsController_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/kpi-definitions/measures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Measures an own KPI can use, with the fields of the visit forms and the visit outcomes */
+        get: operations["KpiDefinitionsController_measures"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/kpi-definitions/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Change a KPI: labels, order and state at once; formula, direction and thresholds as a new version from effectiveFrom (today or later) or restateFrom (first of a month, at most 13 months back, with a reason) */
+        patch: operations["KpiDefinitionsController_update"];
+        trace?: never;
+    };
+    "/api/v1/admin/kpi-definitions/{code}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Versions of a KPI, newest first (append-only) */
+        get: operations["KpiDefinitionsController_versions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/kpis": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** KPIs I may ask for (own=true: about myself, no view key needed), and what is left out */
+        get: operations["KpisController_list"];
         put?: never;
         post?: never;
         delete?: never;
@@ -14926,19 +14995,6 @@ export interface components {
             items: components["schemas"]["TargetAchievement"][];
             asOf: string;
         };
-        KpiDefinitionRow: {
-            id: string;
-            code: string;
-            labels: components["schemas"]["LanguageLabels"];
-            unit: string;
-            aggregation: string;
-            definition: {
-                [key: string]: unknown;
-            };
-            active: boolean;
-            version: number;
-        };
-        KpiDefinitionList: components["schemas"]["KpiDefinitionRow"][];
         ExceptionActionEntry: {
             id: string;
             action: string;
@@ -17898,6 +17954,167 @@ export interface components {
             page: number;
             /** @default 30 */
             pageSize: number;
+        };
+        KpiThresholds: {
+            good: number;
+            warn: number;
+        };
+        KpiFormula: {
+            /** @enum {string} */
+            kind: "SUM" | "RATIO" | "COMPOSITE" | "TARGET";
+            numerator?: {
+                [key: string]: number;
+            };
+            denominator?: {
+                [key: string]: number;
+            };
+            components?: {
+                [key: string]: number;
+            };
+            scale: number;
+        };
+        KpiFormulaInput: {
+            /** @enum {string} */
+            kind: "SUM" | "RATIO" | "COMPOSITE" | "TARGET";
+            numerator?: {
+                [key: string]: number;
+            };
+            denominator?: {
+                [key: string]: number;
+            };
+            components?: {
+                [key: string]: number;
+            };
+            scale?: number;
+        };
+        KpiDefinitionRow: {
+            id: string;
+            code: string;
+            labels: components["schemas"]["LanguageLabels"];
+            unit: string;
+            aggregation: string;
+            definition: {
+                [key: string]: unknown;
+            };
+            active: boolean;
+            version: number;
+            formula: components["schemas"]["KpiFormula"] | null;
+            needsDefinition: boolean;
+            definitionVersion: number | null;
+            versionInForce: number | null;
+            effectiveFrom: string | null;
+            /** @enum {string} */
+            direction: "UP" | "DOWN" | "NONE";
+            thresholds: components["schemas"]["KpiThresholds"] | null;
+            sortOrder: number;
+            targetTypes: string[];
+            standard: boolean;
+            measures: string[];
+            requires: string[];
+            modules: string[];
+            frozenAtClosure: boolean;
+            period: boolean;
+        };
+        KpiDefinitionList: components["schemas"]["KpiDefinitionRow"][];
+        KpiDefinitionCreateRequest: {
+            code: string;
+            labels: {
+                en: string;
+                hi?: string;
+                mr?: string;
+            };
+            /** @enum {string} */
+            unit: "CURRENCY" | "COUNT" | "PERCENT" | "DURATION" | "DISTANCE";
+            formula: components["schemas"]["KpiFormulaInput"];
+            /**
+             * @default NONE
+             * @enum {string}
+             */
+            direction: "UP" | "DOWN" | "NONE";
+            thresholds?: components["schemas"]["KpiThresholds"] | null;
+            /** @default true */
+            active: boolean;
+            sortOrder?: number;
+            effectiveFrom?: string;
+            reason?: string;
+        };
+        KpiDefinitionUpdateRequest: {
+            version: number;
+            labels?: {
+                en: string;
+                hi?: string;
+                mr?: string;
+            };
+            active?: boolean;
+            sortOrder?: number;
+            formula?: components["schemas"]["KpiFormulaInput"];
+            /** @enum {string} */
+            direction?: "UP" | "DOWN" | "NONE";
+            thresholds?: components["schemas"]["KpiThresholds"] | null;
+            effectiveFrom?: string;
+            restateFrom?: string;
+            replaceScheduled?: boolean;
+            reason?: string;
+        };
+        KpiDefinitionVersion: {
+            version: number;
+            effectiveFrom: string | null;
+            inForce: boolean;
+            formula: components["schemas"]["KpiFormula"] | null;
+            /** @enum {string} */
+            direction: "UP" | "DOWN" | "NONE";
+            thresholds: components["schemas"]["KpiThresholds"] | null;
+            changeNote: string | null;
+            release: string | null;
+            actor: {
+                id: string;
+                name: string;
+            } | null;
+            createdAt: string;
+        };
+        KpiDefinitionVersionList: components["schemas"]["KpiDefinitionVersion"][];
+        KpiMeasureCatalogue: {
+            measures: {
+                key: string;
+                labels: components["schemas"]["LanguageLabels"];
+                /** @enum {string} */
+                grain: "DAY" | "PERIOD";
+                /** @enum {string} */
+                type: "COUNT" | "DAYS" | "MINUTES" | "KM" | "MONEY" | "VALUE";
+                requires: string;
+                module: string;
+                available: boolean;
+                frozen: boolean;
+            }[];
+            dynamic: {
+                key: string;
+                labels: components["schemas"]["LanguageLabels"];
+                /** @enum {string} */
+                source: "FIELD" | "OUTCOME";
+            }[];
+            limits: {
+                maxOwnKpis: number;
+                ownKpis: number;
+                maxParts: number;
+                weight: number;
+            };
+        };
+        KpiList: {
+            items: {
+                code: string;
+                labels: components["schemas"]["LanguageLabels"];
+                unit: string;
+                /** @enum {string} */
+                direction: "UP" | "DOWN" | "NONE";
+                thresholds: components["schemas"]["KpiThresholds"] | null;
+                version: number;
+                frozenAtClosure: boolean;
+            }[];
+            omitted: {
+                code: string;
+                /** @enum {string} */
+                reason: "MODULE" | "PERMISSION";
+            }[];
         };
         HealthResponse: {
             /** @enum {string} */
@@ -31210,39 +31427,6 @@ export interface operations {
             };
         };
     };
-    TargetsController_kpis: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        /** @enum {boolean} */
-                        success: true;
-                        data: components["schemas"]["KpiDefinitionList"];
-                        meta: components["schemas"]["ResponseMeta"];
-                    };
-                };
-            };
-            /** @description Standard error envelope */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-        };
-    };
     TargetsController_detail: {
         parameters: {
             query?: never;
@@ -36687,6 +36871,218 @@ export interface operations {
                         /** @enum {boolean} */
                         success: true;
                         data: components["schemas"]["TeamMemberDay"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    KpiDefinitionsController_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["KpiDefinitionList"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    KpiDefinitionsController_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KpiDefinitionCreateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["KpiDefinitionRow"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    KpiDefinitionsController_measures: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["KpiMeasureCatalogue"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    KpiDefinitionsController_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KpiDefinitionUpdateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["KpiDefinitionRow"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    KpiDefinitionsController_versions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["KpiDefinitionVersionList"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    KpisController_list: {
+        parameters: {
+            query?: {
+                own?: "true" | "false";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["KpiList"];
                         meta: components["schemas"]["ResponseMeta"];
                     };
                 };

@@ -2641,6 +2641,55 @@ export const MASTERS_SEED: { masters: SeedMasterList[]; terms: SeedTerm[] } = {
           }
         }
       ]
+    },
+    {
+      "key": "ageing_bucket",
+      "labels": {
+        "en": "Age group",
+        "hi": "आयु वर्ग",
+        "mr": "कालावधी गट"
+      },
+      "values": [
+        {
+          "code": "D0_7",
+          "sort": 1,
+          "labels": {
+            "en": "0–7 days",
+            "hi": "0–7 दिन",
+            "mr": "0–7 दिवस"
+          },
+          "metadata": {
+            "fromDays": 0,
+            "toDays": 7
+          }
+        },
+        {
+          "code": "D8_30",
+          "sort": 2,
+          "labels": {
+            "en": "8–30 days",
+            "hi": "8–30 दिन",
+            "mr": "8–30 दिवस"
+          },
+          "metadata": {
+            "fromDays": 8,
+            "toDays": 30
+          }
+        },
+        {
+          "code": "D31_PLUS",
+          "sort": 3,
+          "labels": {
+            "en": "31 days and more",
+            "hi": "31 दिन और अधिक",
+            "mr": "31 दिवस आणि अधिक"
+          },
+          "metadata": {
+            "fromDays": 31,
+            "toDays": null
+          }
+        }
+      ]
     }
   ],
   "terms": [

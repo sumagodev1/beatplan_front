@@ -161,7 +161,7 @@ function display(kind: keyof typeof fmtOpts, value: string): string {
     return displayFmt(kind, 'UTC').format(new Date(Date.UTC(y, m - 1, d)));
   }
   const at = new Date(value);
-  return Number.isNaN(at.getTime()) ? '—' : displayFmt(kind, getOrgTimeZone() ?? undefined).format(at);
+  return Number.isNaN(at.getTime()) ? '—' : displayFmt(kind, getDisplayTimeZone() ?? undefined).format(at);
 }
 const monthFmt = new Intl.DateTimeFormat('en-IN', { month: 'short', year: 'numeric', timeZone: 'UTC' });
 
@@ -230,6 +230,18 @@ export function setServerTimeZone(tz: string | null | undefined) {
   serverTimeZone = tz && isTimeZone(tz) ? tz : null;
 }
 export const getOrgTimeZone = () => serverTimeZone ?? workspaceTimeZone;
+/**
+ * The platform's clock: the backend's JOBS_TIMEZONE (default Asia/Kolkata), which jobs, usage, maintenance windows and
+ * platform exports go by. The API does not publish it yet (docs/GAPS.md); this is that default.
+ */
+export const PLATFORM_TIME_ZONE = 'Asia/Kolkata';
+/** The Super Admin portal (/sa): platform-wide screens, never on one organization's clock. */
+const onPlatformScreens = () => typeof window !== 'undefined' && /^\/sa(\/|$)/.test(window.location.pathname);
+/**
+ * The zone instants are shown in (fmtDateTime, fmtTime, …): the platform's clock on the Super Admin screens — also
+ * when an organization session is open in the same tab — and the organization's clock everywhere else.
+ */
+export const getDisplayTimeZone = () => (onPlatformScreens() ? PLATFORM_TIME_ZONE : getOrgTimeZone());
 function isTimeZone(tz: string): boolean {
   try {
     new Intl.DateTimeFormat('en-CA', { timeZone: tz });

@@ -5,7 +5,7 @@
  * Response schemas validate shape and enums, not formats (the server already validated them).
  */
 import { z } from 'zod';
-import { orgDayOf } from '@/lib/time';
+import { orgDayOf, PLATFORM_TIME_ZONE } from '@/lib/time';
 
 const str = z.string();
 const nstr = z.string().nullable();
@@ -660,11 +660,8 @@ export function jobAsOfError(asOf: string, today: string): string | null {
   return asOf > today ? 'v.notFuture' : null;
 }
 
-/**
- * The platform's business day zone: the backend's JOBS_TIMEZONE (default Asia/Kolkata), which jobs, usage and
- * platform exports go by. The API does not publish it yet (docs/GAPS.md); this is that default.
- */
-export const PLATFORM_TIME_ZONE = 'Asia/Kolkata';
+/** The platform's business day zone (src/lib/time.ts: the backend's JOBS_TIMEZONE, not published by the API yet). */
+export { PLATFORM_TIME_ZONE };
 /** Today on the platform's calendar (jobs `asOf`, usage), never the browser's or the UTC date. */
 export function platformToday(now = new Date()): string {
   return orgDayOf(now, PLATFORM_TIME_ZONE);

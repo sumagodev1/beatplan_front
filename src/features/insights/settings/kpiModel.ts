@@ -70,6 +70,19 @@ export function rulesOf(row: KpiDefinition, versions: KpiVersion[] | null | unde
   return { inForce: current ? ruleOfVersion(current) : ruleOfRow(row), planned };
 }
 
+/** The key of a KPI's loaded versions: code and row version, so versions loaded before a save are never used after it. */
+export const versionsKeyOf = (row: Pick<KpiDefinition, 'code' | 'version'>): string => `${row.code}@${row.version}`;
+
+/**
+ * Today's rule and the planned changes of a row; null while the versions of a KPI with a planned change are not loaded
+ * for this row version (review of 1287b86: after a save the editor must not start from the rule before it).
+ */
+export function rulesForRow(row: KpiDefinition, loaded: ReadonlyMap<string, KpiVersion[]> | null | undefined, today: string): { inForce: KpiRule; planned: KpiPlanned[] } | null {
+  if (!plannedChange(row, today)) return { inForce: ruleOfRow(row), planned: [] };
+  const v = loaded?.get(versionsKeyOf(row));
+  return v ? rulesOf(row, v, today) : null;
+}
+
 const SEED = new Map(KPI_SEED.kpis.map((k) => [k.code, k]));
 /** The delivered definition of a standard KPI (generated from the backend's seed), the starting point to define it again. */
 export const standardFormulaOf = (code: string): KpiFormula | null => (SEED.get(code)?.formula as KpiFormula | undefined) ?? null;

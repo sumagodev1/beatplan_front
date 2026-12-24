@@ -18,7 +18,7 @@ import { useOrgFormat } from '@/features/orgcore/ui';
 import { masterOptionsApi } from '@/features/studio/api';
 import { kpiDefinitionsApi } from './api';
 import type { KpiDefinition } from './schemas';
-import { formulaWords, measureNamer, plannedChange, ruleOfRow, rulesOf, thresholdWords, type KpiPlanned, type KpiRule } from './kpiModel';
+import { formulaWords, measureNamer, plannedChange, ruleOfRow, rulesForRow, thresholdWords, versionsKeyOf, type KpiPlanned, type KpiRule } from './kpiModel';
 import type { KpiNames } from './kpiErrors';
 import { KpiEditor } from './KpiEditor';
 import { KpiHistory } from './KpiHistory';
@@ -38,10 +38,12 @@ export default function KpiSettings() {
   // The row carries the last saved rule, which may start later: for a KPI with a planned change today's rule and every
   // planned change come from its versions (review of e427812, MUST 4).
   const plannedRows = useMemo(() => rows.filter((r) => plannedChange(r, today)), [rows, today]);
-  const plannedKey = plannedRows.map((r) => `${r.code}@${r.version}`).join(',');
-  const versions = useAsync(plannedRows.length ? () => Promise.all(plannedRows.map(async (r) => [r.code, await kpiDefinitionsApi.versions(r.code)] as const)).then((e) => new Map(e)) : null, [
-    plannedKey,
-  ]);
+  const plannedKey = plannedRows.map(versionsKeyOf).join(',');
+  // Keyed by code and row version: after a save the versions of the row before it are never used (review of 1287b86).
+  const versions = useAsync(
+    plannedRows.length ? () => Promise.all(plannedRows.map(async (r) => [versionsKeyOf(r), await kpiDefinitionsApi.versions(r.code)] as const)).then((e) => new Map(e)) : null,
+    [plannedKey],
+  );
   const names: KpiNames = useMemo(() => {
     const byCode = new Map(rows.map((r) => [r.code, r]));
     const typeLabels = new Map((types.data?.values ?? []).map((v) => [v.code, v.labels]));
@@ -97,11 +99,7 @@ export default function KpiSettings() {
   const offMixes = rows.filter((r) => !r.active && r.standard && r.formula?.kind === 'COMPOSITE');
   const unitSuffix = (r: KpiDefinition) => (r.unit === 'PERCENT' ? t('insights.kpi.percentSuffix') : '');
   /** Today's rule and the planned changes; null while the versions of a KPI with a planned change are not loaded. */
-  const rulesFor = (r: KpiDefinition): { inForce: KpiRule; planned: KpiPlanned[] } | null => {
-    if (!plannedChange(r, today)) return { inForce: ruleOfRow(r), planned: [] };
-    const v = versions.data?.get(r.code);
-    return v ? rulesOf(r, v, today) : null;
-  };
+  const rulesFor = (r: KpiDefinition): { inForce: KpiRule; planned: KpiPlanned[] } | null => rulesForRow(r, versions.data, today);
 
   const columns: Column<KpiDefinition>[] = [
     {

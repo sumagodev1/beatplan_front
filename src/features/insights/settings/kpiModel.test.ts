@@ -166,6 +166,26 @@ describe('review of e427812: planned changes, repeated figures, signs and bracke
     const labelsOnly = [v(4, '2026-12-20', true, null), v(3, '2027-01-10', false, 'planned_visits')];
     expect(rulesOf(planned, labelsOnly, today).planned.map((p) => p.version)).toEqual([3]);
   });
+  it('rulesForRow: versions loaded for an older row version are never used (review of 1287b86)', async () => {
+    const { rulesForRow, versionsKeyOf } = await import('./kpiModel');
+    const v = (version: number, effectiveFrom: string, inForce: boolean, key: string) => ({
+      version,
+      effectiveFrom,
+      inForce,
+      formula: { kind: 'SUM' as const, numerator: { [key]: 1 }, scale: 1 },
+      direction: 'UP' as const,
+      thresholds: null,
+      changeNote: null,
+      release: null,
+      actor: null,
+      createdAt: '',
+    });
+    const before = [v(3, '2027-01-10', false, 'planned_visits'), v(2, '2026-01-01', true, 'completed_visits')];
+    const loaded = new Map([[versionsKeyOf({ code: planned.code, version: planned.version - 1 }), before]]);
+    expect(rulesForRow(planned, loaded, '2026-12-24')).toBeNull();
+    loaded.set(versionsKeyOf(planned), before);
+    expect(rulesForRow(planned, loaded, '2026-12-24')?.planned.map((p) => p.version)).toEqual([3]);
+  });
   it('the same figure on two lines is a message with its name', async () => {
     const { draftProblems } = await import('./kpiModel');
     const d = {

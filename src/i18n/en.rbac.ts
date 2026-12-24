@@ -482,6 +482,8 @@ export const enRbac = {
   'rbac.policy.opt.visit.productiveRule.OUTCOME': 'It has a productive outcome',
   'rbac.policy.opt.visit.productiveRule.OUTCOME_OR_FORM': 'It has a productive outcome or a submitted report',
   'rbac.policy.opt.visit.productiveRule.OUTCOME_OR_TASK': 'It has a productive outcome or a task done',
+  // Phase 11 §13.B1: the guide's rule, default for organizations created from Phase 11 on
+  'rbac.policy.opt.visit.productiveRule.OUTCOME_OR_FORM_OR_TASK': 'It has a productive outcome, a submitted report or a task done',
   'rbac.policy.f.beat.approvalRequired': '{beatPlans} need approval',
   'rbac.policy.f.beat.lockTime': 'Lock time',
   'rbac.policy.f.beat.lockDaysBefore': 'Lock days before the start',

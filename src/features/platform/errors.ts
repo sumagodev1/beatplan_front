@@ -260,6 +260,9 @@ export function platformErrorView(e: unknown): PlatformErrorView {
       const reason = String(d.reason ?? '');
       if (reason === 'OVERRIDE_LAYER_DISABLED')
         return { code: e.code, title: title(e.code), message: t(d.layer === 'USER' ? 'err.CONFLICT.OVERRIDE_LAYER_DISABLED.USER' : 'err.CONFLICT.OVERRIDE_LAYER_DISABLED.ROLE') };
+      // A half-day leave that clashes with the same half of another request names the day and the half (beatplan_back 3480b87).
+      if (reason === 'OVERLAPPING_LEAVE' && (d.part === 'MORNING' || d.part === 'AFTERNOON') && typeof d.date === 'string')
+        return { code: e.code, title: title(e.code), message: t(d.part === 'MORNING' ? 'err.CONFLICT.OVERLAPPING_LEAVE.MORNING' : 'err.CONFLICT.OVERLAPPING_LEAVE.AFTERNOON', { date: fmtDate(d.date) }) };
       return { code: e.code, title: title(e.code), message: hasMessage(`err.CONFLICT.${reason}`) ? t(key(`err.CONFLICT.${reason}`)) : t('err.CONFLICT') };
     }
     case 'DUPLICATE':

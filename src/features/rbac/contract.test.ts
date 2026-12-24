@@ -231,10 +231,10 @@ describe('Phase 4 seed (backend platform data)', () => {
     const calc = Object.fromEntries(SEED_TEMPLATES.map((t) => [t.key, t.calculatedChannel]));
     expect(calc).toMatchObject({ FIELD_EMPLOYEE: 'MOBILE', MANAGER: 'BOTH', ORG_ADMIN: 'BOTH' });
   });
-  it('has the 92 policy fields of fifteen sections (Phase 10 §11.1 attendance.startFieldWorkStep; Phase 9 §11.13 six future flags + notification.staleAfterHours; Phase 9 review §11.12 expense.approveAboveClaimed + task.defaultDueTime …; Phase 9 §11.6 visit.requireAttendance + productiveRule, §11.8 expense, §11.1 files, §11.3 attendance, §11.4 leave, §11.5 gps; Phase 8 planning §11.0 + §11.9 P8-S4 planning windows + §11.10 commitmentOverTarget) (tracking window, override layers) and 124 navigation items (Phase 10 §11.8 mgr-records; §11.1 mobile tabs team / approvals + drawer tasks, expenses, leave, records, forms, team-exceptions, team-tasks, map, permissions, settings …; Phase 9 mobile drawer notifications; §11.3 six field rows; Phase 8 planning nav §11.0; customer weakAccuracyM + maxContacts §11.9.8; Phase 7 org setup + org-modules §11.9.2)', () => {
-    expect(SEED_POLICY_FIELDS).toHaveLength(92);
+  it('has the 95 policy fields of sixteen sections (Phase 11 §13.B1 targets.shortfall* ×3; Phase 10 §11.1 attendance.startFieldWorkStep; Phase 9 §11.13 six future flags + notification.staleAfterHours; Phase 9 review §11.12 expense.approveAboveClaimed + task.defaultDueTime …; Phase 9 §11.6 visit.requireAttendance + productiveRule, §11.8 expense, §11.1 files, §11.3 attendance, §11.4 leave, §11.5 gps; Phase 8 planning §11.0 + §11.9 P8-S4 planning windows + §11.10 commitmentOverTarget) (tracking window, override layers) and 135 navigation items (Phase 11 §13.B1 org-exports, org-calendar-view, org-map, org-dashboards, org-kpis, mgr-calendar, mgr-map, me-calendar, phone my-figures, team-figures, calendar; Phase 10 §11.8 mgr-records; §11.1 mobile tabs team / approvals + drawer tasks, expenses, leave, records, forms, team-exceptions, team-tasks, map, permissions, settings …; Phase 9 mobile drawer notifications; §11.3 six field rows; Phase 8 planning nav §11.0; customer weakAccuracyM + maxContacts §11.9.8; Phase 7 org setup + org-modules §11.9.2)', () => {
+    expect(SEED_POLICY_FIELDS).toHaveLength(95);
     expect([...new Set(SEED_POLICY_FIELDS.map((f) => f.section))]).toEqual([...S.POLICY_SECTION_KEYS]);
-    expect(SEED_NAV_KEYS_FOR_TEST()).toHaveLength(124);
+    expect(SEED_NAV_KEYS_FOR_TEST()).toHaveLength(135);
   });
 });
 

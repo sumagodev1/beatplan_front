@@ -82,7 +82,7 @@ const REQ_STATES: Record<string, Labels> = {
   CANCELLED: L('Cancelled', 'रद्द', 'रद्द'),
 };
 /** Platform template catalogue (§2, Sumago-maintained). */
-const CATALOGUE: { templateKey: string; eventCode: string; variables: string[]; pushVariables: string[]; route: string }[] = [
+const CATALOGUE: { templateKey: string; eventCode: string; variables: string[]; pushVariables: string[]; route: string | null }[] = [
   { templateKey: 'exception.missed', eventCode: 'VISIT_MISSED', variables: ['employeeName', 'customerName', 'date'], pushVariables: ['employeeName', 'date'], route: 'exceptions' },
   { templateKey: 'planning.absence', eventCode: 'ABSENCE_REPLANNING', variables: ['employeeName', 'fromDate', 'toDate'], pushVariables: ['employeeName'], route: 'replanning' },
   { templateKey: 'planning.carry_forward', eventCode: 'CARRY_FORWARD', variables: ['customerName', 'date'], pushVariables: ['date'], route: 'exceptions' },
@@ -112,6 +112,12 @@ const CATALOGUE: { templateKey: string; eventCode: string; variables: string[]; 
   { templateKey: 'subscription.expiring', eventCode: 'SUBSCRIPTION_EXPIRING', variables: ['daysLeft', 'periodEnd'], pushVariables: ['daysLeft'], route: 'home' },
   { templateKey: 'target.shortfall', eventCode: 'TARGET_SHORTFALL', variables: ['metric', 'achieved', 'target'], pushVariables: ['metric'], route: 'targets' },
   { templateKey: 'task.escalated', eventCode: 'ESCALATION', variables: ['title', 'userName', 'comment'], pushVariables: ['title'], route: 'tasks' },
+  // Phase 11 §13.B1 (beatplan_back faa4eb9): export notices name the report and the job only (never a link to the file:
+  // the file is fetched from the exports screen); the productive-rule notice goes once to policy editors of
+  // organizations that existed before Phase 11. None of the three has a link on the server.
+  { templateKey: 'export.ready', eventCode: 'EXPORT_READY', variables: ['report', 'jobId'], pushVariables: [], route: null },
+  { templateKey: 'export.failed', eventCode: 'EXPORT_READY', variables: ['report', 'jobId'], pushVariables: [], route: null },
+  { templateKey: 'policy.productive_rule_option', eventCode: 'PRODUCT_NOTICE', variables: [], pushVariables: [], route: null },
 ];
 const DEFAULT_TEXT: Record<string, { subject: string; body: string }> = {
   'exception.missed': { subject: 'Missed {{term.visit}}', body: '{{employeeName}} missed the {{term.visit}} to {{customerName}} on {{date}}.' },
@@ -139,6 +145,12 @@ const DEFAULT_TEXT: Record<string, { subject: string; body: string }> = {
   'subscription.expiring': { subject: 'Subscription ends soon', body: 'The subscription ends in {{daysLeft}} days ({{periodEnd}}).' },
   'target.shortfall': { subject: 'Target shortfall', body: '{{metric}}: {{achieved}} of {{target}}.' },
   'task.escalated': { subject: '{{term.task}} escalated', body: '{{userName}} escalated "{{title}}": {{comment}}' },
+  'export.ready': { subject: 'Export ready', body: 'Your export {{report}} is ready' },
+  'export.failed': { subject: 'Export not created', body: 'Your export {{report}} could not be created' },
+  'policy.productive_rule_option': {
+    subject: 'New rule for productive visits',
+    body: 'A {{term.visit}} can now also count as productive when a form was submitted or a task was finished. Your organization keeps its current rule until you change it in the Policy Center.',
+  },
 };
 const SAMPLE: Record<string, string> = {
   employeeName: 'Asha Rao',
@@ -638,16 +650,20 @@ const leaveDayList = (l: Pick<MLeave, 'fromDate' | 'toDate' | 'fromHalf' | 'toHa
  * Server attendance-context `leaveParts`: the approved leave of a person on a day, the morning and the afternoon OR'd
  * across requests (a morning request and an afternoon request make a FULL day); null without approved leave.
  */
+/** Server leave-rules `leaveHalves`: which halves of `date` a leave covers (attendance day and overlap check). */
+function leaveHalvesOn(l: Pick<MLeave, 'fromDate' | 'toDate' | 'fromHalf' | 'toHalf'>, date: string, amount = leaveAmountOn(l, date)) {
+  const afternoonOnly = date === l.fromDate && l.fromHalf === 'SECOND';
+  const morningOnly = date === l.toDate && l.toHalf === 'FIRST';
+  return { morning: amount >= 1 || !afternoonOnly || morningOnly, afternoon: amount >= 1 || !morningOnly || afternoonOnly };
+}
 function leavePartOn(t: TField, userId: string, date: string): 'FULL' | 'MORNING' | 'AFTERNOON' | null {
   let morning = false;
   let afternoon = false;
   for (const l of t.leaves) {
     if (l.userId !== userId || l.status !== 'APPROVED' || l.fromDate > date || l.toDate < date || isoDow(date) === 7) continue;
-    const amount = leaveAmountOn(l, date);
-    const afternoonOnly = date === l.fromDate && l.fromHalf === 'SECOND';
-    const morningOnly = date === l.toDate && l.toHalf === 'FIRST';
-    morning ||= amount >= 1 || !afternoonOnly || morningOnly;
-    afternoon ||= amount >= 1 || !morningOnly || afternoonOnly;
+    const h = leaveHalvesOn(l, date);
+    morning ||= h.morning;
+    afternoon ||= h.afternoon;
   }
   if (!morning && !afternoon) return null;
   return morning && afternoon ? 'FULL' : morning ? 'MORNING' : 'AFTERNOON';
@@ -993,6 +1009,9 @@ function seed(tenantId: string, t: TField) {
     );
     for (const p of mine) notify(tenantId, t, u.id, 'attendance.late_check_in', { employeeName: p.name, minutes: '18' }, { userId: p.id }, at(d0, 9 * 60 + 50));
     notify(tenantId, t, u.id, 'approval.requested', { title: 'Leave request', requester: mine[0]?.name ?? '—' }, {}, at(d0, 8 * 60));
+    // Phase 11 §13.B1: the sample organizations existed before Phase 11, so their policy editors got the one notice
+    // about the new productive-visit option (the access migration sends it once).
+    if (authzOf(tenantId, u.id).permissions.includes('org.policy.manage')) notify(tenantId, t, u.id, 'policy.productive_rule_option', {}, {}, at(addDays(d0, -2), 7 * 60));
   }
   // Keep the seeded ids across reloads (deep links such as ?claim= and /visits/:id must keep working).
   save();
@@ -1500,7 +1519,7 @@ function notify(tenantId: string, t: TField, userId: string, templateKey: string
         bodyLabels: Object.fromEntries(per.map(([l, x]) => [l, render(tenantId, x.body, data)])),
       };
     })(),
-    link: { route: cat.route, params },
+    link: cat.route ? { route: cat.route, params } : null,
     urgent: ev.urgent,
     mandatory: ev.mandatory,
     readAt: null,
@@ -2638,17 +2657,34 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     if ((fromHalf || toHalf) && type.metadata.halfDayAllowed === false) throw invalid('fromHalf', 'Half days are not allowed for this type', 'HALF_DAY_NOT_ALLOWED');
     const days = workingDays(c, c.userId, b.fromDate as string, b.toDate as string, fromHalf, toHalf);
     if (!days) throw invalid('toDate', 'No working days in this range', 'NO_WORKING_DAYS');
-    // Server: two half days of the same date (morning + afternoon) do not overlap.
-    const mine = leaveDayList({ fromDate: b.fromDate as string, toDate: b.toDate as string, fromHalf, toHalf });
-    const overlap = c.t.leaves.find(
-      (x) =>
-        x.userId === c.userId &&
-        ['PENDING', 'APPROVED'].includes(x.status) &&
-        x.fromDate <= (b.toDate as string) &&
-        x.toDate >= (b.fromDate as string) &&
-        leaveDayList(x).some((o) => (mine.find((d) => d.date === o.date)?.amount ?? 0) + o.amount > 1),
-    );
-    if (overlap) throw err('CONFLICT', 'You already asked for leave on these days', 409, { reason: 'OVERLAPPING_LEAVE', requestId: overlap.id });
+    // Server (beatplan_back 3480b87): a day may hold a morning half and an afternoon half of two requests, never the same
+    // half twice; the first clash (oldest request first) is named with its date and part.
+    const span = { fromDate: b.fromDate as string, toDate: b.toDate as string, fromHalf, toHalf };
+    const mine = new Map(leaveDayList(span).map((d) => [d.date, leaveHalvesOn(span, d.date, d.amount)]));
+    let clash: { id: string; date: string; part: 'FULL' | 'MORNING' | 'AFTERNOON' } | null = null;
+    for (const x of c.t.leaves
+      .filter((o) => o.userId === c.userId && ['PENDING', 'APPROVED'].includes(o.status) && o.fromDate <= span.toDate && o.toDate >= span.fromDate)
+      .sort((a, z) => a.createdAt.localeCompare(z.createdAt) || a.id.localeCompare(z.id))) {
+      for (const o of leaveDayList(x)) {
+        const m = mine.get(o.date);
+        if (!m || o.amount <= 0) continue;
+        const theirs = leaveHalvesOn(x, o.date, o.amount);
+        const morning = m.morning && theirs.morning;
+        const afternoon = m.afternoon && theirs.afternoon;
+        if (morning || afternoon) {
+          clash = { id: x.id, date: o.date, part: morning && afternoon ? 'FULL' : morning ? 'MORNING' : 'AFTERNOON' };
+          break;
+        }
+      }
+      if (clash) break;
+    }
+    if (clash)
+      throw err(
+        'CONFLICT',
+        clash.part === 'FULL' ? 'You already have leave on these days' : `You already have leave for the ${clash.part === 'MORNING' ? 'morning' : 'afternoon'} of ${clash.date}`,
+        409,
+        { reason: 'OVERLAPPING_LEAVE', requestId: clash.id, date: clash.date, part: clash.part },
+      );
     const year = Number((b.fromDate as string).slice(0, 4));
     const bal = balanceOf(c, c.userId, typeCode, year);
     if (type.metadata.allowNegative !== true && typeCode !== 'UNPAID' && bal.available < days)

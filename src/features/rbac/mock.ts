@@ -375,6 +375,9 @@ function seedTenant(tenantId: string): TState {
     const defaults = flattenPolicy(defaultPolicy());
     const org = flattenPolicy(onlySections(ws.policies));
     t.orgPolicy = unflattenPolicy(Object.fromEntries(Object.entries(org).filter(([k, v]) => JSON.stringify(defaults[k]) !== JSON.stringify(v))));
+    // Phase 11 §13.B1: the access migration writes the old default OUTCOME into every organization that existed before
+    // and had no own value (the new default OUTCOME_OR_FORM_OR_TASK is for organizations created from now on).
+    if (!('visit.productiveRule' in flattenPolicy(t.orgPolicy))) t.orgPolicy = unflattenPolicy({ ...(flattenPolicy(t.orgPolicy) as Record<string, unknown>), 'visit.productiveRule': 'OUTCOME' });
     // The sample organization's own audit trail (newest 200) as server rows.
     t.audit = [...ws.audit]
       .sort((a, b) => b.at.localeCompare(a.at))

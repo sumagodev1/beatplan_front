@@ -36,11 +36,11 @@ installOrgCoreMock(server, auth, { persist: false });
 installPlanningMock(server, auth, { persist: false });
 installFieldworkMock(server, auth, { persist: false });
 
-async function fail(p: Promise<unknown>): Promise<{ code: string; status: number; details?: Record<string, unknown> }> {
+async function fail(p: Promise<unknown>): Promise<{ code: string; status: number; message: string; details?: Record<string, unknown> }> {
   try {
     await p;
   } catch (e) {
-    return e as { code: string; status: number; details?: Record<string, unknown> };
+    return e as { code: string; status: number; message: string; details?: Record<string, unknown> };
   }
   throw new Error('expected the request to fail');
 }
@@ -235,9 +235,28 @@ describe('leave (§4)', () => {
     expect(morning.days).toBe(0.5);
     const afternoon = await post('/admin/leave/requests', { typeCode: type, fromDate: '2026-12-30', toDate: '2026-12-30', fromHalf: 'SECOND', reason: 'bank' }, S.leaveRequestSchema);
     expect(afternoon.days).toBe(0.5);
-    // Server rule (leave.service): a day overlaps when the amounts on it add up to more than one day.
+    // Server rule (leave.service, beatplan_back 3480b87): never the same half of a day twice; the clash names the day and part.
     const third = await fail(api.post('/admin/leave/requests', { typeCode: type, fromDate: '2026-12-30', toDate: '2026-12-30', reason: 'again' }));
+    // the full day meets the oldest request first (both were made in the same millisecond here, so either half): the
+    // clash names that request and its half
     expect([third.status, third.details?.reason]).toEqual([409, 'OVERLAPPING_LEAVE']);
+    const half = third.details?.part === 'MORNING' ? { id: morning.id, word: 'morning' } : { id: afternoon.id, word: 'afternoon' };
+    expect(third.details).toMatchObject({ requestId: half.id, date: '2026-12-30' });
+    expect(third.message).toBe(`You already have leave for the ${half.word} of 2026-12-30`);
+    caller = { tenantId: 'ten_nova', userId: admin };
+  });
+  it('the same half of a day twice is refused with the day and the half (beatplan_back 3480b87); the other half stays possible', async () => {
+    caller = { tenantId: 'ten_nova', userId: field };
+    // UNPAID has no balance check, so the test does not depend on what the other tests used. 2026-12-29 is a Tuesday.
+    const morning = await post('/admin/leave/requests', { typeCode: 'UNPAID', fromDate: '2026-12-29', toDate: '2026-12-29', toHalf: 'FIRST', reason: 'doctor' }, S.leaveRequestSchema);
+    const again = await fail(api.post('/admin/leave/requests', { typeCode: 'UNPAID', fromDate: '2026-12-29', toDate: '2026-12-29', toHalf: 'FIRST', reason: 'twice' }));
+    expect([again.status, again.code, again.message]).toEqual([409, 'CONFLICT', 'You already have leave for the morning of 2026-12-29']);
+    expect(again.details).toEqual({ reason: 'OVERLAPPING_LEAVE', requestId: morning.id, date: '2026-12-29', part: 'MORNING' });
+    // A leave from the 28th until noon on the 29th covers the 29th's morning too
+    const across = await fail(api.post('/admin/leave/requests', { typeCode: 'UNPAID', fromDate: '2026-12-28', toDate: '2026-12-29', toHalf: 'FIRST', reason: 'trip' }));
+    expect(across.details).toMatchObject({ date: '2026-12-29', part: 'MORNING' });
+    const afternoon = await post('/admin/leave/requests', { typeCode: 'UNPAID', fromDate: '2026-12-29', toDate: '2026-12-29', fromHalf: 'SECOND', reason: 'bank' }, S.leaveRequestSchema);
+    expect(afternoon.days).toBe(0.5);
     caller = { tenantId: 'ten_nova', userId: admin };
   });
   it('the Org Admin holds leave.balance.manage (seeded since §11.3)', () => {
@@ -486,5 +505,36 @@ describe('notification open (Phase 10 §11.5)', () => {
     expect((await get(`/me/notifications/${n.id}`, S.notificationItemSchema)).readAt).toBe(opened.readAt);
     expect((await fail(api.get('/me/notifications/00000000-0000-4000-8000-000000000000'))).status).toBe(404);
     expect((await fail(api.get('/me/notifications/nope'))).status).toBe(400);
+  });
+});
+
+describe('Phase 11 §13.B1 in the mock (beatplan_back faa4eb9)', () => {
+  it('the three new notices are in the catalogue without a link; the sample organization’s policy editors got the productive-rule notice once', async () => {
+    const tpls = await get('/admin/notifications/templates?channel=IN_APP&locale=en', z.array(S.adminTemplateSchema));
+    const byKey = Object.fromEntries(tpls.map((x) => [x.templateKey, x]));
+    expect(byKey['export.ready']).toMatchObject({ subject: 'Export ready', body: 'Your export {{report}} is ready' });
+    expect(byKey['export.failed']).toMatchObject({ subject: 'Export not created' });
+    expect(byKey['policy.productive_rule_option']?.body).toContain('{{term.visit}}');
+    const list = await get('/me/notifications?status=all&limit=50', z.array(S.notificationItemSchema));
+    const notice = list.filter((n) => n.templateKey === 'policy.productive_rule_option');
+    expect(notice).toHaveLength(1);
+    expect(notice[0].link).toBeNull();
+    expect(notice[0].title).toBe('New rule for productive visits');
+    expect(notice[0].body).not.toContain('{{');
+    caller = { tenantId: 'ten_nova', userId: field };
+    const mine = await get('/me/notifications?status=all&limit=50', z.array(S.notificationItemSchema));
+    expect(mine.some((n) => n.templateKey === 'policy.productive_rule_option')).toBe(false);
+  });
+  it('an organization that existed before keeps OUTCOME; the platform default for new organizations is the guide’s rule', async () => {
+    const pol = (await api.get('/admin/policies')).data as { values?: Record<string, unknown>; policy?: Record<string, unknown>; effective: Record<string, unknown>; fields: { path: string; default: unknown; options?: string[] }[] };
+    const field = pol.fields.find((f) => f.path === 'visit.productiveRule')!;
+    expect(field.default).toBe('OUTCOME_OR_FORM_OR_TASK');
+    expect(field.options).toEqual(['OUTCOME', 'OUTCOME_OR_FORM', 'OUTCOME_OR_TASK', 'OUTCOME_OR_FORM_OR_TASK']);
+    expect(JSON.stringify(pol.effective)).toContain('"productiveRule":"OUTCOME"');
+    expect(pol.fields.filter((f) => f.path.startsWith('targets.')).map((f) => [f.path, f.default])).toEqual([
+      ['targets.shortfallNotify', true],
+      ['targets.shortfallPoints', 20],
+      ['targets.shortfallFromElapsedPct', 50],
+    ]);
   });
 });

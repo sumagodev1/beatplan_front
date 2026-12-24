@@ -74,6 +74,8 @@ const CATALOGUE: [string, Kind, string, string, string?][] = [
   ['api_calls_per_day', 'LIMIT', 'LIMIT', 'API / webhook calls per day', 'calls'],
   ['max_workflows', 'LIMIT', 'LIMIT', 'Workflows', 'workflows'],
   ['max_approval_levels', 'LIMIT', 'LIMIT', 'Approval levels per rule', 'levels'],
+  // Phase 11 §13.B1: rows of finished background exports per calendar month (`used` stays null until exports count it)
+  ['export_rows_per_month', 'LIMIT', 'LIMIT', 'Export rows per month', 'rows'],
   ['custom_domain', 'FEATURE', 'FEATURE', 'Custom domains'],
   ['white_label', 'FEATURE', 'FEATURE', 'White-label branding'],
   ['data_export', 'FEATURE', 'FEATURE', 'Data export'],
@@ -90,7 +92,7 @@ const PLAN_SEED: { key: string; name: string; tier: number; desc: string; module
     desc: 'Core users, beat plans, visits, attendance, basic hierarchy quotas',
     modules: STARTER,
     features: ['data_export'],
-    limits: { max_users: 25, max_hierarchy_levels: 3, storage_gb: 5, max_devices_per_user: 1, api_calls_per_day: 0, max_workflows: 0, max_approval_levels: 5 },
+    limits: { max_users: 25, max_hierarchy_levels: 3, storage_gb: 5, max_devices_per_user: 1, api_calls_per_day: 0, max_workflows: 0, max_approval_levels: 5, export_rows_per_month: 1_000_000 },
     monthly: 2999,
   },
   {
@@ -100,7 +102,7 @@ const PLAN_SEED: { key: string; name: string; tier: number; desc: string; module
     desc: 'Starter + GPS, targets, tasks, expenses and approvals',
     modules: GROWTH,
     features: ['data_export'],
-    limits: { max_users: 100, max_hierarchy_levels: 5, storage_gb: 25, max_devices_per_user: 2, api_calls_per_day: 10000, max_workflows: 0, max_approval_levels: 5 },
+    limits: { max_users: 100, max_hierarchy_levels: 5, storage_gb: 25, max_devices_per_user: 2, api_calls_per_day: 10000, max_workflows: 0, max_approval_levels: 5, export_rows_per_month: 10_000_000 },
     monthly: 7999,
   },
   {
@@ -110,7 +112,7 @@ const PLAN_SEED: { key: string; name: string; tier: number; desc: string; module
     desc: 'Growth + dynamic entities / workflows, report builder, webhooks / API hub',
     modules: PRO,
     features: ['data_export', 'white_label'],
-    limits: { max_users: 500, max_hierarchy_levels: 8, storage_gb: 100, max_devices_per_user: 2, api_calls_per_day: 100000, max_workflows: 30, max_approval_levels: 5 },
+    limits: { max_users: 500, max_hierarchy_levels: 8, storage_gb: 100, max_devices_per_user: 2, api_calls_per_day: 100000, max_workflows: 30, max_approval_levels: 5, export_rows_per_month: 50_000_000 },
     monthly: 19999,
   },
   {
@@ -120,7 +122,7 @@ const PLAN_SEED: { key: string; name: string; tier: number; desc: string; module
     desc: 'Professional + custom domains, SSO, industry extensions, unlimited quotas',
     modules: ENT,
     features: ['data_export', 'white_label', 'custom_domain'],
-    limits: { max_users: null, max_hierarchy_levels: 15, storage_gb: null, max_devices_per_user: 3, api_calls_per_day: null, max_workflows: null, max_approval_levels: 5 },
+    limits: { max_users: null, max_hierarchy_levels: 15, storage_gb: null, max_devices_per_user: 3, api_calls_per_day: null, max_workflows: null, max_approval_levels: 5, export_rows_per_month: null },
     monthly: 49999,
   },
 ];
@@ -463,6 +465,28 @@ function seedCatalogue(): Pick<MockPlatformState, 'features' | 'plans' | 'addons
     },
   ];
   return { features, plans, addons };
+}
+
+/**
+ * A browser workspace saved before a catalogue feature existed gains it like an upgraded database (the release's
+ * migration): the feature row, and on every plan the seed plan's value, or the migration's value for a plan the Super
+ * Admin added (Phase 11 §13.B1: `export_rows_per_month` 1 000 000).
+ */
+const UPGRADE_LIMIT_FOR_ADDED_PLANS: Record<string, number | null> = { export_rows_per_month: 1_000_000 };
+function upgradeCatalogue(st: MockPlatformState): MockPlatformState {
+  const seeded = seedCatalogue();
+  for (const f of seeded.features) {
+    if (st.features.some((x) => x.key === f.key)) continue;
+    st.features.push(f);
+    for (const plan of st.plans) {
+      if (plan.entitlements.some((e) => e.featureKey === f.key)) continue;
+      const fromSeed = seeded.plans.find((x) => x.key === plan.key)?.entitlements.find((e) => e.featureKey === f.key);
+      plan.entitlements.push(
+        fromSeed ?? { featureKey: f.key, kind: f.kind, enabled: f.kind === 'LIMIT', limitValue: f.kind === 'LIMIT' ? (UPGRADE_LIMIT_FOR_ADDED_PLANS[f.key] ?? 0) : null },
+      );
+    }
+  }
+  return st;
 }
 
 function emptyState(): MockPlatformState {
@@ -1049,7 +1073,7 @@ export interface PlatformMockAuth {
 export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, options: { persist?: boolean } = {}) {
   persist = options.persist ?? true;
   const saved = persist ? loadJSON<MockPlatformState>(KEY) : null;
-  state = saved ? { ...emptyState(), ...saved } : emptyState();
+  state = saved ? upgradeCatalogue({ ...emptyState(), ...saved }) : emptyState();
   placementHook = null;
 
   /** Read routes: any platform role. */

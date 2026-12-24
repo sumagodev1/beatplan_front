@@ -26,4 +26,16 @@ export const enP11 = {
   'p11.addressDate.body.one': 'The address asks for {dates}. Use a year from {min} to {max}: change the date in the filter, or show the list without it.',
   'p11.addressDate.clear': 'Show without these dates',
   'p11.addressDate.clear.one': 'Show without this date',
+  // §13.B1 Policy Center: target shortfall notice (organization, node and role layers)
+  'rbac.policy.section.targets': 'Targets',
+  'rbac.policy.f.targets.shortfallNotify': 'Tell people when a target falls behind',
+  'rbac.policy.h.targets.shortfallNotify': 'The owner of a published target and their manager get one notice per period when it falls behind the time already passed.',
+  'rbac.policy.f.targets.shortfallPoints': 'Behind by more than (percentage points of the elapsed time)',
+  'rbac.policy.h.targets.shortfallPoints': 'Example: with 60 % of the working days passed and 20 points, a notice goes out below 40 % achieved.',
+  'rbac.policy.f.targets.shortfallFromElapsedPct': 'Check from this share of the period onwards',
+  'rbac.policy.h.targets.shortfallFromElapsedPct': 'Share of the working days of the month or week that must have passed before anybody is told.',
+  // A second leave request for the same half of a day (beatplan_back 3480b87)
+  'err.CONFLICT.OVERLAPPING_LEAVE': 'You already have leave on these days. Change the dates or withdraw the other request.',
+  'err.CONFLICT.OVERLAPPING_LEAVE.MORNING': 'You already have leave for the morning of {date}. Ask for the afternoon, or change the other request.',
+  'err.CONFLICT.OVERLAPPING_LEAVE.AFTERNOON': 'You already have leave for the afternoon of {date}. Ask for the morning, or change the other request.',
 } as const;

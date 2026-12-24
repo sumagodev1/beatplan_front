@@ -36,7 +36,7 @@ test('visit form answers: the customer is named, filters the list, and stands be
   await page.getByTestId('sub-customer').filter({ hasText: first!.customerName! }).first().click();
   await expect(page).toHaveURL(new RegExp(`customer=${first!.customerId}`));
   await expect(page.getByTestId('sub-customer-filter')).toContainText(first!.customerName!);
-  await expect(page.getByRole('row', { name: /Open the submission/ })).toHaveCount(Math.min(about.length, 50));
+  await expect(page.getByRole('row', { name: /Open the submission/ })).toHaveCount(Math.min(server.length, 50));
   await page.getByRole('row', { name: /Open the submission/ }).first().click();
   const drawer = page.getByRole('dialog');
   await expect(drawer).toContainText(first!.customerName!);

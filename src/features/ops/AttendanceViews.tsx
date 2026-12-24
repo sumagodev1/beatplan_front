@@ -53,7 +53,7 @@ export function DailySummary({ employees, date, onDateChange, onOpenRecord }: { 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <Input type="date" inputSize="sm" value={date} max={todayISO()} min={addDays(todayISO(), -29)} onChange={(e) => e.target.value && onDateChange(e.target.value)} className="max-w-40" aria-label="Summary date" />
+        <Input filter type="date" inputSize="sm" value={date} max={todayISO()} min={addDays(todayISO(), -29)} onChange={(e) => e.target.value && onDateChange(e.target.value)} className="max-w-40" aria-label="Summary date" />
         <span className="text-[13px] text-ink-3">{fmtWeekday(date)}{date === todayISO() ? ' · today (live)' : ''}</span>
       </div>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-6">
@@ -286,9 +286,9 @@ export function AttendanceRegister({ employeeIds, initialDays = 7 }: { employeeI
         }
       >
         <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3">
-          <Input type="date" inputSize="sm" value={from} max={to} onChange={(e) => e.target.value && setFrom(e.target.value)} className="max-w-38" aria-label="From date" />
+          <Input filter type="date" inputSize="sm" value={from} max={to} onChange={(e) => e.target.value && setFrom(e.target.value)} className="max-w-38" aria-label="From date" />
           <span className="text-xs text-ink-3">to</span>
-          <Input type="date" inputSize="sm" value={to} min={from} max={todayISO()} onChange={(e) => e.target.value && setTo(e.target.value)} className="max-w-38" aria-label="To date" />
+          <Input filter type="date" inputSize="sm" value={to} min={from} max={todayISO()} onChange={(e) => e.target.value && setTo(e.target.value)} className="max-w-38" aria-label="To date" />
           <Select selectSize="sm" value={status} onChange={setStatus} placeholder="All statuses" options={ATT_STATUSES.map((s) => ({ value: s, label: ATT_LABEL[s] }))} className="w-40" />
           <Select
             selectSize="sm"

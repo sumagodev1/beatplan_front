@@ -415,7 +415,7 @@ function HistoryTab({ e }: { e: EmployeeDetail }) {
       <Card data-testid="p7-emp-asof">
         <div className="flex flex-wrap items-end gap-2">
           <Field label={t('p7.hist.asOf')} hint={t('p7.hist.asOfHint')}>
-            <Input type="date" value={asOfDate} max={todayIso()} onChange={(ev) => setAsOfDate(ev.target.value)} data-testid="p7-emp-asof-date" />
+            <Input filter type="date" value={asOfDate} max={todayIso()} onChange={(ev) => setAsOfDate(ev.target.value)} data-testid="p7-emp-asof-date" />
           </Field>
           <Button size="sm" loading={busy} disabled={!asOfDate} onClick={lookUp} data-testid="p7-emp-asof-go">
             {t('p7.hist.asOfShow')}

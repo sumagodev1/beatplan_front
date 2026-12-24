@@ -140,7 +140,7 @@ export function VisitMonitorPage({ mine = false }: { mine?: boolean }) {
         <div data-testid="p9-visits">
           <FilterBar>
             <div className="w-40 shrink-0">
-              <Input type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} aria-label={t('p9.date')} inputSize="sm" className="w-40" data-testid="p9-visit-date" />
+              <Input filter type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} aria-label={t('p9.date')} inputSize="sm" className="w-40" data-testid="p9-visit-date" />
             </div>
             <SearchInput value={q} onChange={setQ} placeholder={t('p9.vis.search', { customer: term.customer.toLowerCase() })} className="w-56" />
             <Select

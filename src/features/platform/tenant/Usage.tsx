@@ -17,10 +17,10 @@ export function UsageTab({ tenantId }: { tenantId: string }) {
     <div className="space-y-4">
       <div className="flex flex-wrap items-end gap-3">
         <Field label={t('p.from')}>
-          <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+          <Input filter type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
         </Field>
         <Field label={t('p.to')} error={valid ? null : t('v.range')}>
-          <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} />
+          <Input filter type="date" value={to} onChange={(e) => setTo(e.target.value)} />
         </Field>
       </div>
       <Async state={usage}>

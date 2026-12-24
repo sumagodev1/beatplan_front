@@ -495,6 +495,7 @@ export function TimelinePanel({ userId, onUser }: { userId: string | null; onUse
           />
         </div>
         <Input
+          filter
           type="date"
           value={date}
           max={orgDayOf()}
@@ -676,7 +677,7 @@ function CompliancePanel() {
         </div>
       )}
       <FilterBar>
-        <Input type="date" value={date} max={orgDayOf()} onChange={(e) => e.target.value && setDate(e.target.value)} aria-label={t('p9.date')} inputSize="sm" className="w-40" />
+        <Input filter type="date" value={date} max={orgDayOf()} onChange={(e) => e.target.value && setDate(e.target.value)} aria-label={t('p9.date')} inputSize="sm" className="w-40" />
       </FilterBar>
       {list.error && !list.data ? (
         <ErrorState error={list.error} onRetry={list.reload} />

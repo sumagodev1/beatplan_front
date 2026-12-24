@@ -69,10 +69,10 @@ function DateRange({ get, set }: Pick<FilterProps, 'get' | 'set'>) {
   return (
     <>
       <Field label={t('p.from')}>
-        <Input type="date" inputSize="sm" value={get('from')} max={get('to') || undefined} onChange={(e) => set('from', e.target.value)} />
+        <Input filter type="date" inputSize="sm" value={get('from')} max={get('to') || undefined} onChange={(e) => set('from', e.target.value)} />
       </Field>
       <Field label={t('p.to')} error={bad ? t('v.dateOrder') : null}>
-        <Input type="date" inputSize="sm" value={get('to')} min={get('from') || undefined} onChange={(e) => set('to', e.target.value)} />
+        <Input filter type="date" inputSize="sm" value={get('to')} min={get('from') || undefined} onChange={(e) => set('to', e.target.value)} />
       </Field>
     </>
   );

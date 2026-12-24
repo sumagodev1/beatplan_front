@@ -101,10 +101,10 @@ export default function OrgAuditPage() {
             />
           </Field>
           <Field label={t('p.from')}>
-            <Input type="date" inputSize="sm" value={from} max={to || undefined} onChange={(ev) => set('from', ev.target.value)} />
+            <Input filter type="date" inputSize="sm" value={from} max={to || undefined} onChange={(ev) => set('from', ev.target.value)} />
           </Field>
           <Field label={t('p.to')} error={bad ? t('v.dateOrder') : null}>
-            <Input type="date" inputSize="sm" value={to} min={from || undefined} onChange={(ev) => set('to', ev.target.value)} />
+            <Input filter type="date" inputSize="sm" value={to} min={from || undefined} onChange={(ev) => set('to', ev.target.value)} />
           </Field>
         </FilterBar>
         {bad ? (

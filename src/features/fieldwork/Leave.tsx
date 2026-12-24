@@ -312,7 +312,7 @@ export function CalendarPanel() {
         <Button size="sm" variant="ghost" onClick={() => go(() => setFrom(addDays(from, -14)))} aria-label={t('p9.prevPeriod')}>
           ‹
         </Button>
-        <Input type="date" value={from} onChange={(e) => e.target.value && go(() => setFrom(e.target.value))} aria-label={t('p9.from')} inputSize="sm" className="w-40" />
+        <Input filter type="date" value={from} onChange={(e) => e.target.value && go(() => setFrom(e.target.value))} aria-label={t('p9.from')} inputSize="sm" className="w-40" />
         <Button size="sm" variant="ghost" onClick={() => go(() => setFrom(addDays(from, 14)))} aria-label={t('p9.nextPeriod')}>
           ›
         </Button>

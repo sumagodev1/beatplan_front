@@ -58,7 +58,7 @@ export default function UsageReportPage() {
           }
         >
           <Field label={t('sa.usage.asOf')} error={futureDay ? t('v.notFuture') : null}>
-            <Input type="date" inputSize="sm" value={asOf} max={today} onChange={(e) => set('asOf', e.target.value)} data-testid="usage-asof" />
+            <Input filter type="date" inputSize="sm" value={asOf} max={today} onChange={(e) => set('asOf', e.target.value)} data-testid="usage-asof" />
           </Field>
           <Field label={t('p.col.plan')}>
             <Select selectSize="sm" value={planKey} onChange={(v) => set('plan', v)} placeholder={t('sa.tenants.anyPlan')} options={(plans.data ?? []).map((p) => ({ value: p.key, label: p.name }))} className="w-36" />

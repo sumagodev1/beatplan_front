@@ -173,7 +173,7 @@ export default function DailyPublishPage() {
       />
       <FilterBar>
         <Field label={t('p8.daily.date')} className="w-44">
-          <Input type="date" inputSize="sm" value={date} onChange={(e) => setF('date', e.target.value)} data-testid="p8-daily-date" />
+          <Input filter type="date" inputSize="sm" value={date} onChange={(e) => setF('date', e.target.value)} data-testid="p8-daily-date" />
         </Field>
         <SearchInput
           value={q}

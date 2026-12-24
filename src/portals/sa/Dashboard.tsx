@@ -65,10 +65,10 @@ export default function SaDashboardPage() {
           }
         >
           <Field label={t('p.from')}>
-            <Input type="date" inputSize="sm" value={get('from')} max={get('to') || undefined} onChange={(e) => set('from', e.target.value)} data-testid="dash-from" />
+            <Input filter type="date" inputSize="sm" value={get('from')} max={get('to') || undefined} onChange={(e) => set('from', e.target.value)} data-testid="dash-from" />
           </Field>
           <Field label={t('p.to')} error={bad ? t('v.dateOrder') : null}>
-            <Input type="date" inputSize="sm" value={get('to')} min={get('from') || undefined} onChange={(e) => set('to', e.target.value)} />
+            <Input filter type="date" inputSize="sm" value={get('to')} min={get('from') || undefined} onChange={(e) => set('to', e.target.value)} />
           </Field>
           <Field label={t('p.col.plan')}>
             <Select selectSize="sm" value={get('plan')} onChange={(v) => set('plan', v)} placeholder={t('sa.tenants.anyPlan')} options={(plans.data ?? []).map((p) => ({ value: p.key, label: p.name }))} className="w-36" data-testid="dash-plan" />

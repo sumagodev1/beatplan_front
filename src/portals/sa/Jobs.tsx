@@ -84,7 +84,7 @@ export default function JobsPage() {
         }}
       >
         <Field label={t('sa.jobs.asOf')} hint={t('sa.jobs.asOfHint')} error={asOfError ? t(asOfError as 'v.notFuture') : null}>
-          <Input type="date" value={asOf} max={today} onChange={(e) => setAsOf(e.target.value)} />
+          <Input filter type="date" value={asOf} max={today} onChange={(e) => setAsOf(e.target.value)} />
         </Field>
       </ReasonDialog>
     </>

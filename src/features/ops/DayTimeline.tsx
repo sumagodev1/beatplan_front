@@ -113,7 +113,7 @@ export function DayTimelineView({ employeeId, date, onDateChange, onBack, mapHei
         )}
         <div className="ml-auto flex items-center gap-1">
           <IconButton icon={ChevronLeft} label="Previous day" size="sm" disabled={date <= minDate} onClick={() => onDateChange(addDays(date, -1))} />
-          <Input type="date" inputSize="sm" value={date} min={minDate} max={todayISO()} onChange={(e) => e.target.value && onDateChange(e.target.value)} className="max-w-40" aria-label="Timeline date" />
+          <Input filter type="date" inputSize="sm" value={date} min={minDate} max={todayISO()} onChange={(e) => e.target.value && onDateChange(e.target.value)} className="max-w-40" aria-label="Timeline date" />
           <IconButton icon={ChevronRight} label="Next day" size="sm" disabled={date >= todayISO()} onClick={() => onDateChange(addDays(date, 1))} />
         </div>
       </div>

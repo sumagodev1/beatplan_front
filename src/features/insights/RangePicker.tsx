@@ -26,9 +26,9 @@ export function RangePicker({ value, onChange, disabled, presets, className }: {
       {value.preset === 'custom' && (
         <div className="flex items-center gap-1.5">
           <CalendarRange size={14} className="text-ink-3" aria-hidden />
-          <Input type="date" inputSize="sm" value={value.from} max={todayISO()} onChange={(e) => onChange({ ...value, from: e.target.value })} className="w-36" aria-label="From date" />
+          <Input filter type="date" inputSize="sm" value={value.from} max={todayISO()} onChange={(e) => onChange({ ...value, from: e.target.value })} className="w-36" aria-label="From date" />
           <span className="text-xs text-ink-3">to</span>
-          <Input type="date" inputSize="sm" value={value.to} max={todayISO()} onChange={(e) => onChange({ ...value, to: e.target.value })} className="w-36" aria-label="To date" />
+          <Input filter type="date" inputSize="sm" value={value.to} max={todayISO()} onChange={(e) => onChange({ ...value, to: e.target.value })} className="w-36" aria-label="To date" />
         </div>
       )}
     </div>

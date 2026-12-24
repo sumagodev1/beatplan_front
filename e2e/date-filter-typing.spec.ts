@@ -150,6 +150,32 @@ test('"Run job now" names the day it runs for, following the field as it is', as
   await expect(note).toHaveText(`Runs for ${shown(today)} (today)`);
 });
 
+test('a half-cleared date in a dialog is not taken as "not given": the action waits until it is finished or emptied', async ({ page }) => {
+  await page.goto('/sa/jobs');
+  await expectScreenReady(page);
+  await page.getByRole('button', { name: /^Run .* now$/ }).first().click();
+  const dialog = page.getByRole('dialog');
+  const field = dialog.getByLabel(/^Run for date/);
+  await dialog.getByLabel(/^Reason/).fill('Run again after the late upload');
+  await typeDate(page, field, DAY);
+  await field.focus();
+  await page.keyboard.press('Backspace');
+  // the browser reports '' for the field, the same as empty — but it is only half cleared
+  await expect(field).toHaveValue('');
+  expect(await field.evaluate((el: HTMLInputElement) => el.validity.badInput)).toBe(true);
+  const before = (await requests(page)).filter((r) => r.startsWith('POST ')).length;
+  await dialog.getByTestId('reason-confirm').click();
+  await expect(dialog.getByTestId('overlay-incomplete-date')).toHaveText('A date here is not complete. Finish it, or clear all of its parts to leave it empty.');
+  await expect(field).toBeFocused();
+  expect((await requests(page)).filter((r) => r.startsWith('POST ')).length).toBe(before);
+  // finished again: the action goes ahead
+  await typeDate(page, field, DAY);
+  await expect(field).toHaveValue(DAY);
+  await dialog.getByTestId('reason-confirm').click();
+  await expect(dialog).toBeHidden();
+  await expect.poll(async () => (await requests(page)).filter((r) => r.startsWith('POST ')).length).toBeGreaterThan(before);
+});
+
 /** Clears every segment of a date input, one at a time, with real keys. */
 async function clearAll(input: Locator) {
   await input.focus();

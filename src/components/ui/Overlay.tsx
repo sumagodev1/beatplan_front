@@ -1,9 +1,10 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { t } from '@/i18n';
+import { findIncompleteDate } from './incompleteDate';
 
 function useLockScroll(active: boolean) {
   useEffect(() => {
@@ -87,6 +88,38 @@ function useModalFocus(active: boolean, ref: React.RefObject<HTMLElement | null>
   }, [active, ref, initial, layer]);
 }
 
+/** The footer buttons that act (save, send, delete); Cancel and Back are ghost or secondary. */
+const ACTING_VARIANTS = new Set(['primary', 'danger']);
+/**
+ * GAPS P10-W49 (Phase 11): Chromium reports a date with only some parts cleared as '' (with `validity.badInput`), the
+ * same as an empty field, so an optional date would be saved as "not given" without the person noticing. Inside a
+ * dialog or drawer an acting footer button is held back while such a date is on it: the date gets the focus and the
+ * footer says why. A field emptied completely is not affected. Scoped to the one overlay, never the page.
+ */
+function useIncompleteDateGuard(ref: RefObject<HTMLElement | null>, open: boolean) {
+  const [held, setHeld] = useState(false);
+  if (!open && held) setHeld(false);
+  const onClickCapture = (e: MouseEvent<HTMLElement>) => {
+    const button = (e.target as HTMLElement).closest('button');
+    if (!button || !ref.current || !ACTING_VARIANTS.has(button.dataset.variant ?? '')) return;
+    const date = findIncompleteDate(ref.current);
+    if (!date) {
+      if (held) setHeld(false);
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    setHeld(true);
+    date.focus();
+  };
+  const message = held ? (
+    <p role="alert" className="mr-auto text-xs text-red-700" data-testid="overlay-incomplete-date">
+      {t('p11.date.halfCleared')}
+    </p>
+  ) : null;
+  return { onClickCapture, onInputCapture: () => held && setHeld(false), message };
+}
+
 export interface DialogProps {
   open: boolean;
   onClose: () => void;
@@ -107,6 +140,7 @@ export function Dialog({ open, onClose, title, description, children, footer, si
   const titleId = useId();
   useLockScroll(open);
   useModalFocus(open, ref, onClose, 'field', 70);
+  const dateGuard = useIncompleteDateGuard(ref, open);
   if (!open) return null;
   return createPortal(
     <div className="fixed inset-0 z-[70] flex items-end justify-center p-0 sm:items-center sm:p-4">
@@ -117,6 +151,7 @@ export function Dialog({ open, onClose, title, description, children, footer, si
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
+        onInputCapture={dateGuard.onInputCapture}
         className={cn('relative flex max-h-[92vh] outline-none w-full animate-fade-in flex-col rounded-t-3xl bg-surface shadow-pop sm:rounded-3xl', DIALOG_W[size])}
       >
         <div className="flex items-start gap-3 border-b border-line px-5 py-4">
@@ -134,7 +169,12 @@ export function Dialog({ open, onClose, title, description, children, footer, si
           </button>
         </div>
         <div className={cn('min-h-0 flex-1 overflow-y-auto px-5 py-4', bodyClassName)}>{children}</div>
-        {footer && <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line bg-slate-50/60 px-5 py-3">{footer}</div>}
+        {footer && (
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line bg-slate-50/60 px-5 py-3" onClickCapture={dateGuard.onClickCapture}>
+            {dateGuard.message}
+            {footer}
+          </div>
+        )}
       </div>
     </div>,
     document.body,
@@ -159,11 +199,12 @@ export function Drawer({ open, onClose, title, description, children, footer, wi
   const titleId = useId();
   useLockScroll(open);
   useModalFocus(open, ref, onClose, 'container', 60);
+  const dateGuard = useIncompleteDateGuard(ref, open);
   if (!open) return null;
   return createPortal(
     <div className="fixed inset-0 z-[60] flex justify-end">
       <div className="absolute inset-0 bg-slate-900/30" onClick={onClose} aria-hidden />
-      <aside ref={ref} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} className={cn('relative flex h-full outline-none w-full min-w-0 animate-slide-in flex-col overflow-hidden bg-surface shadow-pop', DRAWER_W[width])}>
+      <aside ref={ref} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} onInputCapture={dateGuard.onInputCapture} className={cn('relative flex h-full outline-none w-full min-w-0 animate-slide-in flex-col overflow-hidden bg-surface shadow-pop', DRAWER_W[width])}>
         <div className="border-b border-line px-5 py-4">
           <div className="flex items-start gap-3">
             <div className="min-w-0 flex-1">
@@ -177,7 +218,12 @@ export function Drawer({ open, onClose, title, description, children, footer, wi
           {headerExtra && <div className="mt-3">{headerExtra}</div>}
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
-        {footer && <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line bg-slate-50/60 px-5 py-3">{footer}</div>}
+        {footer && (
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line bg-slate-50/60 px-5 py-3" onClickCapture={dateGuard.onClickCapture}>
+            {dateGuard.message}
+            {footer}
+          </div>
+        )}
       </aside>
     </div>,
     document.body,

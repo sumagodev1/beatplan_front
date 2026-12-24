@@ -126,6 +126,7 @@ export const emptyImpact = (planId = 'plan-1') => ({
   ok: true,
   days: [],
   capacity: [],
+  beatGaps: [] as { code: string; beatId: string | null; beatName: string | null }[],
   duplicates: [],
   nonWorkingConflicts: [],
   inactiveCustomers: [],

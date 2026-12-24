@@ -5,6 +5,7 @@
  * people, history and a read-only "view as of date". Every state (loading, empty, error, not yet served by the
  * backend, permission denied) is handled; the URL keeps tree, tab, view, date and selected node.
  */
+import { completeDateText } from '@/lib/dateEntry';
 import { Suspense, useCallback, useEffect, useId, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import { CalendarClock, ChevronsDown, GitBranch, History, Layers, ListTree, Network, Plus, Gauge, UserX, X, Search } from 'lucide-react';
@@ -230,6 +231,8 @@ function TreeTab({ treeKey, treeLabel, view, asOf, selected, set }: { treeKey: s
           className="flex items-end gap-1.5"
           onSubmit={(e) => {
             e.preventDefault();
+            // a date still being typed (year 0027) is not applied — the field says "Enter a complete date"
+            if (dateDraft && !completeDateText(dateDraft)) return;
             set({ asOf: dateDraft && dateDraft < todayIso() ? dateDraft : null, node: null });
           }}
         >

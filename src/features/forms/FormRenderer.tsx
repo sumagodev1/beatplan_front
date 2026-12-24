@@ -11,7 +11,7 @@ import { Button, Callout, Checkbox, Field as FieldBox, IconButton, Input, MultiS
 import { cn, uuid } from '@/lib/utils';
 import { useServerAuthz, type ServerAuthz } from '@/store/serverMe';
 import { getOrgTimeZone, orgDayOf, orgInputToInstant, orgInstantToInput } from '@/lib/time';
-import { unfinished, unfinishedText } from './unfinished';
+import { unfinished, unfinishedPaths, unfinishedText } from './unfinished';
 import { currencySymbol } from '@/lib/format';
 import { cachedOptions, useOptionEpoch } from './optionCache';
 import { FileField, SignatureField, UploadStatusContext, type UploadBlocker } from './FileFields';
@@ -169,6 +169,11 @@ export function FormRenderer({ schema, values, onChange, context, loadOptions, s
     latest.current = next;
     emit.current(next);
   }, []);
+  // Phase 10 review: an unfinished date of a field a condition hid is dropped — it never leaves the browser, and the
+  // field comes back empty instead of stuck on "Enter a complete date".
+  useEffect(() => {
+    for (const p of unfinishedPaths(values)) if (ev.visible[p] === false) setAt(p, undefined);
+  }, [ev.visible, values, setAt]);
   // Unfinished uploads reported by the file fields (H1), passed on in document order.
   const blockers = useRef(new Map<string, UploadBlocker>());
   const pendingCb = useRef(onPendingChange);

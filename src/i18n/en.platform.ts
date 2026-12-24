@@ -193,6 +193,7 @@ export const enPlatform = {
   'err.FORBIDDEN.SUPPORT_ACCESS_REQUIRED': 'Grant yourself time-boxed support access to this organization first.',
   'err.VALIDATION_FAILED.title': 'Check the form',
   'err.VALIDATION_FAILED': 'Some values are not valid.',
+  'err.VALIDATION_FAILED.DATE_INCOMPLETE': 'Enter a complete date.',
 
   /* ---------- shell ---------- */
   'shell.noModule.title': 'Module not enabled',

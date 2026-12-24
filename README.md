@@ -29,7 +29,8 @@ npm run test:coverage    # same, with v8 coverage of src/lib and src/api → cov
 npm run test:e2e         # Playwright smoke + axe accessibility, desktop 1280×800 and tablet 768×1024
                          # first time: npx playwright install chromium
 npm run test:e2e:night   # the same tests with the browser clock at Sunday 27 Dec 2026, 00:30 India time
-# Optional live smoke against a running backend (credentials only from the environment, never the repo):
+# Optional live smoke against a running backend (credentials only from the environment, never the repo).
+# Some live specs change data and do not undo it (planning moves, an approval rule): read e2e/README.md first.
 E2E_LIVE=1 E2E_SA_EMAIL=superadmin@beatplan.local E2E_SA_PASSWORD='<password>' \
   E2E_API_URL=http://localhost:3000 npx playwright test --project=live
 npm run gen:api          # OpenAPI → src/api/generated/schema.d.ts, authz seed → rbac-seed.ts, form engine → src/generated/form-engine/

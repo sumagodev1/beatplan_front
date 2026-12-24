@@ -4,18 +4,28 @@
  *   E2E_LIVE=1 E2E_ORG_IDENTIFIER=… E2E_ORG_PASSWORD=… [E2E_MANAGER_IDENTIFIER=… E2E_MANAGER_PASSWORD=…] \
  *     npx playwright test --project=live --workers=1 e2e/live/planning.live.spec.ts
  *
- * Read-mostly and serial (one sign-in per person, well under the 20 / min sign-in limit): an Org Admin of E2E_ORG_CODE
+ * ⚠ IT CHANGES THE ORGANIZATION'S DATA, AND MOST OF IT IS NOT UNDONE. Run it only against a throw-away organization
+ * (the seeded DEMO one on a local backend), never against data anybody needs. What stays behind (also in e2e/README.md):
+ * - every test signs in: new sessions and sign-in audit entries for the Org Admin (and the manager, if given);
+ * - the planned-move tests reassign two still-planned visits of a running weekly plan: they become REASSIGNED, with a
+ *   follow-up item on the receiver's weekly plan and carry-forward records — nothing of this is reversed;
+ * - they may create a DRAFT weekly plan for the receiver (`POST /admin/plans`) that is never removed;
+ * - they create, change and publish the approval rule `e2e_move_approval` on entity `carry_forward`; rules cannot be
+ *   deleted, so it stays with all its versions, only DEACTIVATED at the end;
+ * - one approval request stays APPROVED by the admin, and one PLANNED_MOVE exception is left ACTIONED;
+ * - audit entries for all of the above.
+ * `finally` only deactivates the rule and rejects a request still waiting; it restores nothing else.
+ *
+ * Read-only part, serial (one sign-in per person, well under the 20 / min sign-in limit): an Org Admin of E2E_ORG_CODE
  * (default DEMO, the `seed-demo-planning.ts` data) opens plans, a weekly plan in the builder, daily publish, targets,
  * exceptions (with an action preview — nothing is applied), replanning, issues and week closure; each screen must load
  * without an error state and show words, never message keys or raw period codes. With manager credentials the Manager
  * portal's team targets open on the manager's own share (no "Not found"). Credentials come from the environment only —
  * never commit them.
  *
- * Planned moves (P8-B4) change data: (a) a reassignment through the person picker of a running week — the item becomes
- * REASSIGNED and lands on the receiver's weekly plan; (b) with a temporary organization approval rule on entity
- * `carry_forward` (key `e2e_move_approval`, the admin as approver) a reassignment waits for approval (toast + badge),
- * is approved through the API and then applies. The rule is deactivated (rules cannot be deleted) and a request left
- * waiting is rejected in `finally`, so the organization keeps no active test rule.
+ * Planned moves (P8-B4): (a) a reassignment through the person picker of a running week — the item becomes REASSIGNED
+ * and lands on the receiver's weekly plan; (b) with the temporary approval rule above (the admin as approver) a
+ * reassignment waits for approval (toast + badge), is approved through the API and then applies.
  */
 import { expect, installLoadRecovery, test, type Browser, type Page } from '../fixtures';
 import { expectScreenReady, orgToday as appToday } from '../helpers';

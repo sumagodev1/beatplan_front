@@ -13883,10 +13883,14 @@ export interface components {
                 workedMinutes: number;
                 /** @description Days worked: a check-in (or marked present by a correction) whose primary status is not ABSENT — late, early exit, half day, on duty and worked leave / off days included. Use this for "days present"; `present` counts only days whose status kind is PRESENT (a late day is not). */
                 attended: number;
-                /** @description Days worked with an approved half-day leave (also in `attended`; never in `leave`). */
+                /** @description Days worked with an approved half-day leave: in `attended`, or in `absent` when the day was closed as ABSENT (too little work); never in `leave`. */
                 halfDayLeave: number;
-                /** @description Days worked although full-day leave, weekly off or holiday (also in `attended`; never in `leave` / `weeklyOff` / `holiday`). */
+                /** @description Days worked although full-day leave, weekly off or holiday: in `attended`, or in `absent` when the day was closed as ABSENT; never in `leave` / `weeklyOff` / `holiday`. */
                 workedOnOffDay: number;
+                /** @description The `leave` days counted in days: a full-day leave without a check-in is 1, a half-day leave without a check-in is 0.5. Show this as the leave total; `leave` stays the number of such days. */
+                leaveDays: number;
+                /** @description How many of the `leave` days were a half-day leave without a check-in (each 0.5 in `leaveDays`). The other half of such a day was not worked and is not in `absent`. */
+                halfDayLeaveNotWorked: number;
             };
         };
         MyAttendanceDay: {
@@ -13939,10 +13943,14 @@ export interface components {
                 workedMinutes: number;
                 /** @description Days worked: a check-in (or marked present by a correction) whose primary status is not ABSENT — late, early exit, half day, on duty and worked leave / off days included. Use this for "days present"; `present` counts only days whose status kind is PRESENT (a late day is not). */
                 attended: number;
-                /** @description Days worked with an approved half-day leave (also in `attended`; never in `leave`). */
+                /** @description Days worked with an approved half-day leave: in `attended`, or in `absent` when the day was closed as ABSENT (too little work); never in `leave`. */
                 halfDayLeave: number;
-                /** @description Days worked although full-day leave, weekly off or holiday (also in `attended`; never in `leave` / `weeklyOff` / `holiday`). */
+                /** @description Days worked although full-day leave, weekly off or holiday: in `attended`, or in `absent` when the day was closed as ABSENT; never in `leave` / `weeklyOff` / `holiday`. */
                 workedOnOffDay: number;
+                /** @description The `leave` days counted in days: a full-day leave without a check-in is 1, a half-day leave without a check-in is 0.5. Show this as the leave total; `leave` stays the number of such days. */
+                leaveDays: number;
+                /** @description How many of the `leave` days were a half-day leave without a check-in (each 0.5 in `leaveDays`). The other half of such a day was not worked and is not in `absent`. */
+                halfDayLeaveNotWorked: number;
             };
         };
         AttendanceTeamToday: {

@@ -11,7 +11,7 @@
  *   screen's own success text.
  */
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { mayHaveBeenSaved } from '@/api/errors';
+import { isAlreadySaved, isOperationIdReused, mayHaveBeenSaved } from '@/api/errors';
 import { Callout } from '@/components/ui';
 import { t } from '@/i18n';
 import { uuid } from '@/lib/utils';
@@ -22,44 +22,75 @@ const sigOf = (payload: unknown) => JSON.stringify(payload ?? null);
 export interface Operation {
   /** The id to send with this payload. */
   idFor(payload: unknown): string;
-  /** The send failed: an unclear answer remembers what was sent. */
+  /** The send failed: an unclear answer remembers what was sent with which id. */
   failed(error: unknown, payload: unknown): void;
   /** The send succeeded: the success text, or "already saved" when the server replayed; the next send is new. */
   succeeded(successTitle: string, opts?: { replayed?: boolean; description?: string }): void;
-  /** A changed version was sent after an unclear answer (the first one may be saved too). */
+  /** Another version may be saved too (a changed one sent after an unclear answer, or refused as other content). */
   overlap: boolean;
 }
 
 export function useOperationId(): Operation {
+  // The id of the send being prepared (null: the next send gets a new one).
   const id = useRef<string | null>(null);
-  // What was sent with an unclear answer (null: nothing open).
-  const open = useRef<string | null>(null);
+  // Each content sent with an unclear answer, with its id: the same content comes back → the same id (A, B, A saves
+  // A once — review of 2e8a431).
+  const unclear = useRef(new Map<string, string>());
   // Read inside the same send (state would still hold the value of the render that started it).
   const overlapRef = useRef(false);
-  const [overlap, setOverlap] = useState(false);
-  const idFor = useCallback((payload: unknown) => {
-    const sig = sigOf(payload);
-    if (open.current !== null && open.current !== sig) {
+  const [overlap, setOverlapState] = useState(false);
+  const setOverlap = useCallback((v: boolean) => {
+    overlapRef.current = v;
+    setOverlapState(v);
+  }, []);
+  const idFor = useCallback(
+    (payload: unknown) => {
+      const sig = sigOf(payload);
+      const known = unclear.current.get(sig);
+      if (known) {
+        id.current = known;
+        return known;
+      }
+      // The current id went out with other content whose outcome is not known: a new send.
+      if (id.current && [...unclear.current.values()].includes(id.current)) id.current = null;
+      if (unclear.current.size > 0) setOverlap(true);
+      id.current ??= uuid();
+      return id.current;
+    },
+    [setOverlap],
+  );
+  const failed = useCallback(
+    (error: unknown, payload: unknown) => {
+      const sig = sigOf(payload);
+      if (isAlreadySaved(error)) {
+        // Saved by an earlier attempt: this content is done, the next send is new.
+        unclear.current.delete(sig);
+        id.current = null;
+        return;
+      }
+      if (isOperationIdReused(error)) {
+        // The id went out with other content first (that may be saved); this content is not: the next press is a new
+        // send, with the warning.
+        for (const [k, v] of unclear.current) if (v === id.current) unclear.current.delete(k);
+        id.current = null;
+        setOverlap(true);
+        return;
+      }
+      if (mayHaveBeenSaved(error) && id.current) unclear.current.set(sig, id.current);
+    },
+    [setOverlap],
+  );
+  const succeeded = useCallback(
+    (successTitle: string, opts: { replayed?: boolean; description?: string } = {}) => {
+      if (opts.replayed) toast.info(t('save.replayed.title'), t('save.replayed'));
+      else toast.success(successTitle, opts.description);
+      if (overlapRef.current) toast.warning(t('op.overlap.title'), t('op.overlap.body'));
       id.current = null;
-      open.current = null;
-      overlapRef.current = true;
-      setOverlap(true);
-    }
-    id.current ??= uuid();
-    return id.current;
-  }, []);
-  const failed = useCallback((error: unknown, payload: unknown) => {
-    if (mayHaveBeenSaved(error)) open.current = sigOf(payload);
-  }, []);
-  const succeeded = useCallback((successTitle: string, opts: { replayed?: boolean; description?: string } = {}) => {
-    if (opts.replayed) toast.info(t('save.replayed.title'), t('save.replayed'));
-    else toast.success(successTitle, opts.description);
-    if (overlapRef.current) toast.warning(t('op.overlap.title'), t('op.overlap.body'));
-    id.current = null;
-    open.current = null;
-    overlapRef.current = false;
-    setOverlap(false);
-  }, []);
+      unclear.current.clear();
+      setOverlap(false);
+    },
+    [setOverlap],
+  );
   return useMemo(() => ({ idFor, failed, succeeded, overlap }), [idFor, failed, succeeded, overlap]);
 }
 

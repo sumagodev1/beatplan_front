@@ -149,17 +149,40 @@ export function isResultUnknown(e: unknown): boolean {
   return e instanceof ApiError && (e.code === 'INTERNAL_ERROR' || e.code === 'INVALID_RESPONSE') && reasonOf(e) === 'RESULT_UNKNOWN';
 }
 
+/** Failures the HTTP client knows may follow a saved attempt (see markMayHaveBeenSaved). */
+const MAY_HAVE_SAVED = new WeakSet<ApiError>();
+
+/**
+ * The HTTP client marks a failure that may follow a saved attempt although the failure itself says "nothing saved":
+ * a 5xx page that is not our envelope (a gateway's), or SERVER_BUSY / 429 / maintenance after an EARLIER unclear
+ * attempt of the same request (RESULT_UNKNOWN, then SERVER_BUSY).
+ */
+export function markMayHaveBeenSaved<E extends ApiError>(e: E): E {
+  MAY_HAVE_SAVED.add(e);
+  return e;
+}
+
 /**
  * This attempt may have been saved although no success came back: a lost connection, a timeout, a 2xx we could not
- * read, RESULT_UNKNOWN, 409 while the first attempt is still running, or another 5xx (not SERVER_BUSY / maintenance,
- * which saved nothing). Something that is not an ApiError counts too. 409 ALREADY_SAVED is a definite success.
+ * read, RESULT_UNKNOWN, 409 while the first attempt is still running, another 5xx (not SERVER_BUSY / maintenance,
+ * which saved nothing), or a failure the HTTP client marked. Something that is not an ApiError counts too. 409
+ * ALREADY_SAVED is a definite success.
  */
 export function mayHaveBeenSaved(e: unknown): boolean {
   if (!(e instanceof ApiError)) return true;
+  if (MAY_HAVE_SAVED.has(e)) return true;
   if (isAlreadySaved(e)) return false;
   if (e.status === 0 || e.status === 408 || e.code === 'NETWORK_ERROR' || e.code === 'TIMEOUT') return true;
   if (isResultUnknown(e) || isStillSaving(e)) return true;
   return e.status >= 500 && !isServerBusy(e) && e.code !== 'MAINTENANCE_BLOCKED';
+}
+
+/**
+ * beatplan_back bef66f6: 409 `CONFLICT` — this operation id (or client id) was already used with OTHER content; the
+ * server refuses instead of answering with the first result. The first content may be saved; this one is not.
+ */
+export function isOperationIdReused(e: unknown): boolean {
+  return e instanceof ApiError && e.code === 'CONFLICT' && (reasonOf(e) === 'OPERATION_ID_REUSED' || reasonOf(e) === 'CLIENT_ID_USED');
 }
 
 export function isApiError(e: unknown): e is ApiError {

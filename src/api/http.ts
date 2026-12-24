@@ -14,7 +14,7 @@
  * Not wired into screens yet: the prototype still reads local zustand state.
  */
 import type { ZodType } from 'zod';
-import { ApiError, codeForStatus, isAlreadySaved, isResultUnknown, isServerBusy } from './errors';
+import { ApiError, codeForStatus, isAlreadySaved, isResultUnknown, isServerBusy, markMayHaveBeenSaved, mayHaveBeenSaved } from './errors';
 import { forgetKey, forgetScope, openKeyFor } from './keyMemory';
 import { emitSaveEvent } from './saveEvents';
 import { envelopeSchema, type ApiMeta, type Page, type Pagination } from './envelope';
@@ -248,6 +248,8 @@ export class HttpClient {
     const maxRetries = options.retries ?? this.opts.maxRetries;
     let refreshed = false;
     let attempt = 0;
+    // An earlier attempt of this write may have been saved (its answer was unclear).
+    let earlierUnclear = false;
     for (;;) {
       try {
         const res = await this.attempt<T>(method, path, options, idempotencyKey, attempt);
@@ -270,12 +272,16 @@ export class HttpClient {
         if (!options.anonymous && SESSION_ENDING_CODES.includes(err.code)) this.opts.auth?.onAuthFailure?.(err);
         const delay = attempt < maxRetries && !options.signal?.aborted ? this.retryDelay(method, err, attempt) : null;
         if (delay !== null) {
+          if (mayHaveBeenSaved(err)) earlierUnclear = true;
           await (this.opts.sleep ?? defaultSleep)(delay);
           attempt++;
           continue;
         }
         // A definite refusal ends the key; after an unknown outcome it stays open (keyStaysOpen).
         if (!keyStaysOpen(err)) forgetKey(idempotencyKey);
+        // "Nothing saved" (busy, 429, maintenance, not signed in) speaks for this attempt only: an earlier one of the same
+        // write may have been saved.
+        if (earlierUnclear && MUTATING.has(method) && (err.status >= 500 || err.status === 429 || err.status === 401 || err.code === 'MAINTENANCE_BLOCKED')) markMayHaveBeenSaved(err);
         announce(method, null, err);
         throw err;
       }
@@ -382,7 +388,7 @@ export class HttpClient {
     if (!parsed.success) {
       if (!res.ok) {
         const code = codeForStatus(res.status);
-        throw new ApiError({
+        const failure = new ApiError({
           code,
           message: res.statusText || `HTTP ${res.status}`,
           status: res.status,
@@ -390,6 +396,8 @@ export class HttpClient {
           retryable: res.status >= 500 || res.status === 429 || undefined,
           retryAfterSeconds: retryAfterOf(res.headers),
         });
+        // A 5xx page that is not our answer (a gateway's): whether the server saved is not known.
+        throw res.status >= 500 ? markMayHaveBeenSaved(failure) : failure;
       }
       // A 2xx to a write that is not our answer (a proxy page, a cut-off body): it may well be saved — not a success.
       if (MUTATING.has(method))

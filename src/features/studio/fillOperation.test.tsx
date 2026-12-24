@@ -110,4 +110,34 @@ describe('form submit after a lost answer', () => {
     done({ id: 'x' });
     await waitFor(() => expect(titles()).toContain('Form submitted'));
   });
+
+  it('refused as other content (bef66f6): the next press is a new submission, with the warning', async () => {
+    const saved = new Map<string, unknown>();
+    let n = 0;
+    const submit = vi.spyOn(formsApi, 'submit').mockImplementation(async (_k, b) => {
+      n++;
+      if (saved.has(b.operationId) && JSON.stringify(saved.get(b.operationId)) !== JSON.stringify(b.values))
+        throw new ApiError({ status: 409, code: 'CONFLICT', message: 'x', details: { reason: 'OPERATION_ID_REUSED' }, retryable: false });
+      saved.set(b.operationId, b.values);
+      // the first one is saved, but its answer says busy (the client did not see the earlier attempt)
+      if (n === 1) throw new ApiError({ status: 503, code: 'INTERNAL_ERROR', message: 'x', details: { reason: 'SERVER_BUSY' }, retryable: true });
+      return { id: 'x' } as never;
+    });
+    render(
+      <MemoryRouter initialEntries={['/?form=visit_note&tab=fill']}>
+        <SubmissionsWorkspace />
+      </MemoryRouter>,
+    );
+    await fill('10');
+    fireEvent.click(screen.getByTestId('sub-submit'));
+    await screen.findByTestId('action-error');
+    await fill('100');
+    fireEvent.click(screen.getByTestId('sub-submit'));
+    await screen.findByText(/an earlier version was sent first and may be saved/);
+    expect(await screen.findByTestId('op-overlap')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('sub-submit'));
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(3));
+    expect([...saved.values()]).toEqual([{ qty: '10' }, { qty: '100' }]);
+    await waitFor(() => expect(titles()).toContain('The first version may be saved too'));
+  });
 });

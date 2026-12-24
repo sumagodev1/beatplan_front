@@ -241,7 +241,7 @@ function InviteDialog({ roles, onClose, onDone }: { roles: PlatformRoleRow[]; on
       onConfirm={async (reason) => {
         if (!parsed.success) return;
         const body = { ...parsed.data, reason };
-        const res = await platformApi.invitePlatformUser(body, attemptKey(body));
+        const res = await platformApi.invitePlatformUser(body, attemptKey('platformUser.invite', null, body));
         if (res.invitation.status === 'FAILED') toast.warning(t('sa.pu.invitedNoMail', { email: res.user.email }));
         else toast.success(t('sa.pu.invited', { email: res.user.email }));
         onClose();

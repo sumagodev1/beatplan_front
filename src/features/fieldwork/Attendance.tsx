@@ -686,7 +686,7 @@ function ExportDialog({ from: f0, to: t0, people, onClose }: { from: string; to:
     setError(null);
     try {
       const body = { from, to, format };
-      const done = await attendanceApi.export(body, key(body));
+      const done = await attendanceApi.export(body, key('attendance.export', null, body));
       setJob(done);
       toast.success(done.status === 'DONE' ? tn('p9.att.exportDone', done.rowCount ?? 0) : t('p9.att.exportQueued'));
     } catch (e) {
@@ -1006,7 +1006,7 @@ export function CorrectionRequestDialog({
         ...(remark.trim() ? { remark: remark.trim() } : {}),
         ...(subject ? { userId: subject.userId } : {}),
       };
-      const row = await attendanceApi.requestCorrection(body, key(body));
+      const row = await attendanceApi.requestCorrection(body, key('attendance.correction', null, body));
       toast.success(subject ? t('p9.att.corrSentFor', { name: subject.name }) : t('p9.att.corrSent'));
       onDone(row);
     } catch (e) {

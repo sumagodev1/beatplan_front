@@ -10,7 +10,8 @@ import { fail, ok } from '@/api/envelope';
 import { clearOpenKeys } from '@/api/keyMemory';
 import { useAttemptKey } from './ui';
 
-function Probe({ got }: { got: { k?: (p: unknown) => string } }) {
+type KeyFn = (action: string, recordId: string | null, payload: unknown) => string;
+function Probe({ got }: { got: { k?: KeyFn } }) {
   const k = useAttemptKey();
   useEffect(() => {
     got.k = k;
@@ -18,10 +19,10 @@ function Probe({ got }: { got: { k?: (p: unknown) => string } }) {
   return null;
 }
 function mount() {
-  const got: { k?: (p: unknown) => string } = {};
+  const got: { k?: KeyFn } = {};
   const root = createRoot(document.createElement('div'));
   act(() => root.render(<Probe got={got} />));
-  return { key: (p: unknown) => got.k!(p), unmount: () => act(() => root.unmount()) };
+  return { key: (p: unknown) => got.k!('daily.publishAll', null, p), raw: (a: string, id: string | null, p: unknown) => got.k!(a, id, p), unmount: () => act(() => root.unmount()) };
 }
 const answers: (() => Response)[] = [];
 const J = (status: number, b: unknown) => () => new Response(JSON.stringify(b), { status, headers: { 'Content-Type': 'application/json' } });
@@ -35,6 +36,15 @@ beforeEach(() => {
 });
 
 describe('useAttemptKey', () => {
+  it('the action and the record are part of the key (second review of eeab479)', () => {
+    const h = mount();
+    const note = { note: 'ok' };
+    expect(h.raw('changeRequest.decide', 'cr1', note)).toBe(h.raw('changeRequest.decide', 'cr1', note));
+    expect(h.raw('changeRequest.decide', 'cr1', note)).not.toBe(h.raw('changeRequest.cancel', 'cr1', note));
+    expect(h.raw('changeRequest.decide', 'cr1', note)).not.toBe(h.raw('changeRequest.decide', 'cr2', note));
+    h.unmount();
+  });
+
   it('after a success the same payload gets a new key', async () => {
     const h = mount();
     const first = h.key(payload);

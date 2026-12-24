@@ -155,7 +155,7 @@ function CloseWeek({ data, onClose, onDone }: { data: WeekSummary; onClose: () =
       onClose={onClose}
       onConfirm={async () => {
         const body = { periodId: data.periodId };
-        const r = await closureApi.close(body, key(body));
+        const r = await closureApi.close(body, key('week.close', null, body));
         toast.success(t('p8.close.closedDone', { flagged: r.pendingFlagged, carried: r.carriedForward, plansText: tn('p8.close.plansCompleted', r.plansCompleted) }));
         onClose();
         onDone();

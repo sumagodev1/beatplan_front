@@ -98,7 +98,7 @@ export function PaymentsTab({ tenant }: { tenant: TenantDetail }) {
           const b = paymentRecordSchema.parse(body(reason));
           // D3: one key per action (the reason included, it is part of the request) — a retry of the same submit reuses it, so
           // a payment is never recorded twice; after a success an equal payment is a new one.
-          await platformApi.recordPayment(tenant.id, b, attemptKey(b));
+          await platformApi.recordPayment(tenant.id, b, attemptKey('payment.record', tenant.id, b));
           toast.success(t('sa.pay.recorded'));
           setAdding(false);
           setForm(blank);

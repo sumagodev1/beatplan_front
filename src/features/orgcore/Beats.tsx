@@ -289,7 +289,7 @@ function BeatCreateDialog({ onClose, onSaved }: { onClose: () => void; onSaved: 
       onClose={() => void close()}
       onConfirm={async (reason) => {
         const body = { ...shown, code: v.code?.trim() || undefined, customerIds: [], reason };
-        const b = await beatsApi.create(body, attemptKey(body));
+        const b = await beatsApi.create(body, attemptKey('beat.create', null, body));
         invalidateStudio();
         toast.success(t('p7.saved'));
         onSaved(b);
@@ -1056,7 +1056,7 @@ function AssignmentsTab({ beat, canEdit, start }: { beat: BeatDetail; canEdit: b
                   change: { op: 'ASSIGN', kind, targetId: target!, effectiveFrom: from },
                   run: (confirmImpact, reason) => {
                     const body = { kind, targetId: target!, effectiveFrom: from, version: beat.version, reason };
-                    return beatsApi.assign(beat.id, { ...body, confirmImpact }, attemptKey(body));
+                    return beatsApi.assign(beat.id, { ...body, confirmImpact }, attemptKey('beat.assign', beat.id, body));
                   },
                 })
               }

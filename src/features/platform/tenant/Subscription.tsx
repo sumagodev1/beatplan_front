@@ -213,7 +213,7 @@ export function SubscriptionTab({ tenant, onChanged }: { tenant: TenantDetail; o
                 onClose={close}
                 onConfirm={async (billingCycle, reason) => {
                   const body = { billingCycle, reason };
-                  await platformApi.renew(tenant.id, body, renewKey(body));
+                  await platformApi.renew(tenant.id, body, renewKey('subscription.renew', tenant.id, body));
                   toast.success(t('sa.sub.renewed'));
                   close();
                   refresh();
@@ -493,7 +493,7 @@ function AssignDialog({ tenantId, onClose, onDone }: { tenantId: string; onClose
       onClose={onClose}
       onConfirm={async (reason) => {
         const body = { planKey, billingCycle: cycle, trial, reason };
-        await platformApi.assignSubscription(tenantId, body, attemptKey(body));
+        await platformApi.assignSubscription(tenantId, body, attemptKey('subscription.assign', tenantId, body));
         toast.success(t('sa.sub.assigned'));
         onClose();
         onDone();
@@ -532,7 +532,7 @@ function AddonDialog({ tenantId, onClose, onDone }: { tenantId: string; onClose:
       onClose={onClose}
       onConfirm={async (reason) => {
         const body = { addonKey: key, quantity: qty ?? 1, reason };
-        await platformApi.attachAddon(tenantId, body, attemptKey(body));
+        await platformApi.attachAddon(tenantId, body, attemptKey('subscription.addon', tenantId, body));
         toast.success(t('sa.sub.addonAdded'));
         onClose();
         onDone();

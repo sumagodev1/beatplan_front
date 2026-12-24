@@ -496,13 +496,13 @@ function ActionDialog({ rows, detail, action, onClose, onDone }: { rows: Excepti
     setError(null);
     try {
       if (single) {
-        await exceptionsApi.act(detail.id, { ...input, version: detail.version }, key({ id: detail.id, ...input }));
+        await exceptionsApi.act(detail.id, { ...input, version: detail.version }, key(`exception.${action}`, detail.id, input));
         toast.success(t('p8.exc.done'));
         onDone();
         onClose();
       } else {
         const body = { ...input, items: rows.map((r) => ({ id: r.id, version: r.version })) };
-        const r = await exceptionsApi.bulk(body, key(body));
+        const r = await exceptionsApi.bulk(body, key(`exception.bulk.${action}`, null, body));
         // Translated by error code, each with the {customer} and day it concerns (code review M4).
         const byId = new Map(rows.map((x) => [x.id, x]));
         setResults(

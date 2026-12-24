@@ -140,7 +140,7 @@ export function LifecycleWizard({ mode, employee, onClose, onDone }: { mode: Mod
   };
   const commit = () =>
     run(async () => {
-      const key = attemptKey(body);
+      const key = attemptKey(transfer ? 'employee.transfer' : 'employee.exit', employee.id, body);
       const r = transfer ? await employeesApi.transfer(employee.id, body as EmployeeTransfer, key) : await employeesApi.exit(employee.id, body as EmployeeExit, key);
       invalidateStudio();
       toast.success(transfer ? t('p7.life.transferred', { name: employee.name }) : kind === 'EXIT' ? t('p7.life.exited', { name: employee.name }) : t('p7.life.deactivated', { name: employee.name }));

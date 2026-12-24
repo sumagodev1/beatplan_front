@@ -30,7 +30,7 @@ export function ReassignCarryDialog({ record, onClose, onDone }: { record: Carry
     try {
       // §11.12: the record's version — a stale one comes back as 409 VERSION_CONFLICT (shown with a reload hint).
       const body = { version: record.version, userId, date, reason: reason.trim() };
-      const next = await carryForwardApi.reassign(record.id, body, key(body));
+      const next = await carryForwardApi.reassign(record.id, body, key('carryForward.reassign', record.id, body));
       // §11.11: when an approval rule routes the reassignment, the record comes back with pendingRequestId set.
       if (next.pendingRequestId) toast.success(t('p9.carry.pending', { name: name ?? '—' }));
       else toast.success(t('p9.carry.done', { name: next.newUserName ?? name ?? '—' }));

@@ -252,7 +252,7 @@ export default function DailyPublishPage() {
           onClose={() => setDialog(null)}
           onConfirm={async () => {
             const body = { date };
-            const r = await dailyApi.generate(body, key(body));
+            const r = await dailyApi.generate(body, key('daily.generate', null, body));
             setGenerated(r);
             toast.success(t('p8.daily.generated', { plans: r.plans, items: r.items, started: r.started }));
             setDialog(null);
@@ -272,7 +272,7 @@ export default function DailyPublishPage() {
           onClose={() => setDialog(null)}
           onConfirm={async () => {
             const body = { date, planIds: chosen };
-            const r = await dailyApi.publish(body, key(body));
+            const r = await dailyApi.publish(body, key('daily.publish', null, body));
             setResult(r);
             toast.success(t('p8.daily.result', { n: r.plans, count: r.visits }));
             setDialog(null);
@@ -290,7 +290,7 @@ export default function DailyPublishPage() {
           onConfirm={async () => {
             // No planIds: the server publishes every ready daily plan of the day in the caller's scope.
             const body = { date };
-            const r = await dailyApi.publish(body, key({ all: true, ...body }));
+            const r = await dailyApi.publish(body, key('daily.publishAll', null, body));
             setResult(r);
             toast.success(t('p8.daily.result', { n: r.plans, count: r.visits }));
             setDialog(null);

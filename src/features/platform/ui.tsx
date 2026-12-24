@@ -778,7 +778,13 @@ export function ReadOnlyNotice() {
  * payment, the same comment once more — is a new action with a new key, never the replay of the first.
  */
 export function useAttemptKey() {
-  return useCallback((payload: unknown) => openKeyFor(`attempt ${typeof location === 'undefined' ? '' : location.pathname} ${JSON.stringify(payload ?? null)}`), []);
+  // Second review of eeab479: the action and the record it is for are part of the key, so two actions with an equal
+  // payload (approve / reject with the same note, the same body for two records) never share one.
+  return useCallback(
+    (action: string, recordId: string | null, payload: unknown) =>
+      openKeyFor(`attempt ${typeof location === 'undefined' ? '' : location.pathname} ${action} ${recordId ?? '-'} ${JSON.stringify(payload ?? null)}`),
+    [],
+  );
 }
 
 /** IANA time zones offered in the wizard (the browser's list; a short fallback where it is not available). */

@@ -142,7 +142,7 @@ export function PlannedMoveDialog({
         reason: reason!,
         ...(remark.trim() && reasonCode ? { remark: remark.trim() } : {}),
       };
-      const r = await plansApi.moveItems(plan.id, body, key(body));
+      const r = await plansApi.moveItems(plan.id, body, key('plan.moveItems', plan.id, body));
       const waiting = r.moved.filter((x) => x.status === 'OPEN' && x.approvalRequestId).length;
       if (waiting) toast.info(tn('p8.move.waiting', waiting));
       else toast.success(tn('p8.move.done', r.moved.length));

@@ -120,7 +120,7 @@ function MarkAbsence({ onClose, onCreated }: { onClose: () => void; onCreated: (
       onClose={onClose}
       onConfirm={async (reason) => {
         const body = { userId: user.id!, fromDate: from, toDate: to, reason };
-        const ev = await replanApi.create(body, key(body));
+        const ev = await replanApi.create(body, key('replan.create', null, body));
         onCreated(ev.id);
       }}
     >
@@ -264,7 +264,7 @@ function Wizard({ ev, reload, results, setResults }: { ev: ReplanDetail; reload:
     for (const g of groups) {
       const body = { ...g.input, items: g.rows.map((e) => ({ id: e.id, version: e.version })) };
       try {
-        const r = await exceptionsApi.bulk(body, attemptKey(body));
+        const r = await exceptionsApi.bulk(body, attemptKey('replan.apply', ev.id, body));
         okGroups++;
         out.push(
           ...r.map((x): LineResult => ({
@@ -590,7 +590,7 @@ function CloseEvent({ ev, action, onClose, onDone }: { ev: ReplanDetail; action:
       onClose={onClose}
       onConfirm={async () => {
         const b = { action, version: ev.version, comment: comment.trim() || undefined };
-        await replanApi.transition(ev.id, b, key(b));
+        await replanApi.transition(ev.id, b, key('replan.transition', ev.id, b));
         toast.success(action === 'close' ? t('p8.replan.closed') : t('p8.replan.cancelled'));
         onClose();
         onDone();

@@ -415,7 +415,7 @@ export function CreatePlanDialog({
               ...(title.trim() ? { title: title.trim() } : {}),
               ...(kind === 'WEEK' && generate ? { generate: true } : {}),
             };
-            const plan = await plansApi.create(body, key(body));
+            const plan = await plansApi.create(body, key('plan.create', null, body));
             toast.success(t('p8.plan.created'));
             onCreated(plan.id);
           }}
@@ -575,7 +575,7 @@ function ChangeRequestList() {
           approvalRequestId={deciding.row.approvalRequestId}
           direct={(comment) => {
             const b = { decision: deciding.decision, version: deciding.row.version, ...(comment ? { comment } : {}) };
-            return changeRequestsApi.decide(deciding.row.id, b, key({ id: deciding.row.id, ...b }));
+            return changeRequestsApi.decide(deciding.row.id, b, key('changeRequest.decide', deciding.row.id, b));
           }}
           decision={deciding.decision}
           subject={deciding.row.planTitle}
@@ -594,7 +594,7 @@ function ChangeRequestList() {
           onClose={() => setCancelling(null)}
           onConfirm={async (comment) => {
             const b = { version: cancelling.version, ...(comment ? { comment } : {}) };
-            await changeRequestsApi.cancel(cancelling.id, b, key({ id: cancelling.id, ...b }));
+            await changeRequestsApi.cancel(cancelling.id, b, key('changeRequest.cancel', cancelling.id, b));
             toast.success(t('p8.changes.cancelled'));
             setCancelling(null);
             list.reload();

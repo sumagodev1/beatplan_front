@@ -571,7 +571,7 @@ export function AdjustDialog({ balance, year, onClose, onDone }: { balance: Leav
     setError(null);
     try {
       const body = { userId, typeCode, year, delta, reason: reason.trim() };
-      await leaveApi.adjust(body, key(body));
+      await leaveApi.adjust(body, key('leave.adjust', body.userId, body));
       toast.success(t('p9.leave.adjusted'));
       onDone();
     } catch (e) {
@@ -684,7 +684,7 @@ export function ApplyDialog({ onClose, onDone }: { onClose: () => void; onDone: 
         ...(effFromHalf ? { fromHalf: effFromHalf } : {}),
         ...(effToHalf ? { toHalf: effToHalf } : {}),
       };
-      await leaveApi.create(body, key(body));
+      await leaveApi.create(body, key('leave.create', null, body));
       toast.success(t('p9.leave.sent'));
       onDone();
     } catch (e) {

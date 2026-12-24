@@ -1415,13 +1415,13 @@ function ImpactConfirm({
         if (mode === 'save') {
           // One transaction (§11.9): all of the edit or none of it.
           const body = editBodyOf(plan.version, original, items, reason);
-          await savePlanEdit(plan, body, key(body));
+          await savePlanEdit(plan, body, key('plan.edit', plan.id, body));
         } else if (mode === 'request') {
           const b = { ...change, version: plan.version, reason };
-          await plansApi.requestChange(plan.id, b, key(b));
+          await plansApi.requestChange(plan.id, b, key('plan.requestChange', plan.id, b));
         } else {
           const b = { action: 'submit', comment: reason || null, version: plan.version };
-          await plansApi.transition(plan.id, b, key(b));
+          await plansApi.transition(plan.id, b, key('plan.transition', plan.id, b));
         }
         toast.success(mode === 'save' ? t('p8.builder.saved') : mode === 'request' ? t('p8.builder.requested') : t('p8.builder.submitted'));
         onDone();
@@ -1560,7 +1560,7 @@ function TransitionDialog({
       onClose={onClose}
       onConfirm={async (comment) => {
         const b = { action, comment: comment || null, version: plan.version };
-        await plansApi.transition(plan.id, b, key(b));
+        await plansApi.transition(plan.id, b, key('plan.transition', plan.id, b));
         toast.success(t('p8.builder.moved', { action: label }));
         onDone();
       }}
@@ -1593,7 +1593,7 @@ function GeneratePlan({ plan, onClose, onDone }: { plan: PlanDetailWeb; onClose:
       onClose={onClose}
       onConfirm={async () => {
         const body = { version: plan.version };
-        bulkToast(await plansApi.generate(plan.id, body, key(body)), t('p8.gen.done'));
+        bulkToast(await plansApi.generate(plan.id, body, key('plan.generate', plan.id, body)), t('p8.gen.done'));
         onDone();
       }}
     />

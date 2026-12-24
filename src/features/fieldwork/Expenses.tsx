@@ -812,7 +812,7 @@ function ExpenseExportDialog({ onClose, onDone }: { onClose: () => void; onDone:
     setError(null);
     try {
       const body = { from, to, format, profile: chosenProfile, markExported };
-      const job = await expensesApi.export(body, key(body));
+      const job = await expensesApi.export(body, key('expenses.export', null, body));
       toast.success(job.status === 'DONE' ? tn('p9.att.exportDone', job.rowCount ?? 0) : t('p9.att.exportQueued'));
       onDone();
     } catch (e) {

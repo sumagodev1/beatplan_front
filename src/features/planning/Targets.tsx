@@ -566,7 +566,7 @@ function TargetEditor({ target, closed, alloc, onAlloc, reload }: { target: Targ
               return v === null || v === undefined ? [] : [s.nodeId ? { nodeId: s.nodeId, value: v } : { userId: s.userId!, value: v }];
             });
             const body = { version: target.version, parentAllocationId: parent?.id ?? null, allocations, reason: reason || undefined };
-            await targetsApi.allocate(target.id, body, key(body));
+            await targetsApi.allocate(target.id, body, key('target.allocate', target.id, body));
             toast.success(t('p8.targets.saved'));
             setDialog(null);
             reload();
@@ -582,7 +582,7 @@ function TargetEditor({ target, closed, alloc, onAlloc, reload }: { target: Targ
           onClose={() => setDialog(null)}
           onConfirm={async () => {
             const b = { action: dialog.action, version: target.version };
-            const r = await targetsApi.transition(target.id, b, key(b));
+            const r = await targetsApi.transition(target.id, b, key('target.transition', target.id, b));
             toast.success(r.approvalRequestId ? t('p8.targets.sentForApproval') : t('p8.targets.movedTo', { state: labelOf(r.statusLabels, r.status) }));
             setDialog(null);
             reload();
@@ -644,7 +644,7 @@ function NewTarget({ kind, periodId, typeCode, onClose, onDone }: { kind: Target
       onClose={onClose}
       onConfirm={async () => {
         const body = { periodKind: kind, periodId, typeCode: type, nodeId: node.id ?? undefined, value: value!, notes: notes.trim() || null };
-        const r = await targetsApi.create(body, key(body));
+        const r = await targetsApi.create(body, key('target.create', null, body));
         toast.success(t('p8.targets.created'));
         onDone(r.id);
       }}

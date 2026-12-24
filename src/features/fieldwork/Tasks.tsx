@@ -227,7 +227,7 @@ function CreateDialog({ onClose, onDone }: { onClose: () => void; onDone: () => 
         ...(description.trim() ? { description: description.trim() } : {}),
         ...(priorityCode ? { priorityCode } : {}),
       };
-      const res = await tasksApi.create(body, key(body));
+      const res = await tasksApi.create(body, key('task.create', null, body));
       toast.success(tn('p9.task.created', res.tasks.length));
       onDone();
     } catch (e) {

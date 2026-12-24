@@ -172,7 +172,7 @@ function NewIssue({ onClose, onCreated }: { onClose: () => void; onCreated: (id:
       onClose={onClose}
       onConfirm={async () => {
         const body = { title: title.trim(), description: text.trim() || undefined, typeCode: type ?? undefined, toUserId: assignee.id ?? undefined };
-        const created = await issuesApi.create(body, key(body));
+        const created = await issuesApi.create(body, key('issue.create', null, body));
         toast.success(t('p8.issue.raised'));
         onCreated(created.id);
       }}
@@ -235,7 +235,7 @@ function Thread({ issue, reload }: { issue: IssueDetail; reload: () => void }) {
     setError(null);
     try {
       const body = { body: comment.trim() };
-      await issuesApi.comment(issue.id, body, key({ id: issue.id, ...body }));
+      await issuesApi.comment(issue.id, body, key('issue.comment', issue.id, body));
       setComment('');
       reload();
     } catch (e) {

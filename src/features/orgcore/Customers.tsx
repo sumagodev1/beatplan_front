@@ -300,7 +300,7 @@ function ReassignDialog({ ids, onClose, onDone }: { ids: string[]; onClose: () =
           if (!reason.trim()) return setReasonErr(true);
           setBusy(true);
           try {
-            const r = await customersApi.reassign({ ...body, reason }, attemptKey({ ...body, reason }));
+            const r = await customersApi.reassign({ ...body, reason }, attemptKey('customer.reassign', null, { ...body, reason }));
             invalidateStudio();
             toast.success(t('p7.cust.reassigned', { n: r.updated }));
             onDone();
@@ -458,7 +458,7 @@ export function CustomerFormDialog({ customer, onClose, onSaved }: { customer: C
       };
       // Code review L8: the admin create is de-duplicated by the Idempotency-Key only (one key per attempt); the
       // `operationId` body field is the mobile sync's and the admin API ignores it, so it is not sent.
-      const saved = customer ? await customersApi.update(customer.id, { ...body, code: undefined, version: customer.version, reason }) : await customersApi.create(body, attemptKey(body));
+      const saved = customer ? await customersApi.update(customer.id, { ...body, code: undefined, version: customer.version, reason }) : await customersApi.create(body, attemptKey('customer.create', null, body));
       invalidateStudio();
       toast.success(customer ? t('p7.saved') : t('p7.cust.created', { name: saved.name, code: saved.code ?? '' }));
       onSaved?.(saved);

@@ -490,6 +490,9 @@ export function installInsightsMock(server: MockServer, auth: InsightsMockAuth, 
       const cancels = !!b.replaceScheduled && waiting.length > 0;
       const writes = redefined || restated || cancels;
       if (b.effectiveFrom && !writes) throw invalid('Nothing changes on this day', [{ path: 'effectiveFrom', code: 'NOTHING_TO_CHANGE' }]);
+      // beatplan_back 8292c5c: the scheduled change has begun meanwhile (or never was) — nothing to take back; a 200 would
+      // say that it is gone (also when labels, order or active come with it).
+      if (b.replaceScheduled && !writes) throw invalid('No scheduled change is waiting', [{ path: 'replaceScheduled', code: 'NOTHING_TO_CHANGE' }]);
       if (restated && !formula) throw invalid('Please define this figure again', [{ path: 'formula', code: 'REQUIRED' }]);
       if (writes && waiting.length && !b.replaceScheduled)
         throw err('CONFLICT', 'A saved change of this KPI starts later and would be lost', 409, { reason: 'SCHEDULED_CHANGE', version: waiting[0].version, effectiveFrom: waiting[0].effectiveFrom });

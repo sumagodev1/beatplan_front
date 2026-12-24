@@ -99,3 +99,57 @@ describe('answers in plain words', () => {
     expect(issueText({ path: 'thresholds', code: 'WRONG_ORDER', params: { direction: 'DOWN' } }, names)).toContain('lower');
   });
 });
+
+describe('review of e427812: planned changes, repeated figures, signs and brackets', () => {
+  const planned = row({ formula: { kind: 'SUM', numerator: { planned_visits: 1 }, scale: 1 }, definitionVersion: 3, versionInForce: 2, effectiveFrom: '2027-01-10' });
+  const inForce = { formula: { kind: 'SUM' as const, numerator: { completed_visits: 1 }, scale: 1 }, direction: 'UP' as const, thresholds: { good: 80, warn: 60 } };
+  it('the draft starts from today’s rule; a threshold today sends the whole rule while a change is planned', () => {
+    const d = draftOf(planned, '2026-12-24', inForce);
+    expect(d.numerator).toEqual([{ key: 'completed_visits', weight: 1 }]);
+    const body = updateBodyOf(planned, { ...d, good: 90 }, true, { base: inForce, planned: true });
+    expect(body).toEqual({ version: 3, formula: { kind: 'SUM', numerator: { completed_visits: 1 }, scale: 1 }, direction: 'UP', thresholds: { good: 90, warn: 60 }, replaceScheduled: true });
+    expect(updateBodyOf(planned, d, false, { base: inForce, planned: true })).toBeNull();
+    expect(updateBodyOf(planned, { ...d, labels: { ...d.labels, en: 'B' } }, false, { base: inForce, planned: true })).toEqual({ version: 3, labels: { en: 'B' } });
+  });
+  it('rulesOf: the version in force and every planned change, oldest first', async () => {
+    const { rulesOf } = await import('./kpiModel');
+    const v = (version: number, effectiveFrom: string, inForce: boolean, key: string) => ({
+      version,
+      effectiveFrom,
+      inForce,
+      formula: { kind: 'SUM' as const, numerator: { [key]: 1 }, scale: 1 },
+      direction: 'UP' as const,
+      thresholds: null,
+      changeNote: null,
+      release: null,
+      actor: null,
+      createdAt: '',
+    });
+    const r = rulesOf(planned, [v(4, '2027-02-01', false, 'missed_visits'), v(3, '2027-01-10', false, 'planned_visits'), v(2, '2026-01-01', true, 'completed_visits')], '2026-12-24');
+    expect(r.inForce.formula?.numerator).toEqual({ completed_visits: 1 });
+    expect(r.planned.map((p) => [p.from, p.version])).toEqual([
+      ['2027-01-10', 3],
+      ['2027-02-01', 4],
+    ]);
+  });
+  it('the same figure on two lines is a message with its name', async () => {
+    const { draftProblems } = await import('./kpiModel');
+    const d = {
+      ...draftOf(row(), '2026-12-24'),
+      numerator: [
+        { key: 'completed_visits', weight: 1 },
+        { key: 'completed_visits', weight: 2 },
+      ],
+    };
+    expect(draftProblems(d, false, names).some((p) => p.includes(name('completed_visits')) && p.includes('twice'))).toBe(true);
+  });
+  it('limits keep their minus sign; sums inside a ratio are in brackets', () => {
+    expect(thresholdWords({ good: -2, warn: -5 }, 'UP', '')).toBe('Good from -2, needs attention from -5');
+    const w = formulaWords({ kind: 'RATIO', numerator: { completed_visits: 1, missed_visits: -0.5 }, denominator: { planned_visits: 1, missed_visits: 1 }, scale: 1 }, 'COUNT', name, kpi);
+    expect(w).toMatch(/^\(.+ − 0\.5 × .+\) divided by \(.+ \+ .+\)$/);
+    expect(formulaWords({ kind: 'RATIO', numerator: { completed_visits: 1 }, denominator: { planned_visits: 1 }, scale: 100 }, 'PERCENT', name, kpi)).not.toContain('(');
+  });
+  it('replaceScheduled with nothing waiting is worded', () => {
+    expect(issueText({ path: 'replaceScheduled', code: 'NOTHING_TO_CHANGE' }, names)).toMatch(/No planned change is waiting/);
+  });
+});

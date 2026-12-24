@@ -134,3 +134,33 @@ describe('KPI definitions mock (§13.B3a)', () => {
     expect(await patch('completed_visits', updateBodyOf(row, d)!)).toMatchObject({ needsDefinition: false, active: true });
   });
 });
+
+describe('review of e427812 on the mock', () => {
+  const D = (n: number) => addDays(today(), n);
+  it('a threshold saved today while a change is planned keeps today’s formula (whole rule sent) and takes the plan back', async () => {
+    const { rulesOf } = await import('./kpiModel');
+    await create({ code: 'x_p', labels: { en: 'P' }, unit: 'COUNT', formula: { kind: 'SUM', numerator: { completed_visits: 1 } }, direction: 'UP', thresholds: { good: 80, warn: 60 } });
+    let r = await one('x_p');
+    r = await patch('x_p', { version: r.version, formula: { kind: 'SUM', numerator: { planned_visits: 1 } }, effectiveFrom: D(8) });
+    const versions = z.array(kpiVersionSchema).parse((await api.get('/admin/kpi-definitions/x_p/versions')).data);
+    const rules = rulesOf(r, versions, today());
+    const d = draftOf(r, today(), rules.inForce);
+    expect(d.numerator).toEqual([{ key: 'completed_visits', weight: 1 }]);
+    const ctx = { base: rules.inForce, planned: true };
+    expect((await fail(api.patch('/admin/kpi-definitions/x_p', updateBodyOf(r, { ...d, good: 90 }, false, ctx)))).details).toMatchObject({ reason: 'SCHEDULED_CHANGE' });
+    const after = await patch('x_p', updateBodyOf(r, { ...d, good: 90 }, true, ctx)!);
+    expect([after.formula?.numerator, after.thresholds]).toEqual([{ completed_visits: 1 }, { good: 90, warn: 60 }]);
+  });
+  it('two planned changes are both listed; replaceScheduled with nothing waiting is 400 NOTHING_TO_CHANGE', async () => {
+    const { rulesOf } = await import('./kpiModel');
+    await create({ code: 'x_q', labels: { en: 'Q' }, unit: 'COUNT', formula: { kind: 'SUM', numerator: { completed_visits: 1 } }, direction: 'UP' });
+    let r = await one('x_q');
+    r = await patch('x_q', { version: r.version, formula: { kind: 'SUM', numerator: { planned_visits: 1 } }, effectiveFrom: D(8) });
+    r = await patch('x_q', { version: r.version, formula: { kind: 'SUM', numerator: { missed_visits: 1 } }, effectiveFrom: D(38) });
+    const versions = z.array(kpiVersionSchema).parse((await api.get('/admin/kpi-definitions/x_q/versions')).data);
+    expect(rulesOf(r, versions, today()).planned.map((p) => p.from)).toEqual([D(8), D(38)]);
+    r = await patch('x_q', { version: r.version, replaceScheduled: true });
+    for (const more of [{}, { labels: { en: 'Renamed' } }])
+      expect((await fail(api.patch('/admin/kpi-definitions/x_q', { version: r.version, replaceScheduled: true, ...more }))).details).toEqual([{ path: 'replaceScheduled', code: 'NOTHING_TO_CHANGE' }]);
+  });
+});

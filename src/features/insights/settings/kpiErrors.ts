@@ -82,6 +82,9 @@ export function issueText(i: KpiIssue, names: KpiNames): string {
       return t('insights.kpi.issue.OUT_OF_RANGE', { part });
     case 'WRONG_ORDER':
       return t(p.direction === 'DOWN' ? 'insights.kpi.issue.WRONG_ORDER.DOWN' : 'insights.kpi.issue.WRONG_ORDER.UP');
+    case 'NOTHING_TO_CHANGE':
+      if (head === 'replaceScheduled') return t('insights.kpi.issue.NOTHING_TO_CHANGE.replaceScheduled');
+      return t('insights.kpi.issue.NOTHING_TO_CHANGE');
     case 'SUM_NOT_100':
       return t('insights.kpi.issue.SUM_NOT_100', { sum: String(p.sum ?? '') });
     default: {

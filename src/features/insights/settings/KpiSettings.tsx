@@ -18,7 +18,7 @@ import { useOrgFormat } from '@/features/orgcore/ui';
 import { masterOptionsApi } from '@/features/studio/api';
 import { kpiDefinitionsApi } from './api';
 import type { KpiDefinition } from './schemas';
-import { formulaWords, measureNamer, plannedChange, thresholdWords } from './kpiModel';
+import { formulaWords, measureNamer, plannedChange, ruleOfRow, rulesOf, thresholdWords, type KpiPlanned, type KpiRule } from './kpiModel';
 import type { KpiNames } from './kpiErrors';
 import { KpiEditor } from './KpiEditor';
 import { KpiHistory } from './KpiHistory';
@@ -35,6 +35,13 @@ export default function KpiSettings() {
   const [history, setHistory] = useState<KpiDefinition | null>(null);
 
   const rows = useMemo(() => [...(list.data ?? [])].sort((a, b) => a.sortOrder - b.sortOrder || a.code.localeCompare(b.code)), [list.data]);
+  // The row carries the last saved rule, which may start later: for a KPI with a planned change today's rule and every
+  // planned change come from its versions (review of e427812, MUST 4).
+  const plannedRows = useMemo(() => rows.filter((r) => plannedChange(r, today)), [rows, today]);
+  const plannedKey = plannedRows.map((r) => `${r.code}@${r.version}`).join(',');
+  const versions = useAsync(plannedRows.length ? () => Promise.all(plannedRows.map(async (r) => [r.code, await kpiDefinitionsApi.versions(r.code)] as const)).then((e) => new Map(e)) : null, [
+    plannedKey,
+  ]);
   const names: KpiNames = useMemo(() => {
     const byCode = new Map(rows.map((r) => [r.code, r]));
     const typeLabels = new Map((types.data?.values ?? []).map((v) => [v.code, v.labels]));
@@ -89,6 +96,12 @@ export default function KpiSettings() {
   const needs = rows.filter((r) => r.needsDefinition);
   const offMixes = rows.filter((r) => !r.active && r.standard && r.formula?.kind === 'COMPOSITE');
   const unitSuffix = (r: KpiDefinition) => (r.unit === 'PERCENT' ? t('insights.kpi.percentSuffix') : '');
+  /** Today's rule and the planned changes; null while the versions of a KPI with a planned change are not loaded. */
+  const rulesFor = (r: KpiDefinition): { inForce: KpiRule; planned: KpiPlanned[] } | null => {
+    if (!plannedChange(r, today)) return { inForce: ruleOfRow(r), planned: [] };
+    const v = versions.data?.get(r.code);
+    return v ? rulesOf(r, v, today) : null;
+  };
 
   const columns: Column<KpiDefinition>[] = [
     {
@@ -118,15 +131,42 @@ export default function KpiSettings() {
         );
       },
     },
-    { key: 'how', header: t('insights.kpi.col.how'), sortable: false, cell: (r) => <span className="text-[13px] text-ink-2">{formulaWords(r.formula, r.unit, names.measure, names.kpi)}</span> },
+    {
+      key: 'how',
+      header: t('insights.kpi.col.how'),
+      sortable: false,
+      cell: (r) => {
+        const rules = rulesFor(r);
+        if (!rules) return <span className="text-xs text-ink-3">{t('insights.kpi.planned.loading')}</span>;
+        return (
+          <div className="text-[13px] text-ink-2">
+            <span>{formulaWords(rules.inForce.formula, r.unit, names.measure, names.kpi)}</span>
+            {rules.planned.map((p) => (
+              <span key={p.version} className="mt-1 block text-xs text-blue-800" data-testid={`kpi-from-${r.code}-${p.version}`}>
+                {t('insights.kpi.planned.listFrom', { date: names.date(p.from), how: formulaWords(p.rule.formula, r.unit, names.measure, names.kpi) })}
+              </span>
+            ))}
+          </div>
+        );
+      },
+    },
     { key: 'unit', header: t('insights.kpi.col.unit'), hideBelow: 'md', sortValue: (r) => r.unit, cell: (r) => t(`insights.kpi.unit.${r.unit as 'COUNT'}`) },
-    { key: 'direction', header: t('insights.kpi.col.direction'), hideBelow: 'lg', sortValue: (r) => r.direction, cell: (r) => t(`insights.kpi.direction.${r.direction}`) },
+    {
+      key: 'direction',
+      header: t('insights.kpi.col.direction'),
+      hideBelow: 'lg',
+      sortValue: (r) => r.direction,
+      cell: (r) => t(`insights.kpi.direction.${(rulesFor(r)?.inForce ?? ruleOfRow(r)).direction}`),
+    },
     {
       key: 'thresholds',
       header: t('insights.kpi.col.thresholds'),
       hideBelow: 'lg',
       sortable: false,
-      cell: (r) => <span className="text-xs text-ink-2">{thresholdWords(r.thresholds, r.direction, unitSuffix(r))}</span>,
+      cell: (r) => {
+        const rule = rulesFor(r)?.inForce;
+        return rule ? <span className="text-xs text-ink-2">{thresholdWords(rule.thresholds, rule.direction, unitSuffix(r))}</span> : null;
+      },
     },
     { key: 'sortOrder', header: t('insights.kpi.col.order'), hideBelow: 'md', align: 'right', sortValue: (r) => r.sortOrder, cell: (r) => r.sortOrder },
     {
@@ -149,7 +189,16 @@ export default function KpiSettings() {
       align: 'right',
       cell: (r) => (
         <div className="flex justify-end gap-1">
-          <Button size="xs" variant="ghost" icon={Pencil} onClick={() => setEditing(r)} aria-label={t('insights.kpi.editOf', { name: names.kpi(r.code) })} data-testid={`kpi-edit-${r.code}`}>
+          <Button
+            size="xs"
+            variant="ghost"
+            icon={Pencil}
+            loading={!rulesFor(r) && versions.loading}
+            disabled={!rulesFor(r)}
+            onClick={() => setEditing(r)}
+            aria-label={t('insights.kpi.editOf', { name: names.kpi(r.code) })}
+            data-testid={`kpi-edit-${r.code}`}
+          >
             {t('insights.kpi.edit')}
           </Button>
           <Button size="xs" variant="ghost" icon={History} onClick={() => setHistory(r)} aria-label={t('insights.kpi.historyOf', { name: names.kpi(r.code) })} data-testid={`kpi-history-${r.code}`}>
@@ -176,6 +225,7 @@ export default function KpiSettings() {
       )}
       <div className="space-y-4" data-testid="kpi-settings">
         {Boolean(catalogue.error) && !catalogue.data && <ErrorState compact error={catalogue.error} onRetry={catalogue.reload} />}
+        {Boolean(versions.error) && !versions.data && <ErrorState compact error={versions.error} onRetry={versions.reload} />}
         {full && limits && <Callout tone="info">{t('insights.kpi.limitReached', { max: limits.maxOwnKpis })}</Callout>}
         {needs.length > 0 && (
           <Callout tone="danger" icon={AlertTriangle} title={t('insights.kpi.needs.title')}>
@@ -213,6 +263,7 @@ export default function KpiSettings() {
       {editing && (
         <KpiEditor
           row={editing === 'new' ? null : editing}
+          rules={editing === 'new' ? undefined : (rulesFor(editing) ?? undefined)}
           rows={rows}
           catalogue={catalogue.data}
           names={names}

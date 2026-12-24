@@ -1,7 +1,9 @@
 /**
  * Phase 11 §3.4 / §13.B3a: edit a KPI (or add an own one) in simple words — the figures it counts with a weight, when
  * it is good, its order and state, and from which day the change applies (today, a later day, or the past again with
- * a reason). Only the changed fields are sent; a planned change is replaced only after the person says so.
+ * a reason). Only the changed fields are sent; a planned change is replaced only after the person says so. With a
+ * change planned, the form starts from today's rule and a change of the counting sends formula, direction and
+ * thresholds together, so what the form shows is what is saved (review of e427812, MUST 4).
  */
 import { useMemo, useState } from 'react';
 import { AlertTriangle, CalendarClock, Plus, Trash2 } from 'lucide-react';
@@ -10,7 +12,23 @@ import { Button, Callout, Drawer, Field, Input, NumberInput, Radio, Select, Swit
 import { confirm } from '@/store/toast';
 import { kpiDefinitionsApi } from './api';
 import type { KpiDefinition, MeasureCatalogue } from './schemas';
-import { createBodyOf, definitionChanges, draftOf, formulaWords, draftProblems, plannedChange, restateMonths, standardFormulaOf, updateBodyOf, type KpiDraft, type Part } from './kpiModel';
+import {
+  createBodyOf,
+  definitionChanges,
+  draftOf,
+  formulaWords,
+  draftProblems,
+  plannedChange,
+  restateMonths,
+  ruleOfRow,
+  standardFormulaOf,
+  thresholdWords,
+  updateBodyOf,
+  type KpiDraft,
+  type KpiPlanned,
+  type KpiRule,
+  type Part,
+} from './kpiModel';
 import { issueText, kpiSaveProblem, type KpiNames, type KpiSaveProblem } from './kpiErrors';
 import { KpiPreviewSlot } from './KpiPreviewSlot';
 
@@ -27,21 +45,28 @@ export interface KpiEditorProps {
   onClose: () => void;
   onSaved: (row: KpiDefinition, created: boolean) => void;
   onReload: () => void;
+  /** Today's rule and the planned changes (from the versions); required for a KPI with a planned change. */
+  rules?: { inForce: KpiRule; planned: KpiPlanned[] };
 }
 
-export function KpiEditor({ row, rows, catalogue, names, today, onClose, onSaved, onReload }: KpiEditorProps) {
+export function KpiEditor({ row, rows, catalogue, names, today, onClose, onSaved, onReload, rules }: KpiEditorProps) {
   const isNew = row === null;
-  const [d, setD] = useState<KpiDraft>(() => draftOf(row, today));
+  const base = rules?.inForce ?? (row ? ruleOfRow(row) : null);
+  const [d, setD] = useState<KpiDraft>(() => draftOf(row, today, base));
   const [busy, setBusy] = useState(false);
   const [checked, setChecked] = useState(false);
   const [problem, setProblem] = useState<KpiSaveProblem | null>(null);
   const set = (patch: Partial<KpiDraft>) => setD((x) => ({ ...x, ...patch }));
-  const target = row?.formula?.kind === 'TARGET';
+  const target = (base?.formula ?? row?.formula)?.kind === 'TARGET';
   const fixed = !!row?.standard;
-  const planned = row ? plannedChange(row, today) : null;
-  const changes = row ? definitionChanges(row, d) : { any: true };
-  const body = row ? updateBodyOf(row, d) : null;
-  const problems = draftProblems(d, isNew);
+  const one = row ? plannedChange(row, today) : null;
+  const planned: KpiPlanned[] = rules?.planned.length ? rules.planned : one && row ? [{ ...one, rule: ruleOfRow(row) }] : [];
+  const ctx = { base: base ?? undefined, planned: planned.length > 0 };
+  const changes = row ? definitionChanges(row, d, ctx.base) : { any: true };
+  const body = row ? updateBodyOf(row, d, false, ctx) : null;
+  const problems = draftProblems(d, isNew, names);
+  const suffix = row?.unit === 'PERCENT' ? t('insights.kpi.percentSuffix') : '';
+  const ruleText = (r: KpiRule) => ({ how: formulaWords(r.formula, row?.unit ?? d.unit, names.measure, names.kpi), limits: thresholdWords(r.thresholds, r.direction, suffix) });
   const maxParts = catalogue?.limits.maxParts ?? 10;
   const restarted = !!row && !row.formula && !!standardFormulaOf(row.code);
   const name = row ? names.kpi(row.code) : '';
@@ -74,7 +99,7 @@ export function KpiEditor({ row, rows, catalogue, names, today, onClose, onSaved
       if (isNew) {
         onSaved(await kpiDefinitionsApi.create(createBodyOf(d)), true);
       } else {
-        const b = updateBodyOf(row, d, replaceScheduled);
+        const b = updateBodyOf(row, d, replaceScheduled, ctx);
         if (!b) return;
         onSaved(await kpiDefinitionsApi.update(row.code, b), false);
       }
@@ -99,12 +124,12 @@ export function KpiEditor({ row, rows, catalogue, names, today, onClose, onSaved
     }
   };
   const takeBack = async () => {
-    if (!row || !planned) return;
+    if (!row || !planned.length) return;
     if (
       !(await confirm({
-        title: t('insights.kpi.planned.takeBackTitle', { date: names.date(planned.from) }),
+        title: planned.length > 1 ? t('insights.kpi.planned.takeBackTitleMany', { n: planned.length }) : t('insights.kpi.planned.takeBackTitle', { date: names.date(planned[0].from) }),
         message: t('insights.kpi.planned.takeBackBody'),
-        confirmLabel: t('insights.kpi.planned.takeBack'),
+        confirmLabel: t(planned.length > 1 ? 'insights.kpi.planned.takeBackMany' : 'insights.kpi.planned.takeBack'),
         tone: 'danger',
       }))
     )
@@ -251,18 +276,30 @@ export function KpiEditor({ row, rows, catalogue, names, today, onClose, onSaved
             <span data-testid="kpi-missing">{problems.join(', ')}</span>
           </Callout>
         )}
-        {planned && (
+        {planned.length > 0 && (
           <Callout
             tone="info"
             icon={CalendarClock}
-            title={t('insights.kpi.planned.title', { date: names.date(planned.from) })}
+            title={
+              planned.length > 1
+                ? t('insights.kpi.planned.titleMany', { n: planned.length, date: names.date(planned[0].from) })
+                : t('insights.kpi.planned.title', { date: names.date(planned[0].from) })
+            }
             action={
               <Button size="xs" variant="danger" onClick={() => void takeBack()} disabled={busy} data-testid="kpi-take-back">
-                {t('insights.kpi.planned.takeBack')}
+                {t(planned.length > 1 ? 'insights.kpi.planned.takeBackMany' : 'insights.kpi.planned.takeBack')}
               </Button>
             }
           >
-            {t('insights.kpi.planned.body', { version: planned.version, date: names.date(planned.from) })}
+            <ul className="space-y-1" data-testid="kpi-planned">
+              {base && <li data-testid="kpi-planned-today">{t('insights.kpi.planned.today', ruleText(base))}</li>}
+              {planned.map((p) => (
+                <li key={p.version} data-testid={`kpi-planned-${p.version}`}>
+                  {t('insights.kpi.planned.item', { date: names.date(p.from), version: p.version, ...ruleText(p.rule) })}
+                </li>
+              ))}
+            </ul>
+            <p className="mt-1 text-xs">{t('insights.kpi.planned.editsToday')}</p>
           </Callout>
         )}
 
@@ -307,7 +344,7 @@ export function KpiEditor({ row, rows, catalogue, names, today, onClose, onSaved
           <h3 className="text-sm font-semibold text-ink-1">{t('insights.kpi.sec.how')}</h3>
           {target ? (
             <p className="text-[13px] text-ink-2">
-              {formulaWords(row.formula, row.unit, names.measure, names.kpi)}
+              {formulaWords(base?.formula ?? row?.formula ?? null, row?.unit ?? d.unit, names.measure, names.kpi)}
               <span className="mt-1 block text-xs text-ink-3">{t('insights.kpi.targetFixed')}</span>
             </p>
           ) : (

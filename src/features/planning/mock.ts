@@ -3395,10 +3395,6 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
         frozen: false,
       };
     })
-    .on('GET', '/admin/kpi-definitions', (req) => {
-      need(req, 'targets', 'targetView', 'targetEdit');
-      return [];
-    })
     .on('GET', '/admin/targets/:id', (req) => {
       const c = need(req, 'targets', 'targetView');
       return targetDetail(c, findTarget(c, req.params.id));

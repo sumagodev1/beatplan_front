@@ -7,6 +7,7 @@ import { personasOf, switchTenant } from '@/hooks';
 import { mockPlatformState } from '@/features/platform/mock';
 import { mockGrantToUserRoles } from '@/features/rbac/mock';
 import { mockSetMoveApprovalRule, mockSetOwnDayRule } from '@/features/planning/mock';
+import { mockKpiNeedsDefinition } from '@/features/insights/mock';
 import { tenantAuth } from '@/auth';
 import { MOCK_FAULTS_KEY, mockServer } from '@/api';
 import { orgDayOf } from '@/lib/time';
@@ -71,6 +72,10 @@ export function installDevtools() {
       if (body === null) delete saved[path];
       else saved[path] = body;
       localStorage.setItem(MOCK_FAULTS_KEY, JSON.stringify(saved));
+    },
+    /** Mock only: a KPI as the Phase 11 upgrade leaves one it could not translate (switched off, to be defined again). */
+    kpiNeedsDefinition(code: string) {
+      mockKpiNeedsDefinition(useSession.getState().tenantId, code);
     },
     /** Mock only: the seeded approval rule `plan_daily_own` (§11.9.6) on or off (off = an organization without it). */
     ownDayRule(on: boolean) {

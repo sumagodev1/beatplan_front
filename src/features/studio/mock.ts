@@ -3217,6 +3217,21 @@ export function mockMasterValues(tenantId: string, listKey: string): { code: str
     .map((v) => ({ code: v.code, labels: v.labels, active: v.active, metadata: v.metadata }));
 }
 
+/**
+ * Phase 11 §13.B3a: numeric top-level fields of the published visit forms (purpose or entity `visit`), first form by key
+ * per field key — what the KPI measure catalogue offers as `field:<key>`.
+ */
+export function mockVisitFormNumericFields(tenantId: string): { key: string; labels: Partial<Labels> }[] {
+  const numeric = new Set(['number', 'decimal', 'currency', 'rating', 'calculated']);
+  const out = new Map<string, Partial<Labels>>();
+  for (const f of [...tenant(tenantId).forms].sort((a, b) => a.key.localeCompare(b.key))) {
+    if (f.purpose !== 'visit' && f.entityKey !== 'visit') continue;
+    const body = published(f)?.body as { fields?: { key?: string; type?: string; labels?: Partial<Labels> }[] } | undefined;
+    for (const x of body?.fields ?? []) if (x.key && x.type && numeric.has(x.type) && !out.has(x.key)) out.set(x.key, x.labels && Object.keys(x.labels).length ? x.labels : { en: x.key });
+  }
+  return [...out].sort(([a], [b]) => a.localeCompare(b)).map(([key, labels]) => ({ key, labels }));
+}
+
 export function mockCustomFieldSchema(tenantId: string, target: CustomFieldTarget): FormSchema | null {
   const x = tenant(tenantId).customFields.find((y) => y.target === target);
   return x?.versions[x.versions.length - 1]?.schema ?? null;

@@ -74,7 +74,10 @@ function withTimeout<P>(load: Loader<P>, ms: number): Promise<{ default: Compone
   });
 }
 
-export function lazyRetry<P extends object = object>(load: Loader<P>, timeoutMs = chunkTimeoutMs()): ComponentType<P> {
+/** A lazily loaded screen; `load()` gives its module (the release check looks at the component it really loads). */
+export type LazyScreen<P extends object = object> = ComponentType<P> & { load: Loader<P> };
+
+export function lazyRetry<P extends object = object>(load: Loader<P>, timeoutMs = chunkTimeoutMs()): LazyScreen<P> {
   let current: LazyExoticComponent<ComponentType<P>>;
   const reset = () => {
     failed.delete(reset);
@@ -91,5 +94,5 @@ export function lazyRetry<P extends object = object>(load: Loader<P>, timeoutMs 
   function Retryable(props: P) {
     return createElement(current, props);
   }
-  return Retryable;
+  return Object.assign(Retryable, { load });
 }

@@ -5,15 +5,14 @@
  */
 import { describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { EMP_NAV, MGR_NAV, ORG_NAV } from '@/app/nav';
 import { routeGate } from '@/app/routeGate';
 import { EMPLOYEE_ROUTES, MANAGER_ROUTES, ORG_ROUTES } from '@/app/screens';
 import { SERVER_SEED } from '@/api/generated/rbac-seed';
+import { INSIGHTS_ROUTES, releaseProblems, sampleImports } from '@/app/releaseCheck';
 import NotAvailableYet from './NotAvailableYet';
 
 const NEW = [
@@ -48,7 +47,13 @@ describe('§13.B1 menu entries without a screen yet', () => {
   it('the organization gate resolves each new path to its item (denied / module off then win over the page)', () => {
     expect(routeGate('ORG', ORG_NAV, '/org/reports/exports').item?.key).toBe('org-exports');
     expect(routeGate('ORG', ORG_NAV, '/org/settings/kpis').item?.key).toBe('org-kpis');
-    expect(routeGate('ORG', ORG_NAV.filter((g) => !g.items.some((i) => i.key === 'org-map')), '/org/map').closed).toBe(true);
+    expect(
+      routeGate(
+        'ORG',
+        ORG_NAV.filter((g) => !g.items.some((i) => i.key === 'org-map')),
+        '/org/map',
+      ).closed,
+    ).toBe(true);
     expect(routeGate('MANAGER', MGR_NAV, '/mgr/map').item?.key).toBe('mgr-map');
     expect(routeGate('EMPLOYEE', EMP_NAV, '/me/calendar').item?.key).toBe('me-calendar');
   });
@@ -71,23 +76,42 @@ describe('NotAvailableYet', () => {
 
 describe('npm run check:release', () => {
   const script = resolve(__dirname, '../../../scripts/check-release.mjs');
-  const run = (file: string) => spawnSync(process.execPath, [script], { encoding: 'utf8', env: { ...process.env, SCREENS_FILE: file } });
-  it('is red while a route shows NotAvailableYet or an insights route is not live (as now)', () => {
-    const res = run(resolve(__dirname, '../../app/screens.ts'));
+  it('loads the real routes and is red while a route loads NotAvailableYet, an insights route is not live, or a live page reads sample data (as now)', () => {
+    const res = spawnSync(process.execPath, [script], { encoding: 'utf8', timeout: 120_000 });
     expect(res.status).toBe(1);
     expect(res.stderr).toContain("ORG_ROUTES 'calendar' still shows NotAvailableYet");
     expect(res.stderr).toContain("MANAGER_ROUTES 'performance' is an insights route that is not live");
+    expect(res.stderr).toMatch(/EMPLOYEE_ROUTES 'profile' is live but reads sample data \(src\/portals\/employee\/Profile\.tsx: \w+ from @\/(store\/workspaces|hooks)/);
+    expect(res.stderr).not.toContain("'settings/kpis'");
+  }, 130_000);
+});
+
+describe('release rules (src/app/releaseCheck.ts)', () => {
+  const built = () => null;
+  const all = () => Object.entries(INSIGHTS_ROUTES).flatMap(([list, paths]) => paths.map((path) => ({ list, path, live: true, component: built as unknown, samples: [] as string[] })));
+  it('is green once every insights route loads a built page, is live and reads no sample data', () => {
+    expect(releaseProblems(all(), NotAvailableYet)).toEqual([]);
   });
-  it('is green once every insights route is built and live', () => {
-    const src = readFileSync(resolve(__dirname, '../../app/screens.ts'), 'utf8')
-      .split('\n')
-      .map((l) => (/\{\s*path:/.test(l) ? l.replace(/NotAvailableYet/g, 'Built').replace(/(navKey: '[^']*'|title: '[^']*')(?![^}]*live: true)/, '$1, live: true') : l))
-      .join('\n');
-    const dir = mkdtempSync(join(tmpdir(), 'check-release-'));
-    const file = join(dir, 'screens.ts');
-    writeFileSync(file, src);
-    const res = run(file);
-    expect(res.stderr).toBe('');
-    expect(res.status).toBe(0);
+  it('looks at the loaded component, a missing route, the live flag and sample reads', () => {
+    const routes = all();
+    routes[0].component = NotAvailableYet;
+    routes[1].live = false;
+    routes[2].samples = ['src/portals/org/X.tsx: useWorkspace from @/hooks'];
+    expect(releaseProblems(routes.slice(0, -1), NotAvailableYet)).toEqual([
+      `${routes[0].list} '${routes[0].path}' still shows NotAvailableYet`,
+      `${routes[1].list} '${routes[1].path}' is an insights route that is not live`,
+      `${routes[2].list} '${routes[2].path}' is live but reads sample data (src/portals/org/X.tsx: useWorkspace from @/hooks)`,
+      `EMPLOYEE_ROUTES 'calendar' has no route`,
+    ]);
+  });
+  it('sample data: the workspace store, seeds, sample reports and KPI engine, and the hooks that read the sample workspace only', () => {
+    const imp = (from: string, ...names: string[]) => ({ file: 'f.tsx', from, names });
+    expect(sampleImports([imp('@/hooks', 'useTerm', 'usePerms', 'useTenant'), imp('@/api', 'ApiError'), imp('@/features/platform/ui', 'useWorkspaceName')])).toEqual([]);
+    expect(sampleImports([imp('@/hooks', 'useTerm', 'useMe'), imp('@/store/workspaces', 'getWs'), imp('@/data/seed/workspace', 'default'), imp('@/lib/kpi', 'computeKpis')])).toEqual([
+      'f.tsx: useMe from @/hooks',
+      'f.tsx: getWs from @/store/workspaces',
+      'f.tsx: default from @/data/seed/workspace',
+      'f.tsx: computeKpis from @/lib/kpi',
+    ]);
   });
 });

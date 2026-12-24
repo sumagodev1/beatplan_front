@@ -6,7 +6,7 @@
  * allows now (`can`). Every action carries the request version the person looked at and one operation id per dialog,
  * so a retry replays and a request that moved on is refused (409 REQUEST_CHANGED / ALREADY_DECIDED → reload).
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { CheckCheck, Clock3, Inbox as InboxIcon, MessageSquare, Undo2, UserRoundCheck, X } from 'lucide-react';
 import { fmtDateTimeIn, hasMessage, t, type MessageKey } from '@/i18n';
@@ -15,6 +15,7 @@ import { useAsync } from '@/auth/hooks';
 import { usePerms } from '@/hooks';
 import { Badge, Button, Callout, Card, Checkbox, DataTable, Dialog, Drawer, Field, FilterBar, PageHeader, Select, Tabs, Textarea, Timeline, type Column, type TabItem } from '@/components/ui';
 import { ActionError, ErrorState, LoadingState } from '@/features/platform/ui';
+import { OverlapNote, useOperationId } from '@/features/platform/operation';
 import { errorMessage } from '@/features/platform/errors';
 import { FormRenderer } from '@/features/forms/FormRenderer';
 import { approvalsApi, recordsApi, type InboxBox } from '@/features/studio/api';
@@ -225,17 +226,26 @@ export function BulkDialog({ action, items: itemsNow, onClose }: { action: 'APPR
   // Code review M5: the items (with their versions) and one operation id per item are frozen when the dialog opens —
   // a re-render of the list never makes new ids, so a retry after a lost answer replays instead of failing.
   const [items] = useState(itemsNow);
-  const [ops] = useState(() => new Map(itemsNow.map((i) => [i.id, uuid()])));
+  // Review of 9e7203e: a comment changed after an unclear answer is a new decision — new ids for every item.
+  const op = useOperationId();
+  const ops = useRef<{ base: string; ids: Map<string, string> } | null>(null);
+  const idsFor = (base: string) => {
+    if (ops.current?.base !== base) ops.current = { base, ids: new Map(items.map((i) => [i.id, uuid()])) };
+    return ops.current.ids;
+  };
   const needComment = action === 'REJECT';
   const run = async () => {
     setBusy(true);
     setError(null);
+    const payload = { action, ...(comment.trim() ? { comment: comment.trim() } : {}) };
     try {
-      const r = await approvalsApi.bulk({ action, ...(comment.trim() ? { comment: comment.trim() } : {}), items: items.map((i) => ({ requestId: i.id, version: i.version, operationId: ops.get(i.id)! })) });
+      const ids = idsFor(op.idFor(payload));
+      const r = await approvalsApi.bulk({ ...payload, items: items.map((i) => ({ requestId: i.id, version: i.version, operationId: ids.get(i.id)! })) });
       setResult(r);
       const ok = r.results.filter((x) => x.ok).length;
-      if (ok) toast.success(t('ai.bulkDone', { ok, n: r.results.length }));
+      if (ok) op.succeeded(t('ai.bulkDone', { ok, n: r.results.length }));
     } catch (e) {
+      op.failed(e, payload);
       setError(e);
     } finally {
       setBusy(false);
@@ -284,6 +294,7 @@ export function BulkDialog({ action, items: itemsNow, onClose }: { action: 'APPR
           </Field>
           <p className="text-xs text-ink-3">{t('ai.bulkHint')}</p>
           <ActionError error={error} />
+          <OverlapNote op={op} />
         </div>
       )}
     </Dialog>
@@ -479,17 +490,20 @@ function ActionDialog({ r, action, onClose }: { r: ApprovalRequestDetail; action
   const [to, setTo] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const operationId = useMemo(() => uuid(), []);
+  // A retry is a replay; a changed decision after an unclear answer is a new one (review of 9e7203e).
+  const op = useOperationId();
   const needComment = COMMENT_REQUIRED.includes(action);
   const stale = error instanceof ApiError && error.code === 'CONFLICT' && ['REQUEST_CHANGED', 'ALREADY_DECIDED'].includes(String((error.details as { reason?: string } | undefined)?.reason));
   const run = async () => {
     setBusy(true);
     setError(null);
+    const payload = { action, version: r.version, ...(comment.trim() ? { comment: comment.trim() } : {}), ...(action === 'DELEGATE' ? { delegateToUserId: to } : {}) };
     try {
-      const res = await approvalsApi.act(r.id, { action, operationId, version: r.version, ...(comment.trim() ? { comment: comment.trim() } : {}), ...(action === 'DELEGATE' ? { delegateToUserId: to } : {}) });
-      toast.success(t(`ai.done.${action}` as MessageKey, { status: statusText(res.status) }));
+      const res = await approvalsApi.act(r.id, { ...payload, operationId: op.idFor(payload) });
+      op.succeeded(t(`ai.done.${action}` as MessageKey, { status: statusText(res.status) }), { replayed: res.replayed });
       onClose(true);
     } catch (e) {
+      op.failed(e, payload);
       setError(e);
     } finally {
       setBusy(false);
@@ -518,6 +532,7 @@ function ActionDialog({ r, action, onClose }: { r: ApprovalRequestDetail; action
           <Textarea id="ai-comment-input" rows={3} value={comment} maxLength={2000} onChange={(e) => setComment(e.target.value)} data-testid="ai-comment-input" />
         </Field>
         {stale ? <Callout tone="warning" title={t('ai.staleTitle')}>{errorMessage(error)}</Callout> : <ActionError error={error} />}
+        <OverlapNote op={op} />
       </div>
     </Dialog>
   );

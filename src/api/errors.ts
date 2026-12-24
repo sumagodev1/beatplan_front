@@ -149,6 +149,19 @@ export function isResultUnknown(e: unknown): boolean {
   return e instanceof ApiError && (e.code === 'INTERNAL_ERROR' || e.code === 'INVALID_RESPONSE') && reasonOf(e) === 'RESULT_UNKNOWN';
 }
 
+/**
+ * This attempt may have been saved although no success came back: a lost connection, a timeout, a 2xx we could not
+ * read, RESULT_UNKNOWN, 409 while the first attempt is still running, or another 5xx (not SERVER_BUSY / maintenance,
+ * which saved nothing). Something that is not an ApiError counts too. 409 ALREADY_SAVED is a definite success.
+ */
+export function mayHaveBeenSaved(e: unknown): boolean {
+  if (!(e instanceof ApiError)) return true;
+  if (isAlreadySaved(e)) return false;
+  if (e.status === 0 || e.status === 408 || e.code === 'NETWORK_ERROR' || e.code === 'TIMEOUT') return true;
+  if (isResultUnknown(e) || isStillSaving(e)) return true;
+  return e.status >= 500 && !isServerBusy(e) && e.code !== 'MAINTENANCE_BLOCKED';
+}
+
 export function isApiError(e: unknown): e is ApiError {
   return e instanceof ApiError;
 }

@@ -15,6 +15,7 @@ import { ApiError } from '@/api/errors';
 import { useAsync } from '@/auth/hooks';
 import { Badge, Button, Callout, Card, DataTable, Dialog, Drawer, EmptyState, Field as FieldBox, FilterBar, IconButton, PageHeader, SearchInput, Select, Tabs, Textarea, Timeline, type Column } from '@/components/ui';
 import { ActionError, ErrorState, ExportButton, LoadingState, ReasonDialog, useDebounced, useDialog } from '@/features/platform/ui';
+import { OverlapNote, useOperationId } from '@/features/platform/operation';
 import { errorMessage } from '@/features/platform/errors';
 import { FormRenderer, type Values } from '@/features/forms/FormRenderer';
 import { UploadGuardMessage, useUploadGuard } from '@/features/forms/FileFields';
@@ -22,7 +23,6 @@ import type { Field, FieldError, FormSchema } from '@/features/forms/engine';
 import { hierarchyApi } from '@/features/hierarchy/api';
 import { orgAdminApi } from '@/features/platform/api';
 import { toast } from '@/store/toast';
-import { uuid } from '@/lib/utils';
 import { formsApi, loadSourceOptions, recordsApi, RECORD_SORTABLE_TYPES, type RecordQuery } from './api';
 import { invalidateStudio, labelOf, useStudioCached, useStudioEpoch } from './hooks';
 import { loadOptions } from './publish';
@@ -220,7 +220,9 @@ function RecordEditor({ entity, record, onClose, onSaved }: { entity: PublishedE
   const [errors, setErrors] = useState<FieldError[]>([]);
   const [hasErrors, setHasErrors] = useState(false);
   const [tried, setTried] = useState(false);
-  const [idem] = useState(() => uuid());
+  // The create's Idempotency-Key: a retry replays; a record changed after an unclear answer is a new one, and the
+  // person is told the first may be saved too (review of 9e7203e).
+  const op = useOperationId();
   const name = labelOf(entity.labels, entity.key);
   const recordCtx = useMemo(() => ({ data: { entityKey: entity.key, recordId: record?.id ?? null, state: record?.stateKey ?? null } }), [entity.key, record?.id, record?.stateKey]);
   const uploads = useUploadGuard();
@@ -230,6 +232,7 @@ function RecordEditor({ entity, record, onClose, onSaved }: { entity: PublishedE
     setBusy(true);
     setError(null);
     setErrors([]);
+    let payload: Record<string, unknown> | null = null;
     try {
       let saved: EntityRecord;
       if (record) {
@@ -241,11 +244,13 @@ function RecordEditor({ entity, record, onClose, onSaved }: { entity: PublishedE
         // §11.9.3: the numbered field is the server's — never sent on create.
         const data = { ...values };
         if (def.autoNumber) delete data[def.autoNumber.field];
-        saved = await recordsApi.create(entity.key, { data, ...(def.nodeTreeKey && nodeId ? { nodeId } : {}), ...(def.ownerMode === 'ASSIGNED' && ownerUserId ? { ownerUserId } : {}) }, idem);
+        payload = { data, ...(def.nodeTreeKey && nodeId ? { nodeId } : {}), ...(def.ownerMode === 'ASSIGNED' && ownerUserId ? { ownerUserId } : {}) };
+        saved = await recordsApi.create(entity.key, payload as Parameters<typeof recordsApi.create>[1], op.idFor(payload));
       }
-      toast.success(record ? t('rec.updated') : t('rec.created'));
+      op.succeeded(record ? t('rec.updated') : t('rec.created'));
       onSaved(saved);
     } catch (e) {
+      if (payload) op.failed(e, payload);
       const fe = serverFieldErrors(e, 'data.');
       setErrors(fe);
       setError(e);
@@ -274,6 +279,7 @@ function RecordEditor({ entity, record, onClose, onSaved }: { entity: PublishedE
         <UploadGuardMessage message={uploads.message} />
         {tried && hasErrors && <Callout tone="danger">{t('rec.fixErrors')}</Callout>}
         <ActionError error={errors.length ? null : error} />
+        <OverlapNote op={op} />
       </div>
     </Drawer>
   );
@@ -508,8 +514,9 @@ export function TransitionDialog({ entity, record, view, transition, toLabel, on
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [formErrors, setFormErrors] = useState<FieldError[]>([]);
-  // One operation id per dialog: a retried submit replays the first result (§11.5).
-  const [operationId] = useState(() => uuid());
+  // One operation id per transition: a retried submit replays the first result (§11.5); changed evidence after an
+  // unclear answer is a new one, and the person is told (review of 9e7203e).
+  const op = useOperationId();
   const uploads = useUploadGuard();
   const submit = async () => {
     setTried(true);
@@ -517,21 +524,23 @@ export function TransitionDialog({ entity, record, view, transition, toLabel, on
     setBusy(true);
     setError(null);
     setFormErrors([]);
+    let payload: Omit<Parameters<typeof recordsApi.transition>[2], 'operationId'> | null = null;
     try {
       const evidence = gps && typeof gps.accuracy === 'number' ? { gps: { lat: gps.lat, lng: gps.lng, accuracy: gps.accuracy, capturedAt: gpsAt ?? new Date().toISOString() } } : {};
       const comment = typeof ev.comment === 'string' ? ev.comment.trim() : '';
-      const res = await recordsApi.transition(entity.key, record.id, {
+      payload = {
         transition: transition.action,
-        operationId,
         version: record.version,
         ...(comment ? { comment } : {}),
         ...(Object.keys(evidence).length ? { evidence } : {}),
         ...(formKey ? { formValues: fv } : {}),
-      });
-      toast.success(res.outcome === 'PENDING_APPROVAL' ? t('rec.sentForApproval') : t('rec.moved', { state: toLabel }));
+      };
+      const res = await recordsApi.transition(entity.key, record.id, { ...payload, operationId: op.idFor(payload) });
+      op.succeeded(res.outcome === 'PENDING_APPROVAL' ? t('rec.sentForApproval') : t('rec.moved', { state: toLabel }), { replayed: res.replayed });
       invalidateStudio();
       onClose();
     } catch (e) {
+      op.failed(e, payload);
       setFormErrors(serverFieldErrors(e, 'formValues.'));
       setError(e);
     } finally {
@@ -582,6 +591,7 @@ export function TransitionDialog({ entity, record, view, transition, toLabel, on
         ) : (
           !missing.length && !formErrors.length && <ActionError error={error} />
         )}
+        <OverlapNote op={op} />
       </div>
     </ReasonlessDialog>
   );

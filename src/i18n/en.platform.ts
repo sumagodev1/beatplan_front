@@ -194,6 +194,8 @@ export const enPlatform = {
   'err.RESULT_UNKNOWN.reload': 'Load the list again',
   'save.replayed.title': 'This was already saved',
   'save.replayed': 'The answer comes from the first time it was sent; nothing was saved twice.',
+  'op.overlap.title': 'The first version may be saved too',
+  'op.overlap.body': 'The answer to the earlier send was lost, so it may have been saved before this changed version. Check the list before you send anything else.',
   'save.alreadySaved.title': 'Already saved',
   'save.alreadySaved': 'The lists on this page are loaded again.',
   'err.DUPLICATE.title': 'Already exists',

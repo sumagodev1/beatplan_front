@@ -4,14 +4,13 @@
  * read, with one operation id per dialog (a retry is a replay). Without an engine request (no approver above), the plan
  * transition / change decision endpoint decides directly. A rejection needs a reason.
  */
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { Check, X } from 'lucide-react';
 import { t } from '@/i18n';
-import { newIdempotencyKey } from '@/api/http';
 import { Button, Dialog, Field, Textarea } from '@/components/ui';
 import { ActionError } from '@/features/platform/ui';
 import { approvalsApi } from '@/features/studio/api';
-import { toast } from '@/store/toast';
+import { OverlapNote, useOperationId } from '@/features/platform/operation';
 
 export function DecisionDialog({
   approvalRequestId,
@@ -34,8 +33,9 @@ export function DecisionDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [checked, setChecked] = useState(false);
-  // One operation id per dialog: a retry after a network error is a replay, never a second decision.
-  const op = useRef(newIdempotencyKey());
+  // One operation id per decision: a retry after a network error is a replay, never a second decision; a changed
+  // comment after an unclear answer is a new one, and the person is told (review of 9e7203e).
+  const op = useOperationId();
   const reject = decision === 'REJECT';
   const missing = reject && !comment.trim();
   const submit = async () => {
@@ -43,15 +43,18 @@ export function DecisionDialog({
     setBusy(true);
     setError(null);
     const text = comment.trim() || null;
+    const payload = { action: decision, ...(text ? { comment: text } : {}) };
     try {
+      let replayed = false;
       if (approvalRequestId) {
         const req = await approvalsApi.request(approvalRequestId);
-        await approvalsApi.act(approvalRequestId, { action: decision, operationId: op.current, version: req.version, ...(text ? { comment: text } : {}) });
+        replayed = (await approvalsApi.act(approvalRequestId, { ...payload, operationId: op.idFor(payload), version: req.version })).replayed;
       } else await direct(text);
-      toast.success(reject ? t('p8.decide.rejected') : t('p8.decide.approved'));
+      op.succeeded(reject ? t('p8.decide.rejected') : t('p8.decide.approved'), { replayed });
       onDone();
       onClose();
     } catch (e) {
+      op.failed(e, payload);
       setError(e);
     } finally {
       setBusy(false);
@@ -80,6 +83,7 @@ export function DecisionDialog({
           <Textarea value={comment} onChange={(e) => setComment(e.target.value)} rows={3} maxLength={1000} aria-invalid={checked && missing ? true : undefined} data-testid="p8-decide-comment" />
         </Field>
         <ActionError error={error} />
+        <OverlapNote op={op} />
       </div>
     </Dialog>
   );

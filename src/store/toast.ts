@@ -21,6 +21,8 @@ interface ToastState {
 export const useToasts = create<ToastState>((set) => ({
   items: [],
   push: (t) => {
+    // The same note twice at once (an answer replayed both by its key and by its operation id) is shown once.
+    if (useToasts.getState().items.some((i) => i.tone === t.tone && i.title === t.title && i.description === t.description)) return;
     const id = uid('tst');
     set((s) => ({ items: [...s.items.slice(-3), { ...t, id }] }));
     setTimeout(() => set((s) => ({ items: s.items.filter((i) => i.id !== id) })), t.tone === 'error' ? 6000 : 4000);

@@ -11,10 +11,9 @@ import { t } from '@/i18n';
 import { useAsync } from '@/auth/hooks';
 import { Badge, Button, Callout, Card, DataTable, Drawer, PageHeader, Select, Tabs, type Column, type TabItem } from '@/components/ui';
 import { ActionError, ErrorState, LoadingState } from '@/features/platform/ui';
+import { OverlapNote, useOperationId } from '@/features/platform/operation';
 import { FormRenderer, type Values } from '@/features/forms/FormRenderer';
 import type { FieldError, FormSchema } from '@/features/forms/engine';
-import { toast } from '@/store/toast';
-import { uuid } from '@/lib/utils';
 import { fmtDateTime } from '@/lib/time';
 import { formsApi } from './api';
 import { labelOf, useStudioPerms } from './hooks';
@@ -184,8 +183,9 @@ function FillForm({ formKey, onDone }: { formKey: string; onDone: () => void }) 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [errors, setErrors] = useState<FieldError[]>([]);
-  // One operation id per filled form: a retried submit is the same submission (§11.4).
-  const [operationId, setOperationId] = useState(() => uuid());
+  // One operation id per filled form: a retried submit is the same submission (§11.4); a form changed after an
+  // unclear answer is a new one (review of 9e7203e).
+  const op = useOperationId();
   const uploads = useUploadGuard();
   if (form.error && !form.data) return <ErrorState error={form.error} onRetry={form.reload} />;
   if (!form.data) return <LoadingState />;
@@ -195,14 +195,15 @@ function FillForm({ formKey, onDone }: { formKey: string; onDone: () => void }) 
     setBusy(true);
     setError(null);
     setErrors([]);
+    const payload = { formVersion: form.data!.version, values };
     try {
-      await formsApi.submit(formKey, { operationId, formVersion: form.data!.version, values, clientTime: new Date().toISOString() });
-      toast.success(t('sub.sent'));
+      await formsApi.submit(formKey, { operationId: op.idFor(payload), ...payload, clientTime: new Date().toISOString() });
+      op.succeeded(t('sub.sent'));
       setValues({});
       setTried(false);
-      setOperationId(uuid());
       onDone();
     } catch (e) {
+      op.failed(e, payload);
       setErrors(serverFieldErrors(e, 'values.'));
       setError(e);
     } finally {
@@ -219,11 +220,11 @@ function FillForm({ formKey, onDone }: { formKey: string; onDone: () => void }) 
         onAlreadySaved={() => {
           setValues({});
           setTried(false);
-          setOperationId(uuid());
           setError(null);
           onDone();
         }}
       />
+      <OverlapNote op={op} />
       <div className="flex justify-end">
         <Button variant="primary" icon={Send} loading={busy} onClick={() => void submit()} data-testid="sub-submit">{t('sub.submit')}</Button>
       </div>

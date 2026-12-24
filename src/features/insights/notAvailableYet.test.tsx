@@ -76,12 +76,15 @@ describe('NotAvailableYet', () => {
 
 describe('npm run check:release', () => {
   const script = resolve(__dirname, '../../../scripts/check-release.mjs');
-  it('loads the real routes and is red while a route loads NotAvailableYet, an insights route is not live, or a live page reads sample data (as now)', () => {
+  it('loads the real routes and is red while a route loads NotAvailableYet or an insights route is not live (as now); no live page reads sample data', () => {
     const res = spawnSync(process.execPath, [script], { encoding: 'utf8', timeout: 120_000 });
     expect(res.status).toBe(1);
     expect(res.stderr).toContain("ORG_ROUTES 'calendar' still shows NotAvailableYet");
     expect(res.stderr).toContain("MANAGER_ROUTES 'performance' is an insights route that is not live");
-    expect(res.stderr).toMatch(/EMPLOYEE_ROUTES 'profile' is live but reads sample data \(src\/portals\/employee\/Profile\.tsx: \w+ from @\/(store\/workspaces|hooks)/);
+    // organization settings, devices and profile read the server only since the second review of eeab479
+    for (const p of ["ORG_ROUTES 'settings'", "ORG_ROUTES 'devices'", "'profile'", "'employees/:employeeId'"]) expect(res.stderr).not.toContain(p);
+    expect(res.stderr).not.toContain('reads sample data');
+    expect(res.stdout).toContain('checked 134 routes (123 live) in 4 portals');
     expect(res.stderr).not.toContain("'settings/kpis'");
   }, 130_000);
 });
@@ -90,11 +93,13 @@ describe('npm run check:release follows what a page really reaches (second revie
   const script = resolve(__dirname, '../../../scripts/check-release.mjs');
   it('relative imports, re-exports in another module and a wrapped placeholder are found; a clean page passes', () => {
     const res = spawnSync(process.execPath, [script], { encoding: 'utf8', timeout: 120_000, env: { ...process.env, SCREENS_MODULE: '/src/app/releaseFixture/screens.ts' } });
-    expect(res.stdout).toContain('checked 4 routes (4 live)');
+    expect(res.stdout).toContain('checked 5 routes (5 live)');
     expect(res.stderr).toContain("FIXTURE_ROUTES 'relative' is live but reads sample data (src/app/releaseFixture/RelativeRead.tsx: getWs from @/store/workspaces)");
     expect(res.stderr).toContain("FIXTURE_ROUTES 'reexport' is live but reads sample data (src/app/releaseFixture/sampleBridge.ts: useWorkspace from @/hooks)");
     expect(res.stderr).toContain("FIXTURE_ROUTES 'wrapped' still shows NotAvailableYet");
     expect(res.stderr).not.toContain("'clean'");
+    // a sampleOnly() part is a dynamic import that live mode never loads
+    expect(res.stderr).not.toContain("'sample-only'");
   }, 130_000);
 });
 

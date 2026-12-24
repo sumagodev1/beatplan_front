@@ -1,0 +1,92 @@
+/**
+ * My profile in live mode (review of eeab479, item 1): every value comes from the server (/auth/me employeeProfile,
+ * master labels, /me/preferences, /me/notification-preferences) — never from the sample workspace, whose template
+ * person has another grade, work mode and joining date, and whose "Save" only changed the browser copy.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
+import { masterOptionsApi } from '@/features/studio/api';
+import { mePreferencesApi, notificationsApi } from '@/features/fieldwork/api';
+import { securityApi } from '@/features/security/api';
+import { enterLiveMode, leaveLiveMode } from '@/test/liveMode';
+import ProfilePage from './Profile';
+
+const values = (rows: [string, string][]) => ({
+  listKey: 'x',
+  values: rows.map(([code, en], i) => ({ id: `v${i}`, code, labels: { en }, color: null, metadata: {}, parentValueId: null, parentCode: null, sortOrder: i })),
+});
+const MASTERS: Record<string, [string, string][]> = {
+  department: [['FIELD_SALES', 'Field Sales']],
+  designation: [['AREA_LEAD', 'Area Lead']],
+  grade: [['G4', 'Grade 4']],
+  employment_type: [['PERMANENT', 'Permanent']],
+};
+
+beforeEach(() => {
+  enterLiveMode(['mobile.access'], {
+    employeeProfile: {
+      departmentCode: 'FIELD_SALES',
+      designationCode: 'AREA_LEAD',
+      gradeCode: 'G4',
+      employmentTypeCode: 'PERMANENT',
+      joiningDate: '2021-06-14',
+      team: { id: 'tm1', name: 'Team Nashik' },
+      territory: null,
+      manager: { id: 'm1', name: 'Rohan Mehta' },
+      correctionRequest: null,
+    },
+  });
+  vi.spyOn(masterOptionsApi, 'values').mockImplementation(async (key: string) => values(MASTERS[key] ?? []) as never);
+  vi.spyOn(notificationsApi, 'preferences').mockResolvedValue({
+    version: 2,
+    quietHours: { start: '21:00', end: '08:00', editable: false },
+    events: [{ eventCode: 'task.assigned', labels: { en: 'Task assigned to me' }, mandatory: false, channels: [{ channel: 'PUSH', available: true, enabled: true, locked: false }] }],
+  } as never);
+  vi.spyOn(mePreferencesApi, 'get').mockResolvedValue({ language: 'mr' });
+  // Every call the page makes is answered here: an unanswered one would reach the sample mock without a token.
+  vi.spyOn(securityApi, 'mySessions').mockResolvedValue([]);
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  leaveLiveMode();
+});
+
+const page = () =>
+  render(
+    <MemoryRouter>
+      <ProfilePage />
+    </MemoryRouter>,
+  );
+
+describe('my profile, live mode', () => {
+  it('shows the person as the server knows them, and nothing from the sample template', async () => {
+    page();
+    expect(await screen.findByText('Field Sales')).toBeTruthy();
+    expect(screen.getByText('Area Lead')).toBeTruthy();
+    expect(screen.getByText('Grade 4')).toBeTruthy();
+    expect(screen.getByText('Permanent')).toBeTruthy();
+    expect(screen.getByText('Team Nashik')).toBeTruthy();
+    expect(screen.getByText('Rohan Mehta')).toBeTruthy();
+    expect(screen.getByTestId('profile-joined').textContent).toBe('14/06/2021');
+    expect(screen.getByText('Regional lead')).toBeTruthy();
+    // not sent by the server: not shown (sample template values before)
+    for (const label of ['Work mode', 'City', 'Shift', 'Leave balances']) expect(screen.queryByText(label)).toBeNull();
+  });
+
+  it('the language is the server one and saving sends it to the server', async () => {
+    const save = vi.spyOn(mePreferencesApi, 'set').mockResolvedValue({ language: 'hi' });
+    page();
+    const select = (await screen.findByTestId('profile-language')) as HTMLSelectElement;
+    await waitFor(() => expect(select.value).toBe('mr'));
+    fireEvent.change(select, { target: { value: 'hi' } });
+    fireEvent.click(screen.getByTestId('profile-language-save'));
+    await waitFor(() => expect(save).toHaveBeenCalledWith('hi'));
+  });
+
+  it('notification choices and quiet hours are the server ones', async () => {
+    page();
+    expect(await screen.findByText('Task assigned to me')).toBeTruthy();
+    expect(screen.getByTestId('p9-prefs')).toBeTruthy();
+  });
+});

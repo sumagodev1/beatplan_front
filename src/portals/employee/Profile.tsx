@@ -2,34 +2,38 @@
  * My profile — reachable from every tenant portal (`/org/profile`, `/mgr/profile`, `/me/profile`).
  * Change password calls POST /auth/password/change {currentPassword, newPassword} through the signed-in tenant
  * session, checked against the organization's password policy (from /auth/discover for the signed-in org).
- * Sample-data panels ("My devices", app versions) are shown in mock mode only.
+ * Live mode shows only what the server sends (review of eeab479): the person from /auth/me (`employeeProfile`, codes
+ * named by the master lists), the position from /auth/me `hierarchy`, the language from /me/preferences and the
+ * notification choices from /me/notification-preferences. The sample-data parts (ProfileSample.tsx) load in mock mode
+ * only.
  */
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
-import { AlertTriangle, BellOff, Check, ChevronDown, KeyRound, LogOut, MapPinned, Network, Save, ShieldCheck, Smartphone, UserRound } from 'lucide-react';
-import { ApiError } from '@/api';
+import { z } from 'zod';
+import { AlertTriangle, Check, ChevronDown, KeyRound, LogOut, MapPinned, Network, Save, ShieldCheck, UserRound } from 'lucide-react';
+import { ApiError, apiConfig } from '@/api';
 import { SEED_GROUPS, SEED_PERMISSIONS } from '@/features/rbac/seed';
 import { pickLabel } from '@/features/platform/errors';
 import { SCOPE_META } from '@/lib/rbac';
-import { managerChain, pathOf, primaryNodeOf } from '@/lib/hierarchy';
+import { sampleOnly } from '@/lib/sampleOnly';
 import { positionPath } from '@/features/hierarchy/engine';
-import { fmtDate, relativeTime } from '@/lib/time';
-import { humanize } from '@/lib/format';
-import { mutateWs } from '@/store/workspaces';
-import { changePasswordFormFor, DEFAULT_PASSWORD_POLICY, discoverResponseSchema, fieldErrors, isMockMode, passwordFieldError, passwordPolicyHint, signOutTenant, tenantAuth, type PasswordPolicy } from '@/auth';
+import { changePasswordFormFor, DEFAULT_PASSWORD_POLICY, discoverResponseSchema, fieldErrors, passwordFieldError, passwordPolicyHint, signOutTenant, tenantAuth, type PasswordPolicy } from '@/auth';
 import { authErrorView } from '@/auth/errorView';
 import { useAsync } from '@/auth/hooks';
 import { MySessionsPanel } from '@/features/security/SessionsPanels';
 import { errorText } from '@/features/security/api';
-import { usePlatform } from '@/store/platform';
+import { mePreferencesApi } from '@/features/fieldwork/api';
+import { PreferencesPanel } from '@/features/fieldwork/Notifications';
+import { useMaster, useOrgFormat } from '@/features/orgcore/ui';
+import { ActionError } from '@/features/platform/ui';
 import { toast } from '@/store/toast';
 import { t, type MessageKey } from '@/i18n';
-import { useMe, usePerms, useTerm, useWorkspace } from '@/hooks';
-import { Avatar, Badge, Button, Callout, DataTable, Dialog, EmptyState, Field, Input, KeyValue, PageHeader, Panel, Select, StatusBadge, Switch } from '@/components/ui';
-import { NodePath, RoleChips } from '@/components/domain/Common';
-import { LANGUAGES } from '@/features/org-admin/EmployeeFormDialog';
-import { versionState } from '@/features/org-admin/deviceActions';
-import type { ChannelKey } from '@/types';
+import { PLATFORM_LANGUAGES } from '@/i18n/languages';
+import { usePerms, useTerm } from '@/hooks';
+import { Avatar, Badge, Button, Callout, Dialog, EmptyState, Field, Input, KeyValue, PageHeader, Panel, Select } from '@/components/ui';
+
+/** The sample-data parts of the page (mock mode only; never loaded in live mode). */
+const SampleProfilePart = sampleOnly(() => import('./ProfileSample'));
 
 /** The caller's primary positions from /auth/me (`hierarchy`); hidden when the server does not send them. */
 export function LivePositionPanel() {
@@ -67,25 +71,135 @@ export function LivePositionPanel() {
   );
 }
 
-const CHANNEL_KEYS: Record<ChannelKey, MessageKey> = { inApp: 'profile.notify.inApp', push: 'profile.notify.push', email: 'profile.notify.email', sms: 'profile.notify.sms', whatsapp: 'profile.notify.whatsapp' };
+/** `/auth/me` employeeProfile (PHASE7_CONTRACT §11.2): codes, dates and names as the server sends them. */
+const meProfileSchema = z
+  .object({
+    departmentCode: z.string().nullish(),
+    designationCode: z.string().nullish(),
+    gradeCode: z.string().nullish(),
+    employmentTypeCode: z.string().nullish(),
+    joiningDate: z.string().nullish(),
+    team: z.object({ id: z.string(), name: z.string() }).nullish(),
+    manager: z.object({ id: z.string(), name: z.string() }).nullish(),
+  })
+  .loose();
+
+/** The signed-in person as the server knows them; a value the server does not send is not shown. */
+function LivePersonPanel() {
+  const me = tenantAuth.use((s) => s.user);
+  const fmt = useOrgFormat();
+  const dept = useMaster('department');
+  const desig = useMaster('designation');
+  const grade = useMaster('grade');
+  const emp = useMaster('employment_type');
+  const parsed = meProfileSchema.safeParse(me?.employeeProfile ?? {});
+  const p = parsed.success ? parsed.data : {};
+  if (!me) return null;
+  const rows: ({ label: string; value: ReactNode } | null)[] = [
+    { label: t('profile.field.mobile'), value: me.user.mobile || '—' },
+    { label: t('profile.field.email'), value: <span className="break-all">{me.user.email || '—'}</span> },
+    p.departmentCode ? { label: t('profile.field.department'), value: dept.label(p.departmentCode) } : null,
+    p.designationCode ? { label: t('profile.field.designation'), value: desig.label(p.designationCode) } : null,
+    p.gradeCode ? { label: t('profile.field.grade'), value: grade.label(p.gradeCode) } : null,
+    p.employmentTypeCode ? { label: t('profile.field.employmentType'), value: emp.label(p.employmentTypeCode) } : null,
+    p.team ? { label: t('profile.field.team'), value: p.team.name } : null,
+    p.manager ? { label: t('profile.field.manager'), value: p.manager.name } : null,
+    p.joiningDate ? { label: t('profile.field.joined'), value: <span data-testid="profile-joined">{fmt.date(p.joiningDate)}</span> } : null,
+  ];
+  const items = rows.filter((x): x is { label: string; value: ReactNode } => x !== null);
+  return (
+    <Panel bodyClassName="p-4" data-testid="profile-person">
+      <div className="mb-4 flex items-center gap-3">
+        <Avatar name={me.user.name} size="lg" />
+        <div className="min-w-0">
+          <div className="text-lg font-semibold">{me.user.name}</div>
+          {me.user.employeeCode && <div className="text-[13px] text-ink-3">{me.user.employeeCode}</div>}
+          {me.roles.length > 0 && (
+            <div className="mt-1 flex flex-wrap gap-1">
+              {me.roles.map((r) => (
+                <Badge key={r.key} tone="neutral">
+                  {r.name}
+                </Badge>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+      <KeyValue cols={3} items={items} />
+      <p className="mt-3 text-xs text-ink-3">{t('profile.managedByAdmin')}</p>
+    </Panel>
+  );
+}
+
+/** My language (GET / PATCH /me/preferences); "organization default" is null. */
+function LiveLanguagePanel() {
+  const res = useAsync(() => mePreferencesApi.get(), []);
+  const orgLanguage = tenantAuth.use((s) => s.user?.tenant.formats.language ?? null);
+  const [draft, setDraft] = useState<string | null | undefined>(undefined);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const id = useId();
+  const saved = res.data?.language ?? null;
+  const value = draft === undefined ? saved : draft;
+  const langLabel = (l: string) => t(`p7.lang.${l}` as MessageKey);
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await mePreferencesApi.set(value);
+      toast.success(t('profile.prefs.saved'));
+      setDraft(undefined);
+      res.reload();
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Panel
+      title={t('profile.prefs.languageTitle')}
+      actions={
+        res.data ? (
+          <Button size="sm" variant="primary" icon={Save} disabled={value === saved} loading={busy} onClick={() => void save()} data-testid="profile-language-save">
+            {t('profile.prefs.save')}
+          </Button>
+        ) : undefined
+      }
+      bodyClassName="space-y-3 p-4"
+    >
+      {res.error && !res.data ? (
+        <ActionError error={res.error} />
+      ) : !res.data ? (
+        <p className="text-[13px] text-ink-3">{t('common.loading')}</p>
+      ) : (
+        <Field label={t('profile.prefs.language')} htmlFor={id} hint={t('profile.prefs.languageHint')}>
+          <Select
+            id={id}
+            value={value ?? ''}
+            onChange={(v) => setDraft(v || null)}
+            options={[
+              { value: '', label: orgLanguage ? t('profile.prefs.orgDefaultOf', { language: langLabel(orgLanguage) }) : t('profile.prefs.orgDefault') },
+              ...PLATFORM_LANGUAGES.map((l) => ({ value: l, label: langLabel(l) })),
+            ]}
+            data-testid="profile-language"
+          />
+        </Field>
+      )}
+      {error ? <ActionError error={error} /> : null}
+    </Panel>
+  );
+}
 
 export default function ProfilePage() {
-  const ws = useWorkspace();
-  const me = useMe();
   const perms = usePerms();
-  const term = useTerm();
   const navigate = useNavigate();
-  const versions = usePlatform((s) => s.appVersions);
+  const live = apiConfig.mode === 'live';
   const [pwOpen, setPwOpen] = useState(false);
   const [sessionsKey, setSessionsKey] = useState(0);
   const signedIn = tenantAuth.use((s) => s.status === 'authenticated');
   // The positions from /auth/me win whenever the server (or the hierarchy mock) sends them.
   const liveHierarchy = tenantAuth.use((s) => s.user?.hierarchy);
-
-  const shift = ws.shifts.find((s) => s.id === me.shiftId);
-  const node = primaryNodeOf(ws, me.id);
-  const chain = useMemo(() => managerChain(ws, me.id), [ws, me.id]);
-  const devices = ws.devices.filter((d) => d.employeeId === me.id);
 
   const can = useMemo(
     () =>
@@ -128,35 +242,7 @@ export default function ProfilePage() {
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <div className="min-w-0 space-y-4 lg:col-span-2">
-          <Panel bodyClassName="p-4">
-            <div className="mb-4 flex items-center gap-3">
-              <Avatar name={me.fullName} size="lg" />
-              <div className="min-w-0">
-                <div className="text-lg font-semibold">{me.fullName}</div>
-                <div className="text-[13px] text-ink-3">
-                  {me.designation} · {me.employeeCode}
-                </div>
-                <div className="mt-1">
-                  <RoleChips ws={ws} employee={me} max={4} />
-                </div>
-              </div>
-            </div>
-            <KeyValue
-              cols={3}
-              items={[
-                { label: t('profile.field.mobile'), value: me.mobile },
-                { label: t('profile.field.email'), value: <span className="break-all">{me.email}</span> },
-                { label: t('profile.field.department'), value: me.department },
-                { label: t('profile.field.grade'), value: me.grade },
-                { label: t('profile.field.workMode'), value: humanize(me.workMode) },
-                { label: t('profile.field.city'), value: me.city },
-                { label: t('profile.field.shift'), value: shift ? `${shift.name} (${shift.start}–${shift.end})` : '—' },
-                { label: t('profile.field.joined'), value: fmtDate(me.joinedOn) },
-                { label: t('profile.field.status'), value: <StatusBadge status={me.status} /> },
-              ]}
-            />
-            <p className="mt-3 text-xs text-ink-3">{t('profile.managedByAdmin')}</p>
-          </Panel>
+          {live ? <LivePersonPanel /> : <SampleProfilePart part="person" />}
 
           <Panel title={t('profile.access.title')} description={t('profile.access.description')} bodyClassName="space-y-4 p-4">
             <div className="flex flex-wrap items-start gap-3 rounded-lg bg-slate-50 p-3">
@@ -170,9 +256,7 @@ export default function ProfilePage() {
               {perms.isOrgAdmin && <Badge tone="blue">{t('profile.access.fullAccess')}</Badge>}
             </div>
             <div>
-              <div className="mb-2 text-xs font-medium text-ink-2">
-                {t('profile.access.summary', { n: totalAllowed, areas: can.length })}
-              </div>
+              <div className="mb-2 text-xs font-medium text-ink-2">{t('profile.access.summary', { n: totalAllowed, areas: can.length })}</div>
               {can.length ? (
                 <ul className="divide-y divide-line rounded-lg border border-line">
                   {can.map((g) => (
@@ -205,130 +289,28 @@ export default function ProfilePage() {
           </Panel>
 
           {/* Sample data (devices and app versions of the local workspace): mock mode only. */}
-          {isMockMode && (
-          <Panel title={t('profile.devices.title')} description={t('profile.devices.description')} bodyClassName="p-0">
-            <DataTable
-              rows={devices}
-              rowKey={(d) => d.id}
-              dense
-              emptyTitle={t('profile.devices.empty')}
-              emptyDescription={t('profile.devices.emptyHint')}
-              columns={[
-                {
-                  key: 'name',
-                  header: t('profile.devices.col.device'),
-                  sortValue: (d) => d.deviceName,
-                  cell: (d) => (
-                    <span className="flex items-center gap-2">
-                      <Smartphone size={15} className="shrink-0 text-ink-4" aria-hidden />
-                      <span className="min-w-0">
-                        <span className="block truncate font-medium">
-                          {d.deviceName}
-                          {d.isPrimary && <span className="ml-1.5 text-[11px] font-normal text-brand-700">{t('profile.devices.primary')}</span>}
-                        </span>
-                        <span className="block truncate text-[11px] text-ink-3">
-                          {d.model} · {d.os === 'IOS' ? 'iOS' : 'Android'} {d.osVersion}
-                        </span>
-                      </span>
-                    </span>
-                  ),
-                },
-                {
-                  key: 'app',
-                  header: t('profile.devices.col.app'),
-                  sortValue: (d) => d.appVersion,
-                  cell: (d) => {
-                    const v = versionState(d, versions);
-                    return (
-                      <span className="text-[13px]">
-                        <span className="tabular">{d.appVersion}</span>
-                        {v === 'BELOW_MIN' && <Badge tone="red" className="ml-1.5">{t('profile.devices.updateRequired')}</Badge>}
-                        {v === 'UPDATE_AVAILABLE' && <span className="ml-1.5 text-[11px] text-ink-3">{t('profile.devices.updateAvailable')}</span>}
-                      </span>
-                    );
-                  },
-                },
-                { key: 'seen', header: t('profile.devices.col.lastSeen'), hideBelow: 'sm', sortValue: (d) => d.lastSeenAt, cell: (d) => relativeTime(d.lastSeenAt) },
-                { key: 'bio', header: t('profile.devices.col.biometric'), hideBelow: 'md', cell: (d) => (d.biometricEnabled ? t('profile.on') : t('profile.off')) },
-                { key: 'status', header: t('profile.field.status'), cell: (d) => <StatusBadge status={d.status} /> },
-              ]}
-            />
-          </Panel>
-          )}
+          <SampleProfilePart part="devices" />
 
           <MySessionsPanel key={sessionsKey} />
         </div>
 
         <div className="min-w-0 space-y-4">
           {/* UI review H1: live mode reads the caller's positions from /auth/me (PHASE5_CONTRACT §7); sample data only in mock mode. */}
-          {isMockMode && !liveHierarchy ? (
-          <Panel title={t('profile.hierarchy.title')} bodyClassName="space-y-3 p-4">
-            <div className="flex items-start gap-2">
-              <Network size={15} className="mt-0.5 shrink-0 text-ink-4" aria-hidden />
-              {node ? <NodePath ws={ws} nodeId={node.id} /> : <span className="text-[13px] text-ink-3">{t('profile.hierarchy.notPlaced')}</span>}
-            </div>
-            <div>
-              <div className="mb-1.5 text-xs font-medium text-ink-2">{t('profile.hierarchy.chain')}</div>
-              {chain.length ? (
-                <ol className="space-y-1.5">
-                  {chain.map((c) => (
-                    <li key={c.node.id} className="flex items-start gap-2 text-[13px]">
-                      <span className="tabular mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-slate-100 text-[11px] text-ink-3">{c.distance}</span>
-                      <span className="min-w-0">
-                        <span className="block font-medium">{c.users.map((u) => u.fullName).join(', ')}</span>
-                        <span className="block text-xs text-ink-3">{c.node.name}</span>
-                      </span>
-                    </li>
-                  ))}
-                </ol>
-              ) : (
-                <p className="text-[13px] text-ink-3">{t('profile.hierarchy.noManager')}</p>
-              )}
-            </div>
-            <div>
-              <div className="mb-1.5 text-xs font-medium text-ink-2">{t('profile.hierarchy.territories', { territory: term.territory })}</div>
-              {me.territoryNodeIds.length ? (
-                <ul className="space-y-1">
-                  {me.territoryNodeIds.map((id) => (
-                    <li key={id} className="flex items-start gap-2 text-xs text-ink-2">
-                      <MapPinned size={13} className="mt-0.5 shrink-0 text-ink-4" aria-hidden />
-                      {pathOf(ws, id)
-                        .map((n) => n.name)
-                        .join(' › ') || id}
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="text-xs text-ink-3">{t('profile.hierarchy.noTerritory', { territory: term.territory })}</p>
-              )}
-            </div>
-          </Panel>
+          {!live && !liveHierarchy ? <SampleProfilePart part="hierarchy" /> : <LivePositionPanel />}
+
+          {live ? (
+            <>
+              <LiveLanguagePanel />
+              <Panel title={t('profile.prefs.title')} bodyClassName="p-4">
+                <PreferencesPanel />
+              </Panel>
+            </>
           ) : (
-            <LivePositionPanel />
+            <SampleProfilePart part="preferences" />
           )}
 
-          <Preferences />
-
-          <Panel title={t('profile.leave.title')} description={t('profile.leave.description')} bodyClassName="p-0">
-            {Object.keys(me.leaveBalances).length ? (
-              <ul className="divide-y divide-line">
-                {Object.entries(me.leaveBalances).map(([code, bal]) => {
-                  const lt = ws.leaveTypes.find((t) => t.code === code);
-                  return (
-                    <li key={code} className="flex items-center justify-between px-4 py-2 text-[13px]">
-                      <span>{lt?.name ?? code}</span>
-                      <span className="tabular font-medium">
-                        {bal}
-                        {lt?.annualQuota ? <span className="font-normal text-ink-3"> / {lt.annualQuota}</span> : null}
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
-            ) : (
-              <EmptyState title={t('profile.leave.none')} compact />
-            )}
-          </Panel>
+          {/* Leave balances: the web has no own-balance endpoint yet (GAPS); sample data in mock mode only. */}
+          <SampleProfilePart part="leave" />
         </div>
       </div>
 
@@ -344,93 +326,15 @@ export default function ProfilePage() {
   );
 }
 
-function Preferences() {
-  const ws = useWorkspace();
-  const me = useMe();
-  const [language, setLanguage] = useState(me.language);
-  const [qh, setQh] = useState(me.quietHours);
-  const languageId = useId();
-  useEffect(() => {
-    setLanguage(me.language);
-    setQh(me.quietHours);
-  }, [me.id]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const languages = ws.localization.languagesEnabled.length ? ws.localization.languagesEnabled : ['en'];
-  const dirty = language !== me.language || qh.enabled !== me.quietHours.enabled || qh.start !== me.quietHours.start || qh.end !== me.quietHours.end;
-  const invalid = qh.enabled && qh.start === qh.end;
-  const events = ws.notificationEvents;
-
-  const save = () => {
-    const before = { language: me.language, quietHours: me.quietHours };
-    const ok = mutateWs(
-      (d) => {
-        const e = d.employees.find((x) => x.id === me.id);
-        if (!e) return;
-        e.language = language;
-        e.quietHours = { ...qh };
-      },
-      { audit: { module: 'Employees', action: 'employee.preferences_updated', target: me.fullName, before, after: { language, quietHours: qh } } },
-    );
-    if (ok) toast.success(t('profile.prefs.saved'), qh.enabled ? t('profile.prefs.savedQuiet', { start: qh.start, end: qh.end }) : undefined);
-  };
-
-  return (
-    <Panel
-      title={t('profile.prefs.title')}
-      actions={
-        <Button size="sm" variant="primary" icon={Save} disabled={!dirty || invalid} onClick={save}>
-          {t('profile.prefs.save')}
-        </Button>
-      }
-      bodyClassName="space-y-4 p-4"
-    >
-      <Field label={t('profile.prefs.language')} htmlFor={languageId} hint={t('profile.prefs.languageHint')}>
-        <Select id={languageId} value={language} onChange={setLanguage} options={languages.map((l) => ({ value: l, label: LANGUAGES[l] ?? l }))} />
-      </Field>
-      <div className="space-y-2">
-        <Switch checked={qh.enabled} onChange={(v) => setQh({ ...qh, enabled: v })} label={t('profile.prefs.quiet')} description={t('profile.prefs.quietHint')} />
-        {qh.enabled && (
-          <div className="flex items-center gap-2 pl-11">
-            <Input type="time" inputSize="sm" value={qh.start} onChange={(e) => setQh({ ...qh, start: e.target.value })} aria-label={t('profile.prefs.quietStart')} className="w-28" />
-            <span className="text-xs text-ink-3">{t('profile.prefs.to')}</span>
-            <Input type="time" inputSize="sm" value={qh.end} onChange={(e) => setQh({ ...qh, end: e.target.value })} aria-label={t('profile.prefs.quietEnd')} className="w-28" invalid={invalid} />
-          </div>
-        )}
-        {invalid && <p className="pl-11 text-xs text-red-600">{t('profile.prefs.quietInvalid')}</p>}
-      </div>
-      <div>
-        <div className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-ink-2">
-          <BellOff size={13} aria-hidden /> {t('profile.prefs.types')}
-        </div>
-        <p className="mb-2 text-xs text-ink-3">{t('profile.prefs.typesHint')}</p>
-        <ul tabIndex={0} aria-label={t('profile.prefs.types')} className="max-h-64 divide-y divide-line overflow-y-auto rounded-lg border border-line">
-          {events.map((ev) => (
-            <li key={ev.key} className="px-3 py-1.5">
-              <div className="flex items-center gap-2 text-[13px]">
-                <span className="min-w-0 flex-1 truncate">{ev.name}</span>
-                {ev.mandatory && <Badge tone="amber">{t('profile.prefs.always')}</Badge>}
-              </div>
-              <div className="text-[11px] text-ink-3">
-                {(Object.keys(CHANNEL_KEYS) as ChannelKey[])
-                  .filter((c) => ev.channels[c])
-                  .map((c) => t(CHANNEL_KEYS[c]))
-                  .join(' · ') || t('profile.off')}
-              </div>
-            </li>
-          ))}
-        </ul>
-      </div>
-    </Panel>
-  );
-}
-
 type PwField = 'currentPassword' | 'newPassword' | 'confirmPassword';
 
 /** The organization's password policy: /auth/discover for the signed-in organization (default until known). */
 function useTenantPasswordPolicy(enabled: boolean): PasswordPolicy {
   const orgCode = tenantAuth.use((s) => s.user?.tenant.orgCode);
   const res = useAsync(
-    enabled && orgCode ? () => tenantAuth.anon.post('/auth/discover', { orgCode }, { schema: discoverResponseSchema, idempotencyKey: false }).then((r) => r.data.passwordPolicy ?? DEFAULT_PASSWORD_POLICY) : null,
+    enabled && orgCode
+      ? () => tenantAuth.anon.post('/auth/discover', { orgCode }, { schema: discoverResponseSchema, idempotencyKey: false }).then((r) => r.data.passwordPolicy ?? DEFAULT_PASSWORD_POLICY)
+      : null,
     [enabled, orgCode],
   );
   return res.data ?? DEFAULT_PASSWORD_POLICY;

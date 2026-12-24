@@ -50,6 +50,12 @@ export const notificationsApi = {
   preferences: () => get('/me/notification-preferences', S.notificationPreferencesSchema),
   savePreferences: (body: { version: number; events: { eventCode: string; channel: string; enabled: boolean }[] }) => put('/me/notification-preferences', body, S.notificationPreferencesSchema),
 };
+/** PHASE9_CONTRACT §2: my language for the app and notifications (null = the organization's default). */
+const mePreferencesSchema = z.object({ language: z.string().nullable() });
+export const mePreferencesApi = {
+  get: () => get('/me/preferences', mePreferencesSchema),
+  set: (language: string | null) => patch('/me/preferences', { language }, mePreferencesSchema),
+};
 export const notifyAdminApi = {
   events: () => get('/admin/notifications/events', z.array(S.adminEventSchema)),
   updateEvent: (code: string, body: { version?: number; enabled?: boolean; urgent?: boolean; defaultChannels?: string[] }) =>

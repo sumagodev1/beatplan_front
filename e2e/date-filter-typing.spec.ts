@@ -149,3 +149,68 @@ test('"Run job now" names the day it runs for, following the field as it is', as
   await page.keyboard.press('Backspace');
   await expect(note).toHaveText(`Runs for ${shown(today)} (today)`);
 });
+
+/** Clears every segment of a date input, one at a time, with real keys. */
+async function clearAll(input: Locator) {
+  await input.focus();
+  await input.press('Backspace');
+  await input.press('ArrowRight');
+  await input.press('Backspace');
+  await input.press('ArrowRight');
+  await input.press('Backspace');
+}
+
+test('a cleared date the screen keeps (visits, daily publish) shows the date in use again after leaving the field', async ({ page }) => {
+  await actAs(page, 'ORG');
+  await page.goto(`/org/visits?date=${DAY}`);
+  await expectScreenReady(page);
+  const day = page.getByTestId('p9-visit-date');
+  await expect(day).toHaveValue(DAY);
+  await clearAll(day);
+  await expect(day).toHaveValue('');
+  await page.getByRole('heading', { level: 1 }).click();
+  await expect(day).toHaveValue(DAY);
+  await expect(page).toHaveURL(new RegExp(`[?&]date=${DAY}(&|$)`));
+  await expect.poll(() => lastGet(page, /\/visits\?/)).toContain(`date=${DAY}`);
+
+  // daily publish: a cleared date means today (the address loses ?date)
+  await page.goto(`/org/beat-plans/daily?date=${DAY}`);
+  await expectScreenReady(page);
+  const daily = page.getByTestId('p8-daily-date');
+  await expect(daily).toHaveValue(DAY);
+  await clearAll(daily);
+  await page.getByRole('heading', { level: 1 }).click();
+  const today = await page.evaluate(() => (window as unknown as { __bp: { orgToday(): string } }).__bp.orgToday());
+  await expect(daily).toHaveValue(today);
+  await expect(page).not.toHaveURL(/[?&]date=/);
+  await expect.poll(() => lastGet(page, /\/periods\?/)).toContain(`containing=${today}`);
+});
+
+test('back and forward while the filter has focus show the date of each address', async ({ page }) => {
+  await actAs(page, 'ORG');
+  await page.goto('/org/audit?from=2026-12-01');
+  await expectScreenReady(page);
+  const from = page.getByLabel('From', { exact: true });
+  await expect(from).toHaveValue('2026-12-01');
+  // a second history entry inside the app (as a link would make it), then the browser's own back / forward
+  await page.evaluate((url) => {
+    const s = window.history.state as { idx?: number } | null;
+    window.history.pushState({ usr: null, key: 'e2e-next', idx: (s?.idx ?? 0) + 1 }, '', url);
+    window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
+  }, `/org/audit?from=${DAY}`);
+  await expect(from).toHaveValue(DAY);
+  await from.focus();
+  await page.goBack();
+  await expect(page).toHaveURL(/[?&]from=2026-12-01(&|$)/);
+  await expect(from).toBeFocused();
+  await expect(from).toHaveValue('2026-12-01');
+  await page.goForward();
+  await expect(page).toHaveURL(new RegExp(`[?&]from=${DAY}(&|$)`));
+  await expect(from).toBeFocused();
+  await expect(from).toHaveValue(DAY);
+  // typing after that still ends as the typed date
+  await typeDate(page, from, '2026-10-02');
+  await from.blur();
+  await expect(from).toHaveValue('2026-10-02');
+  await expect(page).toHaveURL(/[?&]from=2026-10-02(&|$)/);
+});

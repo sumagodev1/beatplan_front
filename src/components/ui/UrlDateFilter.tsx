@@ -3,11 +3,13 @@
  * the router loses keystrokes: every in-between value Chromium reports while a date is typed (day 05 of the old month,
  * year 0002 …) goes into the address and comes back a moment later, over what the person is typing. This control:
  * - holds its own text while the field has focus; a value from the address never overwrites it then, unless it is
- *   neither the value at focus nor one this control sent itself (Clear filters, the back button);
+ *   neither the value at focus nor one this control sent itself (Clear filters, back / forward) — that value then
+ *   counts as the new starting value;
  * - writes to the address only a complete date (an exactly 4-digit year, 1000 or later), or '' when the field is
  *   really empty;
- * - when the person leaves it unfinished or half cleared, shows the date in use again: the field, the list and an
- *   export always say the same. Only for read filters — never for a value that is saved;
+ * - when the person leaves it, shows the date in use (unfinished, half cleared, or cleared while the screen keeps a
+ *   date, as visits and daily publish do): the field, the list and an export always say the same. Only for read
+ *   filters — never for a value that is saved;
  * - shows an unfinished date from the address as not set (empty), as the screen does (`usableDate`).
  */
 import { forwardRef, useState, type ComponentProps } from 'react';
@@ -30,7 +32,12 @@ export const UrlDateFilter = forwardRef<HTMLInputElement, Props>(function UrlDat
   const [focus, setFocus] = useState<{ start: string; sent: string[] } | null>(null);
   if (inUse !== seen) {
     setSeen(inUse);
-    if (!focus || (inUse !== focus.start && !focus.sent.includes(inUse))) setText(inUse);
+    if (!focus) setText(inUse);
+    else if (inUse !== focus.start && !focus.sent.includes(inUse)) {
+      // changed from outside while focused (Clear filters, back / forward): show it and start over from it
+      setText(inUse);
+      setFocus({ start: inUse, sent: [] });
+    }
   }
   const send = (v: string) => {
     setFocus((f) => (f ? { ...f, sent: [...f.sent, v] } : f));
@@ -52,17 +59,19 @@ export const UrlDateFilter = forwardRef<HTMLInputElement, Props>(function UrlDat
         if (v === '' ? !e.target.validity.badInput : completeDateText(v)) send(v);
       }}
       onBlur={(e) => {
-        setFocus(null);
         const el = e.target;
+        const shown = el.value;
         // Clearing the last segment of a half-cleared field fires no change React sees: read the field itself.
-        if (el.value === '' && !el.validity.badInput) {
-          setText('');
-          if (inUse) onChange('');
-        } else if (!completeDateText(el.value)) {
-          // unfinished or half cleared: show the date in use (React does not write '' over '' — clear it here)
+        const emptied = shown === '' && !el.validity.badInput;
+        if (emptied && inUse) onChange('');
+        if (!(completeDateText(shown) && focus?.sent.includes(shown))) {
+          // Show the date in use — also after clearing a filter the screen keeps (visits, daily publish: today) and
+          // after an unfinished or half-cleared date. A complete date already sent is on its way and stays shown.
           setText(inUse);
-          if (!inUse) el.value = '';
+          // React does not write '' over '' — clear half-typed segments here
+          if (!inUse && !completeDateText(shown)) el.value = '';
         }
+        setFocus(null);
         onBlur?.(e);
       }}
     />

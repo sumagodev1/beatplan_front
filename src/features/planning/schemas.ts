@@ -41,7 +41,8 @@ export type Period = z.infer<typeof periodSchema>;
 export const PLAN_KINDS = PERIOD_KINDS;
 export type PlanKind = PeriodKind;
 /** Item origin (§11.1): how the item came into the plan; carried / pending / reassigned items keep their history. */
-export const ITEM_SOURCES = ['GENERATED', 'MANUAL', 'CARRY_FORWARD', 'PENDING', 'REASSIGNED', 'RESCHEDULED', 'RECURRENCE', 'TEMPLATE', 'COPY', 'DUE'] as const;
+/** Plan item sources the web knows (labels `p8.source.<CODE>`); the server may add more — any other reads "Other source". */
+export const ITEM_SOURCES = ['GENERATED', 'MANUAL', 'CARRY_FORWARD', 'PENDING', 'REASSIGNED', 'RESCHEDULED', 'RECURRENCE', 'TEMPLATE', 'COPY', 'DUE', 'TASK', 'ISSUE', 'FOLLOW_UP'] as const;
 export type ItemSource = (typeof ITEM_SOURCES)[number];
 export const ITEM_TYPES = ['VISIT', 'COMMITMENT', 'ACTIVITY'] as const;
 export type ItemType = (typeof ITEM_TYPES)[number];
@@ -85,6 +86,13 @@ const planRowShape = {
   version: n,
   createdAt: s,
   updatedAt: s,
+  /** §11.9: the owner made this plan themself (owner = creator), e.g. an own daily plan from the phone. */
+  /** My own plan (§11.9.7: made through the phone's own-plan route and I am its owner). */
+  ownPlan: z.boolean().optional(),
+  /** §11.9.7: may the caller approve / reject this plan now (approver of the waiting request's current step, or the plan's approve transition). */
+  canDecide: z.boolean().optional(),
+  /** `plans.origin` (§11.9.7): OWN = the owner made it through the phone's own-plan route; the same for every caller. */
+  origin: z.string().nullable().optional(),
 };
 export const planRowSchema = z.object(planRowShape).loose();
 export type PlanRow = z.infer<typeof planRowSchema>;
@@ -126,9 +134,12 @@ export const planItemSchema = z
     value: opt(n),
     /** Commitments / activities (monthly plans: campaigns, strategic activities). */
     title: opt(s),
-    source: z.enum(ITEM_SOURCES),
+    /** A known ITEM_SOURCES code, or a newer one (never refused: the row still shows, the badge says "Other source"). */
+    source: s,
     originItemId: opt(s),
     sourceItemId: opt(s),
+    /** Phase 10 §11.4: the plannable issue a generated visit came from (source ISSUE). */
+    originIssueId: opt(s),
     state: z.enum(ITEM_STATES),
     visitId: opt(s),
     visitStatus: opt(s),
@@ -589,7 +600,8 @@ export type ReplanEvent = z.infer<typeof replanEventSchema>;
 export const availabilitySchema = z.object({ userId: s, userName: s, days: z.array(z.object({ date: s, planned: n, capacity: n, free: n, available: z.boolean() }).loose()) }).loose();
 export type Availability = z.infer<typeof availabilitySchema>;
 export const SUGGESTION_BASES = ['SAME_BEAT', 'NEAREST', 'CAPACITY'] as const;
-export const suggestionSchema = z.object({ exceptionId: s, userId: s, userName: s, date: s, basis: z.enum(SUGGESTION_BASES), distanceKm: opt(n), free: n }).loose();
+/** §11.8 M5: `customerId` / `customerName` name the outlet of the exception (the web groups ideas under it already). */
+export const suggestionSchema = z.object({ exceptionId: s, customerId: s.nullish(), customerName: s.nullish(), userId: s, userName: s, date: s, basis: z.enum(SUGGESTION_BASES), distanceKm: opt(n), free: n }).loose();
 export type Suggestion = z.infer<typeof suggestionSchema>;
 export const replanDetailSchema = z
   .object({
@@ -714,3 +726,13 @@ export type WeekSummary = z.infer<typeof weekSummarySchema>;
 
 export const planItemsMoveResultSchema = z.object({ moved: z.array(exceptionRowSchema), plan: planDetailSchema }).loose();
 export type PlanItemsMoveResult = z.infer<typeof planItemsMoveResultSchema>;
+
+/**
+ * §11.9.5: a plan waits for a decision on the plan itself (no approval request, submitted, still OPEN) — the owner's
+ * manager approves or rejects it here; with a request it waits in the approvals inbox (`pendingApproval`).
+ */
+export const waitsOnPlan = (r: Pick<PlanRow, 'pendingApproval' | 'lockedReason' | 'statusCategory'>) => !r.pendingApproval && r.statusCategory === 'OPEN' && r.lockedReason === 'SUBMITTED';
+
+/** The person made this daily plan themself on the phone (origin OWN; `ownPlan` when it is mine). */
+// §11.9.7: `ownPlan` means "mine" (the phone's view); `origin` is what a manager reads.
+export const madeByOwner = (r: { origin?: string | null; ownPlan?: boolean; kind: string }) => r.kind === 'DAY' && (r.origin === 'OWN' || r.ownPlan === true);

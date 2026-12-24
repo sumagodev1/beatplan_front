@@ -4,8 +4,8 @@
  * an automatic Employee ID, transfer wizard), teams, the import centre (template → upload → preview → partial commit),
  * territory map (typed boundary, geofence). axe (wcag22aa) on every screen.
  */
-import { expect, test, type Page } from '@playwright/test';
-import { actAs, axeScan, dismissToasts, expectScreenReady, trackErrors } from './helpers';
+import { expect, test, type Page } from './fixtures';
+import { actAs, axeScan, dismissToasts, expectScreenReady, orgToday, trackErrors } from './helpers';
 
 const reason = async (page: Page, name: RegExp, text = 'E2E change') => {
   const dlg = page.getByRole('dialog', { name });
@@ -50,7 +50,7 @@ test('settings: localisation and planning save with a reason; calendars page edi
   await expect(general).toContainText('Saturday (weeks 2, 4)');
   await dismissToasts(page);
   await page.getByTestId('p7-hol-add').click();
-  await page.getByTestId('p7-hol-date').fill(`${new Date().getFullYear()}-12-24`);
+  await page.getByTestId('p7-hol-date').fill(`${(await orgToday(page)).slice(0, 4)}-12-24`);
   await page.getByTestId('p7-hol-name').fill('Christmas Eve');
   await page.getByTestId('p7-hol-type').selectOption('COMPANY');
   await (await reason(page, /Add holiday/)).getByRole('button', { name: 'Save' }).click();

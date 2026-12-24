@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { t as tr } from '@/i18n';
 import { FileClock, GitCompareArrows, History, RotateCcw } from 'lucide-react';
 import type { ConfigArea, ConfigBundle, ConfigSnapshot } from '@/types';
 import { usePerms, useTerm, useWorkspace } from '@/hooks';
@@ -256,7 +257,7 @@ function RollbackDialog({ snapshot, live, onClose }: { snapshot: ConfigSnapshot 
         </Callout>
       )}
       <Field label="Reason" required hint="Recorded in the audit log">
-        <Textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={2} placeholder="e.g. Radius change caused too many flagged visits" />
+        <Textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={2} placeholder={tr('p10.term.configReasonEg')} />
       </Field>
     </Dialog>
   );

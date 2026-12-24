@@ -7,7 +7,7 @@ import { toast } from '@/store/toast';
 import { Checkbox, DataTable, EmptyState, Field, Input, Panel, Select } from '@/components/ui';
 import { platformApi } from '../api';
 import { codeLabel } from '../errors';
-import { PAYMENT_METHODS, localToday, paymentRecordSchema, paymentRuleErrors, zodFieldErrors, type TenantDetail } from '../schemas';
+import { PAYMENT_METHODS, tenantToday, paymentRecordSchema, paymentRuleErrors, zodFieldErrors, type TenantDetail } from '../schemas';
 import { ErrorState, LoadingState, Pager, ReasonDialog, WriteButton, money, useAttemptKey, usePaged } from '../ui';
 
 type PaymentMethod = (typeof PAYMENT_METHODS)[number];
@@ -16,7 +16,8 @@ export function PaymentsTab({ tenant }: { tenant: TenantDetail }) {
   const [nonce, setNonce] = useState(0);
   const payments = usePaged((page) => platformApi.payments(tenant.id, page), [tenant.id, nonce]);
   const [adding, setAdding] = useState(false);
-  const today = localToday();
+  // The server checks paidOn against the tenant's own day (subscriptions.service recordPayment).
+  const today = tenantToday(tenant.timezone);
   const subCurrency = tenant.subscription?.currency ?? 'INR';
   const blank = { amount: '', currency: subCurrency, paidOn: today, method: 'BANK_TRANSFER' as PaymentMethod, reference: '', notes: '', periodStart: '', periodEnd: '', markPaid: true };
   const [form, setForm] = useState(blank);

@@ -17,6 +17,8 @@ import { ApiError, codeForStatus } from './errors';
 import { envelopeSchema, type ApiMeta, type Page, type Pagination } from './envelope';
 import { parseOrThrow } from './validation';
 import { uuid } from '@/lib/utils';
+import { holdsUnfinishedMarker } from '@/lib/dateEntry';
+import { t } from '@/i18n';
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 export type QueryValue = string | number | boolean | null | undefined | (string | number | boolean)[];
@@ -172,6 +174,8 @@ export class HttpClient {
   }
 
   async request<T>(method: HttpMethod, path: string, options: RequestOptions<T> = {}): Promise<ApiResult<T>> {
+    // P10-W49: a form value still marked as an unfinished date (src/features/forms/unfinished.ts) never leaves the browser.
+    if (MUTATING.has(method) && holdsUnfinishedMarker(options.body)) throw unfinishedDateError();
     const idempotencyKey = options.idempotencyKey === false ? undefined : (options.idempotencyKey ?? (MUTATING.has(method) ? newIdempotencyKey() : undefined));
     const maxRetries = options.retries ?? this.opts.maxRetries;
     let refreshed = false;
@@ -307,4 +311,9 @@ export class HttpClient {
 
 export function createHttpClient(options: HttpClientOptions): HttpClient {
   return new HttpClient(options);
+}
+
+/** The normal validation error for a form date left unfinished (a year still being typed, a half-cleared field). */
+export function unfinishedDateError(): ApiError {
+  return new ApiError({ code: 'VALIDATION_FAILED', status: 400, message: t('err.VALIDATION_FAILED.DATE_INCOMPLETE'), details: { reason: 'DATE_INCOMPLETE' }, retryable: false });
 }

@@ -193,6 +193,7 @@ export const enPlatform = {
   'err.FORBIDDEN.SUPPORT_ACCESS_REQUIRED': 'Grant yourself time-boxed support access to this organization first.',
   'err.VALIDATION_FAILED.title': 'Check the form',
   'err.VALIDATION_FAILED': 'Some values are not valid.',
+  'err.VALIDATION_FAILED.DATE_INCOMPLETE': 'Enter a complete date.',
 
   /* ---------- shell ---------- */
   'shell.noModule.title': 'Module not enabled',
@@ -698,6 +699,8 @@ export const enPlatform = {
   'sa.jobs.runNamed': 'Run {key} now',
   'sa.jobs.runBody': 'The job runs once now, in addition to its schedule.',
   'sa.jobs.asOf': 'Run for date',
+  'sa.jobs.runsFor': 'Runs for {day}',
+  'sa.jobs.runsForToday': 'Runs for {day} (today)',
   'sa.jobs.asOfHint': 'Optional; today if empty. Today or an earlier day.',
   'sa.jobs.ran': '{key}: {status}',
 
@@ -765,6 +768,7 @@ export const enPlatform = {
   'sa.mnt.window': 'Window',
   'sa.mnt.open': 'until ended',
   'sa.mnt.starts': 'Starts',
+  'sa.mnt.zone': 'Times are on the platform clock ({zone}).',
   'sa.mnt.ends': 'Ends',
   'sa.mnt.allowLogin': 'Allow sign-in',
   'sa.mnt.allowLoginHint': 'Users can still sign in and see the message.',

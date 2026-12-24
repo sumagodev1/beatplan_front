@@ -3,7 +3,7 @@
  * unsaved-changes guard + shared discard dialog, keys that follow labels, the formula builder, per-type side-effect
  * forms (webhook not available yet), the permission picker, approval settings, form submissions. axe (wcag22aa).
  */
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from './fixtures';
 import { actAs, axeScan, expectScreenReady, trackErrors } from './helpers';
 
 const REASON = 'Phase 6 UI review check';

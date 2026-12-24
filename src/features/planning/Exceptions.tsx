@@ -76,7 +76,8 @@ export default function ExceptionsPage() {
     [page, setPage],
   );
   const [selected, setSelected] = useState<string[]>([]);
-  const [openId, setOpenId] = useState<string | null>(null);
+  // UI review M3: a notification link opens the exception (`?exception=<id>`); the drawer loads and checks it.
+  const [openId, setOpenId] = useState<string | null>(() => params.get('exception'));
   const [bulk, setBulk] = useState<ExceptionAction | null>(null);
   const reloadAll = () => {
     list.reload();

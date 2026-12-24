@@ -51,8 +51,8 @@ describe('plan states and exception counts', () => {
       ],
     });
     expect(await planWorkflowStates()).toEqual([
-      { code: 'DRAFT', labels: { en: 'Draft' }, category: 'OPEN' },
-      { code: 'CANCELLED', labels: { en: 'Cancelled' }, category: 'CANCELLED' },
+      { code: 'DRAFT', labels: { en: 'Draft' }, category: 'OPEN', initial: true, terminal: false },
+      { code: 'CANCELLED', labels: { en: 'Cancelled' }, category: 'CANCELLED', initial: false, terminal: true },
     ]);
     expect(client.get).toHaveBeenCalledWith('/admin/plans/states', expect.anything());
   });

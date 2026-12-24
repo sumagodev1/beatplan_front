@@ -20,7 +20,7 @@ import { installOrgCoreMock, mockOrgCoreState } from '@/features/orgcore/mock';
 import { installPlanningMock, mockPlanningState, setMockPlanningNow } from '@/features/planning/mock';
 import { carryRecordSchema } from '@/features/planning/schemas';
 import { mockMasterValues } from '@/features/studio/mock';
-import { installFieldworkMock, mockFieldworkState, setMockFieldworkNow } from './mock';
+import { installFieldworkMock, mockFieldworkState, setMockFieldworkNow, totalsCaseWeek } from './mock';
 import * as S from './schemas';
 
 const server = createMockServer();
@@ -111,6 +111,34 @@ describe('notifications (§2)', () => {
     expect(sent.deliveries.map((d) => d.channel)).toContain('IN_APP');
     const saved = await put(`/admin/notifications/templates/${tpl.templateKey}/IN_APP/en`, { version: tpl.version, subject: tpl.subject, body: `${tpl.body} !` }, S.adminTemplateSchema);
     expect(saved.source).toBe('TENANT');
+  });
+});
+
+describe('attendance totals count each day once (review H1 #2, backend 1b2980a)', () => {
+  it('every row adds up: attended + absent + leave + weeklyOff + holiday = days with a status', async () => {
+    caller = { tenantId: 'ten_nova', userId: admin };
+    const rows = await get(`/admin/attendance/register?from=2026-11-16&to=2026-12-15&pageSize=50`, z.array(S.registerRowSchema));
+    expect(rows.length).toBeGreaterThan(2);
+    for (const r of rows) {
+      const t = r.totals;
+      expect((t.attended ?? -1) + t.absent + t.leave + t.weeklyOff + t.holiday, r.userName).toBe(r.days.filter((d) => d.statusCode).length);
+    }
+  });
+  it('the seeded week: late every day, half-day leave worked, a day closed under the minimum, the weekly off worked', async () => {
+    const week = totalsCaseWeek(TODAY);
+    const rows = await get(`/admin/attendance/register?from=${week[0]}&to=${week[6]}&pageSize=50`, z.array(S.registerRowSchema));
+    const pick = (t: Record<string, unknown>) => ({ attended: t.attended, absent: t.absent, leave: t.leave, weeklyOff: t.weeklyOff, present: t.present, late: t.late, halfDayLeave: t.halfDayLeave, workedOnOffDay: t.workedOnOffDay });
+    const all = rows.map((r) => pick(r.totals));
+    expect(all).toContainEqual({ attended: 6, absent: 0, leave: 0, weeklyOff: 1, present: 0, late: 6, halfDayLeave: 0, workedOnOffDay: 0 });
+    expect(all).toContainEqual({ attended: 5, absent: 1, leave: 1, weeklyOff: 0, present: 0, late: 0, halfDayLeave: 1, workedOnOffDay: 1 });
+    const mixed = rows.find((r) => r.totals.workedOnOffDay === 1 && r.totals.halfDayLeave === 1)!;
+    const codes = Object.fromEntries(mixed.days.map((d) => [d.date, [d.statusCode, ...d.statusCodes.filter((c) => c !== d.statusCode)].join('+')]));
+    expect(codes).toEqual({ [week[0]]: 'ON_DUTY', [week[1]]: 'ON_DUTY+LEAVE', [week[2]]: 'ABSENT+EARLY_EXIT', [week[3]]: 'ON_DUTY', [week[4]]: 'LEAVE', [week[5]]: 'ON_DUTY', [week[6]]: 'ON_DUTY+WEEKLY_OFF' });
+    // My attendance gives the same totals to the person.
+    caller = { tenantId: 'ten_nova', userId: mixed.userId };
+    const mine = await get(`/me/attendance?from=${week[0]}&to=${week[6]}`, S.myAttendanceSchema);
+    expect(pick(mine.totals)).toEqual(pick(mixed.totals));
+    caller = { tenantId: 'ten_nova', userId: admin };
   });
 });
 
@@ -206,6 +234,27 @@ describe('visits (§6)', () => {
       const audit = await get('/admin/tracking/access-audit?pageSize=50', z.array(S.accessAuditSchema));
       expect(audit.some((x) => x.kind === 'VISIT_DETAIL')).toBe(true);
     }
+  });
+});
+
+describe('§11.8 final backend shapes (visits without a position, field-work start on the timeline)', () => {
+  it('a check-in without a position: radiusResult NO_FIX, flag NO_FIX, noFixReason on row and detail; ?flag=NO_FIX filters', async () => {
+    const all = await get(`/admin/visits?date=${TODAY}&pageSize=200`, z.array(S.visitRowSchema));
+    const noFix = await get(`/admin/visits?date=${TODAY}&flag=NO_FIX&pageSize=200`, z.array(S.visitRowSchema));
+    expect(noFix.length).toBeGreaterThan(0);
+    expect(noFix.every((r) => r.flags.includes('NO_FIX') && r.radiusResult === 'NO_FIX' && r.checkInDistanceM === null)).toBe(true);
+    expect(all.filter((r) => r.flags.includes('NO_FIX')).map((r) => r.id).sort()).toEqual(noFix.map((r) => r.id).sort());
+    // every row carries the field (null when the visit had a position, or an older build sent no reason)
+    expect(all.every((r) => 'noFixReason' in r)).toBe(true);
+    expect(all.filter((r) => r.radiusResult !== 'NO_FIX').every((r) => r.noFixReason === null)).toBe(true);
+    expect(noFix.some((r) => r.noFixReason === 'PERMISSION_DENIED')).toBe(true);
+    const d = await get(`/admin/visits/${noFix[0].id}`, S.visitDetailSchema);
+    expect([d.radiusResult, d.noFixReason]).toEqual(['NO_FIX', noFix[0].noFixReason]);
+  });
+  it('the GPS timeline attendance block carries fieldWorkStartedAt (always sent, null without a start)', async () => {
+    const live = await get('/admin/tracking/live', z.array(S.livePositionSchema));
+    const tl = await get(`/admin/tracking/timeline?userId=${live[0].userId}&date=${TODAY}`, S.timelineSchema);
+    if (tl.attendance) expect(tl.attendance).toHaveProperty('fieldWorkStartedAt');
   });
 });
 
@@ -341,5 +390,60 @@ describe('carry-forward reassignment (§9)', () => {
     expect(JSON.stringify(same.details)).toContain('SAME_USER');
     const past = await fail(api.post(`/admin/carry-forwards/${next.id}/reassign`, { userId: r.newUserId, date: '2026-12-01', reason: 'past' }));
     expect(JSON.stringify(past.details)).toContain('PAST_DAY');
+  });
+});
+
+/** Phase 10 §8.1: web uploads (presign → PUT → complete) on the mock, same rules as the files service. */
+describe('file uploads (Phase 10 §8.1)', () => {
+  const sha = 'a'.repeat(64);
+  const ticketSchema = z.object({ fileId: z.string(), method: z.literal('PUT'), url: z.string(), headers: z.record(z.string(), z.string()), maxBytes: z.number(), status: z.string() });
+  it('lists the purposes; a FORM_FILE upload goes PENDING_UPLOAD → READY and downloads', async () => {
+    const purposes = (await api.get('/files/purposes')).data as { key: string; allowedMime: string[]; maxBytes: number; systemOnly: boolean }[];
+    const form = purposes.find((p) => p.key === 'FORM_FILE');
+    expect(form?.allowedMime).toContain('application/pdf');
+    expect(purposes.find((p) => p.key === 'EXPORT')?.systemOnly).toBe(true);
+    const tk = await post('/files/presign-upload', { purpose: 'FORM_FILE', mime: 'image/png', sizeBytes: 10, sha256: sha, fileName: 'sign.png' }, ticketSchema);
+    expect(tk).toMatchObject({ method: 'PUT', status: 'PENDING_UPLOAD', maxBytes: form!.maxBytes, headers: { 'Content-Type': 'image/png' } });
+    expect(tk.url).toBe(`mock://files/blob/${tk.fileId}`);
+    expect((await fail(api.post(`/files/${tk.fileId}/complete`, { sha256: sha }))).details).toMatchObject({ reason: 'NOT_UPLOADED' });
+    await api.put(`/files/blob/${tk.fileId}`, { sizeBytes: 10, mime: 'image/png', dataUrl: 'data:image/png;base64,AAAA' });
+    const meta = await post(`/files/${tk.fileId}/complete`, { sha256: sha }, S.fileMetaSchema);
+    expect(meta).toMatchObject({ id: tk.fileId, status: 'READY', purpose: 'FORM_FILE', fileName: 'sign.png' });
+    expect((await get(`/files/${tk.fileId}`, S.fileMetaSchema)).status).toBe('READY');
+    expect((await post(`/files/${tk.fileId}/presign-download`, {}, S.downloadTicketSchema)).url).toBe('data:image/png;base64,AAAA');
+  });
+  it('refuses a type or size the purpose does not allow, a system-only purpose, and a wrong hash', async () => {
+    expect((await fail(api.post('/files/presign-upload', { purpose: 'FORM_FILE', mime: 'video/mp4', sizeBytes: 10, sha256: sha }))).details).toMatchObject([{ path: 'mime', code: 'NOT_ALLOWED' }]);
+    expect((await fail(api.post('/files/presign-upload', { purpose: 'FORM_FILE', mime: 'image/png', sizeBytes: 21 * 1024 * 1024, sha256: sha }))).details).toMatchObject([{ path: 'sizeBytes', code: 'TOO_LARGE' }]);
+    expect((await fail(api.post('/files/presign-upload', { purpose: 'EXPORT', mime: 'text/csv', sizeBytes: 10, sha256: sha }))).details).toMatchObject([{ path: 'purpose', code: 'NOT_ALLOWED' }]);
+    const tk = await post('/files/presign-upload', { purpose: 'FORM_FILE', mime: 'application/pdf', sizeBytes: 10, sha256: sha }, ticketSchema);
+    await api.put(`/files/blob/${tk.fileId}`, { sizeBytes: 10, mime: 'application/pdf' });
+    expect((await post(`/files/${tk.fileId}/complete`, { sha256: 'b'.repeat(64) }, S.fileMetaSchema)).status).toBe('REJECTED');
+  });
+});
+
+describe('Phase 10 §11.4 field-work fields on the mock', () => {
+  it('register days and the day detail carry fieldWorkStartedAt with its FIELD_WORK_STARTED event; compliance carries droppedOnDevice / providers', async () => {
+    const rows = await get(`/admin/attendance/register?from=2026-12-01&to=2026-12-15&pageSize=50`, z.array(S.registerRowSchema));
+    const day = rows.flatMap((r) => r.days).find((d) => d.fieldWorkStartedAt && d.dayId);
+    expect(day).toBeTruthy();
+    const detail = await get(`/admin/attendance/days/${day!.dayId}`, S.attendanceDayDetailSchema);
+    expect(detail.day.fieldWorkStartedAt).toBe(day!.fieldWorkStartedAt);
+    expect(detail.events.map((e) => e.kind)).toContain('FIELD_WORK_STARTED');
+    const comp = await get('/admin/tracking/compliance?date=2026-12-10&pageSize=200', z.array(S.complianceRowSchema));
+    expect(comp.every((r) => typeof r.droppedOnDevice === 'number' && Array.isArray(r.providers))).toBe(true);
+  });
+});
+
+describe('notification open (Phase 10 §11.5)', () => {
+  it('GET /me/notifications/:id returns my notification and marks it read once; unknown → 404, bad id → 400', async () => {
+    const list = await get('/me/notifications?status=all&limit=50', z.array(S.notificationItemSchema));
+    const n = list[0];
+    const opened = await get(`/me/notifications/${n.id}`, S.notificationItemSchema);
+    expect(opened.id).toBe(n.id);
+    expect(opened.readAt).toBeTruthy();
+    expect((await get(`/me/notifications/${n.id}`, S.notificationItemSchema)).readAt).toBe(opened.readAt);
+    expect((await fail(api.get('/me/notifications/00000000-0000-4000-8000-000000000000'))).status).toBe(404);
+    expect((await fail(api.get('/me/notifications/nope'))).status).toBe(400);
   });
 });

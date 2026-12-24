@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
+import { t as tr } from '@/i18n';
 import { AlertTriangle, CheckCircle2, ClipboardList, Columns3, Inbox, List, Plus, Undo2 } from 'lucide-react';
 import type { Task } from '@/types';
 import { isTaskOverdue } from '@/lib/kpi';
@@ -112,7 +113,7 @@ export default function ManagerTasksPage() {
         </Panel>
       )}
       {tab === 'overdue' && (
-        <Panel title="Overdue tasks" description="Past the due date and not yet submitted or closed.">
+        <Panel title={tr('p10.term.overdueTasks')} description={tr('p10.term.overdueTasksHint')}>
           <DataTable rows={overdue} columns={overdueCols} rowKey={(t) => t.id} onRowClick={(t) => openTask(t.id)} pageSize={10} initialSort={{ key: 'due', dir: 'asc' }} rowClassName={() => 'bg-red-50/30'} empty={<EmptyState compact icon={CheckCircle2} title="No overdue tasks" />} />
         </Panel>
       )}

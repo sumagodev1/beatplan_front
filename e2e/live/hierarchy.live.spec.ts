@@ -10,8 +10,8 @@
  * server except one test that adds a clearly named leaf node (with the now-required reason) and deletes it again;
  * the restructure step is only a *preview*, which changes nothing.
  */
-import { expect, test, type Page } from '@playwright/test';
-import { expectScreenReady } from '../helpers';
+import { expect, installLoadRecovery, test, type Page } from '../fixtures';
+import { expectScreenReady, orgToday, shiftDay } from '../helpers';
 
 const IDENTIFIER = process.env.E2E_ORG_IDENTIFIER ?? '';
 const PASSWORD = process.env.E2E_ORG_PASSWORD ?? '';
@@ -45,6 +45,7 @@ test.beforeAll(async ({ browser }) => {
   test.setTimeout(120_000);
   const context = await browser.newContext();
   page = await context.newPage();
+  await installLoadRecovery(page, test.info());
   await page.goto(`/login/${ORG_CODE}`);
   await page.getByLabel('Mobile number, employee code or e-mail').fill(IDENTIFIER);
   await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
@@ -77,7 +78,7 @@ test('chart view, levels, quotas, unplaced and history answer', async () => {
 });
 
 test('view as of yesterday renders the tree read-only', async () => {
-  const d = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+  const d = shiftDay(await orgToday(page), -1);
   await visit(`/org/hierarchy?asOf=${d}`);
   await expect(page.getByTestId('as-of-banner')).toHaveAttribute('data-as-of', d);
   await expect(row('India')).toBeVisible();

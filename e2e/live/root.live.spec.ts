@@ -3,7 +3,7 @@
  * against a real server — it lands on the organization sign-in, which links platform administrators to /sa/login;
  * nothing reachable says "prototype". No credentials needed; nothing is written.
  */
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../fixtures';
 
 test.skip(process.env.E2E_LIVE !== '1', 'Live root check: set E2E_LIVE=1');
 

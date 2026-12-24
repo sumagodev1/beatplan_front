@@ -4,7 +4,7 @@ import { Link, useLocation } from 'react-router';
 import { LogOut, MonitorSmartphone, RefreshCw } from 'lucide-react';
 import { Badge, Button, Callout, DataTable, EmptyState, Panel, Spinner, type Column } from '@/components/ui';
 import { confirm, toast } from '@/store/toast';
-import { fmtDateTime } from '@/lib/time';
+import { formatOrgDateTime } from '@/lib/orgFormat';
 import { t } from '@/i18n';
 import { platformAuth, tenantAuth, type SessionInfo } from '@/auth';
 import { useAsync } from '@/auth/hooks';
@@ -59,8 +59,8 @@ function SessionsTable({ rows, onRevoke, busyId, showUser, userHeader }: { rows:
     },
     { key: 'channel', header: t('sessions.col.channel'), cell: (s) => channelLabel(s.channel), hideBelow: 'md' },
     { key: 'ip', header: t('sessions.col.ip'), cell: (s) => <span className="tabular">{s.ip ?? '—'}</span>, hideBelow: 'lg' },
-    { key: 'createdAt', header: t('sessions.col.started'), cell: (s) => fmtDateTime(s.createdAt), sortValue: (s) => s.createdAt, hideBelow: 'lg' },
-    { key: 'lastUsedAt', header: t('sessions.col.lastUsed'), cell: (s) => fmtDateTime(s.lastUsedAt), sortValue: (s) => s.lastUsedAt ?? '' },
+    { key: 'createdAt', header: t('sessions.col.started'), cell: (s) => formatOrgDateTime(s.createdAt), sortValue: (s) => s.createdAt, hideBelow: 'lg' },
+    { key: 'lastUsedAt', header: t('sessions.col.lastUsed'), cell: (s) => formatOrgDateTime(s.lastUsedAt), sortValue: (s) => s.lastUsedAt ?? '' },
     ...(onRevoke
       ? [
           {

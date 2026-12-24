@@ -37,7 +37,7 @@ import {
   Wand2,
   X,
 } from 'lucide-react';
-import { t, tn, type MessageKey } from '@/i18n';
+import { hasMessage, t, tn, type MessageKey } from '@/i18n';
 import { useTerm } from '@/hooks';
 import { useAsync } from '@/auth/hooks';
 import { Badge, Button, Callout, Card, Checkbox, Dialog, Drawer, EmptyState, Field, Input, Menu, NumberInput, PageHeader, SearchInput, Select, Timeline } from '@/components/ui';
@@ -56,6 +56,8 @@ import { plansApi, recurrencesApi, templatesApi, type CandidateQuery } from './a
 import { lassoRing } from './geo';
 import {
   planState,
+  waitsOnPlan,
+  madeByOwner,
   type Candidate,
   type ItemType,
   type PlanBulkResult,
@@ -67,7 +69,7 @@ import {
   type Recurrence,
   type RecurrenceKind,
 } from './schemas';
-import { ActionDialog, categoryOf, codeText, SourceBadge, StateBadge, usePlanFormat, usePlanStates, useP8, weekdayOf } from './ui';
+import { ActionDialog, categoryOf, codeText, OwnPlanBadge, SourceBadge, StateBadge, usePlanFormat, usePlanStates, useP8, weekdayOf } from './ui';
 import { impactPolicyOf, savePlanEdit, type PlanEditBody } from './adapters';
 import { CLOSED_LOCK_REASONS, countsAsLoad, isFinishedCategory } from './policy';
 import { orgDayOf } from '@/lib/time';
@@ -108,6 +110,8 @@ export type Draft = {
   carryCount: number;
   origin: PlanItem['origin'];
   visitStatus: string | null;
+  /** Phase 10 §11.4: the issue a generated visit came from (source ISSUE). */
+  originIssueId?: string | null;
 };
 const fromItem = (i: PlanItem, fallbackDate: string): Draft => ({
   key: i.id,
@@ -137,6 +141,7 @@ const fromItem = (i: PlanItem, fallbackDate: string): Draft => ({
   carryCount: i.origin?.carryForwardCount ?? 0,
   origin: i.origin,
   visitStatus: i.visitStatus,
+  originIssueId: i.originIssueId ?? null,
 });
 const FIELDS = ['customerId', 'beatId', 'date', 'endDate', 'timeFrom', 'timeTo', 'purposeCode', 'priorityCode', 'expectedOutcome', 'title', 'metricCode', 'value', 'targetRef'] as const;
 const toInput = (d: Draft): PlanItemInput => ({
@@ -228,6 +233,38 @@ export function editBodyOf(version: number, original: readonly Draft[], items: r
  * The reason of the rejection that put the plan in its current state (code review H3): only while the plan is in a
  * CANCELLED-category state, and only a REJECT among the newest versions that share the current status.
  */
+/** Reasons the system gives when it closes an own daily plan by itself (§11.9.6 / §11.9.7). */
+export const SYSTEM_CANCEL_REASONS = ['WEEK_PLAN_COVERS', 'NON_WORKING_DAY', 'NO_VALID_ITEMS', 'DAY_PASSED'] as const;
+export type SystemCancelReason = (typeof SYSTEM_CANCEL_REASONS)[number];
+/**
+ * The system closed the plan (newest version with the current status: CANCEL without an actor, one of the system
+ * reasons): which reason, else null.
+ */
+export function systemCancelOf(plan: Pick<PlanDetailWeb, 'status' | 'statusCategory' | 'versions'>): SystemCancelReason | null {
+  if (plan.statusCategory !== 'CANCELLED') return null;
+  const v = [...plan.versions].sort((a, b) => b.version - a.version)[0];
+  if (!v || v.status !== plan.status || v.action !== 'CANCEL' || v.actorUserId) return null;
+  return (SYSTEM_CANCEL_REASONS as readonly string[]).includes(v.reason ?? '') ? (v.reason as SystemCancelReason) : null;
+}
+/** §11.9.6: closed because its day passed before a decision. */
+export const expiredOf = (plan: Pick<PlanDetailWeb, 'status' | 'statusCategory' | 'versions'>) => systemCancelOf(plan) === 'DAY_PASSED';
+/** §11.9.7 ITEMS_LEFT_OUT: published by the system with customers that were no longer available left out. */
+export function itemsLeftOutOf(plan: Pick<PlanDetailWeb, 'publishedAt' | 'versions'>): boolean {
+  return !!plan.publishedAt && plan.versions.some((v) => v.action === 'PUBLISH' && v.reason === 'ITEMS_LEFT_OUT');
+}
+/**
+ * The reason of a plan version as words. A known code (DAY_PASSED, WEEK_PLAN_COVERS, AUTO_APPROVED, …) reads as its
+ * sentence; any other reason of a SYSTEM entry (no actor) is a code we do not know yet and reads as a general
+ * sentence, never as the code; a reason a person wrote is shown as written.
+ */
+export function versionReasonText(reason: string | null, entry?: { actorUserId?: string | null; action?: string }): string | undefined {
+  if (!reason) return undefined;
+  const key = `p10.planReason.${reason}`;
+  if (hasMessage(key)) return t(key as MessageKey);
+  const system = entry !== undefined && !entry.actorUserId;
+  if (!system) return reason;
+  return entry.action === 'CANCEL' ? t('p10.planReason.systemClosed') : t('p10.planReason.systemOther');
+}
 export function rejectionOf(plan: Pick<PlanDetailWeb, 'status' | 'statusCategory' | 'versions'>): string | null {
   if (plan.statusCategory !== 'CANCELLED') return null;
   for (const v of [...plan.versions].sort((a, b) => b.version - a.version)) {
@@ -407,8 +444,11 @@ function Builder({ plan, reload, keptDay = null, onDay }: { plan: PlanDetailWeb;
     return m;
   }, [items]);
   // Decisions come from the server's `actions[]`, or the approvals engine while it holds the request (code review H3).
+  // §11.9.7: the server's `canDecide` (pending approver of the request's current step, or the approve transition);
+  // older servers: the plan's actions or the approvals engine as before.
   const canDecide =
-    plan.ownerUserId !== me && (plan.actions.some((a) => a.action === 'approve' || a.action === 'reject') || (p.planApprove && plan.pendingApproval && Boolean(plan.approvalRequestId)));
+    plan.ownerUserId !== me &&
+    (plan.canDecide ?? (plan.actions.some((a) => a.action === 'approve' || a.action === 'reject') || (p.planApprove && plan.pendingApproval && Boolean(plan.approvalRequestId))));
   const submit = plan.actions.find((a) => a.action === 'submit');
   const moves = plan.actions.filter((a) => !['submit', 'approve', 'reject'].includes(a.action));
   // Moves into a CANCELLED-category state are destructive: kept apart in an overflow menu, confirmed in a danger dialog.
@@ -419,6 +459,7 @@ function Builder({ plan, reload, keptDay = null, onDay }: { plan: PlanDetailWeb;
   const who = monthly ? (plan.nodeName ?? '—') : (plan.ownerName ?? '—');
   const subject = `${who} · ${fmt.range(plan.periodStart, plan.periodEnd)}`;
   const rejection = rejectionOf(plan);
+  const closedBy = systemCancelOf(plan);
   const pendingChange = plan.changeRequests.find((c) => c.status === 'PENDING') ?? null;
   // §11.9 P8-B4 planned moves: still-PLANNED visits from today on, unless a move of them waits for approval.
   const canMove = p.exceptionAction && !monthly;
@@ -433,7 +474,12 @@ function Builder({ plan, reload, keptDay = null, onDay }: { plan: PlanDetailWeb;
         breadcrumbs={[{ label: term.beatPlans, to: paths.plans }, { label: subject }]}
         title={monthly ? t('p8.builder.titleMonthly', { name: who }) : t('p8.builder.title', { name: who })}
         description={`${codeText('p8.kind', plan.kind)} · ${fmt.range(plan.periodStart, plan.periodEnd)}`}
-        badge={<StateBadge state={planState(plan)} testId="p8-builder-status" />}
+        badge={
+          <span className="inline-flex flex-wrap items-center gap-1.5">
+            <StateBadge state={planState(plan)} testId="p8-builder-status" />
+            {madeByOwner(plan) && <OwnPlanBadge name={who} />}
+          </span>
+        }
         actions={
           <div className="flex flex-wrap gap-2">
             <Button size="sm" variant="ghost" icon={History} onClick={() => setDialog('versions')} data-testid="p8-builder-versions">
@@ -525,7 +571,35 @@ function Builder({ plan, reload, keptDay = null, onDay }: { plan: PlanDetailWeb;
       )}
       {plan.pendingApproval && !canDecide && (
         <Callout tone="info" className="mb-3">
-          {t('p8.plan.inInbox')}
+          <span data-testid="p10-plan-waiting-manager">{t('p10.plan.awaitingManager')}</span>
+        </Callout>
+      )}
+      {madeByOwner(plan) && (
+        // §11.9.5 / §11.9.6: an own daily plan is decided in the approvals inbox (or on the plan where the organization
+        // has no rule for it); once approved the server publishes it at once (no Publish step); a day that passes
+        // without that closes it.
+        <Callout
+          tone={closedBy ? 'warning' : 'info'}
+          className="mb-3"
+          title={closedBy ? t(`p10.plan.closed.${closedBy}.title` as MessageKey) : t('p10.plan.ownTitle', { name: who })}
+        >
+          <span data-testid={closedBy === 'DAY_PASSED' ? 'p10-plan-expired' : closedBy ? 'p10-plan-system-cancelled' : 'p10-plan-own-note'} data-reason={closedBy ?? undefined}>
+            {closedBy
+              ? t(`p10.plan.closed.${closedBy}` as MessageKey, { name: who })
+              : plan.publishedAt
+                ? `${t('p10.plan.ownPublished', { name: who, time: fmt.dateTime(plan.publishedAt) })}${itemsLeftOutOf(plan) ? ` ${t('p10.plan.itemsLeftOut')}` : ''}`
+                : plan.statusCategory === 'CANCELLED'
+                  ? t('p10.plan.ownClosed')
+                  : plan.pendingApproval
+                    ? canDecide
+                      ? t('p10.plan.ownDecideInbox')
+                      : t('p10.plan.ownWaitingInbox')
+                    : waitsOnPlan(plan)
+                      ? canDecide
+                        ? t('p10.plan.ownDecide')
+                        : t('p10.plan.ownWaiting')
+                      : t('p10.plan.ownAfterApproval')}
+          </span>
         </Callout>
       )}
       {pendingChange && (
@@ -799,6 +873,8 @@ function ItemRow({
   onChange: (patch: Partial<Draft>) => void;
 }) {
   const fmt = usePlanFormat();
+  const paths = useP8Paths();
+  const perms = useP8();
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: d.key, disabled: !canEdit });
   const [moving, setMoving] = useState(false);
   const [details, setDetails] = useState(false);
@@ -830,7 +906,14 @@ function ItemRow({
           <span className="font-medium text-ink-1">{name}</span>
           {d.customerCode && <span className="ml-2 font-mono text-[12px] whitespace-nowrap text-ink-3">{d.customerCode}</span>}
           <span className="ml-2 inline-flex flex-wrap gap-1 align-middle">
-            <SourceBadge source={d.source} />
+            {/* UI review L9: "From issue" opens the issue where the portal has an issue screen and the person may see it. */}
+            {d.source === 'ISSUE' && d.originIssueId && perms.issueView && paths.issue(d.originIssueId) !== paths.plans ? (
+              <Link to={paths.issue(d.originIssueId)} className="rounded focus-visible:outline-2 focus-visible:outline-brand-600" data-testid="p10-item-issue-link" aria-label={t('p10.plan.openIssue')}>
+                <SourceBadge source={d.source} />
+              </Link>
+            ) : (
+              <SourceBadge source={d.source} />
+            )}
             {d.carryCount > 0 && <Badge tone="amber">{t('p8.builder.carried', { n: d.carryCount })}</Badge>}
             {d.priorityCode && <Badge tone="neutral">{priority.label(d.priorityCode)}</Badge>}
             {movePending && (
@@ -1711,8 +1794,8 @@ function Versions({ plan, onClose }: { plan: PlanDetailWeb; onClose: () => void 
         items={res.data.map((v) => ({
           id: String(v.version) + v.at,
           title: `${codeText('p8.versionAction', v.action)} · ${t('p8.versions.n', { v: v.version })}`,
-          meta: `${fmt.dateTime(v.at)} · ${v.actorName ?? '—'} · ${t('p8.versions.items', { n: v.itemCount })}`,
-          body: v.reason ?? undefined,
+          meta: `${fmt.dateTime(v.at)} · ${v.actorName ?? (v.actorUserId ? '—' : t('p9.system'))} · ${t('p8.versions.items', { n: v.itemCount })}`,
+          body: versionReasonText(v.reason, v),
         }))}
       />
     );

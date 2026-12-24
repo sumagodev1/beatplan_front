@@ -5,7 +5,7 @@
 import type { ReactNode } from 'react';
 import { Lock, Monitor, MonitorSmartphone, Smartphone, Ban } from 'lucide-react';
 import { ApiError } from '@/api';
-import { t, tn, type MessageKey } from '@/i18n';
+import { hasMessage, t, tn, type MessageKey } from '@/i18n';
 import { Badge, EmptyState } from '@/components/ui';
 import type { Tone } from '@/types';
 import { pickLabel, seedPermissionName, setPermissionNamer } from '@/features/platform/errors';
@@ -29,6 +29,17 @@ export function permissionName(key: string): string {
   return labels.get(key) ?? seedPermissionName(key);
 }
 setPermissionNamer(permissionName);
+
+/**
+ * What a permission allows, in words: the server's description when the catalogue carries one, else the web's
+ * `rbac.permHelp.<key>` text (organization terms applied), else nothing.
+ */
+export function permissionHelp(key: string, descriptionLabels?: { en: string; hi?: string | null; mr?: string | null } | null): string | null {
+  const own = descriptionLabels ? pickLabel({ en: descriptionLabels.en, hi: descriptionLabels.hi ?? undefined, mr: descriptionLabels.mr ?? undefined }) : '';
+  if (own) return own;
+  const k = `rbac.permHelp.${key}`;
+  return hasMessage(k) ? t(k as MessageKey) : null;
+}
 
 /* ---------------- badges ---------------- */
 const STATUS_TONE: Record<RoleStatus, Tone> = {

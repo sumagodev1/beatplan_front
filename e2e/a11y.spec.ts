@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { actAs, axeScan, expectScreenReady, slug, trackErrors } from './helpers';
@@ -71,7 +71,7 @@ const PAGES: { path: string; persona?: 'ORG' | 'MANAGER' | 'EMPLOYEE'; heading?:
   { path: '/m', persona: 'EMPLOYEE', heading: false },
 ];
 
-async function scan(page: import('@playwright/test').Page, p: (typeof PAGES)[number], project: string) {
+async function scan(page: import('./fixtures').Page, p: (typeof PAGES)[number], project: string) {
   if (p.persona) await actAs(page, p.persona);
   trackErrors(page);
   await page.goto(p.path);

@@ -1,4 +1,6 @@
-import { lazy, Suspense } from 'react';
+import { Suspense } from 'react';
+import { lazyRetry } from '@/lib/lazyRetry';
+import { ChunkErrorBoundary } from '@/components/layout/ChunkErrorBoundary';
 import { createBrowserRouter, Outlet, RouterProvider } from 'react-router';
 import { PortalShell } from '@/components/layout/PortalShell';
 import { LiveNotConnected } from '@/components/layout/LiveNotConnected';
@@ -18,7 +20,7 @@ import NoOrganization from '@/portals/public/NoOrganization';
 import { useEnsureTenant } from '@/hooks';
 import { usePlatform } from '@/store/platform';
 
-const MobileApp = lazy(() => import('@/portals/mobile/MobileApp'));
+const MobileApp = lazyRetry(() => import('@/portals/mobile/MobileApp'));
 
 function children(routes: ScreenRoute[], suffix: string) {
   // Live mode: screens not yet on the API show a neutral "being connected" state instead of sample records.
@@ -65,9 +67,11 @@ const router = createBrowserRouter([
     path: '/m/*',
     element: (
       <MockOnly>
-        <Suspense fallback={<ScreenLoader />}>
-          <MobileApp />
-        </Suspense>
+        <ChunkErrorBoundary>
+          <Suspense fallback={<ScreenLoader />}>
+            <MobileApp />
+          </Suspense>
+        </ChunkErrorBoundary>
       </MockOnly>
     ),
   },

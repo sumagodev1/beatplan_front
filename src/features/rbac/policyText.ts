@@ -35,6 +35,12 @@ export function fieldLabel(f: Pick<P4PolicyField, 'path' | 'label' | 'labels'>, 
   return hasMessage(k) ? t(k as MessageKey, vars) : f.labels?.en || f.label;
 }
 
+/** Optional one-line explanation of a policy field (`rbac.policy.h.<path>`; UI review L3). */
+export function fieldHint(path: string, vars: Vars = {}): string | null {
+  const k = `rbac.policy.h.${path}`;
+  return hasMessage(k) ? t(k as MessageKey, vars) : null;
+}
+
 export function optionLabel(path: string, value: string, vars: Vars = {}): string {
   const k = `rbac.policy.opt.${path}.${value}`;
   return hasMessage(k) ? t(k as MessageKey, vars) : humanize(value);
@@ -79,6 +85,7 @@ export function usePolicyText() {
       vars,
       section: (s: string) => sectionLabel(s, vars),
       field: (f: P4PolicyField) => fieldLabel(f, vars),
+      hint: (path: string) => fieldHint(path, vars),
       option: (path: string, v: string) => optionLabel(path, v, vars),
       value: (f: P4PolicyField | undefined, v: unknown) => formatPolicyValue(f, v, vars),
     };

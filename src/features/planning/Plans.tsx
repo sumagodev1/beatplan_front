@@ -21,8 +21,8 @@ import { REPORTING_TREE } from '@/features/hierarchy/schemas';
 import { toast } from '@/store/toast';
 import { changeRequestsApi, plansApi } from './api';
 import { DecisionDialog } from './decide';
-import { planState, type ChangeRequest, type PlanKind, type PlanRow } from './schemas';
-import { currentPeriod, PeriodPicker, StateBadge, usePeriods, usePlanFormat, usePlanStates, useP8 } from './ui';
+import { madeByOwner, planState, waitsOnPlan, type ChangeRequest, type PlanKind, type PlanRow } from './schemas';
+import { currentPeriod, OwnPlanBadge, PeriodPicker, StateBadge, usePeriods, usePlanFormat, usePlanStates, useP8, waitingStates } from './ui';
 import { labelOf } from '@/features/studio/hooks';
 import { Link, Navigate, useLocation } from 'react-router';
 import { lookupMyPlanPath } from './LegacyRedirect';
@@ -127,13 +127,18 @@ function PlanList({ mine = false }: { mine?: boolean }) {
   const [deciding, setDeciding] = useState<{ row: PlanRow; decision: 'APPROVE' | 'REJECT' } | null>(null);
   const me = useMyId();
   const owner = mine ? (me ?? '') : f('owner');
+  // §11.9 "waiting for a decision" (kept in the address): the workflow's submitted states (OPEN, not the initial one),
+  // across every period, so a manager finds the plans people sent from the phone whatever their day.
+  const states = usePlanStates();
+  const waitingCodes = waitingStates(states);
+  const waiting = !mine && f('waiting') === '1' && waitingCodes.length > 0;
   const list = usePaged(
-    periodId && (!mine || owner)
+    (periodId || waiting) && (!mine || owner)
       ? (pg) =>
           plansApi.list({
             kind,
-            periodId,
-            status: f('status') || undefined,
+            periodId: waiting ? undefined : periodId,
+            status: waiting ? waitingCodes[0] : f('status') || undefined,
             ownerUserId: owner || undefined,
             nodeId: mine ? undefined : f('node') || undefined,
             q: dq || undefined,
@@ -141,11 +146,10 @@ function PlanList({ mine = false }: { mine?: boolean }) {
             pageSize: 25,
           })
       : null,
-    [kind, periodId, params.toString(), dq, owner],
+    [kind, periodId, params.toString(), dq, owner, waiting, waitingCodes[0]],
     [page, setPage],
   );
   // Status options: the published workflow's states (labels, never raw keys); else the states of the rows seen.
-  const states = usePlanStates();
   const statusOptions = useMemo(() => {
     if (states.length) return states.map((x) => ({ value: x.code, label: labelOf(x.labels as never, x.code) }));
     const seen = new Map<string, string>();
@@ -155,14 +159,21 @@ function PlanList({ mine = false }: { mine?: boolean }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [states, list.data]);
   // A row waiting in the approvals engine for someone (code review H3): open the plan / inbox to decide it.
-  const canDecide = (r: PlanRow) => !mine && p.planApprove && r.pendingApproval && r.statusCategory === 'OPEN' && r.ownerUserId !== me;
+  // A plan waiting on the plan itself (§11.9.5: an own daily plan has no request by default) is decided here too.
+  // §11.9.7: the server says whether I may decide now (approver of the waiting request's current step, or the plan's
+  // approve transition); older servers without `canDecide`: the permission and state as before.
+  const canDecide = (r: PlanRow) =>
+    !mine && r.statusCategory === 'OPEN' && r.ownerUserId !== me && (r.canDecide ?? (p.planApprove && (r.pendingApproval || waitsOnPlan(r))));
   const cols: Column<PlanRow>[] = [
     {
       key: 'owner',
       header: kind === 'MONTH' ? t('p8.plan.node') : term.employee,
       cell: (r) => (
         <div>
-          <p className="font-medium text-ink-1">{planSubject(r)}</p>
+          <p className="flex flex-wrap items-center gap-1.5 font-medium text-ink-1">
+            {planSubject(r)}
+            {madeByOwner(r) && <OwnPlanBadge name={planSubject(r)} />}
+          </p>
           {kind !== 'MONTH' && r.nodeName && <p className="text-xs text-ink-3">{r.nodeName}</p>}
         </div>
       ),
@@ -177,9 +188,21 @@ function PlanList({ mine = false }: { mine?: boolean }) {
       cell: (r) =>
         r.pendingApproval ? (
           canDecide(r) ? (
-            <Badge tone="amber">{t('p8.plan.awaitingYou')}</Badge>
+            <span data-testid="p10-plan-awaiting">
+              <Badge tone="amber">{t('p8.plan.awaitingYou')}</Badge>
+            </span>
           ) : (
-            <span className="text-[13px] text-ink-2">{t('p8.plan.inInbox')}</span>
+            <span className="text-[13px] text-ink-2" data-testid="p10-plan-waiting-manager">
+              {t('p10.plan.awaitingManager')}
+            </span>
+          )
+        ) : waitsOnPlan(r) ? (
+          canDecide(r) ? (
+            <span data-testid="p10-plan-awaiting">
+              <Badge tone="amber">{t('p8.plan.awaitingYou')}</Badge>
+            </span>
+          ) : (
+            <span className="text-[13px] text-ink-2">{t('p10.plan.awaitingManager')}</span>
           )
         ) : r.lockedReason ? (
           <span className="text-[13px] text-ink-3">{t(`p8.plan.lockedReason.${r.lockedReason}` as MessageKey)}</span>
@@ -244,17 +267,27 @@ function PlanList({ mine = false }: { mine?: boolean }) {
           }}
           options={KINDS.map((k) => ({ value: k, label: t(`p8.kind.${k}` as MessageKey) }))}
         />
-        {periods.data && <PeriodPicker periods={periods.data} value={periodId} onChange={(v) => setF('period', v)} label={t('p8.plan.period')} testId="p8-plan-period" />}
-        <Select
-          selectSize="sm"
-          className="w-36"
-          aria-label={t('p8.plan.status')}
-          value={f('status')}
-          onChange={(v) => setF('status', v)}
-          placeholder={t('p8.allStatuses')}
-          options={statusOptions}
-          data-testid="p8-plan-status-filter"
-        />
+        {periods.data && !waiting && <PeriodPicker periods={periods.data} value={periodId} onChange={(v) => setF('period', v)} label={t('p8.plan.period')} testId="p8-plan-period" />}
+        {!waiting && (
+          <Select
+            selectSize="sm"
+            className="w-36"
+            aria-label={t('p8.plan.status')}
+            value={f('status')}
+            onChange={(v) => setF('status', v)}
+            placeholder={t('p8.allStatuses')}
+            options={statusOptions}
+            data-testid="p8-plan-status-filter"
+          />
+        )}
+        {!mine && waitingCodes.length > 0 && (
+          <Checkbox
+            checked={waiting}
+            onChange={(v) => setF('waiting', v ? '1' : '')}
+            label={t('p10.plan.waitingOnly')}
+            data-testid="p10-plan-waiting"
+          />
+        )}
         <SearchInput
           value={q}
           onChange={(v) => {
@@ -296,12 +329,16 @@ function PlanList({ mine = false }: { mine?: boolean }) {
         <ErrorState error={list.error} onRetry={list.reload} />
       ) : periods.error && !periods.data ? (
         <ErrorState error={periods.error} onRetry={periods.reload} />
-      ) : periods.data && !periodId ? (
+      ) : periods.data && !periodId && !waiting ? (
         <EmptyState icon={Route} title={t('p8.period.noneHere')} />
       ) : !list.data ? (
         <LoadingState />
       ) : list.data.rows.length === 0 ? (
-        <EmptyState icon={Route} title={periodId ? t('p8.plan.empty') : t('p8.period.noneHere')} description={p.planCreate && !mine ? t('p8.plan.emptyHint') : undefined} />
+        waiting ? (
+          <EmptyState icon={Route} title={t('p10.plan.waitingNone')} description={t('p10.plan.waitingNoneHint')} />
+        ) : (
+          <EmptyState icon={Route} title={periodId ? t('p8.plan.empty') : t('p8.period.noneHere')} description={p.planCreate && !mine ? t('p8.plan.emptyHint') : undefined} />
+        )
       ) : (
         <>
           <DataTable

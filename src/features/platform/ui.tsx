@@ -352,13 +352,15 @@ export interface ReasonDialogProps {
   onConfirm: (reason: string) => Promise<void>;
   /** The dismiss button's text (default "Cancel"); use "Go back" when the action itself is a cancellation. */
   cancelLabel?: string;
+  /** A short line next to the buttons that says what the confirm button will do (e.g. the day a job runs for). */
+  footerNote?: ReactNode;
 }
 
 /**
  * Confirm dialog that collects the audit reason. The confirm button stays enabled: pressing it with missing or invalid
  * fields lists them, marks the reason field and moves focus to the first problem instead of submitting.
  */
-export function ReasonDialog({ open, title, description, confirmLabel, cancelLabel, tone = 'primary', minReason = 1, reasonLabel, defaultReason = '', children, canConfirm = true, missing, onClose, onConfirm }: ReasonDialogProps) {
+export function ReasonDialog({ open, title, description, confirmLabel, cancelLabel, tone = 'primary', minReason = 1, reasonLabel, defaultReason = '', children, canConfirm = true, missing, onClose, onConfirm, footerNote }: ReasonDialogProps) {
   const [reason, setReason] = useState(defaultReason);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -411,6 +413,11 @@ export function ReasonDialog({ open, title, description, confirmLabel, cancelLab
       icon={tone === 'danger' ? AlertTriangle : undefined}
       footer={
         <>
+          {footerNote ? (
+            <span className="mr-auto text-sm text-ink-1" aria-live="polite" data-testid="reason-footer-note">
+              {footerNote}
+            </span>
+          ) : null}
           <Button variant="ghost" onClick={close} disabled={busy}>
             {cancelLabel ?? t('common.cancel')}
           </Button>
@@ -462,7 +469,11 @@ export function PreflightView({ preflight }: { preflight: PlanPreflight | Overri
               <span>
                 {v.kind === 'MODULE'
                   ? t('p.preflight.moduleData', { module: featureName(v.featureKey), used: v.used })
-                  : t('p.preflight.limit', { feature: featureName(v.featureKey), used: v.used, limit: v.newLimit ?? t('p.unlimited') })}
+                  : t('p.preflight.limit', {
+                      feature: featureName(v.featureKey),
+                      used: v.featureKey === STORAGE_KEY ? t('p10.storage.upTo', { n: v.used }) : v.used,
+                      limit: v.newLimit ?? t('p.unlimited'),
+                    })}
               </span>
             </li>
           ))}
@@ -591,6 +602,24 @@ export function money(amount: string | null | undefined, currency = 'INR'): stri
 /** `null` limits are unlimited. */
 export function limitText(v: number | null | undefined): string {
   return v === null || v === undefined ? t('p.unlimited') : String(v);
+}
+
+/** The storage limit key; its `used` on quota answers is whole GB rounded up (§11.9.8: a started GB counts). */
+export const STORAGE_KEY = 'storage_gb';
+/** An exact storage figure in GB (`usage.storageGb`): two decimals at most; a few files read "less than 0.01 GB". */
+export function fmtGb(gb: number): string {
+  if (gb <= 0) return t('p10.storage.gb', { n: '0' });
+  if (gb < 0.01) return t('p10.storage.underHundredth');
+  return t('p10.storage.gb', { n: String(Math.round(gb * 100) / 100) });
+}
+/**
+ * "{used} of {limit} used" for a limit. Storage: the exact figure when the screen has `usage.storageGb`, else the
+ * rounded-up whole GB said as such ("up to 1 GB"), so a few files never read as a whole GB used.
+ */
+export function usedOfLimit(key: string, used: number, limit: number | null, exactStorageGb?: number | null): string {
+  if (key !== STORAGE_KEY) return t('sa.ent.used', { used, limit: limitText(limit) });
+  const shown = exactStorageGb !== undefined && exactStorageGb !== null ? fmtGb(exactStorageGb) : t('p10.storage.upTo', { n: used });
+  return limit === null ? t('p10.storage.used', { used: shown }) : t('p10.storage.usedOf', { used: shown, limit: t('p10.storage.gb', { n: String(limit) }) });
 }
 
 /* ---------------- tone tokens ---------------- */

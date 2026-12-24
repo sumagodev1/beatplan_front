@@ -6,11 +6,12 @@
  * The header bell reads the unread count (polling every 60 s and on focus — the WebSocket `notification.count` event
  * replaces polling once the realtime client lands).
  */
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import { Bell, BellOff, CheckCheck, FileText, Inbox, Radio, ScrollText, Settings2, SlidersHorizontal } from 'lucide-react';
 import { getLocale, hasMessage, t, type MessageKey } from '@/i18n';
 import { useSession } from '@/store/session';
+import { ApiError } from '@/api';
 import { Badge, Button, Card, Checkbox, DataTable, Drawer, EmptyState, Field, FilterBar, Input, PageHeader, Select, Switch, Tabs, Textarea, type Column } from '@/components/ui';
 import { ActionError, LoadingState, Pager, useDebounced, usePaged } from '@/features/platform/ui';
 import { errorMessage } from '@/features/platform/errors';
@@ -90,19 +91,44 @@ export function linkTarget(n: Pick<NotificationItem, 'link'>, paths: ReturnType<
     case 'visit':
     case 'visits':
       return id('visitId') ? paths.visit(decodeURIComponent(id('visitId')!)) : paths.visits;
-    case 'attendance':
-      return paths.attendance;
+    case 'attendance': {
+      // UI review M3: the day the alert is about (date, person, day id); a correction (id only) opens Corrections.
+      if (paths.portal === 'EMPLOYEE') return paths.attendance;
+      const q = new URLSearchParams();
+      const date = typeof p.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(p.date) ? p.date : null;
+      const user = typeof p.userId === 'string' && p.userId ? p.userId : null;
+      const rawId = typeof p.id === 'string' && p.id ? p.id : null;
+      if (date || user) {
+        q.set('tab', 'register');
+        if (date) q.set('date', date);
+        if (user) q.set('user', user);
+        if (rawId && date) q.set('day', rawId);
+      } else if (rawId) {
+        q.set('tab', 'corrections');
+      }
+      const s = q.toString();
+      return s ? `${paths.attendance}?${s}` : paths.attendance;
+    }
     case 'leave':
       return paths.leave;
     case 'expenses':
       return id('claimId') ? `${paths.expenses}?claim=${id('claimId')}` : paths.expenses;
     case 'tracking':
       return paths.portal === 'EMPLOYEE' ? null : paths.tracking;
-    case 'approvals':
-      return org ? '/org/approvals' : mgr ? '/mgr/approvals' : null;
+    case 'tracking.alerts': {
+      // M3: "Employee offline" and other tracking alerts → the Alerts tab (the person kept as focus).
+      if (paths.portal === 'EMPLOYEE') return null;
+      const user = pick('userId');
+      return `${paths.tracking}?tab=alerts${user ? `&user=${user}` : ''}`;
+    }
+    case 'approvals': {
+      const base = org ? '/org/approvals' : mgr ? '/mgr/approvals' : null;
+      return base && id('requestId') ? `${base}?request=${id('requestId')}` : base;
+    }
     case 'exceptions':
+      return paths.portal === 'EMPLOYEE' ? null : id('exceptionId') ? `${paths.exceptions}?exception=${id('exceptionId')}` : paths.exceptions;
     case 'replanning':
-      return paths.portal === 'EMPLOYEE' ? null : paths.exceptions;
+      return org ? '/org/exceptions/replanning' : mgr ? '/mgr/replanning' : null;
     case 'issues':
       return org ? (id('issueId') ? `/org/issues/${id('issueId')}` : '/org/issues') : mgr ? (id('issueId') ? `/mgr/issues/${id('issueId')}` : '/mgr/issues') : null;
     case 'plans':
@@ -123,6 +149,13 @@ export function linkTarget(n: Pick<NotificationItem, 'link'>, paths: ReturnType<
       return org ? (id('customerId') ? `/org/customers/${id('customerId')}` : '/org/customers') : null;
     case 'notifications':
       return paths.notifications;
+    case 'record': {
+      // Phase 10 §11.5 / §11.8: workflow notify / SLA reminders → the record in its entity's records page (org and
+      // manager portals; the server checks access again when the record opens).
+      const key = pick('entityKey');
+      if (!paths.records || !key) return null;
+      return id('recordId') ? `${paths.records}/${key}?record=${id('recordId')}` : `${paths.records}/${key}`;
+    }
     default:
       // `sync` and unknown routes belong to the phone: the item shows without a link.
       return null;
@@ -366,9 +399,65 @@ export function diffPrefs(a: NotificationPreferences, b: NotificationPreferences
 
 /* ---------------- page: notification centre (every portal) ---------------- */
 type CentreTab = 'inbox' | 'prefs';
+/**
+ * Phase 10 §11.5 deep link `…/notifications?open=<id>` (push / e-mail): opens the notification through GET
+ * /me/notifications/:id (marks it read) and goes to its link; a notification without a web link stays on the inbox.
+ */
+function OpenNotification({ id, onDone }: { id: string; onDone: () => void }) {
+  const paths = useP9Paths();
+  const navigate = useNavigate();
+  const [error, setError] = useState<unknown>(null);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    let live = true;
+    notificationsApi.open(id).then(
+      (n) => {
+        if (!live) return;
+        bumpNotificationBell();
+        const to = linkTarget(n, paths);
+        if (to) navigate(to, { replace: true });
+        else onDone();
+      },
+      (e) => live && setError(e),
+    );
+    return () => {
+      live = false;
+    };
+  }, [id, paths, navigate, onDone, tick]);
+  // UI review L10: a malformed or unknown id (400 / 404) is a notification that is gone, not a form or page error.
+  const gone = error instanceof ApiError && (error.status === 404 || error.status === 400);
+  if (error && gone)
+    return (
+      <div className="mb-4" data-testid="p10-notif-open-error">
+        <EmptyState icon={BellOff} title={t('p10.notif.gone')} description={t('p10.notif.goneBody')} compact />
+        <Button variant="secondary" size="sm" className="mt-2" onClick={onDone}>
+          {t('p10.notif.toInbox')}
+        </Button>
+      </div>
+    );
+  if (error)
+    return (
+      <div className="mb-4" data-testid="p10-notif-open-error">
+        <ErrorState
+          error={error}
+          onRetry={() => {
+            setError(null);
+            setTick((n) => n + 1);
+          }}
+        />
+        <Button variant="secondary" size="sm" className="mt-2" onClick={onDone}>
+          {t('p10.notif.toInbox')}
+        </Button>
+      </div>
+    );
+  return <LoadingState />;
+}
+
 export function NotificationCentrePage() {
   const [params, setParams] = useSearchParams();
   const tab: CentreTab = params.get('tab') === 'prefs' ? 'prefs' : 'inbox';
+  const openId = params.get('open');
+  const clearOpen = useCallback(() => setParams({}, { replace: true }), [setParams]);
   const p = useP9();
   const portal = useP9Paths().portal;
   return (
@@ -394,7 +483,7 @@ export function NotificationCentrePage() {
           { key: 'prefs', label: t('p9.pref.title'), icon: SlidersHorizontal },
         ]}
       />
-      {tab === 'inbox' ? <NotificationInbox /> : <PreferencesPanel />}
+      {openId ? <OpenNotification id={openId} onDone={clearOpen} /> : tab === 'inbox' ? <NotificationInbox /> : <PreferencesPanel />}
     </>
   );
 }

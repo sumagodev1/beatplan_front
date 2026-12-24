@@ -115,9 +115,23 @@ export function StateBadge({ state, testId }: { state: WfState | null | undefine
   );
 }
 
+/** §11.9 "waiting for a decision": the workflow's submitted states — OPEN category, neither initial nor terminal. */
+export const waitingStates = (states: WfStateLite[]) => states.filter((x) => x.category === 'OPEN' && x.initial === false && x.terminal !== true).map((x) => x.code);
+
+/** §11.9: the person made this daily plan themself (on the phone). */
+export function OwnPlanBadge({ name }: { name: string }) {
+  return (
+    <span className="inline-flex" title={t('p10.plan.ownHint', { name })} data-testid="p10-plan-own">
+      <Badge tone="violet">{t('p10.plan.own')}</Badge>
+      <span className="sr-only">{t('p10.plan.ownHint', { name })}</span>
+    </span>
+  );
+}
+
 /** Where a plan item came from (carried forward / pending / reassigned keep their history). */
-const SOURCE_TONE: Partial<Record<ItemSource, Tone>> = { CARRY_FORWARD: 'amber', PENDING: 'violet', REASSIGNED: 'sky', TEMPLATE: 'teal', RECURRENCE: 'teal', COPY: 'teal' };
-export const sourceLabel = (s: string) => (hasMessage(`p8.source.${s}`) ? t(`p8.source.${s}` as MessageKey) : s);
+const SOURCE_TONE: Partial<Record<ItemSource, Tone>> = { CARRY_FORWARD: 'amber', PENDING: 'violet', REASSIGNED: 'sky', TEMPLATE: 'teal', RECURRENCE: 'teal', COPY: 'teal', FOLLOW_UP: 'sky' };
+/** Words for a plan item source; a source this build does not know is never shown as a code. */
+export const sourceLabel = (s: string) => (hasMessage(`p8.source.${s}`) ? t(`p8.source.${s}` as MessageKey) : t('p10.source.unknown'));
 export function SourceBadge({ source }: { source: string }) {
   if (source === 'GENERATED' || source === 'MANUAL') return null;
   return <Badge tone={SOURCE_TONE[source as ItemSource] ?? 'neutral'}>{sourceLabel(source)}</Badge>;

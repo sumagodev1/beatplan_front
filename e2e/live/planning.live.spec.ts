@@ -17,8 +17,8 @@
  * is approved through the API and then applies. The rule is deactivated (rules cannot be deleted) and a request left
  * waiting is rejected in `finally`, so the organization keeps no active test rule.
  */
-import { expect, test, type Browser, type Page } from '@playwright/test';
-import { expectScreenReady } from '../helpers';
+import { expect, installLoadRecovery, test, type Browser, type Page } from '../fixtures';
+import { expectScreenReady, orgToday as appToday } from '../helpers';
 
 const ADMIN_ID = process.env.E2E_ORG_IDENTIFIER ?? '';
 const PASSWORD = process.env.E2E_ORG_PASSWORD ?? '';
@@ -31,6 +31,7 @@ test.describe.configure({ mode: 'serial' });
 
 async function signIn(browser: Browser, identifier: string, password: string, home: RegExp): Promise<Page> {
   const page = await (await browser.newContext()).newPage();
+  await installLoadRecovery(page, test.info());
   await page.goto(`/login/${ORG_CODE}`);
   await page.getByLabel('Mobile number, employee code or e-mail').fill(identifier);
   await page.getByLabel('Password', { exact: true }).fill(password);
@@ -155,7 +156,12 @@ let receiver: UserRow | null = null;
 /** A running weekly plan with still-planned visits from today, and another active person in scope sharing the owner's role. */
 async function findMoveSetup() {
   if (week && receiver) return;
-  orgToday = await admin.evaluate(() => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date()));
+  // "Today" computed independently of the app: the organization's zone from the server, the page's clock, Intl here.
+  const zone = (await call<{ tenant: { timezone: string } }>(admin, 'GET', '/auth/me')).tenant.timezone;
+  const now = await admin.evaluate(() => Date.now());
+  orgToday = new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(now));
+  // …and the app must agree with it (a wrong app day fails here instead of being taken as the truth).
+  expect(await appToday(admin), `the app's day is the organization's day in ${zone}`).toBe(orgToday);
   const rows = await call<PlanRow[]>(admin, 'GET', '/admin/plans?kind=WEEK&pageSize=100');
   // The running week first (today inside its period), then later approved weeks.
   const running = rows

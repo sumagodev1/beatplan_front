@@ -27,7 +27,55 @@ export function useP9(): P9Perms {
 }
 
 /** A code in words: `p9.<ns>.<CODE>` when the app knows it, else the code itself. */
-export const codeWord = (ns: string, code: string | null | undefined) => (!code ? '—' : hasMessage(`p9.${ns}.${code}`) ? t(`p9.${ns}.${code}` as MessageKey) : code.replace(/_/g, ' ').toLowerCase());
+/** Words of a server code; the server sends some codes in lower case (`denied`, `sync` — UI review L11), so the upper-case key is tried too. */
+export const codeWord = (ns: string, code: string | null | undefined) => {
+  if (!code) return '—';
+  for (const c of [code, code.toUpperCase()]) if (hasMessage(`p9.${ns}.${c}`)) return t(`p9.${ns}.${c}` as MessageKey);
+  // a flag this build does not know yet reads like on the phone (P10-I18N1), never as a code
+  if (ns === 'flag') return t('p10.flag.unknown');
+  return code.replace(/_/g, ' ').toLowerCase();
+};
+
+/**
+ * Review flags the server writes (beatplan_back da0d2bb), by record. Each has a `p9.flag.<CODE>` label (test
+ * `flagLabels.test.ts`, which also scans the backend source when BACKEND_SRC is set); the filters offer these lists.
+ */
+export const VISIT_FLAGS = [
+  'OUT_OF_RADIUS',
+  'NO_FIX',
+  'NO_CUSTOMER_LOCATION',
+  'EVIDENCE_MISSING',
+  'EVIDENCE_PENDING_UPLOAD',
+  'MOCK_LOCATION',
+  'LOW_ACCURACY',
+  'SHORT_DURATION',
+  'BEFORE_FIELD_WORK',
+  'NO_ATTENDANCE',
+  'UNPLANNED_PENDING_APPROVAL',
+  'UNPLANNED_REJECTED',
+  'CLOCK_SKEW',
+  'OFFLINE',
+  'NO_DEVICE_TIME',
+] as const;
+export const ATTENDANCE_FLAGS = [
+  'OUTSIDE_GEOFENCE',
+  'MOCK_LOCATION',
+  'LOW_ACCURACY',
+  'SELFIE_MISSING',
+  'EVIDENCE_MISSING',
+  'EVIDENCE_PENDING_UPLOAD',
+  'AUTO_CHECKOUT',
+  'AUTO_CHECKOUT_CAPPED',
+  'CORRECTED',
+  'CLOCK_SKEW',
+  'OFFLINE',
+  'NO_DEVICE_TIME',
+] as const;
+/** Team live board (not filterable there: the board shows everyone in scope). */
+export const LIVE_FLAGS = ['NOT_CHECKED_IN', 'LATE', 'OFFLINE', 'GPS_OFF', 'MOCK_LOCATION', 'TASKS_OVERDUE', 'EXCEPTIONS_OPEN'] as const;
+/** Photo checks and follow-up notes (shown where the record shows its flags). */
+export const OTHER_FLAGS = ['DUPLICATE_HASH', 'EXIF_TIME_MISMATCH', 'EXIF_LOCATION_MISMATCH', 'FOLLOW_UP_DATE_ADJUSTED'] as const;
+export const SERVER_FLAGS: readonly string[] = [...new Set<string>([...VISIT_FLAGS, ...ATTENDANCE_FLAGS, ...LIVE_FLAGS, ...OTHER_FLAGS])];
 
 /** Dates / times / distance in the organization's formats + numbers and money (Phase 8), minutes in words. */
 export function useFieldFormat() {
@@ -64,6 +112,7 @@ export function dayHead(date: string): { weekday: string; day: string } {
 const FLAG_TONE: Record<string, Tone> = {
   MOCK_LOCATION: 'red',
   OUT_OF_RADIUS: 'amber',
+  NO_FIX: 'amber',
   OUTSIDE_GEOFENCE: 'amber',
   EVIDENCE_MISSING: 'red',
   UNPLANNED_REJECTED: 'red',
@@ -74,7 +123,15 @@ const FLAG_TONE: Record<string, Tone> = {
   UNPLANNED_PENDING_APPROVAL: 'violet',
   CORRECTED: 'teal',
   AUTO_CHECKOUT: 'amber',
+  AUTO_CHECKOUT_CAPPED: 'amber',
   LATE: 'amber',
+  BEFORE_FIELD_WORK: 'amber',
+  NO_ATTENDANCE: 'amber',
+  SELFIE_MISSING: 'red',
+  NO_DEVICE_TIME: 'amber',
+  DUPLICATE_HASH: 'amber',
+  EXIF_TIME_MISMATCH: 'amber',
+  EXIF_LOCATION_MISMATCH: 'amber',
 };
 export function FlagBadges({ flags, max = 4, testId }: { flags: readonly string[]; max?: number; testId?: string }) {
   if (!flags.length) return <span className="text-ink-3">—</span>;
@@ -119,6 +176,8 @@ export interface P9Paths {
   exceptions: string;
   /** The approvals inbox of the portal (null in the employee portal). */
   approvals: string | null;
+  /** Records of studio entities (`<records>/<entityKey>`); null where the portal has no records screen. */
+  records: string | null;
 }
 const ORG: P9Paths = {
   portal: 'ORG',
@@ -132,6 +191,7 @@ const ORG: P9Paths = {
   notifications: '/org/notifications',
   exceptions: '/org/exceptions',
   approvals: '/org/approvals',
+  records: '/org/records',
 };
 const MGR: P9Paths = {
   portal: 'MANAGER',
@@ -145,6 +205,7 @@ const MGR: P9Paths = {
   notifications: '/mgr/notifications',
   exceptions: '/mgr/exceptions',
   approvals: '/mgr/approvals',
+  records: '/mgr/records',
 };
 const ME: P9Paths = {
   portal: 'EMPLOYEE',
@@ -158,6 +219,7 @@ const ME: P9Paths = {
   notifications: '/me/notifications',
   exceptions: '/me/beat-plan',
   approvals: null,
+  records: null,
 };
 export function useP9Paths(): P9Paths {
   const { pathname } = useLocation();

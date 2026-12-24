@@ -190,6 +190,8 @@ export const entityDefinitionSchema = z.object({
   autoNumber: autoNumberSchema
     .nullish()
     .transform((v) => v ?? null),
+  /** Phase 10 §11.2: the owner's / creator's records of this entity sync to the phone (stored only when true). */
+  mobileOffline: z.boolean().optional(),
 });
 export type EntityDefinition = z.infer<typeof entityDefinitionSchema>;
 
@@ -364,6 +366,8 @@ export const formSubmissionSchema = z.object({
   entityKey: nstr,
   recordId: nstr,
   customerId: nstr,
+  /** Round 3: the customer's name (visit form answers keep the visit's customer). */
+  customerName: nstr,
   data: z.record(z.string(), z.unknown()),
   submittedBy: z.string(),
   submittedByName: nstr,
@@ -588,6 +592,34 @@ export type TransitionResult = z.infer<typeof transitionResultSchema>;
 export const APPROVAL_STATUSES = ['PENDING', 'APPROVED', 'REJECTED', 'RETURNED', 'CANCELLED'] as const;
 export type ApprovalStatus = (typeof APPROVAL_STATUSES)[number];
 const userRef = z.object({ id: z.string(), name: z.string() });
+/**
+ * Simulator run 2 (§11.11): the parts a request title is built from — the person, the customer, a number, how the
+ * period reads (with `period`), and a title the person typed (`text`; null when the title is only derived parts).
+ * `title` stays for older clients and is never shown raw.
+ */
+export const approvalTitlePartsSchema = z.object({
+  personName: nstr,
+  customerName: nstr,
+  number: nstr,
+  periodKind: z.enum(['DAY', 'WEEK', 'MONTH', 'RANGE']).nullish().transform((v) => v ?? null),
+  text: nstr,
+});
+export type ApprovalTitleParts = z.infer<typeof approvalTitlePartsSchema>;
+/** Simulator run 2 N4: the stops of a plan request, ordered by day then sequence (at most 500). */
+export const approvalPlanStopSchema = z.object({
+  itemId: z.string(),
+  date: nstr,
+  sequence: nnum,
+  customerId: nstr,
+  customerName: nstr,
+  customerCode: nstr,
+  city: nstr,
+  areaName: nstr,
+  purposeCode: nstr,
+  timeFrom: nstr,
+  timeTo: nstr,
+});
+export type ApprovalPlanStop = z.infer<typeof approvalPlanStopSchema>;
 /** PHASE9 §11.13: structured facts of the record (master codes, ISO dates; all nullable) — the client words them. */
 export const approvalFactsSchema = z
   .object({
@@ -635,6 +667,7 @@ export const approvalInboxItemSchema = z.object({
   amount: z.object({ value: z.number(), currency: z.string() }).nullish(),
   subject: userRef.nullish(),
   facts: approvalFactsSchema.nullish(),
+  titleParts: approvalTitlePartsSchema.nullish(),
 });
 export type ApprovalInboxItem = z.infer<typeof approvalInboxItemSchema>;
 export const approvalStepViewSchema = z.object({
@@ -690,6 +723,8 @@ export const approvalRequestDetailSchema = approvalInboxItemSchema.extend({
   steps: z.array(approvalStepViewSchema),
   history: z.array(approvalHistorySchema),
   can: z.object({ approve: z.boolean(), reject: z.boolean(), return: z.boolean(), delegate: z.boolean(), comment: z.boolean(), cancel: z.boolean() }),
+  planStops: z.array(approvalPlanStopSchema).nullish().transform((v) => v ?? null),
+  planStopsTruncated: z.boolean().nullish().transform((v) => v ?? false),
 });
 export type ApprovalRequestDetail = z.infer<typeof approvalRequestDetailSchema>;
 export const APPROVAL_ACTIONS = ['APPROVE', 'REJECT', 'RETURN', 'DELEGATE', 'COMMENT', 'CANCEL'] as const;

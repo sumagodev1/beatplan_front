@@ -10,7 +10,7 @@ import { useSearchParams } from 'react-router';
 import { ClipboardList, ListTodo, MessageSquare, Plus, UserRoundCog } from 'lucide-react';
 import { t, tn } from '@/i18n';
 import { useTerm } from '@/hooks';
-import { addDays, orgDateTimeLocalToInstant, orgDayOf } from '@/lib/time';
+import { addDays, orgDayOf, orgInputToInstant } from '@/lib/time';
 import {
   Badge,
   Button,
@@ -213,7 +213,8 @@ function CreateDialog({ onClose, onDone }: { onClose: () => void; onDone: () => 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const key = useAttemptKey();
-  const ready = title.trim() && categoryCode && due && (mode === 'people' ? people.length > 0 : Boolean(teamId));
+  const dueAt = orgInputToInstant(due);
+  const ready = title.trim() && categoryCode && dueAt && (mode === 'people' ? people.length > 0 : Boolean(teamId));
   const go = async () => {
     setBusy(true);
     setError(null);
@@ -221,7 +222,7 @@ function CreateDialog({ onClose, onDone }: { onClose: () => void; onDone: () => 
       const body: TaskCreate = {
         title: title.trim(),
         categoryCode,
-        dueAt: orgDateTimeLocalToInstant(due),
+        dueAt: dueAt ?? '',
         assignees: mode === 'people' ? { userIds: people.map((x) => x.id) } : { teamId },
         ...(description.trim() ? { description: description.trim() } : {}),
         ...(priorityCode ? { priorityCode } : {}),

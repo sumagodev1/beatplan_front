@@ -19,6 +19,7 @@ import { useDesignerSources } from './publish';
 import { Gate } from './ui';
 import { DiscardDialog, useUnsavedGuard } from './unsaved';
 import { CUSTOM_FIELD_TARGETS, type CustomFieldTarget, type CustomFieldsView } from './schemas';
+import { formatOrgDateTime } from '@/lib/orgFormat';
 
 const PERM = 'org.custom_field.manage';
 
@@ -65,7 +66,7 @@ function TargetEditor({ view }: { view: CustomFieldsView }) {
             <h2 className="text-lg font-semibold text-ink-1">{t('cf.fieldsOf', { target: name })}</h2>
             <p className="flex flex-wrap items-center gap-1.5 text-xs text-ink-3" data-testid="cf-meta">
               {view.version ? <Badge>{t('st.version', { n: view.version })}</Badge> : <Badge tone="neutral">{t('cf.none')}</Badge>}
-              {view.publishedAt && <span>{t('cf.publishedAt', { at: new Date(view.publishedAt).toLocaleString() })}</span>}
+              {view.publishedAt && <span>{t('cf.publishedAt', { at: formatOrgDateTime(view.publishedAt) })}</span>}
               <Badge tone={view.wired ? 'green' : 'amber'}>{view.wired ? t('cf.wired') : t('cf.notWired')}</Badge>
             </p>
           </div>

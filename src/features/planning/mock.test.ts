@@ -19,7 +19,8 @@ import { installHierarchyMock, mockReportingChain, mockTreeNodes } from '@/featu
 import { installStudioMock } from '@/features/studio/mock';
 import { installOrgCoreMock, mockOrgCoreState } from '@/features/orgcore/mock';
 import { REPORTING_TREE } from '@/features/hierarchy/schemas';
-import { installPlanningMock, mockPlanningState, mockSetMoveApprovalRule, setMockPlanningNow } from './mock';
+import { installPlanningMock, mockPlanningState, mockSetMoveApprovalRule, mockSetOwnDayRule, setMockPlanningNow } from './mock';
+import { expiredOf, systemCancelOf, versionReasonText } from './PlanBuilder';
 import * as S from './schemas';
 import { approvalRequestDetailSchema } from '@/features/studio/schemas';
 
@@ -784,5 +785,139 @@ describe('Phase 8 review additions (§11.9, mirrored ahead of the backend)', () 
     expect(req.title).toMatch(/ · \d{4}-W\d{2}$/);
     expect(req.record.data).toMatchObject({ kind: 'WEEK', periodStart: sub.periodStart, periodEnd: sub.periodEnd });
     expect(req.title.endsWith(String(req.record.data.periodLabel))).toBe(true);
+  });
+});
+
+describe('§11.9 own daily plans (mock = server rules)', () => {
+  const approverOf = (requestId: string) => mockPlanningState().tenants.ten_nova.approvals.find((a) => a.id === requestId)!.approverIds[0];
+  const ownWaiting = async () => (await plans('&kind=DAY&status=SUBMITTED')).filter((r) => S.madeByOwner(r));
+  it('§11.9.6 seeded own plans wait in the manager\'s approvals inbox; approving there publishes at once; on the plan → APPROVAL_PENDING', async () => {
+    caller = { tenantId: 'ten_nova', userId: admin };
+    const waiting = await ownWaiting();
+    expect(waiting.length).toBeGreaterThan(0);
+    for (const r of waiting) {
+      expect([r.pendingApproval, r.lockedReason, r.statusCategory]).toEqual([true, 'PENDING_APPROVAL', 'OPEN']);
+      expect(r.approvalRequestId).toBeTruthy();
+      expect(S.waitsOnPlan(r)).toBe(false);
+    }
+    const [a, b] = waiting;
+    const approver = approverOf(a.approvalRequestId!);
+    expect(approver).not.toBe(a.ownerUserId);
+    caller = { tenantId: 'ten_nova', userId: approver };
+    const direct = await fail(api.post(`/admin/plans/${a.id}/transitions`, { action: 'approve', version: a.version }));
+    expect([direct.status, (direct.details as unknown as { reason: string }).reason]).toEqual([409, 'APPROVAL_PENDING']);
+    const inbox = (await api.get('/approvals/inbox?box=mine')).data as { id: string; ruleKey: string; entityKey: string }[];
+    expect(inbox.find((x) => x.id === a.approvalRequestId)).toMatchObject({ ruleKey: 'plan_daily_own', entityKey: 'plan' });
+    const req = (await api.get(`/approvals/requests/${a.approvalRequestId}`)).data as { version: number };
+    await api.post(`/approvals/requests/${a.approvalRequestId}/actions`, { action: 'APPROVE', operationId: crypto.randomUUID(), version: req.version });
+    caller = { tenantId: 'ten_nova', userId: admin };
+    const done = await get(`/admin/plans/${a.id}`, S.planDetailWebSchema);
+    expect([done.statusCategory, done.pendingApproval]).toEqual(['IN_PROGRESS', false]);
+    expect(done.publishedAt).not.toBeNull();
+    expect(done.items.every((i) => i.itemType !== 'VISIT' || i.visitId)).toBe(true);
+    expect(done.actions.some((x) => x.action === 'publish')).toBe(false);
+    if (b) {
+      caller = { tenantId: 'ten_nova', userId: approverOf(b.approvalRequestId!) };
+      const r2 = (await api.get(`/approvals/requests/${b.approvalRequestId}`)).data as { version: number };
+      await api.post(`/approvals/requests/${b.approvalRequestId}/actions`, { action: 'REJECT', operationId: crypto.randomUUID(), version: r2.version, comment: 'Visit the new outlets first' });
+      caller = { tenantId: 'ten_nova', userId: admin };
+      const rej = await get(`/admin/plans/${b.id}`, S.planDetailWebSchema);
+      expect([rej.status, rej.statusCategory, rej.publishedAt]).toEqual(['REJECTED', 'CANCELLED', null]);
+    }
+  });
+  it('§11.9.6 an own plan whose day passed undecided is closed by the system (DAY_PASSED, no actor, no actions)', async () => {
+    caller = { tenantId: 'ten_nova', userId: admin };
+    const rows = (await plans('&kind=DAY')).filter((r) => S.madeByOwner(r) && r.statusCategory === 'CANCELLED' && !r.publishedAt);
+    const details = await Promise.all(rows.map((r) => get(`/admin/plans/${r.id}`, S.planDetailWebSchema)));
+    const expired = details.filter((d) => expiredOf(d));
+    expect(expired.length).toBe(1);
+    const p = expired[0];
+    expect(p.periodStart < '2026-12-16').toBe(true);
+    expect([p.status, p.pendingApproval, p.approvalRequestId]).toEqual(['CANCELLED', false, null]);
+    expect(p.actions.filter((x) => ['approve', 'reject', 'publish'].includes(x.action))).toEqual([]);
+    const last = [...p.versions].sort((x, y) => y.version - x.version)[0];
+    expect([last.action, last.reason, last.actorUserId ?? null]).toEqual(['CANCEL', 'DAY_PASSED', null]);
+    expect(versionReasonText('DAY_PASSED')).toMatch(/day passed/);
+    expect(versionReasonText('Too many visits')).toBe('Too many visits');
+    // an unknown reason of a system entry never shows as a code; a person's comment stays as written
+    expect(versionReasonText('SOME_NEW_REASON', { actorUserId: null, action: 'CANCEL' })).toBe('Closed by the system');
+    expect(versionReasonText('SOME_NEW_REASON', { actorUserId: null, action: 'PUBLISH' })).toBe('Done by the system');
+    expect(versionReasonText('SOME_NEW_REASON', { actorUserId: 'u1', action: 'CANCEL' })).toBe('SOME_NEW_REASON');
+    expect(versionReasonText('Visit the new outlets first', { actorUserId: 'u1', action: 'REJECT' })).toBe('Visit the new outlets first');
+  });
+  it('an organization without the rule: the own plan waits on the plan and is decided there', async () => {
+    caller = { tenantId: 'ten_nova', userId: admin };
+    mockSetOwnDayRule('ten_nova', false);
+    try {
+      const t = mockPlanningState().tenants.ten_nova;
+      const own = t.plans.find((p) => p.kind === 'DAY' && p.status === 'SUBMITTED' && p.createdBy === p.ownerUserId && p.approvalId)!;
+      if (!own) return;
+      // stand-in for a submit under no rule: the request is not there
+      const a = t.approvals.find((x) => x.id === own.approvalId)!;
+      a.status = 'CANCELLED';
+      own.approvalId = null;
+      const row = (await plans('&kind=DAY&status=SUBMITTED')).find((r) => r.id === own.id)!;
+      expect([row.pendingApproval, row.lockedReason]).toEqual([false, 'SUBMITTED']);
+      expect(S.waitsOnPlan(row)).toBe(true);
+      const done = await post(`/admin/plans/${own.id}/transitions`, { action: 'approve', version: row.version }, S.planDetailWebSchema);
+      expect([done.statusCategory, done.publishedAt === null]).toEqual(['IN_PROGRESS', false]);
+    } finally {
+      mockSetOwnDayRule('ten_nova', true);
+    }
+  });
+  it('§11.9.7 ownPlan is "mine"; origin tells the manager; canDecide only for the approver of the waiting request', async () => {
+    caller = { tenantId: 'ten_nova', userId: admin };
+    const [w] = await ownWaiting();
+    expect([w.origin, w.ownPlan, w.canDecide]).toEqual(['OWN', false, false]);
+    const approver = approverOf(w.approvalRequestId!);
+    caller = { tenantId: 'ten_nova', userId: approver };
+    const asApprover = (await plans('&kind=DAY&status=SUBMITTED')).find((r) => r.id === w.id)!;
+    expect(asApprover.canDecide).toBe(true);
+    expect((await get(`/admin/plans/${w.id}`, S.planDetailWebSchema)).canDecide).toBe(true);
+    caller = { tenantId: 'ten_nova', userId: w.ownerUserId! };
+    const mine = (await plans('&kind=DAY&status=SUBMITTED')).find((r) => r.id === w.id);
+    if (mine) expect([mine.ownPlan, mine.canDecide]).toEqual([true, false]);
+  });
+  it('§11.9.7 M1: an own plan is never published before approval (no action; 409 APPROVAL_REQUIRED; daily publish leaves it)', async () => {
+    caller = { tenantId: 'ten_nova', userId: admin };
+    const [w] = await ownWaiting();
+    const t = mockPlanningState().tenants.ten_nova;
+    const m = t.plans.find((p) => p.id === w.id)!;
+    // a draft own plan (withdrawn on the phone)
+    t.approvals.find((a) => a.id === m.approvalId)!.status = 'CANCELLED';
+    m.approvalId = null;
+    m.status = 'DRAFT';
+    const d = await get(`/admin/plans/${w.id}`, S.planDetailWebSchema);
+    expect(d.actions.map((x) => x.action)).not.toContain('publish');
+    const pub = await fail(api.post(`/admin/plans/${w.id}/transitions`, { action: 'publish', version: d.version }));
+    expect([pub.status, pub.code, (pub.details as unknown as { reason: string }).reason]).toEqual([409, 'INVALID_TRANSITION', 'APPROVAL_REQUIRED']);
+    const res = (await api.post('/admin/planning/daily/publish', { date: d.periodStart, planIds: [w.id] })).data as { planIds: string[] };
+    expect(res.planIds).not.toContain(w.id);
+  });
+  it('§11.9.7 H1: approving a weekly plan closes the owner\'s own daily plans of that week (WEEK_PLAN_COVERS, request cancelled)', async () => {
+    caller = { tenantId: 'ten_nova', userId: admin };
+    const [w] = await ownWaiting();
+    const own = await get(`/admin/plans/${w.id}`, S.planDetailWebSchema);
+    let week = await post('/admin/plans', { kind: 'WEEK', date: own.periodStart, ownerUserId: own.ownerUserId }, S.planDetailWebSchema);
+    if (!week.items.length) week = await post(`/admin/plans/${week.id}/items`, { items: [{ itemType: 'VISIT', customerId: own.items[0].customerId, date: own.periodStart }], version: week.version }, S.planDetailWebSchema);
+    const sub = await post(`/admin/plans/${week.id}/transitions`, { action: 'submit', version: week.version }, S.planDetailWebSchema);
+    if (sub.approvalRequestId) {
+      caller = { tenantId: 'ten_nova', userId: approverOf(sub.approvalRequestId) };
+      const req = (await api.get(`/approvals/requests/${sub.approvalRequestId}`)).data as { version: number };
+      await api.post(`/approvals/requests/${sub.approvalRequestId}/actions`, { action: 'APPROVE', operationId: crypto.randomUUID(), version: req.version });
+      caller = { tenantId: 'ten_nova', userId: admin };
+    } else await post(`/admin/plans/${week.id}/transitions`, { action: 'approve', version: sub.version }, S.planDetailWebSchema);
+    const after = await get(`/admin/plans/${w.id}`, S.planDetailWebSchema);
+    expect([after.status, after.pendingApproval]).toEqual(['CANCELLED', false]);
+    expect(systemCancelOf(after)).toBe('WEEK_PLAN_COVERS');
+    expect(mockPlanningState().tenants.ten_nova.approvals.find((a) => a.id === w.approvalRequestId)).toMatchObject({ status: 'CANCELLED', comment: 'WEEK_PLAN_COVERS' });
+    expect(versionReasonText('WEEK_PLAN_COVERS')).toMatch(/weekly plan/);
+  });
+  it('a daily plan a manager made is not own; weekly plans are not own', async () => {
+    caller = { tenantId: 'ten_nova', userId: admin };
+    const day = (await plans('&kind=DAY')).find((r) => !S.madeByOwner(r));
+    if (day) expect([day.ownPlan, S.madeByOwner(day)]).toEqual([false, false]);
+    const weekly = (await plans('&kind=WEEK')).find((r) => r.ownerUserId && r.ownerUserId !== admin);
+    expect(weekly?.ownPlan).toBe(false);
   });
 });

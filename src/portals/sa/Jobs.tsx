@@ -3,21 +3,23 @@ import { useState } from 'react';
 import { Play, Timer } from 'lucide-react';
 import { useAsync } from '@/auth/hooks';
 import { t } from '@/i18n';
-import { fmtDateTime } from '@/lib/time';
+import { fmtDate, fmtDateTime } from '@/lib/time';
 import { toast } from '@/store/toast';
 import { Badge, DataTable, EmptyState, Field, Input, PageHeader, Panel } from '@/components/ui';
 import { platformApi } from '@/features/platform/api';
 import { codeLabel } from '@/features/platform/errors';
-import { jobAsOfError, localToday, type JobRow } from '@/features/platform/schemas';
+import { jobAsOfError, platformToday, type JobRow } from '@/features/platform/schemas';
 import { Async, ReasonDialog, TEXT_TONE, WriteButton } from '@/features/platform/ui';
 
 export default function JobsPage() {
   const jobs = useAsync(() => platformApi.jobs(), []);
   const [running, setRunning] = useState<JobRow | null>(null);
   const [asOf, setAsOf] = useState('');
-  const today = localToday();
+  const today = platformToday();
   // D4: the server refuses a future day (400); say so before sending.
   const asOfError = jobAsOfError(asOf, today);
+  // P10-W49: the day the run is for, as the field is now (an empty or half-cleared field runs for today).
+  const runDay = asOf || today;
   return (
     <>
       <PageHeader title={t('sa.jobs.title')} icon={Timer} description={t('sa.jobs.description')} />
@@ -65,6 +67,7 @@ export default function JobsPage() {
         description={t('sa.jobs.runBody')}
         confirmLabel={t('sa.jobs.run')}
         missing={asOfError ? [t('sa.jobs.asOf')] : []}
+        footerNote={t(runDay === today ? 'sa.jobs.runsForToday' : 'sa.jobs.runsFor', { day: fmtDate(runDay) })}
         onClose={() => {
           setRunning(null);
           setAsOf('');

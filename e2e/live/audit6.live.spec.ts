@@ -17,8 +17,8 @@
  * Cleanup (afterAll): the terminology override set and the role permissions are put back, records deleted, the entity
  * and rule deactivated (studio keys `e2e_*` are unique per run).
  */
-import { expect, test, type Browser, type Page } from '@playwright/test';
-import { expectScreenReady } from '../helpers';
+import { expect, installLoadRecovery, test, type Browser, type Page } from '../fixtures';
+import { expectScreenReady, orgToday } from '../helpers';
 
 const ADMIN_ID = process.env.E2E_ORG_IDENTIFIER ?? '';
 const PASSWORD = process.env.E2E_ORG_PASSWORD ?? '';
@@ -35,7 +35,8 @@ const RULE = `e2e_lvl_${RUN}`;
 const MASTER = 'customer_category';
 const REASON = 'Live e2e §11.9 checks (cleaned up)';
 const L = (en: string) => ({ en });
-const YEAR = new Date().toISOString().slice(0, 4);
+/** The organization's year (set once signed in; auto-numbers reset by it), not the UTC one. */
+let YEAR = '';
 const SCHEMA = {
   schemaVersion: 1,
   fields: [
@@ -71,6 +72,7 @@ const recordIds: string[] = [];
 
 async function signIn(browser: Browser, identifier: string, password: string): Promise<Page> {
   const page = await (await browser.newContext()).newPage();
+  await installLoadRecovery(page, test.info());
   await page.goto(`/login/${ORG_CODE}`);
   await page.getByLabel('Mobile number, employee code or e-mail').fill(identifier);
   await page.getByLabel('Password', { exact: true }).fill(password);
@@ -88,6 +90,7 @@ async function visit(page: Page, path: string) {
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(120_000);
   admin = await signIn(browser, ADMIN_ID, PASSWORD);
+  YEAR = (await orgToday(admin)).slice(0, 4);
   manager = await signIn(browser, MANAGER_ID, MANAGER_PASSWORD);
 });
 

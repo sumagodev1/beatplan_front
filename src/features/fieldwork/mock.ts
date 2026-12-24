@@ -19,11 +19,11 @@ import { ApiError, mockCursorPage, mockPage, type MockRequest, type MockServer }
 import { loadJSON, saveJSON } from '@/store/persist';
 import { createRng } from '@/lib/random';
 import { hashString, uuid } from '@/lib/utils';
-import { addDays, orgDayOf } from '@/lib/time';
+import { addDays, orgDayOf, orgLocalToInstant } from '@/lib/time';
 import { mockEnabledModules, mockTenantUsers } from '@/features/platform/mock';
 import { authzOf, mockAppendAudit, mockUsersWithRoleKey, mockVisibleUsers } from '@/features/rbac/mock';
 import { mockReportingChain } from '@/features/hierarchy/mock';
-import { mockMasterValues } from '@/features/studio/mock';
+import { mockMasterValues, setMockWorkForms } from '@/features/studio/mock';
 import { mockOrgCoreTenant } from '@/features/orgcore/mock';
 import { mockPlanningState } from '@/features/planning/mock';
 import { MODULES9, PERMS9, type Perm9 } from './perms';
@@ -86,12 +86,16 @@ const CATALOGUE: { templateKey: string; eventCode: string; variables: string[]; 
   { templateKey: 'planning.absence', eventCode: 'ABSENCE_REPLANNING', variables: ['employeeName', 'fromDate', 'toDate'], pushVariables: ['employeeName'], route: 'replanning' },
   { templateKey: 'planning.carry_forward', eventCode: 'CARRY_FORWARD', variables: ['customerName', 'date'], pushVariables: ['date'], route: 'exceptions' },
   { templateKey: 'leave.requested', eventCode: 'LEAVE_REQUEST', variables: ['employeeName', 'fromDate', 'toDate', 'days'], pushVariables: ['employeeName', 'days'], route: 'leave' },
-  { templateKey: 'leave.decided', eventCode: 'LEAVE_REQUEST', variables: ['decision', 'fromDate', 'toDate'], pushVariables: ['decision'], route: 'leave' },
+  // round 3 (server catalogue): the one decision notice of a leave request, with the decider's reason
+  { templateKey: 'leave.decided', eventCode: 'LEAVE_REQUEST', variables: ['leaveType', 'period', 'from', 'to', 'status', 'comment'], pushVariables: ['period', 'status'], route: 'leave' },
   { templateKey: 'attendance.late_check_in', eventCode: 'LATE_CHECK_IN', variables: ['employeeName', 'minutes'], pushVariables: ['employeeName', 'minutes'], route: 'attendance' },
   { templateKey: 'attendance.correction_decided', eventCode: 'ATTENDANCE_CORRECTION', variables: ['decision', 'date'], pushVariables: ['decision', 'date'], route: 'attendance' },
   { templateKey: 'task.assigned', eventCode: 'TASK_ASSIGNED', variables: ['title', 'dueAt', 'assignedBy'], pushVariables: ['title'], route: 'tasks' },
   { templateKey: 'task.overdue', eventCode: 'TASK_OVERDUE', variables: ['title', 'dueAt'], pushVariables: ['title'], route: 'tasks' },
-  { templateKey: 'expense.decided', eventCode: 'EXPENSE', variables: ['number', 'decision', 'amount'], pushVariables: ['number', 'decision'], route: 'expenses' },
+  // round 3: one notice per claim decision — decided (approve / reject), returned, paid — with the reason
+  { templateKey: 'expense.decided', eventCode: 'EXPENSE', variables: ['number', 'period', 'status', 'comment'], pushVariables: ['number', 'status'], route: 'expenses' },
+  { templateKey: 'expense.returned', eventCode: 'EXPENSE', variables: ['number', 'comment'], pushVariables: ['number'], route: 'expenses' },
+  { templateKey: 'expense.paid', eventCode: 'EXPENSE', variables: ['number'], pushVariables: ['number'], route: 'expenses' },
   { templateKey: 'approval.requested', eventCode: 'APPROVAL_PENDING', variables: ['title', 'requester'], pushVariables: ['title'], route: 'approvals' },
   { templateKey: 'approval.decided', eventCode: 'APPROVAL_DECIDED', variables: ['title', 'decision'], pushVariables: ['title', 'decision'], route: 'approvals' },
   { templateKey: 'tracking.offline', eventCode: 'EMPLOYEE_OFFLINE', variables: ['employeeName', 'minutes'], pushVariables: ['employeeName'], route: 'tracking' },
@@ -100,10 +104,12 @@ const CATALOGUE: { templateKey: string; eventCode: string; variables: string[]; 
   { templateKey: 'plan.approved', eventCode: 'PLAN_APPROVED', variables: ['date', 'planId'], pushVariables: ['date'], route: 'plans' },
   { templateKey: 'plan.rejected', eventCode: 'PLAN_REJECTED', variables: ['date', 'planId'], pushVariables: ['date'], route: 'plans' },
   { templateKey: 'plan.submitted', eventCode: 'PLAN_SUBMITTED', variables: ['date', 'ownerName'], pushVariables: ['date'], route: 'plans' },
-  { templateKey: 'assignment.new', eventCode: 'ASSIGNMENT_NEW', variables: ['kind', 'name', 'count', 'from'], pushVariables: ['name'], route: 'home' },
+  // Phase 10 §11.9.7: the owner of an own daily plan the system cancelled (week covers, non-working day, nothing left).
+  { templateKey: 'plan.cancelled', eventCode: 'WORKFLOW_UPDATE', variables: ['date'], pushVariables: ['date'], route: 'plans' },
+  { templateKey: 'assignment.new', eventCode: 'ASSIGNMENT_NEW', variables: ['kind', 'name', 'count', 'from'], pushVariables: ['name'], route: 'plans' },
   { templateKey: 'user.role_changed', eventCode: 'ROLE_CHANGE', variables: ['roles'], pushVariables: [], route: 'home' },
   { templateKey: 'subscription.expiring', eventCode: 'SUBSCRIPTION_EXPIRING', variables: ['daysLeft', 'periodEnd'], pushVariables: ['daysLeft'], route: 'home' },
-  { templateKey: 'target.shortfall', eventCode: 'TARGET_SHORTFALL', variables: ['metric', 'achieved', 'target'], pushVariables: ['metric'], route: 'home' },
+  { templateKey: 'target.shortfall', eventCode: 'TARGET_SHORTFALL', variables: ['metric', 'achieved', 'target'], pushVariables: ['metric'], route: 'targets' },
   { templateKey: 'task.escalated', eventCode: 'ESCALATION', variables: ['title', 'userName', 'comment'], pushVariables: ['title'], route: 'tasks' },
 ];
 const DEFAULT_TEXT: Record<string, { subject: string; body: string }> = {
@@ -111,12 +117,14 @@ const DEFAULT_TEXT: Record<string, { subject: string; body: string }> = {
   'planning.absence': { subject: 'Absence to replan', body: '{{employeeName}} is away from {{fromDate}} to {{toDate}}. Their planned work needs a new owner.' },
   'planning.carry_forward': { subject: 'Work carried forward', body: 'The {{term.visit}} to {{customerName}} moved to {{date}}.' },
   'leave.requested': { subject: 'Leave request', body: '{{employeeName}} asks for {{days}} day(s) of leave from {{fromDate}} to {{toDate}}.' },
-  'leave.decided': { subject: 'Leave {{decision}}', body: 'Your leave from {{fromDate}} to {{toDate}} was {{decision}}.' },
+  'leave.decided': { subject: 'Leave decided', body: 'Your leave ({{leaveType}}) {{period}}: {{status}}. {{comment}}' },
   'attendance.late_check_in': { subject: 'Late check-in', body: '{{employeeName}} checked in {{minutes}} minutes late.' },
   'attendance.correction_decided': { subject: 'Attendance correction {{decision}}', body: 'Your correction for {{date}} was {{decision}}.' },
   'task.assigned': { subject: 'New {{term.task}}', body: '{{assignedBy}} gave you "{{title}}", due {{dueAt}}.' },
   'task.overdue': { subject: '{{term.task}} overdue', body: '"{{title}}" was due {{dueAt}}.' },
-  'expense.decided': { subject: '{{term.claim}} {{number}} {{decision}}', body: 'Your {{term.claim}} {{number}} for {{amount}} was {{decision}}.' },
+  'expense.decided': { subject: 'Expense claim decided', body: 'Claim {{number}} ({{period}}): {{status}}. {{comment}}' },
+  'expense.returned': { subject: 'Expense claim returned', body: 'Claim {{number}} was returned: {{comment}}' },
+  'expense.paid': { subject: 'Expense claim paid', body: 'Claim {{number}} was paid.' },
   'approval.requested': { subject: 'Waiting for your approval', body: '{{requester}} asks you to approve {{title}}.' },
   'approval.decided': { subject: 'Request {{decision}}', body: '{{title}} was {{decision}}.' },
   'tracking.offline': { subject: 'Location not received', body: 'No location from {{employeeName}} for {{minutes}} minutes.' },
@@ -124,6 +132,7 @@ const DEFAULT_TEXT: Record<string, { subject: string; body: string }> = {
   'plan.approved': { subject: 'Plan approved', body: 'Your plan for {{date}} was approved.' },
   'plan.rejected': { subject: 'Plan returned', body: 'Your plan for {{date}} was rejected.' },
   'plan.submitted': { subject: 'Plan submitted', body: '{{ownerName}} submitted the plan for {{date}}.' },
+  'plan.cancelled': { subject: 'Plan cancelled', body: 'Your plan from {{date}} was cancelled.' },
   'assignment.new': { subject: 'New assignment', body: 'You now have {{name}} ({{count}}).' },
   'user.role_changed': { subject: 'Your access changed', body: 'Your roles are now: {{roles}}.' },
   'subscription.expiring': { subject: 'Subscription ends soon', body: 'The subscription ends in {{daysLeft}} days ({{periodEnd}}).' },
@@ -159,6 +168,10 @@ const SAMPLE: Record<string, string> = {
   target: '₹60,000',
   userName: 'Asha Rao',
   comment: 'Customer asked for a manager',
+  leaveType: 'Casual leave',
+  period: '22/12/2026 – 24/12/2026',
+  to: '24/12/2026',
+  status: 'Approved',
 };
 const CHANNEL_PROVIDERS: Record<string, string> = { IN_APP: 'IN_APP', PUSH: 'MOCK_PUSH', EMAIL: 'CONSOLE', SMS: 'MOCK_SMS', WHATSAPP: 'MOCK_WHATSAPP' };
 /** Platform-mandatory events (security, approvals assigned to me). */
@@ -304,6 +317,8 @@ interface MVisit {
   outcomes: { code: string; value: number | null; note: string | null }[];
   productive: boolean | null;
   radiusResult: string | null;
+  /** Phase 10 §11.8 (H8): why a check-in had no position (PERMISSION_DENIED / UNAVAILABLE / SKIPPED; null = older build). */
+  noFixReason?: string | null;
   distanceM: number | null;
   flags: string[];
   participants: { userId: string; role: string; joinedAt: string | null; leftAt: string | null }[];
@@ -447,8 +462,46 @@ interface TField {
   policies: MPolicy[];
   exports: MExport[];
   access: MAccess[];
+  /** Phase 10 §8.1: files uploaded from the web (presign-upload → PUT → complete). Optional: older saved states. */
+  uploads?: MUpload[];
   seq: number;
 }
+interface MUpload {
+  id: string;
+  purpose: string;
+  mime: string;
+  sizeBytes: number;
+  sha256: string;
+  fileName: string | null;
+  status: 'PENDING_UPLOAD' | 'READY' | 'REJECTED';
+  ownerUserId: string;
+  /** Bytes the mock PUT received (size), and a data URL of small images so the viewer shows them. */
+  received: number | null;
+  dataUrl: string | null;
+  createdAt: string;
+  completedAt: string | null;
+}
+/**
+ * Upload purposes — a copy of the platform data the server seeds (beatplan_back src/files/file-purposes.ts, served by
+ * GET /files/purposes). Mock data only: the web reads the purposes from the API.
+ */
+const MB = 1024 * 1024;
+const P_IMAGES = ['image/jpeg', 'image/png', 'image/webp', 'image/heic'];
+const P_DOCS = [...P_IMAGES, 'application/pdf'];
+export const MOCK_FILE_PURPOSES = [
+  { key: 'ATTENDANCE_SELFIE', allowedMime: P_IMAGES, maxBytes: 5 * MB, parentTypes: ['attendance_day'], sensitive: true, systemOnly: false },
+  { key: 'VISIT_PHOTO', allowedMime: P_IMAGES, maxBytes: 10 * MB, parentTypes: ['visit'], sensitive: false, systemOnly: false },
+  { key: 'VISIT_SIGNATURE', allowedMime: ['image/png', 'image/jpeg', 'image/webp'], maxBytes: 2 * MB, parentTypes: ['visit'], sensitive: false, systemOnly: false },
+  { key: 'VISIT_DOCUMENT', allowedMime: P_DOCS, maxBytes: 20 * MB, parentTypes: ['visit'], sensitive: false, systemOnly: false },
+  { key: 'TASK_EVIDENCE', allowedMime: P_DOCS, maxBytes: 10 * MB, parentTypes: ['task'], sensitive: false, systemOnly: false },
+  { key: 'EXPENSE_RECEIPT', allowedMime: P_DOCS, maxBytes: 10 * MB, parentTypes: ['expense_item'], sensitive: false, systemOnly: false },
+  { key: 'CUSTOMER_PHOTO', allowedMime: P_IMAGES, maxBytes: 10 * MB, parentTypes: ['customer'], sensitive: false, systemOnly: false },
+  { key: 'FORM_FILE', allowedMime: [...P_DOCS, 'text/csv', 'text/plain'], maxBytes: 20 * MB, parentTypes: ['form_submission', 'entity_record', 'visit'], sensitive: false, systemOnly: false },
+  { key: 'LEAVE_DOCUMENT', allowedMime: P_DOCS, maxBytes: 10 * MB, parentTypes: ['leave_request'], sensitive: true, systemOnly: false },
+  { key: 'CORRECTION_EVIDENCE', allowedMime: P_DOCS, maxBytes: 10 * MB, parentTypes: ['attendance_correction'], sensitive: false, systemOnly: false },
+  { key: 'ENTITY_ATTACHMENT', allowedMime: [...P_DOCS, 'text/csv', 'text/plain'], maxBytes: 20 * MB, parentTypes: ['entity_record', 'customer'], sensitive: false, systemOnly: false },
+  { key: 'EXPORT', allowedMime: ['text/csv', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'], maxBytes: 200 * MB, parentTypes: ['export_job'], sensitive: true, systemOnly: true },
+];
 interface MockState {
   tenants: Record<string, TField>;
 }
@@ -467,6 +520,8 @@ export function mockFieldworkState(): MockState {
 }
 const nowIso = () => nowFn().toISOString();
 const today = () => orgDayOf(nowFn());
+/** The organization's day of an instant (filters, due days, file names), like the server — never its UTC date. */
+const dayOf = (iso: string) => orgDayOf(new Date(iso));
 /** ISO instant of `minutes` after midnight of an organization day (the sample organization runs on IST). */
 const at = (date: string, minutes: number) => new Date(Date.parse(`${date}T00:00:00+05:30`) + minutes * 60_000).toISOString();
 const minutesOf = (iso: string) => {
@@ -479,6 +534,65 @@ const invalid = (path: string, message: string, code?: string, params?: Record<s
 const notFound = (what: string) => err('NOT_FOUND', `${what} not found`, 404);
 /** A stable 64-hex digest for mock file metadata (the server stores the real SHA-256). */
 const hashHex = (seed: string) => Array.from({ length: 8 }, (_, i) => (hashString(`${seed}:${i}`) >>> 0).toString(16).padStart(8, '0')).join('');
+/** A stable file id (UUID shape, like the server's) derived from a seed. */
+const fileIdFrom = (seed: string) => {
+  const h = hashHex(seed);
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
+};
+
+/**
+ * The visit purpose form as the server stores a published version and returns it in the visit detail
+ * (`formVersion.schema`): schemaVersion 1, `labels` per language, options with labels, a photo (list of file ids) and
+ * a signature (one file id) — the shape of backend test/integration/phase10-sim2-fixes (`outlet_proof`) and of the
+ * form-engine fixtures, never a hand-made `label`.
+ */
+/**
+ * Simulator part 2 (server): completed visits split by whether a live plan item points at them; plannedDone +
+ * unplannedDone = the completed figure.
+ */
+function doneSplit(vs: { status: string; planItemId: string | null }[]) {
+  const done = vs.filter((v) => v.status === 'COMPLETED');
+  const plannedDone = done.filter((v) => v.planItemId !== null).length;
+  return { plannedDone, unplannedDone: done.length - plannedDone };
+}
+export const MOCK_VISIT_FORM = {
+  key: 'visit_report',
+  version: 1,
+  labels: { en: 'Visit report', hi: 'विज़िट रिपोर्ट', mr: 'भेट अहवाल' },
+  schema: {
+    schemaVersion: 1,
+    fields: [
+      { key: 'shelfShare', type: 'number', labels: { en: 'Shelf share (%)', hi: 'शेल्फ हिस्सा (%)', mr: 'शेल्फ वाटा (%)' }, min: 0, max: 100 },
+      { key: 'stockAvailable', type: 'checkbox', labels: { en: 'Stock available', hi: 'स्टॉक उपलब्ध', mr: 'स्टॉक उपलब्ध' } },
+      {
+        key: 'display',
+        type: 'radio',
+        labels: { en: 'Display', hi: 'डिस्प्ले', mr: 'डिस्प्ले' },
+        options: [
+          { value: 'GOOD', labels: { en: 'Good', hi: 'अच्छा', mr: 'चांगला' } },
+          { value: 'NEEDS_WORK', labels: { en: 'Needs work', hi: 'सुधार चाहिए', mr: 'सुधारणा हवी' } },
+        ],
+      },
+      { key: 'nextVisit', type: 'date', labels: { en: 'Next visit', hi: 'अगली भेट', mr: 'पुढची भेट' } },
+      { key: 'shelf', type: 'photo', labels: { en: 'Shelf photo', hi: 'शेल्फ फोटो', mr: 'शेल्फ फोटो' } },
+      { key: 'sign', type: 'signature', labels: { en: 'Owner signature', hi: 'मालिक के हस्ताक्षर', mr: 'मालकाची सही' } },
+      { key: 'remarks', type: 'longtext', labels: { en: 'Remarks', hi: 'टिप्पणी', mr: 'शेरा' } },
+    ],
+  },
+} as const;
+const visitFormFiles = (visitId: string) => ({ shelf: fileIdFrom(`${visitId}:form:shelf`), sign: fileIdFrom(`${visitId}:form:sign`) });
+/** The purpose-form answers of a completed visit (one form submission, about the visit's customer — round 3). */
+const visitFormSubmissionId = (visitId: string) => fileIdFrom(`${visitId}:form:submission`);
+const visitFormValues = (v: { id: string; date: string }) => ({
+  shelfShare: 35,
+  stockAvailable: true,
+  display: 'GOOD',
+  nextVisit: addDays(v.date, 7),
+  shelf: [visitFormFiles(v.id).shelf],
+  sign: visitFormFiles(v.id).sign,
+  remarks: 'Display set up',
+});
+
 const body = (req: MockRequest) => (req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {});
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
 const nstr = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
@@ -507,6 +621,36 @@ const haversineM = (a: { lat: number; lng: number }, b: { lat: number; lng: numb
   return 2 * R * Math.asin(Math.sqrt(x));
 };
 
+/**
+ * Totals of a range (server attendance-admin.service `totals`, review H1 #2): every day with a status counts once in
+ * attended / absent / leave / weeklyOff / holiday; a worked day (check-in or a correction) is `attended` unless its
+ * primary status is ABSENT and never adds to leave / weeklyOff / holiday — it is `halfDayLeave` (approved half-day
+ * leave) or `workedOnOffDay` instead. present / late / earlyExit / halfDay / onDuty count status kinds as before.
+ */
+function attendanceTotals(t: TField, userId: string, days: MDay[]) {
+  const tot = { present: 0, absent: 0, late: 0, earlyExit: 0, halfDay: 0, leave: 0, weeklyOff: 0, holiday: 0, onDuty: 0, workedMinutes: 0, attended: 0, halfDayLeave: 0, workedOnOffDay: 0 };
+  const work: Record<string, 'present' | 'late' | 'earlyExit' | 'halfDay' | 'onDuty'> = { PRESENT: 'present', LATE: 'late', EARLY_EXIT: 'earlyExit', HALF_DAY: 'halfDay', ON_DUTY: 'onDuty' };
+  const off: Record<string, 'absent' | 'leave' | 'weeklyOff' | 'holiday'> = { ABSENT: 'absent', LEAVE: 'leave', WEEKLY_OFF: 'weeklyOff', HOLIDAY: 'holiday' };
+  const halfLeave = (date: string) =>
+    t.leaves.some((l) => l.userId === userId && l.status === 'APPROVED' && l.fromDate <= date && l.toDate >= date && ((l.fromDate === date && l.fromHalf) || (l.toDate === date && l.toHalf)));
+  for (const d of days) {
+    tot.workedMinutes += d.workedMinutes ?? 0;
+    const primary = d.statusCode;
+    if (!primary) continue;
+    const kinds = new Set([primary, ...d.statusCodes]);
+    for (const k of kinds) if (work[k]) tot[work[k]]++;
+    const worked = Boolean(d.checkInAt) || d.source === 'CORRECTION' || !off[primary];
+    if (!worked) {
+      tot[off[primary]]++;
+      continue;
+    }
+    if (primary === 'ABSENT') tot.absent++;
+    else tot.attended++;
+    if (kinds.has('LEAVE') && halfLeave(d.date)) tot.halfDayLeave++;
+    else if (kinds.has('LEAVE') || kinds.has('WEEKLY_OFF') || kinds.has('HOLIDAY')) tot.workedOnOffDay++;
+  }
+  return tot;
+}
 function tenantState(tenantId: string): TField {
   return (state.tenants[tenantId] ??= {
     seededFor: null,
@@ -594,6 +738,8 @@ function seed(tenantId: string, t: TField) {
       picked.forEach((c, i) => seedVisit(tenantId, t, rng, u.id, date, i + 1, c?.id ?? null, purposes, outcomes, date === d0, day));
     }
   }
+  seedNoFix(t, d0);
+  seedTotalsCases(tenantId, t, people, d0);
   seedPlanned(tenantId, t);
   // Leave requests, corrections, tasks, claims, policies, notifications.
   for (const [i, u] of people.slice(0, 6).entries()) {
@@ -783,6 +929,13 @@ function seed(tenantId: string, t: TField) {
       version: 1,
     };
     if (claim.submittedAt) claim.history.push({ id: uuid(), action: 'submit', fromState: 'DRAFT', toState: 'SUBMITTED', comment: null, actorId: u.id, at: claim.submittedAt });
+    // the manager's decision (and the payment) — round 3: the claim says who decided and why
+    const decider = managerOf(tenantId, u.id);
+    if (claim.decidedAt && decider) {
+      const rejected = status === 'REJECTED';
+      claim.history.push({ id: uuid(), action: rejected ? 'reject' : 'approve', fromState: 'SUBMITTED', toState: rejected ? 'REJECTED' : 'APPROVED', comment: rejected ? 'Fuel bills are missing for two days' : null, actorId: decider, at: claim.decidedAt });
+      if (claim.paidAt) claim.history.push({ id: uuid(), action: 'mark_paid', fromState: 'APPROVED', toState: 'PAID', comment: null, actorId: decider, at: claim.paidAt });
+    }
     t.claims.push(claim);
   }
   const everyone = users(tenantId);
@@ -847,17 +1000,17 @@ function seedDay(_tenantId: string, t: TField, rng: ReturnType<typeof createRng>
     events: [],
   };
   if (dow === 7) {
-    t.days.push({ ...base, statusCode: 'WEEKLY_OFF', workTypeCode: null, source: 'CALENDAR' });
+    t.days.push({ ...base, statusCode: 'WEEKLY_OFF', statusCodes: ['WEEKLY_OFF'], workTypeCode: null, source: 'CALENDAR' });
     return;
   }
   const isToday = todayIndex >= 0;
   const roll = rng.next();
   if (!isToday && roll < 0.04) {
-    t.days.push({ ...base, statusCode: 'LEAVE', workTypeCode: null, source: 'LEAVE', leaveTypeCode: rng.pick(leaveTypes) });
+    t.days.push({ ...base, statusCode: 'LEAVE', statusCodes: ['LEAVE'], workTypeCode: null, source: 'LEAVE', leaveTypeCode: rng.pick(leaveTypes) });
     return;
   }
   if (!isToday && roll < 0.07) {
-    t.days.push({ ...base, statusCode: 'ABSENT', workTypeCode: null, source: 'JOB' });
+    t.days.push({ ...base, statusCode: 'ABSENT', statusCodes: ['ABSENT'], workTypeCode: null, source: 'JOB' });
     return;
   }
   // Today: a third not yet started (no row), the rest checked in; a few already out.
@@ -882,6 +1035,10 @@ function seedDay(_tenantId: string, t: TField, rng: ReturnType<typeof createRng>
     source: 'SYNC',
     actorId: userId,
   });
+  // Phase 10 §11.4: a quarter of the days also have Start field work (policy attendance.startFieldWorkStep), ten
+  // minutes after check-in — derived from the person and date so the seeded random sequence does not move.
+  if (hashString(`${userId}:${date}:fw`) % 4 === 0 && (!isToday || inMin + 10 <= nowMin))
+    day.events.push({ id: uuid(), kind: 'FIELD_WORK_STARTED', at: at(date, inMin + 10), clientAt: at(date, inMin + 10), lat: home.lat, lng: home.lng, accuracyM: 12, geofenceResult: null, source: 'SYNC', actorId: userId });
   if (outMin !== null && (!isToday || outMin <= nowMin)) {
     day.checkOutAt = at(date, outMin);
     day.workedMinutes = outMin - inMin;
@@ -903,16 +1060,144 @@ function seedDay(_tenantId: string, t: TField, rng: ReturnType<typeof createRng>
   computeStatus(day);
   t.days.push(day);
 }
-function computeStatus(day: MDay) {
+/**
+ * Like the server (attendance-rules computeStatus + attendance-context statusFields): `statusCodes` holds every kind of
+ * the day, the primary included; the primary is the first of ABSENT / HALF_DAY / LATE / EARLY_EXIT, else the work type's
+ * kind. A day worked although off (P10-BF87): half-day leave halves the hour thresholds; full-day leave, weekly off or
+ * holiday has no expected window (no late / early exit / hour thresholds); the off kind is kept as a second code.
+ */
+function computeStatus(day: MDay, off: { kind: 'LEAVE' | 'WEEKLY_OFF' | 'HOLIDAY'; half: boolean } | null = null) {
+  const full = Boolean(off && !off.half);
+  if (full) {
+    day.lateMinutes = null;
+    day.earlyExitMinutes = null;
+  }
   const codes: string[] = [];
   if (day.lateMinutes) codes.push('LATE');
   if (day.earlyExitMinutes) codes.push('EARLY_EXIT');
-  let primary = day.workTypeCode === 'FIELD' ? 'ON_DUTY' : 'PRESENT';
-  if (day.workedMinutes !== null && day.workedMinutes < 6 * 60) primary = day.workedMinutes < 4 * 60 ? 'ABSENT' : 'HALF_DAY';
-  else if (day.lateMinutes) primary = 'LATE';
+  const scale = full ? 0 : off ? 0.5 : 1;
+  if (day.workedMinutes !== null && scale > 0) {
+    if (day.workedMinutes < 4 * 60 * scale) codes.unshift('ABSENT');
+    else if (day.workedMinutes < 6 * 60 * scale) codes.unshift('HALF_DAY');
+  }
+  const primary = ['ABSENT', 'HALF_DAY', 'LATE', 'EARLY_EXIT'].find((k) => codes.includes(k)) ?? (day.workTypeCode === 'FIELD' ? 'ON_DUTY' : 'PRESENT');
+  if (!codes.includes(primary)) codes.unshift(primary);
+  if (off && !codes.includes(off.kind)) codes.push(off.kind);
   day.statusCode = primary;
   day.statusCodes = codes;
 }
+/**
+ * Review H1 #2: one week (Monday to Sunday, three weeks back) with the cases the totals must count once — written
+ * without drawing from the seeded random stream, for the last two seeded people:
+ * - the last person is late every working day (present 0, worked 6, late 6, weekly off 1);
+ * - the one before works Monday, half-day leave (morning) worked Tuesday, a day closed under the minimum hours
+ *   Wednesday (absent), Thursday, full-day leave Friday (not worked), Saturday and the weekly off Sunday (worked):
+ *   worked 5, absent 1, leave 1, half-day leave 1, worked on a day off 1.
+ */
+export function totalsCaseWeek(d0: string): string[] {
+  let mon = addDays(d0, -21);
+  while (isoDow(mon) !== 1) mon = addDays(mon, -1);
+  return Array.from({ length: 7 }, (_, i) => addDays(mon, i));
+}
+function seedTotalsCases(tenantId: string, t: TField, people: { id: string }[], d0: string) {
+  if (people.length < 2) return;
+  const week = totalsCaseWeek(d0);
+  const lateOne = people[people.length - 1].id;
+  const mixed = people[people.length - 2].id;
+  t.days = t.days.filter((x) => !((x.userId === lateOne || x.userId === mixed) && week.includes(x.date)));
+  const leaveType = masterCodes(tenantId, 'leave_type', ['CASUAL'])[0];
+  const blank = (userId: string, date: string): MDay => ({
+    id: uuid(),
+    userId,
+    date,
+    statusCode: 'PRESENT',
+    statusCodes: [],
+    workTypeCode: 'FIELD',
+    checkInAt: null,
+    checkOutAt: null,
+    lateMinutes: null,
+    earlyExitMinutes: null,
+    workedMinutes: null,
+    flags: [],
+    source: 'SYNC',
+    leaveTypeCode: null,
+    lat: BASE.lat,
+    lng: BASE.lng,
+    events: [],
+  });
+  const worked = (userId: string, date: string, inMin: number, outMin: number, off: Parameters<typeof computeStatus>[1] = null, window = { start: POLICY.shiftStart, end: POLICY.shiftEnd }) => {
+    const d = blank(userId, date);
+    d.checkInAt = at(date, inMin);
+    d.checkOutAt = at(date, outMin);
+    d.workedMinutes = outMin - inMin;
+    const late = inMin - window.start;
+    d.lateMinutes = late > POLICY.lateGraceMin ? late : null;
+    d.earlyExitMinutes = outMin < window.end - POLICY.lateGraceMin ? window.end - outMin : null;
+    for (const [kind, m] of [['CHECK_IN', inMin], ['CHECK_OUT', outMin]] as const)
+      d.events.push({ id: uuid(), kind, at: at(date, m), clientAt: at(date, m), lat: BASE.lat, lng: BASE.lng, accuracyM: 10, geofenceResult: 'INSIDE', source: 'SYNC', actorId: userId });
+    computeStatus(d, off);
+    t.days.push(d);
+    return d;
+  };
+  const [mon, tue, wed, thu, fri, sat, sun] = week;
+  for (const date of [mon, tue, wed, thu, fri, sat]) worked(lateOne, date, POLICY.shiftStart + 40, POLICY.shiftEnd + 15);
+  t.days.push({ ...blank(lateOne, sun), statusCode: 'WEEKLY_OFF', statusCodes: ['WEEKLY_OFF'], workTypeCode: null, source: 'CALENDAR' });
+  const mid = Math.round((POLICY.shiftStart + POLICY.shiftEnd) / 2);
+  worked(mixed, mon, POLICY.shiftStart - 10, POLICY.shiftEnd + 10);
+  worked(mixed, tue, mid, POLICY.shiftEnd + 5, { kind: 'LEAVE', half: true }, { start: mid, end: POLICY.shiftEnd }).leaveTypeCode = leaveType;
+  worked(mixed, wed, POLICY.shiftStart, POLICY.shiftStart + 120);
+  worked(mixed, thu, POLICY.shiftStart - 5, POLICY.shiftEnd + 5);
+  t.days.push({ ...blank(mixed, fri), statusCode: 'LEAVE', statusCodes: ['LEAVE'], workTypeCode: null, source: 'LEAVE', leaveTypeCode: leaveType });
+  worked(mixed, sat, POLICY.shiftStart - 5, POLICY.shiftEnd + 5);
+  worked(mixed, sun, POLICY.shiftStart + 30, POLICY.shiftStart + 210, { kind: 'WEEKLY_OFF', half: false });
+  const approver = managerOf(tenantId, mixed);
+  for (const [date, half, days] of [[tue, 'FIRST', 0.5], [fri, null, 1]] as const) {
+    const lv: MLeave = {
+      id: uuid(),
+      userId: mixed,
+      typeCode: leaveType,
+      fromDate: date,
+      toDate: date,
+      fromHalf: half,
+      toHalf: null,
+      days,
+      status: 'APPROVED',
+      reason: half ? 'Doctor in the morning' : 'Family function',
+      decidedBy: approver,
+      decidedAt: at(addDays(date, -2), 600),
+      decisionComment: null,
+      version: 1,
+      createdAt: at(addDays(date, -3), 610),
+    };
+    t.leaves.push(lv);
+    ledger(t, mixed, leaveType, Number(date.slice(0, 4)), 'USE', -days, null, approver, lv.id);
+  }
+}
+/**
+ * Phase 10 §11.8 (H8): a few check-ins without a position, like the server records them (radiusResult NO_FIX, flag
+ * NO_FIX, no distance, noFixReason from the phone or null for an older build). Picked without drawing from the seeded
+ * random stream, so every other seeded value stays as it was.
+ */
+const NO_FIX_REASONS = ['PERMISSION_DENIED', 'UNAVAILABLE', null] as const;
+function seedNoFix(t: TField, d0: string) {
+  // The latest day with visits: today, or (before the first check-in after midnight) yesterday.
+  const day = [d0, addDays(d0, -1)].find((d) => t.visits.some((v) => v.radiusResult === 'INSIDE' && v.sequence === 2 && v.date === d)) ?? d0;
+  const picked = t.visits.filter((v) => v.radiusResult === 'INSIDE' && v.sequence === 2 && v.date === day).slice(0, NO_FIX_REASONS.length);
+  picked.forEach((v, i) => {
+    v.radiusResult = 'NO_FIX';
+    v.noFixReason = NO_FIX_REASONS[i];
+    v.distanceM = null;
+    v.flags = [...v.flags, 'NO_FIX'];
+    for (const e of v.events)
+      if (e.kind === 'CHECK_IN') {
+        e.lat = null;
+        e.lng = null;
+        e.accuracyM = null;
+        e.data = { ...e.data, distanceM: null };
+      }
+  });
+}
+
 function seedVisit(
   tenantId: string,
   t: TField,
@@ -1211,6 +1496,32 @@ interface Caller {
 export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth, options: { persist?: boolean } = {}) {
   persist = options.persist ?? true;
   state = (persist && loadJSON<MockState>(KEY)) || { tenants: {} };
+  // the visit purpose form and its answers, read through the forms API (server: one form_submissions row per
+  // completed visit, with the visit's customer)
+  setMockWorkForms({
+    forms: () => [{ key: MOCK_VISIT_FORM.key, labels: MOCK_VISIT_FORM.labels, purpose: 'visit', schema: MOCK_VISIT_FORM.schema as never }],
+    submissions: (tenantId, formKey) => {
+      if (formKey !== MOCK_VISIT_FORM.key) return [];
+      const t = tenantState(tenantId);
+      seed(tenantId, t);
+      return t.visits
+        .filter((v) => v.status === 'COMPLETED')
+        .map((v) => ({
+          id: visitFormSubmissionId(v.id),
+          formKey: MOCK_VISIT_FORM.key,
+          formVersion: MOCK_VISIT_FORM.version,
+          entityKey: null,
+          recordId: null,
+          customerId: v.customerId,
+          data: visitFormValues(v),
+          submittedBy: v.userId,
+          operationId: fileIdFrom(`${v.id}:form:op`),
+          clientTime: v.checkOutAt,
+          createdAt: v.checkOutAt ?? `${v.date}T12:00:00.000Z`,
+        }));
+    },
+    customerName: (tenantId, id) => customerOf(tenantId, id)?.name ?? null,
+  });
 
   const caller = (req: MockRequest, module: Module | null): Caller => {
     const c = auth.tenantCaller(req);
@@ -1263,6 +1574,18 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
   server.on('GET', '/me/notifications/count', (req) => {
     const c = caller(req, null);
     return { unread: c.t.notifs.filter((n) => n.userId === c.userId && !n.readAt).length };
+  });
+  // Phase 10 §11.5: open one of my notifications (deep link) — marks it read once; not mine / unknown → 404.
+  server.on('GET', '/me/notifications/:id', (req) => {
+    const c = caller(req, null);
+    if (!/^[0-9a-f-]{36}$/i.test(req.params.id)) throw invalid('id', 'Invalid id', 'INVALID');
+    const n = c.t.notifs.find((x) => x.id === req.params.id && x.userId === c.userId);
+    if (!n) throw notFound('Notification');
+    if (!n.readAt) {
+      n.readAt = nowIso();
+      save();
+    }
+    return { ...n, titleLabels: n.titleLabels ?? {}, bodyLabels: n.bodyLabels ?? {}, eventLabels: eventMeta(c.tenantId, c.t, n.eventCode).labels };
   });
   server.on('POST', '/me/notifications/read', (req) => {
     const c = caller(req, null);
@@ -1471,8 +1794,8 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
           (!f('channel') || d.channel === f('channel')) &&
           (!f('eventCode') || d.eventCode === f('eventCode')) &&
           (!f('userId') || d.userId === f('userId')) &&
-          (!f('from') || d.createdAt.slice(0, 10) >= f('from')!) &&
-          (!f('to') || d.createdAt.slice(0, 10) <= f('to')!),
+          (!f('from') || dayOf(d.createdAt) >= f('from')!) &&
+          (!f('to') || dayOf(d.createdAt) <= f('to')!),
       )
       .map((d) => {
         const u = mockTenantUsers(c.tenantId).find((x) => x.id === d.userId);
@@ -1521,6 +1844,7 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
 
   /* ---------- §3 attendance ---------- */
   // §11.3 AttendanceRecord (the person is on the day detail, not on the record).
+  const fieldWorkOf = (d: MDay) => d.events.find((e) => e.kind === 'FIELD_WORK_STARTED')?.at ?? null;
   const dayDto = (c: Caller, d: MDay) => ({
     id: d.id,
     date: d.date,
@@ -1534,8 +1858,9 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     statusLabels: masterLabels(c.tenantId, 'attendance_status', d.statusCode),
     workTypeCode: d.workTypeCode,
     shiftCode: d.workTypeCode ? 'GENERAL' : null,
-    expectedStart: d.workTypeCode ? '09:30' : null,
-    expectedEnd: d.workTypeCode ? '18:30' : null,
+    // The server sends the expected window as instants (shift times on the day, org time zone) — UI review H4.
+    expectedStart: d.workTypeCode ? orgLocalToInstant(d.date, '09:30') : null,
+    expectedEnd: d.workTypeCode ? orgLocalToInstant(d.date, '18:30') : null,
     checkInAt: d.checkInAt,
     checkOutAt: d.checkOutAt,
     lateMinutes: d.lateMinutes,
@@ -1564,6 +1889,7 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     clientCheckOutAt: d.checkOutAt,
     source: d.source,
     leaveTypeCode: d.leaveTypeCode,
+    fieldWorkStartedAt: fieldWorkOf(d),
   });
   const pendingCorr = (t: TField, userId: string, date: string) => t.corrections.some((x) => x.userId === userId && x.date === date && x.status === 'PENDING');
   server.on('GET', '/admin/attendance/register', (req) => {
@@ -1597,29 +1923,18 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
             flags: d?.flags ?? [],
             correctionPending: pendingCorr(c.t, u.id, date),
             leaveTypeCode: d?.leaveTypeCode ?? null,
+            fieldWorkStartedAt: d ? fieldWorkOf(d) : null,
           };
         })
           // Like the server (attendance-admin.service): only days that have a record — `days` is sparse.
           .filter((d) => d.dayId !== null);
-        const count = (k: string) => days.filter((d) => d.statusCode === k || d.statusCodes.includes(k)).length;
         return {
           userId: u.id,
           userName: u.name,
           employeeCode: u.employeeCode,
           nodeName: nodeName(c.tenantId, u.id),
           days,
-          totals: {
-            present: count('PRESENT') + count('LATE'),
-            absent: count('ABSENT'),
-            late: count('LATE'),
-            earlyExit: count('EARLY_EXIT'),
-            halfDay: count('HALF_DAY'),
-            leave: count('LEAVE'),
-            weeklyOff: count('WEEKLY_OFF'),
-            holiday: count('HOLIDAY'),
-            onDuty: count('ON_DUTY'),
-            workedMinutes: days.reduce((s, d) => s + (d.workedMinutes ?? 0), 0),
-          },
+          totals: attendanceTotals(c.t, u.id, c.t.days.filter((x) => x.userId === u.id && x.date >= from && x.date <= to)),
         };
       })
       .filter((r) => (!statusCode || r.days.some((d) => d.statusCode === statusCode || d.statusCodes.includes(statusCode))) && (!flag || r.days.some((d) => d.flags.includes(flag))));
@@ -1672,7 +1987,94 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     };
   });
   // §1 / §11.1 files: metadata and a short-lived download link of the evidence the screens show (mock: a drawn placeholder).
+  const uploadDto = (u: MUpload) => ({
+    id: u.id,
+    purpose: u.purpose,
+    mime: u.mime,
+    sizeBytes: u.sizeBytes,
+    sha256: u.sha256,
+    fileName: u.fileName,
+    status: u.status,
+    ownerUserId: u.ownerUserId,
+    parent: null,
+    capturedAt: null,
+    exif: null,
+    flags: [] as string[],
+    createdAt: u.createdAt,
+    completedAt: u.completedAt,
+  });
+  // Phase 10 §8.1: uploads (PHASE9 §11.1 shapes). The PUT target is `mock://files/blob/<id>`; the web's uploader sends
+  // that step to PUT /files/blob/:id below (mock only — the real link is a signed storage URL).
+  server.on('GET', '/files/purposes', (req) => {
+    caller(req, null);
+    return MOCK_FILE_PURPOSES.map((p) => ({ ...p, allowedMime: [...p.allowedMime], parentTypes: [...p.parentTypes] }));
+  });
+  server.on('POST', '/files/presign-upload', (req) => {
+    const c = caller(req, null);
+    const b = body(req);
+    const purpose = MOCK_FILE_PURPOSES.find((p) => p.key === b.purpose);
+    if (!purpose || purpose.systemOnly) throw invalid('purpose', 'Not allowed', 'NOT_ALLOWED');
+    const mime = str(b.mime);
+    if (!purpose.allowedMime.includes(mime)) throw invalid('mime', 'Not allowed', 'NOT_ALLOWED', { allowed: purpose.allowedMime });
+    const size = Number(b.sizeBytes);
+    if (!Number.isInteger(size) || size < 1) throw invalid('sizeBytes', 'Required');
+    if (size > purpose.maxBytes) throw invalid('sizeBytes', 'Too large', 'TOO_LARGE', { max: purpose.maxBytes });
+    const sha = str(b.sha256);
+    if (!/^[0-9a-f]{64}$/.test(sha)) throw invalid('sha256', 'Invalid');
+    const list = (c.t.uploads ??= []);
+    const resume = typeof b.fileId === 'string' ? list.find((u) => u.id === b.fileId) : undefined;
+    if (resume && resume.ownerUserId !== c.userId) throw err('CONFLICT', 'This file id is already used by another file', 409, { reason: 'FILE_EXISTS' });
+    const u: MUpload = resume ?? {
+      id: typeof b.fileId === 'string' && b.fileId ? b.fileId : uuid(),
+      purpose: purpose.key,
+      mime,
+      sizeBytes: size,
+      sha256: sha,
+      fileName: nstr(b.fileName),
+      status: 'PENDING_UPLOAD',
+      ownerUserId: c.userId,
+      received: null,
+      dataUrl: null,
+      createdAt: nowIso(),
+      completedAt: null,
+    };
+    if (!resume) {
+      list.unshift(u);
+      if (list.length > 300) list.length = 300;
+    }
+    save();
+    return { fileId: u.id, method: 'PUT', url: `mock://files/blob/${u.id}`, headers: { 'Content-Type': mime }, expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(), maxBytes: purpose.maxBytes, status: u.status };
+  });
+  server.on('PUT', '/files/blob/:id', (req) => {
+    const c = caller(req, null);
+    const u = (c.t.uploads ?? []).find((x) => x.id === req.params.id && x.ownerUserId === c.userId && x.status === 'PENDING_UPLOAD');
+    if (!u) throw err('FORBIDDEN', 'Forbidden', 403);
+    const b = body(req);
+    u.received = Number(b.sizeBytes) || 0;
+    u.dataUrl = typeof b.dataUrl === 'string' && b.dataUrl.startsWith('data:image/') && b.dataUrl.length <= 250_000 ? b.dataUrl : null;
+    save();
+    return null;
+  });
+  server.on('POST', '/files/:id/complete', (req) => {
+    const c = caller(req, null);
+    const u = (c.t.uploads ?? []).find((x) => x.id === req.params.id && x.ownerUserId === c.userId);
+    if (!u) throw notFound('File');
+    if (u.status === 'READY') return uploadDto(u);
+    if (u.received === null) throw err('CONFLICT', 'The file has not been uploaded yet', 409, { reason: 'NOT_UPLOADED' });
+    if (str(body(req).sha256) !== u.sha256 || u.received !== u.sizeBytes) {
+      u.status = 'REJECTED';
+      save();
+      return uploadDto(u);
+    }
+    u.status = 'READY';
+    u.completedAt = nowIso();
+    save();
+    return uploadDto(u);
+  });
   const findFile = (c: Caller, id: string) => {
+    // Web uploads: the uploader, or anyone of the organization once the file is on a record / submission (mock).
+    const up = (c.t.uploads ?? []).find((u) => u.id === id);
+    if (up) return uploadDto(up);
     for (const d of c.t.days)
       if (`selfie-${d.id}` === id && d.checkInAt && sees(c, d.userId, 'attView'))
         return {
@@ -1691,6 +2093,29 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
           createdAt: d.checkInAt,
           completedAt: d.checkInAt,
         };
+    // the files of a completed visit's purpose form (parent: its form submission)
+    for (const v of c.t.visits) {
+      if (v.status !== 'COMPLETED' || !sees(c, v.userId, 'visitView')) continue;
+      const files = visitFormFiles(v.id);
+      const which = id === files.shelf ? 'shelf' : id === files.sign ? 'sign' : null;
+      if (which)
+        return {
+          id,
+          purpose: 'FORM_FILE',
+          mime: which === 'sign' ? 'image/png' : 'image/jpeg',
+          sizeBytes: which === 'sign' ? 12_000 : 210_000,
+          sha256: hashHex(id),
+          fileName: which === 'sign' ? 'signature.png' : 'shelf.jpg',
+          status: 'READY' as const,
+          ownerUserId: v.userId,
+          parent: { type: 'form_submission', id: visitFormSubmissionId(v.id) },
+          capturedAt: v.checkOutAt,
+          exif: null,
+          flags: [],
+          createdAt: v.checkOutAt ?? v.date,
+          completedAt: v.checkOutAt ?? v.date,
+        };
+    }
     for (const v of c.t.visits)
       for (const e of v.evidence)
         if (e.id === id && sees(c, v.userId, 'visitView'))
@@ -1753,6 +2178,9 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
   server.on('POST', '/files/:id/presign-download', (req) => {
     const f = findFile(caller(req, null), req.params.id);
     if (f.status !== 'READY') throw err('CONFLICT', 'The file is not ready yet', 409, { reason: 'NOT_READY' });
+    const up = (c0: Caller) => (c0.t.uploads ?? []).find((u) => u.id === f.id && u.dataUrl);
+    const stored = up(caller(req, null));
+    if (stored?.dataUrl) return { url: stored.dataUrl, expiresAt: new Date(Date.now() + 5 * 60_000).toISOString() };
     const label = (f.fileName ?? f.purpose).replace(/[<>&]/g, '');
     const body =
       f.mime === 'text/csv'
@@ -1799,7 +2227,7 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
             completedAt: d.checkInAt,
           }
         : null,
-      visits: { planned: visits.filter((v) => v.source === 'PLANNED').length, completed: visits.filter((v) => v.status === 'COMPLETED').length },
+      visits: { planned: visits.filter((v) => v.source === 'PLANNED').length, completed: visits.filter((v) => v.status === 'COMPLETED').length, ...doneSplit(visits) },
     };
   };
   server.on('GET', '/admin/attendance/days/:id', (req) => {
@@ -1835,28 +2263,16 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
         leaveTypeCode: d?.leaveTypeCode ?? null,
         nonWorking: !d && weekday === 0 ? { kind: 'WEEKLY_OFF', label: null } : null,
         shift: weekday === 0 ? null : { code: 'GENERAL', start: '09:30', end: '18:30', graceMinutes: 15 },
-        expectedStart: '09:30',
-        expectedEnd: '18:30',
+        expectedStart: orgLocalToInstant(date, '09:30'),
+        expectedEnd: orgLocalToInstant(date, '18:30'),
       };
     });
-    const count = (k: string) => days.filter((d) => d.statusCode === k || d.statusCodes.includes(k)).length;
     return {
       userId: c.userId,
       from,
       to,
       days,
-      totals: {
-        present: count('PRESENT') + count('LATE'),
-        absent: count('ABSENT'),
-        late: count('LATE'),
-        earlyExit: count('EARLY_EXIT'),
-        halfDay: count('HALF_DAY'),
-        leave: count('LEAVE'),
-        weeklyOff: count('WEEKLY_OFF'),
-        holiday: count('HOLIDAY'),
-        onDuty: count('ON_DUTY'),
-        workedMinutes: days.reduce((sum, d) => sum + (d.workedMinutes ?? 0), 0),
-      },
+      totals: attendanceTotals(c.t, c.userId, c.t.days.filter((x) => x.userId === c.userId && x.date >= from && x.date <= to)),
     };
   });
   server.on('GET', '/me/attendance/days/:id', (req) => {
@@ -1874,7 +2290,7 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     status: job.status,
     rowCount: job.rowCount,
     fileId: `export-${job.id}`,
-    fileName: `${job.kind.toLowerCase()}-${job.createdAt.slice(0, 10)}.${job.format.toLowerCase()}`,
+    fileName: `${job.kind.toLowerCase()}-${dayOf(job.createdAt)}.${job.format.toLowerCase()}`,
     createdAt: job.createdAt,
     finishedAt: job.createdAt,
   });
@@ -2225,14 +2641,16 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
       for (const d of datesOf(x.fromDate, x.toDate)) {
         if (isoDow(d) === 7) continue;
         const day = c.t.days.find((y) => y.userId === x.userId && y.date === d);
-        if (day && !day.checkInAt) Object.assign(day, { statusCode: 'LEAVE', leaveTypeCode: x.typeCode, source: 'LEAVE' });
-        else if (!day && d <= today())
+        if (day && !day.checkInAt) Object.assign(day, { statusCode: 'LEAVE', statusCodes: ['LEAVE'], leaveTypeCode: x.typeCode, source: 'LEAVE' });
+        // Server (8251ad2, leave after the work): a worked day keeps its work; the leave is a second status code.
+        else if (day) computeStatus(day, { kind: 'LEAVE', half: Boolean((d === x.fromDate && x.fromHalf) || (d === x.toDate && x.toHalf)) });
+        else if (d <= today())
           c.t.days.push({
             id: uuid(),
             userId: x.userId,
             date: d,
             statusCode: 'LEAVE',
-            statusCodes: [],
+            statusCodes: ['LEAVE'],
             workTypeCode: null,
             checkInAt: null,
             checkOutAt: null,
@@ -2253,7 +2671,21 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     x.decidedAt = nowIso();
     x.decisionComment = nstr(b.comment);
     x.version++;
-    notify(c.tenantId, c.t, x.userId, 'leave.decided', { decision: x.status.toLowerCase(), fromDate: x.fromDate, toDate: x.toDate }, { id: x.id });
+    notify(
+      c.tenantId,
+      c.t,
+      x.userId,
+      'leave.decided',
+      {
+        leaveType: masterLabels(c.tenantId, 'leave_type', x.typeCode).en || x.typeCode,
+        period: x.fromDate === x.toDate ? x.fromDate : `${x.fromDate} – ${x.toDate}`,
+        from: x.fromDate,
+        to: x.toDate,
+        status: REQ_STATES[x.status]?.en ?? x.status,
+        comment: x.decisionComment ?? '',
+      },
+      { id: x.id },
+    );
     audit(c, `leave.request.${decision.toLowerCase()}`, 'leave_request', x.id, x.decisionComment);
     save();
     return leaveDto(c, x);
@@ -2423,7 +2855,7 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
           batteryPct: last ? 100 - (hashString(u.id) % 70) : null,
           isMock: Boolean(last?.mock),
           currentVisit: cur && cur.customerId ? { visitId: cur.id, customerId: cur.customerId, customerName: customerOf(c.tenantId, cur.customerId)?.name ?? '—' } : null,
-          visits: { done: vs.filter((v) => v.status === 'COMPLETED').length, planned: vs.length },
+          visits: { done: vs.filter((v) => v.status === 'COMPLETED').length, planned: vs.filter((v) => v.source === 'PLANNED').length, ...doneSplit(vs) },
           speedKmh: status === 'LIVE' && !cur ? 18 : 0,
         };
       })
@@ -2449,7 +2881,7 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
       userId,
       userName: userName(c.tenantId, userId) ?? '—',
       date,
-      attendance: d ? { checkInAt: d.checkInAt, checkOutAt: d.checkOutAt, statusCode: d.statusCode } : null,
+      attendance: d ? { checkInAt: d.checkInAt, checkOutAt: d.checkOutAt, statusCode: d.statusCode, fieldWorkStartedAt: fieldWorkOf(d) } : null,
       points: pts.map((p) => ({ t: p.t, lat: p.lat, lng: p.lng, acc: p.acc, mock: p.mock })),
       stops: vs.map((v) => ({
         from: v.checkInAt!,
@@ -2596,6 +3028,9 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
           expectedMinutes: expected,
           coveragePct: expected ? Math.round((Math.max(0, tracked) / expected) * 100) : null,
           mockCount: pts.filter((p) => p.mock).length,
+          // Phase 10 §11.4: one in twelve people had a full phone buffer that day (deterministic per person).
+          droppedOnDevice: pts.length && h === 7 ? 120 : 0,
+          providers: pts.length ? ['mock'] : [],
         };
       });
     access(c, 'DAY_DETAIL', rows.length === 1 ? rows[0].userId : null, date, date, rows.length);
@@ -2666,6 +3101,7 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
       outcomeCodes: v.outcomes.map((o) => o.code),
       productive: v.productive === true,
       radiusResult: v.radiusResult,
+      noFixReason: v.noFixReason ?? null,
       checkInDistanceM: v.distanceM,
       flags: v.flags,
       participantCount: v.participants.length,
@@ -2732,6 +3168,7 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
       date,
       planned: n((v) => v.source === 'PLANNED'),
       completed: n((v) => v.status === 'COMPLETED'),
+      ...doneSplit(vs),
       inProgress: n((v) => v.status === 'IN_PROGRESS'),
       missed: n((v) => v.status === 'MISSED'),
       pending: n((v) => v.status === 'OPEN'),
@@ -2745,6 +3182,7 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
         userName: userName(c.tenantId, userId),
         planned: list.filter((v) => v.source === 'PLANNED').length,
         completed: list.filter((v) => v.status === 'COMPLETED').length,
+        ...doneSplit(list),
         missed: list.filter((v) => v.status === 'MISSED').length,
         productive: list.filter((v) => v.productive).length,
       })),
@@ -2816,7 +3254,13 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
       outcomes: v.outcomes.map((o) => ({ code: o.code, labels: masterLabels(c.tenantId, 'visit_outcome', o.code), value: o.value, note: o.note })),
       form:
         v.status === 'COMPLETED'
-          ? { formKey: 'visit_report', formVersion: 1, submissionId: `sub-${v.id}`, values: { shelfShare: 35, stockAvailable: true, remarks: 'Display set up' }, schema: {} }
+          ? {
+              formKey: MOCK_VISIT_FORM.key,
+              formVersion: MOCK_VISIT_FORM.version,
+              submissionId: visitFormSubmissionId(v.id),
+              values: visitFormValues(v),
+              schema: MOCK_VISIT_FORM.schema,
+            }
           : null,
       evidence: v.evidence.map((e) => ({
         id: e.id,
@@ -2841,7 +3285,7 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
         joinedAt: p.joinedAt ?? v.checkInAt ?? `${v.date}T00:00:00.000Z`,
         leftAt: p.leftAt,
       })),
-      followUps: c.t.tasks.filter((x) => x.visitId === v.id).map((x) => ({ kind: 'TASK', id: x.id, date: x.dueAt.slice(0, 10), status: x.status })),
+      followUps: c.t.tasks.filter((x) => x.visitId === v.id).map((x) => ({ kind: 'TASK', id: x.id, date: dayOf(x.dueAt), status: x.status })),
       planItem: item ? { id: item.id, planId: item.planId, source: item.source, state: v.status === 'COMPLETED' ? 'EXECUTED' : v.status === 'MISSED' ? 'MISSED' : 'PLANNED', origin } : null,
       exception: null,
       unplannedApproval: v.source === 'UNPLANNED' ? { status: v.flags.includes('UNPLANNED_REJECTED') ? 'REJECTED' : 'PENDING', requestId: `req-${v.id}` } : null,
@@ -2957,8 +3401,8 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
           (!qbool(req, 'overdue') || r.overdue) &&
           (!f('customerId') || r.customer?.id === f('customerId')) &&
           (!f('batchId') || r.batchId === f('batchId')) &&
-          (!f('dueFrom') || r.dueAt.slice(0, 10) >= f('dueFrom')!) &&
-          (!f('dueTo') || r.dueAt.slice(0, 10) <= f('dueTo')!) &&
+          (!f('dueFrom') || dayOf(r.dueAt) >= f('dueFrom')!) &&
+          (!f('dueTo') || dayOf(r.dueAt) <= f('dueTo')!) &&
           (!q || `${r.title} ${r.assignee?.name ?? ''} ${r.customer?.name ?? ''}`.toLowerCase().includes(q)),
       )
       .sort((a, b) => a.dueAt.localeCompare(b.dueAt));
@@ -3016,7 +3460,7 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
         updatedAt: nowIso(),
       };
       c.t.tasks.push(x);
-      notify(c.tenantId, c.t, uid, 'task.assigned', { title, dueAt: x.dueAt.slice(0, 10), assignedBy: c.name ?? '—' }, { id: x.id });
+      notify(c.tenantId, c.t, uid, 'task.assigned', { title, dueAt: dayOf(x.dueAt), assignedBy: c.name ?? '—' }, { id: x.id });
       return x;
     });
     audit(c, 'task.create', 'task', batchId, null, { title, count: created.length });
@@ -3101,7 +3545,7 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     x.status = 'OPEN';
     x.version++;
     x.updatedAt = nowIso();
-    notify(c.tenantId, c.t, to, 'task.assigned', { title: x.title, dueAt: x.dueAt.slice(0, 10), assignedBy: c.name ?? '—' }, { id: x.id });
+    notify(c.tenantId, c.t, to, 'task.assigned', { title: x.title, dueAt: dayOf(x.dueAt), assignedBy: c.name ?? '—' }, { id: x.id });
     audit(c, 'task.reassign', 'task', x.id, reason);
     save();
     return taskRow(c, x); // §11.7: PATCH / reassign / comments answer a TaskRow
@@ -3138,6 +3582,11 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     if (it.date < cl.periodFrom || it.date > cl.periodTo) out.push({ code: 'OUTSIDE_CLAIM_PERIOD', policyId: null, params: {}, message: 'Policy check' });
     return out;
   };
+  /** Round 3 (server): the latest move into the current status by someone other than the claimant — reason and name. */
+  const claimDecision = (c: Caller, cl: MClaim) => {
+    const h = [...cl.history].reverse().find((x) => (x.kind ?? 'TRANSITION') === 'TRANSITION' && x.toState === cl.status && x.actorId && x.actorId !== cl.userId);
+    return { decisionComment: h?.comment ?? null, decidedByName: h ? userName(c.tenantId, h.actorId) : null };
+  };
   const claimRow = (c: Caller, cl: MClaim) => {
     const st = CLAIM_STATES[cl.status] ?? { labels: { en: cl.status }, category: 'OPEN' };
     const approved = cl.items.some((i) => i.approvedAmount !== null)
@@ -3164,6 +3613,7 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
       approvalRequestId: null,
       submittedAt: cl.submittedAt,
       decidedAt: cl.decidedAt,
+      ...claimDecision(c, cl),
       paidAt: cl.paidAt,
       exportedAt: cl.exportedAt,
       version: cl.version,
@@ -3292,14 +3742,17 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     if (['approve', 'reject'].includes(move.action)) cl.decidedAt = nowIso();
     if (move.action === 'mark_paid') cl.paidAt = nowIso();
     cl.version++;
-    notify(
-      c.tenantId,
-      c.t,
-      cl.userId,
-      'expense.decided',
-      { number: cl.number, decision: move.to.toLowerCase(), amount: String(claimRow(c, cl).approvedAmount ?? claimRow(c, cl).totalAmount) },
-      { id: cl.id },
-    );
+    // round 3 (server notifyOwner): the claimant's one notice for this move, with the reason
+    const template = move.action === 'return' ? 'expense.returned' : move.action === 'mark_paid' ? 'expense.paid' : ['approve', 'reject'].includes(move.action) ? 'expense.decided' : null;
+    if (template)
+      notify(
+        c.tenantId,
+        c.t,
+        cl.userId,
+        template,
+        { number: cl.number, period: `${cl.periodFrom} – ${cl.periodTo}`, status: CLAIM_STATES[cl.status]?.labels.en ?? cl.status, comment: comment ?? '' },
+        { id: cl.id },
+      );
     audit(c, `expense.claim.${move.action}`, 'expense_claim', cl.id, comment, { itemAdjustments: adj });
     save();
     return claimDetail(c, cl);
@@ -3398,7 +3851,7 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     rowCount: x.rowCount,
     claimCount: x.claimCount,
     fileId: x.status === 'DONE' ? `export-${x.id}` : null,
-    fileName: x.status === 'DONE' ? `expenses-${x.createdAt.slice(0, 10)}.csv` : null,
+    fileName: x.status === 'DONE' ? `expenses-${dayOf(x.createdAt)}.csv` : null,
     markExported: x.markExported ?? false,
     createdBy: x.createdBy ? { id: x.createdBy, name: userName(c.tenantId, x.createdBy) } : null,
     createdAt: x.createdAt,
@@ -3506,8 +3959,9 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
           : null,
         visits: show.visits
           ? {
-              planned: vs.length,
+              planned: vs.filter((v) => v.source === 'PLANNED').length,
               done: vs.filter((v) => v.status === 'COMPLETED').length,
+              ...doneSplit(vs),
               missed: vs.filter((v) => v.status === 'MISSED').length,
               inProgress: vs.filter((v) => v.status === 'IN_PROGRESS').length,
             }

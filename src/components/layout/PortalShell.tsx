@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import {
-  ArrowLeftRight, Bell, Building2, CalendarX2, Check, ChevronDown, ChevronsLeft, ChevronsRight, CircleUserRound, FlaskConical, LayoutGrid,
+  AlertTriangle, ArrowLeftRight, Bell, Building2, CalendarX2, Check, ChevronDown, ChevronsLeft, ChevronsRight, CircleUserRound, FlaskConical, LayoutGrid,
   LogOut, Lock, Menu as MenuIcon, RotateCcw, ShieldAlert, Smartphone, X,
 } from 'lucide-react';
 import type { Tenant } from '@/types';
@@ -21,10 +21,10 @@ import { PORTAL_BASE, PORTAL_LABEL, allPersonasOf, permissionView, personasOf, r
 import { filterNav, recordsGateGroup, navGroupLabel, navItemForPath, navLabel, PORTAL_ACCESS_PERM, PORTAL_NAV, type NavGroup } from '@/app/nav';
 import { isLivePath, routeGate } from '@/app/routeGate';
 import { NotificationInbox, useUnreadCount } from '@/features/fieldwork/Notifications';
-import { Avatar, Badge, Button, EmptyState, IconButton, Menu, Popover, StatusBadge } from '@/components/ui';
+import { Avatar, Badge, Button, Callout, EmptyState, IconButton, Menu, Popover, StatusBadge } from '@/components/ui';
 import { useAsync } from '@/auth/hooks';
 import { platformApi } from '@/features/platform/api';
-import { moduleEnabled, useLoadOrgEntitlements, useOrgEntitlements } from '@/features/platform/orgEntitlements';
+import { loadOrgEntitlements, moduleEnabled, useLoadOrgEntitlements, useOrgEntitlements } from '@/features/platform/orgEntitlements';
 import { Banners } from './Banners';
 import { rbacApi } from '@/features/rbac/api';
 import { useActor } from '@/features/rbac/hooks';
@@ -724,6 +724,10 @@ function TenantGuard({ portal, children }: { portal: Exclude<WebPortal, 'SUPER_A
   const modules = useOrgModules(portal);
   const orgEnt = useOrgEntitlements();
   const subscriptionInactive = portal === 'ORG' && orgEnt.tenantKey === tenant.id && orgEnt.data !== null && !orgEnt.data.subscriptionActive;
+  // The subscription could not be read (fail safe): modules count as off until it can, and the page says so.
+  const entUnreadable = portal === 'ORG' && orgEnt.tenantKey === tenant.id && orgEnt.error !== null && orgEnt.data === null;
+  const entStale = portal === 'ORG' && orgEnt.tenantKey === tenant.id && orgEnt.error !== null && orgEnt.data !== null;
+  const retryEnt = () => void loadOrgEntitlements(tenant.id);
 
   if (tenant.status === 'ARCHIVED' && !support) {
     return (
@@ -789,6 +793,19 @@ function TenantGuard({ portal, children }: { portal: Exclude<WebPortal, 'SUPER_A
       </div>
     );
   }
+  if (item?.module && !moduleEnabled(modules, item.module) && entUnreadable) {
+    return (
+      <div data-testid="entitlements-unreadable">
+        <EmptyState
+          heading="h1"
+          icon={AlertTriangle}
+          title={t('p10.ent.errorTitle')}
+          description={t('p10.ent.errorBody')}
+          action={<Button onClick={retryEnt}>{t('common.retry')}</Button>}
+        />
+      </div>
+    );
+  }
   if (item?.module && !moduleEnabled(modules, item.module)) {
     // D7: every module is off because the subscription is not active — say that, not "module not enabled".
     if (subscriptionInactive) {
@@ -811,6 +828,18 @@ function TenantGuard({ portal, children }: { portal: Exclude<WebPortal, 'SUPER_A
       </div>
     );
   }
-  return <>{children}</>;
+  return (
+    <>
+      {(entUnreadable || entStale) && (
+        <Callout tone="warning" className="mb-3" title={t('p10.ent.errorTitle')}>
+          <span data-testid="entitlements-banner">{entStale ? t('p10.ent.staleBody') : t('p10.ent.menuBody')}</span>{' '}
+          <Button size="xs" variant="ghost" onClick={retryEnt} data-testid="entitlements-retry">
+            {t('common.retry')}
+          </Button>
+        </Callout>
+      )}
+      {children}
+    </>
+  );
 }
 

@@ -1,4 +1,5 @@
 import { useEffect, useMemo } from 'react';
+import { holdsKey } from '@/lib/permKey';
 import type { DataScope, Employee, Role, Tenant, Terminology, Workspace } from '@/types';
 import { useSession, type PortalKey } from '@/store/session';
 import { NO_TENANT, usePlatform } from '@/store/platform';
@@ -75,8 +76,8 @@ export function permissionView(ws: Workspace, userId: string): PermissionView {
     roles: userRoles(ws, userId),
     scope: userScope(ws, userId),
     isOrgAdmin: admin,
-    has: (k) => admin || perms.has(k),
-    any: (...keys) => admin || keys.some((k) => perms.has(k)),
+    has: (k) => admin || holdsKey(perms, k),
+    any: (...keys) => admin || keys.some((k) => holdsKey(perms, k)),
   };
 }
 
@@ -87,7 +88,7 @@ export function permissionView(ws: Workspace, userId: string): PermissionView {
 export function serverPermissionView(permissions: string[], dataScope: string | undefined, roles: Role[]): PermissionView {
   const perms = new Set(permissions);
   const scope = (['OWN', 'REPORTING_SUBTREE', 'TERRITORY_SUBTREE', 'ORG'].includes(dataScope ?? '') ? dataScope : 'OWN') as DataScope;
-  return { perms, roles, scope, isOrgAdmin: false, has: (k) => perms.has(k), any: (...keys) => keys.some((k) => perms.has(k)) };
+  return { perms, roles, scope, isOrgAdmin: false, has: (k) => holdsKey(perms, k), any: (...keys) => keys.some((k) => holdsKey(perms, k)) };
 }
 
 /**

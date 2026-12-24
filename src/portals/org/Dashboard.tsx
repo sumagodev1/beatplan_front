@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { t as tr } from '@/i18n';
 import { Link, useNavigate } from 'react-router';
 import { Activity, BadgeCheck, CalendarCheck, ClipboardCheck, FileBarChart, Gauge, Inbox, LayoutDashboard, Lock, MapPin, Receipt, Route, Target, Upload, Users, Network, Store } from 'lucide-react';
 import { computeKpis, dailyVisitSeries, scorecards, KPI_ENGINE } from '@/lib/kpi';
@@ -105,7 +106,7 @@ export default function OrgDashboard() {
           action={
             <span className="flex flex-wrap gap-2">
               <Button size="sm" icon={Upload} onClick={() => navigate('/org/employees/import')}>
-                Import employees
+                {tr('p10.term.importPeople')}
               </Button>
               <Button size="sm" icon={Network} onClick={() => navigate('/org/hierarchy')}>
                 Build hierarchy
@@ -122,7 +123,7 @@ export default function OrgDashboard() {
 
       {/* ---------------------------------------------------------------- KPI tiles */}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-        <StatCard label="Active employees" icon={Users} value={fmtNumber(kpi.employees)} hint={`${fmtNumber(kpi.fieldEmployees)} field · ${fmtNumber(t.checkedIn)} on duty now`} onClick={() => navigate('/org/employees')} />
+        <StatCard label={tr('p10.term.activePeople')} icon={Users} value={fmtNumber(kpi.employees)} hint={`${fmtNumber(kpi.fieldEmployees)} field · ${fmtNumber(t.checkedIn)} on duty now`} onClick={() => navigate('/org/employees')} />
         <StatCard label="Attendance" icon={CalendarCheck} value={fmtPct(kpi.attendancePct, 1)} hint={`Today ${t.present + t.late} in · ${t.late} late`} onClick={() => navigate('/org/attendance')} />
         <StatCard label={`Completed ${term.visits.toLowerCase()}`} icon={ClipboardCheck} value={fmtNumber(kpi.completedVisits)} hint={`vs ${fmtNumber(kpi.plannedStops)} planned stops`} onClick={() => navigate('/org/visits')} />
         <StatCard label="Pending · missed" icon={Activity} value={`${fmtNumber(kpi.pendingStops)} · ${fmtNumber(kpi.missedVisits)}`} hint={`${fmtNumber(kpi.missedStops)} stops missed/skipped`} onClick={() => navigate('/org/visits')} />
@@ -156,8 +157,8 @@ export default function OrgDashboard() {
             ]}
           />
         </ChartCard>
-        <ChartCard title="Attendance today" description={`${fmtNumber(kpi.employees)} employees`} table={{ columns: ['Status', 'Employees'], rows: donut.map((d) => [d.label, d.value]) }}>
-          {kpi.employees ? <DonutChart data={donut} centerLabel="checked in" centerValue={fmtNumber(t.present + t.late + t.halfDay)} /> : <EmptyState title="No employees yet" compact />}
+        <ChartCard title="Attendance today" description={`${fmtNumber(kpi.employees)} ${term.employees.toLowerCase()}`} table={{ columns: ['Status', term.employees], rows: donut.map((d) => [d.label, d.value]) }}>
+          {kpi.employees ? <DonutChart data={donut} centerLabel="checked in" centerValue={fmtNumber(t.present + t.late + t.halfDay)} /> : <EmptyState title={tr('p10.term.noPeopleYet')} compact />}
         </ChartCard>
       </div>
 
@@ -178,7 +179,7 @@ export default function OrgDashboard() {
               {bottom.length > 0 && <RankingList title="Needs attention" cards={bottom} to={(c) => `/org/employees/${c.employee.id}`} />}
             </>
           ) : (
-            <EmptyState title="No field employees in scope" compact />
+            <EmptyState title={tr('p10.term.noFieldPeopleScope2')} compact />
           )}
         </Panel>
         <ChartCard title="Expenses by type" description={`Claim items · ${trendNote}`} table={{ columns: ['Type', 'Amount'], rows: expense.map((e) => [e.name, e.value]) }}>

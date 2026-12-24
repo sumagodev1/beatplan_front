@@ -33,6 +33,7 @@ import { fieldLabel } from './display';
 import { UserPicker } from './RecordsWorkspace';
 import { DefStatusBadge, Gate, LabelsFields, keyFromLabel, labelsBody, labelsDraft, type LabelsDraft } from './ui';
 import { ESCALATIONS, RULE_KEY_RE, type Route, type RuleDefinition, type RuleDetail, type RuleStep, type RuleSummary, type RuleTestResult } from './schemas';
+import { formatOrgDateTime } from '@/lib/orgFormat';
 
 type TabKey = 'rules' | 'tester' | 'settings';
 /** Starting values of a new step in the editor (UI defaults the admin edits before saving — not business rules, L2). */
@@ -323,7 +324,7 @@ function RuleEditorLoaded({ rule }: { rule: RuleDetail }) {
           <h3 className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-ink-1"><History className="h-4 w-4" aria-hidden />{t('fb.versions')}</h3>
           <ul className="space-y-1 text-sm" data-testid="ar-versions">
             {rule.versions.map((v) => (
-              <li key={v.version} className="flex flex-wrap gap-2 text-ink-2"><Badge>{t('st.version', { n: v.version })}</Badge><span>{new Date(v.publishedAt).toLocaleString()}</span>{v.reason && <span className="text-ink-3">— {v.reason}</span>}</li>
+              <li key={v.version} className="flex flex-wrap gap-2 text-ink-2"><Badge>{t('st.version', { n: v.version })}</Badge><span>{formatOrgDateTime(v.publishedAt)}</span>{v.reason && <span className="text-ink-3">— {v.reason}</span>}</li>
             ))}
           </ul>
         </Card>
@@ -692,7 +693,7 @@ function ApprovalSettingsPanel() {
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="primary" icon={Save} disabled={!dirty || bad} onClick={() => dlg.open(true)} data-testid="ar-settings-save">{t('st.save')}</Button>
         {dirty && <Button variant="ghost" onClick={() => setPicked(null)}>{t('p.discard')}</Button>}
-        {settings.data.updatedAt && <span className="text-xs text-ink-3">{t('ar.settings.updated', { at: new Date(settings.data.updatedAt).toLocaleString() })}</span>}
+        {settings.data.updatedAt && <span className="text-xs text-ink-3">{t('ar.settings.updated', { at: formatOrgDateTime(settings.data.updatedAt) })}</span>}
       </div>
       <ReasonDialog
         open={dlg.isOpen}

@@ -8,25 +8,27 @@
 import { humanize, useApprovalLabels } from '@/features/approvals/labels';
 import { rememberUserName, useUserNames } from './userNames';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Link } from 'react-router';
+import { Link, useLocation, useSearchParams } from 'react-router';
 import { Boxes, Download, FileUp, GitBranch, Link2, Pencil, Plus, Trash2 } from 'lucide-react';
 import { fmtDateTimeIn, t } from '@/i18n';
 import { ApiError } from '@/api/errors';
 import { useAsync } from '@/auth/hooks';
-import { Badge, Button, Callout, Card, DataTable, Dialog, Drawer, EmptyState, Field as FieldBox, FilterBar, IconButton, KeyValue, PageHeader, SearchInput, Select, Tabs, Textarea, Timeline, type Column } from '@/components/ui';
+import { Badge, Button, Callout, Card, DataTable, Dialog, Drawer, EmptyState, Field as FieldBox, FilterBar, IconButton, PageHeader, SearchInput, Select, Tabs, Textarea, Timeline, type Column } from '@/components/ui';
 import { ActionError, ErrorState, ExportButton, LoadingState, ReasonDialog, useDebounced, useDialog } from '@/features/platform/ui';
 import { errorMessage } from '@/features/platform/errors';
-import { cachedOptions, useOptionEpoch } from '@/features/forms/optionCache';
-import { FormRenderer, type ResolvedOption, type Values } from '@/features/forms/FormRenderer';
+import { FormRenderer, type Values } from '@/features/forms/FormRenderer';
+import { UploadGuardMessage, useUploadGuard } from '@/features/forms/FileFields';
 import type { Field, FieldError, FormSchema } from '@/features/forms/engine';
 import { hierarchyApi } from '@/features/hierarchy/api';
 import { orgAdminApi } from '@/features/platform/api';
 import { toast } from '@/store/toast';
 import { uuid } from '@/lib/utils';
-import { formsApi, loadSourceOptions, recordsApi, userNamesApi, type RecordQuery } from './api';
+import { formsApi, loadSourceOptions, recordsApi, RECORD_SORTABLE_TYPES, type RecordQuery } from './api';
 import { invalidateStudio, labelOf, useStudioCached, useStudioEpoch } from './hooks';
 import { loadOptions } from './publish';
-import { displayValue, fieldLabel, fieldMap, sourcesOf, type OptionMaps } from './display';
+import { displayValue, fieldLabel, fieldMap } from './display';
+import { useLookupTitles, useOptionMaps } from './optionMaps';
+import { FormAnswers } from './FormAnswers';
 import type { AvailableTransition, DataJob, EntityRecord, PublishedEntity, RecordWorkflowView, RelationDef } from './schemas';
 
 /* ---------------- shared helpers ---------------- */
@@ -37,66 +39,6 @@ export function serverFieldErrors(e: unknown, prefix = ''): FieldError[] {
   return (e.details as Detail[])
     .filter((d) => d.code && d.path)
     .map((d) => ({ path: prefix && d.path!.startsWith(prefix) ? d.path!.slice(prefix.length) : d.path!, code: d.code as FieldError['code'], params: d.params }));
-}
-
-const UUIDISH = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-/**
- * §11.7.2: titles of entity-lookup values that are not in the loaded option page (records beyond the first 100) come
- * from `GET /entities/:key/records?ids=` (scoped; unknown ids stay as they are). People: `GET /admin/users/names`.
- */
-function useLookupTitles(fields: readonly Field[], records: readonly { data: Record<string, unknown> }[], maps: OptionMaps): OptionMaps {
-  const [extra, setExtra] = useState<OptionMaps>({});
-  const want = useMemo(() => {
-    const out: Record<string, string[]> = {};
-    for (const f of fields) {
-      if (f.type !== 'lookup') continue;
-      const src = sourcesOf([f])[0];
-      if (!src?.startsWith('entity:') || src === 'entity:customer' || !maps[src]) continue;
-      const known = new Set([...(maps[src] ?? []), ...(extra[src] ?? [])].map((o) => o.value));
-      for (const r of records) for (const v of [r.data[f.key]].flat()) if (typeof v === 'string' && UUIDISH.test(v) && !known.has(v)) (out[src] ??= []).includes(v) || out[src].push(v);
-    }
-    return out;
-  }, [fields, records, maps, extra]);
-  const wantKey = JSON.stringify(want);
-  useEffect(() => {
-    let live = true;
-    for (const [src, ids] of Object.entries(JSON.parse(wantKey) as Record<string, string[]>)) {
-      const key = src.slice('entity:'.length);
-      const load: Promise<ResolvedOption[]> =
-        key === 'user'
-          ? userNamesApi.names(ids).then((rows) => rows.map((u) => ({ value: u.id, label: u.employeeCode ? `${u.name} (${u.employeeCode})` : u.name })))
-          : recordsApi.byIds(key, ids).then((rows) => rows.map((r) => ({ value: r.id, label: r.title || r.id })));
-      // ids that do not resolve are remembered as themselves, so they are not asked for again
-      load.then(
-        (rows) => live && setExtra((m) => ({ ...m, [src]: [...(m[src] ?? []), ...rows, ...ids.filter((id) => !rows.some((r) => r.value === id)).map((id) => ({ value: id, label: id }))] })),
-        () => live && setExtra((m) => ({ ...m, [src]: [...(m[src] ?? []), ...ids.map((id) => ({ value: id, label: id }))] })),
-      );
-    }
-    return () => {
-      live = false;
-    };
-  }, [wantKey]);
-  return useMemo(() => {
-    if (!Object.keys(extra).length) return maps;
-    const out: OptionMaps = { ...maps };
-    for (const [src, rows] of Object.entries(extra)) out[src] = [...(maps[src] ?? []), ...(rows ?? []).filter((r) => r.label !== r.value)];
-    return out;
-  }, [maps, extra]);
-}
-
-/** Option lists of the fields' sources, from the shared option cache (code review L4). */
-export function useOptionMaps(fields: readonly Field[]): OptionMaps {
-  const sources = useMemo(() => sourcesOf(fields), [fields]);
-  const [maps, setMaps] = useState<OptionMaps>({});
-  const epoch = useOptionEpoch((s) => s.epoch);
-  useEffect(() => {
-    let live = true;
-    for (const s of sources) cachedOptions(loadOptions, s).then((rows: ResolvedOption[]) => live && setMaps((m) => ({ ...m, [s]: rows })), () => undefined);
-    return () => {
-      live = false;
-    };
-  }, [sources, epoch]);
-  return maps;
 }
 
 /**
@@ -145,10 +87,27 @@ function RecordsLoaded({ entity }: { entity: PublishedEntity }) {
   const [search, setSearch] = useState('');
   const q = useDebounced(search.trim(), 300);
   const [state, setState] = useState('');
-  const query: RecordQuery = { search: q || undefined, state: state || undefined };
+  // Phase 10 §11.2: column sort on the server (keyset pages per sort + order); none = newest change first.
+  // UI review L8: the order is kept in the address (`?sort=<column>&order=asc|desc`), so reload and Back keep it.
+  const [params, setParams] = useSearchParams();
+  const sortKey = params.get('sort');
+  const sort = useMemo(() => (sortKey ? { key: sortKey, dir: params.get('order') === 'desc' ? ('desc' as const) : ('asc' as const) } : null), [sortKey, params]);
+  const setSort = (next: { key: string; dir: 'asc' | 'desc' } | null) => {
+    const p = new URLSearchParams(params);
+    if (next) {
+      p.set('sort', next.key);
+      p.set('order', next.dir);
+    } else {
+      p.delete('sort');
+      p.delete('order');
+    }
+    setParams(p, { replace: true });
+  };
+  const sortParam = sort ? (sort.key === 'state' ? 'status' : sort.key.startsWith('f.') ? sort.key.slice(2) : sort.key) : undefined;
+  const query: RecordQuery = { search: q || undefined, state: state || undefined, ...(sort ? { sort: sortParam, order: sort.dir } : {}) };
   const [extra, setExtra] = useState<{ items: EntityRecord[]; cursor: string | null; hasMore: boolean } | null>(null);
   const [moreBusy, setMoreBusy] = useState(false);
-  const first = useAsync(() => recordsApi.list(entity.key, query, null, 50), [entity.key, q, state, epoch]);
+  const first = useAsync(() => recordsApi.list(entity.key, query, null, 50), [entity.key, q, state, epoch, sortParam, sort?.dir]);
   useEffect(() => setExtra(null), [first.data]);
   const rows = [...(first.data?.items ?? []), ...(extra?.items ?? [])];
   const maps = useLookupTitles(columns, rows, loadedMaps);
@@ -165,7 +124,15 @@ function RecordsLoaded({ entity }: { entity: PublishedEntity }) {
       setMoreBusy(false);
     }
   };
-  const [openId, setOpenId] = useState<string | null>(null);
+  // Phase 10 §11.5: a notification link opens the record (`?record=<id>`); the drawer re-checks access. The open
+  // record follows the address (UI review M2): a row click writes it, closing removes it, Back / links change it.
+  const openId = params.get('record');
+  const setOpenId = (id: string | null) => {
+    const next = new URLSearchParams(params);
+    if (id) next.set('record', id);
+    else next.delete('record');
+    setParams(next, { replace: !id });
+  };
   const editor = useDialog<EntityRecord | 'new'>();
   const importer = useDialog();
   const title = labelOf(entity.pluralLabels, entity.key);
@@ -173,12 +140,13 @@ function RecordsLoaded({ entity }: { entity: PublishedEntity }) {
     const codes = new Set([...states.keys(), ...rows.map((r) => r.stateKey).filter((s): s is string => Boolean(s)), ...(state ? [state] : [])]);
     return [{ value: '', label: t('rec.allStates') }, ...[...codes].map((c) => ({ value: c, label: states.get(c)?.label ?? humanize(c) }))];
   }, [states, rows, state]);
-  // Keyset pages in the server's order (newest first): no column sorting, which would only sort the loaded rows (L7).
+  // Keyset pages in the server's order (L7): a header click asks the server for another order (Phase 10 §11.2); the
+  // title is not a stored field, and field types the server cannot order stay unsortable.
   const cols: Column<EntityRecord>[] = [
     { key: 'title', header: t('rec.record'), cell: (r) => <span className="font-medium text-ink-1">{r.title || r.id.slice(0, 8)}</span>, sortable: false },
-    ...columns.map((f) => ({ key: `f.${f.key}`, header: fieldLabel(f), cell: (r: EntityRecord) => displayValue(f, r.data[f.key], maps), sortable: false, hideBelow: 'md' as const })),
-    ...(def.workflowKey ? [{ key: 'state', header: t('rec.state'), cell: (r: EntityRecord) => <span className="inline-flex items-center gap-1"><StateBadge code={r.stateKey} label={states.get(r.stateKey ?? '')?.label ?? humanize(r.stateKey)} color={states.get(r.stateKey ?? '')?.color} />{r.pendingApprovalRequestId && <Badge tone="amber">{t('rec.awaitingApproval')}</Badge>}</span>, sortable: false }] : []),
-    { key: 'updatedAt', header: t('st.updated'), cell: (r) => fmtDateTimeIn(r.updatedAt), sortable: false, hideBelow: 'lg' },
+    ...columns.map((f) => ({ key: `f.${f.key}`, header: fieldLabel(f), cell: (r: EntityRecord) => displayValue(f, r.data[f.key], maps), sortable: RECORD_SORTABLE_TYPES.has(f.type), hideBelow: 'md' as const })),
+    ...(def.workflowKey ? [{ key: 'state', header: t('rec.state'), cell: (r: EntityRecord) => <span className="inline-flex items-center gap-1"><StateBadge code={r.stateKey} label={states.get(r.stateKey ?? '')?.label ?? humanize(r.stateKey)} color={states.get(r.stateKey ?? '')?.color} />{r.pendingApprovalRequestId && <Badge tone="amber">{t('rec.awaitingApproval')}</Badge>}</span>, sortable: true }] : []),
+    { key: 'updatedAt', header: t('st.updated'), cell: (r) => fmtDateTimeIn(r.updatedAt), sortable: true, hideBelow: 'lg' },
   ];
   return (
     <>
@@ -197,6 +165,18 @@ function RecordsLoaded({ entity }: { entity: PublishedEntity }) {
       <FilterBar>
         <SearchInput value={search} onChange={setSearch} placeholder={t('rec.search')} className="w-full sm:w-72" />
         {def.workflowKey && <Select value={state} onChange={setState} options={stateOptions} aria-label={t('rec.state')} data-testid="rec-state-filter" className="w-48" />}
+        {/* L8: below md the sortable columns are hidden, so the order is picked here. */}
+        <Select
+          value={sort ? `${sort.key}:${sort.dir}` : ''}
+          onChange={(v) => {
+            const [key, dir] = v.split(':');
+            setSort(key ? { key, dir: dir === 'desc' ? 'desc' : 'asc' } : null);
+          }}
+          options={[{ value: '', label: t('rec.sortDefault') }, ...cols.filter((c) => c.sortable === true).flatMap((c) => [{ value: `${c.key}:asc`, label: t('rec.sortAsc', { col: String(c.header) }) }, { value: `${c.key}:desc`, label: t('rec.sortDesc', { col: String(c.header) }) }])]}
+          aria-label={t('rec.sortBy')}
+          data-testid="rec-sort-select"
+          className="w-full sm:w-56 md:hidden"
+        />
       </FilterBar>
       {first.error && !first.data ? (
         <ErrorState error={first.error} onRetry={first.reload} />
@@ -208,6 +188,9 @@ function RecordsLoaded({ entity }: { entity: PublishedEntity }) {
             rows={rows}
             columns={cols}
             rowKey={(r) => r.id}
+            sortMode="server"
+            sort={sort}
+            onSortChange={setSort}
             onRowClick={(r) => setOpenId(r.id)}
             rowLabel={(r) => t('rec.open', { name: r.title || r.id })}
             // every loaded keyset page stays on screen ("Load more" appends); no client-side paging on top
@@ -240,9 +223,10 @@ function RecordEditor({ entity, record, onClose, onSaved }: { entity: PublishedE
   const [idem] = useState(() => uuid());
   const name = labelOf(entity.labels, entity.key);
   const recordCtx = useMemo(() => ({ data: { entityKey: entity.key, recordId: record?.id ?? null, state: record?.stateKey ?? null } }), [entity.key, record?.id, record?.stateKey]);
+  const uploads = useUploadGuard();
   const save = async () => {
     setTried(true);
-    if (hasErrors) return;
+    if (!uploads.check() || hasErrors) return;
     setBusy(true);
     setError(null);
     setErrors([]);
@@ -284,9 +268,10 @@ function RecordEditor({ entity, record, onClose, onSaved }: { entity: PublishedE
     >
       <div className="space-y-4" data-testid="rec-editor">
         {record && record.lockedFields.length > 0 && <div data-testid="rec-locked-fields"><Callout tone="info">{record.lockedFields.includes('*') ? t('rec.lockedAll') : t('rec.lockedSome')}</Callout></div>}
-        <FormRenderer schema={schema} values={values} onChange={setValues} loadOptions={loadOptions} showAllErrors={tried} serverErrors={errors} idPrefix="rec" onEvaluate={(ev) => setHasErrors(ev.errors.length > 0)} lockedFields={record?.lockedFields} autoNumberField={def.autoNumber?.field} context={recordCtx} />
+        <FormRenderer schema={schema} values={values} onChange={setValues} loadOptions={loadOptions} showAllErrors={tried} serverErrors={errors} idPrefix="rec" onEvaluate={(ev) => setHasErrors(ev.errors.length > 0)} lockedFields={record?.lockedFields} autoNumberField={def.autoNumber?.field} context={recordCtx} onPendingChange={uploads.onPendingChange} />
         {def.nodeTreeKey && <NodePicker treeKey={def.nodeTreeKey} value={nodeId} onChange={setNodeId} />}
         {def.ownerMode === 'ASSIGNED' && <UserPicker label={t('rec.owner')} value={ownerUserId} onChange={setOwner} testId="rec-owner" />}
+        <UploadGuardMessage message={uploads.message} />
         {tried && hasErrors && <Callout tone="danger">{t('rec.fixErrors')}</Callout>}
         <ActionError error={errors.length ? null : error} />
       </div>
@@ -347,6 +332,8 @@ function RecordDrawer({ entity, id, states, onClose, onEdit }: { entity: Publish
   const def = entity.definition;
   const [tab, setTab] = useState<DrawerTab>(def.workflowKey ? 'workflow' : 'details');
   const del = useDialog();
+  // The approvals inbox of the portal the records page is in (org or manager, §11.8).
+  const portalBase = useLocation().pathname.startsWith('/mgr') ? '/mgr' : '/org';
   const r = rec.data;
   // §11.8.2 edit policy: records in a locked state category cannot be edited. The server sends the policy with the
   // published definition; the fallback only mirrors the server default for an older definition (UI hint — the server
@@ -386,7 +373,7 @@ function RecordDrawer({ entity, id, states, onClose, onEdit }: { entity: Publish
         <div className="space-y-4" data-testid="rec-drawer">
           {r.pendingApprovalRequestId && (
             <Callout tone="warning" title={t('rec.awaitingApproval')}>
-              {t('rec.awaitingBody')} <Link className="font-medium underline" to={`/org/approvals?request=${r.pendingApprovalRequestId}`}>{t('rec.openRequest')}</Link>
+              {t('rec.awaitingBody')} <Link className="font-medium underline" to={`${portalBase}/approvals?request=${r.pendingApprovalRequestId}`}>{t('rec.openRequest')}</Link>
             </Callout>
           )}
           {stateLocked && entity.can.update && <div data-testid="rec-state-locked"><Callout tone="info">{t('rec.lockedByState', { state: states.get(r.stateKey ?? '')?.label ?? r.stateKey ?? '' })}</Callout></div>}
@@ -419,12 +406,9 @@ function RecordDrawer({ entity, id, states, onClose, onEdit }: { entity: Publish
 }
 
 function RecordValues({ entity, record }: { entity: PublishedEntity; record: EntityRecord }) {
-  const fields = useMemo(() => [...fieldMap(entity.definition.schema as FormSchema).values()], [entity.definition.schema]);
-  const maps = useLookupTitles(fields, [record], useOptionMaps(fields));
-  const shown = fields.filter((f) => record.data[f.key] !== undefined);
   return (
     <div className="space-y-3" data-testid="rec-values">
-      {shown.length ? <KeyValue cols={2} items={shown.map((f) => ({ label: fieldLabel(f), value: displayValue(f, record.data[f.key], maps), full: f.type === 'longtext' || f.type === 'repeat' }))} /> : <p className="text-sm text-ink-3">{t('rec.noValues')}</p>}
+      <FormAnswers schema={entity.definition.schema} values={record.data} testId="rec-value" others={false} empty={t('rec.noValues')} />
       <p className="text-xs text-ink-3">
         {t('rec.meta', { v: record.version, ev: record.entityVersion, at: fmtDateTimeIn(record.updatedAt) })}
       </p>
@@ -526,9 +510,10 @@ export function TransitionDialog({ entity, record, view, transition, toLabel, on
   const [formErrors, setFormErrors] = useState<FieldError[]>([]);
   // One operation id per dialog: a retried submit replays the first result (§11.5).
   const [operationId] = useState(() => uuid());
+  const uploads = useUploadGuard();
   const submit = async () => {
     setTried(true);
-    if (mobileOnly || evBad || gpsNoAccuracy || (formKey && (fvBad || !form.data))) return;
+    if (!uploads.check() || mobileOnly || evBad || gpsNoAccuracy || (formKey && (fvBad || !form.data))) return;
     setBusy(true);
     setError(null);
     setFormErrors([]);
@@ -585,9 +570,10 @@ export function TransitionDialog({ entity, record, view, transition, toLabel, on
         {formKey && (
           <fieldset className="rounded-lg border border-line p-3" data-testid="transition-form">
             <legend className="px-1 text-sm font-medium text-ink-1">{form.data ? labelOf(form.data.labels, formKey) : t('rec.ev.form')}</legend>
-            {form.error ? <ErrorState error={form.error} onRetry={form.reload} compact /> : !form.data ? <LoadingState /> : <FormRenderer schema={form.data.schema} values={fv} onChange={setFv} loadOptions={loadOptions} showAllErrors={tried} serverErrors={formErrors} idPrefix="evf" onEvaluate={(x) => setFvBad(x.errors.length > 0)} />}
+            {form.error ? <ErrorState error={form.error} onRetry={form.reload} compact /> : !form.data ? <LoadingState /> : <FormRenderer schema={form.data.schema} values={fv} onChange={setFv} loadOptions={loadOptions} showAllErrors={tried} serverErrors={formErrors} idPrefix="evf" onEvaluate={(x) => setFvBad(x.errors.length > 0)} onPendingChange={uploads.onPendingChange} />}
           </fieldset>
         )}
+        <UploadGuardMessage message={uploads.message} />
         {missing.length > 0 && <Callout tone="danger" title={t('err.EVIDENCE_REQUIRED')}>{missing.map((m) => t(`rec.ev.${m}` as 'rec.ev.photo')).join(', ')}</Callout>}
         {stale ? (
           <div data-testid="transition-stale">

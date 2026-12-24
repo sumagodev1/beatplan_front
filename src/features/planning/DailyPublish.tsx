@@ -5,6 +5,7 @@
  * and publishes the selection (`POST /admin/planning/daily/publish`), which creates the day's visits. Past days cannot
  * be published (400 PAST_DAY), so the button is off for them.
  */
+import { usableDate } from '@/lib/dateEntry';
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useP8Paths } from './paths';
@@ -13,7 +14,7 @@ import { t } from '@/i18n';
 import { useTerm } from '@/hooks';
 import { useAsync } from '@/auth/hooks';
 import { orgDayOf } from '@/lib/time';
-import { Badge, Callout, DataTable, EmptyState, Field, FilterBar, Input, PageHeader, SearchInput, Button, type Column } from '@/components/ui';
+import { Badge, Button, Callout, DataTable, EmptyState, Field, FilterBar, PageHeader, SearchInput, type Column, UrlDateFilter } from '@/components/ui';
 import { LoadingState, Pager, useAttemptKey, useDebounced, usePaged, useUrlPage } from '@/features/platform/ui';
 import { ErrorState } from './states';
 import { DeniedState } from '@/features/rbac/ui';
@@ -21,8 +22,8 @@ import { TerritorySelect } from '@/features/orgcore/ui';
 import { REPORTING_TREE } from '@/features/hierarchy/schemas';
 import { toast } from '@/store/toast';
 import { dailyApi, periodsApi, plansApi } from './api';
-import { planState, type DailyGenerateResult, type DailyPublishResult, type PlanRow } from './schemas';
-import { ActionDialog, StateBadge, usePlanFormat, useP8, weekdayOf } from './ui';
+import { madeByOwner, planState, waitsOnPlan, type DailyGenerateResult, type DailyPublishResult, type PlanRow } from './schemas';
+import { ActionDialog, OwnPlanBadge, StateBadge, usePlanFormat, useP8, weekdayOf } from './ui';
 import { labelOf } from '@/features/studio/hooks';
 
 /**
@@ -30,7 +31,8 @@ import { labelOf } from '@/features/studio/hooks';
  * vocabulary), and — when the server lists the moves — offering `publish`. The server still decides.
  */
 export const isReady = (r: PlanRow) => {
-  if (r.publishedAt || r.pendingApproval || r.statusCategory !== 'OPEN') return false;
+  // §11.9.5: a submitted plan (e.g. an own daily plan from the phone) waits for a decision, not for Publish
+  if (r.publishedAt || r.pendingApproval || waitsOnPlan(r) || r.statusCategory !== 'OPEN') return false;
   const acts = (r as { actions?: { action?: string }[] }).actions;
   return !Array.isArray(acts) || acts.some((a) => a?.action === 'publish');
 };
@@ -51,7 +53,7 @@ export default function DailyPublishPage() {
     setParams(n, { replace: true });
   };
   const today = orgDayOf();
-  const date = /^\d{4}-\d{2}-\d{2}$/.test(f('date')) ? f('date') : today;
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(f('date')) ? usableDate(f('date')) || today : today;
   const past = date < today;
   const [q, setQ] = useState(f('q'));
   const dq = useDebounced(q.trim(), 300);
@@ -114,7 +116,17 @@ export default function DailyPublishPage() {
       },
       { key: 'items', header: t('p8.daily.items'), align: 'right', cell: (r) => r.itemCount },
       { key: 'visits', header: t('p8.daily.visits'), align: 'right', hideBelow: 'md', cell: (r) => r.visitCount },
-      { key: 'state', header: t('p8.plan.status'), cell: (r) => <StateBadge state={planState(r)} /> },
+      {
+        key: 'state',
+        header: t('p8.plan.status'),
+        cell: (r) => (
+          <span className="flex flex-wrap items-center gap-1.5">
+            <StateBadge state={planState(r)} />
+            {madeByOwner(r) && <OwnPlanBadge name={r.ownerName ?? r.title} />}
+            {waitsOnPlan(r) && <span className="text-xs text-ink-3">{t('p10.plan.decideFirst')}</span>}
+          </span>
+        ),
+      },
       {
         key: 'published',
         header: t('p8.daily.published'),
@@ -162,7 +174,7 @@ export default function DailyPublishPage() {
       />
       <FilterBar>
         <Field label={t('p8.daily.date')} className="w-44">
-          <Input type="date" inputSize="sm" value={date} onChange={(e) => setF('date', e.target.value)} data-testid="p8-daily-date" />
+          <UrlDateFilter inputSize="sm" value={date} onChange={(v) => setF('date', v)} data-testid="p8-daily-date" />
         </Field>
         <SearchInput
           value={q}

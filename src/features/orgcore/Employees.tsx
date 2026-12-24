@@ -14,6 +14,7 @@ import { Badge, Button, Checkbox, DataTable, Dialog, EmptyState, Field, FilterBa
 import { ActionError, ErrorState, LoadingState, Pager, useDebounced, usePaged, useUrlPage } from '@/features/platform/ui';
 import { DeniedState } from '@/features/rbac/ui';
 import { FormRenderer } from '@/features/forms/FormRenderer';
+import { UploadGuardMessage, useUploadGuard } from '@/features/forms/FileFields';
 import type { FieldError, FormSchema } from '@/features/forms/engine';
 import { customFieldsApi } from '@/features/studio/api';
 import { loadOptions } from '@/features/studio/publish';
@@ -164,6 +165,7 @@ export function EmployeeFormDialog({ employee, onClose, onSaved }: { employee: E
   const autoOff = !employee && next.data !== undefined && next.data !== null && next.data.employeeCode === null;
   const [custom, setCustom] = useState<Record<string, unknown>>(employee?.customData ?? {});
   const [customBad, setCustomBad] = useState(false);
+  const uploads = useUploadGuard();
   const [reason, setReason] = useState('');
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -185,7 +187,7 @@ export function EmployeeFormDialog({ employee, onClose, onSaved }: { employee: E
   const conflictPath = error instanceof ApiError && error.status === 409 ? ((error.details as { field?: string; path?: string } | undefined)?.field ?? (error.details as { path?: string } | undefined)?.path ?? null) : null;
   const submit = async () => {
     setTried(true);
-    if (Object.keys(fieldError).length || customBad) return;
+    if (!uploads.check() || Object.keys(fieldError).length || customBad) return;
     setBusy(true);
     setError(null);
     try {
@@ -271,7 +273,8 @@ export function EmployeeFormDialog({ employee, onClose, onSaved }: { employee: E
         {cf.schema && (
           <fieldset className="rounded-xl border border-line p-3" data-testid="p7-emp-custom">
             <legend className="px-1 text-[13px] font-medium text-ink-2">{t('p7.customFields')}</legend>
-            <FormRenderer schema={cf.schema} values={custom} onChange={setCustom} loadOptions={loadOptions} showAllErrors={tried} serverErrors={serverErrs} idPrefix="empcf" onEvaluate={(ev) => setCustomBad(ev.errors.length > 0)} />
+            <FormRenderer schema={cf.schema} values={custom} onChange={setCustom} loadOptions={loadOptions} showAllErrors={tried} serverErrors={serverErrs} idPrefix="empcf" onEvaluate={(ev) => setCustomBad(ev.errors.length > 0)} onPendingChange={uploads.onPendingChange} />
+              <UploadGuardMessage message={uploads.message} className="mt-2" />
           </fieldset>
         )}
         {employee && (

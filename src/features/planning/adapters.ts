@@ -80,12 +80,12 @@ export async function savePlanEdit(plan: Pick<PlanDetailWeb, 'id'>, body: PlanEd
 
 /* ---------------- plan workflow states (filters, tones, danger) ---------------- */
 export const wfStateLiteSchema = z.object({ code: z.string(), labels: z.record(z.string(), z.string()), category: z.string(), initial: z.boolean(), terminal: z.boolean(), version: z.number() }).loose();
-export type WfStateLite = { code: string; labels: Record<string, string | null | undefined>; category: string };
+export type WfStateLite = { code: string; labels: Record<string, string | null | undefined>; category: string; initial?: boolean; terminal?: boolean };
 /** States of the organization's published `plan` workflow (and older versions still in use): `GET /admin/plans/states`. */
 export async function planWorkflowStates(): Promise<WfStateLite[]> {
   const r = await tenantAuth.client.get('/admin/plans/states', { schema: z.array(wfStateLiteSchema) });
   const seen = new Set<string>();
-  return r.data.filter((x) => !seen.has(x.code) && Boolean(seen.add(x.code))).map((x) => ({ code: x.code, labels: x.labels, category: x.category }));
+  return r.data.filter((x) => !seen.has(x.code) && Boolean(seen.add(x.code))).map((x) => ({ code: x.code, labels: x.labels, category: x.category, initial: x.initial, terminal: x.terminal }));
 }
 
 /* ---------------- exception counts ---------------- */

@@ -9,6 +9,14 @@ const PORT = Number(process.env.E2E_PORT ?? 5179);
 const baseURL = `http://localhost:${PORT}`;
 
 /**
+ * `preview` project: the production build (`vite build` + `vite preview`, mock API) on E2E_PREVIEW_PORT (default: the
+ * dev port + 1), for what only a real build shows — hashed chunks, the entry in <head>, a chunk that is gone after a
+ * deployment (e2e/preview/).
+ */
+const PREVIEW_PORT = Number(process.env.E2E_PREVIEW_PORT ?? PORT + 1);
+const PREVIEW_DIR = 'dist-e2e';
+
+/**
  * Opt-in `live` project (E2E_LIVE=1): a smoke against the real API (E2E_API_URL, default http://localhost:3000)
  * through a second dev server in live mode that proxies /api. Credentials come only from the environment
  * (E2E_SA_EMAIL / E2E_SA_PASSWORD) — never from the repository.
@@ -19,6 +27,9 @@ const LIVE_API = process.env.E2E_API_URL ?? 'http://localhost:3000';
 
 export default defineConfig({
   testDir: './e2e',
+  // Lists the network-change load recoveries of the run and prints their number at the end (e2e/fixtures.ts).
+  globalSetup: './e2e/global-setup.ts',
+  globalTeardown: './e2e/global-teardown.ts',
   outputDir: './test-results/artifacts',
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
@@ -29,6 +40,8 @@ export default defineConfig({
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }], ['github']] : [['list'], ['html', { open: 'never' }]],
   use: {
     baseURL,
+    // E2E_TZ: the browser's time zone (e.g. UTC, to tell the organization's zone from the browser's); see E2E_CLOCK in e2e/fixtures.ts.
+    ...(process.env.E2E_TZ ? { timezoneId: process.env.E2E_TZ } : {}),
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
@@ -36,15 +49,20 @@ export default defineConfig({
     { name: 'setup', testMatch: /sample-data\.setup\.ts/ },
     {
       name: 'desktop',
-      testIgnore: /live\//,
+      testIgnore: /(live|preview)\//,
       use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 }, storageState: 'test-results/.state/sample.json' },
       dependencies: ['setup'],
     },
     {
       name: 'tablet',
-      testIgnore: /live\//,
+      testIgnore: /(live|preview)\//,
       use: { ...devices['Desktop Chrome'], viewport: { width: 768, height: 1024 }, hasTouch: true, storageState: 'test-results/.state/sample.json' },
       dependencies: ['setup'],
+    },
+    {
+      name: 'preview',
+      testMatch: /preview\/.*\.spec\.ts/,
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 }, baseURL: `http://localhost:${PREVIEW_PORT}` },
     },
     {
       name: 'live',
@@ -60,12 +78,20 @@ export default defineConfig({
       timeout: 120_000,
       env: { VITE_CACHE_DIR: 'node_modules/.vite-e2e' },
     },
+    {
+      command: `npx vite build --outDir ${PREVIEW_DIR} --emptyOutDir && npx vite preview --outDir ${PREVIEW_DIR} --port ${PREVIEW_PORT} --strictPort`,
+      url: `http://localhost:${PREVIEW_PORT}`,
+      reuseExistingServer: false,
+      timeout: 120_000,
+      env: { VITE_API_MODE: 'mock' },
+    },
     ...(LIVE
       ? [
           {
             command: `npx vite --port ${LIVE_PORT} --strictPort`,
             url: `http://localhost:${LIVE_PORT}`,
-            reuseExistingServer: false,
+            // an explicit E2E_LIVE_PORT may point at a live-mode dev server already running (its origin must be in CORS_ORIGINS)
+            reuseExistingServer: !!process.env.E2E_LIVE_PORT,
             timeout: 120_000,
             env: { VITE_CACHE_DIR: 'node_modules/.vite-e2e-live', VITE_API_MODE: 'live', VITE_API_BASE_URL: '/api/v1', VITE_PROXY_TARGET: LIVE_API },
           },

@@ -71,6 +71,7 @@ export const enRoutes = {
   'route.mgr.attendance': 'Attendance monitoring',
   'route.mgr.beat.plans': 'Beat plan approval',
   'route.mgr.visits': 'Visit monitoring',
+  'route.mgr.records': 'Records',
   'route.mgr.tasks': 'Task assignment',
   'route.mgr.performance': 'Employee performance',
   'route.mgr.approvals': 'Approvals inbox',

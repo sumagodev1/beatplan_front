@@ -172,15 +172,28 @@ export const registerDaySchema = z
     flags: z.array(s),
     correctionPending: b,
     leaveTypeCode: opt(s),
+    /** Phase 10 §11.4: when the person tapped Start field work (policy attendance.startFieldWorkStep). */
+    fieldWorkStartedAt: opt(s),
   })
   .loose();
 export type RegisterDay = z.infer<typeof registerDaySchema>;
-export const registerTotalsSchema = z.object({ present: n, absent: n, late: n, earlyExit: n, halfDay: n, leave: n, weeklyOff: n, holiday: n, onDuty: n, workedMinutes: n }).loose();
+/**
+ * Review H1 #2 (backend 1b2980a): each day with a status is in exactly one of attended / absent / leave / weeklyOff /
+ * holiday; leave / weeklyOff / holiday are days WITHOUT work. `attended` is the number of days worked (use it for
+ * "days present" and an attendance %); `present` counts only days whose status kind is PRESENT (a late day is not).
+ * The three new numbers are required on the server; an older server omits them and the screens fall back
+ * (attendanceTotals.ts), so they are optional here — a missing one never turns the register into an error.
+ */
+const newer = n.nullish().transform((v) => v ?? null);
+export const registerTotalsSchema = z
+  .object({ present: n, absent: n, late: n, earlyExit: n, halfDay: n, leave: n, weeklyOff: n, holiday: n, onDuty: n, workedMinutes: n, attended: newer, halfDayLeave: newer, workedOnOffDay: newer })
+  .loose();
 export const registerRowSchema = z.object({ userId: s, userName: s, employeeCode: opt(s), nodeName: opt(s), days: z.array(registerDaySchema), totals: registerTotalsSchema }).loose();
 export type RegisterRow = z.infer<typeof registerRowSchema>;
 /** §11.12 `GET /me/attendance` — every date of the range (oldest first), with the shift for correction defaults. */
 export const NON_WORKING_KINDS = ['HOLIDAY', 'WEEKLY_OFF'] as const;
 export const myAttendanceDaySchema = registerDaySchema
+  .omit({ fieldWorkStartedAt: true }) // Phase 10: the register row has it, the own-attendance day does not (§11.4)
   .extend({
     nonWorking: opt(z.object({ kind: z.enum(NON_WORKING_KINDS), label: opt(s) }).loose()),
     shift: opt(z.object({ code: s, start: s, end: s, graceMinutes: n }).loose()),
@@ -256,6 +269,8 @@ export const attendanceRecordSchema = z
     clientCheckOutAt: opt(s),
     source: opt(s),
     leaveTypeCode: opt(s),
+    /** Phase 10 §11.4: Start field work time (null until tapped, or when the step is off). */
+    fieldWorkStartedAt: opt(s),
   })
   .loose();
 export type AttendanceRecord = z.infer<typeof attendanceRecordSchema>;
@@ -300,7 +315,8 @@ export const attendanceDayDetailSchema = z
     events: z.array(attendanceEventSchema),
     corrections: z.array(correctionRowSchema),
     selfie: opt(fileMetaSchema),
-    visits: z.object({ planned: n, completed: n }).loose(),
+    /** Simulator part 2: plannedDone + unplannedDone = completed (null from older servers). */
+    visits: z.object({ planned: n, completed: n, plannedDone: opt(n), unplannedDone: opt(n) }).loose(),
   })
   .loose();
 export type AttendanceDayDetail = z.infer<typeof attendanceDayDetailSchema>;
@@ -406,7 +422,7 @@ export const livePositionSchema = z
     batteryPct: opt(n),
     isMock: b,
     currentVisit: opt(z.object({ visitId: s, customerId: s, customerName: s }).loose()),
-    visits: z.object({ done: n, planned: n }).loose(),
+    visits: z.object({ done: n, planned: n, plannedDone: opt(n), unplannedDone: opt(n) }).loose(),
     speedKmh: opt(n),
   })
   .loose();
@@ -418,7 +434,7 @@ export const timelineSchema = z
     userId: s,
     userName: s,
     date: s,
-    attendance: opt(z.object({ checkInAt: opt(s), checkOutAt: opt(s), statusCode: opt(s) }).loose()),
+    attendance: opt(z.object({ checkInAt: opt(s), checkOutAt: opt(s), statusCode: opt(s), fieldWorkStartedAt: s.nullish() }).loose()),
     points: z.array(z.object({ t: s, lat: n, lng: n, acc: opt(n), mock: b }).loose()),
     stops: z.array(z.object({ from: s, to: s, lat: n, lng: n, durationMin: n, visitId: opt(s), customerName: opt(s) }).loose()),
     visits: z.array(z.object({ visitId: s, customerName: opt(s), checkInAt: opt(s), checkOutAt: opt(s), lat: opt(n), lng: opt(n), distanceFromCustomerM: opt(n), statusCode: opt(s) }).loose()),
@@ -467,6 +483,10 @@ export const complianceRowSchema = z
     expectedMinutes: n,
     coveragePct: opt(n),
     mockCount: n,
+    /** Phase 10 §11.4 (D-9): samples the phone dropped from its full buffer that day (0 when none / older server). */
+    droppedOnDevice: n.nullish().transform((v) => v ?? 0),
+    /** Distinct location providers the day's batches came from (expo / licensed / mock). */
+    providers: z.array(s).nullish().transform((v) => v ?? []),
   })
   .loose();
 export type ComplianceRow = z.infer<typeof complianceRowSchema>;
@@ -523,6 +543,8 @@ const visitRowShape = {
   outcomeCodes: z.array(s),
   productive: b,
   radiusResult: opt(s),
+  /** Phase 10 §11.8 (H8): why the check-in had no position (null: an older build did not say). */
+  noFixReason: s.nullish(),
   checkInDistanceM: opt(n),
   flags: z.array(s),
   participantCount: n,
@@ -538,6 +560,8 @@ export const visitSummarySchema = z
     date: s,
     planned: n,
     completed: n,
+    plannedDone: n,
+    unplannedDone: n,
     inProgress: n,
     missed: n,
     pending: n,
@@ -546,7 +570,7 @@ export const visitSummarySchema = z
     outOfRadius: n,
     evidenceMissing: n,
     byStatus: z.array(z.object({ status: s, labels: reqLabels, category: opt(s), count: n }).loose()),
-    byUser: z.array(z.object({ userId: s, userName: opt(s), planned: n, completed: n, missed: n, productive: n }).loose()),
+    byUser: z.array(z.object({ userId: s, userName: opt(s), planned: n, completed: n, plannedDone: opt(n), unplannedDone: opt(n), missed: n, productive: n }).loose()),
   })
   .loose();
 export type VisitSummary = z.infer<typeof visitSummarySchema>;
@@ -705,6 +729,9 @@ const claimRowShape = {
   approvalRequestId: opt(s),
   submittedAt: opt(s),
   decidedAt: opt(s),
+  /** Round 3: the latest move into the current status by someone other than the claimant — their reason and name. */
+  decisionComment: opt(s),
+  decidedByName: opt(s),
   paidAt: opt(s),
   exportedAt: opt(s),
   version: n,
@@ -783,7 +810,7 @@ export const teamPersonSchema = z
     directReports: n,
     attendance: opt(z.object({ state: z.enum(LIVE_ATTENDANCE_STATES), checkInAt: opt(s), lateMinutes: opt(n) }).loose()),
     tracking: opt(z.object({ status: z.enum(TRACK_STATUSES), lastSeenAt: opt(s), batteryPct: opt(n) }).loose()),
-    visits: opt(z.object({ planned: n, done: n, missed: n, inProgress: n }).loose()),
+    visits: opt(z.object({ planned: n, done: n, plannedDone: opt(n), unplannedDone: opt(n), missed: n, inProgress: n }).loose()),
     tasks: opt(z.object({ overdue: n }).loose()),
     exceptions: opt(z.object({ open: n }).loose()),
     flags: z.array(z.enum(TEAM_FLAGS)),

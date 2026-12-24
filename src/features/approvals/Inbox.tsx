@@ -21,14 +21,15 @@ import { approvalsApi, recordsApi, type InboxBox } from '@/features/studio/api';
 import { loadOptions } from '@/features/studio/publish';
 import { labelOf } from '@/features/studio/hooks';
 import { UserPicker } from '@/features/studio/RecordsWorkspace';
-import { APPROVAL_STATUSES, type ApprovalAction, type ApprovalInboxItem, type ApprovalRequestDetail, type ApprovalStatus, type BulkResult } from '@/features/studio/schemas';
+import { APPROVAL_STATUSES, type ApprovalAction, type ApprovalInboxItem, type ApprovalPlanStop, type ApprovalRequestDetail, type ApprovalStatus, type BulkResult } from '@/features/studio/schemas';
 import { toast } from '@/store/toast';
 import { uuid } from '@/lib/utils';
 import { historyText, reasonText, STATUS_TONE, statusText, viaText } from './reason';
-import { actionLine, useApprovalLabels } from './labels';
+import { actionLine, humanize, useApprovalLabels } from './labels';
+import { useTerm } from '@/hooks';
 import { bumpApprovalsBadge } from './badge';
 import { humanTitle, periodFromData } from './period';
-import { useFactsLine } from './facts';
+import { factsBesideTitle, useFactsLine, useMasterNames, useTitleText } from './facts';
 import { codeText, usePlanFormat } from '@/features/planning/ui';
 
 export type InboxPortal = 'ORG' | 'MANAGER';
@@ -128,16 +129,19 @@ function InboxList({ box, query, canBulk, onOpen }: { box: InboxBox; query: Para
   };
   const fmt = usePlanFormat();
   const factsLine = useFactsLine(rows ?? NO_ROWS, fmt);
+  const titleText = useTitleText(rows ?? NO_ROWS, fmt);
+  const rowTitle = (r: ApprovalInboxItem) => titleText(humanTitle(r.title, r.entityKey, fmt), r, labels.entity(r.entityKey, r.entityLabels));
   const columns: Column<ApprovalInboxItem>[] = [
     {
       key: 'title',
       header: t('ai.col.record'),
       // §11.13: the entity name and the record's facts in words under the title (no codes, no ISO dates).
       cell: (r) => {
-        const line = factsLine(r);
+        const title = rowTitle(r);
+        const line = factsBesideTitle(factsLine(r), title);
         return (
           <div className="min-w-0">
-            <span className="font-medium text-ink-1">{humanTitle(r.title, r.entityKey, fmt)}</span>
+            <span className="font-medium text-ink-1" data-testid="ai-row-title">{title}</span>
             <div className="text-xs text-ink-3" data-testid="ai-row-facts">
               {[labels.entity(r.entityKey, r.entityLabels), line].filter(Boolean).join(' · ')}
             </div>
@@ -194,7 +198,7 @@ function InboxList({ box, query, canBulk, onOpen }: { box: InboxBox; query: Para
           columns={columns}
           rowKey={(r) => r.id}
           onRowClick={(r) => onOpen(r.id)}
-          rowLabel={(r) => t('ai.open', { title: humanTitle(r.title, r.entityKey, fmt) })}
+          rowLabel={(r) => t('ai.open', { title: rowTitle(r) })}
           selectable={canBulk}
           selected={selected}
           onSelectedChange={setSelected}
@@ -238,7 +242,9 @@ export function BulkDialog({ action, items: itemsNow, onClose }: { action: 'APPR
     }
   };
   const fmt = usePlanFormat();
-  const titleOf = (i: ApprovalInboxItem) => humanTitle(i.title, i.entityKey, fmt);
+  const labels = useApprovalLabels();
+  const titleText = useTitleText(items, fmt);
+  const titleOf = (i: ApprovalInboxItem) => titleText(humanTitle(i.title, i.entityKey, fmt), i, labels.entity(i.entityKey, i.entityLabels));
   const title = (id: string) => {
     const i = items.find((x) => x.id === id);
     return i ? titleOf(i) : id;
@@ -292,12 +298,14 @@ function RequestDrawer({ id, onClose, onChanged }: { id: string; onClose: () => 
   const r = d.data;
   const labels = useApprovalLabels();
   const fmt = usePlanFormat();
+  const one = useMemo(() => (r ? [r] : NO_ROWS), [r]);
+  const titleText = useTitleText(one, fmt);
   const reload = () => {
     setEpoch((x) => x + 1);
     onChanged();
   };
   return (
-    <Drawer open onClose={onClose} title={r ? humanTitle(r.title, r.entityKey, fmt, r.record.data) : t('ai.request')} description={r ? <span title={`${r.action} · ${r.entityKey} · ${r.ruleKey}`}>{t('ai.requestMeta', { action: actionLine(labels, r), entity: labels.entity(r.entityKey, r.entityLabels), rule: labels.rule(r.ruleKey, r.ruleLabels), v: r.ruleVersion })}</span> : undefined} width="lg">
+    <Drawer open onClose={onClose} title={r ? titleText(humanTitle(r.title, r.entityKey, fmt, r.record.data), r, labels.entity(r.entityKey, r.entityLabels)) : t('ai.request')} description={r ? <span title={`${r.action} · ${r.entityKey} · ${r.ruleKey}`}>{t('ai.requestMeta', { action: actionLine(labels, r), entity: labels.entity(r.entityKey, r.entityLabels), rule: labels.rule(r.ruleKey, r.ruleLabels), v: r.ruleVersion })}</span> : undefined} width="lg">
       {d.error && !r ? (
         <ErrorState error={d.error} onRetry={() => setEpoch((x) => x + 1)} />
       ) : !r ? (
@@ -330,6 +338,7 @@ function RequestDrawer({ id, onClose, onChanged }: { id: string; onClose: () => 
               <p className="text-sm text-ink-3">{t('ai.noForm')}</p>
             )}
           </section>
+          {r.planStops && <PlanStops stops={r.planStops} truncated={r.planStopsTruncated} />}
           <section aria-labelledby="ai-steps-h">
             <h3 id="ai-steps-h" className="mb-2 text-sm font-semibold text-ink-1">{t('ai.steps')}</h3>
             <ol className="space-y-2" data-testid="ai-steps">
@@ -382,6 +391,49 @@ function RequestDrawer({ id, onClose, onChanged }: { id: string; onClose: () => 
 }
 
 /** §11.10: a plan / plan change snapshot without a form — its kind and period in words, in the org's date format. */
+/**
+ * Simulator run 2 N4: the stops of a plan request in order (by day, then sequence) — who, where, why and when — so the
+ * approver decides on the plan itself, not only on its period.
+ */
+function PlanStops({ stops, truncated }: { stops: ApprovalPlanStop[]; truncated: boolean }) {
+  const fmt = usePlanFormat();
+  const term = useTerm();
+  const purposes = useMasterNames('visit_purpose', stops.some((s) => s.purposeCode));
+  const days = new Set(stops.map((s) => s.date ?? '')).size > 1;
+  const time = (s: ApprovalPlanStop) => (s.timeFrom && s.timeTo ? `${fmt.time(s.timeFrom)} – ${fmt.time(s.timeTo)}` : s.timeFrom ? fmt.time(s.timeFrom) : null);
+  const where = (s: ApprovalPlanStop) => [s.areaName, s.city].filter(Boolean).join(', ') || null;
+  return (
+    <section aria-labelledby="ai-stops-h" data-testid="ai-plan-stops">
+      <h3 id="ai-stops-h" className="mb-2 text-sm font-semibold text-ink-1">
+        {t('ai.stops.title', { n: fmt.num(stops.length) })}
+      </h3>
+      {stops.length === 0 ? (
+        <p className="text-sm text-ink-3">{t('ai.stops.none')}</p>
+      ) : (
+        <ol className="divide-y divide-line rounded-lg border border-line">
+          {stops.map((s, i) => (
+            <li key={s.itemId} className="flex gap-3 px-3 py-2 text-sm" data-testid="ai-plan-stop">
+              <span className="mt-0.5 w-6 shrink-0 text-right text-xs font-medium text-ink-3" aria-hidden>
+                {s.sequence ?? i + 1}.
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="font-medium text-ink-1">
+                  {s.customerName ?? t('ai.stops.noCustomer', { customer: term.customer.toLowerCase() })}
+                  {s.customerCode && <span className="ml-1.5 text-xs font-normal text-ink-3">{s.customerCode}</span>}
+                </p>
+                <p className="text-xs text-ink-3">
+                  {[days && s.date ? fmt.date(s.date) : null, where(s), s.purposeCode ? (purposes.get(s.purposeCode) ?? humanize(s.purposeCode)) : null, time(s)].filter(Boolean).join(' · ')}
+                </p>
+              </div>
+            </li>
+          ))}
+        </ol>
+      )}
+      {truncated && <p className="mt-1 text-xs text-ink-3">{t('ai.stops.truncated', { n: fmt.num(stops.length) })}</p>}
+    </section>
+  );
+}
+
 function PeriodSummary({ data }: { data: Record<string, unknown> }) {
   const fmt = usePlanFormat();
   const p = periodFromData(data)!;

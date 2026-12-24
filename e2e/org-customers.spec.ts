@@ -4,7 +4,7 @@
  * deactivation impact; beats list, create, add customers, keyboard re-ordering with the impact preview, assignment;
  * geofence list. axe (wcag22aa) on every screen.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 import { actAs, axeScan, dismissToasts, expectScreenReady, trackErrors } from './helpers';
 
 const reasonIn = async (page: Page, name: RegExp, text = 'E2E change') => {

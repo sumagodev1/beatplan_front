@@ -4,8 +4,8 @@
  * conditions on the person's role and the app (plain-language summaries, previewed on web / phone), state entry / exit
  * actions in the workflow designer, the approval level limit of the plan. axe (wcag22aa).
  */
-import { expect, test, type Locator, type Page } from '@playwright/test';
-import { actAs, axeScan, dismissToasts, expectScreenReady, trackErrors } from './helpers';
+import { expect, test, type Locator, type Page } from './fixtures';
+import { actAs, axeScan, dismissToasts, expectScreenReady, orgToday, trackErrors } from './helpers';
 
 const REASON = 'Phase 6 audit additions check';
 async function confirm(dialog: Locator, button: string | RegExp) {
@@ -21,7 +21,8 @@ type Bp = { tenantApi(m: string, p: string, b?: unknown): Promise<unknown>; mock
 const api = <T = Record<string, unknown>>(page: Page, method: string, path: string, body?: unknown) =>
   page.evaluate(([m, p, b]) => (window as unknown as { __bp: Bp }).__bp.tenantApi(m as string, p as string, b), [method, path, body] as const) as Promise<T>;
 const grant = (page: Page, keys: string[]) => page.evaluate((k) => (window as unknown as { __bp: Bp }).__bp.mockGrant(k), keys);
-const year = () => new Date().toISOString().slice(0, 4);
+/** The organization's year (auto-numbers reset by it), not the UTC one. */
+const year = async (page: Page) => (await orgToday(page)).slice(0, 4);
 
 test.describe('Audit additions (§11.9)', () => {
   test.beforeEach(async ({ page }) => actAs(page, 'ORG'));
@@ -47,7 +48,7 @@ test.describe('Audit additions (§11.9)', () => {
     await expect(an.getByTestId('an-field').locator('option[value="assetNo"]')).toBeEnabled();
     await expect(an.getByTestId('an-field').locator('option[value="name"]')).toBeDisabled();
     await expect(an.getByTestId('an-prefix')).toHaveValue('AST');
-    await expect(an.getByTestId('an-sample')).toContainText(`AST-${year()}-00001`);
+    await expect(an.getByTestId('an-sample')).toContainText(`AST-${await year(page)}-00001`);
     // a pattern without the running number → the server's reason in words, no sample
     await an.getByTestId('an-pattern').fill('{PREFIX}-{YYYY}');
     await expect(an.getByTestId('an-issues')).toContainText('needs the running number');
@@ -62,7 +63,7 @@ test.describe('Audit additions (§11.9)', () => {
     await expect(an).toContainText('needs YYYY,MM');
     await an.getByTestId('an-reset').selectOption('YEARLY');
     await an.getByTestId('an-pattern').fill('{PREFIX}-{YYYY}-{SEQ:5}');
-    await expect(an.getByTestId('an-sample')).toContainText(`AST-${year()}-00002`);
+    await expect(an.getByTestId('an-sample')).toContainText(`AST-${await year(page)}-00002`);
     expect(await axeScan(page)).toEqual([]);
     await page.getByTestId('eb-save').click();
     await confirm(page.getByRole('dialog', { name: 'Save draft' }), 'Save draft');
@@ -84,7 +85,7 @@ test.describe('Audit additions (§11.9)', () => {
     await page.getByTestId('rec-save').click();
     await expect(editor).toBeHidden();
     const drawer = page.getByTestId('rec-drawer');
-    await expect(drawer).toContainText(`AST-${year()}-00001`);
+    await expect(drawer).toContainText(`AST-${await year(page)}-00001`);
     expect(errors()).toEqual([]);
   });
 

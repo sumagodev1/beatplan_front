@@ -135,29 +135,53 @@ export function dayOfWeek(dateISO: string): number {
   return parseDate(dateISO).getDay();
 }
 
-const dateFmt = new Intl.DateTimeFormat('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
-const shortDateFmt = new Intl.DateTimeFormat('en-IN', { day: '2-digit', month: 'short' });
-const weekdayFmt = new Intl.DateTimeFormat('en-IN', { weekday: 'short', day: '2-digit', month: 'short' });
-const timeFmt = new Intl.DateTimeFormat('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
-const monthFmt = new Intl.DateTimeFormat('en-IN', { month: 'short', year: 'numeric' });
+/*
+ * Display of dates and instants. A calendar day (`YYYY-MM-DD`) is shown as written — it has no time zone. An instant
+ * (`2026-12-24T04:30:00Z`) is shown on the organization's clock (getOrgTimeZone; the browser's only when no
+ * organization zone is known), so a screen never shows a time from the browser's own zone next to one from the
+ * organization's (Phase 10 review, live screens).
+ */
+const fmtOpts = {
+  date: { day: '2-digit', month: 'short', year: 'numeric' },
+  short: { day: '2-digit', month: 'short' },
+  weekday: { weekday: 'short', day: '2-digit', month: 'short' },
+  time: { hour: '2-digit', minute: '2-digit', hour12: true },
+} satisfies Record<string, Intl.DateTimeFormatOptions>;
+const displayFmts = new Map<string, Intl.DateTimeFormat>();
+function displayFmt(kind: keyof typeof fmtOpts, zone: string | undefined): Intl.DateTimeFormat {
+  const key = `${kind}|${zone ?? ''}`;
+  let f = displayFmts.get(key);
+  if (!f) displayFmts.set(key, (f = new Intl.DateTimeFormat('en-IN', { ...fmtOpts[kind], timeZone: zone })));
+  return f;
+}
+/** Formats a day as written, or an instant in the organization's zone; '—' when the value is not a date. */
+function display(kind: keyof typeof fmtOpts, value: string): string {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    const [y, m, d] = value.split('-').map(Number);
+    return displayFmt(kind, 'UTC').format(new Date(Date.UTC(y, m - 1, d)));
+  }
+  const at = new Date(value);
+  return Number.isNaN(at.getTime()) ? '—' : displayFmt(kind, getOrgTimeZone() ?? undefined).format(at);
+}
+const monthFmt = new Intl.DateTimeFormat('en-IN', { month: 'short', year: 'numeric', timeZone: 'UTC' });
 
 export function fmtDate(value?: string | null): string {
   if (!value) return '—';
-  return dateFmt.format(value.length === 10 ? parseDate(value) : new Date(value));
+  return display('date', value);
 }
 
 export function fmtShortDate(value?: string | null): string {
   if (!value) return '—';
-  return shortDateFmt.format(value.length === 10 ? parseDate(value) : new Date(value));
+  return display('short', value);
 }
 
 export function fmtWeekday(value: string): string {
-  return weekdayFmt.format(value.length === 10 ? parseDate(value) : new Date(value));
+  return display('weekday', value);
 }
 
 export function fmtTime(iso?: string | null): string {
   if (!iso) return '—';
-  return timeFmt.format(new Date(iso));
+  return display('time', iso);
 }
 
 export function fmtDateTime(iso?: string | null): string {
@@ -166,7 +190,8 @@ export function fmtDateTime(iso?: string | null): string {
 }
 
 export function fmtMonth(value: string): string {
-  return monthFmt.format(parseDate(value.length === 7 ? value + '-01' : value));
+  const [y, m] = value.slice(0, 7).split('-').map(Number);
+  return monthFmt.format(new Date(Date.UTC(y, m - 1, 1)));
 }
 
 export function relativeTime(iso?: string | null, ref: Date = now()): string {
@@ -240,8 +265,56 @@ export function orgLocalToInstant(date: string, hhmm: string, tz: string | null 
   t = wall - offsetAt(t);
   return new Date(t).toISOString();
 }
-/** `YYYY-MM-DDTHH:mm` (a datetime-local value) → the instant in the organization's time zone. */
-export function orgDateTimeLocalToInstant(value: string, tz: string | null = getOrgTimeZone()): string {
-  const [date, time = '00:00'] = value.split('T');
-  return orgLocalToInstant(date, time, tz);
+/**
+ * `HH:mm` of a time value for a time input: a wall-clock time (`09:30`, `09:30:00`) is kept; an instant
+ * (`2026-12-22T04:00:00.000Z`) is converted to the organization's time zone. Anything else is ''.
+ */
+export function orgHHmm(value: string | null | undefined, tz: string | null = getOrgTimeZone()): string {
+  if (!value) return '';
+  if (/^\d{2}:\d{2}(:\d{2})?$/.test(value)) return value.slice(0, 5);
+  const at = new Date(value);
+  if (!/^\d{4}-\d{2}-\d{2}T/.test(value) || Number.isNaN(at.getTime())) return '';
+  if (!tz) return hhmm(value);
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', hour: '2-digit', minute: '2-digit' }).formatToParts(at);
+  const v = (k: string) => (parts.find((p) => p.type === k)?.value ?? '00').padStart(2, '0');
+  return `${v('hour') === '24' ? '00' : v('hour')}:${v('minute')}`;
+}
+
+/*
+ * Phase 10 review (merge blocker): a datetime-local input shows and takes a wall-clock time on the ORGANIZATION's clock;
+ * the stored value is an instant with an offset. The pair below is the only conversion between the two — fill, save,
+ * min and max all go through it. An empty or invalid value is '' / null (never "now", never a shifted time).
+ */
+const INSTANT_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})$/;
+const INPUT_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?$/;
+const pad2 = (n: number) => String(n).padStart(2, '0');
+/**
+ * An instant (`2026-12-24T04:30:00.000Z`, `…+05:30`) → the datetime-local value on the organization's clock
+ * (`2026-12-24T10:00`; `…T10:00:15` when the instant has seconds, so a field shown with seconds keeps them).
+ * Anything that is not an instant with an offset → ''.
+ */
+export function orgInstantToInput(value: unknown, tz: string | null = getOrgTimeZone()): string {
+  if (typeof value !== 'string' || !INSTANT_RE.test(value)) return '';
+  const at = new Date(value);
+  if (Number.isNaN(at.getTime())) return '';
+  let y: number, mo: number, d: number, h: number, mi: number, s: number;
+  if (tz) {
+    const parts = new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(at);
+    const v = (k: string) => Number(parts.find((p) => p.type === k)?.value ?? 0);
+    [y, mo, d, h, mi, s] = [v('year'), v('month'), v('day'), v('hour') % 24, v('minute'), v('second')];
+  } else [y, mo, d, h, mi, s] = [at.getFullYear(), at.getMonth() + 1, at.getDate(), at.getHours(), at.getMinutes(), at.getSeconds()];
+  if (y < 1000 || y > 9999) return '';
+  return `${y}-${pad2(mo)}-${pad2(d)}T${pad2(h)}:${pad2(mi)}${s ? `:${pad2(s)}` : ''}`;
+}
+/**
+ * A datetime-local value (`YYYY-MM-DDTHH:mm`, seconds optional) typed on the organization's clock → the instant
+ * (ISO, UTC). '' or anything that is not a real date and time → null.
+ */
+export function orgInputToInstant(value: string, tz: string | null = getOrgTimeZone()): string | null {
+  const m = INPUT_RE.exec(value);
+  if (!m) return null;
+  const [y, mo, d, h, mi, s] = [m[1], m[2], m[3], m[4], m[5], m[6] ?? '0'].map(Number);
+  const real = new Date(Date.UTC(y, mo - 1, d));
+  if (real.getUTCFullYear() !== y || real.getUTCMonth() !== mo - 1 || real.getUTCDate() !== d || h > 23 || mi > 59 || s > 59) return null;
+  return orgLocalToInstant(`${m[1]}-${m[2]}-${m[3]}`, `${m[4]}:${m[5]}:${pad2(s)}`, tz);
 }

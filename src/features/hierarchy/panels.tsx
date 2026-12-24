@@ -8,7 +8,8 @@ import { useId, useMemo, useRef, useState } from 'react';
 import { CalendarClock, Eye, History, Layers, Pencil, Power, ShieldCheck, Trash2, UserPlus, UserX } from 'lucide-react';
 import { hasMessage, t, tn, type MessageKey } from '@/i18n';
 import { usePerms } from '@/hooks';
-import { fmtDateTime, orgDayOf } from '@/lib/time';
+import { orgDayOf } from '@/lib/time';
+import { formatOrgDateTime } from '@/lib/orgFormat';
 import { toast } from '@/store/toast';
 import { useAsync } from '@/auth/hooks';
 import { Badge, Button, Callout, Card, Checkbox, Dialog, EmptyState, Field, Input, NumberInput, SearchInput, Select, Textarea } from '@/components/ui';
@@ -221,7 +222,7 @@ export function HistoryPanel({ treeKey, onViewAsOf }: { treeKey: string; onViewA
                   <div className="min-w-0 flex-1">
                     <div className="font-medium">{historyText(h)}</div>
                     <div className="text-[12px] text-ink-3">
-                      {fmtDateTime(h.createdAt)} · {h.actorName ?? t('h.history.system')} · {t('h.history.version', { n: h.treeVersion })}
+                      {formatOrgDateTime(h.createdAt)} · {h.actorName ?? t('h.history.system')} · {t('h.history.version', { n: h.treeVersion })}
                     </div>
                     {h.reason && <div className="text-[12px] text-ink-2">“{h.reason}”</div>}
                   </div>

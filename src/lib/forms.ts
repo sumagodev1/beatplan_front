@@ -1,5 +1,6 @@
 import type { FieldDef, FieldType, VisibilityRule } from '@/types';
 import { applyLogic, truthy as engineTruthy, type Logic } from '@/generated/form-engine';
+import { orgDayOf } from '@/lib/time';
 
 export interface FieldTypeMeta {
   label: string;
@@ -65,7 +66,7 @@ export function ruleLogic(rule: VisibilityRule): Logic {
 
 export function ruleMatches(rule: VisibilityRule, values: Record<string, unknown>): boolean {
   try {
-    return engineTruthy(applyLogic(ruleLogic(rule), values));
+    return engineTruthy(applyLogic(ruleLogic(rule), values, { today: orgDayOf() }));
   } catch {
     return false;
   }

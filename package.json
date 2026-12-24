@@ -17,6 +17,7 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "test:e2e": "playwright test",
+    "test:e2e:night": "E2E_CLOCK=2026-12-27T00:30:00+05:30 playwright test",
     "test:e2e:install": "playwright install chromium",
     "gen:api": "node scripts/gen-api.mjs",
     "gen:api:check": "node scripts/gen-api.mjs --check"

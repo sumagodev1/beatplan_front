@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { hasMessage, t } from '@/i18n';
 import { ApiError } from '@/api/errors';
+import { orgLocalToInstant } from '@/lib/time';
 import { useConfirmStore } from '@/store/toast';
 import { useSession } from '@/store/session';
 import { invalidateStudio } from '@/features/studio/hooks';
@@ -98,8 +99,9 @@ const detail = (userId: string, userName: string) => ({
     statusLabels: { en: 'Present' },
     workTypeCode: 'FIELD',
     shiftCode: 'GENERAL',
-    expectedStart: '09:30',
-    expectedEnd: '18:30',
+    // UI review H4: the server sends instants (as the mock now does)
+    expectedStart: orgLocalToInstant('2026-12-21', '09:30'),
+    expectedEnd: orgLocalToInstant('2026-12-21', '18:30'),
     lateMinutes: null,
     earlyExitMinutes: null,
     workedMinutes: null,
@@ -134,8 +136,13 @@ describe('H5: "Correct this day" in the day drawer', () => {
     fireEvent.click(await screen.findByTestId('p9-att-correct-day'));
     expect(await screen.findByTestId('p9-corr-onbehalf')).toHaveTextContent('Asha');
     expect(screen.getByLabelText(new RegExp(`^${t('p9.date')}`))).toBeDisabled();
+    expect(screen.getByTestId('p9-att-day')).toHaveTextContent('09:30 – 18:30');
     expect((screen.getByLabelText(new RegExp(`^${t('p9.att.checkOut')}`)) as HTMLInputElement).value).toBe('18:30');
     fireEvent.change(screen.getByTestId('p9-corr-reason'), { target: { value: 'FORGOT' } });
+    // an empty time blocks Send (a cut instant once counted as filled)
+    fireEvent.change(screen.getByLabelText(new RegExp(`^${t('p9.att.checkOut')}`)), { target: { value: '' } });
+    expect(screen.getByTestId('p9-corr-send')).toBeDisabled();
+    fireEvent.change(screen.getByLabelText(new RegExp(`^${t('p9.att.checkOut')}`)), { target: { value: '18:30' } });
     fireEvent.click(screen.getByTestId('p9-corr-send'));
     await waitFor(() => expect(fw['attendanceApi.requestCorrection']).toHaveBeenCalled());
     const body = (fw['attendanceApi.requestCorrection'].mock.calls[0] as unknown as [Record<string, unknown>])[0];
@@ -180,8 +187,8 @@ describe('EW: My attendance on GET /me/attendance', () => {
     leaveTypeCode: null,
     nonWorking: null,
     shift: { code: 'GENERAL', start: '09:30', end: '18:30', graceMinutes: 15 },
-    expectedStart: '09:30',
-    expectedEnd: '18:30',
+    expectedStart: orgLocalToInstant(date, '09:30'),
+    expectedEnd: orgLocalToInstant(date, '18:30'),
     ...over,
   });
   it('shows my days, a weekly off in words and correction defaults from the shift', async () => {
@@ -195,7 +202,7 @@ describe('EW: My attendance on GET /me/attendance', () => {
           myDay('2026-12-20', { dayId: null, statusCode: null, statusCodes: [], checkInAt: null, checkOutAt: null, workedMinutes: null, nonWorking: { kind: 'WEEKLY_OFF', label: null }, shift: null }),
           myDay('2026-12-21'),
         ],
-        totals: { present: 1, absent: 0, late: 0, earlyExit: 0, halfDay: 0, leave: 0, weeklyOff: 1, holiday: 0, onDuty: 0, workedMinutes: 540 },
+        totals: { present: 1, absent: 0, late: 0, earlyExit: 0, halfDay: 0, leave: 0, weeklyOff: 1, holiday: 0, onDuty: 0, workedMinutes: 540, attended: 1, halfDayLeave: 0, workedOnOffDay: 0 },
       }),
     ) as unknown as Fn;
     fw['attendanceApi.corrections'] = vi.fn(() => Promise.resolve(pageOf([]))) as unknown as Fn;

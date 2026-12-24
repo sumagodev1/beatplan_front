@@ -12,7 +12,7 @@ import { Badge, Button, Callout, Checkbox, DataTable, Field, NumberInput, Panel,
 import { platformApi, type OverrideInput } from '../api';
 import { codeLabel, featureName, planName, preflightOf, rememberFeatureLabels } from '../errors';
 import type { EntitlementItem, OverridePreflight, PlanPreflight, PreflightViolation, TenantEntitlements } from '../schemas';
-import { Async, ErrorState, Pager, PreflightView, ReasonDialog, WriteButton, limitText, useCanWritePlatform, usePaged } from '../ui';
+import { Async, ErrorState, Pager, PreflightView, ReasonDialog, WriteButton, useCanWritePlatform, usePaged, usedOfLimit } from '../ui';
 
 interface Draft {
   enabled?: boolean;
@@ -150,7 +150,7 @@ function EntitlementEditor({ data, onSaved }: { data: TenantEntitlements; onSave
                           <span className="block font-medium">{name}</span>
                           <span className="flex flex-wrap items-center gap-1 text-xs text-ink-3">
                             <Badge tone={i.source === 'OVERRIDE' ? 'amber' : i.source === 'ADDON' ? 'sky' : 'neutral'}>{codeLabel('p.source', i.source)}</Badge>
-                            {i.used !== null && <span data-testid={`ent-used-${i.key}`}>{t('sa.ent.used', { used: i.used, limit: limitText(i.limit) })}</span>}
+                            {i.used !== null && <span data-testid={`ent-used-${i.key}`}>{usedOfLimit(i.key, i.used, i.limit)}</span>}
                           </span>
                         </span>
                         {i.kind === 'LIMIT' ? (

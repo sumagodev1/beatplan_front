@@ -133,6 +133,11 @@ export function PolicyEditor({
                             </span>
                           )}
                         </div>
+                        {text.hint(f.path) && (
+                          <p className="mt-0.5 text-xs text-ink-3" data-testid="policy-hint">
+                            {text.hint(f.path)}
+                          </p>
+                        )}
                         {mode === 'override' && (
                           <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-ink-3" data-testid="policy-inherits">
                             {t('rbac.policy.inheritsFrom', { value: text.value(f, inh.value) })} {sourceText(inh.source)}

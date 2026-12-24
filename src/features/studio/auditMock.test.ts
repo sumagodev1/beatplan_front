@@ -165,3 +165,23 @@ describe('§11.9.5 approval levels', () => {
     expect((await fail(api.patch(`${S}/approval-rules/r1`, { definition: def(16), version: r.version, reason: R }))).status).toBe(400);
   });
 });
+
+describe('§11.8 records export takes the list query', () => {
+  it('search / state / sort / order apply; no sort → creation order; a bad sort is the list error', async () => {
+    await entity('gauge', { schemaVersion: 1, fields: [{ key: 'name', type: 'text', labels: L('Name') }, { key: 'reading', type: 'number', labels: L('Reading') }] } as FormSchema);
+    grant(admin, ['entity.gauge.export']);
+    for (const [name, reading] of [['Boiler', 7], ['Pump', 3], ['Boiler annex', 12]] as const) await api.post('/entities/gauge/records', { data: { name, reading } });
+    const csv = async (query: Record<string, string>) => {
+      const res = await api.get('/entities/gauge/records/export.csv', { query, responseType: 'blob' });
+      const text = (await (res.data as { blob: Blob }).blob.text()).replace(/^\uFEFF/, '');
+      return text.trim().split('\n').slice(1).map((l) => l.split(','));
+    };
+    const nameCol = (rows: string[][]) => rows.map((r) => r.find((c) => /Boiler|Pump/.test(c)));
+    // no sort: creation order (ties within one millisecond by id), whatever the list shows
+    const created = entityRecordSchema.array().parse((await api.get('/entities/gauge/records', { query: { sort: 'createdAt', order: 'asc' } })).data);
+    expect((await csv({})).map((r) => r[0])).toEqual([...created].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)).map((r) => r.id));
+    expect(nameCol(await csv({ sort: 'reading', order: 'desc' }))).toEqual(['Boiler annex', 'Boiler', 'Pump']);
+    expect(nameCol(await csv({ search: 'boiler', sort: 'reading', order: 'asc' }))).toEqual(['Boiler', 'Boiler annex']);
+    expect(await fail(api.get('/entities/gauge/records/export.csv', { query: { sort: 'nope' }, responseType: 'blob' }))).toMatchObject({ status: 400 });
+  });
+});

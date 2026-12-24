@@ -45,6 +45,8 @@ export const notificationsApi = {
     return { items: res.data, nextCursor: res.pagination?.nextCursor ?? null, hasMore: Boolean(res.pagination?.hasMore) };
   },
   count: () => get('/me/notifications/count', S.unreadCountSchema),
+  /** Phase 10 §11.5: one of my notifications (deep-link open) — marks it read; another person's / unknown → 404. */
+  open: (id: string) => get(`/me/notifications/${enc(id)}`, S.notificationItemSchema),
   read: (body: { ids?: string[]; all?: true }) => post('/me/notifications/read', body, S.updatedSchema),
   preferences: () => get('/me/notification-preferences', S.notificationPreferencesSchema),
   savePreferences: (body: { version: number; events: { eventCode: string; channel: string; enabled: boolean }[] }) => put('/me/notification-preferences', body, S.notificationPreferencesSchema),

@@ -14,6 +14,8 @@ import { enP7cust } from './en.p7cust';
 import { enRoutes } from './en.routes';
 import { enP8 } from './en.p8';
 import { enP9 } from './en.p9';
+import { enP10 } from './en.p10';
+import { enP10Terms } from './en.p10terms';
 
 const base = {
   'time.seconds': '{s} s',
@@ -389,6 +391,6 @@ const base = {
 } as const;
 
 /** Phase 3 (Super Admin, subscriptions, entitlements) messages live in en.platform.ts. */
-export const en = { ...base, ...enPlatform, ...enCloseout, ...enRbac, ...enHierarchy, ...enStudio, ...enRecords, ...enAudit6, ...enOrgcore, ...enP7ui, ...enP7beats, ...enP7map, ...enP7cust, ...enRoutes, ...enP8, ...enP9 } as const;
+export const en = { ...base, ...enPlatform, ...enCloseout, ...enRbac, ...enHierarchy, ...enStudio, ...enRecords, ...enAudit6, ...enOrgcore, ...enP7ui, ...enP7beats, ...enP7map, ...enP7cust, ...enRoutes, ...enP8, ...enP9, ...enP10, ...enP10Terms } as const;
 
 export type MessageKey = keyof typeof en;

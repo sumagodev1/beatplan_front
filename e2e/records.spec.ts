@@ -4,7 +4,7 @@
  * through the form renderer with a server-side unique error, edit, relations-free detail, CSV import with a dry-run
  * error report then a clean import, export. axe (wcag22aa).
  */
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from './fixtures';
 import { actAs, axeScan, dismissToasts, expectScreenReady, trackErrors } from './helpers';
 
 const REASON = 'Phase 6 end-to-end check';

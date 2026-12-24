@@ -256,7 +256,7 @@ interface MJob {
   createdAt: string;
   finishedAt: string;
 }
-interface MSubmission {
+export interface MSubmission {
   id: string;
   formKey: string;
   formVersion: number;
@@ -382,7 +382,14 @@ function tenant(tenantId: string): TStudio {
     seedLists(state.tenants[tenantId], withP7Masters(MASTER_SEED), nowIso());
     if (state.tenants[tenantId].lists.length !== before) save();
   }
-  return state.tenants[tenantId];
+  const t = state.tenants[tenantId];
+  for (const w of workForms?.forms() ?? []) {
+    if (t.forms.some((f) => f.key === w.key)) continue;
+    const at = nowIso();
+    t.forms.push({ id: uuid(), key: w.key, labels: w.labels, description: {}, purpose: w.purpose, entityKey: null, status: 'ACTIVE', draft: structuredClone(w.schema), draftDirty: false, versions: [{ version: 1, body: structuredClone(w.schema), publishedAt: at, publishedBy: null, reason: 'Default form' }], version: 1, updatedAt: at });
+    save();
+  }
+  return t;
 }
 
 /* ---------------- helpers ---------------- */
@@ -595,9 +602,23 @@ export interface MockExternalApprovals {
   owns(tenantId: string, requestId: string): boolean;
   act(req: MockRequest, requestId: string): unknown;
   /** Inbox rows (ApprovalInboxItem) of the caller for a box; merged with the engine's own. */
-  inbox?(req: MockRequest, box: string): { id: string; createdAt: string; entityKey: string; status: string; step: { overdue: boolean } }[];
+  inbox?(req: MockRequest, box: string): { id: string; createdAt: string; entityKey: string; status: string; step: { overdue: boolean }; mine?: { delegatedFrom: string | null } | null }[];
   /** ApprovalRequestDetail of an owned request. */
   detail?(req: MockRequest, requestId: string): unknown;
+}
+/**
+ * Work forms another mock owns (the visit purpose form of the fieldwork mock): their definitions are published here
+ * (key, labels, purpose, schema — version 1), their answers are the other mock's (a submission per completed visit,
+ * with the visit's customer, as the server stores them, round 3), merged into the client reads; customer names too.
+ */
+export interface MockWorkForms {
+  forms(): { key: string; labels: Labels; purpose: string; schema: FormSchema }[];
+  submissions(tenantId: string, formKey: string): MSubmission[];
+  customerName(tenantId: string, id: string): string | null;
+}
+let workForms: MockWorkForms | null = null;
+export function setMockWorkForms(x: MockWorkForms | null) {
+  workForms = x;
 }
 let externalApprovals: MockExternalApprovals | null = null;
 export function setMockExternalApprovals(x: MockExternalApprovals | null) {
@@ -1002,8 +1023,8 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
   const approvalFacts = (c: Caller, r: MRequest) => {
     const v = (r.snapshot ?? {}) as Record<string, unknown>;
     const str = (k: string) => (typeof v[k] === 'string' && v[k] ? (v[k] as string) : null);
-    const start = str('periodStart') ?? str('periodFrom') ?? str('fromDate') ?? str('date');
-    const end = str('periodEnd') ?? str('periodTo') ?? str('toDate') ?? start;
+    const start = str('periodStart') ?? str('periodFrom') ?? str('fromDate') ?? str('date') ?? str('fromDay');
+    const end = str('periodEnd') ?? str('periodTo') ?? str('toDate') ?? str('date') ?? str('toDay') ?? start;
     const period = start && end ? { start, end, label: str('periodLabel') ?? (start === end ? start : `${start} – ${end}`) } : null;
     const amount = typeof v.totalAmount === 'number' && str('currency') ? { value: v.totalAmount, currency: str('currency')! } : null;
     const subjectId = r.ownerUserId || r.requesterId;
@@ -1021,8 +1042,19 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       dueAt: str('dueAt'),
       number: str('number'),
     };
-    return { period, amount, subject: { id: subjectId, name: userName(c.tenantId, subjectId) ?? '—' }, facts };
+    // Simulator part 2 (§11.11): the parts of the title; `text` only for titles the person typed (task, dynamic record).
+    const kind = str('kind') ?? str('planKind') ?? str('periodKind');
+    const titleParts = {
+      personName: userName(c.tenantId, subjectId) || str('ownerName') || str('userName'),
+      customerName: str('customerName') ?? (r.entityKey === 'customer_verification' ? str('name') : null),
+      number: str('number'),
+      periodKind: !start ? null : kind === 'DAY' || kind === 'WEEK' || kind === 'MONTH' ? kind : ('RANGE' as const),
+      text: DERIVED_TITLE.has(r.entityKey) ? null : r.title || null,
+    };
+    return { period, amount, subject: { id: subjectId, name: userName(c.tenantId, subjectId) ?? '—' }, facts, titleParts };
   };
+  /** Server DERIVED_TITLE: core objects whose request title is only derived parts (titleParts.text null). */
+  const DERIVED_TITLE = new Set(['leave_request', 'attendance_correction', 'plan', 'plan_change', 'visit', 'carry_forward', 'target', 'customer_verification', 'expense_claim']);
   /** §11.13: names of the Phase 9 core entities (server: en / hi / mr for every core entity). */
   const CORE_ENTITY_LABELS: Record<string, { en: string; hi: string; mr: string }> = {
     leave_request: { en: 'Leave request', hi: 'छुट्टी अनुरोध', mr: 'रजा विनंती' },
@@ -1079,6 +1111,9 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       })),
       history: [...r.actions].reverse().map((a) => ({ id: a.id, action: a.action, stepIndex: a.stepIndex, actor: ref(c, a.actorId), onBehalfOf: ref(c, a.onBehalfOf), comment: a.comment, details: a.details, createdAt: a.at })),
       can: { approve: canDecide_, reject: canDecide_, return: canDecide_, delegate: canDecide_ && def.delegationAllowed, comment: pending && participant, cancel: pending && r.requesterId === c.userId },
+      // Simulator part 2 N4: stops only for `plan` requests (answered by the planning mock); none here.
+      planStops: null,
+      planStopsTruncated: false,
     };
   };
   const forbiddenReason = (reason: string, message: string, extra: Record<string, unknown> = {}) => err('FORBIDDEN', message, 403, { reason, ...extra });
@@ -1610,7 +1645,7 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
   const checkDefinition = (t: TStudio, key: string, input: unknown): EntityDefinition => {
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw invalid('definition', 'Required');
     const d = input as Record<string, unknown>;
-    strictKeys(d, ['schema', 'titleTemplate', 'searchFields', 'listColumns', 'relations', 'workflowKey', 'nodeTreeKey', 'ownerMode', 'editPolicy', 'autoNumber'], 'definition');
+    strictKeys(d, ['schema', 'titleTemplate', 'searchFields', 'listColumns', 'relations', 'workflowKey', 'nodeTreeKey', 'ownerMode', 'editPolicy', 'autoNumber', 'mobileOffline'], 'definition');
     const schema = checkSchemaOr400(t, d.schema, 'definition.schema');
     if (d.titleTemplate !== undefined && (typeof d.titleTemplate !== 'string' || d.titleTemplate.length > 200)) throw invalid('definition.titleTemplate', 'At most 200 characters');
     const relationsIn = d.relations ?? [];
@@ -1625,6 +1660,8 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       if (cardinality !== 'ONE' && cardinality !== 'MANY') throw invalid(`definition.relations.${i}.cardinality`, 'ONE or MANY');
       return { key: o.key, labels: looseLabels(o.labels, `definition.relations.${i}.labels`), target, cardinality: cardinality as 'ONE' | 'MANY' };
     });
+    // Phase 10 §11.2: offline on the phone — a boolean, stored only when true.
+    if (d.mobileOffline !== undefined && typeof d.mobileOffline !== 'boolean') throw invalid('definition.mobileOffline', 'Expected a boolean');
     const ownerMode = d.ownerMode === undefined ? 'CREATOR' : d.ownerMode;
     if (ownerMode !== 'CREATOR' && ownerMode !== 'ASSIGNED') throw invalid('definition.ownerMode', 'CREATOR or ASSIGNED');
     // §11.9.3 EntityAutoNumber (strict): field, pattern 1–60, prefix?, reset NEVER | YEARLY | MONTHLY.
@@ -1651,6 +1688,7 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       ownerMode,
       ...(d.editPolicy !== undefined ? { editPolicy: d.editPolicy as EntityDefinition['editPolicy'] } : {}),
       autoNumber,
+      ...(d.mobileOffline === true ? { mobileOffline: true } : {}),
     };
     const issues = definitionIssues(def).map((i) => ({ ...i, path: `definition.${i.path}` }));
     def.relations.forEach((r, i) => {
@@ -1884,23 +1922,47 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
 
     /* ================= §11.4 forms for clients ================= */
     .on('GET', '/forms', (req) => {
-      const c = need(req, ['form.submission.create'], 'dynamic_entities');
+      // sim run 2 (backend 1b71746): fill in or read submissions
+      const c = need(req, ['form.submission.create', 'form.submission.view'], 'dynamic_entities');
       const purpose = req.query.get('purpose');
       if (purpose && !FORM_PURPOSES.includes(purpose)) throw invalid('purpose', 'custom, visit, task, claim or entity');
       return c.t.forms.filter((f) => f.status === 'ACTIVE' && published(f) && (!purpose || f.purpose === purpose)).map((f) => publishedFormDto(f, published(f)!));
     })
     .on('GET', '/forms/submissions/:id', (req) => {
       const c = need(req, ['form.submission.view'], 'dynamic_entities');
-      const s = c.t.submissions.find((x) => x.id === req.params.id);
+      const s = allSubmissions(c).find((x) => x.id === req.params.id);
       if (!s || !submissionVisible(c, s)) throw notFound('Submission');
       return submissionDto(c, s);
     })
     .on('GET', '/forms/:key/published', (req) => {
-      const c = need(req, ['form.submission.create'], 'dynamic_entities');
-      const f = c.t.forms.find((x) => x.key === req.params.key && x.status === 'ACTIVE');
+      const c = need(req, ['form.submission.create', 'form.submission.view'], 'dynamic_entities');
       const want = req.query.get('version');
-      const v = f && (want ? versionAt(f, Number(want)) : published(f));
-      if (!f || !v) throw notFound('Form');
+      const asked = want ? Number(want) : null;
+      // server publishedIn / readsSubmissionOf: a submission of this version the caller may read — their own, or in
+      // form.submission.view scope
+      const readsSubmissionOf = (key: string, n: number) => {
+        const scope = c.perms.has('form.submission.view') ? mockVisibleUsers(c.tenantId, c.userId, 'form.submission.view') : new Set<string>();
+        return allSubmissions(c, key).some((x) => x.formKey === key && x.formVersion === n && (x.submittedBy === c.userId || scope === 'ALL' || scope.has(x.submittedBy)));
+      };
+      const withdrawn = () => err('NOT_FOUND', 'Form not found', 404, { reason: 'FORM_WITHDRAWN' });
+      const active = c.t.forms.find((x) => x.key === req.params.key && x.status === 'ACTIVE');
+      const current = active && published(active);
+      if (!active || !current) {
+        // round 3 W1: a deactivated / withdrawn form stays readable at a version a readable submission used
+        const closed = c.t.forms.find((x) => x.key === req.params.key);
+        const v = closed && asked !== null && readsSubmissionOf(closed.key, asked) ? versionAt(closed, asked) : null;
+        if (!closed || !v) throw withdrawn();
+        return publishedFormDto(closed, v);
+      }
+      const f = active;
+      const version = asked ?? current.version;
+      // a version that is missing — or, for a viewer without create, an older one none of its readable submissions
+      // used — is FORM_VERSION_GONE
+      const gone = () => err('NOT_FOUND', 'Form version not found', 404, { reason: 'FORM_VERSION_GONE', version });
+      const viewerOnly = !c.perms.has('form.submission.create');
+      if (version !== current.version && viewerOnly && !readsSubmissionOf(f.key, version)) throw gone();
+      const v = versionAt(f, version);
+      if (!v) throw gone();
       return publishedFormDto(f, v);
     })
     .on('POST', '/forms/:key/submissions', (req) => {
@@ -1935,7 +1997,7 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       const c = need(req, ['form.submission.view'], 'dynamic_entities');
       formOr404(c.t, req.params.key);
       const q = req.query;
-      const rows = c.t.submissions
+      const rows = allSubmissions(c, req.params.key)
         .filter((s) => s.formKey === req.params.key && submissionVisible(c, s))
         .filter((s) => (!q.get('recordId') || s.recordId === q.get('recordId')) && (!q.get('customerId') || s.customerId === q.get('customerId')) && (!q.get('submittedBy') || s.submittedBy === q.get('submittedBy')) && (!q.get('formVersion') || s.formVersion === Number(q.get('formVersion'))))
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
@@ -2188,9 +2250,19 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       if (!c.perms.has(entityPerm(req.params.key, 'view'))) throw err('FORBIDDEN', 'You do not have access to this function', 403, { permission: entityPerm(req.params.key, 'view') });
       const { e, p } = liveEntity(c.t, req.params.key);
       const keys = p.body.schema.fields.filter((f) => SCALAR_TYPES.has(f.type)).map((f) => f.key);
-      const rows = filteredRecords(c, e.key, p.body, req.query, 'export');
+      // §11.8 (web ask): the list query applies; no sort → creation order, a sort → exactly the list's order
+      const q = req.query;
+      const found = filteredRecords(c, e.key, p.body, q, 'export');
+      const asked = q.get('sort') !== null || q.get('order') !== null;
+      const sortKey = q.get('sort') ?? 'updatedAt';
+      const rows = asked ? sortRecords(found, p.body, sortKey, q.get('order') ?? 'desc') : [...found].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
       if (rows.length > EXPORT_MAX_ROWS) throw invalid('limit', `At most ${EXPORT_MAX_ROWS} rows`, 'TOO_MANY_ROWS');
-      audit(c, 'entity_records.exported', `entity_record:${e.key}`, null, null, { rows: rows.length });
+      const filters = Object.fromEntries([...q.entries()].filter(([k]) => k.startsWith('f.')).map(([k, v]) => [k.slice(2), v]));
+      const described = q.get('search') || q.get('state') || Object.keys(filters).length || asked;
+      audit(c, 'entity_records.exported', `entity_record:${e.key}`, null, null, {
+        rows: rows.length,
+        ...(described ? { query: { search: q.get('search'), state: q.get('state'), filters, sort: asked ? sortKey : null } } : {}),
+      });
       const csv = toCsv(['id', 'title', 'state', 'node_id', 'owner_user_id', ...keys, 'updated_at'], rows.map((r) => [r.id, titleOf(c.t, r), r.stateKey ?? '', r.nodeId ?? '', r.ownerUserId ?? '', ...keys.map((k) => toCsvCell(r.data[k])), r.updatedAt]));
       return new Response(csv, { status: 200, headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${e.key}-${todayIso()}.csv"` } });
     })
@@ -2258,7 +2330,14 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       const c = need(req, [entityPerm(req.params.key, 'view')], 'dynamic_entities');
       const { e, p } = liveEntity(c.t, req.params.key);
       const rows = filteredRecords(c, e.key, p.body, req.query, 'view');
-      return keysetPage(rows, req.query, (r) => recordDto(c, r), (r) => r.updatedAt);
+      const sort = req.query.get('sort') ?? 'updatedAt';
+      const order = req.query.get('order') ?? 'desc';
+      if (sort === 'updatedAt' && order === 'desc') {
+        const cur = req.query.get('cursor');
+        if (cur?.startsWith('s.')) throw invalid('cursor', 'This cursor belongs to another sort', 'INVALID');
+        return keysetPage(rows, req.query, (r) => recordDto(c, r), (r) => r.updatedAt);
+      }
+      return sortedRecordPage(rows, p.body, sort, order, req.query, (r) => recordDto(c, r));
     })
     .on('POST', '/entities/:key/records', (req) => {
       const c = need(req, [entityPerm(req.params.key, 'create')], 'dynamic_entities');
@@ -2518,10 +2597,12 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       const c = need(req, PERMS.inboxView, 'approvals');
       runMaintenance(c.tenantId, c.t);
       const mine = c.t.requests.filter((r) => r.status === 'PENDING' && myPending(r, c.userId).length > 0);
+      // the same requests as box "mine" lists: core-object approvals of other modules (plans, plan changes, moves) too
+      const ext = (externalApprovals?.inbox?.(req, 'mine') ?? []).filter((r) => r.status === 'PENDING');
       return {
-        mine: mine.length,
-        delegated: mine.filter((r) => myPending(r, c.userId).some((a) => a.delegatedFrom)).length,
-        overdue: mine.filter((r) => { const st = r.steps[r.currentStep]; return Boolean(st?.dueAt && st.dueAt < nowIso()); }).length,
+        mine: mine.length + ext.length,
+        delegated: mine.filter((r) => myPending(r, c.userId).some((a) => a.delegatedFrom)).length + ext.filter((r) => r.mine?.delegatedFrom).length,
+        overdue: mine.filter((r) => { const st = r.steps[r.currentStep]; return Boolean(st?.dueAt && st.dueAt < nowIso()); }).length + ext.filter((r) => r.step.overdue).length,
       };
     })
     .on('GET', '/approvals/inbox', (req) => {
@@ -2685,12 +2766,20 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
     return { key: f.key, labels: f.labels, description: f.description, purpose: f.purpose, entityKey: f.entityKey, version: v.version, schema: v.body, publishedAt: v.publishedAt };
   }
   function submissionDto(c: Caller, s: MSubmission) {
-    return { id: s.id, formKey: s.formKey, formVersion: s.formVersion, entityKey: s.entityKey, recordId: s.recordId, customerId: s.customerId, data: s.data, submittedBy: s.submittedBy, submittedByName: userName(c.tenantId, s.submittedBy), operationId: s.operationId, clientTime: s.clientTime, createdAt: s.createdAt };
+    return { id: s.id, formKey: s.formKey, formVersion: s.formVersion, entityKey: s.entityKey, recordId: s.recordId, customerId: s.customerId, customerName: s.customerId ? (workForms?.customerName(c.tenantId, s.customerId) ?? null) : null, data: s.data, submittedBy: s.submittedBy, submittedByName: userName(c.tenantId, s.submittedBy), operationId: s.operationId, clientTime: s.clientTime, createdAt: s.createdAt };
   }
   /** Submission scope = the submitter within the caller's scope of form.submission.view. */
   function submissionVisible(c: Caller, s: MSubmission) {
-    const v = mockVisibleUsers(c.tenantId, c.userId, 'form.submission.view');
+    // server (N2): answers of a visit form — the owner, or visit.record.view in scope of the owner
+    const visit = c.t.forms.find((f) => f.key === s.formKey)?.purpose === 'visit';
+    if (visit && s.submittedBy === c.userId) return true;
+    const v = mockVisibleUsers(c.tenantId, c.userId, visit ? 'visit.record.view' : 'form.submission.view');
     return v === 'ALL' || v.has(s.submittedBy);
+  }
+  /** The tenant's own submissions plus the work-form answers of other mocks (never stored twice). */
+  function allSubmissions(c: Caller, formKey?: string): MSubmission[] {
+    const keys = formKey ? [formKey] : c.t.forms.filter((f) => f.purpose !== 'custom' && f.purpose !== 'entity').map((f) => f.key);
+    return [...c.t.submissions, ...keys.flatMap((k) => workForms?.submissions(c.tenantId, k) ?? [])];
   }
   /** Keyset page over rows already sorted newest first by (sortKey desc, id desc). */
   function keysetPage<T extends { id: string }>(rows: T[], q: URLSearchParams, dto: (r: T) => unknown, sortKey: (r: T) => string) {
@@ -2714,6 +2803,53 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
     const page = rows.slice(start, start + limit);
     const last = page[page.length - 1];
     return mockCursorPage(page.map(dto), start + limit < rows.length && last ? btoa(`${sortKey(last)}|${last.id}`) : null);
+  }
+  /**
+   * Phase 10 §11.2 records sort: `sort` = updatedAt | createdAt | status | a top-level field of a sortable type, `order`
+   * asc | desc; empty values last in both directions; ties by id. The cursor (`s.`-prefixed) belongs to one sort + order.
+   */
+  const SORTABLE_TYPES = new Set(['text', 'qr', 'dropdown', 'radio', 'number', 'decimal', 'currency', 'rating', 'date', 'datetime']);
+  const NUMERIC_TYPES = new Set(['number', 'decimal', 'currency', 'rating']);
+  /** Order of the list (and of the export when it names a sort, §11.8): empty values last, ties by id. */
+  function sortRecords(rows: MRecord[], def: EntityDefinition, sort: string, order: string) {
+    if (order !== 'asc' && order !== 'desc') throw invalid('order', 'asc or desc');
+    const field = (def.schema as { fields?: { key: string; type: string }[] }).fields?.find((f) => f.key === sort);
+    if (!['updatedAt', 'createdAt', 'status'].includes(sort) && !(field && SORTABLE_TYPES.has(field.type))) throw invalid('sort', 'This column cannot be sorted', 'NOT_SORTABLE');
+    const numeric = field ? NUMERIC_TYPES.has(field.type) : false;
+    const valueOf = (r: MRecord): string | number | null => {
+      const v = sort === 'updatedAt' ? r.updatedAt : sort === 'createdAt' ? r.createdAt : sort === 'status' ? r.stateKey : r.data[sort];
+      if (v === undefined || v === null || v === '') return null;
+      if (numeric) return typeof v === 'number' && Number.isFinite(v) ? v : null;
+      return typeof v === 'string' || typeof v === 'number' ? String(v) : null;
+    };
+    const dir = order === 'asc' ? 1 : -1;
+    return [...rows].sort((a, b) => {
+      const x = valueOf(a);
+      const y = valueOf(b);
+      if (x === null || y === null) return x === y ? a.id.localeCompare(b.id) : x === null ? 1 : -1;
+      const cmp = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y));
+      return cmp ? cmp * dir : a.id.localeCompare(b.id) * dir;
+    });
+  }
+  function sortedRecordPage(rows: MRecord[], def: EntityDefinition, sort: string, order: string, q: URLSearchParams, dto: (r: MRecord) => unknown) {
+    const sorted = sortRecords(rows, def, sort, order);
+    const limitRaw = q.get('limit');
+    const limit = limitRaw === null ? 50 : Number(limitRaw);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw invalid('limit', '1–200');
+    const cursor = q.get('cursor');
+    let start = 0;
+    if (cursor) {
+      let parts: string[] = [];
+      try {
+        parts = cursor.startsWith('s.') ? atob(cursor.slice(2)).split('|') : [];
+      } catch {
+        parts = [];
+      }
+      if (parts.length !== 3 || parts[0] !== sort || parts[1] !== order || !Number.isInteger(Number(parts[2]))) throw invalid('cursor', 'This cursor belongs to another sort', 'INVALID');
+      start = Number(parts[2]);
+    }
+    const page = sorted.slice(start, start + limit);
+    return mockCursorPage(page.map(dto), start + limit < sorted.length ? `s.${btoa(`${sort}|${order}|${start + limit}`)}` : null);
   }
   /** Records in scope with the §11.3 filters (state, owner, node, full-text search, ≤ 5 `f.<searchField>`). */
   function filteredRecords(c: Caller, key: string, def: EntityDefinition, q: URLSearchParams, action: Action) {

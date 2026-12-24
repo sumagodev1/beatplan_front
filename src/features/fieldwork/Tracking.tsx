@@ -42,6 +42,7 @@ import { teamsApi } from '@/features/orgcore/api';
 import { trackingApi } from './api';
 import { ALERT_KINDS, TRACK_STATUSES, type ComplianceRow, type LivePosition, type TrackStatus, type TrackingAlert } from './schemas';
 import { codeWord, Tile, useData, useFieldFormat, useP9 } from './ui';
+import { visitsDoneText } from './visitsText';
 
 export const TRACK_COLOR: Record<TrackStatus, string> = {
   LIVE: 'var(--color-emerald-600, #059669)',
@@ -296,7 +297,7 @@ export function LivePanel({ onTimeline }: { onTimeline?: (userId: string) => voi
     },
     { key: 'seen', header: t('p9.trk.lastSeen'), cell: (r) => (r.recordedAt ? fmt.dateTime(r.recordedAt) : '—'), sortValue: (r) => r.recordedAt ?? '' },
     { key: 'visit', header: t('p9.trk.nowAt'), cell: (r) => r.currentVisit?.customerName ?? '—', hideBelow: 'lg' },
-    { key: 'visits', header: t('p9.trk.visits'), cell: (r) => `${r.visits.done}/${r.visits.planned}`, hideBelow: 'md' },
+    { key: 'visits', header: t('p9.trk.visits'), cell: (r) => visitsDoneText(r.visits, r.visits.done), hideBelow: 'md' },
     {
       key: 'battery',
       header: t('p9.trk.battery'),
@@ -458,6 +459,9 @@ export function TimelinePanel({ userId, onUser }: { userId: string | null; onUse
     const out: Ev[] = [];
     if (d.attendance?.checkInAt) out.push({ id: 'in', at: d.attendance.checkInAt, title: t('p9.att.checkIn'), tone: 'green' });
     if (d.attendance?.checkOutAt) out.push({ id: 'out', at: d.attendance.checkOutAt, title: t('p9.att.checkOut'), tone: 'neutral' });
+    // UI review L1: with the start-field-work step the tracked window opens here, not at check-in.
+    const fieldWorkAt = d.attendance?.fieldWorkStartedAt;
+    if (fieldWorkAt) out.push({ id: 'fw', at: fieldWorkAt, title: t('p9.attEvent.FIELD_WORK_STARTED'), meta: t('p10.trk.fieldWorkMeta'), tone: 'green' });
     d.stops.forEach((s, i) => out.push({ id: `s${i}`, at: s.from, title: t('p9.trk.stopN', { n: i + 1, min: fmt.minutes(s.durationMin) }), meta: s.customerName ?? undefined, tone: 'amber' }));
     d.visits.forEach(
       (v) =>
@@ -609,7 +613,21 @@ function CompliancePanel() {
   const [date, setDate] = useState(orgDayOf());
   const list = usePaged((pg) => trackingApi.compliance({ date, page: pg, pageSize: 50 }), [date]);
   const cols: Column<ComplianceRow>[] = [
-    { key: 'who', header: t('p9.person'), cell: (r) => <span className="font-medium text-ink-1">{r.userName}</span> },
+    {
+      key: 'who',
+      header: t('p9.person'),
+      cell: (r) => (
+        <span className="flex flex-col items-start gap-0.5">
+          <span className="font-medium text-ink-1">{r.userName}</span>
+          {/* UI review M1: below lg the Dropped column is hidden, so the gap shows with the person. */}
+          {r.droppedOnDevice > 0 && (
+            <span className="text-xs font-medium text-amber-800 lg:hidden" data-testid="p10-trk-dropped-inline">
+              {t('p10.trk.droppedShort', { n: fmt.num(r.droppedOnDevice) })}
+            </span>
+          )}
+        </span>
+      ),
+    },
     { key: 'consent', header: t('p9.trk.consent'), cell: (r) => <Badge tone={r.consent === 'ACCEPTED' ? 'green' : r.consent === 'NEVER' ? 'red' : 'amber'}>{codeWord('consent', r.consent)}</Badge> },
     { key: 'version', header: t('p9.trk.consentVersion'), cell: (r) => r.acceptedVersion ?? '—', hideBelow: 'lg' },
     { key: 'perm', header: t('p9.trk.permission'), cell: (r) => codeWord('locPerm', r.permission), hideBelow: 'md' },
@@ -621,12 +639,42 @@ function CompliancePanel() {
       align: 'right',
     },
     { key: 'mock', header: t('p9.trk.mockCount'), cell: (r) => (r.mockCount ? <Badge tone="red">{r.mockCount}</Badge> : '0'), align: 'right' },
+    // Phase 10 §11.4 (D-9): points the phone had to drop from its full buffer — a visible gap, never a silent one. The
+    // day's location sources ride on the cell's title (one narrow column keeps the table inside the page).
+    {
+      key: 'dropped',
+      header: t('p10.trk.dropped'),
+      cell: (r) => {
+        const sources = r.providers.length ? `${t('p10.trk.providers')}: ${r.providers.map((x) => codeWord('locProvider', x)).join(', ')}` : undefined;
+        return r.droppedOnDevice ? (
+          <span title={sources} data-testid="p10-trk-dropped">
+            <Badge tone="amber">{fmt.num(r.droppedOnDevice)}</Badge>
+          </span>
+        ) : (
+          <span title={sources}>0</span>
+        );
+      },
+      align: 'right',
+      hideBelow: 'lg',
+    },
   ];
   return (
     <div data-testid="p9-trk-compliance">
       <Callout tone="info" className="mb-3">
         {t('p9.trk.consentHint')}
       </Callout>
+      {/* M1: the meaning of dropped points (and the day's location sources) in visible text, not a hover title. */}
+      {list.data && list.data.rows.some((r) => r.droppedOnDevice > 0) && (
+        <div data-testid="p10-trk-dropped-callout">
+          <Callout tone="warning" className="mb-3" title={t('p10.trk.dropped')}>
+            {t('p10.trk.droppedHint')}{' '}
+            {(() => {
+              const sources = [...new Set(list.data.rows.flatMap((r) => r.providers))];
+              return sources.length ? `${t('p10.trk.providers')}: ${sources.map((x) => codeWord('locProvider', x)).join(', ')}.` : '';
+            })()}
+          </Callout>
+        </div>
+      )}
       <FilterBar>
         <Input type="date" value={date} max={orgDayOf()} onChange={(e) => e.target.value && setDate(e.target.value)} aria-label={t('p9.date')} inputSize="sm" className="w-40" />
       </FilterBar>

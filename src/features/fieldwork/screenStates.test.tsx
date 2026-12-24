@@ -46,7 +46,7 @@ const { TeamLivePage } = await import('./TeamLive');
 const LOADING = () => t('common.loading');
 const RETRY = () => t('common.retry');
 const today = { date: '2026-12-21', counts: { checkedIn: 0, notCheckedIn: 0, onBreak: 0, checkedOut: 0, onLeave: 0, offDay: 0, late: 0, absent: 0 }, people: [], total: 0, page: 1, pageSize: 100 };
-const summary = { date: '2026-12-21', planned: 0, completed: 0, inProgress: 0, missed: 0, pending: 0, unplanned: 0, productive: 0, outOfRadius: 0, evidenceMissing: 0, byStatus: [], byUser: [] };
+const summary = { date: '2026-12-21', planned: 0, completed: 0, plannedDone: 0, unplannedDone: 0, inProgress: 0, missed: 0, pending: 0, unplanned: 0, productive: 0, outOfRadius: 0, evidenceMissing: 0, byStatus: [], byUser: [] };
 
 function quiet() {
   for (const k of Object.keys(fw)) delete fw[k];

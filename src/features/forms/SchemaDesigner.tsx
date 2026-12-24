@@ -13,13 +13,15 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { getLocale, t, type MessageKey } from '@/i18n';
+import { getOrgTimeZone, orgInstantToInput } from '@/lib/time';
 import { Badge, Button, Callout, Card, Checkbox, Field as FieldBox, IconButton, Input, Segmented, Select, Switch, Tabs } from '@/components/ui';
 import { cn } from '@/lib/utils';
 import { checkSchema, labelIn, type Field, type FieldOption, type FieldType, type FormRule, type FormSchema, type Labels, type Logic, type SchemaIssue } from './engine';
 import { ConditionEditor, contextSummary, contextVars, CTX_ROLES_SOURCE, describeCondition, varKind, type ConditionOptionLoader, type ConditionVar } from './ConditionEditor';
 import { FormulaEditor } from './FormulaEditor';
 import { keyFromLabel } from './keys';
-import { FormRenderer, type OptionLoader, type Values } from './FormRenderer';
+import { DateTimeInput, FormRenderer, type OptionLoader, type Values } from './FormRenderer';
+import { unfinishedText } from './unfinished';
 
 const KEY_RE = /^[a-z][a-zA-Z0-9_]{0,63}$/;
 export const PALETTE: { type: FieldType; icon: LucideIcon }[] = [
@@ -534,6 +536,26 @@ export function conditionSummary(schema: FormSchema, sel: { i: number; j?: numbe
   return parts.length ? parts.join(' · ') : null;
 }
 
+/**
+ * A datetime bound (Phase 10 review): picked on the organization's clock and stored as an instant with an offset, so the
+ * server, the web and the phone compare against the same moment. A stored bound that is not such an instant (typed by
+ * hand before) is shown as it is, marked, and kept until it is changed — never silently dropped or shifted.
+ */
+function DateTimeBound({ label, value, onChange, testId }: { label: string; value: unknown; onChange: (v: string | undefined) => void; testId: string }) {
+  // P10-W49: a bound left unfinished is kept as typed and marked; it is never replaced by an old value (and never sent).
+  const open = unfinishedText(value) !== null;
+  const raw = typeof value === 'string' && value !== '' && !open && !orgInstantToInput(value);
+  return (
+    <FieldBox label={label} error={raw ? t('fd.dtBoundRaw') : open ? t('form.error.TYPE.datetime') : null}>
+      {raw ? (
+        <Input type="text" value={value} onChange={(e) => onChange(e.target.value || undefined)} data-testid={testId} />
+      ) : (
+        <DateTimeInput value={value} onChange={onChange} invalid={open} data-testid={testId} />
+      )}
+    </FieldBox>
+  );
+}
+
 function Inspector({ f, sel, schema, readOnly, sources, issues, onPatch, keyLocked, loadOptions, testId }: { f: Field; sel: { i: number; j?: number }; schema: FormSchema; readOnly?: boolean; sources: DesignerSources; issues: SchemaIssue[]; onPatch: (p: Partial<Field>) => void; keyLocked: boolean; loadOptions?: ConditionOptionLoader; testId: string }) {
   const vars = conditionVars(schema, sel);
   const numeric = ['number', 'decimal', 'currency', 'rating'].includes(f.type);
@@ -597,12 +619,22 @@ function Inspector({ f, sel, schema, readOnly, sources, issues, onPatch, keyLock
       )}
       {(numeric || dated) && (
         <div className="grid grid-cols-2 gap-2">
-          <FieldBox label={t('fd.min')}>
-            <Input type={dated ? (f.type === 'datetime' ? 'text' : f.type) : 'text'} inputMode={numeric ? 'decimal' : undefined} value={f.min === undefined ? '' : String(f.min)} onChange={(e) => onPatch({ min: numeric ? num(e.target.value) : e.target.value || undefined })} data-testid={`${testId}-min`} />
-          </FieldBox>
-          <FieldBox label={t('fd.max')}>
-            <Input type={dated ? (f.type === 'datetime' ? 'text' : f.type) : 'text'} inputMode={numeric ? 'decimal' : undefined} value={f.max === undefined ? '' : String(f.max)} onChange={(e) => onPatch({ max: numeric ? num(e.target.value) : e.target.value || undefined })} />
-          </FieldBox>
+          {f.type === 'datetime' ? (
+            <>
+              <DateTimeBound label={t('fd.min')} value={f.min} onChange={(v) => onPatch({ min: v })} testId={`${testId}-min`} />
+              <DateTimeBound label={t('fd.max')} value={f.max} onChange={(v) => onPatch({ max: v })} testId={`${testId}-max`} />
+              <p className="col-span-2 text-xs text-ink-3" data-testid={`${testId}-bound-zone`}>{t('fd.dtBoundZone', { zone: getOrgTimeZone() ?? Intl.DateTimeFormat().resolvedOptions().timeZone })}</p>
+            </>
+          ) : (
+            <>
+              <FieldBox label={t('fd.min')}>
+                <Input type={dated ? f.type : 'text'} inputMode={numeric ? 'decimal' : undefined} value={f.min === undefined ? '' : String(f.min)} onChange={(e) => onPatch({ min: numeric ? num(e.target.value) : e.target.value || undefined })} data-testid={`${testId}-min`} />
+              </FieldBox>
+              <FieldBox label={t('fd.max')}>
+                <Input type={dated ? f.type : 'text'} inputMode={numeric ? 'decimal' : undefined} value={f.max === undefined ? '' : String(f.max)} onChange={(e) => onPatch({ max: numeric ? num(e.target.value) : e.target.value || undefined })} />
+              </FieldBox>
+            </>
+          )}
           {(f.type === 'decimal' || f.type === 'currency') && (
             <FieldBox label={t('fd.step')}>
               <Input inputMode="decimal" value={f.step ?? ''} onChange={(e) => onPatch({ step: num(e.target.value) })} />

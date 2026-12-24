@@ -17,13 +17,9 @@ import { UserPicker } from '@/features/studio/RecordsWorkspace';
 import { Gate } from '@/features/studio/ui';
 import type { Delegation } from '@/features/studio/schemas';
 import { toast } from '@/store/toast';
-import { fmtDate } from '@/lib/time';
+import { fmtDate, orgDayOf } from '@/lib/time';
 
 const TONE = { ACTIVE: 'green', SCHEDULED: 'blue', EXPIRED: 'neutral', REVOKED: 'neutral' } as const;
-const localToday = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-};
 
 export function DelegationsWorkspace() {
   const perms = usePerms();
@@ -85,7 +81,8 @@ export function DelegationsWorkspace() {
 }
 
 function NewDelegationDialog({ forOthers, entities, onClose, onCreated }: { forOthers: boolean; entities: { value: string; label: string }[]; onClose: () => void; onCreated: () => void }) {
-  const today = localToday();
+  // The server checks the period against the organization's day (never the browser's or the UTC date).
+  const today = orgDayOf();
   const [to, setTo] = useState('');
   const [from, setFrom] = useState('');
   const [startsOn, setStartsOn] = useState(today);

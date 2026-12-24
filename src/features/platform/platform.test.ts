@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { ApiError, createMockServer, type MockServer } from '@/api';
 import { installPlatformMock, mockDates, resetMockPlatform, rollbackPreviewOf } from './mock';
 import { featureName, isForbidden, isMissingEndpoint, isNotFound, isSubscriptionExpired, pickLabel, planName, platformErrorView, preflightOf, rememberFeatureLabels, rememberPlanNames } from './errors';
-import { jobAsOfError, localToday, onboardTenantRequestSchema, paymentRuleErrors, type OnboardTenantRequest } from './schemas';
+import { jobAsOfError, platformToday, tenantToday, onboardTenantRequestSchema, paymentRuleErrors, type OnboardTenantRequest } from './schemas';
 import { enabledModules, moduleEnabled } from './orgEntitlements';
 import { canWritePlatform, initials } from './ui';
 import { localOverridePreflight } from './tenant/Entitlements';
@@ -253,7 +253,14 @@ describe('client-side rules', () => {
     expect(jobAsOfError('', today)).toBeNull();
     expect(jobAsOfError(today, today)).toBeNull();
     expect(jobAsOfError('2026-12-15', today)).toBe('v.notFuture');
-    expect(localToday(new Date(2026, 0, 5))).toBe('2026-01-05');
+  });
+
+  it('the platform day and a tenant day come from their own zone, never the UTC or browser date (00:30 IST)', () => {
+    const night = new Date('2026-12-23T19:00:00Z'); // 24 Dec 00:30 IST; the UTC date is still the 23rd
+    expect(platformToday(night)).toBe('2026-12-24');
+    expect(tenantToday('Asia/Kolkata', night)).toBe('2026-12-24');
+    expect(tenantToday('Europe/London', night)).toBe('2026-12-23');
+    expect(tenantToday(null, night)).toBe('2026-12-24');
   });
 
   it('edit-organization validation', () => {
@@ -386,7 +393,7 @@ describe('mock matches the backend rules (D9, M8, D3–D6)', () => {
     body.subscription = { ...body.subscription, trial: false };
     const a = await call('POST', '/platform/tenants', body, 'kp');
     const id = (a.data as { tenant: { id: string } }).tenant.id;
-    const base = { amount: '100', currency: 'INR', paidOn: localToday(), method: 'UPI', markPaid: true, reason: 'paid' };
+    const base = { amount: '100', currency: 'INR', paidOn: tenantToday('Asia/Kolkata'), method: 'UPI', markPaid: true, reason: 'paid' };
     expect((await call('POST', `/platform/tenants/${id}/payments`, { ...base, amount: '0' })).error?.code).toBe('VALIDATION_FAILED');
     expect((await call('POST', `/platform/tenants/${id}/payments`, { ...base, currency: 'USD' })).error?.code).toBe('VALIDATION_FAILED');
     expect((await call('POST', `/platform/tenants/${id}/payments`, { ...base, paidOn: '2999-01-01' })).error?.code).toBe('VALIDATION_FAILED');
@@ -424,5 +431,34 @@ describe('mock matches the backend rules (D9, M8, D3–D6)', () => {
     const id = (a.data as { tenant: { id: string } }).tenant.id;
     expect((await call('POST', `/platform/tenants/${id}/support-access`, { durationMinutes: 60, reason: 'Investigating sync issue' })).success).toBe(true);
     expect((await call('POST', `/platform/tenants/${id}/support-access`, { durationMinutes: 60, reason: 'Investigating sync issue' })).error?.code).toBe('CONFLICT');
+  });
+});
+
+describe('app versions — deviceTimeRequiredFromBuild (Phase 10 §11.1, D-12)', () => {
+  beforeEach(() => resetMockPlatform());
+  it('create / patch accept a whole number ≥ 0 or null (clears); anything else is 400', async () => {
+    const { call } = setup();
+    const created = await call('POST', '/platform/app-versions', { platform: 'android', versionName: '9.0.0', buildNumber: 900, storeUrl: 'https://play.example/app', minimumSupportedBuild: 1, latestBuild: 900, deviceTimeRequiredFromBuild: 900, reason: 'Phase 10 build' });
+    expect(created.success).toBe(true);
+    const row = created.data as { id: string; deviceTimeRequiredFromBuild: number | null };
+    expect(row.deviceTimeRequiredFromBuild).toBe(900);
+    const bad = await call('PATCH', `/platform/app-versions/${row.id}`, { deviceTimeRequiredFromBuild: -1, reason: 'wrong value' });
+    expect(bad.error?.code).toBe('VALIDATION_FAILED');
+    const cleared = await call('PATCH', `/platform/app-versions/${row.id}`, { deviceTimeRequiredFromBuild: null, reason: 'not yet required' });
+    expect((cleared.data as { deviceTimeRequiredFromBuild: number | null }).deviceTimeRequiredFromBuild).toBeNull();
+  });
+});
+
+describe('app version impact: phone time required from build (Phase 10 UI review M8)', () => {
+  it('warns when installed builds above the minimum must start sending the phone time; above the latest it is "later"', async () => {
+    const { appVersionImpact } = await import('@/portals/sa/AppVersions');
+    const before = { minimumSupportedBuild: 10, blockedBuilds: [], forceUpdate: false, deviceTimeRequiredFromBuild: null };
+    const builds = { '10': 4, '11': 6, '12': 2 };
+    const now = appVersionImpact(before, { ...before, latestBuild: 12, deviceTimeRequiredFromBuild: 11 }, builds);
+    expect(now).toMatchObject({ deviceTimeNow: true, onDeviceTime: 8, risky: true, deviceTimeLater: false });
+    const later = appVersionImpact(before, { ...before, latestBuild: 12, deviceTimeRequiredFromBuild: 13 }, builds);
+    expect(later).toMatchObject({ deviceTimeNow: false, deviceTimeLater: true, risky: false });
+    // equal to the minimum: every supported build must send it already — no warning
+    expect(appVersionImpact(before, { ...before, latestBuild: 12, deviceTimeRequiredFromBuild: 10 }, builds).deviceTimeNow).toBe(false);
   });
 });

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 import { actAs, expectScreenReady, reviewShot, trackErrors } from './helpers';
 
 test.describe('portal hub', () => {

@@ -19,6 +19,7 @@ import { PublishDialog, useDesignerSources } from './publish';
 import { DiscardDialog, useUnsavedGuard } from './unsaved';
 import { DefStatusBadge, Gate, LabelsFields, keyFromLabel, labelsBody, labelsDraft, type LabelsDraft } from './ui';
 import type { FormDetail } from './schemas';
+import { formatOrgDateTime } from '@/lib/orgFormat';
 
 /** Binding kinds of a form (contract §3: visit / task / claim / entity / custom). */
 export const FORM_PURPOSES = ['custom', 'entity', 'visit', 'task', 'claim'] as const;
@@ -119,7 +120,7 @@ function FormEditorLoaded({ def }: { def: FormDetail }) {
             {def.versions.map((v) => (
               <li key={v.version} className="flex flex-wrap gap-2 text-ink-2">
                 <Badge>{t('st.version', { n: v.version })}</Badge>
-                <span>{new Date(v.publishedAt).toLocaleString()}</span>
+                <span>{formatOrgDateTime(v.publishedAt)}</span>
                 {v.reason && <span className="text-ink-3">— {v.reason}</span>}
               </li>
             ))}

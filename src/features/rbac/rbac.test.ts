@@ -6,7 +6,9 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { LayoutDashboard, Users } from 'lucide-react';
 import { ApiError, createHttpClient, createMockServer } from '@/api';
 import { platformErrorView } from '@/features/platform/errors';
-import { deniedText } from './ui';
+import { deniedText, permissionHelp } from './ui';
+import { catalogueSchema } from './schemas';
+import { SERVER_SEED } from '@/api/generated/rbac-seed';
 import { seedPlatform } from '@/data/seed/platform';
 import { usePlatform } from '@/store/platform';
 import { useSession } from '@/store/session';
@@ -400,11 +402,11 @@ describe('RBAC mock — users (§4, §5)', () => {
     expect(platformErrorView(loop).message).toMatch(/reporting loop/);
   });
 
-  it('organization policy: own values, effective values with sources and the 91 field definitions; PUT replaces', async () => {
+  it('organization policy: own values, effective values with sources and the 92 field definitions; PUT replaces', async () => {
     type Org = { policy: Record<string, Record<string, unknown>>; effective: Record<string, Record<string, unknown>>; sources: Record<string, string>; fields: { path: string }[]; version: number };
     const org = (await api.get<Org>('/admin/policies')).data;
-    expect(org.fields).toHaveLength(91);
-    expect(Object.keys(org.sources)).toHaveLength(91);
+    expect(org.fields).toHaveLength(92);
+    expect(Object.keys(org.sources)).toHaveLength(92);
     const put = (await api.put<Org>('/admin/policies', { policy: { beat: { maxStopsPerDay: 20 } }, reason: 'unit test', version: org.version })).data;
     expect(put.policy).toEqual({ beat: { maxStopsPerDay: 20 } });
     expect(put.sources['beat.maxStopsPerDay']).toBe('ORG');
@@ -722,5 +724,17 @@ describe('RBAC mock — reviewed server rules', () => {
     expect((await file.blob.text()).replace(/^\uFEFF/, '')).toMatch(/^createdAt,action,entity,entityId,actorUserId,actorName,channel,reason,ip,before,after,metadata/);
     expect((await api.get<Row[]>('/admin/audit-logs', { query: { action: 'audit.exported' } })).data[0]).toMatchObject({ entity: 'export', entityId: 'audit_logs', actorUserId: caller.userId });
     await setRoles(lead, ['UNIT_LEAD']);
+  });
+});
+
+describe('§11.9 plan.own.create in the role editor', () => {
+  it('is in the catalogue (MOBILE, Beat planning) with a label and words saying what it allows; no template has it', async () => {
+    const cat = catalogueSchema.parse((await api.get('/admin/permissions')).data);
+    const item = cat.groups.flatMap((g) => g.permissions).find((x) => x.key === 'plan.own.create');
+    expect(item).toMatchObject({ channel: 'MOBILE', labels: { en: 'Create own daily plan' } });
+    expect(permissionHelp('plan.own.create', item!.descriptionLabels)).toMatch(/^Phone only\. People plan their own day/);
+    expect(permissionHelp('plan.record.view', null)).toBeNull();
+    expect(SERVER_SEED.templates.some((tp) => tp.permissionKeys.includes('plan.own.create'))).toBe(false);
+    expect(SERVER_SEED.gates['mobile.plan.own']).toEqual(['plan.own.create']);
   });
 });

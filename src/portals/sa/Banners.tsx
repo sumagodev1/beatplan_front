@@ -6,16 +6,23 @@ import { useState } from 'react';
 import { Construction, Plus, PowerOff } from 'lucide-react';
 import { useAsync } from '@/auth/hooks';
 import { t } from '@/i18n';
-import { fmtDateTime } from '@/lib/time';
+import { fmtDateTime, orgInputToInstant, orgInstantToInput } from '@/lib/time';
+import { DEFAULT_ORG_FORMAT, formatOrgDateTime } from '@/lib/orgFormat';
 import { toast } from '@/store/toast';
 import { Badge, Callout, Checkbox, DataTable, EmptyState, Field, Input, PageHeader, Panel, Select, Switch, Textarea } from '@/components/ui';
 import { platformApi } from '@/features/platform/api';
 import { codeLabel, pickLabel } from '@/features/platform/errors';
-import { CLOSEOUT_REASON_MIN, MAINTENANCE_PLATFORMS, type MaintenanceWindowRow } from '@/features/platform/schemas';
+import { CLOSEOUT_REASON_MIN, MAINTENANCE_PLATFORMS, PLATFORM_TIME_ZONE, type MaintenanceWindowRow } from '@/features/platform/schemas';
 import { Async, ErrorState, Pager, ReasonDialog, TenantPicker, WriteButton, usePaged, useTenantNames } from '@/features/platform/ui';
 
 type MPlatform = (typeof MAINTENANCE_PLATFORMS)[number];
-const toLocalInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+/**
+ * Maintenance windows are platform-wide: typed and shown on the platform clock (PLATFORM_TIME_ZONE, the server's
+ * JOBS_TIMEZONE default), named next to the inputs — never the browser's own zone (Phase 10 review).
+ */
+const windowInput = (at: number) => orgInstantToInput(new Date(Math.floor(at / 60_000) * 60_000).toISOString(), PLATFORM_TIME_ZONE);
+const windowInstant = (v: string) => orgInputToInstant(v, PLATFORM_TIME_ZONE);
+const windowText = (iso: string) => formatOrgDateTime(iso, { ...DEFAULT_ORG_FORMAT, timeZone: PLATFORM_TIME_ZONE });
 
 export default function MaintenancePage() {
   const windows = useAsync(() => platformApi.maintenance(), []);
@@ -52,7 +59,7 @@ export default function MaintenancePage() {
                 { key: 'scope', header: t('sa.mnt.scope'), cell: (r) => (r.scope === 'GLOBAL' ? t('sa.mnt.global') : t('sa.mnt.tenant', { id: names.get(r.tenantId ?? '') ?? r.tenantId ?? '' })), sortable: false },
                 { key: 'platforms', header: t('sa.mnt.platforms'), cell: (r) => r.platforms.map((p) => codeLabel('p.platform', p)).join(', '), sortable: false, hideBelow: 'md' },
                 { key: 'msg', header: t('sa.mnt.message'), cell: (r) => pickLabel(r.message, undefined, '—'), sortable: false },
-                { key: 'window', header: t('sa.mnt.window'), cell: (r) => `${fmtDateTime(r.startsAt)} – ${r.endsAt ? fmtDateTime(r.endsAt) : t('sa.mnt.open')}`, sortable: false, hideBelow: 'lg' },
+                { key: 'window', header: t('sa.mnt.window'), cell: (r) => `${windowText(r.startsAt)} – ${r.endsAt ? windowText(r.endsAt) : t('sa.mnt.open')}`, sortable: false, hideBelow: 'lg' },
                 { key: 'login', header: t('sa.mnt.allowLogin'), cell: (r) => (r.allowLogin ? t('p.yes') : t('p.no')), sortable: false, hideBelow: 'lg' },
                 {
                   key: 'actions',
@@ -110,11 +117,11 @@ export default function MaintenancePage() {
 }
 
 function EnableDialog({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
-  const [f, setF] = useState({ scope: 'GLOBAL' as 'GLOBAL' | 'TENANT', tenantId: '', platforms: ['android', 'ios', 'web'] as MPlatform[], en: '', hi: '', mr: '', startsAt: toLocalInput(new Date()), endsAt: '', allowLogin: true });
+  const [f, setF] = useState(() => ({ scope: 'GLOBAL' as 'GLOBAL' | 'TENANT', tenantId: '', platforms: ['android', 'ios', 'web'] as MPlatform[], en: '', hi: '', mr: '', startsAt: windowInput(Date.now()), endsAt: '', allowLogin: true }));
   const missing = [
     ...(f.en.trim().length >= 5 ? [] : [t('sa.mnt.messageEn')]),
     ...(f.platforms.length > 0 ? [] : [t('sa.mnt.platforms')]),
-    ...(f.startsAt ? [] : [t('sa.mnt.starts')]),
+    ...(windowInstant(f.startsAt) ? [] : [t('sa.mnt.starts')]),
     ...(f.scope === 'GLOBAL' || f.tenantId ? [] : [t('p.col.org')]),
     ...(!f.endsAt || f.endsAt > f.startsAt ? [] : [t('sa.mnt.ends')]),
   ];
@@ -133,8 +140,8 @@ function EnableDialog({ onClose, onDone }: { onClose: () => void; onDone: () => 
           tenantId: f.scope === 'TENANT' ? f.tenantId : undefined,
           platforms: f.platforms,
           message: { en: f.en.trim(), ...(f.hi.trim() ? { hi: f.hi.trim() } : {}), ...(f.mr.trim() ? { mr: f.mr.trim() } : {}) },
-          startsAt: new Date(f.startsAt).toISOString(),
-          endsAt: f.endsAt ? new Date(f.endsAt).toISOString() : undefined,
+          startsAt: windowInstant(f.startsAt) ?? '',
+          endsAt: (f.endsAt && windowInstant(f.endsAt)) || undefined,
           allowLogin: f.allowLogin,
           reason,
         });
@@ -161,6 +168,7 @@ function EnableDialog({ onClose, onDone }: { onClose: () => void; onDone: () => 
               <TenantPicker value={f.tenantId} onChange={(v) => setF((x) => ({ ...x, tenantId: v }))} />
             </Field>
           )}
+          <p className="text-xs text-ink-3 sm:col-span-2" data-testid="mnt-zone">{t('sa.mnt.zone', { zone: PLATFORM_TIME_ZONE })}</p>
           <Field label={t('sa.mnt.starts')} required>
             <Input type="datetime-local" value={f.startsAt} onChange={(e) => setF((x) => ({ ...x, startsAt: e.target.value }))} />
           </Field>

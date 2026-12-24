@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { t as tr } from '@/i18n';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { BarChart3, ChevronRight, Download, FileBarChart, FileClock, Bookmark, Trash2, Wand2, Share2, Lock } from 'lucide-react';
 import { REPORT_CATALOG, REPORT_TITLE_NOTE } from '@/data/reports';
@@ -202,11 +203,11 @@ function Analytics() {
         <ChartCard title="Daily attendance %" description="Working days only" table={{ columns: ['Date', 'Attendance %'], rows: attTrend.map((a) => [a.date, a.pct]) }}>
           <LineChartX data={attTrend} xKey="date" series={[{ key: 'pct', label: 'Attendance %' }]} yFormat={(v) => `${v}%`} yDomain={[0, 100]} />
         </ChartCard>
-        <ChartCard title={`${term.visit} outcomes`} description="Top outcomes of completed visits" table={{ columns: ['Outcome', 'Visits'], rows: outcomes.map(([k, v]) => [k, v]) }}>
+        <ChartCard title={`${term.visit} outcomes`} description={tr('p10.term.topOutcomes')} table={{ columns: ['Outcome', term.visits], rows: outcomes.map(([k, v]) => [k, v]) }}>
           {outcomes.length ? (
             <BarChartX data={outcomes.map(([k, v]) => ({ name: k, value: v }))} xKey="name" series={[{ key: 'value', label: term.visits }]} horizontal height={Math.max(140, outcomes.length * 30 + 30)} />
           ) : (
-            <EmptyState title="No completed visits in this period" compact />
+            <EmptyState title={tr('p10.term.noCompletedVisits')} compact />
           )}
         </ChartCard>
         <ChartCard title="Expenses by type" description="Submitted, approved and paid claim items" table={{ columns: ['Type', 'Amount'], rows: expense.map((e) => [e.name, e.value]) }}>

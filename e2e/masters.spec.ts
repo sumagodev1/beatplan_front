@@ -3,7 +3,7 @@
  * deactivate, reorder by keyboard drag-and-drop, CSV export + import with the dry-run check, a new list; terminology
  * override saved with a reason and reset. axe (wcag22aa) on both screens.
  */
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from './fixtures';
 import { actAs, axeScan, expectScreenReady, trackErrors } from './helpers';
 
 const REASON = 'Phase 6 end-to-end check';

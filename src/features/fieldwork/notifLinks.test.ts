@@ -1,0 +1,61 @@
+/** Phase 10 §11.5: notification links of the web portals (record route, plans / targets catalogue links). */
+import { describe, expect, it } from 'vitest';
+import { linkTarget } from './Notifications';
+import type { P9Paths } from './ui';
+
+const paths = (portal: P9Paths['portal'], base: string): P9Paths => ({
+  portal,
+  visits: `${base}/visits`,
+  visit: (id) => `${base}/visits/${id}`,
+  tasks: `${base}/tasks`,
+  attendance: `${base}/attendance`,
+  leave: `${base}/leave`,
+  tracking: `${base}/tracking`,
+  expenses: `${base}/expenses`,
+  notifications: `${base}/notifications`,
+  exceptions: `${base}/exceptions`,
+  approvals: portal === 'EMPLOYEE' ? null : `${base}/approvals`,
+  records: portal === 'EMPLOYEE' ? null : `${base}/records`,
+});
+const link = (route: string, params: Record<string, unknown> = {}) => ({ link: { route, params } }) as never;
+
+describe('notification links', () => {
+  it('record → the entity records page with the record open (org and manager portals, §11.8)', () => {
+    expect(linkTarget(link('record', { entityKey: 'asset', id: 'r-1' }), paths('ORG', '/org'))).toBe('/org/records/asset?record=r-1');
+    expect(linkTarget(link('record', { entityKey: 'shelf check' }), paths('ORG', '/org'))).toBe('/org/records/shelf%20check');
+    expect(linkTarget(link('record', { id: 'r-1' }), paths('ORG', '/org'))).toBeNull();
+    expect(linkTarget(link('record', { entityKey: 'asset', id: 'r-1' }), paths('MANAGER', '/mgr'))).toBe('/mgr/records/asset?record=r-1');
+    expect(linkTarget(link('record', { entityKey: 'asset', id: 'r-1' }), paths('EMPLOYEE', '/me'))).toBeNull();
+  });
+  it('UI review M3: approvals, attendance, exceptions and tracking alerts open the item where the screen can', () => {
+    expect(linkTarget(link('approvals', { id: 'rq-1' }), paths('ORG', '/org'))).toBe('/org/approvals?request=rq-1');
+    expect(linkTarget(link('approvals', { id: 'rq-1' }), paths('MANAGER', '/mgr'))).toBe('/mgr/approvals?request=rq-1');
+    expect(linkTarget(link('approvals'), paths('EMPLOYEE', '/me'))).toBeNull();
+    expect(linkTarget(link('attendance', { id: 'd-1', userId: 'u-1', date: '2026-12-22' }), paths('ORG', '/org'))).toBe('/org/attendance?tab=register&date=2026-12-22&user=u-1&day=d-1');
+    expect(linkTarget(link('attendance', { date: '2026-12-22' }), paths('MANAGER', '/mgr'))).toBe('/mgr/attendance?tab=register&date=2026-12-22');
+    expect(linkTarget(link('attendance', { id: 'c-1' }), paths('ORG', '/org'))).toBe('/org/attendance?tab=corrections');
+    expect(linkTarget(link('attendance', { date: '2026-12-22' }), paths('EMPLOYEE', '/me'))).toBe('/me/attendance');
+    expect(linkTarget(link('exceptions', { id: 'e-1' }), paths('MANAGER', '/mgr'))).toBe('/mgr/exceptions?exception=e-1');
+    expect(linkTarget(link('tracking.alerts', { id: 'a-1', userId: 'u-1' }), paths('MANAGER', '/mgr'))).toBe('/mgr/tracking?tab=alerts&user=u-1');
+    expect(linkTarget(link('tracking.alerts', { id: 'a-1' }), paths('EMPLOYEE', '/me'))).toBeNull();
+    expect(linkTarget(link('leave', { id: 'l-1' }), paths('ORG', '/org'))).toBe('/org/leave');
+  });
+  it('assignment.new → plans and target.shortfall → targets in each portal; phone-only routes have no web link', () => {
+    expect(linkTarget(link('plans'), paths('MANAGER', '/mgr'))).toBe('/mgr/plan-builder');
+    expect(linkTarget(link('targets'), paths('EMPLOYEE', '/me'))).toBe('/me/targets');
+    expect(linkTarget(link('sync'), paths('ORG', '/org'))).toBeNull();
+  });
+  it('sim run 2 N3: approval.decided opens the requester’s own item (every params object also carries requestId)', () => {
+    const me = paths('EMPLOYEE', '/me');
+    const rq = { requestId: 'rq-1' };
+    expect(linkTarget(link('leave', { id: 'lv-1', ...rq }), me)).toBe('/me/leave');
+    expect(linkTarget(link('expenses', { id: 'cl-1', ...rq }), me)).toBe('/me/expenses?claim=cl-1');
+    expect(linkTarget(link('attendance', { date: '2026-12-22', ...rq }), me)).toBe('/me/attendance');
+    expect(linkTarget(link('plans', { id: 'p-1', date: '2026-12-23', ...rq }), me)).toBe('/me/beat-plan/p-1');
+    expect(linkTarget(link('visit', { id: 'v-1', ...rq }), me)).toBe('/me/visits/v-1');
+    expect(linkTarget(link('tasks', { id: 't-1', ...rq }), me)).toBe('/me/tasks?task=t-1');
+    expect(linkTarget(link('targets', rq), me)).toBe('/me/targets');
+    expect(linkTarget(link('customer', { id: 'c-1', ...rq }), paths('ORG', '/org'))).toBe('/org/customers/c-1');
+    expect(linkTarget(link('record', { entityKey: 'asset', id: 'r-1', ...rq }), paths('MANAGER', '/mgr'))).toBe('/mgr/records/asset?record=r-1');
+  });
+});

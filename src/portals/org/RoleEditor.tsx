@@ -36,7 +36,7 @@ import { saveableKeys, saveChannelEffect } from '@/features/rbac/roleEdit';
 import { SensitiveConfirm, sensitiveAdded } from '@/features/rbac/SensitiveConfirm';
 import { useCatalogue, useCatalogueMap, useOrgPolicy, useOverrideLayer, useRoles, refreshMyAuthorization } from '@/features/rbac/hooks';
 import { REASON_MIN, type Catalogue, type RoleDetail, type RoleRow } from '@/features/rbac/schemas';
-import { ChannelBadge, DeniedState, ReadOnlyHint, RoleStatusBadge, ScopeBadge, channelLabel, permissionName, roleStatusLabel, scopeHint, scopeLabel, scopeText } from '@/features/rbac/ui';
+import { ChannelBadge, DeniedState, ReadOnlyHint, RoleStatusBadge, ScopeBadge, channelLabel, permissionHelp, permissionName, roleStatusLabel, scopeHint, scopeLabel, scopeText } from '@/features/rbac/ui';
 import { LayerOffNotice, PolicyEditor } from '@/features/rbac/PolicyEditor';
 import { flattenPolicy } from '@/features/rbac/policy';
 import { suggestKey } from './Roles';
@@ -404,6 +404,7 @@ function PermissionMatrix({ role: r, catalogue, canManage, onSaved }: { role: Ro
                 <ul className="divide-y divide-line/70">
                   {g.permissions.map((p) => {
                     const label = pickLabel(p.labels, undefined, p.key);
+                    const help = permissionHelp(p.key, p.descriptionLabels);
                     const on = selected.has(p.key);
                     return (
                       <li key={p.key} className={cn('flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2', !p.selectable && 'bg-slate-50/60')} data-testid={`perm-${p.key}`}>
@@ -420,6 +421,11 @@ function PermissionMatrix({ role: r, catalogue, canManage, onSaved }: { role: Ro
                           }
                           description={
                             <span>
+                              {help && (
+                                <span className="block text-ink-2" data-testid={`perm-help-${p.key}`}>
+                                  {help}
+                                </span>
+                              )}
                               <span className="font-mono">{p.key}</span>
                               {!p.selectable && (
                                 <span className="ml-1.5 text-amber-800" data-testid="perm-unavailable">

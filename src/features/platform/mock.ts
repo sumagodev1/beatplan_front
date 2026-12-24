@@ -14,7 +14,7 @@ import { usePlatform } from '@/store/platform';
 import { ensureWorkspace } from '@/store/workspaces';
 import { uuid } from '@/lib/utils';
 import type { PlatformRole, PlatformUser as LocalPlatformUser } from '@/types';
-import { CLOSEOUT_REASON_MIN, EXPORT_MAX_ROWS, SETTING_KEYS, settingFormSchemas, type HierarchySummaryRow, type PlatformUserRow, type QuotaAlert, type SettingKey, type SettingValues, type SettingsHistoryRow, type TenantAuditRow, type TenantDeviceRow, type TenantUserRow } from './schemas';
+import { CLOSEOUT_REASON_MIN, EXPORT_MAX_ROWS, SETTING_KEYS, settingFormSchemas, type HierarchySummaryRow, type PlatformUserRow, type QuotaAlert, type SettingKey, type SettingValues, type SettingsHistoryRow, type TenantAuditRow, type TenantDeviceRow, type TenantUserRow, platformToday, tenantToday } from './schemas';
 import type {
   AddonRow,
   AdminUserRow,
@@ -355,7 +355,10 @@ export const DEFAULT_SETTINGS: SettingValues = {
 
 const KEY = 'mockPlatform';
 const nowIso = () => new Date().toISOString();
-const today = () => nowIso().slice(0, 10);
+// The platform's business day (backend JOBS_TIMEZONE), not the UTC date; a tenant's own day where the server uses it.
+const today = () => platformToday(new Date(nowIso()));
+/** The platform day of an instant (JOBS_TIMEZONE), for date filters on the platform's lists. */
+const dayOf = (iso: string) => platformToday(new Date(iso));
 function addDays(date: string, n: number) {
   const d = new Date(`${date}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + n);
@@ -991,6 +994,12 @@ const paged = <T>(req: MockRequest, rows: T[]) => {
   return mockPage(rows, page, pageSize);
 };
 const invalid = (path: string, message: string) => err('VALIDATION_FAILED', 'Validation failed', 400, [{ path, message }]);
+/** Phase 10 §11.1: `deviceTimeRequiredFromBuild` — absent (undefined), null (clears) or an integer ≥ 0. */
+const deviceTimeFrom = (v: unknown): number | null | undefined => {
+  if (v === undefined || v === null) return v;
+  if (typeof v !== 'number' || !Number.isInteger(v) || v < 0) throw invalid('deviceTimeRequiredFromBuild', 'Whole number from 0');
+  return v;
+};
 
 /** D3: replay the stored result of a write sent again with the same Idempotency-Key (24 h on the server). */
 const idemResults = new Map<string, unknown>();
@@ -1741,7 +1750,8 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
         // D5 payment rules.
         if (Number(amount) <= 0) throw invalid('amount', 'Must be more than 0');
         if ((s(b.currency) || 'INR') !== sub.currency) throw invalid('currency', `Must be the subscription currency ${sub.currency}`);
-        if (s(b.paidOn) && s(b.paidOn) > today()) throw invalid('paidOn', 'Cannot be in the future');
+        // Like the server (subscriptions.service recordPayment): not after the organization's day, in its time zone.
+        if (s(b.paidOn) && s(b.paidOn) > tenantToday(tn.timezone, new Date(nowIso()))) throw invalid('paidOn', 'Cannot be in the future');
         if (s(b.periodStart) && s(b.periodEnd) && s(b.periodStart) > s(b.periodEnd)) throw invalid('periodEnd', 'Must not be before the period start');
         const row: PaymentRow = {
           id: uuid(),
@@ -2156,8 +2166,8 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
           (r) =>
             (!q.get('type') || r.type === q.get('type')) &&
             (!q.get('platformUserId') || r.platformUserId === q.get('platformUserId')) &&
-            (!q.get('from') || r.createdAt.slice(0, 10) >= q.get('from')!) &&
-            (!q.get('to') || r.createdAt.slice(0, 10) <= q.get('to')!),
+            (!q.get('from') || dayOf(r.createdAt) >= q.get('from')!) &&
+            (!q.get('to') || dayOf(r.createdAt) <= q.get('to')!),
         ),
       );
     })
@@ -2191,6 +2201,7 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
         blockedBuilds: (b.blockedBuilds as number[]) ?? [],
         forceUpdate: Boolean(b.forceUpdate),
         gracePeriodHours: b.gracePeriodHours === undefined ? null : Number(b.gracePeriodHours),
+        deviceTimeRequiredFromBuild: deviceTimeFrom(b.deviceTimeRequiredFromBuild) ?? null,
         configurationVersion: 1,
         createdAt: ts,
         updatedAt: ts,
@@ -2206,8 +2217,10 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
       const b = body(req);
       const reason = needReason(b, CLOSEOUT_REASON_MIN);
       const before = { ...row };
+      const dt = deviceTimeFrom(b.deviceTimeRequiredFromBuild);
       for (const k of ['versionName', 'releaseNotes', 'storeUrl', 'minimumSupportedBuild', 'latestBuild', 'blockedBuilds', 'forceUpdate', 'gracePeriodHours'] as const)
         if (b[k] !== undefined) (row as unknown as Record<string, unknown>)[k] = b[k];
+      if (dt !== undefined) row.deviceTimeRequiredFromBuild = dt;
       if (row.minimumSupportedBuild > row.latestBuild) throw invalid('minimumSupportedBuild', 'Cannot be above the latest build');
       row.configurationVersion += 1;
       row.updatedAt = nowIso();
@@ -2217,8 +2230,8 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
         row.id,
         null,
         reason,
-        { minimumSupportedBuild: before.minimumSupportedBuild, forceUpdate: before.forceUpdate },
-        { minimumSupportedBuild: row.minimumSupportedBuild, forceUpdate: row.forceUpdate },
+        { minimumSupportedBuild: before.minimumSupportedBuild, forceUpdate: before.forceUpdate, deviceTimeRequiredFromBuild: before.deviceTimeRequiredFromBuild ?? null },
+        { minimumSupportedBuild: row.minimumSupportedBuild, forceUpdate: row.forceUpdate, deviceTimeRequiredFromBuild: row.deviceTimeRequiredFromBuild ?? null },
       );
       return done(row);
     })
@@ -2549,7 +2562,7 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
     const asOf = q.get('asOf') || today();
     const search = (q.get('q') ?? '').trim().toLowerCase();
     const rows = state.tenants
-      .filter((tn) => tn.createdAt.slice(0, 10) <= asOf)
+      .filter((tn) => dayOf(tn.createdAt) <= asOf)
       .filter((tn) => (!search || `${tn.name} ${tn.code}`.toLowerCase().includes(search)) && (!q.get('status') || tn.status === q.get('status')) && (!q.get('planKey') || currentSub(tn.id)?.planKey === q.get('planKey')))
       .sort((a, b) => a.name.localeCompare(b.name))
       .map((tn) => {
@@ -2665,8 +2678,8 @@ function auditMatches(q: URLSearchParams): PlatformAuditRow[] {
       (!q.get('entityId') || r.entityId === q.get('entityId')) &&
       (!q.get('tenantId') || r.tenantId === q.get('tenantId')) &&
       (!q.get('actorPlatformUserId') || r.actorPlatformUserId === q.get('actorPlatformUserId')) &&
-      (!q.get('from') || r.createdAt.slice(0, 10) >= q.get('from')!) &&
-      (!q.get('to') || r.createdAt.slice(0, 10) <= q.get('to')!),
+      (!q.get('from') || dayOf(r.createdAt) >= q.get('from')!) &&
+      (!q.get('to') || dayOf(r.createdAt) <= q.get('to')!),
   );
 }
 /** E8: CSV as the server sends it — UTF-8 with BOM, quoted where needed, a dated file name. */
@@ -2702,7 +2715,7 @@ function dashboardExtension(q: URLSearchParams, aggregatesOnly = false) {
   const from = q.get('from') ?? '';
   const to = q.get('to') ?? '';
   const orgs = dashboardOrgs(q);
-  const inRange = (iso: string) => (!from || iso.slice(0, 10) >= from) && (!to || iso.slice(0, 10) <= to);
+  const inRange = (iso: string) => (!from || dayOf(iso) >= from) && (!to || dayOf(iso) <= to);
   const avg = (xs: (number | null)[]) => {
     const v = xs.filter((x): x is number => x !== null);
     return v.length ? Math.round((v.reduce((a, b) => a + b, 0) / v.length) * 10) / 10 : null;

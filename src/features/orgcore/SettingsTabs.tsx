@@ -19,6 +19,7 @@ import { formatIdPattern, ID_PATTERN_PRESETS, idPatternValid } from './idPattern
 import { DATE_FORMATS, ID_RESETS, ORG_TAX_ID_RE, ISO_DAYS, SAME_DAY, TIME_FORMATS, type Calendar, type Holiday, type OrgSettings, type Shift, type WeeklyOff } from './schemas';
 import { MasterSelect, TerritorySelect, useMaster, useP7 } from './ui';
 import { ImportWizard } from './ImportCentre';
+import { orgDayOf } from '@/lib/time';
 
 export const dayLabel = (d: number) => t(`p7.iso.${d}` as MessageKey);
 const LANGS = PLATFORM_LANGUAGES;
@@ -218,7 +219,8 @@ const ID_TEXT: Record<IdKind, { heading: MessageKey; enabled: MessageKey; enable
   customerCode: { heading: 'p7.idgen.customerHeading', enabled: 'p7.idgen.customerEnabled', enabledHint: 'p7.idgen.customerEnabledHint' },
   beatCode: { heading: 'p7.idgen.beatHeading', enabled: 'p7.idgen.beatEnabled', enabledHint: 'p7.idgen.beatEnabledHint' },
 };
-const todayIso = () => new Date().toISOString().slice(0, 10);
+/** The organization's day: the example code shows the date tokens the server will use today. */
+const todayIso = () => orgDayOf();
 /**
  * One numbering setting (employee ID, customer code, beat code — §11.8.6 adds the beat code): on / off, pattern with
  * ready-made presets, prefix, counter reset, and a live example of the next code (UI review M16). For the employee
@@ -274,7 +276,7 @@ export function CalendarsTab() {
   const [editing, setEditing] = useState<Calendar | 'new' | null>(null);
   const [shift, setShift] = useState<{ cal: Calendar; shift: Shift | null } | null>(null);
   const [offs, setOffs] = useState<Calendar | null>(null);
-  const [year, setYear] = useState(new Date().getFullYear());
+  const [year, setYear] = useState(() => Number(orgDayOf().slice(0, 4)));
   if (!p.calendarView) return <Callout tone="warning">{t('p7.cal.denied')}</Callout>;
   if (cals.error && !cals.data) return <ErrorState error={cals.error} onRetry={cals.reload} />;
   if (!cals.data) return <LoadingState />;

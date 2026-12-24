@@ -6,8 +6,8 @@
  * and commented, a claim is approved with an item adjustment, a policy is added, and the employee attendance page has
  * no punch button (marking attendance is phone-only).
  */
-import { expect, test, type Page } from '@playwright/test';
-import { actAs, axeScan, dismissToasts, expectScreenReady, trackErrors } from './helpers';
+import { expect, test, type Page } from './fixtures';
+import { actAs, axeScan, dismissToasts, expectScreenReady, orgToday, shiftDay, trackErrors } from './helpers';
 
 type Bp = { tenantApi(m: string, p: string, b?: unknown): Promise<unknown> };
 async function api<T>(page: Page, method: string, path: string, body?: unknown): Promise<T> {
@@ -146,6 +146,11 @@ test('register: an approver corrects a day on behalf (§11.12 H5) and cannot dec
   await fix.click();
   const dialog = page.getByRole('dialog').filter({ has: page.getByTestId('p9-corr-send') });
   await expect(dialog.getByTestId('p9-corr-onbehalf')).toBeVisible();
+  // The times start from the day's shift; a day without one (leave, weekly off — the seed differs per day) needs them.
+  for (const [label, time] of [['Check-in', '09:30'], ['Check-out', '18:30']] as const) {
+    const field = dialog.getByLabel(label);
+    if ((await field.count()) && !(await field.inputValue())) await field.fill(time);
+  }
   await dialog.getByTestId('p9-corr-reason').selectOption({ index: 1 });
   await dialog.getByTestId('p9-corr-send').click();
   await expect(page.getByText(/sent for approval/).or(dialog.getByRole('alert'))).toBeVisible();
@@ -190,7 +195,26 @@ test('live map: the people list opens a timeline (keyboard alternative to the ma
   await expect(page.getByTestId('p9-trk-live')).toBeVisible();
   await page.getByTestId('p9-trk-open-timeline').first().click();
   await expect(page).toHaveURL(/tab=timeline/);
-  await expect(page.getByTestId('p9-trk-distance').or(page.getByText('No locations on this day'))).toBeVisible();
+  // Before the first check-in after midnight the day has no locations yet: the empty state (shown in two places).
+  await expect(page.getByTestId('p9-trk-distance').or(page.getByText('No locations on this day')).first()).toBeVisible();
+  await clean(page);
+});
+
+test('live list and team: visits read as planned done of planned, unplanned ones apart (sim run 2)', async ({ page }) => {
+  await actAs(page, 'ORG');
+  await page.goto('/org/tracking');
+  await expectScreenReady(page);
+  type Live = { userId: string; userName: string; visits: { done: number; planned: number; plannedDone: number; unplannedDone: number } };
+  const rows = await api<Live[]>(page, 'GET', '/admin/tracking/live');
+  expect(rows.length).toBeGreaterThan(0);
+  for (const r of rows) expect(r.visits.plannedDone + r.visits.unplannedDone, 'the split adds up to done').toBe(r.visits.done);
+  const text = (v: Live['visits']) =>
+    !v.planned ? (v.unplannedDone ? `No plan, ${v.unplannedDone} unplanned` : '0 of 0 planned') : `${v.plannedDone} of ${v.planned} planned${v.unplannedDone ? `, ${v.unplannedDone} unplanned` : ''}`;
+  const live = page.getByTestId('p9-trk-live');
+  const someone = rows.find((r) => r.visits.planned > 0) ?? rows[0];
+  await expect(live.getByRole('row', { name: new RegExp(someone.userName) }).first()).toContainText(text(someone.visits));
+  // never the old "done/planned" pair
+  await expect(live.getByText(/^\d+\/\d+$/)).toHaveCount(0);
   await clean(page);
 });
 
@@ -200,13 +224,47 @@ test('visit detail: event trail and carry-forward history', async ({ page }) => 
   await expectScreenReady(page);
   const link = page.getByTestId('p9-visit-link').first();
   if (!(await link.count())) {
-    await expect(page.getByText('No visits')).toBeVisible();
+    // Before the first visit of the day (e.g. after midnight): yesterday's visits.
+    const date = page.getByTestId('p9-visit-date');
+    await date.fill(shiftDay(await date.inputValue(), -1));
+    await expectScreenReady(page);
+  }
+  if (!(await link.count())) {
+    await expect(page.getByText('No visits').first()).toBeVisible();
     return;
   }
   await link.click();
   await expect(page.getByTestId('p9-visit-detail')).toBeVisible();
   await expect(page.getByTestId('p9-visit-trail')).toBeVisible();
   await expect(page.getByTestId('p9-visit-history')).toBeVisible();
+  await clean(page);
+});
+
+test('visit detail: the purpose form reads as questions and answers, with the photo and signature as pictures (sim run 2 N1)', async ({ page }) => {
+  await actAs(page, 'ORG');
+  const today = await orgToday(page);
+  const from = shiftDay(today, -30);
+  const rows = await api<{ id: string; status: string }[]>(page, 'GET', `/admin/visits?from=${from}&to=${today}&status=COMPLETED&pageSize=5`);
+  const done = rows.find((r) => r.status === 'COMPLETED');
+  expect(done, 'the sample data has a completed visit').toBeTruthy();
+  await page.goto(`/org/visits/${done!.id}`);
+  await expectScreenReady(page);
+  const card = page.getByTestId('p9-visit-form');
+  await expect(card).toBeVisible();
+  // question labels of the form version, readable answers
+  for (const [label, answer] of [['Shelf share (%)', '35'], ['Stock available', 'Yes'], ['Display', 'Good'], ['Remarks', 'Display set up']] as const)
+    await expect(card.getByText(label, { exact: true }).locator('xpath=following-sibling::dd')).toContainText(answer);
+  // pictures: the shelf photo and the signature are shown as images and open in the viewer
+  await expect(page.getByTestId('p9-visit-answer-shelf-thumb')).toBeVisible();
+  await expect(page.getByTestId('p9-visit-answer-sign-thumb')).toBeVisible();
+  await expect(page.getByAltText('Owner signature', { exact: false })).toBeVisible();
+  // no keys, no file ids, no raw values
+  const text = (await card.innerText()).toLowerCase();
+  for (const raw of ['shelfshare', 'stockavailable', 'nextvisit', 'true', 'good,']) expect(text).not.toContain(raw);
+  expect(await card.innerText()).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/);
+  await page.getByTestId('p9-visit-answer-sign-view').click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
   await clean(page);
 });
 

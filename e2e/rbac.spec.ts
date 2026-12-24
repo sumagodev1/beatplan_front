@@ -3,7 +3,7 @@
  * (create → pending → confirm → active → permission change → reconfirm), the multi-role union on user detail,
  * the effective policy with its sources, the access matrix and permission-gated navigation; axe on every screen.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 import { actAs, axeScan, expectScreenReady, trackErrors } from './helpers';
 
 async function open(page: Page, path: string) {
@@ -252,6 +252,7 @@ test.describe('Phase 4 RBAC', () => {
     await open(page, '/mgr');
     nav = await sidebar();
     await expect(nav.getByRole('link', { name: 'Team reports' })).toHaveCount(0);
-    await expect(nav.getByRole('link', { name: 'Employee performance' })).toHaveCount(0);
+    // by address: the label follows the organization's term for an employee
+    await expect(nav.locator('a[href="/mgr/performance"]')).toHaveCount(0);
   });
 });

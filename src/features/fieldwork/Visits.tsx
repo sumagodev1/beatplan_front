@@ -5,13 +5,14 @@
  * submitted form, evidence files, participants, follow-ups and the carry-forward history of its plan item (where the
  * work started, every move since). Visits are executed on the phone; the web watches, it never checks in.
  */
+import { usableDate } from '@/lib/dateEntry';
 import { useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { ArrowLeft, Footprints, History, Image as ImageIcon, MapPin, Users } from 'lucide-react';
 import { t } from '@/i18n';
 import { useTerm } from '@/hooks';
 import { orgDayOf } from '@/lib/time';
-import { Badge, Button, Card, DataTable, EmptyState, FilterBar, Input, KeyValue, PageHeader, SearchInput, Select, Timeline, type Column } from '@/components/ui';
+import { Badge, Button, Card, DataTable, EmptyState, FilterBar, KeyValue, PageHeader, SearchInput, Select, Timeline, type Column, UrlDateFilter } from '@/components/ui';
 import { MapLegend, MAP_COLORS, SimulatedMap, type MapCircle, type MapMarker } from '@/components/domain/SimulatedMap';
 import { LoadingState, Pager, useDebounced, usePaged } from '@/features/platform/ui';
 import { useMaster } from '@/features/orgcore/ui';
@@ -19,11 +20,19 @@ import { labelOf } from '@/features/studio/hooks';
 import { ErrorState } from '@/features/planning/states';
 import { DeniedState } from '@/features/rbac/ui';
 import { visitsApi } from './api';
+import { FormAnswers } from '@/features/studio/FormAnswers';
 import { useFileViewer } from './FileViewer';
 import { VISIT_SOURCES, type VisitDetail, type VisitRow } from './schemas';
-import { codeWord, FlagBadges, StateLabel, Tile, useData, useFieldFormat, useP9, useP9Paths, useStateLabel } from './ui';
+import { codeWord, FlagBadges, StateLabel, Tile, useData, useFieldFormat, useP9, useP9Paths, useStateLabel, VISIT_FLAGS } from './ui';
 
-const FLAG_FILTERS = ['OUT_OF_RADIUS', 'EVIDENCE_MISSING', 'MOCK_LOCATION', 'LOW_ACCURACY', 'SHORT_DURATION', 'UNPLANNED_PENDING_APPROVAL'];
+const FLAG_FILTERS = VISIT_FLAGS;
+/** Flags a reviewer must see first in the narrow flag cell (a check-in without a position, §11.8 H8). */
+const FIRST_FLAGS = ['NO_FIX', 'MOCK_LOCATION'];
+const reviewOrder = (flags: readonly string[]) => [...flags].sort((a, b) => Number(FIRST_FLAGS.includes(b)) - Number(FIRST_FLAGS.includes(a)));
+/** "No location at check-in · Location permission off" — the reason is null when an older app build did not send one. */
+export function noFixText(reason: string | null | undefined) {
+  return reason ? `${codeWord('flag', 'NO_FIX')} · ${codeWord('noFix', reason)}` : `${codeWord('flag', 'NO_FIX')} · ${t('p10.vis.noFixUnknown')}`;
+}
 
 /* ---------------- monitor (OA-19 / MG-06 / my visits) ---------------- */
 export function VisitMonitorPage({ mine = false }: { mine?: boolean }) {
@@ -32,12 +41,14 @@ export function VisitMonitorPage({ mine = false }: { mine?: boolean }) {
   const fmt = useFieldFormat();
   const paths = useP9Paths();
   const [params, setParams] = useSearchParams();
-  const date = params.get('date') ?? orgDayOf();
+  const date = usableDate(params.get('date')) || orgDayOf();
   const setDate = (d: string) => setParams((x) => (x.set('date', d), x), { replace: true });
   const [status, setStatus] = useState('');
   const [category, setCategory] = useState('');
   const [source, setSource] = useState('');
-  const [flag, setFlag] = useState('');
+  // the flag filter is kept in the address (?flag=NO_FIX) so monitoring links and reloads keep it
+  const flag = params.get('flag') ?? '';
+  const setFlag = (v: string) => setParams((x) => (v ? x.set('flag', v) : x.delete('flag'), x), { replace: true });
   const [productive, setProductive] = useState('');
   const [q, setQ] = useState('');
   const dq = useDebounced(q.trim(), 300);
@@ -86,7 +97,20 @@ export function VisitMonitorPage({ mine = false }: { mine?: boolean }) {
     {
       key: 'time',
       header: t('p9.vis.time'),
-      cell: (r) => (r.checkInAt ? `${fmt.time(r.checkInAt)}–${r.checkOutAt ? fmt.time(r.checkOutAt) : '…'}` : '—'),
+      cell: (r) =>
+        r.checkInAt ? (
+          <span className="flex flex-wrap items-center gap-1">
+            {`${fmt.time(r.checkInAt)}–${r.checkOutAt ? fmt.time(r.checkOutAt) : '…'}`}
+            {r.radiusResult === 'NO_FIX' && (
+              <span title={noFixText(r.noFixReason)} data-testid="p10-visit-nofix">
+                <Badge tone="amber">{t('p10.vis.noFixShort')}</Badge>
+                <span className="sr-only">{noFixText(r.noFixReason)}</span>
+              </span>
+            )}
+          </span>
+        ) : (
+          '—'
+        ),
       sortValue: (r) => r.checkInAt ?? '',
       hideBelow: 'sm',
     },
@@ -102,7 +126,7 @@ export function VisitMonitorPage({ mine = false }: { mine?: boolean }) {
       ),
       hideBelow: 'md',
     },
-    { key: 'flags', header: t('p9.flags'), cell: (r) => <FlagBadges flags={r.flags} max={2} />, hideBelow: 'lg' },
+    { key: 'flags', header: t('p9.flags'), cell: (r) => <FlagBadges flags={reviewOrder(r.flags)} max={2} />, hideBelow: 'lg' },
   ];
   return (
     <>
@@ -117,7 +141,7 @@ export function VisitMonitorPage({ mine = false }: { mine?: boolean }) {
         <div data-testid="p9-visits">
           <FilterBar>
             <div className="w-40 shrink-0">
-              <Input type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} aria-label={t('p9.date')} inputSize="sm" className="w-40" data-testid="p9-visit-date" />
+              <UrlDateFilter value={date} onChange={(v) => v && setDate(v)} aria-label={t('p9.date')} inputSize="sm" className="w-40" data-testid="p9-visit-date" />
             </div>
             <SearchInput value={q} onChange={setQ} placeholder={t('p9.vis.search', { customer: term.customer.toLowerCase() })} className="w-56" />
             <Select
@@ -261,9 +285,19 @@ function VisitDetailBody({ v }: { v: VisitDetail }) {
                 { label: t('p9.att.checkIn'), value: fmt.dateTime(v.checkInAt) },
                 { label: t('p9.att.checkOut'), value: fmt.dateTime(v.checkOutAt) },
                 { label: t('p9.vis.duration'), value: fmt.minutes(v.durationMin) },
-                { label: t('p9.vis.radius'), value: v.radiusResult ? `${codeWord('radius', v.radiusResult)}${v.checkInDistanceM !== null ? ` · ${fmt.meters(v.checkInDistanceM)}` : ''}` : '—' },
+                {
+                  label: t('p9.vis.radius'),
+                  value:
+                    v.radiusResult === 'NO_FIX' ? (
+                      <span data-testid="p10-visit-nofix-detail">{noFixText(v.noFixReason)}</span>
+                    ) : v.radiusResult ? (
+                      `${codeWord('radius', v.radiusResult)}${v.checkInDistanceM !== null ? ` · ${fmt.meters(v.checkInDistanceM)}` : ''}`
+                    ) : (
+                      '—'
+                    ),
+                },
                 { label: t('p9.vis.productiveLabel'), value: v.productive === null ? '—' : v.productive ? t('p9.yes') : t('p9.no') },
-                { label: t('p9.flags'), value: <FlagBadges flags={v.flags} max={8} /> },
+                { label: t('p9.flags'), value: <FlagBadges flags={reviewOrder(v.flags)} max={8} /> },
                 ...(v.unplannedApproval ? [{ label: t('p9.vis.unplannedApproval'), value: codeWord('req', v.unplannedApproval.status) }] : []),
                 ...(v.missedReason ? [{ label: t('p9.vis.missedReason'), value: missed.label(v.missedReason) }] : []),
                 ...(v.notes ? [{ label: t('p9.vis.notes'), value: v.notes }] : []),
@@ -314,7 +348,7 @@ function VisitDetailBody({ v }: { v: VisitDetail }) {
               <h2 className="mb-2 text-sm font-semibold" title={t('p9.vis.form', { key: v.form.formKey, version: v.form.formVersion })}>
                 {formTitle(v.form.schema)}
               </h2>
-              <KeyValue items={Object.entries(v.form.values).map(([k, val]) => ({ label: formLabel(v.form!.schema as Record<string, unknown>, k), value: formValue(val) }))} />
+              <FormAnswers schema={v.form.schema} values={v.form.values} testId="p9-visit-answer" empty={t('p9.vis.formEmpty')} />
             </Card>
           )}
           <Card>
@@ -449,23 +483,11 @@ function VisitDetailBody({ v }: { v: VisitDetail }) {
   );
 }
 
-/** A form field's label from the published form schema (`fields[].key/label`), else the key. */
+/** The form's title when the schema carries one, else a neutral word (key and version stay in the tooltip). */
 function formTitle(schema: unknown): string {
   const sc = schema && typeof schema === 'object' ? (schema as Record<string, unknown>) : {};
   const title = sc.title ?? sc.labels ?? sc.name;
   if (typeof title === 'string' && title) return title;
   if (title && typeof title === 'object') return labelOf(title as never, t('p9.vis.formFallback'));
   return t('p9.vis.formFallback');
-}
-function formLabel(schema: Record<string, unknown>, key: string): string {
-  const fields = Array.isArray(schema.fields) ? (schema.fields as { key?: string; label?: unknown }[]) : [];
-  const f = fields.find((x) => x.key === key);
-  return f ? labelOf(f.label as never, key) : key;
-}
-function formValue(v: unknown): string {
-  if (v === null || v === undefined || v === '') return '—';
-  if (Array.isArray(v)) return v.map(formValue).join(', ');
-  if (typeof v === 'boolean') return v ? t('p9.yes') : t('p9.no');
-  if (typeof v === 'object') return JSON.stringify(v);
-  return String(v);
 }

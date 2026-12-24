@@ -6,8 +6,9 @@
  *
  * The real route table (src/app/screens.ts) is imported through Vite, and every route's component is loaded with its
  * own loader (`lazyRetry(...).load()`): the check looks at what the route really shows, never at the text of the file.
- * A page's own modules (the files of its feature or portal folder it imports) are compiled and their value imports
- * compared with the sample-data sources (src/app/releaseCheck.ts).
+ * Every app module the page reaches by static imports and re-exports (relative or `@/`, across feature and portal
+ * folders, up to the shared infrastructure) is compiled and its value imports compared with the sample-data sources
+ * (src/app/releaseCheck.ts). A page that reaches NotAvailableYet counts as the placeholder too.
  *
  *   npm run check:release            SCREENS_MODULE=/src/app/other.ts npm run check:release (tests)
  */
@@ -36,32 +37,54 @@ const memoryStorage = () => {
 globalThis.localStorage ??= memoryStorage();
 globalThis.sessionStorage ??= memoryStorage();
 
-/** `src/features/<name>/` or `src/portals/<name>/` (or the file's own folder): the page's own code. */
-function ownFolder(file) {
-  const rel = relative(resolve(root, 'src'), file).split(sep);
-  return resolve(root, 'src', ...rel.slice(0, rel[0] === 'features' || rel[0] === 'portals' ? 2 : rel.length - 1)) + sep;
+const SRC = resolve(root, 'src') + sep;
+/**
+ * Shared infrastructure the walk does not enter: it is the same for every page and reads the sample workspace only in
+ * mock mode (sign-in, the HTTP client and the in-browser mock servers, i18n, design system, pure helpers), plus the
+ * sample sources themselves, which are judged at the import that reaches them (src/app/releaseCheck.ts).
+ */
+const BOUNDARY = [/^auth\//, /^api\//, /^lib\//, /^i18n\//, /^components\/ui\//, /^hooks\//, /^store\//, /^data\//, /^test\//, /^generated\//, /(^|\/)mock(\/|[^/]*\.tsx?$)/];
+const inside = (file) => file?.startsWith(SRC) && /\.(ts|tsx)$/.test(file) && !/\.test\.tsx?$/.test(file);
+const boundary = (file) => BOUNDARY.some((b) => b.test(relative(SRC, file).split(sep).join('/')));
+/** An app file as its alias (`@/store/workspaces`, `@/hooks`), so relative and aliased imports read the same. */
+const aliasOf = (file) =>
+  '@/' +
+  relative(SRC, file)
+    .split(sep)
+    .join('/')
+    .replace(/\.(tsx?|jsx?)$/, '')
+    .replace(/\/index$/, '');
+
+/** Names of an import or re-export clause (`{ a, b as c }`, `X`, `* as ns`). */
+function namesOf(what) {
+  const names = [];
+  const braces = /\{([^}]*)\}/.exec(what);
+  if (braces)
+    for (const part of braces[1].split(','))
+      if (part.trim())
+        names.push(
+          part
+            .trim()
+            .replace(/^type\s+/, '')
+            .split(/\s+as\s+/)[0]
+            .trim(),
+        );
+  if (/^[A-Za-z_$][\w$]*/.test(what.trim())) names.push('default');
+  if (/\*/.test(what)) names.push('*');
+  return names;
 }
 
-/** Value imports of a TS / TSX file after compiling (type-only and unused imports are gone). */
+/**
+ * Value imports and re-exports of a TS / TSX file after compiling (type-only and unused imports are gone), each with
+ * the module it resolves to: an app file is named by its alias, whatever the import wrote (relative or `@/`).
+ */
 async function valueImports(file) {
   const { code } = await transformWithOxc(readFileSync(file, 'utf8'), file, { lang: file.endsWith('x') ? 'tsx' : 'ts', jsx: { runtime: 'automatic' } });
   const out = [];
-  for (const m of code.matchAll(/^import\s+(.+?)\s+from\s+["']([^"']+)["'];?$/gms)) {
-    const [, what, from] = m;
-    const names = [];
-    const braces = /\{([^}]*)\}/.exec(what);
-    if (braces)
-      for (const part of braces[1].split(','))
-        if (part.trim())
-          names.push(
-            part
-              .trim()
-              .split(/\s+as\s+/)[0]
-              .trim(),
-          );
-    if (/^[A-Za-z_$][\w$]*/.test(what)) names.push('default');
-    if (/\*\s*as\s/.test(what)) names.push('*');
-    out.push({ file: relative(root, file), from, names });
+  for (const m of code.matchAll(/^(?:import|export)\s+(.+?)\s+from\s+["']([^"']+)["'];?$/gms)) {
+    const [, what, spec] = m;
+    const id = (await server.pluginContainer.resolveId(spec, file, { ssr: true }))?.id?.split('?')[0];
+    out.push({ file: relative(root, file), from: id && id.startsWith(SRC) ? aliasOf(id) : spec, names: namesOf(what) });
   }
   return out;
 }
@@ -75,36 +98,41 @@ const server = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 let problems;
+let checked;
 try {
   const { releaseProblems, sampleImports } = await server.ssrLoadModule('/src/app/releaseCheck.ts');
   const screens = await server.ssrLoadModule(screensModule);
   const notAvailable = (await server.ssrLoadModule('/src/features/insights/NotAvailableYet.tsx')).default;
+  const placeholderFile = resolve(SRC, 'features/insights/NotAvailableYet.tsx');
   const routes = [];
   for (const [list, table] of Object.entries(screens)) {
     if (!Array.isArray(table) || !list.endsWith('_ROUTES')) continue;
     for (const r of table) {
       const component = (await r.Component.load()).default;
       const page = [...server.moduleGraph.idToModuleMap.values()].find((m) => m.ssrModule && Object.values(m.ssrModule).includes(component));
+      // Every app module the page reaches by static imports and re-exports, across feature and portal folders, up to the
+      // shared infrastructure (dynamic imports, e.g. sampleOnly() parts, are loaded only when rendered and not followed).
       const imports = [];
-      if (page?.file) {
-        const own = ownFolder(page.file);
-        const seen = new Set();
-        const walk = async (m) => {
-          if (!m?.file || seen.has(m.file) || !m.file.startsWith(own) || !/\.(ts|tsx)$/.test(m.file)) return;
-          seen.add(m.file);
-          imports.push(...(await valueImports(m.file)));
-          for (const c of m.ssrImportedModules ?? m.importedModules) await walk(c);
-        };
-        await walk(page);
-      }
-      routes.push({ list, path: r.path, live: !!r.live, component, samples: r.live ? sampleImports(imports) : [] });
+      const seen = new Set();
+      const walk = async (m) => {
+        if (!m?.file || seen.has(m.file) || !inside(m.file) || boundary(m.file)) return;
+        seen.add(m.file);
+        imports.push(...(await valueImports(m.file)));
+        for (const c of m.ssrImportedModules ?? m.importedModules) await walk(c);
+      };
+      await walk(page);
+      // A page that wraps the placeholder shows it too.
+      const placeholder = component !== notAvailable && seen.has(placeholderFile);
+      routes.push({ list, path: r.path, live: !!r.live, component: placeholder ? notAvailable : component, samples: r.live ? sampleImports(imports) : [] });
     }
   }
+  checked = { routes: routes.length, live: routes.filter((r) => r.live).length, lists: new Set(routes.map((r) => r.list)).size };
   problems = releaseProblems(routes, notAvailable);
 } finally {
   await server.close();
 }
 
+console.log(`[check:release] checked ${checked.routes} routes (${checked.live} live) in ${checked.lists} portals`);
 if (problems.length) {
   console.error(`[check:release] ${problems.length} route(s) not ready for main:`);
   for (const p of problems) console.error(`  - ${p}`);

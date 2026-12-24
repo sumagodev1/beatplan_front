@@ -86,6 +86,18 @@ describe('npm run check:release', () => {
   }, 130_000);
 });
 
+describe('npm run check:release follows what a page really reaches (second review of eeab479)', () => {
+  const script = resolve(__dirname, '../../../scripts/check-release.mjs');
+  it('relative imports, re-exports in another module and a wrapped placeholder are found; a clean page passes', () => {
+    const res = spawnSync(process.execPath, [script], { encoding: 'utf8', timeout: 120_000, env: { ...process.env, SCREENS_MODULE: '/src/app/releaseFixture/screens.ts' } });
+    expect(res.stdout).toContain('checked 4 routes (4 live)');
+    expect(res.stderr).toContain("FIXTURE_ROUTES 'relative' is live but reads sample data (src/app/releaseFixture/RelativeRead.tsx: getWs from @/store/workspaces)");
+    expect(res.stderr).toContain("FIXTURE_ROUTES 'reexport' is live but reads sample data (src/app/releaseFixture/sampleBridge.ts: useWorkspace from @/hooks)");
+    expect(res.stderr).toContain("FIXTURE_ROUTES 'wrapped' still shows NotAvailableYet");
+    expect(res.stderr).not.toContain("'clean'");
+  }, 130_000);
+});
+
 describe('release rules (src/app/releaseCheck.ts)', () => {
   const built = () => null;
   const all = () => Object.entries(INSIGHTS_ROUTES).flatMap(([list, paths]) => paths.map((path) => ({ list, path, live: true, component: built as unknown, samples: [] as string[] })));

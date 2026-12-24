@@ -24,7 +24,10 @@ test('visit form answers: the customer is named, filters the list, and stands be
   expect(first, 'completed visits have answers about their customer').toBeTruthy();
   const about = all.filter((s) => s.customerId === first!.customerId);
   const server = await api<Sub[]>(page, 'GET', `/forms/visit_report/submissions?customerId=${first!.customerId}&limit=200`);
-  expect(server.map((s) => s.id).sort()).toEqual(about.map((s) => s.id).sort());
+  // The first page holds the newest 200 answers only (the sample workspace has more), so the filtered list may also
+  // hold older answers about the customer: it must hold every answer of the page about them, and nothing else.
+  expect(server.every((s) => s.customerId === first!.customerId)).toBe(true);
+  expect(server.map((s) => s.id)).toEqual(expect.arrayContaining(about.map((s) => s.id)));
 
   await page.goto('/org/studio/submissions?form=visit_report');
   await expectScreenReady(page);

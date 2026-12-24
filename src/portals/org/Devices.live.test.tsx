@@ -3,7 +3,7 @@
  * server, never the sample workspace's default. The server's answers here differ from the sample data on purpose.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { ApiError } from '@/api/errors';
 import { rbacApi } from '@/features/rbac/api';
@@ -67,5 +67,37 @@ describe('devices page, live mode', () => {
     await screen.findByRole('heading', { name: 'Devices' });
     expect(screen.queryByTestId('devices-policy-org')).toBeNull();
     expect(screen.queryByText(/Devices per/)).toBeNull();
+  });
+  it('a plan limit that cannot be loaded says so instead of "the smaller of the two applies", and can be loaded again', async () => {
+    vi.spyOn(rbacApi, 'orgPolicy').mockResolvedValue(policy(4) as never);
+    const ent = vi
+      .spyOn(orgAdminApi, 'entitlements')
+      .mockRejectedValueOnce(new ApiError({ status: 500, code: 'INTERNAL_ERROR', message: 'x' }))
+      .mockResolvedValue(entitlements(2) as never);
+    render(
+      <MemoryRouter>
+        <DevicesPage />
+      </MemoryRouter>,
+    );
+    const c = await card();
+    expect(await c.findByTestId('devices-policy-plan-error')).toBeTruthy();
+    expect(c.queryByText(/The smaller of the two applies/)).toBeNull();
+    fireEvent.click(c.getByRole('button', { name: /try again/i }));
+    expect((await c.findByTestId('devices-policy-plan')).textContent).toBe('2');
+    expect(c.getByText(/The smaller of the two applies/)).toBeTruthy();
+    expect(ent).toHaveBeenCalledTimes(2);
+  });
+  it('a plan without a device limit item: no "smaller of the two"', async () => {
+    vi.spyOn(rbacApi, 'orgPolicy').mockResolvedValue(policy(4) as never);
+    vi.spyOn(orgAdminApi, 'entitlements').mockResolvedValue({ ...entitlements(2), items: [] } as never);
+    render(
+      <MemoryRouter>
+        <DevicesPage />
+      </MemoryRouter>,
+    );
+    const c = await card();
+    await c.findByTestId('devices-policy-org');
+    await c.findByText(/A role or a single person can have a setting of its own/);
+    expect(c.queryByText(/The smaller of the two applies/)).toBeNull();
   });
 });

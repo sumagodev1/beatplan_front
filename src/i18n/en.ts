@@ -301,6 +301,9 @@ const base = {
   'devices.policyPlan': 'Your plan allows',
   'devices.policyUnlimited': 'No limit',
   'devices.policyHint': 'The smaller of the two applies. A role or a single person can have a setting of its own.',
+  'devices.policyPlanError': 'Could not be loaded',
+  'devices.policyHintPlanError': 'The plan limit could not be loaded, so the number above may not be the one that applies. A role or a single person can have a setting of its own.',
+  'devices.policyHintOrgOnly': 'A role or a single person can have a setting of its own.',
   'devices.policyLoadError': 'The device policy could not be loaded',
   'devices.policyChange': 'Change in Settings › Policies →',
 

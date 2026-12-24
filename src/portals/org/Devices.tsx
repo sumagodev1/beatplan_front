@@ -5,7 +5,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { Ban, Cpu, History, LogOut, MapPinOff, RotateCcw, ShieldAlert, Smartphone } from 'lucide-react';
+import { Ban, Cpu, History, LogOut, MapPinOff, RefreshCw, RotateCcw, ShieldAlert, Smartphone } from 'lucide-react';
 import { ApiError } from '@/api';
 import { DEVICE_STATUSES, revokeDeviceForm, fieldErrors, type DeviceInfo, type LoginHistoryEntry, type SessionInfo } from '@/auth';
 import { useAsync } from '@/auth/hooks';
@@ -354,6 +354,7 @@ function DevicePolicyCard({ employeeTerm }: { employeeTerm: string }) {
   const raw = pol.data?.effective.device?.maxDevicesPerUser;
   const orgValue = typeof raw === 'number' ? raw : null;
   const plan = ent.data?.items.find((i) => i.key === 'max_devices_per_user');
+  const planFailed = !ent.data && Boolean(ent.error);
   return (
     <Card data-testid="devices-policy">
       <CardHeader title={t('devices.policy')} />
@@ -365,11 +366,26 @@ function DevicePolicyCard({ employeeTerm }: { employeeTerm: string }) {
               { label: t('devices.policyMax', { employee: employeeTerm }), value: <span data-testid="devices-policy-org">{orgValue}</span> },
               ...(plan
                 ? [{ label: t('devices.policyPlan'), value: <span data-testid="devices-policy-plan">{plan.limit === null ? t('devices.policyUnlimited') : plan.limit}</span> }]
-                : []),
+                : planFailed
+                  ? [
+                      {
+                        label: t('devices.policyPlan'),
+                        value: (
+                          <span className="inline-flex flex-wrap items-center gap-2" data-testid="devices-policy-plan-error">
+                            <span className="text-danger-700">{t('devices.policyPlanError')}</span>
+                            <Button size="xs" variant="ghost" icon={RefreshCw} onClick={ent.reload}>
+                              {t('common.retry')}
+                            </Button>
+                          </span>
+                        ),
+                      },
+                    ]
+                  : []),
             ]}
           />
         )}
-        <p className="mt-2 text-xs text-ink-3">{t('devices.policyHint')}</p>
+        {/* "The smaller of the two" only when both are known (review of 9e7203e). */}
+        <p className="mt-2 text-xs text-ink-3">{plan ? t('devices.policyHint') : planFailed ? t('devices.policyHintPlanError') : ent.data ? t('devices.policyHintOrgOnly') : null}</p>
       </LoadState>
       <Link to="/org/settings?tab=policies" className="mt-3 inline-block text-xs font-medium text-brand-700 hover:underline">
         {t('devices.policyChange')}

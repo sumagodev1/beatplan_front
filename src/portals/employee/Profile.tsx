@@ -186,7 +186,16 @@ function LiveLanguagePanel() {
           />
         </Field>
       )}
-      {error ? <ActionError error={error} /> : null}
+      {error ? (
+        <ActionError
+          error={error}
+          onAlreadySaved={() => {
+            setDraft(undefined);
+            setError(null);
+            res.reload();
+          }}
+        />
+      ) : null}
     </Panel>
   );
 }

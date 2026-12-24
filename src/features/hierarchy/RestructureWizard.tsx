@@ -427,7 +427,14 @@ export function RestructureWizard() {
               <span data-testid="rs-stale">{platformErrorView(applyError).message}</span>
             </Callout>
           ) : (
-            <ActionError error={applyError} />
+            // Already saved: the restructure was applied by the first attempt; start again from fresh data.
+            <ActionError
+              error={applyError}
+              onAlreadySaved={() => {
+                invalidateHierarchy();
+                restart();
+              }}
+            />
           )}
           <div className="mt-4 flex justify-between gap-2">
             <Button variant="ghost" onClick={() => setStep(2)}>

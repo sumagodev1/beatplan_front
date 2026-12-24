@@ -209,6 +209,11 @@ export function PolicyEditor({
         confirmLabel={t('rbac.policy.save')}
         minReason={REASON_MIN}
         onClose={() => setSaving(false)}
+        onAlreadySaved={() => {
+          setStale(false);
+          setPatch({});
+          doc.reload();
+        }}
         onConfirm={async (reason) => {
           try {
             await save({ policy: unflattenPolicy(current), reason, version: doc.data!.version });
@@ -282,6 +287,10 @@ export function LayerOffNotice({
         confirmLabel={t('rbac.policy.layerOff.clear')}
         minReason={REASON_MIN}
         onClose={() => setClearing(false)}
+        onAlreadySaved={() => {
+          doc.reload();
+          onCleared?.();
+        }}
         onConfirm={async (reason) => {
           await save({ policy: {}, reason, version: doc.data?.version ?? 0 });
           setClearing(false);

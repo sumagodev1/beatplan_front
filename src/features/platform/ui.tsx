@@ -13,7 +13,7 @@ import { useAsync, type AsyncState } from '@/auth/hooks';
 import { t, tn } from '@/i18n';
 import { cn } from '@/lib/utils';
 import { Badge, Button, Callout, Dialog, EmptyState, Field, IconButton, Select, ServerFieldErrors, Spinner, StatusBadge, Textarea, useClaimedFieldPaths, useOverlayClose, type ButtonProps, type IconButtonProps } from '@/components/ui';
-import { ApiError, reloadAll } from '@/api';
+import { ApiError, isAlreadySaved, reloadAll } from '@/api';
 import { diffRows } from '@/features/org-admin/JsonDiff';
 import { codeLabel, featureName, isForbidden, isMissingEndpoint, isSubscriptionExpired, platformErrorView, yearRangeOf } from './errors';
 import { EXPORT_MAX_ROWS, type OverridePreflight, type PlanPreflight, type TenantListRow } from './schemas';
@@ -167,14 +167,23 @@ export function Async<T>({
  * (beatplan_back P11-K25 / K27) is no failure: ALREADY_SAVED closes the dialog or drawer around it (the app announces it
  * and loads the lists again, src/api/saveEvents); RESULT_UNKNOWN asks to check the list first and offers to load it.
  */
-export function ActionError({ error }: { error: unknown }) {
+/**
+ * `onAlreadySaved`: what a page-level form does when its save is answered 409 ALREADY_SAVED — what a success does
+ * (reset, go on, go back to the list), so nobody presses Save again on a form that is already saved (review of
+ * eeab479). In a dialog or drawer without it, the overlay closes. Run once per error.
+ */
+export function ActionError({ error, onAlreadySaved }: { error: unknown; onAlreadySaved?: () => void }) {
   const claimed = useClaimedFieldPaths();
   const close = useOverlayClose();
   const v = error ? platformErrorView(error) : null;
-  const closeNow = v?.outcome === 'ALREADY_SAVED' ? close : null;
+  const done = useRef<(() => void) | null>(null);
   useEffect(() => {
-    closeNow?.();
-  }, [error, closeNow]);
+    done.current = onAlreadySaved ?? close ?? null;
+  });
+  const saved = v?.outcome === 'ALREADY_SAVED';
+  useEffect(() => {
+    if (saved) done.current?.();
+  }, [error, saved]);
   if (!error || !v) return null;
   // §13.B0: issues a field of the form shows itself (Field `path`) are not repeated here.
   const listed = v.fields ? Object.entries(v.fields).filter(([k]) => !claimed.has(k)) : [];
@@ -417,6 +426,11 @@ export function Pager({ page, pageSize, total, hasMore, onPage, className }: { p
 
 /* ---------------- reason dialog ---------------- */
 export interface ReasonDialogProps {
+  /**
+   * The confirm was answered 409 ALREADY_SAVED (the first attempt was saved): do what a success does on the page
+   * behind the dialog (clear the draft, load again); the dialog then closes as after a success (review of eeab479).
+   */
+  onAlreadySaved?: () => void;
   open: boolean;
   title: string;
   description?: ReactNode;
@@ -445,7 +459,7 @@ export interface ReasonDialogProps {
  * Confirm dialog that collects the audit reason. The confirm button stays enabled: pressing it with missing or invalid
  * fields lists them, marks the reason field and moves focus to the first problem instead of submitting.
  */
-export function ReasonDialog({ open, title, description, confirmLabel, cancelLabel, tone = 'primary', minReason = 1, reasonLabel, defaultReason = '', children, canConfirm = true, missing, onClose, onConfirm, footerNote }: ReasonDialogProps) {
+export function ReasonDialog({ open, title, description, confirmLabel, cancelLabel, tone = 'primary', minReason = 1, reasonLabel, defaultReason = '', children, canConfirm = true, missing, onClose, onConfirm, footerNote, onAlreadySaved }: ReasonDialogProps) {
   const [reason, setReason] = useState(defaultReason);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -474,6 +488,14 @@ export function ReasonDialog({ open, title, description, confirmLabel, cancelLab
       setReason(defaultReason);
       setChecked(false);
     } catch (e) {
+      if (isAlreadySaved(e)) {
+        // A success of the first attempt: the page behind resets, the dialog closes (the app says "Already saved").
+        setReason(defaultReason);
+        setChecked(false);
+        onAlreadySaved?.();
+        onClose();
+        return;
+      }
       setError(e);
     } finally {
       setBusy(false);

@@ -98,6 +98,10 @@ function SettingsForm({ testId, children }: { testId: string; children: (s: OrgS
         title={t('p7.settings.saveTitle')}
         confirmLabel={t('p7.save')}
         onClose={save.close}
+        onAlreadySaved={() => {
+          setDraft({});
+          invalidateStudio();
+        }}
         onConfirm={async (reason) => {
           await orgSettingsApi.update({ ...draft, version: s.version, reason });
           save.close();

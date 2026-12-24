@@ -214,7 +214,16 @@ function FillForm({ formKey, onDone }: { formKey: string; onDone: () => void }) 
       <FormRenderer schema={form.data.schema as FormSchema} values={values} onChange={setValues} loadOptions={loadOptions} showAllErrors={tried} serverErrors={errors} idPrefix="sub" onEvaluate={(ev) => setBad(ev.errors.length > 0)} onPendingChange={uploads.onPendingChange} />
       <UploadGuardMessage message={uploads.message} />
       {tried && bad && <Callout tone="danger">{t('rec.fixErrors')}</Callout>}
-      <ActionError error={errors.length ? null : error} />
+      <ActionError
+        error={errors.length ? null : error}
+        onAlreadySaved={() => {
+          setValues({});
+          setTried(false);
+          setOperationId(uuid());
+          setError(null);
+          onDone();
+        }}
+      />
       <div className="flex justify-end">
         <Button variant="primary" icon={Send} loading={busy} onClick={() => void submit()} data-testid="sub-submit">{t('sub.submit')}</Button>
       </div>

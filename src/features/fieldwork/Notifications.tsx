@@ -392,7 +392,14 @@ export function PreferencesPanel() {
           </Button>
         )}
       </div>
-      <ActionError error={error} />
+      <ActionError
+        error={error}
+        onAlreadySaved={() => {
+          setDraft(null);
+          setError(null);
+          res.reload();
+        }}
+      />
     </div>
   );
 }
@@ -792,7 +799,7 @@ function TemplateEditor({ tpl, eventName, canEdit, onClose }: { tpl: AdminTempla
           <LoadingState />
         )}
       </Card>
-      <ActionError error={error} />
+      <ActionError error={error} onAlreadySaved={() => onClose(true)} />
       {canEdit && (
         <div className="mt-4 flex flex-wrap gap-2">
           <Button loading={busy} disabled={!body.trim() || !dirty || unknown.length > 0} onClick={() => void save()} data-testid="p9-tpl-save">

@@ -121,7 +121,8 @@ export function ImportWizard({ kind, onCompleted, testId = 'import' }: { kind: I
               <Button variant="primary" size="sm" icon={Upload} disabled={!file} loading={busy} onClick={upload} data-testid={`${testId}-upload`}>
                 {t('p7.import.validate')}
               </Button>
-              <ActionError error={error} />
+              {/* Already saved: the job was created by the first attempt; it is in the history below, loaded again. */}
+              <ActionError error={error} onAlreadySaved={reset} />
             </div>
           ) : (
             <p className="mt-1 text-xs text-ink-3">{job.fileName}</p>
@@ -272,7 +273,13 @@ export function JobPanel({ job, onChange, onRefresh, onNew, testId }: { job: Imp
           </div>
         </div>
       )}
-      <ActionError error={error} />
+      <ActionError
+        error={error}
+        onAlreadySaved={() => {
+          setError(null);
+          onRefresh();
+        }}
+      />
       {['DONE', 'FAILED', 'CANCELLED'].includes(job.status) && (
         <Button size="sm" variant="ghost" className="mt-3" onClick={onNew} data-testid={`${testId}-again`}>
           {t('p7.import.another')}

@@ -523,7 +523,8 @@ export default function TenantWizardPage() {
                       ]}
                     />
                     {Object.keys(errs).length > 0 && <Callout tone="danger">{t('sa.wiz.fixErrors')}</Callout>}
-                    <ActionError error={error} />
+                    {/* Already saved: the organization was created by the first attempt; it is in the list. */}
+                    <ActionError error={error} onAlreadySaved={() => navigate('/sa/tenants')} />
                   </div>
                 )}
 

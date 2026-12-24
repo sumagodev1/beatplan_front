@@ -336,6 +336,7 @@ function RuleEditorLoaded({ rule }: { rule: RuleDetail }) {
         confirmLabel={t('fb.saveDraft')}
         defaultReason={t('st.draftReason')}
         onClose={() => { saveDlg.close(); setSaveError(null); }}
+        onAlreadySaved={() => invalidateStudio()}
         onConfirm={async (reason) => {
           try {
             await rulesApi.update(rule.key, { labels: labelsBody(labels), definition: body(def), version: rule.version, reason });

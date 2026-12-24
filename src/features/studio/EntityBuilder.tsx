@@ -183,6 +183,7 @@ function EntityEditorLoaded({ def }: { def: EntityDetail }) {
         confirmLabel={t('fb.saveDraft')}
         defaultReason={t('st.draftReason')}
         onClose={() => { saveDlg.close(); setSaveError(null); }}
+        onAlreadySaved={() => invalidateStudio()}
         onConfirm={async (reason) => {
           try {
             await entitiesApi.update(def.key, { labels: labelsBody(draft.labels), pluralLabels: labelsBody(draft.plural), icon: draft.icon || null, definition: defInput(draft.def), version: def.version, reason });

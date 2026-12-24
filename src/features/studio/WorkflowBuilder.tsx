@@ -301,6 +301,7 @@ function WorkflowEditorLoaded({ def }: { def: WorkflowDetail }) {
         confirmLabel={t('fb.saveDraft')}
         defaultReason={t('st.draftReason')}
         onClose={() => { saveDlg.close(); setSaveError(null); }}
+        onAlreadySaved={() => invalidateStudio()}
         onConfirm={async (reason) => {
           try {
             await workflowsApi.update(def.key, { labels: labelsBody(labels), definition: wf, version: def.version, reason });

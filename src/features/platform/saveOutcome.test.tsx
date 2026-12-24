@@ -27,11 +27,35 @@ describe('answers about an earlier attempt', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled());
   });
 
+  it('ALREADY_SAVED in a reason dialog over a page-level form resets the form and shows no error', async () => {
+    const onClose = vi.fn();
+    const onAlreadySaved = vi.fn();
+    render(
+      <ReasonDialog open title="Save settings" confirmLabel="Save" defaultReason="r" onClose={onClose} onAlreadySaved={onAlreadySaved} onConfirm={() => Promise.reject(alreadySaved())}>
+        <p>body</p>
+      </ReasonDialog>,
+    );
+    fireEvent.click(screen.getByTestId('reason-confirm'));
+    await waitFor(() => expect(onAlreadySaved).toHaveBeenCalledTimes(1));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('action-error')).toBeNull();
+  });
+
   it('ALREADY_SAVED outside a dialog is a success note, not an error', () => {
     render(<ActionError error={alreadySaved()} />);
     expect(screen.getByTestId('action-error').dataset.outcome).toBe('ALREADY_SAVED');
     expect(screen.getByText('Already saved')).toBeTruthy();
     expect(screen.queryByText(/Someone else changed this/)).toBeNull();
+  });
+
+  it('ALREADY_SAVED on a page-level form runs what a success does, once (review of eeab479)', () => {
+    const done = vi.fn();
+    const err = alreadySaved();
+    const { rerender } = render(<ActionError error={err} onAlreadySaved={done} />);
+    rerender(<ActionError error={err} onAlreadySaved={() => done()} />);
+    expect(done).toHaveBeenCalledTimes(1);
+    render(<ActionError error={stillSaving()} onAlreadySaved={done} />);
+    expect(done).toHaveBeenCalledTimes(1);
   });
 
   it('409 still running says to wait, not "someone else changed this"', () => {

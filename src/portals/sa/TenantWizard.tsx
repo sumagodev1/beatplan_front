@@ -9,6 +9,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useBlocker, useNavigate } from 'react-router';
 import { ArrowLeft, ArrowRight, Building2, Check, Pencil } from 'lucide-react';
 import { newIdempotencyKey } from '@/api/http';
+import { isAlreadySaved } from '@/api/errors';
 import { useAsync } from '@/auth/hooks';
 import { t } from '@/i18n';
 import { DEFAULT_BRAND } from '@/lib/theme';
@@ -144,10 +145,12 @@ export default function TenantWizardPage() {
   const [reached, setReached] = useState(0);
   const [touched, setTouched] = useState<Record<number, boolean>>({});
   const [created, setCreated] = useState(false);
+  // Set before leaving after a success: the guard reads it at once (a state update may not be rendered yet).
+  const leaving = useRef(false);
   const cardRef = useRef<HTMLDivElement>(null);
   const dirty = wizardDirty(form) && !created;
   // Unsaved-changes guard: in-app navigation asks first; closing / reloading the tab uses the browser prompt.
-  const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && currentLocation.pathname !== nextLocation.pathname);
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => !leaving.current && dirty && currentLocation.pathname !== nextLocation.pathname);
   useEffect(() => {
     if (!dirty) return;
     const onUnload = (e: BeforeUnloadEvent) => {
@@ -203,12 +206,20 @@ export default function TenantWizardPage() {
     setError(null);
     try {
       const r = await platformApi.onboard(req, attempt.current.key);
+      leaving.current = true;
       setCreated(true);
       if (r.invitation.status === 'SENT') toast.success(t('sa.wiz.created', { name: r.tenant.name }), t('sa.wiz.inviteSent', { email: r.admin.email }));
       else toast.error(t('sa.wiz.createdInviteFailed', { name: r.tenant.name }), t('sa.wiz.inviteFailedBody'));
-      // Let the guard see `created` before leaving.
-      setTimeout(() => navigate(`/sa/tenants/${r.tenant.id}`), 0);
+      navigate(`/sa/tenants/${r.tenant.id}`);
     } catch (e) {
+      if (isAlreadySaved(e)) {
+        // The first attempt created the organization: do what a success does, to the list — its id did not come back
+        // (review of 9e7203e).
+        leaving.current = true;
+        setCreated(true);
+        navigate('/sa/tenants');
+        return;
+      }
       setError(e);
     } finally {
       setBusy(false);
@@ -523,8 +534,7 @@ export default function TenantWizardPage() {
                       ]}
                     />
                     {Object.keys(errs).length > 0 && <Callout tone="danger">{t('sa.wiz.fixErrors')}</Callout>}
-                    {/* Already saved: the organization was created by the first attempt; it is in the list. */}
-                    <ActionError error={error} onAlreadySaved={() => navigate('/sa/tenants')} />
+                    <ActionError error={error} />
                   </div>
                 )}
 

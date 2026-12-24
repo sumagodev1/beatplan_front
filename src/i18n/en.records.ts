@@ -489,6 +489,7 @@ export const enRecords = {
   'err.CONFLICT.ALREADY_DECIDED': 'Someone already decided this request. Reload to see the outcome.',
   'err.CONFLICT.REQUEST_CHANGED': 'The request moved to another step since you opened it. Reload and decide again.',
   'err.CONFLICT.OPERATION_ID_REUSED': 'Not saved: an earlier version was sent first and may be saved. Check the list, then send again to save this version as a new one.',
+  'err.CONFLICT.IDEMPOTENCY_KEY_REUSED': 'Not saved: an earlier version was sent first and may be saved. Check the list, then send again to save this version as a new one.',
   'err.CONFLICT.CLIENT_ID_USED': 'Not saved: an earlier version was sent first and may be saved. Check the list, then send again to save this version as a new one.',
   'err.CONFLICT.NO_APPROVER': 'Nobody can approve this request. Ask your administrator to check the approval rule.',
   'err.CONFLICT.DELEGATION_NOT_ALLOWED': 'The approval rule does not allow delegation.',

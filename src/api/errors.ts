@@ -177,12 +177,16 @@ export function mayHaveBeenSaved(e: unknown): boolean {
   return e.status >= 500 && !isServerBusy(e) && e.code !== 'MAINTENANCE_BLOCKED';
 }
 
+/** Reasons of a 409 that refuses a used id with OTHER content (IDEMPOTENCY_KEY_REUSED: asked of the server for keys). */
+const REUSED_REASONS: readonly unknown[] = ['OPERATION_ID_REUSED', 'CLIENT_ID_USED', 'IDEMPOTENCY_KEY_REUSED'];
+
 /**
- * beatplan_back bef66f6: 409 `CONFLICT` — this operation id (or client id) was already used with OTHER content; the
- * server refuses instead of answering with the first result. The first content may be saved; this one is not.
+ * beatplan_back bef66f6: 409 `CONFLICT` — this operation id, client id or Idempotency-Key was already used with
+ * OTHER content; the server refuses instead of answering with the first result. The first content may be saved; this
+ * one is not.
  */
 export function isOperationIdReused(e: unknown): boolean {
-  return e instanceof ApiError && e.code === 'CONFLICT' && (reasonOf(e) === 'OPERATION_ID_REUSED' || reasonOf(e) === 'CLIENT_ID_USED');
+  return e instanceof ApiError && e.code === 'CONFLICT' && REUSED_REASONS.includes(reasonOf(e));
 }
 
 export function isApiError(e: unknown): e is ApiError {

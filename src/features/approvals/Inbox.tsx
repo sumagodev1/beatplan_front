@@ -228,10 +228,11 @@ export function BulkDialog({ action, items: itemsNow, onClose }: { action: 'APPR
   const [items] = useState(itemsNow);
   // Review of 9e7203e: a comment changed after an unclear answer is a new decision — new ids for every item.
   const op = useOperationId();
-  const ops = useRef<{ base: string; ids: Map<string, string> } | null>(null);
+  // The items' ids per decision id: a decision sent again (A, B, back to A) sends A's item ids again.
+  const ops = useRef(new Map<string, Map<string, string>>());
   const idsFor = (base: string) => {
-    if (ops.current?.base !== base) ops.current = { base, ids: new Map(items.map((i) => [i.id, uuid()])) };
-    return ops.current.ids;
+    if (!ops.current.has(base)) ops.current.set(base, new Map(items.map((i) => [i.id, uuid()])));
+    return ops.current.get(base)!;
   };
   const needComment = action === 'REJECT';
   const run = async () => {

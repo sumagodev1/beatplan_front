@@ -147,6 +147,8 @@ const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 /** Longest `Retry-After` the client waits for by itself; a longer one is left to the person. */
 export const RETRY_AFTER_CAP_MS = 10_000;
 const RETRY_SPREAD_MAX_MS = 1_000;
+/** A body with the operation id / client id its route deduplicates on (forms, approvals, record steps, comments). */
+const carriesOperationId = (b: unknown) => Boolean(b) && typeof b === 'object' && !Array.isArray(b) && ['operationId', 'clientId'].some((k) => typeof (b as Record<string, unknown>)[k] === 'string');
 /** Answers that say the request was refused before anything was done. */
 const NOT_DONE_CODES: readonly string[] = ['RATE_LIMITED', 'MAINTENANCE_BLOCKED'];
 const headerKey = (h: Record<string, string> | undefined) => (h ? Object.entries(h).find(([k]) => k.toLowerCase() === 'idempotency-key')?.[1] : undefined);
@@ -270,7 +272,7 @@ export class HttpClient {
           throw err;
         }
         if (!options.anonymous && SESSION_ENDING_CODES.includes(err.code)) this.opts.auth?.onAuthFailure?.(err);
-        const delay = attempt < maxRetries && !options.signal?.aborted ? this.retryDelay(method, err, attempt) : null;
+        const delay = attempt < maxRetries && !options.signal?.aborted ? this.retryDelay(method, err, attempt, Boolean(explicitKey) || carriesOperationId(options.body)) : null;
         if (delay !== null) {
           if (mayHaveBeenSaved(err)) earlierUnclear = true;
           await (this.opts.sleep ?? defaultSleep)(delay);
@@ -295,9 +297,12 @@ export class HttpClient {
    * P11-K27) — never after a timeout, a lost connection or another server error, where it may have been saved. `Retry-After` is respected up to a limit (beyond
    * it the person decides), with a little random spread so that many clients do not come back at the same moment.
    */
-  private retryDelay(method: HttpMethod, err: ApiError, attempt: number): number | null {
+  private retryDelay(method: HttpMethod, err: ApiError, attempt: number, replaySafe = false): number | null {
     if (!err.retryable) return null;
     if (MUTATING.has(method) && !(isServerBusy(err) || NOT_DONE_CODES.includes(err.code) || isResultUnknown(err))) return null;
+    // Review of 7a045ee: a write that may have been saved (a gateway's 5xx page) is repeated only when the repeat is
+    // answered from the first attempt — the caller's key for a route that honours it, or an operation id in the body.
+    if (MUTATING.has(method) && mayHaveBeenSaved(err) && !isResultUnknown(err) && !replaySafe) return null;
     const after = err.retryAfterSeconds;
     if (after === undefined) return this.backoff(attempt);
     const ms = after * 1000;

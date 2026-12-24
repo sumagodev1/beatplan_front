@@ -48,7 +48,8 @@ function sender() {
 }
 
 describe('operation ids against a server that refuses other content', () => {
-  for (const reason of ['OPERATION_ID_REUSED', 'CLIENT_ID_USED'])
+  // IDEMPOTENCY_KEY_REUSED: the reason the server is asked to give a reused Idempotency-Key with another body (record create)
+  for (const reason of ['OPERATION_ID_REUSED', 'CLIENT_ID_USED', 'IDEMPOTENCY_KEY_REUSED'])
     it(`after ${reason} the next press is a new send with the warning`, () => {
       const { r, s, send } = sender();
       // A saved, the answer looked like "busy" (the client did not know of the earlier attempt): the id stays.

@@ -3,7 +3,19 @@ import type { LucideIcon } from 'lucide-react';
 import { ArrowDownRight, ArrowUpRight, Info } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
-export function Card({ children, className, padded = true, as: As = 'section', 'data-testid': testId }: { children: ReactNode; className?: string; padded?: boolean; as?: 'section' | 'div' | 'article'; 'data-testid'?: string }) {
+export function Card({
+  children,
+  className,
+  padded = true,
+  as: As = 'section',
+  'data-testid': testId,
+}: {
+  children: ReactNode;
+  className?: string;
+  padded?: boolean;
+  as?: 'section' | 'div' | 'article';
+  'data-testid'?: string;
+}) {
   return (
     // data-date-scope: a save button in the card checks its date fields (GAPS P10-W49)
     <As className={cn('rounded-2xl border border-line/70 bg-surface shadow-card', padded && 'p-5', className)} data-testid={testId} data-date-scope="">
@@ -37,19 +49,7 @@ export function IconChip({ icon: Icon, size = 'md', tone = 'mint', className }: 
   );
 }
 
-export function CardHeader({
-  title,
-  description,
-  actions,
-  icon: Icon,
-  className,
-}: {
-  title: ReactNode;
-  description?: ReactNode;
-  actions?: ReactNode;
-  icon?: LucideIcon;
-  className?: string;
-}) {
+export function CardHeader({ title, description, actions, icon: Icon, className }: { title: ReactNode; description?: ReactNode; actions?: ReactNode; icon?: LucideIcon; className?: string }) {
   return (
     <div className={cn('mb-3 flex flex-wrap items-start justify-between gap-x-3 gap-y-2', className)}>
       <div className="flex min-w-0 items-start gap-2">
@@ -59,7 +59,11 @@ export function CardHeader({
           {description && <p className="text-[13px] text-ink-3">{description}</p>}
         </div>
       </div>
-      {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
+      {actions && (
+        <div className="flex shrink-0 flex-wrap items-center gap-2" data-date-scope="toolbar">
+          {actions}
+        </div>
+      )}
     </div>
   );
 }
@@ -90,7 +94,11 @@ export function Panel({
             {title && <h2 className="text-[15px] leading-6 font-semibold">{title}</h2>}
             {description && <p className="text-[13px] text-ink-3">{description}</p>}
           </div>
-          {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+          {actions && (
+            <div className="flex flex-wrap items-center gap-2" data-date-scope="toolbar">
+              {actions}
+            </div>
+          )}
         </div>
       )}
       <div className={cn('min-w-0 flex-1', bodyClassName)}>{children}</div>
@@ -142,7 +150,16 @@ export function StatCard({ label, value, icon: Icon, hint, delta, onClick, class
 
 export function KeyValue({ items, cols = 2, className }: { items: { label: ReactNode; value: ReactNode; full?: boolean }[]; cols?: 1 | 2 | 3 | 4; className?: string }) {
   return (
-    <dl className={cn('grid gap-x-6 gap-y-3', cols === 1 && 'grid-cols-1', cols === 2 && 'grid-cols-1 sm:grid-cols-2', cols === 3 && 'grid-cols-1 sm:grid-cols-3', cols === 4 && 'grid-cols-2 lg:grid-cols-4', className)}>
+    <dl
+      className={cn(
+        'grid gap-x-6 gap-y-3',
+        cols === 1 && 'grid-cols-1',
+        cols === 2 && 'grid-cols-1 sm:grid-cols-2',
+        cols === 3 && 'grid-cols-1 sm:grid-cols-3',
+        cols === 4 && 'grid-cols-2 lg:grid-cols-4',
+        className,
+      )}
+    >
       {items.map((it, i) => (
         <div key={i} className={cn('min-w-0', it.full && 'col-span-full')}>
           <dt className="text-xs font-medium text-ink-3">{it.label}</dt>
@@ -157,7 +174,10 @@ export function InfoTip({ children }: { children: ReactNode }) {
   return (
     <span className="group relative inline-flex align-middle">
       <Info size={13} className="text-ink-4" aria-hidden />
-      <span role="tooltip" className="pointer-events-none absolute bottom-full left-1/2 z-50 mb-1.5 hidden w-60 -translate-x-1/2 rounded-lg bg-hero px-2.5 py-1.5 text-xs font-normal text-white shadow-pop group-hover:block">
+      <span
+        role="tooltip"
+        className="pointer-events-none absolute bottom-full left-1/2 z-50 mb-1.5 hidden w-60 -translate-x-1/2 rounded-lg bg-hero px-2.5 py-1.5 text-xs font-normal text-white shadow-pop group-hover:block"
+      >
         {children}
       </span>
     </span>

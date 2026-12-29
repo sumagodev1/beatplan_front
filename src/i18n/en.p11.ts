@@ -76,6 +76,14 @@ export const enP11 = {
   'insights.hiddenOnly': 'Only people you can’t see here had a value',
   'insights.targetPartial': 'No achievement here, because some people in this target can’t be seen by you',
   'insights.notAvailable': 'This figure is not available here',
+  // W2 dashboards (§3.2 kpi_row widgets)
+  'insights.row.visits': 'Visits',
+  'insights.row.business': 'Sales and collection',
+  'insights.row.adherence': 'Plan adherence',
+  'insights.row.mine': 'My figures',
+  'insights.kpiRow.empty': 'None of these figures is open to you',
+  'insights.kpiRow.emptyHint': 'Your role does not include them, or their module is switched off.',
+  'insights.dashboard.period': 'Period',
   'insights.totalOutside': 'Work outside these rows is in the figure above, not in this total.',
   'insights.movedOn': '{count} of these moved on',
   'insights.restated': 'Calculated again with the new rules on {date}',
@@ -185,6 +193,7 @@ export const enP11 = {
   'insights.kpi.words.composite': 'Weighted mix of {parts}',
   'insights.kpi.words.share': '{name}: {n} %',
   'insights.kpi.words.group': '({text})',
+  'insights.kpi.words.notCounted': '{text}; {parts} not taken into account',
   // callouts
   'insights.kpi.needs.title': 'These KPIs could not be taken over and are switched off',
   'insights.kpi.needs.body': 'The update could not translate how they were counted. Define them again, then switch them on. Until then they show no figures.',

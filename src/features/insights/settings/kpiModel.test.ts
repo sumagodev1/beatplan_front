@@ -203,6 +203,17 @@ describe('review of e427812: planned changes, repeated figures, signs and bracke
     expect(w).toMatch(/^\(.+ − 0\.5 × .+\) divided by \(.+ \+ .+\)$/);
     expect(formulaWords({ kind: 'RATIO', numerator: { completed_visits: 1 }, denominator: { planned_visits: 1 }, scale: 100 }, 'PERCENT', name, kpi)).not.toContain('(');
   });
+  it('a part with weight 0 is not read out as "0 × …" but said after the formula (seeded Attendance %)', () => {
+    const m = measureNamer({ measures: [], dynamic: [] } as never);
+    const named = (k: string) => ({ half_days: 'Half days', days_attended: 'Days attended', working_days: 'Working days' })[k] ?? m(k);
+    const w = formulaWords({ kind: 'RATIO', numerator: { half_days: 0, days_attended: 1 }, denominator: { working_days: 1 }, scale: 100 }, 'PERCENT', named, kpi);
+    expect(w).toBe('Days attended as a share of Working days; Half days not taken into account');
+    expect(w).not.toContain('0 ×');
+    // a weight other than 0 is still read out
+    expect(formulaWords({ kind: 'RATIO', numerator: { half_days: -0.5, days_attended: 1 }, denominator: { working_days: 1 }, scale: 100 }, 'PERCENT', named, kpi)).toBe(
+      '(− 0.5 × Half days + Days attended) as a share of Working days',
+    );
+  });
   it('replaceScheduled with nothing waiting is worded', () => {
     expect(issueText({ path: 'replaceScheduled', code: 'NOTHING_TO_CHANGE' }, names)).toMatch(/No planned change is waiting/);
   });

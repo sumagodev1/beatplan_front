@@ -15,6 +15,8 @@ import { addDays } from '@/lib/time';
 import { mockEnabledModules, mockTenantUsers } from '@/features/platform/mock';
 import { authzOf, mockVisibleUsers } from '@/features/rbac/mock';
 import { mockMasterValues } from '@/features/studio/mock';
+import { mockPrimaryNodeOf, mockTreeNodes } from '@/features/hierarchy/mock';
+import { REPORTING_TREE, TERRITORY_TREE } from '@/features/hierarchy/schemas';
 import { mockOrgCoreTenant } from '@/features/orgcore/mock';
 import { presetDays } from './period';
 import { allowedBreakdowns, allowedBuckets, breakdownRequestIssues, valuesRequestIssues, type RequestIssue } from './requestRules';
@@ -58,9 +60,13 @@ export function installFiguresMock(server: MockServer, auth: { tenantCaller(req:
   const resolve = (req: MockRequest, b: KpiValuesRequest | KpiBreakdownRequest, issues: RequestIssue[]) => {
     const c = auth.tenantCaller(req);
     const perms = new Set(authzOf(c.tenantId, c.userId).permissions);
-    if (!SURFACE_KEYS.some((k) => perms.has(k))) throw new ApiError({ code: 'FORBIDDEN', message: 'You do not have access to this function', status: 403, details: { permission: SURFACE_KEYS[0] } });
     if (issues.length) throw invalid(issues);
     const { today, kpis } = mockKpiViews(c.tenantId);
+    const subject: KpiSubject & { code?: string; name?: string } = b.subject ?? chosenSubject(c.tenantId, c.userId, perms, today);
+    // own figures need no surface key; anything else one of them (§8.2)
+    const own = subject.kind === 'ME' || (subject.kind === 'USER' && subject.id === c.userId);
+    if (!own && !SURFACE_KEYS.some((k) => perms.has(k)))
+      throw new ApiError({ code: 'FORBIDDEN', message: 'You do not have access to this function', status: 403, details: { permission: 'report.standard.view', anyOf: SURFACE_KEYS } });
     const unknown = b.codes.filter((code) => !kpis.some((k) => k.code === code));
     if (unknown.length) throw new ApiError({ code: 'UNKNOWN_KPI', message: 'Unknown KPI', status: 400, details: unknown.map((code) => ({ path: 'codes', code: 'UNKNOWN_KPI', params: { code } })) });
     const mods = mockEnabledModules(c.tenantId);
@@ -81,9 +87,10 @@ export function installFiguresMock(server: MockServer, auth: { tenantCaller(req:
     });
     const weekStart = mockOrgCoreTenant(c.tenantId).settings.weekStart ?? 1;
     const period = answerPeriod(b.period, today, weekStart);
+    const cast = castOf(c.tenantId, c.userId, perms);
     const now = new Date().toISOString();
     const head: KpiAnswerHead = {
-      subject: b.subject ?? { kind: 'ME' },
+      subject,
       period,
       currency: mockOrgCoreTenant(c.tenantId).settings.currency ?? 'INR',
       generatedAt: now,
@@ -102,10 +109,9 @@ export function installFiguresMock(server: MockServer, auth: { tenantCaller(req:
     const building = (k: Item): KpiValue => ({ ...base(k), value: null, reason: 'BUILDING' });
     const fixtureWeek = presetDays('LAST_WEEK', today, weekStart);
     const fixture = period.from === fixtureWeek.from && period.to === fixtureWeek.to;
-    const cast = castOf(c.tenantId, c.userId, perms);
     const targetType = targetTypeOf(c.tenantId, b, asked, kpis);
     const r: Resolved = { c, head, items, base, building, today, cast, targetType };
-    return { ...r, period, fixture };
+    return { ...r, period, fixture, subject };
   };
 
   /** One cell by the server's rules (§2.8a "Not known against 0", §2.8b), from the fixture parts. */
@@ -162,7 +168,7 @@ export function installFiguresMock(server: MockServer, auth: { tenantCaller(req:
       const b = strict(req.body, VALUES_KEYS) as unknown as KpiValuesRequest;
       const r = resolve(req, b, valuesRequestIssues(b));
       if (b.bucket && !allowedBuckets(r.items, daysBetween(r.period.from, r.period.to)).includes(b.bucket)) throw invalid([{ path: 'bucket', code: 'NOT_ALLOWED' }]);
-      const subject = r.fixture ? subjectOf(r, b.subject ?? { kind: 'ME' }) : null;
+      const subject = r.fixture ? subjectOf(r, r.subject) : null;
       const parts = subject ? FIX_SUBJECT_PARTS[subject] : [];
       const days = dayList(r.period.from, r.period.to);
       const items = r.items.map((k) => {
@@ -182,8 +188,8 @@ export function installFiguresMock(server: MockServer, auth: { tenantCaller(req:
     .on('POST', '/kpis/breakdown', (req) => {
       const b = strict(req.body, BREAKDOWN_KEYS) as unknown as KpiBreakdownRequest;
       const r = resolve(req, b, breakdownRequestIssues(b));
-      if (!allowedBreakdowns(r.items, b.subject?.kind ?? 'ME').includes(b.by)) throw invalid([{ path: 'by', code: 'NOT_ALLOWED' }]);
-      const subject = r.fixture ? subjectOf(r, b.subject ?? { kind: 'ME' }) : null;
+      if (!allowedBreakdowns(r.items, r.subject.kind).includes(b.by)) throw invalid([{ path: 'by', code: 'NOT_ALLOWED' }]);
+      const subject = r.fixture ? subjectOf(r, r.subject) : null;
       const parts = subject ? FIX_SUBJECT_PARTS[subject] : [];
       type Row = { key: BreakdownRowKey; values: KpiValue[] };
       let rows: Row[] = [];
@@ -262,6 +268,26 @@ function levelOf(k: Item, value: string): { level?: KpiValue['level'] } {
   const v = Number(value);
   const reached = (limit: number) => (k.direction === 'UP' ? v >= limit : v <= limit);
   return { level: reached(k.thresholds.good) ? 'GOOD' : reached(k.thresholds.warn) ? 'WARN' : 'LOW' };
+}
+
+/**
+ * P11-C40 (§8.2a v2.5): without a subject the server tries, in this order, the organization (a surface key with ORG
+ * scope), my primary node of the reporting tree, of the territory tree (a key with that subtree scope), then myself —
+ * the answer names the one it used.
+ */
+function chosenSubject(tenantId: string, userId: string, perms: ReadonlySet<string>, today: string): KpiSubject & { code?: string; name?: string } {
+  const scopes = new Set(SURFACE_KEYS.filter((k) => perms.has(k)).map((k) => authzOf(tenantId, userId).scopesByPermission[k]?.dataScope));
+  if (scopes.has('ORG')) return { kind: 'ORG' };
+  for (const [scope, tree] of [
+    ['REPORTING_SUBTREE', REPORTING_TREE],
+    ['TERRITORY_SUBTREE', TERRITORY_TREE],
+  ] as const) {
+    const nodeId = scopes.has(scope) ? mockPrimaryNodeOf(tenantId, userId, tree, today) : null;
+    const node = nodeId ? mockTreeNodes(tenantId, tree).find((n) => n.id === nodeId) : undefined;
+    if (node) return { kind: 'NODE', id: node.id, code: node.code, name: node.name };
+  }
+  const me = mockTenantUsers(tenantId).find((u) => u.id === userId);
+  return { kind: 'ME', ...(me ? { id: me.id, ...(me.employeeCode ? { code: me.employeeCode } : {}), name: me.name } : {}) } as KpiSubject & { code?: string; name?: string };
 }
 
 /** The demo's people as the fixture's A, B and C (see the head of this file). */

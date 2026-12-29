@@ -79,16 +79,8 @@ export default function PerformancePage() {
         <SearchInput value={q} onChange={setQ} placeholder={tr('p10.term.searchPerson')} className="w-full sm:ml-auto sm:w-64" />
       </div>
 
-      {/* W2: the people of the manager's node, from POST /kpis/breakdown (§2.8a), with the server's total */}
-      {me.orgNodeId && (
-        <PeopleBreakdown
-          testId="perf-people"
-          title={tr(SEED_KPI_ROWS['MANAGER.performance'].title)}
-          codes={SEED_KPI_ROWS['MANAGER.performance'].codes}
-          subject={{ kind: 'NODE', id: me.orgNodeId }}
-          period={period}
-        />
-      )}
+      {/* W2: the people of the manager's node (the server chooses it, P11-C40), from POST /kpis/breakdown (§2.8a) */}
+      <PeopleBreakdown testId="perf-people" title={tr(SEED_KPI_ROWS['MANAGER.performance'].title)} codes={SEED_KPI_ROWS['MANAGER.performance'].codes} period={period} />
 
       <Panel bodyClassName="flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3" className="mb-4">
         <span className="flex items-center gap-1.5 text-[13px] font-medium">

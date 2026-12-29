@@ -99,7 +99,7 @@ describe('figures mock = the server’s KPI-FIX answers (step 1)', () => {
   it('Manager North: my node (GPS figures without C, hiddenPeople)', async () => {
     caller = { tenantId: 'ten_nova', userId: manager };
     const c = caseOf('Manager North: my node');
-    const a = await api.values({ codes: (c.request as { codes: string[] }).codes, subject: { kind: 'NODE', id: 'own' }, period: { preset: 'LAST_WEEK' } });
+    const a = await api.values({ codes: (c.request as { codes: string[] }).codes, period: { preset: 'LAST_WEEK' } }); // no subject, as the fixture asks
     expect(actual(a.items)).toEqual(expected((c.response as { items: KpiValue[] }).items));
     expect(a.hiddenPeople).toBe(true);
   });

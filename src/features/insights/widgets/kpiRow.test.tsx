@@ -61,4 +61,16 @@ describe('KpiRow', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Retry|Try again/ }));
     await waitFor(() => expect(fetchValues).toHaveBeenCalledTimes(2));
   });
+
+  it('without a subject the server chooses it (P11-C40): nothing sent, the row names what was chosen', async () => {
+    const fetchValues = vi.fn(async () => answer({ subject: { kind: 'NODE', id: 'n1', code: 'NSK-A', name: 'Nashik Area' } }));
+    render(<KpiRow testId="row" title="Visits" codes={['planned_visits']} period={{ preset: 'LAST_WEEK' }} fetchValues={fetchValues} />);
+    expect(await screen.findByTestId('row-subject')).toHaveTextContent('Nashik Area');
+    expect(fetchValues).toHaveBeenCalledWith({ codes: ['planned_visits'], period: { preset: 'LAST_WEEK' }, compare: 'PREVIOUS' });
+  });
+  it('a subject that was asked is not named again', async () => {
+    row(async () => answer());
+    await screen.findByTestId('row-period');
+    expect(screen.queryByTestId('row-subject')).toBeNull();
+  });
 });

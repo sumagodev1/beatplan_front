@@ -12,6 +12,8 @@ import { useSession } from '@/store/session';
 import { getWs } from '@/store/workspaces';
 import { authzOf, installRbacMock } from '@/features/rbac/mock';
 import { mockTenantUsers } from '@/features/platform/mock';
+import { mockPrimaryNodeOf, mockTreeNodes } from '@/features/hierarchy/mock';
+import { REPORTING_TREE } from '@/features/hierarchy/schemas';
 import { mockMasterValues } from '@/features/studio/mock';
 import { installPlatformMock } from '@/features/platform/mock';
 import { installHierarchyMock } from '@/features/hierarchy/mock';
@@ -109,7 +111,12 @@ describe('figures mock (until kpi-fix.json)', () => {
   });
 
   it('ME is A (§2.10a); a target of 0 has no achievement (NO_BASE) but a gap', async () => {
-    const a = await insightsApi.values({ codes: ['visit_adherence_pct', 'distance_travelled', 'target_achievement_pct', 'gap'], period: { preset: 'LAST_WEEK' }, targetType: 'SALES' });
+    const a = await insightsApi.values({
+      codes: ['visit_adherence_pct', 'distance_travelled', 'target_achievement_pct', 'gap'],
+      subject: { kind: 'ME' },
+      period: { preset: 'LAST_WEEK' },
+      targetType: 'SALES',
+    });
     expect(a.items.map((i) => [i.code, i.value])).toEqual([
       ['visit_adherence_pct', '66.67'],
       ['distance_travelled', '40.00'],
@@ -139,6 +146,31 @@ describe('figures mock (until kpi-fix.json)', () => {
     ]);
     expect(a.hiddenPeople).toBe(true);
     expect((await err(insightsApi.values({ codes: ['completed_visits'], subject: { kind: 'ORG' }, period: { preset: 'LAST_WEEK' } }))).status).toBe(404);
+  });
+
+  it('P11-C40: without a subject the server chooses it — the organization, the node the manager is placed in (named), else the caller', async () => {
+    const codes = ['completed_visits'];
+    caller = { tenantId: 'ten_nova', userId: admin };
+    expect((await insightsApi.values({ codes, period: { preset: 'LAST_WEEK' } })).subject).toEqual({ kind: 'ORG' });
+    caller = { tenantId: 'ten_nova', userId: manager };
+    const mine = await insightsApi.values({ codes, period: { preset: 'LAST_WEEK' } });
+    const node = mockTreeNodes('ten_nova', REPORTING_TREE).find((n) => n.id === mockPrimaryNodeOf('ten_nova', manager, REPORTING_TREE, mockKpiViews('ten_nova').today))!;
+    expect(mine.subject).toEqual({ kind: 'NODE', id: node.id, code: node.code, name: node.name });
+    expect(mine.items[0].value).toBe('14.00');
+    // no surface key: own figures only (they need none), the answer names the person
+    const own = getWs('ten_nova').employees.find(
+      (e) => e.status === 'ACTIVE' && !['dashboard.org.view', 'dashboard.team.view', 'report.standard.view'].some((k) => authzOf('ten_nova', e.id).permissions.includes(k)),
+    )!;
+    caller = { tenantId: 'ten_nova', userId: own.id };
+    expect((await insightsApi.values({ codes, period: { preset: 'LAST_WEEK' } })).subject).toMatchObject({
+      kind: 'ME',
+      id: own.id,
+      name: mockTenantUsers('ten_nova').find((u) => u.id === own.id)!.name,
+    });
+    expect((await err(insightsApi.values({ codes, subject: { kind: 'ORG' }, period: { preset: 'LAST_WEEK' } }))).status).toBe(403);
+    // a person as subject has no rows of people: the server refuses `by`
+    const e = await err(insightsApi.breakdown({ codes, period: { preset: 'LAST_WEEK' }, by: 'PEOPLE' }));
+    expect([e.code, (e.details as { path: string }[])[0].path]).toEqual(['VALIDATION_FAILED', 'by']);
   });
 
   it('a day on which only people the caller can’t see moved: SCOPE, never 0', async () => {

@@ -18,7 +18,8 @@ import { useInsightFormat } from '../useInsightFormat';
 export interface KpiRowProps {
   /** The KPI codes of the widget's config, in order. */
   codes: readonly string[];
-  subject: KpiSubject;
+  /** Left out: the server chooses it from the scope (P11-C40) and the row names the node it chose. */
+  subject?: KpiSubject;
   period: Period;
   filters?: KpiFilters;
   /** The widget's title (already in words). */
@@ -38,7 +39,7 @@ export function KpiRow({ codes, subject, period, filters, title, compare = true,
     () =>
       fetchValues({
         codes: [...codes],
-        subject,
+        ...(subject ? { subject } : {}),
         period,
         ...(filters && Object.keys(filters).length ? { filters } : {}),
         ...(compare ? { compare: 'PREVIOUS' as const } : {}),
@@ -53,8 +54,13 @@ export function KpiRow({ codes, subject, period, filters, title, compare = true,
       <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-sm font-semibold text-ink">{title}</h2>
         {days && !res.loading && (
-          <span className="text-xs text-ink-3" data-testid={`${testId}-period`}>
-            {days}
+          <span className="flex flex-wrap gap-x-3 text-xs text-ink-3">
+            {!subject && a?.subject.name && (
+              <span className="font-medium text-ink-2" data-testid={`${testId}-subject`}>
+                {a.subject.name}
+              </span>
+            )}
+            <span data-testid={`${testId}-period`}>{days}</span>
           </span>
         )}
       </div>

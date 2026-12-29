@@ -27,6 +27,8 @@ export function allowedBuckets(kpis: readonly KpiGrain[], days: number): KpiBuck
 /** The ways a screen may split these KPIs for this subject. */
 export function allowedBreakdowns(kpis: readonly KpiGrain[], subject: KpiSubject['kind']): BreakdownBy[] {
   const out: BreakdownBy[] = [];
+  // a person (USER or ME) has only days: the server refuses rows of nodes or people for them (`by` NOT_ALLOWED)
+  if (subject === 'USER' || subject === 'ME') return hasPeriodMeasures(kpis) ? [] : ['DAY'];
   if (subject === 'ORG' || subject === 'NODE') out.push('CHILD_NODES');
   out.push('PEOPLE');
   if (!hasPeriodMeasures(kpis)) out.push('DAY');

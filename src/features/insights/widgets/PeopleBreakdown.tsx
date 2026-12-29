@@ -8,7 +8,10 @@
  * - `hiddenPeople` (§2.8 / §2.8b, contract v2.5): the GPS values that leave people out say so beside the value; the
  *   sentence about people who left the team is said under the list only when the answer has the flag AND at least one
  *   total does not (its figure includes them, its list does not).
+ * - Without a subject the server chooses it (P11-C40); when it chose the caller (a person not placed in a team) rows of
+ *   people or nodes are refused (`by` NOT_ALLOWED) and the list says there is no team instead of an error.
  */
+import { ApiError } from '@/api';
 import { useAsync } from '@/auth/hooks';
 import { t } from '@/i18n';
 import { cn } from '@/lib/utils';
@@ -21,7 +24,8 @@ import { useInsightFormat } from '../useInsightFormat';
 
 export interface PeopleBreakdownProps {
   codes: readonly string[];
-  subject: KpiSubject;
+  /** Left out: the server chooses it from the scope (P11-C40). */
+  subject?: KpiSubject;
   period: Period;
   by?: BreakdownBy;
   title: string;
@@ -45,21 +49,22 @@ function Cell({ v, currency, testId }: { v: KpiValue; currency: string; testId?:
 export function PeopleBreakdown({ codes, subject, period, by = 'PEOPLE', title, fetchBreakdown = insightsApi.breakdown, testId }: PeopleBreakdownProps) {
   const fmt = useInsightFormat();
   const key = JSON.stringify([codes, subject, period, by]);
-  const res = useAsync(() => fetchBreakdown({ codes: [...codes], subject, period, by, pageSize: 100 }), [key]);
+  const res = useAsync(() => fetchBreakdown({ codes: [...codes], ...(subject ? { subject } : {}), period, by, pageSize: 100 }), [key]);
   const a = res.data;
   const rowName = (k: KpiBreakdown['rows'][number]['key']) => (k.kind === 'DAY' ? fmt.date(k.date) : k.name);
   const listed = by !== 'DAY';
   const listSentence = !!a?.hiddenPeople && a.totals.some((v) => !v.hiddenPeople);
+  const noTeam = !subject && by !== 'DAY' && isByRefused(res.error);
   return (
     <section data-testid={testId} className="mb-4">
       <h2 className="mb-2 text-sm font-semibold text-ink">{title}</h2>
       <InsightAnswer
         card
         loading={res.loading}
-        error={res.error}
-        empty={!!a && a.rows.length === 0}
+        error={noTeam ? null : res.error}
+        empty={noTeam || (!!a && a.rows.length === 0)}
         onRetry={res.reload}
-        emptyTitle={t('insights.emptyPeriod')}
+        emptyTitle={t(noTeam ? 'insights.breakdown.noTeam' : 'insights.emptyPeriod')}
         skeleton={<div className="h-40 animate-pulse rounded-xl bg-surface-2" />}
       >
         {a && (
@@ -123,4 +128,12 @@ export function PeopleBreakdown({ codes, subject, period, by = 'PEOPLE', title, 
       </InsightAnswer>
     </section>
   );
+}
+
+/** The server's refusal of rows for this subject: 400 VALIDATION_FAILED with the issue on `by` (a person as subject). */
+function isByRefused(e: unknown): boolean {
+  if (!(e instanceof ApiError) || e.code !== 'VALIDATION_FAILED') return false;
+  const d = e.details as { path?: string }[] | { fields?: { path?: string }[] } | null | undefined;
+  const list = Array.isArray(d) ? d : (d?.fields ?? []);
+  return list.some((x) => x.path === 'by');
 }

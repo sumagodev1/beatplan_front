@@ -31,7 +31,7 @@ let admin = '';
 let manager = '';
 
 const CODES = ['completed_visits', 'visit_adherence_pct', 'distance_travelled'];
-const show = (subject: KpiSubject, by: 'PEOPLE' | 'DAY' = 'PEOPLE') =>
+const show = (subject: KpiSubject | undefined, by: 'PEOPLE' | 'DAY' = 'PEOPLE') =>
   render(<PeopleBreakdown testId="bd" title="People" codes={CODES} subject={subject} period={{ preset: 'LAST_WEEK' }} by={by} fetchBreakdown={api.breakdown} />);
 
 describe('PeopleBreakdown', () => {
@@ -79,5 +79,19 @@ describe('PeopleBreakdown', () => {
     expect(tuesday).toHaveAttribute('data-state', 'SCOPE');
     expect(tuesday).toHaveTextContent('Only people you can’t see here had a value');
     expect(screen.queryByTestId('bd-outside')).toBeNull();
+  });
+
+  it('without a subject (P11-C40): the manager’s node as the server chose it; a person not in a team: no team, not an error', async () => {
+    caller = { tenantId: 'ten_nova', userId: manager };
+    const { unmount } = show(undefined);
+    expect(await screen.findAllByTestId('bd-row')).toHaveLength(2);
+    unmount();
+    const own = getWs('ten_nova').employees.find(
+      (e) => e.status === 'ACTIVE' && !['dashboard.org.view', 'dashboard.team.view', 'report.standard.view'].some((k) => authzOf('ten_nova', e.id).permissions.includes(k)),
+    )!;
+    caller = { tenantId: 'ten_nova', userId: own.id };
+    show(undefined);
+    expect(await screen.findByText('You are not placed in a team, so there are no people to list here')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /retry/i })).toBeNull();
   });
 });

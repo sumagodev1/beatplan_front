@@ -84,6 +84,7 @@ export const enP11 = {
   'insights.kpiRow.empty': 'None of these figures is open to you',
   'insights.kpiRow.emptyHint': 'Your role does not include them, or their module is switched off.',
   'insights.dashboard.period': 'Period',
+  'insights.breakdown.noTeam': 'You are not placed in a team, so there are no people to list here',
   'insights.breakdown.person': 'Person',
   'insights.breakdown.node': 'Team or area',
   'insights.breakdown.day': 'Day',

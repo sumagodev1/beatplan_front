@@ -118,7 +118,6 @@ export default function ManagerDashboard() {
         testId="mgr-kpi-visits"
         title={tr(SEED_KPI_ROWS['MANAGER.visits'].title)}
         codes={SEED_KPI_ROWS['MANAGER.visits'].codes}
-        subject={me.orgNodeId ? { kind: 'NODE', id: me.orgNodeId } : { kind: 'ME' }}
         period={period}
       />
 

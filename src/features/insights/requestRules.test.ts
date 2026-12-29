@@ -24,7 +24,9 @@ describe('allowedBuckets', () => {
 describe('allowedBreakdowns', () => {
   it('child nodes only for ORG or NODE; by day only without period measures', () => {
     expect(allowedBreakdowns([daily], 'ORG')).toEqual(['CHILD_NODES', 'PEOPLE', 'DAY']);
-    expect(allowedBreakdowns([daily], 'ME')).toEqual(['PEOPLE', 'DAY']);
+    expect(allowedBreakdowns([daily], 'ME')).toEqual(['DAY']);
+    expect(allowedBreakdowns([daily], 'USER')).toEqual(['DAY']);
+    expect(allowedBreakdowns([coverage], 'ME')).toEqual([]);
     expect(allowedBreakdowns([coverage], 'NODE')).toEqual(['CHILD_NODES', 'PEOPLE']);
   });
 });

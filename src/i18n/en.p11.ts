@@ -487,11 +487,14 @@ export const enP11 = {
   'p11.leave.yearAheadNoDate':
     'Days for {year} are added monthly once that leave year begins ({types}); days carried over come when the year before ends. Until then this list shows the days already posted.',
   'p11.leave.byYear': 'This request has days in more than one leave year:',
+  'p11.leave.part.left.one': '{n} day left after this request',
+  'p11.leave.part.left': '{n} days left after this request',
   'p11.leave.part.short.one': '{n} day short in this year.',
   'p11.leave.part.short': '{n} days short in this year.',
   'p11.leave.expectedAfter': 'The balance after this request counts days that are not on the balance yet:',
   'p11.leaveYear.span': '{from}–{to}',
   'err.INSUFFICIENT_BALANCE.YEAR_NOT_OPENED': 'The leave year {year} has no days yet, and none are added by themselves. Ask your admin to add the days for {year}.',
+  'err.INSUFFICIENT_BALANCE.yearExpected': 'Not enough days in the leave year {year}, even counting the days still to be added: available {available}, needed {requested} in that year.',
   'err.INSUFFICIENT_BALANCE.year': 'Not enough days in the leave year {year}: available {available}, needed {requested} in that year.',
   'err.INSUFFICIENT_BALANCE.expected': 'Not enough days, even counting the days still to be added: available {available}, needed {requested}.',
   // P11-C48 A3: what a hand-over adds to the new person's days (transfer / exit and their previews)

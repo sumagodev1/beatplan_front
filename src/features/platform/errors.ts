@@ -270,21 +270,27 @@ export function platformErrorView(e: unknown): PlatformErrorView {
           title: title(e.code),
           message: t('err.INSUFFICIENT_BALANCE.YEAR_NOT_OPENED', { year: typeof d.year === 'number' ? leaveYearLabel(d.year, startMonthOf(d.yearStartMonth)) : label(d.year) }),
         };
-      if (d.expected === true && num(d.available) !== undefined)
-        return { code: e.code, title: title(e.code), message: t('err.INSUFFICIENT_BALANCE.expected', { available: grouped(d.available), requested: grouped(d.requested) }) };
       {
-        // §13.L1 (server 29dd712): a request over two leave years names each; the first one short is said.
-        const short = (Array.isArray(d.parts) ? d.parts : []).find(
+        // §13.L1 (server 29dd712): a request over two leave years names each part; the first one short is said, also
+        // with days still to be added (review of e989cd4 S2).
+        const parts = Array.isArray(d.parts) ? d.parts : [];
+        const short = parts.find(
           (x): x is { year: number; requested: number; available: number } =>
             !!x && typeof x === 'object' && typeof x.year === 'number' && typeof x.requested === 'number' && typeof x.available === 'number' && x.available < x.requested,
         );
-        if (short)
+        if (short && parts.length > 1)
           return {
             code: e.code,
             title: title(e.code),
-            message: t('err.INSUFFICIENT_BALANCE.year', { year: leaveYearLabel(short.year, startMonthOf(d.yearStartMonth)), available: grouped(short.available), requested: grouped(short.requested) }),
+            message: t(d.expected === true ? 'err.INSUFFICIENT_BALANCE.yearExpected' : 'err.INSUFFICIENT_BALANCE.year', {
+              year: leaveYearLabel(short.year, startMonthOf(d.yearStartMonth)),
+              available: grouped(short.available),
+              requested: grouped(short.requested),
+            }),
           };
       }
+      if (d.expected === true && num(d.available) !== undefined)
+        return { code: e.code, title: title(e.code), message: t('err.INSUFFICIENT_BALANCE.expected', { available: grouped(d.available), requested: grouped(d.requested) }) };
       return { code: e.code, title: title(e.code), message: t('err.INSUFFICIENT_BALANCE') };
     case 'STORAGE_LIMIT_EXCEEDED':
       return { code: e.code, title: title(e.code), message: t('err.STORAGE_LIMIT_EXCEEDED'), upgradeHint: true };

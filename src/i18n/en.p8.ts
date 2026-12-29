@@ -44,7 +44,7 @@ export const enP8 = {
   'err.CONFLICT.PLAN_CLOSED': 'This plan is closed.',
   'err.CONFLICT.PLAN_CHANGED': 'The plan changed since the request; it no longer fits. Ask for a new change.',
   'err.CONFLICT.SAME_DAY_CHANGE_BLOCKED': 'Same-day changes are not allowed in this organization.',
-  'err.CONFLICT.ITEM_HAS_VISIT': 'A {visit} already exists for this item; it cannot be removed.',
+  'err.CONFLICT.ITEM_HAS_VISIT': 'A {visit} already exists for this item, so it cannot be removed, given another {customer} or moved once the {visit} has begun. Act on the {visit} instead.',
   'err.FORBIDDEN.SELF_APPROVAL_FORBIDDEN': 'You cannot approve your own plan.',
   'err.FORBIDDEN.POLICY_EMPLOYEE_PLAN_OFF': 'Your organization does not let people create their own weekly plans.',
   'err.FORBIDDEN.NOT_REQUESTER': 'Only the person who asked can cancel this request.',

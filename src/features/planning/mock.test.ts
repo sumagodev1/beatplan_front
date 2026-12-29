@@ -104,7 +104,8 @@ describe('weekly plan lifecycle (§11.1)', () => {
     expect(first).toBeTruthy();
     const dup = await fail(api.post(`/admin/plans/${p.id}/items`, { items: [{ itemType: 'VISIT', customerId: first.customerId, date: first.date }], version: p.version }));
     expect(dup.status).toBe(400);
-    expect((dup.details as unknown as { reason: string }).reason).toBe('DUPLICATE_VISIT');
+    // server shape (P11-C50): field issues on `items`, the customer named
+    expect(dup.details).toEqual([expect.objectContaining({ path: 'items', code: 'DUPLICATE_VISIT', params: expect.objectContaining({ date: first.date, customerId: first.customerId, customerName: expect.any(String) }) })]);
     const imp = await get(`/admin/plans/${p.id}/impact`, S.planImpactSchema);
     expect(imp.days).toHaveLength(7);
     expect(imp.days.every((d) => typeof d.working === 'boolean')).toBe(true);
@@ -131,6 +132,28 @@ describe('weekly plan lifecycle (§11.1)', () => {
     const removed = await post(`/admin/plans/${p.id}/items/remove`, { itemIds: [first.id], version: cur.version }, S.planDetailWebSchema);
     expect(removed.items.length).toBe(cur.items.length - 1);
     expect(removed.versions[0].action).toBe('ITEMS_REMOVED');
+  });
+  it('P11-C50: submit warns (never refuses) for work others put in; the plan\'s own doubles are refused', async () => {
+    const p = await draftPlan();
+    const st = mockPlanningState().tenants.ten_nova;
+    const first = st.items.find((i) => i.planId === p.id && i.itemType === 'VISIT' && i.customerId)!;
+    const copy = (source: string) => ({ ...first, id: crypto.randomUUID(), sequence: first.sequence + 50, source, history: [], visitId: null });
+    const own = copy('MANUAL');
+    st.items.push(own);
+    const refused = await fail(api.post(`/admin/plans/${p.id}/transitions`, { action: 'submit', version: p.version }));
+    expect(refused.status).toBe(400);
+    expect(refused.details).toEqual([expect.objectContaining({ path: 'items', code: 'DUPLICATE_VISIT' })]);
+    own.source = 'REASSIGNED';
+    const sub = await post(`/admin/plans/${p.id}/transitions`, { action: 'submit', version: p.version }, S.planDetailWebSchema);
+    expect(sub.status).toBe('SUBMITTED');
+    const warn = { code: 'DUPLICATE_VISIT', date: first.date, planned: null, max: null, customers: [{ id: first.customerId, name: expect.any(String) }] };
+    expect(sub.versions[0]).toMatchObject({ action: 'SUBMIT', warnings: [warn] });
+    const versions = await get(`/admin/plans/${p.id}/versions`, z.array(S.planVersionSchema));
+    expect(versions.find((v) => v.action === 'SUBMIT')?.warnings).toEqual([warn]);
+    caller = { tenantId: 'ten_nova', userId: approverOf(sub.approvalRequestId!) };
+    const detail = approvalRequestDetailSchema.parse((await api.get(`/approvals/requests/${sub.approvalRequestId}`)).data);
+    expect((detail.record.data as { warnings: unknown }).warnings).toEqual([warn]);
+    caller = { tenantId: 'ten_nova', userId: admin };
   });
   it('submit → engine request; approve / reject wait for the inbox (409 APPROVAL_PENDING); reject needs a reason; reopen → draft; approve locks', async () => {
     const p = await draftPlan();

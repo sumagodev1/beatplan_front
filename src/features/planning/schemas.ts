@@ -149,7 +149,17 @@ export const planItemSchema = z
   .loose();
 export type PlanItem = z.infer<typeof planItemSchema>;
 
-export const planVersionSchema = z.object({ version: n, action: s, status: s, reason: opt(s), actorUserId: opt(s), actorName: opt(s), at: s, itemCount: n }).loose();
+/**
+ * P11-C50 PlanLoadWarning: a day of a submitted plan over the limit, or with a customer twice, only because of work
+ * others put into it. `code` stays a string: a code added later is shown in general words, never dropped.
+ */
+export const planLoadWarningSchema = z
+  .object({ code: s, date: opt(s), planned: opt(n), max: opt(n), customers: z.array(z.object({ id: s, name: opt(s) }).loose()).nullish().transform((v) => v ?? []) })
+  .loose();
+export type PlanLoadWarning = z.infer<typeof planLoadWarningSchema>;
+export const planVersionSchema = z
+  .object({ version: n, action: s, status: s, reason: opt(s), actorUserId: opt(s), actorName: opt(s), at: s, itemCount: n, warnings: z.array(planLoadWarningSchema).nullish().transform((v) => v ?? []) })
+  .loose();
 export type PlanVersion = z.infer<typeof planVersionSchema>;
 
 export const CHANGE_STATUSES = ['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'] as const;

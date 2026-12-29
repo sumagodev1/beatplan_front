@@ -6,6 +6,7 @@ import { SEED_PERMISSIONS } from '@/features/rbac/seed';
 import { ApiError, isAlreadySaved, isResultUnknown, isServerBusy, isStillSaving } from '@/api';
 import { authErrorView } from '@/auth';
 import { fmtDate, orgDayOf } from '@/lib/time';
+import { leaveYearLabel } from '@/lib/leaveYear';
 import { getLocale, hasMessage, t, type MessageKey } from '@/i18n';
 import { EXPORT_MAX_ROWS, planPreflightSchema, overridePreflightSchema, type LanguageLabels, type OverridePreflight, type PlanPreflight } from './schemas';
 
@@ -154,6 +155,12 @@ export function fieldMessage(message: string, params?: Record<string, unknown>, 
   const head = segs[0] ?? '';
   // Phase 8: plan item issues (`items.N.<field>`) are worded per field: err.field.<CODE>.items.<field>.
   const last = segs.length > 2 ? segs[segs.length - 1] : '';
+  // P11-C50: a plan's own load refused — the day in the org's format, the customer by name (null: not visible to the caller)
+  if (m && head === 'items' && segs.length === 1 && (m[1] === 'DUPLICATE_VISIT' || m[1] === 'CAPACITY_EXCEEDED') && params) {
+    const day = typeof params.date === 'string' ? fmtDate(params.date) : '';
+    if (m[1] === 'CAPACITY_EXCEEDED') return t('err.field.CAPACITY_EXCEEDED.items', { ...paramValues(params), date: day });
+    return typeof params.customerName === 'string' && params.customerName ? t('err.field.DUPLICATE_VISIT.items', { ...paramValues(params), date: day }) : t('err.field.DUPLICATE_VISIT.items.noName', { date: day });
+  }
   if (m && head && last && hasMessage(`err.field.${m[1]}.${head}.${last}`)) return t(`err.field.${m[1]}.${head}.${last}` as MessageKey, { detail: m[2] ?? '', ...paramValues(params) });
   if (m && head && hasMessage(`err.field.${m[1]}.${head}`)) return t(`err.field.${m[1]}.${head}` as MessageKey, { detail: m[2] ?? '', ...paramValues(params) });
   if (m && hasMessage(`err.field.${m[1]}`)) return t(`err.field.${m[1]}` as MessageKey, { detail: m[2] ?? '', ...paramValues(params) });
@@ -254,7 +261,7 @@ export function platformErrorView(e: unknown): PlatformErrorView {
     }
     case 'INSUFFICIENT_BALANCE':
       // §13.L1: a leave year that has not begun and gets no days by itself; or a balance that counts days not posted yet.
-      if (d.reason === 'YEAR_NOT_OPENED') return { code: e.code, title: title(e.code), message: t('err.INSUFFICIENT_BALANCE.YEAR_NOT_OPENED', { year: label(d.year) }) };
+      if (d.reason === 'YEAR_NOT_OPENED') return { code: e.code, title: title(e.code), message: t('err.INSUFFICIENT_BALANCE.YEAR_NOT_OPENED', { year: typeof d.year === 'number' ? leaveYearLabel(d.year) : label(d.year) }) };
       if (d.expected === true && num(d.available) !== undefined)
         return { code: e.code, title: title(e.code), message: t('err.INSUFFICIENT_BALANCE.expected', { available: grouped(d.available), requested: grouped(d.requested) }) };
       return { code: e.code, title: title(e.code), message: t('err.INSUFFICIENT_BALANCE') };

@@ -8,6 +8,7 @@
  * submitting. A locked plan changes only through a change request (diff + reason → approval).
  */
 import { useMemo, useState, type ReactNode } from 'react';
+import { planWarningLines } from './LoadWarnings';
 import { Link, useParams } from 'react-router';
 import { ORG_P8, useP8Paths } from './paths';
 import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useDroppable, useSensor, useSensors, type Announcements, type DragEndEvent } from '@dnd-kit/core';
@@ -1832,7 +1833,18 @@ function Versions({ plan, onClose }: { plan: PlanDetailWeb; onClose: () => void 
           id: String(v.version) + v.at,
           title: `${codeText('p8.versionAction', v.action)} · ${t('p8.versions.n', { v: v.version })}`,
           meta: `${fmt.dateTime(v.at)} · ${v.actorName ?? (v.actorUserId ? '—' : t('p9.system'))} · ${t('p8.versions.items', { n: v.itemCount })}`,
-          body: versionReasonText(v.reason, v),
+          body: v.warnings.length ? (
+            <>
+              {versionReasonText(v.reason, v)}
+              <ul className="mt-1 list-disc space-y-0.5 pl-5 text-ink-2" data-testid="p8-version-warnings">
+                {planWarningLines(v.warnings, fmt).map((line, i) => (
+                  <li key={i}>{line}</li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            versionReasonText(v.reason, v)
+          ),
         }))}
       />
     );

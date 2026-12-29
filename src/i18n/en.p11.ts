@@ -201,6 +201,11 @@ export const enP11 = {
   'insights.kpi.words.share': '{name}: {n} %',
   'insights.kpi.words.group': '({text})',
   'insights.kpi.words.notCounted': '{text}; {parts} not taken into account',
+  'insights.kpi.words.withHalfDay': '{text}; {half}',
+  'insights.kpi.words.halfDay.full': 'a half day counts as a full day',
+  'insights.kpi.words.halfDay.half': 'a half day counts as half',
+  'insights.kpi.words.halfDay.none': 'a half day doesn’t count',
+  'insights.kpi.words.halfDay.share': 'a half day counts as {n} of a day',
   // callouts
   'insights.kpi.needs.title': 'These KPIs could not be taken over and are switched off',
   'insights.kpi.needs.body': 'The update could not translate how they were counted. Define them again, then switch them on. Until then they show no figures.',

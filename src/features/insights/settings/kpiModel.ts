@@ -285,15 +285,32 @@ function sumWords(w: Record<string, number> | undefined, name: MeasureNames): st
 }
 
 /**
- * The formula in plain words, e.g. "Completed visits as a share of planned visits". A part with weight 0 (e.g. the
- * seeded Attendance %: a half day counts as a full day unless the organization gives it a weight) is not read out as
- * "0 × Half days" but said after the formula: "…; Half days are not taken into account". The editor keeps the part
- * with its weight.
+ * The formula in plain words, e.g. "Completed visits as a share of planned visits". A part with weight 0 is not read
+ * out as "0 × …" but said after the formula ("…; X not taken into account"); the half-day correction of attended days
+ * says what a half day counts. The editor keeps every part with its weight.
  */
 export function formulaWords(f: KpiFormula | null, unit: string, name: MeasureNames, kpiName: (code: string) => string): string {
-  const text = formulaCore(f, unit, name, kpiName);
-  const zero = f && f.kind !== 'COMPOSITE' ? [...new Set(zeroParts(f))] : [];
-  return zero.length ? t('insights.kpi.words.notCounted', { text, parts: formatList(zero.map(name)) }) : text;
+  // §2.3 attendance_pct: attended days already count a half day as 1; half days is only the correction of it, so its
+  // weight is said as what a half day counts (0 → a full day, −0.5 → half, −1 → nothing), never as "0 × Half days".
+  const half = f && f.kind !== 'COMPOSITE' ? halfDayWeight(f) : null;
+  const g = half === null || !f ? f : { ...f, numerator: Object.fromEntries(Object.entries(f.numerator ?? {}).filter(([k]) => k !== HALF_DAYS.correction)) };
+  const text = formulaCore(g, unit, name, kpiName);
+  const zero = g && g.kind !== 'COMPOSITE' ? [...new Set(zeroParts(g))] : [];
+  const withZero = zero.length ? t('insights.kpi.words.notCounted', { text, parts: formatList(zero.map(name)) }) : text;
+  return half === null ? withZero : t('insights.kpi.words.withHalfDay', { text: withZero, half: halfDayWords(half) });
+}
+
+/** The measure pair of §2.3: days attended (a half day as 1) and its half-day correction. */
+const HALF_DAYS = { attended: 'attended_days', correction: 'half_days' } as const;
+function halfDayWeight(f: KpiFormula): number | null {
+  const n = f.numerator ?? {};
+  return Object.hasOwn(n, HALF_DAYS.attended) && Object.hasOwn(n, HALF_DAYS.correction) ? n[HALF_DAYS.correction] : null;
+}
+function halfDayWords(w: number): string {
+  if (w === 0) return t('insights.kpi.words.halfDay.full');
+  if (w === -0.5) return t('insights.kpi.words.halfDay.half');
+  if (w === -1) return t('insights.kpi.words.halfDay.none');
+  return t('insights.kpi.words.halfDay.share', { n: signed(1 + w) });
 }
 function formulaCore(f: KpiFormula | null, unit: string, name: MeasureNames, kpiName: (code: string) => string): string {
   if (!f) return t('insights.kpi.words.none');

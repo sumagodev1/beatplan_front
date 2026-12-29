@@ -203,16 +203,26 @@ describe('review of e427812: planned changes, repeated figures, signs and bracke
     expect(w).toMatch(/^\(.+ − 0\.5 × .+\) divided by \(.+ \+ .+\)$/);
     expect(formulaWords({ kind: 'RATIO', numerator: { completed_visits: 1 }, denominator: { planned_visits: 1 }, scale: 100 }, 'PERCENT', name, kpi)).not.toContain('(');
   });
-  it('a part with weight 0 is not read out as "0 × …" but said after the formula (seeded Attendance %)', () => {
-    const m = measureNamer({ measures: [], dynamic: [] } as never);
-    const named = (k: string) => ({ half_days: 'Half days', days_attended: 'Days attended', working_days: 'Working days' })[k] ?? m(k);
-    const w = formulaWords({ kind: 'RATIO', numerator: { half_days: 0, days_attended: 1 }, denominator: { working_days: 1 }, scale: 100 }, 'PERCENT', named, kpi);
-    expect(w).toBe('Days attended as a share of Working days; Half days not taken into account');
-    expect(w).not.toContain('0 ×');
-    // a weight other than 0 is still read out
-    expect(formulaWords({ kind: 'RATIO', numerator: { half_days: -0.5, days_attended: 1 }, denominator: { working_days: 1 }, scale: 100 }, 'PERCENT', named, kpi)).toBe(
-      '(− 0.5 × Half days + Days attended) as a share of Working days',
-    );
+  describe('a part with weight 0, and the half-day correction of attended days (§2.3)', () => {
+    const named = (k: string) => ({ half_days: 'Half days', attended_days: 'Days attended', working_days: 'Working days', missed_visits: 'Missed visits' })[k] ?? k;
+    const attendance = (half: number) => formulaWords({ kind: 'RATIO', numerator: { attended_days: 1, half_days: half }, denominator: { working_days: 1 }, scale: 100 }, 'PERCENT', named, kpi);
+    it.each([
+      [0, 'Days attended as a share of Working days; a half day counts as a full day'],
+      [-0.5, 'Days attended as a share of Working days; a half day counts as half'],
+      [-1, 'Days attended as a share of Working days; a half day doesn’t count'],
+      [-0.25, 'Days attended as a share of Working days; a half day counts as 0.75 of a day'],
+    ])('half days with weight %s', (w, text) => {
+      expect(attendance(w)).toBe(text);
+      expect(attendance(w)).not.toMatch(/×|not taken into account/);
+    });
+    it('another measure with weight 0: said after the formula', () => {
+      expect(formulaWords({ kind: 'RATIO', numerator: { completed_visits: 1, missed_visits: 0 }, denominator: { planned_visits: 1 }, scale: 100 }, 'PERCENT', named, kpi)).toBe(
+        'completed_visits as a share of planned_visits; Missed visits not taken into account',
+      );
+    });
+    it('half days without attended days are an ordinary part', () => {
+      expect(formulaWords({ kind: 'SUM', numerator: { half_days: 1 }, scale: 1 }, 'COUNT', named, kpi)).toBe('Half days');
+    });
   });
   it('replaceScheduled with nothing waiting is worded', () => {
     expect(issueText({ path: 'replaceScheduled', code: 'NOTHING_TO_CHANGE' }, names)).toMatch(/No planned change is waiting/);

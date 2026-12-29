@@ -11,7 +11,7 @@ import { ChartCard, LineChartX, SERIES } from '@/components/charts';
 import { insightsApi } from '../api';
 import { InsightAnswer, InsightNotes } from '../InsightAnswer';
 import { formatTile, reasonText } from '../kpiFormat';
-import type { KpiSubject, KpiValues, KpiValuesRequest, Period } from '../types';
+import type { KpiFilters, KpiSubject, KpiValues, KpiValuesRequest, Period } from '../types';
 import { useInsightFormat } from '../useInsightFormat';
 
 export interface VisitTrendProps {
@@ -19,6 +19,8 @@ export interface VisitTrendProps {
   /** Left out: the server chooses it from the scope (P11-C40). */
   subject?: KpiSubject;
   period: Period;
+  /** Dashboard filters (AND, §3.3); never with a person as subject. */
+  filters?: KpiFilters;
   /** The dashboard's period covers one day: the trend shows the last 7 days instead. */
   oneDay: boolean;
   title: string;
@@ -29,11 +31,11 @@ export interface VisitTrendProps {
 /** A whole count or a decimal string as a position on the chart's axis (the text always comes from the string). */
 const plotted = (value: string | null) => (value === null ? null : +value);
 
-export function VisitTrend({ codes, subject, period, oneDay, title, fetchValues = insightsApi.values, testId }: VisitTrendProps) {
+export function VisitTrend({ codes, subject, period, filters, oneDay, title, fetchValues = insightsApi.values, testId }: VisitTrendProps) {
   const fmt = useInsightFormat();
   const asked: Period = oneDay ? { preset: 'LAST_7_DAYS' } : period;
-  const key = JSON.stringify([codes, subject, asked]);
-  const res = useAsync(() => fetchValues({ codes: [...codes], ...(subject ? { subject } : {}), period: asked, bucket: 'DAY' }), [key]);
+  const key = JSON.stringify([codes, subject, asked, filters ?? null]);
+  const res = useAsync(() => fetchValues({ codes: [...codes], ...(subject ? { subject } : {}), ...(filters && Object.keys(filters).length ? { filters } : {}), period: asked, bucket: 'DAY' }), [key]);
   const a = res.data;
   const shown = useMemo(() => (a ? a.items.filter((i) => !a.omitted.some((o) => o.code === i.code)) : []), [a]);
   const days = shown[0]?.trend ?? [];

@@ -11,13 +11,15 @@ import { insightsApi } from '../api';
 import { InsightAnswer, InsightNotes } from '../InsightAnswer';
 import { formatBase, formatTile, reasonText } from '../kpiFormat';
 import { isByRefused } from './PeopleBreakdown';
-import type { KpiBreakdown, KpiBreakdownRequest, KpiSubject, Period } from '../types';
+import type { KpiBreakdown, KpiBreakdownRequest, KpiFilters, KpiSubject, Period } from '../types';
 
 export interface RankingProps {
   code: string;
   /** Left out: the server chooses it from the scope (P11-C40). */
   subject?: KpiSubject;
   period: Period;
+  /** Dashboard filters (AND, §3.3); never with a person as subject. */
+  filters?: KpiFilters;
   /** How many people (5–20, §3.3). */
   length: number;
   title: string;
@@ -25,9 +27,9 @@ export interface RankingProps {
   testId: string;
 }
 
-export function Ranking({ code, subject, period, length, title, fetchBreakdown = insightsApi.breakdown, testId }: RankingProps) {
-  const key = JSON.stringify([code, subject, period, length]);
-  const res = useAsync(() => fetchBreakdown({ codes: [code], ...(subject ? { subject } : {}), period, by: 'PEOPLE', sort: { by: 'VALUE', code, dir: 'DESC' }, pageSize: length }), [key]);
+export function Ranking({ code, subject, period, filters, length, title, fetchBreakdown = insightsApi.breakdown, testId }: RankingProps) {
+  const key = JSON.stringify([code, subject, period, filters ?? null, length]);
+  const res = useAsync(() => fetchBreakdown({ codes: [code], ...(subject ? { subject } : {}), ...(filters && Object.keys(filters).length ? { filters } : {}), period, by: 'PEOPLE', sort: { by: 'VALUE', code, dir: 'DESC' }, pageSize: length }), [key]);
   const a = res.data;
   const kpi = a?.columns[0]?.label;
   // the server chose the caller (not placed in a team): a person has no ranking, so say there is no team

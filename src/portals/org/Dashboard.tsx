@@ -8,7 +8,9 @@ import { FileBarChart, LayoutDashboard, Lock } from 'lucide-react';
 import { t } from '@/i18n';
 import { usePerms, useTenant } from '@/hooks';
 import { Button, EmptyState, PageHeader } from '@/components/ui';
+import { LoadingState } from '@/features/platform/ui';
 import { PeriodPicker } from '@/features/insights/PeriodPicker';
+import { FigureFilters, useFigureFilters } from '@/features/insights/widgets/FigureFilters';
 import { KpiRow } from '@/features/insights/widgets/KpiRow';
 import { PeopleBreakdown } from '@/features/insights/widgets/PeopleBreakdown';
 import { Ranking } from '@/features/insights/widgets/Ranking';
@@ -17,6 +19,15 @@ import { SEED_KPI_ROWS, SEED_NODE_COMPARISON, SEED_RANKING, SEED_VISIT_TREND } f
 import { useDashboardPeriod } from '@/features/insights/widgets/useDashboardPeriod';
 
 const ORG = { kind: 'ORG' } as const;
+/** Every code of the dashboard's cards: a filter option is offered when one of them accepts it (§8.2b). */
+const CODES = [
+  ...SEED_KPI_ROWS['ORG_ADMIN.visits'].codes,
+  ...SEED_KPI_ROWS['ORG_ADMIN.attendance'].codes,
+  ...SEED_VISIT_TREND.codes,
+  ...SEED_NODE_COMPARISON.codes,
+  SEED_RANKING.code,
+  ...SEED_KPI_ROWS['ORG_ADMIN.business'].codes,
+];
 
 export default function OrgDashboard() {
   const tenant = useTenant();
@@ -24,6 +35,9 @@ export default function OrgDashboard() {
   const navigate = useNavigate();
   // §3.3: one period for the whole dashboard, kept in the URL
   const { period, setPeriod, days } = useDashboardPeriod();
+  // §3.3: the filters work together, are kept in the URL, and are checked before any card asks for figures
+  const ff = useFigureFilters();
+  const filters = ff.filters;
 
   if (!perms.has('dashboard.org.view')) {
     return (
@@ -40,7 +54,7 @@ export default function OrgDashboard() {
   }
 
   const row = (key: 'ORG_ADMIN.visits' | 'ORG_ADMIN.attendance' | 'ORG_ADMIN.business', testId: string) => (
-    <KpiRow testId={testId} title={t(SEED_KPI_ROWS[key].title)} codes={SEED_KPI_ROWS[key].codes} subject={ORG} period={period} />
+    <KpiRow testId={testId} title={t(SEED_KPI_ROWS[key].title)} codes={SEED_KPI_ROWS[key].codes} subject={ORG} period={period} filters={filters} />
   );
 
   return (
@@ -61,30 +75,38 @@ export default function OrgDashboard() {
       <div className="mb-4">
         <PeriodPicker value={period} onChange={setPeriod} />
       </div>
+      <FigureFilters testId="org-filters" codes={CODES} state={ff} />
 
-      {row('ORG_ADMIN.visits', 'org-kpi-visits')}
-      {row('ORG_ADMIN.attendance', 'org-kpi-attendance')}
+      {!ff.ready ? (
+        <LoadingState />
+      ) : (
+        <>
+          {row('ORG_ADMIN.visits', 'org-kpi-visits')}
+          {row('ORG_ADMIN.attendance', 'org-kpi-attendance')}
 
-      <div className="mb-4">
-        <VisitTrend testId="org-visit-trend" title={t(SEED_VISIT_TREND.title)} codes={SEED_VISIT_TREND.codes} subject={ORG} period={period} oneDay={days.from === days.to} />
-      </div>
+          <div className="mb-4">
+            <VisitTrend testId="org-visit-trend" title={t(SEED_VISIT_TREND.title)} codes={SEED_VISIT_TREND.codes} subject={ORG} period={period} filters={filters} oneDay={days.from === days.to} />
+          </div>
 
-      <div className="mb-4 grid grid-cols-1 gap-4 xl:grid-cols-3">
-        <div className="min-w-0 xl:col-span-2">
-          <PeopleBreakdown
-            testId="org-nodes"
-            title={t(SEED_NODE_COMPARISON.title)}
-            codes={SEED_NODE_COMPARISON.codes}
-            subject={ORG}
-            by="CHILD_NODES"
-            tree={SEED_NODE_COMPARISON.tree}
-            period={period}
-          />
-        </div>
-        <Ranking testId="org-ranking" title={t(SEED_RANKING.title)} code={SEED_RANKING.code} length={SEED_RANKING.length} subject={ORG} period={period} />
-      </div>
+          <div className="mb-4 grid grid-cols-1 gap-4 xl:grid-cols-3">
+            <div className="min-w-0 xl:col-span-2">
+              <PeopleBreakdown
+                testId="org-nodes"
+                title={t(SEED_NODE_COMPARISON.title)}
+                codes={SEED_NODE_COMPARISON.codes}
+                subject={ORG}
+                by="CHILD_NODES"
+                tree={SEED_NODE_COMPARISON.tree}
+                period={period}
+                filters={filters}
+              />
+            </div>
+            <Ranking testId="org-ranking" title={t(SEED_RANKING.title)} code={SEED_RANKING.code} length={SEED_RANKING.length} subject={ORG} period={period} filters={filters} />
+          </div>
 
-      {row('ORG_ADMIN.business', 'org-kpi-business')}
+          {row('ORG_ADMIN.business', 'org-kpi-business')}
+        </>
+      )}
     </>
   );
 }

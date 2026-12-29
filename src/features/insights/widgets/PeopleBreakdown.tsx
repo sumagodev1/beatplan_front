@@ -19,7 +19,7 @@ import { Badge, Callout } from '@/components/ui';
 import { insightsApi } from '../api';
 import { InsightAnswer, InsightNotes } from '../InsightAnswer';
 import { formatBase, formatFull, formatTile, reasonText } from '../kpiFormat';
-import type { BreakdownBy, KpiBreakdown, KpiBreakdownRequest, KpiSubject, KpiValue, Period } from '../types';
+import type { BreakdownBy, KpiBreakdown, KpiBreakdownRequest, KpiFilters, KpiSubject, KpiValue, Period } from '../types';
 import { useInsightFormat } from '../useInsightFormat';
 
 export interface PeopleBreakdownProps {
@@ -27,6 +27,8 @@ export interface PeopleBreakdownProps {
   /** Left out: the server chooses it from the scope (P11-C40). */
   subject?: KpiSubject;
   period: Period;
+  /** Dashboard filters (AND, §3.3); never with a person as subject. */
+  filters?: KpiFilters;
   by?: BreakdownBy;
   /** CHILD_NODES of the organization: which tree's top nodes. */
   tree?: KpiBreakdownRequest['tree'];
@@ -50,11 +52,11 @@ function Cell({ v, currency, testId }: { v: KpiValue; currency: string; testId?:
   );
 }
 
-export function PeopleBreakdown({ codes, subject, period, by = 'PEOPLE', tree, q, title, fetchBreakdown = insightsApi.breakdown, testId }: PeopleBreakdownProps) {
+export function PeopleBreakdown({ codes, subject, period, filters, by = 'PEOPLE', tree, q, title, fetchBreakdown = insightsApi.breakdown, testId }: PeopleBreakdownProps) {
   const fmt = useInsightFormat();
   const search = q?.trim() || undefined;
-  const key = JSON.stringify([codes, subject, period, by, tree, search]);
-  const res = useAsync(() => fetchBreakdown({ codes: [...codes], ...(subject ? { subject } : {}), period, by, ...(tree ? { tree } : {}), ...(search ? { q: search } : {}), pageSize: 100 }), [key]);
+  const key = JSON.stringify([codes, subject, period, filters ?? null, by, tree, search]);
+  const res = useAsync(() => fetchBreakdown({ codes: [...codes], ...(subject ? { subject } : {}), ...(filters && Object.keys(filters).length ? { filters } : {}), period, by, ...(tree ? { tree } : {}), ...(search ? { q: search } : {}), pageSize: 100 }), [key]);
   const a = res.data;
   const rowName = (k: KpiBreakdown['rows'][number]['key']) => (k.kind === 'DAY' ? fmt.date(k.date) : k.name);
   const listed = by !== 'DAY';

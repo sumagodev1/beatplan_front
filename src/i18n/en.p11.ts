@@ -158,6 +158,11 @@ export const enP11 = {
   'insights.period.range': '{from} – {to}',
   // §8.2b the one filter picker
   'insights.filter.any': 'All',
+  'insights.filters.title': 'Filters',
+  'insights.filters.node': 'Reporting unit',
+  'insights.filters.territory': '{Territory}',
+  'insights.filters.team': 'Team',
+  'insights.filters.employee': '{Employee}',
   'insights.filter.search': 'Search by name or code',
   'insights.filter.none': 'Nothing matches this search',
   'insights.filter.more': 'Show more',

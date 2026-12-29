@@ -216,6 +216,7 @@ export function installFiguresMock(server: MockServer, auth: { tenantCaller(req:
         if (!list) return r.building(k);
         return cellOf(r, k, list, { subject, extraHidden: parts.filter((p) => !list.includes(p)) });
       });
+      if (b.sort) rows = sortRows(rows, b.sort, r.items);
       const page = b.page ?? 1;
       const pageSize = b.pageSize ?? 25;
       const hidden = !!subject && b.by === 'PEOPLE' && (answerHidden(r, parts, list) || totals.some((v) => v.hiddenPeople));
@@ -256,6 +257,25 @@ const PERSON_PARTS: Record<Person, readonly FixPart[]> = { A: ['A'], B: ['B'], C
 /** The Manager of North sees A and B today; C moved to South (§2.10a). */
 const OPEN_TO_MANAGER = new Set<FixPart>(['A', 'B', 'ORG_EXTRA']);
 const PEOPLE = new Set<FixSubject>(['A', 'B', 'C']);
+
+/**
+ * §8.2a sort of breakdown rows: by a KPI's value, by name or by date; rows without a value last in both directions;
+ * equal values by name, then id.
+ */
+function sortRows<R extends { key: BreakdownRowKey; values: KpiValue[] }>(rows: R[], sort: NonNullable<KpiBreakdownRequest['sort']>, items: readonly Item[]): R[] {
+  const name = (r: R) => (r.key.kind === 'DAY' ? r.key.date : `${r.key.name}\u0000${r.key.id}`);
+  const sign = sort.dir === 'DESC' ? -1 : 1;
+  if (sort.by !== 'VALUE') return [...rows].sort((x, y) => sign * name(x).localeCompare(name(y)));
+  const i = items.findIndex((k) => k.code === sort.code);
+  if (i < 0) throw invalid([{ path: 'sort.code', code: 'NOT_IN_LIST' }]);
+  const valueOf = (r: R) => r.values[i]?.value ?? null;
+  return [...rows].sort((x, y) => {
+    const a = valueOf(x);
+    const b = valueOf(y);
+    if (a === null || b === null) return a === b ? name(x).localeCompare(name(y)) : a === null ? 1 : -1;
+    return sign * (Number(a) - Number(b)) || name(x).localeCompare(name(y));
+  });
+}
 
 function dayList(from: string, to: string): string[] {
   const out: string[] = [];

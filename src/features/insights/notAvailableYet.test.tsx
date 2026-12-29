@@ -80,11 +80,13 @@ describe('npm run check:release', () => {
     const res = spawnSync(process.execPath, [script], { encoding: 'utf8', timeout: 120_000 });
     expect(res.status).toBe(1);
     expect(res.stderr).toContain("ORG_ROUTES 'calendar' still shows NotAvailableYet");
-    expect(res.stderr).toContain("MANAGER_ROUTES 'performance' is an insights route that is not live");
+    expect(res.stderr).toContain("ORG_ROUTES 'reports' is an insights route that is not live");
+    // W2: the four dashboards and Performance read the server only
+    for (const p of ["ORG_ROUTES ''", "MANAGER_ROUTES ''", "MANAGER_ROUTES 'performance'", "EMPLOYEE_ROUTES ''"]) expect(res.stderr).not.toContain(p);
     // organization settings, devices and profile read the server only since the second review of eeab479
     for (const p of ["ORG_ROUTES 'settings'", "ORG_ROUTES 'devices'", "'profile'", "'employees/:employeeId'"]) expect(res.stderr).not.toContain(p);
     expect(res.stderr).not.toContain('reads sample data');
-    expect(res.stdout).toContain('checked 134 routes (123 live) in 4 portals');
+    expect(res.stdout).toContain('checked 134 routes (127 live) in 4 portals');
     expect(res.stderr).not.toContain("'settings/kpis'");
   }, 130_000);
 });

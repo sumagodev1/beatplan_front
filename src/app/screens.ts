@@ -44,7 +44,7 @@ export const SA_ROUTES: ScreenRoute[] = [
 ];
 
 export const ORG_ROUTES: ScreenRoute[] = [
-  { path: '', title: 'route.org.home', Component: lazyRetry(() => import('@/portals/org/Dashboard')), navKey: 'org-dash' },
+  { path: '', title: 'route.org.home', Component: lazyRetry(() => import('@/portals/org/Dashboard')), navKey: 'org-dash', live: true },
   { path: 'settings', title: 'route.org.settings', Component: lazyRetry(() => import('@/portals/org/Settings')), navKey: 'org-settings', live: true },
   { path: 'settings/modules', title: 'route.org.settings.modules', Component: lazyRetry(() => import('@/features/orgcore/Modules')), navKey: 'org-modules', live: true },
   { path: 'settings/calendars', title: 'route.org.settings.calendars', Component: lazyRetry(() => import('@/features/orgcore/CalendarsPage')), navKey: 'org-calendars', live: true },
@@ -126,7 +126,7 @@ export const ORG_ROUTES: ScreenRoute[] = [
 ];
 
 export const MANAGER_ROUTES: ScreenRoute[] = [
-  { path: '', title: 'route.mgr.home', Component: lazyRetry(() => import('@/portals/manager/Dashboard')) },
+  { path: '', title: 'route.mgr.home', Component: lazyRetry(() => import('@/portals/manager/Dashboard')), live: true },
   { path: 'team', title: 'route.mgr.team', Component: lazyRetry(() => import('@/features/fieldwork/pages').then((m) => ({ default: m.TeamLivePage }))), navKey: 'mgr-team', live: true },
   { path: 'location', title: 'route.mgr.location', Component: lazyRetry(() => import('@/features/fieldwork/pages').then((m) => ({ default: m.LiveTrackingPage }))), navKey: 'mgr-location', live: true },
   { path: 'attendance', title: 'route.mgr.attendance', Component: lazyRetry(() => import('@/features/fieldwork/pages').then((m) => ({ default: m.AttendancePage }))), navKey: 'mgr-attendance', live: true },
@@ -152,7 +152,7 @@ export const MANAGER_ROUTES: ScreenRoute[] = [
   { path: 'records', title: 'route.mgr.records', Component: lazyRetry(() => import('@/portals/manager/Records')), navKey: 'mgr-records', live: true },
   { path: 'records/:entityKey', title: 'route.mgr.records', Component: lazyRetry(() => import('@/portals/org/EntityRecords')), navKey: 'mgr-records', live: true },
   { path: 'notifications', title: 'route.org.notifications', Component: lazyRetry(() => import('@/features/fieldwork/pages').then((m) => ({ default: m.NotificationCentrePage }))), open: true, live: true },
-  { path: 'performance', title: 'route.mgr.performance', Component: lazyRetry(() => import('@/portals/manager/Performance')) },
+  { path: 'performance', title: 'route.mgr.performance', Component: lazyRetry(() => import('@/portals/manager/Performance')), live: true },
   { path: 'approvals', title: 'route.mgr.approvals', Component: lazyRetry(() => import('@/portals/manager/Approvals')), live: true },
   { path: 'reports', title: 'route.mgr.reports', Component: lazyRetry(() => import('@/portals/manager/Reports')) },
   { path: 'calendar', title: 'insights.nav.teamCalendar', Component: lazyRetry(() => import('@/features/insights/NotAvailableYet')), navKey: 'mgr-calendar', live: true },
@@ -161,7 +161,7 @@ export const MANAGER_ROUTES: ScreenRoute[] = [
 ];
 
 export const EMPLOYEE_ROUTES: ScreenRoute[] = [
-  { path: '', title: 'route.me.home', Component: lazyRetry(() => import('@/portals/employee/Dashboard')) },
+  { path: '', title: 'route.me.home', Component: lazyRetry(() => import('@/portals/employee/Dashboard')), live: true },
   // Phase 8 (§11.0 `me-beat`, `me-targets`; code review M7): my plans and my targets, live on the API.
   { path: 'beat-plan', title: 'route.me.beat.plan', Component: lazyRetry(() => import('@/features/planning/Plans').then((m) => ({ default: m.MyPlansPage }))), navKey: 'me-beat', live: true },
   { path: 'beat-plan/:planId', title: '{{term.beatPlan}}', Component: lazyRetry(() => import('@/features/planning/PlanBuilder')), navKey: 'me-beat', live: true },

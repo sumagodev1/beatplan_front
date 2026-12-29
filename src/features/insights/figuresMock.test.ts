@@ -173,6 +173,33 @@ describe('figures mock (until kpi-fix.json)', () => {
     expect([e.code, (e.details as { path: string }[])[0].path]).toEqual(['VALIDATION_FAILED', 'by']);
   });
 
+  it('breakdown sort (ranking): by a KPI’s value, best first, rows without a value last; by name; unknown code refused', async () => {
+    caller = { tenantId: 'ten_nova', userId: admin };
+    const by = async (dir: 'ASC' | 'DESC') =>
+      (
+        await insightsApi.breakdown({
+          codes: ['visit_adherence_pct'],
+          subject: { kind: 'ORG' },
+          period: { preset: 'LAST_WEEK' },
+          by: 'PEOPLE',
+          sort: { by: 'VALUE', code: 'visit_adherence_pct', dir },
+        })
+      ).rows.map((r) => r.values[0].value);
+    const desc = await by('DESC');
+    const asc = await by('ASC');
+    const known = (l: (string | null)[]) => l.filter((v): v is string => v !== null).map((v) => +v);
+    expect(known(desc)).toEqual([...known(desc)].sort((x, y) => y - x));
+    expect(known(asc)).toEqual([...known(asc)].sort((x, y) => x - y));
+    for (const l of [desc, asc]) expect(l.slice(l.findIndex((v) => v === null) < 0 ? l.length : l.findIndex((v) => v === null)).every((v) => v === null)).toBe(true);
+    const named = await insightsApi.breakdown({ codes: ['completed_visits'], subject: { kind: 'ORG' }, period: { preset: 'LAST_WEEK' }, by: 'PEOPLE', sort: { by: 'NAME', dir: 'DESC' } });
+    const names = named.rows.map((r) => (r.key.kind === 'DAY' ? '' : r.key.name));
+    expect(names).toEqual([...names].sort((x, y) => y.localeCompare(x)));
+    const e = await err(
+      insightsApi.breakdown({ codes: ['completed_visits'], subject: { kind: 'ORG' }, period: { preset: 'LAST_WEEK' }, by: 'PEOPLE', sort: { by: 'VALUE', code: 'sales_value', dir: 'DESC' } }),
+    );
+    expect(e.code).toBe('VALIDATION_FAILED');
+  });
+
   it('a day on which only people the caller can’t see moved: SCOPE, never 0', async () => {
     caller = { tenantId: 'ten_nova', userId: manager };
     const a = await insightsApi.values({ codes: ['distance_travelled'], subject: { kind: 'NODE', id: 'any' }, period: { preset: 'LAST_WEEK' }, bucket: 'DAY' });

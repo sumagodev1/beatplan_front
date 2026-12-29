@@ -28,6 +28,10 @@ export interface PeopleBreakdownProps {
   subject?: KpiSubject;
   period: Period;
   by?: BreakdownBy;
+  /** CHILD_NODES of the organization: which tree's top nodes. */
+  tree?: KpiBreakdownRequest['tree'];
+  /** Narrows the rows and the total by name or code on the server (§2.8a). */
+  q?: string;
   title: string;
   fetchBreakdown?: (req: KpiBreakdownRequest) => Promise<KpiBreakdown>;
   testId: string;
@@ -46,10 +50,11 @@ function Cell({ v, currency, testId }: { v: KpiValue; currency: string; testId?:
   );
 }
 
-export function PeopleBreakdown({ codes, subject, period, by = 'PEOPLE', title, fetchBreakdown = insightsApi.breakdown, testId }: PeopleBreakdownProps) {
+export function PeopleBreakdown({ codes, subject, period, by = 'PEOPLE', tree, q, title, fetchBreakdown = insightsApi.breakdown, testId }: PeopleBreakdownProps) {
   const fmt = useInsightFormat();
-  const key = JSON.stringify([codes, subject, period, by]);
-  const res = useAsync(() => fetchBreakdown({ codes: [...codes], ...(subject ? { subject } : {}), period, by, pageSize: 100 }), [key]);
+  const search = q?.trim() || undefined;
+  const key = JSON.stringify([codes, subject, period, by, tree, search]);
+  const res = useAsync(() => fetchBreakdown({ codes: [...codes], ...(subject ? { subject } : {}), period, by, ...(tree ? { tree } : {}), ...(search ? { q: search } : {}), pageSize: 100 }), [key]);
   const a = res.data;
   const rowName = (k: KpiBreakdown['rows'][number]['key']) => (k.kind === 'DAY' ? fmt.date(k.date) : k.name);
   const listed = by !== 'DAY';
@@ -64,7 +69,7 @@ export function PeopleBreakdown({ codes, subject, period, by = 'PEOPLE', title, 
         error={noTeam ? null : res.error}
         empty={noTeam || (!!a && a.rows.length === 0)}
         onRetry={res.reload}
-        emptyTitle={t(noTeam ? 'insights.breakdown.noTeam' : 'insights.emptyPeriod')}
+        emptyTitle={t(noTeam ? 'insights.breakdown.noTeam' : search ? 'insights.breakdown.noMatch' : 'insights.emptyPeriod')}
         skeleton={<div className="h-40 animate-pulse rounded-xl bg-surface-2" />}
       >
         {a && (
@@ -131,7 +136,7 @@ export function PeopleBreakdown({ codes, subject, period, by = 'PEOPLE', title, 
 }
 
 /** The server's refusal of rows for this subject: 400 VALIDATION_FAILED with the issue on `by` (a person as subject). */
-function isByRefused(e: unknown): boolean {
+export function isByRefused(e: unknown): boolean {
   if (!(e instanceof ApiError) || e.code !== 'VALIDATION_FAILED') return false;
   const d = e.details as { path?: string }[] | { fields?: { path?: string }[] } | null | undefined;
   const list = Array.isArray(d) ? d : (d?.fields ?? []);

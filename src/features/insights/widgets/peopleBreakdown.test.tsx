@@ -94,4 +94,18 @@ describe('PeopleBreakdown', () => {
     expect(await screen.findByText('You are not placed in a team, so there are no people to list here')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /retry/i })).toBeNull();
   });
+
+  it('a search narrows the rows on the server; nobody found says so', async () => {
+    caller = { tenantId: 'ten_nova', userId: admin };
+    const { unmount } = render(
+      <PeopleBreakdown testId="bd" title="People" codes={CODES} subject={{ kind: 'ORG' }} period={{ preset: 'LAST_WEEK' }} q="no such person" fetchBreakdown={api.breakdown} />,
+    );
+    expect(await screen.findByText('Nobody matches this search')).toBeInTheDocument();
+    unmount();
+    const first = mockTenantUsers('ten_nova')
+      .filter((u) => u.id !== admin && u.status === 'ACTIVE')
+      .sort((x, y) => x.name.localeCompare(y.name))[0];
+    render(<PeopleBreakdown testId="bd" title="People" codes={CODES} subject={{ kind: 'ORG' }} period={{ preset: 'LAST_WEEK' }} q={` ${first.name} `} fetchBreakdown={api.breakdown} />);
+    expect(await screen.findAllByTestId('bd-row')).toHaveLength(1);
+  });
 });

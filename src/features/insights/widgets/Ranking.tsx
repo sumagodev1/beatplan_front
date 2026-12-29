@@ -1,0 +1,75 @@
+/**
+ * Phase 11 W2 (§3.3 `ranking`): the people in scope by one KPI, best first, from `POST /kpis/breakdown` by PEOPLE sorted
+ * by the KPI's value on the server — the order, the value and its base ("12 of 19") are the server's. People without a
+ * value come last with "—" and the reason, never 0. Seeded with `visit_adherence_pct` for every role (§3.2).
+ */
+import { useAsync } from '@/auth/hooks';
+import { t } from '@/i18n';
+import { cn } from '@/lib/utils';
+import { Panel } from '@/components/ui';
+import { insightsApi } from '../api';
+import { InsightAnswer, InsightNotes } from '../InsightAnswer';
+import { formatBase, formatTile, reasonText } from '../kpiFormat';
+import { isByRefused } from './PeopleBreakdown';
+import type { KpiBreakdown, KpiBreakdownRequest, KpiSubject, Period } from '../types';
+
+export interface RankingProps {
+  code: string;
+  /** Left out: the server chooses it from the scope (P11-C40). */
+  subject?: KpiSubject;
+  period: Period;
+  /** How many people (5–20, §3.3). */
+  length: number;
+  title: string;
+  fetchBreakdown?: (req: KpiBreakdownRequest) => Promise<KpiBreakdown>;
+  testId: string;
+}
+
+export function Ranking({ code, subject, period, length, title, fetchBreakdown = insightsApi.breakdown, testId }: RankingProps) {
+  const key = JSON.stringify([code, subject, period, length]);
+  const res = useAsync(() => fetchBreakdown({ codes: [code], ...(subject ? { subject } : {}), period, by: 'PEOPLE', sort: { by: 'VALUE', code, dir: 'DESC' }, pageSize: length }), [key]);
+  const a = res.data;
+  const kpi = a?.columns[0]?.label;
+  // the server chose the caller (not placed in a team): a person has no ranking, so say there is no team
+  const noTeam = !subject && isByRefused(res.error);
+  return (
+    <section data-testid={testId}>
+      <Panel title={title} description={kpi ? t('insights.ranking.by', { kpi }) : undefined} bodyClassName="p-3">
+        <InsightAnswer
+          card
+          loading={res.loading}
+          error={noTeam ? null : res.error}
+          empty={noTeam || (!!a && a.rows.length === 0)}
+          onRetry={res.reload}
+          emptyTitle={t(noTeam ? 'insights.breakdown.noTeam' : 'insights.emptyPeriod')}
+          skeleton={<div className="h-40 animate-pulse rounded-lg bg-surface-2" />}
+        >
+          {a && (
+            <>
+              <InsightNotes answer={a} className="mb-2" />
+              <ol className="divide-y divide-line">
+                {a.rows.map((r, i) => {
+                  const v = r.values[0];
+                  const base = v && v.value !== null ? formatBase(v.numerator, v.denominator) : null;
+                  return (
+                    <li key={r.key.kind === 'DAY' ? r.key.date : r.key.id} className="flex items-baseline gap-3 py-2 text-sm" data-testid={`${testId}-row`}>
+                      <span className="w-5 shrink-0 text-right text-xs text-ink-3 tabular-nums">{i + 1}</span>
+                      <span className={cn('min-w-0 flex-1 truncate', r.key.kind !== 'DAY' && r.key.inactive && 'text-ink-2')}>{r.key.kind === 'DAY' ? r.key.date : r.key.name}</span>
+                      {v && (
+                        <span className="shrink-0 text-right tabular-nums" data-testid={`${testId}-value-${i}`} data-state={v.value === null ? (v.reason ?? 'NO_BASE') : 'VALUE'}>
+                          <span className="font-medium text-ink">{formatTile(v.value, v.unit, a.currency)}</span>
+                          {base && <span className="ml-2 text-xs text-ink-3">{base}</span>}
+                          {v.value === null && <span className="ml-2 text-xs text-ink-3">{reasonText(v)}</span>}
+                        </span>
+                      )}
+                    </li>
+                  );
+                })}
+              </ol>
+            </>
+          )}
+        </InsightAnswer>
+      </Panel>
+    </section>
+  );
+}

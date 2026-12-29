@@ -12,6 +12,7 @@ import { t, type MessageKey } from '@/i18n';
 import { fmtDateTime } from '@/lib/time';
 import { toast } from '@/store/toast';
 import { Button, Callout, DataTable, EmptyState, Field, FilterBar, Input, PageHeader, Panel, Select } from '@/components/ui';
+import { MapSettingsPanel } from '@/features/maps/MapSettings';
 import { platformApi } from '@/features/platform/api';
 import { isMissingEndpoint } from '@/features/platform/errors';
 import { CLOSEOUT_REASON_MIN, SETTING_KEYS, type PlatformSettings, type SettingKey, type SettingValues, type SettingsHistoryRow } from '@/features/platform/schemas';
@@ -54,6 +55,9 @@ export default function SettingsPage() {
           </div>
         )}
       </Async>
+      <div className="mt-4">
+        <MapSettingsPanel />
+      </div>
       {!isMissingEndpoint(st.error) && <SettingsHistory nonce={historyNonce} />}
     </>
   );

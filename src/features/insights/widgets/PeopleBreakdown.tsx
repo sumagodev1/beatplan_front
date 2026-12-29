@@ -1,0 +1,126 @@
+/**
+ * Phase 11 W2: the people of a node (or its child nodes, or its days) from `POST /kpis/breakdown`, with the total of
+ * the rows (§2.8a). Every value is the server's: a cell without a value shows "—" and its reason, never 0; the total is
+ * the server's total, never added here.
+ * - `key.inactive`: an account that is no longer active, or a node that was removed, is marked and can't be opened.
+ * - PARTIAL (P11-C55): actual and target are shown as sent, never a percentage made from them.
+ * - The fixed sentence under a list of rows: work outside the rows is in the node's figure, not in this total.
+ * - `hiddenPeople` (§2.8 / §2.8b, contract v2.5): the GPS values that leave people out say so beside the value; the
+ *   sentence about people who left the team is said under the list only when the answer has the flag AND at least one
+ *   total does not (its figure includes them, its list does not).
+ */
+import { useAsync } from '@/auth/hooks';
+import { t } from '@/i18n';
+import { cn } from '@/lib/utils';
+import { Badge, Callout } from '@/components/ui';
+import { insightsApi } from '../api';
+import { InsightAnswer, InsightNotes } from '../InsightAnswer';
+import { formatBase, formatFull, formatTile, reasonText } from '../kpiFormat';
+import type { BreakdownBy, KpiBreakdown, KpiBreakdownRequest, KpiSubject, KpiValue, Period } from '../types';
+import { useInsightFormat } from '../useInsightFormat';
+
+export interface PeopleBreakdownProps {
+  codes: readonly string[];
+  subject: KpiSubject;
+  period: Period;
+  by?: BreakdownBy;
+  title: string;
+  fetchBreakdown?: (req: KpiBreakdownRequest) => Promise<KpiBreakdown>;
+  testId: string;
+}
+
+function Cell({ v, currency, testId }: { v: KpiValue; currency: string; testId?: string }) {
+  const missing = v.value === null;
+  const base = v.reason === 'PARTIAL' ? formatBase(v.numerator, v.denominator) : null;
+  return (
+    <td className="px-3 py-2 text-right align-top tabular-nums" data-testid={testId} data-state={missing ? (v.reason ?? 'NO_BASE') : 'VALUE'}>
+      <span title={missing ? reasonText(v) : formatFull(v.value, v.unit, currency)}>{formatTile(v.value, v.unit, currency)}</span>
+      {missing && <span className="block text-[11px] text-ink-3">{reasonText(v)}</span>}
+      {base && <span className="block text-[11px] text-ink-2">{base}</span>}
+      {v.hiddenPeople && v.reason !== 'SCOPE' && <span className="block text-[11px] text-ink-3">{t('insights.hiddenPeopleGps')}</span>}
+    </td>
+  );
+}
+
+export function PeopleBreakdown({ codes, subject, period, by = 'PEOPLE', title, fetchBreakdown = insightsApi.breakdown, testId }: PeopleBreakdownProps) {
+  const fmt = useInsightFormat();
+  const key = JSON.stringify([codes, subject, period, by]);
+  const res = useAsync(() => fetchBreakdown({ codes: [...codes], subject, period, by, pageSize: 100 }), [key]);
+  const a = res.data;
+  const rowName = (k: KpiBreakdown['rows'][number]['key']) => (k.kind === 'DAY' ? fmt.date(k.date) : k.name);
+  const listed = by !== 'DAY';
+  const listSentence = !!a?.hiddenPeople && a.totals.some((v) => !v.hiddenPeople);
+  return (
+    <section data-testid={testId} className="mb-4">
+      <h2 className="mb-2 text-sm font-semibold text-ink">{title}</h2>
+      <InsightAnswer
+        card
+        loading={res.loading}
+        error={res.error}
+        empty={!!a && a.rows.length === 0}
+        onRetry={res.reload}
+        emptyTitle={t('insights.emptyPeriod')}
+        skeleton={<div className="h-40 animate-pulse rounded-xl bg-surface-2" />}
+      >
+        {a && (
+          <>
+            <InsightNotes answer={a} className="mb-2" />
+            <div className="overflow-x-auto rounded-xl border border-line">
+              <table className="w-full text-sm">
+                <thead className="bg-surface-2 text-xs text-ink-2">
+                  <tr>
+                    <th scope="col" className="px-3 py-2 text-left font-medium">
+                      {t(by === 'DAY' ? 'insights.breakdown.day' : by === 'CHILD_NODES' ? 'insights.breakdown.node' : 'insights.breakdown.person')}
+                    </th>
+                    {a.columns.map((c) => (
+                      <th key={c.code} scope="col" className="px-3 py-2 text-right font-medium">
+                        {c.label}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {a.rows.map((r, i) => (
+                    <tr key={r.key.kind === 'DAY' ? r.key.date : r.key.id} className={cn('border-t border-line', r.key.kind !== 'DAY' && r.key.inactive && 'text-ink-2')} data-testid={`${testId}-row`}>
+                      <th scope="row" className="px-3 py-2 text-left font-normal">
+                        {rowName(r.key)}
+                        {r.key.kind !== 'DAY' && r.key.inactive && (
+                          <span className="ml-2" data-testid={`${testId}-inactive`}>
+                            <Badge tone="neutral">{t(r.key.kind === 'NODE' ? 'insights.breakdown.removedNode' : 'insights.breakdown.inactivePerson')}</Badge>
+                          </span>
+                        )}
+                      </th>
+                      {r.values.map((v) => (
+                        <Cell key={v.code} v={v} currency={a.currency} testId={`${testId}-cell-${i}-${v.code}`} />
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot className="border-t-2 border-line font-medium">
+                  <tr data-testid={`${testId}-total`}>
+                    <th scope="row" className="px-3 py-2 text-left">
+                      {t('insights.breakdown.total')}
+                    </th>
+                    {a.totals.map((v) => (
+                      <Cell key={v.code} v={v} currency={a.currency} testId={`${testId}-total-${v.code}`} />
+                    ))}
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+            {listed && (
+              <p className="mt-2 text-xs text-ink-3" data-testid={`${testId}-outside`}>
+                {t('insights.totalOutside')}
+              </p>
+            )}
+            {listSentence && (
+              <div className="mt-2" data-testid={`${testId}-hidden`}>
+                <Callout tone="info">{t('insights.hiddenPeople')}</Callout>
+              </div>
+            )}
+          </>
+        )}
+      </InsightAnswer>
+    </section>
+  );
+}

@@ -327,6 +327,12 @@ export type AttendanceDayDetail = z.infer<typeof attendanceDayDetailSchema>;
 export const HALVES = ['FIRST', 'SECOND'] as const;
 export const LEAVE_ROW_ACTIONS = ['APPROVE', 'REJECT'] as const;
 export const LEAVE_ACTION_VIAS = ['DIRECT', 'INBOX'] as const;
+/**
+ * §13.L1 `LeaveBalancePart`: one leave year of a request — days on the balance (`posted`, pending ones taken off; may be
+ * below zero), the monthly accrual and the carry-forward the job still has to post; `available` = their sum.
+ */
+export const leaveBalancePartSchema = z.object({ year: n, requested: n, posted: n, accrual: n, carryForward: n, available: n }).loose();
+export type LeaveBalancePart = z.infer<typeof leaveBalancePartSchema>;
 export const leaveRequestSchema = z
   .object({
     id: s,
@@ -348,7 +354,8 @@ export const leaveRequestSchema = z
     decidedByName: opt(s),
     decidedAt: opt(s),
     decisionComment: opt(s),
-    balance: opt(z.object({ available: n, afterApproval: n }).loose()),
+    /** §13.L1: `expected` = the figures count days not posted yet, `parts` says which (one part: the first leave year). */
+    balance: opt(z.object({ available: n, afterApproval: n, expected: z.boolean().optional(), parts: z.array(leaveBalancePartSchema).optional() }).loose()),
     impact: z.object({ plannedVisits: n, replanningEventId: opt(s) }).loose(),
     version: n,
     createdAt: s,
@@ -367,6 +374,9 @@ export const leavePreviewSchema = z
     plannedVisits: n,
     documentRequired: b,
     overlapping: opt(s),
+    /** §13.L1: `available` / `afterApproval` count days not posted yet; one part per leave year of the request. */
+    expected: z.boolean().optional(),
+    parts: z.array(leaveBalancePartSchema).optional(),
   })
   .loose();
 export type LeavePreview = z.infer<typeof leavePreviewSchema>;

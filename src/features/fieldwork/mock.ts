@@ -2576,12 +2576,44 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
       version: rows.length + 1,
     };
   };
+  /**
+   * §13.L1 (server leave-expected.ts, simplified to the first leave year of a request): for the next calendar leave
+   * year, the monthly accrual up to the month of the first day (up to `maxPerYear`) and the carry-forward of what is
+   * left now (up to `carryForwardMax`, only a carried type) count until posted. Nothing posts by itself → notOpened.
+   */
+  const expectedOf = (c: Caller, userId: string, typeCode: string, fromDate: string, requested: number) => {
+    const year = Number(fromDate.slice(0, 4));
+    const current = Number(today().slice(0, 4));
+    const posted = balanceOf(c, userId, typeCode, year);
+    const md = (mockMasterValues(c.tenantId, 'leave_type').find((v) => v.code === typeCode)?.metadata ?? {}) as Record<string, unknown>;
+    let accrual = 0;
+    let carryForward = 0;
+    if (year === current + 1) {
+      const perMonth = Number(md.accrualPerMonth ?? 0);
+      const cap = typeof md.maxPerYear === 'number' ? md.maxPerYear : Infinity;
+      if (perMonth > 0) accrual = round2(Math.max(0, Math.min(perMonth * Number(fromDate.slice(5, 7)), cap - posted.accrued)));
+      if (md.carryForward === true) {
+        const left = balanceOf(c, userId, typeCode, current).available;
+        const max = typeof md.carryForwardMax === 'number' ? md.carryForwardMax : Infinity;
+        carryForward = round2(Math.max(0, Math.min(left, max)));
+      }
+    }
+    const expected = accrual + carryForward > 0;
+    const part = { year, requested, posted: posted.available, accrual, carryForward, available: round2(posted.available + accrual + carryForward) };
+    return { part, expected, notOpened: year > current && !expected, answer: expected ? { expected: true as const, parts: [part] } : {} };
+  };
   // Server leave-rules `leaveDays` (P11-W4): only an afternoon start (fromHalf SECOND) or a morning end (toHalf FIRST)
   // makes a day half; on a one-day request either does.
   const workingDays = (c: Caller, userId: string, from: string, to: string, fromHalf: string | null, toHalf: string | null) => {
     void c;
     void userId;
     return leaveDayList({ fromDate: from, toDate: to, fromHalf: fromHalf as MLeave['fromHalf'], toHalf: toHalf as MLeave['toHalf'] }).reduce((a, d) => a + d.amount, 0);
+  };
+  /** A pending request's balance (the hold already taken off), with the days of §13.L1 still to be posted. */
+  const pendingBalance = (c: Caller, x: MLeave, posted: number) => {
+    const ex = expectedOf(c, x.userId, x.typeCode, x.fromDate, x.days);
+    const available = ex.expected ? ex.part.available : posted;
+    return { available, afterApproval: round2(available), ...ex.answer };
   };
   const leaveDto = (c: Caller, x: MLeave) => {
     const bal = balanceOf(c, x.userId, x.typeCode, Number(x.fromDate.slice(0, 4)));
@@ -2606,7 +2638,7 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
       decidedByName: userName(c.tenantId, x.decidedBy),
       decidedAt: x.decidedAt,
       decisionComment: x.decisionComment,
-      balance: { available: bal.available, afterApproval: x.status === 'PENDING' ? round2(bal.available) : bal.available },
+      balance: x.status === 'PENDING' ? pendingBalance(c, x, bal.available) : { available: bal.available, afterApproval: bal.available },
       impact: { plannedVisits: planned, replanningEventId: null },
       version: x.version,
       createdAt: x.createdAt,
@@ -2682,7 +2714,8 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     const fromHalf = qp(req, 'fromHalf') ?? null;
     const toHalf = qp(req, 'toHalf') ?? null;
     const days = workingDays(c, c.userId, fromDate, toDate, fromHalf, toHalf);
-    const bal = balanceOf(c, c.userId, typeCode, Number(fromDate.slice(0, 4)));
+    const ex = expectedOf(c, c.userId, typeCode, fromDate, days);
+    const bal = { available: ex.part.available };
     const overlap = c.t.leaves.find((x) => x.userId === c.userId && ['PENDING', 'APPROVED'].includes(x.status) && x.fromDate <= toDate && x.toDate >= fromDate);
     return {
       days,
@@ -2692,6 +2725,7 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
       plannedVisits: c.t.visits.filter((v) => v.userId === c.userId && v.date >= fromDate && v.date <= toDate && v.status === 'OPEN').length,
       documentRequired: false,
       overlapping: overlap?.id ?? null,
+      ...ex.answer,
     };
   });
   server.on('POST', '/admin/leave/requests', (req) => {
@@ -2743,9 +2777,16 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
         { reason: 'OVERLAPPING_LEAVE', requestId: clash.id, date: clash.date, part: clash.part },
       );
     const year = Number((b.fromDate as string).slice(0, 4));
-    const bal = balanceOf(c, c.userId, typeCode, year);
-    if (type.metadata.allowNegative !== true && typeCode !== 'UNPAID' && bal.available < days)
-      throw err('INSUFFICIENT_BALANCE', 'Not enough leave balance', 409, { available: bal.available, requested: days, year: Number((b.fromDate as string).slice(0, 4)), typeCode });
+    const ex = expectedOf(c, c.userId, typeCode, b.fromDate as string, days);
+    if (type.metadata.allowNegative !== true && typeCode !== 'UNPAID' && ex.part.available < days)
+      throw err('INSUFFICIENT_BALANCE', 'Not enough leave balance', 409, {
+        available: ex.part.available,
+        requested: days,
+        year,
+        typeCode,
+        ...ex.answer,
+        ...(ex.notOpened ? { reason: 'YEAR_NOT_OPENED' } : {}),
+      });
     const x: MLeave = {
       id: uuid(),
       userId: c.userId,

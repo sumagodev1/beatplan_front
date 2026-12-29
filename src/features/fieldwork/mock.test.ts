@@ -250,6 +250,21 @@ describe('leave (§4)', () => {
     const ledger = await get(`/admin/leave/ledger?userId=${field}&typeCode=${type.typeCode}&year=2026`, z.array(S.ledgerEntrySchema));
     expect(ledger.some((l) => l.kind === 'USE' && l.requestId === req.id)).toBe(true);
   });
+  it('§13.L1 January in December: the days still to be added count (expected, parts); a year that gets none by itself is YEAR_NOT_OPENED', async () => {
+    caller = { tenantId: 'ten_nova', userId: field };
+    // 2027-01-04 is a Monday; CASUAL accrues 1 day a month (seed), so one day of January is expected
+    const pv = S.leavePreviewSchema.parse((await api.get('/admin/leave/preview?typeCode=CASUAL&fromDate=2027-01-04&toDate=2027-01-04')).data);
+    expect(pv).toMatchObject({ days: 1, available: 1, afterApproval: 0, expected: true });
+    expect(pv.parts).toEqual([{ year: 2027, requested: 1, posted: 0, accrual: 1, carryForward: 0, available: 1 }]);
+    const req = await post('/admin/leave/requests', { typeCode: 'CASUAL', fromDate: '2027-01-04', toDate: '2027-01-04', reason: 'new year' }, S.leaveRequestSchema);
+    expect(req.balance).toMatchObject({ expected: true, parts: [expect.objectContaining({ year: 2027, accrual: 1 })] });
+    // two leave years ahead nothing is added by itself
+    const later = await fail(api.post('/admin/leave/requests', { typeCode: 'CASUAL', fromDate: '2028-01-04', toDate: '2028-01-04', reason: 'x' }));
+    expect(later.details).toMatchObject({ reason: 'YEAR_NOT_OPENED', year: 2028, available: 0 });
+    const two = await fail(api.post('/admin/leave/requests', { typeCode: 'CASUAL', fromDate: '2027-01-05', toDate: '2027-01-06', reason: 'more' }));
+    expect(two.status).toBe(409);
+    expect(two.details).toMatchObject({ requested: 2, year: 2027, expected: true });
+  });
   it('half days as the server reads them: afternoon start (fromHalf SECOND) or morning end (toHalf FIRST); a morning and an afternoon request do not overlap, a full day on top does', async () => {
     caller = { tenantId: 'ten_nova', userId: field };
     const bal = await get(`/admin/leave/balances?userId=${field}&year=2026&pageSize=50`, z.array(S.leaveBalanceSchema));

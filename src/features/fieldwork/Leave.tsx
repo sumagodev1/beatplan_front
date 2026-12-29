@@ -38,10 +38,10 @@ import { ErrorState } from '@/features/planning/states';
 import { DeniedState } from '@/features/rbac/ui';
 import { toast } from '@/store/toast';
 import { leaveApi, type LeaveCreate } from './api';
-import { type LeaveBalance, type LeaveRequest } from './schemas';
+import { type LeaveBalance, type LeaveBalancePart, type LeaveRequest } from './schemas';
 import { DecideDialog, shortLabels } from './Attendance';
 import { teamsApi } from '@/features/orgcore/api';
-import { codeWord, dayHead, errorFacts, requestTone, useData, useFieldFormat, useP9, useMyUserId, useP9Paths } from './ui';
+import { codeWord, dayHead, errorFacts, requestTone, useData, useFieldFormat, useP9, useMyUserId, useP9Paths, usePolicyValue } from './ui';
 
 const useMe = useMyUserId;
 const REQ_STATUSES = ['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'];
@@ -97,6 +97,36 @@ function halfText(r: Pick<LeaveRequest, 'fromDate' | 'toDate' | 'fromHalf' | 'to
 }
 
 /* ---------------- requests ---------------- */
+/**
+ * §13.L1: the days of a leave year that are not on the balance yet, in words — per leave year: days on the balance,
+ * days the monthly accrual still adds, days carried over from the year before (only the parts that are not 0).
+ */
+export function ExpectedParts({ parts, testId = 'leave-expected' }: { parts: readonly LeaveBalancePart[] | undefined; testId?: string }) {
+  const fmt = useFieldFormat();
+  if (!parts?.length) return null;
+  return (
+    <div className="text-[13px] text-ink-2" data-testid={testId}>
+      <p>{t('p11.leave.expected')}</p>
+      <ul className="list-disc pl-5">
+        {parts.map((x) => (
+          <li key={x.year}>
+            {t('p11.leave.part', {
+              year: x.year,
+              pieces: [
+                tn('p11.leave.part.posted', x.posted, { n: fmt.num(x.posted) }),
+                x.accrual ? tn('p11.leave.part.accrual', x.accrual, { n: fmt.num(x.accrual) }) : null,
+                x.carryForward ? tn('p11.leave.part.carry', x.carryForward, { n: fmt.num(x.carryForward) }) : null,
+              ]
+                .filter(Boolean)
+                .join(', '),
+            })}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export function RequestsPanel({ canDecide, mine = false, epoch = 0 }: { canDecide: boolean; mine?: boolean; epoch?: number }) {
   const fmt = useFieldFormat();
   const me = useMe();
@@ -216,6 +246,8 @@ export function RequestsPanel({ canDecide, mine = false, epoch = 0 }: { canDecid
             {labelOf(deciding.row.typeLabels, types.label(deciding.row.typeCode))} · {fmt.range(deciding.row.fromDate, deciding.row.toDate)} · {tn('p9.leave.daysN', deciding.row.days)}
             {deciding.row.balance && ` · ${tn('p9.leave.balanceAfter', deciding.row.balance.afterApproval)}`}
           </p>
+          {/* §13.L1: the figures count days the next leave year will still get — said, so the approver sees no false minus. */}
+          {deciding.row.balance?.expected ? <ExpectedParts parts={deciding.row.balance.parts} testId="leave-decide-expected" /> : null}
           {deciding.row.impact?.plannedVisits ? <p className="mb-3 text-sm text-amber-900">{tn('p9.leave.impactHint', deciding.row.impact.plannedVisits)}</p> : null}
         </DecideDialog>
       )}
@@ -439,6 +471,14 @@ export function BalancesPanel({ canAdjust, userId }: { canAdjust: boolean; userI
   const [ledgerOf, setLedgerOf] = useState<LeaveBalance | null>(null);
   const [adjusting, setAdjusting] = useState<LeaveBalance | 'new' | null>(null);
   const list = usePaged((pg) => leaveApi.balances({ year: y, typeCode: typeCode || undefined, userId, page: pg, pageSize: 50 }), [y, typeCode, userId]);
+  // §13.L1: a leave year that has not begun shows posted days only (none yet); say when the monthly days come, for the
+  // types that accrue (metadata `accrualPerMonth`). The year starts in the policy's month (`leave.yearStartMonth`).
+  const startMonth = Number(usePolicyValue<number>('leave.yearStartMonth') ?? 1);
+  const yearStart = `${y}-${String(startMonth).padStart(2, '0')}-01`;
+  const comingAccrual =
+    yearStart > orgDayOf()
+      ? types.options.filter((o) => (!typeCode || o.value === typeCode) && Number(types.metaOf(o.value)?.accrualPerMonth ?? 0) > 0).map((o) => o.label)
+      : [];
   const cols: Column<LeaveBalance>[] = [
     ...(userId ? [] : [{ key: 'who', header: t('p9.person'), cell: (r: LeaveBalance) => <span className="font-medium text-ink-1">{r.userName}</span> }]),
     { key: 'type', header: t('p9.leave.type'), cell: (r) => types.label(r.typeCode) },
@@ -486,6 +526,11 @@ export function BalancesPanel({ canAdjust, userId }: { canAdjust: boolean; userI
         <Select value={String(y)} onChange={(v) => setY(Number(v))} options={[year - 1, year, year + 1].map((v) => ({ value: String(v), label: String(v) }))} aria-label={t('p9.year')} />
         <Select value={typeCode} onChange={setType} options={[{ value: '', label: t('p9.leave.allTypes') }, ...types.options]} aria-label={t('p9.leave.type')} />
       </FilterBar>
+      {comingAccrual.length > 0 && (
+        <p className="mb-2 text-[13px] text-ink-2" data-testid="leave-year-ahead">
+          {t('p11.leave.yearAhead', { year: y, date: fmt.date(yearStart), types: comingAccrual.join(', ') })}
+        </p>
+      )}
       {list.error && !list.data ? (
         <ErrorState error={list.error} onRetry={list.reload} />
       ) : !list.data ? (
@@ -758,6 +803,7 @@ export function ApplyDialog({ onClose, onDone }: { onClose: () => void; onDone: 
             {tn('p9.leave.workingDays', pv.days, { n: fmt.num(pv.days) })} {t('p9.leave.balanceAfterIs', { n: fmt.num(pv.afterApproval) })}
             {pv.afterApproval < 0 && <span className="ml-1 font-medium text-amber-800">{t('p9.leave.moreThanAvailable')}</span>}
           </p>
+          {pv.expected ? <ExpectedParts parts={pv.parts} /> : null}
           {pv.plannedVisits > 0 && <p className="text-amber-900">{tn('p9.leave.impactHint', pv.plannedVisits)}</p>}
           {pv.documentRequired && <p className="text-ink-2">{t('p9.leave.documentRequired')}</p>}
           {pv.overlapping && (

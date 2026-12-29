@@ -158,6 +158,7 @@ const MODULES: Module[] = [
       ['LeaveLedgerEntry', S.ledgerEntrySchema],
       ['LeaveCalendarRow', S.leaveCalendarRowSchema],
       ['LeavePreview', S.leavePreviewSchema],
+      ['LeaveBalancePart', S.leaveBalancePartSchema],
       ['MobileLeave', S.myLeaveSchema],
     ],
     calls: [

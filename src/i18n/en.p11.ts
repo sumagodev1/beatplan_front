@@ -462,4 +462,16 @@ export const enP11 = {
   'p11.device.source.ORG': 'organization setting',
   'p11.device.source.ROLE': 'setting of a role',
   'p11.device.source.USER': 'setting for this person',
+  // §13.L1 leave of the next leave year: days not posted yet
+  'p11.leave.expected': 'This counts days that are not on the balance yet:',
+  'p11.leave.part': 'Leave year {year}: {pieces}.',
+  'p11.leave.part.posted.one': '{n} day on the balance',
+  'p11.leave.part.posted': '{n} days on the balance',
+  'p11.leave.part.accrual.one': '{n} day still to be added monthly',
+  'p11.leave.part.accrual': '{n} days still to be added monthly',
+  'p11.leave.part.carry.one': '{n} day carried over from the year before',
+  'p11.leave.part.carry': '{n} days carried over from the year before',
+  'p11.leave.yearAhead': 'Days for {year} are added from {date}, monthly ({types}). Until then this list shows the days already posted.',
+  'err.INSUFFICIENT_BALANCE.YEAR_NOT_OPENED': 'The leave year {year} has no days yet, and none are added by themselves. Ask your admin to add the days for {year}.',
+  'err.INSUFFICIENT_BALANCE.expected': 'Not enough days, even counting the days still to be added: available {available}, needed {requested}.',
 } as const;

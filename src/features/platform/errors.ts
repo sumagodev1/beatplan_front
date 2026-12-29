@@ -252,6 +252,12 @@ export function platformErrorView(e: unknown): PlatformErrorView {
         return { code: e.code, title: title(e.code), message: t(key(`err.QUOTA_EXCEEDED.${d.key}`), { limit: label(limit ?? null), used: label(d.used) }), upgradeHint: true };
       return { code: e.code, title: title(e.code), message: t('err.QUOTA_EXCEEDED', { level: label(d.levelOrder), limit: label(limit ?? null), used: label(d.used) }), upgradeHint: true };
     }
+    case 'INSUFFICIENT_BALANCE':
+      // §13.L1: a leave year that has not begun and gets no days by itself; or a balance that counts days not posted yet.
+      if (d.reason === 'YEAR_NOT_OPENED') return { code: e.code, title: title(e.code), message: t('err.INSUFFICIENT_BALANCE.YEAR_NOT_OPENED', { year: label(d.year) }) };
+      if (d.expected === true && num(d.available) !== undefined)
+        return { code: e.code, title: title(e.code), message: t('err.INSUFFICIENT_BALANCE.expected', { available: grouped(d.available), requested: grouped(d.requested) }) };
+      return { code: e.code, title: title(e.code), message: t('err.INSUFFICIENT_BALANCE') };
     case 'STORAGE_LIMIT_EXCEEDED':
       return { code: e.code, title: title(e.code), message: t('err.STORAGE_LIMIT_EXCEEDED'), upgradeHint: true };
     case 'INVALID_TRANSITION': {

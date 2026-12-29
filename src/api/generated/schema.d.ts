@@ -6257,7 +6257,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Apply for leave. 409 INSUFFICIENT_BALANCE { available, requested } / CONFLICT OVERLAPPING_LEAVE; 400 NO_WORKING_DAYS, BEFORE_START, OUTSIDE_WINDOW, HALF_DAY_NOT_ALLOWED, DOCUMENT_REQUIRED */
+        /** Apply for leave. 409 INSUFFICIENT_BALANCE { available, requested, year, expected?, parts?, reason? YEAR_NOT_OPENED } / CONFLICT OVERLAPPING_LEAVE; 400 NO_WORKING_DAYS, BEFORE_START, OUTSIDE_WINDOW, HALF_DAY_NOT_ALLOWED, DOCUMENT_REQUIRED */
         post: operations["MobileLeaveController_request"];
         delete?: never;
         options?: never;
@@ -6309,7 +6309,7 @@ export interface paths {
         /** Leave requests of the people in my scope (and mine) */
         get: operations["LeaveAdminController_list"];
         put?: never;
-        /** Apply for my own leave (web). 409 INSUFFICIENT_BALANCE { available, requested } / CONFLICT OVERLAPPING_LEAVE; 400 NO_WORKING_DAYS, BEFORE_START, OUTSIDE_WINDOW, HALF_DAY_NOT_ALLOWED, DOCUMENT_REQUIRED */
+        /** Apply for my own leave (web). 409 INSUFFICIENT_BALANCE { available, requested, year, expected?, parts?, reason? YEAR_NOT_OPENED } / CONFLICT OVERLAPPING_LEAVE; 400 NO_WORKING_DAYS, BEFORE_START, OUTSIDE_WINDOW, HALF_DAY_NOT_ALLOWED, DOCUMENT_REQUIRED */
         post: operations["LeaveAdminController_request"];
         delete?: never;
         options?: never;
@@ -17611,6 +17611,14 @@ export interface components {
             /** Format: uuid */
             documentFileId?: string | null;
         };
+        LeaveBalancePart: {
+            year: number;
+            requested: number;
+            posted: number;
+            accrual: number;
+            carryForward: number;
+            available: number;
+        };
         LeaveRequestRow: {
             /** Format: uuid */
             id: string;
@@ -17645,6 +17653,8 @@ export interface components {
             balance: {
                 available: number;
                 afterApproval: number;
+                expected?: boolean;
+                parts?: components["schemas"]["LeaveBalancePart"][];
             } | null;
             impact: {
                 plannedVisits: number;
@@ -17763,6 +17773,8 @@ export interface components {
             documentRequired: boolean;
             /** Format: uuid */
             overlapping: string | null;
+            expected?: boolean;
+            parts?: components["schemas"]["LeaveBalancePart"][];
         };
         VisitsQuery: {
             date?: string;

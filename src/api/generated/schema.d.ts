@@ -14439,6 +14439,19 @@ export interface components {
             labels: components["schemas"]["LanguageLabels"];
             reasonRequired: boolean;
         };
+        PlanLoadWarning: {
+            /** @enum {string} */
+            code: "CAPACITY_EXCEEDED" | "DUPLICATE_VISIT";
+            /** Format: date */
+            date: string;
+            planned: number | null;
+            max: number | null;
+            customers: {
+                /** Format: uuid */
+                id: string;
+                name: string | null;
+            }[];
+        };
         PlanVersionEntry: {
             version: number;
             action: string;
@@ -14449,6 +14462,7 @@ export interface components {
             actorName: string | null;
             at: string;
             itemCount: number;
+            warnings?: components["schemas"]["PlanLoadWarning"][];
         };
         PlanChangeRequestRow: {
             /** Format: uuid */
@@ -14696,6 +14710,7 @@ export interface components {
             actorName: string | null;
             at: string;
             itemCount: number;
+            warnings?: components["schemas"]["PlanLoadWarning"][];
             snapshot: {
                 [key: string]: unknown;
             };

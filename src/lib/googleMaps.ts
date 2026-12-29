@@ -2,8 +2,9 @@
  * Google Maps JavaScript API: loads the script once and tells the screens whether it can be used.
  *
  * The browser key comes from the server (the Super Admin's default or the organization's own key, GET /admin/maps/config,
- * see features/maps/session.ts); `VITE_GOOGLE_MAPS_KEY` is used when the server has none, and with sample data. Every visitor can read a browser key, so it must be restricted
- * in the Google Cloud console (this website's address, and only the "Maps JavaScript API").
+ * see features/maps/session.ts). With a server only its answer counts: no key there = the simulated map.
+ * `VITE_GOOGLE_MAPS_KEY` is for running without a server (sample data). Every visitor can read a browser key, so it must
+ * be restricted in the Google Cloud console (this website's address, and only the "Maps JavaScript API").
  *
  * off      no key: the screens draw the simulated map
  * loading  the script is on its way
@@ -157,7 +158,7 @@ export function startGoogleMaps(key = googleMapsKey(), region?: string) {
   document.head.appendChild(s);
 }
 
-/** The key first (once per session), then the script. The key of the build settings is used when the server has none. */
+/** The key first (once per session), then the script. */
 async function begin() {
   if (!known && source) {
     if (asking) return;
@@ -166,27 +167,37 @@ async function begin() {
     let answer: MapsKey | null = null;
     let lost = false;
     try {
-      answer = await source();
+      answer = await inTime(source());
     } catch {
       lost = true;
     }
     if (mine !== session) return;
     asking = false;
     if (lost) return stopWaiting('failed');
-    known = answer?.key ? answer : envKey();
+    known = answer ?? { key: '', region: '' };
   }
   const k = known ?? envKey();
   if (k.key) startGoogleMaps(k.key, k.region);
   else set('off');
 }
 
-/** Somebody signed in or out: the next map asks for the key again. */
-export function newGoogleMapsSession() {
+const inTime = <T>(p: Promise<T>): Promise<T> =>
+  new Promise((ok, no) => {
+    const limit = window.setTimeout(() => no(new Error('timeout')), LOAD_TIMEOUT_MS);
+    p.then(ok, no).finally(() => window.clearTimeout(limit));
+  });
+
+/**
+ * Somebody signed in or out: the next map asks for the key again. When Google's script is on the page already, a
+ * sign-in asks at once: another key needs a page load, and that must not come later in a half-filled form.
+ */
+export function newGoogleMapsSession(signedIn = false) {
   session++;
   known = null;
   asking = false;
   stopWaiting(firstStatus());
   listeners.forEach((l) => l());
+  if (signedIn && source && scriptKey) void begin();
 }
 
 export function setGoogleMapsSource(ask: typeof source) {

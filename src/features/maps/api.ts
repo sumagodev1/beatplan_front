@@ -14,6 +14,6 @@ export const mapSettingsApi = {
 };
 
 export const mapsApi = {
-  config: async () => (await tenantAuth.client.get('/admin/maps/config', { schema: S.mapConfigSchema })).data,
+  config: async () => (await tenantAuth.client.get('/admin/maps/config', { schema: S.mapConfigSchema, retries: 0, timeoutMs: 10_000 })).data,
   roadPath: async (q: { userId: string; date: string }) => (await tenantAuth.client.get('/admin/maps/road-path', { schema: S.roadPathSchema, query: q })).data,
 };

@@ -431,12 +431,15 @@ export function TimelinePanel({ userId, onUser }: { userId: string | null; onUse
   // Google's terms: a line made by Google Roads is drawn on a Google map only.
   const onGoogle = useGoogleMapsStatus() === 'ready';
   const askRoads = onGoogle && !!userId && d?.userId === userId && d.date === date && date < orgDayOf() && d.points.length > 1;
-  const roads = useData(askRoads ? () => mapsApi.roadPath({ userId, date }) : null, [askRoads, userId, date]);
-  const road = askRoads ? roads.data : undefined;
+  // the answer keeps its person and day: while the next one is on its way (or fails) the old one must not be drawn there
+  const roads = useData(askRoads ? async () => ({ userId, date, line: await mapsApi.roadPath({ userId, date }) }) : null, [askRoads, userId, date]);
+  const road = askRoads && roads.data?.userId === userId && roads.data.date === date ? roads.data.line : undefined;
   const map = useMemo(() => {
     if (!d) return null;
     const line: MapPath[] = (road?.status === 'READY' ? road.segments : []).map((s, i) => ({ id: `road-${i}`, points: s.points, color: MAP_COLORS.route, width: 3, dashed: s.kind === 'RECORDED' }));
-    const paths: MapPath[] = line.length ? line : d.points.length > 1 ? [{ id: 'path', points: d.points.map((p) => ({ lat: p.lat, lng: p.lng })), color: MAP_COLORS.route, width: 3 }] : [];
+    const recorded: MapPath[] =
+      d.points.length > 1 ? [{ id: 'path', points: d.points.map((p) => ({ lat: p.lat, lng: p.lng })), color: line.length ? MAP_COLORS.draft : MAP_COLORS.route, width: line.length ? 1 : 3 }] : [];
+    const paths: MapPath[] = [...recorded, ...line]; // the recorded track stays visible, thin, under the line on roads
     const markers: MapMarker[] = [
       ...d.stops.map((s, i) => ({
         id: `stop-${i}`,
@@ -542,7 +545,7 @@ export function TimelinePanel({ userId, onUser }: { userId: string | null; onUse
                     <MapLegend
                       items={[
                         { key: 'path', label: t(map.onRoads ? 'maps.road.road' : 'p9.trk.path'), color: MAP_COLORS.route, shape: 'area' },
-                        ...(map.onRoads ? [{ key: 'recorded', label: t('maps.road.recorded'), color: MAP_COLORS.route, shape: 'dashed' as const }] : []),
+                        ...(map.onRoads ? [{ key: 'recorded', label: t('maps.road.recorded'), color: MAP_COLORS.draft, shape: 'area' as const }] : []),
                         { key: 'stop', label: t('p9.trk.stop'), color: MAP_COLORS.draft, shape: 'stop' },
                         { key: 'visit', label: t('p9.trk.visit'), color: MAP_COLORS.customer, shape: 'dot' },
                       ]}

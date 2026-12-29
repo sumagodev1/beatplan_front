@@ -68,7 +68,12 @@ it('draws the road solid and the recorded part dashed, and says that a sample li
   });
   await open();
   expect(await screen.findByText('Sample line, not from Google')).toBeInTheDocument();
-  expect((calls.paths as MapPath[]).map((x) => x.dashed)).toEqual([true, false]);
+  // the recorded track stays, thin, under the line on roads
+  expect((calls.paths as MapPath[]).map((x) => [x.id, x.width, !!x.dashed])).toEqual([
+    ['path', 1, false],
+    ['road-0', 3, true],
+    ['road-1', 3, false],
+  ]);
   expect(screen.getByText('On roads')).toBeInTheDocument();
 });
 
@@ -94,4 +99,57 @@ it('asks nothing for today or on the simulated map', async () => {
   resetGoogleMaps('off');
   await open();
   expect(calls.road).not.toHaveBeenCalled();
+});
+
+// from the web review of 2026-12-29
+const pick = (date: string) => fireEvent.change(screen.getByTestId('p9-trk-date'), { target: { value: date } });
+const before = addDays(yesterday, -1);
+const line = {
+  status: 'READY',
+  simulated: false,
+  segments: [
+    {
+      kind: 'ROAD',
+      points: [
+        { lat: 1, lng: 1 },
+        { lat: 2, lng: 2 },
+      ],
+    },
+  ],
+};
+const ids = () => (calls.paths as MapPath[]).map((x) => x.id);
+it('the line of the first day is not drawn on the next day while its answer is on the way', async () => {
+  calls.road.mockResolvedValueOnce(line).mockReturnValue(new Promise(() => undefined));
+  await open();
+  await vi.waitFor(() => expect(ids()).toEqual(['path', 'road-0']));
+  pick(before);
+  await vi.waitFor(() => expect(calls.road).toHaveBeenLastCalledWith({ userId: 'u', date: before }));
+  await new Promise((r) => setTimeout(r, 50));
+  expect(ids()).toEqual(['path']);
+});
+it('the same for good when the second request fails', async () => {
+  calls.road.mockResolvedValueOnce(line).mockRejectedValue(new Error('x'));
+  await open();
+  await vi.waitFor(() => expect(ids()).toEqual(['path', 'road-0']));
+  pick(before);
+  await vi.waitFor(() => expect(calls.road).toHaveBeenLastCalledWith({ userId: 'u', date: before }));
+  await new Promise((r) => setTimeout(r, 50));
+  expect(ids()).toEqual(['path']);
+});
+it('another person', async () => {
+  calls.timeline.mockImplementation(({ userId, date }: { userId: string; date: string }) => Promise.resolve({ ...day(date), userId }));
+  calls.road.mockResolvedValueOnce(line).mockReturnValue(new Promise(() => undefined));
+  const ui = (u: string) => (
+    <MemoryRouter>
+      <TimelinePanel userId={u} onUser={() => undefined} />
+    </MemoryRouter>
+  );
+  const { rerender } = render(ui('u'));
+  await screen.findByTestId('map');
+  pick(yesterday);
+  await vi.waitFor(() => expect(ids()).toEqual(['path', 'road-0']));
+  rerender(ui('v'));
+  await vi.waitFor(() => expect(calls.road).toHaveBeenLastCalledWith({ userId: 'v', date: yesterday }));
+  await new Promise((r) => setTimeout(r, 50));
+  expect(ids()).toEqual(['path']);
 });

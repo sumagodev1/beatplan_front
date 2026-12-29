@@ -29,6 +29,6 @@ export function installMapsSession(live = !isMockMode) {
     const now = tenantId();
     if (now === last) return;
     last = now;
-    newGoogleMapsSession();
+    newGoogleMapsSession(!!now);
   });
 }

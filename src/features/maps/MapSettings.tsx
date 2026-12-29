@@ -26,6 +26,12 @@ interface Draft {
   enabled: boolean;
 }
 type KeyName = 'web' | 'roads';
+type Refusal = 'SAME_KEY' | 'KEY_REQUIRED';
+/** What the server found that this form cannot know (e.g. the other key belongs to the default or to an organization). */
+const refusalOf = (e: unknown): Refusal | null => {
+  const details = e instanceof ApiError && Array.isArray(e.details) ? (e.details as { code?: string }[]) : [];
+  return (['SAME_KEY', 'KEY_REQUIRED'] as const).find((c) => details.some((d) => d.code === c)) ?? null;
+};
 
 const keyError = (v: string) => (v.trim() && !MAP_KEY.test(v.trim()) ? t('sa.map.keyBad') : null);
 const change = (typed: string, off: boolean) => (off ? null : typed.trim() || undefined);
@@ -38,6 +44,7 @@ function KeyField({
   set,
   canWrite,
   sameKey,
+  refused,
 }: {
   name: KeyName;
   state: MapKeyState;
@@ -46,6 +53,7 @@ function KeyField({
   set: (d: Partial<Draft>) => void;
   canWrite: boolean;
   sameKey: boolean;
+  refused: Refusal | null;
 }) {
   const off = name === 'web' ? draft.webOff : draft.roadsOff;
   const id = `map-key-${name}`;
@@ -56,7 +64,7 @@ function KeyField({
         label={t(name === 'web' ? 'sa.map.webKey' : 'sa.map.roadsKey')}
         htmlFor={id}
         hint={t(name === 'web' ? 'sa.map.webKeyHint' : 'sa.map.roadsKeyHint')}
-        error={off ? null : (keyError(draft[name]) ?? (sameKey && name === 'roads' ? t('sa.map.sameKey') : null))}
+        error={off ? null : (keyError(draft[name]) ?? (name !== 'roads' ? null : sameKey ? t('sa.map.sameKey') : refused === 'SAME_KEY' ? t('sa.map.sameKeyElsewhere') : null))}
       >
         <Input
           id={id}
@@ -95,7 +103,11 @@ function MapSettingsForm({ data, tenantId, onSaved, onReload }: { data: MapSetti
   const [draft, setDraft] = useState(start);
   const [saving, setSaving] = useState(false);
   const [conflict, setConflict] = useState(false);
-  const set = (d: Partial<Draft>) => setDraft((x) => ({ ...x, ...d }));
+  const [refused, setRefused] = useState<Refusal | null>(null);
+  const set = (d: Partial<Draft>) => {
+    setRefused(null);
+    setDraft((x) => ({ ...x, ...d }));
+  };
   const dirty = JSON.stringify(draft) !== JSON.stringify(start);
   const sameKey = !draft.webOff && !draft.roadsOff && draft.web.trim() !== '' && draft.web.trim() === draft.roads.trim();
   const limit = draft.limit.trim();
@@ -103,16 +115,21 @@ function MapSettingsForm({ data, tenantId, onSaved, onReload }: { data: MapSetti
   const regionBad = !!all && !/^[A-Z]{2}$/.test(draft.region);
   const keysBad = (!draft.webOff && keyError(draft.web) !== null) || (!draft.roadsOff && keyError(draft.roads) !== null) || sameKey;
   const valid = !limitBad && !regionBad && !keysBad;
-  const has = (typed: string, source?: Source) => typed.trim() !== '' || (source ?? 'NONE') !== 'NONE';
-  const canEnable = !!own && has(draft.web, own.webKeySource) && has(draft.roads, own.roadsKeySource);
+  // a key that is to be removed or can no longer be read does not count
+  const has = (typed: string, off: boolean, state: MapKeyState, source: Source) => !off && (typed.trim() !== '' || source === 'DEFAULT' || (source === 'OWN' && state.readable));
+  const canEnable = !!own && has(draft.web, draft.webOff, own.webKey, own.webKeySource) && has(draft.roads, draft.roadsOff, own.roadsKey, own.roadsKeySource);
+  const removed = [...(draft.webOff ? [t('sa.map.webKey')] : []), ...(draft.roadsOff ? [t('sa.map.roadsKey')] : [])];
   const save = async (reason: string) => {
     const body = { version: data.version, reason, webKey: change(draft.web, draft.webOff), roadsKey: change(draft.roads, draft.roadsOff) };
     try {
-      if (tenantId) await mapSettingsApi.saveTenant(tenantId, { ...body, roadsEnabled: draft.enabled, roadsDailyLimit: limit === '' ? null : Number(limit) });
+      if (tenantId)
+        await mapSettingsApi.saveTenant(tenantId, { ...body, ...(draft.enabled !== start.enabled ? { roadsEnabled: draft.enabled } : {}), roadsDailyLimit: limit === '' ? null : Number(limit) });
       else await mapSettingsApi.save({ ...body, region: draft.region, roadsDailyLimit: Number(limit) });
     } catch (e) {
-      if (!(e instanceof ApiError && e.code === 'CONFLICT')) throw e;
+      const why = refusalOf(e);
+      if (!why && !(e instanceof ApiError && e.code === 'CONFLICT')) throw e;
       setSaving(false);
+      if (why) return setRefused(why);
       setConflict(true);
       return;
     }
@@ -139,8 +156,8 @@ function MapSettingsForm({ data, tenantId, onSaved, onReload }: { data: MapSetti
           if (dirty && valid && canWrite) setSaving(true);
         }}
       >
-        <KeyField name="web" state={data.webKey} source={own?.webKeySource} draft={draft} set={set} canWrite={canWrite} sameKey={sameKey} />
-        <KeyField name="roads" state={data.roadsKey} source={own?.roadsKeySource} draft={draft} set={set} canWrite={canWrite} sameKey={sameKey} />
+        <KeyField name="web" state={data.webKey} source={own?.webKeySource} draft={draft} set={set} canWrite={canWrite} sameKey={sameKey} refused={refused} />
+        <KeyField name="roads" state={data.roadsKey} source={own?.roadsKeySource} draft={draft} set={set} canWrite={canWrite} sameKey={sameKey} refused={refused} />
         {all && (
           <Field label={t('sa.map.region')} htmlFor="map-region" hint={t('sa.map.regionHint')} error={regionBad ? t('sa.map.regionBad') : null} required>
             <Input id="map-region" value={draft.region} maxLength={2} onChange={(e) => set({ region: e.target.value.toUpperCase() })} disabled={!canWrite} />
@@ -164,6 +181,11 @@ function MapSettingsForm({ data, tenantId, onSaved, onReload }: { data: MapSetti
               label={t('sa.map.roads')}
               description={t(canEnable ? 'sa.map.roadsHint' : 'sa.map.roadsNeedsKeys')}
             />
+            {refused === 'KEY_REQUIRED' && (
+              <Callout tone="danger" title={t('sa.map.keyRequiredTitle')}>
+                <span data-testid="map-key-required">{t('sa.map.roadsNeedsKeys')}</span>
+              </Callout>
+            )}
             <p className="text-xs text-ink-2" data-testid="map-usage">
               {t('sa.map.usage', { n: own.roadsRequestsToday, max: own.effectiveDailyLimit })}
             </p>
@@ -197,9 +219,12 @@ function MapSettingsForm({ data, tenantId, onSaved, onReload }: { data: MapSetti
       )}
       <ReasonDialog
         open={saving}
-        title={t('sa.map.saveTitle')}
-        description={t(own ? 'sa.map.saveOwnBody' : 'sa.map.saveBody')}
-        confirmLabel={t('p.save')}
+        title={removed.length ? t('sa.map.removeTitle', { keys: removed.join(', ') }) : t('sa.map.saveTitle')}
+        description={
+          removed.length ? `${t(own ? 'sa.map.removeOwnBody' : 'sa.map.removeBody')} ${t(own ? 'sa.map.saveOwnBody' : 'sa.map.saveBody')}` : t(own ? 'sa.map.saveOwnBody' : 'sa.map.saveBody')
+        }
+        tone={removed.length ? 'danger' : 'primary'}
+        confirmLabel={t(removed.length ? 'sa.map.removeConfirm' : 'p.save')}
         minReason={CLOSEOUT_REASON_MIN}
         onClose={() => setSaving(false)}
         onConfirm={save}
@@ -208,7 +233,12 @@ function MapSettingsForm({ data, tenantId, onSaved, onReload }: { data: MapSetti
   );
 }
 
+/** One form per organization: a key typed for one must never stand in the form of the next. */
 export function MapSettingsPanel({ tenantId }: { tenantId?: string }) {
+  return <Loaded key={tenantId ?? ''} tenantId={tenantId} />;
+}
+
+function Loaded({ tenantId }: { tenantId?: string }) {
   const [round, setRound] = useState(0);
   const state = useAsync<MapSettings | TenantMapSettings>(() => (tenantId ? mapSettingsApi.tenant(tenantId) : mapSettingsApi.get()), [tenantId]);
   const reload = () => {

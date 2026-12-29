@@ -153,3 +153,21 @@ it('another person', async () => {
   await new Promise((r) => setTimeout(r, 50));
   expect(ids()).toEqual(['path']);
 });
+
+// P11-MAP7: Google Roads goes in switched off. An organization without Roads gets UNAVAILABLE for every day (server
+// roads.service, also when a key is set): nothing of it may reach the map, the legend or the words under it.
+it('Roads switched off: the map shows the recorded path only, with no word, badge, legend entry or button of Roads', async () => {
+  calls.road.mockResolvedValue({ status: 'UNAVAILABLE', simulated: false, segments: [] });
+  await open();
+  await vi.waitFor(() => expect(calls.road).toHaveBeenCalled());
+  await vi.waitFor(() => expect(ids()).toEqual(['path']));
+  expect(screen.queryByTestId('road-line')).toBeNull();
+  for (const text of ['On roads', 'As recorded', 'Sample line, not from Google', 'Check again', /line on roads/i]) expect(screen.queryByText(text)).toBeNull();
+  expect(screen.getByText('Path')).toBeInTheDocument();
+});
+it('Roads switched off in the sample data: the sample organization has Roads off and its answer is UNAVAILABLE', async () => {
+  const mock = await vi.importActual<typeof import('@/features/maps/mock')>('@/features/maps/mock');
+  mock.resetMockMaps();
+  expect(mock.tenant('ten_nova').roadsEnabled).toBe(false);
+  expect(mock.roadPath()).toEqual({ status: 'UNAVAILABLE', segments: [], simulated: false });
+});

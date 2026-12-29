@@ -37,7 +37,8 @@ import { ErrorState } from '@/features/planning/states';
 import { DeniedState } from '@/features/rbac/ui';
 import { apiConfig } from '@/api';
 import { tenantAuth } from '@/auth';
-import { useMapSimulated } from '@/lib/googleMaps';
+import { useGoogleMapsStatus, useMapSimulated } from '@/lib/googleMaps';
+import { mapsApi } from '@/features/maps/api';
 import { openLiveSocket } from '@/lib/liveSocket';
 import { teamsApi } from '@/features/orgcore/api';
 import { trackingApi } from './api';
@@ -427,9 +428,15 @@ export function TimelinePanel({ userId, onUser }: { userId: string | null; onUse
   const [name, setName] = useState<string | null>(null);
   const res = useData(userId ? () => trackingApi.timeline({ userId, date }) : null, [userId, date]);
   const d = res.data;
+  // Google's terms: a line made by Google Roads is drawn on a Google map only.
+  const onGoogle = useGoogleMapsStatus() === 'ready';
+  const askRoads = onGoogle && !!userId && d?.userId === userId && d.date === date && date < orgDayOf() && d.points.length > 1;
+  const roads = useData(askRoads ? () => mapsApi.roadPath({ userId, date }) : null, [askRoads, userId, date]);
+  const road = askRoads ? roads.data : undefined;
   const map = useMemo(() => {
     if (!d) return null;
-    const paths: MapPath[] = d.points.length > 1 ? [{ id: 'path', points: d.points.map((p) => ({ lat: p.lat, lng: p.lng })), color: MAP_COLORS.route, width: 3 }] : [];
+    const line: MapPath[] = (road?.status === 'READY' ? road.segments : []).map((s, i) => ({ id: `road-${i}`, points: s.points, color: MAP_COLORS.route, width: 3, dashed: s.kind === 'RECORDED' }));
+    const paths: MapPath[] = line.length ? line : d.points.length > 1 ? [{ id: 'path', points: d.points.map((p) => ({ lat: p.lat, lng: p.lng })), color: MAP_COLORS.route, width: 3 }] : [];
     const markers: MapMarker[] = [
       ...d.stops.map((s, i) => ({
         id: `stop-${i}`,
@@ -453,8 +460,8 @@ export function TimelinePanel({ userId, onUser }: { userId: string | null; onUse
         .filter((p) => p.mock)
         .map((p, i) => ({ id: `mock-${i}`, pos: { lat: p.lat, lng: p.lng }, kind: 'point' as const, color: 'var(--color-red-600, #dc2626)', title: codeWord('flag', 'MOCK_LOCATION') })),
     ];
-    return { paths, markers };
-  }, [d, fmt]);
+    return { paths, markers, onRoads: line.length > 0 };
+  }, [d, fmt, road]);
   const events = useMemo(() => {
     if (!d) return [];
     type Ev = { id: string; at: string; title: string; meta?: string; tone?: 'green' | 'amber' | 'red' | 'blue' | 'neutral' };
@@ -525,21 +532,35 @@ export function TimelinePanel({ userId, onUser }: { userId: string | null; onUse
             {d.points.length === 0 ? (
               <EmptyState icon={Route} title={t('p9.trk.noPoints')} description={t('p9.trk.noPointsHint')} />
             ) : (
-              <SimulatedMap
-                markers={map.markers}
-                paths={map.paths}
-                height={420}
-                seed={`tl-${userId}`}
-                legend={
-                  <MapLegend
-                    items={[
-                      { key: 'path', label: t('p9.trk.path'), color: MAP_COLORS.route, shape: 'area' },
-                      { key: 'stop', label: t('p9.trk.stop'), color: MAP_COLORS.draft, shape: 'stop' },
-                      { key: 'visit', label: t('p9.trk.visit'), color: MAP_COLORS.customer, shape: 'dot' },
-                    ]}
-                  />
-                }
-              />
+              <>
+                <SimulatedMap
+                  markers={map.markers}
+                  paths={map.paths}
+                  height={420}
+                  seed={`tl-${userId}`}
+                  legend={
+                    <MapLegend
+                      items={[
+                        { key: 'path', label: t(map.onRoads ? 'maps.road.road' : 'p9.trk.path'), color: MAP_COLORS.route, shape: 'area' },
+                        ...(map.onRoads ? [{ key: 'recorded', label: t('maps.road.recorded'), color: MAP_COLORS.route, shape: 'dashed' as const }] : []),
+                        { key: 'stop', label: t('p9.trk.stop'), color: MAP_COLORS.draft, shape: 'stop' },
+                        { key: 'visit', label: t('p9.trk.visit'), color: MAP_COLORS.customer, shape: 'dot' },
+                      ]}
+                    />
+                  }
+                />
+                {road && (map.onRoads || road.status === 'PENDING' || road.status === 'FAILED' || road.status === 'LIMIT') && (
+                  <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-ink-2" role="status" data-testid="road-line" data-status={road.status}>
+                    <span>{map.onRoads ? t('maps.road.note') : t(`maps.road.${road.status as 'PENDING' | 'FAILED' | 'LIMIT'}`)}</span>
+                    {map.onRoads && road.simulated && <Badge tone="amber">{t('maps.road.simulated')}</Badge>}
+                    {road.status === 'PENDING' && (
+                      <Button size="xs" loading={roads.loading} onClick={roads.reload}>
+                        {t('maps.road.again')}
+                      </Button>
+                    )}
+                  </div>
+                )}
+              </>
             )}
           </div>
           <Card>

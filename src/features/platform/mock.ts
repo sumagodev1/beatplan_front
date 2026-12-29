@@ -8,6 +8,7 @@
  * Authorization header the sample-data persona view (mock mode only) is treated as the Super Admin, exactly like
  * the Phase 2 admin endpoints.
  */
+import * as mockMaps from '@/features/maps/mock';
 import { ApiError, mockPage, type MockRequest, type MockServer } from '@/api';
 import { loadJSON, saveJSON } from '@/store/persist';
 import { usePlatform } from '@/store/platform';
@@ -2505,6 +2506,26 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
         req,
         state.settingsHistory.filter((h) => !key || h.key === key),
       );
+    })
+
+    /* ---------- map keys (features/maps) ---------- */
+    .on('GET', '/platform/map-settings', (req) => {
+      readStrict(req);
+      return mockMaps.platform();
+    })
+    .on('PATCH', '/platform/map-settings', (req) => {
+      write(req);
+      needReason(body(req), CLOSEOUT_REASON_MIN);
+      return mockMaps.savePlatform(body(req));
+    })
+    .on('GET', '/platform/tenants/:id/map-settings', (req) => {
+      readStrict(req);
+      return mockMaps.tenant(tenantOr404(req.params.id).id);
+    })
+    .on('PATCH', '/platform/tenants/:id/map-settings', (req) => {
+      write(req);
+      needReason(body(req), CLOSEOUT_REASON_MIN);
+      return mockMaps.saveTenant(tenantOr404(req.params.id).id, body(req));
     })
 
     /* ---------- E5 organization detail views ---------- */

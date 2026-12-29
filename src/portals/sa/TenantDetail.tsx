@@ -18,13 +18,14 @@ import { EntitlementsTab } from '@/features/platform/tenant/Entitlements';
 import { QuotasPanel } from '@/features/platform/tenant/Quotas';
 import { UsageTab } from '@/features/platform/tenant/Usage';
 import { BrandingPanel } from '@/features/platform/tenant/Branding';
+import { MapSettingsIcon, MapSettingsPanel } from '@/features/maps/MapSettings';
 import { DomainsTab } from '@/features/platform/tenant/Domains';
 import { ConfigVersionsTab } from '@/features/platform/tenant/ConfigVersions';
 import { SupportPanel } from '@/features/platform/tenant/Support';
 import { PaymentsTab } from '@/features/platform/tenant/Payments';
 import { TenantAuditTab, TenantDevicesTab, TenantHierarchyTab, TenantUsersTab } from '@/features/platform/tenant/People';
 
-const TABS = ['overview', 'status', 'subscription', 'entitlements', 'quotas', 'usage', 'users', 'devices', 'hierarchy', 'audit', 'branding', 'domains', 'config', 'support', 'payments'] as const;
+const TABS = ['overview', 'status', 'subscription', 'entitlements', 'quotas', 'usage', 'users', 'devices', 'hierarchy', 'audit', 'branding', 'domains', 'maps', 'config', 'support', 'payments'] as const;
 type Tab = (typeof TABS)[number];
 
 export default function TenantDetailPage() {
@@ -101,6 +102,7 @@ export default function TenantDetailPage() {
                 { key: 'audit', label: t('sa.tab.audit'), icon: ScrollText },
                 { key: 'branding', label: t('sa.tab.branding'), icon: Palette },
                 { key: 'domains', label: t('sa.tab.domains'), icon: Globe },
+                { key: 'maps', label: t('sa.tab.maps'), icon: MapSettingsIcon },
                 { key: 'config', label: t('sa.tab.config'), icon: FileClock },
                 { key: 'support', label: t('sa.tab.support'), icon: LifeBuoy },
                 { key: 'payments', label: t('sa.tab.payments'), icon: CreditCard },
@@ -118,6 +120,7 @@ export default function TenantDetailPage() {
             {tab === 'audit' && <TenantAuditTab tenantId={tn.id} />}
             {tab === 'branding' && <BrandingPanel tenantId={tn.id} tenantName={tn.name} orgCode={tn.code} onChanged={tenant.reload} />}
             {tab === 'domains' && <DomainsTab tenantId={tn.id} />}
+            {tab === 'maps' && <MapSettingsPanel tenantId={tn.id} />}
             {tab === 'config' && <ConfigVersionsTab tenantId={tn.id} onChanged={tenant.reload} />}
             {tab === 'support' && <SupportPanel tenantId={tn.id} />}
             {tab === 'payments' && <PaymentsTab tenant={tn} />}

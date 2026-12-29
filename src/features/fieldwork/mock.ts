@@ -15,6 +15,7 @@
  * states and policy values are seed data of this mock (the server reads them from its tables).
  * State per organization lives in localStorage (`mockFieldwork.v1`), seeded from the Phase 7 / 8 mocks.
  */
+import { roadPath } from '@/features/maps/mock';
 import { assertChangedYear } from '@/api/mockDateRange';
 import { ApiError, mockCursorPage, mockPage, type MockRequest, type MockServer } from '@/api';
 import { loadJSON, saveJSON } from '@/store/persist';
@@ -2956,6 +2957,11 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     access(c, 'LIVE_VIEW', rows.length === 1 ? rows[0].userId : null, d0, d0, rows.length);
     save();
     return rows;
+  });
+  server.on('GET', '/admin/maps/road-path', (req) => {
+    const c = need(req, 'gps_tracking', 'gpsTimeline');
+    if (!sees(c, qp(req, 'userId') ?? '', 'gpsTimeline')) throw notFound('Employee');
+    return roadPath();
   });
   server.on('GET', '/admin/tracking/timeline', (req) => {
     const c = need(req, 'gps_tracking', 'gpsTimeline');

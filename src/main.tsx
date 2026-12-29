@@ -6,6 +6,7 @@ import { useSession } from '@/store/session';
 import { tenantById, usePlatform } from '@/store/platform';
 import { switchTenant } from '@/hooks';
 import { bootstrapAuth } from '@/auth';
+import { installMapsSession } from '@/features/maps/session';
 import { flushSaves } from '@/store/persist';
 import { isChunkLoadError } from '@/lib/lazyRetry';
 
@@ -23,6 +24,7 @@ else {
 window.addEventListener('pagehide', flushSaves);
 
 // Restore this tab's platform / tenant sessions (refresh token in sessionStorage → /auth/me).
+installMapsSession();
 void bootstrapAuth();
 
 // Dev-only helpers for automated smoke tests: __bp.actAs('MANAGER'), __bp.setTenant('ten_medisure').

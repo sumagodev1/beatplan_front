@@ -528,6 +528,13 @@ let nowFn: () => Date = () => new Date();
 export function setMockFieldworkNow(fn: (() => Date) | null) {
   nowFn = fn ?? (() => new Date());
 }
+/** Phase 11 (W4): an in-app notice from another mock (export ready / failed), as the server's dispatcher sends it. */
+export function mockNotify(tenantId: string, userId: string, templateKey: string, data: Record<string, unknown>) {
+  const t = tenantState(tenantId);
+  seed(tenantId, t);
+  notify(tenantId, t, userId, templateKey, data, {});
+  save();
+}
 export function mockFieldworkState(): MockState {
   return state;
 }

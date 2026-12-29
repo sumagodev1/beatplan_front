@@ -53,6 +53,8 @@ if (mockAuth) {
   mockServer.gate(import('@/features/fieldwork/mock').then((m) => m.installFieldworkMock(mockServer, auth)));
   // Phase 11: KPI definitions and the measure catalogue (reads target types, visit forms and outcomes of the studio mock).
   mockServer.gate(import('@/features/insights/mock').then((m) => m.installInsightsMock(mockServer, auth)));
+  // Phase 11 W4: background exports of the customer list (reads the org-core customers and sends fieldwork notices).
+  mockServer.gate(import('@/features/insights/exports/mock').then((m) => m.installExportsMock(mockServer, auth)));
 }
 
 const memory = new Map<string, string>();

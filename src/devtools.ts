@@ -8,6 +8,7 @@ import { mockPlatformState } from '@/features/platform/mock';
 import { mockGrantToUserRoles } from '@/features/rbac/mock';
 import { mockSetMoveApprovalRule, mockSetOwnDayRule } from '@/features/planning/mock';
 import { mockKpiNeedsDefinition } from '@/features/insights/mock';
+import { mockExportSet, setMockExportsConfig } from '@/features/insights/exports/mock';
 import { tenantAuth } from '@/auth';
 import { MOCK_FAULTS_KEY, mockServer } from '@/api';
 import { orgDayOf } from '@/lib/time';
@@ -60,6 +61,14 @@ export function installDevtools() {
         const roleIds = new Set(ws.employees.find((e) => e.id === uid)?.roleIds ?? []);
         for (const r of ws.roles) if (roleIds.has(r.id)) r.permissions = [...new Set([...r.permissions, ...keys])];
       }, { quiet: true, force: true });
+    },
+    /** Mock only: the export settings the server would send (e.g. a small `syncMaxRows`), kept across reloads. */
+    mockExportsConfig(patch: { syncMaxRows?: number; maxWaiting?: number; keepDays?: number; maxRows?: number }) {
+      setMockExportsConfig(patch);
+    },
+    /** Mock only: put one of this person's exports ('latest' = newest) into a state (stage, reason, waiting, hold …). */
+    mockExport(id: string, patch: Parameters<typeof mockExportSet>[1]) {
+      return mockExportSet(id, patch);
     },
     /** Mock only: an organization approval rule for planned moves (reassign / into a later week) on or off. */
     moveApprovalRule(on: boolean) {

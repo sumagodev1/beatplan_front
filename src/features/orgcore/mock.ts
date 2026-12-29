@@ -645,6 +645,12 @@ function nextDays(from: string, days: readonly Weekday[], count: number): string
   return out;
 }
 
+let customerExportHook: ((tenantId: string, userId: string, q: URLSearchParams) => { count: number; csv: () => string }) | null = null;
+/** Phase 11 (W4): the customers a person may export with these list filters (the direct export's rows and file). */
+export function mockCustomerExport(tenantId: string, userId: string, q: URLSearchParams): { count: number; csv: () => string } {
+  return customerExportHook ? customerExportHook(tenantId, userId, q) : { count: 0, csv: () => '' };
+}
+
 /** Phase 8: the organization's org-core state (seeded on first use) — plans read customers, beats and calendars. */
 export function mockOrgCoreTenant(tenantId: string): TOrg {
   return tenant(tenantId);
@@ -2831,6 +2837,20 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
     return { ...d, customerName: cu(d.customerId)?.name ?? '', customerCode: cu(d.customerId)?.code ?? '', candidateId: visible ? d.candidateId : null, candidateName: visible ? (other?.name ?? null) : null, candidateCode: visible ? (other?.code ?? null) : null, candidateOutOfScope: !visible, createdByName: userName(c.tenantId, d.createdBy) };
   };
   const EXPORT_COLS = ['customer_code', 'name', 'type', 'category', 'class', 'priority', 'visit_frequency', 'visit_every_days', 'status', 'phone', 'email', 'tax_id', 'address', 'address_line2', 'city', 'district', 'state', 'pin_code', 'lat', 'lng', 'territory_code', 'assigned_employee_code'];
+  // Phase 11 (W4): the background export of the exports mock reads the same rows, in the same scope (§13.B7b 3).
+  customerExportHook = (tenantId, userId, q) => {
+    const c: Caller = { tenantId, userId, t: tenant(tenantId), perms: new Set(authzOf(tenantId, userId).permissions), name: userName(tenantId, userId) };
+    const rows = filterCustomers(c, q);
+    const nodes = nodeIndex(tenantId);
+    return {
+      count: rows.length,
+      csv: () =>
+        toCsv(
+          EXPORT_COLS,
+          rows.map((x) => [x.code, x.name, x.type, x.category, x.customerClass, x.priority, x.visitFrequency, x.visitEveryDays, x.status, x.phone, x.email, x.taxId, x.address, x.addressLine2, x.city, x.district, x.state, x.pinCode, x.lat, x.lng, x.territoryNodeId ? nodes.get(x.territoryNodeId)?.code : '', userRow(tenantId, x.assignedUserId ?? '')?.employeeCode ?? '']),
+        ),
+    };
+  };
   const exportCustomers = (req: MockRequest) => {
     const c = need(req, 'customerExport');
     const rows = filterCustomers(c, req.query);

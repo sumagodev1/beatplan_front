@@ -529,7 +529,7 @@ export const enP11 = {
   'rbac.user.rolesNotOfferedRight.one': '{n} role is not offered: it has rights you do not hold yourself.',
   'rbac.user.rolesNotOfferedRight': '{n} roles are not offered: they have rights you do not hold yourself.',
   // P11-C48 review 2: where a piece of work went (exception, move and approval history) and the 409 when it moved on
-  'err.CONFLICT.WORK_NOT_CURRENT': 'This work has already been moved or handed over. Reload to see where it is.',
+  'err.CONFLICT.WORK_NOT_CURRENT': 'This work has meanwhile been moved, handed over, done or cancelled. Reload to see where it is, then close the exception.',
   'p11.work.HANDED_OVER': 'Handed over.',
   'p11.work.HANDED_OVER.to': 'Handed over to {name}.',
   'p11.work.HANDED_OVER.on': 'Handed over, for {date}.',
@@ -539,11 +539,11 @@ export const enP11 = {
   'p11.work.WORK_MOVED.on': 'The work was moved to {date}.',
   'p11.work.WORK_MOVED.toOn': 'The work was moved to {name}, for {date}.',
   'p11.work.WORK_CANCELLED': 'The work was cancelled.',
-  'p11.work.WORK_NOT_CURRENT': 'The work had already been moved or handed over.',
+  'p11.work.WORK_NOT_CURRENT': 'The work had meanwhile been moved, handed over, done or cancelled.',
   'p11.work.VISIT_COMPLETED': 'The {visit} was completed.',
   'p11.work.VISIT_CANCELLED': 'The {visit} was cancelled.',
   'p11.work.VISIT_MISSED': 'The {visit} was missed.',
   'p11.work.openVisit': 'Open the {visit}',
   'ap.cancel.HANDED_OVER': 'The work was handed over to somebody else, so this request was cancelled.',
-  'ap.cancel.WORK_NOT_CURRENT': 'The work had already been moved or handed over, so this request was closed.',
+  'ap.cancel.WORK_NOT_CURRENT': 'The work had meanwhile been moved, handed over, done or cancelled, so this request was closed.',
 } as const;

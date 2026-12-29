@@ -136,11 +136,14 @@ function LivePersonPanel() {
  */
 function LiveLanguagePanel() {
   const res = useAsync(() => mePreferencesApi.get(), []);
+  // review of 83b947a S8: after a save the PATCH answer is the truth (no second read)
+  const [answer, setAnswer] = useState<Awaited<ReturnType<typeof mePreferencesApi.get>> | null>(null);
+  const prefs = answer ?? res.data;
   const [draft, setDraft] = useState<string | null | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const id = useId();
-  const saved = res.data?.language ?? null;
+  const saved = prefs?.language ?? null;
   const value = draft === undefined ? saved : draft;
   // A language without a name in this build (a newer server) shows its code.
   const langLabel = (l: string) => (hasMessage(`p7.lang.${l}`) ? t(`p7.lang.${l}` as MessageKey) : l);
@@ -148,10 +151,9 @@ function LiveLanguagePanel() {
     setBusy(true);
     setError(null);
     try {
-      await mePreferencesApi.set(value);
+      setAnswer(await mePreferencesApi.set(value));
       toast.success(t('profile.prefs.saved'));
       setDraft(undefined);
-      res.reload();
     } catch (e) {
       setError(e);
     } finally {
@@ -162,7 +164,7 @@ function LiveLanguagePanel() {
     <Panel
       title={t('profile.prefs.languageTitle')}
       actions={
-        res.data ? (
+        prefs ? (
           <Button size="sm" variant="primary" icon={Save} disabled={value === saved} loading={busy} onClick={() => void save()} data-testid="profile-language-save">
             {t('profile.prefs.save')}
           </Button>
@@ -171,9 +173,9 @@ function LiveLanguagePanel() {
       bodyClassName="space-y-3 p-4"
     >
       <FormErrors error={error}>
-        {res.error && !res.data ? (
+        {res.error && !prefs ? (
           <ErrorState error={res.error} onRetry={res.reload} compact />
-        ) : !res.data ? (
+        ) : !prefs ? (
           <p className="text-[13px] text-ink-3">{t('common.loading')}</p>
         ) : (
           <SavingFieldset busy={busy}>
@@ -183,9 +185,9 @@ function LiveLanguagePanel() {
                 value={value ?? ''}
                 onChange={(v) => setDraft(v || null)}
                 options={[
-                  { value: '', label: t('profile.prefs.orgDefaultOf', { language: langLabel(res.data.defaultLanguage) }) },
-                  ...res.data.languages.map((l) => ({ value: l, label: langLabel(l) })),
-                  ...(saved && !res.data.languages.includes(saved) ? [{ value: saved, label: t('p11.lang.notOffered', { language: langLabel(saved) }) }] : []),
+                  { value: '', label: t('profile.prefs.orgDefaultOf', { language: langLabel(prefs.defaultLanguage) }) },
+                  ...prefs.languages.map((l) => ({ value: l, label: langLabel(l) })),
+                  ...(saved && !prefs.languages.includes(saved) ? [{ value: saved, label: t('p11.lang.notOffered', { language: langLabel(saved) }) }] : []),
                 ]}
                 data-testid="profile-language"
               />

@@ -88,6 +88,19 @@ describe('my profile, live mode', () => {
     await waitFor(() => expect(save).toHaveBeenCalledWith('hi'));
   });
 
+  it('after saving, the answer of the save is shown, without a second read (review of 83b947a S8)', async () => {
+    // the server normalises: the saved language comes back as the organization default (null), with a new list
+    vi.spyOn(mePreferencesApi, 'set').mockResolvedValue(prefs(null, ['en', 'hi', 'mr', 'ta']));
+    page();
+    const select = (await screen.findByTestId('profile-language')) as HTMLSelectElement;
+    await waitFor(() => expect(select.value).toBe('mr'));
+    fireEvent.change(select, { target: { value: 'hi' } });
+    fireEvent.click(screen.getByTestId('profile-language-save'));
+    await waitFor(() => expect(select.value).toBe(''));
+    expect([...select.options].map((o) => o.value)).toContain('ta');
+    expect(mePreferencesApi.get).toHaveBeenCalledTimes(1);
+  });
+
   it('the choices are the languages the organization offers; a saved one no longer offered stays, marked', async () => {
     vi.mocked(mePreferencesApi.get).mockResolvedValue(prefs('mr', ['en', 'hi']));
     page();

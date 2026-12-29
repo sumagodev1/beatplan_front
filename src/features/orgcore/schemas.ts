@@ -260,7 +260,8 @@ export const moveSnapshotSchema = z
   .object({ status: s, reporting: opt(nodeRefSchema), territories: z.array(placedNodeSchema), team: opt(refSchema), calendarId: opt(s) })
   .loose();
 export type MoveSnapshot = z.infer<typeof moveSnapshotSchema>;
-export const MOVE_WARNINGS = ['WORK_LEFT_WITH_PERSON', 'DATED_END_KEPT', 'SAME_REPORTING_NODE'] as const;
+/** Warnings this web words; any other code is shown with a general sentence (`moveWarning`). */
+export const MOVE_WARNINGS = ['WORK_LEFT_WITH_PERSON', 'DATED_END_KEPT', 'SAME_REPORTING_NODE', 'NO_PERMISSION_TO_MOVE', 'CAPACITY_EXCEEDED', 'DUPLICATE_VISIT'] as const;
 const codedSchema = z.object({ code: s, params: z.record(s, z.unknown()).nullish().transform((v) => v ?? {}) }).loose();
 export type Coded = z.infer<typeof codedSchema>;
 /** §11.3 EmployeeMoveResult (preview and commit). */

@@ -477,4 +477,12 @@ export const enP11 = {
   'p11.leave.yearAhead': 'Days for {year} are added from {date}, monthly ({types}). Until then this list shows the days already posted.',
   'err.INSUFFICIENT_BALANCE.YEAR_NOT_OPENED': 'The leave year {year} has no days yet, and none are added by themselves. Ask your admin to add the days for {year}.',
   'err.INSUFFICIENT_BALANCE.expected': 'Not enough days, even counting the days still to be added: available {available}, needed {requested}.',
+  // P11-C48 A3: what a hand-over adds to the new person's days (transfer / exit and their previews)
+  'p7.life.warn.CAPACITY_EXCEEDED': '{name} would have {planned} visits on {date}, the limit is {max}.',
+  'p7.life.warn.CAPACITY_EXCEEDED.many': '{name} would have more visits than the limit on {days} days, from {first} to {last} (up to {planned} on one day, the limit is {max}).',
+  'p7.life.warn.DUPLICATE_VISIT.one': '{name} would visit {n} {customer} twice on {date}.',
+  'p7.life.warn.DUPLICATE_VISIT': '{name} would visit {n} {customers} twice on {date}.',
+  'p7.life.warn.DUPLICATE_VISIT.many': '{name} would visit {customers} twice on {days} days, from {first} to {last} ({count} double visits in all).',
+  'p7.life.warn.newPerson': 'The new person',
+  'p7.life.warn.unknown': 'One more point needs checking before this change (code {code}).',
 } as const;

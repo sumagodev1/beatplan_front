@@ -11,6 +11,7 @@ import { CalendarDays, CalendarOff, CalendarPlus, ListChecks, Scale, SlidersHori
 import { t, tn } from '@/i18n';
 import { useTerm } from '@/hooks';
 import { addDays, orgDayOf } from '@/lib/time';
+import { leaveYearLabel, leaveYearOf, rememberLeaveStartMonth } from '@/lib/leaveYear';
 import {
   Badge,
   Button,
@@ -38,10 +39,10 @@ import { ErrorState } from '@/features/planning/states';
 import { DeniedState } from '@/features/rbac/ui';
 import { toast } from '@/store/toast';
 import { leaveApi, type LeaveCreate } from './api';
-import { type LeaveBalance, type LeaveRequest } from './schemas';
+import { type LeaveBalance, type LeaveBalancePart, type LeaveRequest } from './schemas';
 import { DecideDialog, shortLabels } from './Attendance';
 import { teamsApi } from '@/features/orgcore/api';
-import { codeWord, dayHead, errorFacts, requestTone, useData, useFieldFormat, useP9, useMyUserId, useP9Paths } from './ui';
+import { codeWord, dayHead, errorFacts, requestTone, useData, useFieldFormat, useP9, useMyUserId, useP9Paths, useLeaveStartMonth } from './ui';
 
 const useMe = useMyUserId;
 const REQ_STATUSES = ['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'];
@@ -97,7 +98,43 @@ function halfText(r: Pick<LeaveRequest, 'fromDate' | 'toDate' | 'fromHalf' | 'to
 }
 
 /* ---------------- requests ---------------- */
-export function RequestsPanel({ canDecide, mine = false, epoch = 0 }: { canDecide: boolean; mine?: boolean; epoch?: number }) {
+/**
+ * §13.L1: the days of a leave year that are not on the balance yet, in words — per leave year: days on the balance,
+ * days the monthly accrual still adds, days carried over from the year before (only the parts that are not 0).
+ */
+/**
+ * §13.L1: the parts of a balance that counts days not posted yet, per leave year. `after`: the approver's view — the
+ * figures are the balance after this request (review of 83b947a S6).
+ */
+export function ExpectedParts({ parts, testId = 'leave-expected', after = false }: { parts: readonly LeaveBalancePart[] | undefined; testId?: string; after?: boolean }) {
+  const fmt = useFieldFormat();
+  const startMonth = useLeaveStartMonth();
+  if (!parts?.length) return null;
+  return (
+    <div className="text-[13px] text-ink-2" data-testid={testId}>
+      <p>{t(after ? 'p11.leave.expectedAfter' : 'p11.leave.expected')}</p>
+      <ul className="list-disc pl-5">
+        {parts.map((x) => (
+          <li key={x.year}>
+            {t('p11.leave.part', {
+              year: leaveYearLabel(x.year, startMonth),
+              pieces: [
+                tn('p11.leave.part.posted', x.posted, { n: fmt.num(x.posted) }),
+                x.accrual ? tn('p11.leave.part.accrual', x.accrual, { n: fmt.num(x.accrual) }) : null,
+                x.carryForward ? tn('p11.leave.part.carry', x.carryForward, { n: fmt.num(x.carryForward) }) : null,
+              ]
+                .filter(Boolean)
+                .join(', '),
+            })}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** `onChanged`: a decision or a cancellation landed — the page reads what depends on it again (my balances). */
+export function RequestsPanel({ canDecide, mine = false, epoch = 0, onChanged }: { canDecide: boolean; mine?: boolean; epoch?: number; onChanged?: () => void }) {
   const fmt = useFieldFormat();
   const me = useMe();
   const types = useMaster('leave_type');
@@ -210,12 +247,15 @@ export function RequestsPanel({ canDecide, mine = false, epoch = 0 }: { canDecid
             toast.success(t(deciding.decision === 'APPROVE' ? 'p9.approved' : 'p9.rejected'));
             setDeciding(null);
             list.reload();
+            onChanged?.();
           }}
         >
           <p className="mb-3 text-sm text-ink-2">
             {labelOf(deciding.row.typeLabels, types.label(deciding.row.typeCode))} · {fmt.range(deciding.row.fromDate, deciding.row.toDate)} · {tn('p9.leave.daysN', deciding.row.days)}
             {deciding.row.balance && ` · ${tn('p9.leave.balanceAfter', deciding.row.balance.afterApproval)}`}
           </p>
+          {/* §13.L1: the figures count days the next leave year will still get — said, so the approver sees no false minus. */}
+          {deciding.row.balance?.expected ? <ExpectedParts parts={deciding.row.balance.parts} testId="leave-decide-expected" after /> : null}
           {deciding.row.impact?.plannedVisits ? <p className="mb-3 text-sm text-amber-900">{tn('p9.leave.impactHint', deciding.row.impact.plannedVisits)}</p> : null}
         </DecideDialog>
       )}
@@ -227,6 +267,7 @@ export function RequestsPanel({ canDecide, mine = false, epoch = 0 }: { canDecid
           onDone={() => {
             setCancelling(null);
             list.reload();
+            onChanged?.();
           }}
         />
       )}
@@ -433,12 +474,22 @@ export function CalendarPanel() {
 export function BalancesPanel({ canAdjust, userId }: { canAdjust: boolean; userId?: string }) {
   const fmt = useFieldFormat();
   const types = useMaster('leave_type');
-  const year = Number(orgDayOf().slice(0, 4));
-  const [y, setY] = useState(year);
+  // review of 83b947a S5: opens on the running leave year; the start month only when really known (no guessed date)
+  const startMonth = useLeaveStartMonth();
+  const year = leaveYearOf(orgDayOf(), startMonth);
+  const [picked, setY] = useState<number | null>(null);
+  const y = picked ?? year;
   const [typeCode, setType] = useState('');
   const [ledgerOf, setLedgerOf] = useState<LeaveBalance | null>(null);
   const [adjusting, setAdjusting] = useState<LeaveBalance | 'new' | null>(null);
   const list = usePaged((pg) => leaveApi.balances({ year: y, typeCode: typeCode || undefined, userId, page: pg, pageSize: 50 }), [y, typeCode, userId]);
+  // §13.L1: a leave year that has not begun shows posted days only (none yet); say when the monthly days come, for the
+  // types that accrue (metadata `accrualPerMonth`). The year starts in the policy's month (`leave.yearStartMonth`).
+  const yearStart = startMonth ? `${y}-${String(startMonth).padStart(2, '0')}-01` : null;
+  const comingAccrual =
+    (yearStart ? yearStart > orgDayOf() : y > year)
+      ? types.options.filter((o) => (!typeCode || o.value === typeCode) && Number(types.metaOf(o.value)?.accrualPerMonth ?? 0) > 0).map((o) => o.label)
+      : [];
   const cols: Column<LeaveBalance>[] = [
     ...(userId ? [] : [{ key: 'who', header: t('p9.person'), cell: (r: LeaveBalance) => <span className="font-medium text-ink-1">{r.userName}</span> }]),
     { key: 'type', header: t('p9.leave.type'), cell: (r) => types.label(r.typeCode) },
@@ -483,9 +534,16 @@ export function BalancesPanel({ canAdjust, userId }: { canAdjust: boolean; userI
           ) : undefined
         }
       >
-        <Select value={String(y)} onChange={(v) => setY(Number(v))} options={[year - 1, year, year + 1].map((v) => ({ value: String(v), label: String(v) }))} aria-label={t('p9.year')} />
+        <Select value={String(y)} onChange={(v) => setY(Number(v))} options={[year - 1, year, year + 1].map((v) => ({ value: String(v), label: leaveYearLabel(v, startMonth) }))} aria-label={t('p9.year')} />
         <Select value={typeCode} onChange={setType} options={[{ value: '', label: t('p9.leave.allTypes') }, ...types.options]} aria-label={t('p9.leave.type')} />
       </FilterBar>
+      {comingAccrual.length > 0 && (
+        <p className="mb-2 text-[13px] text-ink-2" data-testid="leave-year-ahead">
+          {yearStart
+            ? t('p11.leave.yearAhead', { year: leaveYearLabel(y, startMonth), date: fmt.date(yearStart), types: comingAccrual.join(', ') })
+            : t('p11.leave.yearAheadNoDate', { year: leaveYearLabel(y, startMonth), types: comingAccrual.join(', ') })}
+        </p>
+      )}
       {list.error && !list.data ? (
         <ErrorState error={list.error} onRetry={list.reload} />
       ) : !list.data ? (
@@ -758,6 +816,7 @@ export function ApplyDialog({ onClose, onDone }: { onClose: () => void; onDone: 
             {tn('p9.leave.workingDays', pv.days, { n: fmt.num(pv.days) })} {t('p9.leave.balanceAfterIs', { n: fmt.num(pv.afterApproval) })}
             {pv.afterApproval < 0 && <span className="ml-1 font-medium text-amber-800">{t('p9.leave.moreThanAvailable')}</span>}
           </p>
+          {pv.expected ? <ExpectedParts parts={pv.parts} /> : null}
           {pv.plannedVisits > 0 && <p className="text-amber-900">{tn('p9.leave.impactHint', pv.plannedVisits)}</p>}
           {pv.documentRequired && <p className="text-ink-2">{t('p9.leave.documentRequired')}</p>}
           {pv.overlapping && (
@@ -778,9 +837,53 @@ export function ApplyDialog({ onClose, onDone }: { onClose: () => void; onDone: 
 }
 
 /* ---------------- my leave (EW) ---------------- */
+/**
+ * §13.B7a-3: my balances come from `GET /me/leave` — the balance routes under `/admin/leave` need a manager's rights
+ * (approve, manage balances or view attendance), which a person who only requests leave does not have. One row per
+ * active leave type of the current leave year; no ledger and no adjustment here.
+ */
+function MyBalancesPanel({ epoch }: { epoch: number }) {
+  const fmt = useFieldFormat();
+  const res = useData(() => leaveApi.mine(), [epoch]);
+  const d = res.data;
+  const cols: Column<LeaveBalance>[] = [
+    { key: 'type', header: t('p9.leave.type'), cell: (r) => labelOf(r.typeLabels, r.typeCode) },
+    { key: 'opening', header: t('p9.leave.opening'), cell: (r) => fmt.num(r.opening), align: 'right', hideBelow: 'md' },
+    { key: 'accrued', header: t('p9.leave.accrued'), cell: (r) => fmt.num(r.accrued), align: 'right', hideBelow: 'md' },
+    { key: 'used', header: t('p9.leave.used'), cell: (r) => fmt.num(r.used), align: 'right' },
+    { key: 'pending', header: t('p9.leave.pending'), cell: (r) => fmt.num(r.pending), align: 'right', hideBelow: 'sm' },
+    { key: 'adjusted', header: t('p9.leave.adjusted'), cell: (r) => fmt.num(r.adjusted), align: 'right', hideBelow: 'lg' },
+    { key: 'available', header: t('p9.leave.available'), cell: (r) => <strong>{fmt.num(r.available)}</strong>, align: 'right' },
+  ];
+  // A leave year that starts after January spans two calendar years (server `leaveYearOf`: the year it starts in).
+  if (d) rememberLeaveStartMonth(d.policy.yearStartMonth);
+  const yearText = d ? t('p11.myLeave.year', { year: leaveYearLabel(d.year, d.policy.yearStartMonth) }) : null;
+  return (
+    <section data-testid="p9-leave-balances" aria-labelledby="my-leave-balances">
+      <h2 id="my-leave-balances" className="mb-1 text-base font-semibold">
+        {t('p9.leave.balances')}
+      </h2>
+      {/* P11-L1 (expected balance of the next leave year) will add its line of explanation here. */}
+      {yearText && (
+        <p className="mb-2 text-[13px] text-ink-3" data-testid="my-leave-year">
+          {yearText}
+        </p>
+      )}
+      {res.error && !d ? (
+        <ErrorState error={res.error} onRetry={res.reload} />
+      ) : !d ? (
+        <LoadingState />
+      ) : d.balances.length === 0 ? (
+        <EmptyState icon={Scale} title={t('p9.leave.balEmpty')} description={t('p11.myLeave.balEmptyHint')} />
+      ) : (
+        <DataTable rows={d.balances} columns={cols} rowKey={(r) => `${r.typeCode}|${r.year}`} pageSize={100} sortMode="none" />
+      )}
+    </section>
+  );
+}
+
 export function MyLeavePage() {
   const p = useP9();
-  const me = useMe();
   const [applying, setApplying] = useState(false);
   const [epoch, setEpoch] = useState(0);
   return (
@@ -803,11 +906,11 @@ export function MyLeavePage() {
         <DeniedState />
       ) : (
         <>
-          {me && <BalancesPanel key={`b${epoch}`} canAdjust={false} userId={me} />}
+          <MyBalancesPanel epoch={epoch} />
           {p.leaveRequest && (
             <section className="mt-6">
               <h2 className="mb-2 text-base font-semibold">{t('p9.leave.myRequests')}</h2>
-              <RequestsPanel canDecide={false} mine epoch={epoch} />
+              <RequestsPanel canDecide={false} mine epoch={epoch} onChanged={() => setEpoch((x) => x + 1)} />
             </section>
           )}
         </>

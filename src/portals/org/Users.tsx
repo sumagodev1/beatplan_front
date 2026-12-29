@@ -10,7 +10,7 @@ import { useNavigate, useSearchParams } from 'react-router';
 import { UserPlus, Users as UsersIcon } from 'lucide-react';
 import { newIdempotencyKey } from '@/api/http';
 import { useAsync } from '@/auth/hooks';
-import { t } from '@/i18n';
+import { t, tn } from '@/i18n';
 import { fmtDateTime } from '@/lib/time';
 import { toast } from '@/store/toast';
 import { Badge, Button, Callout, DataTable, Dialog, EmptyState, Field, FilterBar, Input, MultiSelect, PageHeader, Panel, SearchInput, Select, StatusBadge } from '@/components/ui';
@@ -77,17 +77,25 @@ export default function OrgUsersPage() {
   const canSeeRoles = perms.has('role.record.view');
   const matrix = useRoleMatrix(canSeeRoles);
   const rbacRoles = useRoles(canSeeRoles);
-  const choices = useMemo(() => {
+  const { choices, notOffered } = useMemo(() => {
     const all = roleChoices(
       roles.data ?? null,
       (users.data?.rows ?? []).flatMap((u) => u.roleKeys),
     );
-    if (!matrix.data || !rbacRoles.data) return all;
-    return all.filter((c) => {
+    const none = { scope: 0, right: 0 };
+    if (!matrix.data || !rbacRoles.data) return { choices: all, notOffered: none };
+    // Only roles the caller may give are offered, and the reasons are counted apart: a right the caller does not hold,
+    // or a scope outside the caller's own (DATA_SCOPE_RULES §4).
+    const out = { ...none };
+    const offered = all.filter((c) => {
       const row = rbacRoles.data!.find((r) => r.key === c.value);
       const keys = matrix.data!.roles.find((r) => r.key === c.value)?.permissionKeys ?? [];
-      return !row || !roleGrantBlock(actor, { permissionKeys: keys, dataScope: row.dataScope, scopeMaxDepth: row.scopeMaxDepth });
+      const block = row ? roleGrantBlock(actor, { permissionKeys: keys, dataScope: row.dataScope, scopeMaxDepth: row.scopeMaxDepth }) : null;
+      if (block?.reason === 'SCOPE_ESCALATION') out.scope++;
+      else if (block) out.right++;
+      return !block;
     });
+    return { choices: offered, notOffered: out };
   }, [roles.data, users.data, matrix.data, rbacRoles.data, actor]);
   // W-H2: creating needs the create permission (viewing is not enough).
   const canCreate = perms.has('employee.record.create');
@@ -184,6 +192,7 @@ export default function OrgUsersPage() {
       {creating && (
         <CreateUserDialog
           roles={choices}
+          notOffered={notOffered}
           onClose={() => setCreating(false)}
           onCreated={() => {
             setCreating(false);
@@ -195,7 +204,17 @@ export default function OrgUsersPage() {
   );
 }
 
-function CreateUserDialog({ roles, onClose, onCreated }: { roles: RoleChoice[]; onClose: () => void; onCreated: () => void }) {
+function CreateUserDialog({
+  roles,
+  notOffered = { scope: 0, right: 0 },
+  onClose,
+  onCreated,
+}: {
+  roles: RoleChoice[];
+  notOffered?: { scope: number; right: number };
+  onClose: () => void;
+  onCreated: () => void;
+}) {
   // Review L4: without back-dating a placement starts today at the earliest.
   const minFrom = useMinDate();
   const [f, setF] = useState({ employeeCode: '', name: '', mobile: '', email: '', roleKeys: [] as string[], node: null as HNode | null, from: todayIso() });
@@ -274,7 +293,28 @@ function CreateUserDialog({ roles, onClose, onCreated }: { roles: RoleChoice[]; 
         <Field label={t('org.users.email')} hint={t('p.optional')} error={show('email')}>
           <Input type="email" value={f.email} onChange={(e) => setF((x) => ({ ...x, email: e.target.value }))} />
         </Field>
-        <Field label={t('org.users.roles')} required error={show('roleKeys')} className="sm:col-span-2">
+        <Field
+          label={t('org.users.roles')}
+          required
+          error={show('roleKeys')}
+          className="sm:col-span-2"
+          hint={
+            notOffered.scope + notOffered.right > 0 ? (
+              <>
+                {notOffered.scope > 0 && (
+                  <span className="block" data-testid="roles-not-offered">
+                    {tn('rbac.user.rolesNotOffered', notOffered.scope)}
+                  </span>
+                )}
+                {notOffered.right > 0 && (
+                  <span className="block" data-testid="roles-not-offered-right">
+                    {tn('rbac.user.rolesNotOfferedRight', notOffered.right)}
+                  </span>
+                )}
+              </>
+            ) : undefined
+          }
+        >
           <MultiSelect value={f.roleKeys} onChange={(v) => setF((x) => ({ ...x, roleKeys: v }))} options={roles} placeholder={t('org.users.pickRoles')} />
         </Field>
         {hperms.assign && levels.data && (

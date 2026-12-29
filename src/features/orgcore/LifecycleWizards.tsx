@@ -8,7 +8,9 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowRightLeft, LogOut } from 'lucide-react';
-import { t, type MessageKey } from '@/i18n';
+import { hasMessage, t, tn, type MessageKey } from '@/i18n';
+import { fmtDate } from '@/lib/time';
+import { useUserNames } from '@/features/studio/userNames';
 import { Button, Callout, Checkbox, Dialog, Field, Input, Select, StepperBar } from '@/components/ui';
 import { ActionError, useAttemptKey } from '@/features/platform/ui';
 import { REPORTING_TREE, TERRITORY_TREE } from '@/features/hierarchy/schemas';
@@ -25,8 +27,59 @@ type ExitKind = EmployeeExit['kind'];
 const known = (key: string, fallback: string) => (t(key as MessageKey) === key ? fallback : t(key as MessageKey));
 export const groupLabel = (k: string) => known(`p7.dep.${k}`, k);
 export const modeLabel = (m: string) => known(`p7.opt.${m}`, m);
+/** One warning in words; a code this web does not know yet gets a general sentence, never dropped and never raw. */
 export const moveWarning = (w: Coded) =>
-  known(`p7.life.warn.${w.code}`, w.code).replace(/\{(\w+)\}/g, (_, k: string) => (k === 'group' ? groupLabel(String(w.params.group ?? '')) : String(w.params[k] ?? '')));
+  hasMessage(`p7.life.warn.${w.code}`)
+    ? t(`p7.life.warn.${w.code}` as MessageKey).replace(/\{(\w+)\}/g, (_, k: string) => (k === 'group' ? groupLabel(String(w.params.group ?? '')) : String(w.params[k] ?? '')))
+    : t('p7.life.warn.unknown', { code: w.code });
+
+/** Days of one load warning listed one by one up to this many; more are said as one summary line. */
+export const LOAD_DAYS_LISTED = 3;
+const LOAD_CODES = new Set(['CAPACITY_EXCEEDED', 'DUPLICATE_VISIT']);
+const numOf = (v: unknown) => (typeof v === 'number' ? v : Number(v) || 0);
+/**
+ * §P11-C48 A3: what the hand-over adds to the new person's days — CAPACITY_EXCEEDED { toUserId, date, planned, max }
+ * and DUPLICATE_VISIT { toUserId, date, count, customerIds }, one per day. Per person and code: up to three days one
+ * line each, more as one line with the first and last day; every other warning as `moveWarning`.
+ */
+export function moveWarningLines(ws: readonly Coded[], nameOf: (id: string) => string | undefined, done = false): string[] {
+  // review of 83b947a S9: the preview says what would happen, the answer after the change what is so now
+  const k = (key: string) => (done ? `${key}.done` : key) as MessageKey;
+  const out: string[] = [];
+  const groups = new Map<string, Coded[]>();
+  for (const w of ws) {
+    if (!LOAD_CODES.has(w.code)) {
+      out.push(moveWarning(w));
+      continue;
+    }
+    const g = `${w.code}|${String(w.params.toUserId ?? '')}`;
+    groups.set(g, [...(groups.get(g) ?? []), w]);
+  }
+  for (const [g, list] of groups) {
+    const [code, to] = g.split('|');
+    const name = (to && nameOf(to)) || t('p7.life.warn.newPerson');
+    const days = [...list].sort((a, b) => String(a.params.date).localeCompare(String(b.params.date)));
+    if (days.length <= LOAD_DAYS_LISTED) {
+      for (const w of days)
+        out.push(
+          code === 'CAPACITY_EXCEEDED'
+            ? t(k('p7.life.warn.CAPACITY_EXCEEDED'), { name, planned: numOf(w.params.planned), max: numOf(w.params.max), date: fmtDate(String(w.params.date)) })
+              : tn(k('p7.life.warn.DUPLICATE_VISIT'), numOf(w.params.count), { name, date: fmtDate(String(w.params.date)) }),
+        );
+      continue;
+    }
+    const first = fmtDate(String(days[0].params.date));
+    const last = fmtDate(String(days[days.length - 1].params.date));
+    if (code === 'CAPACITY_EXCEEDED') {
+      const top = days.reduce((a, b) => (numOf(b.params.planned) > numOf(a.params.planned) ? b : a));
+      out.push(t(k('p7.life.warn.CAPACITY_EXCEEDED.many'), { name, days: days.length, first, last, planned: numOf(top.params.planned), max: numOf(top.params.max) }));
+    } else {
+      const total = days.reduce((a, b) => a + numOf(b.params.count), 0);
+      out.push(t(k('p7.life.warn.DUPLICATE_VISIT.many'), { name, days: days.length, first, last, count: total }));
+    }
+  }
+  return out;
+}
 
 /** One line per snapshot: status · reporting node · territories · team. */
 export function SnapshotText({ s }: { s: MoveSnapshot | null }) {
@@ -309,6 +362,7 @@ export function LifecycleWizard({ mode, employee, onClose, onDone }: { mode: Mod
 
 /** The server's preview (or commit) of a move: before → after, work handed over, approvals, sessions, warnings. */
 export function MoveSummary({ r }: { r: EmployeeMoveResult }) {
+  const names = useUserNames(r.warnings.map((w) => (typeof w.params.toUserId === 'string' ? w.params.toUserId : '')).filter(Boolean));
   return (
     <div className="space-y-2 text-sm" data-testid="p7-life-summary">
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
@@ -338,8 +392,8 @@ export function MoveSummary({ r }: { r: EmployeeMoveResult }) {
       {r.warnings.length > 0 && (
         <Callout tone="warning">
           <ul className="space-y-0.5" data-testid="p7-life-warnings">
-            {r.warnings.map((w, i) => (
-              <li key={i}>{moveWarning(w)}</li>
+            {moveWarningLines(r.warnings, (id) => names.get(id), !r.preview).map((line, i) => (
+              <li key={i}>{line}</li>
             ))}
           </ul>
         </Callout>

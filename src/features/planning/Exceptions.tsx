@@ -33,6 +33,8 @@ import { EXCEPTION_KINDS, type ExceptionAction, type ExceptionDetail, type Excep
 import { codeText, usePlanFormat, useP8 } from './ui';
 import { labelOf } from '@/features/studio/hooks';
 import { WaitingForPlan } from './WaitingWork';
+import { WorkReason, isWorkNotCurrent, workReasonText } from './workReasons';
+import { useUserNames } from '@/features/studio/userNames';
 
 const KIND_TONE = { MISSED: 'red', PENDING: 'amber', ABSENCE: 'violet', PRESENT_NO_VISIT: 'sky', PLANNED_MOVE: 'neutral' } as const;
 /** Carry-forward badge: red once the chain was escalated (the limit itself is the owner's policy, shown in the preview). */
@@ -298,6 +300,8 @@ function ExceptionDrawer({ id, onClose, onChanged }: { id: string; onClose: () =
   const reasons = useMaster('missed_reason');
   const [action, setAction] = useState<ExceptionAction | null>(null);
   const e = res.data;
+  // the new person of each action, by name (an absence moves its pieces of work to several people)
+  const actionNames = useUserNames((e?.actions ?? []).flatMap((x) => (x.newUserId ? [x.newUserId] : [])));
   const actionLabel = useActionLabel([e]);
   // What I may do now, as the server lists it.
   const actions = allowedExceptionActions(e);
@@ -356,7 +360,7 @@ function ExceptionDrawer({ id, onClose, onChanged }: { id: string; onClose: () =
                       </p>
                       <p className="text-xs text-ink-3">
                         {fmt.dateTime(c.at)}
-                        {c.reasonCode ? ` · ${reasons.label(c.reasonCode)}` : ''}
+                        {c.reasonCode ? ` · ${workReasonText(c.reasonCode, {}) ?? reasons.label(c.reasonCode)}` : ''}
                         {c.remark ? ` · ${c.remark}` : ''}
                       </p>
                     </li>
@@ -374,7 +378,15 @@ function ExceptionDrawer({ id, onClose, onChanged }: { id: string; onClose: () =
                     id: a.id,
                     title: codeText('p8.exc.action', a.action),
                     meta: `${fmt.dateTime(a.at)} · ${a.actorName ?? (a.params && (a.params as { auto?: unknown }).auto ? t('p8.exc.automatic') : '—')}`,
-                    body: [a.newDate ? fmt.date(a.newDate) : null, a.reason ? reasons.label(a.reason) : null, a.remark].filter(Boolean).join(' · ') || undefined,
+                    // P11-C48 review 2: a system reason (hand-over, moved, cancelled, …) says where the work went
+                    body: workReasonText(a.reason, {}) ? (
+                      <>
+                        <WorkReason reason={a.reason} name={a.newUserId ? (actionNames.get(a.newUserId) ?? null) : null} date={a.newDate ? fmt.date(a.newDate) : null} visitId={a.newVisitId} />
+                        {a.remark ? ` · ${a.remark}` : ''}
+                      </>
+                    ) : (
+                      [a.newDate ? fmt.date(a.newDate) : null, a.reason ? reasons.label(a.reason) : null, a.remark].filter(Boolean).join(' · ') || undefined
+                    ),
                   }))}
                 />
               )}
@@ -517,7 +529,11 @@ function ActionDialog({ rows, detail, action, onClose, onDone }: { rows: Excepti
       }
     } catch (e) {
       const note = single ? null : bulkAlreadyProcessed(e);
-      if (note) {
+      // P11-C48 review 2: the work moved on meanwhile — said, and the row is read again
+      if (isWorkNotCurrent(e)) {
+        setError(e);
+        onDone();
+      } else if (note) {
         setProcessed(note);
         onDone();
       } else setError(e);

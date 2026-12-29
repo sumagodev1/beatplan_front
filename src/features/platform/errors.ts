@@ -6,6 +6,7 @@ import { SEED_PERMISSIONS } from '@/features/rbac/seed';
 import { ApiError, isAlreadySaved, isResultUnknown, isServerBusy, isStillSaving } from '@/api';
 import { authErrorView } from '@/auth';
 import { fmtDate, orgDayOf } from '@/lib/time';
+import { leaveYearLabel } from '@/lib/leaveYear';
 import { getLocale, hasMessage, t, type MessageKey } from '@/i18n';
 import { EXPORT_MAX_ROWS, planPreflightSchema, overridePreflightSchema, type LanguageLabels, type OverridePreflight, type PlanPreflight } from './schemas';
 
@@ -67,6 +68,8 @@ type Details = Record<string, unknown>;
 /** Today as YYYY-MM-DD in the organization's time zone (review M3). */
 const localToday = () => orgDayOf();
 const num = (v: unknown) => (typeof v === 'number' ? v : typeof v === 'string' && v !== '' ? Number(v) : undefined);
+/** A count with digit groups (export rows), or the plain label. */
+const grouped = (v: unknown) => (typeof v === 'number' ? v.toLocaleString('en-IN') : label(v));
 const label = (v: unknown) => (v === null ? t('p.unlimited') : v === undefined ? '—' : String(v));
 
 export function isApiError(e: unknown, code?: string): e is ApiError {
@@ -152,6 +155,12 @@ export function fieldMessage(message: string, params?: Record<string, unknown>, 
   const head = segs[0] ?? '';
   // Phase 8: plan item issues (`items.N.<field>`) are worded per field: err.field.<CODE>.items.<field>.
   const last = segs.length > 2 ? segs[segs.length - 1] : '';
+  // P11-C50: a plan's own load refused — the day in the org's format, the customer by name (null: not visible to the caller)
+  if (m && head === 'items' && segs.length === 1 && (m[1] === 'DUPLICATE_VISIT' || m[1] === 'CAPACITY_EXCEEDED') && params) {
+    const day = typeof params.date === 'string' ? fmtDate(params.date) : '';
+    if (m[1] === 'CAPACITY_EXCEEDED') return t('err.field.CAPACITY_EXCEEDED.items', { ...paramValues(params), date: day });
+    return typeof params.customerName === 'string' && params.customerName ? t('err.field.DUPLICATE_VISIT.items', { ...paramValues(params), date: day }) : t('err.field.DUPLICATE_VISIT.items.noName', { date: day });
+  }
   if (m && head && last && hasMessage(`err.field.${m[1]}.${head}.${last}`)) return t(`err.field.${m[1]}.${head}.${last}` as MessageKey, { detail: m[2] ?? '', ...paramValues(params) });
   if (m && head && hasMessage(`err.field.${m[1]}.${head}`)) return t(`err.field.${m[1]}.${head}` as MessageKey, { detail: m[2] ?? '', ...paramValues(params) });
   if (m && hasMessage(`err.field.${m[1]}`)) return t(`err.field.${m[1]}` as MessageKey, { detail: m[2] ?? '', ...paramValues(params) });
@@ -242,11 +251,20 @@ export function platformErrorView(e: unknown): PlatformErrorView {
         const later = typeof d.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d.day) && d.day > localToday() ? ` ${t('err.QUOTA_EXCEEDED.onDay', { day: fmtDate(d.day) })}` : '';
         return { code: e.code, title: title(e.code), message: base + later, upgradeHint: true };
       }
+      // Phase 11 §6.4: the monthly export rows (`limitKey`, `used`, `limit`, `requested`).
+      if (typeof d.limitKey === 'string' && hasMessage(`err.QUOTA_EXCEEDED.${d.limitKey}`))
+        return { code: e.code, title: title(e.code), message: t(key(`err.QUOTA_EXCEEDED.${d.limitKey}`), { limit: grouped(limit ?? null), used: grouped(d.used), requested: grouped(d.requested) }), upgradeHint: true };
       // Phase 6: studio quotas name the entitlement (`details.key`: max_custom_entities / max_forms / max_workflows).
       if (typeof d.key === 'string' && hasMessage(`err.QUOTA_EXCEEDED.${d.key}`))
         return { code: e.code, title: title(e.code), message: t(key(`err.QUOTA_EXCEEDED.${d.key}`), { limit: label(limit ?? null), used: label(d.used) }), upgradeHint: true };
       return { code: e.code, title: title(e.code), message: t('err.QUOTA_EXCEEDED', { level: label(d.levelOrder), limit: label(limit ?? null), used: label(d.used) }), upgradeHint: true };
     }
+    case 'INSUFFICIENT_BALANCE':
+      // §13.L1: a leave year that has not begun and gets no days by itself; or a balance that counts days not posted yet.
+      if (d.reason === 'YEAR_NOT_OPENED') return { code: e.code, title: title(e.code), message: t('err.INSUFFICIENT_BALANCE.YEAR_NOT_OPENED', { year: typeof d.year === 'number' ? leaveYearLabel(d.year) : label(d.year) }) };
+      if (d.expected === true && num(d.available) !== undefined)
+        return { code: e.code, title: title(e.code), message: t('err.INSUFFICIENT_BALANCE.expected', { available: grouped(d.available), requested: grouped(d.requested) }) };
+      return { code: e.code, title: title(e.code), message: t('err.INSUFFICIENT_BALANCE') };
     case 'STORAGE_LIMIT_EXCEEDED':
       return { code: e.code, title: title(e.code), message: t('err.STORAGE_LIMIT_EXCEEDED'), upgradeHint: true };
     case 'INVALID_TRANSITION': {
@@ -280,6 +298,17 @@ export function platformErrorView(e: unknown): PlatformErrorView {
         return { code: e.code, title: title(e.code), message: t(d.part === 'MORNING' ? 'err.CONFLICT.OVERLAPPING_LEAVE.MORNING' : 'err.CONFLICT.OVERLAPPING_LEAVE.AFTERNOON', { date: fmtDate(d.date) }) };
       return { code: e.code, title: title(e.code), message: hasMessage(`err.CONFLICT.${reason}`) ? t(key(`err.CONFLICT.${reason}`)) : t('err.CONFLICT') };
     }
+    // Phase 11 §6 / §13.B7b: the download of an export job.
+    case 'EXPORT_NOT_READY':
+    case 'EXPORT_EXPIRED':
+    case 'EXPORT_SCOPE_CHANGED':
+      return { code: e.code, title: title(e.code), message: t(key(`err.${e.code}`)) };
+    case 'RATE_LIMITED':
+      if (d.reason === 'TOO_MANY_WAITING') return { code: e.code, tone: 'warning', title: title(e.code), message: t('err.RATE_LIMITED.TOO_MANY_WAITING', { max: label(d.max) }) };
+      {
+        const v = authErrorView(e);
+        return { code: v.code, tone: 'warning', title: v.title, message: v.message };
+      }
     case 'DUPLICATE':
       // Phase 7: `details.field` names the taken value (customer / beat / geofence `code`).
       if (typeof d.field === 'string' && hasMessage(`err.DUPLICATE.${d.field}`)) return { code: e.code, title: title(e.code), message: t(key(`err.DUPLICATE.${d.field}`)) };
@@ -310,6 +339,13 @@ export function platformErrorView(e: unknown): PlatformErrorView {
         const base = hasMessage(`rbac.scope.${String(d.dataScope)}`) ? t(key(`rbac.scope.${String(d.dataScope)}`)) : String(d.dataScope ?? '—');
         // CR-002 / CR-006: the depth limit and the permission whose scope is too broad, when the server names them.
         const scope = typeof d.scopeMaxDepth === 'number' ? t('rbac.scope.depth', { scope: base, n: d.scopeMaxDepth }) : base;
+        // DATA_SCOPE_RULES §4: a reporting line and a territory never contain each other (ownDataScope names the caller's)
+        const sub = (x: unknown) => x === 'REPORTING_SUBTREE' || x === 'TERRITORY_SUBTREE';
+        if (sub(d.ownDataScope) && sub(d.dataScope) && d.ownDataScope !== d.dataScope) {
+          const ownBase = t(key(`rbac.scope.${String(d.ownDataScope)}`));
+          const own = typeof d.ownScopeMaxDepth === 'number' ? t('rbac.scope.depth', { scope: ownBase, n: d.ownScopeMaxDepth }) : ownBase;
+          return { code: e.code, title: title(e.code), message: t('err.FORBIDDEN.SCOPE_ESCALATION.other', { scope, own }) };
+        }
         if (typeof d.scopedPermission === 'string')
           return { code: e.code, title: title(e.code), message: t('err.FORBIDDEN.SCOPE_ESCALATION.perm', { scope, permission: permissionNamer(d.scopedPermission) }) };
         return { code: e.code, title: title(e.code), message: t('err.FORBIDDEN.SCOPE_ESCALATION', { scope }) };
@@ -332,7 +368,8 @@ export function platformErrorView(e: unknown): PlatformErrorView {
       return { code: e.code, title: t('rbac.denied.channel.title'), message: t('rbac.denied.channel.body') };
     case 'VALIDATION_FAILED':
       // E8: an export above the row cap is refused with `details.reason: TOO_MANY_ROWS`.
-      if (detailReason(e.details) === 'TOO_MANY_ROWS') return { code: e.code, title: t('err.TOO_MANY_ROWS.title'), message: t('err.TOO_MANY_ROWS', { max: EXPORT_MAX_ROWS.toLocaleString('en-IN') }) };
+      // Phase 11 §13.B7b: the background export names its own limit (`max`); the direct exports keep EXPORT_MAX_ROWS.
+      if (detailReason(e.details) === 'TOO_MANY_ROWS') return { code: e.code, title: t('err.TOO_MANY_ROWS.title'), message: t('err.TOO_MANY_ROWS', { max: (num(d.max) ?? EXPORT_MAX_ROWS).toLocaleString('en-IN') }) };
       {
         // Phase 4: `details.reason` (CYCLE …) or a known field rule (an active role emptied of permissions).
         const reason = detailReason(e.details) ?? '';

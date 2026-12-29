@@ -3,6 +3,7 @@
  * live in `ui.tsx`; the test also scans the backend checkout next to this repository (BACKEND_SRC overrides its `src`
  * folder) for flags it writes and fails on one the web does not list. An unknown flag reads "Marked for review".
  */
+import { backendSrcPath, requireBackendFile } from '@/test/contractSpec';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -47,7 +48,8 @@ describe('review flags read as words', () => {
   it('a flag this build does not know reads "Marked for review"', () => {
     expect(codeWord('flag', 'SOMETHING_NEW')).toBe('Marked for review');
   });
-  const src = process.env.BACKEND_SRC ?? resolve(__dirname, '../../../../beatplan_back/src');
+  const src = backendSrcPath(resolve(__dirname, '../../../../beatplan_back/src'));
+  requireBackendFile(existsSync(src), src, 'backend flags');
   it.skipIf(!existsSync(src))('every flag the backend writes is known to the web', () => {
     const found = new Set<string>();
     for (const file of filesOf(src))

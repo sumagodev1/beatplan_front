@@ -51,7 +51,8 @@ export const notificationsApi = {
   savePreferences: (body: { version: number; events: { eventCode: string; channel: string; enabled: boolean }[] }) => put('/me/notification-preferences', body, S.notificationPreferencesSchema),
 };
 /** PHASE9_CONTRACT §2: my language for the app and notifications (null = the organization's default). */
-const mePreferencesSchema = z.object({ language: z.string().nullable() });
+/** §13.B7a-3 `MePreferences`: my language (null = the organization default), the languages offered and the default. */
+export const mePreferencesSchema = z.object({ language: z.string().nullable(), languages: z.array(z.string()), defaultLanguage: z.string() }).loose();
 export const mePreferencesApi = {
   get: () => get('/me/preferences', mePreferencesSchema),
   set: (language: string | null) => patch('/me/preferences', { language }, mePreferencesSchema),
@@ -130,6 +131,8 @@ export const leaveApi = {
   adjust: (body: { userId: string; typeCode: string; year: number; delta: number; reason: string }, key?: string) => postIdem('/admin/leave/balances/adjust', body, S.leaveBalanceSchema, key),
   ledger: (q: { userId: string; typeCode?: string; year?: number }) => get('/admin/leave/ledger', z.array(S.ledgerEntrySchema), q),
   calendar: (q: { from: string; to: string; nodeId?: string; teamId?: string }) => get('/admin/leave/calendar', z.array(S.leaveCalendarRowSchema), q),
+  /** §13.B7a-3: my own leave (balances of the current leave year, requests, types, policy) — no manager rights needed. */
+  mine: () => get('/me/leave', S.myLeaveSchema),
   /** §11.12: what my request would cost (working days, balance after, overlap, planned visits). */
   preview: (q: { typeCode: string; fromDate: string; toDate: string; fromHalf?: string; toHalf?: string }) => get('/admin/leave/preview', S.leavePreviewSchema, q),
 };

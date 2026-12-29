@@ -4,6 +4,7 @@
  *  H2 — the read-only review mode of the approval drawer (role-bound field, master dropdown, stored calculated value);
  *  L9 — the renderer builds `$ctx` / `today` exactly like the server (`exprContext` → buildContextData, `todayIn`).
  */
+import { backendSrcPath, requireBackendFile } from '@/test/contractSpec';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -124,7 +125,8 @@ describe('L9: the web context equals the server context', () => {
     expect(engineContextOf(null, undefined, LATE_UTC).data).toEqual(buildContextData({ channel: 'WEB' }));
   });
 
-  const DATES = resolve(__dirname, '../../../../beatplan_back/src/common/dates.ts');
+  const DATES = resolve(backendSrcPath(resolve(__dirname, '../../../../beatplan_back/src')), 'common/dates.ts');
+  requireBackendFile(existsSync(DATES), DATES, 'server date context');
   it.skipIf(!existsSync(DATES))('the server still computes today with Intl en-CA in the tenant time zone', () => {
     expect(readFileSync(DATES, 'utf8')).toContain("new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(at)");
   });

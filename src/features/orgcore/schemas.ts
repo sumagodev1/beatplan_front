@@ -4,6 +4,7 @@
  * with exactly these shapes.
  */
 import { z } from 'zod';
+import { deviceLimitSchema } from '@/auth/schemas';
 
 const n = z.number();
 const s = z.string();
@@ -183,7 +184,8 @@ export type EmployeeTeam = z.infer<typeof employeeTeamSchema>;
 const refSchema = z.object({ id: s, name: s }).loose();
 const nodeRefSchema = z.object({ nodeId: s, code: s, name: s }).loose();
 export const profileCorrectionSchema = z
-  .object({ fields: z.array(s), note: opt(s), requestedAt: s, status: z.enum(['OPEN', 'RESOLVED']), resolvedAt: opt(s), resolvedBy: opt(s), resolution: opt(s) })
+  // clientId: the phone's operation id of the request (offline outbox); null from the web.
+  .object({ clientId: opt(s), fields: z.array(s), note: opt(s), requestedAt: s, status: z.enum(['OPEN', 'RESOLVED']), resolvedAt: opt(s), resolvedBy: opt(s), resolution: opt(s) })
   .loose();
 export type ProfileCorrection = z.infer<typeof profileCorrectionSchema>;
 /** §11.2 EmployeeRow. */
@@ -232,6 +234,8 @@ export const employeeDetailSchema = employeeRowSchema
     correctionRequest: opt(profileCorrectionSchema),
     territories: z.array(employeeTerritorySchema).nullish().transform((v) => v ?? []),
     teams: z.array(employeeTeamSchema).nullish().transform((v) => v ?? []),
+    /** §13.B7a-3: the effective device limit and the active devices; null without `device.record.view` for this person. */
+    deviceLimit: deviceLimitSchema.extend({ activeDevices: n }).nullish(),
     version: n,
   })
   .loose();
@@ -256,7 +260,8 @@ export const moveSnapshotSchema = z
   .object({ status: s, reporting: opt(nodeRefSchema), territories: z.array(placedNodeSchema), team: opt(refSchema), calendarId: opt(s) })
   .loose();
 export type MoveSnapshot = z.infer<typeof moveSnapshotSchema>;
-export const MOVE_WARNINGS = ['WORK_LEFT_WITH_PERSON', 'DATED_END_KEPT', 'SAME_REPORTING_NODE'] as const;
+/** Warnings this web words; any other code is shown with a general sentence (`moveWarning`). */
+export const MOVE_WARNINGS = ['WORK_LEFT_WITH_PERSON', 'DATED_END_KEPT', 'SAME_REPORTING_NODE', 'NO_PERMISSION_TO_MOVE', 'CAPACITY_EXCEEDED', 'DUPLICATE_VISIT'] as const;
 const codedSchema = z.object({ code: s, params: z.record(s, z.unknown()).nullish().transform((v) => v ?? {}) }).loose();
 export type Coded = z.infer<typeof codedSchema>;
 /** §11.3 EmployeeMoveResult (preview and commit). */

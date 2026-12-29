@@ -200,6 +200,16 @@ export const sessionSchema = z.object({
 export type SessionInfo = z.infer<typeof sessionSchema>;
 export const sessionListSchema = z.array(sessionSchema);
 
+/** §13.B7a-3 `DeviceLimit`: the smaller of the person's policy value and the plan's limit (null = none in the plan). */
+export const DEVICE_LIMIT_SOURCES = ['DEFAULT', 'ORG', 'ROLE', 'USER'] as const;
+export const deviceLimitSchema = z.object({
+  maxDevices: z.number(),
+  policyLimit: z.number(),
+  entitlementLimit: z.number().nullable(),
+  policySource: z.enum(DEVICE_LIMIT_SOURCES).or(z.string()),
+});
+export type DeviceLimit = z.infer<typeof deviceLimitSchema>;
+
 export const deviceSchema = z.object({
   id: z.string(),
   user: z.object({ id: z.string(), name: z.string(), employeeCode: z.string().nullish() }),
@@ -215,6 +225,8 @@ export const deviceSchema = z.object({
   revokeReason: z.string().nullish(),
   /** A wipe order is pending for this (revoked) device (C1); shown as a badge, not a status. */
   wipeRequested: z.boolean().default(false),
+  /** §13.B7a-3: the person's effective device limit (an older server sends none). */
+  deviceLimit: deviceLimitSchema.nullish(),
   // Optional extras (mock / later phases): integrity flags.
   rooted: z.boolean().optional(),
   mockLocationDetected: z.boolean().optional(),

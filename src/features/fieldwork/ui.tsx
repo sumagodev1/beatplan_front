@@ -13,6 +13,7 @@ import { tenantAuth } from '@/auth';
 import { useSession } from '@/store/session';
 import { Badge } from '@/components/ui';
 import { labelOf } from '@/features/studio/hooks';
+import { knownLeaveStartMonth, rememberLeaveStartMonth } from '@/lib/leaveYear';
 import { usePlanFormat } from '@/features/planning/ui';
 import type { Tone } from '@/types';
 import { useOrgPolicy } from '@/features/rbac/hooks';
@@ -297,6 +298,23 @@ export function usePolicyValue<T>(path: string): T | undefined {
   const [section, field] = path.split('.');
   const v = res.data?.effective?.[section]?.[field];
   return (v === undefined || v === null ? SERVER_SEED.policyFields.find((f) => f.path === path)?.default : v) as T | undefined;
+}
+
+/**
+ * Review of 83b947a S5: the leave year's start month only when it is really known — the organization policy readable
+ * and loaded, else what `GET /me/leave` said (remembered) — never the seed default standing in for it.
+ */
+export function useLeaveStartMonth(): number | null {
+  const p = usePerms();
+  const readable = p.has('org.profile.view');
+  const res = useOrgPolicy(readable);
+  if (readable && res.data) {
+    const v = res.data.effective?.leave?.yearStartMonth;
+    const m = typeof v === 'number' ? v : Number(SERVER_SEED.policyFields.find((f) => f.path === 'leave.yearStartMonth')?.default ?? 1);
+    rememberLeaveStartMonth(m);
+    return m;
+  }
+  return knownLeaveStartMonth();
 }
 
 /** A server error's code, details and field issues (VALIDATION_FAILED details are a list of issues). */

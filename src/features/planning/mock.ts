@@ -143,6 +143,8 @@ interface MApproval {
   createdAt: string;
   comment?: string | null;
   decidedAt?: string | null;
+  /** P11-C50: a plan's load warnings at submission (`record.data.warnings`). */
+  warnings?: unknown[];
   decidedBy?: string | null;
 }
 interface MPlan {
@@ -176,6 +178,8 @@ interface MVersion {
   actorId: string | null;
   itemCount: number;
   comment: string | null;
+  /** P11-C50: SUBMIT versions carry the submission's load warnings. */
+  warnings?: unknown[];
 }
 interface MTemplate {
   id: string;
@@ -911,6 +915,7 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       actorName: userName(c.tenantId, v.actorId),
       at: v.at,
       itemCount: v.itemCount,
+      warnings: v.warnings ?? [],
     };
   };
   const planDetail = (c: Caller, p: MPlan) => {
@@ -1273,24 +1278,31 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
     const cur = c.t.items.find((x) => x.id === i.id);
     return !cur || ['PLANNED', 'EXECUTED', 'MISSED', 'PENDING'].includes(itemState(c.t, cur));
   };
+  /** Server PlansService.refuseLoad (P11-C50): every day over the limit and every customer twice, as field issues on `items`. */
   const refuseIfBlocking = (imp: ReturnType<typeof impactOf>) => {
-    const dup = imp.duplicates[0];
-    if (dup)
-      throw err('VALIDATION_FAILED', 'The same customer is planned twice on one day', 400, {
-        reason: 'DUPLICATE_VISIT',
-        date: dup.date,
-        customerId: dup.customerId,
-        policy: 'planning.allowDuplicateVisits',
-      });
-    const over = imp.capacity.find((x) => x.over);
-    if (over)
-      throw err('VALIDATION_FAILED', 'More visits than the daily capacity', 400, {
-        reason: 'CAPACITY_EXCEEDED',
-        date: over.date,
-        planned: over.planned,
-        max: over.max,
-        policy: 'planning.maxVisitsPerDay',
-      });
+    const issues = [
+      ...imp.capacity.filter((x) => x.over).map((x) => ({ path: 'items', code: 'CAPACITY_EXCEEDED', params: { date: x.date, planned: x.planned, max: x.max, policy: 'planning.maxVisitsPerDay' } })),
+      ...imp.duplicates.map((x) => ({ path: 'items', code: 'DUPLICATE_VISIT', params: { date: x.date, customerId: x.customerId, customerName: x.customerName, policy: 'planning.allowDuplicateVisits' } })),
+    ];
+    if (issues.length) throw err('VALIDATION_FAILED', 'The plan breaks the planning rules', 400, issues);
+  };
+  /**
+   * Server checkLoadAtSubmit (P11-C50): the owner's own work is refused as before; what goes beyond the rules only because
+   * of work others put in is a warning. Mock: "others" = reassigned items (the mock's reassignments are a manager's).
+   */
+  const submitLoadWarnings = (c: Caller, p: MPlan) => {
+    const all = itemsOf(c.t, p.id);
+    const own = all.filter((i) => i.source !== 'REASSIGNED');
+    refuseIfBlocking(impactOf(c, p, own));
+    const imp = impactOf(c, p, all);
+    const others = all.filter((i) => i.source === 'REASSIGNED' && i.itemType === 'VISIT' && isLoad(c, i));
+    const named = (ids: (string | null)[]) => [...new Set(ids.filter((x): x is string => !!x))].map((id) => ({ id, name: customerOf(c.tenantId, id)?.name ?? null }));
+    const byDay = new Map<string, string[]>();
+    for (const d of imp.duplicates) byDay.set(d.date, [...(byDay.get(d.date) ?? []), d.customerId]);
+    return [
+      ...imp.capacity.filter((x) => x.over).map((x) => ({ code: 'CAPACITY_EXCEEDED', date: x.date, planned: x.planned, max: x.max, customers: named(others.filter((o) => o.date === x.date).map((o) => o.customerId)) })),
+      ...[...byDay].map(([date, ids]) => ({ code: 'DUPLICATE_VISIT', date, planned: null, max: null, customers: named(ids) })),
+    ].sort((a, b) => a.date.localeCompare(b.date));
   };
   /** The items after a change (add / remove / update), validated; used by edits and change requests alike. */
   const afterChange = (c: Caller, p: MPlan, add: unknown, remove: unknown, update: unknown) => {
@@ -1524,7 +1536,7 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
         return per && x ? { periodStart: per.startDate, periodEnd: per.endDate, periodLabel: periodCode(x.kind, per.startDate) } : {};
       };
       const data = p
-        ? { kind: p.kind, ...span(p), ownerUserId: p.ownerUserId, nodeId: p.nodeId }
+        ? { kind: p.kind, ...span(p), ownerUserId: p.ownerUserId, nodeId: p.nodeId, ...(a.kind === 'PLAN' && a.warnings?.length ? { warnings: a.warnings } : {}) }
         : ch
           ? { planId: ch.planId, planKind: chPlan?.kind, ...span(chPlan), added: ch.add.length, removed: ch.remove.length, updated: ch.update.length, reason: ch.reason }
           : ex
@@ -2225,7 +2237,7 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       for (const id of ids) {
         const it = itemsOf(c.t, p.id).find((x) => x.id === id);
         if (!it) throw invalid('itemIds', 'Not an item of this plan', 'NOT_FOUND');
-        if (it.visitId) throw err('CONFLICT', 'A visit exists for this item', 409, { reason: 'ITEM_HAS_VISIT', itemId: id });
+        if (it.visitId) throw err('CONFLICT', 'Items with a visit cannot be removed; act on the visit instead', 409, { reason: 'ITEM_HAS_VISIT', itemIds: [id] });
       }
       for (const it of c.t.items.filter((x) => ids.includes(x.id))) it.removed = true;
       // Close the gaps in each day's order.
@@ -2306,7 +2318,7 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       }
       if (action === 'submit') {
         if (!itemsOf(c.t, p.id).length) throw err('CONFLICT', 'An empty plan cannot be submitted', 409, { reason: 'PLAN_EMPTY' });
-        refuseIfBlocking(impactOf(c, p, itemsOf(c.t, p.id)));
+        const warnings = submitLoadWarnings(c, p);
         // §11.9.7 H1: an own daily plan is refused while a weekly plan of the owner (any live state) covers its day
         if (isOwnPlan(p) && p.kind === 'DAY') {
           const wk = weekCovering(c.t, p);
@@ -2314,8 +2326,17 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
         }
         // §11.9.6: the seeded rules cover weekly, monthly and OWN daily plans (`plan_daily_own`); a daily plan a manager
         // made (or an own one where the organization has no such rule) waits on the plan
-        p.approvalId = needsRequest(c.t, p) ? (openApproval(c, 'PLAN', p.id, p.ownerUserId ?? c.userId)?.id ?? null) : null;
+        const req = needsRequest(c.t, p) ? openApproval(c, 'PLAN', p.id, p.ownerUserId ?? c.userId) : null;
+        if (req) req.warnings = warnings;
+        p.approvalId = req?.id ?? null;
         p.submittedAt = nowIso();
+        p.version++;
+        p.updatedAt = nowIso();
+        c.t.versions.push({ planId: p.id, status: move.to, version: p.version, at: nowIso(), action: 'SUBMIT', actorId: c.userId, itemCount: itemsOf(c.t, p.id).length, comment, warnings });
+        audit(c, 'plan.submit', 'plan', p.id, comment, { version: p.version });
+        p.status = move.to;
+        save();
+        return planDetail(c, p);
       }
       if (action === 'withdraw') {
         const a = pendingApproval(c, p);
@@ -2344,7 +2365,7 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       const remove = Array.isArray(b.remove) ? b.remove.map(String) : [];
       for (const id of remove) {
         const it = itemsOf(c.t, p.id).find((x) => x.id === id);
-        if (it?.visitId) throw err('CONFLICT', 'A visit exists for this item', 409, { reason: 'ITEM_HAS_VISIT', itemId: id });
+        if (it?.visitId) throw err('CONFLICT', 'Items with a visit cannot be removed; act on the visit instead', 409, { reason: 'ITEM_HAS_VISIT', itemIds: [id] });
       }
       const add = Array.isArray(b.add) ? b.add : [];
       const update = Array.isArray(b.update) ? b.update : [];

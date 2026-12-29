@@ -3,6 +3,7 @@
  * wipe) with confirmation, login-history drawer, and active sessions with revoke. Data comes from
  * `/admin/*` (live backend, or the in-browser mock backed by the sample workspace).
  */
+import { DeviceLimitCell } from '@/features/security/DeviceLimit';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Ban, Cpu, History, LogOut, MapPinOff, RefreshCw, RotateCcw, ShieldAlert, Smartphone } from 'lucide-react';
@@ -173,6 +174,7 @@ function DevicesTab({ canRevoke, employeeTerm }: { canRevoke: boolean; employeeT
     { key: 'createdAt', header: t('devices.col.registered'), cell: (d) => fmtDateTime(d.createdAt), sortValue: (d) => d.createdAt, hideBelow: 'xl' },
     { key: 'lastSeenAt', header: t('devices.col.lastSeen'), cell: (d) => fmtDateTime(d.lastSeenAt), sortValue: (d) => d.lastSeenAt ?? '', hideBelow: 'lg' },
     { key: 'status', header: t('devices.col.status'), cell: (d) => <DeviceStatus device={d} /> },
+    { key: 'limit', header: t('p11.device.col'), cell: (d) => <DeviceLimitCell limit={d.deviceLimit} />, sortValue: (d) => d.deviceLimit?.maxDevices ?? 0, hideBelow: 'lg' },
   ];
 
   const reactivate = async (d: DeviceInfo) => {

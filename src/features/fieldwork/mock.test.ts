@@ -16,7 +16,8 @@ import { authzOf, installRbacMock } from '@/features/rbac/mock';
 import { installPlatformMock } from '@/features/platform/mock';
 import { installHierarchyMock } from '@/features/hierarchy/mock';
 import { installStudioMock } from '@/features/studio/mock';
-import { installOrgCoreMock, mockOrgCoreState } from '@/features/orgcore/mock';
+import { installOrgCoreMock, mockOrgCoreState, mockOrgCoreTenant } from '@/features/orgcore/mock';
+import { mePreferencesSchema } from './api';
 import { installPlanningMock, mockPlanningState, setMockPlanningNow } from '@/features/planning/mock';
 import { carryRecordSchema } from '@/features/planning/schemas';
 import { mockMasterValues } from '@/features/studio/mock';
@@ -85,6 +86,18 @@ describe('notifications (§2)', () => {
     expect(after.unread).toBe(0);
     expect(before.unread).toBeGreaterThanOrEqual(after.unread);
   });
+  it("my language: the organization's languages and default; one not offered is refused (NOT_IN_LANGUAGES)", async () => {
+    const before = await get('/me/preferences', mePreferencesSchema);
+    expect(before).toEqual({ language: null, languages: ['en', 'hi', 'mr'], defaultLanguage: 'en' });
+    expect((await api.patch('/me/preferences', { language: 'hi' })).data).toMatchObject({ language: 'hi' });
+    mockOrgCoreTenant('ten_nova').settings.languages = ['en', 'mr'];
+    // the stored language may be sent back unchanged, another one not offered is refused
+    expect((await api.patch('/me/preferences', { language: 'hi' })).data).toMatchObject({ language: 'hi' });
+    await api.patch('/me/preferences', { language: null });
+    const e = await fail(api.patch('/me/preferences', { language: 'hi' }));
+    expect(e.status).toBe(400);
+    expect(e.details).toEqual([expect.objectContaining({ path: 'language', code: 'NOT_IN_LANGUAGES', params: { languages: ['en', 'mr'] } })]);
+  });
   it('a mandatory event cannot be turned off (409 MANDATORY_EVENT)', async () => {
     const prefs = await get('/me/notification-preferences', S.notificationPreferencesSchema);
     const m = prefs.events.find((e) => e.mandatory);
@@ -128,13 +141,30 @@ describe('attendance totals count each day once (review H1 #2, backend 1b2980a)'
   it('the seeded week: late every day, half-day leave worked, a day closed under the minimum, the weekly off worked', async () => {
     const week = totalsCaseWeek(TODAY);
     const rows = await get(`/admin/attendance/register?from=${week[0]}&to=${week[6]}&pageSize=50`, z.array(S.registerRowSchema));
-    const pick = (t: Record<string, unknown>) => ({ attended: t.attended, absent: t.absent, leave: t.leave, weeklyOff: t.weeklyOff, present: t.present, late: t.late, halfDayLeave: t.halfDayLeave, workedOnOffDay: t.workedOnOffDay });
+    const pick = (t: Record<string, unknown>) => ({
+      attended: t.attended,
+      absent: t.absent,
+      leave: t.leave,
+      weeklyOff: t.weeklyOff,
+      present: t.present,
+      late: t.late,
+      halfDayLeave: t.halfDayLeave,
+      workedOnOffDay: t.workedOnOffDay,
+    });
     const all = rows.map((r) => pick(r.totals));
     expect(all).toContainEqual({ attended: 6, absent: 0, leave: 0, weeklyOff: 1, present: 0, late: 6, halfDayLeave: 0, workedOnOffDay: 0 });
     expect(all).toContainEqual({ attended: 5, absent: 1, leave: 1, weeklyOff: 0, present: 0, late: 0, halfDayLeave: 1, workedOnOffDay: 1 });
     const mixed = rows.find((r) => r.totals.workedOnOffDay === 1 && r.totals.halfDayLeave === 1)!;
     const codes = Object.fromEntries(mixed.days.map((d) => [d.date, [d.statusCode, ...d.statusCodes.filter((c) => c !== d.statusCode)].join('+')]));
-    expect(codes).toEqual({ [week[0]]: 'ON_DUTY', [week[1]]: 'ON_DUTY+LEAVE', [week[2]]: 'ABSENT+EARLY_EXIT', [week[3]]: 'ON_DUTY', [week[4]]: 'LEAVE', [week[5]]: 'ON_DUTY', [week[6]]: 'ON_DUTY+WEEKLY_OFF' });
+    expect(codes).toEqual({
+      [week[0]]: 'ON_DUTY',
+      [week[1]]: 'ON_DUTY+LEAVE',
+      [week[2]]: 'ABSENT+EARLY_EXIT',
+      [week[3]]: 'ON_DUTY',
+      [week[4]]: 'LEAVE',
+      [week[5]]: 'ON_DUTY',
+      [week[6]]: 'ON_DUTY+WEEKLY_OFF',
+    });
     // My attendance gives the same totals to the person.
     caller = { tenantId: 'ten_nova', userId: mixed.userId };
     const mine = await get(`/me/attendance?from=${week[0]}&to=${week[6]}`, S.myAttendanceSchema);
@@ -220,6 +250,21 @@ describe('leave (§4)', () => {
     const ledger = await get(`/admin/leave/ledger?userId=${field}&typeCode=${type.typeCode}&year=2026`, z.array(S.ledgerEntrySchema));
     expect(ledger.some((l) => l.kind === 'USE' && l.requestId === req.id)).toBe(true);
   });
+  it('§13.L1 January in December: the days still to be added count (expected, parts); a year that gets none by itself is YEAR_NOT_OPENED', async () => {
+    caller = { tenantId: 'ten_nova', userId: field };
+    // 2027-01-04 is a Monday; CASUAL accrues 1 day a month (seed), so one day of January is expected
+    const pv = S.leavePreviewSchema.parse((await api.get('/admin/leave/preview?typeCode=CASUAL&fromDate=2027-01-04&toDate=2027-01-04')).data);
+    expect(pv).toMatchObject({ days: 1, available: 1, afterApproval: 0, expected: true });
+    expect(pv.parts).toEqual([{ year: 2027, requested: 1, posted: 0, accrual: 1, carryForward: 0, available: 1 }]);
+    const req = await post('/admin/leave/requests', { typeCode: 'CASUAL', fromDate: '2027-01-04', toDate: '2027-01-04', reason: 'new year' }, S.leaveRequestSchema);
+    expect(req.balance).toMatchObject({ expected: true, parts: [expect.objectContaining({ year: 2027, accrual: 1 })] });
+    // two leave years ahead nothing is added by itself
+    const later = await fail(api.post('/admin/leave/requests', { typeCode: 'CASUAL', fromDate: '2028-01-04', toDate: '2028-01-04', reason: 'x' }));
+    expect(later.details).toMatchObject({ reason: 'YEAR_NOT_OPENED', year: 2028, available: 0 });
+    const two = await fail(api.post('/admin/leave/requests', { typeCode: 'CASUAL', fromDate: '2027-01-05', toDate: '2027-01-06', reason: 'more' }));
+    expect(two.status).toBe(409);
+    expect(two.details).toMatchObject({ requested: 2, year: 2027, expected: true });
+  });
   it('half days as the server reads them: afternoon start (fromHalf SECOND) or morning end (toHalf FIRST); a morning and an afternoon request do not overlap, a full day on top does', async () => {
     caller = { tenantId: 'ten_nova', userId: field };
     const bal = await get(`/admin/leave/balances?userId=${field}&year=2026&pageSize=50`, z.array(S.leaveBalanceSchema));
@@ -303,7 +348,12 @@ describe('§11.8 final backend shapes (visits without a position, field-work sta
     const noFix = await get(`/admin/visits?date=${TODAY}&flag=NO_FIX&pageSize=200`, z.array(S.visitRowSchema));
     expect(noFix.length).toBeGreaterThan(0);
     expect(noFix.every((r) => r.flags.includes('NO_FIX') && r.radiusResult === 'NO_FIX' && r.checkInDistanceM === null)).toBe(true);
-    expect(all.filter((r) => r.flags.includes('NO_FIX')).map((r) => r.id).sort()).toEqual(noFix.map((r) => r.id).sort());
+    expect(
+      all
+        .filter((r) => r.flags.includes('NO_FIX'))
+        .map((r) => r.id)
+        .sort(),
+    ).toEqual(noFix.map((r) => r.id).sort());
     // every row carries the field (null when the visit had a position, or an older build sent no reason)
     expect(all.every((r) => 'noFixReason' in r)).toBe(true);
     expect(all.filter((r) => r.radiusResult !== 'NO_FIX').every((r) => r.noFixReason === null)).toBe(true);
@@ -474,7 +524,9 @@ describe('file uploads (Phase 10 §8.1)', () => {
   });
   it('refuses a type or size the purpose does not allow, a system-only purpose, and a wrong hash', async () => {
     expect((await fail(api.post('/files/presign-upload', { purpose: 'FORM_FILE', mime: 'video/mp4', sizeBytes: 10, sha256: sha }))).details).toMatchObject([{ path: 'mime', code: 'NOT_ALLOWED' }]);
-    expect((await fail(api.post('/files/presign-upload', { purpose: 'FORM_FILE', mime: 'image/png', sizeBytes: 21 * 1024 * 1024, sha256: sha }))).details).toMatchObject([{ path: 'sizeBytes', code: 'TOO_LARGE' }]);
+    expect((await fail(api.post('/files/presign-upload', { purpose: 'FORM_FILE', mime: 'image/png', sizeBytes: 21 * 1024 * 1024, sha256: sha }))).details).toMatchObject([
+      { path: 'sizeBytes', code: 'TOO_LARGE' },
+    ]);
     expect((await fail(api.post('/files/presign-upload', { purpose: 'EXPORT', mime: 'text/csv', sizeBytes: 10, sha256: sha }))).details).toMatchObject([{ path: 'purpose', code: 'NOT_ALLOWED' }]);
     const tk = await post('/files/presign-upload', { purpose: 'FORM_FILE', mime: 'application/pdf', sizeBytes: 10, sha256: sha }, ticketSchema);
     await api.put(`/files/blob/${tk.fileId}`, { sizeBytes: 10, mime: 'application/pdf' });
@@ -526,7 +578,12 @@ describe('Phase 11 §13.B1 in the mock (beatplan_back faa4eb9)', () => {
     expect(mine.some((n) => n.templateKey === 'policy.productive_rule_option')).toBe(false);
   });
   it('an organization that existed before keeps OUTCOME; the platform default for new organizations is the guide’s rule', async () => {
-    const pol = (await api.get('/admin/policies')).data as { values?: Record<string, unknown>; policy?: Record<string, unknown>; effective: Record<string, unknown>; fields: { path: string; default: unknown; options?: string[] }[] };
+    const pol = (await api.get('/admin/policies')).data as {
+      values?: Record<string, unknown>;
+      policy?: Record<string, unknown>;
+      effective: Record<string, unknown>;
+      fields: { path: string; default: unknown; options?: string[] }[];
+    };
     const field = pol.fields.find((f) => f.path === 'visit.productiveRule')!;
     expect(field.default).toBe('OUTCOME_OR_FORM_OR_TASK');
     expect(field.options).toEqual(['OUTCOME', 'OUTCOME_OR_FORM', 'OUTCOME_OR_TASK', 'OUTCOME_OR_FORM_OR_TASK']);

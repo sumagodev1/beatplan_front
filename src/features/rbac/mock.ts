@@ -28,14 +28,14 @@ import { uuid } from '@/lib/utils';
 import type { Role as WsRole, Workspace } from '@/types';
 import { setMockAuthzProvider, type MockAuthz } from '@/auth/mock/mockAuth';
 import { EXPORT_MAX_ROWS } from '@/features/platform/schemas';
-import { mockAssertUserLimit, mockEnabledModules, mockTenantUsers, mockUpdateTenantUser, setMockRoleGrantCheck, setMockRoleKeyCheck, toCsv } from '@/features/platform/mock';
+import { mockAssertUserLimit, mockEnabledModules, mockLimit, mockTenantUsers, mockUpdateTenantUser, setMockRoleGrantCheck, setMockRoleKeyCheck, toCsv } from '@/features/platform/mock';
 import { ROLE_COLORS } from './shared';
 import {
   OWN_GRANT,
   SCOPE_DEPTH_MAX,
   broadestGrant,
-  compareGrants,
   grantOf,
+  intersectGrants,
   isSubtreeScope,
   roleGrants,
   channelOf,
@@ -504,15 +504,10 @@ export function authzOf(tenantId: string, userId: string): MockAuthz & { scopesB
   };
 }
 
-/** The actor's scope for an action: `all` of the keys → the narrowest of them (server grantFor). */
-function grantFor(tenantId: string, actorId: string, keys: readonly string[]): ScopeGrant {
+/** The actor's grants for an action that needs `all` of the keys: a record must be inside every one (server grantsFor). */
+function grantsFor(tenantId: string, actorId: string, keys: readonly string[]): ScopeGrant[] {
   const per = authzOf(tenantId, actorId).scopesByPermission;
-  let out: ScopeGrant | null = null;
-  for (const k of keys) {
-    const g = per[k] ?? OWN_GRANT;
-    if (!out || compareGrants(g, out) < 0) out = g;
-  }
-  return out ?? OWN_GRANT;
+  return keys.length ? intersectGrants(keys.map((k) => per[k] ?? OWN_GRANT)) : [OWN_GRANT];
 }
 
 /* ---------------- Phase 5 hooks (installed by the hierarchy mock) ---------------- */
@@ -575,7 +570,17 @@ export function mockLiveRoles(tenantId: string): { id: string; key: string; name
 
 /** Users the actor may see for `permission` (§5 / CR-006; from the tree once Phase 5 is installed, else `reportsToUserId`). */
 function visibleUserIds(tenantId: string, actorId: string, permission: string | readonly string[] = 'employee.record.view'): Set<string> | 'ALL' {
-  const g = grantFor(tenantId, actorId, typeof permission === 'string' ? [permission] : permission);
+  // Every grant must hold (server intersectGrants): the reporting line AND the territory when both are needed.
+  const sets = grantsFor(tenantId, actorId, typeof permission === 'string' ? [permission] : permission)
+    .map((g) => visibleFor(tenantId, actorId, g))
+    .filter((v): v is Set<string> => v !== 'ALL');
+  if (!sets.length) return 'ALL';
+  const [first, ...rest] = sets;
+  return new Set([...first!].filter((id) => rest.every((v) => v.has(id))));
+}
+
+/** Users inside one grant of the actor. */
+function visibleFor(tenantId: string, actorId: string, g: ScopeGrant): Set<string> | 'ALL' {
   if (g.dataScope === 'ORG') return 'ALL';
   const out = new Set([actorId]);
   if (!isSubtreeScope(g.dataScope)) return out;
@@ -644,11 +649,14 @@ function grantError(b: GrantBlock, target: 'role' | 'user'): ApiError {
       permission: b.permission,
     });
   if (b.reason === 'OWN_ROLES') return err('FORBIDDEN', 'You cannot change your own roles', 403, { reason: 'OWN_ROLES', permission: ROLE_MANAGE });
-  return err('FORBIDDEN', target === 'role' ? 'You cannot give a role that sees more than you do' : 'You cannot change a user who sees more than you do', 403, {
+  // server `escalation` (DATA_SCOPE_RULES §4): the given scope and the caller's own one
+  return err('FORBIDDEN', target === 'role' ? 'You cannot give a role that is not inside your own scope' : 'You cannot change a user who is not inside your own scope', 403, {
     reason: 'SCOPE_ESCALATION',
+    scopedPermission: b.scopedPermission,
     dataScope: b.dataScope,
     scopeMaxDepth: b.scopeMaxDepth ?? null,
-    scopedPermission: b.scopedPermission,
+    ownDataScope: b.ownDataScope ?? null,
+    ownScopeMaxDepth: b.ownScopeMaxDepth ?? null,
     permission: ROLE_MANAGE,
   });
 }
@@ -898,7 +906,7 @@ export function installRbacMock(server: MockServer, auth: RbacMockAuth, options:
   state = (persist && loadJSON<MockRbacState>(KEY)) || { tenants: {} };
   // A fresh RBAC mock starts without the Phase 5 tree; installHierarchyMock (called after it) adds it.
   setMockHierarchyHooks(null);
-  setMockAuthzProvider({ authz: authzOf });
+  setMockAuthzProvider({ authz: authzOf, deviceLimit: mockDeviceLimit });
   setPersonaPermissions((tid, uid) => (tenant(tid) ? authzOf(tid, uid).permissions : null));
   setMockRoleKeyCheck((tid, key) => liveRoles(tenant(tid)).some((r) => r.key === key && roleGrants(r.status)));
   // POST /admin/users: the same grant rules as PUT …/roles (no escalation through employee.record.edit).
@@ -1641,6 +1649,31 @@ export function installRbacMock(server: MockServer, auth: RbacMockAuth, options:
 }
 
 /** Phase 7 hook: the organization's effective policy (defaults + organization layer), flattened (`customer.duplicateRadiusM` …). */
+/**
+ * §13.B7a-3 `DeviceLimit` of one person, as the server's `deviceLimitsFor`: the person's effective
+ * `device.maxDevicesPerUser` (organization → role → employee; at least 1) and the plan's `max_devices_per_user`
+ * (null = no limit); the smaller one applies. `policySource` names the layer only, never the role.
+ */
+export function mockDeviceLimit(tenantId: string, userId: string): { maxDevices: number; policyLimit: number; entitlementLimit: number | null; policySource: 'DEFAULT' | 'ORG' | 'ROLE' | 'USER' } {
+  const t = tenant(tenantId);
+  const u = userOf(tenantId, userId);
+  const { effective, sources } = mergePolicy({
+    defaults: defaultPolicy(),
+    org: t.orgPolicy,
+    roles: u ? grantingRoles(tenantId, userId).map((r) => ({ key: r.key, policyPriority: r.policyPriority, policy: r.policy })) : [],
+    user: u?.policy ?? null,
+  });
+  const v = Number((effective as { device?: { maxDevicesPerUser?: unknown } }).device?.maxDevicesPerUser);
+  const policyLimit = Number.isInteger(v) && v >= 1 ? v : 1;
+  const entitlementLimit = mockLimit(tenantId, 'max_devices_per_user');
+  return {
+    maxDevices: entitlementLimit === null ? policyLimit : Math.min(policyLimit, entitlementLimit),
+    policyLimit,
+    entitlementLimit,
+    policySource: (sources['device.maxDevicesPerUser'] ?? 'DEFAULT').split(':')[0] as 'DEFAULT' | 'ORG' | 'ROLE' | 'USER',
+  };
+}
+
 export function mockOrgPolicyValues(tenantId: string): Record<string, unknown> {
   return flattenPolicy(mergePolicy({ defaults: defaultPolicy(), org: tenant(tenantId).orgPolicy, roles: [], user: null }).effective) as Record<string, unknown>;
 }

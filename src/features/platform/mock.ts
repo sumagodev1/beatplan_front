@@ -263,6 +263,11 @@ export function mockLimit(tenantId: string, key: string): number | null {
   const r = resolve(tenantId).get(key);
   return r ? r.limit : null;
 }
+/** A FEATURE entitlement of the organization (Phase 11 W4: `data_export`); a key the catalogue lacks = off. */
+export function mockFeatureOn(tenantId: string, key: string): boolean {
+  syncSampleTenants();
+  return Boolean(resolve(tenantId).get(key)?.enabled) && Boolean(activeSub(tenantId));
+}
 /** §11.9.5 approval levels per rule: plan limit `max_approval_levels` (missing → 5, unlimited → 15, at most 15). */
 export function mockApprovalLevels(tenantId: string): number {
   syncSampleTenants();

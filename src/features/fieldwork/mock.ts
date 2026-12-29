@@ -461,6 +461,8 @@ interface TField {
   notifs: MNotif[];
   deliveries: MDelivery[];
   prefs: Record<string, { version: number; off: string[] }>;
+  /** §13.B7a-3 `/me/preferences`: a person's own language (absent / null = the organization default). */
+  languages?: Record<string, string | null>;
   events: Record<string, { enabled?: boolean; urgent?: boolean; defaultChannels?: string[]; version: number }>;
   templates: { templateKey: string; channel: string; locale: string; subject: string | null; body: string; version: number }[];
   channels: Record<string, boolean>;
@@ -527,6 +529,13 @@ let nowFn: () => Date = () => new Date();
 /** Test hook: the mock's clock. */
 export function setMockFieldworkNow(fn: (() => Date) | null) {
   nowFn = fn ?? (() => new Date());
+}
+/** Phase 11 (W4): an in-app notice from another mock (export ready / failed), as the server's dispatcher sends it. */
+export function mockNotify(tenantId: string, userId: string, templateKey: string, data: Record<string, unknown>) {
+  const t = tenantState(tenantId);
+  seed(tenantId, t);
+  notify(tenantId, t, userId, templateKey, data, {});
+  save();
 }
 export function mockFieldworkState(): MockState {
   return state;
@@ -1697,6 +1706,24 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
       }),
     };
   };
+  /** §13.B7a-3: my language, with the organization's languages and its default; a language not offered is refused. */
+  const myPrefs = (c: Caller) => {
+    const s = mockOrgCoreTenant(c.tenantId).settings;
+    return { language: c.t.languages?.[c.userId] ?? null, languages: [...s.languages], defaultLanguage: s.defaultLanguage };
+  };
+  server.on('GET', '/me/preferences', (req) => myPrefs(caller(req, null)));
+  server.on('PATCH', '/me/preferences', (req) => {
+    const c = caller(req, null);
+    const b = body(req);
+    const language = b.language === null ? null : str(b.language);
+    if (language !== null && !/^[a-z]{2}(-[A-Z]{2})?$/.test(language)) throw invalid('language', 'Invalid language');
+    const offered = mockOrgCoreTenant(c.tenantId).settings.languages as string[];
+    // A stored language the organization no longer offers may be sent back unchanged (server setLanguage).
+    if (language !== null && !offered.includes(language) && (c.t.languages?.[c.userId] ?? null) !== language) throw err('VALIDATION_FAILED', 'Invalid request', 400, [{ path: 'language', code: 'NOT_IN_LANGUAGES', params: { languages: offered } }]);
+    (c.t.languages ??= {})[c.userId] = language;
+    save();
+    return myPrefs(c);
+  });
   server.on('GET', '/me/notification-preferences', (req) => prefsOf(caller(req, null)));
   server.on('PUT', '/me/notification-preferences', (req) => {
     const c = caller(req, null);
@@ -2549,12 +2576,44 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
       version: rows.length + 1,
     };
   };
+  /**
+   * §13.L1 (server leave-expected.ts, simplified to the first leave year of a request): for the next calendar leave
+   * year, the monthly accrual up to the month of the first day (up to `maxPerYear`) and the carry-forward of what is
+   * left now (up to `carryForwardMax`, only a carried type) count until posted. Nothing posts by itself → notOpened.
+   */
+  const expectedOf = (c: Caller, userId: string, typeCode: string, fromDate: string, requested: number) => {
+    const year = Number(fromDate.slice(0, 4));
+    const current = Number(today().slice(0, 4));
+    const posted = balanceOf(c, userId, typeCode, year);
+    const md = (mockMasterValues(c.tenantId, 'leave_type').find((v) => v.code === typeCode)?.metadata ?? {}) as Record<string, unknown>;
+    let accrual = 0;
+    let carryForward = 0;
+    if (year === current + 1) {
+      const perMonth = Number(md.accrualPerMonth ?? 0);
+      const cap = typeof md.maxPerYear === 'number' ? md.maxPerYear : Infinity;
+      if (perMonth > 0) accrual = round2(Math.max(0, Math.min(perMonth * Number(fromDate.slice(5, 7)), cap - posted.accrued)));
+      if (md.carryForward === true) {
+        const left = balanceOf(c, userId, typeCode, current).available;
+        const max = typeof md.carryForwardMax === 'number' ? md.carryForwardMax : Infinity;
+        carryForward = round2(Math.max(0, Math.min(left, max)));
+      }
+    }
+    const expected = accrual + carryForward > 0;
+    const part = { year, requested, posted: posted.available, accrual, carryForward, available: round2(posted.available + accrual + carryForward) };
+    return { part, expected, notOpened: year > current && !expected, answer: expected ? { expected: true as const, parts: [part] } : {} };
+  };
   // Server leave-rules `leaveDays` (P11-W4): only an afternoon start (fromHalf SECOND) or a morning end (toHalf FIRST)
   // makes a day half; on a one-day request either does.
   const workingDays = (c: Caller, userId: string, from: string, to: string, fromHalf: string | null, toHalf: string | null) => {
     void c;
     void userId;
     return leaveDayList({ fromDate: from, toDate: to, fromHalf: fromHalf as MLeave['fromHalf'], toHalf: toHalf as MLeave['toHalf'] }).reduce((a, d) => a + d.amount, 0);
+  };
+  /** A pending request's balance (the hold already taken off), with the days of §13.L1 still to be posted. */
+  const pendingBalance = (c: Caller, x: MLeave, posted: number) => {
+    const ex = expectedOf(c, x.userId, x.typeCode, x.fromDate, x.days);
+    const available = ex.expected ? ex.part.available : posted;
+    return { available, afterApproval: round2(available), ...ex.answer };
   };
   const leaveDto = (c: Caller, x: MLeave) => {
     const bal = balanceOf(c, x.userId, x.typeCode, Number(x.fromDate.slice(0, 4)));
@@ -2579,7 +2638,7 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
       decidedByName: userName(c.tenantId, x.decidedBy),
       decidedAt: x.decidedAt,
       decisionComment: x.decisionComment,
-      balance: { available: bal.available, afterApproval: x.status === 'PENDING' ? round2(bal.available) : bal.available },
+      balance: x.status === 'PENDING' ? pendingBalance(c, x, bal.available) : { available: bal.available, afterApproval: bal.available },
       impact: { plannedVisits: planned, replanningEventId: null },
       version: x.version,
       createdAt: x.createdAt,
@@ -2613,6 +2672,36 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     const { page, pageSize } = pageArgs(req);
     return mockPage(rows, page, pageSize);
   });
+  /**
+   * §13.B7a-3: my own leave on the web (server `MyLeaveController`): the balances of the current leave year (one row per
+   * active type), my requests (12 months back plus every pending one), the active types and the leave policy.
+   */
+  server.on('GET', '/me/leave', (req) => {
+    const c = need(req, 'attendance', 'leaveRequest', 'myAttendance');
+    const year = Number(today().slice(0, 4));
+    const types = mockMasterValues(c.tenantId, 'leave_type').filter((v) => v.active);
+    const since = addDays(today(), -366);
+    const requests = c.t.leaves
+      .filter((x) => x.userId === c.userId && (x.toDate >= since || x.status === 'PENDING'))
+      .sort((a, b) => b.fromDate.localeCompare(a.fromDate))
+      .slice(0, 200)
+      .map((x) => leaveDto(c, x));
+    const meta = (v: (typeof types)[number]) => (v.metadata ?? {}) as Record<string, unknown>;
+    return {
+      year,
+      balances: types.map((v) => balanceOf(c, c.userId, v.code, year)),
+      requests,
+      types: types.map((v) => ({
+        code: v.code,
+        labels: v.labels,
+        halfDayAllowed: meta(v).halfDayAllowed !== false,
+        documentAfterDays: typeof meta(v).documentAfterDays === 'number' ? (meta(v).documentAfterDays as number) : null,
+        allowNegative: meta(v).allowNegative === true,
+        paid: meta(v).paid !== false,
+      })),
+      policy: { allowNegative: false, backdateDays: POLICY.backdateDays, yearStartMonth: 1 },
+    };
+  });
   /** §11.12: what my request would cost (same rules as the request). */
   server.on('GET', '/admin/leave/preview', (req) => {
     const c = need(req, 'attendance', 'leaveRequest');
@@ -2625,7 +2714,8 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     const fromHalf = qp(req, 'fromHalf') ?? null;
     const toHalf = qp(req, 'toHalf') ?? null;
     const days = workingDays(c, c.userId, fromDate, toDate, fromHalf, toHalf);
-    const bal = balanceOf(c, c.userId, typeCode, Number(fromDate.slice(0, 4)));
+    const ex = expectedOf(c, c.userId, typeCode, fromDate, days);
+    const bal = { available: ex.part.available };
     const overlap = c.t.leaves.find((x) => x.userId === c.userId && ['PENDING', 'APPROVED'].includes(x.status) && x.fromDate <= toDate && x.toDate >= fromDate);
     return {
       days,
@@ -2635,6 +2725,7 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
       plannedVisits: c.t.visits.filter((v) => v.userId === c.userId && v.date >= fromDate && v.date <= toDate && v.status === 'OPEN').length,
       documentRequired: false,
       overlapping: overlap?.id ?? null,
+      ...ex.answer,
     };
   });
   server.on('POST', '/admin/leave/requests', (req) => {
@@ -2686,9 +2777,16 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
         { reason: 'OVERLAPPING_LEAVE', requestId: clash.id, date: clash.date, part: clash.part },
       );
     const year = Number((b.fromDate as string).slice(0, 4));
-    const bal = balanceOf(c, c.userId, typeCode, year);
-    if (type.metadata.allowNegative !== true && typeCode !== 'UNPAID' && bal.available < days)
-      throw err('INSUFFICIENT_BALANCE', 'Not enough leave balance', 409, { available: bal.available, requested: days, year: Number((b.fromDate as string).slice(0, 4)), typeCode });
+    const ex = expectedOf(c, c.userId, typeCode, b.fromDate as string, days);
+    if (type.metadata.allowNegative !== true && typeCode !== 'UNPAID' && ex.part.available < days)
+      throw err('INSUFFICIENT_BALANCE', 'Not enough leave balance', 409, {
+        available: ex.part.available,
+        requested: days,
+        year,
+        typeCode,
+        ...ex.answer,
+        ...(ex.notOpened ? { reason: 'YEAR_NOT_OPENED' } : {}),
+      });
     const x: MLeave = {
       id: uuid(),
       userId: c.userId,

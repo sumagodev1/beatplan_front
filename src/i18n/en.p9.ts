@@ -547,7 +547,7 @@ export const enP9 = {
   'p9.trk.complianceTitle': 'Tracking compliance',
   'p9.trk.complianceSubtitle': 'Consent, location permission and coverage per person, and who looked at locations.',
   'p9.trk.simMap': 'Simulated map',
-  'p9.trk.simMapHint': 'No map provider key is set up in this build: the map is drawn locally. Locations are real API data.',
+  'p9.trk.simMapHint': 'Google Maps is not set up or did not load, so the map is drawn locally. Locations are real API data.',
   'p9.trk.live': 'Live',
   'p9.trk.timeline': 'Timeline',
   'p9.trk.alerts': 'Alerts',

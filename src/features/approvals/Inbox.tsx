@@ -32,6 +32,8 @@ import { bumpApprovalsBadge } from './badge';
 import { humanTitle, periodFromData } from './period';
 import { factsBesideTitle, useFactsLine, useMasterNames, useTitleText } from './facts';
 import { codeText, usePlanFormat } from '@/features/planning/ui';
+import { PlanLoadWarnings, loadWarningsOf } from '@/features/planning/LoadWarnings';
+import { LeaveRequestSnapshot } from '@/features/fieldwork/LeaveSnapshot';
 
 export type InboxPortal = 'ORG' | 'MANAGER';
 const INBOX_VIEW = 'approval.inbox.view';
@@ -303,7 +305,7 @@ export function BulkDialog({ action, items: itemsNow, onClose }: { action: 'APPR
 }
 
 /* ---------------- request detail ---------------- */
-function RequestDrawer({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => void }) {
+export function RequestDrawer({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => void }) {
   const [epoch, setEpoch] = useState(0);
   const d = useAsync(() => approvalsApi.request(id), [id, epoch]);
   const [act, setAct] = useState<ApprovalAction | null>(null);
@@ -333,6 +335,7 @@ function RequestDrawer({ id, onClose, onChanged }: { id: string; onClose: () => 
           </div>
           {r.mine?.delegatedFrom && <Callout tone="info">{t('ai.youDecideFor', { name: r.mine.delegatedFrom.name })}</Callout>}
           {r.comment && <p className="rounded bg-surface-2 p-2 text-sm text-ink-2"><span className="font-medium">{t('ai.requesterNote')}</span> {r.comment}</p>}
+          {r.entityKey === 'plan' && r.record.dataSource !== 'HIDDEN' && <PlanLoadWarnings warnings={loadWarningsOf(r.record.data)} testId="ai-plan-warnings" />}
           <ActionsBar r={r} onAct={setAct} />
           <section aria-labelledby="ai-rec-h">
             <h3 id="ai-rec-h" className="mb-2 text-sm font-semibold text-ink-1">{t('ai.record')} <span className="font-normal text-ink-3" title={r.record.stateKey ?? undefined}>· {labels.state(r.entityKey, r.record.stateKey)}</span></h3>
@@ -344,6 +347,8 @@ function RequestDrawer({ id, onClose, onChanged }: { id: string; onClose: () => 
                 <p className="mb-2 text-xs text-ink-3">{t('ai.reviewHint')}</p>
                 <ReviewRecord r={r} />
               </div>
+            ) : r.entityKey === 'leave_request' ? (
+              <LeaveRequestSnapshot data={r.record.data} />
             ) : periodFromData(r.record.data) ? (
               <PeriodSummary data={r.record.data} />
             ) : (

@@ -126,6 +126,8 @@ describe('mock auth — organization', () => {
     expect(devices.pagination!.total).toBeGreaterThan(2);
     const d = devices.data[0];
     expect(d.wipeRequested).toBe(false);
+    // §13.B7a-3: every row carries the person's effective device limit
+    expect(Object.keys((d as unknown as { deviceLimit: object }).deviceLimit).sort()).toEqual(['entitlementLimit', 'maxDevices', 'policyLimit', 'policySource']);
     expect(await code(web.post(`/admin/devices/${d.id}/revoke`, { reason: '', wipe: false }, bearer(admin.accessToken)))).toBe('VALIDATION_FAILED');
     const revoked = await web.post<{ status: string; revokeReason: string; wipeRequested: boolean }>(`/admin/devices/${d.id}/revoke`, { reason: 'Phone lost', wipe: true }, bearer(admin.accessToken));
     // C1: wipe is a flag on a REVOKED device, never a status.

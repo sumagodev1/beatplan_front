@@ -126,6 +126,30 @@ export interface MockAuthz {
 }
 export interface MockAuthzProvider {
   authz(tenantId: string, userId: string): MockAuthz;
+  /** §13.B7a-3 the person's effective device limit (policy layers and plan), as the server's `deviceLimitsFor`. */
+  deviceLimit?(tenantId: string, userId: string): MockDeviceLimit;
+}
+export interface MockDeviceLimit {
+  maxDevices: number;
+  policyLimit: number;
+  entitlementLimit: number | null;
+  policySource: 'DEFAULT' | 'ORG' | 'ROLE' | 'USER';
+}
+/** A person's device limit: from the policy provider, else the workspace's organization setting. */
+function deviceLimitOf(ws: Workspace, userId: string): MockDeviceLimit {
+  if (authzProvider?.deviceLimit) return authzProvider.deviceLimit(ws.tenantId, userId);
+  const n = ws.policies.device.maxDevicesPerUser;
+  return { maxDevices: n, policyLimit: n, entitlementLimit: null, policySource: 'ORG' };
+}
+/** §13.B7a-3 `activeDevices` of the employee detail. */
+export function mockActiveDevices(tenantId: string, userId: string): number {
+  const ws = getWs(tenantId);
+  return ws ? ws.devices.filter((x) => x.employeeId === userId && deviceStatus(x) === 'ACTIVE').length : 0;
+}
+/** §13.B7a-3 the employee detail's `deviceLimit` (without `activeDevices`). */
+export function mockDeviceLimitOf(tenantId: string, userId: string): MockDeviceLimit | null {
+  const ws = getWs(tenantId);
+  return ws ? deviceLimitOf(ws, userId) : null;
 }
 let authzProvider: MockAuthzProvider | null = null;
 export function setMockAuthzProvider(p: MockAuthzProvider | null) {
@@ -409,6 +433,7 @@ export function installMockAuth(server: MockServer, options: MockAuthOptions = {
       revokedAt: rv?.revokedAt ?? null,
       revokeReason: rv?.reason ?? null,
       wipeRequested: Boolean(d.wipeRequested),
+      deviceLimit: deviceLimitOf(ws, d.employeeId),
       rooted: d.rooted,
       mockLocationDetected: d.mockLocationDetected,
     };
@@ -664,7 +689,7 @@ export function installMockAuth(server: MockServer, options: MockAuthOptions = {
       const d = ws.devices.find((x) => x.id === req.params.id);
       if (!d) throw fail('NOT_FOUND', 'Device not found', 404);
       if (deviceStatus(d) !== 'REVOKED') throw fail('INVALID_TRANSITION', 'Only a revoked device can be reactivated', 409, { status: deviceStatus(d) });
-      const max = ws.policies.device.maxDevicesPerUser;
+      const max = deviceLimitOf(ws, d.employeeId).maxDevices;
       if (ws.devices.filter((x) => x.employeeId === d.employeeId && x.status === 'ACTIVE').length >= max) throw fail('DEVICE_LIMIT_REACHED', 'The user already has the maximum number of active devices', 403, { maxDevices: max });
       const emp = ws.employees.find((x) => x.id === d.employeeId);
       const ok = mutateWs(

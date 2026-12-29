@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
+import { liveTestEnv, MOCK_TEST_ENV } from './src/test/testEnv.ts';
 
 /**
  * UI smoke + accessibility suite (BUILD_GUIDE M.1: Web E2E with Playwright, axe "no serious violations").
@@ -70,20 +71,22 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 }, baseURL: `http://localhost:${LIVE_PORT}` },
     },
   ],
+  // Fixed settings for every server: a developer's .env.local must not send a run to a real server or use a Google key.
   webServer: [
     {
       command: `npx vite --port ${PORT} --strictPort`,
       url: baseURL,
-      reuseExistingServer: !process.env.CI,
+      // Never a server that already runs: it may be in live mode or hold old code. A busy port stops the run with a message.
+      reuseExistingServer: false,
       timeout: 120_000,
-      env: { VITE_CACHE_DIR: 'node_modules/.vite-e2e' },
+      env: { ...MOCK_TEST_ENV, VITE_CACHE_DIR: 'node_modules/.vite-e2e' },
     },
     {
       command: `npx vite build --outDir ${PREVIEW_DIR} --emptyOutDir && npx vite preview --outDir ${PREVIEW_DIR} --port ${PREVIEW_PORT} --strictPort`,
       url: `http://localhost:${PREVIEW_PORT}`,
       reuseExistingServer: false,
       timeout: 120_000,
-      env: { VITE_API_MODE: 'mock' },
+      env: { ...MOCK_TEST_ENV },
     },
     ...(LIVE
       ? [
@@ -93,7 +96,7 @@ export default defineConfig({
             // an explicit E2E_LIVE_PORT may point at a live-mode dev server already running (its origin must be in CORS_ORIGINS)
             reuseExistingServer: !!process.env.E2E_LIVE_PORT,
             timeout: 120_000,
-            env: { VITE_CACHE_DIR: 'node_modules/.vite-e2e-live', VITE_API_MODE: 'live', VITE_API_BASE_URL: '/api/v1', VITE_PROXY_TARGET: LIVE_API },
+            env: { ...liveTestEnv(LIVE_API), VITE_CACHE_DIR: 'node_modules/.vite-e2e-live' },
           },
         ]
       : []),

@@ -1,5 +1,6 @@
 import { defineConfig, mergeConfig } from 'vitest/config';
 import viteConfig from './vite.config.ts';
+import { MOCK_TEST_ENV } from './src/test/testEnv.ts';
 
 export default mergeConfig(
   viteConfig,
@@ -9,6 +10,7 @@ export default mergeConfig(
       setupFiles: ['./src/test/setup.ts'],
       include: ['src/**/*.test.{ts,tsx}'],
       css: false,
+      env: MOCK_TEST_ENV,
       restoreMocks: true,
       coverage: {
         provider: 'v8',

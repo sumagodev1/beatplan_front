@@ -9,7 +9,8 @@ import type { FilterOptions, KpiBreakdown, KpiValues } from './types';
 /** Always 2 decimals, "-" for minus. "-0.00" is refused by the server and shown as "—" by kpiFormat if it ever came. */
 export const decSchema = z.string().regex(/^-?\d+\.\d{2}$/);
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
-const nullReason = z.enum(['NO_BASE', 'RETENTION', 'BUILDING']);
+// v2.5: SCOPE and PARTIAL; a reason a later server adds is kept (worded "not available"), never refused.
+const nullReason = z.string().min(1);
 const unit = z.enum(['CURRENCY', 'COUNT', 'PERCENT', 'DURATION', 'DISTANCE']);
 const direction = z.enum(['UP', 'DOWN', 'NONE']);
 
@@ -21,9 +22,10 @@ export const kpiValueSchema = z
     direction,
     value: decSchema.nullable(),
     reason: nullReason.optional(),
-    missingComponents: z.array(z.object({ code: z.string(), label: z.string(), reason: z.enum(['BUILDING', 'RETENTION']) }).loose()).optional(),
+    missingComponents: z.array(z.object({ code: z.string(), label: z.string(), reason: nullReason }).loose()).optional(),
     numerator: decSchema.optional(),
     denominator: decSchema.optional(),
+    hiddenPeople: z.literal(true).optional(),
     level: z.enum(['GOOD', 'WARN', 'LOW']).optional(),
     definitionVersion: z.number().int(),
     definitionChanged: z.object({ from: isoDate, version: z.number().int() }).optional(),
@@ -58,13 +60,14 @@ const head = {
   asOf: z.string(),
   building: z.object({ from: isoDate }).optional(),
   restated: z.object({ on: isoDate, codes: z.array(z.string()) }).optional(),
-  omitted: z.array(z.object({ code: z.string(), reason: z.enum(['INACTIVE', 'NOT_DEFINED', 'MODULE', 'PERMISSION', 'SCOPE']) }).loose()),
+  omitted: z.array(z.object({ code: z.string(), reason: z.string().min(1) }).loose()),
+  hiddenPeople: z.literal(true).optional(),
 };
 
 export const kpiValuesSchema: z.ZodType<KpiValues> = z.object({ ...head, items: z.array(kpiValueSchema) }).loose();
 
 const rowKey = z.union([
-  z.object({ kind: z.enum(['NODE', 'USER']), id: z.string(), code: z.string().nullable(), name: z.string() }).loose(),
+  z.object({ kind: z.enum(['NODE', 'USER']), id: z.string(), code: z.string().nullable(), name: z.string(), inactive: z.literal(true).optional() }).loose(),
   z.object({ kind: z.literal('DAY'), date: isoDate }).loose(),
 ]);
 
@@ -75,7 +78,6 @@ export const kpiBreakdownSchema: z.ZodType<KpiBreakdown> = z
     rows: z.array(z.object({ key: rowKey, values: z.array(kpiValueSchema) }).loose()),
     totals: z.array(kpiValueSchema),
     pagination: z.object({ page: z.number().int(), pageSize: z.number().int(), total: z.number().int() }).loose(),
-    hiddenPeople: z.literal(true).optional(),
   })
   .loose();
 

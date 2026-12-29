@@ -137,11 +137,22 @@ function toneOf(direction: KpiDirection, arrow: 'up' | 'down' | null): ChangeTon
   return (direction === 'UP') === (arrow === 'up') ? 'good' : 'bad';
 }
 
-const REASON_KEY = { NO_BASE: 'insights.noBase', RETENTION: 'insights.retention', BUILDING: 'insights.buildingValue' } as const;
+const REASON_KEY = {
+  NO_BASE: 'insights.noBase',
+  RETENTION: 'insights.retention',
+  BUILDING: 'insights.buildingValue',
+  // v2.5 §2.8b: only people the caller can't see had a value; a target of a node with people the caller can't see
+  SCOPE: 'insights.hiddenOnly',
+  PARTIAL: 'insights.targetPartial',
+} as const;
 
-/** Why a figure has no value, in words (never "0"): the missing parts of a score by the server's names (v2.3), else the reason. */
+/**
+ * Why a figure has no value, in words (never "0"): the missing parts of a score by the server's names (v2.3), else the
+ * reason. A reason this web does not know yet says "not available" instead of breaking the page.
+ */
 export function reasonText(kv: Pick<KpiValue, 'reason' | 'missingComponents'>): string {
   const parts = kv.missingComponents?.map((c) => c.label).filter(Boolean) ?? [];
   if (parts.length) return t('insights.missingParts', { parts: formatList(parts) });
-  return t(REASON_KEY[kv.reason ?? 'NO_BASE']);
+  const reason = kv.reason ?? 'NO_BASE';
+  return t(Object.hasOwn(REASON_KEY, reason) ? REASON_KEY[reason as keyof typeof REASON_KEY] : 'insights.notAvailable');
 }

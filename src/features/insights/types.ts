@@ -14,9 +14,13 @@ export type Period = { preset: PeriodPreset } | { from: IsoDate; to: IsoDate } |
 
 export type KpiUnit = 'CURRENCY' | 'COUNT' | 'PERCENT' | 'DURATION' | 'DISTANCE';
 export type KpiDirection = 'UP' | 'DOWN' | 'NONE';
-export type KpiNullReason = 'NO_BASE' | 'RETENTION' | 'BUILDING';
+/** Reasons of a figure without a value (v2.5 adds SCOPE and PARTIAL, §2.8b). */
+export const KPI_NULL_REASONS = ['NO_BASE', 'RETENTION', 'BUILDING', 'SCOPE', 'PARTIAL'] as const;
+export type KnownNullReason = (typeof KPI_NULL_REASONS)[number];
+/** A reason a later server adds is kept as it came and worded as "not available" (never breaks a page). */
+export type KpiNullReason = KnownNullReason | (string & { readonly unknownReason?: never });
 export type KpiLevel = 'GOOD' | 'WARN' | 'LOW';
-export type OmitReason = 'INACTIVE' | 'NOT_DEFINED' | 'MODULE' | 'PERMISSION' | 'SCOPE';
+export type OmitReason = 'INACTIVE' | 'NOT_DEFINED' | 'MODULE' | 'PERMISSION' | 'SCOPE' | (string & { readonly unknownReason?: never });
 
 export interface KpiValue {
   code: string;
@@ -26,9 +30,11 @@ export interface KpiValue {
   value: Dec | null;
   reason?: KpiNullReason;
   /** (v2.3) Only a COMPOSITE without a value: its parts that are BUILDING or RETENTION, in the order of the definition. */
-  missingComponents?: { code: string; label: string; reason: Exclude<KpiNullReason, 'NO_BASE'> }[];
+  missingComponents?: { code: string; label: string; reason: KpiNullReason }[];
   numerator?: Dec;
   denominator?: Dec;
+  /** (v2.5, GPS figures only, §2.8b) people the caller can't see are not in this figure. */
+  hiddenPeople?: true;
   level?: KpiLevel;
   definitionVersion: number;
   definitionChanged?: { from: IsoDate; version: number };
@@ -62,6 +68,8 @@ export interface KpiAnswerHead {
   building?: { from: IsoDate };
   restated?: { on: IsoDate; codes: string[] };
   omitted: { code: string; reason: OmitReason }[];
+  /** (v2.5) a value has `hiddenPeople`, or a list of people leaves somebody out (§8.2a). */
+  hiddenPeople?: true;
 }
 
 export interface KpiValues extends KpiAnswerHead {
@@ -100,13 +108,13 @@ export interface KpiBreakdownRequest extends Omit<KpiValuesRequest, 'bucket'> {
   pageSize?: number;
 }
 
-export type BreakdownRowKey = { kind: 'NODE' | 'USER'; id: string; code: string | null; name: string } | { kind: 'DAY'; date: IsoDate };
+/** (v2.5) `inactive`: a person whose account is not active, or a removed node (it cannot be opened). */
+export type BreakdownRowKey = { kind: 'NODE' | 'USER'; id: string; code: string | null; name: string; inactive?: true } | { kind: 'DAY'; date: IsoDate };
 export interface KpiBreakdown extends KpiAnswerHead {
   columns: { code: string; label: string; unit: KpiUnit; direction: KpiDirection }[];
   rows: { key: BreakdownRowKey; values: KpiValue[] }[];
   totals: KpiValue[];
   pagination: { page: number; pageSize: number; total: number };
-  hiddenPeople?: true;
 }
 
 /** §8.2b `GET /insights/filter-options`. */

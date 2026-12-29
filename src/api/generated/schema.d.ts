@@ -6847,6 +6847,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/visits/handover-conflicts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Work refused because the visit had been handed over, scope as for the visit (location access audited) */
+        get: operations["VisitsAdminController_conflicts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/visits/{id}": {
         parameters: {
             query?: never;
@@ -6856,6 +6873,23 @@ export interface paths {
         };
         /** Visit detail: trail, outcomes, form, evidence, participants, follow-ups, plan history (location access audited) */
         get: operations["VisitsAdminController_detail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mobile/visits/handover-conflicts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Refused work after a hand-over that I sent or that concerns my visit */
+        get: operations["MobileVisitsController_mine"];
         put?: never;
         post?: never;
         delete?: never;
@@ -9866,6 +9900,14 @@ export interface components {
             distanceKm: number;
             rawCount: number;
             filteredCount: number;
+            /** @description Positions left out of the distance, each counted once: a mock position as mock, else one beyond the accuracy limit as lowAccuracy, else an impossible jump as jump. rawCount = filteredCount + the sum. */
+            dropped: {
+                lowAccuracy: number;
+                mock: number;
+                jump: number;
+            };
+            /** @description The accuracy limit in metres that was applied when the positions of this day arrived. Null when it is not known (received before the limit was stored, no positions) or when different limits were applied that day. */
+            accuracyLimitM: number | null;
             gaps: {
                 from: string;
                 to: string;
@@ -13946,7 +13988,7 @@ export interface components {
         };
         FileParentRef: {
             /** @enum {string} */
-            type: "attendance_day" | "attendance_correction" | "leave_request" | "visit" | "task" | "expense_item" | "customer" | "form_submission" | "entity_record" | "export_job";
+            type: "attendance_day" | "attendance_correction" | "leave_request" | "visit" | "task" | "expense_item" | "customer" | "form_submission" | "entity_record" | "export_job" | "visit_handover_conflict";
             /** Format: uuid */
             id: string;
         };
@@ -16466,7 +16508,7 @@ export interface components {
             deviceTime?: string;
         };
         /** @enum {string} */
-        SyncErrorReason: "ATTENDANCE_REQUIRED" | "DAY_CHECKED_OUT" | "NOT_OWN_VISIT" | "NOT_ASSIGNEE" | "NOT_DRAFT" | "MOCK_LOCATION" | "OUT_OF_RADIUS" | "OUTSIDE_GEOFENCE" | "OFFLINE_NOT_ALLOWED" | "UNPLANNED_NOT_ALLOWED" | "LOCATION_DISCLOSURE" | "OPEN_DAY_EXISTS" | "DAY_CLOSED" | "DATE_MISMATCH" | "APPROVAL_PENDING" | "CORRECTION_PENDING" | "ALREADY_DECIDED" | "SELF_APPROVAL_FORBIDDEN" | "NOT_JOINABLE" | "GUARD_FAILED" | "DUPLICATE" | "VERSION_CONFLICT" | "STALE_VERSION" | "PENDING_APPROVAL" | "RECORD_LOCKED" | "FIELD_WORK_NOT_STARTED" | "NOT_FROM_STATE" | "OPERATION_ID_REUSED";
+        SyncErrorReason: "ATTENDANCE_REQUIRED" | "DAY_CHECKED_OUT" | "NOT_OWN_VISIT" | "NOT_ASSIGNEE" | "NOT_DRAFT" | "MOCK_LOCATION" | "OUT_OF_RADIUS" | "OUTSIDE_GEOFENCE" | "OFFLINE_NOT_ALLOWED" | "UNPLANNED_NOT_ALLOWED" | "LOCATION_DISCLOSURE" | "OPEN_DAY_EXISTS" | "DAY_CLOSED" | "DATE_MISMATCH" | "APPROVAL_PENDING" | "CORRECTION_PENDING" | "ALREADY_DECIDED" | "SELF_APPROVAL_FORBIDDEN" | "NOT_JOINABLE" | "GUARD_FAILED" | "DUPLICATE" | "VERSION_CONFLICT" | "STALE_VERSION" | "PENDING_APPROVAL" | "RECORD_LOCKED" | "FIELD_WORK_NOT_STARTED" | "NOT_FROM_STATE" | "HANDED_OVER" | "OPERATION_ID_REUSED";
         SyncPushResult: {
             operationId: string;
             /** @enum {string} */
@@ -16494,6 +16536,10 @@ export interface components {
                     anyOf?: string[];
                     dayId?: string;
                     date?: string;
+                    toUserId?: string;
+                    toUserName?: string | null;
+                    handedOverAt?: string;
+                    conflictId?: string;
                     recordedDate?: string;
                     recordedAt?: string;
                     distanceM?: number;
@@ -18359,6 +18405,73 @@ export interface components {
             customData: {
                 [key: string]: unknown;
             };
+        };
+        VisitHandoverConflictsQuery: {
+            /** Format: uuid */
+            visitId?: string;
+            /** Format: uuid */
+            userId?: string;
+            from?: string;
+            to?: string;
+            /** @default 1 */
+            page: number;
+            /** @default 25 */
+            pageSize: number;
+        };
+        MobileVisitHandoverConflictsQuery: {
+            /** @default 1 */
+            page: number;
+            /** @default 25 */
+            pageSize: number;
+        };
+        VisitHandoverConflict: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            visitId: string;
+            /** Format: uuid */
+            customerId: string;
+            customerName: string | null;
+            plannedDate: string;
+            submittedBy: {
+                /** Format: uuid */
+                id: string;
+                name: string | null;
+            };
+            heldBy: {
+                /** Format: uuid */
+                id: string;
+                name: string | null;
+            };
+            handedOverBy: {
+                /** Format: uuid */
+                id: string;
+                name: string | null;
+            } | null;
+            handedOverAt: string;
+            /** @enum {string} */
+            cause: "STARTED" | "AFTER_HANDOVER" | "TIME_REFUSED" | "NOT_ACCEPTED";
+            refusal: {
+                code: string;
+                reason: string | null;
+            } | null;
+            op: string;
+            action: string | null;
+            clientTime: string;
+            workedAt: string | null;
+            receivedAt: string;
+            payload: {
+                [key: string]: unknown;
+            } | null;
+            payloadHidden: boolean;
+            positionsRemoved: boolean;
+            files: components["schemas"]["FileMeta"][];
+            otherFiles: {
+                /** Format: uuid */
+                fileId: string;
+                /** Format: uuid */
+                conflictId: string;
+            }[];
         };
         ExpenseViolation: {
             /** @enum {string} */
@@ -37027,6 +37140,40 @@ export interface operations {
             };
         };
     };
+    VisitsAdminController_conflicts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["VisitHandoverConflict"][];
+                        meta: components["schemas"]["ResponseMeta"];
+                        pagination?: components["schemas"]["Pagination"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     VisitsAdminController_detail: {
         parameters: {
             query?: never;
@@ -37048,6 +37195,40 @@ export interface operations {
                         success: true;
                         data: components["schemas"]["VisitDetail"];
                         meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    MobileVisitsController_mine: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["VisitHandoverConflict"][];
+                        meta: components["schemas"]["ResponseMeta"];
+                        pagination?: components["schemas"]["Pagination"];
                     };
                 };
             };

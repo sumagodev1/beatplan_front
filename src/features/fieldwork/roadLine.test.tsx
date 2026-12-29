@@ -33,6 +33,8 @@ const day = (date: string) => ({
   distanceKm: 1,
   rawCount: 3,
   filteredCount: 3,
+  dropped: { lowAccuracy: 0, mock: 0, jump: 0 },
+  accuracyLimitM: 50 as number | null,
   gaps: [],
 });
 async function open(date = yesterday) {
@@ -172,25 +174,53 @@ it('Roads switched off in the sample data: the sample organization has Roads off
   expect(mock.roadPath()).toEqual({ status: 'UNAVAILABLE', segments: [], simulated: false });
 });
 
-it('no locations on the day: the old reasons; locations that arrived but none used: said so, with no cause named', async () => {
+it('no locations on the day: the old reasons; locations that arrived but none used: why, from the server (139192a)', async () => {
   calls.road.mockResolvedValue({ status: 'UNAVAILABLE' });
-  const empty = (rawCount: number) => ({ ...day(orgDayOf()), points: [], distanceKm: 0, rawCount, filteredCount: 0 });
-  calls.timeline.mockResolvedValue(empty(0));
-  const view = render(
-    <MemoryRouter>
-      <TimelinePanel userId="u" onUser={() => undefined} />
-    </MemoryRouter>,
-  );
-  expect(await screen.findByText('The person did not check in, did not give consent, or the phone was offline.')).toBeInTheDocument();
-  view.unmount();
+  const empty = (rawCount: number, dropped = { lowAccuracy: 0, mock: 0, jump: 0 }, accuracyLimitM: number | null = null) => ({
+    ...day(orgDayOf()),
+    points: [],
+    distanceKm: 0,
+    rawCount,
+    filteredCount: 0,
+    dropped,
+    accuracyLimitM,
+  });
+  const show = async (answer: ReturnType<typeof empty>, text: string) => {
+    calls.timeline.mockResolvedValue(answer);
+    const view = render(
+      <MemoryRouter>
+        <TimelinePanel userId="u" onUser={() => undefined} />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    return view;
+  };
+  (await show(empty(0), 'The person did not check in, did not give consent, or the phone was offline.')).unmount();
   // seen with a real phone: checked in, consent given, online, 3 points all at 100 m against a 50 m limit
-  calls.timeline.mockResolvedValue(empty(3));
+  const v = await show(
+    empty(3, { lowAccuracy: 3, mock: 0, jump: 0 }, 50),
+    '3 locations arrived from the phone on this day, but all were less accurate than the limit of 50 m, so the route could not use them.',
+  );
+  expect(screen.queryByText(/did not check in/)).toBeNull();
+  v.unmount();
+  // an older day: accuracy was the reason, but the limit is not known — no limit named
+  const o = await show(empty(3, { lowAccuracy: 3, mock: 0, jump: 0 }, null), '3 locations arrived from the phone on this day, but none of them could be used for the route.');
+  expect(screen.getByText('Left out of the route: 3 not accurate enough.')).toBeInTheDocument();
+  expect(screen.queryByText(/limit of/)).toBeNull();
+  o.unmount();
+  // several reasons: each counted, no limit named
+  await show(empty(4, { lowAccuracy: 2, mock: 1, jump: 1 }, 50), '4 locations arrived from the phone on this day, but none of them could be used for the route.');
+  // the list follows the language's own list format (en: "a, b, and c")
+  expect(screen.getByText(/^Left out of the route: 2 not accurate enough, 1 from a fake-location app,? and 1 impossible jump\.$/)).toBeInTheDocument();
+});
+
+it('a route with some positions left out says how many and why under the tiles', async () => {
+  calls.road.mockResolvedValue({ status: 'UNAVAILABLE' });
+  calls.timeline.mockResolvedValue({ ...day(orgDayOf()), rawCount: 5, dropped: { lowAccuracy: 0, mock: 2, jump: 0 } });
   render(
     <MemoryRouter>
       <TimelinePanel userId="u" onUser={() => undefined} />
     </MemoryRouter>,
   );
-  expect(await screen.findByText('3 locations arrived from the phone on this day, but none of them could be used for the route.')).toBeInTheDocument();
-  expect(screen.queryByText(/did not check in/)).toBeNull();
-  expect(screen.queryByText(/accura/i)).toBeNull();
+  expect(await screen.findByTestId('p9-trk-dropped')).toHaveTextContent('Left out of the route: 2 from a fake-location app.');
 });

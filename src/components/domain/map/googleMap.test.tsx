@@ -232,6 +232,46 @@ describe('drawing on Google Maps', () => {
     expect(g.maps[0].fits).toHaveLength(1);
   });
 
+  it('the first point set on an empty map does not move it', () => {
+    const g = fakeGoogle();
+    resetGoogleMaps('ready');
+    const { rerender } = render(<SimulatedMap onMapClick={() => {}} />);
+    const m = g.maps[0];
+    act(() => {
+      m.on.dragstart({ latLng: null });
+      m.seen = [{ lat: 18.4, lng: 73.7 }, { lat: 18.6, lng: 73.95 }];
+      m.on.idle({ latLng: null });
+      m.on.click(ll(A));
+    });
+    rerender(<SimulatedMap onMapClick={() => {}} markers={[{ id: 'v0', pos: A }]} />);
+    expect(m.fits).toHaveLength(0);
+  });
+
+  it('a first fit slower than a second does not count as the person moving the map', () => {
+    vi.useFakeTimers();
+    const g = fakeGoogle();
+    resetGoogleMaps('ready');
+    const { rerender } = render(<SimulatedMap seed="live" markers={[{ id: 'u', pos: A }]} />);
+    const m = g.maps[0];
+    act(() => void vi.advanceTimersByTime(3000));
+    act(() => {
+      m.on.zoom_changed({ latLng: null });
+      m.on.center_changed({ latLng: null });
+      m.on.idle({ latLng: null });
+    });
+    rerender(<SimulatedMap seed="live" markers={[{ id: 'u', pos: A }, { id: 'far', pos: { lat: 19.5, lng: 75 } }]} />);
+    expect(m.fits).toHaveLength(2);
+  });
+
+  it('names are text, never markup', () => {
+    fakeGoogle();
+    resetGoogleMaps('ready');
+    const x = '<img src=x onerror=alert(1)>';
+    render(<SimulatedMap showLabels markers={[{ id: 'u', pos: A, title: x, label: x, text: x, onClick() {} }]} polygons={[{ id: 'p', points: [A, B], label: x }]} circles={[{ id: 'c', center: A, radiusM: 5, label: x }]} clusters={[{ id: 'k', pos: A, count: 5, title: x }]} />);
+    expect(document.querySelector('img')).toBeNull();
+    expect(screen.getAllByText(x).length).toBeGreaterThan(2);
+  });
+
   it('rebuilds only the shape that changed', () => {
     const g = fakeGoogle();
     const areas = Array.from({ length: 20 }, (_, i) => ({ id: `p${i}`, points: [A, B, { lat: 18.5 + i / 1000, lng: 73.9 }] }));
@@ -273,6 +313,21 @@ describe('a map that cannot be drawn', () => {
     render(<><p>rest of the page</p><SimulatedMap /></>);
     expect(screen.getByText(/Google Maps could not be loaded/)).toBeInTheDocument();
     expect(screen.getByText('rest of the page')).toBeInTheDocument();
+  });
+
+  it('a map below the visible part is not counted as failed until it is scrolled to', () => {
+    vi.useFakeTimers();
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ width: 400, height: 300, left: 0, top: 900 } as DOMRect);
+    let see: (inView: boolean) => void = () => {};
+    vi.stubGlobal('IntersectionObserver', class { constructor(f: (e: { isIntersecting: boolean }[]) => void) { see = (isIntersecting) => f([{ isIntersecting }]); } observe() {} disconnect() {} });
+    fakeGoogle({ draws: false });
+    resetGoogleMaps('ready');
+    render(<SimulatedMap />);
+    act(() => void vi.advanceTimersByTime(60_000));
+    expect(screen.getByTestId('google-map')).toBeInTheDocument();
+    see(true);
+    act(() => void vi.advanceTimersByTime(10_000));
+    expect(screen.getByText(/could not be loaded/)).toBeInTheDocument();
   });
 
   it('tries again with the next map after a network failure, never after a refused key', () => {

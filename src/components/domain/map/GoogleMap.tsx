@@ -89,14 +89,19 @@ export function GoogleMap({ markers: ownMarkers = [], clusters, paths = [], poly
       failGoogleMaps();
       return;
     }
-    // Google loads the map in parts; if they do not come, the box would stay empty. Only time on screen counts.
+    // Google loads the map in parts; if they do not come, the box would stay empty. Google draws only once the box is
+    // scrolled into view, so only time in view on a visible page counts.
     let waited = 0;
+    let inSight = typeof IntersectionObserver === 'undefined';
+    const sight = inSight ? null : new IntersectionObserver((e) => (inSight = e[e.length - 1].isIntersecting));
+    sight?.observe(el);
     const watchdog = window.setInterval(() => {
       const r = el.getBoundingClientRect();
-      if (document.visibilityState === 'visible' && r.width > 0 && r.height > 0 && ++waited >= DRAW_LIMIT_S) failGoogleMaps();
+      if (inSight && document.visibilityState === 'visible' && r.width > 0 && r.height > 0 && ++waited >= DRAW_LIMIT_S) failGoogleMaps();
     }, 1000);
+    let ready = false; // before the first `idle` only our own fit moves the map
     const byPerson = () => {
-      if (fitting.current === undefined) moved.current = true;
+      if (ready && fitting.current === undefined) moved.current = true;
     };
     const zoomed = m.addListener('zoom_changed', byPerson);
     const panned = m.addListener('center_changed', byPerson);
@@ -109,6 +114,7 @@ export function GoogleMap({ markers: ownMarkers = [], clusters, paths = [], poly
       moved.current = true;
     });
     const idle = m.addListener('idle', () => {
+      ready = true;
       fitDone();
       const b = m.getBounds();
       if (b) reportBounds(b.toJSON());
@@ -117,6 +123,7 @@ export function GoogleMap({ markers: ownMarkers = [], clusters, paths = [], poly
     const o = new api.OverlayView();
     o.onAdd = () => {
       window.clearInterval(watchdog);
+      sight?.disconnect();
       o.getPanes()?.overlayMouseTarget.appendChild(div);
       setLayer(div);
     };
@@ -126,6 +133,7 @@ export function GoogleMap({ markers: ownMarkers = [], clusters, paths = [], poly
     setMap(m);
     return () => {
       window.clearInterval(watchdog);
+      sight?.disconnect();
       fitDone();
       zoomed.remove();
       panned.remove();
@@ -172,14 +180,12 @@ export function GoogleMap({ markers: ownMarkers = [], clusters, paths = [], poly
   }, [seed]);
   useEffect(() => {
     if (!map) return;
-    if (fitted.current) {
-      // The screen asks for the objects of the area shown: following them would shrink the area by itself.
-      if (holdView) return;
-      const seen = map.getBounds();
-      const inView = (list: LatLng[]) => !!seen && list.some((p) => seen.contains(p));
-      // Follow the person's view, unless what they were looking at is gone from it.
-      if (moved.current && seen && (inView(latestPts.current) || !inView(shownPts.current))) return;
-    }
+    // The screen asks for the objects of the area shown: following them would shrink the area by itself.
+    if (fitted.current && holdView) return;
+    const seen = map.getBounds();
+    const inView = (list: LatLng[]) => !!seen && list.some((p) => seen.contains(p));
+    // Follow the person's view, unless what they were looking at is gone from it.
+    if (moved.current && seen && (inView(latestPts.current) || (fitted.current && !inView(shownPts.current)))) return;
     moved.current = false;
     fitAll(map);
   }, [map, ptsKey, seed, holdView, fitAll]);

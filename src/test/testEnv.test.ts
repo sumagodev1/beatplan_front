@@ -19,7 +19,7 @@ function seenWith(env: Record<string, string>) {
   }
 }
 
-type Server = { env?: Record<string, string> };
+type Server = { env?: Record<string, string>; reuseExistingServer?: boolean };
 async function playwrightServers(live: boolean): Promise<Server[]> {
   vi.resetModules();
   vi.stubEnv('E2E_LIVE', live ? '1' : '');
@@ -42,6 +42,8 @@ describe('a developer’s .env.local never reaches the tests', () => {
     const servers = await playwrightServers(false);
     expect(servers.length).toBeGreaterThan(1);
     servers.forEach((s) => expect(seenWith(s.env ?? {})).toMatchObject(MOCK_TEST_ENV));
+    // a server started by hand may be in live mode
+    expect(servers.map((s) => s.reuseExistingServer)).toEqual(servers.map(() => false));
   });
 
   it('only the opt-in live server is live, on the address of E2E_API_URL and without a Google key', async () => {

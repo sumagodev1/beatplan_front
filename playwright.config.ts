@@ -76,7 +76,8 @@ export default defineConfig({
     {
       command: `npx vite --port ${PORT} --strictPort`,
       url: baseURL,
-      reuseExistingServer: !process.env.CI,
+      // Never a server that already runs: it may be in live mode or hold old code. A busy port stops the run with a message.
+      reuseExistingServer: false,
       timeout: 120_000,
       env: { ...MOCK_TEST_ENV, VITE_CACHE_DIR: 'node_modules/.vite-e2e' },
     },

@@ -1,13 +1,13 @@
 /**
  * Phase 11 W4 (§6.9, §13.B7b) in mock mode: a customer list above the server's direct limit starts a background export
- * from the export dialog (formats, filters, rows, monthly rows; PDF not available), my exports shows it waiting, being
+ * from the export dialog (formats, filters, rows, monthly rows; PDF above its own row limit), my exports shows it waiting, being
  * created and ready, downloads it, and shows the other states (database busy, failed with a reason, cancelled) with
  * cancel and "Create it again"; on a phone the list has no sideways scroll and works by keyboard; axe-clean.
  */
 import { expect, test, type Page } from './fixtures';
 import { actAs, axeScan, dismissToasts, SERIOUS } from './helpers';
 
-type Bp = { __bp: { mockExportsConfig(p: { syncMaxRows?: number }): void; mockExport(id: string, patch: Record<string, unknown>): string | null } };
+type Bp = { __bp: { mockExportsConfig(p: { syncMaxRows?: number; pdfMaxRows?: number }): void; mockExport(id: string, patch: Record<string, unknown>): string | null } };
 const setLatest = async (page: Page, patch: Record<string, unknown>) => {
   const id = await page.evaluate((p) => (window as unknown as Bp).__bp.mockExport('latest', p), patch);
   expect(id).not.toBeNull();
@@ -23,7 +23,8 @@ const firstJob = (page: Page) => page.getByTestId('exports-list').getByRole('lis
 test.beforeEach(async ({ page }) => {
   await actAs(page, 'ORG');
   // the sample organization has a few customers: a direct limit of 1 row sends the list to a background export
-  await page.evaluate(() => (window as unknown as Bp).__bp.mockExportsConfig({ syncMaxRows: 1 }));
+  // and a PDF limit of 1 row shows a format that cannot take the list
+  await page.evaluate(() => (window as unknown as Bp).__bp.mockExportsConfig({ syncMaxRows: 1, pdfMaxRows: 1 }));
 });
 
 test('a large customer list becomes a background export that is created, said and downloaded, axe-clean', async ({ page }) => {
@@ -31,6 +32,7 @@ test('a large customer list becomes a background export that is created, said an
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByRole('group', { name: 'Format' })).toBeVisible();
   await expect(dialog.getByRole('radio', { name: /PDF/ })).toBeDisabled();
+  await expect(dialog).toContainText('Up to 1 row in this format');
   await expect(dialog.getByTestId('list-export-rows')).toContainText('rows will be exported');
   await expect(dialog.getByTestId('list-export-quota')).toContainText('Export rows this month');
   await expect(dialog).toContainText('The file has the same columns as the direct export.');

@@ -17,7 +17,7 @@ import { installOrgCoreMock } from '@/features/orgcore/mock';
 import { installPlanningMock } from '@/features/planning/mock';
 import { installFieldworkMock, mockFieldworkState } from '@/features/fieldwork/mock';
 import { exportsApiFor } from './api';
-import { installExportsMock, mockExportSet, resetMockExports, setMockExportsNow } from './mock';
+import { installExportsMock, mockExportSet, resetMockExports, setMockExportsConfig, setMockExportsNow } from './mock';
 
 const server = createMockServer();
 const client = createHttpClient({ baseUrl: '/api/v1', fetch: server.fetch, maxRetries: 0, defaultHeaders: { 'X-App-Platform': 'web' } });
@@ -62,7 +62,11 @@ describe('exports mock (§13.B7b)', () => {
   it('options: the plan includes exports, the customer list, formats, the direct-download limit and the monthly rows', async () => {
     const o = await api.options();
     expect(o).toMatchObject({ available: true, lists: ['CUSTOMERS'], syncMaxRows: 10_000, maxWaiting: 10, keepDays: 7 });
-    expect(o.formats.map((f) => f.format)).toEqual(['CSV', 'XLSX']);
+    expect(o.formats).toEqual([
+      { format: 'CSV', maxRows: 2_000_000 },
+      { format: 'XLSX', maxRows: 2_000_000 },
+      { format: 'PDF', maxRows: 10_000 },
+    ]);
     expect(o.monthlyRows.used).toBe(0);
   });
 
@@ -119,9 +123,13 @@ describe('exports mock (§13.B7b)', () => {
     expect(again.job.status).toBe('QUEUED');
   });
 
-  it('refusals: PDF not available, plan without exports, monthly rows used up, too many waiting, unknown fields', async () => {
+  it('refusals: PDF above its own row limit, plan without exports, monthly rows used up, too many waiting, unknown fields', async () => {
+    // PDF has its own row limit (EXPORT_PDF_MAX_ROWS), named in the options
+    setMockExportsConfig({ pdfMaxRows: 1 });
+    expect((await api.options()).formats).toContainEqual({ format: 'PDF', maxRows: 1 });
     const pdf = await fail(api.request({ source: { list: 'CUSTOMERS' }, filters: {}, format: 'PDF' }, crypto.randomUUID()));
-    expect(pdf.details).toEqual([{ path: 'format', code: 'NOT_AVAILABLE', params: { format: 'PDF', available: ['CSV', 'XLSX'] } }]);
+    expect(pdf.details).toMatchObject({ reason: 'TOO_MANY_ROWS', max: 1 });
+    setMockExportsConfig({ pdfMaxRows: 10_000 });
     const strict = await fail(client.post('/reports/exports', { source: { list: 'CUSTOMERS' }, format: 'CSV', columns: ['name'] }));
     expect(strict.code).toBe('VALIDATION_FAILED');
 

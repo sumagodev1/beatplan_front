@@ -63,7 +63,7 @@ export function installDevtools() {
       }, { quiet: true, force: true });
     },
     /** Mock only: the export settings the server would send (e.g. a small `syncMaxRows`), kept across reloads. */
-    mockExportsConfig(patch: { syncMaxRows?: number; maxWaiting?: number; keepDays?: number; maxRows?: number }) {
+    mockExportsConfig(patch: { syncMaxRows?: number; maxWaiting?: number; keepDays?: number; maxRows?: number; pdfMaxRows?: number }) {
       setMockExportsConfig(patch);
     },
     /** Mock only: put one of this person's exports ('latest' = newest) into a state (stage, reason, waiting, hold …). */

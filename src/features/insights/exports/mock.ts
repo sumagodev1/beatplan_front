@@ -3,7 +3,7 @@
  * The customer list is the one source: the rows are those of the direct export (`mockCustomerExport`, same scope and
  * filters). A job waits about a second, then writes its rows over a few seconds and is READY for `keepDays`; the in-app
  * notice `export.ready` / `export.failed` goes to its person (none after a cancel). Refusals are the server's:
- * strict body, PDF not available, plan without exports, keys and modules, rows per job, waiting jobs, monthly rows,
+ * strict body, PDF with its own row limit, plan without exports, keys and modules, rows per job, waiting jobs, monthly rows,
  * cancel of a finished job, download of a job that is not ready, expired or whose access changed.
  * `mockExportSet` (tests, e2e) puts a job into any state the server can show.
  */
@@ -16,8 +16,10 @@ import { mockCustomerExport } from '@/features/orgcore/mock';
 import { mockNotify } from '@/features/fieldwork/mock';
 import type { ExportFormat, ExportJob, ExportOptions } from './schemas';
 
-/** Server configuration the mock stands in for (EXPORT_JOB_MAX_ROWS, EXPORT_MAX_ROWS, waiting per person, file days). */
-const DEFAULT_CONFIG = { maxRows: 2_000_000, syncMaxRows: 10_000, maxWaiting: 10, keepDays: 7 };
+/** Server configuration the mock stands in for (EXPORT_JOB_MAX_ROWS, EXPORT_PDF_MAX_ROWS, EXPORT_MAX_ROWS, waiting per person, file days). */
+const DEFAULT_CONFIG = { maxRows: 2_000_000, pdfMaxRows: 10_000, syncMaxRows: 10_000, maxWaiting: 10, keepDays: 7 };
+/** Server `maxRowsOf`: the job limit, and PDF's own smaller one. */
+const maxRowsOf = (format: ExportFormat) => (format === 'PDF' ? Math.min(CONFIG.maxRows, CONFIG.pdfMaxRows) : CONFIG.maxRows);
 let CONFIG = { ...DEFAULT_CONFIG };
 const CONFIG_KEY = 'mockExportsConfig';
 const QUEUE_MS = 1_000;
@@ -149,11 +151,11 @@ function mine(c: Caller, id: string, now: number): MJob {
 }
 
 function create(c: Caller, filters: Record<string, string>, format: ExportFormat, title: string, now: number): MJob {
-  if (format === 'PDF') throw err('VALIDATION_FAILED', 'Request validation failed', 400, [{ path: 'format', code: 'NOT_AVAILABLE', params: { format, available: ['CSV', 'XLSX'] } }]);
   if (!mockFeatureOn(c.tenantId, 'data_export')) throw err('FEATURE_NOT_INCLUDED', 'Exports are not included in your plan', 403, { key: 'data_export' });
   if (!lists(c).includes('CUSTOMERS')) throw err('FORBIDDEN', 'You do not have access to this function', 403, { missing: ['customer.record.export'] });
   const total = mockCustomerExport(c.tenantId, c.userId, new URLSearchParams(filters)).count;
-  if (total > CONFIG.maxRows) throw err('VALIDATION_FAILED', `The export has ${total} rows`, 400, { reason: 'TOO_MANY_ROWS', total, max: CONFIG.maxRows });
+  const max = maxRowsOf(format);
+  if (total > max) throw err('VALIDATION_FAILED', `The export has ${total} rows`, 400, { reason: 'TOO_MANY_ROWS', total, max });
   for (const j of jobs) if (j.tenantId === c.tenantId) advance(j, now);
   const waiting = jobs.filter((j) => j.tenantId === c.tenantId && j.userId === c.userId && j.status === 'QUEUED').length;
   if (waiting >= CONFIG.maxWaiting)
@@ -179,7 +181,7 @@ function create(c: Caller, filters: Record<string, string>, format: ExportFormat
     totalEstimated: false,
     orderApplied: total > 50_000 ? 'DEFAULT' : 'REQUESTED',
     sizeBytes: null,
-    fileName: `customers-${iso(now).slice(0, 10)}.${format === 'XLSX' ? 'xlsx' : 'csv'}`,
+    fileName: `customers-${iso(now).slice(0, 10)}.${format === 'XLSX' ? 'xlsx' : format === 'PDF' ? 'pdf' : 'csv'}`,
     canRepeat: true,
     createdAt: iso(now),
     startedAt: null,
@@ -207,8 +209,9 @@ export function installExportsMock(server: MockServer, auth: { tenantCaller(req:
         available: mockFeatureOn(c.tenantId, 'data_export'),
         lists: lists(c),
         formats: [
-          { format: 'CSV', maxRows: CONFIG.maxRows },
-          { format: 'XLSX', maxRows: CONFIG.maxRows },
+          { format: 'CSV', maxRows: maxRowsOf('CSV') },
+          { format: 'XLSX', maxRows: maxRowsOf('XLSX') },
+          { format: 'PDF', maxRows: maxRowsOf('PDF') },
         ],
         syncMaxRows: CONFIG.syncMaxRows,
         maxWaiting: CONFIG.maxWaiting,

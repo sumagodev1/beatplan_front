@@ -141,6 +141,44 @@ describe('ListExportDialog', () => {
     expect(api.request.mock.calls[0][0]).toMatchObject({ format: 'PDF' });
   });
 
+  it('PDF where the options name it: a small list chosen as PDF becomes a background export', async () => {
+    api.options.mockResolvedValue({ ...options, formats: [...options.formats, { format: 'PDF', maxRows: 10_000 }] });
+    api.request.mockResolvedValue({ job: { id: 'j1' }, replayed: false });
+    show(50);
+    await waitFor(() => expect(screen.getByTestId('list-export-mode')).toHaveAttribute('data-mode', 'direct'));
+    fireEvent.click(screen.getByRole('radio', { name: /PDF/ }));
+    expect(screen.getByTestId('list-export-mode')).toHaveAttribute('data-mode', 'job');
+    fireEvent.click(screen.getByTestId('list-export-start'));
+    await waitFor(() => expect(api.request).toHaveBeenCalledTimes(1));
+    expect(api.request.mock.calls[0][0]).toMatchObject({ format: 'PDF' });
+    expect(direct).not.toHaveBeenCalled();
+  });
+
+  it('PDF has its own row limit: above it the format cannot be chosen and says why', async () => {
+    api.options.mockResolvedValue({ ...options, formats: [...options.formats, { format: 'PDF', maxRows: 10_000 }] });
+    show(20_000);
+    await waitFor(() => expect(screen.getByTestId('list-export-mode')).toHaveAttribute('data-mode', 'job'));
+    const pdf = screen.getByRole('radio', { name: /PDF/ });
+    expect(pdf).toBeDisabled();
+    expect(screen.getByText('Up to 10,000 rows in this format: narrow the filters to use it')).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /CSV/ })).toBeChecked();
+  });
+
+  it('no format can take the rows: said, no button', async () => {
+    api.options.mockResolvedValue({ ...options, formats: [{ format: 'PDF', maxRows: 10_000 }] });
+    show(20_000);
+    expect(await screen.findByTestId('list-export-no-format')).toBeInTheDocument();
+    expect(screen.getByTestId('list-export-start')).toBeDisabled();
+  });
+
+  it('without background exports PDF is not offered (not available)', async () => {
+    api.options.mockRejectedValue(new ApiError({ code: 'FORBIDDEN', message: 'x', status: 403 }));
+    show(50);
+    await waitFor(() => expect(screen.getByTestId('list-export-mode')).toHaveAttribute('data-mode', 'direct'));
+    expect(screen.getByRole('radio', { name: /PDF/ })).toBeDisabled();
+    expect(screen.getByText('Not available yet')).toBeInTheDocument();
+  });
+
   it('without the right to start a job (403) a large list is downloaded directly up to the direct route’s 100,000 rows', async () => {
     api.options.mockRejectedValue(new ApiError({ code: 'FORBIDDEN', message: 'x', status: 403, details: { permission: 'report.export.run' } }));
     show(50_000);

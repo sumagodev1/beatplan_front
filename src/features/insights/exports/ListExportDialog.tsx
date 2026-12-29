@@ -7,8 +7,10 @@
  * - The direct route is used above `syncMaxRows` too when the person cannot start a job (no `report.export.run`, the
  *   module reports off, the plan without exports, or the list not exportable to them), up to its own limit
  *   (`DIRECT_ROUTE_MAX_ROWS`); above that the dialog says so before the start and the button stays off.
- * - Format: the formats the server offers for a background export (options route), CSV or Excel for the direct one; a
- *   format not offered (PDF so far) is shown as not available. The file has the same columns as the direct export.
+ * - Format: the formats the options name when a background export is possible, each with its own row limit (PDF:
+ *   always a background export, up to its own `maxRows`); else the direct route's CSV and Excel, and PDF is shown as
+ *   not available. A format whose limit is below the rows cannot be chosen. The file has the same columns as the
+ *   direct export.
  * - The monthly export rows of the organization, and a warning when this export needs more than is left (the request
  *   decides: 409 QUOTA_EXCEEDED).
  * - Starting carries one key per page, list and content (`useAttemptKey`), so a second press or a lost answer makes
@@ -105,15 +107,22 @@ export function ListExportDialog({ open, onClose, list, listLabel, filters, filt
   const switchAt = o?.syncMaxRows ?? EXPORT_MAX_ROWS;
   const noJob = optionsRefused || (o !== undefined && !canJob);
   const directMax = canJob ? switchAt : DIRECT_ROUTE_MAX_ROWS[list];
-  const mode: 'direct' | 'job' = canJob && rows !== null && rows > switchAt ? 'job' : 'direct';
+  // The formats: those the options name when a background export is possible (PDF only then, each with its own row
+  // limit `maxRows`), else the direct route's CSV and Excel. A format whose limit is below the rows cannot be chosen.
+  const formatMax = new Map<ExportFormat, number>(canJob && o ? o.formats.map((f) => [f.format, f.maxRows]) : []);
+  const formats: ExportFormat[] = canJob && o ? o.formats.map((f) => f.format) : DIRECT_FORMATS;
+  const fits = (f: ExportFormat) => rows === null || !formatMax.has(f) || rows <= (formatMax.get(f) ?? 0);
+  // A choice that is not offered or does not fit falls back to the first one that does.
+  const format = formats.includes(picked) && fits(picked) ? picked : (formats.find(fits) ?? formats[0] ?? 'CSV');
+  // A background export above `syncMaxRows`, and for a format the direct route does not write (PDF).
+  const mode: 'direct' | 'job' = canJob && rows !== null && (rows > switchAt || !isDirect(format)) ? 'job' : 'direct';
+  // No format can take this many rows: said, and the button stays off.
+  const noFormatFits = mode === 'job' && !formats.some(fits);
   // Said before the start, not after a refusal (review D7): more rows than the direct route sends, and no background
   // export for this person — the button stays off.
   const tooMany = mode === 'direct' && noJob && rows !== null && rows > directMax;
   // Without exports in the plan a large list is still downloaded directly; the reason is said (no button change).
   const notInPlan = !tooMany && noJob && o !== undefined && !o.available && rows !== null && rows > switchAt;
-  const formats: ExportFormat[] = mode === 'job' && o ? o.formats.map((f) => f.format) : DIRECT_FORMATS;
-  // A choice the other route does not offer falls back to the first one offered.
-  const format = formats.includes(picked) ? picked : (formats[0] ?? 'CSV');
   const quota = mode === 'job' && o ? quotaOf(o.monthlyRows, rows) : null;
   const waitingOptions = options.loading && !o;
 
@@ -171,7 +180,7 @@ export function ListExportDialog({ open, onClose, list, listLabel, filters, filt
             <Button variant="ghost" onClick={onClose}>
               {t('common.cancel')}
             </Button>
-            <Button variant="primary" icon={Download} loading={busy} disabled={waitingOptions || rows === null || tooMany} onClick={() => void start()} data-testid="list-export-start">
+            <Button variant="primary" icon={Download} loading={busy} disabled={waitingOptions || rows === null || tooMany || noFormatFits} onClick={() => void start()} data-testid="list-export-start">
               {mode === 'job' ? t('insights.export.dialog.start') : t('insights.export.download')}
             </Button>
           </>
@@ -198,9 +207,10 @@ export function ListExportDialog({ open, onClose, list, listLabel, filters, filt
                   key={f}
                   name="export-format"
                   checked={format === f}
+                  disabled={!fits(f)}
                   onChange={() => setFormat(f)}
                   label={t(`insights.export.format.${f}` as MessageKey)}
-                  description={t(`insights.export.format.${f}.hint` as MessageKey)}
+                  description={fits(f) ? t(`insights.export.format.${f}.hint` as MessageKey) : tn('insights.export.format.tooMany', formatMax.get(f) ?? 0, { n: fmtNumber(formatMax.get(f) ?? 0) })}
                 />
               ))}
               {!formats.includes('PDF') && (
@@ -256,6 +266,11 @@ export function ListExportDialog({ open, onClose, list, listLabel, filters, filt
           {quota && !quota.enough && (
             <Callout tone="warning">
               <span data-testid="list-export-quota-short">{t('insights.export.dialog.quotaShort', { rows: fmtNumber(rows), left: fmtNumber(quota.left) })}</span>
+            </Callout>
+          )}
+          {noFormatFits && (
+            <Callout tone="warning">
+              <span data-testid="list-export-no-format">{t('insights.export.dialog.noFormatFits')}</span>
             </Callout>
           )}
           {(tooMany || notInPlan) && (

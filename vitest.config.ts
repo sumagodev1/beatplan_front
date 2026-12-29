@@ -1,5 +1,6 @@
 import { defineConfig, mergeConfig } from 'vitest/config';
 import viteConfig from './vite.config.ts';
+import { MOCK_TEST_ENV } from './src/test/testEnv.ts';
 
 export default mergeConfig(
   viteConfig,
@@ -9,8 +10,7 @@ export default mergeConfig(
       setupFiles: ['./src/test/setup.ts'],
       include: ['src/**/*.test.{ts,tsx}'],
       css: false,
-      // Never the developer's own key from .env.local: tests must not use the owner's Google quota.
-      env: { VITE_GOOGLE_MAPS_KEY: '', VITE_GOOGLE_MAPS_REGION: '' },
+      env: MOCK_TEST_ENV,
       restoreMocks: true,
       coverage: {
         provider: 'v8',

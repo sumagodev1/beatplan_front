@@ -36,6 +36,6 @@ describe('work reasons', () => {
     const e = new ApiError({ code: 'CONFLICT', message: 'x', status: 409, details: { reason: 'WORK_NOT_CURRENT' } });
     expect(isWorkNotCurrent(e)).toBe(true);
     expect(isWorkNotCurrent(new ApiError({ code: 'CONFLICT', message: 'x', status: 409, details: { reason: 'PLAN_CLOSED' } }))).toBe(false);
-    expect(errorMessage(e)).toBe('This work has already been moved or handed over. Reload to see where it is.');
+    expect(errorMessage(e)).toBe('This work has meanwhile been moved, handed over, done or cancelled. Reload to see where it is, then close the exception.');
   });
 });

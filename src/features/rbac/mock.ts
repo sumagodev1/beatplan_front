@@ -34,8 +34,8 @@ import {
   OWN_GRANT,
   SCOPE_DEPTH_MAX,
   broadestGrant,
-  compareGrants,
   grantOf,
+  intersectGrants,
   isSubtreeScope,
   roleGrants,
   channelOf,
@@ -504,15 +504,10 @@ export function authzOf(tenantId: string, userId: string): MockAuthz & { scopesB
   };
 }
 
-/** The actor's scope for an action: `all` of the keys → the narrowest of them (server grantFor). */
-function grantFor(tenantId: string, actorId: string, keys: readonly string[]): ScopeGrant {
+/** The actor's grants for an action that needs `all` of the keys: a record must be inside every one (server grantsFor). */
+function grantsFor(tenantId: string, actorId: string, keys: readonly string[]): ScopeGrant[] {
   const per = authzOf(tenantId, actorId).scopesByPermission;
-  let out: ScopeGrant | null = null;
-  for (const k of keys) {
-    const g = per[k] ?? OWN_GRANT;
-    if (!out || compareGrants(g, out) < 0) out = g;
-  }
-  return out ?? OWN_GRANT;
+  return keys.length ? intersectGrants(keys.map((k) => per[k] ?? OWN_GRANT)) : [OWN_GRANT];
 }
 
 /* ---------------- Phase 5 hooks (installed by the hierarchy mock) ---------------- */
@@ -575,7 +570,17 @@ export function mockLiveRoles(tenantId: string): { id: string; key: string; name
 
 /** Users the actor may see for `permission` (§5 / CR-006; from the tree once Phase 5 is installed, else `reportsToUserId`). */
 function visibleUserIds(tenantId: string, actorId: string, permission: string | readonly string[] = 'employee.record.view'): Set<string> | 'ALL' {
-  const g = grantFor(tenantId, actorId, typeof permission === 'string' ? [permission] : permission);
+  // Every grant must hold (server intersectGrants): the reporting line AND the territory when both are needed.
+  const sets = grantsFor(tenantId, actorId, typeof permission === 'string' ? [permission] : permission)
+    .map((g) => visibleFor(tenantId, actorId, g))
+    .filter((v): v is Set<string> => v !== 'ALL');
+  if (!sets.length) return 'ALL';
+  const [first, ...rest] = sets;
+  return new Set([...first!].filter((id) => rest.every((v) => v.has(id))));
+}
+
+/** Users inside one grant of the actor. */
+function visibleFor(tenantId: string, actorId: string, g: ScopeGrant): Set<string> | 'ALL' {
   if (g.dataScope === 'ORG') return 'ALL';
   const out = new Set([actorId]);
   if (!isSubtreeScope(g.dataScope)) return out;

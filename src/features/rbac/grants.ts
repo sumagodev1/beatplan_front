@@ -9,7 +9,7 @@
  *  - may never change their own roles (403 details.reason OWN_ROLES).
  * The screens use these rules to disable what the server always refuses; the server stays the authority.
  */
-import { OWN_GRANT, grantOf, grantWithin, type ScopeGrant } from './channel';
+import { OWN_GRANT, broadestGrant, grantOf, grantWithin, type ScopeGrant } from './channel';
 
 export const ROLE_MANAGE = 'role.record.manage';
 
@@ -44,7 +44,8 @@ function escalation(actor: Actor, keys: readonly string[], wanted: (k: string) =
     const w = wanted(k);
     const own = actorGrant(actor, k);
     // DATA_SCOPE_RULES §4: inside the own scope, not "no broader" — a territory never gives the reporting line
-    if (!grantWithin(w, own)) return { reason: 'SCOPE_ESCALATION', dataScope: w.dataScope, scopeMaxDepth: w.maxDepth, scopedPermission: k, ownDataScope: own.dataScope, ownScopeMaxDepth: own.maxDepth };
+    if (!grantWithin(w, own))
+      return { reason: 'SCOPE_ESCALATION', dataScope: w.dataScope, scopeMaxDepth: w.maxDepth, scopedPermission: k, ownDataScope: own.dataScope, ownScopeMaxDepth: own.maxDepth };
   }
   return null;
 }
@@ -72,4 +73,15 @@ export function userManageBlock(
   const per = target.scopesByPermission;
   // Without per-permission scopes (older server) the target's broadest scope stands for every permission.
   return escalation(actor, keys, (k) => (per ? (per[k] ?? OWN_GRANT) : grantOf(target.dataScope, null)));
+}
+
+/**
+ * What a person stops seeing when their roles change (DATA_SCOPE_RULES §4): nothing when every scope they had is inside
+ * one of the new ones; otherwise the broadest before and after, for the warning. Reporting line → territory loses the
+ * reporting line (different groups of people); a smaller depth loses the levels below it. No roles left = OWN.
+ */
+export function scopeLoss(before: readonly ScopeGrant[], after: readonly ScopeGrant[]): { from: ScopeGrant; to: ScopeGrant } | null {
+  const next = after.length ? after : [OWN_GRANT];
+  if (before.every((g) => next.some((n) => grantWithin(g, n)))) return null;
+  return { from: broadestGrant(before) ?? OWN_GRANT, to: broadestGrant(next) ?? OWN_GRANT };
 }

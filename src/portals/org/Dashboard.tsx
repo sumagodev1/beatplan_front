@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { t as tr } from '@/i18n';
 import { Link, useNavigate } from 'react-router';
-import { Activity, BadgeCheck, CalendarCheck, ClipboardCheck, FileBarChart, Gauge, Inbox, LayoutDashboard, Lock, MapPin, Receipt, Route, Target, Upload, Users, Network, Store } from 'lucide-react';
+import { CalendarCheck, FileBarChart, Gauge, Inbox, LayoutDashboard, Lock, MapPin, Receipt, Upload, Users, Network, Store } from 'lucide-react';
 import { computeKpis, dailyVisitSeries, scorecards, KPI_ENGINE } from '@/lib/kpi';
 import { currentStep, isStepOverdue } from '@/lib/approvals';
 import { fmtMoneyCompact, fmtNumber, fmtPct } from '@/lib/format';
@@ -12,8 +12,11 @@ import { BarChartX, ChartCard, DonutChart, LineChartX, SERIES } from '@/componen
 import { Badge, Button, Callout, EmptyState, PageHeader, Panel, StatCard } from '@/components/ui';
 import { ATT_COLOR } from '@/features/ops/helpers';
 import { EXPENSE_TYPE_LABEL } from '@/features/insights/datasets';
-import { RangePicker } from '@/features/insights/RangePicker';
-import { rangeState, rangeText, toRange, type RangeState } from '@/features/insights/range';
+import { rangeText, type RangeState } from '@/features/insights/range';
+import { PeriodPicker } from '@/features/insights/PeriodPicker';
+import { KpiRow } from '@/features/insights/widgets/KpiRow';
+import { SEED_KPI_ROWS } from '@/features/insights/widgets/seedRows';
+import { useDashboardPeriod } from '@/features/insights/widgets/useDashboardPeriod';
 import { AlertList, LiveMiniMap, RankingList, RecentActivity, computeAlerts } from '@/features/insights/dashboard';
 import { presetRange } from '@/lib/kpi';
 
@@ -26,10 +29,14 @@ export default function OrgDashboard() {
   const navigate = useNavigate();
   const versions = usePlatform((s) => s.appVersions);
   const ids = scope.scope === 'ORG' ? null : scope.employeeIds;
-  const [range, setRange] = useState<RangeState>(rangeState('today'));
-  const r = toRange(range);
-  // Trend charts need more than one day: "Today" shows the last 7 days.
-  const trendRange = range.preset === 'today' ? presetRange('7d') : r;
+  // §3.3: one period for the whole dashboard, kept in the URL; the KPI rows ask the server, the older widgets below
+  // still count the sample data over the same days.
+  const { period, setPeriod, days } = useDashboardPeriod();
+  const range: RangeState = { preset: 'custom', ...days };
+  const r = days;
+  // Trend charts need more than one day: a one-day period shows the last 7 days.
+  const oneDay = days.from === days.to;
+  const trendRange = oneDay ? presetRange('7d') : r;
 
   const kpi = useMemo(() => computeKpis(ws, { employeeIds: ids }, r), [ws, ids, r.from, r.to]); // eslint-disable-line react-hooks/exhaustive-deps
   const series = useMemo(() => dailyVisitSeries(ws, { employeeIds: ids }, trendRange), [ws, ids, trendRange.from, trendRange.to]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -70,7 +77,7 @@ export default function OrgDashboard() {
   ];
   const top = cards.slice(0, 5);
   const bottom = cards.length > 5 ? cards.slice(-Math.min(5, cards.length - 5)).reverse() : [];
-  const trendNote = range.preset === 'today' ? 'Last 7 days (trend view for “Today”)' : rangeText(range);
+  const trendNote = oneDay ? 'Last 7 days (trend view for “Today”)' : rangeText(range);
   const scorecardReport = '/org/reports/view/RPT-21';
 
   return (
@@ -89,7 +96,7 @@ export default function OrgDashboard() {
       />
 
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <RangePicker value={range} onChange={setRange} presets={['today', '7d', '30d', 'mtd', 'custom']} />
+        <PeriodPicker value={period} onChange={setPeriod} />
         <span className="flex items-center gap-2 text-xs text-ink-3">
           <Badge tone="neutral" icon={<Gauge size={11} />}>
             KPI engine v{KPI_ENGINE.version}
@@ -121,19 +128,14 @@ export default function OrgDashboard() {
         </Callout>
       )}
 
-      {/* ---------------------------------------------------------------- KPI tiles */}
+      {/* ---------------------------------------------------------------- KPI rows (§3.2 ORG_ADMIN, from the server) */}
+      <KpiRow testId="org-kpi-visits" title={tr(SEED_KPI_ROWS['ORG_ADMIN.visits'].title)} codes={SEED_KPI_ROWS['ORG_ADMIN.visits'].codes} subject={{ kind: 'ORG' }} period={period} />
+      <KpiRow testId="org-kpi-business" title={tr(SEED_KPI_ROWS['ORG_ADMIN.business'].title)} codes={SEED_KPI_ROWS['ORG_ADMIN.business'].codes} subject={{ kind: 'ORG' }} period={period} />
+
+      {/* ---------------------------------------------------------------- operational tiles (sample data) */}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         <StatCard label={tr('p10.term.activePeople')} icon={Users} value={fmtNumber(kpi.employees)} hint={`${fmtNumber(kpi.fieldEmployees)} field · ${fmtNumber(t.checkedIn)} on duty now`} onClick={() => navigate('/org/employees')} />
         <StatCard label="Attendance" icon={CalendarCheck} value={fmtPct(kpi.attendancePct, 1)} hint={`Today ${t.present + t.late} in · ${t.late} late`} onClick={() => navigate('/org/attendance')} />
-        <StatCard label={`Completed ${term.visits.toLowerCase()}`} icon={ClipboardCheck} value={fmtNumber(kpi.completedVisits)} hint={`vs ${fmtNumber(kpi.plannedStops)} planned stops`} onClick={() => navigate('/org/visits')} />
-        <StatCard label="Pending · missed" icon={Activity} value={`${fmtNumber(kpi.pendingStops)} · ${fmtNumber(kpi.missedVisits)}`} hint={`${fmtNumber(kpi.missedStops)} stops missed/skipped`} onClick={() => navigate('/org/visits')} />
-        <StatCard label="Plan adherence" icon={Route} value={fmtPct(kpi.beatAdherencePct, 1)} hint={`${fmtNumber(kpi.visitedStops)} stops visited`} onClick={() => navigate('/org/beat-plans')} />
-        <StatCard label="Coverage" icon={MapPin} value={fmtPct(kpi.coveragePct, 1)} hint={`${fmtNumber(kpi.customersVisited)} of ${fmtNumber(kpi.customersInScope)} ${term.customers.toLowerCase()}`} onClick={() => navigate('/org/customers')} />
-        <StatCard label="Productive calls" icon={BadgeCheck} value={fmtPct(kpi.productivePct, 1)} hint={`Avg ${kpi.avgVisitMin} min per ${term.visit.toLowerCase()}`} />
-        {kpi.targetValue > 0 && (
-          <StatCard label="Target achievement" icon={Target} value={fmtPct(kpi.targetAchievementPct, 1)} hint={`${fmtMoneyCompact(kpi.targetAchievedValue, tenant.currency)} of ${fmtMoneyCompact(kpi.targetValue, tenant.currency)}`} />
-        )}
-        {(kpi.orderValue > 0 || kpi.targetValue > 0) && <StatCard label="Order value" icon={Receipt} value={fmtMoneyCompact(kpi.orderValue, tenant.currency)} hint={rangeText(range)} />}
         <StatCard label="Expenses claimed" icon={Receipt} value={fmtMoneyCompact(kpi.claimsSubmittedValue, tenant.currency)} hint={`${rangeText(range)} · ${kpi.claimsPending} awaiting approval`} onClick={() => navigate('/org/expenses')} />
         <StatCard label="Pending approvals" icon={Inbox} value={fmtNumber(kpi.pendingApprovals)} hint={slaBreached ? `${slaBreached} past SLA` : 'All within SLA'} onClick={() => navigate('/org/approvals')} />
         <StatCard label="Live tracking" icon={MapPin} value={`${fmtNumber(kpi.live)} live`} hint={`${kpi.stale} stale · ${kpi.offline} offline`} onClick={() => navigate('/org/tracking')} />

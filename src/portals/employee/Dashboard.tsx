@@ -1,13 +1,17 @@
-import { useMemo } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { Bell, CalendarCheck, CalendarDays, CalendarPlus, ChevronRight, ClipboardCheck, Clock, ListTodo, MapPin, Receipt, Route, Smartphone, Target } from 'lucide-react';
-import { computeKpis, isTaskOverdue, presetRange } from '@/lib/kpi';
-import { fmtMoneyCompact, fmtNumber, fmtPct } from '@/lib/format';
+import { Bell, CalendarCheck, CalendarPlus, ChevronRight, Clock, ListTodo, MapPin, Receipt, Route, Smartphone, Target } from 'lucide-react';
+import { isTaskOverdue } from '@/lib/kpi';
+import { fmtMoneyCompact } from '@/lib/format';
 import { fmtDate, fmtMonth, hhmm, now, relativeTime, todayISO } from '@/lib/time';
 import { cn } from '@/lib/utils';
 import { resolveLink, useMe, usePerms, useTenant, useTerm, useWorkspace } from '@/hooks';
-import { Button, EmptyState, PageHeader, Panel, Progress, StatCard, StatusBadge } from '@/components/ui';
+import { Button, EmptyState, PageHeader, Panel, Progress, StatusBadge } from '@/components/ui';
 import { custName } from '@/components/domain/Common';
+import { t } from '@/i18n';
+import { PeriodPicker } from '@/features/insights/PeriodPicker';
+import { KpiRow } from '@/features/insights/widgets/KpiRow';
+import { SEED_KPI_ROWS } from '@/features/insights/widgets/seedRows';
+import { useDashboardPeriod } from '@/features/insights/widgets/useDashboardPeriod';
 import { ATT_COLOR, ATT_LABEL, attendanceOn, bucketOf, todaysStops } from '@/features/ops/helpers';
 
 export default function EmployeeDashboard() {
@@ -18,8 +22,7 @@ export default function EmployeeDashboard() {
   const perms = usePerms();
   const navigate = useNavigate();
   const today = todayISO();
-  const mine = useMemo(() => new Set([me.id]), [me.id]);
-  const mtd = useMemo(() => computeKpis(ws, { employeeIds: mine }, presetRange('mtd')), [ws, mine]);
+  const { period, setPeriod } = useDashboardPeriod();
 
   const att = attendanceOn(ws, me.id, today);
   const bucket = bucketOf(ws, me, today);
@@ -169,12 +172,12 @@ export default function EmployeeDashboard() {
         </Panel>
       </div>
 
-      {/* ---------------------------------------------------------------- month to date */}
-      <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
-        <StatCard label="Attendance (MTD)" icon={CalendarDays} value={fmtPct(mtd.attendancePct, 1)} onClick={() => navigate('/me/attendance')} />
-        <StatCard label={`${term.visits} completed (MTD)`} icon={ClipboardCheck} value={fmtNumber(mtd.completedVisits)} hint={`${mtd.missedVisits} missed`} onClick={() => navigate('/me/visits')} />
-        <StatCard label={`${term.beatPlan} adherence`} icon={Route} value={fmtPct(mtd.beatAdherencePct, 1)} hint={`${mtd.visitedStops} stops visited`} />
-        <StatCard label="Productive calls" icon={Target} value={fmtPct(mtd.productivePct, 1)} hint={`Avg ${mtd.avgVisitMin} min`} />
+      {/* ---------------------------------------------------------------- my figures (§3.2 EMPLOYEE my_kpis, from the server) */}
+      <div className="mt-4">
+        <div className="mb-2 flex justify-end">
+          <PeriodPicker value={period} onChange={setPeriod} />
+        </div>
+        <KpiRow testId="me-kpi-mine" title={t(SEED_KPI_ROWS['EMPLOYEE.mine'].title)} codes={SEED_KPI_ROWS['EMPLOYEE.mine'].codes} subject={{ kind: 'ME' }} period={period} />
       </div>
 
       <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-3">

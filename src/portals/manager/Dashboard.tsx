@@ -1,21 +1,24 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { t as tr } from '@/i18n';
 import { Link, useNavigate } from 'react-router';
-import { BadgeCheck, CalendarCheck, ClipboardCheck, Clock, Gauge, Inbox, LayoutDashboard, ListTodo, Lock, MapPin, Route, Target, TrendingUp, Users } from 'lucide-react';
+import { CalendarCheck, Clock, Gauge, Inbox, LayoutDashboard, ListTodo, Lock, MapPin, TrendingUp, Users } from 'lucide-react';
 import { computeKpis, dailyVisitSeries, presetRange, scorecards, KPI_ENGINE } from '@/lib/kpi';
 import { REQUEST_TYPES, currentStep, isStepOverdue, pendingFor } from '@/lib/approvals';
 import { liveView } from '@/lib/gps';
 import { scopeMeta } from '@/lib/rbac';
-import { fmtMoneyCompact, fmtNumber, fmtPct } from '@/lib/format';
+import { fmtNumber, fmtPct } from '@/lib/format';
 import { fmtShortDate, hhmm, relativeTime, todayISO } from '@/lib/time';
 import { cn } from '@/lib/utils';
 import { usePlatform } from '@/store/platform';
-import { useMe, usePerms, useScope, useTenant, useTerm, useWorkspace } from '@/hooks';
+import { useMe, usePerms, useScope, useTerm, useWorkspace } from '@/hooks';
 import { ChartCard, LineChartX, SERIES } from '@/components/charts';
 import { Avatar, Badge, Button, DataTable, EmptyState, PageHeader, Panel, StatCard, StatusBadge } from '@/components/ui';
 import { ATT_COLOR, ATT_LABEL, LIVE_COLOR, LIVE_LABEL, attendanceOn, bucketOf, todaysStops, type AttendanceBucket } from '@/features/ops/helpers';
-import { RangePicker } from '@/features/insights/RangePicker';
-import { rangeState, rangeText, toRange, type RangeState } from '@/features/insights/range';
+import { rangeText, type RangeState } from '@/features/insights/range';
+import { PeriodPicker } from '@/features/insights/PeriodPicker';
+import { KpiRow } from '@/features/insights/widgets/KpiRow';
+import { SEED_KPI_ROWS } from '@/features/insights/widgets/seedRows';
+import { useDashboardPeriod } from '@/features/insights/widgets/useDashboardPeriod';
 import { AlertList, LiveMiniMap, RankingList, computeAlerts } from '@/features/insights/dashboard';
 import type { Employee, LiveStatus } from '@/types';
 
@@ -34,15 +37,17 @@ interface TeamRow {
 export default function ManagerDashboard() {
   const ws = useWorkspace();
   const me = useMe();
-  const tenant = useTenant();
   const term = useTerm();
   const perms = usePerms();
   const scope = useScope();
   const navigate = useNavigate();
   const versions = usePlatform((s) => s.appVersions);
-  const [range, setRange] = useState<RangeState>(rangeState('today'));
-  const r = toRange(range);
-  const trendRange = range.preset === 'today' ? presetRange('7d') : r;
+  // §3.3: one period for the dashboard, kept in the URL; the KPI row asks the server for the manager's node
+  const { period, setPeriod, days } = useDashboardPeriod();
+  const range: RangeState = { preset: 'custom', ...days };
+  const r = days;
+  const oneDay = days.from === days.to;
+  const trendRange = oneDay ? presetRange('7d') : r;
   const today = todayISO();
 
   const team = useMemo(() => ws.employees.filter((e) => e.status === 'ACTIVE' && e.id !== me.id && scope.employeeIds.has(e.id)), [ws.employees, scope.employeeIds, me.id]);
@@ -86,7 +91,7 @@ export default function ManagerDashboard() {
   }
 
   const t = kpi.today;
-  const trendNote = range.preset === 'today' ? 'Last 7 days' : rangeText(range);
+  const trendNote = oneDay ? 'Last 7 days' : rangeText(range);
   const overdueInbox = inbox.filter((a) => isStepOverdue(currentStep(a))).length;
 
   return (
@@ -102,11 +107,20 @@ export default function ManagerDashboard() {
         }
       />
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <RangePicker value={range} onChange={setRange} presets={['today', '7d', '30d', 'mtd']} />
+        <PeriodPicker value={period} onChange={setPeriod} />
         <Badge tone="neutral" icon={<Gauge size={11} />}>
           KPI engine v{KPI_ENGINE.version}
         </Badge>
       </div>
+
+      {/* §3.2 MANAGER kpi_row, from the server: the node the manager is placed in (else their own figures) */}
+      <KpiRow
+        testId="mgr-kpi-visits"
+        title={tr(SEED_KPI_ROWS['MANAGER.visits'].title)}
+        codes={SEED_KPI_ROWS['MANAGER.visits'].codes}
+        subject={me.orgNodeId ? { kind: 'NODE', id: me.orgNodeId } : { kind: 'ME' }}
+        period={period}
+      />
 
       {team.length === 0 ? (
         <EmptyState icon={Users} title="No team members in your scope" description={tr('p10.term.mgrNoTeamHint')} />
@@ -115,14 +129,7 @@ export default function ManagerDashboard() {
           <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
             <StatCard label="On duty now" icon={Users} value={`${fmtNumber(t.checkedIn)} / ${fmtNumber(kpi.employees)}`} hint={`${t.present + t.late} checked in today · ${t.onLeave} on leave`} onClick={() => navigate('/mgr/team')} />
             <StatCard label="Attendance" icon={CalendarCheck} value={fmtPct(kpi.attendancePct, 1)} hint={`${t.late} late · ${t.absent} absent · ${t.notMarked} not marked`} onClick={() => navigate('/mgr/attendance')} />
-            <StatCard label={`Completed ${term.visits.toLowerCase()}`} icon={ClipboardCheck} value={fmtNumber(kpi.completedVisits)} hint={`vs ${fmtNumber(kpi.plannedStops)} planned · ${kpi.missedVisits} missed`} onClick={() => navigate('/mgr/visits')} />
-            <StatCard label={`${term.beatPlan} adherence`} icon={Route} value={fmtPct(kpi.beatAdherencePct, 1)} hint={`${fmtNumber(kpi.pendingStops)} stops still pending`} onClick={() => navigate('/mgr/plan-builder')} />
-            <StatCard label="Productive calls" icon={BadgeCheck} value={fmtPct(kpi.productivePct, 1)} hint={`${term.customer} coverage ${fmtPct(kpi.coveragePct)}`} />
-            {kpi.targetValue > 0 ? (
-              <StatCard label="Target achievement" icon={Target} value={fmtPct(kpi.targetAchievementPct, 1)} hint={`${fmtMoneyCompact(kpi.targetAchievedValue, tenant.currency)} of ${fmtMoneyCompact(kpi.targetValue, tenant.currency)}`} onClick={() => navigate('/mgr/performance')} />
-            ) : (
-              <StatCard label={`${term.tasks} overdue`} icon={ListTodo} value={fmtNumber(kpi.tasksOverdue)} hint={`${kpi.tasksOpen} open`} onClick={() => navigate('/mgr/tasks')} />
-            )}
+            <StatCard label={`${term.tasks} overdue`} icon={ListTodo} value={fmtNumber(kpi.tasksOverdue)} hint={`${kpi.tasksOpen} open`} onClick={() => navigate('/mgr/tasks')} />
           </div>
 
           <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-3">

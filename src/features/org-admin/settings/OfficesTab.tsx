@@ -3,6 +3,7 @@ import { Building, Crosshair, MapPin, Plus, Trash2 } from 'lucide-react';
 import type { LatLng, OfficeLocation, Workspace } from '@/types';
 import { mutateWs } from '@/store/workspaces';
 import { confirm, toast } from '@/store/toast';
+import { useMapSimulated } from '@/lib/googleMaps';
 import { uid } from '@/lib/utils';
 import { Badge, Button, Callout, Card, CardHeader, Field, Input, ListRow, NumberInput, SimulatedBadge } from '@/components/ui';
 import { SimulatedMap } from '@/components/domain/SimulatedMap';
@@ -22,6 +23,7 @@ function fitAround(c: LatLng, radiusM: number): LatLng[] {
 
 export function OfficesTab({ ws, block }: { ws: Workspace; block: string | null }) {
   const canEdit = !block;
+  const simulated = useMapSimulated();
   const offices = ws.officeLocations;
   const [sel, setSel] = useState<string | null>(offices[0]?.id ?? null);
   const [draft, setDraft] = useState<Draft | null>(offices[0] ? toDraft(offices[0]) : null);
@@ -113,7 +115,7 @@ export function OfficesTab({ ws, block }: { ws: Workspace; block: string | null 
             <div className="flex items-center gap-2 text-[13px]">
               <MapPin size={15} className="text-ink-3" />
               <span className="font-medium">Geofenced offices</span>
-              <SimulatedBadge label="Simulated map" />
+              {simulated && <SimulatedBadge label="Simulated map" />}
             </div>
             {picking ? (
               <Badge tone="blue" icon={<Crosshair size={12} />}>

@@ -27,6 +27,7 @@ import { MAP_COLORS, MapLegend, SimulatedMap, type LegendItem, type MapCircle, t
 import { hierarchyApi } from '@/features/hierarchy/api';
 import { TERRITORY_TREE, type HNode } from '@/features/hierarchy/schemas';
 import { invalidateStudio, useStudioCached } from '@/features/studio/hooks';
+import { useMapSimulated } from '@/lib/googleMaps';
 import { toast } from '@/store/toast';
 import { customersApi, geofencesApi, territoryApi } from './api';
 import { checkGeometry, openRing, outerRings, parseBoundaryFile, parseCoordinateLines, pointInGeometry, polygonFromPoints, ringText, vertexCount, type Issue } from './geo';
@@ -53,6 +54,7 @@ export const boundarySourceLabel = (source: string) => {
 const round6 = (n: number) => Math.round(n * 1e6) / 1e6;
 
 export default function TerritoryMapPage() {
+  const simulated = useMapSimulated();
   const p = useP7();
   const term = useTerm();
   const [params, setParams] = useSearchParams();
@@ -93,7 +95,7 @@ export default function TerritoryMapPage() {
         icon={MapIcon}
         title={t('p7.map.title')}
         description={t('p7.map.subtitle')}
-        badge={<SimulatedBadge label={t('p7.map.simulated')} title={t('p7.map.simulatedHint')} />}
+        badge={simulated && <SimulatedBadge label={t('p7.map.simulated')} title={t('p7.map.simulatedHint')} />}
         breadcrumbs={[{ label: term.territories, to: '/org/territories' }, { label: t('p7.map.title') }]}
       />
       <nav aria-label={t('p7.map.path')} className="mb-3 flex flex-wrap items-center gap-1 text-[13px]" data-testid="p7-map-trail">

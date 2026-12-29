@@ -4,7 +4,7 @@
  * PDF not available, the filters in force, the rows and the monthly rows.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { ApiError } from '@/api/errors';
 import { useToasts } from '@/store/toast';
@@ -155,6 +155,7 @@ describe('ListExportDialog', () => {
   });
 
   it('PDF has its own row limit: above it the format cannot be chosen and says why', async () => {
+    sameScopes('ORG', 'ORG'); // exact rows: the limits block
     api.options.mockResolvedValue({ ...options, formats: [...options.formats, { format: 'PDF', maxRows: 10_000 }] });
     show(20_000);
     await waitFor(() => expect(screen.getByTestId('list-export-mode')).toHaveAttribute('data-mode', 'job'));
@@ -165,6 +166,7 @@ describe('ListExportDialog', () => {
   });
 
   it('no format can take the rows: said, no button', async () => {
+    sameScopes('ORG', 'ORG'); // exact rows: the limits block
     api.options.mockResolvedValue({ ...options, formats: [{ format: 'PDF', maxRows: 10_000 }] });
     show(20_000);
     expect(await screen.findByTestId('list-export-no-format')).toBeInTheDocument();
@@ -190,6 +192,7 @@ describe('ListExportDialog', () => {
   });
 
   it('without the right to start a job and more rows than the direct route sends: said before the start, no button', async () => {
+    sameScopes('ORG', 'ORG'); // exact rows: the limits block
     api.options.mockRejectedValue(new ApiError({ code: 'FORBIDDEN', message: 'x', status: 403 }));
     show(150_000);
     expect(await screen.findByTestId('list-export-direct-only')).toHaveTextContent('up to 1,00,000 rows');
@@ -234,5 +237,49 @@ describe('ListExportDialog', () => {
     expect(screen.getByTestId('list-export-filters')).toHaveTextContent('No filters');
     fireEvent.click(screen.getByRole('button', { name: /try again/i }));
     await waitFor(() => expect(screen.getByTestId('list-export-mode')).toHaveAttribute('data-mode', 'job'));
+  });
+});
+
+/** Review of 83b947a M2 / S4 (reviewer's N1–N4): an export right that may reach fewer rows never blocks; the server decides. */
+describe('ListExportDialog: rows that are only an upper bound', () => {
+  const refused = () => api.options.mockRejectedValue(new ApiError({ code: 'FORBIDDEN', message: 'x', status: 403 }));
+  it('N1 sees 150 000, may export fewer, no background exports: the direct download stays possible, with a hint', async () => {
+    sameScopes('ORG', 'REPORTING_SUBTREE');
+    refused();
+    show(150_000);
+    expect(await screen.findByTestId('list-export-direct-only')).toHaveTextContent('can still fit');
+    expect(screen.getByTestId('list-export-start')).not.toBeDisabled();
+  });
+  it('N2 sees 12 000, may export fewer: PDF (10 000) can be asked for, its limit said', async () => {
+    sameScopes('ORG', 'REPORTING_SUBTREE');
+    api.options.mockResolvedValue({ ...options, formats: [...options.formats, { format: 'PDF', maxRows: 10_000 }] });
+    show(12_000);
+    await waitFor(() => expect(screen.getByTestId('list-export-mode')).toHaveAttribute('data-mode', 'job'));
+    const pdf = screen.getByRole('radio', { name: /PDF/ });
+    expect(pdf).not.toBeDisabled();
+    fireEvent.click(pdf);
+    expect(screen.getByTestId('list-export-formats')).toHaveTextContent('may have fewer rows than the list');
+    expect(screen.getByTestId('list-export-start')).not.toBeDisabled();
+  });
+  it('N3 the same rights: above the direct limit the button stays off', async () => {
+    sameScopes('ORG', 'ORG');
+    refused();
+    show(150_000);
+    expect(await screen.findByTestId('list-export-direct-only')).toHaveTextContent('more rows than can be downloaded at once');
+    expect(screen.getByTestId('list-export-start')).toBeDisabled();
+  });
+  it('N4 sees by territory, exports by reporting line (or the other way): never an exact number', async () => {
+    sameScopes('REPORTING_SUBTREE', 'TERRITORY_SUBTREE');
+    show(1200);
+    expect(await screen.findByTestId('list-export-rows')).toHaveTextContent('Up to');
+    cleanup();
+    sameScopes('TERRITORY_SUBTREE', 'REPORTING_SUBTREE');
+    show(1200);
+    expect(await screen.findByTestId('list-export-rows')).toHaveTextContent('Up to');
+  });
+  it('exporting the whole organization: exact, whatever the view', async () => {
+    sameScopes('TERRITORY_SUBTREE', 'ORG');
+    show(1200);
+    expect(await screen.findByTestId('list-export-rows')).not.toHaveTextContent('Up to');
   });
 });

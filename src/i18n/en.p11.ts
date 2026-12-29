@@ -405,6 +405,14 @@ export const enP11 = {
   'insights.export.format.tooMany.one': 'Up to {n} row in this format: narrow the filters to use it',
   'insights.export.format.tooMany': 'Up to {n} rows in this format: narrow the filters to use it',
   'insights.export.dialog.noFormatFits': 'This list has more rows than any format can take. Narrow the filters.',
+  'insights.export.dialog.noFormatFitsMaybe':
+    'This list may have more rows than any format can take; the file counts only what you may export, so it can still fit. If it is refused, narrow the filters.',
+  'insights.export.format.maxRows.one': 'Up to {n} row in this format; the file may have fewer rows than the list',
+  'insights.export.format.maxRows': 'Up to {n} rows in this format; the file may have fewer rows than the list',
+  'insights.export.dialog.directOnlyMaybe.one':
+    'Up to {n} row can be downloaded at once. The list may have more, but the file counts only what you may export, so it can still fit. If it is refused, narrow the filters.',
+  'insights.export.dialog.directOnlyMaybe':
+    'Up to {n} rows can be downloaded at once. The list may have more, but the file counts only what you may export, so it can still fit. If it is refused, narrow the filters.',
   'insights.export.format.CSV.hint': 'Plain text, opens in any spreadsheet',
   'insights.export.format.XLSX.hint': 'A workbook with dates and numbers formatted',
   'insights.export.notAvailableYet': 'Not available yet',
@@ -447,7 +455,6 @@ export const enP11 = {
     'This month’s export rows are used up: {used} of {limit} used, this export needs {requested}. Narrow the filters or ask your administrator about the plan.',
   // §13.B7a-3 my leave on the web (GET /me/leave)
   'p11.myLeave.year': 'Leave year {year}',
-  'p11.myLeave.yearSpan': 'Leave year {from}–{to}',
   'p11.myLeave.balEmptyHint': 'No leave types are set up yet. Ask your administrator.',
   // §13.B7a-3 my language (GET / PATCH /me/preferences)
   'p11.lang.notOffered': '{language} (no longer offered)',
@@ -474,7 +481,11 @@ export const enP11 = {
   'p11.leave.part.accrual': '{n} days still to be added monthly',
   'p11.leave.part.carry.one': '{n} day carried over from the year before',
   'p11.leave.part.carry': '{n} days carried over from the year before',
-  'p11.leave.yearAhead': 'Days for {year} are added from {date}, monthly ({types}). Until then this list shows the days already posted.',
+  'p11.leave.yearAhead': 'Days for {year} are added monthly from {date} ({types}); days carried over come when the year before ends. Until then this list shows the days already posted.',
+  'p11.leave.yearAheadNoDate':
+    'Days for {year} are added monthly once that leave year begins ({types}); days carried over come when the year before ends. Until then this list shows the days already posted.',
+  'p11.leave.expectedAfter': 'The balance after this request counts days that are not on the balance yet:',
+  'p11.leaveYear.span': '{from}–{to}',
   'err.INSUFFICIENT_BALANCE.YEAR_NOT_OPENED': 'The leave year {year} has no days yet, and none are added by themselves. Ask your admin to add the days for {year}.',
   'err.INSUFFICIENT_BALANCE.expected': 'Not enough days, even counting the days still to be added: available {available}, needed {requested}.',
   // P11-C48 A3: what a hand-over adds to the new person's days (transfer / exit and their previews)
@@ -483,6 +494,29 @@ export const enP11 = {
   'p7.life.warn.DUPLICATE_VISIT.one': '{name} would visit {n} {customer} twice on {date}.',
   'p7.life.warn.DUPLICATE_VISIT': '{name} would visit {n} {customers} twice on {date}.',
   'p7.life.warn.DUPLICATE_VISIT.many': '{name} would visit {customers} twice on {days} days, from {first} to {last} ({count} double visits in all).',
+  'p7.life.warn.CAPACITY_EXCEEDED.done': '{name} has {planned} visits on {date}, the limit is {max}.',
+  'p7.life.warn.CAPACITY_EXCEEDED.many.done': '{name} has more visits than the limit on {days} days, from {first} to {last} (up to {planned} on one day, the limit is {max}).',
+  'p7.life.warn.DUPLICATE_VISIT.done.one': '{name} visits {n} {customer} twice on {date}.',
+  'p7.life.warn.DUPLICATE_VISIT.done': '{name} visits {n} {customers} twice on {date}.',
+  'p7.life.warn.DUPLICATE_VISIT.many.done': '{name} visits {customers} twice on {days} days, from {first} to {last} ({count} double visits in all).',
   'p7.life.warn.newPerson': 'The new person',
   'p7.life.warn.unknown': 'One more point needs checking before this change (code {code}).',
+  // P11-C50: plan warnings for work others put into a plan (approver and plan history); refusals of a plan's own load
+  'p11.planWarn.title': 'Work given by others',
+  'p11.planWarn.hint': 'These days go beyond the planning rules only because of work others handed over or reassigned. The plan was not refused for them.',
+  'p11.planWarn.CAPACITY_EXCEEDED.one': 'On {date}: {planned} {visits}, limit {max}. {n} of them was given by others: {names}.',
+  'p11.planWarn.CAPACITY_EXCEEDED': 'On {date}: {planned} {visits}, limit {max}. {n} of them were given by others: {names}.',
+  'p11.planWarn.CAPACITY_EXCEEDED.none': 'On {date}: {planned} {visits}, limit {max}.',
+  'p11.planWarn.DUPLICATE_VISIT': 'On {date}: planned more than once: {names}.',
+  'p11.planWarn.unknown': 'On {date}: one more point needs checking (code {code}).',
+  'p11.planWarn.unknownNoDate': 'One more point needs checking (code {code}).',
+  'p11.planWarn.unnamed': 'a {customer} you cannot see',
+  'p11.planWarn.more': '{names} and {n} more',
+  'err.field.DUPLICATE_VISIT.items': '{customerName} is planned twice on {date}.',
+  'err.field.DUPLICATE_VISIT.items.noName': 'A {customer} is planned twice on {date}.',
+  'err.field.CAPACITY_EXCEEDED.items': '{planned} {visits} on {date}, more than the limit of {max}.',
+  // review of 83b947a M3: a leave request's snapshot in the approvals inbox
+  'p11.leaveSnap.asOf': 'At the time of the request:',
+  'p11.leaveSnap.when': 'Days',
+  'p11.leaveSnap.after': 'After this request',
 } as const;

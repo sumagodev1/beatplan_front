@@ -36,15 +36,18 @@ import { compareGrants } from '@/features/rbac/channel';
 import type { CustomerExportFilters, ExportCreateRequest, ExportFormat, ExportList } from './schemas';
 
 /**
- * Whether the person's right to export the list may reach fewer rows than their right to see it: then the list's
- * total is only an upper bound of the file (review: "up to"). Unknown scopes (an older server) count as narrower.
+ * Whether the list's total is exactly the file's rows: the export right reaches the whole organization, or it is the
+ * same grant as the view right (same kind and depth). Otherwise the total is only an upper bound (review: "up to") —
+ * a reporting line and a territory are different sets, neither inside the other (review of 83b947a N4). Unknown
+ * scopes (an older server) count as not exact.
  */
-function useExportNarrower(list: ExportList): boolean {
+function useExportRowsExact(list: ExportList): boolean {
   const actor = useActor();
   const r = LIST_RIGHTS[list];
   const view = actor.scopes?.[r.view];
   const exp = actor.scopes?.[r.export];
-  return !view || !exp || compareGrants(view, exp) > 0;
+  if (!view || !exp) return false;
+  return exp.dataScope === 'ORG' || (view.dataScope === exp.dataScope && compareGrants(view, exp) === 0);
 }
 
 /** Answers that mean "this person cannot start a background export": the direct download is the way then. */
@@ -80,7 +83,8 @@ export function ListExportDialog({ open, onClose, list, listLabel, filters, filt
   const [error, setError] = useState<unknown>(null);
   // 'replayed': the server already had this export (same key): one sentence for it, no "started" toast (review).
   const [started, setStarted] = useState<false | 'new' | 'replayed'>(false);
-  const narrower = useExportNarrower(list);
+  // not exact: the rows are an upper bound — limits are said as a hint, never a block; the server decides (TOO_MANY_ROWS)
+  const narrower = !useExportRowsExact(list);
   // The key of a start follows the page, the list and the content, not this dialog: after an unclear answer, closing
   // and opening the dialog again and pressing Start sends the same key, so the server makes one file (review D1).
   const attemptKey = useAttemptKey();
@@ -111,16 +115,18 @@ export function ListExportDialog({ open, onClose, list, listLabel, filters, filt
   // limit `maxRows`), else the direct route's CSV and Excel. A format whose limit is below the rows cannot be chosen.
   const formatMax = new Map<ExportFormat, number>(canJob && o ? o.formats.map((f) => [f.format, f.maxRows]) : []);
   const formats: ExportFormat[] = canJob && o ? o.formats.map((f) => f.format) : DIRECT_FORMATS;
-  const fits = (f: ExportFormat) => rows === null || !formatMax.has(f) || rows <= (formatMax.get(f) ?? 0);
+  const within = (f: ExportFormat) => rows === null || !formatMax.has(f) || rows <= (formatMax.get(f) ?? 0);
+  const fits = (f: ExportFormat) => narrower || within(f);
   // A choice that is not offered or does not fit falls back to the first one that does.
   const format = formats.includes(picked) && fits(picked) ? picked : (formats.find(fits) ?? formats[0] ?? 'CSV');
   // A background export above `syncMaxRows`, and for a format the direct route does not write (PDF).
   const mode: 'direct' | 'job' = canJob && rows !== null && (rows > switchAt || !isDirect(format)) ? 'job' : 'direct';
   // No format can take this many rows: said, and the button stays off.
-  const noFormatFits = mode === 'job' && !formats.some(fits);
+  const noFormatFits = mode === 'job' && !formats.some(within);
   // Said before the start, not after a refusal (review D7): more rows than the direct route sends, and no background
   // export for this person — the button stays off.
   const tooMany = mode === 'direct' && noJob && rows !== null && rows > directMax;
+  const blocked = !narrower && (tooMany || noFormatFits);
   // Without exports in the plan a large list is still downloaded directly; the reason is said (no button change).
   const notInPlan = !tooMany && noJob && o !== undefined && !o.available && rows !== null && rows > switchAt;
   const quota = mode === 'job' && o ? quotaOf(o.monthlyRows, rows) : null;
@@ -180,7 +186,7 @@ export function ListExportDialog({ open, onClose, list, listLabel, filters, filt
             <Button variant="ghost" onClick={onClose}>
               {t('common.cancel')}
             </Button>
-            <Button variant="primary" icon={Download} loading={busy} disabled={waitingOptions || rows === null || tooMany || noFormatFits} onClick={() => void start()} data-testid="list-export-start">
+            <Button variant="primary" icon={Download} loading={busy} disabled={waitingOptions || rows === null || blocked} onClick={() => void start()} data-testid="list-export-start">
               {mode === 'job' ? t('insights.export.dialog.start') : t('insights.export.download')}
             </Button>
           </>
@@ -210,7 +216,11 @@ export function ListExportDialog({ open, onClose, list, listLabel, filters, filt
                   disabled={!fits(f)}
                   onChange={() => setFormat(f)}
                   label={t(`insights.export.format.${f}` as MessageKey)}
-                  description={fits(f) ? t(`insights.export.format.${f}.hint` as MessageKey) : tn('insights.export.format.tooMany', formatMax.get(f) ?? 0, { n: fmtNumber(formatMax.get(f) ?? 0) })}
+                  description={
+                    within(f)
+                      ? t(`insights.export.format.${f}.hint` as MessageKey)
+                      : tn(fits(f) ? 'insights.export.format.maxRows' : 'insights.export.format.tooMany', formatMax.get(f) ?? 0, { n: fmtNumber(formatMax.get(f) ?? 0) })
+                  }
                 />
               ))}
               {!formats.includes('PDF') && (
@@ -269,14 +279,17 @@ export function ListExportDialog({ open, onClose, list, listLabel, filters, filt
             </Callout>
           )}
           {noFormatFits && (
-            <Callout tone="warning">
-              <span data-testid="list-export-no-format">{t('insights.export.dialog.noFormatFits')}</span>
+            <Callout tone={narrower ? 'info' : 'warning'}>
+              <span data-testid="list-export-no-format">{t(narrower ? 'insights.export.dialog.noFormatFitsMaybe' : 'insights.export.dialog.noFormatFits')}</span>
             </Callout>
           )}
           {(tooMany || notInPlan) && (
-            <Callout tone={tooMany ? 'warning' : 'info'}>
+            <Callout tone={blocked ? 'warning' : 'info'}>
               <span data-testid="list-export-direct-only">
-                {[o && !o.available ? t('insights.export.notInPlan') : null, tooMany ? tn('insights.export.dialog.directOnly', directMax, { n: fmtNumber(directMax) }) : null]
+                {[
+                  o && !o.available ? t('insights.export.notInPlan') : null,
+                  tooMany ? tn(narrower ? 'insights.export.dialog.directOnlyMaybe' : 'insights.export.dialog.directOnly', directMax, { n: fmtNumber(directMax) }) : null,
+                ]
                   .filter(Boolean)
                   .join(' ')}
               </span>

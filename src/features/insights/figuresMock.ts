@@ -200,6 +200,17 @@ export function installFiguresMock(server: MockServer, auth: { tenantCaller(req:
           key: { kind: 'DAY', date },
           values: r.items.map((k) => (subject ? cellOf(r, k, parts, { subject, day: i }) : dayCell(r, k, date))),
         }));
+      } else if (b.by === 'CHILD_NODES' && subject === 'ORG') {
+        // §2.8a CHILD_NODES of the organization: the top nodes of the tree; the demo's first top node is the
+        // fixture's Root (A, B and C), work without a place (ORG_EXTRA) is in no row
+        const top = mockTreeNodes(r.c.tenantId, b.tree ?? REPORTING_TREE).filter((n) => n.parentId === null && n.status === 'ACTIVE');
+        const q = b.q?.toLowerCase();
+        const root = top[0];
+        listed = [];
+        if (root && (!q || root.name.toLowerCase().includes(q) || root.code.toLowerCase().includes(q))) {
+          listed = [...FIX_SUBJECT_PARTS.ROOT];
+          rows = [{ key: { kind: 'NODE', id: root.id, code: root.code, name: root.name }, values: r.items.map((k) => cellOf(r, k, FIX_SUBJECT_PARTS.ROOT, { subject: 'ROOT' })) }];
+        }
       } else if (b.by === 'PEOPLE' && subject && !PEOPLE.has(subject)) {
         const inSubject = (x: CastPerson) => PERSON_PARTS[x.letter].filter((p) => parts.includes(p));
         const q = b.q?.toLowerCase();

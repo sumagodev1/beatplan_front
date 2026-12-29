@@ -112,4 +112,15 @@ describe('figures mock = the server’s KPI-FIX answers (step 1)', () => {
     b.rows.forEach((r, i) => expect({ row: i, v: actual(r.values) }).toEqual({ row: i, v: expected(want.rows[i].values) }));
     expect(actual(b.totals)).toEqual(expected(want.totals));
   });
+
+  it('the organization by child node: its top node is the fixture’s Root (values Root), the total is the same', async () => {
+    caller = { tenantId: 'ten_nova', userId: admin };
+    const codes = (caseOf('Root by child node').request as { codes: string[] }).codes;
+    const b = await api.breakdown({ codes, subject: { kind: 'ORG' }, period: { preset: 'LAST_WEEK' }, by: 'CHILD_NODES', tree: 'ORG_REPORTING' });
+    const want = expected((caseOf('values Root').response as { items: KpiValue[] }).items.filter((v) => codes.includes(v.code)));
+    expect(b.rows).toHaveLength(1);
+    expect(actual(b.rows[0].values)).toEqual(want);
+    expect(actual(b.totals)).toEqual(want);
+    expect(b.hiddenPeople ?? false).toBe(false);
+  });
 });

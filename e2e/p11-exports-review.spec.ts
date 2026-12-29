@@ -4,7 +4,7 @@
  * none of the other's exports.
  */
 import { expect, test, type Page } from './fixtures';
-import { actAs, axeScan, SERIOUS } from './helpers';
+import { actAs, axeScan, expectScreenReady, SERIOUS } from './helpers';
 
 type Bp = { __bp: { mockExportsConfig(p: object): void } };
 /** Elements of the dialog or the export list that reach past the right edge of the screen. */
@@ -56,6 +56,6 @@ test('another person after sign-out sees none of the exports of the one before',
   await expect(page.getByTestId('export-stage').first()).toBeVisible();
   await actAs(page, 'MANAGER');
   await page.goto('/org/reports/exports');
+  await expectScreenReady(page);
   await expect(page.getByTestId('export-stage')).toHaveCount(0);
-  await expect(page.getByTestId('page-denied').or(page.getByTestId('insight-empty')).or(page.getByTestId('insight-denied'))).toBeVisible();
 });

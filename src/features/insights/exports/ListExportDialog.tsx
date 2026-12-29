@@ -69,11 +69,11 @@ export function ListExportDialog({ open, onClose, list, listLabel, filters, filt
   // Closed or left while an answer is on its way: a file is not saved, a refusal is still said (review D4, D5).
   const shown = useRef(true);
   useEffect(() => {
-    shown.current = true;
+    shown.current = open;
     return () => {
       shown.current = false;
     };
-  }, []);
+  }, [open]);
   const doneRef = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
     if (started) doneRef.current?.focus();

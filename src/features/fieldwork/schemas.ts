@@ -671,6 +671,8 @@ export const taskHistorySchema = z
     escalatedTo: opt(s),
     escalatedToName: opt(s),
     level: opt(n),
+    /** The phone's operation id when the step came from the app (offline outbox); null from the web. */
+    clientId: opt(s),
   })
   .loose();
 export type TaskHistory = z.infer<typeof taskHistorySchema>;

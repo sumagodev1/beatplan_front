@@ -183,7 +183,8 @@ export type EmployeeTeam = z.infer<typeof employeeTeamSchema>;
 const refSchema = z.object({ id: s, name: s }).loose();
 const nodeRefSchema = z.object({ nodeId: s, code: s, name: s }).loose();
 export const profileCorrectionSchema = z
-  .object({ fields: z.array(s), note: opt(s), requestedAt: s, status: z.enum(['OPEN', 'RESOLVED']), resolvedAt: opt(s), resolvedBy: opt(s), resolution: opt(s) })
+  // clientId: the phone's operation id of the request (offline outbox); null from the web.
+  .object({ clientId: opt(s), fields: z.array(s), note: opt(s), requestedAt: s, status: z.enum(['OPEN', 'RESOLVED']), resolvedAt: opt(s), resolvedBy: opt(s), resolution: opt(s) })
   .loose();
 export type ProfileCorrection = z.infer<typeof profileCorrectionSchema>;
 /** §11.2 EmployeeRow. */

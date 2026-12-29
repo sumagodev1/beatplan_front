@@ -421,6 +421,7 @@ export const enP11 = {
   'insights.export.openList': 'Open my exports',
   // server refusals of exports
   'err.EXPORT_NOT_READY.title': 'The file is not ready',
+  'err.CONFLICT.FINISHED': 'This export has already finished, so it can no longer be cancelled.',
   'err.EXPORT_NOT_READY': 'This export is not finished yet. Wait until it says Ready.',
   'err.EXPORT_EXPIRED.title': 'File no longer available',
   'err.EXPORT_EXPIRED': 'This file is no longer available. Create it again.',

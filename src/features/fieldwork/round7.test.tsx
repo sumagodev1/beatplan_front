@@ -12,6 +12,9 @@ import { orgDayOf, orgLocalToInstant } from '@/lib/time';
 import { useConfirmStore } from '@/store/toast';
 import { useSession } from '@/store/session';
 import { invalidateStudio } from '@/features/studio/hooks';
+import { invalidateRbacCache } from '@/features/rbac/hooks';
+import { rbacApi } from '@/features/rbac/api';
+import { resetLeaveYearMemory } from '@/lib/leaveYear';
 import { api, grant, pageOf, renderScreen, resetApis, stubBrowser } from '@/features/planning/screenStates.helpers';
 import { NOT_TRACKING_REASONS, type ClaimDetail, type CorrectionRow, type LeaveRequest } from './schemas';
 
@@ -26,7 +29,7 @@ vi.mock('@/features/fieldwork/api', async (orig) => {
   return {
     ...real,
     attendanceApi: wrap('attendanceApi', ['day', 'myDay', 'mine', 'requestCorrection', 'corrections']),
-    leaveApi: wrap('leaveApi', ['requests', 'adjust', 'balances', 'preview', 'mine']),
+    leaveApi: wrap('leaveApi', ['requests', 'adjust', 'balances', 'preview', 'mine', 'cancel']),
     expensesApi: wrap('expensesApi', ['policies', 'activatePolicy', 'transition']),
   };
 });
@@ -47,6 +50,7 @@ const answer = (ok: boolean) => useConfirmStore.getState().close(ok ? '' : false
 const ME = 'me-1';
 
 beforeEach(() => {
+  resetLeaveYearMemory();
   stubBrowser();
   resetApis();
   for (const k of Object.keys(fw)) delete fw[k];
@@ -55,6 +59,8 @@ beforeEach(() => {
 });
 afterEach(() => {
   invalidateStudio();
+  invalidateRbacCache();
+  resetLeaveYearMemory();
   if (useConfirmStore.getState().open) answer(false);
 });
 
@@ -332,13 +338,45 @@ describe('§13.L1 leave in the next leave year', () => {
     renderScreen(<BalancesPanel canAdjust />, { path: '/org/leave' });
     const next = String(Number(orgDayOf().slice(0, 4)) + 1);
     fireEvent.change(await screen.findByRole('combobox', { name: t('p9.year') }), { target: { value: next } });
+    // the start month is not readable for this person: no date rather than a guessed one (review of 83b947a S5)
     const hint = await screen.findByTestId('leave-year-ahead');
-    expect(hint).toHaveTextContent(`Days for ${next} are added from`);
-    expect(hint).toHaveTextContent('monthly (Casual)');
+    expect(hint).toHaveTextContent(`Days for ${next} are added monthly once that leave year begins (Casual); days carried over come when the year before ends.`);
     fireEvent.change(screen.getByRole('combobox', { name: t('p9.year') }), { target: { value: next.replace(/\d$/, (d) => String(Number(d) - 1)) } });
     await waitFor(() => expect(screen.queryByTestId('leave-year-ahead')).toBeNull());
   });
+  it('a leave year from April: the admin opens on the running leave year, says it as "2026–2027" and dates the coming one', async () => {
+    grant('leave.balance.manage', 'org.profile.view');
+    invalidateStudio();
+    api.masterValues.mockImplementation(((key: string) => Promise.resolve({ values: key === 'leave_type' ? [mv('CASUAL', 'Casual', { accrualPerMonth: 1 })] : (MASTERS[key] ?? []) })) as never);
+    const policy = vi.spyOn(rbacApi, 'orgPolicy').mockResolvedValue({ effective: { leave: { yearStartMonth: 4 } } } as never);
+    fw['leaveApi.balances'] = vi.fn(() => Promise.resolve(pageOf([]))) as unknown as Fn;
+    renderScreen(<BalancesPanel canAdjust />, { path: '/org/leave' });
+    const today = orgDayOf();
+    const running = Number(today.slice(5, 7)) < 4 ? Number(today.slice(0, 4)) - 1 : Number(today.slice(0, 4));
+    const year = await screen.findByRole('combobox', { name: t('p9.year') });
+    await waitFor(() => expect(year).toHaveDisplayValue(`${running}–${running + 1}`));
+    await waitFor(() => expect(fw['leaveApi.balances']).toHaveBeenLastCalledWith(expect.objectContaining({ year: running })));
+    fireEvent.change(year, { target: { value: String(running + 1) } });
+    const hint = await screen.findByTestId('leave-year-ahead');
+    expect(hint).toHaveTextContent(`Days for ${running + 1}–${running + 2} are added monthly from`);
+    expect(hint).toHaveTextContent(String(running + 1));
+    policy.mockRestore();
+  });
+  it('the parts say the leave year as "2026–2027" once the start month is known', async () => {
+    grant('leave.request.create');
+    fw['leaveApi.mine'] = vi.fn(() => Promise.resolve({ year: 2026, balances: [], requests: [], types: [], policy: { allowNegative: false, backdateDays: 7, yearStartMonth: 4 } })) as unknown as Fn;
+    fw['leaveApi.requests'] = vi.fn(() => Promise.resolve(pageOf([]))) as unknown as Fn;
+    fw['leaveApi.preview'] = vi.fn(() =>
+      Promise.resolve({ days: 2, dayList: [], available: 4, afterApproval: 2, plannedVisits: 0, documentRequired: false, overlapping: null, expected: true, parts: [part] }),
+    ) as unknown as Fn;
+    renderScreen(<MyLeavePage />, { path: '/me/leave' });
+    expect(await screen.findByTestId('my-leave-year')).toHaveTextContent('Leave year 2026–2027');
+    fireEvent.click(screen.getByTestId('p9-leave-apply'));
+    fireEvent.change(await screen.findByTestId('p9-leave-type'), { target: { value: 'CASUAL' } });
+    expect(await screen.findByTestId('leave-expected')).toHaveTextContent('Leave year 2027–2028: -1 day on the balance');
+  });
   it('a year that gets no days by itself: ask the admin; a short balance with expected days says so', () => {
+    resetLeaveYearMemory(); // start month unknown: the bare year
     const v = platformErrorView(
       new ApiError({ code: 'INSUFFICIENT_BALANCE', message: 'x', status: 409, details: { available: 0, requested: 1, year: 2028, typeCode: 'CASUAL', reason: 'YEAR_NOT_OPENED' } }),
     );
@@ -432,6 +470,66 @@ describe('notTrackingReason and My leave', () => {
     expect(await within(panel).findByText('Casual')).toBeInTheDocument();
     expect(screen.getByTestId('my-leave-year')).toHaveTextContent('Leave year 2026–2027');
     expect(fw['leaveApi.balances']).not.toHaveBeenCalled();
+  });
+  it('My leave: after cancelling a request the balances are read again (review of 83b947a M1)', async () => {
+    grant('leave.request.create');
+    let pending = 2;
+    const bal = () => ({
+      userId: ME,
+      userName: 'Me',
+      typeCode: 'CASUAL',
+      typeLabels: { en: 'Casual' },
+      year: 2026,
+      opening: 0,
+      accrued: 12,
+      used: 0,
+      pending,
+      adjusted: 0,
+      available: 12 - pending,
+      version: 1,
+    });
+    const row = {
+      id: 'r1',
+      userId: ME,
+      userName: 'Me',
+      typeCode: 'CASUAL',
+      typeLabels: { en: 'Casual' },
+      fromDate: '2027-05-04',
+      toDate: '2027-05-05',
+      fromHalf: null,
+      toHalf: null,
+      days: 2,
+      statusLabels: { en: 'Pending' },
+      reason: 'x',
+      documentFileId: null,
+      approvalRequestId: null,
+      decidedBy: null,
+      decidedByName: null,
+      decidedAt: null,
+      decisionComment: null,
+      balance: null,
+      impact: { plannedVisits: 0, replanningEventId: null },
+      version: 1,
+      createdAt: '2026-12-22T00:00:00Z',
+      actions: [],
+    };
+    fw['leaveApi.mine'] = vi.fn(() =>
+      Promise.resolve({ year: 2026, balances: [bal()], requests: [], types: [], policy: { allowNegative: false, backdateDays: 0, yearStartMonth: 1 } }),
+    ) as unknown as Fn;
+    fw['leaveApi.requests'] = vi.fn(() => Promise.resolve(pageOf([{ ...row, status: pending ? 'PENDING' : 'CANCELLED' }]))) as unknown as Fn;
+    fw['leaveApi.cancel'] = vi.fn(() => {
+      pending = 0;
+      return Promise.resolve(row);
+    }) as unknown as Fn;
+    renderScreen(<MyLeavePage />, { path: '/me/leave' });
+    const box = await screen.findByTestId('p9-leave-balances');
+    expect(await within(box).findByText('10')).toBeInTheDocument();
+    fireEvent.click(await screen.findByTestId('p9-leave-cancel'));
+    fireEvent.click(await screen.findByTestId('p9-leave-cancel-confirm'));
+    await waitFor(() => expect(fw['leaveApi.mine']).toHaveBeenCalledTimes(2));
+    // accrued 12 and now available 12 (was 10)
+    await waitFor(() => expect(within(box).getAllByText('12')).toHaveLength(2));
+    expect(within(box).queryByText('10')).toBeNull();
   });
   it('My leave: an error of /me/leave can be retried', async () => {
     grant('leave.request.create');

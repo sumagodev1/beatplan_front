@@ -147,6 +147,23 @@ export function grantWithin(wanted: ScopeGrant, own: ScopeGrant): boolean {
   return wanted.dataScope === own.dataScope && compareGrants(wanted, own) <= 0;
 }
 
+/**
+ * An action that needs several permissions (server rbac/scope.ts `intersectGrants`): a record must be inside EVERY grant.
+ * Of one kind the smallest depth stays; OWN alone answers; ORG drops out next to any other; the reporting line and the
+ * territory are different groups, so both stay.
+ */
+export function intersectGrants(grants: Iterable<ScopeGrant>): [ScopeGrant, ...ScopeGrant[]] {
+  const kinds = new Map<string, ScopeGrant>();
+  for (const g of grants) {
+    const same = kinds.get(g.dataScope);
+    if (!same || compareGrants(g, same) < 0) kinds.set(g.dataScope, g);
+  }
+  const own = kinds.get('OWN');
+  if (own || !kinds.size) return [own ?? OWN_GRANT];
+  const [first, ...more] = [...kinds.values()].filter((g) => g.dataScope !== 'ORG' || kinds.size === 1).sort(compareGrants);
+  return [first!, ...more];
+}
+
 /** Several roles holding one permission: the broadest grant. */
 export function broadestGrant(grants: Iterable<ScopeGrant>): ScopeGrant | null {
   let out: ScopeGrant | null = null;

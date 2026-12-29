@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '@/api/errors';
 import { platformErrorView } from '@/features/platform/errors';
-import { grantOf, grantWithin } from './channel';
+import { grantOf, grantWithin, intersectGrants } from './channel';
 import { roleGrantBlock, scopeLoss, userManageBlock } from './grants';
 import { grantBlockText } from './UserAccess';
 
@@ -114,5 +114,17 @@ describe('the same answer as the server for every pair of scopes and depths', ()
             n++;
           }
     expect(n).toBe(256);
+  });
+});
+
+describe('an action that needs several rights: a record must be inside every grant (server intersectGrants)', () => {
+  it('the reporting line and the territory both stay; ORG drops out next to them', () => {
+    expect(intersectGrants([g('REPORTING_SUBTREE', null), g('TERRITORY_SUBTREE', 2), g('ORG', null)])).toEqual([g('REPORTING_SUBTREE', null), g('TERRITORY_SUBTREE', 2)]);
+  });
+  it('of one kind the smaller depth; OWN alone answers; nothing = OWN', () => {
+    expect(intersectGrants([g('REPORTING_SUBTREE', null), g('REPORTING_SUBTREE', 1)])).toEqual([g('REPORTING_SUBTREE', 1)]);
+    expect(intersectGrants([g('TERRITORY_SUBTREE', null), g('OWN', null)])).toEqual([g('OWN', null)]);
+    expect(intersectGrants([g('ORG', null), g('ORG', null)])).toEqual([g('ORG', null)]);
+    expect(intersectGrants([])).toEqual([g('OWN', null)]);
   });
 });

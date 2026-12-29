@@ -217,3 +217,33 @@ it('a key request that hangs gives the simulated map after ten seconds', async (
     vi.useRealTimers();
   }
 });
+
+const own = { set: true, last4: 'wxyz', readable: true };
+async function confirmAny() {
+  fireEvent.click(screen.getByTestId('save-map-settings'));
+  const dialog = await screen.findByRole('dialog');
+  fireEvent.change(dialog.querySelector('textarea, input')!, { target: { value: 'new project key' } });
+  fireEvent.click([...dialog.querySelectorAll('button')].at(-1)!);
+}
+it('same key as the default after removing the own Roads key: the form says why nothing was saved', async () => {
+  api.tenant.mockResolvedValue(tenantRow({ webKey: own, roadsKey: own, webKeySource: 'OWN', roadsKeySource: 'OWN' }));
+  api.saveTenant.mockRejectedValue(refuse('roadsKey', 'SAME_KEY'));
+  render(<MapSettingsPanel tenantId="t1" />);
+  await screen.findByTestId('map-settings');
+  type(/Browser/, KEY);
+  fireEvent.click(screen.getAllByRole('checkbox').at(-1)!);
+  await confirmAny();
+  await waitFor(() => expect(api.saveTenant).toHaveBeenCalled());
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(screen.queryByText(/must be two different keys/)).toBeTruthy();
+});
+it('removing only the Roads key does not announce the simulated map', async () => {
+  api.get.mockResolvedValue({ version: 2, webKey: own, roadsKey: own, region: 'IN', roadsDailyLimit: 200, updatedAt: null });
+  render(<MapSettingsPanel />);
+  await screen.findByTestId('map-settings');
+  fireEvent.click(screen.getAllByRole('checkbox').at(-1)!);
+  fireEvent.click(screen.getByTestId('save-map-settings'));
+  const d = await screen.findByRole('dialog');
+  expect(d.textContent).toMatch(/Roads/);
+  expect(d.textContent).not.toMatch(/simulated map/);
+});

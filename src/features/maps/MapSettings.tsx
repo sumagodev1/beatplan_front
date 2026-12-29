@@ -64,7 +64,7 @@ function KeyField({
         label={t(name === 'web' ? 'sa.map.webKey' : 'sa.map.roadsKey')}
         htmlFor={id}
         hint={t(name === 'web' ? 'sa.map.webKeyHint' : 'sa.map.roadsKeyHint')}
-        error={off ? null : (keyError(draft[name]) ?? (name !== 'roads' ? null : sameKey ? t('sa.map.sameKey') : refused === 'SAME_KEY' ? t('sa.map.sameKeyElsewhere') : null))}
+        error={(off ? null : keyError(draft[name])) ?? (name !== 'roads' ? null : sameKey ? t('sa.map.sameKey') : refused === 'SAME_KEY' ? t('sa.map.sameKeyElsewhere') : null)}
       >
         <Input
           id={id}
@@ -119,6 +119,7 @@ function MapSettingsForm({ data, tenantId, onSaved, onReload }: { data: MapSetti
   const has = (typed: string, off: boolean, state: MapKeyState, source: Source) => !off && (typed.trim() !== '' || source === 'DEFAULT' || (source === 'OWN' && state.readable));
   const canEnable = !!own && has(draft.web, draft.webOff, own.webKey, own.webKeySource) && has(draft.roads, draft.roadsOff, own.roadsKey, own.roadsKeySource);
   const removed = [...(draft.webOff ? [t('sa.map.webKey')] : []), ...(draft.roadsOff ? [t('sa.map.roadsKey')] : [])];
+  const lost = draft.webOff ? (own ? 'sa.map.removeOwnBody' : 'sa.map.removeBody') : own ? 'sa.map.removeOwnRoadsBody' : 'sa.map.removeRoadsBody';
   const save = async (reason: string) => {
     const body = { version: data.version, reason, webKey: change(draft.web, draft.webOff), roadsKey: change(draft.roads, draft.roadsOff) };
     try {
@@ -220,9 +221,7 @@ function MapSettingsForm({ data, tenantId, onSaved, onReload }: { data: MapSetti
       <ReasonDialog
         open={saving}
         title={removed.length ? t('sa.map.removeTitle', { keys: removed.join(', ') }) : t('sa.map.saveTitle')}
-        description={
-          removed.length ? `${t(own ? 'sa.map.removeOwnBody' : 'sa.map.removeBody')} ${t(own ? 'sa.map.saveOwnBody' : 'sa.map.saveBody')}` : t(own ? 'sa.map.saveOwnBody' : 'sa.map.saveBody')
-        }
+        description={removed.length ? `${t(lost)} ${t(own ? 'sa.map.saveOwnBody' : 'sa.map.saveBody')}` : t(own ? 'sa.map.saveOwnBody' : 'sa.map.saveBody')}
         tone={removed.length ? 'danger' : 'primary'}
         confirmLabel={t(removed.length ? 'sa.map.removeConfirm' : 'p.save')}
         minReason={CLOSEOUT_REASON_MIN}

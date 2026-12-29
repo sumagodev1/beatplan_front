@@ -23,6 +23,8 @@ export const enMaps = {
   'sa.map.removeTitle': 'Remove: {keys}?',
   'sa.map.removeBody': 'Every organization without its own key loses Google: screens show the simulated map, and stored lines on roads are deleted.',
   'sa.map.removeOwnBody': 'The platform default is used instead. Without a default, this organization sees the simulated map, and its lines on roads are deleted.',
+  'sa.map.removeRoadsBody': 'Maps stay. Every organization without its own Roads key loses the lines on roads; stored lines are deleted.',
+  'sa.map.removeOwnRoadsBody': 'Maps stay. The default Roads key is used instead. Without a default, this organization loses its lines on roads.',
   'sa.map.removeConfirm': 'Remove and save',
   'sa.map.region': 'Country code',
   'sa.map.regionHint': 'Decides how Google draws borders, e.g. IN',

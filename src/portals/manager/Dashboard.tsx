@@ -15,7 +15,7 @@ import { FigureFilters, useFigureFilters } from '@/features/insights/widgets/Fig
 import { KpiRow } from '@/features/insights/widgets/KpiRow';
 import { Ranking } from '@/features/insights/widgets/Ranking';
 import { VisitTrend } from '@/features/insights/widgets/VisitTrend';
-import { SEED_KPI_ROWS, SEED_RANKING, SEED_VISIT_TREND } from '@/features/insights/widgets/seedRows';
+import { SEED_KPI_ROWS, SEED_RANKING, SEED_VISIT_TREND, TREND_TITLES } from '@/features/insights/widgets/seedRows';
 import { useDashboardPeriod } from '@/features/insights/widgets/useDashboardPeriod';
 
 /** Every code of the dashboard's cards: a filter option is offered when one of them accepts it (§8.2b). */
@@ -29,7 +29,8 @@ export default function ManagerDashboard() {
   const ff = useFigureFilters();
   const filters = ff.filters;
 
-  if (!perms.any('dashboard.team.view', 'portal.manager.access')) {
+  // without a figures key for others the server would answer the caller's own figures (P11-C40): never under "Team"
+  if (!perms.any('dashboard.team.view', 'dashboard.org.view')) {
     return (
       <>
         <PageHeader title={t('route.mgr.home')} icon={LayoutDashboard} />
@@ -68,7 +69,7 @@ export default function ManagerDashboard() {
 
           <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
             <div className="min-w-0 xl:col-span-2">
-              <VisitTrend testId="mgr-visit-trend" title={t(SEED_VISIT_TREND.title)} codes={SEED_VISIT_TREND.codes} period={period} filters={filters} oneDay={days.from === days.to} />
+              <VisitTrend testId="mgr-visit-trend" title={(b) => t(TREND_TITLES.team[b])} codes={SEED_VISIT_TREND.codes} period={period} filters={filters} oneDay={days.from === days.to} />
             </div>
             <Ranking testId="mgr-ranking" title={t(SEED_RANKING.title)} code={SEED_RANKING.code} length={SEED_RANKING.length} period={period} filters={filters} />
           </div>

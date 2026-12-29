@@ -31,7 +31,7 @@ export default function PerformancePage() {
         <SearchInput value={q} onChange={setQ} placeholder={t('insights.breakdown.search')} className="w-full sm:ml-auto sm:w-64" />
       </div>
       <FigureFilters testId="perf-filters" codes={row.codes} state={ff} />
-      {ff.ready ? <PeopleBreakdown testId="perf-people" title={t(row.title)} codes={row.codes} period={period} filters={ff.filters} q={search} /> : <LoadingState />}
+      {ff.ready ? <PeopleBreakdown testId="perf-people" figureAbove={false} title={t(row.title)} codes={row.codes} period={period} filters={ff.filters} q={search} /> : <LoadingState />}
     </>
   );
 }

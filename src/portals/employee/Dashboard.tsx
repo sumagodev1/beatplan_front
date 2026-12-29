@@ -10,7 +10,7 @@ import { PageHeader } from '@/components/ui';
 import { PeriodPicker } from '@/features/insights/PeriodPicker';
 import { KpiRow } from '@/features/insights/widgets/KpiRow';
 import { VisitTrend } from '@/features/insights/widgets/VisitTrend';
-import { SEED_KPI_ROWS, SEED_VISIT_TREND } from '@/features/insights/widgets/seedRows';
+import { SEED_KPI_ROWS, SEED_VISIT_TREND, TREND_TITLES } from '@/features/insights/widgets/seedRows';
 import { useDashboardPeriod } from '@/features/insights/widgets/useDashboardPeriod';
 
 const ME = { kind: 'ME' } as const;
@@ -24,7 +24,7 @@ export default function EmployeeDashboard() {
         <PeriodPicker value={period} onChange={setPeriod} />
       </div>
       <KpiRow testId="me-kpi-mine" title={t(SEED_KPI_ROWS['EMPLOYEE.mine'].title)} codes={SEED_KPI_ROWS['EMPLOYEE.mine'].codes} subject={ME} period={period} />
-      <VisitTrend testId="me-visit-trend" title={t('insights.trend.mine')} codes={SEED_VISIT_TREND.codes} subject={ME} period={period} oneDay={days.from === days.to} />
+      <VisitTrend testId="me-visit-trend" title={(b) => t(TREND_TITLES.mine[b])} codes={SEED_VISIT_TREND.codes} subject={ME} period={period} oneDay={days.from === days.to} />
     </>
   );
 }

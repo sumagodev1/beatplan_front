@@ -15,7 +15,7 @@ import { KpiRow } from '@/features/insights/widgets/KpiRow';
 import { PeopleBreakdown } from '@/features/insights/widgets/PeopleBreakdown';
 import { Ranking } from '@/features/insights/widgets/Ranking';
 import { VisitTrend } from '@/features/insights/widgets/VisitTrend';
-import { SEED_KPI_ROWS, SEED_NODE_COMPARISON, SEED_RANKING, SEED_VISIT_TREND } from '@/features/insights/widgets/seedRows';
+import { SEED_KPI_ROWS, SEED_NODE_COMPARISON, SEED_RANKING, SEED_VISIT_TREND, TREND_TITLES } from '@/features/insights/widgets/seedRows';
 import { useDashboardPeriod } from '@/features/insights/widgets/useDashboardPeriod';
 
 const ORG = { kind: 'ORG' } as const;
@@ -85,7 +85,7 @@ export default function OrgDashboard() {
           {row('ORG_ADMIN.attendance', 'org-kpi-attendance')}
 
           <div className="mb-4">
-            <VisitTrend testId="org-visit-trend" title={t(SEED_VISIT_TREND.title)} codes={SEED_VISIT_TREND.codes} subject={ORG} period={period} filters={filters} oneDay={days.from === days.to} />
+            <VisitTrend testId="org-visit-trend" title={(b) => t(TREND_TITLES.team[b])} codes={SEED_VISIT_TREND.codes} subject={ORG} period={period} filters={filters} oneDay={days.from === days.to} />
           </div>
 
           <div className="mb-4 grid grid-cols-1 gap-4 xl:grid-cols-3">

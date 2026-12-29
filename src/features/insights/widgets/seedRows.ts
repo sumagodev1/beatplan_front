@@ -27,6 +27,11 @@ export const SEED_KPI_ROWS: Record<SeedRowKey, { title: MessageKey; codes: reado
 
 /** `visit_trend` (§3.3): planned, completed, missed per day; the colours follow this order. */
 export const SEED_VISIT_TREND = { title: 'insights.trend.visits' as MessageKey, codes: ['planned_visits', 'completed_visits', 'missed_visits'] as const };
+/** The trend's title for its step (per day up to 92 days, per week, per month). */
+export const TREND_TITLES = {
+  team: { DAY: 'insights.trend.visits', WEEK: 'insights.trend.visitsWeek', MONTH: 'insights.trend.visitsMonth' },
+  mine: { DAY: 'insights.trend.mine', WEEK: 'insights.trend.mineWeek', MONTH: 'insights.trend.mineMonth' },
+} as const satisfies Record<string, Record<'DAY' | 'WEEK' | 'MONTH', MessageKey>>;
 
 /** `ranking` (§3.2): seeded with Visit adherence % for every role, first 5. */
 export const SEED_RANKING = { title: 'insights.ranking.title' as MessageKey, code: 'visit_adherence_pct', length: 5 } as const;

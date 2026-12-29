@@ -11,6 +11,7 @@
  * - Without a subject the server chooses it (P11-C40); when it chose the caller (a person not placed in a team) rows of
  *   people or nodes are refused (`by` NOT_ALLOWED) and the list says there is no team instead of an error.
  */
+import { useState } from 'react';
 import { ApiError } from '@/api';
 import { useAsync } from '@/auth/hooks';
 import { t } from '@/i18n';
@@ -21,6 +22,11 @@ import { InsightAnswer, InsightNotes } from '../InsightAnswer';
 import { formatBase, formatFull, formatTile, reasonText } from '../kpiFormat';
 import type { BreakdownBy, KpiBreakdown, KpiBreakdownRequest, KpiFilters, KpiSubject, KpiValue, Period } from '../types';
 import { useInsightFormat } from '../useInsightFormat';
+import { LIMITS } from '../requestRules';
+import { Pager } from '@/features/platform/ui';
+
+/** Rows per page of the server (§8.2a: at most 100). */
+const PAGE_SIZE = 100;
 
 export interface PeopleBreakdownProps {
   codes: readonly string[];
@@ -37,6 +43,8 @@ export interface PeopleBreakdownProps {
   title: string;
   fetchBreakdown?: (req: KpiBreakdownRequest) => Promise<KpiBreakdown>;
   testId: string;
+  /** The subject's own figure is shown above this table (dashboards); else the total's sentence names no figure above (Performance). */
+  figureAbove?: boolean;
 }
 
 function Cell({ v, currency, testId }: { v: KpiValue; currency: string; testId?: string }) {
@@ -52,10 +60,14 @@ function Cell({ v, currency, testId }: { v: KpiValue; currency: string; testId?:
   );
 }
 
-export function PeopleBreakdown({ codes, subject, period, filters, by = 'PEOPLE', tree, q, title, fetchBreakdown = insightsApi.breakdown, testId }: PeopleBreakdownProps) {
+export function PeopleBreakdown({ codes, subject, period, filters, by = 'PEOPLE', tree, q, title, fetchBreakdown = insightsApi.breakdown, testId, figureAbove = true }: PeopleBreakdownProps) {
   const fmt = useInsightFormat();
-  const search = q?.trim() || undefined;
+  // the server takes at most LIMITS.q characters (longer: OUT_OF_RANGE)
+  const search = q?.trim().slice(0, LIMITS.q) || undefined;
   const key = JSON.stringify([codes, subject, period, filters ?? null, by, tree, search]);
+  // a new question starts on page 1
+  const [paged, setPaged] = useState({ key, page: 1 });
+  const page = paged.key === key ? paged.page : 1;
   const res = useAsync(
     () =>
       fetchBreakdown({
@@ -66,9 +78,10 @@ export function PeopleBreakdown({ codes, subject, period, filters, by = 'PEOPLE'
         by,
         ...(tree ? { tree } : {}),
         ...(search ? { q: search } : {}),
-        pageSize: 100,
+        page,
+        pageSize: PAGE_SIZE,
       }),
-    [key],
+    [key, page],
   );
   const a = res.data;
   const rowName = (k: KpiBreakdown['rows'][number]['key']) => (k.kind === 'DAY' ? fmt.date(k.date) : k.name);
@@ -90,7 +103,8 @@ export function PeopleBreakdown({ codes, subject, period, filters, by = 'PEOPLE'
         {a && (
           <>
             <InsightNotes answer={a} className="mb-2" />
-            <div className="overflow-x-auto rounded-xl border border-line">
+            {/* a wide table scrolls; the region takes the keyboard focus so it can be scrolled without a mouse */}
+            <div className="overflow-x-auto rounded-xl border border-line focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:outline-none" role="region" aria-label={title} tabIndex={0}>
               <table className="w-full text-sm">
                 <thead className="bg-surface-2 text-xs text-ink-2">
                   <tr>
@@ -133,9 +147,17 @@ export function PeopleBreakdown({ codes, subject, period, filters, by = 'PEOPLE'
                 </tfoot>
               </table>
             </div>
+            <Pager
+              className="px-0"
+              page={a.pagination.page}
+              pageSize={a.pagination.pageSize}
+              total={a.pagination.total}
+              hasMore={a.pagination.page * a.pagination.pageSize < a.pagination.total}
+              onPage={(p) => setPaged({ key, page: p })}
+            />
             {listed && (
               <p className="mt-2 text-xs text-ink-3" data-testid={`${testId}-outside`}>
-                {t('insights.totalOutside')}
+                {t(figureAbove ? 'insights.totalOutside' : 'insights.totalOutsideOnly')}
               </p>
             )}
             {listSentence && (

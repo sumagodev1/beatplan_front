@@ -19,7 +19,7 @@ import { mockMasterValues } from '@/features/studio/mock';
 import { mockPrimaryNodeOf, mockTreeNodes } from '@/features/hierarchy/mock';
 import { REPORTING_TREE, TERRITORY_TREE } from '@/features/hierarchy/schemas';
 import { mockOrgCoreTenant } from '@/features/orgcore/mock';
-import { presetDays } from './period';
+import { presetDays, trendSteps } from './period';
 import { allowedBreakdowns, allowedBuckets, breakdownRequestIssues, valuesRequestIssues, type RequestIssue } from './requestRules';
 import type { AnswerPeriod, BreakdownRowKey, KpiAnswerHead, KpiBreakdownRequest, KpiSubject, KpiUnit, KpiValue, KpiValuesRequest, OmitReason, Period } from './types';
 import { PERIOD_PRESETS } from './types';
@@ -116,7 +116,7 @@ export function installFiguresMock(server: MockServer, auth: { tenantCaller(req:
     // §8.2a filters: not with a person's figures; every id one that the options offer (§8.2b), else 404
     const personSubject = subject.kind === 'ME' || subject.kind === 'USER';
     const filter = checkFigureFilters({ tenantId: c.tenantId, userId: c.userId, today, surfaces: SURFACE_KEYS.filter((k) => perms.has(k)) }, b.filters, personSubject);
-    const r: Resolved = { c, head, items, base, building, today, cast, targetType, filter };
+    const r: Resolved = { c, head, items, base, building, today, weekStart, cast, targetType, filter };
     return { ...r, period, fixture, subject };
   };
 
@@ -175,7 +175,10 @@ export function installFiguresMock(server: MockServer, auth: { tenantCaller(req:
     .on('POST', '/kpis/values', (req) => {
       const b = strict(req.body, VALUES_KEYS) as unknown as KpiValuesRequest;
       const r = resolve(req, b, valuesRequestIssues(b));
-      if (b.bucket && !allowedBuckets(r.items, daysBetween(r.period.from, r.period.to)).includes(b.bucket)) throw invalid([{ path: 'bucket', code: 'NOT_ALLOWED' }]);
+      // the server: too many days for the step → OUT_OF_RANGE (DAY 92, WEEK and MONTH 366); DAY with period measures → NOT_ALLOWED
+      const length = daysBetween(r.period.from, r.period.to) + 1;
+      if (b.bucket && !allowedBuckets([], length).includes(b.bucket)) throw invalid([{ path: 'bucket', code: 'OUT_OF_RANGE', params: { maxDays: b.bucket === 'DAY' ? 92 : 366 } }]);
+      if (b.bucket && !allowedBuckets(r.items, length).includes(b.bucket)) throw invalid([{ path: 'bucket', code: 'NOT_ALLOWED' }]);
       const n = narrowed(r, r.fixture ? subjectOf(r, r.subject) : null);
       const subject = n.subject;
       const parts = n.parts;
@@ -183,7 +186,13 @@ export function installFiguresMock(server: MockServer, auth: { tenantCaller(req:
       const days = dayList(r.period.from, r.period.to).filter((d) => d <= r.today);
       const items = r.items.map((k) => {
         const v = cellOf(r, k, parts, { subject, inexact: n.inexact });
-        if (b.bucket !== 'DAY') return { ...v, ...(b.bucket ? { trend: [] } : {}) };
+        if (!b.bucket) return v;
+        // a week or month: the fixture has days of one week only, so a single step over that week is its value; any other is being built
+        if (b.bucket !== 'DAY') {
+          const steps = trendSteps(r.period.from, r.period.to, b.bucket, r.today, r.weekStart);
+          const whole = r.fixture && steps.length === 1;
+          return { ...v, trend: steps.map((p) => (whole ? { ...p, value: v.value, ...(v.reason ? { reason: v.reason } : {}) } : { ...p, value: null, reason: 'BUILDING' as const })) };
+        }
         const trend = days.map((d, i) => {
           const p = subject ? cellOf(r, k, parts, { subject, day: i, inexact: n.inexact }) : dayCell(r, k, d);
           return { point: { from: d, to: d, value: p.value, ...(p.reason ? { reason: p.reason } : {}) }, hidden: p.hiddenPeople === true };
@@ -291,6 +300,7 @@ type Resolved = {
   base: (k: Item) => Omit<KpiValue, 'value'>;
   building: (k: Item) => KpiValue;
   today: string;
+  weekStart: number;
   cast: Cast;
   targetType: FixTargetType | null;
   filter: ReturnType<typeof checkFigureFilters>;

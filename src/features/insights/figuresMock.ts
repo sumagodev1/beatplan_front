@@ -1,28 +1,35 @@
 /**
- * Phase 11 W1: the figures routes of the in-browser mock (§8.2a, §8.2b) — small on purpose and to be replaced.
- * Until B4a delivers `kpi-fix.json` it invents no numbers: every KPI the caller may see answers `value: null,
- * reason: "BUILDING"` with `building: { from: to + 1 }` (as the server does before its backfill), so a screen shows
- * "—" and the reason, never 0. Request checks are the server's: strict objects, 1–30 codes, unknown code, no trend or
- * breakdown by day for a KPI with period measures. Filter options answer `available: false` (no picker without a
- * reason) until the fixture has people and places. When `kpi-fix.json` arrives, this file answers from it instead.
+ * Phase 11 W1/W2: the figures routes of the in-browser mock (§8.2a, §8.2b) — to be replaced by `kpi-fix.json`.
+ * It never makes up a number: the week before the mock's today answers the hand-calculated figures of §2.10
+ * (./kpiFixture); every other period answers `value: null, reason: "BUILDING"` (and, by day, `NO_BASE` after today,
+ * §2.8a), so a screen shows "—" and the reason, never 0. The demo maps onto the fixture (DECISIONS_LOG P11-W77):
+ * ORG → the organization; any node → North; ME → A; the people of a list → A, B and C in name order, where C is the
+ * first one whose account is not active (`key.inactive`). A caller without ORG scope is the Manager of North: C is
+ * not open to them today, so North's lists say `hiddenPeople`, and GPS figures count only A and B (§2.8b: SCOPE,
+ * PARTIAL, `hiddenPeople` on the value). Request checks are the server's: strict objects, 1–30 codes, unknown code, no
+ * trend or breakdown by day for a KPI with period measures. Filter options answer `available: false` until the
+ * fixture has people and places.
  */
 import { ApiError, type MockRequest, type MockServer } from '@/api';
 import { addDays } from '@/lib/time';
-import { mockEnabledModules } from '@/features/platform/mock';
-import { authzOf } from '@/features/rbac/mock';
+import { mockEnabledModules, mockTenantUsers } from '@/features/platform/mock';
+import { authzOf, mockVisibleUsers } from '@/features/rbac/mock';
+import { mockMasterValues } from '@/features/studio/mock';
 import { mockOrgCoreTenant } from '@/features/orgcore/mock';
 import { presetDays } from './period';
 import { allowedBreakdowns, allowedBuckets, breakdownRequestIssues, valuesRequestIssues, type RequestIssue } from './requestRules';
-import type { AnswerPeriod, KpiAnswerHead, KpiBreakdownRequest, KpiUnit, KpiValue, KpiValuesRequest, OmitReason, Period } from './types';
+import type { AnswerPeriod, BreakdownRowKey, KpiAnswerHead, KpiBreakdownRequest, KpiSubject, KpiUnit, KpiValue, KpiValuesRequest, OmitReason, Period } from './types';
 import { PERIOD_PRESETS } from './types';
 import { mockKpiViews } from './mock';
+import { FIX_SUBJECT_PARTS, fixHasValue, fixSum, fixTarget, milsToDecimal, ratioToDecimal, type FixPart, type FixSubject } from './kpiFixture';
 
 type Caller = { tenantId: string; userId: string };
 const SURFACE_KEYS = ['dashboard.org.view', 'dashboard.team.view', 'report.standard.view'];
 const VALUES_KEYS = ['codes', 'subject', 'filters', 'period', 'compare', 'bucket', 'targetType'];
 const BREAKDOWN_KEYS = ['codes', 'subject', 'filters', 'period', 'compare', 'targetType', 'by', 'tree', 'q', 'sort', 'page', 'pageSize'];
 
-const invalid = (issues: { path: string; code: string }[]) => new ApiError({ code: 'VALIDATION_FAILED', message: 'Request validation failed', status: 400, details: issues });
+const invalid = (issues: { path: string; code: string; params?: Record<string, unknown> }[]) =>
+  new ApiError({ code: 'VALIDATION_FAILED', message: 'Request validation failed', status: 400, details: issues });
 const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000) + 1;
 
 function strict(body: unknown, keys: string[]): Record<string, unknown> {
@@ -84,40 +91,221 @@ export function installFiguresMock(server: MockServer, auth: { tenantCaller(req:
       building: { from: addDays(period.to, 1) },
       omitted,
     };
-    const building = (k: (typeof items)[number]): KpiValue => ({
+    const base = (k: Item): Omit<KpiValue, 'value'> => ({
       code: k.code,
       label: k.labels.en ?? k.code,
       unit: k.unit as KpiUnit,
       direction: k.direction,
-      value: null,
-      reason: 'BUILDING',
       definitionVersion: k.versionInForce ?? k.definitionVersion ?? 1,
       ...(b.compare ? { previous: null } : {}),
     });
-    return { head, items, building, period };
+    const building = (k: Item): KpiValue => ({ ...base(k), value: null, reason: 'BUILDING' });
+    const fixtureWeek = presetDays('LAST_WEEK', today, weekStart);
+    const fixture = period.from === fixtureWeek.from && period.to === fixtureWeek.to;
+    const cast = castOf(c.tenantId, c.userId, perms);
+    const targetType = targetTypeOf(c.tenantId, b, asked, kpis);
+    const r: Resolved = { c, head, items, base, building, today, cast, targetType };
+    return { ...r, period, fixture };
   };
+
+  /** One cell by the server's rules (§2.8a "Not known against 0", §2.8b), from the fixture parts. */
+  const cellOf = (r: Resolved, k: Item, parts: readonly FixPart[], o: { subject: FixSubject | null; day?: number; extraHidden?: readonly FixPart[] }): KpiValue => {
+    if (!o.subject) return r.building(k);
+    const target = k.formula?.kind === 'TARGET';
+    const measure = target ? r.targetType?.kpiKey : k.code;
+    if (!measure) return r.building(k);
+    const gps = target ? r.targetType!.gps : k.requires.includes(GPS_KEY);
+    const open = (p: FixPart) => r.cast.orgScope || OPEN_TO_MANAGER.has(p);
+    const counted = gps ? parts.filter(open) : parts;
+    const hiddenParts = gps ? [...parts.filter((p) => !open(p)), ...(o.extraHidden ?? [])] : [];
+    const hidden = hiddenParts.some((p) => fixHasValue(measure, [p], o.day));
+    const cell = fixSum(measure, counted, o.day);
+    if (cell === null) return r.building(k);
+    if (hidden && !fixHasValue(measure, counted, o.day)) return { ...r.base(k), value: null, reason: 'SCOPE', hiddenPeople: true };
+    const flag = hidden ? { hiddenPeople: true as const } : {};
+    const percent = k.unit === 'PERCENT';
+    if (target) {
+      const goal = fixTarget(o.subject, r.targetType!);
+      const actual = typeof cell === 'number' ? cell : cell[0];
+      if (goal === null) return { ...r.base(k), value: null, reason: 'NO_BASE', ...flag };
+      // P11-C55: a node target with people left out has an actual and a target, never an achievement or a gap
+      if (hidden && !PEOPLE.has(o.subject)) return { ...r.base(k), value: null, reason: 'PARTIAL', numerator: milsToDecimal(actual), denominator: milsToDecimal(goal), ...flag };
+      const f = k.formula as { numerator?: Record<string, number>; denominator?: Record<string, number> };
+      const side = (w: Record<string, number> | undefined) => (w?.target ?? 0) * goal + (w?.actual ?? 0) * actual;
+      const value = f.denominator ? ratioToDecimal(side(f.numerator), side(f.denominator), percent) : milsToDecimal(side(f.numerator));
+      const sides = { numerator: milsToDecimal(actual), denominator: milsToDecimal(goal) };
+      if (value === null) return { ...r.base(k), value: null, reason: 'NO_BASE', ...sides, ...flag };
+      return { ...r.base(k), value, ...sides, ...levelOf(k, value), ...flag };
+    }
+    if (typeof cell === 'number') return { ...r.base(k), value: milsToDecimal(cell), ...levelOf(k, milsToDecimal(cell)), ...flag };
+    const value = ratioToDecimal(cell[0], cell[1], percent);
+    if (value === null) return { ...r.base(k), value: null, reason: 'NO_BASE', ...flag };
+    return { ...r.base(k), value, numerator: milsToDecimal(cell[0]), denominator: milsToDecimal(cell[1]), ...levelOf(k, value), ...flag };
+  };
+
+  /** A period without fixture numbers: BUILDING; by day, a day after today has no value except planned work (§2.8a). */
+  const dayCell = (r: Resolved, k: Item, day: string): KpiValue =>
+    day > r.today && !(k.aggregation === 'SUM' && k.requires.length > 0 && k.requires.every((x) => x === PLAN_KEY)) ? { ...r.base(k), value: null, reason: 'NO_BASE' } : r.building(k);
+
+  /** `hiddenPeople` of the answer: work of somebody not open today inside the subject (never with ORG scope). */
+  const answerHidden = (r: Resolved, subjectParts: readonly FixPart[], listed: readonly FixPart[] | null) =>
+    !r.cast.orgScope &&
+    r.items.some((k) => {
+      const measure = k.formula?.kind === 'TARGET' ? r.targetType?.kpiKey : k.code;
+      return !!measure && subjectParts.some((p) => !OPEN_TO_MANAGER.has(p) && !(listed ?? []).includes(p) && fixHasValue(measure, [p]));
+    });
 
   server
     .on('POST', '/kpis/values', (req) => {
       const b = strict(req.body, VALUES_KEYS) as unknown as KpiValuesRequest;
       const r = resolve(req, b, valuesRequestIssues(b));
       if (b.bucket && !allowedBuckets(r.items, daysBetween(r.period.from, r.period.to)).includes(b.bucket)) throw invalid([{ path: 'bucket', code: 'NOT_ALLOWED' }]);
-      return { ...r.head, items: r.items.map((k) => ({ ...r.building(k), ...(b.bucket ? { trend: [] } : {}) })) };
+      const subject = r.fixture ? subjectOf(r, b.subject ?? { kind: 'ME' }) : null;
+      const parts = subject ? FIX_SUBJECT_PARTS[subject] : [];
+      const days = dayList(r.period.from, r.period.to);
+      const items = r.items.map((k) => {
+        const v = cellOf(r, k, parts, { subject });
+        if (b.bucket !== 'DAY') return { ...v, ...(b.bucket ? { trend: [] } : {}) };
+        const trend = days.map((d, i) => {
+          const p = subject ? cellOf(r, k, parts, { subject, day: i }) : dayCell(r, k, d);
+          return { point: { from: d, to: d, value: p.value, ...(p.reason ? { reason: p.reason } : {}) }, hidden: p.hiddenPeople === true };
+        });
+        // §2.8b: `hiddenPeople` on the value covers its value, `previous` and the points of its trend
+        const hidden = v.hiddenPeople || trend.some((x) => x.hidden);
+        return { ...v, ...(hidden ? { hiddenPeople: true as const } : {}), trend: trend.map((x) => x.point) };
+      });
+      const hidden = !!subject && (answerHidden(r, parts, null) || items.some((v) => v.hiddenPeople));
+      return { ...r.head, ...(hidden ? { hiddenPeople: true } : {}), items };
     })
     .on('POST', '/kpis/breakdown', (req) => {
       const b = strict(req.body, BREAKDOWN_KEYS) as unknown as KpiBreakdownRequest;
       const r = resolve(req, b, breakdownRequestIssues(b));
       if (!allowedBreakdowns(r.items, b.subject?.kind ?? 'ME').includes(b.by)) throw invalid([{ path: 'by', code: 'NOT_ALLOWED' }]);
+      const subject = r.fixture ? subjectOf(r, b.subject ?? { kind: 'ME' }) : null;
+      const parts = subject ? FIX_SUBJECT_PARTS[subject] : [];
+      type Row = { key: BreakdownRowKey; values: KpiValue[] };
+      let rows: Row[] = [];
+      let listed: FixPart[] | null = null;
+      if (b.by === 'DAY') {
+        rows = dayList(r.period.from, r.period.to).map((date, i) => ({
+          key: { kind: 'DAY', date },
+          values: r.items.map((k) => (subject ? cellOf(r, k, parts, { subject, day: i }) : dayCell(r, k, date))),
+        }));
+      } else if (b.by === 'PEOPLE' && subject && !PEOPLE.has(subject)) {
+        const inSubject = (x: CastPerson) => PERSON_PARTS[x.letter].filter((p) => parts.includes(p));
+        const q = b.q?.toLowerCase();
+        const people = r.cast.people.filter((x) => inSubject(x).length > 0 && (!q || x.name.toLowerCase().includes(q)));
+        listed = people.flatMap(inSubject);
+        rows = people.map((x) => ({
+          key: { kind: 'USER', id: x.id, code: x.code, name: x.name, ...(x.inactive ? { inactive: true as const } : {}) },
+          values: r.items.map((k) => cellOf(r, k, inSubject(x), { subject: x.letter })),
+        }));
+      }
+      // §2.8a Total: the parts of all matching rows, calculated once; one unknown row makes it unknown
+      const list = listed;
+      const totals = r.items.map((k, i) => {
+        if (b.by === 'DAY') return !subject || rows.some((x) => x.values[i].reason === 'BUILDING' || x.values[i].reason === 'RETENTION') ? r.building(k) : cellOf(r, k, parts, { subject });
+        if (!list) return r.building(k);
+        return cellOf(r, k, list, { subject, extraHidden: parts.filter((p) => !list.includes(p)) });
+      });
+      const page = b.page ?? 1;
+      const pageSize = b.pageSize ?? 25;
+      const hidden = !!subject && b.by === 'PEOPLE' && (answerHidden(r, parts, list) || totals.some((v) => v.hiddenPeople));
       return {
         ...r.head,
+        ...(hidden ? { hiddenPeople: true } : {}),
         columns: r.items.map((k) => ({ code: k.code, label: k.labels.en ?? k.code, unit: k.unit, direction: k.direction })),
-        rows: [],
-        totals: r.items.map(r.building),
-        pagination: { page: b.page ?? 1, pageSize: b.pageSize ?? 25, total: 0 },
+        rows: rows.slice((page - 1) * pageSize, page * pageSize),
+        totals,
+        pagination: { page, pageSize, total: rows.length },
       };
     })
     .on('GET', '/insights/filter-options', (req) => {
       auth.tenantCaller(req);
       return { available: false, items: [], page: Number(req.query.get('page') ?? 1) || 1, hasMore: false };
     });
+}
+
+type Item = ReturnType<typeof mockKpiViews>['kpis'][number];
+type Resolved = {
+  c: Caller;
+  head: KpiAnswerHead;
+  items: Item[];
+  base: (k: Item) => Omit<KpiValue, 'value'>;
+  building: (k: Item) => KpiValue;
+  today: string;
+  cast: Cast;
+  targetType: FixTargetType | null;
+};
+type Person = 'A' | 'B' | 'C';
+type CastPerson = { letter: Person; id: string; code: string | null; name: string; inactive: boolean };
+type Cast = { orgScope: boolean; people: CastPerson[]; hiddenIds: Set<string> };
+type FixTargetType = { code: string; kpiKey: string; gps: boolean };
+
+const GPS_KEY = 'gps.timeline.view';
+const PLAN_KEY = 'plan.record.view';
+const PERSON_PARTS: Record<Person, readonly FixPart[]> = { A: ['A'], B: ['B'], C: ['C_N', 'C_S'] };
+/** The Manager of North sees A and B today; C moved to South (§2.10a). */
+const OPEN_TO_MANAGER = new Set<FixPart>(['A', 'B', 'ORG_EXTRA']);
+const PEOPLE = new Set<FixSubject>(['A', 'B', 'C']);
+
+function dayList(from: string, to: string): string[] {
+  const out: string[] = [];
+  for (let d = from; d <= to; d = addDays(d, 1)) out.push(d);
+  return out;
+}
+
+function levelOf(k: Item, value: string): { level?: KpiValue['level'] } {
+  if (!k.thresholds || k.direction === 'NONE') return {};
+  const v = Number(value);
+  const reached = (limit: number) => (k.direction === 'UP' ? v >= limit : v <= limit);
+  return { level: reached(k.thresholds.good) ? 'GOOD' : reached(k.thresholds.warn) ? 'WARN' : 'LOW' };
+}
+
+/** The demo's people as the fixture's A, B and C (see the head of this file). */
+function castOf(tenantId: string, userId: string, perms: ReadonlySet<string>): Cast {
+  const surface = SURFACE_KEYS.find((k) => perms.has(k)) ?? SURFACE_KEYS[0];
+  const orgScope = authzOf(tenantId, userId).scopesByPermission[surface]?.dataScope === 'ORG';
+  const users = mockTenantUsers(tenantId)
+    .filter((u) => u.id !== userId)
+    .sort((x, y) => x.name.localeCompare(y.name));
+  const person = (letter: Person, u: (typeof users)[number]): CastPerson => ({ letter, id: u.id, code: u.employeeCode ?? null, name: u.name, inactive: u.status !== 'ACTIVE' });
+  const active = users.filter((u) => u.status === 'ACTIVE');
+  const known = (x: CastPerson | null): x is CastPerson => !!x;
+  if (orgScope) {
+    const [a, b, third] = active;
+    const c = users.find((u) => u.status !== 'ACTIVE') ?? third;
+    return { orgScope, people: [a ? person('A', a) : null, b ? person('B', b) : null, c ? person('C', c) : null].filter(known), hiddenIds: new Set() };
+  }
+  const visible = mockVisibleUsers(tenantId, userId, surface);
+  const [a, b] = active.filter((u) => visible === 'ALL' || visible.has(u.id));
+  return {
+    orgScope,
+    people: [a ? person('A', a) : null, b ? person('B', b) : null].filter(known),
+    hiddenIds: new Set(users.filter((u) => visible !== 'ALL' && !visible.has(u.id)).map((u) => u.id)),
+  };
+}
+
+/** The subject in the fixture; a person the caller can't see → 404 like the server (§2.8). */
+function subjectOf(r: Resolved, s: KpiSubject): FixSubject | null {
+  if (s.kind === 'ME') return 'A';
+  if (s.kind === 'ORG') {
+    if (!r.cast.orgScope) throw new ApiError({ code: 'NOT_FOUND', message: 'Not found', status: 404 });
+    return 'ORG';
+  }
+  if (s.kind === 'NODE') return 'NORTH';
+  if (s.id === r.c.userId) return 'A';
+  if (r.cast.hiddenIds.has(s.id)) throw new ApiError({ code: 'NOT_FOUND', message: 'Not found', status: 404 });
+  return r.cast.people.find((x) => x.id === s.id)?.letter ?? null;
+}
+
+/** §8.2a: a TARGET KPI needs a target type of the list `target_type`; GPS when its KPI uses a GPS measure (§2.8b). */
+function targetTypeOf(tenantId: string, b: KpiValuesRequest | KpiBreakdownRequest, asked: readonly Item[], kpis: readonly Item[]): FixTargetType | null {
+  const needs = asked.find((k) => k.formula?.kind === 'TARGET');
+  if (!needs) return null;
+  if (!b.targetType) throw invalid([{ path: 'targetType', code: 'REQUIRED', params: { code: needs.code } }]);
+  const m = mockMasterValues(tenantId, 'target_type').find((x) => x.code === b.targetType && x.active);
+  const kpiKey = typeof m?.metadata.kpiKey === 'string' ? m.metadata.kpiKey : null;
+  if (!m || !kpiKey) throw invalid([{ path: 'targetType', code: 'NOT_IN_LIST', params: { list: 'target_type' } }]);
+  return { code: m.code, kpiKey, gps: kpis.find((k) => k.code === kpiKey)?.requires.includes(GPS_KEY) ?? false };
 }

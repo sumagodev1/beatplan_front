@@ -1,6 +1,8 @@
 /**
- * Phase 11 W1: until B4a delivers `kpi-fix.json`, the mock invents no figures. It answers in the contract's shape
- * (§8.2a, §8.2b) that every figure is still being prepared, so a screen shows "—" with the reason, never a 0.
+ * Phase 11 W1/W2: until B4a delivers `kpi-fix.json`, the mock invents no figures. The week before its today answers
+ * §2.10's hand-calculated numbers (kpiFixture.ts); every other period says the figure is still being prepared, so a
+ * screen shows "—" with the reason, never a 0. Contract v2.5 cases: SCOPE, PARTIAL, `hiddenPeople` on a value and on
+ * the answer, `key.inactive`, one unknown row makes the total unknown, days after today, denominator 0.
  */
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { ApiError, createHttpClient, createMockServer } from '@/api';
@@ -8,14 +10,16 @@ import { seedPlatform } from '@/data/seed/platform';
 import { usePlatform } from '@/store/platform';
 import { useSession } from '@/store/session';
 import { getWs } from '@/store/workspaces';
-import { installRbacMock } from '@/features/rbac/mock';
+import { authzOf, installRbacMock } from '@/features/rbac/mock';
+import { mockTenantUsers } from '@/features/platform/mock';
+import { mockMasterValues } from '@/features/studio/mock';
 import { installPlatformMock } from '@/features/platform/mock';
 import { installHierarchyMock } from '@/features/hierarchy/mock';
 import { installStudioMock } from '@/features/studio/mock';
 import { installOrgCoreMock } from '@/features/orgcore/mock';
 import { insightsApiFor } from './api';
 import { kpiBreakdownSchema, kpiValuesSchema } from './answerSchemas';
-import { installInsightsMock, mockKpiState, resetMockKpis } from './mock';
+import { installInsightsMock, mockKpiState, mockKpiViews, resetMockKpis } from './mock';
 
 const server = createMockServer();
 const client = createHttpClient({ baseUrl: '/api/v1', fetch: server.fetch, maxRetries: 0, defaultHeaders: { 'X-App-Platform': 'web' } });
@@ -29,6 +33,7 @@ installStudioMock(server, auth, { persist: false });
 installOrgCoreMock(server, auth, { persist: false });
 installInsightsMock(server, auth, { persist: false });
 let admin = '';
+let manager = '';
 
 const err = async (p: Promise<unknown>) => {
   try {
@@ -44,23 +49,121 @@ describe('figures mock (until kpi-fix.json)', () => {
     usePlatform.setState(seedPlatform('SAMPLE'));
     useSession.setState({ tenantId: 'ten_nova' });
     admin = getWs('ten_nova').employees.find((e) => e.roleIds.includes('role_org_admin'))!.id;
+    manager = getWs('ten_nova').employees.find((e) => authzOf('ten_nova', e.id).scopesByPermission['dashboard.team.view']?.dataScope === 'REPORTING_SUBTREE')!.id;
   });
   beforeEach(() => {
     resetMockKpis();
     caller = { tenantId: 'ten_nova', userId: admin };
   });
 
-  it('every active KPI is still being prepared: no value, reason BUILDING, never 0', async () => {
-    const a = await insightsApi.values({ codes: ['completed_visits', 'visit_adherence_pct'], period: { preset: 'LAST_WEEK' }, compare: 'PREVIOUS' });
+  it('a period other than the fixture week: every figure is still being prepared, never 0', async () => {
+    const a = await insightsApi.values({ codes: ['completed_visits', 'visit_adherence_pct'], period: { preset: 'THIS_MONTH' }, compare: 'PREVIOUS' });
     expect(kpiValuesSchema.safeParse(a).success).toBe(true);
     expect(a.items.map((i) => [i.code, i.value, i.reason])).toEqual([
       ['completed_visits', null, 'BUILDING'],
       ['visit_adherence_pct', null, 'BUILDING'],
     ]);
     expect(a.items.every((i) => i.previous === null && i.changePoints === undefined)).toBe(true);
-    expect(a.period).toMatchObject({ kind: 'WEEK', running: false, closed: false, preset: 'LAST_WEEK' });
     expect(a.building!.from > a.period.to).toBe(true);
     expect(a.omitted).toEqual([]);
+  });
+
+  it('the fixture week, ORG scope: §2.10 for the organization (six figures and more), no hiddenPeople', async () => {
+    const a = await insightsApi.values({
+      codes: [
+        'planned_visits',
+        'completed_visits',
+        'missed_visits',
+        'pending_visits',
+        'carry_forward_count',
+        'visit_adherence_pct',
+        'coverage_pct',
+        'sales_value',
+        'distance_travelled',
+        'tracking_compliance_pct',
+        'expense_per_visit',
+        'attendance_pct',
+      ],
+      subject: { kind: 'ORG' },
+      period: { preset: 'LAST_WEEK' },
+    });
+    expect(kpiValuesSchema.safeParse(a).success).toBe(true);
+    expect(a.period).toMatchObject({ kind: 'WEEK', running: false, closed: false, preset: 'LAST_WEEK' });
+    expect(Object.fromEntries(a.items.map((i) => [i.code, i.value]))).toEqual({
+      planned_visits: '23.00',
+      completed_visits: '17.00',
+      missed_visits: '5.00',
+      pending_visits: '3.00',
+      carry_forward_count: '2.00',
+      visit_adherence_pct: '60.87',
+      coverage_pct: '64.71',
+      sales_value: '4200.75',
+      distance_travelled: '91.63',
+      tracking_compliance_pct: '76.42',
+      expense_per_visit: '57.09',
+      attendance_pct: '73.33',
+    });
+    expect(a.items.find((i) => i.code === 'visit_adherence_pct')).toMatchObject({ numerator: '14.00', denominator: '23.00' });
+    expect(a.hiddenPeople).toBeUndefined();
+    expect(a.items.some((i) => i.hiddenPeople)).toBe(false);
+  });
+
+  it('ME is A (§2.10a); a target of 0 has no achievement (NO_BASE) but a gap', async () => {
+    const a = await insightsApi.values({ codes: ['visit_adherence_pct', 'distance_travelled', 'target_achievement_pct', 'gap'], period: { preset: 'LAST_WEEK' }, targetType: 'SALES' });
+    expect(a.items.map((i) => [i.code, i.value])).toEqual([
+      ['visit_adherence_pct', '66.67'],
+      ['distance_travelled', '40.00'],
+      ['target_achievement_pct', '75.02'],
+      ['gap', '799.25'],
+    ]);
+    const users = mockTenantUsers('ten_nova')
+      .filter((u) => u.id !== admin)
+      .sort((x, y) => x.name.localeCompare(y.name));
+    const c = users.find((u) => u.status !== 'ACTIVE') ?? users.filter((u) => u.status === 'ACTIVE')[2];
+    const t = await insightsApi.values({ codes: ['target_achievement_pct', 'gap'], subject: { kind: 'USER', id: c.id }, period: { preset: 'LAST_WEEK' }, targetType: 'SALES' });
+    expect(t.items.map((i) => [i.value, i.reason ?? null])).toEqual([
+      [null, 'NO_BASE'],
+      ['-800.00', null],
+    ]);
+    const e = await err(insightsApi.values({ codes: ['gap'], period: { preset: 'LAST_WEEK' } }));
+    expect(e.details).toEqual([{ path: 'targetType', code: 'REQUIRED', params: { code: 'gap' } }]);
+  });
+
+  it('Manager of North: full figures except GPS ones, which count only the people open today (§2.8b)', async () => {
+    caller = { tenantId: 'ten_nova', userId: manager };
+    const a = await insightsApi.values({ codes: ['completed_visits', 'distance_travelled', 'tracking_compliance_pct'], subject: { kind: 'NODE', id: 'any' }, period: { preset: 'LAST_WEEK' } });
+    expect(a.items.map((i) => [i.code, i.value, i.hiddenPeople ?? false])).toEqual([
+      ['completed_visits', '14.00', false],
+      ['distance_travelled', '66.50', true],
+      ['tracking_compliance_pct', '84.38', true],
+    ]);
+    expect(a.hiddenPeople).toBe(true);
+    expect((await err(insightsApi.values({ codes: ['completed_visits'], subject: { kind: 'ORG' }, period: { preset: 'LAST_WEEK' } }))).status).toBe(404);
+  });
+
+  it('a day on which only people the caller can’t see moved: SCOPE, never 0', async () => {
+    caller = { tenantId: 'ten_nova', userId: manager };
+    const a = await insightsApi.values({ codes: ['distance_travelled'], subject: { kind: 'NODE', id: 'any' }, period: { preset: 'LAST_WEEK' }, bucket: 'DAY' });
+    const trend = a.items[0].trend!;
+    expect(trend.map((p) => p.value ?? p.reason)).toEqual(['22.85', 'SCOPE', '21.50', '9.75', '8.10', '4.31', '0.00']);
+    expect(a.items[0].hiddenPeople).toBe(true);
+  });
+
+  it('a node target measured by distance, with people left out: PARTIAL with actual and target, no achievement', async () => {
+    // an organization that measures a target type by distance (P11-C55)
+    if (!mockMasterValues('ten_nova', 'target_type').some((v) => v.code === 'DISTANCE'))
+      await client.post(
+        '/admin/masters/target_type/values',
+        { code: 'DISTANCE', labels: { en: 'Distance' }, metadata: { kpiKey: 'distance_travelled', unit: 'DISTANCE' }, reason: 'test' },
+        { idempotencyKey: 'tt-distance' },
+      );
+    caller = { tenantId: 'ten_nova', userId: manager };
+    const a = await insightsApi.values({ codes: ['target_achievement_pct', 'gap'], subject: { kind: 'NODE', id: 'any' }, period: { preset: 'LAST_WEEK' }, targetType: 'DISTANCE' });
+    for (const i of a.items) expect(i).toMatchObject({ value: null, reason: 'PARTIAL', numerator: '66.50', denominator: '100.00', hiddenPeople: true });
+    expect(a.items.every((i) => i.level === undefined)).toBe(true);
+    caller = { tenantId: 'ten_nova', userId: admin };
+    const o = await insightsApi.values({ codes: ['target_achievement_pct'], subject: { kind: 'NODE', id: 'any' }, period: { preset: 'LAST_WEEK' }, targetType: 'DISTANCE' });
+    expect(o.items[0]).toMatchObject({ value: '86.50', numerator: '86.50', denominator: '100.00' });
   });
 
   it('a KPI switched off is omitted INACTIVE; an unknown code is refused', async () => {
@@ -82,12 +185,52 @@ describe('figures mock (until kpi-fix.json)', () => {
     expect(e.code).toBe('VALIDATION_FAILED');
   });
 
-  it('breakdown: no rows yet, totals still being prepared', async () => {
-    const b = await insightsApi.breakdown({ codes: ['completed_visits'], period: { preset: 'LAST_WEEK' }, by: 'PEOPLE' });
+  it('breakdown, another period: no rows, totals still being prepared; by day, a day after today has no value', async () => {
+    const b = await insightsApi.breakdown({ codes: ['completed_visits'], period: { preset: 'THIS_MONTH' }, by: 'PEOPLE' });
     expect(kpiBreakdownSchema.safeParse(b).success).toBe(true);
     expect(b.rows).toEqual([]);
     expect(b.totals.map((v) => v.reason)).toEqual(['BUILDING']);
-    expect(b.pagination).toEqual({ page: 1, pageSize: 25, total: 0 });
+    const d = await insightsApi.breakdown({ codes: ['visit_adherence_pct'], period: { preset: 'THIS_MONTH' }, by: 'DAY', subject: { kind: 'ORG' } });
+    const today = mockKpiViews('ten_nova').today;
+    const reasons = d.rows.map((r) => [r.key.kind === 'DAY' && r.key.date > today, r.values[0].reason]);
+    expect(reasons.every(([after, reason]) => reason === (after ? 'NO_BASE' : 'BUILDING'))).toBe(true);
+    expect(d.totals[0].reason).toBe('BUILDING');
+  });
+
+  it('people of the organization: rows add up to the total; an account that is not active is marked', async () => {
+    const b = await insightsApi.breakdown({ codes: ['completed_visits', 'visit_adherence_pct', 'distance_travelled'], subject: { kind: 'ORG' }, period: { preset: 'LAST_WEEK' }, by: 'PEOPLE' });
+    expect(kpiBreakdownSchema.safeParse(b).success).toBe(true);
+    expect(b.rows.map((r) => r.values.map((v) => v.value))).toEqual([
+      ['8.00', '66.67', '40.00'],
+      ['3.00', '50.00', '26.50'],
+      ['6.00', '62.50', '25.13'],
+    ]);
+    expect(b.totals.map((v) => v.value)).toEqual(['17.00', '60.87', '91.63']);
+    const c = b.rows[2].key;
+    const status = mockTenantUsers('ten_nova').find((u) => c.kind === 'USER' && u.id === c.id)!.status;
+    expect(c.kind === 'USER' && c.inactive).toBe(status !== 'ACTIVE' ? true : undefined);
+    expect(b.hiddenPeople).toBeUndefined();
+  });
+
+  it('people of North as its manager: A and B; the list total is theirs; hiddenPeople on the answer and the GPS total', async () => {
+    caller = { tenantId: 'ten_nova', userId: manager };
+    const b = await insightsApi.breakdown({ codes: ['completed_visits', 'distance_travelled'], subject: { kind: 'NODE', id: 'any' }, period: { preset: 'LAST_WEEK' }, by: 'PEOPLE' });
+    expect(b.rows.map((r) => r.values.map((v) => v.value))).toEqual([
+      ['8.00', '40.00'],
+      ['3.00', '26.50'],
+    ]);
+    expect(b.totals.map((v) => [v.value, v.hiddenPeople ?? false])).toEqual([
+      ['11.00', false],
+      ['66.50', true],
+    ]);
+    expect(b.hiddenPeople).toBe(true);
+  });
+
+  it('days of the fixture week: one unknown day makes the total unknown; distance has its days', async () => {
+    const b = await insightsApi.breakdown({ codes: ['completed_visits', 'distance_travelled'], subject: { kind: 'ORG' }, period: { preset: 'LAST_WEEK' }, by: 'DAY' });
+    expect(b.rows).toHaveLength(7);
+    expect(b.rows.every((r) => r.values[0].reason === 'BUILDING')).toBe(true);
+    expect(b.totals.map((v) => v.value ?? v.reason)).toEqual(['BUILDING', '91.63']);
   });
 
   it('filter options are not available yet, so a picker is left out rather than shown empty', async () => {

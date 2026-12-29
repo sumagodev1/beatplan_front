@@ -123,6 +123,7 @@ function MapSettingsForm({ data, tenantId, onSaved, onReload }: { data: MapSetti
   return (
     <Panel
       title={t(own ? 'sa.map.titleOwn' : 'sa.map.title')}
+      bodyClassName="p-4"
       description={t(own ? 'sa.map.helpOwn' : 'sa.map.help')}
       actions={
         <WriteButton size="sm" variant="primary" icon={Save} disabled={!dirty || !valid} onClick={() => setSaving(true)} data-testid="save-map-settings">

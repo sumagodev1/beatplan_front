@@ -9,7 +9,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { Activity, AlertTriangle, BatteryLow, Map as MapIcon, MapPin, Route, ShieldCheck, ScrollText } from 'lucide-react';
-import { t, tn } from '@/i18n';
+import { formatList, t, tn } from '@/i18n';
 import { useTerm } from '@/hooks';
 import { orgDayOf } from '@/lib/time';
 import {
@@ -42,7 +42,7 @@ import { mapsApi } from '@/features/maps/api';
 import { openLiveSocket } from '@/lib/liveSocket';
 import { teamsApi } from '@/features/orgcore/api';
 import { trackingApi } from './api';
-import { ALERT_KINDS, TRACK_STATUSES, type ComplianceRow, type LivePosition, type TrackStatus, type TrackingAlert } from './schemas';
+import { ALERT_KINDS, TRACK_STATUSES, type ComplianceRow, type LivePosition, type Timeline, type TrackStatus, type TrackingAlert } from './schemas';
 import { codeWord, Tile, useData, useFieldFormat, useP9 } from './ui';
 import { visitsDoneText } from './visitsText';
 
@@ -532,13 +532,17 @@ export function TimelinePanel({ userId, onUser }: { userId: string | null; onUse
               <Tile label={t('p9.trk.visits')} value={d.visits.length} />
               <Tile label={t('p9.trk.points')} value={`${d.filteredCount}/${d.rawCount}`} />
             </div>
+            {d.points.length > 0 && d.rawCount > d.filteredCount && (
+              <p className="mb-3 text-xs text-ink-3" data-testid="p9-trk-dropped">
+                {droppedParts(d, fmt)}
+              </p>
+            )}
             {d.points.length === 0 ? (
               <EmptyState
                 icon={Route}
                 title={t('p9.trk.noPoints')}
-                // locations arrived but the distance filter left every one out (low accuracy, a mock position, an
-                // impossible jump): the answer does not say which, so no cause is named (GAPS: dropped counts)
-                description={d.rawCount > 0 ? tn('p9.trk.noUsablePoints', d.rawCount, { n: fmt.num(d.rawCount) }) : t('p9.trk.noPointsHint')}
+                // locations arrived but the distance filter left every one out: the answer says why (139192a)
+                description={d.rawCount > 0 ? <DroppedWhy d={d} fmt={fmt} /> : t('p9.trk.noPointsHint')}
               />
             ) : (
               <>
@@ -763,5 +767,31 @@ function AuditPanel() {
         </>
       )}
     </div>
+  );
+}
+
+/**
+ * Why positions were left out of the route (server 139192a): each position under one reason (mock, accuracy, jump).
+ * The limit is named only when it is known for the day (`accuracyLimitM`) and accuracy was the only reason.
+ */
+function droppedParts(d: Timeline, fmt: { num: (n: number) => string }): string {
+  const { lowAccuracy, mock, jump } = d.dropped;
+  const parts = [
+    lowAccuracy ? tn('p9.trk.dropped.lowAccuracy', lowAccuracy, { n: fmt.num(lowAccuracy) }) : null,
+    mock ? tn('p9.trk.dropped.mock', mock, { n: fmt.num(mock) }) : null,
+    jump ? tn('p9.trk.dropped.jump', jump, { n: fmt.num(jump) }) : null,
+  ].filter((x): x is string => !!x);
+  return parts.length ? t('p9.trk.dropped.list', { parts: formatList(parts) }) : '';
+}
+
+function DroppedWhy({ d, fmt }: { d: Timeline; fmt: { num: (n: number) => string } }) {
+  const n = fmt.num(d.rawCount);
+  if (d.accuracyLimitM !== null && d.dropped.lowAccuracy === d.rawCount) return <>{tn('p9.trk.noUsablePoints.accuracy', d.rawCount, { n, limit: fmt.num(d.accuracyLimitM) })}</>;
+  const why = droppedParts(d, fmt);
+  return (
+    <>
+      {tn('p9.trk.noUsablePoints', d.rawCount, { n })}
+      {why && <span className="mt-1 block">{why}</span>}
+    </>
   );
 }

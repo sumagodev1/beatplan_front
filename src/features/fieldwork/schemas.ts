@@ -480,6 +480,10 @@ export const timelineSchema = z
     distanceKm: n,
     rawCount: n,
     filteredCount: n,
+    /** Phase 11 (server 139192a): each left-out position once, first reason in the order mock, accuracy, jump. */
+    dropped: z.object({ lowAccuracy: n, mock: n, jump: n }).loose(),
+    /** The accuracy limit (m) applied when the day's positions arrived; null = not known or not one limit. */
+    accuracyLimitM: n.nullable(),
     gaps: z.array(z.object({ from: s, to: s, reason: z.enum(GAP_REASONS) }).loose()),
   })
   .loose();

@@ -3023,9 +3023,11 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     }
     return pts;
   };
+  /** The accuracy limit (m) of the demo's ingest; the timeline names it like the server (139192a). */
+  const TRACKING_ACCURACY_LIMIT_M = 50;
   const distanceOf = (pts: { lat: number; lng: number; acc: number; mock: boolean }[]) => {
     let m = 0;
-    const good = pts.filter((p) => !p.mock && p.acc <= 50);
+    const good = pts.filter((p) => !p.mock && p.acc <= TRACKING_ACCURACY_LIMIT_M);
     for (let i = 1; i < good.length; i++) {
       const step = haversineM(good[i - 1], good[i]);
       if (step >= Math.max(good[i].acc, 10)) m += step;
@@ -3129,8 +3131,13 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
         return [{ kind: 'ENTER', at: v.checkInAt!, name }, ...(v.checkOutAt ? [{ kind: 'EXIT', at: v.checkOutAt, name }] : [])];
       }),
       distanceKm: distanceOf(pts),
-      rawCount: pts.length + Math.round(pts.length * 0.08),
-      filteredCount: pts.length,
+      // the server's split (139192a): every left-out position under one reason, rawCount = filteredCount + the sum
+      ...(() => {
+        const left = Math.round(pts.length * 0.08);
+        const mock = Math.min(left, pts.filter((p) => p.mock).length);
+        const jump = left > mock ? 1 : 0;
+        return { rawCount: pts.length + left, filteredCount: pts.length, dropped: { lowAccuracy: left - mock - jump, mock, jump }, accuracyLimitM: pts.length + left ? TRACKING_ACCURACY_LIMIT_M : null };
+      })(),
       gaps,
     };
   });

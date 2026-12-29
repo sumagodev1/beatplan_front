@@ -75,5 +75,11 @@ describe('notification links', () => {
     // a link the server sends wins
     expect(linkTarget({ templateKey: 'policy.productive_rule_option', link: { route: 'notifications', params: {} } } as never, paths('ORG', '/org'))).toBe('/org/notifications');
   });
+  it('roles (role.permissions_not_added): the role by its `id`, else the list; organization portal only', () => {
+    expect(linkTarget(link('roles', { id: 'role-1' }), paths('ORG', '/org'))).toBe('/org/roles/role-1');
+    expect(linkTarget(link('roles', {}), paths('ORG', '/org'))).toBe('/org/roles');
+    expect(linkTarget(link('roles', { id: 'role-1' }), paths('MANAGER', '/mgr'))).toBeNull();
+    expect(linkTarget(link('roles', { id: 'role-1' }), paths('EMPLOYEE', '/me'))).toBeNull();
+  });
 });
 

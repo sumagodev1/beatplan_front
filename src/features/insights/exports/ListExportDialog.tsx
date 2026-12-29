@@ -22,11 +22,13 @@ import { t, type MessageKey } from '@/i18n';
 import { fmtNumber } from '@/lib/format';
 import { toast } from '@/store/toast';
 import { Button, Callout, Dialog, Radio } from '@/components/ui';
-import { ActionError, saveDownload } from '@/features/platform/ui';
-import { OverlapNote, useOperationId } from '@/features/platform/operation';
+import { ActionError, saveDownload, useAttemptKey } from '@/features/platform/ui';
+import { platformErrorView } from '@/features/platform/errors';
+import { EXPORT_MAX_ROWS } from '@/features/platform/schemas';
+import { mayHaveBeenSaved } from '@/api/errors';
 import { exportsApi } from './api';
 import { quotaOf } from './model';
-import type { ExportFormat, ExportList } from './schemas';
+import type { CustomerExportFilters, ExportCreateRequest, ExportFormat, ExportList } from './schemas';
 
 /** Answers that mean "this person cannot start a background export": the direct download is the way then. */
 const NO_JOB = new Set(['FORBIDDEN', 'MODULE_NOT_ENABLED', 'FEATURE_NOT_INCLUDED', 'CHANNEL_NOT_ALLOWED']);
@@ -40,8 +42,8 @@ export interface ListExportDialogProps {
   list: ExportList;
   /** The list's name in the organization's words (e.g. the term for customers). */
   listLabel: string;
-  /** The filters in force, with the server's names (no page, no sort). */
-  filters: Record<string, string>;
+  /** The filters in force, with the server's names (no page, no sort): the server's type, checked at compile time. */
+  filters: CustomerExportFilters;
   /** The same filters in words, for the person. */
   filterWords: { label: string; value: string }[];
   /** Rows of the filtered list (`pagination.total`); null while unknown. */
@@ -60,7 +62,18 @@ export function ListExportDialog({ open, onClose, list, listLabel, filters, filt
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [started, setStarted] = useState(false);
-  const op = useOperationId();
+  // The key of a start follows the page, the list and the content, not this dialog: after an unclear answer, closing
+  // and opening the dialog again and pressing Start sends the same key, so the server makes one file (review D1).
+  const attemptKey = useAttemptKey();
+  const sending = useRef(false);
+  // Closed or left while an answer is on its way: a file is not saved, a refusal is still said (review D4, D5).
+  const shown = useRef(true);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
   const doneRef = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
     if (started) doneRef.current?.focus();
@@ -70,9 +83,13 @@ export function ListExportDialog({ open, onClose, list, listLabel, filters, filt
   const optionsRefused = options.error instanceof ApiError && NO_JOB.has(options.error.code);
   const optionsFailed = Boolean(options.error) && !optionsRefused;
   const canJob = Boolean(o && o.available && o.lists.includes(list));
-  const large = o !== undefined && rows !== null && rows > o.syncMaxRows;
+  // Up to this many rows the file is downloaded at once: the server's figure; without the options (no right to
+  // background exports) the direct route's own limit.
+  const directMax = o?.syncMaxRows ?? EXPORT_MAX_ROWS;
+  const large = rows !== null && rows > directMax;
   const mode: 'direct' | 'job' = large && canJob ? 'job' : 'direct';
-  const directOnly = mode === 'direct' && (optionsRefused || (o !== undefined && !canJob && large));
+  // Said before the start, not after a refusal (review D7): a large list and no background export for this person.
+  const directOnly = mode === 'direct' && large && (optionsRefused || (o !== undefined && !canJob));
   const formats: ExportFormat[] = mode === 'job' && o ? o.formats.map((f) => f.format) : DIRECT_FORMATS;
   // A choice the other route does not offer falls back to the first one offered.
   const format = formats.includes(picked) ? picked : (formats[0] ?? 'CSV');
@@ -80,28 +97,37 @@ export function ListExportDialog({ open, onClose, list, listLabel, filters, filt
   const waitingOptions = options.loading && !o;
 
   const start = async () => {
-    if (busy) return;
+    if (sending.current) return;
+    sending.current = true;
     setBusy(true);
     setError(null);
-    const payload = { source: { list }, filters, format };
+    const payload: ExportCreateRequest = { source: { list }, filters, format };
     try {
       if (mode === 'direct') {
         const f = isDirect(format) ? format : 'CSV';
-        saveDownload(await direct(f), directFileName(f));
+        const file = await direct(f);
+        if (!shown.current) return;
+        saveDownload(file, directFileName(f));
         toast.success(t('p7.cust.exportDone'));
         onClose();
         return;
       }
-      const r = await exportsApi.request(payload, op.idFor(payload));
-      op.succeeded(t('insights.export.started'), { replayed: r.replayed, description: t('insights.export.startedBody') });
-      setStarted(true);
+      const r = await exportsApi.request(payload, attemptKey('export.request', list, payload));
+      if (r.replayed) toast.info(t('save.replayed.title'), t('save.replayed'));
+      else toast.success(t('insights.export.started'), t('insights.export.startedBody'));
+      if (shown.current) setStarted(true);
     } catch (e) {
-      if (mode === 'job') op.failed(e, payload);
-      setError(e);
+      if (shown.current) setError(e);
+      else if (mode === 'job') {
+        const v = platformErrorView(e);
+        toast.error(v.title, mayHaveBeenSaved(e) ? t('insights.export.dialog.mayHaveStarted') : v.message);
+      }
     } finally {
-      setBusy(false);
+      sending.current = false;
+      if (shown.current) setBusy(false);
     }
   };
+  const unclear = mode === 'job' && error !== null && mayHaveBeenSaved(error);
 
   return (
     <Dialog
@@ -175,11 +201,18 @@ export function ListExportDialog({ open, onClose, list, listLabel, filters, filt
           </div>
 
           <div className="space-y-1 text-sm text-ink-2">
-            {rows !== null && <p data-testid="list-export-rows">{t('insights.export.dialog.rows', { rows: fmtNumber(rows) })}</p>}
+            {rows !== null ? (
+              <p data-testid="list-export-rows">{t('insights.export.dialog.rows', { rows: fmtNumber(rows) })}</p>
+            ) : (
+              <p data-testid="list-export-rows-unknown">{t('insights.export.dialog.rowsUnknown')}</p>
+            )}
             <p>{t('insights.export.dialog.columns')}</p>
+            <p>{t('insights.export.dialog.order')}</p>
             {!waitingOptions && (
               <p data-testid="list-export-mode" data-mode={mode}>
-                {mode === 'job' ? t('insights.export.dialog.background', { days: o ? t('insights.export.dialog.keptDays', { days: String(o.keepDays) }) : '' }) : t('insights.export.dialog.direct')}
+                {mode === 'job'
+                  ? t('insights.export.dialog.background', { days: o ? t('insights.export.dialog.keptDays', { days: String(o.keepDays) }) : '' })
+                  : t('insights.export.dialog.direct', { n: fmtNumber(directMax) })}
               </p>
             )}
             {quota && (
@@ -196,9 +229,9 @@ export function ListExportDialog({ open, onClose, list, listLabel, filters, filt
               <span data-testid="list-export-quota-short">{t('insights.export.dialog.quotaShort', { rows: fmtNumber(rows), left: fmtNumber(quota.left) })}</span>
             </Callout>
           )}
-          {directOnly && large && (
+          {directOnly && (
             <Callout tone="info">
-              <span data-testid="list-export-direct-only">{o && !o.available ? t('insights.export.notInPlan') : t('insights.export.dialog.directOnly')}</span>
+              <span data-testid="list-export-direct-only">{o && !o.available ? t('insights.export.notInPlan') : t('insights.export.dialog.directOnly', { n: fmtNumber(directMax) })}</span>
             </Callout>
           )}
           {optionsFailed && (
@@ -213,8 +246,15 @@ export function ListExportDialog({ open, onClose, list, listLabel, filters, filt
               <span data-testid="list-export-options-error">{t('insights.export.dialog.optionsError')}</span>
             </Callout>
           )}
-          <OverlapNote op={op} />
           {error !== null && <ActionError error={error} />}
+          {unclear && (
+            <Callout tone="warning">
+              <span data-testid="list-export-may-have-started">{t('insights.export.dialog.mayHaveStarted')}</span>{' '}
+              <Link to={exportsPath} className="font-medium text-brand underline-offset-2 hover:underline">
+                {t('insights.export.openList')}
+              </Link>
+            </Callout>
+          )}
         </div>
       )}
     </Dialog>

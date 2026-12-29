@@ -107,11 +107,12 @@ describe('ListExportDialog', () => {
     expect(api.request.mock.calls[0][0]).toMatchObject({ format: 'PDF' });
   });
 
-  it('without the right to start a job (403) a large list uses the direct download and says so', async () => {
+  it('without the right to start a job (403) a large list uses the direct download and says so before the start', async () => {
     api.options.mockRejectedValue(new ApiError({ code: 'FORBIDDEN', message: 'x', status: 403, details: { permission: 'report.export.run' } }));
     show(50_000);
     await waitFor(() => expect(screen.getByTestId('list-export-mode')).toHaveAttribute('data-mode', 'direct'));
-    expect(screen.queryByTestId('list-export-direct-only')).toBeNull();
+    expect(screen.getByTestId('list-export-direct-only')).toHaveTextContent('up to 10,000 rows');
+    expect(screen.getByTestId('list-export-mode')).toHaveTextContent('up to 10,000 rows');
   });
 
   it('a plan without exports: the direct download, with the reason', async () => {

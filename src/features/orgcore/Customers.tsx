@@ -16,6 +16,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { ArrowRightLeft, Copy, Download, EyeOff, MapPin, Plus, SlidersHorizontal, Store, Trash2, Upload, X } from 'lucide-react';
 import { ListExportDialog } from '@/features/insights/exports/ListExportDialog';
+import type { CustomerExportFilters } from '@/features/insights/exports/schemas';
 import { t, type MessageKey } from '@/i18n';
 import { humanize } from '@/lib/format';
 import { useTerm } from '@/hooks';
@@ -31,6 +32,7 @@ import { invalidateStudio, labelOf, useStudioCached } from '@/features/studio/ho
 import { masterOptionsApi } from '@/features/studio/api';
 import { SimulatedMap } from '@/components/domain/SimulatedMap';
 import { useAsync } from '@/auth/hooks';
+import { hierarchyApi } from '@/features/hierarchy/api';
 import { toast } from '@/store/toast';
 import { ApiError } from '@/api';
 import { customersApi, type CustomerInput, type CustomerQuery, type ReassignBody } from './api';
@@ -103,17 +105,22 @@ export default function CustomersPage() {
     assignedUserId: f('user') || undefined,
     unassigned: f('unassigned') === 'true' ? ('true' as const) : undefined,
   };
-  // Phase 11 §6.9: the filters in force, in words, for the export dialog.
+  // After a reload the territory of the address has no name yet: the export dialog asks for it (never a raw id; a
+  // person without a name shows as "Selected", as in the filter itself).
+  const exportNode = useAsync(exporting && f('node') && !names.node ? () => hierarchyApi.node(f('node')) : null, [exporting, f('node'), names.node]);
+  // Phase 11 §6.9: the filters in force for a background export — the list's own query is the server's filter type.
+  const exportFilters: CustomerExportFilters = Object.fromEntries(Object.entries(query).filter((e) => e[1] !== undefined && e[1] !== '')) as typeof query;
+  // … and in words, for the export dialog.
   const exportFilterWords = [
     dq ? { label: t('insights.export.f.search'), value: dq } : null,
     f('status') ? { label: t('p7.status'), value: st.label(f('status')) } : null,
-    f('node') ? { label: term.territory, value: names.node ?? f('node') } : null,
+    f('node') ? { label: term.territory, value: names.node ?? exportNode.data?.name ?? t('p7.selected') } : null,
     f('verification') ? { label: t('p7.cust.verification'), value: f('verification') === 'NONE' ? t('p7.cust.verificationNone') : (ver.options.find((o) => o.value === f('verification'))?.label ?? f('verification')) } : null,
     f('type') ? { label: t('p7.cust.type'), value: typ.label(f('type')) } : null,
     f('class') ? { label: t('p7.cust.class'), value: cls.label(f('class')) } : null,
     f('category') ? { label: t('p7.cust.category'), value: cat.label(f('category')) } : null,
     f('priority') ? { label: t('p7.cust.priority'), value: pri.label(f('priority')) } : null,
-    f('user') ? { label: t('p7.cust.assigned'), value: names.user ?? f('user') } : null,
+    f('user') ? { label: t('p7.cust.assigned'), value: names.user ?? t('p7.selected') } : null,
     f('unassigned') === 'true' ? { label: t('p7.cust.unassigned'), value: t('insights.export.f.yes') } : null,
   ].filter((x): x is { label: string; value: string } => x !== null);
   const list = usePaged(p.customerView ? (pg) => customersApi.list({ ...query, sort: sortKey, page: pg, pageSize: 25 }) : null, [JSON.stringify(query), sortKey], [page, setPage]);
@@ -275,9 +282,9 @@ export default function CustomersPage() {
           onClose={() => setExporting(false)}
           list="CUSTOMERS"
           listLabel={term.customers}
-          filters={Object.fromEntries(Object.entries(query).filter((e): e is [string, string] => typeof e[1] === 'string' && e[1] !== ''))}
+          filters={exportFilters}
           filterWords={exportFilterWords}
-          rows={list.data?.total ?? null}
+          rows={list.loading || list.error ? null : (list.data?.total ?? null)}
           direct={(format) => customersApi.export(query, format === 'XLSX' ? 'xlsx' : 'csv')}
           directFileName={(format) => (format === 'XLSX' ? 'customers.xlsx' : 'customers.csv')}
           exportsPath="/org/reports/exports"

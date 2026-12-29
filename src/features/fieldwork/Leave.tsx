@@ -778,9 +778,52 @@ export function ApplyDialog({ onClose, onDone }: { onClose: () => void; onDone: 
 }
 
 /* ---------------- my leave (EW) ---------------- */
+/**
+ * §13.B7a-3: my balances come from `GET /me/leave` — the balance routes under `/admin/leave` need a manager's rights
+ * (approve, manage balances or view attendance), which a person who only requests leave does not have. One row per
+ * active leave type of the current leave year; no ledger and no adjustment here.
+ */
+function MyBalancesPanel({ epoch }: { epoch: number }) {
+  const fmt = useFieldFormat();
+  const res = useData(() => leaveApi.mine(), [epoch]);
+  const d = res.data;
+  const cols: Column<LeaveBalance>[] = [
+    { key: 'type', header: t('p9.leave.type'), cell: (r) => labelOf(r.typeLabels, r.typeCode) },
+    { key: 'opening', header: t('p9.leave.opening'), cell: (r) => fmt.num(r.opening), align: 'right', hideBelow: 'md' },
+    { key: 'accrued', header: t('p9.leave.accrued'), cell: (r) => fmt.num(r.accrued), align: 'right', hideBelow: 'md' },
+    { key: 'used', header: t('p9.leave.used'), cell: (r) => fmt.num(r.used), align: 'right' },
+    { key: 'pending', header: t('p9.leave.pending'), cell: (r) => fmt.num(r.pending), align: 'right', hideBelow: 'sm' },
+    { key: 'adjusted', header: t('p9.leave.adjusted'), cell: (r) => fmt.num(r.adjusted), align: 'right', hideBelow: 'lg' },
+    { key: 'available', header: t('p9.leave.available'), cell: (r) => <strong>{fmt.num(r.available)}</strong>, align: 'right' },
+  ];
+  // A leave year that starts after January spans two calendar years (server `leaveYearOf`: the year it starts in).
+  const yearText = d ? (d.policy.yearStartMonth > 1 ? t('p11.myLeave.yearSpan', { from: d.year, to: d.year + 1 }) : t('p11.myLeave.year', { year: d.year })) : null;
+  return (
+    <section data-testid="p9-leave-balances" aria-labelledby="my-leave-balances">
+      <h2 id="my-leave-balances" className="mb-1 text-base font-semibold">
+        {t('p9.leave.balances')}
+      </h2>
+      {/* P11-L1 (expected balance of the next leave year) will add its line of explanation here. */}
+      {yearText && (
+        <p className="mb-2 text-[13px] text-ink-3" data-testid="my-leave-year">
+          {yearText}
+        </p>
+      )}
+      {res.error && !d ? (
+        <ErrorState error={res.error} onRetry={res.reload} />
+      ) : !d ? (
+        <LoadingState />
+      ) : d.balances.length === 0 ? (
+        <EmptyState icon={Scale} title={t('p9.leave.balEmpty')} description={t('p11.myLeave.balEmptyHint')} />
+      ) : (
+        <DataTable rows={d.balances} columns={cols} rowKey={(r) => `${r.typeCode}|${r.year}`} pageSize={100} sortMode="none" />
+      )}
+    </section>
+  );
+}
+
 export function MyLeavePage() {
   const p = useP9();
-  const me = useMe();
   const [applying, setApplying] = useState(false);
   const [epoch, setEpoch] = useState(0);
   return (
@@ -803,7 +846,7 @@ export function MyLeavePage() {
         <DeniedState />
       ) : (
         <>
-          {me && <BalancesPanel key={`b${epoch}`} canAdjust={false} userId={me} />}
+          <MyBalancesPanel epoch={epoch} />
           {p.leaveRequest && (
             <section className="mt-6">
               <h2 className="mb-2 text-base font-semibold">{t('p9.leave.myRequests')}</h2>

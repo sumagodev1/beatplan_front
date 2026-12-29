@@ -158,9 +158,11 @@ const MODULES: Module[] = [
       ['LeaveLedgerEntry', S.ledgerEntrySchema],
       ['LeaveCalendarRow', S.leaveCalendarRowSchema],
       ['LeavePreview', S.leavePreviewSchema],
+      ['MobileLeave', S.myLeaveSchema],
     ],
     calls: [
       ['get', '/admin/leave/requests'],
+      ['get', '/me/leave'],
       ['post', '/admin/leave/requests'],
       ['post', '/admin/leave/requests/{id}/decision'],
       ['post', '/admin/leave/requests/{id}/cancel'],

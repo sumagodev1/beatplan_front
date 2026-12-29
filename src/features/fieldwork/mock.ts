@@ -2620,6 +2620,36 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     const { page, pageSize } = pageArgs(req);
     return mockPage(rows, page, pageSize);
   });
+  /**
+   * §13.B7a-3: my own leave on the web (server `MyLeaveController`): the balances of the current leave year (one row per
+   * active type), my requests (12 months back plus every pending one), the active types and the leave policy.
+   */
+  server.on('GET', '/me/leave', (req) => {
+    const c = need(req, 'attendance', 'leaveRequest', 'myAttendance');
+    const year = Number(today().slice(0, 4));
+    const types = mockMasterValues(c.tenantId, 'leave_type').filter((v) => v.active);
+    const since = addDays(today(), -366);
+    const requests = c.t.leaves
+      .filter((x) => x.userId === c.userId && (x.toDate >= since || x.status === 'PENDING'))
+      .sort((a, b) => b.fromDate.localeCompare(a.fromDate))
+      .slice(0, 200)
+      .map((x) => leaveDto(c, x));
+    const meta = (v: (typeof types)[number]) => (v.metadata ?? {}) as Record<string, unknown>;
+    return {
+      year,
+      balances: types.map((v) => balanceOf(c, c.userId, v.code, year)),
+      requests,
+      types: types.map((v) => ({
+        code: v.code,
+        labels: v.labels,
+        halfDayAllowed: meta(v).halfDayAllowed !== false,
+        documentAfterDays: typeof meta(v).documentAfterDays === 'number' ? (meta(v).documentAfterDays as number) : null,
+        allowNegative: meta(v).allowNegative === true,
+        paid: meta(v).paid !== false,
+      })),
+      policy: { allowNegative: false, backdateDays: POLICY.backdateDays, yearStartMonth: 1 },
+    };
+  });
   /** §11.12: what my request would cost (same rules as the request). */
   server.on('GET', '/admin/leave/preview', (req) => {
     const c = need(req, 'attendance', 'leaveRequest');

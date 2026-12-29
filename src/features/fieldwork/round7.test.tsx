@@ -4,7 +4,7 @@
  * policy activate, apply-leave server preview, `notTrackingReason` words and "My leave" denied for admins.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { hasMessage, t } from '@/i18n';
 import { ApiError } from '@/api/errors';
 import { orgLocalToInstant } from '@/lib/time';
@@ -25,7 +25,7 @@ vi.mock('@/features/fieldwork/api', async (orig) => {
   return {
     ...real,
     attendanceApi: wrap('attendanceApi', ['day', 'myDay', 'mine', 'requestCorrection', 'corrections']),
-    leaveApi: wrap('leaveApi', ['requests', 'adjust', 'balances', 'preview']),
+    leaveApi: wrap('leaveApi', ['requests', 'adjust', 'balances', 'preview', 'mine']),
     expensesApi: wrap('expensesApi', ['policies', 'activatePolicy', 'transition']),
   };
 });
@@ -346,6 +346,27 @@ describe('apply leave: the server preview', () => {
 describe('notTrackingReason and My leave', () => {
   it('every server reason has words', () => {
     for (const r of NOT_TRACKING_REASONS) expect(hasMessage(`p9.trk.why.${r}`)).toBe(true);
+  });
+  it("My leave shows my balances from /me/leave, never the managers' balance route (§13.B7a-3)", async () => {
+    grant('leave.request.create');
+    const bal = { userId: ME, userName: 'Me', typeCode: 'CASUAL', typeLabels: { en: 'Casual' }, year: 2026, opening: 2, accrued: 6, used: 1, pending: 1, adjusted: 0, available: 6, version: 3 };
+    fw['leaveApi.mine'] = vi.fn(() => Promise.resolve({ year: 2026, balances: [bal], requests: [], types: [], policy: { allowNegative: false, backdateDays: 7, yearStartMonth: 4 } })) as unknown as Fn;
+    fw['leaveApi.requests'] = vi.fn(() => Promise.resolve(pageOf([]))) as unknown as Fn;
+    fw['leaveApi.balances'] = vi.fn(() => Promise.reject(new Error('not for me'))) as unknown as Fn;
+    renderScreen(<MyLeavePage />, { path: '/me/leave' });
+    const panel = await screen.findByTestId('p9-leave-balances');
+    expect(await within(panel).findByText('Casual')).toBeInTheDocument();
+    expect(screen.getByTestId('my-leave-year')).toHaveTextContent('Leave year 2026–2027');
+    expect(fw['leaveApi.balances']).not.toHaveBeenCalled();
+  });
+  it('My leave: an error of /me/leave can be retried', async () => {
+    grant('leave.request.create');
+    fw['leaveApi.mine'] = vi.fn(() => Promise.reject(new ApiError({ code: 'INTERNAL_ERROR', message: 'x', status: 500 }))) as unknown as Fn;
+    fw['leaveApi.requests'] = vi.fn(() => Promise.resolve(pageOf([]))) as unknown as Fn;
+    renderScreen(<MyLeavePage />, { path: '/me/leave' });
+    const panel = await screen.findByTestId('p9-leave-balances');
+    fireEvent.click(await within(panel).findByRole('button', { name: /retry|try again/i }));
+    await waitFor(() => expect(fw['leaveApi.mine']).toHaveBeenCalledTimes(2));
   });
   it('an admin without leave.request.create gets the denied state on My leave', async () => {
     grant('att.record.view', 'leave.request.approve');

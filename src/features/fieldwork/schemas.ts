@@ -375,6 +375,17 @@ export const leaveBalanceSchema = z
   .object({ userId: s, userName: opt(s), typeCode: s, typeLabels: reqLabels, year: n, opening: n, accrued: n, used: n, pending: n, adjusted: n, available: n, version: n })
   .loose();
 export type LeaveBalance = z.infer<typeof leaveBalanceSchema>;
+/** §13.B7a-3 `GET /me/leave` (schema `MobileLeave`): my balances of the current leave year, my requests, types, policy. */
+export const myLeaveSchema = z
+  .object({
+    year: n,
+    balances: z.array(leaveBalanceSchema),
+    requests: z.array(leaveRequestSchema),
+    types: z.array(z.object({ code: s, labels: reqLabels, halfDayAllowed: b, documentAfterDays: opt(n), allowNegative: b, paid: b }).loose()),
+    policy: z.object({ allowNegative: b, backdateDays: n, yearStartMonth: n }).loose(),
+  })
+  .loose();
+export type MyLeave = z.infer<typeof myLeaveSchema>;
 export const LEDGER_KINDS = ['ACCRUAL', 'USE', 'RESTORE', 'ADJUST', 'CARRY_FORWARD', 'LAPSE', 'PENDING_HOLD', 'PENDING_RELEASE'] as const;
 export const ledgerEntrySchema = z
   .object({

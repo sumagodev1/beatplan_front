@@ -2,8 +2,9 @@
  * Phase 11 W1: the period of an insights screen (§8.2a): the eight presets or free dates, on the organization's
  * calendar (its day in its time zone and its week start). The hint under the choice names the days the preset covers
  * today; the figures themselves always print the period from the server's answer. Free dates accept complete dates
- * only (UrlDateFilter) and are sent in order (from ≤ to). Dates the server would refuse (more than 366 days, or ending
- * more than 366 days after today) are not taken: the picker says why and keeps the period it had.
+ * only (UrlDateFilter) and are sent in order (from ≤ to). The two dates are a draft until they make a period the server
+ * takes (at most 366 days, ending at most 366 days after today): only then is it sent; meanwhile the picker says why and
+ * the screen keeps the period it had. So a far period is reached by changing either date first.
  */
 import { useId, useState } from 'react';
 import { t } from '@/i18n';
@@ -36,18 +37,23 @@ export function PeriodPicker({ value, onChange, today = orgDayOf(), weekStart: w
   const choice = 'preset' in value ? value.preset : CUSTOM;
   const days = 'preset' in value ? presetDays(value.preset, today, weekStart) : 'from' in value ? value : null;
   const hint = days ? (days.from === days.to ? fmt.date(days.from) : t('insights.period.range', { from: fmt.date(days.from), to: fmt.date(days.to) })) : null;
+  // the dates as typed (not ordered) while they don't make a period the server takes
+  const [draft, setDraft] = useState<{ from: string; to: string } | null>(null);
   const pick = (v: string) => {
+    setDraft(null);
     if (v === CUSTOM) onChange(days ?? presetDays('LAST_7_DAYS', today, weekStart));
     else onChange({ preset: v as PeriodPreset });
   };
-  const [refused, setRefused] = useState(false);
   const setDate = (key: 'from' | 'to', v: string) => {
-    if (!v || !days) return;
-    const next = orderedRange(key === 'from' ? v : days.from, key === 'to' ? v : days.to);
+    const base = draft ?? days;
+    if (!v || !base) return;
+    const typed = { ...base, [key]: v };
+    const next = orderedRange(typed.from, typed.to);
     const tooLong = daysBetween(next.from, next.to) + 1 > LIMITS.periodDays || next.to > addDays(today, LIMITS.periodDays);
-    setRefused(tooLong);
+    setDraft(tooLong ? typed : null);
     if (!tooLong) onChange(next);
   };
+  const shown = draft ?? days;
   return (
     <div className={cn('flex flex-wrap items-end gap-2', className)} data-testid="period-picker">
       <Field label={t('insights.period.label')} htmlFor={`${id}-preset`} hint={hint ? <span data-testid="period-hint">{hint}</span> : undefined}>
@@ -59,15 +65,15 @@ export function PeriodPicker({ value, onChange, today = orgDayOf(), weekStart: w
           options={[...presets.map((p) => ({ value: p, label: t(`insights.period.${p}`) })), { value: CUSTOM, label: t('insights.period.CUSTOM') }]}
         />
       </Field>
-      {choice === CUSTOM && days && (
+      {choice === CUSTOM && shown && (
         <>
           <Field label={t('insights.period.from')} htmlFor={`${id}-from`}>
-            <UrlDateFilter id={`${id}-from`} inputSize="sm" value={days.from} onChange={(v) => setDate('from', v)} data-testid="period-from" />
+            <UrlDateFilter id={`${id}-from`} inputSize="sm" value={shown.from} onChange={(v) => setDate('from', v)} data-testid="period-from" />
           </Field>
           <Field label={t('insights.period.to')} htmlFor={`${id}-to`}>
-            <UrlDateFilter id={`${id}-to`} inputSize="sm" value={days.to} onChange={(v) => setDate('to', v)} data-testid="period-to" />
+            <UrlDateFilter id={`${id}-to`} inputSize="sm" value={shown.to} onChange={(v) => setDate('to', v)} data-testid="period-to" />
           </Field>
-          {refused && (
+          {draft && (
             <p role="alert" className="basis-full text-xs text-red-700" data-testid="period-too-long">
               {t('insights.period.tooLong', { n: LIMITS.periodDays })}
             </p>

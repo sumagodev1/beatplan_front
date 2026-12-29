@@ -519,4 +519,11 @@ export const enP11 = {
   'p11.leaveSnap.asOf': 'At the time of the request:',
   'p11.leaveSnap.when': 'Days',
   'p11.leaveSnap.after': 'After this request',
+  // DATA_SCOPE_RULES §4: rights are given only inside one's own scope; reporting line and territory never contain each other
+  'rbac.user.block.roleScopeOther': 'You cannot give this role: for “{name}” it sees {scope}, you see {own}, and the one does not contain the other.',
+  'rbac.user.block.userScopeOther': 'View only — for “{name}” this person sees {scope}, you see {own}, and the one does not contain the other, so you cannot change them.',
+  'err.FORBIDDEN.SCOPE_ESCALATION.other':
+    'You can only give roles and change people inside what you see. This one sees {scope}; you see {own}, and the one does not contain the other. Ask an admin who can manage roles.',
+  'rbac.user.rolesNotOffered.one': '{n} role is not offered: it would let the person see people or records outside what you see.',
+  'rbac.user.rolesNotOffered': '{n} roles are not offered: they would let the person see people or records outside what you see.',
 } as const;

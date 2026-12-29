@@ -644,11 +644,14 @@ function grantError(b: GrantBlock, target: 'role' | 'user'): ApiError {
       permission: b.permission,
     });
   if (b.reason === 'OWN_ROLES') return err('FORBIDDEN', 'You cannot change your own roles', 403, { reason: 'OWN_ROLES', permission: ROLE_MANAGE });
-  return err('FORBIDDEN', target === 'role' ? 'You cannot give a role that sees more than you do' : 'You cannot change a user who sees more than you do', 403, {
+  // server `escalation` (DATA_SCOPE_RULES §4): the given scope and the caller's own one
+  return err('FORBIDDEN', target === 'role' ? 'You cannot give a role that is not inside your own scope' : 'You cannot change a user who is not inside your own scope', 403, {
     reason: 'SCOPE_ESCALATION',
+    scopedPermission: b.scopedPermission,
     dataScope: b.dataScope,
     scopeMaxDepth: b.scopeMaxDepth ?? null,
-    scopedPermission: b.scopedPermission,
+    ownDataScope: b.ownDataScope ?? null,
+    ownScopeMaxDepth: b.ownScopeMaxDepth ?? null,
     permission: ROLE_MANAGE,
   });
 }

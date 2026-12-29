@@ -10,7 +10,7 @@ import { useNavigate, useSearchParams } from 'react-router';
 import { UserPlus, Users as UsersIcon } from 'lucide-react';
 import { newIdempotencyKey } from '@/api/http';
 import { useAsync } from '@/auth/hooks';
-import { t } from '@/i18n';
+import { t, tn } from '@/i18n';
 import { fmtDateTime } from '@/lib/time';
 import { toast } from '@/store/toast';
 import { Badge, Button, Callout, DataTable, Dialog, EmptyState, Field, FilterBar, Input, MultiSelect, PageHeader, Panel, SearchInput, Select, StatusBadge } from '@/components/ui';
@@ -83,6 +83,7 @@ export default function OrgUsersPage() {
       (users.data?.rows ?? []).flatMap((u) => u.roleKeys),
     );
     if (!matrix.data || !rbacRoles.data) return all;
+    // DATA_SCOPE_RULES §4: only roles inside the caller's own scope per permission are offered (the reason is said)
     return all.filter((c) => {
       const row = rbacRoles.data!.find((r) => r.key === c.value);
       const keys = matrix.data!.roles.find((r) => r.key === c.value)?.permissionKeys ?? [];
@@ -184,6 +185,7 @@ export default function OrgUsersPage() {
       {creating && (
         <CreateUserDialog
           roles={choices}
+          notOffered={(roles.data?.length ?? choices.length) - choices.length}
           onClose={() => setCreating(false)}
           onCreated={() => {
             setCreating(false);
@@ -195,7 +197,7 @@ export default function OrgUsersPage() {
   );
 }
 
-function CreateUserDialog({ roles, onClose, onCreated }: { roles: RoleChoice[]; onClose: () => void; onCreated: () => void }) {
+function CreateUserDialog({ roles, notOffered = 0, onClose, onCreated }: { roles: RoleChoice[]; notOffered?: number; onClose: () => void; onCreated: () => void }) {
   // Review L4: without back-dating a placement starts today at the earliest.
   const minFrom = useMinDate();
   const [f, setF] = useState({ employeeCode: '', name: '', mobile: '', email: '', roleKeys: [] as string[], node: null as HNode | null, from: todayIso() });
@@ -274,7 +276,13 @@ function CreateUserDialog({ roles, onClose, onCreated }: { roles: RoleChoice[]; 
         <Field label={t('org.users.email')} hint={t('p.optional')} error={show('email')}>
           <Input type="email" value={f.email} onChange={(e) => setF((x) => ({ ...x, email: e.target.value }))} />
         </Field>
-        <Field label={t('org.users.roles')} required error={show('roleKeys')} className="sm:col-span-2">
+        <Field
+          label={t('org.users.roles')}
+          required
+          error={show('roleKeys')}
+          className="sm:col-span-2"
+          hint={notOffered > 0 ? <span data-testid="roles-not-offered">{tn('rbac.user.rolesNotOffered', notOffered)}</span> : undefined}
+        >
           <MultiSelect value={f.roleKeys} onChange={(v) => setF((x) => ({ ...x, roleKeys: v }))} options={roles} placeholder={t('org.users.pickRoles')} />
         </Field>
         {hperms.assign && levels.data && (

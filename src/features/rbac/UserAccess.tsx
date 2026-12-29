@@ -19,7 +19,7 @@ import { Badge, Button, Callout, Checkbox, EmptyState, Panel } from '@/component
 import { ErrorState, LoadingState, ReasonDialog } from '@/features/platform/ui';
 import { pickLabel } from '@/features/platform/errors';
 import { rbacApi } from './api';
-import { broadestScope, grantedChannel, roleGrants, scopeBroader, unionChannels, type LoginChannel } from './channel';
+import { broadestScope, grantedChannel, roleGrants, scopeBroader, unionChannels, type LoginChannel, isSubtreeScope } from './channel';
 import { roleGrantBlock, userManageBlock, type GrantBlock } from './grants';
 import { useCatalogueMap } from './hooks';
 import { SensitiveConfirm, sensitiveAdded } from './SensitiveConfirm';
@@ -43,6 +43,13 @@ export function grantBlockText(b: GrantBlock, target: 'role' | 'user'): string {
   if (b.reason === 'OWN_ROLES') return t('rbac.user.block.ownRoles');
   if (b.reason === 'SCOPE_ESCALATION') {
     const scope = scopeText(b.dataScope, b.scopeMaxDepth);
+    // DATA_SCOPE_RULES §4: a reporting line and a territory never contain each other — said as such, not as "more".
+    if (b.ownDataScope && b.ownDataScope !== b.dataScope && isSubtreeScope(b.ownDataScope) && isSubtreeScope(b.dataScope))
+      return t(target === 'role' ? 'rbac.user.block.roleScopeOther' : 'rbac.user.block.userScopeOther', {
+        scope,
+        own: scopeText(b.ownDataScope, b.ownScopeMaxDepth),
+        name: b.scopedPermission ? permissionName(b.scopedPermission) : '',
+      });
     // CR-006: name the permission whose scope is broader than the caller's own scope for it.
     if (b.scopedPermission) return t(target === 'role' ? 'rbac.user.block.roleScopePerm' : 'rbac.user.block.userScopePerm', { scope, name: permissionName(b.scopedPermission) });
     return t(target === 'role' ? 'rbac.user.block.roleScope' : 'rbac.user.block.userScope', { scope });

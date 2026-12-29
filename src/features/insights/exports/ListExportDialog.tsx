@@ -32,14 +32,14 @@ import { mayHaveBeenSaved } from '@/api/errors';
 import { exportsApi } from './api';
 import { DIRECT_ROUTE_MAX_ROWS, LIST_RIGHTS, quotaOf } from './model';
 import { useActor } from '@/features/rbac/hooks';
-import { compareGrants } from '@/features/rbac/channel';
+import { grantWithin } from '@/features/rbac/channel';
 import type { CustomerExportFilters, ExportCreateRequest, ExportFormat, ExportList } from './schemas';
 
 /**
- * Whether the list's total is exactly the file's rows: the export right reaches the whole organization, or it is the
- * same grant as the view right (same kind and depth). Otherwise the total is only an upper bound (review: "up to") —
- * a reporting line and a territory are different sets, neither inside the other (review of 83b947a N4). Unknown
- * scopes (an older server) count as not exact.
+ * Whether the list's total is exactly the file's rows: everything the person may see is inside what they may export
+ * (`grantWithin`, DATA_SCOPE_RULES §4 — ORG, the same kind no deeper, or seeing only one's own). Otherwise the total is
+ * only an upper bound (review: "up to") — a reporting line and a territory never contain each other (review of 83b947a
+ * N4). Unknown scopes (an older server) count as not exact.
  */
 function useExportRowsExact(list: ExportList): boolean {
   const actor = useActor();
@@ -47,7 +47,7 @@ function useExportRowsExact(list: ExportList): boolean {
   const view = actor.scopes?.[r.view];
   const exp = actor.scopes?.[r.export];
   if (!view || !exp) return false;
-  return exp.dataScope === 'ORG' || (view.dataScope === exp.dataScope && compareGrants(view, exp) === 0);
+  return grantWithin(view, exp);
 }
 
 /** Answers that mean "this person cannot start a background export": the direct download is the way then. */

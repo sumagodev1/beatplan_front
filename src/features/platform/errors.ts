@@ -339,6 +339,13 @@ export function platformErrorView(e: unknown): PlatformErrorView {
         const base = hasMessage(`rbac.scope.${String(d.dataScope)}`) ? t(key(`rbac.scope.${String(d.dataScope)}`)) : String(d.dataScope ?? '—');
         // CR-002 / CR-006: the depth limit and the permission whose scope is too broad, when the server names them.
         const scope = typeof d.scopeMaxDepth === 'number' ? t('rbac.scope.depth', { scope: base, n: d.scopeMaxDepth }) : base;
+        // DATA_SCOPE_RULES §4: a reporting line and a territory never contain each other (ownDataScope names the caller's)
+        const sub = (x: unknown) => x === 'REPORTING_SUBTREE' || x === 'TERRITORY_SUBTREE';
+        if (sub(d.ownDataScope) && sub(d.dataScope) && d.ownDataScope !== d.dataScope) {
+          const ownBase = t(key(`rbac.scope.${String(d.ownDataScope)}`));
+          const own = typeof d.ownScopeMaxDepth === 'number' ? t('rbac.scope.depth', { scope: ownBase, n: d.ownScopeMaxDepth }) : ownBase;
+          return { code: e.code, title: title(e.code), message: t('err.FORBIDDEN.SCOPE_ESCALATION.other', { scope, own }) };
+        }
         if (typeof d.scopedPermission === 'string')
           return { code: e.code, title: title(e.code), message: t('err.FORBIDDEN.SCOPE_ESCALATION.perm', { scope, permission: permissionNamer(d.scopedPermission) }) };
         return { code: e.code, title: title(e.code), message: t('err.FORBIDDEN.SCOPE_ESCALATION', { scope }) };

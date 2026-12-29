@@ -122,7 +122,11 @@ export function grantOf(dataScope: string, maxDepth: number | null | undefined):
   return { dataScope, maxDepth: isSubtreeScope(dataScope) && maxDepth != null && maxDepth >= 1 ? maxDepth : null };
 }
 
-/** > 0 when `a` covers more than `b` (unlimited depth beats any depth), 0 equal, < 0 narrower. */
+/**
+ * Order of two grants (server SCOPE_BREADTH): which one is taken when several roles give the same permission, and how
+ * lists are sorted — > 0 when `a` comes after `b` (unlimited depth after any depth), 0 equal. NOT "is inside": the
+ * reporting line and the territory are different groups of people; for that use `grantWithin`.
+ */
 export function compareGrants(a: ScopeGrant, b: ScopeGrant): number {
   const d = (SCOPE_RANK[a.dataScope as DataScope] ?? 99) - (SCOPE_RANK[b.dataScope as DataScope] ?? 99);
   if (d) return d;
@@ -130,6 +134,17 @@ export function compareGrants(a: ScopeGrant, b: ScopeGrant): number {
   const da = a.maxDepth ?? Number.POSITIVE_INFINITY;
   const db = b.maxDepth ?? Number.POSITIVE_INFINITY;
   return da === db ? 0 : da > db ? 1 : -1;
+}
+
+/**
+ * Server `grantWithin` (DATA_SCOPE_RULES §4): is everything `wanted` covers also covered by `own`? Everything is inside
+ * ORG, OWN is inside every scope, and of one kind a depth is inside the same or a larger one. The reporting line is
+ * never inside the territory, nor the territory inside the reporting line, whatever the depth. Unknown scopes: no.
+ */
+export function grantWithin(wanted: ScopeGrant, own: ScopeGrant): boolean {
+  if (own.dataScope === 'ORG' || wanted.dataScope === 'OWN') return true;
+  if (!(wanted.dataScope in SCOPE_RANK) || !(own.dataScope in SCOPE_RANK)) return false;
+  return wanted.dataScope === own.dataScope && compareGrants(wanted, own) <= 0;
 }
 
 /** Several roles holding one permission: the broadest grant. */

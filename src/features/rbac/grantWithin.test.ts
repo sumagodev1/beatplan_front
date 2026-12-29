@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { ApiError } from '@/api/errors';
 import { platformErrorView } from '@/features/platform/errors';
 import { grantOf, grantWithin } from './channel';
-import { roleGrantBlock, userManageBlock } from './grants';
+import { roleGrantBlock, scopeLoss, userManageBlock } from './grants';
 import { grantBlockText } from './UserAccess';
 
 const g = grantOf;
@@ -73,5 +73,46 @@ describe('giving roles', () => {
     );
     const old = platformErrorView(new ApiError({ code: 'FORBIDDEN', message: 'x', status: 403, details: { reason: 'SCOPE_ESCALATION', dataScope: 'ORG' } }));
     expect(old.message).toMatch(/This one sees: Whole organization/);
+  });
+});
+
+describe('what a person loses when their roles change (warned before saving)', () => {
+  it('reporting line → territory loses the reporting line, although the territory sorts after it', () => {
+    expect(scopeLoss([g('REPORTING_SUBTREE', null)], [g('TERRITORY_SUBTREE', null)])).toEqual({ from: g('REPORTING_SUBTREE', null), to: g('TERRITORY_SUBTREE', null) });
+  });
+  it('a smaller depth loses the levels below it; a larger one or ORG loses nothing', () => {
+    expect(scopeLoss([g('REPORTING_SUBTREE', 3)], [g('REPORTING_SUBTREE', 1)])).toMatchObject({ to: g('REPORTING_SUBTREE', 1) });
+    expect(scopeLoss([g('REPORTING_SUBTREE', 1)], [g('REPORTING_SUBTREE', 3)])).toBeNull();
+    expect(scopeLoss([g('REPORTING_SUBTREE', null), g('TERRITORY_SUBTREE', null)], [g('ORG', null)])).toBeNull();
+  });
+  it('two kinds before and one after: the other kind is lost', () => {
+    expect(scopeLoss([g('REPORTING_SUBTREE', null), g('TERRITORY_SUBTREE', null)], [g('TERRITORY_SUBTREE', null), g('OWN', null)])).not.toBeNull();
+    expect(scopeLoss([g('REPORTING_SUBTREE', null), g('TERRITORY_SUBTREE', null)], [g('TERRITORY_SUBTREE', null), g('REPORTING_SUBTREE', 2)])).not.toBeNull();
+  });
+  it('no roles left = only their own records', () => {
+    expect(scopeLoss([g('OWN', null)], [])).toBeNull();
+    expect(scopeLoss([g('TERRITORY_SUBTREE', 2)], [])).toEqual({ from: g('TERRITORY_SUBTREE', 2), to: g('OWN', null) });
+  });
+});
+
+describe('the same answer as the server for every pair of scopes and depths', () => {
+  // beatplan_back 6c7ea96 src/rbac/scope.ts, written out: ORG holds all, OWN is inside all, otherwise same kind and no deeper.
+  const BREADTH: Record<string, number> = { OWN: 0, REPORTING_SUBTREE: 1, TERRITORY_SUBTREE: 2, ORG: 3 };
+  const depth = (x: { maxDepth: number | null }) => x.maxDepth ?? Number.POSITIVE_INFINITY;
+  const server = (w: ScopeGrantT, o: ScopeGrantT) =>
+    o.dataScope === 'ORG' || w.dataScope === 'OWN' || (w.dataScope === o.dataScope && !(BREADTH[w.dataScope] - BREADTH[o.dataScope] > 0 || depth(w) > depth(o)));
+  type ScopeGrantT = ReturnType<typeof g>;
+  const scopes = Object.keys(BREADTH);
+  const depths = [null, 1, 2, 5];
+  it('256 pairs', () => {
+    let n = 0;
+    for (const a of scopes)
+      for (const da of depths)
+        for (const b of scopes)
+          for (const db of depths) {
+            expect([a, da, b, db, grantWithin(g(a, da), g(b, db))]).toEqual([a, da, b, db, server(g(a, da), g(b, db))]);
+            n++;
+          }
+    expect(n).toBe(256);
   });
 });

@@ -19,13 +19,13 @@ import { Badge, Button, Callout, Checkbox, EmptyState, Panel } from '@/component
 import { ErrorState, LoadingState, ReasonDialog } from '@/features/platform/ui';
 import { pickLabel } from '@/features/platform/errors';
 import { rbacApi } from './api';
-import { broadestScope, grantedChannel, roleGrants, scopeBroader, unionChannels, type LoginChannel, isSubtreeScope } from './channel';
-import { roleGrantBlock, userManageBlock, type GrantBlock } from './grants';
+import { broadestScope, grantOf, grantedChannel, roleGrants, unionChannels, type LoginChannel, type ScopeGrant, isSubtreeScope } from './channel';
+import { roleGrantBlock, scopeLoss, userManageBlock, type GrantBlock } from './grants';
 import { useCatalogueMap } from './hooks';
 import { SensitiveConfirm, sensitiveAdded } from './SensitiveConfirm';
 import { useActor, useCatalogue, useOrgPolicy, useOverrideLayer, usePolicyFields, useRoleMatrix, useRoleNames, useRoles, refreshMyAuthorization } from './hooks';
 import { REASON_MIN, type AdminUserDetail, type EffectivePolicy } from './schemas';
-import { ChannelBadge, ChannelsBadge, DeniedState, ReadOnlyHint, RoleStatusBadge, ScopeBadge, channelLabel, permissionName, scopeHint, scopeLabel, scopeText } from './ui';
+import { ChannelBadge, ChannelsBadge, DeniedState, ReadOnlyHint, RoleStatusBadge, ScopeBadge, channelLabel, permissionName, scopeHint, scopeText } from './ui';
 import { LayerOffNotice, PolicyEditor } from './PolicyEditor';
 import { PolicySourceBadge } from './PolicySource';
 import { defaultPolicy, flattenPolicy, mergePolicy, sectionsOf } from './policy';
@@ -137,8 +137,12 @@ function RolesEditor({
     };
   }, [roles, matrix, selected]);
   const lost: LoginChannel[] = u.channels.filter((c) => !preview.channels.includes(c));
-  const narrows = scopeBroader(u.dataScope, preview.scope);
-  const danger = dirty && (lost.length > 0 || narrows);
+  const narrows = useMemo(() => {
+    const grantsOf = (ids: string[]) => (roles ?? []).filter((r) => ids.includes(r.id) && roleGrants(r.status)).map((r) => grantOf(r.dataScope, r.scopeMaxDepth));
+    const had = grantsOf(u.roles.map((r) => r.id));
+    return scopeLoss(had.length ? had : [grantOf(u.dataScope, null)], grantsOf(selected));
+  }, [roles, selected, u.roles, u.dataScope]);
+  const danger = dirty && (lost.length > 0 || Boolean(narrows));
   // Audit P4-S3: sensitive permissions the new roles add to this person.
   const held = new Set(u.permissions ?? []);
   const sensitiveKeys = dirty
@@ -199,7 +203,7 @@ function RolesEditor({
               {tn('rbac.user.previewRoles', preview.roles)} · <ChannelsBadge channels={preview.channels} testId="preview-channels" /> · <ScopeBadge scope={preview.scope} testId="preview-scope" /> ·{' '}
               {tn('rbac.user.previewPerms', preview.permissions)}
             </span>
-            <LossList name={u.name} lost={lost} narrows={narrows ? { from: u.dataScope, to: preview.scope } : null} />
+            <LossList name={u.name} lost={lost} narrows={narrows} />
           </Callout>
         )}
         {canEdit && (
@@ -235,14 +239,14 @@ function RolesEditor({
         }}
       >
         <SensitiveConfirm keys={sensitiveKeys} checked={sensitiveOk} onChange={setSensitiveOk} />
-        <LossList name={u.name} lost={lost} narrows={narrows ? { from: u.dataScope, to: preview.scope } : null} />
+        <LossList name={u.name} lost={lost} narrows={narrows} />
       </ReasonDialog>
     </Panel>
   );
 }
 
 /** What the person loses with the new roles: a login channel (signed out there) and / or a narrower data scope. */
-function LossList({ name, lost, narrows }: { name: string; lost: LoginChannel[]; narrows: { from: string; to: string } | null }) {
+function LossList({ name, lost, narrows }: { name: string; lost: LoginChannel[]; narrows: { from: ScopeGrant; to: ScopeGrant } | null }) {
   if (!lost.length && !narrows) return null;
   return (
     <ul className="mt-2 space-y-1 text-[13px] text-red-800" data-testid="user-loses">
@@ -255,7 +259,7 @@ function LossList({ name, lost, narrows }: { name: string; lost: LoginChannel[];
       {narrows && (
         <li className="flex gap-1.5" data-testid="user-loses-scope">
           <AlertTriangle size={13} className="mt-0.5 shrink-0" aria-hidden />
-          <span>{t('rbac.user.losesScope', { name, from: scopeLabel(narrows.from), to: scopeLabel(narrows.to) })}</span>
+          <span>{t('rbac.user.losesScope', { name, from: scopeText(narrows.from.dataScope, narrows.from.maxDepth), to: scopeText(narrows.to.dataScope, narrows.to.maxDepth) })}</span>
         </li>
       )}
     </ul>

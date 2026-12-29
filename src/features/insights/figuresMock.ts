@@ -170,7 +170,8 @@ export function installFiguresMock(server: MockServer, auth: { tenantCaller(req:
       if (b.bucket && !allowedBuckets(r.items, daysBetween(r.period.from, r.period.to)).includes(b.bucket)) throw invalid([{ path: 'bucket', code: 'NOT_ALLOWED' }]);
       const subject = r.fixture ? subjectOf(r, r.subject) : null;
       const parts = subject ? FIX_SUBJECT_PARTS[subject] : [];
-      const days = dayList(r.period.from, r.period.to);
+      // §8.2a Trend: days after today have no point (a breakdown by DAY has every day, see below)
+      const days = dayList(r.period.from, r.period.to).filter((d) => d <= r.today);
       const items = r.items.map((k) => {
         const v = cellOf(r, k, parts, { subject });
         if (b.bucket !== 'DAY') return { ...v, ...(b.bucket ? { trend: [] } : {}) };

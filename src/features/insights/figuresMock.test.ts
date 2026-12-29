@@ -10,6 +10,7 @@ import { seedPlatform } from '@/data/seed/platform';
 import { usePlatform } from '@/store/platform';
 import { useSession } from '@/store/session';
 import { getWs } from '@/store/workspaces';
+import { addDays } from '@/lib/time';
 import { authzOf, installRbacMock } from '@/features/rbac/mock';
 import { mockTenantUsers } from '@/features/platform/mock';
 import { mockPrimaryNodeOf, mockTreeNodes } from '@/features/hierarchy/mock';
@@ -198,6 +199,15 @@ describe('figures mock (until kpi-fix.json)', () => {
       insightsApi.breakdown({ codes: ['completed_visits'], subject: { kind: 'ORG' }, period: { preset: 'LAST_WEEK' }, by: 'PEOPLE', sort: { by: 'VALUE', code: 'sales_value', dir: 'DESC' } }),
     );
     expect(e.code).toBe('VALIDATION_FAILED');
+  });
+
+  it('§8.2a trend: days after today have no point; a breakdown by DAY has every day of the period', async () => {
+    caller = { tenantId: 'ten_nova', userId: admin };
+    const today = mockKpiViews('ten_nova').today;
+    const a = await insightsApi.values({ codes: ['planned_visits'], subject: { kind: 'ORG' }, period: { from: today, to: addDays(today, 6) }, bucket: 'DAY' });
+    expect(a.items[0].trend!.map((p) => p.from)).toEqual([today]);
+    const b = await insightsApi.breakdown({ codes: ['planned_visits'], subject: { kind: 'ORG' }, period: { from: today, to: addDays(today, 6) }, by: 'DAY' });
+    expect(b.rows).toHaveLength(7);
   });
 
   it('a day on which only people the caller can’t see moved: SCOPE, never 0', async () => {

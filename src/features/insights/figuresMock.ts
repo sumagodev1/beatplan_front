@@ -7,8 +7,9 @@
  * first one whose account is not active (`key.inactive`). A caller without ORG scope is the Manager of North: C is
  * not open to them today, so North's lists say `hiddenPeople`, and GPS figures count only A and B (§2.8b: SCOPE,
  * PARTIAL, `hiddenPeople` on the value). Request checks are the server's: strict objects, 1–30 codes, unknown code, no
- * trend or breakdown by day for a KPI with period measures. Filter options answer `available: false` until the
- * fixture has people and places.
+ * trend or breakdown by day for a KPI with period measures. Filters (§8.2b, ./filtersMock): options and accepted ids
+ * are the same set; a filter narrows the fixture parts (a person of the cast → their parts, the top node → Root, any
+ * other node → North); somebody outside the cast → BUILDING.
  */
 import { ApiError, type MockRequest, type MockServer } from '@/api';
 import { addDays } from '@/lib/time';
@@ -23,6 +24,7 @@ import { allowedBreakdowns, allowedBuckets, breakdownRequestIssues, valuesReques
 import type { AnswerPeriod, BreakdownRowKey, KpiAnswerHead, KpiBreakdownRequest, KpiSubject, KpiUnit, KpiValue, KpiValuesRequest, OmitReason, Period } from './types';
 import { PERIOD_PRESETS } from './types';
 import { mockKpiViews } from './mock';
+import { checkFigureFilters, mockFilterOptions } from './filtersMock';
 import { FIX_SUBJECT_PARTS, fixHasValue, fixSum, fixTarget, milsToDecimal, ratioToDecimal, type FixPart, type FixSubject } from './kpiFixture';
 
 type Caller = { tenantId: string; userId: string };
@@ -110,14 +112,19 @@ export function installFiguresMock(server: MockServer, auth: { tenantCaller(req:
     const fixtureWeek = presetDays('LAST_WEEK', today, weekStart);
     const fixture = period.from === fixtureWeek.from && period.to === fixtureWeek.to;
     const targetType = targetTypeOf(c.tenantId, b, asked, kpis);
-    const r: Resolved = { c, head, items, base, building, today, cast, targetType };
+    // §8.2a filters: not with a person's figures; every id one that the options offer (§8.2b), else 404
+    const personSubject = subject.kind === 'ME' || subject.kind === 'USER';
+    const filter = checkFigureFilters({ tenantId: c.tenantId, userId: c.userId, today, surfaces: SURFACE_KEYS.filter((k) => perms.has(k)) }, b.filters, personSubject);
+    const r: Resolved = { c, head, items, base, building, today, cast, targetType, filter };
     return { ...r, period, fixture, subject };
   };
 
   /** One cell by the server's rules (§2.8a "Not known against 0", §2.8b), from the fixture parts. */
-  const cellOf = (r: Resolved, k: Item, parts: readonly FixPart[], o: { subject: FixSubject | null; day?: number; extraHidden?: readonly FixPart[] }): KpiValue => {
+  const cellOf = (r: Resolved, k: Item, parts: readonly FixPart[], o: { subject: FixSubject | null; day?: number; extraHidden?: readonly FixPart[]; inexact?: boolean }): KpiValue => {
     if (!o.subject) return r.building(k);
     const target = k.formula?.kind === 'TARGET';
+    // filters that leave no whole fixture subject: the target of what is left is not in the fixture
+    if (target && o.inexact) return r.building(k);
     const measure = target ? r.targetType?.kpiKey : k.code;
     if (!measure) return r.building(k);
     const gps = target ? r.targetType!.gps : k.requires.includes(GPS_KEY);
@@ -168,15 +175,16 @@ export function installFiguresMock(server: MockServer, auth: { tenantCaller(req:
       const b = strict(req.body, VALUES_KEYS) as unknown as KpiValuesRequest;
       const r = resolve(req, b, valuesRequestIssues(b));
       if (b.bucket && !allowedBuckets(r.items, daysBetween(r.period.from, r.period.to)).includes(b.bucket)) throw invalid([{ path: 'bucket', code: 'NOT_ALLOWED' }]);
-      const subject = r.fixture ? subjectOf(r, r.subject) : null;
-      const parts = subject ? FIX_SUBJECT_PARTS[subject] : [];
+      const n = narrowed(r, r.fixture ? subjectOf(r, r.subject) : null);
+      const subject = n.subject;
+      const parts = n.parts;
       // §8.2a Trend: days after today have no point (a breakdown by DAY has every day, see below)
       const days = dayList(r.period.from, r.period.to).filter((d) => d <= r.today);
       const items = r.items.map((k) => {
-        const v = cellOf(r, k, parts, { subject });
+        const v = cellOf(r, k, parts, { subject, inexact: n.inexact });
         if (b.bucket !== 'DAY') return { ...v, ...(b.bucket ? { trend: [] } : {}) };
         const trend = days.map((d, i) => {
-          const p = subject ? cellOf(r, k, parts, { subject, day: i }) : dayCell(r, k, d);
+          const p = subject ? cellOf(r, k, parts, { subject, day: i, inexact: n.inexact }) : dayCell(r, k, d);
           return { point: { from: d, to: d, value: p.value, ...(p.reason ? { reason: p.reason } : {}) }, hidden: p.hiddenPeople === true };
         });
         // §2.8b: `hiddenPeople` on the value covers its value, `previous` and the points of its trend
@@ -190,29 +198,36 @@ export function installFiguresMock(server: MockServer, auth: { tenantCaller(req:
       const b = strict(req.body, BREAKDOWN_KEYS) as unknown as KpiBreakdownRequest;
       const r = resolve(req, b, breakdownRequestIssues(b));
       if (!allowedBreakdowns(r.items, r.subject.kind).includes(b.by)) throw invalid([{ path: 'by', code: 'NOT_ALLOWED' }]);
-      const subject = r.fixture ? subjectOf(r, r.subject) : null;
-      const parts = subject ? FIX_SUBJECT_PARTS[subject] : [];
+      // the rows follow the subject asked; the filters narrow what each row counts
+      const asked = r.fixture ? subjectOf(r, r.subject) : null;
+      const n = narrowed(r, asked);
+      const subject = n.subject;
+      const parts = n.parts;
+      const within = (ps: readonly FixPart[]) => ps.filter((p) => parts.includes(p));
       type Row = { key: BreakdownRowKey; values: KpiValue[] };
       let rows: Row[] = [];
       let listed: FixPart[] | null = null;
       if (b.by === 'DAY') {
         rows = dayList(r.period.from, r.period.to).map((date, i) => ({
           key: { kind: 'DAY', date },
-          values: r.items.map((k) => (subject ? cellOf(r, k, parts, { subject, day: i }) : dayCell(r, k, date))),
+          values: r.items.map((k) => (subject ? cellOf(r, k, parts, { subject, day: i, inexact: n.inexact }) : dayCell(r, k, date))),
         }));
-      } else if (b.by === 'CHILD_NODES' && subject === 'ORG') {
+      } else if (b.by === 'CHILD_NODES' && asked === 'ORG') {
         // §2.8a CHILD_NODES of the organization: the top nodes of the tree; the demo's first top node is the
         // fixture's Root (A, B and C), work without a place (ORG_EXTRA) is in no row
         const top = mockTreeNodes(r.c.tenantId, b.tree ?? REPORTING_TREE).filter((n) => n.parentId === null && n.status === 'ACTIVE');
         const q = b.q?.toLowerCase();
         const root = top[0];
         listed = [];
-        if (root && (!q || root.name.toLowerCase().includes(q) || root.code.toLowerCase().includes(q))) {
-          listed = [...FIX_SUBJECT_PARTS.ROOT];
-          rows = [{ key: { kind: 'NODE', id: root.id, code: root.code, name: root.name }, values: r.items.map((k) => cellOf(r, k, FIX_SUBJECT_PARTS.ROOT, { subject: 'ROOT' })) }];
+        const inRoot = within(FIX_SUBJECT_PARTS.ROOT);
+        if (root && inRoot.length && (!q || root.name.toLowerCase().includes(q) || root.code.toLowerCase().includes(q))) {
+          listed = inRoot;
+          rows = [
+            { key: { kind: 'NODE', id: root.id, code: root.code, name: root.name }, values: r.items.map((k) => cellOf(r, k, inRoot, { subject: n.inexact ? subject : 'ROOT', inexact: n.inexact })) },
+          ];
         }
-      } else if (b.by === 'PEOPLE' && subject && !PEOPLE.has(subject)) {
-        const inSubject = (x: CastPerson) => PERSON_PARTS[x.letter].filter((p) => parts.includes(p));
+      } else if (b.by === 'PEOPLE' && asked && subject && !PEOPLE.has(asked)) {
+        const inSubject = (x: CastPerson) => within(PERSON_PARTS[x.letter]);
         const q = b.q?.toLowerCase();
         const people = r.cast.people.filter((x) => inSubject(x).length > 0 && (!q || x.name.toLowerCase().includes(q)));
         listed = people.flatMap(inSubject);
@@ -224,9 +239,10 @@ export function installFiguresMock(server: MockServer, auth: { tenantCaller(req:
       // §2.8a Total: the parts of all matching rows, calculated once; one unknown row makes it unknown
       const list = listed;
       const totals = r.items.map((k, i) => {
-        if (b.by === 'DAY') return !subject || rows.some((x) => x.values[i].reason === 'BUILDING' || x.values[i].reason === 'RETENTION') ? r.building(k) : cellOf(r, k, parts, { subject });
+        if (b.by === 'DAY')
+          return !subject || rows.some((x) => x.values[i].reason === 'BUILDING' || x.values[i].reason === 'RETENTION') ? r.building(k) : cellOf(r, k, parts, { subject, inexact: n.inexact });
         if (!list) return r.building(k);
-        return cellOf(r, k, list, { subject, extraHidden: parts.filter((p) => !list.includes(p)) });
+        return cellOf(r, k, list, { subject, extraHidden: parts.filter((p) => !list.includes(p)), inexact: n.inexact });
       });
       if (b.sort) rows = sortRows(rows, b.sort, r.items);
       const page = b.page ?? 1;
@@ -242,8 +258,21 @@ export function installFiguresMock(server: MockServer, auth: { tenantCaller(req:
       };
     })
     .on('GET', '/insights/filter-options', (req) => {
-      auth.tenantCaller(req);
-      return { available: false, items: [], page: Number(req.query.get('page') ?? 1) || 1, hasMore: false };
+      const c = auth.tenantCaller(req);
+      const perms = new Set(authzOf(c.tenantId, c.userId).permissions);
+      const { today, kpis } = mockKpiViews(c.tenantId);
+      const surfaces = SURFACE_KEYS.filter((k) => perms.has(k));
+      const mods = mockEnabledModules(c.tenantId);
+      return mockFilterOptions({ tenantId: c.tenantId, userId: c.userId, today, surfaces }, req.query, {
+        known: (code) => kpis.some((k) => k.code === code),
+        // one set per open figure: a held surface key + the figure's keys, its modules on (§8.2b)
+        usable: (codes) => {
+          const open = codes.map((code) => kpis.find((k) => k.code === code)!).filter((k) => k.active && k.formula);
+          const off = open.some((k) => mods && k.modules.some((m) => !mods.has(m)));
+          const ok = surfaces.length > 0 && open.some((k) => !(mods && k.modules.some((m) => !mods.has(m))) && k.requires.every((p) => perms.has(p)));
+          return ok ? 'OK' : off && surfaces.length ? 'MODULE' : 'FORBIDDEN';
+        },
+      });
     });
 }
 
@@ -257,6 +286,7 @@ type Resolved = {
   today: string;
   cast: Cast;
   targetType: FixTargetType | null;
+  filter: ReturnType<typeof checkFigureFilters>;
 };
 type Person = 'A' | 'B' | 'C';
 type CastPerson = { letter: Person; id: string; code: string | null; name: string; inactive: boolean };
@@ -344,6 +374,34 @@ function castOf(tenantId: string, userId: string, perms: ReadonlySet<string>): C
     people: [a ? person('A', a) : null, b ? person('B', b) : null].filter(known),
     hiddenIds: new Set(users.filter((u) => visible !== 'ALL' && !visible.has(u.id)).map((u) => u.id)),
   };
+}
+
+/**
+ * The fixture parts of the subject narrowed by the filters: a person of the cast → their parts, the top node → Root,
+ * any other node → North (as a subject). A filter that names somebody outside the cast leaves numbers the fixture does
+ * not have → BUILDING. `inexact`: no whole fixture subject is left, so a target is not known.
+ */
+function narrowed(r: Resolved, subject: FixSubject | null): { subject: FixSubject | null; parts: FixPart[]; inexact: boolean } {
+  if (!subject) return { subject: null, parts: [], inexact: false };
+  let parts: FixPart[] = [...FIX_SUBJECT_PARTS[subject]];
+  const named: FixSubject[] = [];
+  const { userIds, nodes } = r.filter;
+  if (userIds) {
+    if ([...userIds].some((id) => !r.cast.people.some((x) => x.id === id))) return { subject: null, parts: [], inexact: false };
+    const people = r.cast.people.filter((x) => userIds.has(x.id));
+    const theirs = new Set(people.flatMap((x) => PERSON_PARTS[x.letter]));
+    parts = parts.filter((p) => theirs.has(p));
+    named.push(...people.map((x) => x.letter));
+  }
+  for (const node of nodes) {
+    const f: FixSubject = node.top ? 'ROOT' : 'NORTH';
+    parts = parts.filter((p) => FIX_SUBJECT_PARTS[f].includes(p));
+    named.push(f);
+  }
+  if (!userIds && !nodes.length) return { subject, parts, inexact: false };
+  const same = (x: FixSubject) => FIX_SUBJECT_PARTS[x].length === parts.length && FIX_SUBJECT_PARTS[x].every((p) => parts.includes(p));
+  const exact = [subject, ...named].find(same);
+  return { subject: exact ?? subject, parts, inexact: !exact };
 }
 
 /** The subject in the fixture; a person the caller can't see → 404 like the server (§2.8). */

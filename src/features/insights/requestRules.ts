@@ -39,7 +39,8 @@ function common(req: Pick<KpiValuesRequest, 'codes' | 'period' | 'subject' | 'fi
   const out: RequestIssue[] = [];
   if (req.codes.length < 1 || req.codes.length > maxCodes) out.push({ path: 'codes', code: 'OUT_OF_RANGE' });
   else if (new Set(req.codes).size !== req.codes.length) out.push({ path: 'codes', code: 'NOT_ALLOWED' });
-  if (req.filters && Object.keys(req.filters).length && (req.subject?.kind === 'USER' || req.subject?.kind === 'ME')) out.push({ path: 'filters', code: 'NOT_ALLOWED' });
+  if (req.filters && Object.keys(req.filters).length && (req.subject?.kind === 'USER' || req.subject?.kind === 'ME'))
+    out.push(...Object.keys(req.filters).map((k): RequestIssue => ({ path: `filters.${k}`, code: 'NOT_ALLOWED' })));
   if ('from' in req.period && req.period.from > req.period.to) out.push({ path: 'period.to', code: 'WRONG_ORDER' });
   return out;
 }

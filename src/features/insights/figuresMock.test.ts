@@ -302,8 +302,75 @@ describe('figures mock (until kpi-fix.json)', () => {
     expect(b.totals.map((v) => v.value ?? v.reason)).toEqual(['BUILDING', '91.63']);
   });
 
-  it('filter options are not available yet, so a picker is left out rather than shown empty', async () => {
-    const o = await insightsApi.filterOptions({ for: 'KPI', key: 'completed_visits', kind: 'EMPLOYEE' });
-    expect(o).toEqual({ available: false, items: [], page: 1, hasMore: false });
+  it('§8.2b options (ORG scope): nodes in tree order with the path above, people by name, a search, ids of a choice', async () => {
+    const key = 'completed_visits,visit_adherence_pct';
+    const nodes = await insightsApi.filterOptions({ for: 'KPI', key, kind: 'NODE', pageSize: 50 });
+    expect(nodes.available).toBe(true);
+    const tree = mockTreeNodes('ten_nova', REPORTING_TREE).filter((n) => n.status === 'ACTIVE');
+    expect(nodes.items).toHaveLength(Math.min(50, tree.length));
+    const top = nodes.items[0];
+    expect(tree.find((n) => n.id === top.id)!.parentId).toBeNull();
+    expect(top.path).toBeUndefined();
+    const child = nodes.items.find((o) => tree.find((n) => n.id === o.id)!.parentId === top.id);
+    if (child) expect(child.path).toBe(top.name);
+    const people = await insightsApi.filterOptions({ for: 'KPI', key, kind: 'EMPLOYEE', pageSize: 50 });
+    const names = people.items.map((o) => o.name);
+    expect(names).toEqual([...names].sort((x, y) => x.localeCompare(y)));
+    expect(people.items.every((o) => !('phone' in o) && !('email' in o))).toBe(true);
+    const one = people.items[0];
+    const found = await insightsApi.filterOptions({ for: 'KPI', key, kind: 'EMPLOYEE', q: one.name.slice(0, 4) });
+    expect(found.items.map((o) => o.id)).toContain(one.id);
+    const chosen = await insightsApi.filterOptions({ for: 'KPI', key, kind: 'EMPLOYEE', ids: [one.id, '00000000-0000-4000-8000-000000000000'] });
+    expect(chosen.items.map((o) => o.id)).toEqual([one.id]);
+    // a customer is no filter of a figure
+    expect(await insightsApi.filterOptions({ for: 'KPI', key, kind: 'CUSTOMER' })).toEqual({ available: false, items: [], page: 1, hasMore: false });
+  });
+
+  it('§8.2b refusals: unknown figure, a screen without filters, no figure key (403), people who left without ORG scope', async () => {
+    expect((await err(insightsApi.filterOptions({ for: 'KPI', key: 'nope', kind: 'NODE' }))).details).toEqual([{ path: 'key', code: 'UNKNOWN_KPI', params: { code: 'nope' } }]);
+    expect((await err(insightsApi.filterOptions({ for: 'MAP', kind: 'NODE' }))).details).toEqual([{ path: 'for', code: 'NOT_ALLOWED' }]);
+    caller = { tenantId: 'ten_nova', userId: manager };
+    expect((await err(insightsApi.filterOptions({ for: 'KPI', key: 'completed_visits', kind: 'EMPLOYEE', includeInactive: true }))).details).toEqual([
+      { path: 'includeInactive', code: 'NOT_ALLOWED' },
+    ]);
+    const nobody = mockTenantUsers('ten_nova').find((u) => !['dashboard.org.view', 'dashboard.team.view', 'report.standard.view'].some((k) => authzOf('ten_nova', u.id).permissions.includes(k)));
+    if (nobody) {
+      caller = { tenantId: 'ten_nova', userId: nobody.id };
+      expect((await err(insightsApi.filterOptions({ for: 'KPI', key: 'completed_visits', kind: 'EMPLOYEE' }))).code).toBe('FORBIDDEN');
+    }
+  });
+
+  it('a manager is offered their subtree only, its top without a path; an option is exactly what the figures accept', async () => {
+    caller = { tenantId: 'ten_nova', userId: manager };
+    const home = mockPrimaryNodeOf('ten_nova', manager, REPORTING_TREE, mockKpiViews('ten_nova').today)!;
+    const nodes = await insightsApi.filterOptions({ for: 'KPI', key: 'completed_visits', kind: 'NODE', pageSize: 50 });
+    expect(nodes.items[0]).toMatchObject({ id: home });
+    expect(nodes.items[0].path).toBeUndefined();
+    const outside = mockTreeNodes('ten_nova', REPORTING_TREE).find((n) => !nodes.items.some((o) => o.id === n.id));
+    for (const o of nodes.items.slice(0, 3)) await insightsApi.values({ codes: ['completed_visits'], period: { preset: 'LAST_WEEK' }, filters: { nodeId: o.id } });
+    if (outside) expect((await err(insightsApi.values({ codes: ['completed_visits'], period: { preset: 'LAST_WEEK' }, filters: { nodeId: outside.id } }))).code).toBe('NOT_FOUND');
+  });
+
+  it('filters: never on a person’s figures; a person of the organization filtered = that person’s figures', async () => {
+    const e = await err(insightsApi.values({ codes: ['completed_visits'], subject: { kind: 'ME' }, period: { preset: 'LAST_WEEK' }, filters: { nodeId: 'x' } }));
+    expect(e.details).toEqual([{ path: 'filters.nodeId', code: 'NOT_ALLOWED' }]);
+    const people = await insightsApi.breakdown({ codes: ['completed_visits', 'visit_adherence_pct'], subject: { kind: 'ORG' }, period: { preset: 'LAST_WEEK' }, by: 'PEOPLE' });
+    const a = people.rows[0];
+    const one = await insightsApi.values({
+      codes: ['completed_visits', 'visit_adherence_pct'],
+      subject: { kind: 'ORG' },
+      period: { preset: 'LAST_WEEK' },
+      filters: { userId: a.key.kind === 'USER' ? a.key.id : '' },
+    });
+    expect(one.items.map((v) => v.value)).toEqual(a.values.map((v) => v.value));
+    const list = await insightsApi.breakdown({
+      codes: ['completed_visits'],
+      subject: { kind: 'ORG' },
+      period: { preset: 'LAST_WEEK' },
+      by: 'PEOPLE',
+      filters: { userId: a.key.kind === 'USER' ? a.key.id : '' },
+    });
+    expect(list.rows.map((r) => r.key)).toEqual([a.key]);
+    expect((await err(insightsApi.values({ codes: ['completed_visits'], period: { preset: 'LAST_WEEK' }, filters: { userId: '00000000-0000-4000-8000-000000000000' } }))).code).toBe('NOT_FOUND');
   });
 });

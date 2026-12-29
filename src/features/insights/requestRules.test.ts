@@ -40,8 +40,8 @@ describe('valuesRequestIssues', () => {
     expect(valuesRequestIssues({ codes: Array.from({ length: 11 }, (_, i) => `k${i}`), period, bucket: 'WEEK' })).toEqual([{ path: 'codes', code: 'OUT_OF_RANGE' }]);
   });
 
-  it('filters not with a USER or ME subject', () => {
-    expect(valuesRequestIssues({ codes: ['a'], period, subject: { kind: 'ME' }, filters: { teamId: 't' } })).toEqual([{ path: 'filters', code: 'NOT_ALLOWED' }]);
+  it('filters not with a USER or ME subject (one issue per key, as the server)', () => {
+    expect(valuesRequestIssues({ codes: ['a'], period, subject: { kind: 'ME' }, filters: { teamId: 't' } })).toEqual([{ path: 'filters.teamId', code: 'NOT_ALLOWED' }]);
     expect(valuesRequestIssues({ codes: ['a'], period, subject: { kind: 'ORG' }, filters: { teamId: 't' } })).toEqual([]);
   });
 

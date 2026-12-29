@@ -12,6 +12,7 @@ import { contractSpecPath, requireSpecInCi } from '@/test/contractSpec';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { z } from 'zod';
+import * as M from '@/features/maps/schemas';
 import * as S from './schemas';
 
 const OPENAPI = contractSpecPath(resolve(__dirname, '../../../../beatplan_back/docs/openapi.json'));
@@ -79,6 +80,16 @@ function sample(raw: OA, nulls: boolean, depth = 0): unknown {
 
 /** Web schema → backend component it must match. */
 const PAIRS: [string, z.ZodType][] = [
+  // the map settings land with Phase 11: compared as soon as the backend document has them
+  ...((all.MapSettings
+    ? [
+        ['MapKeyState', M.mapKeyStateSchema],
+        ['MapSettings', M.mapSettingsSchema],
+        ['TenantMapSettings', M.tenantMapSettingsSchema],
+        ['MapConfig', M.mapConfigSchema],
+        ['RoadPathAnswer', M.roadPathSchema],
+      ]
+    : []) as [string, z.ZodType][]),
   ['PlatformDashboard', S.platformDashboardSchema],
   ['SubscriptionSummary', S.subscriptionSummarySchema],
   ['TenantListRow', S.tenantListRowSchema],

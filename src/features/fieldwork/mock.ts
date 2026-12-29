@@ -15,6 +15,7 @@
  * states and policy values are seed data of this mock (the server reads them from its tables).
  * State per organization lives in localStorage (`mockFieldwork.v1`), seeded from the Phase 7 / 8 mocks.
  */
+import { roadPath } from '@/features/maps/mock';
 import { assertChangedYear } from '@/api/mockDateRange';
 import { ApiError, mockCursorPage, mockPage, type MockRequest, type MockServer } from '@/api';
 import { loadJSON, saveJSON } from '@/store/persist';
@@ -190,6 +191,8 @@ const CHANNEL_PROVIDERS: Record<string, string> = { IN_APP: 'IN_APP', PUSH: 'MOC
 /** Platform-mandatory events (security, approvals assigned to me). */
 const PLATFORM_MANDATORY = new Set(['APPROVAL_PENDING', 'SECURITY_ALERT', 'NEW_DEVICE_LOGIN', 'ORG_SUSPENDED']);
 /** Policy defaults (server: effective policy). */
+/** The sample organization's leave year is the calendar year (policy `leave.yearStartMonth` 1). */
+const LEAVE_YEAR_START_MONTH = 1;
 const POLICY = {
   lateGraceMin: 10,
   shiftStart: 9 * 60 + 30,
@@ -2567,6 +2570,7 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
       typeCode,
       typeLabels: masterLabels(c.tenantId, 'leave_type', typeCode),
       year,
+      yearStartMonth: LEAVE_YEAR_START_MONTH,
       opening,
       accrued,
       used: round2(used),
@@ -2600,7 +2604,28 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     }
     const expected = accrual + carryForward > 0;
     const part = { year, requested, posted: posted.available, accrual, carryForward, available: round2(posted.available + accrual + carryForward) };
-    return { part, expected, notOpened: year > current && !expected, answer: expected ? { expected: true as const, parts: [part] } : {} };
+    return { part, expected, notOpened: year > current && !expected };
+  };
+  /**
+   * §13.L1 (server 29dd712 `expectedAnswer`): one part per leave year of the request (the sample's leave year is the
+   * calendar year). `parts` when the request has days in more than one year, or when the first year counts days not
+   * posted yet; `available` / `afterApproval` / `expected` are about the first year only. `short`: the first year whose
+   * available is below its requested days.
+   */
+  const answerOf = (c: Caller, userId: string, typeCode: string, span: { fromDate: string; toDate: string; fromHalf: MLeave['fromHalf']; toHalf: MLeave['toHalf'] }) => {
+    const byYear = new Map<number, { first: string; days: number }>();
+    for (const d of leaveDayList(span)) {
+      if (d.amount <= 0) continue;
+      const y = Number(d.date.slice(0, 4));
+      const e = byYear.get(y) ?? { first: d.date, days: 0 };
+      e.days += d.amount;
+      byYear.set(y, e);
+    }
+    const list = [...byYear.entries()].sort(([a], [b]) => a - b).map(([, e]) => expectedOf(c, userId, typeCode, e.first, round2(e.days)));
+    if (!list.length) list.push(expectedOf(c, userId, typeCode, span.fromDate, 0));
+    const first = list[0]!;
+    const answer = first.expected || list.length > 1 ? { ...(first.expected ? { expected: true as const } : {}), parts: list.map((x) => x.part) } : {};
+    return { first, list, answer, short: list.find((x) => x.part.available < x.part.requested) ?? null };
   };
   // Server leave-rules `leaveDays` (P11-W4): only an afternoon start (fromHalf SECOND) or a morning end (toHalf FIRST)
   // makes a day half; on a one-day request either does.
@@ -2611,8 +2636,8 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
   };
   /** A pending request's balance (the hold already taken off), with the days of §13.L1 still to be posted. */
   const pendingBalance = (c: Caller, x: MLeave, posted: number) => {
-    const ex = expectedOf(c, x.userId, x.typeCode, x.fromDate, x.days);
-    const available = ex.expected ? ex.part.available : posted;
+    const ex = answerOf(c, x.userId, x.typeCode, x);
+    const available = ex.first.expected ? ex.first.part.available : posted;
     return { available, afterApproval: round2(available), ...ex.answer };
   };
   const leaveDto = (c: Caller, x: MLeave) => {
@@ -2699,7 +2724,7 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
         allowNegative: meta(v).allowNegative === true,
         paid: meta(v).paid !== false,
       })),
-      policy: { allowNegative: false, backdateDays: POLICY.backdateDays, yearStartMonth: 1 },
+      policy: { allowNegative: false, backdateDays: POLICY.backdateDays, yearStartMonth: LEAVE_YEAR_START_MONTH },
     };
   });
   /** §11.12: what my request would cost (same rules as the request). */
@@ -2714,14 +2739,14 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     const fromHalf = qp(req, 'fromHalf') ?? null;
     const toHalf = qp(req, 'toHalf') ?? null;
     const days = workingDays(c, c.userId, fromDate, toDate, fromHalf, toHalf);
-    const ex = expectedOf(c, c.userId, typeCode, fromDate, days);
-    const bal = { available: ex.part.available };
+    const ex = answerOf(c, c.userId, typeCode, { fromDate, toDate, fromHalf: fromHalf as MLeave['fromHalf'], toHalf: toHalf as MLeave['toHalf'] });
+    const bal = { available: ex.first.part.available };
     const overlap = c.t.leaves.find((x) => x.userId === c.userId && ['PENDING', 'APPROVED'].includes(x.status) && x.fromDate <= toDate && x.toDate >= fromDate);
     return {
       days,
       dayList: leaveDayList({ fromDate, toDate, fromHalf: fromHalf as MLeave['fromHalf'], toHalf: toHalf as MLeave['toHalf'] }),
       available: bal.available,
-      afterApproval: round2(bal.available - days),
+      afterApproval: round2(bal.available - ex.first.part.requested),
       plannedVisits: c.t.visits.filter((v) => v.userId === c.userId && v.date >= fromDate && v.date <= toDate && v.status === 'OPEN').length,
       documentRequired: false,
       overlapping: overlap?.id ?? null,
@@ -2777,15 +2802,16 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
         { reason: 'OVERLAPPING_LEAVE', requestId: clash.id, date: clash.date, part: clash.part },
       );
     const year = Number((b.fromDate as string).slice(0, 4));
-    const ex = expectedOf(c, c.userId, typeCode, b.fromDate as string, days);
-    if (type.metadata.allowNegative !== true && typeCode !== 'UNPAID' && ex.part.available < days)
+    const ex = answerOf(c, c.userId, typeCode, span);
+    if (type.metadata.allowNegative !== true && typeCode !== 'UNPAID' && ex.short)
       throw err('INSUFFICIENT_BALANCE', 'Not enough leave balance', 409, {
-        available: ex.part.available,
-        requested: days,
-        year,
+        available: ex.short.part.available,
+        requested: ex.short.part.requested,
+        year: ex.short.part.year,
+        yearStartMonth: LEAVE_YEAR_START_MONTH,
         typeCode,
         ...ex.answer,
-        ...(ex.notOpened ? { reason: 'YEAR_NOT_OPENED' } : {}),
+        ...(ex.short.notOpened ? { reason: 'YEAR_NOT_OPENED' } : {}),
       });
     const x: MLeave = {
       id: uuid(),
@@ -3054,6 +3080,11 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     access(c, 'LIVE_VIEW', rows.length === 1 ? rows[0].userId : null, d0, d0, rows.length);
     save();
     return rows;
+  });
+  server.on('GET', '/admin/maps/road-path', (req) => {
+    const c = need(req, 'gps_tracking', 'gpsTimeline');
+    if (!sees(c, qp(req, 'userId') ?? '', 'gpsTimeline')) throw notFound('Employee');
+    return roadPath();
   });
   server.on('GET', '/admin/tracking/timeline', (req) => {
     const c = need(req, 'gps_tracking', 'gpsTimeline');

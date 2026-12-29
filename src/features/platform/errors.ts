@@ -6,7 +6,7 @@ import { SEED_PERMISSIONS } from '@/features/rbac/seed';
 import { ApiError, isAlreadySaved, isResultUnknown, isServerBusy, isStillSaving } from '@/api';
 import { authErrorView } from '@/auth';
 import { fmtDate, orgDayOf } from '@/lib/time';
-import { leaveYearLabel } from '@/lib/leaveYear';
+import { knownLeaveStartMonth, leaveYearLabel } from '@/lib/leaveYear';
 import { getLocale, hasMessage, t, type MessageKey } from '@/i18n';
 import { EXPORT_MAX_ROWS, planPreflightSchema, overridePreflightSchema, type LanguageLabels, type OverridePreflight, type PlanPreflight } from './schemas';
 
@@ -32,6 +32,9 @@ export interface PlatformErrorView {
 
 /** Level id → the organization's label in the current language (registered by the hierarchy feature, review M13). */
 let levelNameOf: (levelId: string) => string | undefined = () => undefined;
+/** §13.L1 (server 82ebd02): the refusal's own `yearStartMonth`, else what the organization is known to use. */
+const startMonthOf = (m: unknown) => (typeof m === 'number' && Number.isInteger(m) && m >= 1 && m <= 12 ? m : knownLeaveStartMonth());
+
 export function setLevelNameResolver(fn: (levelId: string) => string | undefined) {
   levelNameOf = fn;
 }
@@ -261,7 +264,31 @@ export function platformErrorView(e: unknown): PlatformErrorView {
     }
     case 'INSUFFICIENT_BALANCE':
       // §13.L1: a leave year that has not begun and gets no days by itself; or a balance that counts days not posted yet.
-      if (d.reason === 'YEAR_NOT_OPENED') return { code: e.code, title: title(e.code), message: t('err.INSUFFICIENT_BALANCE.YEAR_NOT_OPENED', { year: typeof d.year === 'number' ? leaveYearLabel(d.year) : label(d.year) }) };
+      if (d.reason === 'YEAR_NOT_OPENED')
+        return {
+          code: e.code,
+          title: title(e.code),
+          message: t('err.INSUFFICIENT_BALANCE.YEAR_NOT_OPENED', { year: typeof d.year === 'number' ? leaveYearLabel(d.year, startMonthOf(d.yearStartMonth)) : label(d.year) }),
+        };
+      {
+        // §13.L1 (server 29dd712): a request over two leave years names each part; the first one short is said, also
+        // with days still to be added (review of e989cd4 S2).
+        const parts = Array.isArray(d.parts) ? d.parts : [];
+        const short = parts.find(
+          (x): x is { year: number; requested: number; available: number } =>
+            !!x && typeof x === 'object' && typeof x.year === 'number' && typeof x.requested === 'number' && typeof x.available === 'number' && x.available < x.requested,
+        );
+        if (short && parts.length > 1)
+          return {
+            code: e.code,
+            title: title(e.code),
+            message: t(d.expected === true ? 'err.INSUFFICIENT_BALANCE.yearExpected' : 'err.INSUFFICIENT_BALANCE.year', {
+              year: leaveYearLabel(short.year, startMonthOf(d.yearStartMonth)),
+              available: grouped(short.available),
+              requested: grouped(short.requested),
+            }),
+          };
+      }
       if (d.expected === true && num(d.available) !== undefined)
         return { code: e.code, title: title(e.code), message: t('err.INSUFFICIENT_BALANCE.expected', { available: grouped(d.available), requested: grouped(d.requested) }) };
       return { code: e.code, title: title(e.code), message: t('err.INSUFFICIENT_BALANCE') };

@@ -16,7 +16,7 @@
 import { ApiError, mockCursorPage, mockPage, type MockRequest, type MockServer } from '@/api';
 import { assertChangedYear, MOCK_YEAR_RANGE, outOfYearRange } from '@/api/mockDateRange';
 import { loadJSON, saveJSON } from '@/store/persist';
-import { setMockMeFormats } from '@/auth/mock/mockAuth';
+import { mockActiveDevices, mockDeviceLimitOf, setMockMeFormats } from '@/auth/mock/mockAuth';
 import { usePlatform } from '@/store/platform';
 import { ensureWorkspace } from '@/store/workspaces';
 import { uuid } from '@/lib/utils';
@@ -1345,8 +1345,17 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
           const team = c.t.teams.find((x) => x.id === m.teamId);
           return { membershipId: m.id, teamId: m.teamId, code: team?.code ?? '', name: team?.name ?? '', isPrimary: m.isPrimary !== false, effectiveFrom: m.effectiveFrom, effectiveTo: m.effectiveTo };
         }),
+      deviceLimit: deviceLimitFor(c, id),
       version: p.version,
     };
+  };
+  /** §13.B7a-3: null without `device.record.view` for this person (server: scope of that permission). */
+  const deviceLimitFor = (c: Caller, id: string) => {
+    if (!c.perms.has('device.record.view')) return null;
+    const v = mockVisibleUsers(c.tenantId, c.userId, ['device.record.view']);
+    if (v !== 'ALL' && !v.has(id)) return null;
+    const lim = mockDeviceLimitOf(c.tenantId, id);
+    return lim ? { ...lim, activeDevices: mockActiveDevices(c.tenantId, id) } : null;
   };
   const territoriesView = (c: Caller, userId: string, withHistory: boolean) => {
     const d = today();

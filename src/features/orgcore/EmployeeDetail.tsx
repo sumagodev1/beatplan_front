@@ -4,6 +4,7 @@
  * devices (link to the device register), history (status, transfers, territories, teams). Header actions: edit,
  * transfer wizard, exit wizard. People outside the viewer's scope answer 404.
  */
+import { DeviceUseValue } from '@/features/security/DeviceLimit';
 import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { ArrowRightLeft, CalendarDays, History, KeyRound, LogOut, MapPin, Network, Pencil, Plus, Smartphone, UserRound, X } from 'lucide-react';
@@ -140,6 +141,8 @@ function ProfileTab({ e }: { e: EmployeeDetail }) {
             { label: t('p7.emp.manager'), value: e.manager?.name ?? '—' },
             { label: t('p7.emp.roles'), value: e.roleKeys.join(', ') || '—' },
             { label: t('p7.emp.profileConfirmed'), value: e.profileConfirmedAt ? fmt.dateTime(e.profileConfirmedAt) : t('p7.emp.notYet') },
+            // §13.B7a-3: only with device.record.view for this person (null otherwise: not shown).
+            ...(e.deviceLimit ? [{ label: t('p11.device.label'), value: <DeviceUseValue limit={e.deviceLimit} /> }] : []),
           ]}
         />
       </Card>

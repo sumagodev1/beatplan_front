@@ -28,7 +28,7 @@ import { uuid } from '@/lib/utils';
 import type { Role as WsRole, Workspace } from '@/types';
 import { setMockAuthzProvider, type MockAuthz } from '@/auth/mock/mockAuth';
 import { EXPORT_MAX_ROWS } from '@/features/platform/schemas';
-import { mockAssertUserLimit, mockEnabledModules, mockTenantUsers, mockUpdateTenantUser, setMockRoleGrantCheck, setMockRoleKeyCheck, toCsv } from '@/features/platform/mock';
+import { mockAssertUserLimit, mockEnabledModules, mockLimit, mockTenantUsers, mockUpdateTenantUser, setMockRoleGrantCheck, setMockRoleKeyCheck, toCsv } from '@/features/platform/mock';
 import { ROLE_COLORS } from './shared';
 import {
   OWN_GRANT,
@@ -898,7 +898,7 @@ export function installRbacMock(server: MockServer, auth: RbacMockAuth, options:
   state = (persist && loadJSON<MockRbacState>(KEY)) || { tenants: {} };
   // A fresh RBAC mock starts without the Phase 5 tree; installHierarchyMock (called after it) adds it.
   setMockHierarchyHooks(null);
-  setMockAuthzProvider({ authz: authzOf });
+  setMockAuthzProvider({ authz: authzOf, deviceLimit: mockDeviceLimit });
   setPersonaPermissions((tid, uid) => (tenant(tid) ? authzOf(tid, uid).permissions : null));
   setMockRoleKeyCheck((tid, key) => liveRoles(tenant(tid)).some((r) => r.key === key && roleGrants(r.status)));
   // POST /admin/users: the same grant rules as PUT …/roles (no escalation through employee.record.edit).
@@ -1641,6 +1641,31 @@ export function installRbacMock(server: MockServer, auth: RbacMockAuth, options:
 }
 
 /** Phase 7 hook: the organization's effective policy (defaults + organization layer), flattened (`customer.duplicateRadiusM` …). */
+/**
+ * §13.B7a-3 `DeviceLimit` of one person, as the server's `deviceLimitsFor`: the person's effective
+ * `device.maxDevicesPerUser` (organization → role → employee; at least 1) and the plan's `max_devices_per_user`
+ * (null = no limit); the smaller one applies. `policySource` names the layer only, never the role.
+ */
+export function mockDeviceLimit(tenantId: string, userId: string): { maxDevices: number; policyLimit: number; entitlementLimit: number | null; policySource: 'DEFAULT' | 'ORG' | 'ROLE' | 'USER' } {
+  const t = tenant(tenantId);
+  const u = userOf(tenantId, userId);
+  const { effective, sources } = mergePolicy({
+    defaults: defaultPolicy(),
+    org: t.orgPolicy,
+    roles: u ? grantingRoles(tenantId, userId).map((r) => ({ key: r.key, policyPriority: r.policyPriority, policy: r.policy })) : [],
+    user: u?.policy ?? null,
+  });
+  const v = Number((effective as { device?: { maxDevicesPerUser?: unknown } }).device?.maxDevicesPerUser);
+  const policyLimit = Number.isInteger(v) && v >= 1 ? v : 1;
+  const entitlementLimit = mockLimit(tenantId, 'max_devices_per_user');
+  return {
+    maxDevices: entitlementLimit === null ? policyLimit : Math.min(policyLimit, entitlementLimit),
+    policyLimit,
+    entitlementLimit,
+    policySource: (sources['device.maxDevicesPerUser'] ?? 'DEFAULT').split(':')[0] as 'DEFAULT' | 'ORG' | 'ROLE' | 'USER',
+  };
+}
+
 export function mockOrgPolicyValues(tenantId: string): Record<string, unknown> {
   return flattenPolicy(mergePolicy({ defaults: defaultPolicy(), org: tenant(tenantId).orgPolicy, roles: [], user: null }).effective) as Record<string, unknown>;
 }

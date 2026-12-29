@@ -4,6 +4,7 @@
  * with exactly these shapes.
  */
 import { z } from 'zod';
+import { deviceLimitSchema } from '@/auth/schemas';
 
 const n = z.number();
 const s = z.string();
@@ -233,6 +234,8 @@ export const employeeDetailSchema = employeeRowSchema
     correctionRequest: opt(profileCorrectionSchema),
     territories: z.array(employeeTerritorySchema).nullish().transform((v) => v ?? []),
     teams: z.array(employeeTeamSchema).nullish().transform((v) => v ?? []),
+    /** §13.B7a-3: the effective device limit and the active devices; null without `device.record.view` for this person. */
+    deviceLimit: deviceLimitSchema.extend({ activeDevices: n }).nullish(),
     version: n,
   })
   .loose();

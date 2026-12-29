@@ -81,6 +81,7 @@ const samples = {
     revokedAt: now,
     revokeReason: 'Lost',
     wipeRequested: true,
+    deviceLimit: { maxDevices: 2, policyLimit: 3, entitlementLimit: 2, policySource: 'ROLE' },
   },
   LoginHistoryEntry: {
     id: uuid,

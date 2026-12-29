@@ -449,4 +449,17 @@ export const enP11 = {
   // §13.B7a-3 my language (GET / PATCH /me/preferences)
   'p11.lang.notOffered': '{language} (no longer offered)',
   'err.field.NOT_IN_LANGUAGES': 'Your organization does not offer this language. Choose another one.',
+  // §13.B7a-3 effective device limit (devices list, employee detail)
+  'p11.device.col': 'Limit',
+  'p11.device.upTo.one': 'Up to {n} device',
+  'p11.device.upTo': 'Up to {n} devices',
+  'p11.device.activeOf.one': '{active} of {n} device active',
+  'p11.device.activeOf': '{active} of {n} devices active',
+  'p11.device.label': 'Devices',
+  'p11.device.why': 'The {source} allows {policy}, the plan {plan}: the smaller one applies.',
+  'p11.device.whyNoPlan': 'The {source} allows {policy}; the plan sets no limit.',
+  'p11.device.source.DEFAULT': 'platform default',
+  'p11.device.source.ORG': 'organization setting',
+  'p11.device.source.ROLE': 'setting of a role',
+  'p11.device.source.USER': 'setting for this person',
 } as const;

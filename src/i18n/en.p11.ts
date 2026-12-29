@@ -419,7 +419,11 @@ export const enP11 = {
   'insights.export.dialog.background': 'This list is large, so the file is created in the background. You get a message when it is ready{days}.',
   'insights.export.dialog.keptDays': '; it is kept for {days} days',
   'insights.export.dialog.directOnly':
-    'You may see more rows than you may download at once: up to {n} rows. Larger files are created in the background, which needs the right to create exports. Narrow the filters, or ask your administrator.',
+    'This list has more rows than can be downloaded at once: up to {n} rows. Larger files are created in the background, which needs the right to create exports. Narrow the filters, or ask your administrator.',
+  'insights.export.dialog.rowsUpTo.one': 'Up to {rows} row will be exported',
+  'insights.export.dialog.rowsUpTo': 'Up to {rows} rows will be exported',
+  'insights.export.dialog.rowsUpToWhy.CUSTOMERS': 'The file has only the {customers} you may also export, which can be fewer than you see.',
+  'insights.export.dialog.replayed': 'This export had already been started: you find it in my exports.',
   'insights.export.dialog.quotaShort': 'This export needs {rows} rows, but {left} are left this month.',
   'insights.export.dialog.start': 'Start export',
   'insights.export.dialog.optionsError': 'The export settings could not be loaded.',
@@ -438,4 +442,8 @@ export const enP11 = {
   'err.RATE_LIMITED.TOO_MANY_WAITING': '{max} of your exports are already waiting. Start this one when one of them is finished.',
   'err.QUOTA_EXCEEDED.export_rows_per_month':
     'This month’s export rows are used up: {used} of {limit} used, this export needs {requested}. Narrow the filters or ask your administrator about the plan.',
+  // §13.B7a-3 my leave on the web (GET /me/leave)
+  'p11.myLeave.year': 'Leave year {year}',
+  'p11.myLeave.yearSpan': 'Leave year {from}–{to}',
+  'p11.myLeave.balEmptyHint': 'No leave types are set up yet. Ask your administrator.',
 } as const;

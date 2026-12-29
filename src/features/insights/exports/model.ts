@@ -7,7 +7,7 @@
  * "Waiting on a busy database" (BUSY) is shown only when the job says so (`waiting: 'DATABASE_BUSY'`); the web never
  * guesses it from a row count that does not move.
  */
-import type { ExportJob, ExportOptions } from './schemas';
+import type { ExportJob, ExportList, ExportOptions } from './schemas';
 
 export type ExportStage = 'QUEUED' | 'RUNNING' | 'BUSY' | 'READY' | 'EXPIRED' | 'FAILED' | 'CANCELLED';
 
@@ -58,3 +58,16 @@ export function quotaOf(m: ExportOptions['monthlyRows'], rows: number | null): Q
   const left = Math.max(0, m.limit - m.used);
   return { unlimited: false, used: m.used, limit: m.limit, left, enough: rows === null || rows <= left };
 }
+
+/**
+ * The most rows a list's direct download sends. Contract §13.B7b 3: "the direct route still works up to 100 000 rows"
+ * (server `EXPORT_MAX`, src/customers/customers.service.ts). Used only for people who cannot start a background export:
+ * no answer they get names it yet (the options route refuses them), so it is this one named figure until the server
+ * sends it (GAPS, P11-W57). Above `syncMaxRows` the others get a background export instead.
+ */
+export const DIRECT_ROUTE_MAX_ROWS: Record<ExportList, number> = { CUSTOMERS: 100_000 };
+
+/** The permissions behind a list's rows: seeing them and exporting them (the export covers rows the person has both for). */
+export const LIST_RIGHTS: Record<ExportList, { view: string; export: string }> = {
+  CUSTOMERS: { view: 'customer.record.view', export: 'customer.record.export' },
+};

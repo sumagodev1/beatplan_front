@@ -47,7 +47,8 @@ function openLink(url: string, fileName: string) {
 export default function ExportsPage() {
   const term = useTerm();
   const fmt = useOrgFormat();
-  // The monthly rows and file days; asked again with every counted list (they move while jobs run, review P4).
+  // The monthly rows and file days: asked on opening and again only after a request, a cancel or the end of a job —
+  // not with every poll, where a slow answer would be overtaken by the next ask and the number would stay old.
   const opts = useAsync(() => exportsApi.options(), []);
   const options = opts.data ?? null;
   // The polite live region: a new node for every message, so the same words twice are said twice (review P9).
@@ -68,17 +69,19 @@ export default function ExportsPage() {
   };
   const { jobs, error, now, refresh } = useExportList((list, before) => {
     const words: string[] = [];
+    let ended = false;
     // Said once: a job seen waiting or running on this page that is now ready or failed.
     for (const j of list) {
       const was = before.get(j.id);
       if (was !== 'QUEUED' && was !== 'RUNNING') continue;
+      if (j.status !== 'QUEUED' && j.status !== 'RUNNING') ended = true;
       const name = j.fileName ?? j.title;
       if (j.status === 'READY')
         words.push(announce('success', t('insights.export.readyToast', { name }), tn('insights.export.readyToastBody', j.rows, { rows: fmtNumber(j.rows), time: fmt.dateTime(j.createdAt) })));
       else if (j.status === 'FAILED') words.push(announce('warning', t('insights.export.failedToast', { name }), reasonText(j)));
     }
     if (words.length) setSaid((x) => ({ n: x.n + 1, text: words.join(' ') }));
-    if (before.size > 0) opts.reload();
+    if (ended) opts.reload();
   });
 
   const act = async (id: string, run: () => Promise<void>) => {

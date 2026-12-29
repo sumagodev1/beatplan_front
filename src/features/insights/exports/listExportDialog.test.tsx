@@ -8,6 +8,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { ApiError } from '@/api/errors';
 import { useToasts } from '@/store/toast';
+import { useServerAuthz } from '@/store/serverMe';
 import type { ExportOptions } from './schemas';
 
 const api = { options: vi.fn(), request: vi.fn() };
@@ -29,6 +30,19 @@ const options: ExportOptions = {
   monthlyRows: { used: 0, limit: 1_000_000 },
 };
 const direct = vi.fn();
+/** The signed-in person's scopes for seeing and for exporting customers (from /auth/me `scopesByPermission`). */
+const sameScopes = (view: string, exp: string) =>
+  useServerAuthz.setState({
+    authz: {
+      userId: 'u1',
+      permissions: ['customer.record.view', 'customer.record.export'],
+      dataScope: view,
+      scopes: { 'customer.record.view': { dataScope: view, maxDepth: null }, 'customer.record.export': { dataScope: exp, maxDepth: null } },
+      channels: [],
+      authzVersion: 1,
+      roleKeys: [],
+    } as never,
+  });
 const show = (rows: number | null, extra: { filterWords?: { label: string; value: string }[] } = {}) =>
   render(
     <MemoryRouter>
@@ -52,6 +66,7 @@ beforeEach(() => {
   direct.mockResolvedValue({ blob: new Blob(['a']), filename: 'customers.csv' });
 });
 afterEach(() => {
+  useServerAuthz.setState({ authz: null });
   Object.values(api).forEach((f) => f.mockReset());
   direct.mockReset();
   saved.mockReset();
@@ -74,10 +89,19 @@ describe('ListExportDialog', () => {
     expect(api.request).not.toHaveBeenCalled();
   });
 
-  it('one row is said in the singular', async () => {
+  it('one row is said in the singular; exact when the export right reaches as far as the view right', async () => {
+    sameScopes('REPORTING_SUBTREE', 'REPORTING_SUBTREE');
     show(1);
     await waitFor(() => expect(screen.getByTestId('list-export-mode')).toHaveAttribute('data-mode', 'direct'));
     expect(screen.getByTestId('list-export-rows')).toHaveTextContent(/^1 row will be exported$/);
+    expect(screen.queryByTestId('list-export-rows-why')).toBeNull();
+  });
+
+  it('an export right narrower than the view right: "up to" with the reason', async () => {
+    sameScopes('ORG', 'REPORTING_SUBTREE');
+    show(1200);
+    expect(await screen.findByTestId('list-export-rows')).toHaveTextContent(/^Up to 1,200 rows will be exported$/);
+    expect(screen.getByTestId('list-export-rows-why')).toHaveTextContent('The file has only the customers you may also export');
   });
 
   it('above syncMaxRows a background export starts with the filters; a second press after a lost answer sends the same operation id', async () => {
@@ -93,8 +117,12 @@ describe('ListExportDialog', () => {
     fireEvent.click(screen.getByTestId('list-export-start'));
     await waitFor(() => expect(api.request).toHaveBeenCalledTimes(2));
     expect(api.request.mock.calls[1][1]).toBe(api.request.mock.calls[0][1]);
-    expect(await screen.findByTestId('list-export-started')).toHaveTextContent('Export started');
-    expect(screen.getByText('Export started')).toHaveFocus();
+    // The server already had it (same key): one sentence, no "started" and no toast next to it (review).
+    const done = await screen.findByTestId('list-export-started');
+    expect(done).toHaveTextContent('This export had already been started: you find it in my exports.');
+    expect(done).not.toHaveTextContent('Export started');
+    expect(screen.getByText('This export had already been started: you find it in my exports.')).toHaveFocus();
+    expect(useToasts.getState().items).toHaveLength(0);
     expect(screen.getByTestId('list-export-open-list')).toHaveAttribute('href', '/org/reports/exports');
     expect(direct).not.toHaveBeenCalled();
   });
@@ -113,12 +141,21 @@ describe('ListExportDialog', () => {
     expect(api.request.mock.calls[0][0]).toMatchObject({ format: 'PDF' });
   });
 
-  it('without the right to start a job (403) a large list uses the direct download and says so before the start', async () => {
+  it('without the right to start a job (403) a large list is downloaded directly up to the direct route’s 100,000 rows', async () => {
     api.options.mockRejectedValue(new ApiError({ code: 'FORBIDDEN', message: 'x', status: 403, details: { permission: 'report.export.run' } }));
     show(50_000);
     await waitFor(() => expect(screen.getByTestId('list-export-mode')).toHaveAttribute('data-mode', 'direct'));
-    expect(screen.getByTestId('list-export-direct-only')).toHaveTextContent('up to 10,000 rows');
-    expect(screen.getByTestId('list-export-mode')).toHaveTextContent('up to 10,000 rows');
+    expect(screen.getByTestId('list-export-mode')).toHaveTextContent('up to 1,00,000 rows');
+    expect(screen.getByRole('dialog').textContent).not.toMatch(/up to 10,000 rows/);
+    expect(screen.queryByTestId('list-export-direct-only')).toBeNull();
+    expect(screen.getByTestId('list-export-start')).toBeEnabled();
+  });
+
+  it('without the right to start a job and more rows than the direct route sends: said before the start, no button', async () => {
+    api.options.mockRejectedValue(new ApiError({ code: 'FORBIDDEN', message: 'x', status: 403 }));
+    show(150_000);
+    expect(await screen.findByTestId('list-export-direct-only')).toHaveTextContent('up to 1,00,000 rows');
+    expect(screen.getByTestId('list-export-start')).toBeDisabled();
   });
 
   it('a plan without exports: the direct download, with the reason', async () => {

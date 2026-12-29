@@ -121,15 +121,29 @@ describe('page', () => {
     expect(c.getByTestId('export-stage')).toHaveTextContent('Expired');
     expect(c.getByTestId('export-reason').textContent).not.toMatch(/could not be created/);
   });
-  it('P4 the monthly rows follow a repeat', async () => {
-    api.list.mockResolvedValue([ready]);
-    api.repeat.mockResolvedValue({ job: job({ id: 'j2' }), replayed: false });
+  it('P4 the monthly rows follow a repeat and the end of its job', async () => {
+    let list = [ready];
+    api.list.mockImplementation(async () => list);
+    api.repeat.mockImplementation(async () => {
+      list = [job({ id: 'j2' }), ready];
+      return { job: job({ id: 'j2' }), replayed: false };
+    });
     show();
     fireEvent.click(await screen.findByTestId('export-repeat'));
     await tick(0);
+    await waitFor(() => expect(api.options).toHaveBeenCalledTimes(2));
     api.options.mockResolvedValue(opts(2000));
+    list = [job({ id: 'j2', status: 'READY', rows: 2000, sizeBytes: 2048, expiresAt: future }), ready];
     await tick(120_000);
     expect(screen.getByTestId('exports-monthly')).toHaveTextContent('2,000 of');
+  });
+  it('P4b a poll that changes nothing does not ask for the monthly rows again', async () => {
+    api.list.mockResolvedValue([job()]);
+    show();
+    await screen.findByTestId('export-j1');
+    await tick(30_000);
+    expect(api.list.mock.calls.length).toBeGreaterThan(3);
+    expect(api.options).toHaveBeenCalledTimes(1);
   });
   it('P5 create A and B again quickly: each has its own operation id', async () => {
     api.list.mockResolvedValue([job({ id: 'a', status: 'FAILED' }), job({ id: 'b', status: 'FAILED' })]);

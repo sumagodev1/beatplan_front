@@ -5,13 +5,14 @@
  * - Up to `syncMaxRows` rows (from GET /reports/exports/options, never a constant here) the file is downloaded at once
  *   by the list's direct route; above it a background job is started (POST /reports/exports) and appears in my exports.
  * - The direct route is used above `syncMaxRows` too when the person cannot start a job (no `report.export.run`, the
- *   module reports off, the plan without exports, or the list not exportable to them): the dialog says so.
+ *   module reports off, the plan without exports, or the list not exportable to them), up to its own limit
+ *   (`DIRECT_ROUTE_MAX_ROWS`); above that the dialog says so before the start and the button stays off.
  * - Format: the formats the server offers for a background export (options route), CSV or Excel for the direct one; a
  *   format not offered (PDF so far) is shown as not available. The file has the same columns as the direct export.
  * - The monthly export rows of the organization, and a warning when this export needs more than is left (the request
  *   decides: 409 QUOTA_EXCEEDED).
- * - Starting carries one operation id per content (`useOperationId`), so a second press or a lost answer makes no
- *   second file; after the start the dialog says where the file will be and moves focus there.
+ * - Starting carries one key per page, list and content (`useAttemptKey`), so a second press or a lost answer makes
+ *   no second file; after the start the dialog says where the file will be and moves focus there.
  */
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
@@ -27,8 +28,22 @@ import { platformErrorView } from '@/features/platform/errors';
 import { EXPORT_MAX_ROWS } from '@/features/platform/schemas';
 import { mayHaveBeenSaved } from '@/api/errors';
 import { exportsApi } from './api';
-import { quotaOf } from './model';
+import { DIRECT_ROUTE_MAX_ROWS, LIST_RIGHTS, quotaOf } from './model';
+import { useActor } from '@/features/rbac/hooks';
+import { compareGrants } from '@/features/rbac/channel';
 import type { CustomerExportFilters, ExportCreateRequest, ExportFormat, ExportList } from './schemas';
+
+/**
+ * Whether the person's right to export the list may reach fewer rows than their right to see it: then the list's
+ * total is only an upper bound of the file (review: "up to"). Unknown scopes (an older server) count as narrower.
+ */
+function useExportNarrower(list: ExportList): boolean {
+  const actor = useActor();
+  const r = LIST_RIGHTS[list];
+  const view = actor.scopes?.[r.view];
+  const exp = actor.scopes?.[r.export];
+  return !view || !exp || compareGrants(view, exp) > 0;
+}
 
 /** Answers that mean "this person cannot start a background export": the direct download is the way then. */
 const NO_JOB = new Set(['FORBIDDEN', 'MODULE_NOT_ENABLED', 'FEATURE_NOT_INCLUDED', 'CHANNEL_NOT_ALLOWED']);
@@ -61,7 +76,9 @@ export function ListExportDialog({ open, onClose, list, listLabel, filters, filt
   const [picked, setFormat] = useState<ExportFormat>('CSV');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const [started, setStarted] = useState(false);
+  // 'replayed': the server already had this export (same key): one sentence for it, no "started" toast (review).
+  const [started, setStarted] = useState<false | 'new' | 'replayed'>(false);
+  const narrower = useExportNarrower(list);
   // The key of a start follows the page, the list and the content, not this dialog: after an unclear answer, closing
   // and opening the dialog again and pressing Start sends the same key, so the server makes one file (review D1).
   const attemptKey = useAttemptKey();
@@ -83,13 +100,17 @@ export function ListExportDialog({ open, onClose, list, listLabel, filters, filt
   const optionsRefused = options.error instanceof ApiError && NO_JOB.has(options.error.code);
   const optionsFailed = Boolean(options.error) && !optionsRefused;
   const canJob = Boolean(o && o.available && o.lists.includes(list));
-  // Up to this many rows the file is downloaded at once: the server's figure; without the options (no right to
-  // background exports) the direct route's own limit.
-  const directMax = o?.syncMaxRows ?? EXPORT_MAX_ROWS;
-  const large = rows !== null && rows > directMax;
-  const mode: 'direct' | 'job' = large && canJob ? 'job' : 'direct';
-  // Said before the start, not after a refusal (review D7): a large list and no background export for this person.
-  const directOnly = mode === 'direct' && large && (optionsRefused || (o !== undefined && !canJob));
+  // Above `syncMaxRows` (the server's figure) a background export; a person who cannot start one downloads directly
+  // up to the direct route's own limit (100 000 rows, review: not the 10 000 of the switch).
+  const switchAt = o?.syncMaxRows ?? EXPORT_MAX_ROWS;
+  const noJob = optionsRefused || (o !== undefined && !canJob);
+  const directMax = canJob ? switchAt : DIRECT_ROUTE_MAX_ROWS[list];
+  const mode: 'direct' | 'job' = canJob && rows !== null && rows > switchAt ? 'job' : 'direct';
+  // Said before the start, not after a refusal (review D7): more rows than the direct route sends, and no background
+  // export for this person — the button stays off.
+  const tooMany = mode === 'direct' && noJob && rows !== null && rows > directMax;
+  // Without exports in the plan a large list is still downloaded directly; the reason is said (no button change).
+  const notInPlan = !tooMany && noJob && o !== undefined && !o.available && rows !== null && rows > switchAt;
   const formats: ExportFormat[] = mode === 'job' && o ? o.formats.map((f) => f.format) : DIRECT_FORMATS;
   // A choice the other route does not offer falls back to the first one offered.
   const format = formats.includes(picked) ? picked : (formats[0] ?? 'CSV');
@@ -113,9 +134,14 @@ export function ListExportDialog({ open, onClose, list, listLabel, filters, filt
         return;
       }
       const r = await exportsApi.request(payload, attemptKey('export.request', list, payload));
-      if (r.replayed) toast.info(t('save.replayed.title'), t('save.replayed'));
-      else toast.success(t('insights.export.started'), t('insights.export.startedBody'));
-      if (shown.current) setStarted(true);
+      // A replay is said once, in the dialog (or as a toast when it was closed): no "started" next to "already saved".
+      if (r.replayed) {
+        if (shown.current) setStarted('replayed');
+        else toast.info(t('insights.export.dialog.replayed'));
+      } else {
+        toast.success(t('insights.export.started'), t('insights.export.startedBody'));
+        if (shown.current) setStarted('new');
+      }
     } catch (e) {
       if (shown.current) setError(e);
       else if (mode === 'job') {
@@ -145,7 +171,7 @@ export function ListExportDialog({ open, onClose, list, listLabel, filters, filt
             <Button variant="ghost" onClick={onClose}>
               {t('common.cancel')}
             </Button>
-            <Button variant="primary" icon={Download} loading={busy} disabled={waitingOptions || rows === null} onClick={() => void start()} data-testid="list-export-start">
+            <Button variant="primary" icon={Download} loading={busy} disabled={waitingOptions || rows === null || tooMany} onClick={() => void start()} data-testid="list-export-start">
               {mode === 'job' ? t('insights.export.dialog.start') : t('insights.export.download')}
             </Button>
           </>
@@ -155,9 +181,9 @@ export function ListExportDialog({ open, onClose, list, listLabel, filters, filt
       {started ? (
         <div className="space-y-2" data-testid="list-export-started">
           <p ref={doneRef} tabIndex={-1} className="text-sm font-medium text-ink outline-none">
-            {t('insights.export.started')}
+            {started === 'replayed' ? t('insights.export.dialog.replayed') : t('insights.export.started')}
           </p>
-          <p className="text-sm text-ink-2">{t('insights.export.startedBody')}</p>
+          {started === 'new' && <p className="text-sm text-ink-2">{t('insights.export.startedBody')}</p>}
           <Link to={exportsPath} className="text-sm font-medium text-brand underline-offset-2 hover:underline" data-testid="list-export-open-list">
             {t('insights.export.openList')}
           </Link>
@@ -202,7 +228,10 @@ export function ListExportDialog({ open, onClose, list, listLabel, filters, filt
 
           <div className="space-y-1 text-sm text-ink-2">
             {rows !== null ? (
-              <p data-testid="list-export-rows">{tn('insights.export.dialog.rows', rows, { rows: fmtNumber(rows) })}</p>
+              <>
+                <p data-testid="list-export-rows">{tn(narrower ? 'insights.export.dialog.rowsUpTo' : 'insights.export.dialog.rows', rows, { rows: fmtNumber(rows) })}</p>
+                {narrower && <p data-testid="list-export-rows-why">{t(`insights.export.dialog.rowsUpToWhy.${list}` as MessageKey)}</p>}
+              </>
             ) : (
               <p data-testid="list-export-rows-unknown">{t('insights.export.dialog.rowsUnknown')}</p>
             )}
@@ -229,9 +258,13 @@ export function ListExportDialog({ open, onClose, list, listLabel, filters, filt
               <span data-testid="list-export-quota-short">{t('insights.export.dialog.quotaShort', { rows: fmtNumber(rows), left: fmtNumber(quota.left) })}</span>
             </Callout>
           )}
-          {directOnly && (
-            <Callout tone="info">
-              <span data-testid="list-export-direct-only">{o && !o.available ? t('insights.export.notInPlan') : tn('insights.export.dialog.directOnly', directMax, { n: fmtNumber(directMax) })}</span>
+          {(tooMany || notInPlan) && (
+            <Callout tone={tooMany ? 'warning' : 'info'}>
+              <span data-testid="list-export-direct-only">
+                {[o && !o.available ? t('insights.export.notInPlan') : null, tooMany ? tn('insights.export.dialog.directOnly', directMax, { n: fmtNumber(directMax) }) : null]
+                  .filter(Boolean)
+                  .join(' ')}
+              </span>
             </Callout>
           )}
           {optionsFailed && (

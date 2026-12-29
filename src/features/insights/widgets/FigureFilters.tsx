@@ -37,21 +37,20 @@ export function useFigureFilters() {
   // which value of each filter is known to be offered: checked from the URL, or picked from the options
   const [offered, setOffered] = useState<Partial<Record<Param, string>>>({});
   const filtersRef = useRef(filters);
+  // react-router's updater gets the search of the last render: two changes in one tick build on this one instead
+  const searchRef = useRef(search);
   useLayoutEffect(() => {
     filtersRef.current = filters;
+    searchRef.current = search;
   });
   const setFilter = useCallback(
     (param: Param, id: string | null) => {
       if (id) setOffered((x) => ({ ...x, [param]: id }));
-      setSearch(
-        (s) => {
-          const next = new URLSearchParams(s);
-          if (id) next.set(param, id);
-          else next.delete(param);
-          return next;
-        },
-        { replace: true },
-      );
+      const next = new URLSearchParams(searchRef.current);
+      if (id) next.set(param, id);
+      else next.delete(param);
+      searchRef.current = next;
+      setSearch(next, { replace: true });
     },
     [setSearch],
   );

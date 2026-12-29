@@ -21,7 +21,7 @@ import { REPORTING_TREE, TERRITORY_TREE } from '@/features/hierarchy/schemas';
 import { mockOrgCoreTenant } from '@/features/orgcore/mock';
 import { mockFieldRecords } from '@/features/fieldwork/mock';
 import { mockKpiViews } from '../mock';
-import { offeredIds } from '../filtersMock';
+import { idShapeIssues, offeredIds } from '../filtersMock';
 import { CALENDAR_LAYERS, MAP_LAYERS } from './types';
 import type { CalendarAnswer, CalendarCell, CalendarDayAnswer, CalendarItem, CalendarLayer, CalendarOff, LayerOmitReason, MapAnswer, MapLayer, MapLayerAnswer, MapPoint } from './types';
 
@@ -140,6 +140,8 @@ function whoOf(c: Caller, q: URLSearchParams, keys: string[], today: string): Wh
   const mine = q.get('mine') === '1' || q.get('mine') === 'true';
   const given = [userId, nodeId, mine ? 'mine' : null].filter(Boolean);
   if (given.length > 1) throw invalid([{ path: 'userId', code: 'NOT_ALLOWED' }]);
+  const bad = idShapeIssues([...(userId ? [['userId', userId] as [string, string]] : []), ...(nodeId ? [['nodeId', nodeId] as [string, string]] : [])]);
+  if (bad.length) throw invalid(bad);
   const users = mockTenantUsers(c.tenantId);
   const named = (id: string) => users.find((u) => u.id === id);
   if (!userId && !nodeId) {
@@ -267,6 +269,7 @@ export function installCalendarMock(server: MockServer, auth: { tenantCaller(req
       const layer = q.get('layer') as CalendarLayer | null;
       if (!isoDay.test(date)) throw invalid([{ path: 'date', code: 'REQUIRED' }]);
       if (!nodeId) throw invalid([{ path: 'nodeId', code: 'REQUIRED' }]);
+      if (idShapeIssues([['nodeId', nodeId]]).length) throw invalid(idShapeIssues([['nodeId', nodeId]]));
       if (!layer || !CALENDAR_LAYERS.includes(layer)) throw invalid([{ path: 'layer', code: 'NOT_IN_LIST' }]);
       const page = Math.max(1, Number(q.get('page') ?? 1) || 1);
       const pageSize = Number(q.get('pageSize') ?? 25) || 25;
@@ -310,6 +313,8 @@ export function installCalendarMock(server: MockServer, auth: { tenantCaller(req
       const userId = q.get('userId');
       const nodeId = q.get('nodeId');
       if (userId && nodeId) throw invalid([{ path: 'userId', code: 'NOT_ALLOWED' }]);
+      const bad = idShapeIssues([...(userId ? [['userId', userId] as [string, string]] : []), ...(nodeId ? [['nodeId', nodeId] as [string, string]] : [])]);
+      if (bad.length) throw invalid(bad);
       if (userId && userId !== c.userId && !offeredIds(c.tenantId, c.userId, keys, 'EMPLOYEE', today).has(userId)) throw notFound();
       if (nodeId && !offeredIds(c.tenantId, c.userId, keys, 'NODE', today).has(nodeId)) throw notFound();
       const { layers, omitted, perms } = layerAccess(c, MAP_LAYER_KEYS, asked, false);

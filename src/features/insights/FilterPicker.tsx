@@ -11,10 +11,11 @@
  */
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Search, X } from 'lucide-react';
+import { ApiError } from '@/api';
 import { useAsync } from '@/auth/hooks';
 import { t } from '@/i18n';
 import { cn } from '@/lib/utils';
-import { Badge, Field } from '@/components/ui';
+import { Badge, Button, Field } from '@/components/ui';
 import { checkChoice, type ChoiceCheck } from './states';
 import type { FilterFor, FilterKind, FilterOption, FilterOptions, FilterOptionsQuery } from './types';
 
@@ -80,7 +81,10 @@ export function FilterPicker({ id, label, for: forScreen, filterKey, kind, inclu
     needsCheck && value ? () => fetchRef.current({ ...base, ids: [value] }).then((answer) => ({ value, answer })) : null,
     [value, needsCheck, forScreen, filterKey, kind, includeInactive],
   );
-  const result: ChoiceCheck | null = !value ? 'none' : !needsCheck ? 'kept' : check.data?.value === value ? checkChoice(value, check.data.answer) : null;
+  // refused by the server (not an id, no figure open): not a choice any more; anything else may be asked again
+  const refused = (e: unknown) => e instanceof ApiError && ['VALIDATION_FAILED', 'FORBIDDEN', 'MODULE_NOT_ENABLED', 'NOT_FOUND'].includes(e.code);
+  const result: ChoiceCheck | null = !value ? 'none' : !needsCheck ? 'kept' : check.data?.value === value ? checkChoice(value, check.data.answer) : !check.loading && refused(check.error) ? 'removed' : null;
+  const checkFailed = needsCheck && !check.loading && !!check.error && !refused(check.error);
   if (result === 'kept' && needsCheck && check.data) setPicked(check.data.answer.items.find((o) => o.id === value) ?? null);
   if (result === 'removed' && !gone) setGone(true);
   if (result === 'kept' && gone) setGone(false);
@@ -93,7 +97,7 @@ export function FilterPicker({ id, label, for: forScreen, filterKey, kind, inclu
     checkedRef.current?.(result);
   }, [result, value]);
 
-  if (list.data && !list.data.available) {
+  if ((list.data && !list.data.available) || (!list.loading && refused(list.error))) {
     return gone ? (
       <p data-testid={`${id}-gone`} role="status" className={cn('text-xs text-ink-2', className)}>
         {t('insights.filter.gone')}
@@ -136,7 +140,19 @@ export function FilterPicker({ id, label, for: forScreen, filterKey, kind, inclu
   const chosen = value && picked?.id === value ? picked : null;
 
   return (
-    <Field label={label} htmlFor={id} className={className} hint={gone ? <span data-testid={`${id}-gone`}>{t('insights.filter.gone')}</span> : undefined}>
+    <Field label={label} htmlFor={id} className={className} hint={
+        gone ? (
+          <span data-testid={`${id}-gone`}>{t('insights.filter.gone')}</span>
+        ) : checkFailed ? (
+          <span role="alert">
+            {t('insights.filter.error')}{' '}
+            <Button size="sm" variant="ghost" onClick={check.reload}>
+              {t('common.retry')}
+            </Button>
+          </span>
+        ) : undefined
+      }
+    >
       <div className="relative" data-testid={`${id}-filter`}>
         <Search size={14} aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-ink-4" />
         <input

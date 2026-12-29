@@ -143,12 +143,23 @@ export function mockLayerFilterOptions(c: Ctx, q: URLSearchParams): FilterOption
   return pageOf(c, q, kind, LAYER_KINDS, page, pageSize);
 }
 
+/**
+ * The server takes uuids only (`z.uuid()`): anything else is 400 before any lookup, so a hand-typed id never reads as
+ * "no longer offered". The demo's own ids (`emp_k3f9a2c1`, from `uid()`) stand in for uuids here.
+ */
+const ID_SHAPE = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[a-z]+_[a-z0-9_]+)$/i;
+export function idShapeIssues(entries: readonly [path: string, id: string][]): { path: string; code: 'INVALID' }[] {
+  return entries.filter(([, id]) => !ID_SHAPE.test(id)).map(([path]) => ({ path, code: 'INVALID' }));
+}
+
 function pageOf(c: Ctx, q: URLSearchParams, kind: FilterKind, kinds: readonly FilterKind[], page: number, pageSize: number): FilterOptions {
   const includeInactive = q.get('includeInactive') === 'true';
   if (includeInactive && !scopesOf(c).every((s) => s.dataScope === 'ORG')) throw invalid([{ path: 'includeInactive', code: 'NOT_ALLOWED' }]);
   const none: FilterOptions = { available: false, items: [], page, hasMore: false };
   if (!kinds.includes(kind)) return none;
   const ids = q.get('ids')?.split(',').filter(Boolean) ?? null;
+  const badIds = idShapeIssues((ids ?? []).map((id, i) => [`ids.${i}`, id]));
+  if (badIds.length) throw invalid(badIds);
   const all = optionsOf(c, kind, includeInactive || !!ids);
   if (!all) return none;
   if (ids) return { available: true, items: all.filter((o) => ids.includes(o.id)), page, hasMore: false };
@@ -184,6 +195,8 @@ export function mockFilterOptions(c: Ctx, q: URLSearchParams, codes: { known: (c
 export function checkFigureFilters(c: Ctx, filters: KpiFilters | undefined, personSubject: boolean): { userIds: Set<string> | null; nodes: { tree: string; id: string; top: boolean }[] } {
   const given = Object.entries(filters ?? {}).filter(([, v]) => v !== undefined) as [keyof KpiFilters, string][];
   if (!given.length) return { userIds: null, nodes: [] };
+  const badIds = idShapeIssues(given.map(([k, id]) => [`filters.${k}`, id]));
+  if (badIds.length) throw invalid(badIds);
   if (personSubject) throw invalid(given.map(([k]) => ({ path: `filters.${k}`, code: 'NOT_ALLOWED' })));
   let userIds: Set<string> | null = null;
   const narrow = (ids: Iterable<string>) => {

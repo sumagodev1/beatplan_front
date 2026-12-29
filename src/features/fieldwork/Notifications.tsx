@@ -75,10 +75,14 @@ export function useUnreadCount(enabled: boolean): number | null {
 
 /**
  * Notices the server sends without a link whose place the client knows by the notice code (no server change): the
- * productive-rule notice (§13.B1) opens the Policy Center of the organization portal — only its policy editors get it.
+ * productive-rule notice (§13.B1) opens the Policy Center of the organization portal — only its policy editors get it;
+ * an export notice (§6.7) opens my exports.
  */
 const NOTICE_LINKS: Record<string, (paths: ReturnType<typeof useP9Paths>) => string | null> = {
   'policy.productive_rule_option': (paths) => (paths.portal === 'ORG' ? '/org/settings?tab=policies' : null),
+  // Phase 11 §6.7: an export of mine is ready or failed — my exports list (the organization portal holds it, §9).
+  'export.ready': (paths) => (paths.portal === 'ORG' ? '/org/reports/exports' : null),
+  'export.failed': (paths) => (paths.portal === 'ORG' ? '/org/reports/exports' : null),
 };
 
 /** Where a notification's link opens in this portal (the target screen re-checks permission and scope). */

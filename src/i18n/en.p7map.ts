@@ -6,7 +6,10 @@ export const enP7map = {
   'map.zoomIn': 'Zoom in',
   'map.zoomOut': 'Zoom out',
   'map.resetView': 'Reset view',
-  'map.provider': 'Simulated map · provider to be chosen',
+  'map.provider': 'Simulated map · no Google Maps key',
+  'map.googleFailed': 'Simulated map · Google Maps could not be loaded',
+  'map.loading': 'Loading the map…',
+  'map.point': 'Point on the map',
   /* legend */
   'p7map.legend.selected': 'Selected {territory}',
   'p7map.legend.sibling': 'Other {territories} (dashed)',

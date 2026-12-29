@@ -37,6 +37,7 @@ import { ErrorState } from '@/features/planning/states';
 import { DeniedState } from '@/features/rbac/ui';
 import { apiConfig } from '@/api';
 import { tenantAuth } from '@/auth';
+import { useMapSimulated } from '@/lib/googleMaps';
 import { openLiveSocket } from '@/lib/liveSocket';
 import { teamsApi } from '@/features/orgcore/api';
 import { trackingApi } from './api';
@@ -82,6 +83,7 @@ export function TrackingPage({ compliance = false }: { compliance?: boolean }) {
         ['alerts', p.gpsAlerts],
       ];
   const tabs = all.filter(([, ok]) => ok).map(([k]) => k);
+  const simulated = useMapSimulated();
   const raw = params.get('tab') as Tab | null;
   const tab = raw && tabs.includes(raw) ? raw : tabs[0];
   const [focus, setFocus] = useState<string | null>(params.get('user'));
@@ -95,7 +97,7 @@ export function TrackingPage({ compliance = false }: { compliance?: boolean }) {
         icon={compliance ? ShieldCheck : MapIcon}
         title={compliance ? t('p9.trk.complianceTitle') : t('p9.trk.title')}
         description={compliance ? t('p9.trk.complianceSubtitle') : t('p9.trk.subtitle', { employees: term.employees.toLowerCase() })}
-        actions={<SimulatedBadge label={t('p9.trk.simMap')} title={t('p9.trk.simMapHint')} />}
+        actions={simulated ? <SimulatedBadge label={t('p9.trk.simMap')} title={t('p9.trk.simMapHint')} /> : undefined}
       />
       {!tab ? (
         <DeniedState />

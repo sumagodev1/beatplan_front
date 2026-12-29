@@ -7,6 +7,10 @@ interface ImportMetaEnv {
   readonly VITE_API_MODE?: 'mock' | 'live';
   readonly VITE_API_TIMEOUT_MS?: string;
   readonly VITE_API_MAX_RETRIES?: string;
+  /** Google Maps browser key (restricted to this website and the Maps JavaScript API). Empty: simulated map. */
+  readonly VITE_GOOGLE_MAPS_KEY?: string;
+  /** Country code for Google Maps (borders and names as used there), e.g. IN. */
+  readonly VITE_GOOGLE_MAPS_REGION?: string;
 }
 
 interface ImportMeta {

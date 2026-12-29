@@ -291,7 +291,7 @@ describe('§13.L1 leave in the next leave year', () => {
     renderScreen(<ApplyDialog onClose={() => undefined} onDone={() => undefined} />);
     fireEvent.change(await screen.findByTestId('p9-leave-type'), { target: { value: 'CASUAL' } });
     expect(await screen.findByTestId('leave-expected')).toHaveTextContent(
-      'This counts days that are not on the balance yet:Leave year 2027: -1 day on the balance, 1 day still to be added monthly, 4 days carried over from the year before.',
+      'This counts days that are not on the balance yet:Leave year 2027: 2 days of this request, -1 day on the balance, 1 day still to be added monthly, 4 days carried over from the year before.',
     );
   });
   it('the approver sees the same parts, not a minus', async () => {
@@ -326,7 +326,7 @@ describe('§13.L1 leave in the next leave year', () => {
     renderScreen(<RequestsPanel canDecide />, { path: '/org/leave' });
     fireEvent.click(await screen.findByTestId('p9-leave-approve'));
     const parts = await screen.findByTestId('leave-decide-expected');
-    expect(parts).toHaveTextContent('Leave year 2027: -1 day on the balance, 4 days carried over from the year before.');
+    expect(parts).toHaveTextContent('Leave year 2027: 2 days of this request, -1 day on the balance, 4 days carried over from the year before.');
     expect(parts).not.toHaveTextContent('added monthly');
   });
   it("the admin's balances of the coming year: when the monthly days come, only for types that accrue", async () => {
@@ -373,7 +373,7 @@ describe('§13.L1 leave in the next leave year', () => {
     expect(await screen.findByTestId('my-leave-year')).toHaveTextContent('Leave year 2026–2027');
     fireEvent.click(screen.getByTestId('p9-leave-apply'));
     fireEvent.change(await screen.findByTestId('p9-leave-type'), { target: { value: 'CASUAL' } });
-    expect(await screen.findByTestId('leave-expected')).toHaveTextContent('Leave year 2027–2028: -1 day on the balance');
+    expect(await screen.findByTestId('leave-expected')).toHaveTextContent('Leave year 2027–2028: 2 days of this request, -1 day on the balance');
   });
   it('a year that gets no days by itself: ask the admin; a short balance with expected days says so', () => {
     resetLeaveYearMemory(); // start month unknown: the bare year
@@ -545,5 +545,79 @@ describe('notTrackingReason and My leave', () => {
     renderScreen(<MyLeavePage />, { path: '/me/leave' });
     expect(await screen.findByTestId('denied-state')).toBeInTheDocument();
     expect(screen.queryByTestId('p9-leave-apply')).toBeNull();
+  });
+});
+
+describe('§13.L1 a request over two leave years (server 29dd712, 82ebd02)', () => {
+  // Every day posted (no `expected`), but the second year alone is short.
+  const parts = [
+    { year: 2026, requested: 2, posted: 5, accrual: 0, carryForward: 0, available: 5 },
+    { year: 2027, requested: 3, posted: 1, accrual: 0, carryForward: 0, available: 1 },
+  ];
+  const preview = (over: Record<string, unknown> = {}) =>
+    (fw['leaveApi.preview'] = vi.fn(() =>
+      Promise.resolve({ days: 5, dayList: [], available: 5, afterApproval: 3, plannedVisits: 0, documentRequired: false, overlapping: null, parts, ...over }),
+    ) as unknown as Fn);
+  const apply = async () => {
+    renderScreen(<ApplyDialog onClose={() => undefined} onDone={() => undefined} />);
+    fireEvent.change(await screen.findByTestId('p9-leave-type'), { target: { value: 'CASUAL' } });
+    return screen.findByTestId('leave-expected');
+  };
+  it('parts without `expected` are shown as the years of the request, and the short year is marked', async () => {
+    grant('leave.request.create');
+    preview();
+    const box = await apply();
+    expect(box).toHaveTextContent('This request has days in more than one leave year:');
+    expect(box).not.toHaveTextContent('not on the balance yet');
+    expect(box).toHaveTextContent('Leave year 2027: 3 days of this request, 1 day on the balance.');
+    expect(await within(box).findAllByTestId('leave-expected-short')).toHaveLength(1);
+    expect(within(box).getByTestId('leave-expected-short')).toHaveTextContent('2 days short in this year.');
+  });
+  it('a type that may go below zero is never called short', async () => {
+    grant('leave.request.create');
+    invalidateStudio();
+    api.masterValues.mockImplementation(((key: string) => Promise.resolve({ values: key === 'leave_type' ? [mv('CASUAL', 'Casual', { allowNegative: true })] : (MASTERS[key] ?? []) })) as never);
+    preview();
+    const box = await apply();
+    expect(box).toHaveTextContent('Leave year 2027: 3 days of this request');
+    await waitFor(() => expect(within(screen.getByTestId('leave-expected')).queryByTestId('leave-expected-short')).toBeNull());
+  });
+  it('one leave year and nothing expected: no parts', async () => {
+    grant('leave.request.create');
+    preview({ parts: [parts[0]] });
+    renderScreen(<ApplyDialog onClose={() => undefined} onDone={() => undefined} />);
+    fireEvent.change(await screen.findByTestId('p9-leave-type'), { target: { value: 'CASUAL' } });
+    await screen.findByTestId('p9-leave-span');
+    expect(screen.queryByTestId('leave-expected')).toBeNull();
+  });
+  it("the refusal names the short year with the answer's own start month", () => {
+    const v = platformErrorView(new ApiError({ status: 409, code: 'INSUFFICIENT_BALANCE', message: 'x', details: { available: 5, requested: 5, year: 2026, yearStartMonth: 4, parts } }));
+    expect(v.message).toBe('Not enough days in the leave year 2027–2028: available 1, needed 3 in that year.');
+    const opened = platformErrorView(new ApiError({ status: 409, code: 'INSUFFICIENT_BALANCE', message: 'x', details: { reason: 'YEAR_NOT_OPENED', year: 2027, yearStartMonth: 4 } }));
+    expect(opened.message).toContain('2027–2028');
+  });
+  it('balance rows name the start month for someone who may not read the organization policy', async () => {
+    grant('leave.balance.manage');
+    const row = {
+      userId: 'u1',
+      userName: 'Asha',
+      typeCode: 'CASUAL',
+      typeLabels: { en: 'Casual' },
+      year: 2026,
+      yearStartMonth: 4,
+      opening: 0,
+      accrued: 6,
+      used: 0,
+      pending: 0,
+      adjusted: 0,
+      available: 6,
+      version: 1,
+    };
+    fw['leaveApi.balances'] = vi.fn(() => Promise.resolve(pageOf([row]))) as unknown as Fn;
+    renderScreen(<BalancesPanel canAdjust />, { path: '/org/leave' });
+    const year = await screen.findByRole('combobox', { name: t('p9.year') });
+    const today = orgDayOf();
+    const running = Number(today.slice(5, 7)) < 4 ? Number(today.slice(0, 4)) - 1 : Number(today.slice(0, 4));
+    await waitFor(() => expect(year).toHaveDisplayValue(`${running}–${running + 1}`));
   });
 });

@@ -42,7 +42,7 @@ import { leaveApi, type LeaveCreate } from './api';
 import { type LeaveBalance, type LeaveBalancePart, type LeaveRequest } from './schemas';
 import { DecideDialog, shortLabels } from './Attendance';
 import { teamsApi } from '@/features/orgcore/api';
-import { codeWord, dayHead, errorFacts, requestTone, useData, useFieldFormat, useP9, useMyUserId, useP9Paths, useLeaveStartMonth } from './ui';
+import { codeWord, dayHead, errorFacts, requestTone, useData, useFieldFormat, useP9, useMyUserId, useP9Paths, useLeaveStartMonth, usePolicyValue } from './ui';
 
 const useMe = useMyUserId;
 const REQ_STATUSES = ['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'];
@@ -106,31 +106,75 @@ function halfText(r: Pick<LeaveRequest, 'fromDate' | 'toDate' | 'fromHalf' | 'to
  * §13.L1: the parts of a balance that counts days not posted yet, per leave year. `after`: the approver's view — the
  * figures are the balance after this request (review of 83b947a S6).
  */
-export function ExpectedParts({ parts, testId = 'leave-expected', after = false }: { parts: readonly LeaveBalancePart[] | undefined; testId?: string; after?: boolean }) {
+/**
+ * §13.L1 (server 29dd712): one part per leave year of a request — sent when the request has days in more than one leave
+ * year (also when every day is posted), or when `expected` (days not posted yet). Only `expected` means "counts days not
+ * on the balance yet". A year is short when its available < its requested days, unless the type may go below zero.
+ * `startMonth`: the answer's own `yearStartMonth` when it has one (an older snapshot has none).
+ */
+export function ExpectedParts({
+  parts,
+  expected = false,
+  typeCode,
+  startMonth: own,
+  testId = 'leave-expected',
+  after = false,
+}: {
+  parts: readonly LeaveBalancePart[] | null | undefined;
+  expected?: boolean;
+  typeCode?: string | null;
+  startMonth?: number | null;
+  testId?: string;
+  after?: boolean;
+}) {
   const fmt = useFieldFormat();
-  const startMonth = useLeaveStartMonth();
-  if (!parts?.length) return null;
+  const known = useLeaveStartMonth();
+  const mayGoNegative = useAllowNegative(typeCode);
+  if (!parts?.length || (!expected && parts.length < 2)) return null;
+  const startMonth = own ?? known;
+  const head = expected ? (after ? 'p11.leave.expectedAfter' : 'p11.leave.expected') : 'p11.leave.byYear';
   return (
     <div className="text-[13px] text-ink-2" data-testid={testId}>
-      <p>{t(after ? 'p11.leave.expectedAfter' : 'p11.leave.expected')}</p>
+      <p>{t(head)}</p>
       <ul className="list-disc pl-5">
-        {parts.map((x) => (
-          <li key={x.year}>
-            {t('p11.leave.part', {
-              year: leaveYearLabel(x.year, startMonth),
-              pieces: [
-                tn('p11.leave.part.posted', x.posted, { n: fmt.num(x.posted) }),
-                x.accrual ? tn('p11.leave.part.accrual', x.accrual, { n: fmt.num(x.accrual) }) : null,
-                x.carryForward ? tn('p11.leave.part.carry', x.carryForward, { n: fmt.num(x.carryForward) }) : null,
-              ]
-                .filter(Boolean)
-                .join(', '),
-            })}
-          </li>
-        ))}
+        {parts.map((x) => {
+          const short = !mayGoNegative && x.available < x.requested ? Math.round((x.requested - x.available) * 100) / 100 : 0;
+          return (
+            <li key={x.year}>
+              {t('p11.leave.part', {
+                year: leaveYearLabel(x.year, startMonth),
+                pieces: [
+                  tn('p11.leave.part.requested', x.requested, { n: fmt.num(x.requested) }),
+                  tn('p11.leave.part.posted', x.posted, { n: fmt.num(x.posted) }),
+                  x.accrual ? tn('p11.leave.part.accrual', x.accrual, { n: fmt.num(x.accrual) }) : null,
+                  x.carryForward ? tn('p11.leave.part.carry', x.carryForward, { n: fmt.num(x.carryForward) }) : null,
+                ]
+                  .filter(Boolean)
+                  .join(', '),
+              })}
+              {short > 0 && (
+                <span className="ml-1 font-medium text-amber-800" data-testid={`${testId}-short`}>
+                  {tn('p11.leave.part.short', short, { n: fmt.num(short) })}
+                </span>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </div>
   );
+}
+
+/**
+ * May this leave type go below zero: the type's own setting, else the organization's (`leave.allowNegative`). While
+ * the leave types load nothing is called short (true), so a year never flashes "short" for a type that may go below.
+ */
+function useAllowNegative(typeCode: string | null | undefined): boolean {
+  const types = useMaster('leave_type');
+  const org = usePolicyValue<boolean>('leave.allowNegative');
+  if (types.loading) return true;
+  const own = typeCode ? types.metaOf(typeCode)?.allowNegative : undefined;
+  return typeof own === 'boolean' ? own : org === true;
 }
 
 /** `onChanged`: a decision or a cancellation landed — the page reads what depends on it again (my balances). */
@@ -255,7 +299,7 @@ export function RequestsPanel({ canDecide, mine = false, epoch = 0, onChanged }:
             {deciding.row.balance && ` · ${tn('p9.leave.balanceAfter', deciding.row.balance.afterApproval)}`}
           </p>
           {/* §13.L1: the figures count days the next leave year will still get — said, so the approver sees no false minus. */}
-          {deciding.row.balance?.expected ? <ExpectedParts parts={deciding.row.balance.parts} testId="leave-decide-expected" after /> : null}
+          <ExpectedParts parts={deciding.row.balance?.parts} expected={deciding.row.balance?.expected === true} typeCode={deciding.row.typeCode} testId="leave-decide-expected" after />
           {deciding.row.impact?.plannedVisits ? <p className="mb-3 text-sm text-amber-900">{tn('p9.leave.impactHint', deciding.row.impact.plannedVisits)}</p> : null}
         </DecideDialog>
       )}
@@ -475,7 +519,9 @@ export function BalancesPanel({ canAdjust, userId }: { canAdjust: boolean; userI
   const fmt = useFieldFormat();
   const types = useMaster('leave_type');
   // review of 83b947a S5: opens on the running leave year; the start month only when really known (no guessed date)
-  const startMonth = useLeaveStartMonth();
+  // §13.L1 (server 82ebd02): the rows say the start month too (for those who may not read the organization policy).
+  const [fromRows, setFromRows] = useState<number | null>(null);
+  const startMonth = useLeaveStartMonth() ?? fromRows;
   const year = leaveYearOf(orgDayOf(), startMonth);
   const [picked, setY] = useState<number | null>(null);
   const y = picked ?? year;
@@ -483,6 +529,11 @@ export function BalancesPanel({ canAdjust, userId }: { canAdjust: boolean; userI
   const [ledgerOf, setLedgerOf] = useState<LeaveBalance | null>(null);
   const [adjusting, setAdjusting] = useState<LeaveBalance | 'new' | null>(null);
   const list = usePaged((pg) => leaveApi.balances({ year: y, typeCode: typeCode || undefined, userId, page: pg, pageSize: 50 }), [y, typeCode, userId]);
+  const rowsStart = list.data?.rows.find((r) => r.yearStartMonth)?.yearStartMonth ?? null;
+  if (rowsStart && rowsStart !== fromRows) {
+    rememberLeaveStartMonth(rowsStart);
+    setFromRows(rowsStart);
+  }
   // §13.L1: a leave year that has not begun shows posted days only (none yet); say when the monthly days come, for the
   // types that accrue (metadata `accrualPerMonth`). The year starts in the policy's month (`leave.yearStartMonth`).
   const yearStart = startMonth ? `${y}-${String(startMonth).padStart(2, '0')}-01` : null;
@@ -816,7 +867,7 @@ export function ApplyDialog({ onClose, onDone }: { onClose: () => void; onDone: 
             {tn('p9.leave.workingDays', pv.days, { n: fmt.num(pv.days) })} {t('p9.leave.balanceAfterIs', { n: fmt.num(pv.afterApproval) })}
             {pv.afterApproval < 0 && <span className="ml-1 font-medium text-amber-800">{t('p9.leave.moreThanAvailable')}</span>}
           </p>
-          {pv.expected ? <ExpectedParts parts={pv.parts} /> : null}
+          <ExpectedParts parts={pv.parts} expected={pv.expected === true} typeCode={typeCode} />
           {pv.plannedVisits > 0 && <p className="text-amber-900">{tn('p9.leave.impactHint', pv.plannedVisits)}</p>}
           {pv.documentRequired && <p className="text-ink-2">{t('p9.leave.documentRequired')}</p>}
           {pv.overlapping && (

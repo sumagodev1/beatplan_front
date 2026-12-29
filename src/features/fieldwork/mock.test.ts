@@ -265,6 +265,21 @@ describe('leave (§4)', () => {
     expect(two.status).toBe(409);
     expect(two.details).toMatchObject({ requested: 2, year: 2027, expected: true });
   });
+  it('§13.L1 (server 29dd712, 82ebd02) a request over two leave years: parts for each year, the short one refused, the start month named', async () => {
+    caller = { tenantId: 'ten_nova', userId: field };
+    // 2026-12-31 (Thu) and 2027-01-01 (Fri): one day in each year
+    const pv = S.leavePreviewSchema.parse((await api.get('/admin/leave/preview?typeCode=CASUAL&fromDate=2026-12-31&toDate=2027-01-01')).data);
+    expect(pv.parts?.map((x) => [x.year, x.requested])).toEqual([
+      [2026, 1],
+      [2027, 1],
+    ]);
+    const bal = await get(`/admin/leave/balances?userId=${field}&year=2026&pageSize=50`, z.array(S.leaveBalanceSchema));
+    expect(bal.every((b) => b.yearStartMonth === 1)).toBe(true);
+    // UNPAID-like types aside, a year without days (2028) inside a two-year request is refused with that year
+    const refused = await fail(api.post('/admin/leave/requests', { typeCode: 'CASUAL', fromDate: '2027-12-31', toDate: '2028-01-03', reason: 'x' }));
+    expect(refused.details).toMatchObject({ year: 2028, yearStartMonth: 1, reason: 'YEAR_NOT_OPENED' });
+    expect((refused.details as { parts: unknown[] }).parts).toHaveLength(2);
+  });
   it('half days as the server reads them: afternoon start (fromHalf SECOND) or morning end (toHalf FIRST); a morning and an afternoon request do not overlap, a full day on top does', async () => {
     caller = { tenantId: 'ten_nova', userId: field };
     const bal = await get(`/admin/leave/balances?userId=${field}&year=2026&pageSize=50`, z.array(S.leaveBalanceSchema));

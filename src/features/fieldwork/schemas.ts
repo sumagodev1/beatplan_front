@@ -382,7 +382,22 @@ export const leavePreviewSchema = z
 export type LeavePreview = z.infer<typeof leavePreviewSchema>;
 /** §11.4 LeaveBalanceRow — one per employee × active type (`version` 0 = no row yet). */
 export const leaveBalanceSchema = z
-  .object({ userId: s, userName: opt(s), typeCode: s, typeLabels: reqLabels, year: n, opening: n, accrued: n, used: n, pending: n, adjusted: n, available: n, version: n })
+  .object({
+    userId: s,
+    userName: opt(s),
+    typeCode: s,
+    typeLabels: reqLabels,
+    year: n,
+    /** §13.L1 (server 82ebd02): the month the leave year begins in (4 and 2026 = April 2026 to March 2027). */
+    yearStartMonth: z.number().int().nullish(),
+    opening: n,
+    accrued: n,
+    used: n,
+    pending: n,
+    adjusted: n,
+    available: n,
+    version: n,
+  })
   .loose();
 export type LeaveBalance = z.infer<typeof leaveBalanceSchema>;
 /** §13.B7a-3 `GET /me/leave` (schema `MobileLeave`): my balances of the current leave year, my requests, types, policy. */

@@ -70,9 +70,27 @@ describe('request drawer', () => {
     expect(snap).toHaveTextContent('At the time of the request:');
     expect(within(snap).getByTestId('ai-leave-available')).toHaveTextContent('4');
     expect(within(snap).getByTestId('ai-leave-after')).toHaveTextContent('2');
-    expect(within(snap).getByTestId('ai-leave-expected')).toHaveTextContent('The balance after this request counts days that are not on the balance yet:Leave year 2027: -1 day on the balance');
+    expect(within(snap).getByTestId('ai-leave-expected')).toHaveTextContent(
+      'The balance after this request counts days that are not on the balance yet:Leave year 2027: 2 days of this request, -1 day on the balance',
+    );
     expect(snap).toHaveTextContent('3 planned');
     expect(screen.queryByText(/form is not available/i)).toBeNull();
+  });
+  it("a request over two leave years, all posted: the years with the snapshot's own start month (§13.L1)", async () => {
+    const parts = [
+      { year: 2026, requested: 1, posted: 4, accrual: 0, carryForward: 0, available: 4 },
+      { year: 2027, requested: 1, posted: 0, accrual: 0, carryForward: 0, available: 0 },
+    ];
+    open(detail('leave_request', { ...leave, fromDate: '2027-03-31', toDate: '2027-04-01', balanceExpected: false, balanceParts: parts, yearStartMonth: 4 }));
+    const box = await screen.findByTestId('ai-leave-expected');
+    expect(box).toHaveTextContent('This request has days in more than one leave year:');
+    expect(box).toHaveTextContent('Leave year 2026–2027: 1 day of this request, 4 days on the balance.');
+    expect(box).toHaveTextContent('Leave year 2027–2028: 1 day of this request, 0 days on the balance.');
+  });
+  it('an older snapshot without parts or start month: no parts', async () => {
+    open(detail('leave_request', { ...leave, balanceExpected: false }));
+    await screen.findByTestId('ai-leave-snapshot');
+    expect(screen.queryByTestId('ai-leave-expected')).toBeNull();
   });
   it('a leave request the approver may not read: no figures', async () => {
     open(detail('leave_request', {}, 'HIDDEN'));

@@ -25,6 +25,8 @@ const leaveSnapshotSchema = z
     balanceAfter: num,
     balanceExpected: z.boolean().nullish(),
     balanceParts: z.array(leaveBalancePartSchema).nullish(),
+    /** §13.L1 (server 82ebd02): absent from older snapshots. */
+    yearStartMonth: z.number().int().min(1).max(12).nullish(),
     plannedVisits: num,
   })
   .loose();
@@ -69,7 +71,7 @@ export function LeaveRequestSnapshot({ data }: { data: Record<string, unknown> }
           </>
         )}
       </dl>
-      {d.balanceExpected ? <ExpectedParts parts={d.balanceParts ?? undefined} testId="ai-leave-expected" after /> : null}
+      <ExpectedParts parts={d.balanceParts} expected={d.balanceExpected === true} typeCode={d.typeCode} startMonth={d.yearStartMonth} testId="ai-leave-expected" after />
       {d.plannedVisits ? <p className="text-amber-900">{tn('p9.leave.impactHint', d.plannedVisits)}</p> : null}
     </div>
   );

@@ -475,6 +475,8 @@ export const enP11 = {
   // §13.L1 leave of the next leave year: days not posted yet
   'p11.leave.expected': 'This counts days that are not on the balance yet:',
   'p11.leave.part': 'Leave year {year}: {pieces}.',
+  'p11.leave.part.requested.one': '{n} day of this request',
+  'p11.leave.part.requested': '{n} days of this request',
   'p11.leave.part.posted.one': '{n} day on the balance',
   'p11.leave.part.posted': '{n} days on the balance',
   'p11.leave.part.accrual.one': '{n} day still to be added monthly',
@@ -484,9 +486,13 @@ export const enP11 = {
   'p11.leave.yearAhead': 'Days for {year} are added monthly from {date} ({types}); days carried over come when the year before ends. Until then this list shows the days already posted.',
   'p11.leave.yearAheadNoDate':
     'Days for {year} are added monthly once that leave year begins ({types}); days carried over come when the year before ends. Until then this list shows the days already posted.',
+  'p11.leave.byYear': 'This request has days in more than one leave year:',
+  'p11.leave.part.short.one': '{n} day short in this year.',
+  'p11.leave.part.short': '{n} days short in this year.',
   'p11.leave.expectedAfter': 'The balance after this request counts days that are not on the balance yet:',
   'p11.leaveYear.span': '{from}–{to}',
   'err.INSUFFICIENT_BALANCE.YEAR_NOT_OPENED': 'The leave year {year} has no days yet, and none are added by themselves. Ask your admin to add the days for {year}.',
+  'err.INSUFFICIENT_BALANCE.year': 'Not enough days in the leave year {year}: available {available}, needed {requested} in that year.',
   'err.INSUFFICIENT_BALANCE.expected': 'Not enough days, even counting the days still to be added: available {available}, needed {requested}.',
   // P11-C48 A3: what a hand-over adds to the new person's days (transfer / exit and their previews)
   'p7.life.warn.CAPACITY_EXCEEDED': '{name} would have {planned} visits on {date}, the limit is {max}.',

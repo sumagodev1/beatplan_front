@@ -56,7 +56,20 @@ export function PeopleBreakdown({ codes, subject, period, filters, by = 'PEOPLE'
   const fmt = useInsightFormat();
   const search = q?.trim() || undefined;
   const key = JSON.stringify([codes, subject, period, filters ?? null, by, tree, search]);
-  const res = useAsync(() => fetchBreakdown({ codes: [...codes], ...(subject ? { subject } : {}), ...(filters && Object.keys(filters).length ? { filters } : {}), period, by, ...(tree ? { tree } : {}), ...(search ? { q: search } : {}), pageSize: 100 }), [key]);
+  const res = useAsync(
+    () =>
+      fetchBreakdown({
+        codes: [...codes],
+        ...(subject ? { subject } : {}),
+        ...(filters && Object.keys(filters).length ? { filters } : {}),
+        period,
+        by,
+        ...(tree ? { tree } : {}),
+        ...(search ? { q: search } : {}),
+        pageSize: 100,
+      }),
+    [key],
+  );
   const a = res.data;
   const rowName = (k: KpiBreakdown['rows'][number]['key']) => (k.kind === 'DAY' ? fmt.date(k.date) : k.name);
   const listed = by !== 'DAY';

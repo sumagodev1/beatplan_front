@@ -29,7 +29,19 @@ export interface RankingProps {
 
 export function Ranking({ code, subject, period, filters, length, title, fetchBreakdown = insightsApi.breakdown, testId }: RankingProps) {
   const key = JSON.stringify([code, subject, period, filters ?? null, length]);
-  const res = useAsync(() => fetchBreakdown({ codes: [code], ...(subject ? { subject } : {}), ...(filters && Object.keys(filters).length ? { filters } : {}), period, by: 'PEOPLE', sort: { by: 'VALUE', code, dir: 'DESC' }, pageSize: length }), [key]);
+  const res = useAsync(
+    () =>
+      fetchBreakdown({
+        codes: [code],
+        ...(subject ? { subject } : {}),
+        ...(filters && Object.keys(filters).length ? { filters } : {}),
+        period,
+        by: 'PEOPLE',
+        sort: { by: 'VALUE', code, dir: 'DESC' },
+        pageSize: length,
+      }),
+    [key],
+  );
   const a = res.data;
   const kpi = a?.columns[0]?.label;
   // the server chose the caller (not placed in a team): a person has no ranking, so say there is no team

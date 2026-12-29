@@ -21,9 +21,8 @@ test('default keys, then Roads for one organization', async ({ page }) => {
   await expect(page.getByTestId('map-key-web-state')).toHaveText('Stored, ends in aaaa');
   await expect(page.getByLabel('Browser map key')).toHaveValue('');
   await axeScan(page);
-  // client-side navigation: the sample answers live as long as the page
-  await page.getByRole('link', { name: 'Organizations', exact: true }).first().click();
-  await expectScreenReady(page);
+  // client-side navigation (no reload: the sample answers live as long as the page); not through the side menu,
+  // which a tablet keeps closed
   await page.evaluate(() => {
     history.pushState({}, '', '/sa/tenants/ten_nova?tab=maps');
     dispatchEvent(new PopStateEvent('popstate'));

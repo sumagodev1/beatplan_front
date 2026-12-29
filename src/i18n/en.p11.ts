@@ -217,7 +217,7 @@ export const enP11 = {
   'insights.map.allPlaced': 'Everything shown has a position on the map.',
   'insights.map.atCustomer': 'shown at the {customer}’s place',
   'insights.map.atCheckIn': 'where the check-in was made',
-  'insights.map.atCustomerNote': 'Some completed {visits} are shown at the {customer}’s place, because you may not see where their check-in was made. That dot is not where the person was.',
+  'insights.map.atCustomerNote': 'Some completed {visits} are shown at the {customer}’s place, not where the check-in was made. That dot is not where the person was.',
   'insights.map.clustered': 'There are too many to show one by one; numbers show how many are in each place. Zoom in and choose “Show this area”.',
   'insights.filters.node': 'Reporting unit',
   'insights.filters.territory': '{Territory}',

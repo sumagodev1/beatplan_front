@@ -1,5 +1,5 @@
 /**
- * Phase 11 W7: the calendar of the organization, the team and the person (B9 `GET /insights/calendar`, SERVER-PENDING).
+ * Phase 11 W7: the calendar of the organization, the team and the person (B9 `GET /insights/calendar`).
  * A month of six weeks from the organization's first day of the week; per day the days off and one line per layer with
  * the server's count — "—" with the reason when there is none, never 0. The days off say whose calendar they are
  * (`calendarBasis`), and a node says when somebody in it has another calendar (`mixed`). A layer the caller may not see
@@ -18,12 +18,12 @@ import { ErrorState, LoadingState, Pager } from '@/features/platform/ui';
 import { useP9Paths } from '@/features/fieldwork/ui';
 import { useOrgFormat } from '@/features/orgcore/ui';
 import { insightsApi } from '../api';
-import { FilterPicker } from '../FilterPicker';
 import { reasonText } from '../kpiFormat';
 import { useInsightFormat } from '../useInsightFormat';
 import { calendarApi } from './api';
 import { calendarItemLink } from './links';
 import { CALENDAR_LAYERS, type CalendarAnswer, type CalendarCell, type CalendarLayer } from './types';
+import { SubjectPickers } from './SubjectPickers';
 import { useLayerSubject } from './useLayerSubject';
 
 export type CalendarScope = 'ORG' | 'TEAM' | 'MINE';
@@ -91,10 +91,10 @@ export function CalendarPage({ scope }: { scope: CalendarScope }) {
 
   // nothing chosen: the first node the caller sees (their own place in the tree), else their own calendar
   const mine = scope === 'MINE';
-  const firstNode = useAsync(mine || subject.nodeId || subject.userId ? null : () => insightsApi.filterOptions({ for: 'CALENDAR', kind: 'NODE', pageSize: 1 }), [mine, subject.nodeId, subject.userId]);
+  const firstNode = useAsync(mine || subject.node || subject.userId ? null : () => insightsApi.filterOptions({ for: 'CALENDAR', kind: 'NODE', pageSize: 1 }), [mine, subject.node, subject.userId]);
   const fallbackNode = firstNode.data?.available ? (firstNode.data.items[0]?.id ?? null) : null;
-  const defaultKnown = mine || !!subject.nodeId || !!subject.userId || !!firstNode.data || !!firstNode.error;
-  const nodeId = mine ? null : (subject.nodeId ?? (subject.userId ? null : fallbackNode));
+  const defaultKnown = mine || !!subject.node || !!subject.userId || !!firstNode.data || !!firstNode.error;
+  const nodeId = mine ? null : (subject.node ?? (subject.userId ? null : fallbackNode));
   const userId = mine ? null : subject.userId;
   const ready = subject.ready && defaultKnown && shown.length > 0;
   const key = JSON.stringify([from, to, nodeId, userId, shown]);
@@ -119,28 +119,7 @@ export function CalendarPage({ scope }: { scope: CalendarScope }) {
         </div>
         {!mine && (
           <>
-            <FilterPicker
-              id="cal-node"
-              className="w-56"
-              label={t('insights.filters.node')}
-              for="CALENDAR"
-              kind="NODE"
-              value={subject.nodeId}
-              onChange={(id) => subject.choose('nodeId', id)}
-              onChecked={(c) => subject.onChecked('nodeId', c)}
-              fetchOptions={insightsApi.filterOptions}
-            />
-            <FilterPicker
-              id="cal-person"
-              className="w-56"
-              label={t('insights.filters.employee')}
-              for="CALENDAR"
-              kind="EMPLOYEE"
-              value={subject.userId}
-              onChange={(id) => subject.choose('userId', id)}
-              onChecked={(c) => subject.onChecked('userId', c)}
-              fetchOptions={insightsApi.filterOptions}
-            />
+            <SubjectPickers screen="CALENDAR" prefix="cal" subject={subject} />
           </>
         )}
       </div>
@@ -299,7 +278,8 @@ function ItemList({ cell, paths }: { cell: CalendarCell; paths: ReturnType<typeo
             ) : (
               <span className="min-w-0 flex-1 truncate">{it.title}</span>
             )}
-            <Badge tone="neutral">{it.stateLabel}</Badge>
+            {/* the server's label of the state; without one, its code */}
+            <Badge tone="neutral">{it.stateLabel ?? it.state}</Badge>
           </li>
         );
       })}

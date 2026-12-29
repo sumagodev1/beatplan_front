@@ -1,5 +1,5 @@
 /**
- * Phase 11 W7: the calendar and the map screens from B9's answers (SERVER-PENDING) — counts never read as 0 when the
+ * Phase 11 W7: the calendar and the map screens from B9's answers — counts never read as 0 when the
  * server has none, whose days off they are, a node with other calendars said so, layers left out named, a day's items
  * and people, a choice from the URL checked first; on the map a completed visit at the customer's place is said to be
  * there, objects without a position are listed.

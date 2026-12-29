@@ -1,5 +1,5 @@
 /**
- * Phase 11 W7: the map of the organization and of the team (B9 `GET /insights/map`, SERVER-PENDING), drawn by the map
+ * Phase 11 W7: the map of the organization and of the team (B9 `GET /insights/map`), drawn by the map
  * every web screen uses (Google with a key, else the simulated map; Roads stays off). Layers, date and subject are kept
  * in the URL. A completed visit sits at its check-in only where the server allows it; otherwise at the customer
  * (`at: CUSTOMER`) and the map says so, so nobody reads the customer's place as where the person was. More than the
@@ -17,11 +17,10 @@ import { MapLegend, SimulatedMap, type LegendItem, type MapCircle, type MapMarke
 import type { MapBounds, MapCluster } from '@/components/domain/map/types';
 import { ErrorState, LoadingState } from '@/features/platform/ui';
 import { useP9Paths } from '@/features/fieldwork/ui';
-import { insightsApi } from '../api';
-import { FilterPicker } from '../FilterPicker';
 import { calendarApi } from './api';
 import { mapObjectLink } from './links';
 import { MAP_LAYERS, type MapAnswer, type MapLayer, type MapShape } from './types';
+import { SubjectPickers } from './SubjectPickers';
 import { useLayerSubject } from './useLayerSubject';
 
 /** One colour per layer, in the fixed order of the layers (never by rank). */
@@ -78,14 +77,14 @@ export function MapPage({ scope }: { scope: 'ORG' | 'TEAM' }) {
       { replace: true },
     );
   const ready = subject.ready && shown.length > 0;
-  const key = JSON.stringify([shown, date, subject.nodeId, subject.userId, bbox]);
+  const key = JSON.stringify([shown, date, subject.node, subject.userId, bbox]);
   const res = useAsync(
-    ready ? () => calendarApi.map({ layers: shown, date, ...(subject.nodeId ? { nodeId: subject.nodeId } : subject.userId ? { userId: subject.userId } : {}), ...(bbox ? { bbox } : {}) }) : null,
+    ready ? () => calendarApi.map({ layers: shown, date, ...(subject.node ? { nodeId: subject.node } : subject.userId ? { userId: subject.userId } : {}), ...(bbox ? { bbox } : {}) }) : null,
     [key, ready],
   );
   const a = res.data;
   // the view is fitted to the first answer of a choice only, so asking for an area never moves the map by itself
-  const fitKey = JSON.stringify([shown, date, subject.nodeId, subject.userId]);
+  const fitKey = JSON.stringify([shown, date, subject.node, subject.userId]);
   const fitted = useRef<{ key: string; points: { lat: number; lng: number }[] } | null>(null);
   const drawn = useMemo(() => (a ? draw(a, paths, navigate) : null), [a, paths, navigate]);
   if (a && drawn && fitted.current?.key !== fitKey) fitted.current = { key: fitKey, points: drawn.fit };
@@ -98,28 +97,7 @@ export function MapPage({ scope }: { scope: 'ORG' | 'TEAM' }) {
         <Field label={t('insights.map.date')} htmlFor="map-date" className="w-44">
           <Input id="map-date" type="date" value={date} onChange={(e) => set({ date: e.target.value || null })} data-testid="map-date" />
         </Field>
-        <FilterPicker
-          id="map-node"
-          className="w-56"
-          label={t('insights.filters.node')}
-          for="MAP"
-          kind="NODE"
-          value={subject.nodeId}
-          onChange={(id) => subject.choose('nodeId', id)}
-          onChecked={(c) => subject.onChecked('nodeId', c)}
-          fetchOptions={insightsApi.filterOptions}
-        />
-        <FilterPicker
-          id="map-person"
-          className="w-56"
-          label={t('insights.filters.employee')}
-          for="MAP"
-          kind="EMPLOYEE"
-          value={subject.userId}
-          onChange={(id) => subject.choose('userId', id)}
-          onChecked={(c) => subject.onChecked('userId', c)}
-          fetchOptions={insightsApi.filterOptions}
-        />
+        <SubjectPickers screen="MAP" prefix="map" subject={subject} />
       </div>
       <fieldset className="mb-3 flex flex-wrap gap-x-4 gap-y-1" data-testid="map-layers">
         <legend className="sr-only">{t('insights.map.layers')}</legend>

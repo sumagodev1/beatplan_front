@@ -1,5 +1,5 @@
 /**
- * Phase 11 W7: the calendar and map routes of the in-browser mock, from the shapes of B9 (SERVER-PENDING). Counts and
+ * Phase 11 W7: the calendar and map routes of the in-browser mock, by the shapes of B9 (docs/openapi.json since e5ba368). Counts and
  * items come from the same seeded records (field work: attendance days, leave, visits, tasks; org core: customers,
  * beats, territories, geofences, calendars), so a day's count and its items agree. Rules kept from the contract:
  *
@@ -103,11 +103,22 @@ function layersOf<L extends string>(raw: string | null, all: readonly L[]): L[] 
 }
 
 /** The people a node holds today (primary place in the node or below). */
+/** The tree a node is in: B9 takes a node of either tree as `nodeId` (filter-options offer NODE and TERRITORY_NODE). */
+function treeOf(tenantId: string, nodeId: string): typeof REPORTING_TREE | typeof TERRITORY_TREE | null {
+  if (mockTreeNodes(tenantId, REPORTING_TREE).some((n) => n.id === nodeId)) return REPORTING_TREE;
+  return mockTreeNodes(tenantId, TERRITORY_TREE).some((n) => n.id === nodeId) ? TERRITORY_TREE : null;
+}
+/** A node is offered when either of its kinds offers it. */
+function nodeOffered(tenantId: string, userId: string, keys: readonly string[], nodeId: string, today: string): boolean {
+  return offeredIds(tenantId, userId, keys, 'NODE', today).has(nodeId) || offeredIds(tenantId, userId, keys, 'TERRITORY_NODE', today).has(nodeId);
+}
+
 function membersOf(tenantId: string, nodeId: string, today: string): string[] {
   const sub = mockSubtreeNodeIds(tenantId, nodeId);
+  const tree = treeOf(tenantId, nodeId) ?? REPORTING_TREE;
   return mockTenantUsers(tenantId)
     .filter((u) => {
-      const home = mockPrimaryNodeOf(tenantId, u.id, REPORTING_TREE, today);
+      const home = mockPrimaryNodeOf(tenantId, u.id, tree, today);
       return !!home && sub.has(home);
     })
     .map((u) => u.id);
@@ -154,8 +165,8 @@ function whoOf(c: Caller, q: URLSearchParams, keys: string[], today: string): Wh
     if (userId !== c.userId && !offeredIds(c.tenantId, c.userId, keys, 'EMPLOYEE', today).has(userId)) throw notFound();
     return { own: userId === c.userId, userIds: [userId], subject: { kind: 'USER', id: u.id, code: u.employeeCode ?? null, name: u.name }, person: true, nodeId: null };
   }
-  if (!offeredIds(c.tenantId, c.userId, keys, 'NODE', today).has(nodeId!)) throw notFound();
-  const node = mockTreeNodes(c.tenantId, REPORTING_TREE).find((n) => n.id === nodeId)!;
+  if (!nodeOffered(c.tenantId, c.userId, keys, nodeId!, today)) throw notFound();
+  const node = mockTreeNodes(c.tenantId, treeOf(c.tenantId, nodeId!)!).find((n) => n.id === nodeId)!;
   // a node lists the people the caller may see in it (the rest leave `hiddenPeople`)
   const seen = new Set<string>();
   for (const k of keys) {
@@ -316,14 +327,15 @@ export function installCalendarMock(server: MockServer, auth: { tenantCaller(req
       const bad = idShapeIssues([...(userId ? [['userId', userId] as [string, string]] : []), ...(nodeId ? [['nodeId', nodeId] as [string, string]] : [])]);
       if (bad.length) throw invalid(bad);
       if (userId && userId !== c.userId && !offeredIds(c.tenantId, c.userId, keys, 'EMPLOYEE', today).has(userId)) throw notFound();
-      if (nodeId && !offeredIds(c.tenantId, c.userId, keys, 'NODE', today).has(nodeId)) throw notFound();
+      if (nodeId && !nodeOffered(c.tenantId, c.userId, keys, nodeId, today)) throw notFound();
       const { layers, omitted, perms } = layerAccess(c, MAP_LAYER_KEYS, asked, false);
       const auth8 = authzOf(c.tenantId, c.userId).scopesByPermission;
       const visible = (key: string) => {
         const v = mockVisibleUsers(c.tenantId, c.userId, key);
         return (id: string | null) => !!id && (id === c.userId || v === 'ALL' || v.has(id));
       };
-      const narrow = userId ? new Set([userId]) : nodeId ? new Set(membersOf(c.tenantId, nodeId, today)) : null;
+      // P11-C63(b): the structure of the day asked for, never today's
+      const narrow = userId ? new Set([userId]) : nodeId ? new Set(membersOf(c.tenantId, nodeId, date)) : null;
       const inFilter = (id: string | null) => !narrow || (!!id && narrow.has(id));
       const org = mockOrgCoreTenant(c.tenantId);
       const customers = org.customers.filter((x) => x.status !== 'DELETED');

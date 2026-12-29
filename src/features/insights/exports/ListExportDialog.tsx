@@ -39,13 +39,15 @@ import type { CustomerExportFilters, ExportCreateRequest, ExportFormat, ExportLi
  * Whether the list's total is exactly the file's rows: everything the person may see is inside what they may export
  * (`grantWithin`, DATA_SCOPE_RULES §4 — ORG, the same kind no deeper, or seeing only one's own). Otherwise the total is
  * only an upper bound (review: "up to") — a reporting line and a territory never contain each other (review of 83b947a
- * N4). Unknown scopes (an older server) count as not exact.
+ * N4). Without per-permission scopes (an older server, the browser sample) one scope stands for every permission, as for
+ * giving roles (`grants.ts` actorGrant): the rows are exact. Per-permission scopes without one of the two: not exact.
  */
 function useExportRowsExact(list: ExportList): boolean {
   const actor = useActor();
+  if (!actor.scopes) return true;
   const r = LIST_RIGHTS[list];
-  const view = actor.scopes?.[r.view];
-  const exp = actor.scopes?.[r.export];
+  const view = actor.scopes[r.view];
+  const exp = actor.scopes[r.export];
   if (!view || !exp) return false;
   return grantWithin(view, exp);
 }

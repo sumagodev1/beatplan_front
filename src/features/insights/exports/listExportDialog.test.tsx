@@ -277,6 +277,13 @@ describe('ListExportDialog: rows that are only an upper bound', () => {
     show(1200);
     expect(await screen.findByTestId('list-export-rows')).toHaveTextContent('Up to');
   });
+  it('no per-permission scopes (older server, browser sample): one scope for both, exact rows, limits block', async () => {
+    useServerAuthz.setState({ authz: null });
+    api.options.mockRejectedValue(new ApiError({ code: 'FORBIDDEN', message: 'x', status: 403 }));
+    show(150_000);
+    expect(await screen.findByTestId('list-export-rows')).not.toHaveTextContent('Up to');
+    expect(screen.getByTestId('list-export-start')).toBeDisabled();
+  });
   it('exporting the whole organization: exact, whatever the view', async () => {
     sameScopes('TERRITORY_SUBTREE', 'ORG');
     show(1200);

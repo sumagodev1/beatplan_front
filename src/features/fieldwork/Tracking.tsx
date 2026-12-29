@@ -533,7 +533,13 @@ export function TimelinePanel({ userId, onUser }: { userId: string | null; onUse
               <Tile label={t('p9.trk.points')} value={`${d.filteredCount}/${d.rawCount}`} />
             </div>
             {d.points.length === 0 ? (
-              <EmptyState icon={Route} title={t('p9.trk.noPoints')} description={t('p9.trk.noPointsHint')} />
+              <EmptyState
+                icon={Route}
+                title={t('p9.trk.noPoints')}
+                // locations arrived but the distance filter left every one out (low accuracy, a mock position, an
+                // impossible jump): the answer does not say which, so no cause is named (GAPS: dropped counts)
+                description={d.rawCount > 0 ? tn('p9.trk.noUsablePoints', d.rawCount, { n: fmt.num(d.rawCount) }) : t('p9.trk.noPointsHint')}
+              />
             ) : (
               <>
                 <SimulatedMap

@@ -573,6 +573,9 @@ export const enP9 = {
   'p9.trk.points': 'Points used',
   'p9.trk.noPoints': 'No locations on this day',
   'p9.trk.noPointsHint': 'The person did not check in, did not give consent, or the phone was offline.',
+  // the phone sent locations, and the server's distance filter used none of them
+  'p9.trk.noUsablePoints.one': '{n} location arrived from the phone on this day, but it could not be used for the route.',
+  'p9.trk.noUsablePoints': '{n} locations arrived from the phone on this day, but none of them could be used for the route.',
   'p9.trk.path': 'Path',
   'p9.trk.stop': 'Stop',
   'p9.trk.visit': 'Visit',

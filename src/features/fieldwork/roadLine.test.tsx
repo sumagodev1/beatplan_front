@@ -171,3 +171,26 @@ it('Roads switched off in the sample data: the sample organization has Roads off
   expect(mock.tenant('ten_nova').roadsEnabled).toBe(false);
   expect(mock.roadPath()).toEqual({ status: 'UNAVAILABLE', segments: [], simulated: false });
 });
+
+it('no locations on the day: the old reasons; locations that arrived but none used: said so, with no cause named', async () => {
+  calls.road.mockResolvedValue({ status: 'UNAVAILABLE' });
+  const empty = (rawCount: number) => ({ ...day(orgDayOf()), points: [], distanceKm: 0, rawCount, filteredCount: 0 });
+  calls.timeline.mockResolvedValue(empty(0));
+  const view = render(
+    <MemoryRouter>
+      <TimelinePanel userId="u" onUser={() => undefined} />
+    </MemoryRouter>,
+  );
+  expect(await screen.findByText('The person did not check in, did not give consent, or the phone was offline.')).toBeInTheDocument();
+  view.unmount();
+  // seen with a real phone: checked in, consent given, online, 3 points all at 100 m against a 50 m limit
+  calls.timeline.mockResolvedValue(empty(3));
+  render(
+    <MemoryRouter>
+      <TimelinePanel userId="u" onUser={() => undefined} />
+    </MemoryRouter>,
+  );
+  expect(await screen.findByText('3 locations arrived from the phone on this day, but none of them could be used for the route.')).toBeInTheDocument();
+  expect(screen.queryByText(/did not check in/)).toBeNull();
+  expect(screen.queryByText(/accura/i)).toBeNull();
+});

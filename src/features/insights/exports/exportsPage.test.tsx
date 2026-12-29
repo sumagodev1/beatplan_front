@@ -3,7 +3,7 @@
  * becomes ready or fails, and the states of the page (loading, empty, error, no permission, module off, not in plan).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { ApiError } from '@/api/errors';
 import { useToasts } from '@/store/toast';
@@ -26,6 +26,8 @@ const { default: ExportsPage } = await import('./ExportsPage');
 const job = (p: Partial<ExportJob> = {}): ExportJob => ({
   id: 'j1',
   source: { list: 'CUSTOMERS' },
+  filters: { status: 'ACTIVE' },
+  locale: 'en',
   info: [{ label: 'Status', value: 'Active' }],
   title: 'Customers',
   format: 'CSV',
@@ -67,6 +69,8 @@ beforeEach(() => {
   api.options.mockResolvedValue(options);
 });
 afterEach(() => {
+  // unmount first: a page still polling must not call the mocks once they are reset
+  cleanup();
   vi.useRealTimers();
   Object.values(api).forEach((f) => f.mockReset());
   useToasts.setState({ items: [] });
@@ -124,7 +128,7 @@ describe('ExportsPage', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(3_100);
     });
-    await waitFor(() => expect(screen.getByTestId('exports-said')).toHaveTextContent('Your export Customers is ready'));
+    await waitFor(() => expect(screen.getByTestId('exports-said')).toHaveTextContent('Your export customers-2027-01-11.csv is ready'));
     expect(useToasts.getState().items.filter((x) => x.tone === 'success')).toHaveLength(1);
     api.download.mockResolvedValue({ url: 'data:text/csv,a', expiresAt: future, fileName: 'customers.csv' });
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);

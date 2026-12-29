@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { masterOptionsApi } from '@/features/studio/api';
+import { ApiError } from '@/api/errors';
 import { mePreferencesApi, notificationsApi } from '@/features/fieldwork/api';
 import { securityApi } from '@/features/security/api';
 import { enterLiveMode, leaveLiveMode } from '@/test/liveMode';
@@ -43,7 +44,7 @@ beforeEach(() => {
     quietHours: { start: '21:00', end: '08:00', editable: false },
     events: [{ eventCode: 'task.assigned', labels: { en: 'Task assigned to me' }, mandatory: false, channels: [{ channel: 'PUSH', available: true, enabled: true, locked: false }] }],
   } as never);
-  vi.spyOn(mePreferencesApi, 'get').mockResolvedValue({ language: 'mr' });
+  vi.spyOn(mePreferencesApi, 'get').mockResolvedValue(prefs('mr'));
   // Every call the page makes is answered here: an unanswered one would reach the sample mock without a token.
   vi.spyOn(securityApi, 'mySessions').mockResolvedValue([]);
 });
@@ -51,6 +52,9 @@ afterEach(() => {
   vi.restoreAllMocks();
   leaveLiveMode();
 });
+
+/** `MePreferences`: my language, the organization's languages (en, hi, mr unless given) and its default (en). */
+const prefs = (language: string | null, languages = ['en', 'hi', 'mr']) => ({ language, languages, defaultLanguage: 'en' });
 
 const page = () =>
   render(
@@ -75,13 +79,33 @@ describe('my profile, live mode', () => {
   });
 
   it('the language is the server one and saving sends it to the server', async () => {
-    const save = vi.spyOn(mePreferencesApi, 'set').mockResolvedValue({ language: 'hi' });
+    const save = vi.spyOn(mePreferencesApi, 'set').mockResolvedValue(prefs('hi'));
     page();
     const select = (await screen.findByTestId('profile-language')) as HTMLSelectElement;
     await waitFor(() => expect(select.value).toBe('mr'));
     fireEvent.change(select, { target: { value: 'hi' } });
     fireEvent.click(screen.getByTestId('profile-language-save'));
     await waitFor(() => expect(save).toHaveBeenCalledWith('hi'));
+  });
+
+  it('the choices are the languages the organization offers; a saved one no longer offered stays, marked', async () => {
+    vi.mocked(mePreferencesApi.get).mockResolvedValue(prefs('mr', ['en', 'hi']));
+    page();
+    const select = (await screen.findByTestId('profile-language')) as HTMLSelectElement;
+    await waitFor(() => expect(select.value).toBe('mr'));
+    expect([...select.options].map((o) => o.textContent)).toEqual(['Organization default (English)', 'English', 'Hindi', 'Marathi (no longer offered)']);
+  });
+
+  it('a language the organization does not offer is refused in words', async () => {
+    vi.spyOn(mePreferencesApi, 'set').mockRejectedValue(
+      new ApiError({ code: 'VALIDATION_FAILED', message: 'Invalid request', status: 400, details: [{ path: 'language', code: 'NOT_IN_LANGUAGES', params: { languages: ['en'] } }] }),
+    );
+    page();
+    const select = (await screen.findByTestId('profile-language')) as HTMLSelectElement;
+    await waitFor(() => expect(select.value).toBe('mr'));
+    fireEvent.change(select, { target: { value: 'hi' } });
+    fireEvent.click(screen.getByTestId('profile-language-save'));
+    expect(await screen.findByText(/Your organization does not offer this language/)).toBeTruthy();
   });
 
   it('notification choices and quiet hours are the server ones', async () => {
@@ -93,7 +117,7 @@ describe('my profile, live mode', () => {
 
 describe('while a save runs (review of 9e7203e)', () => {
   it('the language and the notification choices are locked, so nothing is changed that the answer would drop', async () => {
-    let doneLang!: (v: { language: string | null }) => void;
+    let doneLang!: (v: ReturnType<typeof prefs>) => void;
     vi.spyOn(mePreferencesApi, 'set').mockReturnValue(new Promise((r) => (doneLang = r)));
     let donePrefs!: (v: unknown) => void;
     vi.spyOn(notificationsApi, 'savePreferences').mockReturnValue(new Promise((r) => (donePrefs = r)) as never);
@@ -106,7 +130,7 @@ describe('while a save runs (review of 9e7203e)', () => {
     fireEvent.click(box);
     fireEvent.click(screen.getByTestId('p9-prefs-save'));
     await waitFor(() => expect(box.matches(':disabled')).toBe(true));
-    doneLang({ language: 'hi' });
+    doneLang(prefs('hi'));
     donePrefs({ version: 3, quietHours: { start: '21:00', end: '08:00', editable: false }, events: [] });
     await waitFor(() => expect(select.matches(':disabled')).toBe(false));
   });

@@ -25,10 +25,9 @@ import { errorText } from '@/features/security/api';
 import { mePreferencesApi } from '@/features/fieldwork/api';
 import { PreferencesPanel } from '@/features/fieldwork/Notifications';
 import { useMaster, useOrgFormat } from '@/features/orgcore/ui';
-import { ActionError, ErrorState } from '@/features/platform/ui';
+import { ActionError, ErrorState, FormErrors } from '@/features/platform/ui';
 import { toast } from '@/store/toast';
-import { t, type MessageKey } from '@/i18n';
-import { PLATFORM_LANGUAGES } from '@/i18n/languages';
+import { hasMessage, t, type MessageKey } from '@/i18n';
 import { usePerms, useTerm } from '@/hooks';
 import { Avatar, Badge, Button, Callout, Dialog, EmptyState, Field, Input, KeyValue, PageHeader, Panel, SavingFieldset, Select } from '@/components/ui';
 
@@ -131,17 +130,20 @@ function LivePersonPanel() {
   );
 }
 
-/** My language (GET / PATCH /me/preferences); "organization default" is null. */
+/**
+ * My language (GET / PATCH /me/preferences, §13.B7a-3); "organization default" is null. The choices are the languages
+ * the organization offers (from the answer); a saved language it no longer offers stays shown, marked, and may be kept.
+ */
 function LiveLanguagePanel() {
   const res = useAsync(() => mePreferencesApi.get(), []);
-  const orgLanguage = tenantAuth.use((s) => s.user?.tenant.formats.language ?? null);
   const [draft, setDraft] = useState<string | null | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const id = useId();
   const saved = res.data?.language ?? null;
   const value = draft === undefined ? saved : draft;
-  const langLabel = (l: string) => t(`p7.lang.${l}` as MessageKey);
+  // A language without a name in this build (a newer server) shows its code.
+  const langLabel = (l: string) => (hasMessage(`p7.lang.${l}`) ? t(`p7.lang.${l}` as MessageKey) : l);
   const save = async () => {
     setBusy(true);
     setError(null);
@@ -168,36 +170,39 @@ function LiveLanguagePanel() {
       }
       bodyClassName="space-y-3 p-4"
     >
-      {res.error && !res.data ? (
-        <ErrorState error={res.error} onRetry={res.reload} compact />
-      ) : !res.data ? (
-        <p className="text-[13px] text-ink-3">{t('common.loading')}</p>
-      ) : (
-        <SavingFieldset busy={busy}>
-          <Field label={t('profile.prefs.language')} htmlFor={id} hint={t('profile.prefs.languageHint')}>
-            <Select
-              id={id}
-              value={value ?? ''}
-              onChange={(v) => setDraft(v || null)}
-              options={[
-                { value: '', label: orgLanguage ? t('profile.prefs.orgDefaultOf', { language: langLabel(orgLanguage) }) : t('profile.prefs.orgDefault') },
-                ...PLATFORM_LANGUAGES.map((l) => ({ value: l, label: langLabel(l) })),
-              ]}
-              data-testid="profile-language"
-            />
-          </Field>
-        </SavingFieldset>
-      )}
-      {error ? (
-        <ActionError
-          error={error}
-          onAlreadySaved={() => {
-            setDraft(undefined);
-            setError(null);
-            res.reload();
-          }}
-        />
-      ) : null}
+      <FormErrors error={error}>
+        {res.error && !res.data ? (
+          <ErrorState error={res.error} onRetry={res.reload} compact />
+        ) : !res.data ? (
+          <p className="text-[13px] text-ink-3">{t('common.loading')}</p>
+        ) : (
+          <SavingFieldset busy={busy}>
+            <Field label={t('profile.prefs.language')} htmlFor={id} hint={t('profile.prefs.languageHint')} path="language">
+              <Select
+                id={id}
+                value={value ?? ''}
+                onChange={(v) => setDraft(v || null)}
+                options={[
+                  { value: '', label: t('profile.prefs.orgDefaultOf', { language: langLabel(res.data.defaultLanguage) }) },
+                  ...res.data.languages.map((l) => ({ value: l, label: langLabel(l) })),
+                  ...(saved && !res.data.languages.includes(saved) ? [{ value: saved, label: t('p11.lang.notOffered', { language: langLabel(saved) }) }] : []),
+                ]}
+                data-testid="profile-language"
+              />
+            </Field>
+          </SavingFieldset>
+        )}
+        {error ? (
+          <ActionError
+            error={error}
+            onAlreadySaved={() => {
+              setDraft(undefined);
+              setError(null);
+              res.reload();
+            }}
+          />
+        ) : null}
+      </FormErrors>
     </Panel>
   );
 }

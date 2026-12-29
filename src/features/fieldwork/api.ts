@@ -51,7 +51,8 @@ export const notificationsApi = {
   savePreferences: (body: { version: number; events: { eventCode: string; channel: string; enabled: boolean }[] }) => put('/me/notification-preferences', body, S.notificationPreferencesSchema),
 };
 /** PHASE9_CONTRACT §2: my language for the app and notifications (null = the organization's default). */
-const mePreferencesSchema = z.object({ language: z.string().nullable() });
+/** §13.B7a-3 `MePreferences`: my language (null = the organization default), the languages offered and the default. */
+export const mePreferencesSchema = z.object({ language: z.string().nullable(), languages: z.array(z.string()), defaultLanguage: z.string() }).loose();
 export const mePreferencesApi = {
   get: () => get('/me/preferences', mePreferencesSchema),
   set: (language: string | null) => patch('/me/preferences', { language }, mePreferencesSchema),

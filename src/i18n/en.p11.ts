@@ -446,4 +446,7 @@ export const enP11 = {
   'p11.myLeave.year': 'Leave year {year}',
   'p11.myLeave.yearSpan': 'Leave year {from}–{to}',
   'p11.myLeave.balEmptyHint': 'No leave types are set up yet. Ask your administrator.',
+  // §13.B7a-3 my language (GET / PATCH /me/preferences)
+  'p11.lang.notOffered': '{language} (no longer offered)',
+  'err.field.NOT_IN_LANGUAGES': 'Your organization does not offer this language. Choose another one.',
 } as const;

@@ -461,6 +461,8 @@ interface TField {
   notifs: MNotif[];
   deliveries: MDelivery[];
   prefs: Record<string, { version: number; off: string[] }>;
+  /** §13.B7a-3 `/me/preferences`: a person's own language (absent / null = the organization default). */
+  languages?: Record<string, string | null>;
   events: Record<string, { enabled?: boolean; urgent?: boolean; defaultChannels?: string[]; version: number }>;
   templates: { templateKey: string; channel: string; locale: string; subject: string | null; body: string; version: number }[];
   channels: Record<string, boolean>;
@@ -1704,6 +1706,24 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
       }),
     };
   };
+  /** §13.B7a-3: my language, with the organization's languages and its default; a language not offered is refused. */
+  const myPrefs = (c: Caller) => {
+    const s = mockOrgCoreTenant(c.tenantId).settings;
+    return { language: c.t.languages?.[c.userId] ?? null, languages: [...s.languages], defaultLanguage: s.defaultLanguage };
+  };
+  server.on('GET', '/me/preferences', (req) => myPrefs(caller(req, null)));
+  server.on('PATCH', '/me/preferences', (req) => {
+    const c = caller(req, null);
+    const b = body(req);
+    const language = b.language === null ? null : str(b.language);
+    if (language !== null && !/^[a-z]{2}(-[A-Z]{2})?$/.test(language)) throw invalid('language', 'Invalid language');
+    const offered = mockOrgCoreTenant(c.tenantId).settings.languages as string[];
+    // A stored language the organization no longer offers may be sent back unchanged (server setLanguage).
+    if (language !== null && !offered.includes(language) && (c.t.languages?.[c.userId] ?? null) !== language) throw err('VALIDATION_FAILED', 'Invalid request', 400, [{ path: 'language', code: 'NOT_IN_LANGUAGES', params: { languages: offered } }]);
+    (c.t.languages ??= {})[c.userId] = language;
+    save();
+    return myPrefs(c);
+  });
   server.on('GET', '/me/notification-preferences', (req) => prefsOf(caller(req, null)));
   server.on('PUT', '/me/notification-preferences', (req) => {
     const c = caller(req, null);

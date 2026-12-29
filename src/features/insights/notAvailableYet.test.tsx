@@ -79,7 +79,9 @@ describe('npm run check:release', () => {
   it('loads the real routes and is red while a route loads NotAvailableYet or an insights route is not live (as now); no live page reads sample data', () => {
     const res = spawnSync(process.execPath, [script], { encoding: 'utf8', timeout: 120_000 });
     expect(res.status).toBe(1);
-    expect(res.stderr).toContain("ORG_ROUTES 'calendar' still shows NotAvailableYet");
+    expect(res.stderr).toContain("ORG_ROUTES 'settings/dashboards' still shows NotAvailableYet");
+    // W7: calendar and map have their screens (B9 shapes, routes SERVER-PENDING in mockRoutes.contract.test.ts)
+    for (const p of ["'calendar'", "'map'"]) expect(res.stderr).not.toContain(p);
     expect(res.stderr).toContain("ORG_ROUTES 'reports' is an insights route that is not live");
     // W2: the four dashboards and Performance read the server only
     for (const p of ["ORG_ROUTES ''", "MANAGER_ROUTES ''", "MANAGER_ROUTES 'performance'", "EMPLOYEE_ROUTES ''"]) expect(res.stderr).not.toContain(p);

@@ -16,6 +16,7 @@ import { authzOf, mockAppendAudit } from '@/features/rbac/mock';
 import { mockMasterValues, mockVisitFormNumericFields } from '@/features/studio/mock';
 import type { SeedFormula, SeedMeasure } from './kpiSeedTypes';
 import { installFiguresMock } from './figuresMock';
+import { installCalendarMock } from './calendar/calendarMock';
 
 type Formula = SeedFormula;
 type Direction = 'UP' | 'DOWN' | 'NONE';
@@ -360,6 +361,7 @@ export function installInsightsMock(server: MockServer, auth: InsightsMockAuth, 
     k.versions.push({ version, effectiveFrom: start, formula, direction, thresholds, release: null, changeNote: note ?? null, actorUserId: userId, createdAt: new Date().toISOString() });
 
   installFiguresMock(server, auth);
+  installCalendarMock(server, auth);
   server
     .on('GET', '/admin/kpi-definitions', (req) => {
       const c = need(req, READ);

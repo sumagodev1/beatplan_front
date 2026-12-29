@@ -119,6 +119,45 @@ function optionsOf(c: Ctx, kind: FilterKind, includeInactive: boolean): FilterOp
   return null;
 }
 
+/** The ids a screen with these keys accepts as a filter of this kind (the keys the caller holds; none → nothing). */
+export function offeredIds(tenantId: string, userId: string, keys: readonly string[], kind: FilterKind, today: string): Set<string> {
+  const perms = new Set(authzOf(tenantId, userId).permissions);
+  const surfaces = keys.filter((k) => perms.has(k));
+  if (!surfaces.length) return new Set();
+  return new Set((optionsOf({ tenantId, userId, today, surfaces }, kind, true) ?? []).map((o) => o.id));
+}
+
+/** The kinds a calendar or a map is filtered by (B9: a node or a person). */
+const LAYER_KINDS: readonly FilterKind[] = ['NODE', 'EMPLOYEE'];
+
+/**
+ * GET /insights/filter-options for=CALENDAR | MAP (B9, SERVER-PENDING): one set per layer, its key; no `key`. The
+ * caller's held layer keys are passed in `c.surfaces`; none → 403.
+ */
+export function mockLayerFilterOptions(c: Ctx, q: URLSearchParams): FilterOptions {
+  const kind = q.get('kind') as FilterKind | null;
+  const page = Math.max(1, Number(q.get('page') ?? 1) || 1);
+  const pageSize = Math.min(50, Math.max(1, Number(q.get('pageSize') ?? 20) || 20));
+  if (!kind || !['NODE', 'TERRITORY_NODE', 'TEAM', 'EMPLOYEE', 'CUSTOMER'].includes(kind)) throw invalid([{ path: 'kind', code: 'NOT_IN_LIST' }]);
+  if (!c.surfaces.length) throw new ApiError({ code: 'FORBIDDEN', message: 'You do not have access to this function', status: 403 });
+  return pageOf(c, q, kind, LAYER_KINDS, page, pageSize);
+}
+
+function pageOf(c: Ctx, q: URLSearchParams, kind: FilterKind, kinds: readonly FilterKind[], page: number, pageSize: number): FilterOptions {
+  const includeInactive = q.get('includeInactive') === 'true';
+  if (includeInactive && !scopesOf(c).every((s) => s.dataScope === 'ORG')) throw invalid([{ path: 'includeInactive', code: 'NOT_ALLOWED' }]);
+  const none: FilterOptions = { available: false, items: [], page, hasMore: false };
+  if (!kinds.includes(kind)) return none;
+  const ids = q.get('ids')?.split(',').filter(Boolean) ?? null;
+  const all = optionsOf(c, kind, includeInactive || !!ids);
+  if (!all) return none;
+  if (ids) return { available: true, items: all.filter((o) => ids.includes(o.id)), page, hasMore: false };
+  const text = q.get('q')?.toLowerCase();
+  const found = text ? all.filter((o) => o.name.toLowerCase().includes(text) || (o.code ?? '').toLowerCase().includes(text)) : all;
+  const slice = found.slice((page - 1) * pageSize, page * pageSize + 1);
+  return { available: true, items: slice.slice(0, pageSize), page, hasMore: slice.length > pageSize };
+}
+
 /** GET /insights/filter-options for=KPI (§8.2b). `usable` = the caller holds a surface key and one figure is open. */
 export function mockFilterOptions(c: Ctx, q: URLSearchParams, codes: { known: (code: string) => boolean; usable: (codes: string[]) => 'OK' | 'MODULE' | 'FORBIDDEN' }): FilterOptions {
   const forScreen = q.get('for');
@@ -135,21 +174,7 @@ export function mockFilterOptions(c: Ctx, q: URLSearchParams, codes: { known: (c
   const usable = codes.usable(list);
   if (usable === 'MODULE') throw new ApiError({ code: 'MODULE_NOT_ENABLED', message: 'This module is not enabled', status: 403, details: { key: list } });
   if (usable === 'FORBIDDEN') throw new ApiError({ code: 'FORBIDDEN', message: 'You do not have access to this function', status: 403 });
-  const includeInactive = q.get('includeInactive') === 'true';
-  if (includeInactive && !scopesOf(c).every((s) => s.dataScope === 'ORG')) throw invalid([{ path: 'includeInactive', code: 'NOT_ALLOWED' }]);
-  const none: FilterOptions = { available: false, items: [], page, hasMore: false };
-  if (!FIGURE_KINDS.includes(kind)) return none;
-  const ids = q.get('ids')?.split(',').filter(Boolean) ?? null;
-  const all = optionsOf(c, kind, includeInactive || !!ids);
-  if (!all) return none;
-  if (ids) {
-    const items = all.filter((o) => ids.includes(o.id));
-    return { available: true, items, page, hasMore: false };
-  }
-  const text = q.get('q')?.toLowerCase();
-  const found = text ? all.filter((o) => o.name.toLowerCase().includes(text) || (o.code ?? '').toLowerCase().includes(text)) : all;
-  const slice = found.slice((page - 1) * pageSize, page * pageSize + 1);
-  return { available: true, items: slice.slice(0, pageSize), page, hasMore: slice.length > pageSize };
+  return pageOf(c, q, kind, FIGURE_KINDS, page, pageSize);
 }
 
 /**

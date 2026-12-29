@@ -326,9 +326,9 @@ describe('figures mock (until kpi-fix.json)', () => {
     expect(await insightsApi.filterOptions({ for: 'KPI', key, kind: 'CUSTOMER' })).toEqual({ available: false, items: [], page: 1, hasMore: false });
   });
 
-  it('§8.2b refusals: unknown figure, a screen without filters, no figure key (403), people who left without ORG scope', async () => {
+  it('§8.2b refusals: unknown figure, a screen without filters yet (DATASET), no figure key (403), people who left without ORG scope', async () => {
     expect((await err(insightsApi.filterOptions({ for: 'KPI', key: 'nope', kind: 'NODE' }))).details).toEqual([{ path: 'key', code: 'UNKNOWN_KPI', params: { code: 'nope' } }]);
-    expect((await err(insightsApi.filterOptions({ for: 'MAP', kind: 'NODE' }))).details).toEqual([{ path: 'for', code: 'NOT_ALLOWED' }]);
+    expect((await err(insightsApi.filterOptions({ for: 'DATASET', kind: 'NODE' }))).details).toEqual([{ path: 'for', code: 'NOT_ALLOWED' }]);
     caller = { tenantId: 'ten_nova', userId: manager };
     expect((await err(insightsApi.filterOptions({ for: 'KPI', key: 'completed_visits', kind: 'EMPLOYEE', includeInactive: true }))).details).toEqual([
       { path: 'includeInactive', code: 'NOT_ALLOWED' },

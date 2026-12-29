@@ -540,6 +540,12 @@ export function mockNotify(tenantId: string, userId: string, templateKey: string
   notify(tenantId, t, userId, templateKey, data, {});
   save();
 }
+/** Phase 11 W7: the seeded field records of an organization, read (never changed) by the calendar and map mocks. */
+export function mockFieldRecords(tenantId: string): { days: readonly MDay[]; leaves: readonly MLeave[]; visits: readonly MVisit[]; tasks: readonly MTask[] } {
+  const t = tenantState(tenantId);
+  seed(tenantId, t);
+  return { days: t.days, leaves: t.leaves, visits: t.visits, tasks: t.tasks };
+}
 export function mockFieldworkState(): MockState {
   return state;
 }

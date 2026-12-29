@@ -42,7 +42,9 @@ const numOf = (v: unknown) => (typeof v === 'number' ? v : Number(v) || 0);
  * and DUPLICATE_VISIT { toUserId, date, count, customerIds }, one per day. Per person and code: up to three days one
  * line each, more as one line with the first and last day; every other warning as `moveWarning`.
  */
-export function moveWarningLines(ws: readonly Coded[], nameOf: (id: string) => string | undefined): string[] {
+export function moveWarningLines(ws: readonly Coded[], nameOf: (id: string) => string | undefined, done = false): string[] {
+  // review of 83b947a S9: the preview says what would happen, the answer after the change what is so now
+  const k = (key: string) => (done ? `${key}.done` : key) as MessageKey;
   const out: string[] = [];
   const groups = new Map<string, Coded[]>();
   for (const w of ws) {
@@ -50,19 +52,19 @@ export function moveWarningLines(ws: readonly Coded[], nameOf: (id: string) => s
       out.push(moveWarning(w));
       continue;
     }
-    const k = `${w.code}|${String(w.params.toUserId ?? '')}`;
-    groups.set(k, [...(groups.get(k) ?? []), w]);
+    const g = `${w.code}|${String(w.params.toUserId ?? '')}`;
+    groups.set(g, [...(groups.get(g) ?? []), w]);
   }
-  for (const [k, list] of groups) {
-    const [code, to] = k.split('|');
+  for (const [g, list] of groups) {
+    const [code, to] = g.split('|');
     const name = (to && nameOf(to)) || t('p7.life.warn.newPerson');
     const days = [...list].sort((a, b) => String(a.params.date).localeCompare(String(b.params.date)));
     if (days.length <= LOAD_DAYS_LISTED) {
       for (const w of days)
         out.push(
           code === 'CAPACITY_EXCEEDED'
-            ? t('p7.life.warn.CAPACITY_EXCEEDED', { name, planned: numOf(w.params.planned), max: numOf(w.params.max), date: fmtDate(String(w.params.date)) })
-            : tn('p7.life.warn.DUPLICATE_VISIT', numOf(w.params.count), { name, date: fmtDate(String(w.params.date)) }),
+            ? t(k('p7.life.warn.CAPACITY_EXCEEDED'), { name, planned: numOf(w.params.planned), max: numOf(w.params.max), date: fmtDate(String(w.params.date)) })
+              : tn(k('p7.life.warn.DUPLICATE_VISIT'), numOf(w.params.count), { name, date: fmtDate(String(w.params.date)) }),
         );
       continue;
     }
@@ -70,10 +72,10 @@ export function moveWarningLines(ws: readonly Coded[], nameOf: (id: string) => s
     const last = fmtDate(String(days[days.length - 1].params.date));
     if (code === 'CAPACITY_EXCEEDED') {
       const top = days.reduce((a, b) => (numOf(b.params.planned) > numOf(a.params.planned) ? b : a));
-      out.push(t('p7.life.warn.CAPACITY_EXCEEDED.many', { name, days: days.length, first, last, planned: numOf(top.params.planned), max: numOf(top.params.max) }));
+      out.push(t(k('p7.life.warn.CAPACITY_EXCEEDED.many'), { name, days: days.length, first, last, planned: numOf(top.params.planned), max: numOf(top.params.max) }));
     } else {
       const total = days.reduce((a, b) => a + numOf(b.params.count), 0);
-      out.push(t('p7.life.warn.DUPLICATE_VISIT.many', { name, days: days.length, first, last, count: total }));
+      out.push(t(k('p7.life.warn.DUPLICATE_VISIT.many'), { name, days: days.length, first, last, count: total }));
     }
   }
   return out;
@@ -390,7 +392,7 @@ export function MoveSummary({ r }: { r: EmployeeMoveResult }) {
       {r.warnings.length > 0 && (
         <Callout tone="warning">
           <ul className="space-y-0.5" data-testid="p7-life-warnings">
-            {moveWarningLines(r.warnings, (id) => names.get(id)).map((line, i) => (
+            {moveWarningLines(r.warnings, (id) => names.get(id), !r.preview).map((line, i) => (
               <li key={i}>{line}</li>
             ))}
           </ul>

@@ -46,4 +46,17 @@ describe('hand-over warnings', () => {
     expect(lines).toEqual(['One more point needs checking before this change (code SOMETHING_NEW).', 'The person already reports there; only the other changes apply.']);
     expect(moveWarning({ code: 'SOMETHING_NEW', params: {} })).not.toBe('SOMETHING_NEW');
   });
+  it('after the change the same warnings are said in the present (review of 83b947a S9)', () => {
+    expect(moveWarningLines([cap('2027-01-05', 10), dup('2027-01-06', 1)], names, true)).toEqual([
+      expect.stringMatching(/^Ravi has 10 visits on .+, the limit is 8\.$/),
+      expect.stringMatching(/^Ravi visits 1 \S+ twice on /),
+    ]);
+    const lines = moveWarningLines(
+      ['04', '05', '06', '07'].map((d) => cap(`2027-02-${d}`, 9)),
+      names,
+      true,
+    );
+    expect(lines).toEqual([expect.stringMatching(/^Ravi has more visits than the limit on 4 days, from /)]);
+    expect(lines.join(' ')).not.toMatch(/would/);
+  });
 });

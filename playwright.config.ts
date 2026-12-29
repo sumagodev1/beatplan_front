@@ -70,20 +70,21 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 }, baseURL: `http://localhost:${LIVE_PORT}` },
     },
   ],
+  // VITE_GOOGLE_MAPS_KEY is empty on purpose: a run must not use the owner's Google quota from .env.local.
   webServer: [
     {
       command: `npx vite --port ${PORT} --strictPort`,
       url: baseURL,
       reuseExistingServer: !process.env.CI,
       timeout: 120_000,
-      env: { VITE_CACHE_DIR: 'node_modules/.vite-e2e' },
+      env: { VITE_CACHE_DIR: 'node_modules/.vite-e2e', VITE_GOOGLE_MAPS_KEY: '' },
     },
     {
       command: `npx vite build --outDir ${PREVIEW_DIR} --emptyOutDir && npx vite preview --outDir ${PREVIEW_DIR} --port ${PREVIEW_PORT} --strictPort`,
       url: `http://localhost:${PREVIEW_PORT}`,
       reuseExistingServer: false,
       timeout: 120_000,
-      env: { VITE_API_MODE: 'mock' },
+      env: { VITE_API_MODE: 'mock', VITE_GOOGLE_MAPS_KEY: '' },
     },
     ...(LIVE
       ? [
@@ -93,7 +94,7 @@ export default defineConfig({
             // an explicit E2E_LIVE_PORT may point at a live-mode dev server already running (its origin must be in CORS_ORIGINS)
             reuseExistingServer: !!process.env.E2E_LIVE_PORT,
             timeout: 120_000,
-            env: { VITE_CACHE_DIR: 'node_modules/.vite-e2e-live', VITE_API_MODE: 'live', VITE_API_BASE_URL: '/api/v1', VITE_PROXY_TARGET: LIVE_API },
+            env: { VITE_CACHE_DIR: 'node_modules/.vite-e2e-live', VITE_API_MODE: 'live', VITE_API_BASE_URL: '/api/v1', VITE_PROXY_TARGET: LIVE_API, VITE_GOOGLE_MAPS_KEY: '' },
           },
         ]
       : []),

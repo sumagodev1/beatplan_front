@@ -5,17 +5,22 @@
  * Lines and areas are Google shapes. Markers and labels are our own elements in a Google overlay, so they keep the
  * look, the colours and the keyboard access of the simulated map and need no map ID.
  */
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Crosshair, Minus, Plus } from 'lucide-react';
 import type { LatLng } from '@/types';
 import { t } from '@/i18n';
 import { cn } from '@/lib/utils';
-import { googleMapsApi, type GMap, type GProjection, type GShape } from '@/lib/googleMaps';
+import { failGoogleMaps, googleMapsApi, type GMap, type GProjection, type GShape } from '@/lib/googleMaps';
 import { clusterMarkers, MAP_COLORS, MAP_VARS, type MapMarker, type MapViewProps } from './types';
+import { useBoundsReport } from './useBoundsReport';
 
 const valid = (p: LatLng) => Number.isFinite(p.lat) && Number.isFinite(p.lng);
 const M_PER_DEG = 111_320;
+/** A map that still shows nothing after this long (seconds, on screen) has failed. */
+const DRAW_LIMIT_S = 10;
+/** Above this many markers they are no tab stops: the list beside the map has the same objects. */
+const MAX_TAB_STOPS = 200;
 
 /** A circle as a ring of points: Google circles cannot have a dashed outline, polylines can. */
 export function circleRing(c: LatLng, radiusM: number, n = 64): LatLng[] {
@@ -59,17 +64,42 @@ export function GoogleMap({ markers: ownMarkers = [], clusters, paths = [], poly
   const [view, setView] = useState<{ proj?: GProjection } | null>(null);
   /** The person moved the map: new data must not pull the view away from them. */
   const moved = useRef(false);
-  const live = useRef({ onMapClick, onBounds, polygons });
+  /** Our own fitBounds is running: its zoom and centre changes are not the person's. */
+  const fitting = useRef<number | undefined>(undefined);
+  const fitted = useRef(false);
+  const reportBounds = useBoundsReport(onBounds);
+  const live = useRef({ onMapClick, polygons });
   useEffect(() => {
-    live.current = { onMapClick, onBounds, polygons };
+    live.current = { onMapClick, polygons };
   });
+  const fitDone = useCallback(() => {
+    window.clearTimeout(fitting.current);
+    fitting.current = undefined;
+  }, []);
 
   useEffect(() => {
     const api = googleMapsApi();
     const el = canvasRef.current;
     if (!api || !el) return;
     // Before there is anything to show: all of India.
-    const m = new api.Map(el, { center: { lat: 22.5, lng: 79 }, zoom: 4, maxZoom: 20, disableDefaultUI: true, clickableIcons: false, gestureHandling: 'greedy', keyboardShortcuts: true });
+    let m: GMap;
+    try {
+      m = new api.Map(el, { center: { lat: 22.5, lng: 79 }, zoom: 4, maxZoom: 20, disableDefaultUI: true, clickableIcons: false, gestureHandling: 'cooperative', keyboardShortcuts: true });
+    } catch {
+      failGoogleMaps();
+      return;
+    }
+    // Google loads the map in parts; if they do not come, the box would stay empty. Only time on screen counts.
+    let waited = 0;
+    const watchdog = window.setInterval(() => {
+      const r = el.getBoundingClientRect();
+      if (document.visibilityState === 'visible' && r.width > 0 && r.height > 0 && ++waited >= DRAW_LIMIT_S) failGoogleMaps();
+    }, 1000);
+    const byPerson = () => {
+      if (fitting.current === undefined) moved.current = true;
+    };
+    const zoomed = m.addListener('zoom_changed', byPerson);
+    const panned = m.addListener('center_changed', byPerson);
     const click = m.addListener('click', (e) => {
       if (!e.latLng || !live.current.onMapClick) return;
       moved.current = true;
@@ -79,12 +109,14 @@ export function GoogleMap({ markers: ownMarkers = [], clusters, paths = [], poly
       moved.current = true;
     });
     const idle = m.addListener('idle', () => {
+      fitDone();
       const b = m.getBounds();
-      if (b) live.current.onBounds?.(b.toJSON());
+      if (b) reportBounds(b.toJSON());
     });
     const div = document.createElement('div');
     const o = new api.OverlayView();
     o.onAdd = () => {
+      window.clearInterval(watchdog);
       o.getPanes()?.overlayMouseTarget.appendChild(div);
       setLayer(div);
     };
@@ -93,6 +125,10 @@ export function GoogleMap({ markers: ownMarkers = [], clusters, paths = [], poly
     o.setMap(m);
     setMap(m);
     return () => {
+      window.clearInterval(watchdog);
+      fitDone();
+      zoomed.remove();
+      panned.remove();
       click.remove();
       dragged.remove();
       idle.remove();
@@ -102,16 +138,19 @@ export function GoogleMap({ markers: ownMarkers = [], clusters, paths = [], poly
       setMap(null);
       el.replaceChildren();
     };
-  }, []);
+  }, [reportBounds, fitDone]);
 
   // --- view ---
   const pts = useMemo(() => (fit?.length ? fit : [...markers.map((m) => m.pos), ...paths.flatMap((p) => p.points), ...polygons.flatMap((p) => p.points), ...circles.flatMap((c) => circleRing(c.center, c.radiusM, 4))]).filter(valid), [fit, markers, paths, polygons, circles]);
   const ptsKey = JSON.stringify(pts);
+  const holdView = !!onBounds && !fit?.length;
   const latestPts = useRef(pts);
+  const shownPts = useRef(pts);
   useEffect(() => {
+    shownPts.current = latestPts.current;
     latestPts.current = pts;
-  });
-  const fitAll = (m: GMap) => {
+  }, [pts]);
+  const fitAll = useCallback((m: GMap) => {
     const api = googleMapsApi();
     const all = latestPts.current;
     if (!api || !all.length) return;
@@ -122,18 +161,28 @@ export function GoogleMap({ markers: ownMarkers = [], clusters, paths = [], poly
     const lng = (Math.min(...all.map((p) => p.lng)) + Math.max(...all.map((p) => p.lng))) / 2;
     b.extend({ lat: lat - 0.003, lng: lng - 0.003 });
     b.extend({ lat: lat + 0.003, lng: lng + 0.003 });
+    fitted.current = true;
+    window.clearTimeout(fitting.current);
+    fitting.current = window.setTimeout(fitDone, 1000); // `idle` does not come when nothing changes
     m.fitBounds(b, 40);
-  };
+  }, [fitDone]);
   useEffect(() => {
     moved.current = false; // another person, plan or area
+    fitted.current = false;
   }, [seed]);
   useEffect(() => {
     if (!map) return;
-    const seen = map.getBounds();
-    if (moved.current && seen && latestPts.current.some((p) => seen.contains(p))) return;
+    if (fitted.current) {
+      // The screen asks for the objects of the area shown: following them would shrink the area by itself.
+      if (holdView) return;
+      const seen = map.getBounds();
+      const inView = (list: LatLng[]) => !!seen && list.some((p) => seen.contains(p));
+      // Follow the person's view, unless what they were looking at is gone from it.
+      if (moved.current && seen && (inView(latestPts.current) || !inView(shownPts.current))) return;
+    }
     moved.current = false;
     fitAll(map);
-  }, [map, ptsKey, seed]);
+  }, [map, ptsKey, seed, holdView, fitAll]);
 
   // --- lines and areas ---
   const shapesKey = JSON.stringify([paths, polygons, circles]);
@@ -141,34 +190,60 @@ export function GoogleMap({ markers: ownMarkers = [], clusters, paths = [], poly
   useEffect(() => {
     shapes.current = { paths, polygons, circles };
   });
+  /** What is drawn, by kind and id, so a change rebuilds only the shape that changed. */
+  const drawn = useRef(new Map<string, { as: string; parts: GShape[] }>());
   useEffect(() => {
     const api = googleMapsApi();
     const box = boxRef.current;
     if (!map || !api || !box) return;
-    const made: GShape[] = [];
-    const area = (points: LatLng[], color: string, o: { fill: number; weight: number; dashed?: boolean; dotted?: boolean; polygonId?: string }) => {
+    const wanted = new Set<string>();
+    const keep = (id: string, spec: unknown, build: () => GShape[]) => {
+      let key = id;
+      for (let n = 2; wanted.has(key); n++) key = `${id}#${n}`;
+      wanted.add(key);
+      const as = JSON.stringify(spec);
+      const old = drawn.current.get(key);
+      if (old?.as === as) return;
+      old?.parts.forEach((s) => s.setMap(null));
+      drawn.current.set(key, { as, parts: build() });
+    };
+    const area = (points: LatLng[], color: string, o: { fill: number; weight: number; z: number; dashed?: boolean; dotted?: boolean; polygonId?: string }): GShape[] => {
       const path = points.filter(valid);
-      if (path.length < 2) return;
+      if (path.length < 2) return [];
       const broken = !!(o.dashed || o.dotted);
-      const s = new api.Polygon({ map, paths: path, clickable: !!o.polygonId, fillColor: color, fillOpacity: o.fill, strokeColor: color, strokeOpacity: broken ? 0 : 1, strokeWeight: o.weight });
+      const s = new api.Polygon({ map, paths: path, zIndex: o.z, clickable: !!o.polygonId, fillColor: color, fillOpacity: o.fill, strokeColor: color, strokeOpacity: broken ? 0 : 1, strokeWeight: o.weight });
       if (o.polygonId)
         s.addListener('click', (e) => {
           live.current.polygons.find((p) => p.id === o.polygonId)?.onClick?.();
           if (e.latLng) live.current.onMapClick?.({ lat: e.latLng.lat(), lng: e.latLng.lng() });
         });
-      made.push(s);
-      if (broken) made.push(new api.Polyline({ map, path: [...path, path[0]], clickable: false, ...dashes(color, o.weight, !!o.dotted) }));
+      return broken ? [s, new api.Polyline({ map, path: [...path, path[0]], zIndex: o.z, clickable: false, ...dashes(color, o.weight, !!o.dotted) })] : [s];
     };
-    shapes.current.polygons.forEach((p) => area(p.points, plainColor(box, p.color ?? MAP_COLORS.territory), { fill: p.selected ? 0.2 : 0.08, weight: p.selected ? 2.5 : 1.5, dashed: p.dashed, dotted: p.dotted, polygonId: p.onClick ? p.id : undefined }));
-    shapes.current.circles.forEach((c) => valid(c.center) && area(circleRing(c.center, c.radiusM), plainColor(box, c.color ?? MAP_COLORS.fence), { fill: 0.08, weight: 1.5, dashed: c.dashed }));
-    shapes.current.paths.forEach((p) => {
-      const color = plainColor(box, p.color ?? MAP_COLORS.route);
-      const weight = p.width ?? 3;
-      const opacity = p.opacity ?? 0.9;
-      made.push(new api.Polyline({ map, path: p.points.filter(valid), clickable: false, ...(p.dashed ? dashes(color, weight, false, opacity) : { strokeColor: color, strokeOpacity: opacity, strokeWeight: weight }) }));
+    shapes.current.polygons.forEach((p) =>
+      keep(`area:${p.id}`, [p, !!p.onClick], () => area(p.points, plainColor(box, p.color ?? MAP_COLORS.territory), { fill: p.selected ? 0.2 : 0.08, weight: p.selected ? 2.5 : 1.5, z: p.selected ? 2 : 1, dashed: p.dashed, dotted: p.dotted, polygonId: p.onClick ? p.id : undefined })),
+    );
+    shapes.current.circles.forEach((c) => keep(`circle:${c.id}`, c, () => (valid(c.center) ? area(circleRing(c.center, c.radiusM), plainColor(box, c.color ?? MAP_COLORS.fence), { fill: 0.08, weight: 1.5, z: 3, dashed: c.dashed }) : [])));
+    shapes.current.paths.forEach((p) =>
+      keep(`line:${p.id}`, p, () => {
+        const color = plainColor(box, p.color ?? MAP_COLORS.route);
+        const weight = p.width ?? 3;
+        const opacity = p.opacity ?? 0.9;
+        return [new api.Polyline({ map, path: p.points.filter(valid), zIndex: 4, clickable: false, ...(p.dashed ? dashes(color, weight, false, opacity) : { strokeColor: color, strokeOpacity: opacity, strokeWeight: weight }) })];
+      }),
+    );
+    drawn.current.forEach((d, key) => {
+      if (wanted.has(key)) return;
+      d.parts.forEach((s) => s.setMap(null));
+      drawn.current.delete(key);
     });
-    return () => made.forEach((s) => s.setMap(null));
   }, [map, shapesKey]);
+  useEffect(() => {
+    const all = drawn.current;
+    return () => {
+      all.forEach((d) => d.parts.forEach((s) => s.setMap(null)));
+      all.clear();
+    };
+  }, [map]);
 
   // --- markers and labels ---
   const at = (p: LatLng) => {
@@ -200,9 +275,6 @@ export function GoogleMap({ markers: ownMarkers = [], clusters, paths = [], poly
         role="region"
         aria-label={t('map.aria')}
         className="h-full w-full"
-        onWheel={() => {
-          moved.current = true;
-        }}
       />
       {layer &&
         createPortal(
@@ -213,7 +285,7 @@ export function GoogleMap({ markers: ownMarkers = [], clusters, paths = [], poly
             })}
             {markers.map((m) => {
               const xy = at(m.pos);
-              return xy && <Marker key={m.id} m={m} x={xy.x} y={xy.y} compact={compact} showLabels={showLabels} haloPx={m.accuracyM ? haloPx(at, m) : 0} onDragStart={() => (moved.current = true)} onDragTo={(e) => dragTo(m, e)} />;
+              return xy && <Marker key={m.id} m={m} x={xy.x} y={xy.y} compact={compact} showLabels={showLabels} tabStop={markers.length <= MAX_TAB_STOPS} haloPx={m.accuracyM ? haloPx(at, m) : 0} onDragStart={() => (moved.current = true)} onDragTo={(e) => dragTo(m, e)} />;
             })}
           </>,
           layer,
@@ -258,7 +330,7 @@ function MapText({ x, y, text }: { x: number; y: number; text: string }) {
   );
 }
 
-function Marker({ m, x, y, compact, showLabels, haloPx: halo, onDragStart, onDragTo }: { m: MapMarker; x: number; y: number; compact?: boolean; showLabels?: boolean; haloPx: number; onDragStart: () => void; onDragTo: (e: ReactPointerEvent) => void }) {
+function Marker({ m, x, y, compact, showLabels, tabStop, haloPx: halo, onDragStart, onDragTo }: { m: MapMarker; x: number; y: number; compact?: boolean; showLabels?: boolean; tabStop: boolean; haloPx: number; onDragStart: () => void; onDragTo: (e: ReactPointerEvent) => void }) {
   const dragging = useRef(false);
   const col = m.color ?? MAP_COLORS.marker;
   const base = compact ? 7 : 9;
@@ -319,7 +391,7 @@ function Marker({ m, x, y, compact, showLabels, haloPx: halo, onDragStart, onDra
           {art}
         </div>
       ) : m.onClick ? (
-        <button type="button" title={m.title} aria-label={m.title ?? m.label ?? m.text ?? t('map.point')} data-marker={m.id} className="absolute cursor-pointer rounded-full" style={style} onClick={m.onClick}>
+        <button type="button" tabIndex={tabStop ? undefined : -1} title={m.title} aria-label={m.title ?? m.label ?? m.text ?? t('map.point')} data-marker={m.id} className="absolute cursor-pointer rounded-full" style={style} onClick={m.onClick}>
           {art}
         </button>
       ) : (

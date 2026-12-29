@@ -12,6 +12,7 @@ import { t } from '@/i18n';
 import { createRng } from '@/lib/random';
 import { cn, hashString } from '@/lib/utils';
 import { clusterMarkers, MAP_COLORS, MAP_VARS, type MapMarker, type MapViewProps } from './types';
+import { useBoundsReport } from './useBoundsReport';
 
 const W = 1000;
 
@@ -39,7 +40,7 @@ export function SketchMap({ note, markers: ownMarkers = [], clusters, paths = []
   const drag = useRef<{ x: number; y: number; vx: number; vy: number; moved: boolean } | null>(null);
   const markerDrag = useRef<MapMarker | null>(null);
 
-  const allPts = useMemo(() => {
+  const nowPts = useMemo(() => {
     if (fit && fit.length) return fit;
     const pts: LatLng[] = [];
     markers.forEach((m) => pts.push(m.pos));
@@ -52,6 +53,12 @@ export function SketchMap({ note, markers: ownMarkers = [], clusters, paths = []
     });
     return pts;
   }, [fit, markers, paths, polygons, circles]);
+
+  // With `onBounds` the screen asks for the objects of the area shown: following them would shrink the area by itself.
+  const holdView = !!onBounds && !fit?.length;
+  const [held, setHeld] = useState<{ seed: string; pts: LatLng[] } | null>(null);
+  if (holdView && nowPts.length && held?.seed !== seed) setHeld({ seed, pts: nowPts });
+  const allPts = holdView && held?.seed === seed ? held.pts : nowPts;
 
   const proj = useMemo(() => {
     const valid = allPts.filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng));
@@ -90,16 +97,12 @@ export function SketchMap({ note, markers: ownMarkers = [], clusters, paths = []
     return { H, toXY, fromXY, metresToPx };
   }, [allPts, box]);
 
-  const reportBounds = useRef(onBounds);
+  const reportBounds = useBoundsReport(onBounds);
   useEffect(() => {
-    reportBounds.current = onBounds;
-  });
-  useEffect(() => {
-    if (!reportBounds.current) return;
     const nw = proj.fromXY(-view.x / view.k, -view.y / view.k);
     const se = proj.fromXY((W - view.x) / view.k, (proj.H - view.y) / view.k);
-    reportBounds.current({ north: nw.lat, south: se.lat, west: nw.lng, east: se.lng });
-  }, [proj, view]);
+    reportBounds({ north: nw.lat, south: se.lat, west: nw.lng, east: se.lng });
+  }, [proj, view, reportBounds]);
 
   const streets = useMemo(() => {
     const rng = createRng(hashString(seed));
@@ -308,7 +311,10 @@ export function SketchMap({ note, markers: ownMarkers = [], clusters, paths = []
         <button type="button" onClick={() => zoom(1 / 1.4)} className="border-t border-line p-1.5 text-ink-2 hover:bg-slate-50" aria-label={t('map.zoomOut')}>
           <Minus size={15} />
         </button>
-        <button type="button" onClick={() => setView({ k: 1, x: 0, y: 0 })} className="border-t border-line p-1.5 text-ink-2 hover:bg-slate-50" aria-label={t('map.resetView')}>
+        <button type="button" onClick={() => {
+            setView({ k: 1, x: 0, y: 0 });
+            if (holdView && nowPts.length) setHeld({ seed, pts: nowPts });
+          }} className="border-t border-line p-1.5 text-ink-2 hover:bg-slate-50" aria-label={t('map.resetView')}>
           <Crosshair size={15} />
         </button>
       </div>

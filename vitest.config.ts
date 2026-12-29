@@ -9,6 +9,8 @@ export default mergeConfig(
       setupFiles: ['./src/test/setup.ts'],
       include: ['src/**/*.test.{ts,tsx}'],
       css: false,
+      // Never the developer's own key from .env.local: tests must not use the owner's Google quota.
+      env: { VITE_GOOGLE_MAPS_KEY: '', VITE_GOOGLE_MAPS_REGION: '' },
       restoreMocks: true,
       coverage: {
         provider: 'v8',

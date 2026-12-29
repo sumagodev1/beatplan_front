@@ -1,8 +1,11 @@
 /**
- * Phase 11 §6 / §13.B7b: export jobs, the download link and the export options, as fixed in the contract. Until B7b's
- * OpenAPI is generated these follow its text. Answers are loose: a field the server adds later does not break a page.
+ * Phase 11 §6 / §13.B7b: export jobs, the download link and the export options (beatplan_back docs/openapi.json,
+ * phase-11-back-b7b cc963de). Answers are loose: a field the server adds later does not break a page. The checks at the
+ * end of this file make tsc fail when these schemas and the generated server types drift apart.
  */
 import { z } from 'zod';
+import type { components } from '@/api/generated/schema';
+import type { CustomerQuery } from '@/features/orgcore/api';
 
 export const EXPORT_FORMATS = ['CSV', 'XLSX', 'PDF'] as const;
 export type ExportFormat = (typeof EXPORT_FORMATS)[number];
@@ -16,29 +19,30 @@ export const exportJobSchema = z
   .object({
     id: z.string(),
     source: z.object({ list: z.string() }).loose(),
-    filters: z.record(z.string(), z.unknown()).optional(),
+    filters: z.record(z.string(), z.unknown()),
     /** The filters to show, in the language of the job. */
-    info: z.array(z.object({ label: z.string(), value: z.string() }).loose()).default([]),
+    info: z.array(z.object({ label: z.string(), value: z.string() }).loose()),
     title: z.string(),
     format: z.enum(EXPORT_FORMATS),
-    locale: z.string().optional(),
+    locale: z.string(),
     status: z.enum(EXPORT_STATUSES),
     /** Why a job failed, was cancelled or expired (also SCOPE_CHANGED on a job that runs a second time). */
     reason: z.string().nullable(),
     /**
-     * Why a waiting or running job does not move (asked of the server after §13.B7b): 'DATABASE_BUSY' — it goes on by
-     * itself. Any other value or none: nothing is said.
+     * Why a waiting or running job does not move: 'DATABASE_BUSY' — it goes on by itself. Any other value or none:
+     * nothing is said (a value added later does not break the page).
      */
-    waiting: z.string().nullable().optional(),
+    waiting: z.string().nullable(),
     /** Rows written so far; READY and EXPIRED: the rows of the file. */
-    rows: z.number().int().nullable(),
-    totalRows: z.number().int().nullable(),
+    rows: z.number().int(),
+    /** All rows of the request; an estimate while `totalEstimated`. */
+    totalRows: z.number().int(),
     totalEstimated: z.boolean(),
     orderApplied: z.enum(['REQUESTED', 'DEFAULT']),
     sizeBytes: z.number().nullable(),
     fileName: z.string().nullable(),
     /** false: the list or report does not exist any more. */
-    canRepeat: z.boolean().default(true),
+    canRepeat: z.boolean(),
     createdAt: iso,
     startedAt: iso.nullable(),
     finishedAt: iso.nullable(),
@@ -66,10 +70,40 @@ export const exportOptionsSchema = z
   .loose();
 export type ExportOptions = z.infer<typeof exportOptionsSchema>;
 
+type Api = components['schemas'];
+/** The customer list's filters a background export takes (strict on the server: nothing else). */
+export type CustomerExportFilters = Api['CustomerExportFilters'];
+
 /** POST /reports/exports (strict on the server: nothing else). */
 export interface ExportCreateRequest {
   source: { list: ExportList };
-  filters?: Record<string, string>;
+  /** Required in the generated type (the server defaults it to {}); the web always sends the filters in force. */
+  filters: CustomerExportFilters;
   format: ExportFormat;
-  locale?: string;
+  locale?: Api['ExportCreateRequest']['locale'];
 }
+
+// ---- Agreement with the generated server types (compile time) ----
+/** Named keys of a type, without index signatures (the loose schemas add `[k: string]: unknown`). */
+type Named<T> = keyof { [K in keyof T as string extends K ? never : K]: T[K] };
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+type Assert<T extends true> = T;
+/** Every answer the server may send parses (its type fits the schema's input) … */
+type Accepts<S extends z.ZodType, T> = [T] extends [z.input<S>] ? true : false;
+export type ExportContractChecks = [
+  Assert<Accepts<typeof exportJobSchema, Api['ExportJob']>>,
+  Assert<Accepts<typeof exportLinkSchema, Api['ExportDownload']>>,
+  Assert<Accepts<typeof exportOptionsSchema, Api['ExportOptions']>>,
+  // … and the schemas name exactly the server's fields.
+  Assert<Same<Named<z.output<typeof exportJobSchema>>, keyof Api['ExportJob']>>,
+  Assert<Same<Named<ExportLink>, keyof Api['ExportDownload']>>,
+  Assert<Same<Named<z.output<typeof exportOptionsSchema>>, keyof Api['ExportOptions']>>,
+  // What the web sends is what the server takes; formats and statuses are the server's.
+  Assert<[ExportCreateRequest] extends [Api['ExportCreateRequest']] ? true : false>,
+  Assert<Same<ExportFormat, Api['ExportCreateRequest']['format']>>,
+  Assert<Same<ExportStatus, Api['ExportJob']['status']>>,
+  Assert<Same<ExportList, Api['ExportSourceRef']['list']>>,
+  // The customer list's filters (its query without page, size and order) are all filters the export takes.
+  Assert<Same<Exclude<keyof CustomerQuery, 'page' | 'pageSize' | 'sort' | keyof CustomerExportFilters>, never>>,
+  Assert<[Omit<CustomerQuery, 'page' | 'pageSize' | 'sort'>] extends [CustomerExportFilters] ? true : false>,
+];

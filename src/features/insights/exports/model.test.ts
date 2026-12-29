@@ -7,6 +7,9 @@ const NOW = Date.parse('2027-01-11T10:00:00.000Z');
 const job = (p: Partial<ExportJob> = {}): ExportJob => ({
   id: 'j1',
   source: { list: 'CUSTOMERS' },
+  filters: {},
+  locale: 'en',
+  waiting: null,
   info: [],
   canRepeat: true,
   title: 'Customers',
@@ -53,7 +56,6 @@ describe('progressOf', () => {
   it('a share of the counted rows; an estimate says so; no total, no share', () => {
     expect(progressOf(job())).toEqual({ pct: 25, rows: 500, total: 2000, estimated: false });
     expect(progressOf(job({ totalEstimated: true, rows: 2500 }))).toEqual({ pct: 99, rows: 2500, total: 2000, estimated: true });
-    expect(progressOf(job({ totalRows: null }))).toEqual({ pct: null, rows: 500, total: null, estimated: false });
     expect(progressOf(job({ totalRows: 0, rows: 0 }))).toEqual({ pct: null, rows: 0, total: 0, estimated: false });
   });
 });

@@ -43,6 +43,10 @@ export const ERROR_CODES = [
   // Phase 9 (PHASE9_CONTRACT §11.2): tracking without accepted consent; leave above the available balance
   'CONSENT_REQUIRED',
   'INSUFFICIENT_BALANCE',
+  // Phase 11 (§13.B7b): an export file not ready yet, past its days, or no longer within the person's access
+  'EXPORT_NOT_READY',
+  'EXPORT_EXPIRED',
+  'EXPORT_SCOPE_CHANGED',
 ] as const;
 
 export type KnownErrorCode = (typeof ERROR_CODES)[number];

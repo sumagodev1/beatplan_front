@@ -55,8 +55,8 @@ interface MJob {
   status: ExportJob['status'];
   reason: string | null;
   waiting: string | null;
-  rows: number | null;
-  totalRows: number | null;
+  rows: number;
+  totalRows: number;
   totalEstimated: boolean;
   orderApplied: 'REQUESTED' | 'DEFAULT';
   sizeBytes: number | null;
@@ -105,11 +105,7 @@ function monthlyRows(tenantId: string, now: number) {
   const month = iso(now).slice(0, 7);
   const used = jobs
     .filter((j) => j.tenantId === tenantId)
-    .reduce(
-      (n, j) =>
-        n + ((j.status === 'READY' || j.status === 'EXPIRED') && (j.finishedAt ?? '').startsWith(month) ? (j.rows ?? 0) : j.status === 'QUEUED' || j.status === 'RUNNING' ? (j.totalRows ?? 0) : 0),
-      0,
-    );
+    .reduce((n, j) => n + ((j.status === 'READY' || j.status === 'EXPIRED') && (j.finishedAt ?? '').startsWith(month) ? j.rows : j.status === 'QUEUED' || j.status === 'RUNNING' ? j.totalRows : 0), 0);
   return { used, limit: mockLimit(tenantId, LIMIT_KEY) };
 }
 
@@ -122,7 +118,7 @@ function advance(j: MJob, now: number) {
     j.startedAt = iso(created + QUEUE_MS);
   }
   if (j.status === 'RUNNING') {
-    const total = j.totalRows ?? 0;
+    const total = j.totalRows;
     const share = Math.min(1, (now - Date.parse(j.startedAt!)) / WRITE_MS);
     j.rows = Math.floor(total * share);
     if (share >= 1) finish(j, now);

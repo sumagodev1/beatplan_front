@@ -4152,6 +4152,109 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/reports/exports/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What I may export now, formats, limits and the export rows of this month */
+        get: operations["ExportsController_options"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/exports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My export jobs, newest first */
+        get: operations["ExportsController_list"];
+        put?: never;
+        /** Ask for a file: made in the background, with a notification when it is ready; audited */
+        post: operations["ExportsController_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/exports/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One of my export jobs */
+        get: operations["ExportsController_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/exports/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stop a waiting or running job; 409 FINISHED when it has ended */
+        post: operations["ExportsController_cancel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/exports/{id}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Link to the file, valid for 5 minutes; access is checked again, audited */
+        post: operations["ExportsController_download"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/exports/{id}/repeat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create it again: a new job from the same request with today’s access, scope and quota */
+        post: operations["ExportsController_repeat"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/beats": {
         parameters: {
             query?: never;
@@ -5383,7 +5486,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Reply (Idempotency-Key = the operationId) */
+        /** Reply (Idempotency-Key = the operationId). A repetition (same operationId) changes nothing and answers 200; SavedComment when the issue is no longer mine to see. The same operationId with other content: 409 CLIENT_ID_USED */
         post: operations["MobileIssuesController_comment"];
         delete?: never;
         options?: never;
@@ -5519,7 +5622,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Upload finished: size, hash, content type, EXIF (flags), duplicate hash, malware scan → READY | QUARANTINED | REJECTED. 409 CONFLICT HASH_MISMATCH / NOT_UPLOADED */
+        /** Upload finished: size, hash, content type, EXIF (flags), duplicate hash, malware scan → READY | QUARANTINED | REJECTED. Repeatable: a finished file answers its state again. 409 CONFLICT HASH_MISMATCH / NOT_UPLOADED */
         post: operations["FilesController_complete"];
         delete?: never;
         options?: never;
@@ -5672,14 +5775,14 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** My language (null = organization default) */
+        /** My language (null = organization default) and the languages the organization offers */
         get: operations["MeNotificationsController_myPrefs"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
-        /** Set my language (notifications + UI); null = organization default */
+        /** Set my language (notifications + UI); null = organization default; 400 NOT_IN_LANGUAGES when not offered */
         patch: operations["MeNotificationsController_setPrefs"];
         trace?: never;
     };
@@ -6173,6 +6276,23 @@ export interface paths {
         put?: never;
         /** Withdraw my pending leave, or cancel approved leave before it starts (403 LEAVE_STARTED) */
         post: operations["MobileLeaveController_cancel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/leave": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My leave (web): balances of the current leave year, my requests (12 months + pending), leave types, policy. Apply / preview / cancel: /admin/leave/… */
+        get: operations["MyLeaveController_mine"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -6770,7 +6890,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Comment on a task I see */
+        /** Comment on a task I see. A repetition (same clientId) changes nothing and answers 200; SavedComment when the task is no longer mine to see. The same clientId with other content: 409 CLIENT_ID_USED */
         post: operations["MobileTasksController_comment"];
         delete?: never;
         options?: never;
@@ -7840,9 +7960,20 @@ export interface components {
             pageSize?: number;
             total?: number;
         };
+        SavedComment: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {boolean} */
+            alreadySaved: true;
+            comment: {
+                /** Format: uuid */
+                id: string;
+                savedAt: string;
+            };
+        };
         ErrorBody: {
             /** @enum {string} */
-            code: "UNAUTHENTICATED" | "TOKEN_EXPIRED" | "FORBIDDEN" | "CHANNEL_NOT_ALLOWED" | "SCOPE_VIOLATION" | "TENANT_SUSPENDED" | "SUBSCRIPTION_EXPIRED" | "ENTITLEMENT_NOT_AVAILABLE" | "MODULE_NOT_ENABLED" | "FEATURE_NOT_INCLUDED" | "USER_LIMIT_EXCEEDED" | "HIERARCHY_LIMIT_EXCEEDED" | "QUOTA_EXCEEDED" | "STORAGE_LIMIT_EXCEEDED" | "VALIDATION_FAILED" | "INVALID_TRANSITION" | "EVIDENCE_REQUIRED" | "CONFLICT" | "DUPLICATE" | "NOT_FOUND" | "RATE_LIMITED" | "FORCE_UPDATE_REQUIRED" | "MAINTENANCE_BLOCKED" | "DEVICE_NOT_ALLOWED" | "DEVICE_REVOKED" | "INTERNAL_ERROR" | "INVALID_CREDENTIALS" | "ACCOUNT_INACTIVE" | "ACCOUNT_LOCKED" | "DEVICE_LIMIT_REACHED" | "PASSWORD_POLICY_FAILED" | "DUPLICATE_SUSPECTED" | "IMPACT_CONFIRMATION_REQUIRED" | "EXCEEDS_PARENT" | "CONSENT_REQUIRED" | "INSUFFICIENT_BALANCE";
+            code: "UNAUTHENTICATED" | "TOKEN_EXPIRED" | "FORBIDDEN" | "CHANNEL_NOT_ALLOWED" | "SCOPE_VIOLATION" | "TENANT_SUSPENDED" | "SUBSCRIPTION_EXPIRED" | "ENTITLEMENT_NOT_AVAILABLE" | "MODULE_NOT_ENABLED" | "FEATURE_NOT_INCLUDED" | "USER_LIMIT_EXCEEDED" | "HIERARCHY_LIMIT_EXCEEDED" | "QUOTA_EXCEEDED" | "STORAGE_LIMIT_EXCEEDED" | "VALIDATION_FAILED" | "INVALID_TRANSITION" | "EVIDENCE_REQUIRED" | "CONFLICT" | "DUPLICATE" | "NOT_FOUND" | "RATE_LIMITED" | "FORCE_UPDATE_REQUIRED" | "MAINTENANCE_BLOCKED" | "DEVICE_NOT_ALLOWED" | "DEVICE_REVOKED" | "INTERNAL_ERROR" | "INVALID_CREDENTIALS" | "ACCOUNT_INACTIVE" | "ACCOUNT_LOCKED" | "DEVICE_LIMIT_REACHED" | "PASSWORD_POLICY_FAILED" | "DUPLICATE_SUSPECTED" | "IMPACT_CONFIRMATION_REQUIRED" | "EXCEEDS_PARENT" | "CONSENT_REQUIRED" | "INSUFFICIENT_BALANCE" | "EXPORT_NOT_READY" | "EXPORT_EXPIRED" | "EXPORT_SCOPE_CHANGED";
             message: string;
             details?: unknown;
             retryable: boolean;
@@ -7872,6 +8003,8 @@ export interface components {
             /** Format: uuid */
             resolvedBy: string | null;
             resolution: string | null;
+            /** Format: uuid */
+            clientId: string | null;
         };
         EmployeeRow: {
             /** Format: uuid */
@@ -7986,6 +8119,14 @@ export interface components {
             correctionRequest: components["schemas"]["ProfileCorrection"] | null;
             territories: components["schemas"]["EmployeeTerritory"][];
             teams: components["schemas"]["EmployeeTeam"][];
+            deviceLimit: {
+                maxDevices: number;
+                policyLimit: number;
+                entitlementLimit: number | null;
+                /** @enum {string} */
+                policySource: "DEFAULT" | "ORG" | "ROLE" | "USER";
+                activeDevices: number;
+            } | null;
             version: number;
         };
         EmployeeCreateRequest: {
@@ -8152,6 +8293,25 @@ export interface components {
                 name: string;
             } | null;
             correctionRequest: components["schemas"]["ProfileCorrection"] | null;
+            /** @enum {string} */
+            status: "ACTIVE" | "INACTIVE" | "LOCKED" | "SUSPENDED" | "EXITED";
+            shift: {
+                /** Format: uuid */
+                id: string;
+                code: string;
+                name: string;
+                labels: {
+                    [key: string]: string;
+                };
+                start: string;
+                end: string;
+            } | null;
+            offices: {
+                /** Format: uuid */
+                id: string;
+                code: string;
+                name: string;
+            }[];
         };
         /** @enum {string} */
         DependentGroup: "customers" | "beats" | "visits" | "records";
@@ -9261,10 +9421,13 @@ export interface components {
             /** @enum {boolean} */
             accepted: true;
             textVersion: string;
+            /** Format: date-time */
+            deviceAcceptedAt?: string;
         };
         LocationDisclosureResponse: {
             acceptedAt: string;
             textVersion: string;
+            deviceAcceptedAt: string | null;
         };
         ProfileConfirmRequest: {
             name?: string;
@@ -9273,9 +9436,14 @@ export interface components {
                 fields: string[];
                 note?: string | null;
             };
+            /** Format: uuid */
+            clientId?: string;
+            /** Format: date-time */
+            deviceConfirmedAt?: string;
         };
         ProfileConfirmResponse: {
             profileConfirmedAt: string;
+            deviceConfirmedAt: string | null;
             correctionRequest: components["schemas"]["ProfileCorrection"] | null;
         };
         AdminDevice: {
@@ -9300,6 +9468,13 @@ export interface components {
             revokedAt: string | null;
             revokeReason: string | null;
             wipeRequested: boolean;
+            deviceLimit: {
+                maxDevices: number;
+                policyLimit: number;
+                entitlementLimit: number | null;
+                /** @enum {string} */
+                policySource: "DEFAULT" | "ORG" | "ROLE" | "USER";
+            };
         };
         AdminDeviceList: components["schemas"]["AdminDevice"][];
         DeviceRevokeRequest: {
@@ -9353,6 +9528,7 @@ export interface components {
             policyHash: string;
             accepted: boolean;
             acceptedAt: string | null;
+            deviceAcceptedAt: string | null;
         };
         TrackingConfig: {
             /** @enum {string} */
@@ -9379,6 +9555,8 @@ export interface components {
         TrackingConsentRequest: {
             disclosureVersion: string;
             policyHash: string;
+            /** Format: date-time */
+            deviceAcceptedAt?: string;
         };
         TrackingBatch: {
             /** Format: uuid */
@@ -10411,6 +10589,7 @@ export interface components {
             visitRules?: components["schemas"]["BootstrapVisitRules"];
             team?: components["schemas"]["BootstrapTeam"];
             forms?: components["schemas"]["BootstrapForm"][];
+            capabilities?: string[];
         };
         BrandingInput: {
             primaryColor: string;
@@ -11607,12 +11786,16 @@ export interface components {
         QuotaAlertsSetting: {
             thresholdsPct: number[];
         };
+        ClientRequestsSetting: {
+            retentionDays: number;
+        };
         SystemSettings: {
             version: number;
             settings: {
                 "billing.policy": components["schemas"]["BillingPolicySetting"];
                 "platform.security": components["schemas"]["PlatformSecuritySetting"];
                 "quota.alerts": components["schemas"]["QuotaAlertsSetting"];
+                "client.requests": components["schemas"]["ClientRequestsSetting"];
             };
             updatedAt: string | null;
             updatedBy: {
@@ -11623,7 +11806,7 @@ export interface components {
         };
         SystemSettingUpdateRequest: {
             /** @enum {string} */
-            key: "billing.policy" | "platform.security" | "quota.alerts";
+            key: "billing.policy" | "platform.security" | "quota.alerts" | "client.requests";
             value: unknown;
             reason: string;
             version: number;
@@ -11768,6 +11951,8 @@ export interface components {
         };
         MePreferences: {
             language: string | null;
+            languages: string[];
+            defaultLanguage: string;
         };
         PushTokenRequest: {
             /** @enum {string} */
@@ -14620,6 +14805,13 @@ export interface components {
                 planned: number;
                 max: number;
             }[];
+            beatGaps?: {
+                /** @enum {string} */
+                code: "NO_BEATS" | "NO_DAYS" | "NO_DAY_LEFT" | "NO_CUSTOMERS";
+                beatId: string | null;
+                beatName: string | null;
+            }[];
+            beatGapsTotal?: number;
             duplicates: {
                 date: string;
                 customerId: string;
@@ -15359,6 +15551,8 @@ export interface components {
                     [key: string]: unknown;
                 };
                 createdAt: string;
+                /** Format: uuid */
+                clientId: string | null;
             }[];
         };
         IssueCreateRequest: {
@@ -15627,6 +15821,8 @@ export interface components {
             escalatedTo: string | null;
             escalatedToName: string | null;
             level: number | null;
+            /** Format: uuid */
+            clientId: string | null;
         };
         TaskEscalation: {
             level: number | null;
@@ -15729,6 +15925,8 @@ export interface components {
         };
         TaskCommentRequest: {
             body: string;
+            /** Format: uuid */
+            clientId?: string;
         };
         TaskCreateResult: {
             /** Format: uuid */
@@ -16009,7 +16207,7 @@ export interface components {
             deviceTime?: string;
         };
         /** @enum {string} */
-        SyncErrorReason: "ATTENDANCE_REQUIRED" | "DAY_CHECKED_OUT" | "NOT_OWN_VISIT" | "NOT_ASSIGNEE" | "NOT_DRAFT" | "MOCK_LOCATION" | "OUT_OF_RADIUS" | "OUTSIDE_GEOFENCE" | "OFFLINE_NOT_ALLOWED" | "UNPLANNED_NOT_ALLOWED" | "LOCATION_DISCLOSURE" | "OPEN_DAY_EXISTS" | "DAY_CLOSED" | "DATE_MISMATCH" | "APPROVAL_PENDING" | "CORRECTION_PENDING" | "ALREADY_DECIDED" | "SELF_APPROVAL_FORBIDDEN" | "NOT_JOINABLE" | "GUARD_FAILED" | "DUPLICATE" | "VERSION_CONFLICT" | "STALE_VERSION" | "PENDING_APPROVAL" | "RECORD_LOCKED" | "FIELD_WORK_NOT_STARTED" | "NOT_FROM_STATE";
+        SyncErrorReason: "ATTENDANCE_REQUIRED" | "DAY_CHECKED_OUT" | "NOT_OWN_VISIT" | "NOT_ASSIGNEE" | "NOT_DRAFT" | "MOCK_LOCATION" | "OUT_OF_RADIUS" | "OUTSIDE_GEOFENCE" | "OFFLINE_NOT_ALLOWED" | "UNPLANNED_NOT_ALLOWED" | "LOCATION_DISCLOSURE" | "OPEN_DAY_EXISTS" | "DAY_CLOSED" | "DATE_MISMATCH" | "APPROVAL_PENDING" | "CORRECTION_PENDING" | "ALREADY_DECIDED" | "SELF_APPROVAL_FORBIDDEN" | "NOT_JOINABLE" | "GUARD_FAILED" | "DUPLICATE" | "VERSION_CONFLICT" | "STALE_VERSION" | "PENDING_APPROVAL" | "RECORD_LOCKED" | "FIELD_WORK_NOT_STARTED" | "NOT_FROM_STATE" | "OPERATION_ID_REUSED";
         SyncPushResult: {
             operationId: string;
             /** @enum {string} */
@@ -17147,6 +17345,258 @@ export interface components {
                 expiresAt: string;
             }[];
         };
+        KpiThresholds: {
+            good: number;
+            warn: number;
+        };
+        KpiFormula: {
+            /** @enum {string} */
+            kind: "SUM" | "RATIO" | "COMPOSITE" | "TARGET";
+            numerator?: {
+                [key: string]: number;
+            };
+            denominator?: {
+                [key: string]: number;
+            };
+            components?: {
+                [key: string]: number;
+            };
+            scale: number;
+        };
+        KpiFormulaInput: {
+            /** @enum {string} */
+            kind: "SUM" | "RATIO" | "COMPOSITE" | "TARGET";
+            numerator?: {
+                [key: string]: number;
+            };
+            denominator?: {
+                [key: string]: number;
+            };
+            components?: {
+                [key: string]: number;
+            };
+            scale?: number;
+        };
+        KpiDefinitionRow: {
+            id: string;
+            code: string;
+            labels: components["schemas"]["LanguageLabels"];
+            unit: string;
+            aggregation: string;
+            definition: {
+                [key: string]: unknown;
+            };
+            active: boolean;
+            version: number;
+            formula: components["schemas"]["KpiFormula"] | null;
+            needsDefinition: boolean;
+            definitionVersion: number | null;
+            versionInForce: number | null;
+            effectiveFrom: string | null;
+            /** @enum {string} */
+            direction: "UP" | "DOWN" | "NONE";
+            thresholds: components["schemas"]["KpiThresholds"] | null;
+            sortOrder: number;
+            targetTypes: string[];
+            standard: boolean;
+            measures: string[];
+            requires: string[];
+            modules: string[];
+            frozenAtClosure: boolean;
+            period: boolean;
+        };
+        KpiDefinitionList: components["schemas"]["KpiDefinitionRow"][];
+        KpiDefinitionCreateRequest: {
+            code: string;
+            labels: {
+                en: string;
+                hi?: string;
+                mr?: string;
+            };
+            /** @enum {string} */
+            unit: "CURRENCY" | "COUNT" | "PERCENT" | "DURATION" | "DISTANCE";
+            formula: components["schemas"]["KpiFormulaInput"];
+            /**
+             * @default NONE
+             * @enum {string}
+             */
+            direction: "UP" | "DOWN" | "NONE";
+            thresholds?: components["schemas"]["KpiThresholds"] | null;
+            /** @default true */
+            active: boolean;
+            sortOrder?: number;
+            effectiveFrom?: string;
+            reason?: string;
+        };
+        KpiDefinitionUpdateRequest: {
+            version: number;
+            labels?: {
+                en: string;
+                hi?: string;
+                mr?: string;
+            };
+            active?: boolean;
+            sortOrder?: number;
+            formula?: components["schemas"]["KpiFormulaInput"];
+            /** @enum {string} */
+            direction?: "UP" | "DOWN" | "NONE";
+            thresholds?: components["schemas"]["KpiThresholds"] | null;
+            effectiveFrom?: string;
+            restateFrom?: string;
+            replaceScheduled?: boolean;
+            reason?: string;
+        };
+        KpiDefinitionVersion: {
+            version: number;
+            effectiveFrom: string | null;
+            inForce: boolean;
+            formula: components["schemas"]["KpiFormula"] | null;
+            /** @enum {string} */
+            direction: "UP" | "DOWN" | "NONE";
+            thresholds: components["schemas"]["KpiThresholds"] | null;
+            changeNote: string | null;
+            release: string | null;
+            actor: {
+                id: string;
+                name: string;
+            } | null;
+            createdAt: string;
+        };
+        KpiDefinitionVersionList: components["schemas"]["KpiDefinitionVersion"][];
+        KpiMeasureCatalogue: {
+            measures: {
+                key: string;
+                labels: components["schemas"]["LanguageLabels"];
+                /** @enum {string} */
+                grain: "DAY" | "PERIOD";
+                /** @enum {string} */
+                type: "COUNT" | "DAYS" | "MINUTES" | "KM" | "MONEY" | "VALUE";
+                requires: string;
+                module: string;
+                available: boolean;
+                frozen: boolean;
+            }[];
+            dynamic: {
+                key: string;
+                labels: components["schemas"]["LanguageLabels"];
+                /** @enum {string} */
+                source: "FIELD" | "OUTCOME";
+            }[];
+            limits: {
+                maxOwnKpis: number;
+                ownKpis: number;
+                maxParts: number;
+                weight: number;
+            };
+        };
+        KpiList: {
+            items: {
+                code: string;
+                labels: components["schemas"]["LanguageLabels"];
+                unit: string;
+                /** @enum {string} */
+                direction: "UP" | "DOWN" | "NONE";
+                thresholds: components["schemas"]["KpiThresholds"] | null;
+                version: number;
+                frozenAtClosure: boolean;
+                period: boolean;
+            }[];
+            omitted: {
+                code: string;
+                /** @enum {string} */
+                reason: "MODULE" | "PERMISSION";
+            }[];
+        };
+        ExportSourceRef: {
+            /** @enum {string} */
+            list: "CUSTOMERS";
+        };
+        CustomerExportFilters: {
+            search?: string;
+            q?: string;
+            status?: string;
+            /** @enum {string} */
+            active?: "true" | "false";
+            verificationStatus?: string;
+            /** @enum {string} */
+            verificationCategory?: "OPEN" | "IN_PROGRESS" | "DONE" | "CANCELLED";
+            type?: string;
+            category?: string;
+            customerClass?: string;
+            priority?: string;
+            /** Format: uuid */
+            territoryNodeId?: string;
+            /** Format: uuid */
+            assignedUserId?: string;
+            /** @enum {string} */
+            unassigned?: "true" | "false";
+            /** Format: uuid */
+            beatId?: string;
+        };
+        ExportCreateRequest: {
+            source: components["schemas"]["ExportSourceRef"];
+            /** @default {} */
+            filters: components["schemas"]["CustomerExportFilters"];
+            /** @enum {string} */
+            format: "CSV" | "XLSX" | "PDF";
+            /** @enum {string} */
+            locale?: "en" | "hi" | "mr";
+        };
+        ExportJob: {
+            /** Format: uuid */
+            id: string;
+            source: components["schemas"]["ExportSourceRef"];
+            filters: {
+                [key: string]: unknown;
+            };
+            info: {
+                label: string;
+                value: string;
+            }[];
+            title: string;
+            /** @enum {string} */
+            format: "CSV" | "XLSX" | "PDF";
+            locale: string;
+            /** @enum {string} */
+            status: "QUEUED" | "RUNNING" | "READY" | "FAILED" | "CANCELLED" | "EXPIRED";
+            reason: string | null;
+            /** @enum {string|null} */
+            waiting: "DATABASE_BUSY" | null;
+            rows: number;
+            totalRows: number;
+            totalEstimated: boolean;
+            /** @enum {string} */
+            orderApplied: "REQUESTED" | "DEFAULT";
+            sizeBytes: number | null;
+            fileName: string | null;
+            canRepeat: boolean;
+            createdAt: string;
+            startedAt: string | null;
+            finishedAt: string | null;
+            expiresAt: string | null;
+        };
+        ExportJobList: components["schemas"]["ExportJob"][];
+        ExportDownload: {
+            url: string;
+            expiresAt: string;
+            fileName: string;
+        };
+        ExportOptions: {
+            available: boolean;
+            lists: "CUSTOMERS"[];
+            formats: {
+                /** @enum {string} */
+                format: "CSV" | "XLSX" | "PDF";
+                maxRows: number;
+            }[];
+            syncMaxRows: number;
+            maxWaiting: number;
+            keepDays: number;
+            monthlyRows: {
+                used: number;
+                limit: number | null;
+            };
+        };
         LeaveRequestCreate: {
             /** Format: uuid */
             id?: string;
@@ -17955,167 +18405,6 @@ export interface components {
             /** @default 30 */
             pageSize: number;
         };
-        KpiThresholds: {
-            good: number;
-            warn: number;
-        };
-        KpiFormula: {
-            /** @enum {string} */
-            kind: "SUM" | "RATIO" | "COMPOSITE" | "TARGET";
-            numerator?: {
-                [key: string]: number;
-            };
-            denominator?: {
-                [key: string]: number;
-            };
-            components?: {
-                [key: string]: number;
-            };
-            scale: number;
-        };
-        KpiFormulaInput: {
-            /** @enum {string} */
-            kind: "SUM" | "RATIO" | "COMPOSITE" | "TARGET";
-            numerator?: {
-                [key: string]: number;
-            };
-            denominator?: {
-                [key: string]: number;
-            };
-            components?: {
-                [key: string]: number;
-            };
-            scale?: number;
-        };
-        KpiDefinitionRow: {
-            id: string;
-            code: string;
-            labels: components["schemas"]["LanguageLabels"];
-            unit: string;
-            aggregation: string;
-            definition: {
-                [key: string]: unknown;
-            };
-            active: boolean;
-            version: number;
-            formula: components["schemas"]["KpiFormula"] | null;
-            needsDefinition: boolean;
-            definitionVersion: number | null;
-            versionInForce: number | null;
-            effectiveFrom: string | null;
-            /** @enum {string} */
-            direction: "UP" | "DOWN" | "NONE";
-            thresholds: components["schemas"]["KpiThresholds"] | null;
-            sortOrder: number;
-            targetTypes: string[];
-            standard: boolean;
-            measures: string[];
-            requires: string[];
-            modules: string[];
-            frozenAtClosure: boolean;
-            period: boolean;
-        };
-        KpiDefinitionList: components["schemas"]["KpiDefinitionRow"][];
-        KpiDefinitionCreateRequest: {
-            code: string;
-            labels: {
-                en: string;
-                hi?: string;
-                mr?: string;
-            };
-            /** @enum {string} */
-            unit: "CURRENCY" | "COUNT" | "PERCENT" | "DURATION" | "DISTANCE";
-            formula: components["schemas"]["KpiFormulaInput"];
-            /**
-             * @default NONE
-             * @enum {string}
-             */
-            direction: "UP" | "DOWN" | "NONE";
-            thresholds?: components["schemas"]["KpiThresholds"] | null;
-            /** @default true */
-            active: boolean;
-            sortOrder?: number;
-            effectiveFrom?: string;
-            reason?: string;
-        };
-        KpiDefinitionUpdateRequest: {
-            version: number;
-            labels?: {
-                en: string;
-                hi?: string;
-                mr?: string;
-            };
-            active?: boolean;
-            sortOrder?: number;
-            formula?: components["schemas"]["KpiFormulaInput"];
-            /** @enum {string} */
-            direction?: "UP" | "DOWN" | "NONE";
-            thresholds?: components["schemas"]["KpiThresholds"] | null;
-            effectiveFrom?: string;
-            restateFrom?: string;
-            replaceScheduled?: boolean;
-            reason?: string;
-        };
-        KpiDefinitionVersion: {
-            version: number;
-            effectiveFrom: string | null;
-            inForce: boolean;
-            formula: components["schemas"]["KpiFormula"] | null;
-            /** @enum {string} */
-            direction: "UP" | "DOWN" | "NONE";
-            thresholds: components["schemas"]["KpiThresholds"] | null;
-            changeNote: string | null;
-            release: string | null;
-            actor: {
-                id: string;
-                name: string;
-            } | null;
-            createdAt: string;
-        };
-        KpiDefinitionVersionList: components["schemas"]["KpiDefinitionVersion"][];
-        KpiMeasureCatalogue: {
-            measures: {
-                key: string;
-                labels: components["schemas"]["LanguageLabels"];
-                /** @enum {string} */
-                grain: "DAY" | "PERIOD";
-                /** @enum {string} */
-                type: "COUNT" | "DAYS" | "MINUTES" | "KM" | "MONEY" | "VALUE";
-                requires: string;
-                module: string;
-                available: boolean;
-                frozen: boolean;
-            }[];
-            dynamic: {
-                key: string;
-                labels: components["schemas"]["LanguageLabels"];
-                /** @enum {string} */
-                source: "FIELD" | "OUTCOME";
-            }[];
-            limits: {
-                maxOwnKpis: number;
-                ownKpis: number;
-                maxParts: number;
-                weight: number;
-            };
-        };
-        KpiList: {
-            items: {
-                code: string;
-                labels: components["schemas"]["LanguageLabels"];
-                unit: string;
-                /** @enum {string} */
-                direction: "UP" | "DOWN" | "NONE";
-                thresholds: components["schemas"]["KpiThresholds"] | null;
-                version: number;
-                frozenAtClosure: boolean;
-            }[];
-            omitted: {
-                code: string;
-                /** @enum {string} */
-                reason: "MODULE" | "PERMISSION";
-            }[];
-        };
         HealthResponse: {
             /** @enum {string} */
             status: "ok";
@@ -18285,6 +18574,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -18540,6 +18831,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -18579,6 +18872,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -19091,6 +19386,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -19332,6 +19629,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -19556,6 +19855,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -19747,6 +20048,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -19825,6 +20128,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -20892,6 +21197,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -23999,6 +24306,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -24337,6 +24646,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -24415,6 +24726,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -24840,6 +25153,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -26213,6 +26528,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -26328,6 +26645,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -26406,6 +26725,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -26523,6 +26844,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -26641,6 +26964,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -27238,6 +27563,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -28704,6 +29031,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -28960,6 +29289,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -29422,6 +29753,257 @@ export interface operations {
             };
         };
     };
+    ExportsController_options: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["ExportOptions"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ExportsController_list: {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["ExportJobList"];
+                        meta: components["schemas"]["ResponseMeta"];
+                        pagination?: components["schemas"]["Pagination"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ExportsController_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExportCreateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["ExportJob"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ExportsController_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["ExportJob"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ExportsController_cancel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["ExportJob"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ExportsController_download: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["ExportDownload"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ExportsController_repeat: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["ExportJob"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     BeatsController_list: {
         parameters: {
             query?: {
@@ -29481,6 +30063,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -29707,6 +30291,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -29900,6 +30486,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -30022,6 +30610,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -30061,6 +30651,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -30098,6 +30690,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -30135,6 +30729,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -30211,6 +30807,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -30348,6 +30946,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -30490,6 +31090,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -30753,6 +31355,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -30831,6 +31435,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -30870,6 +31476,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -30980,6 +31588,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -31058,6 +31668,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -31171,6 +31783,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -31208,6 +31822,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -31247,6 +31863,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -31286,6 +31904,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -31366,6 +31986,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -31518,6 +32140,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -31557,6 +32181,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -31790,6 +32416,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -31827,6 +32455,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -31901,6 +32531,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -32020,6 +32652,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -32098,6 +32732,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -32254,6 +32890,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -32332,6 +32970,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -32413,6 +33053,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -32487,6 +33129,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -32642,6 +33286,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -32716,13 +33362,15 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": {
                         /** @enum {boolean} */
                         success: true;
-                        data: components["schemas"]["IssueDetail"];
+                        data: components["schemas"]["IssueDetail"] | components["schemas"]["SavedComment"];
                         meta: components["schemas"]["ResponseMeta"];
                     };
                 };
@@ -32792,6 +33440,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -32981,6 +33631,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -33020,6 +33672,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -33864,6 +34518,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -34037,6 +34693,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -34076,6 +34734,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -34232,6 +34892,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -34310,6 +34972,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -34349,6 +35013,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -34388,6 +35054,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -34568,6 +35236,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -34607,6 +35277,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -34614,6 +35286,39 @@ export interface operations {
                         /** @enum {boolean} */
                         success: true;
                         data: components["schemas"]["LeaveRequestRow"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    MyLeaveController_mine: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["MobileLeave"];
                         meta: components["schemas"]["ResponseMeta"];
                     };
                 };
@@ -34687,6 +35392,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -34765,6 +35472,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -34804,6 +35513,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -34921,6 +35632,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -35102,6 +35815,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -35139,6 +35854,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -35655,6 +36372,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -35768,6 +36487,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -35807,6 +36528,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -35846,6 +36569,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -35917,6 +36642,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -35991,6 +36718,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -36030,6 +36759,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -36069,13 +36800,15 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": {
                         /** @enum {boolean} */
                         success: true;
-                        data: components["schemas"]["TaskRow"];
+                        data: components["schemas"]["TaskRow"] | components["schemas"]["SavedComment"];
                         meta: components["schemas"]["ResponseMeta"];
                     };
                 };
@@ -36206,6 +36939,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -36319,6 +37054,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -36460,6 +37197,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -36530,6 +37269,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -36608,6 +37349,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -36647,6 +37390,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -36718,6 +37463,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -36934,6 +37681,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -37152,6 +37901,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -37226,6 +37977,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -37841,6 +38594,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -38058,6 +38813,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
@@ -38095,6 +38852,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {

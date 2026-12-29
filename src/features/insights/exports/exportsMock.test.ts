@@ -86,7 +86,7 @@ describe('exports mock (§13.B7b)', () => {
 
   it('the same operation id gives the same job (a second press makes no second file)', async () => {
     const id = crypto.randomUUID();
-    const body = { source: { list: 'CUSTOMERS' as const }, format: 'CSV' as const };
+    const body = { source: { list: 'CUSTOMERS' as const }, filters: {}, format: 'CSV' as const };
     const a = await api.request(body, id);
     const b = await api.request(body, id);
     expect(b.job.id).toBe(a.job.id);
@@ -120,7 +120,7 @@ describe('exports mock (§13.B7b)', () => {
   });
 
   it('refusals: PDF not available, plan without exports, monthly rows used up, too many waiting, unknown fields', async () => {
-    const pdf = await fail(api.request({ source: { list: 'CUSTOMERS' }, format: 'PDF' as never }, crypto.randomUUID()));
+    const pdf = await fail(api.request({ source: { list: 'CUSTOMERS' }, filters: {}, format: 'PDF' }, crypto.randomUUID()));
     expect(pdf.details).toEqual([{ path: 'format', code: 'NOT_AVAILABLE', params: { format: 'PDF', available: ['CSV', 'XLSX'] } }]);
     const strict = await fail(client.post('/reports/exports', { source: { list: 'CUSTOMERS' }, format: 'CSV', columns: ['name'] }));
     expect(strict.code).toBe('VALIDATION_FAILED');

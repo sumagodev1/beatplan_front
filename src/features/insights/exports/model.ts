@@ -27,17 +27,17 @@ export function stageOf(j: ExportJob, now: number): ExportStage {
 export const pollDelay = (jobs: readonly Pick<ExportJob, 'status'>[]) => (jobs.some(isActive) ? POLL_ACTIVE_MS : POLL_IDLE_MS);
 
 export interface Progress {
-  /** Whole percent of the counted rows (at most 99 while not finished); null without a total. */
+  /** Whole percent of the counted rows (at most 99 while not finished); null without a total (0 = not counted yet). */
   pct: number | null;
-  rows: number | null;
-  total: number | null;
+  rows: number;
+  total: number;
   /** The total is the database's estimate (it can be wrong both ways). */
   estimated: boolean;
 }
 export function progressOf(j: Pick<ExportJob, 'rows' | 'totalRows' | 'totalEstimated'>): Progress {
   const total = j.totalRows;
   const rows = j.rows;
-  const pct = total && total > 0 && rows !== null ? Math.min(99, Math.floor((rows * 100) / total)) : null;
+  const pct = total > 0 ? Math.min(99, Math.floor((rows * 100) / total)) : null;
   return { pct, rows, total, estimated: j.totalEstimated };
 }
 

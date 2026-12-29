@@ -13,7 +13,7 @@
 import { useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { Ban, Download, FileSpreadsheet, RefreshCcw } from 'lucide-react';
-import { t, type MessageKey } from '@/i18n';
+import { t, tn, type MessageKey } from '@/i18n';
 import { fmtBytesKb, fmtNumber } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { toast } from '@/store/toast';
@@ -74,7 +74,7 @@ export default function ExportsPage() {
       if (was !== 'QUEUED' && was !== 'RUNNING') continue;
       const name = j.fileName ?? j.title;
       if (j.status === 'READY')
-        words.push(announce('success', t('insights.export.readyToast', { name }), t('insights.export.readyToastBody', { rows: fmtNumber(j.rows), time: fmt.dateTime(j.createdAt) })));
+        words.push(announce('success', t('insights.export.readyToast', { name }), tn('insights.export.readyToastBody', j.rows, { rows: fmtNumber(j.rows), time: fmt.dateTime(j.createdAt) })));
       else if (j.status === 'FAILED') words.push(announce('warning', t('insights.export.failedToast', { name }), reasonText(j)));
     }
     if (words.length) setSaid((x) => ({ n: x.n + 1, text: words.join(' ') }));
@@ -226,8 +226,8 @@ function JobCard({ job: j, now, busy, onCancel, onDownload, onRepeat }: { job: E
           {p.pct !== null && <Progress value={p.pct} label={t('insights.export.progressLabel', { name })} size="sm" />}
           <p className="mt-1 text-xs text-ink-2" data-testid="export-progress">
             {p.total !== null
-              ? t(p.estimated ? 'insights.export.progressAbout' : 'insights.export.progress', { rows: fmtNumber(p.rows ?? 0), total: fmtNumber(p.total) })
-              : t('insights.export.rows', { rows: fmtNumber(p.rows ?? 0) })}
+              ? tn(p.estimated ? 'insights.export.progressAbout' : 'insights.export.progress', p.total, { rows: fmtNumber(p.rows), total: fmtNumber(p.total) })
+              : tn('insights.export.rows', p.rows, { rows: fmtNumber(p.rows) })}
           </p>
           {stage === 'BUSY' && (
             <p className="mt-1 text-xs text-ink-2" data-testid="export-busy">
@@ -247,8 +247,8 @@ function JobCard({ job: j, now, busy, onCancel, onDownload, onRepeat }: { job: E
         {(j.status === 'READY' || j.status === 'EXPIRED') && j.rows !== null && (
           <p data-testid="export-rows">
             {j.sizeBytes !== null && j.status === 'READY'
-              ? t('insights.export.rowsSize', { rows: fmtNumber(j.rows), size: fmtBytesKb(Math.max(1, Math.ceil(j.sizeBytes / 1024))) })
-              : t('insights.export.rows', { rows: fmtNumber(j.rows) })}
+              ? tn('insights.export.rowsSize', j.rows, { rows: fmtNumber(j.rows), size: fmtBytesKb(Math.max(1, Math.ceil(j.sizeBytes / 1024))) })
+              : tn('insights.export.rows', j.rows, { rows: fmtNumber(j.rows) })}
           </p>
         )}
         <p>{t('insights.export.requested', { time: fmt.dateTime(j.createdAt) })}</p>

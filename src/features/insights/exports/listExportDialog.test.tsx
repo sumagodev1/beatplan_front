@@ -74,6 +74,12 @@ describe('ListExportDialog', () => {
     expect(api.request).not.toHaveBeenCalled();
   });
 
+  it('one row is said in the singular', async () => {
+    show(1);
+    await waitFor(() => expect(screen.getByTestId('list-export-mode')).toHaveAttribute('data-mode', 'direct'));
+    expect(screen.getByTestId('list-export-rows')).toHaveTextContent(/^1 row will be exported$/);
+  });
+
   it('above syncMaxRows a background export starts with the filters; a second press after a lost answer sends the same operation id', async () => {
     api.request.mockRejectedValueOnce(new ApiError({ code: 'NETWORK_ERROR', message: 'offline', status: 0 })).mockResolvedValue({ job: { id: 'j1' }, replayed: true });
     show(10_001);

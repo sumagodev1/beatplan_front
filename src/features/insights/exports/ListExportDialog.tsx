@@ -18,7 +18,7 @@ import { Link } from 'react-router';
 import { Download, FileDown } from 'lucide-react';
 import { ApiError, type DownloadResult } from '@/api';
 import { useAsync } from '@/auth/hooks';
-import { t, type MessageKey } from '@/i18n';
+import { t, tn, type MessageKey } from '@/i18n';
 import { fmtNumber } from '@/lib/format';
 import { toast } from '@/store/toast';
 import { Button, Callout, Dialog, Radio } from '@/components/ui';
@@ -202,7 +202,7 @@ export function ListExportDialog({ open, onClose, list, listLabel, filters, filt
 
           <div className="space-y-1 text-sm text-ink-2">
             {rows !== null ? (
-              <p data-testid="list-export-rows">{t('insights.export.dialog.rows', { rows: fmtNumber(rows) })}</p>
+              <p data-testid="list-export-rows">{tn('insights.export.dialog.rows', rows, { rows: fmtNumber(rows) })}</p>
             ) : (
               <p data-testid="list-export-rows-unknown">{t('insights.export.dialog.rowsUnknown')}</p>
             )}
@@ -212,7 +212,7 @@ export function ListExportDialog({ open, onClose, list, listLabel, filters, filt
               <p data-testid="list-export-mode" data-mode={mode}>
                 {mode === 'job'
                   ? t('insights.export.dialog.background', { days: o ? t('insights.export.dialog.keptDays', { days: String(o.keepDays) }) : '' })
-                  : t('insights.export.dialog.direct', { n: fmtNumber(directMax) })}
+                  : tn('insights.export.dialog.direct', directMax, { n: fmtNumber(directMax) })}
               </p>
             )}
             {quota && (
@@ -231,7 +231,7 @@ export function ListExportDialog({ open, onClose, list, listLabel, filters, filt
           )}
           {directOnly && (
             <Callout tone="info">
-              <span data-testid="list-export-direct-only">{o && !o.available ? t('insights.export.notInPlan') : t('insights.export.dialog.directOnly', { n: fmtNumber(directMax) })}</span>
+              <span data-testid="list-export-direct-only">{o && !o.available ? t('insights.export.notInPlan') : tn('insights.export.dialog.directOnly', directMax, { n: fmtNumber(directMax) })}</span>
             </Callout>
           )}
           {optionsFailed && (

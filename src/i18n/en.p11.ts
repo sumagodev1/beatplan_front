@@ -526,6 +526,8 @@ export const enP11 = {
     'You can only give roles and change people inside what you see. This one sees {scope}; you see {own}, and the one does not contain the other. Ask an admin who can manage roles.',
   'rbac.user.rolesNotOffered.one': '{n} role is not offered: it would let the person see people or records outside what you see.',
   'rbac.user.rolesNotOffered': '{n} roles are not offered: they would let the person see people or records outside what you see.',
+  'rbac.user.rolesNotOfferedRight.one': '{n} role is not offered: it has rights you do not hold yourself.',
+  'rbac.user.rolesNotOfferedRight': '{n} roles are not offered: they have rights you do not hold yourself.',
   // P11-C48 review 2: where a piece of work went (exception, move and approval history) and the 409 when it moved on
   'err.CONFLICT.WORK_NOT_CURRENT': 'This work has already been moved or handed over. Reload to see where it is.',
   'p11.work.HANDED_OVER': 'Handed over.',

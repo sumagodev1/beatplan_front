@@ -1,6 +1,8 @@
 /**
- * Phase 11 W2: the numbers of the in-browser figures mock — PHASE11_CONTRACT §2.10 typed in, until B4a's
- * `kpi-fix.json` (§2.10a) is generated into src/api/generated; then the mock reads that file and this one goes.
+ * Phase 11 W2: the numbers of the in-browser figures mock — PHASE11_CONTRACT §2.10 typed in. kpiFixture.test.ts holds
+ * the mock against the server's own answers (`src/api/generated/kpi-fix.json`, §2.10a, step 1), so a number the server
+ * changes fails there. The parts are kept here because the mock also needs the cases the file has no answer for (days,
+ * SCOPE, PARTIAL, inactive people, other periods).
  *
  * The fixture week is Monday to Sunday. Each person has parts per node: C is in North until Wednesday (`C_N`) and in
  * South from Thursday (`C_S`). A node adds the parts placed in it; ORG adds one customer of the territory tree that has

@@ -139,8 +139,10 @@ export function installFiguresMock(server: MockServer, auth: { tenantCaller(req:
     }
     if (typeof cell === 'number') return { ...r.base(k), value: milsToDecimal(cell), ...levelOf(k, milsToDecimal(cell)), ...flag };
     const value = ratioToDecimal(cell[0], cell[1], percent);
-    if (value === null) return { ...r.base(k), value: null, reason: 'NO_BASE', ...flag };
-    return { ...r.base(k), value, numerator: milsToDecimal(cell[0]), denominator: milsToDecimal(cell[1]), ...levelOf(k, value), ...flag };
+    const sides = { numerator: milsToDecimal(cell[0]), denominator: milsToDecimal(cell[1]) };
+    // the server sends the base also without a value (0 ÷ 0 → NO_BASE with "0.00" and "0.00", kpi-fix.json)
+    if (value === null) return { ...r.base(k), value: null, reason: 'NO_BASE', ...sides, ...flag };
+    return { ...r.base(k), value, ...sides, ...levelOf(k, value), ...flag };
   };
 
   /** A period without fixture numbers: BUILDING; by day, a day after today has no value except planned work (§2.8a). */

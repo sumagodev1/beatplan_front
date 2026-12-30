@@ -167,7 +167,16 @@ const CATALOGUE: Record<WidgetKey, Entry> = {
     codes: () => TREND_CODES,
     period: true,
   },
-  coverage: { labels: L('Coverage', 'कवरेज', 'कव्हरेज'), requires: [P.customer], module: 'customers', filters: ALL, fields: [F.period], defaults: { period: null }, codes: () => ['coverage_pct'], period: true },
+  coverage: {
+    labels: L('Coverage', 'कवरेज', 'कव्हरेज'),
+    requires: [P.customer],
+    module: 'customers',
+    filters: ALL,
+    fields: [F.period],
+    defaults: { period: null },
+    codes: () => ['coverage_pct'],
+    period: true,
+  },
   target_achievement: {
     labels: L('Targets', 'लक्ष्य', 'लक्ष्ये'),
     requires: [P.target],
@@ -363,7 +372,15 @@ const SEEDS: Seed[] = [
     surface: 'BOTH',
     match: {},
     priority: 90,
-    widgets: [['my_beat_today', 'M'], ['my_visits', 'S'], ['my_tasks', 'S'], ['my_target', 'M'], ['my_kpis', 'FULL'], ['my_pending_work', 'S'], ['my_attendance', 'S']],
+    widgets: [
+      ['my_beat_today', 'M'],
+      ['my_visits', 'S'],
+      ['my_tasks', 'S'],
+      ['my_target', 'M'],
+      ['my_kpis', 'FULL'],
+      ['my_pending_work', 'S'],
+      ['my_attendance', 'S'],
+    ],
   },
 ];
 
@@ -399,7 +416,16 @@ const fromSeed = (s: Seed): MTemplate => ({
   priority: s.priority,
   active: true,
   version: 1,
-  widgets: s.widgets.map(([widget, size, config, labels]) => ({ id: uuid(), widget, labels: labels ?? null, enabled: true, size, surface: 'BOTH', config: configOf(widget, config), extraPermissions: [] })),
+  widgets: s.widgets.map(([widget, size, config, labels]) => ({
+    id: uuid(),
+    widget,
+    labels: labels ?? null,
+    enabled: true,
+    size,
+    surface: 'BOTH',
+    config: configOf(widget, config),
+    extraPermissions: [],
+  })),
 });
 const tenantState = (tenantId: string): TState => (state[tenantId] ??= { templates: SEEDS.map(fromSeed), choices: {} });
 /** Differs from the default (`changed`). */
@@ -486,7 +512,13 @@ function layoutOf(t: MTemplate, v: Viewer, choice: Choice): DashboardLayout {
       const e = CATALOGUE[w.widget];
       // the settings as the person may know them: no figure, alert or count that is closed to them
       const config =
-        'codes' in w.config ? { ...w.config, codes: codesFor(w, v) } : w.widget === 'alerts' ? { ...w.config, alerts: alertsFor(w, v) } : w.widget === 'org_counts' ? { ...w.config, counts: countsFor(w, v) } : w.config;
+        'codes' in w.config
+          ? { ...w.config, codes: codesFor(w, v) }
+          : w.widget === 'alerts'
+            ? { ...w.config, alerts: alertsFor(w, v) }
+            : w.widget === 'org_counts'
+              ? { ...w.config, counts: countsFor(w, v) }
+              : w.config;
       return {
         id: w.id,
         widget: w.widget,
@@ -794,7 +826,17 @@ export function installDashboardsMock(server: MockServer, auth: { tenantCaller(r
     const v = manager(req);
     return [...tenantState(v.tenantId).templates]
       .sort((a, b) => a.priority - b.priority || a.key.localeCompare(b.key))
-      .map((t) => ({ key: t.key, labels: t.labels, surface: t.surface, match: t.match, priority: t.priority, active: t.active, version: t.version, changed: changed(t), widgetCount: t.widgets.length }));
+      .map((t) => ({
+        key: t.key,
+        labels: t.labels,
+        surface: t.surface,
+        match: t.match,
+        priority: t.priority,
+        active: t.active,
+        version: t.version,
+        changed: changed(t),
+        widgetCount: t.widgets.length,
+      }));
   });
   server.on('GET', '/admin/dashboards/:key', (req) => full(template(manager(req), req.params.key)));
   server.on('PATCH', '/admin/dashboards/:key', (req) => {

@@ -623,11 +623,15 @@ export const enP11 = {
   'p7.life.warn.unknown': 'One more point needs checking before this change (code {code}).',
   // P11-C50: plan warnings for work others put into a plan (approver and plan history); refusals of a plan's own load
   'p11.planWarn.title': 'Work given by others',
-  'p11.planWarn.hint': 'These days go beyond the planning rules only because of work others handed over or reassigned. The plan was not refused for them.',
+  'p11.planWarn.hint': 'These go beyond the planning rules only because of work others handed over or reassigned, or were beyond them already before this change. The plan was not refused for them.',
   'p11.planWarn.CAPACITY_EXCEEDED.one': 'On {date}: {planned} {visits}, limit {max}. {n} of them was given by others: {names}.',
   'p11.planWarn.CAPACITY_EXCEEDED': 'On {date}: {planned} {visits}, limit {max}. {n} of them were given by others: {names}.',
   'p11.planWarn.CAPACITY_EXCEEDED.none': 'On {date}: {planned} {visits}, limit {max}.',
   'p11.planWarn.DUPLICATE_VISIT': 'On {date}: planned more than once: {names}.',
+  'p11.planWarn.EXCEEDS_PARENT.one':
+    'In {month}: {planned} {visits} where the approved monthly commitment allows {max}. This change did not add to that month; {n} of them was given by others: {names}.',
+  'p11.planWarn.EXCEEDS_PARENT': 'In {month}: {planned} {visits} where the approved monthly commitment allows {max}. This change did not add to that month; {n} of them were given by others: {names}.',
+  'p11.planWarn.EXCEEDS_PARENT.none': 'In {month}: {planned} {visits} where the approved monthly commitment allows {max}. This change did not add to that month.',
   'p11.planWarn.unknown': 'On {date}: one more point needs checking (code {code}).',
   'p11.planWarn.unknownNoDate': 'One more point needs checking (code {code}).',
   'p11.planWarn.unnamed': 'a {customer} you cannot see',

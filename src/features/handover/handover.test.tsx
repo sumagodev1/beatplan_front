@@ -90,15 +90,17 @@ describe('exit warnings (P11-C51, P11-C65)', () => {
       },
     };
     const [line] = moveWarningLines([w], nameOf);
-    expect(line).toMatch(/^3 moves of work to this person wait for approval\. .*refused.*They are: .*Asha, from someone,? and 1 more\.$/);
+    expect(line).toMatch(/^3 moves of work to this person wait for approval\. .*refused.*Waiting: .*Asha, from someone,? and 1 more\.$/);
     expect(moveWarningLines([{ ...w, params: { count: 1, moves: [] } }], nameOf, true)[0]).toMatch(/^1 move of work to this person still waits for approval\. Approving it is now refused/);
+    // one listed move reads as well as many (no "They are")
+    expect(moveWarningLines([{ ...w, params: { count: 1, moves: [w.params.moves[0]] } }], nameOf)[0]).toMatch(/approving it is refused: reject it and choose somebody else\. Waiting: .+ from Asha\.$/);
   });
   it('UNSENT_WORK names only what is waiting and what happens to it', () => {
     const w = { code: 'UNSENT_WORK', params: { operations: 3, files: 0, oldestAt: '2027-01-03T08:00:00Z', reportedAt: '2027-01-04T09:00:00Z' } };
     const [cannot] = moveWarningLines([w], nameOf, false, 'CANNOT_BE_SENT');
-    expect(cannot).toMatch(/^The phone reported 3 changes not sent yet, the oldest from .+\. Once this is saved, the phone can no longer send them\.$/);
+    expect(cannot).toMatch(/^The phone reported 3 changes not sent yet, the oldest from .+\. Once this is saved, the phone can no longer send this work\.$/);
     expect(cannot).not.toMatch(/files/);
-    expect(moveWarningLines([{ ...w, params: { ...w.params, operations: 1, files: 1 } }], nameOf, false, 'STILL_ACCEPTED')[0]).toMatch(/1 change and 1 file .* can still send them/);
+    expect(moveWarningLines([{ ...w, params: { ...w.params, operations: 1, files: 1 } }], nameOf, false, 'STILL_ACCEPTED')[0]).toMatch(/1 change and 1 file .* can still send this work/);
   });
   it('NO_CONTACT_SINCE_WORKING_DAY with and without any contact', () => {
     expect(moveWarningLines([{ code: 'NO_CONTACT_SINCE_WORKING_DAY', params: { lastContactAt: '2027-01-01T10:00:00Z', lastWorkingDay: '2027-01-03' } }], nameOf)[0]).toMatch(
@@ -152,11 +154,25 @@ describe('exit warnings (P11-C51, P11-C65)', () => {
     );
     expect(screen.queryByTestId('handover-phones')).toBeNull();
   });
+  it('a person without a phone gets no sentence about work on a phone', () => {
+    const contact = { lastContactAt: null, lastWorkReceivedAt: null, lastWorkingDay: '2027-01-03', devices: [], unsentAfter: 'CANNOT_BE_SENT' as const };
+    render(
+      <MemoryRouter>
+        <MoveSummary r={result({ contact })} />
+      </MemoryRouter>,
+    );
+    const phones = screen.getByTestId('handover-phones');
+    expect(phones).toHaveTextContent('No phone was ever registered for this person.');
+    expect(phones).not.toHaveTextContent('work still on a phone');
+  });
 });
 
 describe('notStored (P11-C49)', () => {
   it('names only known names and says an unknown one in words, never as sent', () => {
     expect(notStoredText([])).toBeNull();
     expect(notStoredText(['remark', '*', 'customData.*'])).toBe('Not stored: remark and a field this version does not know.');
+    // a name that comes twice is not taken for an unknown one; known names in their words
+    expect(notStoredText(['remark', 'remark'])).toBe('Not stored: remark.');
+    expect(notStoredText(['remark', 'photo', '*'], (n) => ({ remark: 'Remarks' })[n])).toBe('Not stored: Remarks, photo, and a field this version does not know.');
   });
 });

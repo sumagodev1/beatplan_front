@@ -1607,8 +1607,14 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       if (action === 'APPROVE' && a.kind === 'MOVE') {
         const e = c.t.exceptions.find((x) => x.id === a.subjectId);
         const to = str((e?.pendingAction ?? {}).userId);
-        if (e && to && to !== e.userId && !users(c.tenantId).some((u) => u.id === to))
-          throw err('CONFLICT', 'This person cannot take over the work any more. Reject the request and choose again.', 409, { reason: 'RECEIVER_NOT_AVAILABLE', userId: to, why: 'INACTIVE' });
+        const refuse = (why: 'INACTIVE' | 'OUT_OF_SCOPE') =>
+          err('CONFLICT', 'This person cannot take over the work any more. Reject the request and choose again.', 409, { reason: 'RECEIVER_NOT_AVAILABLE', userId: to, why });
+        if (e && to && to !== e.userId) {
+          if (!users(c.tenantId).some((u) => u.id === to)) throw refuse('INACTIVE');
+          // still in the range of who asked for it (who may not move work any more: only the person counts)
+          const asker: Caller = { ...c, userId: a.requesterId, perms: new Set(authzOf(c.tenantId, a.requesterId).permissions) };
+          if (has(asker, 'exceptionAction') && !sees(asker, 'exceptionAction', to)) throw refuse('OUT_OF_SCOPE');
+        }
       }
       a.status = action === 'APPROVE' ? 'APPROVED' : 'REJECTED';
       a.version++;

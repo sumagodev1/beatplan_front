@@ -1,5 +1,5 @@
 /**
- * Phase 11 W3: the dashboard client checks B5's answers (contract src/contracts/dashboards.ts, 83e77a2): a card's data
+ * Phase 11 W3: the dashboard client checks B5's answers (docs/openapi.json of phase-11-back-b5 f11bfef): a card's data
  * by the shape its `widget` says, the phone's answer with a failed card, the settings of the organization.
  */
 import { describe, expect, it } from 'vitest';

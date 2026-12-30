@@ -1,7 +1,7 @@
 /**
- * Phase 11 W3: the dashboard API of the web (B5). Answers are checked on arrival and loose, so a field the server adds
- * later does not break a page; a card's data is checked by its `widget`. SERVER-PENDING (B5): the routes are not in
- * docs/openapi.json yet.
+ * Phase 11 W3: the dashboard API of the web (B5, docs/openapi.json of phase-11-back-b5 f11bfef). Answers are checked
+ * on arrival and loose, so a field the server adds later does not break a page; a card's data is checked by the shape
+ * its `widget` says.
  */
 import { z } from 'zod';
 import { newIdempotencyKey, type HttpClient } from '@/api';

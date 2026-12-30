@@ -17,6 +17,7 @@ import { mockMasterValues, mockVisitFormNumericFields } from '@/features/studio/
 import type { SeedFormula, SeedMeasure } from './kpiSeedTypes';
 import { installFiguresMock } from './figuresMock';
 import { installCalendarMock } from './calendar/calendarMock';
+import { installDashboardsMock } from './dashboards/dashboardsMock';
 
 type Formula = SeedFormula;
 type Direction = 'UP' | 'DOWN' | 'NONE';
@@ -362,6 +363,7 @@ export function installInsightsMock(server: MockServer, auth: InsightsMockAuth, 
 
   installFiguresMock(server, auth);
   installCalendarMock(server, auth);
+  installDashboardsMock(server, auth);
   server
     .on('GET', '/admin/kpi-definitions', (req) => {
       const c = need(req, READ);

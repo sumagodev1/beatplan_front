@@ -7599,6 +7599,143 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/dashboards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Dashboards that fit me; the first one is my default */
+        get: operations["DashboardsController_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dashboards/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Layout of one dashboard: only cards I may see, in my order, with my period */
+        get: operations["DashboardsController_layout"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dashboards/widgets/{id}/data": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Data of one card. Settings are never sent. 404 when the card is not mine, or a chosen id is not in the scope of its keys; filters that the card cannot use come back in filterIgnored */
+        post: operations["DashboardsController_data"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dashboards/{key}/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** My choice: hidden cards, order, period; the complete choice replaces the one before */
+        put: operations["DashboardsController_choose"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mobile/dashboard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Layout and data of all cards in one answer; a card that failed has its error code */
+        get: operations["MobileDashboardController_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/dashboards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Dashboards of the organization, by priority */
+        get: operations["DashboardAdminController_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/dashboards/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One dashboard with its cards and the catalogue of cards that can be added */
+        get: operations["DashboardAdminController_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Change name, state and cards; the complete list of cards; version + reason, audited */
+        patch: operations["DashboardAdminController_update"];
+        trace?: never;
+    };
+    "/api/v1/admin/dashboards/{key}/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Back to the default; version + reason, audited */
+        post: operations["DashboardAdminController_reset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/app-config": {
         parameters: {
             query?: never;
@@ -13793,405 +13930,137 @@ export interface components {
             action: string;
             revokedSessions: number;
         };
-        FormCreateRequest: {
-            key: string;
-            labels: components["schemas"]["LanguageLabels"];
-            description?: components["schemas"]["LanguageLabels"];
-            /**
-             * @default custom
-             * @enum {string}
-             */
-            purpose: "custom" | "visit" | "task" | "claim" | "entity";
-            entityKey?: string | null;
-            schema?: components["schemas"]["FormSchema"];
-            reason: string;
+        DuplicateCandidate: {
+            /** Format: uuid */
+            id: string | null;
+            name: string | null;
+            code: string | null;
+            distanceM: number | null;
+            score: number | null;
+            matchedOn: ("phone" | "taxId" | "code" | "name")[];
+            outOfScope: boolean;
         };
-        FormUpdateRequest: {
-            labels?: components["schemas"]["LanguageLabels"];
-            description?: components["schemas"]["LanguageLabels"];
-            schema?: components["schemas"]["FormSchema"];
-            version: number;
-            reason: string;
-        };
-        FormPublishRequest: {
-            version: number;
-            reason: string;
-            /** @default false */
-            dryRun: boolean;
-        };
-        FormStatusRequest: {
-            version: number;
-            reason: string;
-        };
-        FormSummary: {
+        CustomerContact: {
             /** Format: uuid */
             id: string;
-            key: string;
-            labels: components["schemas"]["LanguageLabels"];
-            description: components["schemas"]["LanguageLabels"];
-            /** @enum {string} */
-            purpose: "custom" | "visit" | "task" | "claim" | "entity";
-            entityKey: string | null;
-            /** @enum {string} */
-            status: "DRAFT" | "ACTIVE" | "INACTIVE";
-            publishedVersion: number | null;
-            hasDraftChanges: boolean;
-            submissionCount: number;
-            version: number;
-            updatedAt: string;
+            name: string;
+            designation: string | null;
+            phone: string | null;
+            email: string | null;
+            isPrimary: boolean;
         };
-        FormSummaryList: components["schemas"]["FormSummary"][];
-        FormDetail: {
-            /** Format: uuid */
-            id: string;
-            key: string;
-            labels: components["schemas"]["LanguageLabels"];
-            description: components["schemas"]["LanguageLabels"];
-            /** @enum {string} */
-            purpose: "custom" | "visit" | "task" | "claim" | "entity";
-            entityKey: string | null;
-            /** @enum {string} */
-            status: "DRAFT" | "ACTIVE" | "INACTIVE";
-            publishedVersion: number | null;
-            hasDraftChanges: boolean;
-            submissionCount: number;
-            version: number;
-            updatedAt: string;
-            draft: components["schemas"]["FormSchema"];
-            published: components["schemas"]["FormSchema"] | null;
-            versions: {
-                version: number;
-                publishedAt: string;
-                /** Format: uuid */
-                publishedBy: string | null;
-                reason: string;
-            }[];
-        };
-        FormPublishResult: {
-            dryRun: boolean;
-            fromVersion: number | null;
-            toVersion: number;
-            diff: {
-                added: string[];
-                removed: string[];
-                changed: {
-                    key: string;
-                    changes: string[];
-                }[];
-            };
-            impact: {
-                submissions: number;
-            };
-            form?: components["schemas"]["FormSummary"];
-        };
-        PublishedForm: {
-            key: string;
-            labels: components["schemas"]["LanguageLabels"];
-            description: components["schemas"]["LanguageLabels"];
-            /** @enum {string} */
-            purpose: "custom" | "visit" | "task" | "claim" | "entity";
-            entityKey: string | null;
-            version: number;
-            schema: components["schemas"]["FormSchema"];
-            publishedAt: string;
-        };
-        PublishedFormList: components["schemas"]["PublishedForm"][];
-        FormSubmitRequest: {
-            /** Format: uuid */
-            operationId: string;
-            formVersion?: number;
-            values: {
-                [key: string]: unknown;
-            };
-            /** Format: uuid */
-            recordId?: string | null;
-            /** Format: uuid */
-            customerId?: string | null;
-            /** Format: date-time */
-            clientTime?: string;
-        };
-        FormSubmission: {
-            /** Format: uuid */
-            id: string;
-            formKey: string;
-            formVersion: number;
-            entityKey: string | null;
-            /** Format: uuid */
-            recordId: string | null;
-            /** Format: uuid */
-            customerId: string | null;
-            customerName: string | null;
-            data: {
-                [key: string]: unknown;
-            };
-            /** Format: uuid */
-            submittedBy: string;
-            submittedByName: string | null;
-            /** Format: uuid */
-            operationId: string;
-            clientTime: string | null;
-            createdAt: string;
-        };
-        FormSubmissionList: components["schemas"]["FormSubmission"][];
-        MyFormSubmission: {
-            /** Format: uuid */
-            id: string;
-            formKey: string;
-            formVersion: number;
-            entityKey: string | null;
-            /** Format: uuid */
-            recordId: string | null;
-            /** Format: uuid */
-            customerId: string | null;
-            customerName: string | null;
-            data: {
-                [key: string]: unknown;
-            };
-            /** Format: uuid */
-            submittedBy: string;
-            submittedByName: string | null;
-            /** Format: uuid */
-            operationId: string;
-            clientTime: string | null;
-            createdAt: string;
-            formLabels: components["schemas"]["LanguageLabels"] | null;
-        };
-        MyFormSubmissionPage: {
-            data: components["schemas"]["MyFormSubmission"][];
-            nextCursor: string | null;
-            hasMore: boolean;
-        };
-        WorkflowCreateRequest: {
-            key: string;
-            labels: components["schemas"]["LanguageLabels"];
-            definition: components["schemas"]["WorkflowDefinition"];
+        DuplicateOverride: {
             reason: string;
+            remark?: string | null;
+            candidateIds?: string[];
         };
-        WorkflowUpdateRequest: {
-            labels?: components["schemas"]["LanguageLabels"];
-            definition?: components["schemas"]["WorkflowDefinition"];
-            version: number;
-            reason: string;
-        };
-        WorkflowPublishRequest: {
-            version: number;
-            reason: string;
-            /** @default false */
-            dryRun: boolean;
-        };
-        WorkflowSummary: {
-            key: string;
-            labels: components["schemas"]["LanguageLabels"];
-            publishedVersion: number | null;
-            hasDraftChanges: boolean;
-            version: number;
-            stateCount: number;
-            usedBy: string[];
-            updatedAt: string;
-        };
-        WorkflowSummaryList: components["schemas"]["WorkflowSummary"][];
-        WorkflowDetail: {
-            key: string;
-            labels: components["schemas"]["LanguageLabels"];
-            publishedVersion: number | null;
-            hasDraftChanges: boolean;
-            version: number;
-            stateCount: number;
-            usedBy: string[];
-            updatedAt: string;
-            draft: components["schemas"]["WorkflowDefinition"] | null;
-            published: components["schemas"]["WorkflowDefinition"] | null;
-            versions: {
-                version: number;
-                publishedAt: string;
-                /** Format: uuid */
-                publishedBy: string | null;
-                reason: string | null;
-            }[];
-        };
-        WorkflowPublishResult: {
-            dryRun: boolean;
-            fromVersion: number | null;
-            toVersion: number;
-            diff: {
-                statesAdded: string[];
-                statesRemoved: string[];
-                transitionsAdded: string[];
-                transitionsRemoved: string[];
-            };
-            impact: {
-                records: number;
-                byVersionState: {
-                    version: number;
-                    state: string | null;
-                    records: number;
-                }[];
-            };
-            workflow?: components["schemas"]["WorkflowSummary"];
-        };
-        TransitionEvidence: {
-            photos?: string[];
-            gps?: {
-                lat: number;
-                lng: number;
-                accuracy: number;
-                /** Format: date-time */
-                capturedAt: string;
-            };
-            /** Format: uuid */
-            signature?: string;
-        };
-        TransitionRequest: {
-            transition: string;
-            /** Format: uuid */
-            operationId: string;
-            version: number;
-            comment?: string;
-            evidence?: components["schemas"]["TransitionEvidence"];
-            formValues?: {
-                [key: string]: unknown;
-            };
-        };
-        AvailableTransition: {
-            action: string;
-            to: string;
-            labels: components["schemas"]["LanguageLabels"];
-            evidence: {
-                [key: string]: unknown;
-            };
-            reasonRequired: boolean;
-            needsApproval: boolean;
-        };
-        TransitionLogEntry: {
-            /** Format: uuid */
-            id: string;
-            action: string;
-            fromState: string | null;
-            toState: string | null;
-            /** @enum {string} */
-            outcome: "APPLIED" | "PENDING_APPROVAL" | "APPROVED" | "REJECTED" | "RETURNED" | "CANCELLED";
-            /** Format: uuid */
-            actorUserId: string | null;
-            actorName: string | null;
-            comment: string | null;
-            evidence: {
-                [key: string]: unknown;
-            };
-            /** Format: uuid */
-            submissionId: string | null;
-            /** Format: uuid */
-            approvalRequestId: string | null;
-            workflowVersion: number;
-            createdAt: string;
-        };
-        RecordWorkflowView: {
-            workflowKey: string | null;
-            workflowVersion: number | null;
-            state: {
-                code: string;
-                labels: components["schemas"]["LanguageLabels"];
-                category: string;
-                color: string | null;
-            } | null;
-            /** Format: uuid */
-            pendingApprovalRequestId: string | null;
-            available: components["schemas"]["AvailableTransition"][];
-            history: components["schemas"]["TransitionLogEntry"][];
-        };
-        TransitionResult: {
-            /** @enum {string} */
-            outcome: "APPLIED" | "PENDING_APPROVAL";
-            replayed: boolean;
-            log: components["schemas"]["TransitionLogEntry"];
-            record: components["schemas"]["EntityRecord"];
-        };
-        FileParentRef: {
-            /** @enum {string} */
-            type: "attendance_day" | "attendance_correction" | "leave_request" | "visit" | "task" | "expense_item" | "customer" | "form_submission" | "entity_record" | "export_job" | "visit_handover_conflict";
-            /** Format: uuid */
-            id: string;
-        };
-        FilePresignUploadRequest: {
-            /** Format: uuid */
-            fileId?: string;
-            purpose: string;
-            mime: string;
-            sizeBytes: number;
-            sha256: string;
-            fileName?: string;
-            parent?: components["schemas"]["FileParentRef"];
-            /** Format: date-time */
-            capturedAt?: string;
-            lat?: number;
-            lng?: number;
-        };
-        FileUploadTicket: {
-            /** Format: uuid */
-            fileId: string;
-            /** @enum {string} */
-            method: "PUT";
-            url: string;
-            headers: {
-                [key: string]: string;
-            };
-            expiresAt: string;
-            maxBytes: number;
-            /** @enum {string} */
-            status: "PENDING_UPLOAD" | "READY" | "QUARANTINED" | "REJECTED" | "MISSING" | "DELETED";
-        };
-        FileCompleteRequest: {
-            sha256: string;
-        };
-        FileMeta: {
-            /** Format: uuid */
-            id: string;
-            purpose: string;
-            mime: string;
-            sizeBytes: number;
-            sha256: string;
-            fileName: string | null;
-            /** @enum {string} */
-            status: "PENDING_UPLOAD" | "READY" | "QUARANTINED" | "REJECTED" | "MISSING" | "DELETED";
-            /** Format: uuid */
-            ownerUserId: string | null;
-            parent: components["schemas"]["FileParentRef"] | null;
-            capturedAt: string | null;
-            exif: {
-                takenAt: string | null;
-                lat: number | null;
-                lng: number | null;
-            } | null;
-            flags: string[];
-            createdAt: string;
-            completedAt: string | null;
-        };
-        FileDownloadTicket: {
-            url: string;
-            expiresAt: string;
-        };
-        FilePurposeView: {
-            key: string;
-            allowedMime: string[];
-            maxBytes: number;
-            parentTypes: string[];
-            sensitive: boolean;
-            systemOnly: boolean;
-        };
-        CustomerRecord: {
+        CustomerRow: {
             /** Format: uuid */
             id: string;
             code: string | null;
             name: string;
-            phone: string | null;
+            type: string | null;
             category: string | null;
+            customerClass: string | null;
+            priority: string | null;
+            visitFrequency: string | null;
+            visitEveryDays: number | null;
+            /** Format: uuid */
+            parentCustomerId: string | null;
+            /** Format: uuid */
+            territoryNodeId: string | null;
+            territoryName: string | null;
+            /** Format: uuid */
+            assignedUserId: string | null;
+            assignedUserName: string | null;
+            status: string;
+            statusLabels: components["schemas"]["LanguageLabels"] | null;
+            active: boolean;
+            verificationStatus: string | null;
+            verificationLabels: components["schemas"]["LanguageLabels"] | null;
+            verificationCategory: string | null;
+            phone: string | null;
+            email: string | null;
+            taxId: string | null;
             address: string | null;
+            addressLine2: string | null;
+            city: string | null;
+            district: string | null;
+            state: string | null;
+            pinCode: string | null;
+            pincode: string | null;
             lat: number | null;
             lng: number | null;
-            customData?: {
+            locationAccuracyM: number | null;
+            locationCapturedAt: string | null;
+            source: string | null;
+            version: number;
+            createdAt: string;
+            updatedAt: string;
+        };
+        CustomerList: components["schemas"]["CustomerRow"][];
+        CustomerDetail: {
+            /** Format: uuid */
+            id: string;
+            code: string | null;
+            name: string;
+            type: string | null;
+            category: string | null;
+            customerClass: string | null;
+            priority: string | null;
+            visitFrequency: string | null;
+            visitEveryDays: number | null;
+            /** Format: uuid */
+            parentCustomerId: string | null;
+            /** Format: uuid */
+            territoryNodeId: string | null;
+            territoryName: string | null;
+            /** Format: uuid */
+            assignedUserId: string | null;
+            assignedUserName: string | null;
+            status: string;
+            statusLabels: components["schemas"]["LanguageLabels"] | null;
+            active: boolean;
+            verificationStatus: string | null;
+            verificationLabels: components["schemas"]["LanguageLabels"] | null;
+            verificationCategory: string | null;
+            phone: string | null;
+            email: string | null;
+            taxId: string | null;
+            address: string | null;
+            addressLine2: string | null;
+            city: string | null;
+            district: string | null;
+            state: string | null;
+            pinCode: string | null;
+            pincode: string | null;
+            lat: number | null;
+            lng: number | null;
+            locationAccuracyM: number | null;
+            locationCapturedAt: string | null;
+            source: string | null;
+            version: number;
+            createdAt: string;
+            updatedAt: string;
+            parentName: string | null;
+            contacts: components["schemas"]["CustomerContact"][];
+            customData: {
                 [key: string]: unknown;
             };
-            version: number;
+            beats: {
+                /** Format: uuid */
+                id: string;
+                code: string;
+                name: string;
+                sequence: number;
+            }[];
+            openDuplicates: number;
+        };
+        CustomerCreateRequest: {
+            code?: string | null;
+            name: string;
             type?: string | null;
+            category?: string | null;
             customerClass?: string | null;
             priority?: string | null;
             visitFrequency?: string | null;
@@ -14200,503 +14069,908 @@ export interface components {
             parentCustomerId?: string | null;
             /** Format: uuid */
             territoryNodeId?: string | null;
-            territoryName?: string | null;
             /** Format: uuid */
             assignedUserId?: string | null;
-            status?: string;
-            verificationStatus?: string | null;
-            verificationLabels?: {
-                [key: string]: string;
-            } | null;
-            verificationCategory?: string | null;
+            phone?: string | null;
+            email?: (string | null) | "";
             taxId?: string | null;
-            email?: string | null;
+            address?: string | null;
             addressLine2?: string | null;
             city?: string | null;
             district?: string | null;
             state?: string | null;
             pinCode?: string | null;
             pincode?: string | null;
+            lat?: number | null;
+            lng?: number | null;
             locationAccuracyM?: number | null;
+            /** Format: date-time */
             locationCapturedAt?: string | null;
             contacts?: {
                 /** Format: uuid */
-                id: string;
+                id?: string;
                 name: string;
-                designation: string | null;
-                phone: string | null;
-                email: string | null;
-                isPrimary: boolean;
+                designation?: string | null;
+                phone?: string | null;
+                email?: (string | null) | "";
+                isPrimary?: boolean;
+            }[];
+            customData?: {
+                [key: string]: unknown;
+            };
+            duplicateOverride?: components["schemas"]["DuplicateOverride"] | null;
+            reason?: string;
+            operationId?: string;
+        };
+        CustomerUpdateRequest: {
+            code?: string | null;
+            name?: string;
+            type?: string | null;
+            category?: string | null;
+            customerClass?: string | null;
+            priority?: string | null;
+            visitFrequency?: string | null;
+            visitEveryDays?: number | null;
+            /** Format: uuid */
+            parentCustomerId?: string | null;
+            /** Format: uuid */
+            territoryNodeId?: string | null;
+            /** Format: uuid */
+            assignedUserId?: string | null;
+            phone?: string | null;
+            email?: (string | null) | "";
+            taxId?: string | null;
+            address?: string | null;
+            addressLine2?: string | null;
+            city?: string | null;
+            district?: string | null;
+            state?: string | null;
+            pinCode?: string | null;
+            pincode?: string | null;
+            lat?: number | null;
+            lng?: number | null;
+            locationAccuracyM?: number | null;
+            /** Format: date-time */
+            locationCapturedAt?: string | null;
+            contacts?: {
+                /** Format: uuid */
+                id?: string;
+                name: string;
+                designation?: string | null;
+                phone?: string | null;
+                email?: (string | null) | "";
+                isPrimary?: boolean;
+            }[];
+            customData?: {
+                [key: string]: unknown;
+            };
+            duplicateOverride?: components["schemas"]["DuplicateOverride"] | null;
+            version: number;
+            reason: string;
+        };
+        CustomerStatusRequest: {
+            version: number;
+            reason: string;
+            status?: string;
+        };
+        CustomerImpact: {
+            futureVisits: number;
+            cancellableVisits: number;
+            keptVisits: number;
+            planItems: number;
+            beats: number;
+            customers: number;
+            affected: {
+                kind: string;
+                id: string;
+                label: string;
             }[];
         };
-        VisitRecord: {
+        CustomerStatusResult: {
+            /** Format: uuid */
+            id: string;
+            code: string | null;
+            name: string;
+            type: string | null;
+            category: string | null;
+            customerClass: string | null;
+            priority: string | null;
+            visitFrequency: string | null;
+            visitEveryDays: number | null;
+            /** Format: uuid */
+            parentCustomerId: string | null;
+            /** Format: uuid */
+            territoryNodeId: string | null;
+            territoryName: string | null;
+            /** Format: uuid */
+            assignedUserId: string | null;
+            assignedUserName: string | null;
+            status: string;
+            statusLabels: components["schemas"]["LanguageLabels"] | null;
+            active: boolean;
+            verificationStatus: string | null;
+            verificationLabels: components["schemas"]["LanguageLabels"] | null;
+            verificationCategory: string | null;
+            phone: string | null;
+            email: string | null;
+            taxId: string | null;
+            address: string | null;
+            addressLine2: string | null;
+            city: string | null;
+            district: string | null;
+            state: string | null;
+            pinCode: string | null;
+            pincode: string | null;
+            lat: number | null;
+            lng: number | null;
+            locationAccuracyM: number | null;
+            locationCapturedAt: string | null;
+            source: string | null;
+            version: number;
+            createdAt: string;
+            updatedAt: string;
+            parentName: string | null;
+            contacts: components["schemas"]["CustomerContact"][];
+            customData: {
+                [key: string]: unknown;
+            };
+            beats: {
+                /** Format: uuid */
+                id: string;
+                code: string;
+                name: string;
+                sequence: number;
+            }[];
+            openDuplicates: number;
+            effects: {
+                visitsCancelled: number;
+                visitsKept: number;
+                beatsUpdated: number;
+            };
+        };
+        CustomerNote: {
             /** Format: uuid */
             id: string;
             /** Format: uuid */
             customerId: string;
-            plannedDate: string;
-            sequence: number | null;
-            status: string;
-            outcome: string | null;
-            notes: string | null;
-            missedReason: string | null;
-            checkInAt: string | null;
-            checkInLat: number | null;
-            checkInLng: number | null;
-            completedAt: string | null;
-            checkOutAt?: string | null;
-            checkOutLat?: number | null;
-            checkOutLng?: number | null;
-            purposeCode?: string | null;
-            source?: string;
-            /** Format: uuid */
-            planItemId?: string | null;
-            radiusResult?: string | null;
-            noFixReason?: string | null;
-            checkInDistanceM?: number | null;
-            checkInAccuracyM?: number | null;
-            durationMin?: number | null;
-            productive?: boolean;
-            outcomes?: {
-                code: string;
-                value: number | null;
-                note: string | null;
-            }[];
-            /** Format: uuid */
-            formSubmissionId?: string | null;
-            photoFileIds?: string[];
-            /** Format: uuid */
-            signatureFileId?: string | null;
-            documentFileIds?: string[];
-            participants?: {
+            text: string;
+            author: {
                 /** Format: uuid */
-                userId: string;
-                name: string | null;
-                /** @enum {string} */
-                role: "PRIMARY" | "JOINT";
-            }[];
-            flags?: string[];
-            customData?: {
-                [key: string]: unknown;
-            };
-            customerName?: string | null;
-            /** @enum {string} */
-            role?: "OWNER" | "JOINT";
-            version: number;
-        };
-        AttendanceRecord: {
-            /** Format: uuid */
-            id: string;
-            date: string;
-            checkInAt: string | null;
-            checkInLat: number | null;
-            checkInLng: number | null;
-            checkOutAt: string | null;
-            checkOutLat: number | null;
-            checkOutLng: number | null;
-            version: number;
-            statusCode?: string | null;
-            statusCodes?: string[];
-            statusLabels?: {
-                [key: string]: string;
-            } | null;
-            workTypeCode?: string | null;
-            shiftCode?: string | null;
-            expectedStart?: string | null;
-            expectedEnd?: string | null;
-            lateMinutes?: number | null;
-            earlyExitMinutes?: number | null;
-            workedMinutes?: number | null;
-            breakMinutes?: number;
-            onBreakSince?: string | null;
-            fieldWorkStartedAt?: string | null;
-            checkInAccuracyM?: number | null;
-            checkOutAccuracyM?: number | null;
-            checkInGeofence?: {
-                [key: string]: unknown;
-            } | null;
-            checkOutGeofence?: {
-                [key: string]: unknown;
-            } | null;
-            /** Format: uuid */
-            selfieFileId?: string | null;
-            flags?: string[];
-            autoCheckedOut?: boolean;
-            clientCheckInAt?: string | null;
-            clientCheckOutAt?: string | null;
-            source?: string;
-            leaveTypeCode?: string | null;
-        };
-        MasterValueRecord: {
-            /** Format: uuid */
-            id: string;
-            listKey: string;
-            code: string;
-            sort: number;
-            active: boolean;
-            labels: {
-                [key: string]: string;
-            };
-            color?: string | null;
-            metadata?: {
-                [key: string]: unknown;
-            };
-            /** Format: uuid */
-            parentValueId?: string | null;
-            parentCode?: string | null;
-        };
-        TerminologyRecord: {
-            /** Format: uuid */
-            id: string;
-            key: string;
-            labels: {
-                [key: string]: string;
-            };
-        };
-        VisitFollowUp: {
-            /** @enum {string} */
-            kind: "VISIT" | "TASK";
-            date: string;
-            note?: string | null;
-            purposeCode?: string | null;
-            taskCategoryCode?: string | null;
-        };
-        MobileAttendanceToday: {
-            date: string;
-            day: components["schemas"]["AttendanceRecord"] | null;
-            shift: {
-                code: string;
-                start: string;
-                end: string;
-                graceMinutes: number;
-            } | null;
-            policy: {
-                selfieRequired: boolean;
-                selfieMissingAction: string;
-                geofenceRequired: boolean;
-                anchor: string;
-                radiusM: number;
-                outsideAction: string;
-                offlineAllowed: boolean;
-                autoCheckoutTime: string;
-                trackBreaks: boolean;
-            };
-            anchors: {
-                kind: string;
+                id: string;
                 name: string;
-                lat: number;
-                lng: number;
-                radiusM: number;
-            }[];
-            nonWorking: {
-                /** @enum {string} */
-                kind: "HOLIDAY" | "WEEKLY_OFF" | "LEAVE";
-                label: string | null;
-            } | null;
-        };
-        DaySummary: {
-            date: string;
-            checkInAt: string | null;
-            workedMinutes: number | null;
-            visits: {
-                planned: number;
-                completed: number;
-                plannedDone: number;
-                unplannedDone: number;
-                missed: number;
-                pending: number;
-                unplanned: number;
-                productive: number;
             };
-            tasks: {
-                due: number;
-                done: number;
-                overdue: number;
-            } | null;
-            distanceKm: number | null;
-            openExceptions: number;
-            draftExpenseAmount: number | null;
-        };
-        AttendanceCorrectionCreate: {
-            /** Format: uuid */
-            id?: string;
-            date: string;
-            /** @enum {string} */
-            kind: "MISSED_CHECK_IN" | "MISSED_CHECK_OUT" | "WRONG_TIME" | "MARK_PRESENT" | "WORK_TYPE";
-            /** Format: date-time */
-            requestedCheckInAt?: string | null;
-            /** Format: date-time */
-            requestedCheckOutAt?: string | null;
-            workTypeCode?: string | null;
-            reasonCode: string;
-            remark?: string | null;
-            evidenceFileIds?: string[];
-        };
-        AttendanceCorrectionAdminCreate: {
-            /** Format: uuid */
-            id?: string;
-            date: string;
-            /** @enum {string} */
-            kind: "MISSED_CHECK_IN" | "MISSED_CHECK_OUT" | "WRONG_TIME" | "MARK_PRESENT" | "WORK_TYPE";
-            /** Format: date-time */
-            requestedCheckInAt?: string | null;
-            /** Format: date-time */
-            requestedCheckOutAt?: string | null;
-            workTypeCode?: string | null;
-            reasonCode: string;
-            remark?: string | null;
-            evidenceFileIds?: string[];
-            /** Format: uuid */
-            userId?: string;
-        };
-        AttendanceCorrectionRow: {
-            /** Format: uuid */
-            id: string;
-            /** Format: uuid */
-            userId: string;
-            userName: string | null;
-            date: string;
-            /** Format: uuid */
-            dayId: string | null;
-            /** @enum {string} */
-            kind: "MISSED_CHECK_IN" | "MISSED_CHECK_OUT" | "WRONG_TIME" | "MARK_PRESENT" | "WORK_TYPE";
-            requested: {
-                checkInAt: string | null;
-                checkOutAt: string | null;
-                workTypeCode: string | null;
-            };
-            original: {
-                checkInAt: string | null;
-                checkOutAt: string | null;
-                workTypeCode: string | null;
-                statusCode: string | null;
-            };
-            reasonCode: string;
-            reasonLabels: {
-                [key: string]: string;
-            };
-            remark: string | null;
-            evidenceFileIds: string[];
-            status: string;
-            statusLabels: {
-                [key: string]: string;
-            };
-            /** Format: uuid */
-            approvalRequestId: string | null;
-            /** Format: uuid */
-            requestedBy: string;
-            requestedByName: string | null;
-            /** Format: uuid */
-            decidedBy: string | null;
-            decidedByName: string | null;
-            decidedAt: string | null;
-            decisionComment: string | null;
-            version: number;
             createdAt: string;
         };
-        CorrectionDecisionRequest: {
+        CustomerNotes: components["schemas"]["CustomerNote"][];
+        CustomerNoteCreateRequest: {
+            text: string;
+        };
+        CustomerVerifyRequest: {
             /** @enum {string} */
             decision: "APPROVE" | "REJECT";
-            version: number;
+            reasonCode?: string | null;
             comment?: string | null;
+            version?: number;
         };
-        CorrectionCancelRequest: {
-            version: number;
-            comment?: string | null;
-        };
-        AttendanceRegisterRow: {
+        CustomerReassignRequest: {
+            customerIds: string[];
             /** Format: uuid */
-            userId: string;
-            userName: string;
-            employeeCode: string | null;
-            nodeName: string | null;
-            days: {
-                date: string;
-                /** Format: uuid */
-                dayId: string | null;
-                statusCode: string | null;
-                statusCodes: string[];
-                checkInAt: string | null;
-                checkOutAt: string | null;
-                workedMinutes: number | null;
-                lateMinutes: number | null;
-                flags: string[];
-                correctionPending: boolean;
-                leaveTypeCode: string | null;
-                fieldWorkStartedAt?: string | null;
+            assignedUserId?: string | null;
+            /** Format: uuid */
+            territoryNodeId?: string | null;
+            reason?: string;
+        };
+        CustomerReassignPreview: {
+            futureVisits: number;
+            cancellableVisits: number;
+            keptVisits: number;
+            planItems: number;
+            beats: number;
+            customers: number;
+            affected: {
+                kind: string;
+                id: string;
+                label: string;
             }[];
-            totals: {
-                /** @description Days whose status kinds include PRESENT (not late, early exit or half day). Not the number of days attended: see `attended`. */
-                present: number;
-                absent: number;
-                late: number;
-                earlyExit: number;
-                halfDay: number;
-                /** @description Leave days WITHOUT a check-in (a worked leave day is in `attended`, `halfDayLeave` / `workedOnOffDay`). */
-                leave: number;
-                /** @description Weekly off days without a check-in. */
-                weeklyOff: number;
-                /** @description Holidays without a check-in. */
-                holiday: number;
-                onDuty: number;
-                workedMinutes: number;
-                /** @description Days worked: a check-in (or marked present by a correction) whose primary status is not ABSENT — late, early exit, half day, on duty and worked leave / off days included. Use this for "days present"; `present` counts only days whose status kind is PRESENT (a late day is not). */
-                attended: number;
-                /** @description Days worked with an approved half-day leave: in `attended`, or in `absent` when the day was closed as ABSENT (too little work); never in `leave`. */
-                halfDayLeave: number;
-                /** @description Days worked although full-day leave, weekly off or holiday: in `attended`, or in `absent` when the day was closed as ABSENT; never in `leave` / `weeklyOff` / `holiday`. */
-                workedOnOffDay: number;
-                /** @description The `leave` days counted in days: a full-day leave without a check-in is 1, a half-day leave without a check-in is 0.5. Show this as the leave total; `leave` stays the number of such days. */
-                leaveDays: number;
-                /** @description How many of the `leave` days were a half-day leave without a check-in (each 0.5 in `leaveDays`). The other half of such a day was not worked and is not in `absent`. */
-                halfDayLeaveNotWorked: number;
-            };
+            changing: number;
+            unchanged: number;
         };
-        MyAttendanceDay: {
-            date: string;
-            /** Format: uuid */
-            dayId: string | null;
-            statusCode: string | null;
-            statusCodes: string[];
-            checkInAt: string | null;
-            checkOutAt: string | null;
-            workedMinutes: number | null;
-            lateMinutes: number | null;
-            flags: string[];
-            correctionPending: boolean;
-            leaveTypeCode: string | null;
-            nonWorking: {
-                /** @enum {string} */
-                kind: "HOLIDAY" | "WEEKLY_OFF";
-                label: string | null;
-            } | null;
-            shift: {
-                code: string;
-                start: string;
-                end: string;
-                graceMinutes: number;
-            } | null;
-            expectedStart: string;
-            expectedEnd: string;
+        CustomerReassignResult: {
+            updated: number;
+            skipped: number;
         };
-        MyAttendance: {
-            /** Format: uuid */
-            userId: string;
-            from: string;
-            to: string;
-            days: components["schemas"]["MyAttendanceDay"][];
-            totals: {
-                /** @description Days whose status kinds include PRESENT (not late, early exit or half day). Not the number of days attended: see `attended`. */
-                present: number;
-                absent: number;
-                late: number;
-                earlyExit: number;
-                halfDay: number;
-                /** @description Leave days WITHOUT a check-in (a worked leave day is in `attended`, `halfDayLeave` / `workedOnOffDay`). */
-                leave: number;
-                /** @description Weekly off days without a check-in. */
-                weeklyOff: number;
-                /** @description Holidays without a check-in. */
-                holiday: number;
-                onDuty: number;
-                workedMinutes: number;
-                /** @description Days worked: a check-in (or marked present by a correction) whose primary status is not ABSENT — late, early exit, half day, on duty and worked leave / off days included. Use this for "days present"; `present` counts only days whose status kind is PRESENT (a late day is not). */
-                attended: number;
-                /** @description Days worked with an approved half-day leave: in `attended`, or in `absent` when the day was closed as ABSENT (too little work); never in `leave`. */
-                halfDayLeave: number;
-                /** @description Days worked although full-day leave, weekly off or holiday: in `attended`, or in `absent` when the day was closed as ABSENT; never in `leave` / `weeklyOff` / `holiday`. */
-                workedOnOffDay: number;
-                /** @description The `leave` days counted in days: a full-day leave without a check-in is 1, a half-day leave without a check-in is 0.5. Show this as the leave total; `leave` stays the number of such days. */
-                leaveDays: number;
-                /** @description How many of the `leave` days were a half-day leave without a check-in (each 0.5 in `leaveDays`). The other half of such a day was not worked and is not in `absent`. */
-                halfDayLeaveNotWorked: number;
-            };
-        };
-        AttendanceTeamToday: {
-            date: string;
-            counts: {
-                checkedIn: number;
-                notCheckedIn: number;
-                onBreak: number;
-                checkedOut: number;
-                onLeave: number;
-                offDay: number;
-                late: number;
-                absent: number;
-            };
-            people: {
-                /** Format: uuid */
-                userId: string;
-                userName: string;
-                /** @enum {string} */
-                state: "NOT_STARTED" | "CHECKED_IN" | "ON_BREAK" | "CHECKED_OUT" | "ON_LEAVE" | "OFF_DAY" | "ABSENT";
-                checkInAt: string | null;
-                lateMinutes: number | null;
-                flags: string[];
-                workTypeCode: string | null;
-            }[];
-            total: number;
-            page: number;
-            pageSize: number;
-        };
-        AttendanceEventRow: {
+        CustomerHistoryEntry: {
             /** Format: uuid */
             id: string;
-            kind: string;
             at: string;
-            serverAt: string;
-            clientAt: string | null;
-            lat: number | null;
-            lng: number | null;
-            accuracyM: number | null;
-            geofence: {
-                [key: string]: unknown;
-            } | null;
+            version: number;
+            action: string;
+            changes: {
+                field: string;
+                from: unknown;
+                to: unknown;
+            }[];
+            reason: string | null;
             source: string;
             /** Format: uuid */
             actorUserId: string | null;
-            data: {
-                [key: string]: unknown;
-            };
+            actorName: string | null;
         };
-        AttendanceDayDetail: {
-            day: components["schemas"]["AttendanceRecord"];
-            /** Format: uuid */
-            userId: string;
-            userName: string;
-            events: components["schemas"]["AttendanceEventRow"][];
-            corrections: components["schemas"]["AttendanceCorrectionRow"][];
-            selfie: components["schemas"]["FileMeta"] | null;
-            visits: {
-                planned: number;
-                completed: number;
-                plannedDone: number;
-                unplannedDone: number;
-            };
-        };
-        AttendanceExportRequest: {
-            from: string;
-            to: string;
-            /** Format: uuid */
-            nodeId?: string;
-            /**
-             * @default CSV
-             * @enum {string}
-             */
-            format: "CSV";
-            profile?: string;
-        };
-        ExportJobView: {
+        CustomerHistory: components["schemas"]["CustomerHistoryEntry"][];
+        CustomerAssignmentEntry: {
             /** Format: uuid */
             id: string;
-            kind: string;
-            status: string;
-            rowCount: number;
             /** Format: uuid */
-            fileId: string | null;
-            fileName: string | null;
+            userId: string | null;
+            userName: string | null;
+            /** Format: uuid */
+            territoryNodeId: string | null;
+            territoryName: string | null;
+            validFrom: string;
+            validTo: string | null;
+            reason: string | null;
+        };
+        Customer360: {
+            customer: components["schemas"]["CustomerDetail"];
+            visits: {
+                recent: {
+                    /** Format: uuid */
+                    id: string;
+                    date: string;
+                    status: string;
+                    /** Format: uuid */
+                    employeeId: string;
+                    employeeName: string | null;
+                    outcome: string | null;
+                }[];
+                upcoming: {
+                    /** Format: uuid */
+                    id: string;
+                    date: string;
+                    status: string;
+                    /** Format: uuid */
+                    employeeId: string;
+                    employeeName: string | null;
+                    outcome: string | null;
+                }[];
+                total: number;
+            };
+            records: {
+                entityKey: string;
+                /** Format: uuid */
+                id: string;
+                title: string;
+                state: string | null;
+            }[];
+            assignments: components["schemas"]["CustomerAssignmentEntry"][];
+            notes: components["schemas"]["CustomerNote"][];
+            timeline: {
+                id: string;
+                at: string;
+                /** @enum {string} */
+                kind: "HISTORY" | "VISIT" | "NOTE";
+                title: string;
+                actorName: string | null;
+                detail: string | null;
+            }[];
+            tasks: {
+                /** Format: uuid */
+                id: string;
+                title: string;
+                status: string;
+                categoryCode: string;
+                dueAt: string;
+                overdue: boolean;
+                /** Format: uuid */
+                assigneeId: string;
+                assigneeName: string | null;
+            }[];
+            modules: {
+                orders: boolean;
+                collections: boolean;
+            };
+        };
+        DuplicateReview: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            customerId: string;
+            customerName: string;
+            customerCode: string | null;
+            /** Format: uuid */
+            candidateId: string | null;
+            candidateName: string | null;
+            candidateCode: string | null;
+            candidateOutOfScope: boolean;
+            matchedOn: string[];
+            score: number | null;
+            distanceM: number | null;
+            overrideReasonCode: string | null;
+            remark: string | null;
+            source: string;
+            status: string;
+            resolution: string | null;
+            /** Format: uuid */
+            deactivatedId: string | null;
+            resolutionReason: string | null;
             createdAt: string;
+            createdByName: string | null;
+            resolvedAt: string | null;
+        };
+        DuplicateReviewList: components["schemas"]["DuplicateReview"][];
+        DuplicateResolveRequest: {
+            /** @enum {string} */
+            resolution: "NOT_DUPLICATE" | "DEACTIVATE";
+            /** Format: uuid */
+            deactivateCustomerId?: string | null;
+            reason: string;
+        };
+        DuplicateCheckRequest: {
+            /** Format: uuid */
+            id?: string;
+            name: string;
+            phone?: string | null;
+            taxId?: string | null;
+            code?: string | null;
+            lat?: number | null;
+            lng?: number | null;
+        };
+        DuplicateCheckResult: {
+            candidates: components["schemas"]["DuplicateCandidate"][];
+            hiddenMatches: number;
+            rules: {
+                radiusM: number;
+                nameThreshold: number;
+                fuzzyName: boolean;
+            };
+        };
+        CustomerVerificationStates: {
+            code: string;
+            labels: components["schemas"]["LanguageLabels"];
+            category: string;
+            sort: number;
+        }[];
+        CustomerTimelineQuery: {
+            cursor?: string;
+            /** @default 30 */
+            limit: number;
+        };
+        CustomerTimelineItem: {
+            /** @enum {string} */
+            kind: "VISIT" | "TASK" | "NOTE" | "ISSUE" | "VERIFICATION";
+            at: string;
+            dateOnly: boolean;
+            date: string | null;
+            title: string;
+            statusCode: string | null;
+            actorName: string | null;
+            /** Format: uuid */
+            refId: string;
+        };
+        CustomerTimelinePage: {
+            items: components["schemas"]["CustomerTimelineItem"][];
+            nextCursor: string | null;
+        };
+        CustomerPhotoList: {
+            items: {
+                /** Format: uuid */
+                fileId: string;
+                purpose: string;
+                contentType: string;
+                sizeBytes: number | null;
+                createdAt: string;
+                downloadUrl: string;
+                expiresAt: string;
+            }[];
+        };
+        KpiThresholds: {
+            good: number;
+            warn: number;
+        };
+        KpiFormula: {
+            /** @enum {string} */
+            kind: "SUM" | "RATIO" | "COMPOSITE" | "TARGET";
+            numerator?: {
+                [key: string]: number;
+            };
+            denominator?: {
+                [key: string]: number;
+            };
+            components?: {
+                [key: string]: number;
+            };
+            scale: number;
+        };
+        KpiFormulaInput: {
+            /** @enum {string} */
+            kind: "SUM" | "RATIO" | "COMPOSITE" | "TARGET";
+            numerator?: {
+                [key: string]: number;
+            };
+            denominator?: {
+                [key: string]: number;
+            };
+            components?: {
+                [key: string]: number;
+            };
+            scale?: number;
+        };
+        KpiDefinitionRow: {
+            id: string;
+            code: string;
+            labels: components["schemas"]["LanguageLabels"];
+            unit: string;
+            aggregation: string;
+            definition: {
+                [key: string]: unknown;
+            };
+            active: boolean;
+            version: number;
+            formula: components["schemas"]["KpiFormula"] | null;
+            needsDefinition: boolean;
+            definitionVersion: number | null;
+            versionInForce: number | null;
+            effectiveFrom: string | null;
+            /** @enum {string} */
+            direction: "UP" | "DOWN" | "NONE";
+            thresholds: components["schemas"]["KpiThresholds"] | null;
+            sortOrder: number;
+            targetTypes: string[];
+            standard: boolean;
+            measures: string[];
+            requires: string[];
+            modules: string[];
+            frozenAtClosure: boolean;
+            period: boolean;
+        };
+        KpiDefinitionList: components["schemas"]["KpiDefinitionRow"][];
+        KpiDefinitionCreateRequest: {
+            code: string;
+            labels: {
+                en: string;
+                hi?: string;
+                mr?: string;
+            };
+            /** @enum {string} */
+            unit: "CURRENCY" | "COUNT" | "PERCENT" | "DURATION" | "DISTANCE";
+            formula: components["schemas"]["KpiFormulaInput"];
+            /**
+             * @default NONE
+             * @enum {string}
+             */
+            direction: "UP" | "DOWN" | "NONE";
+            thresholds?: components["schemas"]["KpiThresholds"] | null;
+            /** @default true */
+            active: boolean;
+            sortOrder?: number;
+            effectiveFrom?: string;
+            reason?: string;
+        };
+        KpiDefinitionUpdateRequest: {
+            version: number;
+            labels?: {
+                en: string;
+                hi?: string;
+                mr?: string;
+            };
+            active?: boolean;
+            sortOrder?: number;
+            formula?: components["schemas"]["KpiFormulaInput"];
+            /** @enum {string} */
+            direction?: "UP" | "DOWN" | "NONE";
+            thresholds?: components["schemas"]["KpiThresholds"] | null;
+            effectiveFrom?: string;
+            restateFrom?: string;
+            replaceScheduled?: boolean;
+            reason?: string;
+        };
+        KpiDefinitionVersion: {
+            version: number;
+            effectiveFrom: string | null;
+            inForce: boolean;
+            formula: components["schemas"]["KpiFormula"] | null;
+            /** @enum {string} */
+            direction: "UP" | "DOWN" | "NONE";
+            thresholds: components["schemas"]["KpiThresholds"] | null;
+            changeNote: string | null;
+            release: string | null;
+            actor: {
+                id: string;
+                name: string;
+            } | null;
+            createdAt: string;
+        };
+        KpiDefinitionVersionList: components["schemas"]["KpiDefinitionVersion"][];
+        KpiMeasureCatalogue: {
+            measures: {
+                key: string;
+                labels: components["schemas"]["LanguageLabels"];
+                /** @enum {string} */
+                grain: "DAY" | "PERIOD";
+                /** @enum {string} */
+                type: "COUNT" | "DAYS" | "MINUTES" | "KM" | "MONEY" | "VALUE";
+                requires: string;
+                module: string;
+                available: boolean;
+                frozen: boolean;
+            }[];
+            dynamic: {
+                key: string;
+                labels: components["schemas"]["LanguageLabels"];
+                /** @enum {string} */
+                source: "FIELD" | "OUTCOME";
+            }[];
+            limits: {
+                maxOwnKpis: number;
+                ownKpis: number;
+                maxParts: number;
+                weight: number;
+            };
+        };
+        KpiList: {
+            items: {
+                code: string;
+                labels: components["schemas"]["LanguageLabels"];
+                label: string;
+                unit: string;
+                /** @enum {string} */
+                direction: "UP" | "DOWN" | "NONE";
+                thresholds: components["schemas"]["KpiThresholds"] | null;
+                version: number;
+                frozenAtClosure: boolean;
+                period: boolean;
+            }[];
+            omitted: {
+                code: string;
+                /** @enum {string} */
+                reason: "MODULE" | "PERMISSION";
+            }[];
+        };
+        FigurePeriod: {
+            /** @enum {string} */
+            preset: "TODAY" | "YESTERDAY" | "THIS_WEEK" | "LAST_WEEK" | "THIS_MONTH" | "LAST_MONTH" | "LAST_7_DAYS" | "LAST_30_DAYS";
+        } | {
+            from: string;
+            to: string;
+        } | {
+            /** Format: uuid */
+            periodId: string;
+        };
+        FigureSubject: {
+            /** @enum {string} */
+            kind: "ORG";
+        } | {
+            /** @enum {string} */
+            kind: "NODE";
+            /** Format: uuid */
+            id: string;
+        } | {
+            /** @enum {string} */
+            kind: "USER";
+            /** Format: uuid */
+            id: string;
+        } | {
+            /** @enum {string} */
+            kind: "ME";
+        };
+        FigureFilters: {
+            /** Format: uuid */
+            nodeId?: string;
+            /** Format: uuid */
+            territoryNodeId?: string;
+            /** Format: uuid */
+            teamId?: string;
+            /** Format: uuid */
+            userId?: string;
+        };
+        KpiValuesRequest: {
+            codes: string[];
+            subject?: components["schemas"]["FigureSubject"];
+            filters?: components["schemas"]["FigureFilters"];
+            period: components["schemas"]["FigurePeriod"];
+            /** @enum {string} */
+            compare?: "PREVIOUS";
+            targetType?: string;
+            /** @enum {string} */
+            bucket?: "DAY" | "WEEK" | "MONTH";
+        };
+        KpiBreakdownRequest: {
+            codes: string[];
+            subject?: components["schemas"]["FigureSubject"];
+            filters?: components["schemas"]["FigureFilters"];
+            period: components["schemas"]["FigurePeriod"];
+            /** @enum {string} */
+            compare?: "PREVIOUS";
+            targetType?: string;
+            /** @enum {string} */
+            by: "CHILD_NODES" | "PEOPLE" | "DAY";
+            /** @enum {string} */
+            tree?: "ORG_REPORTING" | "TERRITORY";
+            q?: string;
+            sort?: {
+                /** @enum {string} */
+                by: "NAME" | "DATE" | "VALUE";
+                code?: string;
+                /** @enum {string} */
+                dir: "ASC" | "DESC";
+            };
+            /** @default 1 */
+            page: number;
+            /** @default 25 */
+            pageSize: number;
+        };
+        KpiValue: {
+            code: string;
+            label: string;
+            /** @enum {string} */
+            unit: "CURRENCY" | "COUNT" | "PERCENT" | "DURATION" | "DISTANCE";
+            /** @enum {string} */
+            direction: "UP" | "DOWN" | "NONE";
+            value: string | null;
+            /** @enum {string} */
+            reason?: "NO_BASE" | "RETENTION" | "BUILDING" | "SCOPE" | "PARTIAL";
+            missingComponents?: {
+                code: string;
+                label: string;
+                /** @enum {string} */
+                reason: "BUILDING" | "RETENTION";
+            }[];
+            numerator?: string;
+            denominator?: string;
+            /** @enum {boolean} */
+            hiddenPeople?: true;
+            /** @enum {string} */
+            level?: "GOOD" | "WARN" | "LOW";
+            definitionVersion: number;
+            definitionChanged?: {
+                from: string;
+                version: number;
+            };
+            previous?: string | null;
+            previousPeriod?: {
+                from: string;
+                to: string;
+            };
+            changePct?: string | null;
+            changePoints?: string | null;
+            current?: string;
+            /** @enum {boolean} */
+            changedSinceClosure?: true;
+            /** @enum {boolean} */
+            closedValueAvailable?: false;
+            trend?: {
+                from: string;
+                to: string;
+                value: string | null;
+                /** @enum {string} */
+                reason?: "NO_BASE" | "RETENTION" | "BUILDING" | "SCOPE" | "PARTIAL";
+            }[];
+        };
+        KpiValues: {
+            subject: {
+                /** @enum {string} */
+                kind: "ORG" | "NODE" | "USER" | "ME";
+                id?: string;
+                code?: string;
+                name?: string;
+            };
+            period: {
+                from: string;
+                to: string;
+                /** @enum {string} */
+                kind: "DAY" | "WEEK" | "MONTH" | "RANGE";
+                /** @enum {string} */
+                preset?: "TODAY" | "YESTERDAY" | "THIS_WEEK" | "LAST_WEEK" | "THIS_MONTH" | "LAST_MONTH" | "LAST_7_DAYS" | "LAST_30_DAYS";
+                periodId?: string;
+                running: boolean;
+                closed: boolean;
+            };
+            currency: string;
+            generatedAt: string;
+            asOf: string;
+            building?: {
+                from: string;
+            };
+            restated?: {
+                on: string;
+                codes: string[];
+            };
+            items: components["schemas"]["KpiValue"][];
+            omitted: {
+                code: string;
+                /** @enum {string} */
+                reason: "INACTIVE" | "NOT_DEFINED" | "MODULE" | "PERMISSION" | "SCOPE";
+            }[];
+            /** @enum {boolean} */
+            hiddenPeople?: true;
+        };
+        KpiBreakdown: {
+            subject: {
+                /** @enum {string} */
+                kind: "ORG" | "NODE" | "USER" | "ME";
+                id?: string;
+                code?: string;
+                name?: string;
+            };
+            period: {
+                from: string;
+                to: string;
+                /** @enum {string} */
+                kind: "DAY" | "WEEK" | "MONTH" | "RANGE";
+                /** @enum {string} */
+                preset?: "TODAY" | "YESTERDAY" | "THIS_WEEK" | "LAST_WEEK" | "THIS_MONTH" | "LAST_MONTH" | "LAST_7_DAYS" | "LAST_30_DAYS";
+                periodId?: string;
+                running: boolean;
+                closed: boolean;
+            };
+            currency: string;
+            generatedAt: string;
+            asOf: string;
+            building?: {
+                from: string;
+            };
+            restated?: {
+                on: string;
+                codes: string[];
+            };
+            omitted: {
+                code: string;
+                /** @enum {string} */
+                reason: "INACTIVE" | "NOT_DEFINED" | "MODULE" | "PERMISSION" | "SCOPE";
+            }[];
+            columns: {
+                code: string;
+                label: string;
+                /** @enum {string} */
+                unit: "CURRENCY" | "COUNT" | "PERCENT" | "DURATION" | "DISTANCE";
+                /** @enum {string} */
+                direction: "UP" | "DOWN" | "NONE";
+            }[];
+            rows: {
+                key: {
+                    /** @enum {string} */
+                    kind: "NODE" | "USER";
+                    id: string;
+                    code: string;
+                    name: string;
+                    /** @enum {boolean} */
+                    inactive?: true;
+                } | {
+                    /** @enum {string} */
+                    kind: "DAY";
+                    date: string;
+                };
+                values: components["schemas"]["KpiValue"][];
+            }[];
+            totals: components["schemas"]["KpiValue"][];
+            pagination: {
+                page: number;
+                pageSize: number;
+                total: number;
+            };
+            /** @enum {boolean} */
+            hiddenPeople?: true;
+        };
+        KpiPreviewRequest: {
+            code?: string;
+            /** @enum {string} */
+            unit?: "CURRENCY" | "COUNT" | "PERCENT" | "DURATION" | "DISTANCE";
+            formula: components["schemas"]["KpiFormulaInput"];
+            /**
+             * @default NONE
+             * @enum {string}
+             */
+            direction: "UP" | "DOWN" | "NONE";
+            thresholds?: components["schemas"]["KpiThresholds"] | null;
+            subject?: components["schemas"]["FigureSubject"];
+            filters?: components["schemas"]["FigureFilters"];
+            period: components["schemas"]["FigurePeriod"];
+            /** @enum {string} */
+            compare?: "PREVIOUS";
+            targetType?: string;
+        };
+        FilterOptions: {
+            available: boolean;
+            items: {
+                id: string;
+                code: string | null;
+                name: string;
+                path?: string;
+                /** @enum {boolean} */
+                inactive?: true;
+            }[];
+            page: number;
+            hasMore: boolean;
+        };
+        ExportSourceRef: {
+            /** @enum {string} */
+            list: "CUSTOMERS";
+        };
+        CustomerExportFilters: {
+            search?: string;
+            q?: string;
+            status?: string;
+            /** @enum {string} */
+            active?: "true" | "false";
+            verificationStatus?: string;
+            /** @enum {string} */
+            verificationCategory?: "OPEN" | "IN_PROGRESS" | "DONE" | "CANCELLED";
+            type?: string;
+            category?: string;
+            customerClass?: string;
+            priority?: string;
+            /** Format: uuid */
+            territoryNodeId?: string;
+            /** Format: uuid */
+            assignedUserId?: string;
+            /** @enum {string} */
+            unassigned?: "true" | "false";
+            /** Format: uuid */
+            beatId?: string;
+        };
+        ExportCreateRequest: {
+            source: components["schemas"]["ExportSourceRef"];
+            /** @default {} */
+            filters: components["schemas"]["CustomerExportFilters"];
+            /** @enum {string} */
+            format: "CSV" | "XLSX" | "PDF";
+            /** @enum {string} */
+            locale?: "en" | "hi" | "mr";
+        };
+        ExportJob: {
+            /** Format: uuid */
+            id: string;
+            source: components["schemas"]["ExportSourceRef"];
+            filters: {
+                [key: string]: unknown;
+            };
+            info: {
+                label: string;
+                value: string;
+            }[];
+            title: string;
+            /** @enum {string} */
+            format: "CSV" | "XLSX" | "PDF";
+            locale: string;
+            /** @enum {string} */
+            status: "QUEUED" | "RUNNING" | "READY" | "FAILED" | "CANCELLED" | "EXPIRED";
+            reason: string | null;
+            /** @enum {string|null} */
+            waiting: "DATABASE_BUSY" | null;
+            rows: number;
+            totalRows: number;
+            totalEstimated: boolean;
+            /** @enum {string} */
+            orderApplied: "REQUESTED" | "DEFAULT";
+            sizeBytes: number | null;
+            fileName: string | null;
+            canRepeat: boolean;
+            createdAt: string;
+            startedAt: string | null;
             finishedAt: string | null;
+            expiresAt: string | null;
+        };
+        ExportJobList: components["schemas"]["ExportJob"][];
+        ExportDownload: {
+            url: string;
+            expiresAt: string;
+            fileName: string;
+        };
+        ExportOptions: {
+            available: boolean;
+            lists: "CUSTOMERS"[];
+            formats: {
+                /** @enum {string} */
+                format: "CSV" | "XLSX" | "PDF";
+                maxRows: number;
+            }[];
+            syncMaxRows: number;
+            maxWaiting: number;
+            keepDays: number;
+            monthlyRows: {
+                used: number;
+                limit: number | null;
+            };
         };
         PlanningPeriod: {
             /** Format: uuid */
@@ -16106,6 +16380,1514 @@ export interface components {
             page: number;
             pageSize: number;
         };
+        DashboardList: {
+            key: string;
+            title: string;
+            /** @enum {string} */
+            surface: "WEB" | "MOBILE" | "BOTH";
+        }[];
+        DashboardWidget: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            widget: "kpi_row" | "org_counts" | "attendance_today" | "absent_today" | "visits_today" | "missed_today" | "visit_trend" | "coverage" | "target_achievement" | "target_trend" | "node_comparison" | "ranking" | "team_live" | "approvals_waiting" | "exceptions_open" | "replanning_actions" | "open_issues" | "tasks_open" | "alerts" | "live_map" | "my_beat_today" | "my_visits" | "my_tasks" | "my_target" | "my_kpis" | "my_pending_work" | "my_attendance";
+            title: string;
+            /** @enum {string} */
+            size: "S" | "M" | "L" | "FULL";
+            config: {
+                [key: string]: unknown;
+            };
+            usesPeriod: boolean;
+            usesFilters: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            /** @enum {boolean} */
+            hidden?: true;
+        };
+        DashboardLayout: {
+            key: string;
+            title: string;
+            version: number;
+            period: {
+                /** @enum {string} */
+                preset: "TODAY" | "YESTERDAY" | "THIS_WEEK" | "LAST_WEEK" | "THIS_MONTH" | "LAST_MONTH" | "LAST_7_DAYS" | "LAST_30_DAYS";
+            };
+            filters: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            widgets: components["schemas"]["DashboardWidget"][];
+        };
+        DashboardChoiceRequest: {
+            /** @default [] */
+            hidden: string[];
+            /** @default [] */
+            order: string[];
+            /**
+             * @default null
+             * @enum {string|null}
+             */
+            period: "TODAY" | "YESTERDAY" | "THIS_WEEK" | "LAST_WEEK" | "THIS_MONTH" | "LAST_MONTH" | "LAST_7_DAYS" | "LAST_30_DAYS" | null;
+        };
+        WidgetDataRequest: {
+            period?: components["schemas"]["FigurePeriod"];
+            /** Format: uuid */
+            nodeId?: string;
+            /** Format: uuid */
+            territoryNodeId?: string;
+            /** Format: uuid */
+            teamId?: string;
+            /** Format: uuid */
+            userId?: string;
+            /** Format: uuid */
+            customerId?: string;
+            /** @default 1 */
+            page: number;
+        };
+        WidgetAttendance: {
+            date: string;
+            people: number;
+            expected: number;
+            attended: number;
+            late: number;
+            notCheckedIn: number;
+            onLeave: number;
+            absent: number;
+            dayOff: number;
+            list: {
+                /** Format: uuid */
+                userId: string;
+                name: string;
+                employeeCode: string | null;
+                /** @enum {string} */
+                state: "ATTENDED" | "NOT_CHECKED_IN" | "ON_LEAVE" | "ABSENT" | "DAY_OFF";
+                checkInAt: string | null;
+                lateMinutes: number | null;
+            }[];
+            page: number;
+            pageSize: number;
+            total: number;
+        };
+        WidgetVisits: {
+            date: string;
+            planned: number;
+            done: number;
+            plannedDone: number;
+            unplannedDone: number;
+            inProgress: number;
+            missed: number;
+        };
+        WidgetMissed: {
+            from: string;
+            to: string;
+            items: {
+                /** Format: uuid */
+                exceptionId: string;
+                date: string;
+                /** Format: uuid */
+                userId: string;
+                userName: string;
+                /** Format: uuid */
+                customerId: string | null;
+                customerName: string | null;
+                reason: string | null;
+            }[];
+            page: number;
+            pageSize: number;
+            total: number;
+        };
+        WidgetCoverage: {
+            figures: components["schemas"]["KpiValues"];
+            value: components["schemas"]["KpiValue"] | null;
+            covered: number | null;
+            due: number | null;
+            notVisited: number | null;
+        };
+        WidgetOrgCounts: {
+            items: {
+                /** @enum {string} */
+                key: "EMPLOYEES_ACTIVE" | "EMPLOYEES_INACTIVE" | "TEAMS" | "TERRITORIES" | "CUSTOMERS" | "BEATS";
+                value: number;
+            }[];
+        };
+        WidgetRanking: {
+            subject: {
+                /** @enum {string} */
+                kind: "ORG" | "NODE" | "USER" | "ME";
+                id?: string;
+                code?: string;
+                name?: string;
+            };
+            period: {
+                from: string;
+                to: string;
+                /** @enum {string} */
+                kind: "DAY" | "WEEK" | "MONTH" | "RANGE";
+                /** @enum {string} */
+                preset?: "TODAY" | "YESTERDAY" | "THIS_WEEK" | "LAST_WEEK" | "THIS_MONTH" | "LAST_MONTH" | "LAST_7_DAYS" | "LAST_30_DAYS";
+                periodId?: string;
+                running: boolean;
+                closed: boolean;
+            };
+            currency: string;
+            generatedAt: string;
+            asOf: string;
+            building?: {
+                from: string;
+            };
+            restated?: {
+                on: string;
+                codes: string[];
+            };
+            omitted: {
+                code: string;
+                /** @enum {string} */
+                reason: "INACTIVE" | "NOT_DEFINED" | "MODULE" | "PERMISSION" | "SCOPE";
+            }[];
+            columns: {
+                code: string;
+                label: string;
+                /** @enum {string} */
+                unit: "CURRENCY" | "COUNT" | "PERCENT" | "DURATION" | "DISTANCE";
+                /** @enum {string} */
+                direction: "UP" | "DOWN" | "NONE";
+            }[];
+            rows: {
+                key: {
+                    /** @enum {string} */
+                    kind: "NODE" | "USER";
+                    id: string;
+                    code: string;
+                    name: string;
+                    /** @enum {boolean} */
+                    inactive?: true;
+                } | {
+                    /** @enum {string} */
+                    kind: "DAY";
+                    date: string;
+                };
+                values: components["schemas"]["KpiValue"][];
+            }[];
+            totals: components["schemas"]["KpiValue"][];
+            pagination: {
+                page: number;
+                pageSize: number;
+                total: number;
+            };
+            /** @enum {boolean} */
+            hiddenPeople?: true;
+            minBase: number;
+            belowBase: number;
+        };
+        WidgetApprovals: {
+            waiting: number;
+            delegated: number;
+            overdue: number;
+            oldestAt: string | null;
+        };
+        WidgetExceptions: {
+            total: number;
+            escalated: number;
+            byKind: {
+                code: string;
+                label: string;
+                count: number;
+            }[];
+        };
+        WidgetReplanning: {
+            items: {
+                /** Format: uuid */
+                id: string;
+                /** Format: uuid */
+                userId: string;
+                userName: string;
+                from: string;
+                to: string;
+                trigger: string;
+                openVisits: number;
+            }[];
+            page: number;
+            pageSize: number;
+            total: number;
+        };
+        WidgetIssues: {
+            open: number;
+            overdue: number;
+            byState: {
+                code: string;
+                label: string;
+                count: number;
+            }[];
+        };
+        WidgetTasks: {
+            open: number;
+            dueToday: number;
+            overdue: number;
+        };
+        WidgetAlerts: {
+            items: {
+                /** @enum {string} */
+                alert: "TASKS_OVERDUE" | "APPROVALS_LATE" | "GPS_SILENT" | "DEVICES_TO_CHECK" | "VISITS_MISSED" | "VISITS_FLAGGED";
+                count: number;
+                windowDays: number | null;
+            }[];
+        };
+        WidgetLiveMap: {
+            points: {
+                /** Format: uuid */
+                userId: string;
+                name: string;
+                employeeCode: string | null;
+                lat: number;
+                lng: number;
+                /** @enum {string} */
+                status: "LIVE" | "STALE" | "OFFLINE" | "GPS_OFF" | "NOT_TRACKING";
+                lastSeenAt: string;
+            }[];
+            total: number;
+        };
+        WidgetMyBeat: {
+            date: string;
+            beats: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            }[];
+            visits: components["schemas"]["WidgetVisits"];
+            next: {
+                /** Format: uuid */
+                visitId: string;
+                /** Format: uuid */
+                customerId: string;
+                customerName: string;
+            } | null;
+        };
+        WidgetMyTarget: {
+            /** @enum {string} */
+            periodKind: "WEEK" | "MONTH";
+            from: string;
+            to: string;
+            items: {
+                type: components["schemas"]["TargetTypeInfo"];
+                target: number;
+                planned: number | null;
+                actual: number | null;
+                gap: number | null;
+                achievementPct: number | null;
+            }[];
+        };
+        WidgetMyPending: {
+            visitsPending: number;
+            visitsMissed: number;
+            tasksOverdue: number;
+            total: number;
+        };
+        WidgetMyAttendance: {
+            date: string;
+            /** @enum {string} */
+            state: "NOT_CHECKED_IN" | "CHECKED_IN" | "ON_BREAK" | "CHECKED_OUT";
+            /** @enum {string|null} */
+            dayOff: "HOLIDAY" | "WEEKLY_OFF" | "LEAVE" | null;
+            checkInAt: string | null;
+            checkOutAt: string | null;
+            lateMinutes: number | null;
+        };
+        WidgetData: {
+            /** Format: uuid */
+            id: string;
+            generatedAt: string;
+            filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            /** @enum {string} */
+            widget: "kpi_row" | "my_kpis" | "visit_trend";
+            data: components["schemas"]["KpiValues"];
+        } | {
+            /** Format: uuid */
+            id: string;
+            generatedAt: string;
+            filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            /** @enum {string} */
+            widget: "node_comparison";
+            data: components["schemas"]["KpiBreakdown"];
+        } | {
+            /** Format: uuid */
+            id: string;
+            generatedAt: string;
+            filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            /** @enum {string} */
+            widget: "ranking";
+            data: components["schemas"]["WidgetRanking"];
+        } | {
+            /** Format: uuid */
+            id: string;
+            generatedAt: string;
+            filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            /** @enum {string} */
+            widget: "coverage";
+            data: components["schemas"]["WidgetCoverage"];
+        } | {
+            /** Format: uuid */
+            id: string;
+            generatedAt: string;
+            filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            /** @enum {string} */
+            widget: "org_counts";
+            data: components["schemas"]["WidgetOrgCounts"];
+        } | {
+            /** Format: uuid */
+            id: string;
+            generatedAt: string;
+            filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            /** @enum {string} */
+            widget: "attendance_today" | "absent_today";
+            data: components["schemas"]["WidgetAttendance"];
+        } | {
+            /** Format: uuid */
+            id: string;
+            generatedAt: string;
+            filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            /** @enum {string} */
+            widget: "visits_today" | "my_visits";
+            data: components["schemas"]["WidgetVisits"];
+        } | {
+            /** Format: uuid */
+            id: string;
+            generatedAt: string;
+            filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            /** @enum {string} */
+            widget: "missed_today";
+            data: components["schemas"]["WidgetMissed"];
+        } | {
+            /** Format: uuid */
+            id: string;
+            generatedAt: string;
+            filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            /** @enum {string} */
+            widget: "team_live";
+            data: components["schemas"]["TeamLiveSummary"];
+        } | {
+            /** Format: uuid */
+            id: string;
+            generatedAt: string;
+            filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            /** @enum {string} */
+            widget: "approvals_waiting";
+            data: components["schemas"]["WidgetApprovals"];
+        } | {
+            /** Format: uuid */
+            id: string;
+            generatedAt: string;
+            filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            /** @enum {string} */
+            widget: "exceptions_open";
+            data: components["schemas"]["WidgetExceptions"];
+        } | {
+            /** Format: uuid */
+            id: string;
+            generatedAt: string;
+            filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            /** @enum {string} */
+            widget: "replanning_actions";
+            data: components["schemas"]["WidgetReplanning"];
+        } | {
+            /** Format: uuid */
+            id: string;
+            generatedAt: string;
+            filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            /** @enum {string} */
+            widget: "open_issues";
+            data: components["schemas"]["WidgetIssues"];
+        } | {
+            /** Format: uuid */
+            id: string;
+            generatedAt: string;
+            filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            /** @enum {string} */
+            widget: "tasks_open" | "my_tasks";
+            data: components["schemas"]["WidgetTasks"];
+        } | {
+            /** Format: uuid */
+            id: string;
+            generatedAt: string;
+            filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            /** @enum {string} */
+            widget: "alerts";
+            data: components["schemas"]["WidgetAlerts"];
+        } | {
+            /** Format: uuid */
+            id: string;
+            generatedAt: string;
+            filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            /** @enum {string} */
+            widget: "live_map";
+            data: components["schemas"]["WidgetLiveMap"];
+        } | {
+            /** Format: uuid */
+            id: string;
+            generatedAt: string;
+            filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            /** @enum {string} */
+            widget: "my_beat_today";
+            data: components["schemas"]["WidgetMyBeat"];
+        } | {
+            /** Format: uuid */
+            id: string;
+            generatedAt: string;
+            filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            /** @enum {string} */
+            widget: "my_target";
+            data: components["schemas"]["WidgetMyTarget"];
+        } | {
+            /** Format: uuid */
+            id: string;
+            generatedAt: string;
+            filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            /** @enum {string} */
+            widget: "my_pending_work";
+            data: components["schemas"]["WidgetMyPending"];
+        } | {
+            /** Format: uuid */
+            id: string;
+            generatedAt: string;
+            filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            /** @enum {string} */
+            widget: "my_attendance";
+            data: components["schemas"]["WidgetMyAttendance"];
+        };
+        MobileDashboard: {
+            templates: components["schemas"]["DashboardList"];
+            layout: components["schemas"]["DashboardLayout"];
+            data: {
+                /** Format: uuid */
+                id: string;
+                data: components["schemas"]["WidgetData"] | null;
+                error: string | null;
+            }[];
+        };
+        DashboardTemplateList: {
+            key: string;
+            labels: components["schemas"]["LanguageLabels"];
+            /** @enum {string} */
+            surface: "WEB" | "MOBILE" | "BOTH";
+            match: {
+                permission?: string;
+                scopes?: string[];
+                limitedDepth?: boolean;
+                roleTemplateKeys?: string[];
+            };
+            priority: number;
+            active: boolean;
+            version: number;
+            changed: boolean;
+            widgetCount: number;
+        }[];
+        DashboardTemplate: {
+            key: string;
+            labels: components["schemas"]["LanguageLabels"];
+            /** @enum {string} */
+            surface: "WEB" | "MOBILE" | "BOTH";
+            match: {
+                permission?: string;
+                scopes?: string[];
+                limitedDepth?: boolean;
+                roleTemplateKeys?: string[];
+            };
+            priority: number;
+            active: boolean;
+            version: number;
+            changed: boolean;
+            widgets: {
+                /** Format: uuid */
+                id: string;
+                /** @enum {string} */
+                widget: "kpi_row" | "org_counts" | "attendance_today" | "absent_today" | "visits_today" | "missed_today" | "visit_trend" | "coverage" | "target_achievement" | "target_trend" | "node_comparison" | "ranking" | "team_live" | "approvals_waiting" | "exceptions_open" | "replanning_actions" | "open_issues" | "tasks_open" | "alerts" | "live_map" | "my_beat_today" | "my_visits" | "my_tasks" | "my_target" | "my_kpis" | "my_pending_work" | "my_attendance";
+                labels: components["schemas"]["LanguageLabels"] | null;
+                enabled: boolean;
+                /** @enum {string} */
+                size: "S" | "M" | "L" | "FULL";
+                /** @enum {string} */
+                surface: "WEB" | "MOBILE" | "BOTH";
+                config: {
+                    [key: string]: unknown;
+                };
+                extraPermissions: string[];
+            }[];
+            catalogue: {
+                /** @enum {string} */
+                widget: "kpi_row" | "org_counts" | "attendance_today" | "absent_today" | "visits_today" | "missed_today" | "visit_trend" | "coverage" | "target_achievement" | "target_trend" | "node_comparison" | "ranking" | "team_live" | "approvals_waiting" | "exceptions_open" | "replanning_actions" | "open_issues" | "tasks_open" | "alerts" | "live_map" | "my_beat_today" | "my_visits" | "my_tasks" | "my_target" | "my_kpis" | "my_pending_work" | "my_attendance";
+                labels: components["schemas"]["LanguageLabels"];
+                requires: string[];
+                anyOf?: string[];
+                module: string | null;
+                fields: {
+                    key: string;
+                    /** @enum {string} */
+                    type: "KPI" | "KPIS" | "INT" | "CHOICE" | "ALERTS" | "COUNTS" | "KINDS";
+                    labels: components["schemas"]["LanguageLabels"];
+                    options?: string[];
+                    min?: number;
+                    max?: number;
+                    default: unknown;
+                }[];
+                /** @enum {boolean} */
+                available?: false;
+            }[];
+            optionKeys: {
+                alerts: {
+                    key: string;
+                    requires: string;
+                    module: string | null;
+                }[];
+                counts: {
+                    key: string;
+                    requires: string;
+                    module: string | null;
+                }[];
+            };
+            maxWidgets: number;
+        };
+        DashboardTemplateUpdateRequest: {
+            version: number;
+            active?: boolean;
+            labels?: {
+                en: string;
+                hi?: string;
+                mr?: string;
+            };
+            widgets?: {
+                /** Format: uuid */
+                id?: string;
+                /** @enum {string} */
+                widget: "kpi_row" | "org_counts" | "attendance_today" | "absent_today" | "visits_today" | "missed_today" | "visit_trend" | "coverage" | "target_achievement" | "target_trend" | "node_comparison" | "ranking" | "team_live" | "approvals_waiting" | "exceptions_open" | "replanning_actions" | "open_issues" | "tasks_open" | "alerts" | "live_map" | "my_beat_today" | "my_visits" | "my_tasks" | "my_target" | "my_kpis" | "my_pending_work" | "my_attendance";
+                labels?: {
+                    en: string;
+                    hi?: string;
+                    mr?: string;
+                } | null;
+                /** @default true */
+                enabled: boolean;
+                /**
+                 * @default M
+                 * @enum {string}
+                 */
+                size: "S" | "M" | "L" | "FULL";
+                /**
+                 * @default BOTH
+                 * @enum {string}
+                 */
+                surface: "WEB" | "MOBILE" | "BOTH";
+                /** @default {} */
+                config: {
+                    [key: string]: unknown;
+                };
+                /** @default [] */
+                extraPermissions: string[];
+            }[];
+            reason: string;
+        };
+        DashboardResetRequest: {
+            version: number;
+            reason: string;
+        };
+        FormCreateRequest: {
+            key: string;
+            labels: components["schemas"]["LanguageLabels"];
+            description?: components["schemas"]["LanguageLabels"];
+            /**
+             * @default custom
+             * @enum {string}
+             */
+            purpose: "custom" | "visit" | "task" | "claim" | "entity";
+            entityKey?: string | null;
+            schema?: components["schemas"]["FormSchema"];
+            reason: string;
+        };
+        FormUpdateRequest: {
+            labels?: components["schemas"]["LanguageLabels"];
+            description?: components["schemas"]["LanguageLabels"];
+            schema?: components["schemas"]["FormSchema"];
+            version: number;
+            reason: string;
+        };
+        FormPublishRequest: {
+            version: number;
+            reason: string;
+            /** @default false */
+            dryRun: boolean;
+        };
+        FormStatusRequest: {
+            version: number;
+            reason: string;
+        };
+        FormSummary: {
+            /** Format: uuid */
+            id: string;
+            key: string;
+            labels: components["schemas"]["LanguageLabels"];
+            description: components["schemas"]["LanguageLabels"];
+            /** @enum {string} */
+            purpose: "custom" | "visit" | "task" | "claim" | "entity";
+            entityKey: string | null;
+            /** @enum {string} */
+            status: "DRAFT" | "ACTIVE" | "INACTIVE";
+            publishedVersion: number | null;
+            hasDraftChanges: boolean;
+            submissionCount: number;
+            version: number;
+            updatedAt: string;
+        };
+        FormSummaryList: components["schemas"]["FormSummary"][];
+        FormDetail: {
+            /** Format: uuid */
+            id: string;
+            key: string;
+            labels: components["schemas"]["LanguageLabels"];
+            description: components["schemas"]["LanguageLabels"];
+            /** @enum {string} */
+            purpose: "custom" | "visit" | "task" | "claim" | "entity";
+            entityKey: string | null;
+            /** @enum {string} */
+            status: "DRAFT" | "ACTIVE" | "INACTIVE";
+            publishedVersion: number | null;
+            hasDraftChanges: boolean;
+            submissionCount: number;
+            version: number;
+            updatedAt: string;
+            draft: components["schemas"]["FormSchema"];
+            published: components["schemas"]["FormSchema"] | null;
+            versions: {
+                version: number;
+                publishedAt: string;
+                /** Format: uuid */
+                publishedBy: string | null;
+                reason: string;
+            }[];
+        };
+        FormPublishResult: {
+            dryRun: boolean;
+            fromVersion: number | null;
+            toVersion: number;
+            diff: {
+                added: string[];
+                removed: string[];
+                changed: {
+                    key: string;
+                    changes: string[];
+                }[];
+            };
+            impact: {
+                submissions: number;
+            };
+            form?: components["schemas"]["FormSummary"];
+        };
+        PublishedForm: {
+            key: string;
+            labels: components["schemas"]["LanguageLabels"];
+            description: components["schemas"]["LanguageLabels"];
+            /** @enum {string} */
+            purpose: "custom" | "visit" | "task" | "claim" | "entity";
+            entityKey: string | null;
+            version: number;
+            schema: components["schemas"]["FormSchema"];
+            publishedAt: string;
+        };
+        PublishedFormList: components["schemas"]["PublishedForm"][];
+        FormSubmitRequest: {
+            /** Format: uuid */
+            operationId: string;
+            formVersion?: number;
+            values: {
+                [key: string]: unknown;
+            };
+            /** Format: uuid */
+            recordId?: string | null;
+            /** Format: uuid */
+            customerId?: string | null;
+            /** Format: date-time */
+            clientTime?: string;
+        };
+        FormSubmission: {
+            /** Format: uuid */
+            id: string;
+            formKey: string;
+            formVersion: number;
+            entityKey: string | null;
+            /** Format: uuid */
+            recordId: string | null;
+            /** Format: uuid */
+            customerId: string | null;
+            customerName: string | null;
+            data: {
+                [key: string]: unknown;
+            };
+            /** Format: uuid */
+            submittedBy: string;
+            submittedByName: string | null;
+            /** Format: uuid */
+            operationId: string;
+            clientTime: string | null;
+            createdAt: string;
+        };
+        FormSubmissionList: components["schemas"]["FormSubmission"][];
+        MyFormSubmission: {
+            /** Format: uuid */
+            id: string;
+            formKey: string;
+            formVersion: number;
+            entityKey: string | null;
+            /** Format: uuid */
+            recordId: string | null;
+            /** Format: uuid */
+            customerId: string | null;
+            customerName: string | null;
+            data: {
+                [key: string]: unknown;
+            };
+            /** Format: uuid */
+            submittedBy: string;
+            submittedByName: string | null;
+            /** Format: uuid */
+            operationId: string;
+            clientTime: string | null;
+            createdAt: string;
+            formLabels: components["schemas"]["LanguageLabels"] | null;
+        };
+        MyFormSubmissionPage: {
+            data: components["schemas"]["MyFormSubmission"][];
+            nextCursor: string | null;
+            hasMore: boolean;
+        };
+        WorkflowCreateRequest: {
+            key: string;
+            labels: components["schemas"]["LanguageLabels"];
+            definition: components["schemas"]["WorkflowDefinition"];
+            reason: string;
+        };
+        WorkflowUpdateRequest: {
+            labels?: components["schemas"]["LanguageLabels"];
+            definition?: components["schemas"]["WorkflowDefinition"];
+            version: number;
+            reason: string;
+        };
+        WorkflowPublishRequest: {
+            version: number;
+            reason: string;
+            /** @default false */
+            dryRun: boolean;
+        };
+        WorkflowSummary: {
+            key: string;
+            labels: components["schemas"]["LanguageLabels"];
+            publishedVersion: number | null;
+            hasDraftChanges: boolean;
+            version: number;
+            stateCount: number;
+            usedBy: string[];
+            updatedAt: string;
+        };
+        WorkflowSummaryList: components["schemas"]["WorkflowSummary"][];
+        WorkflowDetail: {
+            key: string;
+            labels: components["schemas"]["LanguageLabels"];
+            publishedVersion: number | null;
+            hasDraftChanges: boolean;
+            version: number;
+            stateCount: number;
+            usedBy: string[];
+            updatedAt: string;
+            draft: components["schemas"]["WorkflowDefinition"] | null;
+            published: components["schemas"]["WorkflowDefinition"] | null;
+            versions: {
+                version: number;
+                publishedAt: string;
+                /** Format: uuid */
+                publishedBy: string | null;
+                reason: string | null;
+            }[];
+        };
+        WorkflowPublishResult: {
+            dryRun: boolean;
+            fromVersion: number | null;
+            toVersion: number;
+            diff: {
+                statesAdded: string[];
+                statesRemoved: string[];
+                transitionsAdded: string[];
+                transitionsRemoved: string[];
+            };
+            impact: {
+                records: number;
+                byVersionState: {
+                    version: number;
+                    state: string | null;
+                    records: number;
+                }[];
+            };
+            workflow?: components["schemas"]["WorkflowSummary"];
+        };
+        TransitionEvidence: {
+            photos?: string[];
+            gps?: {
+                lat: number;
+                lng: number;
+                accuracy: number;
+                /** Format: date-time */
+                capturedAt: string;
+            };
+            /** Format: uuid */
+            signature?: string;
+        };
+        TransitionRequest: {
+            transition: string;
+            /** Format: uuid */
+            operationId: string;
+            version: number;
+            comment?: string;
+            evidence?: components["schemas"]["TransitionEvidence"];
+            formValues?: {
+                [key: string]: unknown;
+            };
+        };
+        AvailableTransition: {
+            action: string;
+            to: string;
+            labels: components["schemas"]["LanguageLabels"];
+            evidence: {
+                [key: string]: unknown;
+            };
+            reasonRequired: boolean;
+            needsApproval: boolean;
+        };
+        TransitionLogEntry: {
+            /** Format: uuid */
+            id: string;
+            action: string;
+            fromState: string | null;
+            toState: string | null;
+            /** @enum {string} */
+            outcome: "APPLIED" | "PENDING_APPROVAL" | "APPROVED" | "REJECTED" | "RETURNED" | "CANCELLED";
+            /** Format: uuid */
+            actorUserId: string | null;
+            actorName: string | null;
+            comment: string | null;
+            evidence: {
+                [key: string]: unknown;
+            };
+            /** Format: uuid */
+            submissionId: string | null;
+            /** Format: uuid */
+            approvalRequestId: string | null;
+            workflowVersion: number;
+            createdAt: string;
+        };
+        RecordWorkflowView: {
+            workflowKey: string | null;
+            workflowVersion: number | null;
+            state: {
+                code: string;
+                labels: components["schemas"]["LanguageLabels"];
+                category: string;
+                color: string | null;
+            } | null;
+            /** Format: uuid */
+            pendingApprovalRequestId: string | null;
+            available: components["schemas"]["AvailableTransition"][];
+            history: components["schemas"]["TransitionLogEntry"][];
+        };
+        TransitionResult: {
+            /** @enum {string} */
+            outcome: "APPLIED" | "PENDING_APPROVAL";
+            replayed: boolean;
+            log: components["schemas"]["TransitionLogEntry"];
+            record: components["schemas"]["EntityRecord"];
+        };
+        FileParentRef: {
+            /** @enum {string} */
+            type: "attendance_day" | "attendance_correction" | "leave_request" | "visit" | "task" | "expense_item" | "customer" | "form_submission" | "entity_record" | "export_job" | "visit_handover_conflict";
+            /** Format: uuid */
+            id: string;
+        };
+        FilePresignUploadRequest: {
+            /** Format: uuid */
+            fileId?: string;
+            purpose: string;
+            mime: string;
+            sizeBytes: number;
+            sha256: string;
+            fileName?: string;
+            parent?: components["schemas"]["FileParentRef"];
+            /** Format: date-time */
+            capturedAt?: string;
+            lat?: number;
+            lng?: number;
+        };
+        FileUploadTicket: {
+            /** Format: uuid */
+            fileId: string;
+            /** @enum {string} */
+            method: "PUT";
+            url: string;
+            headers: {
+                [key: string]: string;
+            };
+            expiresAt: string;
+            maxBytes: number;
+            /** @enum {string} */
+            status: "PENDING_UPLOAD" | "READY" | "QUARANTINED" | "REJECTED" | "MISSING" | "DELETED";
+        };
+        FileCompleteRequest: {
+            sha256: string;
+        };
+        FileMeta: {
+            /** Format: uuid */
+            id: string;
+            purpose: string;
+            mime: string;
+            sizeBytes: number;
+            sha256: string;
+            fileName: string | null;
+            /** @enum {string} */
+            status: "PENDING_UPLOAD" | "READY" | "QUARANTINED" | "REJECTED" | "MISSING" | "DELETED";
+            /** Format: uuid */
+            ownerUserId: string | null;
+            parent: components["schemas"]["FileParentRef"] | null;
+            capturedAt: string | null;
+            exif: {
+                takenAt: string | null;
+                lat: number | null;
+                lng: number | null;
+            } | null;
+            flags: string[];
+            createdAt: string;
+            completedAt: string | null;
+        };
+        FileDownloadTicket: {
+            url: string;
+            expiresAt: string;
+        };
+        FilePurposeView: {
+            key: string;
+            allowedMime: string[];
+            maxBytes: number;
+            parentTypes: string[];
+            sensitive: boolean;
+            systemOnly: boolean;
+        };
+        CustomerRecord: {
+            /** Format: uuid */
+            id: string;
+            code: string | null;
+            name: string;
+            phone: string | null;
+            category: string | null;
+            address: string | null;
+            lat: number | null;
+            lng: number | null;
+            customData?: {
+                [key: string]: unknown;
+            };
+            version: number;
+            type?: string | null;
+            customerClass?: string | null;
+            priority?: string | null;
+            visitFrequency?: string | null;
+            visitEveryDays?: number | null;
+            /** Format: uuid */
+            parentCustomerId?: string | null;
+            /** Format: uuid */
+            territoryNodeId?: string | null;
+            territoryName?: string | null;
+            /** Format: uuid */
+            assignedUserId?: string | null;
+            status?: string;
+            verificationStatus?: string | null;
+            verificationLabels?: {
+                [key: string]: string;
+            } | null;
+            verificationCategory?: string | null;
+            taxId?: string | null;
+            email?: string | null;
+            addressLine2?: string | null;
+            city?: string | null;
+            district?: string | null;
+            state?: string | null;
+            pinCode?: string | null;
+            pincode?: string | null;
+            locationAccuracyM?: number | null;
+            locationCapturedAt?: string | null;
+            contacts?: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                designation: string | null;
+                phone: string | null;
+                email: string | null;
+                isPrimary: boolean;
+            }[];
+        };
+        VisitRecord: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            customerId: string;
+            plannedDate: string;
+            sequence: number | null;
+            status: string;
+            outcome: string | null;
+            notes: string | null;
+            missedReason: string | null;
+            checkInAt: string | null;
+            checkInLat: number | null;
+            checkInLng: number | null;
+            completedAt: string | null;
+            checkOutAt?: string | null;
+            checkOutLat?: number | null;
+            checkOutLng?: number | null;
+            purposeCode?: string | null;
+            source?: string;
+            /** Format: uuid */
+            planItemId?: string | null;
+            radiusResult?: string | null;
+            noFixReason?: string | null;
+            checkInDistanceM?: number | null;
+            checkInAccuracyM?: number | null;
+            durationMin?: number | null;
+            productive?: boolean;
+            outcomes?: {
+                code: string;
+                value: number | null;
+                note: string | null;
+            }[];
+            /** Format: uuid */
+            formSubmissionId?: string | null;
+            photoFileIds?: string[];
+            /** Format: uuid */
+            signatureFileId?: string | null;
+            documentFileIds?: string[];
+            participants?: {
+                /** Format: uuid */
+                userId: string;
+                name: string | null;
+                /** @enum {string} */
+                role: "PRIMARY" | "JOINT";
+            }[];
+            flags?: string[];
+            customData?: {
+                [key: string]: unknown;
+            };
+            customerName?: string | null;
+            /** @enum {string} */
+            role?: "OWNER" | "JOINT";
+            version: number;
+        };
+        AttendanceRecord: {
+            /** Format: uuid */
+            id: string;
+            date: string;
+            checkInAt: string | null;
+            checkInLat: number | null;
+            checkInLng: number | null;
+            checkOutAt: string | null;
+            checkOutLat: number | null;
+            checkOutLng: number | null;
+            version: number;
+            statusCode?: string | null;
+            statusCodes?: string[];
+            statusLabels?: {
+                [key: string]: string;
+            } | null;
+            workTypeCode?: string | null;
+            shiftCode?: string | null;
+            expectedStart?: string | null;
+            expectedEnd?: string | null;
+            lateMinutes?: number | null;
+            earlyExitMinutes?: number | null;
+            workedMinutes?: number | null;
+            breakMinutes?: number;
+            onBreakSince?: string | null;
+            fieldWorkStartedAt?: string | null;
+            checkInAccuracyM?: number | null;
+            checkOutAccuracyM?: number | null;
+            checkInGeofence?: {
+                [key: string]: unknown;
+            } | null;
+            checkOutGeofence?: {
+                [key: string]: unknown;
+            } | null;
+            /** Format: uuid */
+            selfieFileId?: string | null;
+            flags?: string[];
+            autoCheckedOut?: boolean;
+            clientCheckInAt?: string | null;
+            clientCheckOutAt?: string | null;
+            source?: string;
+            leaveTypeCode?: string | null;
+        };
+        MasterValueRecord: {
+            /** Format: uuid */
+            id: string;
+            listKey: string;
+            code: string;
+            sort: number;
+            active: boolean;
+            labels: {
+                [key: string]: string;
+            };
+            color?: string | null;
+            metadata?: {
+                [key: string]: unknown;
+            };
+            /** Format: uuid */
+            parentValueId?: string | null;
+            parentCode?: string | null;
+        };
+        TerminologyRecord: {
+            /** Format: uuid */
+            id: string;
+            key: string;
+            labels: {
+                [key: string]: string;
+            };
+        };
+        VisitFollowUp: {
+            /** @enum {string} */
+            kind: "VISIT" | "TASK";
+            date: string;
+            note?: string | null;
+            purposeCode?: string | null;
+            taskCategoryCode?: string | null;
+        };
+        MobileAttendanceToday: {
+            date: string;
+            day: components["schemas"]["AttendanceRecord"] | null;
+            shift: {
+                code: string;
+                start: string;
+                end: string;
+                graceMinutes: number;
+            } | null;
+            policy: {
+                selfieRequired: boolean;
+                selfieMissingAction: string;
+                geofenceRequired: boolean;
+                anchor: string;
+                radiusM: number;
+                outsideAction: string;
+                offlineAllowed: boolean;
+                autoCheckoutTime: string;
+                trackBreaks: boolean;
+            };
+            anchors: {
+                kind: string;
+                name: string;
+                lat: number;
+                lng: number;
+                radiusM: number;
+            }[];
+            nonWorking: {
+                /** @enum {string} */
+                kind: "HOLIDAY" | "WEEKLY_OFF" | "LEAVE";
+                label: string | null;
+            } | null;
+        };
+        DaySummary: {
+            date: string;
+            checkInAt: string | null;
+            workedMinutes: number | null;
+            visits: {
+                planned: number;
+                completed: number;
+                plannedDone: number;
+                unplannedDone: number;
+                missed: number;
+                pending: number;
+                unplanned: number;
+                productive: number;
+            };
+            tasks: {
+                due: number;
+                done: number;
+                overdue: number;
+            } | null;
+            distanceKm: number | null;
+            openExceptions: number;
+            draftExpenseAmount: number | null;
+        };
+        AttendanceCorrectionCreate: {
+            /** Format: uuid */
+            id?: string;
+            date: string;
+            /** @enum {string} */
+            kind: "MISSED_CHECK_IN" | "MISSED_CHECK_OUT" | "WRONG_TIME" | "MARK_PRESENT" | "WORK_TYPE";
+            /** Format: date-time */
+            requestedCheckInAt?: string | null;
+            /** Format: date-time */
+            requestedCheckOutAt?: string | null;
+            workTypeCode?: string | null;
+            reasonCode: string;
+            remark?: string | null;
+            evidenceFileIds?: string[];
+        };
+        AttendanceCorrectionAdminCreate: {
+            /** Format: uuid */
+            id?: string;
+            date: string;
+            /** @enum {string} */
+            kind: "MISSED_CHECK_IN" | "MISSED_CHECK_OUT" | "WRONG_TIME" | "MARK_PRESENT" | "WORK_TYPE";
+            /** Format: date-time */
+            requestedCheckInAt?: string | null;
+            /** Format: date-time */
+            requestedCheckOutAt?: string | null;
+            workTypeCode?: string | null;
+            reasonCode: string;
+            remark?: string | null;
+            evidenceFileIds?: string[];
+            /** Format: uuid */
+            userId?: string;
+        };
+        AttendanceCorrectionRow: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            userId: string;
+            userName: string | null;
+            date: string;
+            /** Format: uuid */
+            dayId: string | null;
+            /** @enum {string} */
+            kind: "MISSED_CHECK_IN" | "MISSED_CHECK_OUT" | "WRONG_TIME" | "MARK_PRESENT" | "WORK_TYPE";
+            requested: {
+                checkInAt: string | null;
+                checkOutAt: string | null;
+                workTypeCode: string | null;
+            };
+            original: {
+                checkInAt: string | null;
+                checkOutAt: string | null;
+                workTypeCode: string | null;
+                statusCode: string | null;
+            };
+            reasonCode: string;
+            reasonLabels: {
+                [key: string]: string;
+            };
+            remark: string | null;
+            evidenceFileIds: string[];
+            status: string;
+            statusLabels: {
+                [key: string]: string;
+            };
+            /** Format: uuid */
+            approvalRequestId: string | null;
+            /** Format: uuid */
+            requestedBy: string;
+            requestedByName: string | null;
+            /** Format: uuid */
+            decidedBy: string | null;
+            decidedByName: string | null;
+            decidedAt: string | null;
+            decisionComment: string | null;
+            version: number;
+            createdAt: string;
+        };
+        CorrectionDecisionRequest: {
+            /** @enum {string} */
+            decision: "APPROVE" | "REJECT";
+            version: number;
+            comment?: string | null;
+        };
+        CorrectionCancelRequest: {
+            version: number;
+            comment?: string | null;
+        };
+        AttendanceRegisterRow: {
+            /** Format: uuid */
+            userId: string;
+            userName: string;
+            employeeCode: string | null;
+            nodeName: string | null;
+            days: {
+                date: string;
+                /** Format: uuid */
+                dayId: string | null;
+                statusCode: string | null;
+                statusCodes: string[];
+                checkInAt: string | null;
+                checkOutAt: string | null;
+                workedMinutes: number | null;
+                lateMinutes: number | null;
+                flags: string[];
+                correctionPending: boolean;
+                leaveTypeCode: string | null;
+                fieldWorkStartedAt?: string | null;
+            }[];
+            totals: {
+                /** @description Days whose status kinds include PRESENT (not late, early exit or half day). Not the number of days attended: see `attended`. */
+                present: number;
+                absent: number;
+                late: number;
+                earlyExit: number;
+                halfDay: number;
+                /** @description Leave days WITHOUT a check-in (a worked leave day is in `attended`, `halfDayLeave` / `workedOnOffDay`). */
+                leave: number;
+                /** @description Weekly off days without a check-in. */
+                weeklyOff: number;
+                /** @description Holidays without a check-in. */
+                holiday: number;
+                onDuty: number;
+                workedMinutes: number;
+                /** @description Days worked: a check-in (or marked present by a correction) whose primary status is not ABSENT — late, early exit, half day, on duty and worked leave / off days included. Use this for "days present"; `present` counts only days whose status kind is PRESENT (a late day is not). */
+                attended: number;
+                /** @description Days worked with an approved half-day leave: in `attended`, or in `absent` when the day was closed as ABSENT (too little work); never in `leave`. */
+                halfDayLeave: number;
+                /** @description Days worked although full-day leave, weekly off or holiday: in `attended`, or in `absent` when the day was closed as ABSENT; never in `leave` / `weeklyOff` / `holiday`. */
+                workedOnOffDay: number;
+                /** @description The `leave` days counted in days: a full-day leave without a check-in is 1, a half-day leave without a check-in is 0.5. Show this as the leave total; `leave` stays the number of such days. */
+                leaveDays: number;
+                /** @description How many of the `leave` days were a half-day leave without a check-in (each 0.5 in `leaveDays`). The other half of such a day was not worked and is not in `absent`. */
+                halfDayLeaveNotWorked: number;
+            };
+        };
+        MyAttendanceDay: {
+            date: string;
+            /** Format: uuid */
+            dayId: string | null;
+            statusCode: string | null;
+            statusCodes: string[];
+            checkInAt: string | null;
+            checkOutAt: string | null;
+            workedMinutes: number | null;
+            lateMinutes: number | null;
+            flags: string[];
+            correctionPending: boolean;
+            leaveTypeCode: string | null;
+            nonWorking: {
+                /** @enum {string} */
+                kind: "HOLIDAY" | "WEEKLY_OFF";
+                label: string | null;
+            } | null;
+            shift: {
+                code: string;
+                start: string;
+                end: string;
+                graceMinutes: number;
+            } | null;
+            expectedStart: string;
+            expectedEnd: string;
+        };
+        MyAttendance: {
+            /** Format: uuid */
+            userId: string;
+            from: string;
+            to: string;
+            days: components["schemas"]["MyAttendanceDay"][];
+            totals: {
+                /** @description Days whose status kinds include PRESENT (not late, early exit or half day). Not the number of days attended: see `attended`. */
+                present: number;
+                absent: number;
+                late: number;
+                earlyExit: number;
+                halfDay: number;
+                /** @description Leave days WITHOUT a check-in (a worked leave day is in `attended`, `halfDayLeave` / `workedOnOffDay`). */
+                leave: number;
+                /** @description Weekly off days without a check-in. */
+                weeklyOff: number;
+                /** @description Holidays without a check-in. */
+                holiday: number;
+                onDuty: number;
+                workedMinutes: number;
+                /** @description Days worked: a check-in (or marked present by a correction) whose primary status is not ABSENT — late, early exit, half day, on duty and worked leave / off days included. Use this for "days present"; `present` counts only days whose status kind is PRESENT (a late day is not). */
+                attended: number;
+                /** @description Days worked with an approved half-day leave: in `attended`, or in `absent` when the day was closed as ABSENT (too little work); never in `leave`. */
+                halfDayLeave: number;
+                /** @description Days worked although full-day leave, weekly off or holiday: in `attended`, or in `absent` when the day was closed as ABSENT; never in `leave` / `weeklyOff` / `holiday`. */
+                workedOnOffDay: number;
+                /** @description The `leave` days counted in days: a full-day leave without a check-in is 1, a half-day leave without a check-in is 0.5. Show this as the leave total; `leave` stays the number of such days. */
+                leaveDays: number;
+                /** @description How many of the `leave` days were a half-day leave without a check-in (each 0.5 in `leaveDays`). The other half of such a day was not worked and is not in `absent`. */
+                halfDayLeaveNotWorked: number;
+            };
+        };
+        AttendanceTeamToday: {
+            date: string;
+            counts: {
+                checkedIn: number;
+                notCheckedIn: number;
+                onBreak: number;
+                checkedOut: number;
+                onLeave: number;
+                offDay: number;
+                late: number;
+                absent: number;
+            };
+            people: {
+                /** Format: uuid */
+                userId: string;
+                userName: string;
+                /** @enum {string} */
+                state: "NOT_STARTED" | "CHECKED_IN" | "ON_BREAK" | "CHECKED_OUT" | "ON_LEAVE" | "OFF_DAY" | "ABSENT";
+                checkInAt: string | null;
+                lateMinutes: number | null;
+                flags: string[];
+                workTypeCode: string | null;
+            }[];
+            total: number;
+            page: number;
+            pageSize: number;
+        };
+        AttendanceEventRow: {
+            /** Format: uuid */
+            id: string;
+            kind: string;
+            at: string;
+            serverAt: string;
+            clientAt: string | null;
+            lat: number | null;
+            lng: number | null;
+            accuracyM: number | null;
+            geofence: {
+                [key: string]: unknown;
+            } | null;
+            source: string;
+            /** Format: uuid */
+            actorUserId: string | null;
+            data: {
+                [key: string]: unknown;
+            };
+        };
+        AttendanceDayDetail: {
+            day: components["schemas"]["AttendanceRecord"];
+            /** Format: uuid */
+            userId: string;
+            userName: string;
+            events: components["schemas"]["AttendanceEventRow"][];
+            corrections: components["schemas"]["AttendanceCorrectionRow"][];
+            selfie: components["schemas"]["FileMeta"] | null;
+            visits: {
+                planned: number;
+                completed: number;
+                plannedDone: number;
+                unplannedDone: number;
+            };
+        };
+        AttendanceExportRequest: {
+            from: string;
+            to: string;
+            /** Format: uuid */
+            nodeId?: string;
+            /**
+             * @default CSV
+             * @enum {string}
+             */
+            format: "CSV";
+            profile?: string;
+        };
+        ExportJobView: {
+            /** Format: uuid */
+            id: string;
+            kind: string;
+            status: string;
+            rowCount: number;
+            /** Format: uuid */
+            fileId: string | null;
+            fileName: string | null;
+            createdAt: string;
+            finishedAt: string | null;
+        };
         TaskCreateRequest: {
             title: string;
             description?: string | null;
@@ -17235,1048 +19017,6 @@ export interface components {
             id: string;
             /** @enum {boolean} */
             deleted: true;
-        };
-        DuplicateCandidate: {
-            /** Format: uuid */
-            id: string | null;
-            name: string | null;
-            code: string | null;
-            distanceM: number | null;
-            score: number | null;
-            matchedOn: ("phone" | "taxId" | "code" | "name")[];
-            outOfScope: boolean;
-        };
-        CustomerContact: {
-            /** Format: uuid */
-            id: string;
-            name: string;
-            designation: string | null;
-            phone: string | null;
-            email: string | null;
-            isPrimary: boolean;
-        };
-        DuplicateOverride: {
-            reason: string;
-            remark?: string | null;
-            candidateIds?: string[];
-        };
-        CustomerRow: {
-            /** Format: uuid */
-            id: string;
-            code: string | null;
-            name: string;
-            type: string | null;
-            category: string | null;
-            customerClass: string | null;
-            priority: string | null;
-            visitFrequency: string | null;
-            visitEveryDays: number | null;
-            /** Format: uuid */
-            parentCustomerId: string | null;
-            /** Format: uuid */
-            territoryNodeId: string | null;
-            territoryName: string | null;
-            /** Format: uuid */
-            assignedUserId: string | null;
-            assignedUserName: string | null;
-            status: string;
-            statusLabels: components["schemas"]["LanguageLabels"] | null;
-            active: boolean;
-            verificationStatus: string | null;
-            verificationLabels: components["schemas"]["LanguageLabels"] | null;
-            verificationCategory: string | null;
-            phone: string | null;
-            email: string | null;
-            taxId: string | null;
-            address: string | null;
-            addressLine2: string | null;
-            city: string | null;
-            district: string | null;
-            state: string | null;
-            pinCode: string | null;
-            pincode: string | null;
-            lat: number | null;
-            lng: number | null;
-            locationAccuracyM: number | null;
-            locationCapturedAt: string | null;
-            source: string | null;
-            version: number;
-            createdAt: string;
-            updatedAt: string;
-        };
-        CustomerList: components["schemas"]["CustomerRow"][];
-        CustomerDetail: {
-            /** Format: uuid */
-            id: string;
-            code: string | null;
-            name: string;
-            type: string | null;
-            category: string | null;
-            customerClass: string | null;
-            priority: string | null;
-            visitFrequency: string | null;
-            visitEveryDays: number | null;
-            /** Format: uuid */
-            parentCustomerId: string | null;
-            /** Format: uuid */
-            territoryNodeId: string | null;
-            territoryName: string | null;
-            /** Format: uuid */
-            assignedUserId: string | null;
-            assignedUserName: string | null;
-            status: string;
-            statusLabels: components["schemas"]["LanguageLabels"] | null;
-            active: boolean;
-            verificationStatus: string | null;
-            verificationLabels: components["schemas"]["LanguageLabels"] | null;
-            verificationCategory: string | null;
-            phone: string | null;
-            email: string | null;
-            taxId: string | null;
-            address: string | null;
-            addressLine2: string | null;
-            city: string | null;
-            district: string | null;
-            state: string | null;
-            pinCode: string | null;
-            pincode: string | null;
-            lat: number | null;
-            lng: number | null;
-            locationAccuracyM: number | null;
-            locationCapturedAt: string | null;
-            source: string | null;
-            version: number;
-            createdAt: string;
-            updatedAt: string;
-            parentName: string | null;
-            contacts: components["schemas"]["CustomerContact"][];
-            customData: {
-                [key: string]: unknown;
-            };
-            beats: {
-                /** Format: uuid */
-                id: string;
-                code: string;
-                name: string;
-                sequence: number;
-            }[];
-            openDuplicates: number;
-        };
-        CustomerCreateRequest: {
-            code?: string | null;
-            name: string;
-            type?: string | null;
-            category?: string | null;
-            customerClass?: string | null;
-            priority?: string | null;
-            visitFrequency?: string | null;
-            visitEveryDays?: number | null;
-            /** Format: uuid */
-            parentCustomerId?: string | null;
-            /** Format: uuid */
-            territoryNodeId?: string | null;
-            /** Format: uuid */
-            assignedUserId?: string | null;
-            phone?: string | null;
-            email?: (string | null) | "";
-            taxId?: string | null;
-            address?: string | null;
-            addressLine2?: string | null;
-            city?: string | null;
-            district?: string | null;
-            state?: string | null;
-            pinCode?: string | null;
-            pincode?: string | null;
-            lat?: number | null;
-            lng?: number | null;
-            locationAccuracyM?: number | null;
-            /** Format: date-time */
-            locationCapturedAt?: string | null;
-            contacts?: {
-                /** Format: uuid */
-                id?: string;
-                name: string;
-                designation?: string | null;
-                phone?: string | null;
-                email?: (string | null) | "";
-                isPrimary?: boolean;
-            }[];
-            customData?: {
-                [key: string]: unknown;
-            };
-            duplicateOverride?: components["schemas"]["DuplicateOverride"] | null;
-            reason?: string;
-            operationId?: string;
-        };
-        CustomerUpdateRequest: {
-            code?: string | null;
-            name?: string;
-            type?: string | null;
-            category?: string | null;
-            customerClass?: string | null;
-            priority?: string | null;
-            visitFrequency?: string | null;
-            visitEveryDays?: number | null;
-            /** Format: uuid */
-            parentCustomerId?: string | null;
-            /** Format: uuid */
-            territoryNodeId?: string | null;
-            /** Format: uuid */
-            assignedUserId?: string | null;
-            phone?: string | null;
-            email?: (string | null) | "";
-            taxId?: string | null;
-            address?: string | null;
-            addressLine2?: string | null;
-            city?: string | null;
-            district?: string | null;
-            state?: string | null;
-            pinCode?: string | null;
-            pincode?: string | null;
-            lat?: number | null;
-            lng?: number | null;
-            locationAccuracyM?: number | null;
-            /** Format: date-time */
-            locationCapturedAt?: string | null;
-            contacts?: {
-                /** Format: uuid */
-                id?: string;
-                name: string;
-                designation?: string | null;
-                phone?: string | null;
-                email?: (string | null) | "";
-                isPrimary?: boolean;
-            }[];
-            customData?: {
-                [key: string]: unknown;
-            };
-            duplicateOverride?: components["schemas"]["DuplicateOverride"] | null;
-            version: number;
-            reason: string;
-        };
-        CustomerStatusRequest: {
-            version: number;
-            reason: string;
-            status?: string;
-        };
-        CustomerImpact: {
-            futureVisits: number;
-            cancellableVisits: number;
-            keptVisits: number;
-            planItems: number;
-            beats: number;
-            customers: number;
-            affected: {
-                kind: string;
-                id: string;
-                label: string;
-            }[];
-        };
-        CustomerStatusResult: {
-            /** Format: uuid */
-            id: string;
-            code: string | null;
-            name: string;
-            type: string | null;
-            category: string | null;
-            customerClass: string | null;
-            priority: string | null;
-            visitFrequency: string | null;
-            visitEveryDays: number | null;
-            /** Format: uuid */
-            parentCustomerId: string | null;
-            /** Format: uuid */
-            territoryNodeId: string | null;
-            territoryName: string | null;
-            /** Format: uuid */
-            assignedUserId: string | null;
-            assignedUserName: string | null;
-            status: string;
-            statusLabels: components["schemas"]["LanguageLabels"] | null;
-            active: boolean;
-            verificationStatus: string | null;
-            verificationLabels: components["schemas"]["LanguageLabels"] | null;
-            verificationCategory: string | null;
-            phone: string | null;
-            email: string | null;
-            taxId: string | null;
-            address: string | null;
-            addressLine2: string | null;
-            city: string | null;
-            district: string | null;
-            state: string | null;
-            pinCode: string | null;
-            pincode: string | null;
-            lat: number | null;
-            lng: number | null;
-            locationAccuracyM: number | null;
-            locationCapturedAt: string | null;
-            source: string | null;
-            version: number;
-            createdAt: string;
-            updatedAt: string;
-            parentName: string | null;
-            contacts: components["schemas"]["CustomerContact"][];
-            customData: {
-                [key: string]: unknown;
-            };
-            beats: {
-                /** Format: uuid */
-                id: string;
-                code: string;
-                name: string;
-                sequence: number;
-            }[];
-            openDuplicates: number;
-            effects: {
-                visitsCancelled: number;
-                visitsKept: number;
-                beatsUpdated: number;
-            };
-        };
-        CustomerNote: {
-            /** Format: uuid */
-            id: string;
-            /** Format: uuid */
-            customerId: string;
-            text: string;
-            author: {
-                /** Format: uuid */
-                id: string;
-                name: string;
-            };
-            createdAt: string;
-        };
-        CustomerNotes: components["schemas"]["CustomerNote"][];
-        CustomerNoteCreateRequest: {
-            text: string;
-        };
-        CustomerVerifyRequest: {
-            /** @enum {string} */
-            decision: "APPROVE" | "REJECT";
-            reasonCode?: string | null;
-            comment?: string | null;
-            version?: number;
-        };
-        CustomerReassignRequest: {
-            customerIds: string[];
-            /** Format: uuid */
-            assignedUserId?: string | null;
-            /** Format: uuid */
-            territoryNodeId?: string | null;
-            reason?: string;
-        };
-        CustomerReassignPreview: {
-            futureVisits: number;
-            cancellableVisits: number;
-            keptVisits: number;
-            planItems: number;
-            beats: number;
-            customers: number;
-            affected: {
-                kind: string;
-                id: string;
-                label: string;
-            }[];
-            changing: number;
-            unchanged: number;
-        };
-        CustomerReassignResult: {
-            updated: number;
-            skipped: number;
-        };
-        CustomerHistoryEntry: {
-            /** Format: uuid */
-            id: string;
-            at: string;
-            version: number;
-            action: string;
-            changes: {
-                field: string;
-                from: unknown;
-                to: unknown;
-            }[];
-            reason: string | null;
-            source: string;
-            /** Format: uuid */
-            actorUserId: string | null;
-            actorName: string | null;
-        };
-        CustomerHistory: components["schemas"]["CustomerHistoryEntry"][];
-        CustomerAssignmentEntry: {
-            /** Format: uuid */
-            id: string;
-            /** Format: uuid */
-            userId: string | null;
-            userName: string | null;
-            /** Format: uuid */
-            territoryNodeId: string | null;
-            territoryName: string | null;
-            validFrom: string;
-            validTo: string | null;
-            reason: string | null;
-        };
-        Customer360: {
-            customer: components["schemas"]["CustomerDetail"];
-            visits: {
-                recent: {
-                    /** Format: uuid */
-                    id: string;
-                    date: string;
-                    status: string;
-                    /** Format: uuid */
-                    employeeId: string;
-                    employeeName: string | null;
-                    outcome: string | null;
-                }[];
-                upcoming: {
-                    /** Format: uuid */
-                    id: string;
-                    date: string;
-                    status: string;
-                    /** Format: uuid */
-                    employeeId: string;
-                    employeeName: string | null;
-                    outcome: string | null;
-                }[];
-                total: number;
-            };
-            records: {
-                entityKey: string;
-                /** Format: uuid */
-                id: string;
-                title: string;
-                state: string | null;
-            }[];
-            assignments: components["schemas"]["CustomerAssignmentEntry"][];
-            notes: components["schemas"]["CustomerNote"][];
-            timeline: {
-                id: string;
-                at: string;
-                /** @enum {string} */
-                kind: "HISTORY" | "VISIT" | "NOTE";
-                title: string;
-                actorName: string | null;
-                detail: string | null;
-            }[];
-            tasks: {
-                /** Format: uuid */
-                id: string;
-                title: string;
-                status: string;
-                categoryCode: string;
-                dueAt: string;
-                overdue: boolean;
-                /** Format: uuid */
-                assigneeId: string;
-                assigneeName: string | null;
-            }[];
-            modules: {
-                orders: boolean;
-                collections: boolean;
-            };
-        };
-        DuplicateReview: {
-            /** Format: uuid */
-            id: string;
-            /** Format: uuid */
-            customerId: string;
-            customerName: string;
-            customerCode: string | null;
-            /** Format: uuid */
-            candidateId: string | null;
-            candidateName: string | null;
-            candidateCode: string | null;
-            candidateOutOfScope: boolean;
-            matchedOn: string[];
-            score: number | null;
-            distanceM: number | null;
-            overrideReasonCode: string | null;
-            remark: string | null;
-            source: string;
-            status: string;
-            resolution: string | null;
-            /** Format: uuid */
-            deactivatedId: string | null;
-            resolutionReason: string | null;
-            createdAt: string;
-            createdByName: string | null;
-            resolvedAt: string | null;
-        };
-        DuplicateReviewList: components["schemas"]["DuplicateReview"][];
-        DuplicateResolveRequest: {
-            /** @enum {string} */
-            resolution: "NOT_DUPLICATE" | "DEACTIVATE";
-            /** Format: uuid */
-            deactivateCustomerId?: string | null;
-            reason: string;
-        };
-        DuplicateCheckRequest: {
-            /** Format: uuid */
-            id?: string;
-            name: string;
-            phone?: string | null;
-            taxId?: string | null;
-            code?: string | null;
-            lat?: number | null;
-            lng?: number | null;
-        };
-        DuplicateCheckResult: {
-            candidates: components["schemas"]["DuplicateCandidate"][];
-            hiddenMatches: number;
-            rules: {
-                radiusM: number;
-                nameThreshold: number;
-                fuzzyName: boolean;
-            };
-        };
-        CustomerVerificationStates: {
-            code: string;
-            labels: components["schemas"]["LanguageLabels"];
-            category: string;
-            sort: number;
-        }[];
-        CustomerTimelineQuery: {
-            cursor?: string;
-            /** @default 30 */
-            limit: number;
-        };
-        CustomerTimelineItem: {
-            /** @enum {string} */
-            kind: "VISIT" | "TASK" | "NOTE" | "ISSUE" | "VERIFICATION";
-            at: string;
-            dateOnly: boolean;
-            date: string | null;
-            title: string;
-            statusCode: string | null;
-            actorName: string | null;
-            /** Format: uuid */
-            refId: string;
-        };
-        CustomerTimelinePage: {
-            items: components["schemas"]["CustomerTimelineItem"][];
-            nextCursor: string | null;
-        };
-        CustomerPhotoList: {
-            items: {
-                /** Format: uuid */
-                fileId: string;
-                purpose: string;
-                contentType: string;
-                sizeBytes: number | null;
-                createdAt: string;
-                downloadUrl: string;
-                expiresAt: string;
-            }[];
-        };
-        KpiThresholds: {
-            good: number;
-            warn: number;
-        };
-        KpiFormula: {
-            /** @enum {string} */
-            kind: "SUM" | "RATIO" | "COMPOSITE" | "TARGET";
-            numerator?: {
-                [key: string]: number;
-            };
-            denominator?: {
-                [key: string]: number;
-            };
-            components?: {
-                [key: string]: number;
-            };
-            scale: number;
-        };
-        KpiFormulaInput: {
-            /** @enum {string} */
-            kind: "SUM" | "RATIO" | "COMPOSITE" | "TARGET";
-            numerator?: {
-                [key: string]: number;
-            };
-            denominator?: {
-                [key: string]: number;
-            };
-            components?: {
-                [key: string]: number;
-            };
-            scale?: number;
-        };
-        KpiDefinitionRow: {
-            id: string;
-            code: string;
-            labels: components["schemas"]["LanguageLabels"];
-            unit: string;
-            aggregation: string;
-            definition: {
-                [key: string]: unknown;
-            };
-            active: boolean;
-            version: number;
-            formula: components["schemas"]["KpiFormula"] | null;
-            needsDefinition: boolean;
-            definitionVersion: number | null;
-            versionInForce: number | null;
-            effectiveFrom: string | null;
-            /** @enum {string} */
-            direction: "UP" | "DOWN" | "NONE";
-            thresholds: components["schemas"]["KpiThresholds"] | null;
-            sortOrder: number;
-            targetTypes: string[];
-            standard: boolean;
-            measures: string[];
-            requires: string[];
-            modules: string[];
-            frozenAtClosure: boolean;
-            period: boolean;
-        };
-        KpiDefinitionList: components["schemas"]["KpiDefinitionRow"][];
-        KpiDefinitionCreateRequest: {
-            code: string;
-            labels: {
-                en: string;
-                hi?: string;
-                mr?: string;
-            };
-            /** @enum {string} */
-            unit: "CURRENCY" | "COUNT" | "PERCENT" | "DURATION" | "DISTANCE";
-            formula: components["schemas"]["KpiFormulaInput"];
-            /**
-             * @default NONE
-             * @enum {string}
-             */
-            direction: "UP" | "DOWN" | "NONE";
-            thresholds?: components["schemas"]["KpiThresholds"] | null;
-            /** @default true */
-            active: boolean;
-            sortOrder?: number;
-            effectiveFrom?: string;
-            reason?: string;
-        };
-        KpiDefinitionUpdateRequest: {
-            version: number;
-            labels?: {
-                en: string;
-                hi?: string;
-                mr?: string;
-            };
-            active?: boolean;
-            sortOrder?: number;
-            formula?: components["schemas"]["KpiFormulaInput"];
-            /** @enum {string} */
-            direction?: "UP" | "DOWN" | "NONE";
-            thresholds?: components["schemas"]["KpiThresholds"] | null;
-            effectiveFrom?: string;
-            restateFrom?: string;
-            replaceScheduled?: boolean;
-            reason?: string;
-        };
-        KpiDefinitionVersion: {
-            version: number;
-            effectiveFrom: string | null;
-            inForce: boolean;
-            formula: components["schemas"]["KpiFormula"] | null;
-            /** @enum {string} */
-            direction: "UP" | "DOWN" | "NONE";
-            thresholds: components["schemas"]["KpiThresholds"] | null;
-            changeNote: string | null;
-            release: string | null;
-            actor: {
-                id: string;
-                name: string;
-            } | null;
-            createdAt: string;
-        };
-        KpiDefinitionVersionList: components["schemas"]["KpiDefinitionVersion"][];
-        KpiMeasureCatalogue: {
-            measures: {
-                key: string;
-                labels: components["schemas"]["LanguageLabels"];
-                /** @enum {string} */
-                grain: "DAY" | "PERIOD";
-                /** @enum {string} */
-                type: "COUNT" | "DAYS" | "MINUTES" | "KM" | "MONEY" | "VALUE";
-                requires: string;
-                module: string;
-                available: boolean;
-                frozen: boolean;
-            }[];
-            dynamic: {
-                key: string;
-                labels: components["schemas"]["LanguageLabels"];
-                /** @enum {string} */
-                source: "FIELD" | "OUTCOME";
-            }[];
-            limits: {
-                maxOwnKpis: number;
-                ownKpis: number;
-                maxParts: number;
-                weight: number;
-            };
-        };
-        KpiList: {
-            items: {
-                code: string;
-                labels: components["schemas"]["LanguageLabels"];
-                label: string;
-                unit: string;
-                /** @enum {string} */
-                direction: "UP" | "DOWN" | "NONE";
-                thresholds: components["schemas"]["KpiThresholds"] | null;
-                version: number;
-                frozenAtClosure: boolean;
-                period: boolean;
-            }[];
-            omitted: {
-                code: string;
-                /** @enum {string} */
-                reason: "MODULE" | "PERMISSION";
-            }[];
-        };
-        FigurePeriod: {
-            /** @enum {string} */
-            preset: "TODAY" | "YESTERDAY" | "THIS_WEEK" | "LAST_WEEK" | "THIS_MONTH" | "LAST_MONTH" | "LAST_7_DAYS" | "LAST_30_DAYS";
-        } | {
-            from: string;
-            to: string;
-        } | {
-            /** Format: uuid */
-            periodId: string;
-        };
-        FigureSubject: {
-            /** @enum {string} */
-            kind: "ORG";
-        } | {
-            /** @enum {string} */
-            kind: "NODE";
-            /** Format: uuid */
-            id: string;
-        } | {
-            /** @enum {string} */
-            kind: "USER";
-            /** Format: uuid */
-            id: string;
-        } | {
-            /** @enum {string} */
-            kind: "ME";
-        };
-        FigureFilters: {
-            /** Format: uuid */
-            nodeId?: string;
-            /** Format: uuid */
-            territoryNodeId?: string;
-            /** Format: uuid */
-            teamId?: string;
-            /** Format: uuid */
-            userId?: string;
-        };
-        KpiValuesRequest: {
-            codes: string[];
-            subject?: components["schemas"]["FigureSubject"];
-            filters?: components["schemas"]["FigureFilters"];
-            period: components["schemas"]["FigurePeriod"];
-            /** @enum {string} */
-            compare?: "PREVIOUS";
-            targetType?: string;
-            /** @enum {string} */
-            bucket?: "DAY" | "WEEK" | "MONTH";
-        };
-        KpiBreakdownRequest: {
-            codes: string[];
-            subject?: components["schemas"]["FigureSubject"];
-            filters?: components["schemas"]["FigureFilters"];
-            period: components["schemas"]["FigurePeriod"];
-            /** @enum {string} */
-            compare?: "PREVIOUS";
-            targetType?: string;
-            /** @enum {string} */
-            by: "CHILD_NODES" | "PEOPLE" | "DAY";
-            /** @enum {string} */
-            tree?: "ORG_REPORTING" | "TERRITORY";
-            q?: string;
-            sort?: {
-                /** @enum {string} */
-                by: "NAME" | "DATE" | "VALUE";
-                code?: string;
-                /** @enum {string} */
-                dir: "ASC" | "DESC";
-            };
-            /** @default 1 */
-            page: number;
-            /** @default 25 */
-            pageSize: number;
-        };
-        KpiValue: {
-            code: string;
-            label: string;
-            /** @enum {string} */
-            unit: "CURRENCY" | "COUNT" | "PERCENT" | "DURATION" | "DISTANCE";
-            /** @enum {string} */
-            direction: "UP" | "DOWN" | "NONE";
-            value: string | null;
-            /** @enum {string} */
-            reason?: "NO_BASE" | "RETENTION" | "BUILDING" | "SCOPE" | "PARTIAL";
-            missingComponents?: {
-                code: string;
-                label: string;
-                /** @enum {string} */
-                reason: "BUILDING" | "RETENTION";
-            }[];
-            numerator?: string;
-            denominator?: string;
-            /** @enum {boolean} */
-            hiddenPeople?: true;
-            /** @enum {string} */
-            level?: "GOOD" | "WARN" | "LOW";
-            definitionVersion: number;
-            definitionChanged?: {
-                from: string;
-                version: number;
-            };
-            previous?: string | null;
-            previousPeriod?: {
-                from: string;
-                to: string;
-            };
-            changePct?: string | null;
-            changePoints?: string | null;
-            current?: string;
-            /** @enum {boolean} */
-            changedSinceClosure?: true;
-            /** @enum {boolean} */
-            closedValueAvailable?: false;
-            trend?: {
-                from: string;
-                to: string;
-                value: string | null;
-                /** @enum {string} */
-                reason?: "NO_BASE" | "RETENTION" | "BUILDING" | "SCOPE" | "PARTIAL";
-            }[];
-        };
-        KpiValues: {
-            subject: {
-                /** @enum {string} */
-                kind: "ORG" | "NODE" | "USER" | "ME";
-                id?: string;
-                code?: string;
-                name?: string;
-            };
-            period: {
-                from: string;
-                to: string;
-                /** @enum {string} */
-                kind: "DAY" | "WEEK" | "MONTH" | "RANGE";
-                /** @enum {string} */
-                preset?: "TODAY" | "YESTERDAY" | "THIS_WEEK" | "LAST_WEEK" | "THIS_MONTH" | "LAST_MONTH" | "LAST_7_DAYS" | "LAST_30_DAYS";
-                periodId?: string;
-                running: boolean;
-                closed: boolean;
-            };
-            currency: string;
-            generatedAt: string;
-            asOf: string;
-            building?: {
-                from: string;
-            };
-            restated?: {
-                on: string;
-                codes: string[];
-            };
-            items: components["schemas"]["KpiValue"][];
-            omitted: {
-                code: string;
-                /** @enum {string} */
-                reason: "INACTIVE" | "NOT_DEFINED" | "MODULE" | "PERMISSION" | "SCOPE";
-            }[];
-            /** @enum {boolean} */
-            hiddenPeople?: true;
-        };
-        KpiBreakdown: {
-            subject: {
-                /** @enum {string} */
-                kind: "ORG" | "NODE" | "USER" | "ME";
-                id?: string;
-                code?: string;
-                name?: string;
-            };
-            period: {
-                from: string;
-                to: string;
-                /** @enum {string} */
-                kind: "DAY" | "WEEK" | "MONTH" | "RANGE";
-                /** @enum {string} */
-                preset?: "TODAY" | "YESTERDAY" | "THIS_WEEK" | "LAST_WEEK" | "THIS_MONTH" | "LAST_MONTH" | "LAST_7_DAYS" | "LAST_30_DAYS";
-                periodId?: string;
-                running: boolean;
-                closed: boolean;
-            };
-            currency: string;
-            generatedAt: string;
-            asOf: string;
-            building?: {
-                from: string;
-            };
-            restated?: {
-                on: string;
-                codes: string[];
-            };
-            omitted: {
-                code: string;
-                /** @enum {string} */
-                reason: "INACTIVE" | "NOT_DEFINED" | "MODULE" | "PERMISSION" | "SCOPE";
-            }[];
-            columns: {
-                code: string;
-                label: string;
-                /** @enum {string} */
-                unit: "CURRENCY" | "COUNT" | "PERCENT" | "DURATION" | "DISTANCE";
-                /** @enum {string} */
-                direction: "UP" | "DOWN" | "NONE";
-            }[];
-            rows: {
-                key: {
-                    /** @enum {string} */
-                    kind: "NODE" | "USER";
-                    id: string;
-                    code: string;
-                    name: string;
-                    /** @enum {boolean} */
-                    inactive?: true;
-                } | {
-                    /** @enum {string} */
-                    kind: "DAY";
-                    date: string;
-                };
-                values: components["schemas"]["KpiValue"][];
-            }[];
-            totals: components["schemas"]["KpiValue"][];
-            pagination: {
-                page: number;
-                pageSize: number;
-                total: number;
-            };
-            /** @enum {boolean} */
-            hiddenPeople?: true;
-        };
-        KpiPreviewRequest: {
-            code?: string;
-            /** @enum {string} */
-            unit?: "CURRENCY" | "COUNT" | "PERCENT" | "DURATION" | "DISTANCE";
-            formula: components["schemas"]["KpiFormulaInput"];
-            /**
-             * @default NONE
-             * @enum {string}
-             */
-            direction: "UP" | "DOWN" | "NONE";
-            thresholds?: components["schemas"]["KpiThresholds"] | null;
-            subject?: components["schemas"]["FigureSubject"];
-            filters?: components["schemas"]["FigureFilters"];
-            period: components["schemas"]["FigurePeriod"];
-            /** @enum {string} */
-            compare?: "PREVIOUS";
-            targetType?: string;
-        };
-        FilterOptions: {
-            available: boolean;
-            items: {
-                id: string;
-                code: string | null;
-                name: string;
-                path?: string;
-                /** @enum {boolean} */
-                inactive?: true;
-            }[];
-            page: number;
-            hasMore: boolean;
-        };
-        ExportSourceRef: {
-            /** @enum {string} */
-            list: "CUSTOMERS";
-        };
-        CustomerExportFilters: {
-            search?: string;
-            q?: string;
-            status?: string;
-            /** @enum {string} */
-            active?: "true" | "false";
-            verificationStatus?: string;
-            /** @enum {string} */
-            verificationCategory?: "OPEN" | "IN_PROGRESS" | "DONE" | "CANCELLED";
-            type?: string;
-            category?: string;
-            customerClass?: string;
-            priority?: string;
-            /** Format: uuid */
-            territoryNodeId?: string;
-            /** Format: uuid */
-            assignedUserId?: string;
-            /** @enum {string} */
-            unassigned?: "true" | "false";
-            /** Format: uuid */
-            beatId?: string;
-        };
-        ExportCreateRequest: {
-            source: components["schemas"]["ExportSourceRef"];
-            /** @default {} */
-            filters: components["schemas"]["CustomerExportFilters"];
-            /** @enum {string} */
-            format: "CSV" | "XLSX" | "PDF";
-            /** @enum {string} */
-            locale?: "en" | "hi" | "mr";
-        };
-        ExportJob: {
-            /** Format: uuid */
-            id: string;
-            source: components["schemas"]["ExportSourceRef"];
-            filters: {
-                [key: string]: unknown;
-            };
-            info: {
-                label: string;
-                value: string;
-            }[];
-            title: string;
-            /** @enum {string} */
-            format: "CSV" | "XLSX" | "PDF";
-            locale: string;
-            /** @enum {string} */
-            status: "QUEUED" | "RUNNING" | "READY" | "FAILED" | "CANCELLED" | "EXPIRED";
-            reason: string | null;
-            /** @enum {string|null} */
-            waiting: "DATABASE_BUSY" | null;
-            rows: number;
-            totalRows: number;
-            totalEstimated: boolean;
-            /** @enum {string} */
-            orderApplied: "REQUESTED" | "DEFAULT";
-            sizeBytes: number | null;
-            fileName: string | null;
-            canRepeat: boolean;
-            createdAt: string;
-            startedAt: string | null;
-            finishedAt: string | null;
-            expiresAt: string | null;
-        };
-        ExportJobList: components["schemas"]["ExportJob"][];
-        ExportDownload: {
-            url: string;
-            expiresAt: string;
-            fileName: string;
-        };
-        ExportOptions: {
-            available: boolean;
-            lists: "CUSTOMERS"[];
-            formats: {
-                /** @enum {string} */
-                format: "CSV" | "XLSX" | "PDF";
-                maxRows: number;
-            }[];
-            syncMaxRows: number;
-            maxWaiting: number;
-            keepDays: number;
-            monthlyRows: {
-                used: number;
-                limit: number | null;
-            };
         };
         LeaveRequestCreate: {
             /** Format: uuid */
@@ -39430,6 +40170,335 @@ export interface operations {
                         /** @enum {boolean} */
                         success: true;
                         data: components["schemas"]["FilterOptions"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    DashboardsController_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["DashboardList"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    DashboardsController_layout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["DashboardLayout"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    DashboardsController_data: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WidgetDataRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["WidgetData"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    DashboardsController_choose: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DashboardChoiceRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["DashboardLayout"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    MobileDashboardController_get: {
+        parameters: {
+            query?: {
+                key?: string;
+                period?: "TODAY" | "YESTERDAY" | "THIS_WEEK" | "LAST_WEEK" | "THIS_MONTH" | "LAST_MONTH" | "LAST_7_DAYS" | "LAST_30_DAYS";
+                nodeId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["MobileDashboard"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    DashboardAdminController_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["DashboardTemplateList"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    DashboardAdminController_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["DashboardTemplate"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    DashboardAdminController_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DashboardTemplateUpdateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["DashboardTemplate"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    DashboardAdminController_reset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DashboardResetRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["DashboardTemplate"];
                         meta: components["schemas"]["ResponseMeta"];
                     };
                 };

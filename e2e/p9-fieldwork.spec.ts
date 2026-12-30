@@ -25,10 +25,9 @@ async function clean(page: Page) {
   expect(await axeScan(page)).toEqual([]);
 }
 
-test('field screens render and are axe-clean (org portal)', async ({ page }) => {
-  const errors = trackErrors(page);
-  await actAs(page, 'ORG');
-  for (const path of [
+/** 21 org pages in two tests, so neither comes near the time limit on a busy machine (each about 25 s). */
+const ORG_FIELD_PAGES = {
+  'notifications, attendance and leave': [
     '/org/notifications',
     '/org/notifications?tab=prefs',
     '/org/notifications/settings',
@@ -41,6 +40,8 @@ test('field screens render and are axe-clean (org portal)', async ({ page }) => 
     '/org/leave',
     '/org/leave?tab=calendar',
     '/org/leave?tab=balances',
+  ],
+  'tracking, visits, tasks and expenses': [
     '/org/tracking',
     '/org/tracking?tab=alerts',
     '/org/tracking/compliance',
@@ -50,14 +51,21 @@ test('field screens render and are axe-clean (org portal)', async ({ page }) => 
     '/org/expenses',
     '/org/expenses?tab=exports',
     '/org/expenses/policies',
-  ]) {
-    await page.goto(path);
-    await expectScreenReady(page);
-    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-    await clean(page);
-  }
-  expect(errors()).toEqual([]);
-});
+  ],
+};
+for (const [part, paths] of Object.entries(ORG_FIELD_PAGES)) {
+  test(`field screens render and are axe-clean (org portal: ${part})`, async ({ page }) => {
+    const errors = trackErrors(page);
+    await actAs(page, 'ORG');
+    for (const path of paths) {
+      await page.goto(path);
+      await expectScreenReady(page);
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+      await clean(page);
+    }
+    expect(errors()).toEqual([]);
+  });
+}
 
 test('manager and employee portals open their field screens', async ({ page }) => {
   const errors = trackErrors(page);

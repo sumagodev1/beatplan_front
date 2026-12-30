@@ -48,7 +48,8 @@ export function useAnswer<T>(fn: (() => Promise<T>) | null, question: string): A
   const ofThis = got?.question === question;
   const data = got?.ok ? got.data : undefined;
   const stale = got?.ok === true && !ofThis;
-  const error = got && !got.ok && ofThis ? got.error : null;
+  // Retry of a failed question: the error goes while it is asked again, so the page shows that it is loading
+  const error = !res.loading && got && !got.ok && ofThis ? got.error : null;
   return { data, current: stale ? undefined : data, stale, error, loading: res.loading, reload: res.reload };
 }
 

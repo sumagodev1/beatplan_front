@@ -452,7 +452,8 @@ function NodeDay({ nodeId, date, layer }: { nodeId: string; date: string; layer:
         page={page}
         pageSize={a.pagination.pageSize}
         total={a.pagination.total}
-        hasMore={a.pagination.page * a.pagination.pageSize < a.pagination.total}
+        // counted from the page asked for, so quick clicks on "next" never ask past the end while one loads
+        hasMore={page * a.pagination.pageSize < a.pagination.total}
         onPage={(p) =>
           setSearch(
             (s) => {

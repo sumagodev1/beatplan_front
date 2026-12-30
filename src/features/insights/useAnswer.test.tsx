@@ -100,4 +100,29 @@ describe('useAnswer and Outdated', () => {
     await act(async () => screen.getByText('change').click());
     expect(screen.getByTestId('error').textContent).toBe('none');
   });
+
+  it('Retry: the old error goes while the same question is asked again', async () => {
+    const asks: ReturnType<typeof deferred<string>>[] = [];
+    function RetryProbe() {
+      const res = useAnswer(() => {
+        const d = deferred<string>();
+        asks.push(d);
+        return asks.length === 1 ? Promise.reject(new Error('no a')) : d.promise;
+      }, 'a');
+      return (
+        <>
+          <button onClick={res.reload}>retry</button>
+          <span data-testid="error">{res.error instanceof Error ? res.error.message : 'none'}</span>
+          <span data-testid="loading">{String(res.loading)}</span>
+        </>
+      );
+    }
+    render(<RetryProbe />);
+    await screen.findByText('no a');
+    await act(async () => screen.getByText('retry').click());
+    expect(screen.getByTestId('error').textContent).toBe('none');
+    expect(screen.getByTestId('loading').textContent).toBe('true');
+    await act(async () => asks[1].resolve('answer a'));
+    expect(screen.getByTestId('error').textContent).toBe('none');
+  });
 });

@@ -2290,7 +2290,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Status changes, transfers and exits (newest first) */
+        /** Status changes, transfers and exits (newest first); reason only with employee.record.edit or hierarchy.assignment.manage */
         get: operations["PeopleController_history"];
         put?: never;
         post?: never;
@@ -8372,6 +8372,12 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        UnsentWork: {
+            operations: number;
+            files: number;
+            /** Format: date-time */
+            oldestAt: string | null;
+        };
         LanguageLabels: {
             en?: string;
             hi?: string;
@@ -8803,6 +8809,27 @@ export interface components {
             exitReasonCode?: string;
             reason: string;
         };
+        PhoneContact: {
+            lastContactAt: string | null;
+            lastWorkReceivedAt: string | null;
+            lastWorkingDay: string | null;
+            devices: {
+                /** Format: uuid */
+                id: string;
+                platform: string;
+                model: string | null;
+                status: string;
+                lastSeenAt: string | null;
+                unsent: {
+                    operations: number;
+                    files: number;
+                    oldestAt: string | null;
+                    reportedAt: string;
+                } | null;
+            }[];
+            /** @enum {string} */
+            unsentAfter: "CANNOT_BE_SENT" | "STILL_ACCEPTED";
+        };
         EmployeeMoveResult: {
             /** Format: uuid */
             userId: string;
@@ -8872,6 +8899,7 @@ export interface components {
                     [key: string]: unknown;
                 };
             }[];
+            contact?: components["schemas"]["PhoneContact"];
             /** Format: uuid */
             historyId: string | null;
         };
@@ -9836,6 +9864,7 @@ export interface components {
             pushToken?: string;
             batteryLevel?: number;
             locationPermission?: string;
+            unsent?: components["schemas"]["UnsentWork"];
         };
         DeviceHeartbeatResponse: {
             /** @enum {string} */
@@ -13418,6 +13447,8 @@ export interface components {
             effectiveFrom: string;
             effectiveTo: string | null;
             reason: string | null;
+            /** @enum {string} */
+            systemReason?: "HANDED_OVER";
         };
         BeatRow: {
             /** Format: uuid */
@@ -13466,6 +13497,8 @@ export interface components {
                 [key: string]: unknown;
             };
             reason: string | null;
+            /** @enum {string} */
+            systemReason?: "HANDED_OVER";
             /** Format: uuid */
             actorUserId: string | null;
             actorName: string | null;
@@ -14848,6 +14881,8 @@ export interface components {
                 toUserId: string | null;
                 reasonCode: string | null;
                 remark: string | null;
+                /** @enum {string} */
+                systemReason?: "HANDED_OVER";
                 at: string;
             }[];
         };
@@ -14948,7 +14983,7 @@ export interface components {
         };
         PlanLoadWarning: {
             /** @enum {string} */
-            code: "CAPACITY_EXCEEDED" | "DUPLICATE_VISIT";
+            code: "CAPACITY_EXCEEDED" | "DUPLICATE_VISIT" | "EXCEEDS_PARENT";
             /** Format: date */
             date: string;
             planned: number | null;
@@ -15755,6 +15790,8 @@ export interface components {
             newWeek: string | null;
             reasonCode: string | null;
             remark: string | null;
+            /** @enum {string} */
+            systemReason?: "HANDED_OVER";
             chainCount: number;
             actorUserId: string | null;
             /** Format: uuid */
@@ -16727,6 +16764,7 @@ export interface components {
             operations: components["schemas"]["SyncOperation"][];
             /** Format: date-time */
             deviceTime?: string;
+            unsent?: components["schemas"]["UnsentWork"];
         };
         /** @enum {string} */
         SyncErrorReason: "ATTENDANCE_REQUIRED" | "DAY_CHECKED_OUT" | "NOT_OWN_VISIT" | "NOT_ASSIGNEE" | "NOT_DRAFT" | "MOCK_LOCATION" | "OUT_OF_RADIUS" | "OUTSIDE_GEOFENCE" | "OFFLINE_NOT_ALLOWED" | "UNPLANNED_NOT_ALLOWED" | "LOCATION_DISCLOSURE" | "OPEN_DAY_EXISTS" | "DAY_CLOSED" | "DATE_MISMATCH" | "APPROVAL_PENDING" | "CORRECTION_PENDING" | "ALREADY_DECIDED" | "SELF_APPROVAL_FORBIDDEN" | "NOT_JOINABLE" | "GUARD_FAILED" | "DUPLICATE" | "VERSION_CONFLICT" | "STALE_VERSION" | "PENDING_APPROVAL" | "RECORD_LOCKED" | "FIELD_WORK_NOT_STARTED" | "NOT_FROM_STATE" | "HANDED_OVER" | "OPERATION_ID_REUSED";
@@ -17699,6 +17737,8 @@ export interface components {
                 to: unknown;
             }[];
             reason: string | null;
+            /** @enum {string} */
+            systemReason?: "HANDED_OVER";
             source: string;
             /** Format: uuid */
             actorUserId: string | null;
@@ -17717,6 +17757,8 @@ export interface components {
             validFrom: string;
             validTo: string | null;
             reason: string | null;
+            /** @enum {string} */
+            systemReason?: "HANDED_OVER";
         };
         Customer360: {
             customer: components["schemas"]["CustomerDetail"];
@@ -17760,6 +17802,8 @@ export interface components {
                 title: string;
                 actorName: string | null;
                 detail: string | null;
+                /** @enum {string} */
+                systemReason?: "HANDED_OVER";
             }[];
             tasks: {
                 /** Format: uuid */
@@ -19132,6 +19176,7 @@ export interface components {
                 [key: string]: unknown;
             } | null;
             payloadHidden: boolean;
+            notStored: string[];
             positionsRemoved: boolean;
             files: components["schemas"]["FileMeta"][];
             otherFiles: {

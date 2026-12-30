@@ -353,6 +353,20 @@ describe('targets (§11.3)', () => {
     expect(ach.items.find((a) => a.typeCode === 'SALES')?.target).toBe(1_000_000);
     expect(ach.kpis.length).toBeGreaterThan(0);
   });
+
+  it('P11-B98: planned from monthly commitments for whole months only; a week says NO_BASE', async () => {
+    const month = (await months()).find((m) => m.startDate === '2026-12-01')!;
+    const sales = (await get(`/admin/targets?periodId=${month.id}&pageSize=50`, z.array(S.targetRowSchema))).find((r) => r.typeCode === 'SALES')!;
+    const node = sales.nodeId!;
+    await post('/admin/plans', { kind: 'MONTH', periodId: month.id, nodeId: node, items: [{ itemType: 'COMMITMENT', metricCode: 'SALES', value: 750 }] }, S.planDetailWebSchema);
+    const whole = await get(`/admin/targets/achievement?periodId=${month.id}&nodeId=${node}`, S.achievementResultSchema);
+    expect(whole.items.find((a) => a.typeCode === 'SALES')).toMatchObject({ planned: 750 });
+    expect(whole.items.find((a) => a.typeCode === 'SALES')?.plannedReason).toBeUndefined();
+    const week = (await get('/admin/planning/periods?kind=WEEK&pageSize=500', z.array(S.periodSchema))).find((p) => p.startDate >= month.startDate && p.endDate <= month.endDate)!;
+    await post('/admin/targets', { periodKind: 'WEEK', periodId: week.id, nodeId: node, typeCode: 'SALES', value: 200 }, S.targetDetailSchema);
+    const part = await get(`/admin/targets/achievement?periodId=${week.id}&nodeId=${node}`, S.achievementResultSchema);
+    expect(part.items.find((a) => a.typeCode === 'SALES')).toMatchObject({ planned: null, plannedReason: 'NO_BASE' });
+  });
 });
 
 describe('exceptions (§11.4)', () => {

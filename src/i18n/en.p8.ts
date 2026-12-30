@@ -26,6 +26,7 @@ export const enP8 = {
   'err.EXCEEDS_PARENT': 'This is more than the level above allows.',
   'err.EXCEEDS_PARENT.detail': 'The level above has {parent}; only {remaining} is left to allocate.',
   'err.EXCEEDS_PARENT.metric': 'This plans {allocated} where the level above allows {parent} ({over} over). Lower it, or ask for the level above to change first.',
+  'err.EXCEEDS_PARENT.metric.month': 'For {month}, this plans {allocated} where the level above allows {parent} ({over} over). Lower it, or ask for the level above to change first.',
   // §11.1 plan item issues (VALIDATION_FAILED, path items.N.<field>) — by error code and field
   'err.field.REQUIRED.items.metricCode': 'Choose a measure.',
   'err.field.REQUIRED.items.value': 'Enter a value.',

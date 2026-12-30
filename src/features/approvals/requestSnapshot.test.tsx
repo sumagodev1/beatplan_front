@@ -3,7 +3,8 @@
  * with the balance at the time of the request, and a plan's load warnings above the decision buttons.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { ApiError } from '@/api/errors';
 import { MemoryRouter } from 'react-router';
 import { approvalsApi } from '@/features/studio/api';
 import { approvalRequestDetailSchema } from '@/features/studio/schemas';
@@ -131,5 +132,20 @@ describe('request drawer', () => {
     open(detail('plan', { kind: 'WEEK', periodStart: '2027-01-04', periodEnd: '2027-01-10' }));
     await screen.findByTestId('ai-actions');
     expect(screen.queryByTestId('ai-plan-warnings')).toBeNull();
+  });
+  it('P11-C65: approving a move whose receiver left says so, keeps the request open and offers to reject it', async () => {
+    const act = vi.spyOn(approvalsApi, 'act').mockRejectedValue(
+      new ApiError({ code: 'CONFLICT', message: 'x', status: 409, details: { reason: 'RECEIVER_NOT_AVAILABLE', userId: 'u-ravi', why: 'INACTIVE' } }),
+    );
+    open(detail('plan', { kind: 'WEEK', periodStart: '2027-01-04', periodEnd: '2027-01-10' }));
+    fireEvent.click(await screen.findByTestId('ai-approve'));
+    fireEvent.click(await screen.findByTestId('ai-confirm'));
+    const dialog = await screen.findByTestId('ai-dialog');
+    await waitFor(() => expect(dialog).toHaveTextContent(/no longer active.*stays open and nothing was moved/));
+    expect(act).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId('ai-reject-instead'));
+    // the reject dialog: a reason is required before it can be sent
+    expect(await screen.findByRole('dialog', { name: /^Reject / })).toBeInTheDocument();
+    expect(screen.getByTestId('ai-confirm')).toBeDisabled();
   });
 });

@@ -6,6 +6,7 @@
  * break the screens; the in-browser mock (./mock) answers with exactly these shapes.
  */
 import { z } from 'zod';
+import { systemReasonSchema } from '@/features/handover/systemReason';
 
 const n = z.number();
 const s = z.string();
@@ -99,7 +100,9 @@ export type PlanRow = z.infer<typeof planRowSchema>;
 /** The plan's workflow state as a badge reads it. */
 export const planState = (p: Pick<PlanRow, 'status' | 'statusLabels' | 'statusCategory'>): WfState => ({ key: p.status, labels: p.statusLabels, category: p.statusCategory });
 
-export const originMoveSchema = z.object({ action: s, fromDate: opt(s), toDate: opt(s), fromUserId: opt(s), toUserId: opt(s), reasonCode: opt(s), remark: opt(s), at: s }).loose();
+export const originMoveSchema = z
+  .object({ action: s, fromDate: opt(s), toDate: opt(s), fromUserId: opt(s), toUserId: opt(s), reasonCode: opt(s), remark: opt(s), systemReason: systemReasonSchema, at: s })
+  .loose();
 export type OriginMove = z.infer<typeof originMoveSchema>;
 /** Where a carried / pending / reassigned item started, and every move since (§11.1). */
 export const planItemOriginSchema = z
@@ -154,11 +157,33 @@ export type PlanItem = z.infer<typeof planItemSchema>;
  * others put into it. `code` stays a string: a code added later is shown in general words, never dropped.
  */
 export const planLoadWarningSchema = z
-  .object({ code: s, date: opt(s), planned: opt(n), max: opt(n), customers: z.array(z.object({ id: s, name: opt(s) }).loose()).nullish().transform((v) => v ?? []) })
+  .object({
+    code: s,
+    date: opt(s),
+    planned: opt(n),
+    max: opt(n),
+    customers: z
+      .array(z.object({ id: s, name: opt(s) }).loose())
+      .nullish()
+      .transform((v) => v ?? []),
+  })
   .loose();
 export type PlanLoadWarning = z.infer<typeof planLoadWarningSchema>;
 export const planVersionSchema = z
-  .object({ version: n, action: s, status: s, reason: opt(s), actorUserId: opt(s), actorName: opt(s), at: s, itemCount: n, warnings: z.array(planLoadWarningSchema).nullish().transform((v) => v ?? []) })
+  .object({
+    version: n,
+    action: s,
+    status: s,
+    reason: opt(s),
+    actorUserId: opt(s),
+    actorName: opt(s),
+    at: s,
+    itemCount: n,
+    warnings: z
+      .array(planLoadWarningSchema)
+      .nullish()
+      .transform((v) => v ?? []),
+  })
   .loose();
 export type PlanVersion = z.infer<typeof planVersionSchema>;
 
@@ -378,9 +403,23 @@ export type DailyPublishResult = z.infer<typeof dailyPublishResultSchema>;
 export const targetTypeSchema = z.object({ code: s, labels: labelsSchema, unit: s, aggregation: s, kpiKey: opt(s) }).loose();
 export type TargetType = z.infer<typeof targetTypeSchema>;
 /** Target / Planned / Actual / Gap / Achievement % (null = not measured yet). */
-export const targetAchievementSchema = z.object({ typeCode: s, type: targetTypeSchema, target: opt(n), planned: opt(n), actual: opt(n), gap: opt(n), achievementPct: opt(n) }).loose();
+export const targetAchievementSchema = z
+  .object({
+    typeCode: s,
+    type: targetTypeSchema,
+    target: opt(n),
+    planned: opt(n),
+    actual: opt(n),
+    gap: opt(n),
+    achievementPct: opt(n),
+    /** §2.8 / §2.8b (B4b): why actual, gap or achievement are empty (NO_BASE, RETENTION, BUILDING, SCOPE, PARTIAL); any reason is kept. */
+    reason: z.string().optional().catch(undefined),
+    /** P11-B98 (B4b): why `planned` is null — NO_BASE: part of a month and no planned KPI of its own. Any reason is kept. */
+    plannedReason: z.string().optional().catch(undefined),
+  })
+  .loose();
 export type TargetAchievement = z.infer<typeof targetAchievementSchema>;
-export type Kpi = Pick<TargetAchievement, 'target' | 'planned' | 'actual' | 'gap' | 'achievementPct'>;
+export type Kpi = Pick<TargetAchievement, 'target' | 'planned' | 'actual' | 'gap' | 'achievementPct' | 'plannedReason' | 'reason'>;
 const targetRowShape = {
   id: s,
   periodId: s,
@@ -566,6 +605,8 @@ export const carryRecordSchema = z
     newWeek: opt(s),
     reasonCode: opt(s),
     remark: opt(s),
+    /** P11-C65: HANDED_OVER beside an empty remark */
+    systemReason: systemReasonSchema,
     chainCount: n,
     actorUserId: opt(s),
     /** PHASE9 §11.11: a reassignment waiting in the approvals inbox, and what it will do once approved. */
@@ -618,7 +659,9 @@ export const availabilitySchema = z.object({ userId: s, userName: s, days: z.arr
 export type Availability = z.infer<typeof availabilitySchema>;
 export const SUGGESTION_BASES = ['SAME_BEAT', 'NEAREST', 'CAPACITY'] as const;
 /** §11.8 M5: `customerId` / `customerName` name the outlet of the exception (the web groups ideas under it already). */
-export const suggestionSchema = z.object({ exceptionId: s, customerId: s.nullish(), customerName: s.nullish(), userId: s, userName: s, date: s, basis: z.enum(SUGGESTION_BASES), distanceKm: opt(n), free: n }).loose();
+export const suggestionSchema = z
+  .object({ exceptionId: s, customerId: s.nullish(), customerName: s.nullish(), userId: s, userName: s, date: s, basis: z.enum(SUGGESTION_BASES), distanceKm: opt(n), free: n })
+  .loose();
 export type Suggestion = z.infer<typeof suggestionSchema>;
 export const replanDetailSchema = z
   .object({

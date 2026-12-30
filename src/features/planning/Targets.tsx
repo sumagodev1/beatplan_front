@@ -26,7 +26,7 @@ import { REPORTING_TREE } from '@/features/hierarchy/schemas';
 import { toast } from '@/store/toast';
 import { targetsApi } from './api';
 import type { TargetAchievement, TargetAllocation, TargetDetail, TargetHistoryEntry, TargetRow } from './schemas';
-import { AchievementBadge, ActionDialog, codeText, currentPeriod, KpiCells, PeriodPicker, StateBadge, usePeriods, usePlanFormat, useP8 } from './ui';
+import { AchievementValue, ActionDialog, codeText, currentPeriod, KpiCells, PeriodPicker, PlannedValue, StateBadge, usePeriods, usePlanFormat, useP8 } from './ui';
 
 /** The target's state in the published `target` workflow (§11.9: labels and category from the server). */
 function TargetStatus({ target }: { target: Pick<TargetRow, 'status' | 'statusLabels' | 'statusCategory'> }) {
@@ -156,10 +156,10 @@ export function MyTargetsPage() {
   const cols: Column<TargetAchievement>[] = [
     { key: 'type', header: t('p8.targets.type'), cell: (r) => <span className="font-medium text-ink-1">{labelOf(r.type.labels, r.typeCode)}</span> },
     { key: 'target', header: t('p8.kpi.target'), align: 'right', cell: (r) => fmt.unit(r.target, r.type.unit) },
-    { key: 'planned', header: t('p8.kpi.planned'), align: 'right', hideBelow: 'md', cell: (r) => fmt.unit(r.planned, r.type.unit) },
+    { key: 'planned', header: t('p8.kpi.planned'), align: 'right', hideBelow: 'md', cell: (r) => <PlannedValue kpi={r} unit={r.type.unit} /> },
     { key: 'actual', header: t('p8.kpi.actual'), align: 'right', cell: (r) => fmt.unit(r.actual, r.type.unit) },
     { key: 'gap', header: t('p8.kpi.gap'), align: 'right', hideBelow: 'sm', cell: (r) => fmt.unit(r.gap, r.type.unit) },
-    { key: 'ach', header: t('p8.kpi.achievement'), align: 'right', cell: (r) => <AchievementBadge pct={r.achievementPct} /> },
+    { key: 'ach', header: t('p8.kpi.achievement'), align: 'right', cell: (r) => <AchievementValue kpi={r} /> },
   ];
   return (
     <>
@@ -709,10 +709,10 @@ function Achievement({ periodId }: { periodId: string }) {
   const cols: Column<TargetAchievement>[] = [
     { key: 'type', header: t('p8.targets.type'), cell: (r) => <span className="font-medium text-ink-1">{labelOf(r.type.labels, r.typeCode)}</span> },
     { key: 'target', header: t('p8.kpi.target'), align: 'right', cell: (r) => fmt.unit(r.target, r.type.unit) },
-    { key: 'planned', header: t('p8.kpi.planned'), align: 'right', cell: (r) => fmt.unit(r.planned, r.type.unit) },
+    { key: 'planned', header: t('p8.kpi.planned'), align: 'right', cell: (r) => <PlannedValue kpi={r} unit={r.type.unit} /> },
     { key: 'actual', header: t('p8.kpi.actual'), align: 'right', cell: (r) => fmt.unit(r.actual, r.type.unit) },
     { key: 'gap', header: t('p8.kpi.gap'), align: 'right', cell: (r) => fmt.unit(r.gap, r.type.unit) },
-    { key: 'ach', header: t('p8.kpi.achievement'), align: 'right', cell: (r) => <AchievementBadge pct={r.achievementPct} /> },
+    { key: 'ach', header: t('p8.kpi.achievement'), align: 'right', cell: (r) => <AchievementValue kpi={r} /> },
   ];
   return (
     <div className="space-y-4">

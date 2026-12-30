@@ -59,6 +59,8 @@ export interface Device {
   mockLocationDetected: boolean;
   rooted: boolean;
   biometricEnabled: boolean;
+  /** P11-C51: what the (simulated) app last reported as not sent yet; missing = an app that does not report it. */
+  unsent?: { operations: number; files: number; oldestAt: string | null; reportedAt: string };
 }
 
 export interface ImportJob {

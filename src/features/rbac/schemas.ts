@@ -192,6 +192,7 @@ export const POLICY_SECTION_KEYS = [
   'tracking',
   'tasks',
   'targets',
+  'insights',
 ] as const;
 export type PolicySection = string;
 

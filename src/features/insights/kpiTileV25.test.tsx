@@ -23,7 +23,7 @@ describe('KpiTile v2.5', () => {
   it('hiddenPeople on a value: the figure, and that people the caller can’t see are not in it', () => {
     render(<KpiTile value={{ ...distance, hiddenPeople: true }} />);
     expect(screen.getByTestId('kpi-tile-distance_km')).toHaveTextContent('42.5');
-    expect(screen.getByTestId('kpi-tile-hidden-people')).toHaveTextContent('Without people you can’t see here, for example those who left your team');
+    expect(screen.getByTestId('kpi-tile-hidden-people')).toHaveTextContent('Without people you can’t see here, for example those who have moved to another team');
   });
 
   it('PARTIAL: no achievement, no level, no arrow; actual and target as sent, with the people left out', () => {

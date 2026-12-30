@@ -1607,8 +1607,14 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       if (action === 'APPROVE' && a.kind === 'MOVE') {
         const e = c.t.exceptions.find((x) => x.id === a.subjectId);
         const to = str((e?.pendingAction ?? {}).userId);
-        if (e && to && to !== e.userId && !users(c.tenantId).some((u) => u.id === to))
-          throw err('CONFLICT', 'This person cannot take over the work any more. Reject the request and choose again.', 409, { reason: 'RECEIVER_NOT_AVAILABLE', userId: to, why: 'INACTIVE' });
+        const refuse = (why: 'INACTIVE' | 'OUT_OF_SCOPE') =>
+          err('CONFLICT', 'This person cannot take over the work any more. Reject the request and choose again.', 409, { reason: 'RECEIVER_NOT_AVAILABLE', userId: to, why });
+        if (e && to && to !== e.userId) {
+          if (!users(c.tenantId).some((u) => u.id === to)) throw refuse('INACTIVE');
+          // still in the range of who asked for it (who may not move work any more: only the person counts)
+          const asker: Caller = { ...c, userId: a.requesterId, perms: new Set(authzOf(c.tenantId, a.requesterId).permissions) };
+          if (has(asker, 'exceptionAction') && !sees(asker, 'exceptionAction', to)) throw refuse('OUT_OF_SCOPE');
+        }
       }
       a.status = action === 'APPROVE' ? 'APPROVED' : 'REJECTED';
       a.version++;
@@ -3126,8 +3132,10 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       ).length;
     else if (typeCode === 'COVERAGE') {
       const n = assigned.length;
-      planned = n ? round2((new Set(its.map((i) => i.customerId)).size / n) * 100) : 0;
-      actual = n ? round2((new Set(done.map((v) => v.customerId)).size / n) * 100) : 0;
+      // §3.3: no customer to cover is no base — empty with NO_BASE, never 0 %
+      if (!n) return { target, planned: null, actual: null, gap: null, achievementPct: null, reason: 'NO_BASE' as const };
+      planned = round2((new Set(its.map((i) => i.customerId)).size / n) * 100);
+      actual = round2((new Set(done.map((v) => v.customerId)).size / n) * 100);
     }
     return {
       target,
@@ -3137,15 +3145,29 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       achievementPct: target ? round2((actual / target) * 100) : null,
     };
   };
-  /** §11.3: "planned" of a type the visits do not measure = the subject node's monthly COMMITMENT items of that metric. */
-  const committedOf = (c: Caller, per: MPeriod, typeCode: string, nodeId: string): number | null => {
-    const plans = c.t.plans.filter((p) => p.kind === 'MONTH' && p.nodeId === nodeId && p.periodId === per.id && !['REJECTED', 'CANCELLED'].includes(p.status));
-    const its = c.t.items.filter((i) => !i.removed && i.itemType === 'COMMITMENT' && i.metricCode === typeCode && plans.some((p) => p.id === i.planId));
-    return its.length ? round2(its.reduce((acc, i) => acc + (i.value ?? 0), 0)) : null;
+  /**
+   * §11.3: "planned" of a type the visits do not measure = the subject node's monthly COMMITMENT items of that metric, in
+   * the months the period touches; as the server (P11-B98, targets.service commitsMany): their sum when the period covers
+   * each of those months whole, else NO_BASE — a monthly commitment is never split into weeks.
+   */
+  const committedOf = (c: Caller, per: MPeriod, typeCode: string, nodeId: string): { planned: number | null; plannedReason?: 'NO_BASE' } => {
+    const months = new Map(c.t.periods.filter((p) => p.kind === 'MONTH' && p.startDate <= per.endDate && p.endDate >= per.startDate).map((p) => [p.id, p]));
+    // P11-C81: every monthly plan counts but one whose state is of the category CANCELLED (by category, never by code);
+    // an item cancelled on its own never counts
+    const plans = c.t.plans.filter((p) => p.kind === 'MONTH' && p.nodeId === nodeId && months.has(p.periodId) && PLAN_STATES[p.status]?.category !== 'CANCELLED');
+    const its = c.t.items.filter(
+      (i) => !i.removed && i.itemType === 'COMMITMENT' && i.metricCode === typeCode && plans.some((p) => p.id === i.planId) && itemState(c.t, i) !== 'CANCELLED',
+    );
+    if (!its.length) return { planned: null };
+    const whole = its.every((i) => {
+      const m = months.get(plans.find((p) => p.id === i.planId)!.periodId)!;
+      return m.startDate >= per.startDate && m.endDate <= per.endDate;
+    });
+    return whole ? { planned: round2(its.reduce((acc, i) => acc + (i.value ?? 0), 0)) } : { planned: null, plannedReason: 'NO_BASE' };
   };
   const achievementOf = (c: Caller, per: MPeriod, typeCode: string, people: Set<string>, target: number | null, nodeId?: string | null) => {
     const k = kpiOf(c, per, typeCode, people, target);
-    return { typeCode, type: typeOf(c.tenantId, typeCode)!, ...k, planned: k.planned ?? (nodeId ? committedOf(c, per, typeCode, nodeId) : null) };
+    return { typeCode, type: typeOf(c.tenantId, typeCode)!, ...k, ...(k.planned === null && nodeId ? committedOf(c, per, typeCode, nodeId) : {}) };
   };
   const rootNode = (tenantId: string) => mockTreeNodes(tenantId, REPORTING_TREE).find((n) => n.parentId === null && n.status === 'ACTIVE')?.id ?? null;
   const nodeName = (tenantId: string, id: string | null) => (id ? (mockTreeNodes(tenantId, REPORTING_TREE).find((n) => n.id === id)?.name ?? null) : null);
@@ -3281,7 +3303,8 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
             updatedAt: a.updatedAt,
           };
         }),
-      achievement: achievementOf(c, per, x.typeCode, usersInSubtree(c.tenantId, share ? share.nodeId : x.nodeId), share ? share.value : x.value),
+      // the node, so that planned comes from its monthly commitments (or NO_BASE) as in the list (server: commits of the subject)
+      achievement: achievementOf(c, per, x.typeCode, usersInSubtree(c.tenantId, share ? share.nodeId : x.nodeId), share ? share.value : x.value, share ? share.nodeId : x.nodeId),
     };
   };
   const tHist = (c: Caller, x: MTarget, action: string, before: unknown, after: unknown, reason: string | null, allocationId: string | null = null) =>

@@ -159,6 +159,7 @@ export type Delivery = z.infer<typeof deliverySchema>;
 /* ---------------- §3 attendance (§11.3) ---------------- */
 /** `checkInGeofence` / `checkOutGeofence` / event `geofence` — an open object on the server (§11.3). */
 export const geofenceCheckSchema = z.object({ result: opt(s), anchor: opt(s), geofenceId: opt(s), customerId: opt(s), name: opt(s), distanceM: opt(n), radiusM: opt(n) }).loose();
+export const LEAVE_PARTS = ['MORNING', 'AFTERNOON'] as const;
 export const registerDaySchema = z
   .object({
     date: s,
@@ -172,6 +173,8 @@ export const registerDaySchema = z
     flags: z.array(s),
     correctionPending: b,
     leaveTypeCode: opt(s),
+    /** B4b (P11-B94): the half of an approved half-day leave on this day; null for none or a whole day. */
+    leavePart: opt(z.enum(LEAVE_PARTS)),
     /** Phase 10 §11.4: when the person tapped Start field work (policy attendance.startFieldWorkStep). */
     fieldWorkStartedAt: opt(s),
   })
@@ -184,11 +187,12 @@ export type RegisterDay = z.infer<typeof registerDaySchema>;
  * The three new numbers are required on the server; an older server omits them and the screens fall back
  * (attendanceTotals.ts), so they are optional here — a missing one never turns the register into an error.
  * Phase 11 §13.B0 adds `leaveDays` (leave in days, a half day without work 0.5) and `halfDayLeaveNotWorked`, optional
- * for the same reason (a phase-10 server omits them; the screens then show the day count).
+ * for the same reason (a phase-10 server omits them; the screens then show the day count). B4b adds `absentDays`
+ * (absence in days, a multiple of 0.5), optional for the same reason.
  */
 const newer = n.nullish().transform((v) => v ?? null);
 export const registerTotalsSchema = z
-  .object({ present: n, absent: n, late: n, earlyExit: n, halfDay: n, leave: n, weeklyOff: n, holiday: n, onDuty: n, workedMinutes: n, attended: newer, halfDayLeave: newer, workedOnOffDay: newer, leaveDays: newer, halfDayLeaveNotWorked: newer })
+  .object({ present: n, absent: n, late: n, earlyExit: n, halfDay: n, leave: n, weeklyOff: n, holiday: n, onDuty: n, workedMinutes: n, attended: newer, halfDayLeave: newer, workedOnOffDay: newer, leaveDays: newer, halfDayLeaveNotWorked: newer, absentDays: newer })
   .loose();
 export const registerRowSchema = z.object({ userId: s, userName: s, employeeCode: opt(s), nodeName: opt(s), days: z.array(registerDaySchema), totals: registerTotalsSchema }).loose();
 export type RegisterRow = z.infer<typeof registerRowSchema>;

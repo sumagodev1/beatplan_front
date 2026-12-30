@@ -224,7 +224,21 @@ function MyTotals({ totals }: { totals: Parameters<typeof attendanceTotalsView>[
     <div className="mb-3" data-testid="p9-my-att-totals">
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-5">
         <Tile label={t('p10.att.tAttended')} value={fmt.num(v.worked)} tone="green" testId="p9-my-att-attended" />
-        <Tile label={t('p9.att.tAbsent')} value={fmt.num(v.absent)} tone="red" testId="p9-my-att-absent" />
+        <Tile
+          label={t('p9.att.tAbsent')}
+          value={
+            <>
+              {fmt.num(v.absentDays)}
+              {v.absentDays !== v.absent && (
+                <span className="mt-0.5 block text-xs font-normal text-ink-2" data-testid="p9-my-att-absent-half">
+                  {t('p11.att.halfCountsHalf')}
+                </span>
+              )}
+            </>
+          }
+          tone="red"
+          testId="p9-my-att-absent"
+        />
         <Tile
           label={t('p9.att.tLeave')}
           value={
@@ -449,7 +463,7 @@ export function RegisterPanel({ userId }: { userId?: string }) {
                           const text = d?.statusCode ? shortOf(d.statusCode) : '·';
                           // Review H1 #2: a day with two statuses (e.g. worked on a leave day) says so in text, not only colour.
                           const also = d ? otherStatusCodes(d.statusCode, d.statusCodes) : [];
-                          const name = t('p9.att.cellLabel', { name: r.userName, date: fmt.date(date), status: label }) + (also.length ? ` · ${t('p10.att.alsoStatus', { statuses: also.map((c) => statuses.label(c)).join(', ') })}` : '') + (d?.fieldWorkStartedAt ? ` · ${t('p10.att.fieldWorkAt', { time: fmt.time(d.fieldWorkStartedAt) })}` : '') + (d?.correctionPending ? ` · ${t('p9.att.corrPending')}` : '');
+                          const name = t('p9.att.cellLabel', { name: r.userName, date: fmt.date(date), status: label }) + (also.length ? ` · ${t('p10.att.alsoStatus', { statuses: also.map((c) => statuses.label(c)).join(', ') })}` : '') + (d?.leavePart ? ` · ${t(`p11.att.leavePart.${d.leavePart}`)}` : '') + (d?.fieldWorkStartedAt ? ` · ${t('p10.att.fieldWorkAt', { time: fmt.time(d.fieldWorkStartedAt) })}` : '') + (d?.correctionPending ? ` · ${t('p9.att.corrPending')}` : '');
                           const here = at.r === ri && at.c === ci;
                           return (
                             <td key={date} role="gridcell" className="px-0.5 py-1 text-center">
@@ -489,7 +503,17 @@ export function RegisterPanel({ userId }: { userId?: string }) {
                         const val = (x: number | null) => (x === null ? '—' : fmt.num(x));
                         const cells: Record<TotalKey, ReactNode> = {
                           worked: val(v.worked),
-                          absent: val(v.absent),
+                          // B4b: absence in days (a half day ½), as Attendance % counts it
+                          absent: (
+                            <>
+                              {fmt.num(v.absentDays)}
+                              {v.absentDays !== v.absent && (
+                                <span className="block text-[0.6875rem] font-normal whitespace-nowrap text-ink-2" data-testid="p9-reg-absent-half">
+                                  {t('p11.att.halfCountsHalf')}
+                                </span>
+                              )}
+                            </>
+                          ),
                           // §13.B0: the leave total in days (a half-day leave without work is ½), the halves named below it.
                           leave: (
                             <>
@@ -1108,7 +1132,11 @@ export function MyAttendancePage() {
   };
   const statusText = (d: MyAttendanceDay) =>
     d.statusCode
-      ? [statuses.label(d.statusCode), ...otherStatusCodes(d.statusCode, d.statusCodes).map((c) => t('p10.att.alsoStatus', { statuses: statuses.label(c) }))].join(' · ')
+      ? [
+          statuses.label(d.statusCode),
+          ...otherStatusCodes(d.statusCode, d.statusCodes).map((c) => t('p10.att.alsoStatus', { statuses: statuses.label(c) })),
+          ...(d.leavePart ? [t(`p11.att.leavePart.${d.leavePart}`)] : []),
+        ].join(' · ')
       : d.nonWorking ? d.nonWorking.label || codeWord('nonWorking', d.nonWorking.kind) : d.date > today ? '—' : t('p9.att.noRecord');
   const cols: Column<MyAttendanceDay>[] = [
     {

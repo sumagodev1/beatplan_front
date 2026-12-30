@@ -67,16 +67,18 @@ const answer = (over: Record<string, unknown> = {}): ReportResult =>
   });
 
 let lastSearch = '';
-let back: () => void = () => undefined;
 const remember = (search: string) => {
   lastSearch = search;
 };
 function Where() {
   const nav = useNavigate();
-  back = () => nav(-1);
   const search = useLocation().search;
   useEffect(() => remember(search), [search]);
-  return null;
+  return (
+    <button type="button" data-testid="go-back" onClick={() => nav(-1)}>
+      back
+    </button>
+  );
 }
 type PageApi = { definition: (c: string) => Promise<ReportDefinition>; run: (c: string, b: ReportRunRequest) => Promise<ReportResult> };
 function renderPage(api: PageApi, url: string | string[] = '/org/reports/view/RPT-01') {
@@ -168,7 +170,7 @@ describe('W5 review: answers, order, pages, search, chart', () => {
     renderPage({ definition: async () => DEF, run }, ['/org/reports/view/RPT-01?q=asha', '/org/reports/view/RPT-01?q=ravi']);
     await screen.findByTestId('report-table');
     expect(screen.getByLabelText('Search in this report')).toHaveValue('ravi');
-    back();
+    fireEvent.click(screen.getByTestId('go-back'));
     await waitFor(() => expect(screen.getByLabelText('Search in this report')).toHaveValue('asha'));
     expect(lastSearch).toContain('q=asha');
     await waitFor(() => expect(run).toHaveBeenLastCalledWith('RPT-01', expect.objectContaining({ q: 'asha' })));

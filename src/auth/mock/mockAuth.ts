@@ -147,8 +147,8 @@ export function mockActiveDevices(tenantId: string, userId: string): number {
   return ws ? ws.devices.filter((x) => x.employeeId === userId && deviceStatus(x) === 'ACTIVE').length : 0;
 }
 /**
- * P11-C51: a person's phones for the `contact` of an exit or transfer, newest contact first. The mock phones report no
- * unsent counts, so `unsent` is null ("not known"), as for an app that does not send them.
+ * P11-C51: a person's phones for the `contact` of an exit or transfer, newest contact first, ended ones too. `unsent` is
+ * what the phone last reported (seeded on two demo phones), else null ("not known"), as for an app that does not send it.
  */
 export function mockPhoneDevices(tenantId: string, userId: string): { id: string; platform: string; model: string | null; status: string; lastSeenAt: string | null; unsent: Device['unsent'] | null }[] {
   const ws = getWs(tenantId);

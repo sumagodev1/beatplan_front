@@ -165,6 +165,21 @@ describe('exit warnings (P11-C51, P11-C65)', () => {
     expect(phones).toHaveTextContent('No phone was ever registered for this person.');
     expect(phones).not.toHaveTextContent('work still on a phone');
   });
+  it('only an ended phone: nothing says its work can still be sent (review ZZ1)', () => {
+    const contact = {
+      lastContactAt: null,
+      lastWorkReceivedAt: null,
+      lastWorkingDay: '2027-01-03',
+      devices: [{ id: 'd1', platform: 'android', model: null, status: 'REVOKED', lastSeenAt: null, unsent: null }],
+      unsentAfter: 'STILL_ACCEPTED' as const,
+    };
+    render(
+      <MemoryRouter>
+        <MoveSummary r={result({ contact })} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByTestId('handover-phones')).not.toHaveTextContent('work still on a phone');
+  });
 });
 
 describe('notStored (P11-C49)', () => {

@@ -7,13 +7,14 @@
  * caller may not see is named as left out, not shown empty. A day opens its items (one person) or its people (a node,
  * `/insights/calendar/day`). View, month or date, layers, subject and day are kept in the URL.
  */
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { CalendarDays, ChevronLeft, ChevronRight, Info } from 'lucide-react';
 import { formatList, getLocale, t } from '@/i18n';
 import { addDays, orgDayOf } from '@/lib/time';
 import { cn } from '@/lib/utils';
 import { useAsync } from '@/auth/hooks';
+import { useAnswer } from '../useAnswer';
 import { Badge, Button, Checkbox, EmptyState, PageHeader, Panel, Segmented } from '@/components/ui';
 import { ErrorState, LoadingState, Pager } from '@/features/platform/ui';
 import { useP9Paths } from '@/features/fieldwork/ui';
@@ -28,6 +29,7 @@ import { CALENDAR_LAYERS, type CalendarAnswer, type CalendarCell, type CalendarL
 import { SubjectPickers } from './SubjectPickers';
 import { stateText } from './stateText';
 import { useLayerSubject } from './useLayerSubject';
+import { isDate } from './dates';
 
 export type CalendarScope = 'ORG' | 'TEAM' | 'MINE';
 const DAY_PAGE = 25;
@@ -53,8 +55,6 @@ const monthAdd = (month: string, n: number) => addDays(`${month}-15`, n * 30).sl
 export const CALENDAR_VIEWS = ['month', 'week', 'day'] as const;
 export type CalendarView = (typeof CALENDAR_VIEWS)[number];
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
-const DATE_RE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
-const isDate = (d: string | null): d is string => !!d && DATE_RE.test(d) && addDays(`${d.slice(0, 7)}-01`, Number(d.slice(8)) - 1) === d;
 /** A phone-sized screen opens on the day (B9 §7.1); the view in the address always wins. */
 const narrowScreen = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 639px)').matches;
 /** The layers in the address: absent = all, `none` = none chosen. */
@@ -68,15 +68,18 @@ const dateName = (date: string, o: Intl.DateTimeFormatOptions) => new Intl.DateT
 const offText = (o: CalendarAnswer['days'][number]['off'][number]) =>
   [o.kind === 'HOLIDAY' ? (o.name ?? t('insights.cal.holiday')) : t('insights.cal.weeklyOff'), o.half && t('insights.cal.half'), o.optional && t('insights.cal.optional')].filter(Boolean).join(' · ');
 
+/** Why a count is missing: the server's reason; without one "not available", never a guess. */
+const whyNone = (reason: string | null | undefined) => (reason ? reasonText({ reason }) : t('insights.notAvailable'));
+
 /** "moved on" (planned) and "missed" (pending) of a count, when there are any. */
 const partsOf = (c: { movedOn?: string; missed?: string }) =>
   [c.movedOn && c.movedOn !== '0' && t('insights.cal.movedOn', { n: c.movedOn }), c.missed && c.missed !== '0' && t('insights.cal.missed', { n: c.missed })].filter((x): x is string => !!x);
 
 function CountLine({ cell }: { cell: CalendarCell }) {
-  const why = cell.count === null ? reasonText({ reason: cell.reason ?? 'NO_BASE' }) : null;
+  const why = cell.count === null ? whyNone(cell.reason) : null;
   const parts = partsOf(cell);
   return (
-    <li className="text-[11px] leading-4" data-layer={cell.layer} data-state={cell.count === null ? (cell.reason ?? 'NO_BASE') : 'VALUE'}>
+    <li className="text-[11px] leading-4" data-layer={cell.layer} data-state={cell.count === null ? (cell.reason ?? 'NONE') : 'VALUE'}>
       <span className="flex items-center gap-1.5">
         <span aria-hidden className={cn('h-1.5 w-1.5 shrink-0 rounded-full', LAYER_DOT[cell.layer])} />
         <span className="min-w-0 flex-1 truncate text-ink-3">{layerLabel(cell.layer)}</span>
@@ -153,8 +156,12 @@ export function CalendarPage({ scope }: { scope: CalendarScope }) {
   const userId = mine ? null : subject.userId;
   const ready = subject.ready && defaultKnown && shown.length > 0;
   const key = JSON.stringify([from, to, nodeId, userId, shown]);
-  const res = useAsync(ready ? () => calendarApi.calendar({ from, to, ...(nodeId ? { nodeId } : userId ? { userId } : { mine: true }), layers: shown }) : null, [key, ready]);
-  const a = res.data;
+  // the month belongs to its subject and layers: when they change (even while the default team is looked up) the old
+  // month goes at once (useAnswer `current`); a refresh of the same question keeps it
+  const res = useAnswer(ready ? () => calendarApi.calendar({ from, to, ...(nodeId ? { nodeId } : userId ? { userId } : { mine: true }), layers: shown }) : null, key);
+  const a = res.current;
+  // a day opened by a click: its panel takes the focus, so a screen reader says what opened
+  const [opened, setOpened] = useState<string | null>(null);
   const weekdays = useMemo(() => Array.from({ length: 7 }, (_, i) => dateName(addDays(from, i), { weekday: 'short' })), [from]);
   const heading =
     view === 'month'
@@ -214,7 +221,7 @@ export function CalendarPage({ scope }: { scope: CalendarScope }) {
         <ErrorState error={firstNode.error} onRetry={firstNode.reload} />
       ) : res.error ? (
         <ErrorState error={res.error} onRetry={res.reload} />
-      ) : !a || res.loading ? (
+      ) : !a ? (
         <LoadingState />
       ) : a.layers.length === 0 ? (
         <EmptyState
@@ -248,7 +255,10 @@ export function CalendarPage({ scope }: { scope: CalendarScope }) {
                           outside={view === 'month' && d.date.slice(0, 7) !== month}
                           tall={view === 'week'}
                           selected={d.date === day}
-                          onOpen={() => set({ day: d.date === day ? null : d.date })}
+                          onOpen={() => {
+                            setOpened(d.date === day ? null : d.date);
+                            set({ day: d.date === day ? null : d.date });
+                          }}
                         />
                       ))}
                     </tr>
@@ -257,7 +267,7 @@ export function CalendarPage({ scope }: { scope: CalendarScope }) {
               </table>
             </div>
           )}
-          {day && a.days.some((d) => d.date === day) && <DayPanel answer={a} date={day} paths={paths} />}
+          {day && a.days.some((d) => d.date === day) && <DayPanel answer={a} date={day} paths={paths} focus={opened === day} />}
         </>
       )}
     </>
@@ -318,44 +328,51 @@ function CalendarNotes({ answer: a }: { answer: CalendarAnswer }) {
   );
 }
 
-function DayPanel({ answer: a, date, paths }: { answer: CalendarAnswer; date: string; paths: ReturnType<typeof useP9Paths> }) {
+function DayPanel({ answer: a, date, paths, focus }: { answer: CalendarAnswer; date: string; paths: ReturnType<typeof useP9Paths>; focus: boolean }) {
   const d = a.days.find((x) => x.date === date)!;
   const person = a.subject.kind !== 'NODE';
+  const name = dateName(date, { weekday: 'long', day: 'numeric', month: 'long' });
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (focus) box.current?.focus();
+  }, [focus, date]);
   return (
-    <Panel title={dateName(date, { weekday: 'long', day: 'numeric', month: 'long' })} className="mt-4" bodyClassName="p-3">
-      {d.off.length > 0 && (
-        <p className="mb-3 flex flex-wrap gap-1" data-testid="cal-day-off">
-          {d.off.map((o, i) => (
-            <Badge key={i} tone={o.kind === 'HOLIDAY' ? 'amber' : 'neutral'}>
-              {offText(o)}
-            </Badge>
-          ))}
-        </p>
-      )}
-      <div data-testid="cal-day-panel" className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {d.cells.map((c) => (
-          <section key={c.layer} data-testid={`cal-day-${c.layer}`}>
-            <h3 className="mb-1 flex items-center gap-1.5 text-sm font-semibold text-ink">
-              <span aria-hidden className={cn('h-2 w-2 rounded-full', LAYER_DOT[c.layer])} />
-              {layerLabel(c.layer)}
-              <span className="ml-auto tabular-nums">{c.count ?? '—'}</span>
-            </h3>
-            {partsOf(c).map((x) => (
-              <p key={x} className="text-xs text-ink-3">
-                {x}
-              </p>
+    <div ref={box} tabIndex={-1} role="region" aria-label={name} className="outline-none" data-testid="cal-day-region">
+      <Panel title={name} className="mt-4" bodyClassName="p-3">
+        {d.off.length > 0 && (
+          <p className="mb-3 flex flex-wrap gap-1" data-testid="cal-day-off">
+            {d.off.map((o, i) => (
+              <Badge key={i} tone={o.kind === 'HOLIDAY' ? 'amber' : 'neutral'}>
+                {offText(o)}
+              </Badge>
             ))}
-            {c.count === null ? (
-              <p className="text-xs text-ink-3">{reasonText({ reason: c.reason ?? 'NO_BASE' })}</p>
-            ) : person ? (
-              <ItemList cell={c} paths={paths} />
-            ) : (
-              <NodeDay key={`${a.subject.id}|${date}`} nodeId={a.subject.id} date={date} layer={c.layer} />
-            )}
-          </section>
-        ))}
-      </div>
-    </Panel>
+          </p>
+        )}
+        <div data-testid="cal-day-panel" className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {d.cells.map((c) => (
+            <section key={c.layer} data-testid={`cal-day-${c.layer}`}>
+              <h3 className="mb-1 flex items-center gap-1.5 text-sm font-semibold text-ink">
+                <span aria-hidden className={cn('h-2 w-2 rounded-full', LAYER_DOT[c.layer])} />
+                {layerLabel(c.layer)}
+                <span className="ml-auto tabular-nums">{c.count ?? '—'}</span>
+              </h3>
+              {partsOf(c).map((x) => (
+                <p key={x} className="text-xs text-ink-3">
+                  {x}
+                </p>
+              ))}
+              {c.count === null ? (
+                <p className="text-xs text-ink-3">{whyNone(c.reason)}</p>
+              ) : person ? (
+                <ItemList cell={c} paths={paths} />
+              ) : (
+                <NodeDay key={`${a.subject.id}|${date}`} nodeId={a.subject.id} date={date} layer={c.layer} />
+              )}
+            </section>
+          ))}
+        </div>
+      </Panel>
+    </div>
   );
 }
 
@@ -367,7 +384,8 @@ function ItemList({ cell, paths }: { cell: CalendarCell; paths: ReturnType<typeo
     <ul className="divide-y divide-line text-sm">
       {items.map((it) => {
         const href = calendarItemLink(it.link, paths);
-        const name = it.title || layerLabel(cell.layer); // an attendance day has no title
+        const name = it.title?.trim() || layerLabel(cell.layer); // an attendance day (or an item without a title) has none
+        const state = stateText(it.state, it.stateLabel);
         return (
           <li key={it.id} className="flex items-baseline gap-2 py-1">
             {it.time && <span className="w-12 shrink-0 text-xs text-ink-3 tabular-nums">{of.time(it.time)}</span>}
@@ -378,7 +396,7 @@ function ItemList({ cell, paths }: { cell: CalendarCell; paths: ReturnType<typeo
             ) : (
               <span className="min-w-0 flex-1 truncate">{name}</span>
             )}
-            <Badge tone="neutral">{stateText(it.state, it.stateLabel)}</Badge>
+            {state && <Badge tone="neutral">{state}</Badge>}
           </li>
         );
       })}
@@ -390,8 +408,9 @@ function ItemList({ cell, paths }: { cell: CalendarCell; paths: ReturnType<typeo
 function NodeDay({ nodeId, date, layer }: { nodeId: string; date: string; layer: CalendarLayer }) {
   const [search, setSearch] = useSearchParams();
   const page = Number(search.get(`p_${layer}`) ?? 1) || 1;
-  const res = useAsync(() => calendarApi.day({ date, nodeId, layer, page, pageSize: DAY_PAGE }), [date, nodeId, layer, page]);
-  const a = res.data;
+  // another day, layer or page: the old names go at once
+  const res = useAnswer(() => calendarApi.day({ date, nodeId, layer, page, pageSize: DAY_PAGE }), JSON.stringify([date, nodeId, layer, page]));
+  const a = res.current;
   if (res.error) return <ErrorState compact error={res.error} onRetry={res.reload} />;
   if (!a) return <LoadingState />;
   if (!a.rows.length) return <p className="text-xs text-ink-3">{t('insights.cal.nobody')}</p>;
@@ -416,7 +435,7 @@ function NodeDay({ nodeId, date, layer }: { nodeId: string; date: string; layer:
               </th>
               <td className="py-1 text-right tabular-nums">
                 {r.count ?? '—'}
-                {r.count === null && <span className="block text-xs text-ink-3">{reasonText({ reason: r.reason ?? 'NO_BASE' })}</span>}
+                {r.count === null && <span className="block text-xs text-ink-3">{whyNone(r.reason)}</span>}
               </td>
             </tr>
           ))}

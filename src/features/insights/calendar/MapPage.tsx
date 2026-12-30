@@ -11,7 +11,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router';
 import { Info, Map as MapIcon, ScanSearch } from 'lucide-react';
 import { formatList, t } from '@/i18n';
 import { orgDayOf } from '@/lib/time';
-import { useAsync } from '@/auth/hooks';
+import { useAnswer } from '../useAnswer';
 import { Button, Checkbox, EmptyState, Field, PageHeader, Panel, UrlDateFilter } from '@/components/ui';
 import { MapLegend, SimulatedMap, type LegendItem, type MapCircle, type MapMarker, type MapPath, type MapPolygon } from '@/components/domain/SimulatedMap';
 import type { MapBounds, MapCluster } from '@/components/domain/map/types';
@@ -23,6 +23,7 @@ import { MAP_LAYERS, type MapAnswer, type MapLayer, type MapShape } from './type
 import { SubjectPickers } from './SubjectPickers';
 import { stateText } from './stateText';
 import { useLayerSubject } from './useLayerSubject';
+import { isDate } from './dates';
 
 /** One colour per layer, in the fixed order of the layers (never by rank). */
 const LAYER_COLOR: Record<MapLayer, string> = {
@@ -64,7 +65,8 @@ export function MapPage({ scope }: { scope: 'ORG' | 'TEAM' }) {
     const raw = search.get('layers');
     return raw === null ? DEFAULT_LAYERS : MAP_LAYERS.filter((l) => raw.split(',').includes(l));
   }, [search]);
-  const date = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(search.get('date') ?? '') ? search.get('date')! : orgDayOf();
+  const rawDate = search.get('date');
+  const date = isDate(rawDate) ? rawDate : orgDayOf();
   const seen = useRef<MapBounds | null>(null);
   const set = (patch: Record<string, string | null>) =>
     setSearch(
@@ -85,19 +87,20 @@ export function MapPage({ scope }: { scope: 'ORG' | 'TEAM' }) {
   const bbox = area?.of === fitKey ? area.box : null;
   const setBbox = (box: [number, number, number, number] | null) => setArea(box ? { of: fitKey, box } : null);
   const key = JSON.stringify([fitKey, bbox]);
-  const res = useAsync(
+  // a point belongs to its day and place: when the question changes, the old points go at once (useAnswer `current`)
+  const res = useAnswer(
     ready
       ? () =>
           calendarApi
             .map({ layers: shown, date, ...(subject.node ? { nodeId: subject.node } : subject.userId ? { userId: subject.userId } : {}), ...(bbox ? { bbox } : {}) })
             .then((answer) => ({ answer, of: fitKey }))
       : null,
-    [key, ready],
+    `${key}|${ready}`,
   );
-  const a = res.data?.answer;
+  const a = res.current?.answer;
   const fitted = useRef<{ key: string; points: { lat: number; lng: number }[] } | null>(null);
   const drawn = useMemo(() => (a ? draw(a, paths, navigate) : null), [a, paths, navigate]);
-  if (res.data && drawn && fitted.current?.key !== res.data.of) fitted.current = { key: res.data.of, points: drawn.fit };
+  if (res.current && drawn && fitted.current?.key !== res.current.of) fitted.current = { key: res.current.of, points: drawn.fit };
   const title = t(scope === 'ORG' ? 'insights.nav.map' : 'insights.nav.teamMap');
 
   return (
@@ -254,38 +257,56 @@ function ObjectList({ answer: a, paths }: { answer: MapAnswer; paths: ReturnType
   return (
     <div className="max-h-[520px] overflow-y-auto" data-testid="map-list" role="region" aria-label={t('insights.map.list')} tabIndex={0}>
       {a.layers.map((l) => (
-        <section key={l.layer} className="mb-3">
-          <h3 className="mb-1 text-xs font-semibold text-ink-2">
-            {layerLabel(l.layer)} · {l.total}
-          </h3>
-          <ul className="space-y-0.5 text-sm">
-            {[...(l.points ?? []), ...(l.shapes ?? []), ...(l.paths ?? [])].map((o) => {
-              const href = mapObjectLink(o.link, paths);
-              const at = 'at' in o && o.at ? ` · ${t(o.at === 'CUSTOMER' ? 'insights.map.atCustomer' : 'insights.map.atCheckIn')}` : '';
-              const state = 'state' in o ? stateText(o.state, o.stateLabel) : null;
-              return (
-                <li key={o.id}>
-                  {href ? (
-                    <Link to={href} className="text-brand-700 hover:underline">
-                      {o.title}
-                    </Link>
-                  ) : (
-                    o.title
-                  )}
-                  {state && ` · ${state}`}
-                  {at}
-                </li>
-              );
-            })}
-            {l.clusters?.length ? (
-              <li className="text-xs text-ink-3" data-testid={`map-list-${l.layer}-grouped`}>
-                {t('insights.map.inGroups', { n: l.clusters.reduce((n, c) => n + c.count, 0) })}
-              </li>
-            ) : null}
-          </ul>
-        </section>
+        <LayerList key={l.layer} layer={l} paths={paths} />
       ))}
     </div>
+  );
+}
+
+/** The rows of one layer: the first {@link LIST_STEP}, then more on request (a layer can bring up to 2,000 points). */
+export const LIST_STEP = 100;
+function LayerList({ layer: l, paths }: { layer: MapAnswer['layers'][number]; paths: ReturnType<typeof useP9Paths> }) {
+  const [limit, setLimit] = useState(LIST_STEP);
+  const all = [...(l.points ?? []), ...(l.shapes ?? []), ...(l.paths ?? [])];
+  return (
+    <section className="mb-3" data-testid={`map-list-${l.layer}`}>
+      <h3 className="mb-1 text-xs font-semibold text-ink-2">
+        {layerLabel(l.layer)} · {l.total}
+      </h3>
+      <ul className="space-y-0.5 text-sm">
+        {all.slice(0, limit).map((o) => {
+          const href = mapObjectLink(o.link, paths);
+          const at = 'at' in o && o.at ? ` · ${t(o.at === 'CUSTOMER' ? 'insights.map.atCustomer' : 'insights.map.atCheckIn')}` : '';
+          const state = 'state' in o ? stateText(o.state, o.stateLabel) : null;
+          const name = o.title?.trim() || layerLabel(l.layer); // never a link without text
+          return (
+            <li key={o.id}>
+              {href ? (
+                <Link to={href} className="text-brand-700 hover:underline">
+                  {name}
+                </Link>
+              ) : (
+                name
+              )}
+              {state && ` · ${state}`}
+              {at}
+            </li>
+          );
+        })}
+        {all.length > limit && (
+          <li>
+            <Button size="sm" variant="ghost" onClick={() => setLimit((n) => n + LIST_STEP)} data-testid={`map-list-${l.layer}-more`}>
+              {t('insights.map.showMore', { n: Math.min(LIST_STEP, all.length - limit), left: all.length - limit })}
+            </Button>
+          </li>
+        )}
+        {l.clusters?.length ? (
+          <li className="text-xs text-ink-3" data-testid={`map-list-${l.layer}-grouped`}>
+            {t('insights.map.inGroups', { n: l.clusters.reduce((n, c) => n + c.count, 0) })}
+          </li>
+        ) : null}
+      </ul>
+    </section>
   );
 }
 
@@ -307,16 +328,18 @@ function WithoutPosition({ answer: a, paths }: { answer: MapAnswer; paths: Retur
           <ul className="space-y-0.5 text-sm">
             {l.withoutPosition.items.map((it) => {
               const href = mapObjectLink(it.link, paths);
+              const name = it.title?.trim() || layerLabel(l.layer);
+              const state = stateText(it.state);
               return (
                 <li key={it.id} className="truncate">
                   {href ? (
                     <Link to={href} className="text-brand-700 hover:underline">
-                      {it.title}
+                      {name}
                     </Link>
                   ) : (
-                    it.title
+                    name
                   )}
-                  {stateText(it.state) && ` · ${stateText(it.state)}`}
+                  {state && ` · ${state}`}
                 </li>
               );
             })}

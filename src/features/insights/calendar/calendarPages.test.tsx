@@ -238,6 +238,19 @@ describe('MapPage', () => {
     expect(within(screen.getByTestId('map-without')).getByRole('link', { name: 'No Pin Traders' })).toHaveAttribute('href', '/org/customers/c2');
   });
 
+  it('another day: the points of the old day go at once, before the new answer is there (review: date and place belong together)', async () => {
+    let release: (a: MapAnswer) => void = () => {};
+    calls.map.mockResolvedValueOnce(answer).mockImplementationOnce(() => new Promise<MapAnswer>((r) => (release = r)));
+    show(<MapPage scope="ORG" />, '/org/map?date=2027-01-06');
+    await screen.findByTestId('map');
+    fireEvent.change(screen.getByTestId('map-date'), { target: { value: '2027-01-07' } });
+    await waitFor(() => expect(calls.map).toHaveBeenLastCalledWith(expect.objectContaining({ date: '2027-01-07' })));
+    expect(screen.queryByTestId('map')).toBeNull();
+    expect(screen.queryByTestId('map-without')).toBeNull();
+    release({ ...answer, date: '2027-01-07' });
+    expect(await screen.findByTestId('map')).toBeTruthy();
+  });
+
   it('more than the map draws: said, with zoom in; beats without stops because customers are not open: said why', async () => {
     calls.map.mockResolvedValue({
       ...answer,

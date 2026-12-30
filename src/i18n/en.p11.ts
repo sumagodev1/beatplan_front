@@ -232,6 +232,7 @@ export const enP11 = {
   'insights.map.truncated': 'Too many to draw here: {list}. Only the first ones by name are shown; zoom in and choose “Show this area” to see everything.',
   'insights.map.stopsHidden': 'Their stops are {customers} you may not see, so the {beats} are listed here instead of drawn. Their {customers} may well have a position.',
   'insights.map.list': 'Everything on the map, as a list',
+  'insights.map.showMore': 'Show {n} more ({left} not listed yet)',
   'insights.map.inGroups': '{n} shown in groups on the map; zoom in and choose “Show this area” to list them one by one.',
   'insights.map.clustered': 'There are too many to show one by one; numbers show how many are in each place. Zoom in and choose “Show this area”.',
   'insights.filters.node': 'Reporting unit',

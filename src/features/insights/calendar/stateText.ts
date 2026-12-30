@@ -1,7 +1,7 @@
 /**
  * Phase 11 W7: the word for a state on the calendar and the map. The server's `stateLabel` first (states are data);
- * without one, the web's existing texts for the built-in states of plans, visits and attendance; an unknown code is
- * shown as sent rather than guessed.
+ * without one, the web's existing texts for the built-in states of plans, visits and attendance; a code without a text
+ * (e.g. a customer status `ACTIVE`) is not shown at all: a raw code is not a word for the person.
  */
 import { t, type MessageKey } from '@/i18n';
 
@@ -29,5 +29,5 @@ export function stateText(state: string | undefined, label?: string): string | n
   if (label) return label;
   if (!state) return null;
   const key = KNOWN[state];
-  return key ? t(key) : state;
+  return key ? t(key) : null;
 }

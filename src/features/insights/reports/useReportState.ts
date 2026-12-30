@@ -122,6 +122,18 @@ export function useReportState(def: ReportDefinition) {
       setQ: (q: string) => update((n) => void (q.trim() ? n.set('q', q.trim().slice(0, 80)) : n.delete('q'))),
       setPage: (p: number) => update((n) => void (p > 1 ? n.set('page', String(p)) : n.delete('page')), { keepPage: true, push: true }),
       setPageSize: (s: number) => update((n) => void n.set('size', String(s))),
+      /** A column closed to me (403 FIELD_NOT_ALLOWED, e.g. an old saved address): no sort, filter or choice of it. */
+      forget: (field: string) =>
+        update((n) => {
+          if (n.get('sort')?.split(':')[0] === field) n.delete('sort');
+          n.delete(ownParam(field));
+          const cols = n
+            .get('cols')
+            ?.split(',')
+            .filter((c) => c && c !== field);
+          if (cols?.length) n.set('cols', cols.join(','));
+          else n.delete('cols');
+        }),
       setGroup: (g: string | null) => update((n) => void (g ? n.set('group', g) : n.delete('group')), { push: true }),
     }),
     [update],

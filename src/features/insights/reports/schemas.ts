@@ -163,6 +163,8 @@ export const reportResultSchema = z
       .optional()
       .transform((v) => v?.filter((x): x is HiddenWhy => (HIDDEN_WHY as readonly string[]).includes(x))),
     hiddenFields: z.array(z.string()).optional(),
+    /** B6a 71a8913: rows can be missing — some days still being calculated (BUILDING) or older than kept (RETENTION). */
+    incomplete: z.enum(['BUILDING', 'RETENTION']).optional().catch(undefined),
     /** §4.2a no. 10 (with B6b): keys of set filters the tiles do not use. */
     tilesIgnore: z.array(z.string()).optional().catch(undefined),
   })

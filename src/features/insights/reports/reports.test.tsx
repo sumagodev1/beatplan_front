@@ -222,6 +222,26 @@ describe('report page', () => {
     expect(run).toHaveBeenCalledTimes(2);
   });
 
+  it('the person runs too many already, or the server is busy: each says so, with Retry', async () => {
+    const busy = (details: Record<string, unknown>) =>
+      vi.fn(async () => {
+        throw new ApiError({ code: 'RATE_LIMITED', status: 429, message: 'busy', details: { reason: 'TOO_MANY_RUNNING', retryAfterSeconds: 5, ...details } });
+      });
+    const first = renderPage({ definition: async () => DEF, run: busy({ scope: 'PERSON', max: 2 }) });
+    expect(await screen.findByText('You have 2 reports running already')).toBeTruthy();
+    expect(screen.getByText(/also in other tabs/)).toBeTruthy();
+    first.unmount();
+    renderPage({ definition: async () => DEF, run: busy({ scope: 'SERVER', max: 8 }) });
+    expect(await screen.findByText('Many reports are running on the server right now')).toBeTruthy();
+    expect(screen.getByTestId('report-busy-retry')).toBeTruthy();
+  });
+
+  it('rows can be missing: a notice above the table, not an error', async () => {
+    renderPage({ definition: async () => DEF, run: vi.fn(async () => answer({ incomplete: 'RETENTION' })) });
+    await screen.findByTestId('report-table');
+    expect(screen.getByTestId('report-incomplete').textContent).toMatch(/older than the figures the organization keeps/);
+  });
+
   it('a period longer than the report allows is not sent', async () => {
     const run = vi.fn(async () => answer());
     renderPage({ definition: async () => DEF, run }, '/org/reports/view/RPT-01?from=2026-01-01&to=2026-12-01');
@@ -237,15 +257,18 @@ describe('report page', () => {
     expect(await screen.findByText('This report covers at most 31 days')).toBeTruthy();
   });
 
-  it('a sort the person may not use offers the usual order', async () => {
+  it('a column the person may not use (old saved address): the usual view drops its sort and its choice, keeps the rest', async () => {
     const run = vi.fn(async (_c: string, b: ReportRunRequest) => {
-      if (b.sort) throw new ApiError({ code: 'FORBIDDEN', status: 403, message: 'no', details: { reason: 'FIELD_NOT_ALLOWED', field: 'worked' } });
+      if (b.sort || b.columns?.includes('worked')) throw new ApiError({ code: 'FORBIDDEN', status: 403, message: 'no', details: { reason: 'FIELD_NOT_ALLOWED', field: 'worked' } });
       return answer();
     });
-    renderPage({ definition: async () => DEF, run }, '/org/reports/view/RPT-01?sort=worked:DESC');
-    fireEvent.click(await screen.findByRole('button', { name: 'Use the usual order' }));
+    renderPage({ definition: async () => DEF, run }, '/org/reports/view/RPT-01?sort=worked:DESC&cols=person,worked');
+    expect(await screen.findByText('You may not sort or filter by this column')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Use the usual order' }));
     expect(await screen.findByTestId('report-table')).toBeTruthy();
     expect(lastSearch).not.toContain('sort=');
+    expect(lastSearch).toContain('cols=person');
+    expect(lastSearch).not.toContain('worked');
   });
 
   it('an unknown or hidden report says so', async () => {

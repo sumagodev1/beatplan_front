@@ -333,7 +333,8 @@ const allScope = (c: Caller, r: MReport) => {
 };
 
 const head = (r: MReport) => ({ code: r.code, title: r.title, description: null, group: { code: r.group, label: GROUPS[r.group] } });
-const column = (x: MCol) => ({ key: x.key, label: x.label, type: x.type, sortable: x.sortable, total: !!x.sum });
+// helpText: null for RPT-01..07 on the server too (71a8913)
+const column = (x: MCol) => ({ key: x.key, label: x.label, type: x.type, sortable: x.sortable, total: !!x.sum, helpText: null });
 const defaultColumnsOf = (c: Caller, r: MReport) => settingsOf(c.tenantId, r.code).defaultColumns ?? r.columns.filter((x) => !x.hidden).map((x) => x.key);
 
 function definition(c: Caller, code: string) {
@@ -480,6 +481,8 @@ function run(c: Caller, code: string, body: unknown) {
     pagination: { page, pageSize, total: rows.length },
     generatedAt: now,
     asOf: now,
+    // today is still being calculated (the mock's figures are all BUILDING)
+    ...(days.to >= today ? { incomplete: 'BUILDING' as const } : {}),
     ...(why.length ? { hiddenPeople: true as const, hiddenPeopleWhy: [...why] } : {}),
     ...(shown.length < columns.length ? { hiddenFields: columns.filter((x) => !shown.includes(x)).map((x) => x.label) } : {}),
   };
@@ -510,7 +513,13 @@ export function installReportsMock(server: MockServer, auth: { tenantCaller(req:
     .on('POST', '/reports/:code/run', async (req) => {
       const c = auth.tenantCaller(req);
       const busy = running.get(c.userId) ?? 0;
-      if (busy >= MAX_RUNNING) throw new ApiError({ code: 'RATE_LIMITED', message: 'Too many reports are running', status: 429, details: { reason: 'TOO_MANY_RUNNING', retryAfterSeconds: 5 } });
+      if (busy >= MAX_RUNNING)
+        throw new ApiError({
+          code: 'RATE_LIMITED',
+          message: 'Too many reports are running',
+          status: 429,
+          details: { reason: 'TOO_MANY_RUNNING', scope: 'PERSON', max: MAX_RUNNING, retryAfterSeconds: 5 },
+        });
       running.set(c.userId, busy + 1);
       try {
         return run(c, req.params.code!, req.body);

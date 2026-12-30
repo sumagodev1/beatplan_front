@@ -15,13 +15,13 @@
  */
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { Columns3, FileBarChart, FileQuestion, RefreshCcw, RotateCcw, Timer, Undo2 } from 'lucide-react';
+import { CalendarClock, Columns3, FileBarChart, FileQuestion, RefreshCcw, RotateCcw, Timer, Undo2 } from 'lucide-react';
 import { ApiError } from '@/api';
 import { useAsync } from '@/auth/hooks';
 import { formatList, t, tn } from '@/i18n';
 import { orgDayOf } from '@/lib/time';
 import { BarChartX, ChartCard, DonutChart, LineChartX, SERIES } from '@/components/charts';
-import { Badge, Button, Checkbox, DataTable, EmptyState, Field, Input, MultiSelect, PageHeader, Popover, SearchInput, Select, Switch, type Column } from '@/components/ui';
+import { Badge, Button, Callout, Checkbox, DataTable, EmptyState, Field, Input, MultiSelect, PageHeader, Popover, SearchInput, Select, Switch, type Column } from '@/components/ui';
 import { Pager } from '@/features/platform/ui';
 import { detailReason } from '@/features/platform/errors';
 import { insightsApi } from '../api';
@@ -222,8 +222,11 @@ function RunAnswer({
     const id = setTimeout(() => s.setQ(q), 350);
     return () => clearTimeout(id);
   }, [q, s]);
-  // 429 TOO_MANY_RUNNING (more than two reports at once) and any other 429: wait a moment, then Retry
+  // 429 TOO_MANY_RUNNING: this person runs `max` already (PERSON, e.g. other tabs) or the server is busy (SERVER); any
+  // other 429 reads as the general "try again shortly"
   const busy = isCode(res.error, 'RATE_LIMITED');
+  const busyOf = busy ? (((res.error as ApiError).details ?? {}) as { reason?: unknown; scope?: unknown; max?: unknown }) : {};
+  const busyScope = busyOf.reason === 'TOO_MANY_RUNNING' && (busyOf.scope === 'PERSON' || busyOf.scope === 'SERVER') ? busyOf.scope : null;
   const fieldRefused = isCode(res.error, 'FORBIDDEN') && detailReason((res.error as ApiError).details) === 'FIELD_NOT_ALLOWED';
   const lost = isCode(res.error, 'NOT_FOUND');
   const a = res.data;
@@ -283,8 +286,12 @@ function RunAnswer({
     return (
       <EmptyState
         icon={Timer}
-        title={t('insights.reports.busy')}
-        description={t('insights.reports.busyHint')}
+        title={
+          busyScope === 'PERSON' && typeof busyOf.max === 'number'
+            ? tn('insights.reports.busy.PERSON', busyOf.max)
+            : t(busyScope === 'SERVER' ? 'insights.reports.busy.SERVER' : 'insights.reports.busy')
+        }
+        description={t(busyScope === 'PERSON' ? 'insights.reports.busyHint.PERSON' : busyScope === 'SERVER' ? 'insights.reports.busyHint.SERVER' : 'insights.reports.busyHint')}
         action={
           <Button size="sm" icon={RefreshCcw} onClick={res.reload} data-testid="report-busy-retry">
             {t('common.retry')}
@@ -298,7 +305,15 @@ function RunAnswer({
         icon={Columns3}
         title={t('insights.reports.sortRefused')}
         action={
-          <Button size="sm" icon={RotateCcw} onClick={() => s.setSort(null)}>
+          <Button
+            size="sm"
+            icon={RotateCcw}
+            onClick={() => {
+              const field = ((res.error as ApiError).details as { field?: unknown } | undefined)?.field;
+              if (typeof field === 'string') s.forget(field);
+              else s.setSort(null);
+            }}
+          >
             {t('insights.reports.sortDefault')}
           </Button>
         }
@@ -310,6 +325,13 @@ function RunAnswer({
       {a && (
         <div className="space-y-4" aria-busy={res.loading}>
           <InsightNotes answer={{ asOf: a.asOf, generatedAt: a.generatedAt }} />
+          {a.incomplete && (
+            <div data-testid="report-incomplete" data-incomplete={a.incomplete}>
+              <Callout tone="info" icon={CalendarClock}>
+                {t(a.incomplete === 'RETENTION' ? 'insights.reports.incomplete.RETENTION' : 'insights.reports.incomplete.BUILDING')}
+              </Callout>
+            </div>
+          )}
           <Tiles a={a} labelOfFilter={labelOfFilter} />
           <ReportChart a={a} f={f} />
           {a.hiddenFields?.length ? (

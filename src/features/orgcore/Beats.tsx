@@ -832,7 +832,7 @@ function AddCustomers({
     }
   };
   return (
-    <div className="mt-3 space-y-2 border-t border-line pt-3" data-testid="p7-beat-add">
+    <div className="mt-3 space-y-2 border-t border-line pt-3" data-testid="p7-beat-add-customers">
       <div className="flex flex-wrap items-center gap-3">
         <div className="min-w-0 flex-1">
           <SearchInput value={adding} onChange={setAdding} placeholder={t('p7.beat.addSearch')} className="w-full" />

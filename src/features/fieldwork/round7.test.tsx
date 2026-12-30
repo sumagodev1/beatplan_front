@@ -466,7 +466,7 @@ describe('notTrackingReason and My leave', () => {
     fw['leaveApi.requests'] = vi.fn(() => Promise.resolve(pageOf([]))) as unknown as Fn;
     fw['leaveApi.balances'] = vi.fn(() => Promise.reject(new Error('not for me'))) as unknown as Fn;
     renderScreen(<MyLeavePage />, { path: '/me/leave' });
-    const panel = await screen.findByTestId('p9-leave-balances');
+    const panel = await screen.findByTestId('p9-my-leave-balances');
     expect(await within(panel).findByText('Casual')).toBeInTheDocument();
     expect(screen.getByTestId('my-leave-year')).toHaveTextContent('Leave year 2026–2027');
     expect(fw['leaveApi.balances']).not.toHaveBeenCalled();
@@ -522,7 +522,7 @@ describe('notTrackingReason and My leave', () => {
       return Promise.resolve(row);
     }) as unknown as Fn;
     renderScreen(<MyLeavePage />, { path: '/me/leave' });
-    const box = await screen.findByTestId('p9-leave-balances');
+    const box = await screen.findByTestId('p9-my-leave-balances');
     expect(await within(box).findByText('10')).toBeInTheDocument();
     fireEvent.click(await screen.findByTestId('p9-leave-cancel'));
     fireEvent.click(await screen.findByTestId('p9-leave-cancel-confirm'));
@@ -536,7 +536,7 @@ describe('notTrackingReason and My leave', () => {
     fw['leaveApi.mine'] = vi.fn(() => Promise.reject(new ApiError({ code: 'INTERNAL_ERROR', message: 'x', status: 500 }))) as unknown as Fn;
     fw['leaveApi.requests'] = vi.fn(() => Promise.resolve(pageOf([]))) as unknown as Fn;
     renderScreen(<MyLeavePage />, { path: '/me/leave' });
-    const panel = await screen.findByTestId('p9-leave-balances');
+    const panel = await screen.findByTestId('p9-my-leave-balances');
     fireEvent.click(await within(panel).findByRole('button', { name: /retry|try again/i }));
     await waitFor(() => expect(fw['leaveApi.mine']).toHaveBeenCalledTimes(2));
   });

@@ -2,6 +2,7 @@ import { CalendarRange } from 'lucide-react';
 import { Input, Segmented } from '@/components/ui';
 import { todayISO } from '@/lib/time';
 import { cn } from '@/lib/utils';
+import { t } from '@/i18n';
 import { rangeState, type RangePreset, type RangeState } from './range';
 
 const OPTIONS: { key: RangePreset; label: string }[] = [

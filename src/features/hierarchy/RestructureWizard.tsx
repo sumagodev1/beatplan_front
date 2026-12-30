@@ -220,7 +220,8 @@ export function RestructureWizard() {
       {header}
       <div className="mb-4 flex flex-wrap items-center gap-3">
         {trees.data.length > 1 && step < 4 && (
-          <Segmented<string> ariaLabel={t('h.treeChoice')}
+          <Segmented<string>
+            ariaLabel={t('h.treeChoice')}
             value={tk}
             onChange={(k) => {
               setTreeKey(k);

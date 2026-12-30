@@ -180,7 +180,9 @@ describe('report page', () => {
     // one sentence per reason, in the server's order
     const why = screen.getByTestId('report-hidden-people').querySelectorAll('li');
     expect([...why].map((li) => li.getAttribute('data-why'))).toEqual(['NOT_VISIBLE', 'LEFT']);
-    expect(why[1]!.textContent).toContain('The total includes people who have left.');
+    // the list and its totals leave them out; only the figures above include them (contract §13.B6a)
+    expect(why[0]!.textContent).toContain('Work of people you can’t see here is in the figures but not in this list.');
+    expect(why[1]!.textContent).toContain('Work of people who left is in the figures but not in this list.');
     // the request: the default period, page 1 of 25, nothing else
     expect(run).toHaveBeenCalledWith('RPT-01', { filters: { period: { preset: 'THIS_WEEK' } }, page: 1, pageSize: 25 });
     // pickers and filters: the known ones only

@@ -250,6 +250,27 @@ export function PlannedValue({ kpi, unit }: { kpi: Pick<Kpi, 'planned' | 'planne
   );
 }
 
+/**
+ * The actual figure with what it leaves out (B4b): `hiddenPeople` — people the caller can't see here are not in it (§2.8b,
+ * GPS measures); `closedValueAvailable: false` — the period is closed but no closed figure was kept here, so it is
+ * today's (§2.7). Both said in words under the value, as on the KPI tiles.
+ */
+export function ActualValue({ kpi, unit }: { kpi: Pick<Kpi, 'actual' | 'hiddenPeople' | 'closedValueAvailable'>; unit: TargetType['unit'] }) {
+  const fmt = usePlanFormat();
+  const notes = [kpi.hiddenPeople && t('insights.hiddenPeopleGps'), kpi.closedValueAvailable === false && t('p11.target.liveOnly')].filter((x): x is string => Boolean(x));
+  if (!notes.length) return <>{fmt.unit(kpi.actual, unit)}</>;
+  return (
+    <span className="inline-flex flex-col items-end" data-testid="actual-notes">
+      <span>{fmt.unit(kpi.actual, unit)}</span>
+      {notes.map((n) => (
+        <span key={n} className="text-xs font-normal text-ink-3">
+          {n}
+        </span>
+      ))}
+    </span>
+  );
+}
+
 /** Target / Planned / Actual / Gap / Achievement cells of one KPI row. */
 export function KpiCells({ kpi, unit }: { kpi: Kpi; unit: TargetType['unit'] }) {
   const fmt = usePlanFormat();
@@ -258,7 +279,7 @@ export function KpiCells({ kpi, unit }: { kpi: Kpi; unit: TargetType['unit'] }) 
       {(['target', 'planned', 'actual', 'gap'] as const).map((k) => (
         <div key={k}>
           <dt className="text-xs text-ink-3">{t(`p8.kpi.${k}` as MessageKey)}</dt>
-          <dd className="font-medium text-ink-1">{k === 'planned' ? <PlannedValue kpi={kpi} unit={unit} /> : fmt.unit(kpi[k], unit)}</dd>
+          <dd className="font-medium text-ink-1">{k === 'planned' ? <PlannedValue kpi={kpi} unit={unit} /> : k === 'actual' ? <ActualValue kpi={kpi} unit={unit} /> : fmt.unit(kpi[k], unit)}</dd>
         </div>
       ))}
       <div>

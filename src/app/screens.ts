@@ -112,8 +112,10 @@ export const ORG_ROUTES: ScreenRoute[] = [
   // Phase 11 §9 (v2.1): every menu entry the server sends has its route from the start, with its navKey; until its
   // module lands it shows NotAvailableYet in live and mock mode (`npm run check:release` fails while one is left).
   { path: 'reports/exports', title: 'insights.nav.exports', Component: lazyRetry(() => import('@/features/insights/exports/ExportsPage')), navKey: 'org-exports', live: true },
-  { path: 'calendar', title: 'insights.nav.calendar', Component: lazyRetry(() => import('@/features/insights/calendar/CalendarPage').then((m) => ({ default: m.OrgCalendarPage }))), navKey: 'org-calendar-view', live: true },
-  { path: 'map', title: 'insights.nav.map', Component: lazyRetry(() => import('@/features/insights/calendar/MapPage').then((m) => ({ default: m.OrgMapPage }))), navKey: 'org-map', live: true },
+  // SERVER-PENDING (B9): hidden in live mode until the server has the calendar and map routes (P11-W82)
+  { path: 'calendar', title: 'insights.nav.calendar', Component: lazyRetry(() => import('@/features/insights/calendar/CalendarPage').then((m) => ({ default: m.OrgCalendarPage }))), navKey: 'org-calendar-view', live: false },
+  // SERVER-PENDING (B9): hidden in live mode until the server has the calendar and map routes (P11-W82)
+  { path: 'map', title: 'insights.nav.map', Component: lazyRetry(() => import('@/features/insights/calendar/MapPage').then((m) => ({ default: m.OrgMapPage }))), navKey: 'org-map', live: false },
   { path: 'settings/dashboards', title: 'insights.nav.dashboards', Component: lazyRetry(() => import('@/features/insights/NotAvailableYet')), navKey: 'org-dashboards', live: true },
   { path: 'settings/kpis', title: 'insights.nav.kpis', Component: lazyRetry(() => import('@/features/insights/settings/KpiSettings')), navKey: 'org-kpis', live: true },
   { path: 'notifications', title: 'route.org.notifications', Component: lazyRetry(() => import('@/features/fieldwork/pages').then((m) => ({ default: m.NotificationCentrePage }))), navKey: 'org-notifications', live: true },
@@ -155,8 +157,10 @@ export const MANAGER_ROUTES: ScreenRoute[] = [
   { path: 'performance', title: 'route.mgr.performance', Component: lazyRetry(() => import('@/portals/manager/Performance')), live: true },
   { path: 'approvals', title: 'route.mgr.approvals', Component: lazyRetry(() => import('@/portals/manager/Approvals')), live: true },
   { path: 'reports', title: 'route.mgr.reports', Component: lazyRetry(() => import('@/portals/manager/Reports')) },
-  { path: 'calendar', title: 'insights.nav.teamCalendar', Component: lazyRetry(() => import('@/features/insights/calendar/CalendarPage').then((m) => ({ default: m.TeamCalendarPage }))), navKey: 'mgr-calendar', live: true },
-  { path: 'map', title: 'insights.nav.teamMap', Component: lazyRetry(() => import('@/features/insights/calendar/MapPage').then((m) => ({ default: m.TeamMapPage }))), navKey: 'mgr-map', live: true },
+  // SERVER-PENDING (B9): hidden in live mode until the server has the calendar and map routes (P11-W82)
+  { path: 'calendar', title: 'insights.nav.teamCalendar', Component: lazyRetry(() => import('@/features/insights/calendar/CalendarPage').then((m) => ({ default: m.TeamCalendarPage }))), navKey: 'mgr-calendar', live: false },
+  // SERVER-PENDING (B9): hidden in live mode until the server has the calendar and map routes (P11-W82)
+  { path: 'map', title: 'insights.nav.teamMap', Component: lazyRetry(() => import('@/features/insights/calendar/MapPage').then((m) => ({ default: m.TeamMapPage }))), navKey: 'mgr-map', live: false },
   { path: 'profile', title: 'route.mgr.profile', Component: lazyRetry(() => import('@/portals/employee/Profile')), live: true },
 ];
 
@@ -173,7 +177,8 @@ export const EMPLOYEE_ROUTES: ScreenRoute[] = [
   { path: 'attendance', title: 'route.me.attendance', Component: lazyRetry(() => import('@/features/fieldwork/pages').then((m) => ({ default: m.MyAttendancePage }))), navKey: 'me-attendance', live: true },
   { path: 'leave', title: 'route.me.leave', Component: lazyRetry(() => import('@/features/fieldwork/pages').then((m) => ({ default: m.MyLeavePage }))), navKey: 'me-leave', live: true },
   { path: 'expenses', title: 'route.me.expenses', Component: lazyRetry(() => import('@/features/fieldwork/pages').then((m) => ({ default: m.MyExpensesPage }))), navKey: 'me-expenses', live: true },
-  { path: 'calendar', title: 'insights.nav.myCalendar', Component: lazyRetry(() => import('@/features/insights/calendar/CalendarPage').then((m) => ({ default: m.MyCalendarPage }))), navKey: 'me-calendar', live: true },
+  // SERVER-PENDING (B9): hidden in live mode until the server has the calendar and map routes (P11-W82)
+  { path: 'calendar', title: 'insights.nav.myCalendar', Component: lazyRetry(() => import('@/features/insights/calendar/CalendarPage').then((m) => ({ default: m.MyCalendarPage }))), navKey: 'me-calendar', live: false },
   { path: 'notifications', title: 'route.org.notifications', Component: lazyRetry(() => import('@/features/fieldwork/pages').then((m) => ({ default: m.NotificationCentrePage }))), open: true, live: true },
   { path: 'profile', title: 'route.me.profile', Component: lazyRetry(() => import('@/portals/employee/Profile')), live: true },
 ];

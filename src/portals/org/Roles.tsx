@@ -123,7 +123,7 @@ export default function RolesPage() {
               {t('rbac.matrix.title')}
             </Button>
             {canManage && (
-              <Button variant="primary" icon={Plus} onClick={() => setCreating(true)}>
+              <Button variant="primary" icon={Plus} onClick={() => setCreating(true)} data-testid="roles-new">
                 {t('rbac.roles.new')}
               </Button>
             )}
@@ -222,7 +222,7 @@ export function CreateRoleDialog({ existing, onClose, onCreated }: { existing: R
         onCreated(res.id);
       }}
     >
-      <fieldset className="mb-3">
+      <fieldset className="mb-3" data-testid="role-create-start">
         <legend className="mb-1.5 text-[13px] font-medium">{t('rbac.create.start')}</legend>
         <div className="flex flex-col gap-2">
           <Radio name="role-start" checked={mode === 'template'} onChange={() => setMode('template')} label={t('rbac.create.fromTemplate')} description={t('rbac.create.fromTemplateHint')} />

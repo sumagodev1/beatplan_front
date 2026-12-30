@@ -271,7 +271,7 @@ export default function TenantWizardPage() {
               <Stepper steps={stepItems} current={step} reachable={reached} onStepClick={goTo} />
             </Card>
             <Card>
-              <div ref={cardRef}>
+              <div ref={cardRef} data-testid="wizard-card" data-step={current}>
                 <h2 ref={headingRef} tabIndex={-1} className="mb-1 text-base font-semibold outline-none" data-testid="wizard-step">
                   {stepItems[step].label}
                 </h2>

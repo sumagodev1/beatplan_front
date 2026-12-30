@@ -340,7 +340,7 @@ function PlanList({ mine = false }: { mine?: boolean }) {
           <EmptyState icon={Route} title={periodId ? t('p8.plan.empty') : t('p8.period.noneHere')} description={p.planCreate && !mine ? t('p8.plan.emptyHint') : undefined} />
         )
       ) : (
-        <>
+        <div data-testid="p8-plan-list">
           <DataTable
             rows={list.data.rows}
             columns={cols}
@@ -351,7 +351,7 @@ function PlanList({ mine = false }: { mine?: boolean }) {
             rowLabel={(r) => t('p8.plan.open', { name: planSubject(r) })}
           />
           <Pager page={list.page} pageSize={list.data.pageSize} total={list.data.total} hasMore={list.data.hasMore} onPage={list.setPage} />
-        </>
+        </div>
       )}
       {creating && <CreatePlanDialog kind={kind} periodId={periodId} onClose={() => setCreating(false)} onCreated={(id) => navigate(paths.plan(id))} />}
       {deciding && (

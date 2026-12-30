@@ -42,7 +42,7 @@ export default function MaintenancePage() {
         icon={Construction}
         description={t('sa.mnt.description')}
         actions={
-          <WriteButton variant="primary" icon={Plus} onClick={() => setEnabling(true)}>
+          <WriteButton variant="primary" icon={Plus} onClick={() => setEnabling(true)} data-testid="mnt-start">
             {t('sa.mnt.enable')}
           </WriteButton>
         }
@@ -152,7 +152,7 @@ function EnableDialog({ onClose, onDone }: { onClose: () => void; onDone: () => 
     >
       <div className="space-y-3">
         <Callout tone="warning">{t('sa.mnt.warning')}</Callout>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2" data-testid="mnt-when">
           <Field label={t('sa.mnt.scope')}>
             <Select
               value={f.scope}
@@ -185,7 +185,7 @@ function EnableDialog({ onClose, onDone }: { onClose: () => void; onDone: () => 
           </div>
         </fieldset>
         <Field label={t('sa.mnt.messageEn')} required error={f.en && f.en.trim().length < 5 ? t('v.message') : null}>
-          <Textarea value={f.en} rows={2} onChange={(e) => setF((x) => ({ ...x, en: e.target.value }))} />
+          <Textarea value={f.en} rows={2} data-testid="mnt-message" onChange={(e) => setF((x) => ({ ...x, en: e.target.value }))} />
         </Field>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label={t('sa.mnt.messageHi')}>

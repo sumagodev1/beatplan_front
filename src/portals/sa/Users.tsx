@@ -54,7 +54,7 @@ export default function PlatformUsersPage() {
         icon={Users}
         description={t('sa.pu.description')}
         actions={
-          <WriteButton variant="primary" icon={UserPlus} onClick={() => invite.open(true)} disabled={!roles.data}>
+          <WriteButton variant="primary" icon={UserPlus} onClick={() => invite.open(true)} disabled={!roles.data} data-testid="pu-invite">
             {t('sa.pu.invite')}
           </WriteButton>
         }
@@ -203,7 +203,7 @@ export default function PlatformUsersPage() {
 
 function RoleChecks({ roles, value, onChange, error }: { roles: PlatformRoleRow[]; value: string[]; onChange: (v: string[]) => void; error?: string | null }) {
   return (
-    <fieldset className="space-y-2" aria-invalid={error ? true : undefined} aria-describedby={error ? 'pu-roles-error' : undefined}>
+    <fieldset className="space-y-2" data-testid="pu-role-checks" aria-invalid={error ? true : undefined} aria-describedby={error ? 'pu-roles-error' : undefined}>
       <legend className="mb-1 text-[13px] font-medium">
         {t('sa.pu.roles')} <span className="text-red-700">*</span>
       </legend>

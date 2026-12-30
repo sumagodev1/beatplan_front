@@ -23,7 +23,7 @@ import { mockFieldRecords } from '@/features/fieldwork/mock';
 import { mockKpiViews } from '../mock';
 import { idShapeIssues, offeredIds } from '../filtersMock';
 import { CALENDAR_LAYERS, MAP_LAYERS } from './types';
-import type { CalendarAnswer, CalendarCell, CalendarDayAnswer, CalendarItem, CalendarLayer, CalendarOff, LayerOmitReason, MapAnswer, MapLayer, MapLayerAnswer, MapPoint } from './types';
+import type { CalendarAnswer, CalendarCell, CalendarDayAnswer, CalendarItem, CalendarLayer, CalendarOff, LayerOmitReason, MapAnswer, MapLayer, MapLayerAnswer, MapPoint, MapShape } from './types';
 
 type Caller = { tenantId: string; userId: string };
 const MAX_DAYS = 42;
@@ -346,6 +346,15 @@ export function installCalendarMock(server: MockServer, auth: { tenantCaller(req
       const gpsSees = perms.has(GPS_KEY) ? visible(GPS_KEY) : () => false;
       const checkInShown = (uid: string) => uid === c.userId || gpsOrg || (perms.has('visit.record.view') && visible('visit.record.view')(uid) && gpsSees(uid));
 
+      // B9 5828ac4: territories, geofences and beats over the limit: the first ones by name, `total` the true number
+      const cap = <T extends { title: string; id: string }>(list: T[]) => {
+        const sorted = [...list].sort((a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
+        return { total: list.length, truncated: list.length > MAX_POINTS, items: sorted.slice(0, MAX_POINTS) };
+      };
+      const capped = (layer: MapLayer, list: MapShape[]): MapLayerAnswer => {
+        const { total, truncated, items } = cap(list);
+        return { layer, total, shapes: items, ...(truncated ? { truncated: true as const } : {}), withoutPosition: { count: 0, items: [] } };
+      };
       const answerLayer = (layer: MapLayer): MapLayerAnswer => {
         const { key } = MAP_LAYER_KEYS[layer];
         const sees = visible(key);
@@ -381,7 +390,7 @@ export function installCalendarMock(server: MockServer, auth: { tenantCaller(req
           const shapes = Object.entries(org.boundaries)
             .filter(([id]) => nodes.has(id) && (!open || open.has(id)))
             .map(([id, b]) => ({ id, title: nodes.get(id)!.name, link: { kind: 'TERRITORY' as const, id }, kind: 'POLYGON' as const, geometry: b.geometry }));
-          return { layer, total: shapes.length, shapes, withoutPosition: { count: 0, items: [] } };
+          return capped(layer, shapes);
         }
         if (layer === 'geofences') {
           const shapes = org.geofences
@@ -391,10 +400,14 @@ export function installCalendarMock(server: MockServer, auth: { tenantCaller(req
                 ? { id: g.id, title: g.name, link: { kind: 'GEOFENCE' as const, id: g.id }, kind: 'CIRCLE' as const, center: { lat: g.centerLat, lng: g.centerLng }, radiusM: g.radiusM ?? 0 }
                 : { id: g.id, title: g.name, link: { kind: 'GEOFENCE' as const, id: g.id }, kind: 'POLYGON' as const, ...(g.geometry ? { geometry: g.geometry } : {}) },
             );
-          return { layer, total: shapes.length, shapes, withoutPosition: { count: 0, items: [] } };
+          return capped(layer, shapes);
         }
         if (layer === 'beats') {
-          const paths = org.beats
+          // B9 5828ac4: without customer.record.view or the customers' module no beat has stops; all of them are then
+          // without a position for that reason (`stopsHidden`), not because their customers have none
+          const mods = mockEnabledModules(c.tenantId);
+          const stopsHidden = !perms.has(MAP_LAYER_KEYS.customers.key) || (!!mods && !mods.has(MAP_LAYER_KEYS.customers.module!));
+          const all = org.beats
             .filter((b) => b.active)
             .map((b) => ({
               id: b.id,
@@ -407,8 +420,18 @@ export function installCalendarMock(server: MockServer, auth: { tenantCaller(req
                 .filter((x): x is NonNullable<typeof x> => !!x && x.lat !== null && x.lng !== null && (orgScope || sees(x.assignedUserId)))
                 .map((x) => ({ id: x.id, lat: x.lat!, lng: x.lng!, title: x.name })),
             }))
-            .filter((p) => p.stops.length > 0 && p.stops.some((s) => inBox(s.lat, s.lng)));
-          return { layer, total: paths.length, paths, withoutPosition: { count: 0, items: [] } };
+            .map((p) => (stopsHidden ? { ...p, stops: [] } : p));
+          const placed = all.filter((p) => p.stops.length > 0 && p.stops.some((s) => inBox(s.lat, s.lng)));
+          const unplaced = all.filter((p) => p.stops.length === 0).map((p) => ({ id: p.id, title: p.title, link: p.link }));
+          const { total, truncated, items } = cap(placed);
+          return {
+            layer,
+            total,
+            paths: items,
+            ...(truncated ? { truncated: true as const } : {}),
+            ...(stopsHidden ? { stopsHidden: true as const } : {}),
+            withoutPosition: { count: unplaced.length, items: unplaced.slice(0, 200) },
+          };
         }
         const total = points.length;
         const withoutPosition = { count: without.length, items: without.slice(0, 200) };

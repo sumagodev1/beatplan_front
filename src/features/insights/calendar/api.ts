@@ -117,6 +117,8 @@ export const mapSchema: z.ZodType<MapAnswer> = z
             .array(z.object({ id: z.string(), title: z.string(), link: mapLink, stops: z.array(z.object({ id: z.string(), lat: z.number(), lng: z.number(), title: z.string() }).loose()) }).loose())
             .optional(),
           withoutPosition: z.object({ count: z.number().int(), items: z.array(z.object({ id: z.string(), title: z.string(), state: z.string().optional(), link: mapLink }).loose()) }).loose(),
+          truncated: z.literal(true).optional(),
+          stopsHidden: z.literal(true).optional(),
         })
         .loose(),
     ),

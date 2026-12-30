@@ -222,6 +222,21 @@ describe('MapPage', () => {
     expect(within(screen.getByTestId('map-without')).getByRole('link', { name: 'No Pin Traders' })).toHaveAttribute('href', '/org/customers/c2');
   });
 
+  it('more than the map draws: said, with zoom in; beats without stops because customers are not open: said why', async () => {
+    calls.map.mockResolvedValue({
+      ...answer,
+      omitted: [],
+      layers: [
+        { layer: 'territories', total: 2400, truncated: true, shapes: [], withoutPosition: { count: 0, items: [] } },
+        { layer: 'beats', total: 0, stopsHidden: true, paths: [], withoutPosition: { count: 1, items: [{ id: 'b1', title: 'Monday beat', link: { kind: 'BEAT', id: 'b1' } }] } },
+      ],
+    } satisfies MapAnswer);
+    show(<MapPage scope="ORG" />, '/org/map?layers=territories,beats');
+    await screen.findByTestId('map');
+    expect(screen.getByTestId('map-notes').querySelector('[data-note="truncated"]')).toHaveTextContent('Too many to draw here: Territories.');
+    expect(screen.getByTestId('map-without-beats-why')).toHaveTextContent('you may not see');
+  });
+
   it('a layer switched on is kept in the URL and asked for', async () => {
     calls.map.mockResolvedValue(answer);
     show(<MapPage scope="TEAM" />, '/mgr/map');

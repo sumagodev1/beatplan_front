@@ -219,6 +219,8 @@ function MapNotes({ answer: a }: { answer: MapAnswer }) {
   const notes: { key: string; text: string }[] = [];
   if (a.layers.some((l) => l.points?.some((p) => p.at === 'CUSTOMER'))) notes.push({ key: 'atCustomer', text: t('insights.map.atCustomerNote') });
   if (a.layers.some((l) => l.clusters?.length)) notes.push({ key: 'clusters', text: t('insights.map.clustered') });
+  const cut = a.layers.filter((l) => l.truncated);
+  if (cut.length) notes.push({ key: 'truncated', text: t('insights.map.truncated', { list: formatList(cut.map((l) => layerLabel(l.layer))) }) });
   if (a.omitted.length) notes.push({ key: 'omitted', text: t('insights.cal.omitted', { list: formatList(a.omitted.map((o) => `${layerLabel(o.layer)} (${omitLabel(o.reason)})`)) }) });
   if (a.bbox) notes.push({ key: 'area', text: t('insights.map.areaOnly') });
   if (!notes.length) return null;
@@ -244,6 +246,11 @@ function WithoutPosition({ answer: a, paths }: { answer: MapAnswer; paths: Retur
           <h3 className="mb-1 text-xs font-semibold text-ink-2">
             {layerLabel(l.layer)} · {l.withoutPosition.count}
           </h3>
+          {l.stopsHidden && (
+            <p className="mb-1 text-xs text-ink-3" data-testid={`map-without-${l.layer}-why`}>
+              {t('insights.map.stopsHidden')}
+            </p>
+          )}
           <ul className="space-y-0.5 text-sm">
             {l.withoutPosition.items.map((it) => {
               const href = mapObjectLink(it.link, paths);

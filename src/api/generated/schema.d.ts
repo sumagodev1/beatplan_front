@@ -18551,6 +18551,10 @@ export interface components {
                         title: string;
                     }[];
                 }[];
+                /** @enum {boolean} */
+                truncated?: true;
+                /** @enum {boolean} */
+                stopsHidden?: true;
                 withoutPosition: {
                     count: number;
                     items: {

@@ -134,6 +134,10 @@ export interface MapLayerAnswer {
   shapes?: MapShape[];
   paths?: { id: string; title: string; link: { kind: MapLinkKind; id: string }; stops: { id: string; lat: number; lng: number; title: string }[] }[];
   withoutPosition: { count: number; items: { id: string; title: string; state?: string; link: { kind: MapLinkKind; id: string } }[] };
+  /** Territories, geofences or beats over the limit in the box: only the first ones by name; `total` is the true number. */
+  truncated?: true;
+  /** Beats: the caller may not see customers, so no beat has stops (each is "without a position" for that reason). */
+  stopsHidden?: true;
 }
 export interface MapAnswer {
   date: string;

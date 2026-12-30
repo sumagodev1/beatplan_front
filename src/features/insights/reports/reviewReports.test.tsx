@@ -5,7 +5,7 @@
  */
 import { useEffect } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { ApiError } from '@/api';
 import { ReportPage } from './ReportPage';
@@ -212,5 +212,59 @@ describe('W5 review: answers, order, pages, search, chart', () => {
     expect(why.querySelector('.sr-only')).toBeNull();
     expect(why).toHaveTextContent('Still being calculated');
     expect(why.getAttribute('title')).toBeNull();
+  });
+
+  it('RR5 a letter typed while the search before it is being sent is not lost', async () => {
+    renderPage({ definition: async () => DEF, run: vi.fn(async () => answer()) });
+    await screen.findByTestId('report-table');
+    const box = () => screen.getByLabelText('Search in this report') as HTMLInputElement;
+    vi.useFakeTimers();
+    try {
+      fireEvent.change(box(), { target: { value: 'ab' } });
+      act(() => {
+        vi.advanceTimersByTime(360); // "ab" is sent; the page has not been drawn again yet
+        fireEvent.change(box(), { target: { value: 'abc' } });
+      });
+      act(() => void vi.advanceTimersByTime(10));
+      expect(box().value).toBe('abc');
+      act(() => void vi.advanceTimersByTime(400));
+      expect(lastSearch).toContain('q=abc');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('RR6 a page past the end: the pager names no rows that do not exist', async () => {
+    const run = vi.fn(async (_c: string, x: ReportRunRequest) => answer({ rows: [], pagination: { page: x.page, pageSize: 25, total: 2 } }));
+    renderPage({ definition: async () => DEF, run }, '/org/reports/view/RPT-01?page=9');
+    await screen.findByTestId('report-last-page');
+    expect(screen.getByTestId('report-pager').textContent).not.toMatch(/201|of 2/);
+  });
+  it('a double click on Next adds one address to the history: Back goes to the first page', async () => {
+    const run = vi.fn(async (_c: string, x: ReportRunRequest) => answer({ pagination: { page: x.page ?? 1, pageSize: 25, total: 120 } }));
+    renderPage({ definition: async () => DEF, run });
+    await screen.findByText('Asha');
+    const next = within(screen.getByTestId('report-pager')).getByRole('button', { name: /Next/ });
+    fireEvent.click(next);
+    fireEvent.click(next);
+    await waitFor(() => expect(lastSearch).toContain('page=2'));
+    fireEvent.click(screen.getByTestId('go-back'));
+    await waitFor(() => expect(lastSearch).toBe(''));
+  });
+  it('sorting by keyboard: the sort button has the focus again once the new order is there', async () => {
+    let release: (r: ReportResult) => void = () => undefined;
+    let n = 0;
+    const run = vi.fn(async () => (++n === 1 ? answer() : new Promise<ReportResult>((r) => (release = r))));
+    renderPage({ definition: async () => DEF, run });
+    await screen.findByText('Asha');
+    const sortBy = within(screen.getByRole('columnheader', { name: /Worked/ })).getAllByRole('button')[0]!;
+    sortBy.focus();
+    fireEvent.click(sortBy);
+    await waitFor(() => expect(run).toHaveBeenCalledTimes(2));
+    expect(sortBy.closest('[inert]')).not.toBeNull();
+    // a browser takes the focus from an inert part
+    sortBy.blur();
+    act(() => release(answer()));
+    await waitFor(() => expect(sortBy.closest('[inert]')).toBeNull());
+    expect(document.activeElement).toBe(sortBy);
   });
 });

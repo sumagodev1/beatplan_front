@@ -7599,6 +7599,228 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/dashboards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Dashboards that fit me; the first one is my default */
+        get: operations["DashboardsController_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dashboards/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Layout of one dashboard: only cards I may see, in my order, with my period */
+        get: operations["DashboardsController_layout"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dashboards/widgets/{id}/data": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Data of one card. Settings are never sent. 404 when the card is not mine, or a chosen id is not in the scope of its keys; filters that the card cannot use come back in filterIgnored */
+        post: operations["DashboardsController_data"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dashboards/{key}/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** My choice: hidden cards, order, period; the complete choice replaces the one before */
+        put: operations["DashboardsController_choose"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mobile/dashboard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Layout and data of all cards in one answer; a card that failed has its error code */
+        get: operations["MobileDashboardController_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/dashboards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Dashboards of the organization, by priority */
+        get: operations["DashboardAdminController_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/dashboards/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One dashboard with its cards and the catalogue of cards that can be added */
+        get: operations["DashboardAdminController_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Change name, state and cards; the complete list of cards; version + reason, audited */
+        patch: operations["DashboardAdminController_update"];
+        trace?: never;
+    };
+    "/api/v1/admin/dashboards/{key}/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Back to the default; version + reason, audited */
+        post: operations["DashboardAdminController_reset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Reports I may open, in the order to show, with their headings */
+        get: operations["ReportsController_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Columns, filters, order and default period of a report. 404: unknown, not available or hidden by the organization; 403 FORBIDDEN or MODULE_NOT_ENABLED: a key or module is missing */
+        get: operations["ReportsController_definition"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/{code}/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** One page of a report with totals of all its rows, figures above it and a chart. Errors as the definition; an id out of my scope 404; 503 REPORT_TIMEOUT: narrow the filters or export it; 429 RATE_LIMITED TOO_MANY_RUNNING: wait for the other runs */
+        post: operations["ReportsController_run"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** All reports of the platform with the settings of the organization, hidden ones too */
+        get: operations["ReportSettingsController_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/reports/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Hide a report, or change its default columns and period (null = as the platform). 409 CONFLICT on version */
+        patch: operations["ReportSettingsController_update"];
+        trace?: never;
+    };
     "/api/v1/insights/calendar": {
         parameters: {
             query?: never;
@@ -8408,7 +8630,7 @@ export interface components {
         };
         ErrorBody: {
             /** @enum {string} */
-            code: "UNAUTHENTICATED" | "TOKEN_EXPIRED" | "FORBIDDEN" | "CHANNEL_NOT_ALLOWED" | "SCOPE_VIOLATION" | "TENANT_SUSPENDED" | "SUBSCRIPTION_EXPIRED" | "ENTITLEMENT_NOT_AVAILABLE" | "MODULE_NOT_ENABLED" | "FEATURE_NOT_INCLUDED" | "USER_LIMIT_EXCEEDED" | "HIERARCHY_LIMIT_EXCEEDED" | "QUOTA_EXCEEDED" | "STORAGE_LIMIT_EXCEEDED" | "VALIDATION_FAILED" | "INVALID_TRANSITION" | "EVIDENCE_REQUIRED" | "CONFLICT" | "DUPLICATE" | "NOT_FOUND" | "RATE_LIMITED" | "FORCE_UPDATE_REQUIRED" | "MAINTENANCE_BLOCKED" | "DEVICE_NOT_ALLOWED" | "DEVICE_REVOKED" | "INTERNAL_ERROR" | "INVALID_CREDENTIALS" | "ACCOUNT_INACTIVE" | "ACCOUNT_LOCKED" | "DEVICE_LIMIT_REACHED" | "PASSWORD_POLICY_FAILED" | "DUPLICATE_SUSPECTED" | "IMPACT_CONFIRMATION_REQUIRED" | "EXCEEDS_PARENT" | "CONSENT_REQUIRED" | "INSUFFICIENT_BALANCE" | "EXPORT_NOT_READY" | "EXPORT_EXPIRED" | "EXPORT_SCOPE_CHANGED";
+            code: "UNAUTHENTICATED" | "TOKEN_EXPIRED" | "FORBIDDEN" | "CHANNEL_NOT_ALLOWED" | "SCOPE_VIOLATION" | "TENANT_SUSPENDED" | "SUBSCRIPTION_EXPIRED" | "ENTITLEMENT_NOT_AVAILABLE" | "MODULE_NOT_ENABLED" | "FEATURE_NOT_INCLUDED" | "USER_LIMIT_EXCEEDED" | "HIERARCHY_LIMIT_EXCEEDED" | "QUOTA_EXCEEDED" | "STORAGE_LIMIT_EXCEEDED" | "VALIDATION_FAILED" | "INVALID_TRANSITION" | "EVIDENCE_REQUIRED" | "CONFLICT" | "DUPLICATE" | "NOT_FOUND" | "RATE_LIMITED" | "FORCE_UPDATE_REQUIRED" | "MAINTENANCE_BLOCKED" | "DEVICE_NOT_ALLOWED" | "DEVICE_REVOKED" | "INTERNAL_ERROR" | "INVALID_CREDENTIALS" | "ACCOUNT_INACTIVE" | "ACCOUNT_LOCKED" | "DEVICE_LIMIT_REACHED" | "PASSWORD_POLICY_FAILED" | "DUPLICATE_SUSPECTED" | "IMPACT_CONFIRMATION_REQUIRED" | "EXCEEDS_PARENT" | "CONSENT_REQUIRED" | "INSUFFICIENT_BALANCE" | "EXPORT_NOT_READY" | "EXPORT_EXPIRED" | "EXPORT_SCOPE_CHANGED" | "REPORT_TIMEOUT";
             message: string;
             details?: unknown;
             retryable: boolean;
@@ -13928,6 +14150,3461 @@ export interface components {
             action: string;
             revokedSessions: number;
         };
+        DuplicateCandidate: {
+            /** Format: uuid */
+            id: string | null;
+            name: string | null;
+            code: string | null;
+            distanceM: number | null;
+            score: number | null;
+            matchedOn: ("phone" | "taxId" | "code" | "name")[];
+            outOfScope: boolean;
+        };
+        CustomerContact: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            designation: string | null;
+            phone: string | null;
+            email: string | null;
+            isPrimary: boolean;
+        };
+        DuplicateOverride: {
+            reason: string;
+            remark?: string | null;
+            candidateIds?: string[];
+        };
+        CustomerRow: {
+            /** Format: uuid */
+            id: string;
+            code: string | null;
+            name: string;
+            type: string | null;
+            category: string | null;
+            customerClass: string | null;
+            priority: string | null;
+            visitFrequency: string | null;
+            visitEveryDays: number | null;
+            /** Format: uuid */
+            parentCustomerId: string | null;
+            /** Format: uuid */
+            territoryNodeId: string | null;
+            territoryName: string | null;
+            /** Format: uuid */
+            assignedUserId: string | null;
+            assignedUserName: string | null;
+            status: string;
+            statusLabels: components["schemas"]["LanguageLabels"] | null;
+            active: boolean;
+            verificationStatus: string | null;
+            verificationLabels: components["schemas"]["LanguageLabels"] | null;
+            verificationCategory: string | null;
+            phone: string | null;
+            email: string | null;
+            taxId: string | null;
+            address: string | null;
+            addressLine2: string | null;
+            city: string | null;
+            district: string | null;
+            state: string | null;
+            pinCode: string | null;
+            pincode: string | null;
+            lat: number | null;
+            lng: number | null;
+            locationAccuracyM: number | null;
+            locationCapturedAt: string | null;
+            source: string | null;
+            version: number;
+            createdAt: string;
+            updatedAt: string;
+        };
+        CustomerList: components["schemas"]["CustomerRow"][];
+        CustomerDetail: {
+            /** Format: uuid */
+            id: string;
+            code: string | null;
+            name: string;
+            type: string | null;
+            category: string | null;
+            customerClass: string | null;
+            priority: string | null;
+            visitFrequency: string | null;
+            visitEveryDays: number | null;
+            /** Format: uuid */
+            parentCustomerId: string | null;
+            /** Format: uuid */
+            territoryNodeId: string | null;
+            territoryName: string | null;
+            /** Format: uuid */
+            assignedUserId: string | null;
+            assignedUserName: string | null;
+            status: string;
+            statusLabels: components["schemas"]["LanguageLabels"] | null;
+            active: boolean;
+            verificationStatus: string | null;
+            verificationLabels: components["schemas"]["LanguageLabels"] | null;
+            verificationCategory: string | null;
+            phone: string | null;
+            email: string | null;
+            taxId: string | null;
+            address: string | null;
+            addressLine2: string | null;
+            city: string | null;
+            district: string | null;
+            state: string | null;
+            pinCode: string | null;
+            pincode: string | null;
+            lat: number | null;
+            lng: number | null;
+            locationAccuracyM: number | null;
+            locationCapturedAt: string | null;
+            source: string | null;
+            version: number;
+            createdAt: string;
+            updatedAt: string;
+            parentName: string | null;
+            contacts: components["schemas"]["CustomerContact"][];
+            customData: {
+                [key: string]: unknown;
+            };
+            beats: {
+                /** Format: uuid */
+                id: string;
+                code: string;
+                name: string;
+                sequence: number;
+            }[];
+            openDuplicates: number;
+        };
+        CustomerCreateRequest: {
+            code?: string | null;
+            name: string;
+            type?: string | null;
+            category?: string | null;
+            customerClass?: string | null;
+            priority?: string | null;
+            visitFrequency?: string | null;
+            visitEveryDays?: number | null;
+            /** Format: uuid */
+            parentCustomerId?: string | null;
+            /** Format: uuid */
+            territoryNodeId?: string | null;
+            /** Format: uuid */
+            assignedUserId?: string | null;
+            phone?: string | null;
+            email?: (string | null) | "";
+            taxId?: string | null;
+            address?: string | null;
+            addressLine2?: string | null;
+            city?: string | null;
+            district?: string | null;
+            state?: string | null;
+            pinCode?: string | null;
+            pincode?: string | null;
+            lat?: number | null;
+            lng?: number | null;
+            locationAccuracyM?: number | null;
+            /** Format: date-time */
+            locationCapturedAt?: string | null;
+            contacts?: {
+                /** Format: uuid */
+                id?: string;
+                name: string;
+                designation?: string | null;
+                phone?: string | null;
+                email?: (string | null) | "";
+                isPrimary?: boolean;
+            }[];
+            customData?: {
+                [key: string]: unknown;
+            };
+            duplicateOverride?: components["schemas"]["DuplicateOverride"] | null;
+            reason?: string;
+            operationId?: string;
+        };
+        CustomerUpdateRequest: {
+            code?: string | null;
+            name?: string;
+            type?: string | null;
+            category?: string | null;
+            customerClass?: string | null;
+            priority?: string | null;
+            visitFrequency?: string | null;
+            visitEveryDays?: number | null;
+            /** Format: uuid */
+            parentCustomerId?: string | null;
+            /** Format: uuid */
+            territoryNodeId?: string | null;
+            /** Format: uuid */
+            assignedUserId?: string | null;
+            phone?: string | null;
+            email?: (string | null) | "";
+            taxId?: string | null;
+            address?: string | null;
+            addressLine2?: string | null;
+            city?: string | null;
+            district?: string | null;
+            state?: string | null;
+            pinCode?: string | null;
+            pincode?: string | null;
+            lat?: number | null;
+            lng?: number | null;
+            locationAccuracyM?: number | null;
+            /** Format: date-time */
+            locationCapturedAt?: string | null;
+            contacts?: {
+                /** Format: uuid */
+                id?: string;
+                name: string;
+                designation?: string | null;
+                phone?: string | null;
+                email?: (string | null) | "";
+                isPrimary?: boolean;
+            }[];
+            customData?: {
+                [key: string]: unknown;
+            };
+            duplicateOverride?: components["schemas"]["DuplicateOverride"] | null;
+            version: number;
+            reason: string;
+        };
+        CustomerStatusRequest: {
+            version: number;
+            reason: string;
+            status?: string;
+        };
+        CustomerImpact: {
+            futureVisits: number;
+            cancellableVisits: number;
+            keptVisits: number;
+            planItems: number;
+            beats: number;
+            customers: number;
+            affected: {
+                kind: string;
+                id: string;
+                label: string;
+            }[];
+        };
+        CustomerStatusResult: {
+            /** Format: uuid */
+            id: string;
+            code: string | null;
+            name: string;
+            type: string | null;
+            category: string | null;
+            customerClass: string | null;
+            priority: string | null;
+            visitFrequency: string | null;
+            visitEveryDays: number | null;
+            /** Format: uuid */
+            parentCustomerId: string | null;
+            /** Format: uuid */
+            territoryNodeId: string | null;
+            territoryName: string | null;
+            /** Format: uuid */
+            assignedUserId: string | null;
+            assignedUserName: string | null;
+            status: string;
+            statusLabels: components["schemas"]["LanguageLabels"] | null;
+            active: boolean;
+            verificationStatus: string | null;
+            verificationLabels: components["schemas"]["LanguageLabels"] | null;
+            verificationCategory: string | null;
+            phone: string | null;
+            email: string | null;
+            taxId: string | null;
+            address: string | null;
+            addressLine2: string | null;
+            city: string | null;
+            district: string | null;
+            state: string | null;
+            pinCode: string | null;
+            pincode: string | null;
+            lat: number | null;
+            lng: number | null;
+            locationAccuracyM: number | null;
+            locationCapturedAt: string | null;
+            source: string | null;
+            version: number;
+            createdAt: string;
+            updatedAt: string;
+            parentName: string | null;
+            contacts: components["schemas"]["CustomerContact"][];
+            customData: {
+                [key: string]: unknown;
+            };
+            beats: {
+                /** Format: uuid */
+                id: string;
+                code: string;
+                name: string;
+                sequence: number;
+            }[];
+            openDuplicates: number;
+            effects: {
+                visitsCancelled: number;
+                visitsKept: number;
+                beatsUpdated: number;
+            };
+        };
+        CustomerNote: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            customerId: string;
+            text: string;
+            author: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            };
+            createdAt: string;
+        };
+        CustomerNotes: components["schemas"]["CustomerNote"][];
+        CustomerNoteCreateRequest: {
+            text: string;
+        };
+        CustomerVerifyRequest: {
+            /** @enum {string} */
+            decision: "APPROVE" | "REJECT";
+            reasonCode?: string | null;
+            comment?: string | null;
+            version?: number;
+        };
+        CustomerReassignRequest: {
+            customerIds: string[];
+            /** Format: uuid */
+            assignedUserId?: string | null;
+            /** Format: uuid */
+            territoryNodeId?: string | null;
+            reason?: string;
+        };
+        CustomerReassignPreview: {
+            futureVisits: number;
+            cancellableVisits: number;
+            keptVisits: number;
+            planItems: number;
+            beats: number;
+            customers: number;
+            affected: {
+                kind: string;
+                id: string;
+                label: string;
+            }[];
+            changing: number;
+            unchanged: number;
+        };
+        CustomerReassignResult: {
+            updated: number;
+            skipped: number;
+        };
+        CustomerHistoryEntry: {
+            /** Format: uuid */
+            id: string;
+            at: string;
+            version: number;
+            action: string;
+            changes: {
+                field: string;
+                from: unknown;
+                to: unknown;
+            }[];
+            reason: string | null;
+            /** @enum {string} */
+            systemReason?: "HANDED_OVER";
+            source: string;
+            /** Format: uuid */
+            actorUserId: string | null;
+            actorName: string | null;
+        };
+        CustomerHistory: components["schemas"]["CustomerHistoryEntry"][];
+        CustomerAssignmentEntry: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            userId: string | null;
+            userName: string | null;
+            /** Format: uuid */
+            territoryNodeId: string | null;
+            territoryName: string | null;
+            validFrom: string;
+            validTo: string | null;
+            reason: string | null;
+            /** @enum {string} */
+            systemReason?: "HANDED_OVER";
+        };
+        Customer360: {
+            customer: components["schemas"]["CustomerDetail"];
+            visits: {
+                recent: {
+                    /** Format: uuid */
+                    id: string;
+                    date: string;
+                    status: string;
+                    /** Format: uuid */
+                    employeeId: string;
+                    employeeName: string | null;
+                    outcome: string | null;
+                }[];
+                upcoming: {
+                    /** Format: uuid */
+                    id: string;
+                    date: string;
+                    status: string;
+                    /** Format: uuid */
+                    employeeId: string;
+                    employeeName: string | null;
+                    outcome: string | null;
+                }[];
+                total: number;
+            };
+            records: {
+                entityKey: string;
+                /** Format: uuid */
+                id: string;
+                title: string;
+                state: string | null;
+            }[];
+            assignments: components["schemas"]["CustomerAssignmentEntry"][];
+            notes: components["schemas"]["CustomerNote"][];
+            timeline: {
+                id: string;
+                at: string;
+                /** @enum {string} */
+                kind: "HISTORY" | "VISIT" | "NOTE";
+                title: string;
+                actorName: string | null;
+                detail: string | null;
+                /** @enum {string} */
+                systemReason?: "HANDED_OVER";
+            }[];
+            tasks: {
+                /** Format: uuid */
+                id: string;
+                title: string;
+                status: string;
+                categoryCode: string;
+                dueAt: string;
+                overdue: boolean;
+                /** Format: uuid */
+                assigneeId: string;
+                assigneeName: string | null;
+            }[];
+            modules: {
+                orders: boolean;
+                collections: boolean;
+            };
+        };
+        DuplicateReview: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            customerId: string;
+            customerName: string;
+            customerCode: string | null;
+            /** Format: uuid */
+            candidateId: string | null;
+            candidateName: string | null;
+            candidateCode: string | null;
+            candidateOutOfScope: boolean;
+            matchedOn: string[];
+            score: number | null;
+            distanceM: number | null;
+            overrideReasonCode: string | null;
+            remark: string | null;
+            source: string;
+            status: string;
+            resolution: string | null;
+            /** Format: uuid */
+            deactivatedId: string | null;
+            resolutionReason: string | null;
+            createdAt: string;
+            createdByName: string | null;
+            resolvedAt: string | null;
+        };
+        DuplicateReviewList: components["schemas"]["DuplicateReview"][];
+        DuplicateResolveRequest: {
+            /** @enum {string} */
+            resolution: "NOT_DUPLICATE" | "DEACTIVATE";
+            /** Format: uuid */
+            deactivateCustomerId?: string | null;
+            reason: string;
+        };
+        DuplicateCheckRequest: {
+            /** Format: uuid */
+            id?: string;
+            name: string;
+            phone?: string | null;
+            taxId?: string | null;
+            code?: string | null;
+            lat?: number | null;
+            lng?: number | null;
+        };
+        DuplicateCheckResult: {
+            candidates: components["schemas"]["DuplicateCandidate"][];
+            hiddenMatches: number;
+            rules: {
+                radiusM: number;
+                nameThreshold: number;
+                fuzzyName: boolean;
+            };
+        };
+        CustomerVerificationStates: {
+            code: string;
+            labels: components["schemas"]["LanguageLabels"];
+            category: string;
+            sort: number;
+        }[];
+        CustomerTimelineQuery: {
+            cursor?: string;
+            /** @default 30 */
+            limit: number;
+        };
+        CustomerTimelineItem: {
+            /** @enum {string} */
+            kind: "VISIT" | "TASK" | "NOTE" | "ISSUE" | "VERIFICATION";
+            at: string;
+            dateOnly: boolean;
+            date: string | null;
+            title: string;
+            statusCode: string | null;
+            actorName: string | null;
+            /** Format: uuid */
+            refId: string;
+        };
+        CustomerTimelinePage: {
+            items: components["schemas"]["CustomerTimelineItem"][];
+            nextCursor: string | null;
+        };
+        CustomerPhotoList: {
+            items: {
+                /** Format: uuid */
+                fileId: string;
+                purpose: string;
+                contentType: string;
+                sizeBytes: number | null;
+                createdAt: string;
+                downloadUrl: string;
+                expiresAt: string;
+            }[];
+        };
+        KpiThresholds: {
+            good: number;
+            warn: number;
+        };
+        KpiFormula: {
+            /** @enum {string} */
+            kind: "SUM" | "RATIO" | "COMPOSITE" | "TARGET";
+            numerator?: {
+                [key: string]: number;
+            };
+            denominator?: {
+                [key: string]: number;
+            };
+            components?: {
+                [key: string]: number;
+            };
+            scale: number;
+        };
+        KpiFormulaInput: {
+            /** @enum {string} */
+            kind: "SUM" | "RATIO" | "COMPOSITE" | "TARGET";
+            numerator?: {
+                [key: string]: number;
+            };
+            denominator?: {
+                [key: string]: number;
+            };
+            components?: {
+                [key: string]: number;
+            };
+            scale?: number;
+        };
+        KpiDefinitionRow: {
+            id: string;
+            code: string;
+            labels: components["schemas"]["LanguageLabels"];
+            unit: string;
+            aggregation: string;
+            definition: {
+                [key: string]: unknown;
+            };
+            active: boolean;
+            version: number;
+            formula: components["schemas"]["KpiFormula"] | null;
+            needsDefinition: boolean;
+            definitionVersion: number | null;
+            versionInForce: number | null;
+            effectiveFrom: string | null;
+            /** @enum {string} */
+            direction: "UP" | "DOWN" | "NONE";
+            thresholds: components["schemas"]["KpiThresholds"] | null;
+            sortOrder: number;
+            targetTypes: string[];
+            standard: boolean;
+            measures: string[];
+            requires: string[];
+            modules: string[];
+            frozenAtClosure: boolean;
+            period: boolean;
+        };
+        KpiDefinitionList: components["schemas"]["KpiDefinitionRow"][];
+        KpiDefinitionCreateRequest: {
+            code: string;
+            labels: {
+                en: string;
+                hi?: string;
+                mr?: string;
+            };
+            /** @enum {string} */
+            unit: "CURRENCY" | "COUNT" | "PERCENT" | "DURATION" | "DISTANCE";
+            formula: components["schemas"]["KpiFormulaInput"];
+            /**
+             * @default NONE
+             * @enum {string}
+             */
+            direction: "UP" | "DOWN" | "NONE";
+            thresholds?: components["schemas"]["KpiThresholds"] | null;
+            /** @default true */
+            active: boolean;
+            sortOrder?: number;
+            effectiveFrom?: string;
+            reason?: string;
+        };
+        KpiDefinitionUpdateRequest: {
+            version: number;
+            labels?: {
+                en: string;
+                hi?: string;
+                mr?: string;
+            };
+            active?: boolean;
+            sortOrder?: number;
+            formula?: components["schemas"]["KpiFormulaInput"];
+            /** @enum {string} */
+            direction?: "UP" | "DOWN" | "NONE";
+            thresholds?: components["schemas"]["KpiThresholds"] | null;
+            effectiveFrom?: string;
+            restateFrom?: string;
+            replaceScheduled?: boolean;
+            reason?: string;
+        };
+        KpiDefinitionVersion: {
+            version: number;
+            effectiveFrom: string | null;
+            inForce: boolean;
+            formula: components["schemas"]["KpiFormula"] | null;
+            /** @enum {string} */
+            direction: "UP" | "DOWN" | "NONE";
+            thresholds: components["schemas"]["KpiThresholds"] | null;
+            changeNote: string | null;
+            release: string | null;
+            actor: {
+                id: string;
+                name: string;
+            } | null;
+            createdAt: string;
+        };
+        KpiDefinitionVersionList: components["schemas"]["KpiDefinitionVersion"][];
+        KpiMeasureCatalogue: {
+            measures: {
+                key: string;
+                labels: components["schemas"]["LanguageLabels"];
+                /** @enum {string} */
+                grain: "DAY" | "PERIOD";
+                /** @enum {string} */
+                type: "COUNT" | "DAYS" | "MINUTES" | "KM" | "MONEY" | "VALUE";
+                requires: string;
+                module: string;
+                available: boolean;
+                frozen: boolean;
+            }[];
+            dynamic: {
+                key: string;
+                labels: components["schemas"]["LanguageLabels"];
+                /** @enum {string} */
+                source: "FIELD" | "OUTCOME";
+            }[];
+            limits: {
+                maxOwnKpis: number;
+                ownKpis: number;
+                maxParts: number;
+                weight: number;
+            };
+        };
+        KpiList: {
+            items: {
+                code: string;
+                labels: components["schemas"]["LanguageLabels"];
+                label: string;
+                unit: string;
+                /** @enum {string} */
+                direction: "UP" | "DOWN" | "NONE";
+                thresholds: components["schemas"]["KpiThresholds"] | null;
+                version: number;
+                frozenAtClosure: boolean;
+                period: boolean;
+            }[];
+            omitted: {
+                code: string;
+                /** @enum {string} */
+                reason: "MODULE" | "PERMISSION";
+            }[];
+        };
+        FigurePeriod: {
+            /** @enum {string} */
+            preset: "TODAY" | "YESTERDAY" | "THIS_WEEK" | "LAST_WEEK" | "THIS_MONTH" | "LAST_MONTH" | "LAST_7_DAYS" | "LAST_30_DAYS";
+        } | {
+            from: string;
+            to: string;
+        } | {
+            /** Format: uuid */
+            periodId: string;
+        };
+        FigureSubject: {
+            /** @enum {string} */
+            kind: "ORG";
+        } | {
+            /** @enum {string} */
+            kind: "NODE";
+            /** Format: uuid */
+            id: string;
+        } | {
+            /** @enum {string} */
+            kind: "USER";
+            /** Format: uuid */
+            id: string;
+        } | {
+            /** @enum {string} */
+            kind: "ME";
+        };
+        FigureFilters: {
+            /** Format: uuid */
+            nodeId?: string;
+            /** Format: uuid */
+            territoryNodeId?: string;
+            /** Format: uuid */
+            teamId?: string;
+            /** Format: uuid */
+            userId?: string;
+        };
+        KpiValuesRequest: {
+            codes: string[];
+            subject?: components["schemas"]["FigureSubject"];
+            filters?: components["schemas"]["FigureFilters"];
+            period: components["schemas"]["FigurePeriod"];
+            /** @enum {string} */
+            compare?: "PREVIOUS";
+            targetType?: string;
+            /** @enum {string} */
+            bucket?: "DAY" | "WEEK" | "MONTH";
+        };
+        KpiBreakdownRequest: {
+            codes: string[];
+            subject?: components["schemas"]["FigureSubject"];
+            filters?: components["schemas"]["FigureFilters"];
+            period: components["schemas"]["FigurePeriod"];
+            /** @enum {string} */
+            compare?: "PREVIOUS";
+            targetType?: string;
+            /** @enum {string} */
+            by: "CHILD_NODES" | "PEOPLE" | "DAY";
+            /** @enum {string} */
+            tree?: "ORG_REPORTING" | "TERRITORY";
+            q?: string;
+            sort?: {
+                /** @enum {string} */
+                by: "NAME" | "DATE" | "VALUE";
+                code?: string;
+                /** @enum {string} */
+                dir: "ASC" | "DESC";
+            };
+            /** @default 1 */
+            page: number;
+            /** @default 25 */
+            pageSize: number;
+        };
+        KpiValue: {
+            code: string;
+            label: string;
+            /** @enum {string} */
+            unit: "CURRENCY" | "COUNT" | "PERCENT" | "DURATION" | "DISTANCE";
+            /** @enum {string} */
+            direction: "UP" | "DOWN" | "NONE";
+            value: string | null;
+            /** @enum {string} */
+            reason?: "NO_BASE" | "RETENTION" | "BUILDING" | "SCOPE" | "PARTIAL";
+            missingComponents?: {
+                code: string;
+                label: string;
+                /** @enum {string} */
+                reason: "BUILDING" | "RETENTION";
+            }[];
+            numerator?: string;
+            denominator?: string;
+            /** @enum {boolean} */
+            hiddenPeople?: true;
+            /** @enum {string} */
+            level?: "GOOD" | "WARN" | "LOW";
+            definitionVersion: number;
+            definitionChanged?: {
+                from: string;
+                version: number;
+            };
+            previous?: string | null;
+            /** @enum {string} */
+            previousReason?: "NO_BASE" | "RETENTION" | "BUILDING" | "SCOPE" | "PARTIAL" | "WEB_ONLY";
+            previousPeriod?: {
+                from: string;
+                to: string;
+            };
+            changePct?: string | null;
+            changePoints?: string | null;
+            current?: string;
+            /** @enum {boolean} */
+            changedSinceClosure?: true;
+            /** @enum {boolean} */
+            closedValueAvailable?: false;
+            trend?: {
+                from: string;
+                to: string;
+                value: string | null;
+                /** @enum {string} */
+                reason?: "NO_BASE" | "RETENTION" | "BUILDING" | "SCOPE" | "PARTIAL";
+            }[];
+        };
+        KpiValues: {
+            subject: {
+                /** @enum {string} */
+                kind: "ORG" | "NODE" | "USER" | "ME";
+                id?: string;
+                code?: string;
+                name?: string;
+            };
+            period: {
+                from: string;
+                to: string;
+                /** @enum {string} */
+                kind: "DAY" | "WEEK" | "MONTH" | "RANGE";
+                /** @enum {string} */
+                preset?: "TODAY" | "YESTERDAY" | "THIS_WEEK" | "LAST_WEEK" | "THIS_MONTH" | "LAST_MONTH" | "LAST_7_DAYS" | "LAST_30_DAYS";
+                periodId?: string;
+                running: boolean;
+                closed: boolean;
+            };
+            currency: string;
+            generatedAt: string;
+            asOf: string;
+            building?: {
+                from: string;
+            };
+            restated?: {
+                on: string;
+                codes: string[];
+            };
+            items: components["schemas"]["KpiValue"][];
+            omitted: {
+                code: string;
+                /** @enum {string} */
+                reason: "INACTIVE" | "NOT_DEFINED" | "MODULE" | "PERMISSION" | "SCOPE";
+            }[];
+            /** @enum {boolean} */
+            hiddenPeople?: true;
+        };
+        KpiBreakdown: {
+            subject: {
+                /** @enum {string} */
+                kind: "ORG" | "NODE" | "USER" | "ME";
+                id?: string;
+                code?: string;
+                name?: string;
+            };
+            period: {
+                from: string;
+                to: string;
+                /** @enum {string} */
+                kind: "DAY" | "WEEK" | "MONTH" | "RANGE";
+                /** @enum {string} */
+                preset?: "TODAY" | "YESTERDAY" | "THIS_WEEK" | "LAST_WEEK" | "THIS_MONTH" | "LAST_MONTH" | "LAST_7_DAYS" | "LAST_30_DAYS";
+                periodId?: string;
+                running: boolean;
+                closed: boolean;
+            };
+            currency: string;
+            generatedAt: string;
+            asOf: string;
+            building?: {
+                from: string;
+            };
+            restated?: {
+                on: string;
+                codes: string[];
+            };
+            omitted: {
+                code: string;
+                /** @enum {string} */
+                reason: "INACTIVE" | "NOT_DEFINED" | "MODULE" | "PERMISSION" | "SCOPE";
+            }[];
+            columns: {
+                code: string;
+                label: string;
+                /** @enum {string} */
+                unit: "CURRENCY" | "COUNT" | "PERCENT" | "DURATION" | "DISTANCE";
+                /** @enum {string} */
+                direction: "UP" | "DOWN" | "NONE";
+            }[];
+            rows: {
+                key: {
+                    /** @enum {string} */
+                    kind: "NODE" | "USER";
+                    id: string;
+                    code: string;
+                    name: string;
+                    /** @enum {boolean} */
+                    inactive?: true;
+                } | {
+                    /** @enum {string} */
+                    kind: "DAY";
+                    date: string;
+                };
+                values: components["schemas"]["KpiValue"][];
+            }[];
+            totals: components["schemas"]["KpiValue"][];
+            pagination: {
+                page: number;
+                pageSize: number;
+                total: number;
+            };
+            /** @enum {boolean} */
+            hiddenPeople?: true;
+        };
+        KpiPreviewRequest: {
+            code?: string;
+            /** @enum {string} */
+            unit?: "CURRENCY" | "COUNT" | "PERCENT" | "DURATION" | "DISTANCE";
+            formula: components["schemas"]["KpiFormulaInput"];
+            /**
+             * @default NONE
+             * @enum {string}
+             */
+            direction: "UP" | "DOWN" | "NONE";
+            thresholds?: components["schemas"]["KpiThresholds"] | null;
+            subject?: components["schemas"]["FigureSubject"];
+            filters?: components["schemas"]["FigureFilters"];
+            period: components["schemas"]["FigurePeriod"];
+            /** @enum {string} */
+            compare?: "PREVIOUS";
+            targetType?: string;
+        };
+        FilterOptions: {
+            available: boolean;
+            items: {
+                id: string;
+                code: string | null;
+                name: string;
+                path?: string;
+                /** @enum {boolean} */
+                inactive?: true;
+            }[];
+            page: number;
+            hasMore: boolean;
+        };
+        ReportCell: string | boolean | (null) | {
+            code: string;
+            label: string;
+        } | {
+            code: string;
+            label: string;
+        }[] | {
+            id: string;
+            code: string | null;
+            name: string;
+            node: string | null;
+            /** @enum {boolean} */
+            inactive?: true;
+        };
+        ReportList: {
+            reports: {
+                code: string;
+                title: string;
+                description: string | null;
+                group: {
+                    code: string;
+                    label: string;
+                };
+            }[];
+            views: {
+                id: string;
+                name: string;
+                report: string | null;
+            }[];
+        };
+        ReportDefinition: {
+            code: string;
+            title: string;
+            description: string | null;
+            group: {
+                code: string;
+                label: string;
+            };
+            columns: {
+                key: string;
+                label: string;
+                /** @enum {string} */
+                type: "TEXT" | "COUNT" | "NUMBER" | "MONEY" | "PERCENT" | "DISTANCE" | "DURATION" | "DATE" | "DATETIME" | "BOOLEAN" | "LABEL" | "LABELS" | "PERSON";
+                sortable: boolean;
+                total: boolean;
+                helpText: string | null;
+            }[];
+            defaultColumns: string[];
+            hiddenFields: string[];
+            defaultSort: {
+                key: string;
+                /** @enum {string} */
+                dir: "ASC" | "DESC";
+            };
+            /** @enum {string} */
+            defaultPeriod: "TODAY" | "YESTERDAY" | "THIS_WEEK" | "LAST_WEEK" | "THIS_MONTH" | "LAST_MONTH" | "LAST_7_DAYS" | "LAST_30_DAYS";
+            maxDays: number;
+            fileMaxDays: number;
+            pickers: ("NODE" | "TERRITORY_NODE" | "TEAM" | "EMPLOYEE" | "CUSTOMER")[];
+            includeInactive: boolean;
+            filters: {
+                key: string;
+                label: string;
+                /** @enum {string} */
+                kind: "SELECT" | "NUMBER" | "BOOLEAN";
+                options?: {
+                    value: string;
+                    label: string;
+                }[];
+                min?: number;
+                max?: number;
+            }[];
+            pageSizes: number[];
+        };
+        ReportRunFilters: {
+            period?: components["schemas"]["FigurePeriod"];
+            /** Format: uuid */
+            nodeId?: string;
+            /** Format: uuid */
+            territoryNodeId?: string;
+            /** Format: uuid */
+            teamId?: string;
+            /** Format: uuid */
+            userId?: string;
+            includeInactive?: boolean;
+        } & {
+            [key: string]: boolean | number | string | string[];
+        };
+        ReportRunRequest: {
+            /** @default {} */
+            filters: components["schemas"]["ReportRunFilters"];
+            columns?: string[];
+            sort?: {
+                key: string;
+                /** @enum {string} */
+                dir: "ASC" | "DESC";
+            };
+            q?: string;
+            /** @default 1 */
+            page: number;
+            /** @default 25 */
+            pageSize: 25 | 50 | 100;
+        };
+        ReportResult: {
+            code: string;
+            title: string;
+            period: {
+                from: string;
+                to: string;
+            };
+            currency: string;
+            columns: {
+                key: string;
+                label: string;
+                /** @enum {string} */
+                type: "TEXT" | "COUNT" | "NUMBER" | "MONEY" | "PERCENT" | "DISTANCE" | "DURATION" | "DATE" | "DATETIME" | "BOOLEAN" | "LABEL" | "LABELS" | "PERSON";
+                sortable: boolean;
+                total: boolean;
+                helpText: string | null;
+            }[];
+            rows: {
+                key: string;
+                cells: {
+                    [key: string]: components["schemas"]["ReportCell"];
+                };
+                reasons?: {
+                    [key: string]: "SCOPE" | "BUILDING" | "RETENTION" | "NO_BASE";
+                };
+            }[];
+            totals: {
+                cells: {
+                    [key: string]: components["schemas"]["ReportCell"];
+                };
+                reasons?: {
+                    [key: string]: "SCOPE" | "BUILDING" | "RETENTION" | "NO_BASE";
+                };
+            };
+            tiles: components["schemas"]["KpiValue"][];
+            chart: {
+                /** @enum {string} */
+                kind: "BAR" | "LINE" | "SHARE";
+                series: {
+                    key: string;
+                    label: string;
+                    /** @enum {string} */
+                    type: "TEXT" | "COUNT" | "NUMBER" | "MONEY" | "PERCENT" | "DISTANCE" | "DURATION" | "DATE" | "DATETIME" | "BOOLEAN" | "LABEL" | "LABELS" | "PERSON";
+                }[];
+                points: {
+                    key: string;
+                    label: string;
+                    values: (string | null)[];
+                }[];
+            } | null;
+            pagination: {
+                page: number;
+                pageSize: number;
+                total: number;
+            };
+            generatedAt: string;
+            asOf: string;
+            /** @enum {boolean} */
+            hiddenPeople?: true;
+            hiddenPeopleWhy?: ("LEFT" | "NOT_VISIBLE")[];
+            hiddenFields?: string[];
+            /** @enum {string} */
+            incomplete?: "BUILDING" | "RETENTION";
+        };
+        ReportSettingsRequest: {
+            version: number;
+            hidden?: boolean;
+            defaultColumns?: string[] | null;
+            /** @enum {string|null} */
+            defaultPeriod?: "TODAY" | "YESTERDAY" | "THIS_WEEK" | "LAST_WEEK" | "THIS_MONTH" | "LAST_MONTH" | "LAST_7_DAYS" | "LAST_30_DAYS" | null;
+        };
+        ReportSettings: {
+            code: string;
+            title: string;
+            hidden: boolean;
+            columns: {
+                key: string;
+                label: string;
+            }[];
+            defaultColumns: string[];
+            /** @enum {string} */
+            defaultPeriod: "TODAY" | "YESTERDAY" | "THIS_WEEK" | "LAST_WEEK" | "THIS_MONTH" | "LAST_MONTH" | "LAST_7_DAYS" | "LAST_30_DAYS";
+            changed: boolean;
+            version: number;
+        };
+        ReportSettingsList: components["schemas"]["ReportSettings"][];
+        ExportSourceRef: {
+            /** @enum {string} */
+            list: "CUSTOMERS";
+        };
+        CustomerExportFilters: {
+            search?: string;
+            q?: string;
+            status?: string;
+            /** @enum {string} */
+            active?: "true" | "false";
+            verificationStatus?: string;
+            /** @enum {string} */
+            verificationCategory?: "OPEN" | "IN_PROGRESS" | "DONE" | "CANCELLED";
+            type?: string;
+            category?: string;
+            customerClass?: string;
+            priority?: string;
+            /** Format: uuid */
+            territoryNodeId?: string;
+            /** Format: uuid */
+            assignedUserId?: string;
+            /** @enum {string} */
+            unassigned?: "true" | "false";
+            /** Format: uuid */
+            beatId?: string;
+        };
+        ExportCreateRequest: {
+            source: components["schemas"]["ExportSourceRef"];
+            /** @default {} */
+            filters: components["schemas"]["CustomerExportFilters"];
+            /** @enum {string} */
+            format: "CSV" | "XLSX" | "PDF";
+            /** @enum {string} */
+            locale?: "en" | "hi" | "mr";
+        };
+        ExportJob: {
+            /** Format: uuid */
+            id: string;
+            source: components["schemas"]["ExportSourceRef"];
+            filters: {
+                [key: string]: unknown;
+            };
+            info: {
+                label: string;
+                value: string;
+            }[];
+            title: string;
+            /** @enum {string} */
+            format: "CSV" | "XLSX" | "PDF";
+            locale: string;
+            /** @enum {string} */
+            status: "QUEUED" | "RUNNING" | "READY" | "FAILED" | "CANCELLED" | "EXPIRED";
+            reason: string | null;
+            /** @enum {string|null} */
+            waiting: "DATABASE_BUSY" | null;
+            rows: number;
+            totalRows: number;
+            totalEstimated: boolean;
+            /** @enum {string} */
+            orderApplied: "REQUESTED" | "DEFAULT";
+            sizeBytes: number | null;
+            fileName: string | null;
+            canRepeat: boolean;
+            createdAt: string;
+            startedAt: string | null;
+            finishedAt: string | null;
+            expiresAt: string | null;
+        };
+        ExportJobList: components["schemas"]["ExportJob"][];
+        ExportDownload: {
+            url: string;
+            expiresAt: string;
+            fileName: string;
+        };
+        ExportOptions: {
+            available: boolean;
+            lists: "CUSTOMERS"[];
+            formats: {
+                /** @enum {string} */
+                format: "CSV" | "XLSX" | "PDF";
+                maxRows: number;
+            }[];
+            syncMaxRows: number;
+            maxWaiting: number;
+            keepDays: number;
+            monthlyRows: {
+                used: number;
+                limit: number | null;
+            };
+        };
+        CalendarItem: {
+            id: string;
+            title: string;
+            time: string | null;
+            state: string;
+            stateLabel?: string;
+            link: {
+                /** @enum {string} */
+                kind: "VISIT" | "PLAN_ITEM" | "TASK" | "LEAVE" | "ATTENDANCE";
+                id: string;
+                date: string;
+            };
+        };
+        CalendarCell: {
+            /** @enum {string} */
+            layer: "planned_visits" | "completed_visits" | "pending_visits" | "tasks" | "leave" | "attendance";
+            count: string | null;
+            /** @enum {string} */
+            reason?: "NO_BASE" | "BUILDING" | "RETENTION";
+            movedOn?: string;
+            missed?: string;
+            items?: components["schemas"]["CalendarItem"][];
+            more?: number;
+        };
+        CalendarAnswer: {
+            subject: {
+                /** @enum {string} */
+                kind: "ME" | "USER" | "NODE";
+                id: string;
+                code: string | null;
+                name: string;
+            };
+            from: string;
+            to: string;
+            today: string;
+            weekStart: number;
+            /** @enum {string} */
+            calendarBasis: "PERSON" | "ORG_DEFAULT";
+            mixed: boolean;
+            layers: ("planned_visits" | "completed_visits" | "pending_visits" | "tasks" | "leave" | "attendance")[];
+            omitted: {
+                /** @enum {string} */
+                layer: "planned_visits" | "completed_visits" | "pending_visits" | "tasks" | "leave" | "attendance";
+                /** @enum {string} */
+                reason: "PERMISSION" | "MODULE" | "SCOPE";
+            }[];
+            asOf: string;
+            /** @enum {boolean} */
+            hiddenPeople?: true;
+            days: {
+                date: string;
+                off: {
+                    /** @enum {string} */
+                    kind: "WEEKLY_OFF" | "HOLIDAY";
+                    name: string | null;
+                    half: boolean;
+                    optional: boolean;
+                }[];
+                cells: components["schemas"]["CalendarCell"][];
+            }[];
+        };
+        CalendarDayPeople: {
+            date: string;
+            /** @enum {string} */
+            layer: "planned_visits" | "completed_visits" | "pending_visits" | "tasks" | "leave" | "attendance";
+            node: {
+                id: string;
+                code: string | null;
+                name: string;
+            };
+            rows: {
+                user: {
+                    id: string;
+                    code: string | null;
+                    name: string;
+                    /** @enum {boolean} */
+                    inactive?: true;
+                };
+                count: string | null;
+                /** @enum {string} */
+                reason?: "NO_BASE" | "BUILDING" | "RETENTION";
+                movedOn?: string;
+                missed?: string;
+            }[];
+            total: {
+                count: string | null;
+                /** @enum {string} */
+                reason?: "NO_BASE" | "BUILDING" | "RETENTION";
+                movedOn?: string;
+                missed?: string;
+            };
+            pagination: {
+                page: number;
+                pageSize: number;
+                total: number;
+            };
+            /** @enum {boolean} */
+            hiddenPeople?: true;
+        };
+        MapPoint: {
+            id: string;
+            lat: number;
+            lng: number;
+            title: string;
+            state?: string;
+            stateLabel?: string;
+            /** @enum {string} */
+            at?: "CHECK_IN" | "CUSTOMER";
+            link: {
+                /** @enum {string} */
+                kind: "CUSTOMER" | "VISIT" | "PLAN_ITEM" | "TERRITORY" | "BEAT" | "GEOFENCE";
+                id: string;
+            };
+        };
+        MapShape: {
+            id: string;
+            title: string;
+            link: {
+                /** @enum {string} */
+                kind: "CUSTOMER" | "VISIT" | "PLAN_ITEM" | "TERRITORY" | "BEAT" | "GEOFENCE";
+                id: string;
+            };
+            /** @enum {string} */
+            kind: "POLYGON" | "CIRCLE";
+            geometry?: unknown;
+            center?: {
+                lat: number;
+                lng: number;
+            };
+            radiusM?: number;
+        };
+        MapAnswer: {
+            date: string;
+            bbox: {
+                minLat: number;
+                minLng: number;
+                maxLat: number;
+                maxLng: number;
+            } | null;
+            omitted: {
+                /** @enum {string} */
+                layer: "customers" | "visits_planned" | "visits_completed" | "visits_pending" | "territories" | "beats" | "geofences";
+                /** @enum {string} */
+                reason: "PERMISSION" | "MODULE" | "SCOPE";
+            }[];
+            layers: {
+                /** @enum {string} */
+                layer: "customers" | "visits_planned" | "visits_completed" | "visits_pending" | "territories" | "beats" | "geofences";
+                total: number;
+                points?: components["schemas"]["MapPoint"][];
+                clusters?: {
+                    lat: number;
+                    lng: number;
+                    count: number;
+                }[];
+                shapes?: components["schemas"]["MapShape"][];
+                paths?: {
+                    id: string;
+                    title: string;
+                    link: {
+                        /** @enum {string} */
+                        kind: "CUSTOMER" | "VISIT" | "PLAN_ITEM" | "TERRITORY" | "BEAT" | "GEOFENCE";
+                        id: string;
+                    };
+                    stops: {
+                        id: string;
+                        lat: number;
+                        lng: number;
+                        title: string;
+                    }[];
+                }[];
+                /** @enum {boolean} */
+                truncated?: true;
+                /** @enum {boolean} */
+                stopsHidden?: true;
+                withoutPosition: {
+                    count: number;
+                    items: {
+                        id: string;
+                        title: string;
+                        state?: string;
+                        link: {
+                            /** @enum {string} */
+                            kind: "CUSTOMER" | "VISIT" | "PLAN_ITEM" | "TERRITORY" | "BEAT" | "GEOFENCE";
+                            id: string;
+                        };
+                    }[];
+                };
+            }[];
+        };
+        PlanningPeriod: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "MONTH" | "WEEK" | "DAY";
+            startDate: string;
+            endDate: string;
+            /** Format: uuid */
+            parentId: string | null;
+            /** @enum {string} */
+            status: "OPEN" | "CLOSED";
+            label: string;
+            closedAt: string | null;
+            /** Format: uuid */
+            closedBy: string | null;
+            version: number;
+        };
+        PlanningPeriodList: components["schemas"]["PlanningPeriod"][];
+        PeriodsGenerateRequest: {
+            /** Format: date */
+            through?: string;
+        };
+        PeriodsGenerateResult: {
+            created: number;
+            from: string;
+            through: string;
+        };
+        PlanItemOrigin: {
+            /** Format: uuid */
+            itemId: string;
+            date: string | null;
+            /** Format: uuid */
+            userId: string | null;
+            userName: string | null;
+            /** Format: uuid */
+            planId: string;
+            reasonCode: string | null;
+            carryForwardCount: number;
+            moves: {
+                action: string;
+                fromDate: string | null;
+                toDate: string | null;
+                /** Format: uuid */
+                fromUserId: string | null;
+                /** Format: uuid */
+                toUserId: string | null;
+                reasonCode: string | null;
+                remark: string | null;
+                /** @enum {string} */
+                systemReason?: "HANDED_OVER";
+                at: string;
+            }[];
+        };
+        PlanItem: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            planId: string;
+            /** @enum {string} */
+            itemType: "VISIT" | "COMMITMENT" | "ACTIVITY";
+            /** Format: uuid */
+            userId: string | null;
+            userName: string | null;
+            /** Format: uuid */
+            customerId: string | null;
+            customerCode: string | null;
+            customerName: string | null;
+            customerLat: number | null;
+            customerLng: number | null;
+            /** Format: uuid */
+            beatId: string | null;
+            beatCode: string | null;
+            date: string | null;
+            endDate: string | null;
+            sequence: number | null;
+            timeFrom: string | null;
+            timeTo: string | null;
+            purposeCode: string | null;
+            priorityCode: string | null;
+            expectedOutcome: string | null;
+            taskRef: string | null;
+            /** Format: uuid */
+            targetRef: string | null;
+            metricCode: string | null;
+            value: number | null;
+            title: string | null;
+            /** @enum {string} */
+            source: "GENERATED" | "MANUAL" | "CARRY_FORWARD" | "PENDING" | "REASSIGNED" | "RESCHEDULED" | "RECURRENCE" | "TEMPLATE" | "COPY" | "DUE" | "TASK" | "ISSUE" | "FOLLOW_UP";
+            /** Format: uuid */
+            originItemId: string | null;
+            /** Format: uuid */
+            originIssueId?: string | null;
+            /** Format: uuid */
+            sourceItemId: string | null;
+            /** @enum {string} */
+            state: "PLANNED" | "EXECUTED" | "MISSED" | "PENDING" | "CARRIED_FORWARD" | "REASSIGNED" | "RESCHEDULED" | "CANCELLED";
+            /** Format: uuid */
+            visitId: string | null;
+            visitStatus: string | null;
+            origin: components["schemas"]["PlanItemOrigin"] | null;
+            version: number;
+        };
+        WorkPlanRow: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "MONTH" | "WEEK" | "DAY";
+            /** Format: uuid */
+            periodId: string;
+            periodStart: string;
+            periodEnd: string;
+            /** Format: uuid */
+            nodeId: string | null;
+            nodeName: string | null;
+            /** Format: uuid */
+            ownerUserId: string | null;
+            ownerName: string | null;
+            /** Format: uuid */
+            parentPlanId: string | null;
+            title: string;
+            status: string;
+            statusLabels: components["schemas"]["LanguageLabels"];
+            statusCategory: string;
+            workflowVersion: number;
+            locked: boolean;
+            lockedReason: string | null;
+            itemCount: number;
+            visitCount: number;
+            submittedAt: string | null;
+            approvedAt: string | null;
+            publishedAt: string | null;
+            /** Format: uuid */
+            approvalRequestId: string | null;
+            pendingApproval: boolean;
+            version: number;
+            createdAt: string;
+            updatedAt: string;
+            ownPlan?: boolean;
+            canDecide?: boolean;
+            origin?: string | null;
+        };
+        WorkPlanList: components["schemas"]["WorkPlanRow"][];
+        PlanAction: {
+            action: string;
+            to: string;
+            labels: components["schemas"]["LanguageLabels"];
+            reasonRequired: boolean;
+        };
+        PlanLoadWarning: {
+            /** @enum {string} */
+            code: "CAPACITY_EXCEEDED" | "DUPLICATE_VISIT" | "EXCEEDS_PARENT";
+            /** Format: date */
+            date: string;
+            planned: number | null;
+            max: number | null;
+            customers: {
+                /** Format: uuid */
+                id: string;
+                name: string | null;
+            }[];
+        };
+        PlanVersionEntry: {
+            version: number;
+            action: string;
+            status: string;
+            reason: string | null;
+            /** Format: uuid */
+            actorUserId: string | null;
+            actorName: string | null;
+            at: string;
+            itemCount: number;
+            warnings?: components["schemas"]["PlanLoadWarning"][];
+        };
+        PlanChangeRequestRow: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            planId: string;
+            /** @enum {string} */
+            planKind: "MONTH" | "WEEK" | "DAY";
+            planTitle: string;
+            /** Format: uuid */
+            ownerUserId: string | null;
+            ownerName: string | null;
+            /** @enum {string} */
+            status: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
+            reason: string;
+            diff: {
+                add: {
+                    [key: string]: unknown;
+                }[];
+                remove: string[];
+                update: {
+                    /** Format: uuid */
+                    id: string;
+                    patch: {
+                        [key: string]: unknown;
+                    };
+                }[];
+            };
+            /** Format: uuid */
+            requestedBy: string;
+            requestedByName: string | null;
+            /** Format: uuid */
+            approvalRequestId: string | null;
+            /** Format: uuid */
+            decidedBy: string | null;
+            decidedAt: string | null;
+            decisionComment: string | null;
+            planVersion: number;
+            appliedVersion: number | null;
+            version: number;
+            createdAt: string;
+        };
+        PlanChangeRequestList: components["schemas"]["PlanChangeRequestRow"][];
+        PlanPolicyView: {
+            maxVisitsPerDay: number;
+            allowDuplicateVisits: boolean;
+            carryForwardEscalateAfter: number;
+            reapproveOnEdit: boolean;
+        };
+        WorkPlanDetail: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "MONTH" | "WEEK" | "DAY";
+            /** Format: uuid */
+            periodId: string;
+            periodStart: string;
+            periodEnd: string;
+            /** Format: uuid */
+            nodeId: string | null;
+            nodeName: string | null;
+            /** Format: uuid */
+            ownerUserId: string | null;
+            ownerName: string | null;
+            /** Format: uuid */
+            parentPlanId: string | null;
+            title: string;
+            status: string;
+            statusLabels: components["schemas"]["LanguageLabels"];
+            statusCategory: string;
+            workflowVersion: number;
+            locked: boolean;
+            lockedReason: string | null;
+            itemCount: number;
+            visitCount: number;
+            submittedAt: string | null;
+            approvedAt: string | null;
+            publishedAt: string | null;
+            /** Format: uuid */
+            approvalRequestId: string | null;
+            pendingApproval: boolean;
+            version: number;
+            createdAt: string;
+            updatedAt: string;
+            ownPlan?: boolean;
+            canDecide?: boolean;
+            origin?: string | null;
+            policy: components["schemas"]["PlanPolicyView"];
+            notes: string | null;
+            customData: {
+                [key: string]: unknown;
+            };
+            items: components["schemas"]["PlanItem"][];
+            actions: components["schemas"]["PlanAction"][];
+            editable: boolean;
+            changeRequests: components["schemas"]["PlanChangeRequestRow"][];
+            versions: components["schemas"]["PlanVersionEntry"][];
+        };
+        PlanItemInput: {
+            /**
+             * @default VISIT
+             * @enum {string}
+             */
+            itemType: "VISIT" | "COMMITMENT" | "ACTIVITY";
+            /** Format: uuid */
+            customerId?: string | null;
+            /** Format: uuid */
+            beatId?: string | null;
+            /** Format: date */
+            date?: string | null;
+            /** Format: date */
+            endDate?: string | null;
+            sequence?: number | null;
+            timeFrom?: string | null;
+            timeTo?: string | null;
+            purposeCode?: string | null;
+            priorityCode?: string | null;
+            expectedOutcome?: string | null;
+            taskRef?: string | null;
+            /** Format: uuid */
+            targetRef?: string | null;
+            metricCode?: string | null;
+            value?: number | null;
+            title?: string | null;
+        };
+        WorkPlanCreateRequest: {
+            /** @enum {string} */
+            kind: "MONTH" | "WEEK" | "DAY";
+            /** Format: uuid */
+            periodId?: string;
+            /** Format: date */
+            date?: string;
+            /** Format: uuid */
+            ownerUserId?: string;
+            /** Format: uuid */
+            nodeId?: string;
+            title?: string;
+            notes?: string;
+            customData?: {
+                [key: string]: unknown;
+            };
+            items?: components["schemas"]["PlanItemInput"][];
+            generate?: boolean;
+        };
+        WorkPlanUpdateRequest: {
+            version: number;
+            title?: string;
+            notes?: string | null;
+            customData?: {
+                [key: string]: unknown;
+            };
+            reason?: string;
+        };
+        PlanItemsAddRequest: {
+            version: number;
+            items: components["schemas"]["PlanItemInput"][];
+            reason?: string;
+        };
+        PlanItemPatch: {
+            /** Format: uuid */
+            customerId?: string | null;
+            /** Format: uuid */
+            beatId?: string | null;
+            /** Format: date */
+            date?: string | null;
+            /** Format: date */
+            endDate?: string | null;
+            sequence?: number | null;
+            timeFrom?: string | null;
+            timeTo?: string | null;
+            purposeCode?: string | null;
+            priorityCode?: string | null;
+            expectedOutcome?: string | null;
+            taskRef?: string | null;
+            /** Format: uuid */
+            targetRef?: string | null;
+            metricCode?: string | null;
+            value?: number | null;
+            title?: string | null;
+        };
+        PlanItemsUpdateRequest: {
+            version: number;
+            items: {
+                /** Format: uuid */
+                id: string;
+                patch: components["schemas"]["PlanItemPatch"];
+            }[];
+            reason?: string;
+        };
+        PlanItemsRemoveRequest: {
+            version: number;
+            itemIds: string[];
+            reason?: string;
+        };
+        PlanEditRequest: {
+            version: number;
+            reason: string;
+            /** @default [] */
+            remove: string[];
+            /** @default [] */
+            update: {
+                /** Format: uuid */
+                id: string;
+                patch: components["schemas"]["PlanItemPatch"];
+            }[];
+            /** @default [] */
+            add: components["schemas"]["PlanItemInput"][];
+            /** @default [] */
+            sequences: {
+                /** Format: date */
+                date: string;
+                itemIds: (string)[];
+            }[];
+        };
+        PlanStateEntry: {
+            code: string;
+            labels: {
+                [key: string]: string;
+            };
+            category: string;
+            initial: boolean;
+            terminal: boolean;
+            version: number;
+        };
+        PlanStateList: components["schemas"]["PlanStateEntry"][];
+        PlanSequenceRequest: {
+            version: number;
+            /** Format: date */
+            date: string;
+            itemIds: string[];
+        };
+        PlanTransitionRequest: {
+            action: string;
+            version: number;
+            comment?: string;
+        };
+        PlanVersionsResult: components["schemas"]["PlanVersionEntry"][];
+        PlanVersionSnapshot: {
+            version: number;
+            action: string;
+            status: string;
+            reason: string | null;
+            /** Format: uuid */
+            actorUserId: string | null;
+            actorName: string | null;
+            at: string;
+            itemCount: number;
+            warnings?: components["schemas"]["PlanLoadWarning"][];
+            snapshot: {
+                [key: string]: unknown;
+            };
+        };
+        PlanChangeRequestCreate: {
+            version: number;
+            reason: string;
+            /** @default [] */
+            add: components["schemas"]["PlanItemInput"][];
+            /** @default [] */
+            remove: string[];
+            /** @default [] */
+            update: {
+                /** Format: uuid */
+                id: string;
+                patch: components["schemas"]["PlanItemPatch"];
+            }[];
+        };
+        PlanChangeDecisionRequest: {
+            /** @enum {string} */
+            decision: "APPROVE" | "REJECT";
+            version: number;
+            comment?: string;
+        };
+        PlanChangeCancelRequest: {
+            version: number;
+            comment?: string;
+        };
+        MobileDayPlanCreateRequest: {
+            /** Format: date */
+            date: string;
+            items: components["schemas"]["PlanItemInput"][];
+            title?: string;
+            notes?: string;
+            /** @default true */
+            submit: boolean;
+        };
+        MobileClosedPlan: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "WEEK" | "DAY";
+            status: string;
+            workflowVersion: number;
+            action: string;
+            periodStart: string;
+            periodEnd: string;
+            reason: string | null;
+            decidedBy: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            } | null;
+            decidedAt: string;
+        };
+        MobileOwnDayStart: {
+            firstDay: string | null;
+            lockTime: string;
+            todayLocked: boolean;
+            horizonEnd: string;
+        };
+        MobilePlans: {
+            date: string;
+            week: components["schemas"]["WorkPlanDetail"] | null;
+            day: components["schemas"]["WorkPlanDetail"] | null;
+            closedWeek: components["schemas"]["MobileClosedPlan"] | null;
+            closedDay: components["schemas"]["MobileClosedPlan"] | null;
+            ownDay: components["schemas"]["MobileOwnDayStart"] | null;
+        };
+        GenerationSkip: {
+            customerId: string;
+            date: string;
+            /** @enum {string} */
+            reason: "CAPACITY" | "DUPLICATE" | "NON_WORKING" | "NOT_DUE" | "INACTIVE" | "NOT_REACHABLE" | "OUTSIDE_PERIOD";
+        };
+        PlanGenerateRequest: {
+            version: number;
+        };
+        PlanGenerateResult: {
+            added: number;
+            skipped: components["schemas"]["GenerationSkip"][];
+            plan: components["schemas"]["WorkPlanDetail"];
+        };
+        PlanImpact: {
+            planId: string;
+            ok: boolean;
+            policy: components["schemas"]["PlanPolicyView"];
+            waitingCarryForwards: number;
+            leavePending?: {
+                requestId: string;
+                fromDate: string;
+                toDate: string;
+                typeCode: string;
+                days: number;
+            }[];
+            days: {
+                date: string;
+                working: boolean;
+                /** @enum {string|null} */
+                reason: "WEEKLY_OFF" | "HOLIDAY" | "ABSENCE" | "LEAVE" | "NOT_WORKING_DAY" | null;
+                planned: number;
+                capacity: number;
+                overCapacity: boolean;
+            }[];
+            capacity: {
+                date: string;
+                planned: number;
+                max: number;
+            }[];
+            beatGaps?: {
+                /** @enum {string} */
+                code: "NO_BEATS" | "NO_DAYS" | "NO_DAY_LEFT" | "NO_CUSTOMERS";
+                beatId: string | null;
+                beatName: string | null;
+            }[];
+            beatGapsTotal?: number;
+            duplicates: {
+                date: string;
+                customerId: string;
+                itemIds: string[];
+            }[];
+            nonWorkingConflicts: {
+                itemId: string;
+                date: string;
+                /** @enum {string} */
+                reason: "WEEKLY_OFF" | "HOLIDAY" | "ABSENCE" | "LEAVE" | "NOT_WORKING_DAY";
+            }[];
+            inactiveCustomers: {
+                itemId: string;
+                customerId: string | null;
+            }[];
+            targetWarnings: {
+                metricCode: string;
+                targetId: string;
+                allocationId: string | null;
+                parentValue: number;
+                allocated: number;
+                remaining: number;
+                blocking: boolean;
+            }[];
+        };
+        DailyGenerateRequest: {
+            /** Format: date */
+            date: string;
+            ownerUserIds?: string[];
+        };
+        DailyGenerateResult: {
+            plans: number;
+            items: number;
+            started: number;
+        };
+        DailyPublishRequest: {
+            /** Format: date */
+            date: string;
+            planIds?: string[];
+            ownerUserIds?: string[];
+        };
+        DailyPublishResult: {
+            plans: number;
+            visits: number;
+            planIds: string[];
+        };
+        PlanCandidate: {
+            customerId: string;
+            code: string | null;
+            name: string;
+            lat: number | null;
+            lng: number | null;
+            category: string | null;
+            customerClass: string | null;
+            territoryNodeId: string | null;
+            beatIds: string[];
+            everyNDays: number | null;
+            lastVisitDate: string | null;
+            nextDueDate: string | null;
+            due: boolean;
+            plannedDates: string[];
+        };
+        PlanCandidateList: components["schemas"]["PlanCandidate"][];
+        PlanCopyRequest: {
+            version: number;
+            /** Format: uuid */
+            sourcePlanId: string;
+            reason?: string;
+        };
+        PlanBulkResult: {
+            added: number;
+            skipped: components["schemas"]["GenerationSkip"][];
+            plan: components["schemas"]["WorkPlanDetail"];
+        };
+        PlanTemplateItem: {
+            weekday: number;
+            /** Format: uuid */
+            customerId: string;
+            sequence?: number | null;
+            purposeCode?: string | null;
+            priorityCode?: string | null;
+            timeFrom?: string | null;
+            timeTo?: string | null;
+            expectedOutcome?: string | null;
+        };
+        PlanTemplate: {
+            id: string;
+            name: string;
+            labels: components["schemas"]["LanguageLabels"];
+            kind: string;
+            ownerUserId: string | null;
+            items: components["schemas"]["PlanTemplateItem"][];
+            itemCount: number;
+            createdBy: string | null;
+            version: number;
+            createdAt: string;
+            updatedAt: string;
+        };
+        PlanTemplateList: components["schemas"]["PlanTemplate"][];
+        PlanTemplateCreateRequest: {
+            name: string;
+            labels?: components["schemas"]["LanguageLabels"];
+            /** Format: uuid */
+            ownerUserId?: string | null;
+            items?: components["schemas"]["PlanTemplateItem"][];
+            /** Format: uuid */
+            fromPlanId?: string;
+        };
+        PlanTemplateUpdateRequest: {
+            version: number;
+            name?: string;
+            labels?: components["schemas"]["LanguageLabels"];
+            items?: components["schemas"]["PlanTemplateItem"][];
+        };
+        PlanTemplateApplyRequest: {
+            version: number;
+            /** Format: uuid */
+            templateId: string;
+        };
+        PlanRecurrence: {
+            id: string;
+            ownerUserId: string;
+            ownerName: string | null;
+            customerId: string;
+            customerName: string | null;
+            /** @enum {string} */
+            pattern: "WEEKLY" | "EVERY_N_WEEKS" | "MONTHLY_DAY";
+            weekday: number | null;
+            intervalWeeks: number | null;
+            dayOfMonth: number | null;
+            startDate: string;
+            endDate: string | null;
+            purposeCode: string | null;
+            priorityCode: string | null;
+            timeFrom: string | null;
+            timeTo: string | null;
+            active: boolean;
+            version: number;
+        };
+        PlanRecurrenceList: components["schemas"]["PlanRecurrence"][];
+        PlanRecurrenceCreateRequest: {
+            /** @enum {string} */
+            pattern: "WEEKLY" | "EVERY_N_WEEKS" | "MONTHLY_DAY";
+            weekday?: number | null;
+            intervalWeeks?: number | null;
+            dayOfMonth?: number | null;
+            /** Format: date */
+            startDate: string;
+            /** Format: date */
+            endDate?: string | null;
+            purposeCode?: string | null;
+            priorityCode?: string | null;
+            timeFrom?: string | null;
+            timeTo?: string | null;
+            /** Format: uuid */
+            ownerUserId: string;
+            /** Format: uuid */
+            customerId: string;
+        };
+        PlanRecurrenceUpdateRequest: {
+            /** @enum {string} */
+            pattern?: "WEEKLY" | "EVERY_N_WEEKS" | "MONTHLY_DAY";
+            weekday?: number | null;
+            intervalWeeks?: number | null;
+            dayOfMonth?: number | null;
+            /** Format: date */
+            startDate?: string;
+            /** Format: date */
+            endDate?: string | null;
+            purposeCode?: string | null;
+            priorityCode?: string | null;
+            timeFrom?: string | null;
+            timeTo?: string | null;
+            version: number;
+            active?: boolean;
+        };
+        TargetTypeInfo: {
+            code: string;
+            labels: components["schemas"]["LanguageLabels"];
+            unit: string;
+            aggregation: string;
+            kpiKey: string | null;
+        };
+        TargetAchievement: {
+            typeCode: string;
+            type: components["schemas"]["TargetTypeInfo"];
+            target: number | null;
+            planned: number | null;
+            actual: number | null;
+            gap: number | null;
+            achievementPct: number | null;
+            /** @enum {string} */
+            reason?: "NO_BASE" | "RETENTION" | "BUILDING" | "SCOPE" | "PARTIAL" | "NOT_OPEN";
+            /** @enum {boolean} */
+            hiddenPeople?: true;
+            /** @enum {boolean} */
+            closedValueAvailable?: false;
+            /** @enum {string} */
+            plannedReason?: "NO_BASE";
+        };
+        TargetAllocation: {
+            id: string;
+            parentAllocationId: string | null;
+            nodeId: string | null;
+            nodeName: string | null;
+            levelKey: string | null;
+            userId: string | null;
+            userName: string | null;
+            value: number;
+            remaining: number | null;
+            childCount: number;
+            version: number;
+            updatedAt: string;
+        };
+        TargetRow: {
+            id: string;
+            periodId: string;
+            periodKind: string;
+            periodStart: string;
+            periodEnd: string;
+            periodLabel: string;
+            nodeId: string;
+            nodeName: string | null;
+            typeCode: string;
+            type: components["schemas"]["TargetTypeInfo"];
+            value: number;
+            allocated: number;
+            remaining: number | null;
+            status: string;
+            statusLabels: {
+                [key: string]: string;
+            };
+            statusCategory: string;
+            actions: {
+                action: string;
+                to: string;
+                labels: {
+                    [key: string]: string;
+                };
+            }[];
+            /** @enum {string} */
+            viewerScope: "TARGET" | "SHARE";
+            notes: string | null;
+            approvalRequestId: string | null;
+            publishedAt: string | null;
+            version: number;
+            createdAt: string;
+            updatedAt: string;
+        };
+        TargetList: components["schemas"]["TargetRow"][];
+        TargetDetail: {
+            id: string;
+            periodId: string;
+            periodKind: string;
+            periodStart: string;
+            periodEnd: string;
+            periodLabel: string;
+            nodeId: string;
+            nodeName: string | null;
+            typeCode: string;
+            type: components["schemas"]["TargetTypeInfo"];
+            value: number;
+            allocated: number;
+            remaining: number | null;
+            status: string;
+            statusLabels: {
+                [key: string]: string;
+            };
+            statusCategory: string;
+            actions: {
+                action: string;
+                to: string;
+                labels: {
+                    [key: string]: string;
+                };
+            }[];
+            /** @enum {string} */
+            viewerScope: "TARGET" | "SHARE";
+            notes: string | null;
+            approvalRequestId: string | null;
+            publishedAt: string | null;
+            version: number;
+            createdAt: string;
+            updatedAt: string;
+            allocations: components["schemas"]["TargetAllocation"][];
+            myShare: {
+                allocationId: string | null;
+                nodeId: string;
+                nodeName: string | null;
+                value: number;
+                allocated: number;
+                remaining: number;
+            } | null;
+            allocatable: {
+                /** @enum {string} */
+                kind: "NODE" | "USER";
+                nodeId: string | null;
+                userId: string | null;
+                name: string;
+                levelKey: string | null;
+                allocationId: string | null;
+                value: number | null;
+            }[];
+            achievement: components["schemas"]["TargetAchievement"];
+        };
+        TargetCreateRequest: {
+            /** @enum {string} */
+            periodKind: "MONTH" | "WEEK";
+            /** Format: date */
+            date?: string;
+            /** Format: uuid */
+            periodId?: string;
+            /** Format: uuid */
+            nodeId?: string;
+            typeCode: string;
+            value: number;
+            notes?: string | null;
+        };
+        TargetUpdateRequest: {
+            version: number;
+            value?: number;
+            notes?: string | null;
+            reason: string;
+        };
+        TargetAllocateRequest: {
+            version: number;
+            /** Format: uuid */
+            parentAllocationId?: string | null;
+            allocations: {
+                /** Format: uuid */
+                nodeId?: string;
+                /** Format: uuid */
+                userId?: string;
+                value: number;
+            }[];
+            reason?: string;
+        };
+        TargetTransitionRequest: {
+            action: string;
+            version: number;
+            comment?: string;
+        };
+        TargetHistoryEntry: {
+            id: string;
+            action: string;
+            allocationId: string | null;
+            before: unknown;
+            after: unknown;
+            reason: string | null;
+            actorUserId: string | null;
+            actorName: string | null;
+            at: string;
+        };
+        TargetHistoryList: components["schemas"]["TargetHistoryEntry"][];
+        AchievementResult: {
+            frozen: boolean;
+            periodId: string | null;
+            periodKind: string;
+            periodStart: string;
+            periodEnd: string;
+            periodLabel: string;
+            /** @enum {string} */
+            subjectKind: "NODE" | "USER";
+            subjectId: string;
+            subjectName: string | null;
+            items: components["schemas"]["TargetAchievement"][];
+            kpis: {
+                code: string;
+                labels: components["schemas"]["LanguageLabels"];
+                unit: string;
+                value: number | null;
+            }[];
+            asOf: string;
+        };
+        MobileTargets: {
+            periodKind: string;
+            periodId: string | null;
+            periodStart: string;
+            periodEnd: string;
+            periodLabel: string;
+            items: components["schemas"]["TargetAchievement"][];
+            asOf: string;
+        };
+        ExceptionActionEntry: {
+            id: string;
+            action: string;
+            params: {
+                [key: string]: unknown;
+            };
+            newPlanItemId: string | null;
+            newVisitId: string | null;
+            newUserId: string | null;
+            newDate: string | null;
+            reason: string | null;
+            remark: string | null;
+            actorUserId: string | null;
+            actorName: string | null;
+            at: string;
+        };
+        PendingAction: {
+            /** @enum {string} */
+            action: "RESCHEDULE" | "REASSIGN" | "CARRY_FORWARD";
+            /** Format: uuid */
+            userId: string;
+            /** Format: date */
+            date: string | null;
+            reason: string | null;
+            remark: string | null;
+        };
+        CarryForwardRecordRow: {
+            id: string;
+            originItemId: string | null;
+            fromItemId: string | null;
+            fromVisitId?: string | null;
+            toItemId: string | null;
+            exceptionId: string | null;
+            decision: string;
+            customerId: string | null;
+            customerName: string | null;
+            originalUserId: string;
+            originalUserName: string | null;
+            originalDate: string;
+            originalWeek: string | null;
+            newUserId: string;
+            newUserName: string | null;
+            newDate: string;
+            newWeek: string | null;
+            reasonCode: string | null;
+            remark: string | null;
+            /** @enum {string} */
+            systemReason?: "HANDED_OVER";
+            chainCount: number;
+            actorUserId: string | null;
+            /** Format: uuid */
+            pendingRequestId: string | null;
+            pendingAction: components["schemas"]["PendingAction"] | null;
+            version: number;
+            at: string;
+        };
+        CarryForwardRecordList: components["schemas"]["CarryForwardRecordRow"][];
+        ExceptionActionOption: {
+            action: string;
+            labels: {
+                [key: string]: string;
+            };
+            reasonRequired: boolean;
+            dateRequired: boolean;
+            userRequired: boolean;
+        };
+        ExceptionRow: {
+            availableActions: components["schemas"]["ExceptionActionOption"][];
+            id: string;
+            /** @enum {string} */
+            kind: "MISSED" | "PENDING" | "ABSENCE" | "PRESENT_NO_VISIT" | "PLANNED_MOVE";
+            /** @enum {string} */
+            status: "OPEN" | "ACTIONED" | "CLOSED";
+            userId: string;
+            userName: string | null;
+            customerId: string | null;
+            customerName: string | null;
+            visitId: string | null;
+            planItemId: string | null;
+            date: string;
+            reasonCode: string | null;
+            remark: string | null;
+            ownerUserId: string | null;
+            ownerName: string | null;
+            escalationLevel: number;
+            source: string;
+            replanningEventId: string | null;
+            carryForwardCount: number;
+            pendingAction: components["schemas"]["PendingAction"] | null;
+            approvalRequestId: string | null;
+            lastAction: string | null;
+            version: number;
+            createdAt: string;
+            updatedAt: string;
+        };
+        ExceptionList: components["schemas"]["ExceptionRow"][];
+        ExceptionDetail: {
+            availableActions: components["schemas"]["ExceptionActionOption"][];
+            id: string;
+            /** @enum {string} */
+            kind: "MISSED" | "PENDING" | "ABSENCE" | "PRESENT_NO_VISIT" | "PLANNED_MOVE";
+            /** @enum {string} */
+            status: "OPEN" | "ACTIONED" | "CLOSED";
+            userId: string;
+            userName: string | null;
+            customerId: string | null;
+            customerName: string | null;
+            visitId: string | null;
+            planItemId: string | null;
+            date: string;
+            reasonCode: string | null;
+            remark: string | null;
+            ownerUserId: string | null;
+            ownerName: string | null;
+            escalationLevel: number;
+            source: string;
+            replanningEventId: string | null;
+            carryForwardCount: number;
+            pendingAction: components["schemas"]["PendingAction"] | null;
+            approvalRequestId: string | null;
+            lastAction: string | null;
+            version: number;
+            createdAt: string;
+            updatedAt: string;
+            actions: components["schemas"]["ExceptionActionEntry"][];
+            chain: components["schemas"]["CarryForwardRecordRow"][];
+            policy: {
+                carryForwardEscalateAfter: number;
+            };
+        };
+        ExceptionCounts: {
+            status: string | null;
+            byKind: {
+                [key: string]: number;
+            };
+            escalated: number;
+            mine: number;
+            total: number;
+        };
+        ExceptionActionRequest: {
+            version: number;
+            /** @enum {string} */
+            action: "RESCHEDULE" | "REASSIGN" | "CARRY_FORWARD" | "CANCEL" | "ESCALATE" | "CLOSE";
+            /** Format: date */
+            date?: string;
+            /** Format: uuid */
+            userId?: string;
+            reason?: string;
+            remark?: string;
+        };
+        ExceptionBulkActionRequest: {
+            items: {
+                /** Format: uuid */
+                id: string;
+                version: number;
+            }[];
+            /** @enum {string} */
+            action: "RESCHEDULE" | "REASSIGN" | "CARRY_FORWARD" | "CANCEL" | "ESCALATE" | "CLOSE";
+            /** Format: date */
+            date?: string;
+            /** Format: uuid */
+            userId?: string;
+            reason?: string;
+            remark?: string;
+        };
+        PlanItemsMoveRequest: {
+            version: number;
+            /** @enum {string} */
+            action: "REASSIGN" | "RESCHEDULE";
+            itemIds?: string[];
+            /** Format: date */
+            date?: string;
+            /** Format: uuid */
+            userId?: string;
+            reason: string;
+            remark?: string;
+        };
+        PlanItemsMoveResult: {
+            moved: components["schemas"]["ExceptionRow"][];
+            plan: components["schemas"]["WorkPlanDetail"];
+        };
+        ExceptionBulkActionResult: {
+            id: string;
+            ok: boolean;
+            exception: components["schemas"]["ExceptionRow"] | null;
+            error: {
+                code: string;
+                message: string;
+                details?: unknown;
+            } | null;
+        }[];
+        CarryForwardReassignRequest: {
+            version?: number;
+            /** Format: uuid */
+            userId: string;
+            /** Format: date */
+            date?: string;
+            reason: string;
+            remark?: string | null;
+        };
+        ReplanningEventRow: {
+            id: string;
+            userId: string;
+            userName: string | null;
+            fromDate: string;
+            toDate: string;
+            trigger: string;
+            leaveRequestId?: string | null;
+            reason: string | null;
+            remark: string | null;
+            /** @enum {string} */
+            status: "OPEN" | "DONE" | "CANCELLED";
+            ownerUserId: string | null;
+            ownerName: string | null;
+            affectedCount: number;
+            openCount: number;
+            version: number;
+            createdAt: string;
+            updatedAt: string;
+            closedAt: string | null;
+        };
+        ReplanningEventList: components["schemas"]["ReplanningEventRow"][];
+        ReplanningEventDetail: {
+            id: string;
+            userId: string;
+            userName: string | null;
+            fromDate: string;
+            toDate: string;
+            trigger: string;
+            leaveRequestId?: string | null;
+            reason: string | null;
+            remark: string | null;
+            /** @enum {string} */
+            status: "OPEN" | "DONE" | "CANCELLED";
+            ownerUserId: string | null;
+            ownerName: string | null;
+            affectedCount: number;
+            openCount: number;
+            version: number;
+            createdAt: string;
+            updatedAt: string;
+            closedAt: string | null;
+            affected: components["schemas"]["ExceptionRow"][];
+            affectedTotal: number;
+            affectedHasMore: boolean;
+            availability: {
+                userId: string;
+                userName: string;
+                days: {
+                    date: string;
+                    planned: number;
+                    capacity: number;
+                    free: number;
+                    available: boolean;
+                }[];
+            }[];
+            suggestions: {
+                exceptionId: string;
+                customerId?: string | null;
+                customerName?: string | null;
+                userId: string;
+                userName: string;
+                date: string;
+                /** @enum {string} */
+                basis: "SAME_BEAT" | "NEAREST" | "CAPACITY";
+                distanceKm: number | null;
+                free: number;
+            }[];
+        };
+        ReplanningCreateRequest: {
+            /** Format: uuid */
+            userId: string;
+            /** Format: date */
+            fromDate: string;
+            /** Format: date */
+            toDate: string;
+            reason?: string;
+            remark?: string;
+        };
+        ReplanningTransitionRequest: {
+            /** @enum {string} */
+            action: "close" | "cancel";
+            version: number;
+            comment?: string;
+        };
+        IssueSummary: {
+            id: string;
+            typeCode: string | null;
+            title: string;
+            description: string | null;
+            status: string;
+            statusLabels: {
+                [key: string]: string;
+            } | null;
+            statusCategory: string | null;
+            raisedBy: {
+                id: string;
+                name: string;
+            } | null;
+            owner: {
+                id: string;
+                name: string;
+            } | null;
+            customerId: string | null;
+            visitId: string | null;
+            exceptionId: string | null;
+            escalationLevel: number;
+            slaDueAt: string | null;
+            overdue: boolean;
+            resolvedAt: string | null;
+            commentCount: number;
+            version: number;
+            createdAt: string;
+            updatedAt: string;
+        };
+        IssueList: components["schemas"]["IssueSummary"][];
+        IssueDetail: {
+            id: string;
+            typeCode: string | null;
+            title: string;
+            description: string | null;
+            status: string;
+            statusLabels: {
+                [key: string]: string;
+            } | null;
+            statusCategory: string | null;
+            raisedBy: {
+                id: string;
+                name: string;
+            } | null;
+            owner: {
+                id: string;
+                name: string;
+            } | null;
+            customerId: string | null;
+            visitId: string | null;
+            exceptionId: string | null;
+            escalationLevel: number;
+            slaDueAt: string | null;
+            overdue: boolean;
+            resolvedAt: string | null;
+            commentCount: number;
+            version: number;
+            createdAt: string;
+            updatedAt: string;
+            canComment: boolean;
+            actions: {
+                action: string;
+                to: string;
+                labels: {
+                    [key: string]: string;
+                } | null;
+                reasonRequired: boolean;
+            }[];
+            comments: {
+                id: string;
+                kind: string;
+                author: {
+                    id: string;
+                    name: string;
+                } | null;
+                body: string;
+                metadata: {
+                    [key: string]: unknown;
+                };
+                createdAt: string;
+                /** Format: uuid */
+                clientId: string | null;
+            }[];
+        };
+        IssueCreateRequest: {
+            title: string;
+            description?: string | null;
+            typeCode?: string;
+            /** Format: uuid */
+            toUserId?: string;
+            /** Format: uuid */
+            customerId?: string | null;
+            /** Format: uuid */
+            visitId?: string | null;
+            operationId?: string;
+        };
+        IssueCommentRequest: {
+            body: string;
+            operationId?: string;
+        };
+        IssueTransitionRequest: {
+            action: string;
+            version: number;
+            comment?: string;
+        };
+        IssueEscalateRequest: {
+            version: number;
+            comment?: string;
+        };
+        WeekCloseRequest: {
+            /** Format: uuid */
+            periodId?: string;
+            /** Format: date */
+            date?: string;
+        };
+        WeekClosureRow: {
+            id: string;
+            periodId: string;
+            periodStart: string;
+            periodEnd: string;
+            periodLabel: string;
+            /** @enum {string} */
+            status: "RUNNING" | "DONE";
+            closedBy: string | null;
+            closedByName: string | null;
+            startedAt: string;
+            finishedAt: string | null;
+            durationMs: number | null;
+            employees: number;
+            pendingFlagged: number;
+            carriedForward: number;
+            plansCompleted: number;
+            totals: {
+                [key: string]: number;
+            };
+            timings: {
+                [key: string]: number;
+            };
+            scoped?: boolean;
+        };
+        WeekClosureList: components["schemas"]["WeekClosureRow"][];
+        WeekSummary: {
+            periodId: string;
+            periodStart: string;
+            periodEnd: string;
+            periodLabel: string;
+            frozen: boolean;
+            closure: components["schemas"]["WeekClosureRow"] | null;
+            totals: {
+                employees: number;
+                planned: number;
+                plannedToDate: number;
+                completed: number;
+                missed: number;
+                pending: number;
+                carriedForward: number;
+                rescheduled: number;
+                reassigned: number;
+                unplanned: number;
+                sales: number;
+                collection: number;
+                coveragePct: number | null;
+                productivePct: number | null;
+                adherencePct: number | null;
+                target: number | null;
+                achievementPct: number | null;
+                gap: number | null;
+            };
+            nodes: {
+                employees: number;
+                planned: number;
+                plannedToDate: number;
+                completed: number;
+                missed: number;
+                pending: number;
+                carriedForward: number;
+                rescheduled: number;
+                reassigned: number;
+                unplanned: number;
+                sales: number;
+                collection: number;
+                coveragePct: number | null;
+                productivePct: number | null;
+                adherencePct: number | null;
+                target: number | null;
+                achievementPct: number | null;
+                gap: number | null;
+                nodeId: string;
+                nodeName: string;
+            }[];
+            employees: {
+                employees: number;
+                planned: number;
+                plannedToDate: number;
+                completed: number;
+                missed: number;
+                pending: number;
+                carriedForward: number;
+                rescheduled: number;
+                reassigned: number;
+                unplanned: number;
+                sales: number;
+                collection: number;
+                coveragePct: number | null;
+                productivePct: number | null;
+                adherencePct: number | null;
+                target: number | null;
+                achievementPct: number | null;
+                gap: number | null;
+                userId: string;
+                userName: string;
+                nodeId: string | null;
+                nodeName: string | null;
+            }[];
+            total: number;
+            page: number;
+            pageSize: number;
+        };
+        DashboardList: {
+            key: string;
+            title: string;
+            /** @enum {string} */
+            surface: "WEB" | "MOBILE" | "BOTH";
+        }[];
+        DashboardWidget: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            widget: "kpi_row" | "org_counts" | "attendance_today" | "absent_today" | "visits_today" | "missed_today" | "visit_trend" | "coverage" | "target_achievement" | "target_trend" | "node_comparison" | "ranking" | "team_live" | "approvals_waiting" | "exceptions_open" | "replanning_actions" | "open_issues" | "tasks_open" | "alerts" | "live_map" | "my_beat_today" | "my_visits" | "my_tasks" | "my_target" | "my_kpis" | "my_pending_work" | "my_attendance";
+            title: string;
+            /** @enum {string} */
+            size: "S" | "M" | "L" | "FULL";
+            config: {
+                [key: string]: unknown;
+            };
+            usesPeriod: boolean;
+            usesFilters: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            /** @enum {boolean} */
+            hidden?: true;
+        };
+        DashboardLayout: {
+            key: string;
+            title: string;
+            version: number;
+            period: {
+                /** @enum {string} */
+                preset: "TODAY" | "YESTERDAY" | "THIS_WEEK" | "LAST_WEEK" | "THIS_MONTH" | "LAST_MONTH" | "LAST_7_DAYS" | "LAST_30_DAYS";
+            };
+            filters: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            widgets: components["schemas"]["DashboardWidget"][];
+        };
+        DashboardChoiceRequest: {
+            /** @default [] */
+            hidden: string[];
+            /** @default [] */
+            order: string[];
+            /**
+             * @default null
+             * @enum {string|null}
+             */
+            period: "TODAY" | "YESTERDAY" | "THIS_WEEK" | "LAST_WEEK" | "THIS_MONTH" | "LAST_MONTH" | "LAST_7_DAYS" | "LAST_30_DAYS" | null;
+        };
+        WidgetDataRequest: {
+            period?: components["schemas"]["FigurePeriod"];
+            /** Format: uuid */
+            nodeId?: string;
+            /** Format: uuid */
+            territoryNodeId?: string;
+            /** Format: uuid */
+            teamId?: string;
+            /** Format: uuid */
+            userId?: string;
+            /** Format: uuid */
+            customerId?: string;
+            /** @default 1 */
+            page: number;
+        };
+        WidgetAttendance: {
+            date: string;
+            people: number;
+            expected: number;
+            attended: number;
+            late: number;
+            notCheckedIn: number;
+            onLeave: number;
+            absent: number;
+            dayOff: number;
+            list: {
+                /** Format: uuid */
+                userId: string;
+                name: string;
+                employeeCode: string | null;
+                /** @enum {string} */
+                state: "ATTENDED" | "NOT_CHECKED_IN" | "ON_LEAVE" | "ABSENT" | "DAY_OFF";
+                checkInAt: string | null;
+                lateMinutes: number | null;
+            }[];
+            page: number;
+            pageSize: number;
+            total: number;
+        };
+        WidgetVisits: {
+            date: string;
+            planned: number;
+            done: number;
+            plannedDone: number;
+            unplannedDone: number;
+            inProgress: number;
+            missed: number;
+        };
+        WidgetMissed: {
+            from: string;
+            to: string;
+            items: {
+                /** Format: uuid */
+                exceptionId: string;
+                date: string;
+                /** Format: uuid */
+                userId: string;
+                userName: string;
+                /** Format: uuid */
+                customerId: string | null;
+                customerName: string | null;
+                reason: string | null;
+            }[];
+            page: number;
+            pageSize: number;
+            total: number;
+        };
+        WidgetCoverage: {
+            figures: components["schemas"]["KpiValues"];
+            value: components["schemas"]["KpiValue"] | null;
+            covered: number | null;
+            due: number | null;
+            notVisited: number | null;
+        };
+        WidgetOrgCounts: {
+            items: {
+                /** @enum {string} */
+                key: "EMPLOYEES_ACTIVE" | "EMPLOYEES_INACTIVE" | "TEAMS" | "TERRITORIES" | "CUSTOMERS" | "BEATS";
+                value: number;
+            }[];
+        };
+        WidgetRanking: {
+            subject: {
+                /** @enum {string} */
+                kind: "ORG" | "NODE" | "USER" | "ME";
+                id?: string;
+                code?: string;
+                name?: string;
+            };
+            period: {
+                from: string;
+                to: string;
+                /** @enum {string} */
+                kind: "DAY" | "WEEK" | "MONTH" | "RANGE";
+                /** @enum {string} */
+                preset?: "TODAY" | "YESTERDAY" | "THIS_WEEK" | "LAST_WEEK" | "THIS_MONTH" | "LAST_MONTH" | "LAST_7_DAYS" | "LAST_30_DAYS";
+                periodId?: string;
+                running: boolean;
+                closed: boolean;
+            };
+            currency: string;
+            generatedAt: string;
+            asOf: string;
+            building?: {
+                from: string;
+            };
+            restated?: {
+                on: string;
+                codes: string[];
+            };
+            omitted: {
+                code: string;
+                /** @enum {string} */
+                reason: "INACTIVE" | "NOT_DEFINED" | "MODULE" | "PERMISSION" | "SCOPE";
+            }[];
+            columns: {
+                code: string;
+                label: string;
+                /** @enum {string} */
+                unit: "CURRENCY" | "COUNT" | "PERCENT" | "DURATION" | "DISTANCE";
+                /** @enum {string} */
+                direction: "UP" | "DOWN" | "NONE";
+            }[];
+            rows: {
+                key: {
+                    /** @enum {string} */
+                    kind: "NODE" | "USER";
+                    id: string;
+                    code: string;
+                    name: string;
+                    /** @enum {boolean} */
+                    inactive?: true;
+                } | {
+                    /** @enum {string} */
+                    kind: "DAY";
+                    date: string;
+                };
+                values: components["schemas"]["KpiValue"][];
+            }[];
+            totals: components["schemas"]["KpiValue"][];
+            pagination: {
+                page: number;
+                pageSize: number;
+                total: number;
+            };
+            /** @enum {boolean} */
+            hiddenPeople?: true;
+            minBase: number;
+            belowBase: number;
+        };
+        WidgetApprovals: {
+            waiting: number;
+            delegated: number;
+            overdue: number;
+            oldestAt: string | null;
+        };
+        WidgetExceptions: {
+            total: number;
+            escalated: number;
+            byKind: {
+                code: string;
+                label: string;
+                count: number;
+            }[];
+        };
+        WidgetReplanning: {
+            items: {
+                /** Format: uuid */
+                id: string;
+                /** Format: uuid */
+                userId: string;
+                userName: string;
+                from: string;
+                to: string;
+                trigger: string;
+                openVisits: number;
+            }[];
+            page: number;
+            pageSize: number;
+            total: number;
+        };
+        WidgetIssues: {
+            open: number;
+            overdue: number;
+            byState: {
+                code: string;
+                label: string;
+                count: number;
+            }[];
+        };
+        WidgetTasks: {
+            open: number;
+            dueToday: number;
+            overdue: number;
+        };
+        WidgetAlerts: {
+            items: {
+                /** @enum {string} */
+                alert: "TASKS_OVERDUE" | "APPROVALS_LATE" | "GPS_SILENT" | "DEVICES_TO_CHECK" | "VISITS_MISSED" | "VISITS_FLAGGED";
+                count: number;
+                windowDays: number | null;
+            }[];
+        };
+        WidgetLiveMap: {
+            points: {
+                /** Format: uuid */
+                userId: string;
+                name: string;
+                employeeCode: string | null;
+                lat: number;
+                lng: number;
+                /** @enum {string} */
+                status: "LIVE" | "STALE" | "OFFLINE" | "GPS_OFF" | "NOT_TRACKING";
+                lastSeenAt: string;
+            }[];
+            total: number;
+        };
+        WidgetMyBeat: {
+            date: string;
+            beats: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            }[];
+            visits: components["schemas"]["WidgetVisits"];
+            next: {
+                /** Format: uuid */
+                visitId: string;
+                /** Format: uuid */
+                customerId: string;
+                customerName: string;
+            } | null;
+        };
+        WidgetMyTarget: {
+            /** @enum {string} */
+            periodKind: "WEEK" | "MONTH";
+            from: string;
+            to: string;
+            items: {
+                type: components["schemas"]["TargetTypeInfo"];
+                target: number;
+                planned: number | null;
+                actual: number | null;
+                gap: number | null;
+                achievementPct: number | null;
+            }[];
+        };
+        WidgetMyPending: {
+            visitsPending: number;
+            visitsMissed: number;
+            tasksOverdue: number;
+            total: number;
+        };
+        WidgetMyAttendance: {
+            date: string;
+            /** @enum {string} */
+            state: "NOT_CHECKED_IN" | "CHECKED_IN" | "ON_BREAK" | "CHECKED_OUT";
+            /** @enum {string|null} */
+            dayOff: "HOLIDAY" | "WEEKLY_OFF" | "LEAVE" | null;
+            checkInAt: string | null;
+            checkOutAt: string | null;
+            lateMinutes: number | null;
+        };
+        WidgetData: {
+            /** Format: uuid */
+            id: string;
+            generatedAt: string;
+            filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            /** @enum {string} */
+            widget: "kpi_row" | "my_kpis" | "visit_trend";
+            data: components["schemas"]["KpiValues"];
+        } | {
+            /** Format: uuid */
+            id: string;
+            generatedAt: string;
+            filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            /** @enum {string} */
+            widget: "node_comparison";
+            data: components["schemas"]["KpiBreakdown"];
+        } | {
+            /** Format: uuid */
+            id: string;
+            generatedAt: string;
+            filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            /** @enum {string} */
+            widget: "ranking";
+            data: components["schemas"]["WidgetRanking"];
+        } | {
+            /** Format: uuid */
+            id: string;
+            generatedAt: string;
+            filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            /** @enum {string} */
+            widget: "coverage";
+            data: components["schemas"]["WidgetCoverage"];
+        } | {
+            /** Format: uuid */
+            id: string;
+            generatedAt: string;
+            filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            /** @enum {string} */
+            widget: "org_counts";
+            data: components["schemas"]["WidgetOrgCounts"];
+        } | {
+            /** Format: uuid */
+            id: string;
+            generatedAt: string;
+            filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            /** @enum {string} */
+            widget: "attendance_today" | "absent_today";
+            data: components["schemas"]["WidgetAttendance"];
+        } | {
+            /** Format: uuid */
+            id: string;
+            generatedAt: string;
+            filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            /** @enum {string} */
+            widget: "visits_today" | "my_visits";
+            data: components["schemas"]["WidgetVisits"];
+        } | {
+            /** Format: uuid */
+            id: string;
+            generatedAt: string;
+            filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            /** @enum {string} */
+            widget: "missed_today";
+            data: components["schemas"]["WidgetMissed"];
+        } | {
+            /** Format: uuid */
+            id: string;
+            generatedAt: string;
+            filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            /** @enum {string} */
+            widget: "team_live";
+            data: components["schemas"]["TeamLiveSummary"];
+        } | {
+            /** Format: uuid */
+            id: string;
+            generatedAt: string;
+            filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            /** @enum {string} */
+            widget: "approvals_waiting";
+            data: components["schemas"]["WidgetApprovals"];
+        } | {
+            /** Format: uuid */
+            id: string;
+            generatedAt: string;
+            filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            /** @enum {string} */
+            widget: "exceptions_open";
+            data: components["schemas"]["WidgetExceptions"];
+        } | {
+            /** Format: uuid */
+            id: string;
+            generatedAt: string;
+            filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            /** @enum {string} */
+            widget: "replanning_actions";
+            data: components["schemas"]["WidgetReplanning"];
+        } | {
+            /** Format: uuid */
+            id: string;
+            generatedAt: string;
+            filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            /** @enum {string} */
+            widget: "open_issues";
+            data: components["schemas"]["WidgetIssues"];
+        } | {
+            /** Format: uuid */
+            id: string;
+            generatedAt: string;
+            filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            /** @enum {string} */
+            widget: "tasks_open" | "my_tasks";
+            data: components["schemas"]["WidgetTasks"];
+        } | {
+            /** Format: uuid */
+            id: string;
+            generatedAt: string;
+            filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            /** @enum {string} */
+            widget: "alerts";
+            data: components["schemas"]["WidgetAlerts"];
+        } | {
+            /** Format: uuid */
+            id: string;
+            generatedAt: string;
+            filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            /** @enum {string} */
+            widget: "live_map";
+            data: components["schemas"]["WidgetLiveMap"];
+        } | {
+            /** Format: uuid */
+            id: string;
+            generatedAt: string;
+            filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            /** @enum {string} */
+            widget: "my_beat_today";
+            data: components["schemas"]["WidgetMyBeat"];
+        } | {
+            /** Format: uuid */
+            id: string;
+            generatedAt: string;
+            filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            /** @enum {string} */
+            widget: "my_target";
+            data: components["schemas"]["WidgetMyTarget"];
+        } | {
+            /** Format: uuid */
+            id: string;
+            generatedAt: string;
+            filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            /** @enum {string} */
+            widget: "my_pending_work";
+            data: components["schemas"]["WidgetMyPending"];
+        } | {
+            /** Format: uuid */
+            id: string;
+            generatedAt: string;
+            filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            /** @enum {string} */
+            widget: "my_attendance";
+            data: components["schemas"]["WidgetMyAttendance"];
+        };
+        MobileDashboard: {
+            templates: components["schemas"]["DashboardList"];
+            layout: components["schemas"]["DashboardLayout"];
+            data: {
+                /** Format: uuid */
+                id: string;
+                data: components["schemas"]["WidgetData"] | null;
+                error: string | null;
+            }[];
+        };
+        DashboardTemplateList: {
+            key: string;
+            labels: components["schemas"]["LanguageLabels"];
+            /** @enum {string} */
+            surface: "WEB" | "MOBILE" | "BOTH";
+            match: {
+                permission?: string;
+                scopes?: string[];
+                limitedDepth?: boolean;
+                roleTemplateKeys?: string[];
+            };
+            priority: number;
+            active: boolean;
+            version: number;
+            changed: boolean;
+            widgetCount: number;
+        }[];
+        DashboardTemplate: {
+            key: string;
+            labels: components["schemas"]["LanguageLabels"];
+            /** @enum {string} */
+            surface: "WEB" | "MOBILE" | "BOTH";
+            match: {
+                permission?: string;
+                scopes?: string[];
+                limitedDepth?: boolean;
+                roleTemplateKeys?: string[];
+            };
+            priority: number;
+            active: boolean;
+            version: number;
+            changed: boolean;
+            widgets: {
+                /** Format: uuid */
+                id: string;
+                /** @enum {string} */
+                widget: "kpi_row" | "org_counts" | "attendance_today" | "absent_today" | "visits_today" | "missed_today" | "visit_trend" | "coverage" | "target_achievement" | "target_trend" | "node_comparison" | "ranking" | "team_live" | "approvals_waiting" | "exceptions_open" | "replanning_actions" | "open_issues" | "tasks_open" | "alerts" | "live_map" | "my_beat_today" | "my_visits" | "my_tasks" | "my_target" | "my_kpis" | "my_pending_work" | "my_attendance";
+                labels: components["schemas"]["LanguageLabels"] | null;
+                enabled: boolean;
+                /** @enum {string} */
+                size: "S" | "M" | "L" | "FULL";
+                /** @enum {string} */
+                surface: "WEB" | "MOBILE" | "BOTH";
+                config: {
+                    [key: string]: unknown;
+                };
+                extraPermissions: string[];
+            }[];
+            catalogue: {
+                /** @enum {string} */
+                widget: "kpi_row" | "org_counts" | "attendance_today" | "absent_today" | "visits_today" | "missed_today" | "visit_trend" | "coverage" | "target_achievement" | "target_trend" | "node_comparison" | "ranking" | "team_live" | "approvals_waiting" | "exceptions_open" | "replanning_actions" | "open_issues" | "tasks_open" | "alerts" | "live_map" | "my_beat_today" | "my_visits" | "my_tasks" | "my_target" | "my_kpis" | "my_pending_work" | "my_attendance";
+                labels: components["schemas"]["LanguageLabels"];
+                requires: string[];
+                anyOf?: string[];
+                module: string | null;
+                fields: {
+                    key: string;
+                    /** @enum {string} */
+                    type: "KPI" | "KPIS" | "INT" | "CHOICE" | "ALERTS" | "COUNTS" | "KINDS";
+                    labels: components["schemas"]["LanguageLabels"];
+                    options?: string[];
+                    min?: number;
+                    max?: number;
+                    default: unknown;
+                }[];
+                /** @enum {boolean} */
+                available?: false;
+            }[];
+            optionKeys: {
+                alerts: {
+                    key: string;
+                    requires: string;
+                    module: string | null;
+                }[];
+                counts: {
+                    key: string;
+                    requires: string;
+                    module: string | null;
+                }[];
+            };
+            maxWidgets: number;
+        };
+        DashboardTemplateUpdateRequest: {
+            version: number;
+            active?: boolean;
+            labels?: {
+                en: string;
+                hi?: string;
+                mr?: string;
+            };
+            widgets?: {
+                /** Format: uuid */
+                id?: string;
+                /** @enum {string} */
+                widget: "kpi_row" | "org_counts" | "attendance_today" | "absent_today" | "visits_today" | "missed_today" | "visit_trend" | "coverage" | "target_achievement" | "target_trend" | "node_comparison" | "ranking" | "team_live" | "approvals_waiting" | "exceptions_open" | "replanning_actions" | "open_issues" | "tasks_open" | "alerts" | "live_map" | "my_beat_today" | "my_visits" | "my_tasks" | "my_target" | "my_kpis" | "my_pending_work" | "my_attendance";
+                labels?: {
+                    en: string;
+                    hi?: string;
+                    mr?: string;
+                } | null;
+                /** @default true */
+                enabled: boolean;
+                /**
+                 * @default M
+                 * @enum {string}
+                 */
+                size: "S" | "M" | "L" | "FULL";
+                /**
+                 * @default BOTH
+                 * @enum {string}
+                 */
+                surface: "WEB" | "MOBILE" | "BOTH";
+                /** @default {} */
+                config: {
+                    [key: string]: unknown;
+                };
+                /** @default [] */
+                extraPermissions: string[];
+            }[];
+            reason: string;
+        };
+        DashboardResetRequest: {
+            version: number;
+            reason: string;
+        };
         FormCreateRequest: {
             key: string;
             labels: components["schemas"]["LanguageLabels"];
@@ -14659,6 +18336,8 @@ export interface components {
                 correctionPending: boolean;
                 leaveTypeCode: string | null;
                 fieldWorkStartedAt?: string | null;
+                /** @enum {string|null} */
+                leavePart?: "MORNING" | "AFTERNOON" | null;
             }[];
             totals: {
                 /** @description Days whose status kinds include PRESENT (not late, early exit or half day). Not the number of days attended: see `attended`. */
@@ -14683,8 +18362,10 @@ export interface components {
                 workedOnOffDay: number;
                 /** @description The `leave` days counted in days: a full-day leave without a check-in is 1, a half-day leave without a check-in is 0.5. Show this as the leave total; `leave` stays the number of such days. */
                 leaveDays: number;
-                /** @description How many of the `leave` days were a half-day leave without a check-in (each 0.5 in `leaveDays`). The other half of such a day was not worked and is not in `absent`. */
+                /** @description How many of the `leave` days were a half-day leave without a check-in (each 0.5 in `leaveDays`). The other half of such a day was not worked: 0.5 in `absentDays` (not in `absent`, which counts days). */
                 halfDayLeaveNotWorked: number;
+                /** @description Absence counted in days, as Attendance % counts it: an `absent` day is 1, or its share when it has approved leave (a half day 0.5, the other 0.5 in `leaveDays`); a half-day leave without a check-in adds 0.5. A day closed ABSENT counts only in `absent`, also when it was worked (never in present, late, early exit, half day or on duty). An ABSENT row on a day that is no working day of the person (weekly off, holiday, before the first or after the last day) is in no total. */
+                absentDays?: number;
             };
         };
         MyAttendanceDay: {
@@ -14700,6 +18381,8 @@ export interface components {
             flags: string[];
             correctionPending: boolean;
             leaveTypeCode: string | null;
+            /** @enum {string|null} */
+            leavePart?: "MORNING" | "AFTERNOON" | null;
             nonWorking: {
                 /** @enum {string} */
                 kind: "HOLIDAY" | "WEEKLY_OFF";
@@ -14743,8 +18426,10 @@ export interface components {
                 workedOnOffDay: number;
                 /** @description The `leave` days counted in days: a full-day leave without a check-in is 1, a half-day leave without a check-in is 0.5. Show this as the leave total; `leave` stays the number of such days. */
                 leaveDays: number;
-                /** @description How many of the `leave` days were a half-day leave without a check-in (each 0.5 in `leaveDays`). The other half of such a day was not worked and is not in `absent`. */
+                /** @description How many of the `leave` days were a half-day leave without a check-in (each 0.5 in `leaveDays`). The other half of such a day was not worked: 0.5 in `absentDays` (not in `absent`, which counts days). */
                 halfDayLeaveNotWorked: number;
+                /** @description Absence counted in days, as Attendance % counts it: an `absent` day is 1, or its share when it has approved leave (a half day 0.5, the other 0.5 in `leaveDays`); a half-day leave without a check-in adds 0.5. A day closed ABSENT counts only in `absent`, also when it was worked (never in present, late, early exit, half day or on duty). An ABSENT row on a day that is no working day of the person (weekly off, holiday, before the first or after the last day) is in no total. */
+                absentDays?: number;
             };
         };
         AttendanceTeamToday: {
@@ -14832,1418 +18517,6 @@ export interface components {
             fileName: string | null;
             createdAt: string;
             finishedAt: string | null;
-        };
-        PlanningPeriod: {
-            /** Format: uuid */
-            id: string;
-            /** @enum {string} */
-            kind: "MONTH" | "WEEK" | "DAY";
-            startDate: string;
-            endDate: string;
-            /** Format: uuid */
-            parentId: string | null;
-            /** @enum {string} */
-            status: "OPEN" | "CLOSED";
-            label: string;
-            closedAt: string | null;
-            /** Format: uuid */
-            closedBy: string | null;
-            version: number;
-        };
-        PlanningPeriodList: components["schemas"]["PlanningPeriod"][];
-        PeriodsGenerateRequest: {
-            /** Format: date */
-            through?: string;
-        };
-        PeriodsGenerateResult: {
-            created: number;
-            from: string;
-            through: string;
-        };
-        PlanItemOrigin: {
-            /** Format: uuid */
-            itemId: string;
-            date: string | null;
-            /** Format: uuid */
-            userId: string | null;
-            userName: string | null;
-            /** Format: uuid */
-            planId: string;
-            reasonCode: string | null;
-            carryForwardCount: number;
-            moves: {
-                action: string;
-                fromDate: string | null;
-                toDate: string | null;
-                /** Format: uuid */
-                fromUserId: string | null;
-                /** Format: uuid */
-                toUserId: string | null;
-                reasonCode: string | null;
-                remark: string | null;
-                /** @enum {string} */
-                systemReason?: "HANDED_OVER";
-                at: string;
-            }[];
-        };
-        PlanItem: {
-            /** Format: uuid */
-            id: string;
-            /** Format: uuid */
-            planId: string;
-            /** @enum {string} */
-            itemType: "VISIT" | "COMMITMENT" | "ACTIVITY";
-            /** Format: uuid */
-            userId: string | null;
-            userName: string | null;
-            /** Format: uuid */
-            customerId: string | null;
-            customerCode: string | null;
-            customerName: string | null;
-            customerLat: number | null;
-            customerLng: number | null;
-            /** Format: uuid */
-            beatId: string | null;
-            beatCode: string | null;
-            date: string | null;
-            endDate: string | null;
-            sequence: number | null;
-            timeFrom: string | null;
-            timeTo: string | null;
-            purposeCode: string | null;
-            priorityCode: string | null;
-            expectedOutcome: string | null;
-            taskRef: string | null;
-            /** Format: uuid */
-            targetRef: string | null;
-            metricCode: string | null;
-            value: number | null;
-            title: string | null;
-            /** @enum {string} */
-            source: "GENERATED" | "MANUAL" | "CARRY_FORWARD" | "PENDING" | "REASSIGNED" | "RESCHEDULED" | "RECURRENCE" | "TEMPLATE" | "COPY" | "DUE" | "TASK" | "ISSUE" | "FOLLOW_UP";
-            /** Format: uuid */
-            originItemId: string | null;
-            /** Format: uuid */
-            originIssueId?: string | null;
-            /** Format: uuid */
-            sourceItemId: string | null;
-            /** @enum {string} */
-            state: "PLANNED" | "EXECUTED" | "MISSED" | "PENDING" | "CARRIED_FORWARD" | "REASSIGNED" | "RESCHEDULED" | "CANCELLED";
-            /** Format: uuid */
-            visitId: string | null;
-            visitStatus: string | null;
-            origin: components["schemas"]["PlanItemOrigin"] | null;
-            version: number;
-        };
-        WorkPlanRow: {
-            /** Format: uuid */
-            id: string;
-            /** @enum {string} */
-            kind: "MONTH" | "WEEK" | "DAY";
-            /** Format: uuid */
-            periodId: string;
-            periodStart: string;
-            periodEnd: string;
-            /** Format: uuid */
-            nodeId: string | null;
-            nodeName: string | null;
-            /** Format: uuid */
-            ownerUserId: string | null;
-            ownerName: string | null;
-            /** Format: uuid */
-            parentPlanId: string | null;
-            title: string;
-            status: string;
-            statusLabels: components["schemas"]["LanguageLabels"];
-            statusCategory: string;
-            workflowVersion: number;
-            locked: boolean;
-            lockedReason: string | null;
-            itemCount: number;
-            visitCount: number;
-            submittedAt: string | null;
-            approvedAt: string | null;
-            publishedAt: string | null;
-            /** Format: uuid */
-            approvalRequestId: string | null;
-            pendingApproval: boolean;
-            version: number;
-            createdAt: string;
-            updatedAt: string;
-            ownPlan?: boolean;
-            canDecide?: boolean;
-            origin?: string | null;
-        };
-        WorkPlanList: components["schemas"]["WorkPlanRow"][];
-        PlanAction: {
-            action: string;
-            to: string;
-            labels: components["schemas"]["LanguageLabels"];
-            reasonRequired: boolean;
-        };
-        PlanLoadWarning: {
-            /** @enum {string} */
-            code: "CAPACITY_EXCEEDED" | "DUPLICATE_VISIT" | "EXCEEDS_PARENT";
-            /** Format: date */
-            date: string;
-            planned: number | null;
-            max: number | null;
-            customers: {
-                /** Format: uuid */
-                id: string;
-                name: string | null;
-            }[];
-        };
-        PlanVersionEntry: {
-            version: number;
-            action: string;
-            status: string;
-            reason: string | null;
-            /** Format: uuid */
-            actorUserId: string | null;
-            actorName: string | null;
-            at: string;
-            itemCount: number;
-            warnings?: components["schemas"]["PlanLoadWarning"][];
-        };
-        PlanChangeRequestRow: {
-            /** Format: uuid */
-            id: string;
-            /** Format: uuid */
-            planId: string;
-            /** @enum {string} */
-            planKind: "MONTH" | "WEEK" | "DAY";
-            planTitle: string;
-            /** Format: uuid */
-            ownerUserId: string | null;
-            ownerName: string | null;
-            /** @enum {string} */
-            status: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
-            reason: string;
-            diff: {
-                add: {
-                    [key: string]: unknown;
-                }[];
-                remove: string[];
-                update: {
-                    /** Format: uuid */
-                    id: string;
-                    patch: {
-                        [key: string]: unknown;
-                    };
-                }[];
-            };
-            /** Format: uuid */
-            requestedBy: string;
-            requestedByName: string | null;
-            /** Format: uuid */
-            approvalRequestId: string | null;
-            /** Format: uuid */
-            decidedBy: string | null;
-            decidedAt: string | null;
-            decisionComment: string | null;
-            planVersion: number;
-            appliedVersion: number | null;
-            version: number;
-            createdAt: string;
-        };
-        PlanChangeRequestList: components["schemas"]["PlanChangeRequestRow"][];
-        PlanPolicyView: {
-            maxVisitsPerDay: number;
-            allowDuplicateVisits: boolean;
-            carryForwardEscalateAfter: number;
-            reapproveOnEdit: boolean;
-        };
-        WorkPlanDetail: {
-            /** Format: uuid */
-            id: string;
-            /** @enum {string} */
-            kind: "MONTH" | "WEEK" | "DAY";
-            /** Format: uuid */
-            periodId: string;
-            periodStart: string;
-            periodEnd: string;
-            /** Format: uuid */
-            nodeId: string | null;
-            nodeName: string | null;
-            /** Format: uuid */
-            ownerUserId: string | null;
-            ownerName: string | null;
-            /** Format: uuid */
-            parentPlanId: string | null;
-            title: string;
-            status: string;
-            statusLabels: components["schemas"]["LanguageLabels"];
-            statusCategory: string;
-            workflowVersion: number;
-            locked: boolean;
-            lockedReason: string | null;
-            itemCount: number;
-            visitCount: number;
-            submittedAt: string | null;
-            approvedAt: string | null;
-            publishedAt: string | null;
-            /** Format: uuid */
-            approvalRequestId: string | null;
-            pendingApproval: boolean;
-            version: number;
-            createdAt: string;
-            updatedAt: string;
-            ownPlan?: boolean;
-            canDecide?: boolean;
-            origin?: string | null;
-            policy: components["schemas"]["PlanPolicyView"];
-            notes: string | null;
-            customData: {
-                [key: string]: unknown;
-            };
-            items: components["schemas"]["PlanItem"][];
-            actions: components["schemas"]["PlanAction"][];
-            editable: boolean;
-            changeRequests: components["schemas"]["PlanChangeRequestRow"][];
-            versions: components["schemas"]["PlanVersionEntry"][];
-        };
-        PlanItemInput: {
-            /**
-             * @default VISIT
-             * @enum {string}
-             */
-            itemType: "VISIT" | "COMMITMENT" | "ACTIVITY";
-            /** Format: uuid */
-            customerId?: string | null;
-            /** Format: uuid */
-            beatId?: string | null;
-            /** Format: date */
-            date?: string | null;
-            /** Format: date */
-            endDate?: string | null;
-            sequence?: number | null;
-            timeFrom?: string | null;
-            timeTo?: string | null;
-            purposeCode?: string | null;
-            priorityCode?: string | null;
-            expectedOutcome?: string | null;
-            taskRef?: string | null;
-            /** Format: uuid */
-            targetRef?: string | null;
-            metricCode?: string | null;
-            value?: number | null;
-            title?: string | null;
-        };
-        WorkPlanCreateRequest: {
-            /** @enum {string} */
-            kind: "MONTH" | "WEEK" | "DAY";
-            /** Format: uuid */
-            periodId?: string;
-            /** Format: date */
-            date?: string;
-            /** Format: uuid */
-            ownerUserId?: string;
-            /** Format: uuid */
-            nodeId?: string;
-            title?: string;
-            notes?: string;
-            customData?: {
-                [key: string]: unknown;
-            };
-            items?: components["schemas"]["PlanItemInput"][];
-            generate?: boolean;
-        };
-        WorkPlanUpdateRequest: {
-            version: number;
-            title?: string;
-            notes?: string | null;
-            customData?: {
-                [key: string]: unknown;
-            };
-            reason?: string;
-        };
-        PlanItemsAddRequest: {
-            version: number;
-            items: components["schemas"]["PlanItemInput"][];
-            reason?: string;
-        };
-        PlanItemPatch: {
-            /** Format: uuid */
-            customerId?: string | null;
-            /** Format: uuid */
-            beatId?: string | null;
-            /** Format: date */
-            date?: string | null;
-            /** Format: date */
-            endDate?: string | null;
-            sequence?: number | null;
-            timeFrom?: string | null;
-            timeTo?: string | null;
-            purposeCode?: string | null;
-            priorityCode?: string | null;
-            expectedOutcome?: string | null;
-            taskRef?: string | null;
-            /** Format: uuid */
-            targetRef?: string | null;
-            metricCode?: string | null;
-            value?: number | null;
-            title?: string | null;
-        };
-        PlanItemsUpdateRequest: {
-            version: number;
-            items: {
-                /** Format: uuid */
-                id: string;
-                patch: components["schemas"]["PlanItemPatch"];
-            }[];
-            reason?: string;
-        };
-        PlanItemsRemoveRequest: {
-            version: number;
-            itemIds: string[];
-            reason?: string;
-        };
-        PlanEditRequest: {
-            version: number;
-            reason: string;
-            /** @default [] */
-            remove: string[];
-            /** @default [] */
-            update: {
-                /** Format: uuid */
-                id: string;
-                patch: components["schemas"]["PlanItemPatch"];
-            }[];
-            /** @default [] */
-            add: components["schemas"]["PlanItemInput"][];
-            /** @default [] */
-            sequences: {
-                /** Format: date */
-                date: string;
-                itemIds: (string)[];
-            }[];
-        };
-        PlanStateEntry: {
-            code: string;
-            labels: {
-                [key: string]: string;
-            };
-            category: string;
-            initial: boolean;
-            terminal: boolean;
-            version: number;
-        };
-        PlanStateList: components["schemas"]["PlanStateEntry"][];
-        PlanSequenceRequest: {
-            version: number;
-            /** Format: date */
-            date: string;
-            itemIds: string[];
-        };
-        PlanTransitionRequest: {
-            action: string;
-            version: number;
-            comment?: string;
-        };
-        PlanVersionsResult: components["schemas"]["PlanVersionEntry"][];
-        PlanVersionSnapshot: {
-            version: number;
-            action: string;
-            status: string;
-            reason: string | null;
-            /** Format: uuid */
-            actorUserId: string | null;
-            actorName: string | null;
-            at: string;
-            itemCount: number;
-            warnings?: components["schemas"]["PlanLoadWarning"][];
-            snapshot: {
-                [key: string]: unknown;
-            };
-        };
-        PlanChangeRequestCreate: {
-            version: number;
-            reason: string;
-            /** @default [] */
-            add: components["schemas"]["PlanItemInput"][];
-            /** @default [] */
-            remove: string[];
-            /** @default [] */
-            update: {
-                /** Format: uuid */
-                id: string;
-                patch: components["schemas"]["PlanItemPatch"];
-            }[];
-        };
-        PlanChangeDecisionRequest: {
-            /** @enum {string} */
-            decision: "APPROVE" | "REJECT";
-            version: number;
-            comment?: string;
-        };
-        PlanChangeCancelRequest: {
-            version: number;
-            comment?: string;
-        };
-        MobileDayPlanCreateRequest: {
-            /** Format: date */
-            date: string;
-            items: components["schemas"]["PlanItemInput"][];
-            title?: string;
-            notes?: string;
-            /** @default true */
-            submit: boolean;
-        };
-        MobileClosedPlan: {
-            /** Format: uuid */
-            id: string;
-            /** @enum {string} */
-            kind: "WEEK" | "DAY";
-            status: string;
-            workflowVersion: number;
-            action: string;
-            periodStart: string;
-            periodEnd: string;
-            reason: string | null;
-            decidedBy: {
-                /** Format: uuid */
-                id: string;
-                name: string;
-            } | null;
-            decidedAt: string;
-        };
-        MobileOwnDayStart: {
-            firstDay: string | null;
-            lockTime: string;
-            todayLocked: boolean;
-            horizonEnd: string;
-        };
-        MobilePlans: {
-            date: string;
-            week: components["schemas"]["WorkPlanDetail"] | null;
-            day: components["schemas"]["WorkPlanDetail"] | null;
-            closedWeek: components["schemas"]["MobileClosedPlan"] | null;
-            closedDay: components["schemas"]["MobileClosedPlan"] | null;
-            ownDay: components["schemas"]["MobileOwnDayStart"] | null;
-        };
-        GenerationSkip: {
-            customerId: string;
-            date: string;
-            /** @enum {string} */
-            reason: "CAPACITY" | "DUPLICATE" | "NON_WORKING" | "NOT_DUE" | "INACTIVE" | "NOT_REACHABLE" | "OUTSIDE_PERIOD";
-        };
-        PlanGenerateRequest: {
-            version: number;
-        };
-        PlanGenerateResult: {
-            added: number;
-            skipped: components["schemas"]["GenerationSkip"][];
-            plan: components["schemas"]["WorkPlanDetail"];
-        };
-        PlanImpact: {
-            planId: string;
-            ok: boolean;
-            policy: components["schemas"]["PlanPolicyView"];
-            waitingCarryForwards: number;
-            leavePending?: {
-                requestId: string;
-                fromDate: string;
-                toDate: string;
-                typeCode: string;
-                days: number;
-            }[];
-            days: {
-                date: string;
-                working: boolean;
-                /** @enum {string|null} */
-                reason: "WEEKLY_OFF" | "HOLIDAY" | "ABSENCE" | "LEAVE" | "NOT_WORKING_DAY" | null;
-                planned: number;
-                capacity: number;
-                overCapacity: boolean;
-            }[];
-            capacity: {
-                date: string;
-                planned: number;
-                max: number;
-            }[];
-            beatGaps?: {
-                /** @enum {string} */
-                code: "NO_BEATS" | "NO_DAYS" | "NO_DAY_LEFT" | "NO_CUSTOMERS";
-                beatId: string | null;
-                beatName: string | null;
-            }[];
-            beatGapsTotal?: number;
-            duplicates: {
-                date: string;
-                customerId: string;
-                itemIds: string[];
-            }[];
-            nonWorkingConflicts: {
-                itemId: string;
-                date: string;
-                /** @enum {string} */
-                reason: "WEEKLY_OFF" | "HOLIDAY" | "ABSENCE" | "LEAVE" | "NOT_WORKING_DAY";
-            }[];
-            inactiveCustomers: {
-                itemId: string;
-                customerId: string | null;
-            }[];
-            targetWarnings: {
-                metricCode: string;
-                targetId: string;
-                allocationId: string | null;
-                parentValue: number;
-                allocated: number;
-                remaining: number;
-                blocking: boolean;
-            }[];
-        };
-        DailyGenerateRequest: {
-            /** Format: date */
-            date: string;
-            ownerUserIds?: string[];
-        };
-        DailyGenerateResult: {
-            plans: number;
-            items: number;
-            started: number;
-        };
-        DailyPublishRequest: {
-            /** Format: date */
-            date: string;
-            planIds?: string[];
-            ownerUserIds?: string[];
-        };
-        DailyPublishResult: {
-            plans: number;
-            visits: number;
-            planIds: string[];
-        };
-        PlanCandidate: {
-            customerId: string;
-            code: string | null;
-            name: string;
-            lat: number | null;
-            lng: number | null;
-            category: string | null;
-            customerClass: string | null;
-            territoryNodeId: string | null;
-            beatIds: string[];
-            everyNDays: number | null;
-            lastVisitDate: string | null;
-            nextDueDate: string | null;
-            due: boolean;
-            plannedDates: string[];
-        };
-        PlanCandidateList: components["schemas"]["PlanCandidate"][];
-        PlanCopyRequest: {
-            version: number;
-            /** Format: uuid */
-            sourcePlanId: string;
-            reason?: string;
-        };
-        PlanBulkResult: {
-            added: number;
-            skipped: components["schemas"]["GenerationSkip"][];
-            plan: components["schemas"]["WorkPlanDetail"];
-        };
-        PlanTemplateItem: {
-            weekday: number;
-            /** Format: uuid */
-            customerId: string;
-            sequence?: number | null;
-            purposeCode?: string | null;
-            priorityCode?: string | null;
-            timeFrom?: string | null;
-            timeTo?: string | null;
-            expectedOutcome?: string | null;
-        };
-        PlanTemplate: {
-            id: string;
-            name: string;
-            labels: components["schemas"]["LanguageLabels"];
-            kind: string;
-            ownerUserId: string | null;
-            items: components["schemas"]["PlanTemplateItem"][];
-            itemCount: number;
-            createdBy: string | null;
-            version: number;
-            createdAt: string;
-            updatedAt: string;
-        };
-        PlanTemplateList: components["schemas"]["PlanTemplate"][];
-        PlanTemplateCreateRequest: {
-            name: string;
-            labels?: components["schemas"]["LanguageLabels"];
-            /** Format: uuid */
-            ownerUserId?: string | null;
-            items?: components["schemas"]["PlanTemplateItem"][];
-            /** Format: uuid */
-            fromPlanId?: string;
-        };
-        PlanTemplateUpdateRequest: {
-            version: number;
-            name?: string;
-            labels?: components["schemas"]["LanguageLabels"];
-            items?: components["schemas"]["PlanTemplateItem"][];
-        };
-        PlanTemplateApplyRequest: {
-            version: number;
-            /** Format: uuid */
-            templateId: string;
-        };
-        PlanRecurrence: {
-            id: string;
-            ownerUserId: string;
-            ownerName: string | null;
-            customerId: string;
-            customerName: string | null;
-            /** @enum {string} */
-            pattern: "WEEKLY" | "EVERY_N_WEEKS" | "MONTHLY_DAY";
-            weekday: number | null;
-            intervalWeeks: number | null;
-            dayOfMonth: number | null;
-            startDate: string;
-            endDate: string | null;
-            purposeCode: string | null;
-            priorityCode: string | null;
-            timeFrom: string | null;
-            timeTo: string | null;
-            active: boolean;
-            version: number;
-        };
-        PlanRecurrenceList: components["schemas"]["PlanRecurrence"][];
-        PlanRecurrenceCreateRequest: {
-            /** @enum {string} */
-            pattern: "WEEKLY" | "EVERY_N_WEEKS" | "MONTHLY_DAY";
-            weekday?: number | null;
-            intervalWeeks?: number | null;
-            dayOfMonth?: number | null;
-            /** Format: date */
-            startDate: string;
-            /** Format: date */
-            endDate?: string | null;
-            purposeCode?: string | null;
-            priorityCode?: string | null;
-            timeFrom?: string | null;
-            timeTo?: string | null;
-            /** Format: uuid */
-            ownerUserId: string;
-            /** Format: uuid */
-            customerId: string;
-        };
-        PlanRecurrenceUpdateRequest: {
-            /** @enum {string} */
-            pattern?: "WEEKLY" | "EVERY_N_WEEKS" | "MONTHLY_DAY";
-            weekday?: number | null;
-            intervalWeeks?: number | null;
-            dayOfMonth?: number | null;
-            /** Format: date */
-            startDate?: string;
-            /** Format: date */
-            endDate?: string | null;
-            purposeCode?: string | null;
-            priorityCode?: string | null;
-            timeFrom?: string | null;
-            timeTo?: string | null;
-            version: number;
-            active?: boolean;
-        };
-        TargetTypeInfo: {
-            code: string;
-            labels: components["schemas"]["LanguageLabels"];
-            unit: string;
-            aggregation: string;
-            kpiKey: string | null;
-        };
-        TargetAchievement: {
-            typeCode: string;
-            type: components["schemas"]["TargetTypeInfo"];
-            target: number | null;
-            planned: number | null;
-            actual: number | null;
-            gap: number | null;
-            achievementPct: number | null;
-        };
-        TargetAllocation: {
-            id: string;
-            parentAllocationId: string | null;
-            nodeId: string | null;
-            nodeName: string | null;
-            levelKey: string | null;
-            userId: string | null;
-            userName: string | null;
-            value: number;
-            remaining: number | null;
-            childCount: number;
-            version: number;
-            updatedAt: string;
-        };
-        TargetRow: {
-            id: string;
-            periodId: string;
-            periodKind: string;
-            periodStart: string;
-            periodEnd: string;
-            periodLabel: string;
-            nodeId: string;
-            nodeName: string | null;
-            typeCode: string;
-            type: components["schemas"]["TargetTypeInfo"];
-            value: number;
-            allocated: number;
-            remaining: number | null;
-            status: string;
-            statusLabels: {
-                [key: string]: string;
-            };
-            statusCategory: string;
-            actions: {
-                action: string;
-                to: string;
-                labels: {
-                    [key: string]: string;
-                };
-            }[];
-            /** @enum {string} */
-            viewerScope: "TARGET" | "SHARE";
-            notes: string | null;
-            approvalRequestId: string | null;
-            publishedAt: string | null;
-            version: number;
-            createdAt: string;
-            updatedAt: string;
-        };
-        TargetList: components["schemas"]["TargetRow"][];
-        TargetDetail: {
-            id: string;
-            periodId: string;
-            periodKind: string;
-            periodStart: string;
-            periodEnd: string;
-            periodLabel: string;
-            nodeId: string;
-            nodeName: string | null;
-            typeCode: string;
-            type: components["schemas"]["TargetTypeInfo"];
-            value: number;
-            allocated: number;
-            remaining: number | null;
-            status: string;
-            statusLabels: {
-                [key: string]: string;
-            };
-            statusCategory: string;
-            actions: {
-                action: string;
-                to: string;
-                labels: {
-                    [key: string]: string;
-                };
-            }[];
-            /** @enum {string} */
-            viewerScope: "TARGET" | "SHARE";
-            notes: string | null;
-            approvalRequestId: string | null;
-            publishedAt: string | null;
-            version: number;
-            createdAt: string;
-            updatedAt: string;
-            allocations: components["schemas"]["TargetAllocation"][];
-            myShare: {
-                allocationId: string | null;
-                nodeId: string;
-                nodeName: string | null;
-                value: number;
-                allocated: number;
-                remaining: number;
-            } | null;
-            allocatable: {
-                /** @enum {string} */
-                kind: "NODE" | "USER";
-                nodeId: string | null;
-                userId: string | null;
-                name: string;
-                levelKey: string | null;
-                allocationId: string | null;
-                value: number | null;
-            }[];
-            achievement: components["schemas"]["TargetAchievement"];
-        };
-        TargetCreateRequest: {
-            /** @enum {string} */
-            periodKind: "MONTH" | "WEEK";
-            /** Format: date */
-            date?: string;
-            /** Format: uuid */
-            periodId?: string;
-            /** Format: uuid */
-            nodeId?: string;
-            typeCode: string;
-            value: number;
-            notes?: string | null;
-        };
-        TargetUpdateRequest: {
-            version: number;
-            value?: number;
-            notes?: string | null;
-            reason: string;
-        };
-        TargetAllocateRequest: {
-            version: number;
-            /** Format: uuid */
-            parentAllocationId?: string | null;
-            allocations: {
-                /** Format: uuid */
-                nodeId?: string;
-                /** Format: uuid */
-                userId?: string;
-                value: number;
-            }[];
-            reason?: string;
-        };
-        TargetTransitionRequest: {
-            action: string;
-            version: number;
-            comment?: string;
-        };
-        TargetHistoryEntry: {
-            id: string;
-            action: string;
-            allocationId: string | null;
-            before: unknown;
-            after: unknown;
-            reason: string | null;
-            actorUserId: string | null;
-            actorName: string | null;
-            at: string;
-        };
-        TargetHistoryList: components["schemas"]["TargetHistoryEntry"][];
-        AchievementResult: {
-            frozen: boolean;
-            periodId: string | null;
-            periodKind: string;
-            periodStart: string;
-            periodEnd: string;
-            periodLabel: string;
-            /** @enum {string} */
-            subjectKind: "NODE" | "USER";
-            subjectId: string;
-            subjectName: string | null;
-            items: components["schemas"]["TargetAchievement"][];
-            kpis: {
-                code: string;
-                labels: components["schemas"]["LanguageLabels"];
-                unit: string;
-                value: number | null;
-            }[];
-            asOf: string;
-        };
-        MobileTargets: {
-            periodKind: string;
-            periodId: string | null;
-            periodStart: string;
-            periodEnd: string;
-            periodLabel: string;
-            items: components["schemas"]["TargetAchievement"][];
-            asOf: string;
-        };
-        ExceptionActionEntry: {
-            id: string;
-            action: string;
-            params: {
-                [key: string]: unknown;
-            };
-            newPlanItemId: string | null;
-            newVisitId: string | null;
-            newUserId: string | null;
-            newDate: string | null;
-            reason: string | null;
-            remark: string | null;
-            actorUserId: string | null;
-            actorName: string | null;
-            at: string;
-        };
-        PendingAction: {
-            /** @enum {string} */
-            action: "RESCHEDULE" | "REASSIGN" | "CARRY_FORWARD";
-            /** Format: uuid */
-            userId: string;
-            /** Format: date */
-            date: string | null;
-            reason: string | null;
-            remark: string | null;
-        };
-        CarryForwardRecordRow: {
-            id: string;
-            originItemId: string | null;
-            fromItemId: string | null;
-            fromVisitId?: string | null;
-            toItemId: string | null;
-            exceptionId: string | null;
-            decision: string;
-            customerId: string | null;
-            customerName: string | null;
-            originalUserId: string;
-            originalUserName: string | null;
-            originalDate: string;
-            originalWeek: string | null;
-            newUserId: string;
-            newUserName: string | null;
-            newDate: string;
-            newWeek: string | null;
-            reasonCode: string | null;
-            remark: string | null;
-            /** @enum {string} */
-            systemReason?: "HANDED_OVER";
-            chainCount: number;
-            actorUserId: string | null;
-            /** Format: uuid */
-            pendingRequestId: string | null;
-            pendingAction: components["schemas"]["PendingAction"] | null;
-            version: number;
-            at: string;
-        };
-        CarryForwardRecordList: components["schemas"]["CarryForwardRecordRow"][];
-        ExceptionActionOption: {
-            action: string;
-            labels: {
-                [key: string]: string;
-            };
-            reasonRequired: boolean;
-            dateRequired: boolean;
-            userRequired: boolean;
-        };
-        ExceptionRow: {
-            availableActions: components["schemas"]["ExceptionActionOption"][];
-            id: string;
-            /** @enum {string} */
-            kind: "MISSED" | "PENDING" | "ABSENCE" | "PRESENT_NO_VISIT" | "PLANNED_MOVE";
-            /** @enum {string} */
-            status: "OPEN" | "ACTIONED" | "CLOSED";
-            userId: string;
-            userName: string | null;
-            customerId: string | null;
-            customerName: string | null;
-            visitId: string | null;
-            planItemId: string | null;
-            date: string;
-            reasonCode: string | null;
-            remark: string | null;
-            ownerUserId: string | null;
-            ownerName: string | null;
-            escalationLevel: number;
-            source: string;
-            replanningEventId: string | null;
-            carryForwardCount: number;
-            pendingAction: components["schemas"]["PendingAction"] | null;
-            approvalRequestId: string | null;
-            lastAction: string | null;
-            version: number;
-            createdAt: string;
-            updatedAt: string;
-        };
-        ExceptionList: components["schemas"]["ExceptionRow"][];
-        ExceptionDetail: {
-            availableActions: components["schemas"]["ExceptionActionOption"][];
-            id: string;
-            /** @enum {string} */
-            kind: "MISSED" | "PENDING" | "ABSENCE" | "PRESENT_NO_VISIT" | "PLANNED_MOVE";
-            /** @enum {string} */
-            status: "OPEN" | "ACTIONED" | "CLOSED";
-            userId: string;
-            userName: string | null;
-            customerId: string | null;
-            customerName: string | null;
-            visitId: string | null;
-            planItemId: string | null;
-            date: string;
-            reasonCode: string | null;
-            remark: string | null;
-            ownerUserId: string | null;
-            ownerName: string | null;
-            escalationLevel: number;
-            source: string;
-            replanningEventId: string | null;
-            carryForwardCount: number;
-            pendingAction: components["schemas"]["PendingAction"] | null;
-            approvalRequestId: string | null;
-            lastAction: string | null;
-            version: number;
-            createdAt: string;
-            updatedAt: string;
-            actions: components["schemas"]["ExceptionActionEntry"][];
-            chain: components["schemas"]["CarryForwardRecordRow"][];
-            policy: {
-                carryForwardEscalateAfter: number;
-            };
-        };
-        ExceptionCounts: {
-            status: string | null;
-            byKind: {
-                [key: string]: number;
-            };
-            escalated: number;
-            mine: number;
-            total: number;
-        };
-        ExceptionActionRequest: {
-            version: number;
-            /** @enum {string} */
-            action: "RESCHEDULE" | "REASSIGN" | "CARRY_FORWARD" | "CANCEL" | "ESCALATE" | "CLOSE";
-            /** Format: date */
-            date?: string;
-            /** Format: uuid */
-            userId?: string;
-            reason?: string;
-            remark?: string;
-        };
-        ExceptionBulkActionRequest: {
-            items: {
-                /** Format: uuid */
-                id: string;
-                version: number;
-            }[];
-            /** @enum {string} */
-            action: "RESCHEDULE" | "REASSIGN" | "CARRY_FORWARD" | "CANCEL" | "ESCALATE" | "CLOSE";
-            /** Format: date */
-            date?: string;
-            /** Format: uuid */
-            userId?: string;
-            reason?: string;
-            remark?: string;
-        };
-        PlanItemsMoveRequest: {
-            version: number;
-            /** @enum {string} */
-            action: "REASSIGN" | "RESCHEDULE";
-            itemIds?: string[];
-            /** Format: date */
-            date?: string;
-            /** Format: uuid */
-            userId?: string;
-            reason: string;
-            remark?: string;
-        };
-        PlanItemsMoveResult: {
-            moved: components["schemas"]["ExceptionRow"][];
-            plan: components["schemas"]["WorkPlanDetail"];
-        };
-        ExceptionBulkActionResult: {
-            id: string;
-            ok: boolean;
-            exception: components["schemas"]["ExceptionRow"] | null;
-            error: {
-                code: string;
-                message: string;
-                details?: unknown;
-            } | null;
-        }[];
-        CarryForwardReassignRequest: {
-            version?: number;
-            /** Format: uuid */
-            userId: string;
-            /** Format: date */
-            date?: string;
-            reason: string;
-            remark?: string | null;
-        };
-        ReplanningEventRow: {
-            id: string;
-            userId: string;
-            userName: string | null;
-            fromDate: string;
-            toDate: string;
-            trigger: string;
-            leaveRequestId?: string | null;
-            reason: string | null;
-            remark: string | null;
-            /** @enum {string} */
-            status: "OPEN" | "DONE" | "CANCELLED";
-            ownerUserId: string | null;
-            ownerName: string | null;
-            affectedCount: number;
-            openCount: number;
-            version: number;
-            createdAt: string;
-            updatedAt: string;
-            closedAt: string | null;
-        };
-        ReplanningEventList: components["schemas"]["ReplanningEventRow"][];
-        ReplanningEventDetail: {
-            id: string;
-            userId: string;
-            userName: string | null;
-            fromDate: string;
-            toDate: string;
-            trigger: string;
-            leaveRequestId?: string | null;
-            reason: string | null;
-            remark: string | null;
-            /** @enum {string} */
-            status: "OPEN" | "DONE" | "CANCELLED";
-            ownerUserId: string | null;
-            ownerName: string | null;
-            affectedCount: number;
-            openCount: number;
-            version: number;
-            createdAt: string;
-            updatedAt: string;
-            closedAt: string | null;
-            affected: components["schemas"]["ExceptionRow"][];
-            affectedTotal: number;
-            affectedHasMore: boolean;
-            availability: {
-                userId: string;
-                userName: string;
-                days: {
-                    date: string;
-                    planned: number;
-                    capacity: number;
-                    free: number;
-                    available: boolean;
-                }[];
-            }[];
-            suggestions: {
-                exceptionId: string;
-                customerId?: string | null;
-                customerName?: string | null;
-                userId: string;
-                userName: string;
-                date: string;
-                /** @enum {string} */
-                basis: "SAME_BEAT" | "NEAREST" | "CAPACITY";
-                distanceKm: number | null;
-                free: number;
-            }[];
-        };
-        ReplanningCreateRequest: {
-            /** Format: uuid */
-            userId: string;
-            /** Format: date */
-            fromDate: string;
-            /** Format: date */
-            toDate: string;
-            reason?: string;
-            remark?: string;
-        };
-        ReplanningTransitionRequest: {
-            /** @enum {string} */
-            action: "close" | "cancel";
-            version: number;
-            comment?: string;
-        };
-        IssueSummary: {
-            id: string;
-            typeCode: string | null;
-            title: string;
-            description: string | null;
-            status: string;
-            statusLabels: {
-                [key: string]: string;
-            } | null;
-            statusCategory: string | null;
-            raisedBy: {
-                id: string;
-                name: string;
-            } | null;
-            owner: {
-                id: string;
-                name: string;
-            } | null;
-            customerId: string | null;
-            visitId: string | null;
-            exceptionId: string | null;
-            escalationLevel: number;
-            slaDueAt: string | null;
-            overdue: boolean;
-            resolvedAt: string | null;
-            commentCount: number;
-            version: number;
-            createdAt: string;
-            updatedAt: string;
-        };
-        IssueList: components["schemas"]["IssueSummary"][];
-        IssueDetail: {
-            id: string;
-            typeCode: string | null;
-            title: string;
-            description: string | null;
-            status: string;
-            statusLabels: {
-                [key: string]: string;
-            } | null;
-            statusCategory: string | null;
-            raisedBy: {
-                id: string;
-                name: string;
-            } | null;
-            owner: {
-                id: string;
-                name: string;
-            } | null;
-            customerId: string | null;
-            visitId: string | null;
-            exceptionId: string | null;
-            escalationLevel: number;
-            slaDueAt: string | null;
-            overdue: boolean;
-            resolvedAt: string | null;
-            commentCount: number;
-            version: number;
-            createdAt: string;
-            updatedAt: string;
-            canComment: boolean;
-            actions: {
-                action: string;
-                to: string;
-                labels: {
-                    [key: string]: string;
-                } | null;
-                reasonRequired: boolean;
-            }[];
-            comments: {
-                id: string;
-                kind: string;
-                author: {
-                    id: string;
-                    name: string;
-                } | null;
-                body: string;
-                metadata: {
-                    [key: string]: unknown;
-                };
-                createdAt: string;
-                /** Format: uuid */
-                clientId: string | null;
-            }[];
-        };
-        IssueCreateRequest: {
-            title: string;
-            description?: string | null;
-            typeCode?: string;
-            /** Format: uuid */
-            toUserId?: string;
-            /** Format: uuid */
-            customerId?: string | null;
-            /** Format: uuid */
-            visitId?: string | null;
-            operationId?: string;
-        };
-        IssueCommentRequest: {
-            body: string;
-            operationId?: string;
-        };
-        IssueTransitionRequest: {
-            action: string;
-            version: number;
-            comment?: string;
-        };
-        IssueEscalateRequest: {
-            version: number;
-            comment?: string;
-        };
-        WeekCloseRequest: {
-            /** Format: uuid */
-            periodId?: string;
-            /** Format: date */
-            date?: string;
-        };
-        WeekClosureRow: {
-            id: string;
-            periodId: string;
-            periodStart: string;
-            periodEnd: string;
-            periodLabel: string;
-            /** @enum {string} */
-            status: "RUNNING" | "DONE";
-            closedBy: string | null;
-            closedByName: string | null;
-            startedAt: string;
-            finishedAt: string | null;
-            durationMs: number | null;
-            employees: number;
-            pendingFlagged: number;
-            carriedForward: number;
-            plansCompleted: number;
-            totals: {
-                [key: string]: number;
-            };
-            timings: {
-                [key: string]: number;
-            };
-            scoped?: boolean;
-        };
-        WeekClosureList: components["schemas"]["WeekClosureRow"][];
-        WeekSummary: {
-            periodId: string;
-            periodStart: string;
-            periodEnd: string;
-            periodLabel: string;
-            frozen: boolean;
-            closure: components["schemas"]["WeekClosureRow"] | null;
-            totals: {
-                employees: number;
-                planned: number;
-                completed: number;
-                missed: number;
-                pending: number;
-                carriedForward: number;
-                rescheduled: number;
-                reassigned: number;
-                unplanned: number;
-                sales: number;
-                collection: number;
-                coveragePct: number | null;
-                productivePct: number | null;
-                adherencePct: number | null;
-                target: number | null;
-                achievementPct: number | null;
-                gap: number | null;
-            };
-            nodes: {
-                employees: number;
-                planned: number;
-                completed: number;
-                missed: number;
-                pending: number;
-                carriedForward: number;
-                rescheduled: number;
-                reassigned: number;
-                unplanned: number;
-                sales: number;
-                collection: number;
-                coveragePct: number | null;
-                productivePct: number | null;
-                adherencePct: number | null;
-                target: number | null;
-                achievementPct: number | null;
-                gap: number | null;
-                nodeId: string;
-                nodeName: string;
-            }[];
-            employees: {
-                employees: number;
-                planned: number;
-                completed: number;
-                missed: number;
-                pending: number;
-                carriedForward: number;
-                rescheduled: number;
-                reassigned: number;
-                unplanned: number;
-                sales: number;
-                collection: number;
-                coveragePct: number | null;
-                productivePct: number | null;
-                adherencePct: number | null;
-                target: number | null;
-                achievementPct: number | null;
-                gap: number | null;
-                userId: string;
-                userName: string;
-                nodeId: string | null;
-                nodeName: string | null;
-            }[];
-            total: number;
-            page: number;
-            pageSize: number;
         };
         TaskCreateRequest: {
             title: string;
@@ -17375,1244 +19648,6 @@ export interface components {
             id: string;
             /** @enum {boolean} */
             deleted: true;
-        };
-        DuplicateCandidate: {
-            /** Format: uuid */
-            id: string | null;
-            name: string | null;
-            code: string | null;
-            distanceM: number | null;
-            score: number | null;
-            matchedOn: ("phone" | "taxId" | "code" | "name")[];
-            outOfScope: boolean;
-        };
-        CustomerContact: {
-            /** Format: uuid */
-            id: string;
-            name: string;
-            designation: string | null;
-            phone: string | null;
-            email: string | null;
-            isPrimary: boolean;
-        };
-        DuplicateOverride: {
-            reason: string;
-            remark?: string | null;
-            candidateIds?: string[];
-        };
-        CustomerRow: {
-            /** Format: uuid */
-            id: string;
-            code: string | null;
-            name: string;
-            type: string | null;
-            category: string | null;
-            customerClass: string | null;
-            priority: string | null;
-            visitFrequency: string | null;
-            visitEveryDays: number | null;
-            /** Format: uuid */
-            parentCustomerId: string | null;
-            /** Format: uuid */
-            territoryNodeId: string | null;
-            territoryName: string | null;
-            /** Format: uuid */
-            assignedUserId: string | null;
-            assignedUserName: string | null;
-            status: string;
-            statusLabels: components["schemas"]["LanguageLabels"] | null;
-            active: boolean;
-            verificationStatus: string | null;
-            verificationLabels: components["schemas"]["LanguageLabels"] | null;
-            verificationCategory: string | null;
-            phone: string | null;
-            email: string | null;
-            taxId: string | null;
-            address: string | null;
-            addressLine2: string | null;
-            city: string | null;
-            district: string | null;
-            state: string | null;
-            pinCode: string | null;
-            pincode: string | null;
-            lat: number | null;
-            lng: number | null;
-            locationAccuracyM: number | null;
-            locationCapturedAt: string | null;
-            source: string | null;
-            version: number;
-            createdAt: string;
-            updatedAt: string;
-        };
-        CustomerList: components["schemas"]["CustomerRow"][];
-        CustomerDetail: {
-            /** Format: uuid */
-            id: string;
-            code: string | null;
-            name: string;
-            type: string | null;
-            category: string | null;
-            customerClass: string | null;
-            priority: string | null;
-            visitFrequency: string | null;
-            visitEveryDays: number | null;
-            /** Format: uuid */
-            parentCustomerId: string | null;
-            /** Format: uuid */
-            territoryNodeId: string | null;
-            territoryName: string | null;
-            /** Format: uuid */
-            assignedUserId: string | null;
-            assignedUserName: string | null;
-            status: string;
-            statusLabels: components["schemas"]["LanguageLabels"] | null;
-            active: boolean;
-            verificationStatus: string | null;
-            verificationLabels: components["schemas"]["LanguageLabels"] | null;
-            verificationCategory: string | null;
-            phone: string | null;
-            email: string | null;
-            taxId: string | null;
-            address: string | null;
-            addressLine2: string | null;
-            city: string | null;
-            district: string | null;
-            state: string | null;
-            pinCode: string | null;
-            pincode: string | null;
-            lat: number | null;
-            lng: number | null;
-            locationAccuracyM: number | null;
-            locationCapturedAt: string | null;
-            source: string | null;
-            version: number;
-            createdAt: string;
-            updatedAt: string;
-            parentName: string | null;
-            contacts: components["schemas"]["CustomerContact"][];
-            customData: {
-                [key: string]: unknown;
-            };
-            beats: {
-                /** Format: uuid */
-                id: string;
-                code: string;
-                name: string;
-                sequence: number;
-            }[];
-            openDuplicates: number;
-        };
-        CustomerCreateRequest: {
-            code?: string | null;
-            name: string;
-            type?: string | null;
-            category?: string | null;
-            customerClass?: string | null;
-            priority?: string | null;
-            visitFrequency?: string | null;
-            visitEveryDays?: number | null;
-            /** Format: uuid */
-            parentCustomerId?: string | null;
-            /** Format: uuid */
-            territoryNodeId?: string | null;
-            /** Format: uuid */
-            assignedUserId?: string | null;
-            phone?: string | null;
-            email?: (string | null) | "";
-            taxId?: string | null;
-            address?: string | null;
-            addressLine2?: string | null;
-            city?: string | null;
-            district?: string | null;
-            state?: string | null;
-            pinCode?: string | null;
-            pincode?: string | null;
-            lat?: number | null;
-            lng?: number | null;
-            locationAccuracyM?: number | null;
-            /** Format: date-time */
-            locationCapturedAt?: string | null;
-            contacts?: {
-                /** Format: uuid */
-                id?: string;
-                name: string;
-                designation?: string | null;
-                phone?: string | null;
-                email?: (string | null) | "";
-                isPrimary?: boolean;
-            }[];
-            customData?: {
-                [key: string]: unknown;
-            };
-            duplicateOverride?: components["schemas"]["DuplicateOverride"] | null;
-            reason?: string;
-            operationId?: string;
-        };
-        CustomerUpdateRequest: {
-            code?: string | null;
-            name?: string;
-            type?: string | null;
-            category?: string | null;
-            customerClass?: string | null;
-            priority?: string | null;
-            visitFrequency?: string | null;
-            visitEveryDays?: number | null;
-            /** Format: uuid */
-            parentCustomerId?: string | null;
-            /** Format: uuid */
-            territoryNodeId?: string | null;
-            /** Format: uuid */
-            assignedUserId?: string | null;
-            phone?: string | null;
-            email?: (string | null) | "";
-            taxId?: string | null;
-            address?: string | null;
-            addressLine2?: string | null;
-            city?: string | null;
-            district?: string | null;
-            state?: string | null;
-            pinCode?: string | null;
-            pincode?: string | null;
-            lat?: number | null;
-            lng?: number | null;
-            locationAccuracyM?: number | null;
-            /** Format: date-time */
-            locationCapturedAt?: string | null;
-            contacts?: {
-                /** Format: uuid */
-                id?: string;
-                name: string;
-                designation?: string | null;
-                phone?: string | null;
-                email?: (string | null) | "";
-                isPrimary?: boolean;
-            }[];
-            customData?: {
-                [key: string]: unknown;
-            };
-            duplicateOverride?: components["schemas"]["DuplicateOverride"] | null;
-            version: number;
-            reason: string;
-        };
-        CustomerStatusRequest: {
-            version: number;
-            reason: string;
-            status?: string;
-        };
-        CustomerImpact: {
-            futureVisits: number;
-            cancellableVisits: number;
-            keptVisits: number;
-            planItems: number;
-            beats: number;
-            customers: number;
-            affected: {
-                kind: string;
-                id: string;
-                label: string;
-            }[];
-        };
-        CustomerStatusResult: {
-            /** Format: uuid */
-            id: string;
-            code: string | null;
-            name: string;
-            type: string | null;
-            category: string | null;
-            customerClass: string | null;
-            priority: string | null;
-            visitFrequency: string | null;
-            visitEveryDays: number | null;
-            /** Format: uuid */
-            parentCustomerId: string | null;
-            /** Format: uuid */
-            territoryNodeId: string | null;
-            territoryName: string | null;
-            /** Format: uuid */
-            assignedUserId: string | null;
-            assignedUserName: string | null;
-            status: string;
-            statusLabels: components["schemas"]["LanguageLabels"] | null;
-            active: boolean;
-            verificationStatus: string | null;
-            verificationLabels: components["schemas"]["LanguageLabels"] | null;
-            verificationCategory: string | null;
-            phone: string | null;
-            email: string | null;
-            taxId: string | null;
-            address: string | null;
-            addressLine2: string | null;
-            city: string | null;
-            district: string | null;
-            state: string | null;
-            pinCode: string | null;
-            pincode: string | null;
-            lat: number | null;
-            lng: number | null;
-            locationAccuracyM: number | null;
-            locationCapturedAt: string | null;
-            source: string | null;
-            version: number;
-            createdAt: string;
-            updatedAt: string;
-            parentName: string | null;
-            contacts: components["schemas"]["CustomerContact"][];
-            customData: {
-                [key: string]: unknown;
-            };
-            beats: {
-                /** Format: uuid */
-                id: string;
-                code: string;
-                name: string;
-                sequence: number;
-            }[];
-            openDuplicates: number;
-            effects: {
-                visitsCancelled: number;
-                visitsKept: number;
-                beatsUpdated: number;
-            };
-        };
-        CustomerNote: {
-            /** Format: uuid */
-            id: string;
-            /** Format: uuid */
-            customerId: string;
-            text: string;
-            author: {
-                /** Format: uuid */
-                id: string;
-                name: string;
-            };
-            createdAt: string;
-        };
-        CustomerNotes: components["schemas"]["CustomerNote"][];
-        CustomerNoteCreateRequest: {
-            text: string;
-        };
-        CustomerVerifyRequest: {
-            /** @enum {string} */
-            decision: "APPROVE" | "REJECT";
-            reasonCode?: string | null;
-            comment?: string | null;
-            version?: number;
-        };
-        CustomerReassignRequest: {
-            customerIds: string[];
-            /** Format: uuid */
-            assignedUserId?: string | null;
-            /** Format: uuid */
-            territoryNodeId?: string | null;
-            reason?: string;
-        };
-        CustomerReassignPreview: {
-            futureVisits: number;
-            cancellableVisits: number;
-            keptVisits: number;
-            planItems: number;
-            beats: number;
-            customers: number;
-            affected: {
-                kind: string;
-                id: string;
-                label: string;
-            }[];
-            changing: number;
-            unchanged: number;
-        };
-        CustomerReassignResult: {
-            updated: number;
-            skipped: number;
-        };
-        CustomerHistoryEntry: {
-            /** Format: uuid */
-            id: string;
-            at: string;
-            version: number;
-            action: string;
-            changes: {
-                field: string;
-                from: unknown;
-                to: unknown;
-            }[];
-            reason: string | null;
-            /** @enum {string} */
-            systemReason?: "HANDED_OVER";
-            source: string;
-            /** Format: uuid */
-            actorUserId: string | null;
-            actorName: string | null;
-        };
-        CustomerHistory: components["schemas"]["CustomerHistoryEntry"][];
-        CustomerAssignmentEntry: {
-            /** Format: uuid */
-            id: string;
-            /** Format: uuid */
-            userId: string | null;
-            userName: string | null;
-            /** Format: uuid */
-            territoryNodeId: string | null;
-            territoryName: string | null;
-            validFrom: string;
-            validTo: string | null;
-            reason: string | null;
-            /** @enum {string} */
-            systemReason?: "HANDED_OVER";
-        };
-        Customer360: {
-            customer: components["schemas"]["CustomerDetail"];
-            visits: {
-                recent: {
-                    /** Format: uuid */
-                    id: string;
-                    date: string;
-                    status: string;
-                    /** Format: uuid */
-                    employeeId: string;
-                    employeeName: string | null;
-                    outcome: string | null;
-                }[];
-                upcoming: {
-                    /** Format: uuid */
-                    id: string;
-                    date: string;
-                    status: string;
-                    /** Format: uuid */
-                    employeeId: string;
-                    employeeName: string | null;
-                    outcome: string | null;
-                }[];
-                total: number;
-            };
-            records: {
-                entityKey: string;
-                /** Format: uuid */
-                id: string;
-                title: string;
-                state: string | null;
-            }[];
-            assignments: components["schemas"]["CustomerAssignmentEntry"][];
-            notes: components["schemas"]["CustomerNote"][];
-            timeline: {
-                id: string;
-                at: string;
-                /** @enum {string} */
-                kind: "HISTORY" | "VISIT" | "NOTE";
-                title: string;
-                actorName: string | null;
-                detail: string | null;
-                /** @enum {string} */
-                systemReason?: "HANDED_OVER";
-            }[];
-            tasks: {
-                /** Format: uuid */
-                id: string;
-                title: string;
-                status: string;
-                categoryCode: string;
-                dueAt: string;
-                overdue: boolean;
-                /** Format: uuid */
-                assigneeId: string;
-                assigneeName: string | null;
-            }[];
-            modules: {
-                orders: boolean;
-                collections: boolean;
-            };
-        };
-        DuplicateReview: {
-            /** Format: uuid */
-            id: string;
-            /** Format: uuid */
-            customerId: string;
-            customerName: string;
-            customerCode: string | null;
-            /** Format: uuid */
-            candidateId: string | null;
-            candidateName: string | null;
-            candidateCode: string | null;
-            candidateOutOfScope: boolean;
-            matchedOn: string[];
-            score: number | null;
-            distanceM: number | null;
-            overrideReasonCode: string | null;
-            remark: string | null;
-            source: string;
-            status: string;
-            resolution: string | null;
-            /** Format: uuid */
-            deactivatedId: string | null;
-            resolutionReason: string | null;
-            createdAt: string;
-            createdByName: string | null;
-            resolvedAt: string | null;
-        };
-        DuplicateReviewList: components["schemas"]["DuplicateReview"][];
-        DuplicateResolveRequest: {
-            /** @enum {string} */
-            resolution: "NOT_DUPLICATE" | "DEACTIVATE";
-            /** Format: uuid */
-            deactivateCustomerId?: string | null;
-            reason: string;
-        };
-        DuplicateCheckRequest: {
-            /** Format: uuid */
-            id?: string;
-            name: string;
-            phone?: string | null;
-            taxId?: string | null;
-            code?: string | null;
-            lat?: number | null;
-            lng?: number | null;
-        };
-        DuplicateCheckResult: {
-            candidates: components["schemas"]["DuplicateCandidate"][];
-            hiddenMatches: number;
-            rules: {
-                radiusM: number;
-                nameThreshold: number;
-                fuzzyName: boolean;
-            };
-        };
-        CustomerVerificationStates: {
-            code: string;
-            labels: components["schemas"]["LanguageLabels"];
-            category: string;
-            sort: number;
-        }[];
-        CustomerTimelineQuery: {
-            cursor?: string;
-            /** @default 30 */
-            limit: number;
-        };
-        CustomerTimelineItem: {
-            /** @enum {string} */
-            kind: "VISIT" | "TASK" | "NOTE" | "ISSUE" | "VERIFICATION";
-            at: string;
-            dateOnly: boolean;
-            date: string | null;
-            title: string;
-            statusCode: string | null;
-            actorName: string | null;
-            /** Format: uuid */
-            refId: string;
-        };
-        CustomerTimelinePage: {
-            items: components["schemas"]["CustomerTimelineItem"][];
-            nextCursor: string | null;
-        };
-        CustomerPhotoList: {
-            items: {
-                /** Format: uuid */
-                fileId: string;
-                purpose: string;
-                contentType: string;
-                sizeBytes: number | null;
-                createdAt: string;
-                downloadUrl: string;
-                expiresAt: string;
-            }[];
-        };
-        KpiThresholds: {
-            good: number;
-            warn: number;
-        };
-        KpiFormula: {
-            /** @enum {string} */
-            kind: "SUM" | "RATIO" | "COMPOSITE" | "TARGET";
-            numerator?: {
-                [key: string]: number;
-            };
-            denominator?: {
-                [key: string]: number;
-            };
-            components?: {
-                [key: string]: number;
-            };
-            scale: number;
-        };
-        KpiFormulaInput: {
-            /** @enum {string} */
-            kind: "SUM" | "RATIO" | "COMPOSITE" | "TARGET";
-            numerator?: {
-                [key: string]: number;
-            };
-            denominator?: {
-                [key: string]: number;
-            };
-            components?: {
-                [key: string]: number;
-            };
-            scale?: number;
-        };
-        KpiDefinitionRow: {
-            id: string;
-            code: string;
-            labels: components["schemas"]["LanguageLabels"];
-            unit: string;
-            aggregation: string;
-            definition: {
-                [key: string]: unknown;
-            };
-            active: boolean;
-            version: number;
-            formula: components["schemas"]["KpiFormula"] | null;
-            needsDefinition: boolean;
-            definitionVersion: number | null;
-            versionInForce: number | null;
-            effectiveFrom: string | null;
-            /** @enum {string} */
-            direction: "UP" | "DOWN" | "NONE";
-            thresholds: components["schemas"]["KpiThresholds"] | null;
-            sortOrder: number;
-            targetTypes: string[];
-            standard: boolean;
-            measures: string[];
-            requires: string[];
-            modules: string[];
-            frozenAtClosure: boolean;
-            period: boolean;
-        };
-        KpiDefinitionList: components["schemas"]["KpiDefinitionRow"][];
-        KpiDefinitionCreateRequest: {
-            code: string;
-            labels: {
-                en: string;
-                hi?: string;
-                mr?: string;
-            };
-            /** @enum {string} */
-            unit: "CURRENCY" | "COUNT" | "PERCENT" | "DURATION" | "DISTANCE";
-            formula: components["schemas"]["KpiFormulaInput"];
-            /**
-             * @default NONE
-             * @enum {string}
-             */
-            direction: "UP" | "DOWN" | "NONE";
-            thresholds?: components["schemas"]["KpiThresholds"] | null;
-            /** @default true */
-            active: boolean;
-            sortOrder?: number;
-            effectiveFrom?: string;
-            reason?: string;
-        };
-        KpiDefinitionUpdateRequest: {
-            version: number;
-            labels?: {
-                en: string;
-                hi?: string;
-                mr?: string;
-            };
-            active?: boolean;
-            sortOrder?: number;
-            formula?: components["schemas"]["KpiFormulaInput"];
-            /** @enum {string} */
-            direction?: "UP" | "DOWN" | "NONE";
-            thresholds?: components["schemas"]["KpiThresholds"] | null;
-            effectiveFrom?: string;
-            restateFrom?: string;
-            replaceScheduled?: boolean;
-            reason?: string;
-        };
-        KpiDefinitionVersion: {
-            version: number;
-            effectiveFrom: string | null;
-            inForce: boolean;
-            formula: components["schemas"]["KpiFormula"] | null;
-            /** @enum {string} */
-            direction: "UP" | "DOWN" | "NONE";
-            thresholds: components["schemas"]["KpiThresholds"] | null;
-            changeNote: string | null;
-            release: string | null;
-            actor: {
-                id: string;
-                name: string;
-            } | null;
-            createdAt: string;
-        };
-        KpiDefinitionVersionList: components["schemas"]["KpiDefinitionVersion"][];
-        KpiMeasureCatalogue: {
-            measures: {
-                key: string;
-                labels: components["schemas"]["LanguageLabels"];
-                /** @enum {string} */
-                grain: "DAY" | "PERIOD";
-                /** @enum {string} */
-                type: "COUNT" | "DAYS" | "MINUTES" | "KM" | "MONEY" | "VALUE";
-                requires: string;
-                module: string;
-                available: boolean;
-                frozen: boolean;
-            }[];
-            dynamic: {
-                key: string;
-                labels: components["schemas"]["LanguageLabels"];
-                /** @enum {string} */
-                source: "FIELD" | "OUTCOME";
-            }[];
-            limits: {
-                maxOwnKpis: number;
-                ownKpis: number;
-                maxParts: number;
-                weight: number;
-            };
-        };
-        KpiList: {
-            items: {
-                code: string;
-                labels: components["schemas"]["LanguageLabels"];
-                label: string;
-                unit: string;
-                /** @enum {string} */
-                direction: "UP" | "DOWN" | "NONE";
-                thresholds: components["schemas"]["KpiThresholds"] | null;
-                version: number;
-                frozenAtClosure: boolean;
-                period: boolean;
-            }[];
-            omitted: {
-                code: string;
-                /** @enum {string} */
-                reason: "MODULE" | "PERMISSION";
-            }[];
-        };
-        FigurePeriod: {
-            /** @enum {string} */
-            preset: "TODAY" | "YESTERDAY" | "THIS_WEEK" | "LAST_WEEK" | "THIS_MONTH" | "LAST_MONTH" | "LAST_7_DAYS" | "LAST_30_DAYS";
-        } | {
-            from: string;
-            to: string;
-        } | {
-            /** Format: uuid */
-            periodId: string;
-        };
-        FigureSubject: {
-            /** @enum {string} */
-            kind: "ORG";
-        } | {
-            /** @enum {string} */
-            kind: "NODE";
-            /** Format: uuid */
-            id: string;
-        } | {
-            /** @enum {string} */
-            kind: "USER";
-            /** Format: uuid */
-            id: string;
-        } | {
-            /** @enum {string} */
-            kind: "ME";
-        };
-        FigureFilters: {
-            /** Format: uuid */
-            nodeId?: string;
-            /** Format: uuid */
-            territoryNodeId?: string;
-            /** Format: uuid */
-            teamId?: string;
-            /** Format: uuid */
-            userId?: string;
-        };
-        KpiValuesRequest: {
-            codes: string[];
-            subject?: components["schemas"]["FigureSubject"];
-            filters?: components["schemas"]["FigureFilters"];
-            period: components["schemas"]["FigurePeriod"];
-            /** @enum {string} */
-            compare?: "PREVIOUS";
-            targetType?: string;
-            /** @enum {string} */
-            bucket?: "DAY" | "WEEK" | "MONTH";
-        };
-        KpiBreakdownRequest: {
-            codes: string[];
-            subject?: components["schemas"]["FigureSubject"];
-            filters?: components["schemas"]["FigureFilters"];
-            period: components["schemas"]["FigurePeriod"];
-            /** @enum {string} */
-            compare?: "PREVIOUS";
-            targetType?: string;
-            /** @enum {string} */
-            by: "CHILD_NODES" | "PEOPLE" | "DAY";
-            /** @enum {string} */
-            tree?: "ORG_REPORTING" | "TERRITORY";
-            q?: string;
-            sort?: {
-                /** @enum {string} */
-                by: "NAME" | "DATE" | "VALUE";
-                code?: string;
-                /** @enum {string} */
-                dir: "ASC" | "DESC";
-            };
-            /** @default 1 */
-            page: number;
-            /** @default 25 */
-            pageSize: number;
-        };
-        KpiValue: {
-            code: string;
-            label: string;
-            /** @enum {string} */
-            unit: "CURRENCY" | "COUNT" | "PERCENT" | "DURATION" | "DISTANCE";
-            /** @enum {string} */
-            direction: "UP" | "DOWN" | "NONE";
-            value: string | null;
-            /** @enum {string} */
-            reason?: "NO_BASE" | "RETENTION" | "BUILDING" | "SCOPE" | "PARTIAL";
-            missingComponents?: {
-                code: string;
-                label: string;
-                /** @enum {string} */
-                reason: "BUILDING" | "RETENTION";
-            }[];
-            numerator?: string;
-            denominator?: string;
-            /** @enum {boolean} */
-            hiddenPeople?: true;
-            /** @enum {string} */
-            level?: "GOOD" | "WARN" | "LOW";
-            definitionVersion: number;
-            definitionChanged?: {
-                from: string;
-                version: number;
-            };
-            previous?: string | null;
-            previousPeriod?: {
-                from: string;
-                to: string;
-            };
-            changePct?: string | null;
-            changePoints?: string | null;
-            current?: string;
-            /** @enum {boolean} */
-            changedSinceClosure?: true;
-            /** @enum {boolean} */
-            closedValueAvailable?: false;
-            trend?: {
-                from: string;
-                to: string;
-                value: string | null;
-                /** @enum {string} */
-                reason?: "NO_BASE" | "RETENTION" | "BUILDING" | "SCOPE" | "PARTIAL";
-            }[];
-        };
-        KpiValues: {
-            subject: {
-                /** @enum {string} */
-                kind: "ORG" | "NODE" | "USER" | "ME";
-                id?: string;
-                code?: string;
-                name?: string;
-            };
-            period: {
-                from: string;
-                to: string;
-                /** @enum {string} */
-                kind: "DAY" | "WEEK" | "MONTH" | "RANGE";
-                /** @enum {string} */
-                preset?: "TODAY" | "YESTERDAY" | "THIS_WEEK" | "LAST_WEEK" | "THIS_MONTH" | "LAST_MONTH" | "LAST_7_DAYS" | "LAST_30_DAYS";
-                periodId?: string;
-                running: boolean;
-                closed: boolean;
-            };
-            currency: string;
-            generatedAt: string;
-            asOf: string;
-            building?: {
-                from: string;
-            };
-            restated?: {
-                on: string;
-                codes: string[];
-            };
-            items: components["schemas"]["KpiValue"][];
-            omitted: {
-                code: string;
-                /** @enum {string} */
-                reason: "INACTIVE" | "NOT_DEFINED" | "MODULE" | "PERMISSION" | "SCOPE";
-            }[];
-            /** @enum {boolean} */
-            hiddenPeople?: true;
-        };
-        KpiBreakdown: {
-            subject: {
-                /** @enum {string} */
-                kind: "ORG" | "NODE" | "USER" | "ME";
-                id?: string;
-                code?: string;
-                name?: string;
-            };
-            period: {
-                from: string;
-                to: string;
-                /** @enum {string} */
-                kind: "DAY" | "WEEK" | "MONTH" | "RANGE";
-                /** @enum {string} */
-                preset?: "TODAY" | "YESTERDAY" | "THIS_WEEK" | "LAST_WEEK" | "THIS_MONTH" | "LAST_MONTH" | "LAST_7_DAYS" | "LAST_30_DAYS";
-                periodId?: string;
-                running: boolean;
-                closed: boolean;
-            };
-            currency: string;
-            generatedAt: string;
-            asOf: string;
-            building?: {
-                from: string;
-            };
-            restated?: {
-                on: string;
-                codes: string[];
-            };
-            omitted: {
-                code: string;
-                /** @enum {string} */
-                reason: "INACTIVE" | "NOT_DEFINED" | "MODULE" | "PERMISSION" | "SCOPE";
-            }[];
-            columns: {
-                code: string;
-                label: string;
-                /** @enum {string} */
-                unit: "CURRENCY" | "COUNT" | "PERCENT" | "DURATION" | "DISTANCE";
-                /** @enum {string} */
-                direction: "UP" | "DOWN" | "NONE";
-            }[];
-            rows: {
-                key: {
-                    /** @enum {string} */
-                    kind: "NODE" | "USER";
-                    id: string;
-                    code: string;
-                    name: string;
-                    /** @enum {boolean} */
-                    inactive?: true;
-                } | {
-                    /** @enum {string} */
-                    kind: "DAY";
-                    date: string;
-                };
-                values: components["schemas"]["KpiValue"][];
-            }[];
-            totals: components["schemas"]["KpiValue"][];
-            pagination: {
-                page: number;
-                pageSize: number;
-                total: number;
-            };
-            /** @enum {boolean} */
-            hiddenPeople?: true;
-        };
-        KpiPreviewRequest: {
-            code?: string;
-            /** @enum {string} */
-            unit?: "CURRENCY" | "COUNT" | "PERCENT" | "DURATION" | "DISTANCE";
-            formula: components["schemas"]["KpiFormulaInput"];
-            /**
-             * @default NONE
-             * @enum {string}
-             */
-            direction: "UP" | "DOWN" | "NONE";
-            thresholds?: components["schemas"]["KpiThresholds"] | null;
-            subject?: components["schemas"]["FigureSubject"];
-            filters?: components["schemas"]["FigureFilters"];
-            period: components["schemas"]["FigurePeriod"];
-            /** @enum {string} */
-            compare?: "PREVIOUS";
-            targetType?: string;
-        };
-        FilterOptions: {
-            available: boolean;
-            items: {
-                id: string;
-                code: string | null;
-                name: string;
-                path?: string;
-                /** @enum {boolean} */
-                inactive?: true;
-            }[];
-            page: number;
-            hasMore: boolean;
-        };
-        ExportSourceRef: {
-            /** @enum {string} */
-            list: "CUSTOMERS";
-        };
-        CustomerExportFilters: {
-            search?: string;
-            q?: string;
-            status?: string;
-            /** @enum {string} */
-            active?: "true" | "false";
-            verificationStatus?: string;
-            /** @enum {string} */
-            verificationCategory?: "OPEN" | "IN_PROGRESS" | "DONE" | "CANCELLED";
-            type?: string;
-            category?: string;
-            customerClass?: string;
-            priority?: string;
-            /** Format: uuid */
-            territoryNodeId?: string;
-            /** Format: uuid */
-            assignedUserId?: string;
-            /** @enum {string} */
-            unassigned?: "true" | "false";
-            /** Format: uuid */
-            beatId?: string;
-        };
-        ExportCreateRequest: {
-            source: components["schemas"]["ExportSourceRef"];
-            /** @default {} */
-            filters: components["schemas"]["CustomerExportFilters"];
-            /** @enum {string} */
-            format: "CSV" | "XLSX" | "PDF";
-            /** @enum {string} */
-            locale?: "en" | "hi" | "mr";
-        };
-        ExportJob: {
-            /** Format: uuid */
-            id: string;
-            source: components["schemas"]["ExportSourceRef"];
-            filters: {
-                [key: string]: unknown;
-            };
-            info: {
-                label: string;
-                value: string;
-            }[];
-            title: string;
-            /** @enum {string} */
-            format: "CSV" | "XLSX" | "PDF";
-            locale: string;
-            /** @enum {string} */
-            status: "QUEUED" | "RUNNING" | "READY" | "FAILED" | "CANCELLED" | "EXPIRED";
-            reason: string | null;
-            /** @enum {string|null} */
-            waiting: "DATABASE_BUSY" | null;
-            rows: number;
-            totalRows: number;
-            totalEstimated: boolean;
-            /** @enum {string} */
-            orderApplied: "REQUESTED" | "DEFAULT";
-            sizeBytes: number | null;
-            fileName: string | null;
-            canRepeat: boolean;
-            createdAt: string;
-            startedAt: string | null;
-            finishedAt: string | null;
-            expiresAt: string | null;
-        };
-        ExportJobList: components["schemas"]["ExportJob"][];
-        ExportDownload: {
-            url: string;
-            expiresAt: string;
-            fileName: string;
-        };
-        ExportOptions: {
-            available: boolean;
-            lists: "CUSTOMERS"[];
-            formats: {
-                /** @enum {string} */
-                format: "CSV" | "XLSX" | "PDF";
-                maxRows: number;
-            }[];
-            syncMaxRows: number;
-            maxWaiting: number;
-            keepDays: number;
-            monthlyRows: {
-                used: number;
-                limit: number | null;
-            };
-        };
-        CalendarItem: {
-            id: string;
-            title: string;
-            time: string | null;
-            state: string;
-            stateLabel?: string;
-            link: {
-                /** @enum {string} */
-                kind: "VISIT" | "PLAN_ITEM" | "TASK" | "LEAVE" | "ATTENDANCE";
-                id: string;
-                date: string;
-            };
-        };
-        CalendarCell: {
-            /** @enum {string} */
-            layer: "planned_visits" | "completed_visits" | "pending_visits" | "tasks" | "leave" | "attendance";
-            count: string | null;
-            /** @enum {string} */
-            reason?: "NO_BASE" | "BUILDING" | "RETENTION";
-            movedOn?: string;
-            missed?: string;
-            items?: components["schemas"]["CalendarItem"][];
-            more?: number;
-        };
-        CalendarAnswer: {
-            subject: {
-                /** @enum {string} */
-                kind: "ME" | "USER" | "NODE";
-                id: string;
-                code: string | null;
-                name: string;
-            };
-            from: string;
-            to: string;
-            today: string;
-            weekStart: number;
-            /** @enum {string} */
-            calendarBasis: "PERSON" | "ORG_DEFAULT";
-            mixed: boolean;
-            layers: ("planned_visits" | "completed_visits" | "pending_visits" | "tasks" | "leave" | "attendance")[];
-            omitted: {
-                /** @enum {string} */
-                layer: "planned_visits" | "completed_visits" | "pending_visits" | "tasks" | "leave" | "attendance";
-                /** @enum {string} */
-                reason: "PERMISSION" | "MODULE" | "SCOPE";
-            }[];
-            asOf: string;
-            /** @enum {boolean} */
-            hiddenPeople?: true;
-            days: {
-                date: string;
-                off: {
-                    /** @enum {string} */
-                    kind: "WEEKLY_OFF" | "HOLIDAY";
-                    name: string | null;
-                    half: boolean;
-                    optional: boolean;
-                }[];
-                cells: components["schemas"]["CalendarCell"][];
-            }[];
-        };
-        CalendarDayPeople: {
-            date: string;
-            /** @enum {string} */
-            layer: "planned_visits" | "completed_visits" | "pending_visits" | "tasks" | "leave" | "attendance";
-            node: {
-                id: string;
-                code: string | null;
-                name: string;
-            };
-            rows: {
-                user: {
-                    id: string;
-                    code: string | null;
-                    name: string;
-                    /** @enum {boolean} */
-                    inactive?: true;
-                };
-                count: string | null;
-                /** @enum {string} */
-                reason?: "NO_BASE" | "BUILDING" | "RETENTION";
-                movedOn?: string;
-                missed?: string;
-            }[];
-            total: {
-                count: string | null;
-                /** @enum {string} */
-                reason?: "NO_BASE" | "BUILDING" | "RETENTION";
-                movedOn?: string;
-                missed?: string;
-            };
-            pagination: {
-                page: number;
-                pageSize: number;
-                total: number;
-            };
-            /** @enum {boolean} */
-            hiddenPeople?: true;
-        };
-        MapPoint: {
-            id: string;
-            lat: number;
-            lng: number;
-            title: string;
-            state?: string;
-            stateLabel?: string;
-            /** @enum {string} */
-            at?: "CHECK_IN" | "CUSTOMER";
-            link: {
-                /** @enum {string} */
-                kind: "CUSTOMER" | "VISIT" | "PLAN_ITEM" | "TERRITORY" | "BEAT" | "GEOFENCE";
-                id: string;
-            };
-        };
-        MapShape: {
-            id: string;
-            title: string;
-            link: {
-                /** @enum {string} */
-                kind: "CUSTOMER" | "VISIT" | "PLAN_ITEM" | "TERRITORY" | "BEAT" | "GEOFENCE";
-                id: string;
-            };
-            /** @enum {string} */
-            kind: "POLYGON" | "CIRCLE";
-            geometry?: unknown;
-            center?: {
-                lat: number;
-                lng: number;
-            };
-            radiusM?: number;
-        };
-        MapAnswer: {
-            date: string;
-            bbox: {
-                minLat: number;
-                minLng: number;
-                maxLat: number;
-                maxLng: number;
-            } | null;
-            omitted: {
-                /** @enum {string} */
-                layer: "customers" | "visits_planned" | "visits_completed" | "visits_pending" | "territories" | "beats" | "geofences";
-                /** @enum {string} */
-                reason: "PERMISSION" | "MODULE" | "SCOPE";
-            }[];
-            layers: {
-                /** @enum {string} */
-                layer: "customers" | "visits_planned" | "visits_completed" | "visits_pending" | "territories" | "beats" | "geofences";
-                total: number;
-                points?: components["schemas"]["MapPoint"][];
-                clusters?: {
-                    lat: number;
-                    lng: number;
-                    count: number;
-                }[];
-                shapes?: components["schemas"]["MapShape"][];
-                paths?: {
-                    id: string;
-                    title: string;
-                    link: {
-                        /** @enum {string} */
-                        kind: "CUSTOMER" | "VISIT" | "PLAN_ITEM" | "TERRITORY" | "BEAT" | "GEOFENCE";
-                        id: string;
-                    };
-                    stops: {
-                        id: string;
-                        lat: number;
-                        lng: number;
-                        title: string;
-                    }[];
-                }[];
-                /** @enum {boolean} */
-                truncated?: true;
-                /** @enum {boolean} */
-                stopsHidden?: true;
-                withoutPosition: {
-                    count: number;
-                    items: {
-                        id: string;
-                        title: string;
-                        state?: string;
-                        link: {
-                            /** @enum {string} */
-                            kind: "CUSTOMER" | "VISIT" | "PLAN_ITEM" | "TERRITORY" | "BEAT" | "GEOFENCE";
-                            id: string;
-                        };
-                    }[];
-                };
-            }[];
         };
         LeaveRequestCreate: {
             /** Format: uuid */
@@ -39767,6 +40802,516 @@ export interface operations {
                         /** @enum {boolean} */
                         success: true;
                         data: components["schemas"]["FilterOptions"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    DashboardsController_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["DashboardList"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    DashboardsController_layout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["DashboardLayout"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    DashboardsController_data: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WidgetDataRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["WidgetData"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    DashboardsController_choose: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DashboardChoiceRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["DashboardLayout"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    MobileDashboardController_get: {
+        parameters: {
+            query?: {
+                key?: string;
+                period?: "TODAY" | "YESTERDAY" | "THIS_WEEK" | "LAST_WEEK" | "THIS_MONTH" | "LAST_MONTH" | "LAST_7_DAYS" | "LAST_30_DAYS";
+                nodeId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["MobileDashboard"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    DashboardAdminController_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["DashboardTemplateList"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    DashboardAdminController_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["DashboardTemplate"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    DashboardAdminController_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DashboardTemplateUpdateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["DashboardTemplate"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    DashboardAdminController_reset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DashboardResetRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["DashboardTemplate"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ReportsController_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["ReportList"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ReportsController_definition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["ReportDefinition"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ReportsController_run: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportRunRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["ReportResult"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ReportSettingsController_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["ReportSettingsList"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ReportSettingsController_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportSettingsRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["ReportSettings"];
                         meta: components["schemas"]["ResponseMeta"];
                     };
                 };

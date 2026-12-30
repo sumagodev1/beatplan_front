@@ -8,10 +8,10 @@
  */
 import { useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import { Info, Map as MapIcon, ScanSearch } from 'lucide-react';
+import { Info, Loader2, Map as MapIcon, ScanSearch } from 'lucide-react';
 import { formatList, t } from '@/i18n';
 import { orgDayOf } from '@/lib/time';
-import { useAnswer } from '../useAnswer';
+import { Outdated, useAnswer } from '../useAnswer';
 import { Button, Checkbox, EmptyState, Field, PageHeader, Panel, UrlDateFilter } from '@/components/ui';
 import { MapLegend, SimulatedMap, type LegendItem, type MapCircle, type MapMarker, type MapPath, type MapPolygon } from '@/components/domain/SimulatedMap';
 import type { MapBounds, MapCluster } from '@/components/domain/map/types';
@@ -97,10 +97,13 @@ export function MapPage({ scope }: { scope: 'ORG' | 'TEAM' }) {
       : null,
     `${key}|${ready}`,
   );
-  const a = res.current?.answer;
+  // the map goes only with another choice (day, subject, layers); another area keeps it where the person put it, with
+  // the points of the area asked before until the new ones come (review MM5: "Show this area" must keep the zoom)
+  const a = res.data?.of === fitKey ? res.data.answer : undefined;
+  const areaLoading = res.stale && !!a;
   const fitted = useRef<{ key: string; points: { lat: number; lng: number }[] } | null>(null);
   const drawn = useMemo(() => (a ? draw(a, paths, navigate) : null), [a, paths, navigate]);
-  if (res.current && drawn && fitted.current?.key !== res.current.of) fitted.current = { key: res.current.of, points: drawn.fit };
+  if (res.data && drawn && fitted.current?.key !== res.data.of) fitted.current = { key: res.data.of, points: drawn.fit };
   const title = t(scope === 'ORG' ? 'insights.nav.map' : 'insights.nav.teamMap');
 
   return (
@@ -170,14 +173,20 @@ export function MapPage({ scope }: { scope: 'ORG' | 'TEAM' }) {
                   {t('insights.map.allAreas')}
                 </Button>
               )}
+              {areaLoading && (
+                <p role="status" className="inline-flex items-center gap-2 text-xs text-ink-3" data-testid="map-area-loading">
+                  <Loader2 size={12} className="animate-spin" aria-hidden />
+                  {t('insights.map.areaLoading')}
+                </p>
+              )}
             </div>
           </div>
-          <div className="space-y-4">
+          <Outdated stale={res.stale} quiet className="space-y-4">
             <ObjectList answer={a} paths={paths} />
             <Panel title={t('insights.map.withoutPosition')} bodyClassName="p-3">
               <WithoutPosition answer={a} paths={paths} />
             </Panel>
-          </div>
+          </Outdated>
         </div>
       )}
     </>

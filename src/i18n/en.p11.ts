@@ -224,6 +224,7 @@ export const enP11 = {
   'insights.map.noLayersHint': 'Choose at least one thing to show on the map.',
   'insights.map.nothingVisible': 'Nothing on this map is open to you',
   'insights.map.thisArea': 'Show this area',
+  'insights.map.areaLoading': 'Loading this area… The points and lists still show the area asked before.',
   'insights.map.allAreas': 'Show everything',
   'insights.map.areaOnly': 'Only the area you chose is shown; the counts are for that area.',
   'insights.map.withoutPosition': 'Without a position',

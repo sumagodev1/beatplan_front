@@ -408,43 +408,48 @@ function ItemList({ cell, paths }: { cell: CalendarCell; paths: ReturnType<typeo
 function NodeDay({ nodeId, date, layer }: { nodeId: string; date: string; layer: CalendarLayer }) {
   const [search, setSearch] = useSearchParams();
   const page = Number(search.get(`p_${layer}`) ?? 1) || 1;
-  // another day, layer or page: the old names go at once
+  // the old names go at once; one NodeDay is one node, day and layer (DayPanel keys it), so an outdated answer is only
+  // another page of it: the rows are replaced, the pager stays (the focus stays on it, review MM6)
   const res = useAnswer(() => calendarApi.day({ date, nodeId, layer, page, pageSize: DAY_PAGE }), JSON.stringify([date, nodeId, layer, page]));
-  const a = res.current;
+  const a = res.data;
   if (res.error) return <ErrorState compact error={res.error} onRetry={res.reload} />;
   if (!a) return <LoadingState />;
-  if (!a.rows.length) return <p className="text-xs text-ink-3">{t('insights.cal.nobody')}</p>;
+  if (!res.stale && !a.rows.length) return <p className="text-xs text-ink-3">{t('insights.cal.nobody')}</p>;
   return (
     <>
-      <table className="w-full text-sm">
-        <tbody className="divide-y divide-line">
-          {a.rows.map((r) => (
-            <tr key={r.user.id}>
-              <th scope="row" className={cn('py-1 text-left font-normal', r.user.inactive && 'text-ink-3')}>
-                {r.user.name}
-                {r.user.inactive && (
-                  <Badge tone="neutral" className="ml-2">
-                    {t('insights.breakdown.inactivePerson')}
-                  </Badge>
-                )}
-                {partsOf(r).map((x) => (
-                  <span key={x} className="block text-xs text-ink-3">
-                    {x}
-                  </span>
-                ))}
-              </th>
-              <td className="py-1 text-right tabular-nums">
-                {r.count ?? '—'}
-                {r.count === null && <span className="block text-xs text-ink-3">{whyNone(r.reason)}</span>}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {a.hiddenPeople && <p className="mt-1 text-xs text-ink-3">{t('insights.cal.hiddenPeople')}</p>}
+      {res.stale ? (
+        <LoadingState />
+      ) : (
+        <table className="w-full text-sm">
+          <tbody className="divide-y divide-line">
+            {a.rows.map((r) => (
+              <tr key={r.user.id}>
+                <th scope="row" className={cn('py-1 text-left font-normal', r.user.inactive && 'text-ink-3')}>
+                  {r.user.name}
+                  {r.user.inactive && (
+                    <Badge tone="neutral" className="ml-2">
+                      {t('insights.breakdown.inactivePerson')}
+                    </Badge>
+                  )}
+                  {partsOf(r).map((x) => (
+                    <span key={x} className="block text-xs text-ink-3">
+                      {x}
+                    </span>
+                  ))}
+                </th>
+                <td className="py-1 text-right tabular-nums">
+                  {r.count ?? '—'}
+                  {r.count === null && <span className="block text-xs text-ink-3">{whyNone(r.reason)}</span>}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {!res.stale && a.hiddenPeople && <p className="mt-1 text-xs text-ink-3">{t('insights.cal.hiddenPeople')}</p>}
       <Pager
         className="mt-2"
-        page={a.pagination.page}
+        page={page}
         pageSize={a.pagination.pageSize}
         total={a.pagination.total}
         hasMore={a.pagination.page * a.pagination.pageSize < a.pagination.total}

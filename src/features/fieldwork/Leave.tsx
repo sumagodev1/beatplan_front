@@ -934,7 +934,7 @@ function MyBalancesPanel({ epoch }: { epoch: number }) {
   if (d) rememberLeaveStartMonth(d.policy.yearStartMonth);
   const yearText = d ? t('p11.myLeave.year', { year: leaveYearLabel(d.year, d.policy.yearStartMonth) }) : null;
   return (
-    <section data-testid="p9-leave-balances" aria-labelledby="my-leave-balances">
+    <section data-testid="p9-my-leave-balances" aria-labelledby="my-leave-balances">
       <h2 id="my-leave-balances" className="mb-1 text-base font-semibold">
         {t('p9.leave.balances')}
       </h2>

@@ -233,7 +233,7 @@ export function LocalizationTab({ ws, block }: { ws: Workspace; block: string | 
             </Field>
             <Field label="Distance unit">
               <div>
-                <Segmented
+                <Segmented ariaLabel="Distance unit"
                   options={[
                     { key: 'KM', label: 'Kilometres' },
                     { key: 'MI', label: 'Miles' },

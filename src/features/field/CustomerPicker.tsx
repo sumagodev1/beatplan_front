@@ -81,7 +81,7 @@ export function CustomerPicker({
     >
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <SearchInput value={q} onChange={setQ} placeholder={`Search ${term.customers.toLowerCase()}…`} className="min-w-[200px] flex-1" autoFocus />
-        <Segmented size="sm" value={cls} onChange={setCls} options={[{ key: 'ALL', label: 'All' }, { key: 'A', label: 'A' }, { key: 'B', label: 'B' }, { key: 'C', label: 'C' }]} />
+        <Segmented ariaLabel="Class" size="sm" value={cls} onChange={setCls} options={[{ key: 'ALL', label: 'All' }, { key: 'A', label: 'A' }, { key: 'B', label: 'B' }, { key: 'C', label: 'C' }]} />
         <Switch size="sm" checked={dueOnly} onChange={setDueOnly} />
         <span className="text-xs text-ink-2">Due only</span>
       </div>

@@ -148,7 +148,7 @@ export function TaskCreateDialog({ onClose, assignable, teams, defaultAssigneeId
             </Field>
           </div>
           <Field label="Priority" required>
-            <Segmented size="sm" value={priority} onChange={setPriority} options={TASK_PRIORITIES.map((p) => ({ key: p, label: p.charAt(0) + p.slice(1).toLowerCase() }))} />
+            <Segmented ariaLabel="Priority" size="sm" value={priority} onChange={setPriority} options={TASK_PRIORITIES.map((p) => ({ key: p, label: p.charAt(0) + p.slice(1).toLowerCase() }))} />
           </Field>
           {closureRule && (
             <Callout tone="info" icon={ShieldCheck}>
@@ -156,7 +156,7 @@ export function TaskCreateDialog({ onClose, assignable, teams, defaultAssigneeId
             </Callout>
           )}
           <Field label="Assign to" required>
-            <Segmented size="sm" value={mode} onChange={setMode} options={[{ key: 'single', label: 'One person', icon: UserRound }, { key: 'team', label: 'Team (fan-out)', icon: Users }]} />
+            <Segmented ariaLabel="Assign to" size="sm" value={mode} onChange={setMode} options={[{ key: 'single', label: 'One person', icon: UserRound }, { key: 'team', label: 'Team (fan-out)', icon: Users }]} />
           </Field>
           {mode === 'single' ? (
             <Select value={assigneeId} placeholder="Choose assignee…" options={assignable.map((e) => ({ value: e.id, label: `${e.fullName} · ${e.designation}` }))} onChange={setAssigneeId} />

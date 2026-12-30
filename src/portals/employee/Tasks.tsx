@@ -56,7 +56,7 @@ export default function TasksPage() {
         icon={ClipboardList}
         title={`My ${term.tasks.toLowerCase()}`}
         description={`${returned.length + overdue.length + todo.length} to work on · ${dueToday} due today · ${submitted.length} awaiting review`}
-        actions={<Segmented size="sm" value={show} onChange={setShow} options={[{ key: 'active', label: 'Active' }, { key: 'done', label: `Closed (${closed.length})` }]} />}
+        actions={<Segmented ariaLabel="Show" size="sm" value={show} onChange={setShow} options={[{ key: 'active', label: 'Active' }, { key: 'done', label: `Closed (${closed.length})` }]} />}
       />
       <div className="space-y-6">
         {groups.map((g) =>

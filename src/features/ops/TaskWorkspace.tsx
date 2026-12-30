@@ -195,7 +195,7 @@ export function TaskWorkspace({
       description={`${rows.length} of ${tasks.length} tasks${active ? ` · ${active} filter(s)` : ''}`}
       actions={
         <div className="flex flex-wrap items-center gap-2">
-          <Segmented size="sm" value={view} onChange={setView} options={[{ key: 'list', label: 'List', icon: List }, { key: 'board', label: 'Board', icon: Columns3 }]} />
+          <Segmented ariaLabel="View" size="sm" value={view} onChange={setView} options={[{ key: 'list', label: 'List', icon: List }, { key: 'board', label: 'Board', icon: Columns3 }]} />
           <Button size="sm" variant="secondary" icon={Download} onClick={exportCsv}>
             CSV
           </Button>

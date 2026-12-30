@@ -17029,6 +17029,10 @@ export interface components {
             id: string;
             generatedAt: string;
             filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            targetType?: {
+                code: string;
+                label: string;
+            } | null;
             /** @enum {string} */
             widget: "kpi_row" | "my_kpis" | "visit_trend";
             data: components["schemas"]["KpiValues"];
@@ -17037,6 +17041,10 @@ export interface components {
             id: string;
             generatedAt: string;
             filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            targetType?: {
+                code: string;
+                label: string;
+            } | null;
             /** @enum {string} */
             widget: "node_comparison";
             data: components["schemas"]["KpiBreakdown"];
@@ -17045,6 +17053,10 @@ export interface components {
             id: string;
             generatedAt: string;
             filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            targetType?: {
+                code: string;
+                label: string;
+            } | null;
             /** @enum {string} */
             widget: "ranking";
             data: components["schemas"]["WidgetRanking"];
@@ -17053,6 +17065,10 @@ export interface components {
             id: string;
             generatedAt: string;
             filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            targetType?: {
+                code: string;
+                label: string;
+            } | null;
             /** @enum {string} */
             widget: "coverage";
             data: components["schemas"]["WidgetCoverage"];
@@ -17061,6 +17077,10 @@ export interface components {
             id: string;
             generatedAt: string;
             filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            targetType?: {
+                code: string;
+                label: string;
+            } | null;
             /** @enum {string} */
             widget: "org_counts";
             data: components["schemas"]["WidgetOrgCounts"];
@@ -17069,6 +17089,10 @@ export interface components {
             id: string;
             generatedAt: string;
             filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            targetType?: {
+                code: string;
+                label: string;
+            } | null;
             /** @enum {string} */
             widget: "attendance_today" | "absent_today";
             data: components["schemas"]["WidgetAttendance"];
@@ -17077,6 +17101,10 @@ export interface components {
             id: string;
             generatedAt: string;
             filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            targetType?: {
+                code: string;
+                label: string;
+            } | null;
             /** @enum {string} */
             widget: "visits_today" | "my_visits";
             data: components["schemas"]["WidgetVisits"];
@@ -17085,6 +17113,10 @@ export interface components {
             id: string;
             generatedAt: string;
             filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            targetType?: {
+                code: string;
+                label: string;
+            } | null;
             /** @enum {string} */
             widget: "missed_today";
             data: components["schemas"]["WidgetMissed"];
@@ -17093,6 +17125,10 @@ export interface components {
             id: string;
             generatedAt: string;
             filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            targetType?: {
+                code: string;
+                label: string;
+            } | null;
             /** @enum {string} */
             widget: "team_live";
             data: components["schemas"]["TeamLiveSummary"];
@@ -17101,6 +17137,10 @@ export interface components {
             id: string;
             generatedAt: string;
             filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            targetType?: {
+                code: string;
+                label: string;
+            } | null;
             /** @enum {string} */
             widget: "approvals_waiting";
             data: components["schemas"]["WidgetApprovals"];
@@ -17109,6 +17149,10 @@ export interface components {
             id: string;
             generatedAt: string;
             filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            targetType?: {
+                code: string;
+                label: string;
+            } | null;
             /** @enum {string} */
             widget: "exceptions_open";
             data: components["schemas"]["WidgetExceptions"];
@@ -17117,6 +17161,10 @@ export interface components {
             id: string;
             generatedAt: string;
             filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            targetType?: {
+                code: string;
+                label: string;
+            } | null;
             /** @enum {string} */
             widget: "replanning_actions";
             data: components["schemas"]["WidgetReplanning"];
@@ -17125,6 +17173,10 @@ export interface components {
             id: string;
             generatedAt: string;
             filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            targetType?: {
+                code: string;
+                label: string;
+            } | null;
             /** @enum {string} */
             widget: "open_issues";
             data: components["schemas"]["WidgetIssues"];
@@ -17133,6 +17185,10 @@ export interface components {
             id: string;
             generatedAt: string;
             filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            targetType?: {
+                code: string;
+                label: string;
+            } | null;
             /** @enum {string} */
             widget: "tasks_open" | "my_tasks";
             data: components["schemas"]["WidgetTasks"];
@@ -17141,6 +17197,10 @@ export interface components {
             id: string;
             generatedAt: string;
             filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            targetType?: {
+                code: string;
+                label: string;
+            } | null;
             /** @enum {string} */
             widget: "alerts";
             data: components["schemas"]["WidgetAlerts"];
@@ -17149,6 +17209,10 @@ export interface components {
             id: string;
             generatedAt: string;
             filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            targetType?: {
+                code: string;
+                label: string;
+            } | null;
             /** @enum {string} */
             widget: "live_map";
             data: components["schemas"]["WidgetLiveMap"];
@@ -17157,6 +17221,10 @@ export interface components {
             id: string;
             generatedAt: string;
             filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            targetType?: {
+                code: string;
+                label: string;
+            } | null;
             /** @enum {string} */
             widget: "my_beat_today";
             data: components["schemas"]["WidgetMyBeat"];
@@ -17165,6 +17233,10 @@ export interface components {
             id: string;
             generatedAt: string;
             filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            targetType?: {
+                code: string;
+                label: string;
+            } | null;
             /** @enum {string} */
             widget: "my_target";
             data: components["schemas"]["WidgetMyTarget"];
@@ -17173,6 +17245,10 @@ export interface components {
             id: string;
             generatedAt: string;
             filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            targetType?: {
+                code: string;
+                label: string;
+            } | null;
             /** @enum {string} */
             widget: "my_pending_work";
             data: components["schemas"]["WidgetMyPending"];
@@ -17181,6 +17257,10 @@ export interface components {
             id: string;
             generatedAt: string;
             filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            targetType?: {
+                code: string;
+                label: string;
+            } | null;
             /** @enum {string} */
             widget: "my_attendance";
             data: components["schemas"]["WidgetMyAttendance"];
@@ -17775,6 +17855,8 @@ export interface components {
             checkOutLat?: number | null;
             checkOutLng?: number | null;
             purposeCode?: string | null;
+            /** @enum {string} */
+            statusCategory?: "OPEN" | "IN_PROGRESS" | "DONE" | "CANCELLED";
             source?: string;
             /** Format: uuid */
             planItemId?: string | null;
@@ -19660,6 +19742,7 @@ export interface components {
             statusCategory: string | null;
             /** @enum {string} */
             source: "PLANNED" | "UNPLANNED";
+            moved: boolean;
             checkInAt: string | null;
             checkOutAt: string | null;
             completedAt: string | null;
@@ -19705,6 +19788,7 @@ export interface components {
             missed: number;
             pending: number;
             unplanned: number;
+            rejected: number;
             productive: number;
             outOfRadius: number;
             evidenceMissing: number;
@@ -19784,6 +19868,7 @@ export interface components {
             statusCategory: string | null;
             /** @enum {string} */
             source: "PLANNED" | "UNPLANNED";
+            moved: boolean;
             checkInAt: string | null;
             checkOutAt: string | null;
             completedAt: string | null;

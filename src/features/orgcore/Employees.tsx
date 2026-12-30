@@ -259,7 +259,7 @@ export function EmployeeFormDialog({ employee, onClose, onSaved }: { employee: E
           </Field>
         </div>
         {!employee && (
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-2" data-testid="p7-emp-access">
             <Field label={t('p7.emp.roles')} required error={show('roleKeys')} className="sm:col-span-2">
               <MultiSelect value={v.roleKeys} onChange={(x) => set({ roleKeys: x })} options={(roles.data ?? []).map((r) => ({ value: r.key, label: r.name }))} placeholder={t('p7.emp.pickRoles')} />
             </Field>

@@ -59,7 +59,7 @@ function PlansTab({ catalogue }: { catalogue: FeatureRow[] }) {
   return (
     <>
       <div className="mb-3 flex justify-end">
-        <WriteButton variant="primary" icon={Plus} onClick={() => setEditing('new')}>
+        <WriteButton variant="primary" icon={Plus} onClick={() => setEditing('new')} data-testid="plan-new">
           {t('sa.plans.new')}
         </WriteButton>
       </div>
@@ -180,7 +180,7 @@ function PlanDialog({ plan, catalogue, onClose, onSaved }: { plan: PlanRow | nul
             </span>
           </Callout>
         )}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2" data-testid="plan-basics">
           <Field label={t('sa.plans.key')} required hint={t('sa.plans.keyHint')} error={!plan && d.key && !KEY.test(d.key) ? t('v.planKey') : null}>
             <Input value={d.key} disabled={Boolean(plan)} className="font-mono" onChange={(e) => setD((x) => ({ ...x, key: e.target.value.toUpperCase() }))} />
           </Field>
@@ -198,7 +198,7 @@ function PlanDialog({ plan, catalogue, onClose, onSaved }: { plan: PlanRow | nul
           </Field>
         </div>
         {plan && <Switch checked={d.isActive} onChange={(v) => setD((x) => ({ ...x, isActive: v }))} label={t('p.active')} description={t('sa.plans.inactiveHint')} />}
-        <fieldset>
+        <fieldset data-testid="plan-entitlements">
           <legend className="mb-2 text-[13px] font-semibold">{t('sa.plans.entitlements')}</legend>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             {catalogue
@@ -228,7 +228,7 @@ function PlanDialog({ plan, catalogue, onClose, onSaved }: { plan: PlanRow | nul
               )}
           </div>
         </fieldset>
-        <fieldset>
+        <fieldset data-testid="plan-prices">
           <legend className="mb-2 text-[13px] font-semibold">{t('sa.plans.prices')}</legend>
           <ul className="space-y-2">
             {d.prices.map((p, i) => (

@@ -469,7 +469,7 @@ function PermissionMatrix({ role: r, catalogue, canManage, onSaved }: { role: Ro
             )}
             {canManage && (
               <div className="hidden flex-wrap gap-2 xl:flex">
-                <Button variant="primary" icon={Save} disabled={!dirty || emptiesActive} onClick={() => setSaving(true)}>
+                <Button variant="primary" icon={Save} disabled={!dirty || emptiesActive} onClick={() => setSaving(true)} data-testid="perm-save">
                   {t('rbac.matrix.save')}
                 </Button>
                 {dirty && (

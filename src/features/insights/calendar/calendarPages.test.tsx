@@ -1,5 +1,5 @@
 /**
- * Phase 11 W7: the calendar and the map screens from B9's answers (SERVER-PENDING) — counts never read as 0 when the
+ * Phase 11 W7: the calendar and the map screens from B9's answers — counts never read as 0 when the
  * server has none, whose days off they are, a node with other calendars said so, layers left out named, a day's items
  * and people, a choice from the URL checked first; on the map a completed visit at the customer's place is said to be
  * there, objects without a position are listed.
@@ -172,6 +172,22 @@ describe('CalendarPage', () => {
     expect(calls.calendar.mock.calls.some(([q]) => q.userId === 'gone')).toBe(false);
   });
 
+  it('week view from the organization’s first weekday, day view with its panel; the view and date are in the address', async () => {
+    calls.calendar.mockResolvedValue(calendarOf());
+    show(<CalendarPage scope="MINE" />, '/me/calendar?view=week&date=2027-01-06');
+    await screen.findByTestId('cal-grid');
+    expect(calls.calendar).toHaveBeenLastCalledWith(expect.objectContaining({ from: '2027-01-04', to: '2027-01-10' }));
+    expect(screen.getByTestId('cal-month')).toHaveTextContent('04');
+    fireEvent.click(screen.getByLabelText('Next week'));
+    await waitFor(() => expect(calls.calendar).toHaveBeenLastCalledWith(expect.objectContaining({ from: '2027-01-11', to: '2027-01-17' })));
+    fireEvent.click(within(screen.getByTestId('cal-view')).getByRole('radio', { name: 'Day' }));
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('view=day'));
+    // the day of the week view is kept: 6 January one week on is 13 January
+    await waitFor(() => expect(calls.calendar).toHaveBeenLastCalledWith(expect.objectContaining({ from: '2027-01-13', to: '2027-01-13' })));
+    expect(await screen.findByTestId('cal-day-panel')).toBeInTheDocument();
+    expect(screen.queryByTestId('cal-grid')).toBeNull();
+  });
+
   it('no layer chosen: says so and asks nothing; an error can be retried', async () => {
     show(<CalendarPage scope="MINE" />, '/me/calendar?layers=none');
     expect(await screen.findByText('Nothing selected')).toBeInTheDocument();
@@ -220,6 +236,54 @@ describe('MapPage', () => {
     expect(titles).toContain('Sharma Stores · Completed · shown at the customer’s place');
     expect(titles).toContain('Gupta Traders · Completed · where the check-in was made');
     expect(within(screen.getByTestId('map-without')).getByRole('link', { name: 'No Pin Traders' })).toHaveAttribute('href', '/org/customers/c2');
+  });
+
+  it('another day: the points of the old day go at once, before the new answer is there (review: date and place belong together)', async () => {
+    let release: (a: MapAnswer) => void = () => {};
+    calls.map.mockResolvedValueOnce(answer).mockImplementationOnce(() => new Promise<MapAnswer>((r) => (release = r)));
+    show(<MapPage scope="ORG" />, '/org/map?date=2027-01-06');
+    await screen.findByTestId('map');
+    fireEvent.change(screen.getByTestId('map-date'), { target: { value: '2027-01-07' } });
+    await waitFor(() => expect(calls.map).toHaveBeenLastCalledWith(expect.objectContaining({ date: '2027-01-07' })));
+    expect(screen.queryByTestId('map')).toBeNull();
+    expect(screen.queryByTestId('map-without')).toBeNull();
+    release({ ...answer, date: '2027-01-07' });
+    expect(await screen.findByTestId('map')).toBeTruthy();
+  });
+
+  it('more than the map draws: said, with zoom in; beats without stops because customers are not open: said why', async () => {
+    calls.map.mockResolvedValue({
+      ...answer,
+      omitted: [],
+      layers: [
+        { layer: 'territories', total: 2400, truncated: true, shapes: [], withoutPosition: { count: 0, items: [] } },
+        { layer: 'beats', total: 0, stopsHidden: true, paths: [], withoutPosition: { count: 1, items: [{ id: 'b1', title: 'Monday beat', link: { kind: 'BEAT', id: 'b1' } }] } },
+      ],
+    } satisfies MapAnswer);
+    show(<MapPage scope="ORG" />, '/org/map?layers=territories,beats');
+    await screen.findByTestId('map');
+    expect(screen.getByTestId('map-notes').querySelector('[data-note="truncated"]')).toHaveTextContent('Too many to draw here: Territories.');
+    expect(screen.getByTestId('map-without-beats-why')).toHaveTextContent('you may not see');
+  });
+
+  it('an address with a date and no view is the day; Today keeps the day view; the view shown again adds nothing', async () => {
+    calls.calendar.mockResolvedValue(calendarOf());
+    show(<CalendarPage scope="MINE" />, '/me/calendar?date=2027-01-06');
+    await screen.findByTestId('cal-day-panel');
+    fireEvent.click(screen.getByRole('button', { name: 'Today' }));
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('view=day'));
+    const asked = calls.calendar.mock.calls.length;
+    fireEvent.click(within(screen.getByTestId('cal-view')).getByRole('radio', { name: 'Day' }));
+    expect(calls.calendar.mock.calls.length).toBe(asked);
+    expect(screen.getByTestId('where')).toHaveTextContent('view=day');
+  });
+
+  it('"Show this area" belongs to its choice: another unit shows everything again', async () => {
+    calls.map.mockResolvedValue(answer);
+    show(<MapPage scope="ORG" />, '/org/map?date=2027-01-06');
+    await screen.findByTestId('map');
+    expect(calls.map).toHaveBeenLastCalledWith(expect.not.objectContaining({ bbox: expect.anything() }));
+    expect(screen.getByTestId('map-list')).toHaveTextContent('Sharma Stores');
   });
 
   it('a layer switched on is kept in the URL and asked for', async () => {

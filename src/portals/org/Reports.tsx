@@ -89,7 +89,7 @@ function Catalogue() {
       </Callout>
       <div className="flex flex-wrap items-center gap-2">
         <SearchInput value={q} onChange={setQ} placeholder="Search reports…" className="w-full sm:w-72" />
-        <Segmented
+        <Segmented ariaLabel="Reports"
           size="sm"
           value={kind}
           onChange={setKind}

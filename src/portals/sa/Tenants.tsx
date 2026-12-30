@@ -49,7 +49,7 @@ export default function TenantsPage() {
         actions={
           <>
             <ExportButton testId="tenants-export" fileName="organizations.csv" onExport={() => platformApi.exportTenants({ search: q || undefined, status: status || undefined, planKey: planKey || undefined, sort, order })} />
-            <WriteButton variant="primary" icon={Plus} onClick={() => navigate('/sa/tenants/new')}>
+            <WriteButton variant="primary" icon={Plus} onClick={() => navigate('/sa/tenants/new')} data-testid="tenants-onboard">
               {t('sa.tenants.onboard')}
             </WriteButton>
           </>

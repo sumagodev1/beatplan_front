@@ -56,4 +56,48 @@ describe('useAnswer and Outdated', () => {
     expect(screen.getByTestId('drill').closest('[inert]')).toBeNull();
     expect(box.getAttribute('aria-busy')).toBeNull();
   });
+
+  it('an error belongs to its question: not shown under another one; Retry asks the present question', async () => {
+    let fail = true;
+    const asked: string[] = [];
+    function ErrProbe() {
+      const [q, setQ] = useState('a');
+      const res = useAnswer(() => (asked.push(q), fail ? Promise.reject(new Error(`no ${q}`)) : Promise.resolve(`answer ${q}`)), q);
+      return (
+        <>
+          <button onClick={() => setQ('b')}>change</button>
+          <button onClick={res.reload}>retry</button>
+          <span data-testid="error">{res.error instanceof Error ? res.error.message : 'none'}</span>
+          <span data-testid="current">{res.current ?? 'none'}</span>
+        </>
+      );
+    }
+    render(<ErrProbe />);
+    await screen.findByText('no a');
+    fail = true;
+    await act(async () => screen.getByText('change').click());
+    // the error of "a" is not shown under "b"; "b" fails on its own
+    expect(await screen.findByText('no b')).toBeTruthy();
+    fail = false;
+    await act(async () => screen.getByText('retry').click());
+    expect(await screen.findByText('answer b')).toBeTruthy();
+    expect(screen.getByTestId('error').textContent).toBe('none');
+    expect(asked.at(-1)).toBe('b');
+  });
+  it('an old error is gone at once when the question changes', async () => {
+    function ErrProbe() {
+      const [q, setQ] = useState('a');
+      const res = useAnswer(q === 'a' ? () => Promise.reject(new Error('no a')) : null, q);
+      return (
+        <>
+          <button onClick={() => setQ('b')}>change</button>
+          <span data-testid="error">{res.error instanceof Error ? res.error.message : 'none'}</span>
+        </>
+      );
+    }
+    render(<ErrProbe />);
+    await screen.findByText('no a');
+    await act(async () => screen.getByText('change').click());
+    expect(screen.getByTestId('error').textContent).toBe('none');
+  });
 });

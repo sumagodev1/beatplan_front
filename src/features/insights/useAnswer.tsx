@@ -9,7 +9,7 @@
  * - Pages where a value belongs to a place or a day (map, calendar) show `current` only: the old points go at once.
  * A plain refresh of the same question keeps the content as it is.
  */
-import type { ReactNode } from 'react';
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { Loader2 } from 'lucide-react';
 import { useAsync } from '@/auth/hooks';
 import { t } from '@/i18n';
@@ -58,8 +58,32 @@ export function useAnswer<T>(fn: (() => Promise<T>) | null, question: string): A
  * same answer (e.g. a table below its tiles) is dimmed and inert too but does not announce it again.
  */
 export function Outdated({ stale, children, className, testId, quiet }: { stale: boolean; children: ReactNode; className?: string; testId?: string; quiet?: boolean }) {
+  // The part turns inert while the new answer loads, which takes the focus away from a control in it (a sort button
+  // pressed by keyboard). The last focused element is remembered and gets the focus back once the answer is there,
+  // unless the person has moved on meanwhile.
+  const box = useRef<HTMLDivElement>(null);
+  const focused = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (stale) return;
+    const el = focused.current;
+    const now = document.activeElement;
+    if (el && el.isConnected && el !== now && (!now || now === document.body || box.current?.contains(now))) el.focus({ preventScroll: true });
+  }, [stale]);
   return (
-    <div className={className} aria-busy={stale || undefined} data-outdated={stale || undefined} data-testid={testId}>
+    <div
+      ref={box}
+      className={className}
+      aria-busy={stale || undefined}
+      data-outdated={stale || undefined}
+      data-testid={testId}
+      onFocus={(e) => {
+        focused.current = e.target instanceof HTMLElement ? e.target : null;
+      }}
+      onBlur={(e) => {
+        // the focus left the part for good (not just lost to inert): forget it
+        if (e.relatedTarget && !box.current?.contains(e.relatedTarget as Node)) focused.current = null;
+      }}
+    >
       {stale && !quiet && (
         <p role="status" className="mb-2 inline-flex items-center gap-2 rounded-lg bg-mint px-2.5 py-1 text-xs font-medium text-ink-2" data-testid="answer-outdated">
           <Loader2 size={12} className="animate-spin" aria-hidden />

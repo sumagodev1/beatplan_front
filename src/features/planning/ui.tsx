@@ -185,6 +185,71 @@ export function AchievementBadge({ pct, bands, testId }: { pct: number | null | 
   );
 }
 
+const ACHIEVEMENT_REASON: Record<string, MessageKey> = {
+  NO_BASE: 'insights.noBase',
+  BUILDING: 'insights.buildingValue',
+  RETENTION: 'insights.retention',
+  PARTIAL: 'insights.targetPartial',
+  SCOPE: 'insights.hiddenOnly',
+  NOT_OPEN: 'p11.target.notOpen',
+};
+/**
+ * Why gap and achievement are empty, in words (contract §3.3, B4b, P11-C81): the server's `reason`; NOT_OPEN = the target
+ * is open to me but not the figures of its KPI, SCOPE = only people I can't see here had a value. Null when both are
+ * there or there is no reason; a reason this web does not know says "not available".
+ */
+export function achievementReasonText(kpi: Pick<Kpi, 'target' | 'gap' | 'achievementPct' | 'reason'>): string | null {
+  const empty = (v: number | null | undefined) => v === null || v === undefined;
+  if (!kpi.reason || (!empty(kpi.gap) && !empty(kpi.achievementPct))) return null;
+  return t(ACHIEVEMENT_REASON[kpi.reason] ?? 'insights.notAvailable');
+}
+
+/** The achievement badge, or "—" with why it is empty (never 0). */
+export function AchievementValue({ kpi, bands, testId }: { kpi: Pick<Kpi, 'target' | 'gap' | 'achievementPct' | 'reason'>; bands?: AchievementBands; testId?: string }) {
+  const why = achievementReasonText(kpi);
+  if (!why || (kpi.achievementPct !== null && kpi.achievementPct !== undefined))
+    return (
+      <span className="inline-flex flex-col items-end">
+        <AchievementBadge pct={kpi.achievementPct} bands={bands} testId={testId} />
+        {why && (
+          <span className="text-xs font-normal text-ink-3" data-testid="achievement-not-known">
+            {why}
+          </span>
+        )}
+      </span>
+    );
+  return (
+    <span className="inline-flex flex-col items-end" data-testid="achievement-not-known">
+      <span aria-hidden>—</span>
+      <span className="text-xs font-normal text-ink-3">{why}</span>
+    </span>
+  );
+}
+
+/**
+ * Why the planned figure is not known, in words (P11-B98), or null when there is no reason (then "—" alone, as before).
+ * A reason this web does not know says "not available" rather than nothing.
+ */
+export function plannedReasonText(kpi: Pick<Kpi, 'planned' | 'plannedReason'>): string | null {
+  if (kpi.planned !== null && kpi.planned !== undefined) return null;
+  if (!kpi.plannedReason) return null;
+  const key = `p11.target.plannedReason.${kpi.plannedReason}`;
+  return t(hasMessage(key) ? (key as MessageKey) : 'p11.target.plannedReason.other');
+}
+
+/** The planned figure: the value, or "—" with the reason in words (never 0), as on the KPI cards. */
+export function PlannedValue({ kpi, unit }: { kpi: Pick<Kpi, 'planned' | 'plannedReason'>; unit: TargetType['unit'] }) {
+  const fmt = usePlanFormat();
+  const why = plannedReasonText(kpi);
+  if (!why) return <>{fmt.unit(kpi.planned, unit)}</>;
+  return (
+    <span className="inline-flex flex-col items-end" data-testid="planned-not-known">
+      <span aria-hidden>—</span>
+      <span className="text-xs font-normal text-ink-3">{why}</span>
+    </span>
+  );
+}
+
 /** Target / Planned / Actual / Gap / Achievement cells of one KPI row. */
 export function KpiCells({ kpi, unit }: { kpi: Kpi; unit: TargetType['unit'] }) {
   const fmt = usePlanFormat();
@@ -193,13 +258,13 @@ export function KpiCells({ kpi, unit }: { kpi: Kpi; unit: TargetType['unit'] }) 
       {(['target', 'planned', 'actual', 'gap'] as const).map((k) => (
         <div key={k}>
           <dt className="text-xs text-ink-3">{t(`p8.kpi.${k}` as MessageKey)}</dt>
-          <dd className="font-medium text-ink-1">{fmt.unit(kpi[k], unit)}</dd>
+          <dd className="font-medium text-ink-1">{k === 'planned' ? <PlannedValue kpi={kpi} unit={unit} /> : fmt.unit(kpi[k], unit)}</dd>
         </div>
       ))}
       <div>
         <dt className="text-xs text-ink-3">{t('p8.kpi.achievement')}</dt>
         <dd>
-          <AchievementBadge pct={kpi.achievementPct} />
+          <AchievementValue kpi={kpi} />
         </dd>
       </div>
     </dl>

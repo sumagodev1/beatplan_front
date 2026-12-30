@@ -229,7 +229,16 @@ describe('employees (§2)', () => {
     }
     // P11-C51: the phones as before the move; a transfer leaves the app usable
     expect(res.contact).toMatchObject({ unsentAfter: 'STILL_ACCEPTED' });
-    for (const d of res.contact!.devices) expect(d.unsent).toBeNull();
+    // what each phone last reported, or null for an app that does not report it (never 0 for unknown)
+    for (const d of res.contact!.devices) expect(d.unsent).toEqual(getWs('ten_nova').devices.find((x) => x.id === d.id)?.unsent ?? null);
+  });
+
+  it('exit preview: a phone that reported its queue gives UNSENT_WORK with the sums of the active phones (P11-C51)', async () => {
+    const d = getWs('ten_nova').devices.find((x) => x.status === 'ACTIVE' && x.unsent && x.unsent.operations + x.unsent.files > 0)!;
+    expect(d).toBeTruthy();
+    const pv = employeeMoveResultSchema.parse((await api.post(`/admin/employees/${d.employeeId}/exit/preview`, { kind: 'EXIT', exitReasonCode: 'RESIGNED', reassignments: [], reason: R })).data);
+    expect(pv.warnings.find((w) => w.code === 'UNSENT_WORK')?.params).toMatchObject({ operations: d.unsent!.operations, files: d.unsent!.files, oldestAt: d.unsent!.oldestAt });
+    expect(pv.contact?.devices.find((x) => x.id === d.id)?.unsent).toMatchObject({ operations: d.unsent!.operations });
   });
 
   it('exit (§11.3): EXIT ends placements, the person becomes EXITED; own account and future dates are refused', async () => {

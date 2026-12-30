@@ -1727,7 +1727,8 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
   };
   /**
    * P11-C51 `contact` as it is before the move, and its warnings (never a refusal): the last working day as named, else
-   * the day before today; the mock phones report no unsent counts (null = not known), so only NO_CONTACT_SINCE_WORKING_DAY.
+   * the day before today; UNSENT_WORK from the queues the active phones reported (null = not known, not counted), then
+   * NO_CONTACT_SINCE_WORKING_DAY.
    */
   const phoneContact = (c: Caller, userId: string, lastWorkingDay: string | null, unsentAfter: 'CANNOT_BE_SENT' | 'STILL_ACCEPTED') => {
     const devices = mockPhoneDevices(c.tenantId, userId);
@@ -1735,10 +1736,25 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
     const day = lastWorkingDay && lastWorkingDay < today() ? lastWorkingDay : addDays(today(), -1);
     return { lastContactAt, lastWorkReceivedAt: null, lastWorkingDay: day, devices, unsentAfter };
   };
-  const contactWarnings = (x: ReturnType<typeof phoneContact>) =>
-    (x.devices.length > 0 || x.lastContactAt) && x.lastWorkingDay && (!x.lastContactAt || x.lastContactAt.slice(0, 10) < x.lastWorkingDay)
-      ? [{ code: 'NO_CONTACT_SINCE_WORKING_DAY', params: { lastContactAt: x.lastContactAt, lastWorkingDay: x.lastWorkingDay } as Record<string, unknown> }]
-      : [];
+  /** As the server's contactWarnings (people/phone-contact.ts): queues of active phones, then no contact since the last working day. */
+  const contactWarnings = (x: ReturnType<typeof phoneContact>) => {
+    const out: { code: string; params: Record<string, unknown> }[] = [];
+    const waiting = x.devices.flatMap((d) => (d.status === 'ACTIVE' && d.unsent && d.unsent.operations + d.unsent.files > 0 ? [d.unsent] : []));
+    const oldest = (vs: (string | null)[]) => vs.filter((v): v is string => !!v).sort()[0] ?? null;
+    if (waiting.length)
+      out.push({
+        code: 'UNSENT_WORK',
+        params: {
+          operations: waiting.reduce((n, u) => n + u.operations, 0),
+          files: waiting.reduce((n, u) => n + u.files, 0),
+          oldestAt: oldest(waiting.map((u) => u.oldestAt)),
+          reportedAt: oldest(waiting.map((u) => u.reportedAt)),
+        },
+      });
+    if ((x.devices.length > 0 || x.lastContactAt) && x.lastWorkingDay && (!x.lastContactAt || x.lastContactAt.slice(0, 10) < x.lastWorkingDay))
+      out.push({ code: 'NO_CONTACT_SINCE_WORKING_DAY', params: { lastContactAt: x.lastContactAt, lastWorkingDay: x.lastWorkingDay } });
+    return out;
+  };
   const handOver = (c: Caller, userId: string, plan: ReturnType<typeof planMoves>, from: string, preview: boolean) =>
     // P11-C65: the typed reason stays with the office (transfer history, audit); the work's histories get the neutral code
     plan.map((p) => ({ group: p.def.key, mode: p.mode, toUserId: p.toUserId, count: p.mode === 'KEEP' || p.count === 0 || preview ? p.count : p.def.apply(c, userId, p.mode, p.toUserId, from, HANDED_OVER) }));

@@ -66,11 +66,13 @@ export const handoverWarningIds = (ws: readonly Coded[]): string[] =>
 /**
  * `notStored` of a visit hand-over conflict (P11-C49): names of what was sent and could not be stored, never values. A
  * name the server does not know is `*` (or ends in `.*`), because it could say anything: it is never shown as sent.
+ * `labelOf` gives the words of a known name (a form field's label); without words the name itself is shown.
  */
-export function notStoredText(names: readonly string[]): string | null {
+export function notStoredText(names: readonly string[], labelOf?: (name: string) => string | null | undefined): string | null {
   if (!names.length) return null;
-  const known = [...new Set(names.filter((n) => n !== '*' && !n.endsWith('.*')))];
-  const unknown = names.length > known.length ? [t('handover.notStored.unknown')] : [];
+  const isUnknown = (n: string) => n === '*' || n.endsWith('.*');
+  const known = [...new Set(names.filter((n) => !isUnknown(n)).map((n) => labelOf?.(n) || n))];
+  const unknown = names.some(isUnknown) ? [t('handover.notStored.unknown')] : [];
   return t('handover.notStored', { list: formatList([...known, ...unknown]) });
 }
 
@@ -114,7 +116,8 @@ export function PhoneContactBlock({ contact }: { contact: PhoneContact }) {
           ))}
         </ul>
       )}
-      {contact.unsentAfter && (
+      {/* only about phones that can still be used: no sentence about work on a phone for nobody's or an ended phone */}
+      {contact.unsentAfter && contact.devices.some((d) => d.status === 'ACTIVE') && (
         <p className="mt-2 text-xs text-ink-2">{t(contact.unsentAfter === 'CANNOT_BE_SENT' ? 'handover.phones.after.CANNOT_BE_SENT' : 'handover.phones.after.STILL_ACCEPTED')}</p>
       )}
     </section>

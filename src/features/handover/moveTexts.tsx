@@ -59,7 +59,9 @@ export function handoverWarningLine(w: Coded, nameOf: (id: string) => string | u
 
 /** The ids named in the warnings of this module (for the names lookup). */
 export const handoverWarningIds = (ws: readonly Coded[]): string[] =>
-  ws.flatMap((w) => (w.code === 'MOVES_WAITING_FOR_PERSON' && Array.isArray(w.params.moves) ? (w.params.moves as { fromUserId?: unknown }[]).flatMap((m) => (str(m.fromUserId) ? [m.fromUserId as string] : [])) : []));
+  ws.flatMap((w) =>
+    w.code === 'MOVES_WAITING_FOR_PERSON' && Array.isArray(w.params.moves) ? (w.params.moves as { fromUserId?: unknown }[]).flatMap((m) => (str(m.fromUserId) ? [m.fromUserId as string] : [])) : [],
+  );
 
 /**
  * `notStored` of a visit hand-over conflict (P11-C49): names of what was sent and could not be stored, never values. A
@@ -112,7 +114,9 @@ export function PhoneContactBlock({ contact }: { contact: PhoneContact }) {
           ))}
         </ul>
       )}
-      {contact.unsentAfter && <p className="mt-2 text-xs text-ink-2">{t(contact.unsentAfter === 'CANNOT_BE_SENT' ? 'handover.phones.after.CANNOT_BE_SENT' : 'handover.phones.after.STILL_ACCEPTED')}</p>}
+      {contact.unsentAfter && (
+        <p className="mt-2 text-xs text-ink-2">{t(contact.unsentAfter === 'CANNOT_BE_SENT' ? 'handover.phones.after.CANNOT_BE_SENT' : 'handover.phones.after.STILL_ACCEPTED')}</p>
+      )}
     </section>
   );
 }

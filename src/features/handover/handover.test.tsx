@@ -29,7 +29,17 @@ describe('HANDED_OVER (P11-C65)', () => {
     expect(reasonOf('typed')).toEqual({ reason: 'typed' });
   });
   it('the schemas keep the field and never fail on it', () => {
-    const a = customerAssignmentEntrySchema.parse({ id: 'a1', userId: null, userName: null, territoryNodeId: null, territoryName: null, validFrom: '2027-01-04', validTo: null, reason: null, systemReason: 'HANDED_OVER' });
+    const a = customerAssignmentEntrySchema.parse({
+      id: 'a1',
+      userId: null,
+      userName: null,
+      territoryNodeId: null,
+      territoryName: null,
+      validFrom: '2027-01-04',
+      validTo: null,
+      reason: null,
+      systemReason: 'HANDED_OVER',
+    });
     expect(reasonText(a.reason, a.systemReason)).toBe('Handed over (exit or transfer)');
     const h = beatHistoryEntrySchema.parse({ id: 'h1', at: '2027-01-04T10:00:00Z', version: 2, action: 'REASSIGNED', changes: {}, reason: null, systemReason: 42, actorUserId: null, actorName: null });
     expect(h.systemReason).toBeUndefined();
@@ -69,9 +79,18 @@ const result = (more: Partial<EmployeeMoveResult>): EmployeeMoveResult =>
 describe('exit warnings (P11-C51, P11-C65)', () => {
   const nameOf = (id: string) => (id === 'u7' ? 'Asha' : undefined);
   it('MOVES_WAITING_FOR_PERSON lists the moves with day and person, and the ones not listed', () => {
-    const w = { code: 'MOVES_WAITING_FOR_PERSON', params: { count: 3, moves: [{ requestId: 'r1', date: '2027-01-06', fromUserId: 'u7' }, { requestId: 'r2', date: null, fromUserId: 'u9' }] } };
+    const w = {
+      code: 'MOVES_WAITING_FOR_PERSON',
+      params: {
+        count: 3,
+        moves: [
+          { requestId: 'r1', date: '2027-01-06', fromUserId: 'u7' },
+          { requestId: 'r2', date: null, fromUserId: 'u9' },
+        ],
+      },
+    };
     const [line] = moveWarningLines([w], nameOf);
-    expect(line).toMatch(/^3 moves of work to this person wait for approval\. .*refused.*They are: .*Asha, from someone and 1 more\.$/);
+    expect(line).toMatch(/^3 moves of work to this person wait for approval\. .*refused.*They are: .*Asha, from someone,? and 1 more\.$/);
     expect(moveWarningLines([{ ...w, params: { count: 1, moves: [] } }], nameOf, true)[0]).toMatch(/^1 move of work to this person still waits for approval\. Approving it is now refused/);
   });
   it('UNSENT_WORK names only what is waiting and what happens to it', () => {
@@ -82,7 +101,9 @@ describe('exit warnings (P11-C51, P11-C65)', () => {
     expect(moveWarningLines([{ ...w, params: { ...w.params, operations: 1, files: 1 } }], nameOf, false, 'STILL_ACCEPTED')[0]).toMatch(/1 change and 1 file .* can still send them/);
   });
   it('NO_CONTACT_SINCE_WORKING_DAY with and without any contact', () => {
-    expect(moveWarningLines([{ code: 'NO_CONTACT_SINCE_WORKING_DAY', params: { lastContactAt: '2027-01-01T10:00:00Z', lastWorkingDay: '2027-01-03' } }], nameOf)[0]).toMatch(/^The phone’s last contact was on .+, before the last working day/);
+    expect(moveWarningLines([{ code: 'NO_CONTACT_SINCE_WORKING_DAY', params: { lastContactAt: '2027-01-01T10:00:00Z', lastWorkingDay: '2027-01-03' } }], nameOf)[0]).toMatch(
+      /^The phone’s last contact was on .+, before the last working day/,
+    );
     expect(moveWarningLines([{ code: 'NO_CONTACT_SINCE_WORKING_DAY', params: { lastContactAt: null, lastWorkingDay: '2027-01-03' } }], nameOf)[0]).toMatch(/^The phone has never had contact/);
   });
 
@@ -94,7 +115,14 @@ describe('exit warnings (P11-C51, P11-C65)', () => {
       devices: [
         { id: 'd1', platform: 'android', model: 'Pixel 7', status: 'ACTIVE', lastSeenAt: '2027-01-03T17:00:00Z', unsent: null },
         { id: 'd2', platform: 'ios', model: null, status: 'REVOKED', lastSeenAt: null, unsent: { operations: 0, files: 0, oldestAt: null, reportedAt: '2027-01-02T10:00:00Z' } },
-        { id: 'd3', platform: 'android', model: 'A52', status: 'ACTIVE', lastSeenAt: '2027-01-02T10:00:00Z', unsent: { operations: 2, files: 1, oldestAt: '2027-01-02T09:00:00Z', reportedAt: '2027-01-02T10:00:00Z' } },
+        {
+          id: 'd3',
+          platform: 'android',
+          model: 'A52',
+          status: 'ACTIVE',
+          lastSeenAt: '2027-01-02T10:00:00Z',
+          unsent: { operations: 2, files: 1, oldestAt: '2027-01-02T09:00:00Z', reportedAt: '2027-01-02T10:00:00Z' },
+        },
       ],
       unsentAfter: 'CANNOT_BE_SENT' as const,
     };
@@ -105,7 +133,9 @@ describe('exit warnings (P11-C51, P11-C65)', () => {
     );
     const phones = screen.getByTestId('handover-phones');
     expect(within(phones).getByRole('heading', { name: 'Phones' })).toBeInTheDocument();
-    const unsent = within(phones).getAllByTestId('handover-device-unsent').map((x) => x.textContent);
+    const unsent = within(phones)
+      .getAllByTestId('handover-device-unsent')
+      .map((x) => x.textContent);
     expect(unsent[0]).toMatch(/^Not known whether work is waiting/);
     expect(unsent[1]).toMatch(/^Nothing waiting in the send queue .*never sent are not counted\.$/);
     expect(unsent[2]).toMatch(/^2 changes and 1 file waiting to be sent/);

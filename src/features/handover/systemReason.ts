@@ -7,14 +7,16 @@
 import { z } from 'zod';
 import { hasMessage, t, type MessageKey } from '@/i18n';
 
-export const HANDED_OVER = 'HANDED_OVER';
+export const HANDED_OVER = 'HANDED_OVER' as const;
 
 /** A stored reason as the server sends it (the mocks use it): the code never as text, the typed text never with a code. */
 export const reasonOf = (stored: string | null | undefined): { reason: string | null; systemReason?: string } =>
   stored === HANDED_OVER ? { reason: null, systemReason: HANDED_OVER } : { reason: stored ?? null };
 
-/** Optional, and never a reason to refuse the answer: an unknown or wrong value is dropped. */
-export const systemReasonSchema = z.string().optional().catch(undefined);
+/** The codes the server sends (contract enum); `systemReasonText` reads the words of each. */
+export const SYSTEM_REASONS = [HANDED_OVER] as const;
+/** Optional, and never a reason to refuse the answer: a code this web does not know (or a wrong value) is dropped. */
+export const systemReasonSchema = z.enum(SYSTEM_REASONS).optional().catch(undefined);
 
 /** The words for a system reason, or null when this web has none for it. */
 export function systemReasonText(code: string | null | undefined): string | null {

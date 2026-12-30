@@ -28,6 +28,7 @@ export const enP11 = {
   'p11.addressDate.clear.one': 'Show without this date',
   // §13.B1 Policy Center: target shortfall notice (organization, node and role layers)
   'rbac.policy.section.targets': 'Targets',
+  'rbac.policy.section.insights': 'Dashboards and reports',
   'rbac.policy.f.targets.shortfallNotify': 'Tell people when a target falls behind',
   'rbac.policy.h.targets.shortfallNotify': 'The owner of a published target and their manager get one notice per period when it falls behind the time already passed.',
   'rbac.policy.f.targets.shortfallPoints': 'Behind by more than (percentage points of the elapsed time)',
@@ -668,8 +669,10 @@ export const enP11 = {
   // P11-C65 / P11-C51 (§2.4): hand-over at an exit or transfer
   'handover.systemReason.HANDED_OVER': 'Handed over (exit or transfer)',
   'err.CONFLICT.RECEIVER_NOT_AVAILABLE': 'The person who would take over this work can no longer take it. The request stays open and nothing was moved: reject it and choose somebody else.',
-  'err.CONFLICT.RECEIVER_NOT_AVAILABLE.INACTIVE': 'The person who would take over this work is no longer active (they have left or were deactivated). The request stays open and nothing was moved: reject it and choose somebody else.',
-  'err.CONFLICT.RECEIVER_NOT_AVAILABLE.OUT_OF_SCOPE': 'The person who would take over this work is no longer in the range of the person who asked for the move. The request stays open and nothing was moved: reject it and choose somebody else.',
+  'err.CONFLICT.RECEIVER_NOT_AVAILABLE.INACTIVE':
+    'The person who would take over this work is no longer active (they have left or were deactivated). The request stays open and nothing was moved: reject it and choose somebody else.',
+  'err.CONFLICT.RECEIVER_NOT_AVAILABLE.OUT_OF_SCOPE':
+    'The person who would take over this work is no longer in the range of the person who asked for the move. The request stays open and nothing was moved: reject it and choose somebody else.',
   'ai.rejectInstead': 'Reject the request',
   'p7.life.warn.MOVES_WAITING_FOR_PERSON': '{count} moves of work to this person wait for approval.',
   'p7.life.warn.UNSENT_WORK': 'The phone has reported work that is not sent yet.',

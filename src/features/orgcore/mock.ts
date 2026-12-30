@@ -1807,7 +1807,8 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
     at: h.at,
     effectiveOn: h.effectiveOn,
     actor: h.actorUserId ? { id: h.actorUserId, name: userName(c.tenantId, h.actorUserId) ?? '' } : null,
-    reason: h.reason,
+    // why somebody was moved or left is a personnel matter (P11-C65, server 48a4dd4): only for the office
+    reason: c.perms.has('hierarchy.assignment.manage') || c.perms.has('employee.record.edit') ? h.reason : null,
     fromStatus: h.fromStatus,
     toStatus: h.toStatus,
     before: h.before,

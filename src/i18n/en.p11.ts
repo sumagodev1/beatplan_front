@@ -77,6 +77,7 @@ export const enP11 = {
   'insights.hiddenOnly': 'Only people you can’t see here had a value',
   'insights.targetPartial': 'No achievement here, because some people in this target can’t be seen by you',
   'insights.notAvailable': 'This figure is not available here',
+  'insights.noPrevious': 'No comparison with the period before: {why}',
   // W2 dashboards (§3.2 kpi_row widgets)
   'insights.row.visits': 'Visits',
   'insights.row.business': 'Sales and collection',

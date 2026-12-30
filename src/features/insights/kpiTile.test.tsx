@@ -60,6 +60,13 @@ describe('KpiTile', () => {
     rerender(<KpiTile value={{ ...adherence, changePoints: null, previous: null }} />);
     expect(screen.queryByTestId('kpi-tile-change')).toBeNull();
     expect(screen.getByTestId('kpi-tile-previous')).toHaveTextContent('Before: —');
+    // B5: the server says why there is no figure before; WEB_ONLY concerns the phone only
+    rerender(<KpiTile value={{ ...adherence, changePoints: null, previous: null, previousReason: 'NO_BASE' }} />);
+    expect(screen.queryByTestId('kpi-tile-previous')).toBeNull();
+    expect(screen.getByTestId('kpi-tile-no-previous')).toHaveTextContent(/^No comparison with the period before: /);
+    rerender(<KpiTile value={{ ...adherence, changePoints: null, previous: null, previousReason: 'WEB_ONLY' }} />);
+    expect(screen.queryByTestId('kpi-tile-no-previous')).toBeNull();
+    expect(screen.getByTestId('kpi-tile-previous')).toHaveTextContent('Before: —');
   });
 
   it.each([

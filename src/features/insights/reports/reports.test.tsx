@@ -95,6 +95,7 @@ const DEF: ReportDefinition = reportDefinitionSchema.parse({
   defaultSort: { key: 'day', dir: 'ASC' },
   defaultPeriod: 'THIS_WEEK',
   maxDays: 92,
+  fileMaxDays: 92,
   pickers: ['EMPLOYEE', 'SOMETHING_NEW'],
   includeInactive: true,
   filters: [
@@ -382,7 +383,11 @@ describe('reports mock (as b62814c)', () => {
       { path: 'filters.nope', code: 'NOT_ALLOWED' },
     ]);
     const long = await err(api.run('RPT-06', { filters: { period: { from: '2026-01-01', to: '2026-12-01' } } }));
-    expect(long.details).toEqual([{ path: 'filters.period', code: 'OUT_OF_RANGE', params: { maxDays: 92 } }]);
+    expect(long.details).toEqual([{ path: 'filters.period', code: 'OUT_OF_RANGE', params: { maxDays: 92, fileMaxDays: 92 } }]);
+    // RPT-05: 92 days on the page, a year as a file (B6a 828bb09); both are read from the answer
+    expect(await api.definition('RPT-05')).toMatchObject({ maxDays: 92, fileMaxDays: 366 });
+    const activity = await err(api.run('RPT-05', { filters: { period: { from: '2026-01-01', to: '2026-12-01' } } }));
+    expect(activity.details).toEqual([{ path: 'filters.period', code: 'OUT_OF_RANGE', params: { maxDays: 92, fileMaxDays: 366 } }]);
     const num = await err(api.run('RPT-03', { filters: { period: { preset: 'THIS_WEEK' }, min_minutes: 0 } }));
     expect(num.details).toEqual([{ path: 'filters.min_minutes', code: 'OUT_OF_RANGE', params: { min: 1, max: 1440 } }]);
   });

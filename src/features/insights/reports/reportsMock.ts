@@ -55,6 +55,8 @@ interface MReport {
   viewKeys: string[];
   defaultPeriod: PeriodPreset;
   maxDays: number;
+  /** The longest period of a file (B6a 828bb09); absent = `maxDays`, as the server's seed. */
+  fileMaxDays?: number;
   defaultSort: { key: string; dir: 'ASC' | 'DESC' };
   columns: MCol[];
   filters: MFilter[];
@@ -219,7 +221,9 @@ export const MOCK_REPORTS: readonly MReport[] = [
     module: 'visits',
     viewKeys: ['visit.record.view', 'att.record.view'],
     defaultPeriod: 'THIS_WEEK',
-    maxDays: 366,
+    // the page has less time than a file (server seed-reports, 828bb09)
+    maxDays: 92,
+    fileMaxDays: 366,
     defaultSort: { key: 'day', dir: 'ASC' },
     byDay: true,
     columns: [
@@ -349,6 +353,7 @@ function definition(c: Caller, code: string) {
     defaultSort: r.defaultSort,
     defaultPeriod: settingsOf(c.tenantId, code).defaultPeriod ?? r.defaultPeriod,
     maxDays: r.maxDays,
+    fileMaxDays: r.fileMaxDays ?? r.maxDays,
     pickers: PICKERS,
     includeInactive: allScope(c, r),
     filters: r.filters.map((f) => ({
@@ -418,7 +423,7 @@ function run(c: Caller, code: string, body: unknown) {
   if (includeInactive && !allScope(c, r)) issues.push({ path: 'filters.includeInactive', code: 'NOT_ALLOWED' });
   if (issues.length) throw invalid(issues);
   const days = periodDays(filters.period, settingsOf(c.tenantId, code).defaultPeriod ?? r.defaultPeriod, today, weekStart);
-  if (daysBetween(days.from, days.to) + 1 > r.maxDays) throw invalid([{ path: 'filters.period', code: 'OUT_OF_RANGE', params: { maxDays: r.maxDays } }]);
+  if (daysBetween(days.from, days.to) + 1 > r.maxDays) throw invalid([{ path: 'filters.period', code: 'OUT_OF_RANGE', params: { maxDays: r.maxDays, fileMaxDays: r.fileMaxDays ?? r.maxDays } }]);
   const columns = wanted.map((k) => byKey.get(k)!);
   const shown = columns.filter((x) => columnOpen(x, v));
   if (!columnOpen(sorted!, v)) throw new ApiError({ code: 'FORBIDDEN', message: 'You may not sort by this column', status: 403, details: { reason: 'FIELD_NOT_ALLOWED', field: sort.key } });

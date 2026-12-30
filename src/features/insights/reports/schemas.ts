@@ -96,7 +96,10 @@ export const reportDefinitionSchema = z
     hiddenFields: z.array(z.string()),
     defaultSort: z.object({ key: z.string(), dir: z.enum(['ASC', 'DESC']) }),
     defaultPeriod: presetSchema,
+    /** The longest period on the page (`filters.period`); a longer one answers 400 OUT_OF_RANGE { maxDays, fileMaxDays }. */
     maxDays: z.number().int(),
+    /** The longest period of a file (B6a 828bb09); larger than `maxDays` where a file is made in parts (RPT-05). */
+    fileMaxDays: z.number().int(),
     /** Filter kinds of the common pickers; kinds this web does not know are left out. */
     pickers: z.array(z.string()),
     includeInactive: z.boolean(),

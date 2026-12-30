@@ -27,6 +27,7 @@ const DEF: ReportDefinition = reportDefinitionSchema.parse({
   defaultSort: { key: 'day', dir: 'ASC' },
   defaultPeriod: 'THIS_WEEK',
   maxDays: 92,
+  fileMaxDays: 92,
   pickers: ['EMPLOYEE', 'SOMETHING_NEW'],
   includeInactive: true,
   filters: [

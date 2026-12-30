@@ -577,6 +577,8 @@ export const enP11 = {
   'err.EXPORT_NOT_READY.title': 'The file is not ready',
   'err.CONFLICT.FINISHED': 'This export has already finished, so it can no longer be cancelled.',
   'err.EXPORT_NOT_READY': 'This export is not finished yet. Wait until it says Ready.',
+  'err.REPORT_TIMEOUT.title': 'This takes too long to show here',
+  'err.REPORT_TIMEOUT': 'Choose a shorter period or fewer people, or create a file instead.',
   'err.EXPORT_EXPIRED.title': 'File no longer available',
   'err.EXPORT_EXPIRED': 'This file is no longer available. Create it again.',
   'err.EXPORT_SCOPE_CHANGED.title': 'Your access has changed',

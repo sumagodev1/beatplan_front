@@ -87,11 +87,11 @@ export function PeopleBreakdown({ codes, subject, period, filters, by = 'PEOPLE'
   const turning = res.loading && res.data?.key === key;
   const a = res.data?.key === key && (!res.loading || turning) ? res.data.answer : undefined;
   // a page that became empty meanwhile (fewer rows now): go back to the last page that has rows
-  const emptyLater = !!a && a.rows.length === 0 && a.pagination.page > 1 && !res.loading;
-  const lastPage = a ? Math.max(1, Math.ceil(a.pagination.total / a.pagination.pageSize)) : 1;
+  const emptyPage = !!a && a.rows.length === 0 && a.pagination.page > 1;
+  const goTo = a ? Math.max(1, Math.min(Math.ceil(a.pagination.total / a.pagination.pageSize), a.pagination.page - 1)) : 1;
   useEffect(() => {
-    if (emptyLater) setPaged({ key, page: Math.min(lastPage, page - 1) });
-  }, [emptyLater, lastPage, key, page]);
+    if (emptyPage && !res.loading) setPaged({ key, page: goTo });
+  }, [emptyPage, res.loading, goTo, key]);
   const rowName = (k: KpiBreakdown['rows'][number]['key']) => (k.kind === 'DAY' ? fmt.date(k.date) : k.name);
   const listed = by !== 'DAY';
   const listSentence = !!a?.hiddenPeople && a.totals.some((v) => !v.hiddenPeople);
@@ -101,7 +101,7 @@ export function PeopleBreakdown({ codes, subject, period, filters, by = 'PEOPLE'
       <h2 className="mb-2 text-sm font-semibold text-ink">{title}</h2>
       <InsightAnswer
         card
-        loading={(res.loading && !turning) || emptyLater}
+        loading={(res.loading && !turning) || emptyPage}
         error={noTeam ? null : res.error}
         empty={noTeam || (!!a && a.rows.length === 0)}
         onRetry={res.reload}

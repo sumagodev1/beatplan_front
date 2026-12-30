@@ -131,6 +131,18 @@ describe('VisitTrend steps', () => {
 });
 
 describe('PeriodPicker', () => {
+  it('a draft belongs to its period: a period changed from outside (Back) drops it', async () => {
+    const onChange = vi.fn();
+    const { rerender } = render(<PeriodPicker value={{ from: '2027-01-01', to: '2027-01-31' }} onChange={onChange} today="2027-02-01" weekStart={1} />);
+    const from = screen.getByTestId('period-from');
+    fireEvent.change(from, { target: { value: '2025-12-01' } });
+    fireEvent.blur(from);
+    expect(await screen.findByTestId('period-too-long')).toBeInTheDocument();
+    rerender(<PeriodPicker value={{ from: '2027-01-05', to: '2027-01-11' }} onChange={onChange} today="2027-02-01" weekStart={1} />);
+    expect(screen.queryByTestId('period-too-long')).toBeNull();
+    expect(screen.getByTestId('period-from')).toHaveValue('2027-01-05');
+  });
+
   it('free dates over 366 days are not taken and the picker says why', async () => {
     const onChange = vi.fn();
     render(<PeriodPicker value={{ from: '2027-01-01', to: '2027-01-31' }} onChange={onChange} today="2027-02-01" weekStart={1} />);

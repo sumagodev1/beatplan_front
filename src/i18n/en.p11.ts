@@ -71,7 +71,7 @@ export const enP11 = {
   'insights.building': 'Older figures are still being prepared',
   'insights.buildingValue': 'This figure is still being prepared',
   'insights.changedAfterClosure': 'Now {value} after late data',
-  'insights.hiddenPeople': 'The total includes work of people you can’t see here, for example because they have moved to another team.',
+  'insights.hiddenPeople': 'The team’s figure includes work of people you can’t see here, for example because they have moved to another team.',
   'insights.hiddenPeopleGps': 'Without people you can’t see here, for example those who have moved to another team',
   'insights.hiddenOnly': 'Only people you can’t see here had a value',
   'insights.targetPartial': 'No achievement here, because some people in this target can’t be seen by you',

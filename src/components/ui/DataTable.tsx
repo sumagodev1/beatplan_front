@@ -17,6 +17,8 @@ export interface Column<T> {
   headerClassName?: string;
   /** Hide on narrow screens. */
   hideBelow?: 'sm' | 'md' | 'lg' | 'xl';
+  /** Beside the header, outside its sort button (e.g. a help button: a button may not hold another one). */
+  headerExtra?: ReactNode;
 }
 
 export interface DataTableProps<T> {
@@ -171,6 +173,7 @@ export function DataTable<T>({
                     ) : (
                       c.header
                     )}
+                    {c.headerExtra}
                   </th>
                 );
               })}

@@ -26,6 +26,7 @@ import { PERIOD_PRESETS } from './types';
 import { mockKpiViews } from './mock';
 import { checkFigureFilters, mockFilterOptions, mockLayerFilterOptions } from './filtersMock';
 import { CALENDAR_LAYER_KEYS, MAP_LAYER_KEYS } from './calendar/calendarMock';
+import { reportFilterOptions } from './reports/reportsMock';
 import { FIX_SUBJECT_PARTS, fixHasValue, fixSum, fixTarget, milsToDecimal, ratioToDecimal, type FixPart, type FixSubject } from './kpiFixture';
 
 type Caller = { tenantId: string; userId: string };
@@ -275,6 +276,7 @@ export function installFiguresMock(server: MockServer, auth: { tenantCaller(req:
       const mods = mockEnabledModules(c.tenantId);
       // B9 (SERVER-PENDING): a calendar or a map has one set per layer, its key
       const layerKeys = req.query.get('for') === 'CALENDAR' ? CALENDAR_LAYER_KEYS : req.query.get('for') === 'MAP' ? MAP_LAYER_KEYS : null;
+      if (req.query.get('for') === 'REPORT') return reportFilterOptions(c, req.query);
       if (layerKeys) {
         const held = [...new Set(Object.values(layerKeys).map((x) => x.key))].filter((k) => perms.has(k));
         return mockLayerFilterOptions({ tenantId: c.tenantId, userId: c.userId, today, surfaces: held }, req.query);

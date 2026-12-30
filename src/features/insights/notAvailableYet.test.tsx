@@ -88,13 +88,15 @@ describe('npm run check:release', () => {
       expect(res.stderr).toContain(`${p} is an insights route that is not live`);
       expect(res.stderr).not.toContain(`${p} still shows NotAvailableYet`);
     }
-    expect(res.stderr).toContain("ORG_ROUTES 'reports' is an insights route that is not live");
+    // W5: the standard reports read the server only (B6a)
+    for (const p of ["ORG_ROUTES 'reports'", "ORG_ROUTES 'reports/view/:reportCode'", "MANAGER_ROUTES 'reports'", "MANAGER_ROUTES 'reports/view/:reportCode'"])
+      expect(res.stderr).not.toContain(`${p} `);
     // W2: the four dashboards and Performance read the server only
     for (const p of ["ORG_ROUTES ''", "MANAGER_ROUTES ''", "MANAGER_ROUTES 'performance'", "EMPLOYEE_ROUTES ''"]) expect(res.stderr).not.toContain(p);
     // organization settings, devices and profile read the server only since the second review of eeab479
     for (const p of ["ORG_ROUTES 'settings'", "ORG_ROUTES 'devices'", "'profile'", "'employees/:employeeId'"]) expect(res.stderr).not.toContain(p);
     expect(res.stderr).not.toContain('reads sample data');
-    expect(res.stdout).toContain('checked 134 routes (122 live) in 4 portals');
+    expect(res.stdout).toContain('checked 135 routes (126 live) in 4 portals');
     expect(res.stderr).not.toContain("'settings/kpis'");
   }, 130_000);
 });

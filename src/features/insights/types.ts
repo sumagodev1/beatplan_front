@@ -119,7 +119,8 @@ export interface KpiBreakdown extends KpiAnswerHead {
 
 /** §8.2b `GET /insights/filter-options`. */
 export type FilterFor = 'KPI' | 'DASHBOARD' | 'REPORT' | 'DATASET' | 'CALENDAR' | 'MAP';
-export type FilterKind = 'NODE' | 'TERRITORY_NODE' | 'TEAM' | 'EMPLOYEE' | 'CUSTOMER';
+/** BEAT comes with B6b (§4.2a no. 7); a screen offers only the kinds its definition names. */
+export type FilterKind = 'NODE' | 'TERRITORY_NODE' | 'TEAM' | 'EMPLOYEE' | 'CUSTOMER' | 'BEAT';
 export interface FilterOption {
   id: string;
   code: string | null;

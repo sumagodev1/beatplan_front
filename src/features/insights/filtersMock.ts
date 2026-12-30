@@ -143,6 +143,15 @@ export function mockLayerFilterOptions(c: Ctx, q: URLSearchParams): FilterOption
   return pageOf(c, q, kind, LAYER_KINDS, page, pageSize);
 }
 
+/** §4 (B6a): the pickers of one report (`for=REPORT&key=<code>`); the report itself is checked by the caller. */
+export function mockReportFilterOptions(c: Ctx, q: URLSearchParams, kinds: readonly FilterKind[]): FilterOptions {
+  const kind = q.get('kind') as FilterKind | null;
+  const page = Math.max(1, Number(q.get('page') ?? 1) || 1);
+  const pageSize = Math.min(50, Math.max(1, Number(q.get('pageSize') ?? 20) || 20));
+  if (!kind || !['NODE', 'TERRITORY_NODE', 'TEAM', 'EMPLOYEE', 'CUSTOMER', 'BEAT'].includes(kind)) throw invalid([{ path: 'kind', code: 'NOT_IN_LIST' }]);
+  return pageOf(c, q, kind, kinds, page, pageSize);
+}
+
 /**
  * The server takes uuids only (`z.uuid()`): anything else is 400 before any lookup, so a hand-typed id never reads as
  * "no longer offered". The demo's own ids (`emp_k3f9a2c1`, from `uid()`) stand in for uuids here.

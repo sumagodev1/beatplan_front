@@ -146,6 +146,18 @@ export function mockActiveDevices(tenantId: string, userId: string): number {
   const ws = getWs(tenantId);
   return ws ? ws.devices.filter((x) => x.employeeId === userId && deviceStatus(x) === 'ACTIVE').length : 0;
 }
+/**
+ * P11-C51: a person's phones for the `contact` of an exit or transfer, newest contact first, ended ones too. `unsent` is
+ * what the phone last reported (seeded on two demo phones), else null ("not known"), as for an app that does not send it.
+ */
+export function mockPhoneDevices(tenantId: string, userId: string): { id: string; platform: string; model: string | null; status: string; lastSeenAt: string | null; unsent: Device['unsent'] | null }[] {
+  const ws = getWs(tenantId);
+  if (!ws) return [];
+  return ws.devices
+    .filter((x) => x.employeeId === userId)
+    .map((d) => ({ id: d.id, platform: d.os === 'IOS' ? 'ios' : 'android', model: d.model ?? null, status: deviceStatus(d), lastSeenAt: d.lastSeenAt ?? null, unsent: d.unsent ?? null }))
+    .sort((a, b) => (b.lastSeenAt ?? '').localeCompare(a.lastSeenAt ?? ''));
+}
 /** §13.B7a-3 the employee detail's `deviceLimit` (without `activeDevices`). */
 export function mockDeviceLimitOf(tenantId: string, userId: string): MockDeviceLimit | null {
   const ws = getWs(tenantId);

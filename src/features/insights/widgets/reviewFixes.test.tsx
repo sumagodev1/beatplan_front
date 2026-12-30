@@ -99,7 +99,7 @@ describe('Ranking', () => {
     const a = answer(1, 2, 2, { hiddenPeople: true });
     a.rows[0]!.values[0] = val('5', { hiddenPeople: true }) as never;
     render(<Ranking code="a" period={{ preset: 'THIS_WEEK' }} length={5} title="R" testId="rk" fetchBreakdown={async () => a} />);
-    expect(await screen.findByTestId('rk-hidden')).toHaveTextContent('The total includes work of people you can’t see here');
+    expect(await screen.findByTestId('rk-hidden')).toHaveTextContent('The team’s figure includes work of people you can’t see here');
     expect(screen.getByTestId('rk-gps-0')).toHaveTextContent('Without people you can’t see here');
     expect(screen.queryByTestId('rk-gps-1')).toBeNull();
   });

@@ -556,6 +556,16 @@ export function generateWorkspace(tenant: Tenant, profile: WorkspaceProfile, blu
       });
     }
   }
+  // P11-C51: two phones that report their send queue (the others are older apps: not known), so that the exit and
+  // transfer texts about unsent work can be seen in the demo
+  if (execs[2]) {
+    const d = devices.find((x) => x.employeeId === execs[2].id && x.status === 'ACTIVE');
+    if (d) d.unsent = { operations: 3, files: 1, oldestAt: atTime(addDays(today, -1), '17:40'), reportedAt: d.lastSeenAt };
+  }
+  if (execs[3]) {
+    const d = devices.find((x) => x.employeeId === execs[3].id && x.status === 'ACTIVE');
+    if (d) d.unsent = { operations: 0, files: 0, oldestAt: null, reportedAt: d.lastSeenAt };
+  }
   if (execs[8]) {
     const d = devices.find((x) => x.employeeId === execs[8].id);
     if (d) d.rooted = true;

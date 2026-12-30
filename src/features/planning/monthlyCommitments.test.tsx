@@ -139,6 +139,15 @@ describe('pure rules', () => {
     const e = platformErrorView(new ApiError({ code: 'EXCEEDS_PARENT', message: 'x', status: 409, details: { metricCode: 'VISIT', nodeId: 'n', parentValue: 100, allocated: 112, remaining: -12 } }));
     expect(e.message).toBe(t('err.EXCEEDS_PARENT.metric', { allocated: '112', parent: '100', over: '12' }));
   });
+  it('a week across a month end names the month it is about (P11-C75); other dates as a range', () => {
+    const d = { metricCode: 'VISIT', nodeId: 'n', parentValue: 40, allocated: 42, remaining: -2 };
+    const month = platformErrorView(new ApiError({ code: 'EXCEEDS_PARENT', message: 'x', status: 409, details: { ...d, periodStart: '2027-01-01', periodEnd: '2027-01-31' } }));
+    expect(month.message).toBe('For January 2027, this plans 42 where the level above allows 40 (2 over). Lower it, or ask for the level above to change first.');
+    const range = platformErrorView(new ApiError({ code: 'EXCEEDS_PARENT', message: 'x', status: 409, details: { ...d, periodStart: '2027-01-04', periodEnd: '2027-01-31' } }));
+    expect(range.message).toMatch(/^For \S.* – \S.*, this plans 42/);
+    const broken = platformErrorView(new ApiError({ code: 'EXCEEDS_PARENT', message: 'x', status: 409, details: { ...d, periodStart: 'soon', periodEnd: null } }));
+    expect(broken.message).toBe(t('err.EXCEEDS_PARENT.metric', { allocated: '42', parent: '40', over: '2' }));
+  });
   it('offers the whole target or a share under the plan node', () => {
     const target = {
       id: 't1',

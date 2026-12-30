@@ -13,9 +13,9 @@ import { usePlatform } from '@/store/platform';
 import { useSession } from '@/store/session';
 import { getWs } from '@/store/workspaces';
 import { addDays } from '@/lib/time';
-import { authzOf, installRbacMock } from '@/features/rbac/mock';
+import { authzOf, installRbacMock, mockVisibleUsers } from '@/features/rbac/mock';
 import { installPlatformMock } from '@/features/platform/mock';
-import { installHierarchyMock, mockReportingChain, mockTreeNodes } from '@/features/hierarchy/mock';
+import { installHierarchyMock, mockReportingChain, mockSubtreeNodeIds, mockTreeNodes } from '@/features/hierarchy/mock';
 import { installStudioMock } from '@/features/studio/mock';
 import { installOrgCoreMock, mockOrgCoreState } from '@/features/orgcore/mock';
 import { REPORTING_TREE } from '@/features/hierarchy/schemas';
@@ -105,7 +105,9 @@ describe('weekly plan lifecycle (§11.1)', () => {
     const dup = await fail(api.post(`/admin/plans/${p.id}/items`, { items: [{ itemType: 'VISIT', customerId: first.customerId, date: first.date }], version: p.version }));
     expect(dup.status).toBe(400);
     // server shape (P11-C50): field issues on `items`, the customer named
-    expect(dup.details).toEqual([expect.objectContaining({ path: 'items', code: 'DUPLICATE_VISIT', params: expect.objectContaining({ date: first.date, customerId: first.customerId, customerName: expect.any(String) }) })]);
+    expect(dup.details).toEqual([
+      expect.objectContaining({ path: 'items', code: 'DUPLICATE_VISIT', params: expect.objectContaining({ date: first.date, customerId: first.customerId, customerName: expect.any(String) }) }),
+    ]);
     const imp = await get(`/admin/plans/${p.id}/impact`, S.planImpactSchema);
     expect(imp.days).toHaveLength(7);
     expect(imp.days.every((d) => typeof d.working === 'boolean')).toBe(true);
@@ -133,7 +135,7 @@ describe('weekly plan lifecycle (§11.1)', () => {
     expect(removed.items.length).toBe(cur.items.length - 1);
     expect(removed.versions[0].action).toBe('ITEMS_REMOVED');
   });
-  it('P11-C50: submit warns (never refuses) for work others put in; the plan\'s own doubles are refused', async () => {
+  it("P11-C50: submit warns (never refuses) for work others put in; the plan's own doubles are refused", async () => {
     const p = await draftPlan();
     const st = mockPlanningState().tenants.ten_nova;
     const first = st.items.find((i) => i.planId === p.id && i.itemType === 'VISIT' && i.customerId)!;
@@ -352,6 +354,25 @@ describe('targets (§11.3)', () => {
     expect(ach.subjectKind).toBe('NODE');
     expect(ach.items.find((a) => a.typeCode === 'SALES')?.target).toBe(1_000_000);
     expect(ach.kpis.length).toBeGreaterThan(0);
+  });
+
+  it('P11-B98: planned from monthly commitments for whole months only; a week says NO_BASE', async () => {
+    const month = (await months()).find((m) => m.startDate === '2026-12-01')!;
+    const sales = (await get(`/admin/targets?periodId=${month.id}&pageSize=50`, z.array(S.targetRowSchema))).find((r) => r.typeCode === 'SALES')!;
+    const node = sales.nodeId!;
+    await post('/admin/plans', { kind: 'MONTH', periodId: month.id, nodeId: node, items: [{ itemType: 'COMMITMENT', metricCode: 'SALES', value: 750 }] }, S.planDetailWebSchema);
+    const whole = await get(`/admin/targets/achievement?periodId=${month.id}&nodeId=${node}`, S.achievementResultSchema);
+    expect(whole.items.find((a) => a.typeCode === 'SALES')).toMatchObject({ planned: 750 });
+    expect(whole.items.find((a) => a.typeCode === 'SALES')?.plannedReason).toBeUndefined();
+    const week = (await get('/admin/planning/periods?kind=WEEK&pageSize=500', z.array(S.periodSchema))).find((p) => p.startDate >= month.startDate && p.endDate <= month.endDate)!;
+    await post('/admin/targets', { periodKind: 'WEEK', periodId: week.id, nodeId: node, typeCode: 'SALES', value: 200 }, S.targetDetailSchema);
+    const part = await get(`/admin/targets/achievement?periodId=${week.id}&nodeId=${node}`, S.achievementResultSchema);
+    expect(part.items.find((a) => a.typeCode === 'SALES')).toMatchObject({ planned: null, plannedReason: 'NO_BASE' });
+    // the detail of a target says the same as the list (review ZZ2)
+    const wk = (await get(`/admin/targets?periodId=${week.id}&pageSize=50`, z.array(S.targetRowSchema))).find((r) => r.typeCode === 'SALES' && r.nodeId === node)!;
+    const dm = await get(`/admin/targets/${sales.id}`, S.targetDetailSchema);
+    const dw = await get(`/admin/targets/${wk.id}`, S.targetDetailSchema);
+    expect([dm.achievement.planned, dw.achievement.planned, dw.achievement.plannedReason]).toEqual([750, null, 'NO_BASE']);
   });
 });
 
@@ -799,6 +820,57 @@ describe('Phase 8 review additions (§11.9, mirrored ahead of the backend)', () 
       caller = { tenantId: 'ten_nova', userId: admin };
     }
   });
+  it('P11-C49: approving a move to someone who left the range of who asked for it is refused (409 RECEIVER_NOT_AVAILABLE OUT_OF_SCOPE)', async () => {
+    // a manager below the organization asks; the receiver is then moved out of that manager's part of the tree
+    const mgr = mockPlanningUsers().find((u) => {
+      const a = authzOf('ten_nova', u);
+      return a.permissions.includes('exception.record.action') && a.permissions.includes('plan.record.view') && mockVisibleUsers('ten_nova', u, 'exception.record.action') !== 'ALL';
+    });
+    expect(mgr, 'a manager with exception.record.action below the organization').toBeTruthy();
+    if (!mgr) return;
+    const team = mockVisibleUsers('ten_nova', mgr, 'exception.record.action') as Set<string>;
+    const mine = (await plans('&kind=WEEK')).filter((r) => ['APPROVED', 'IN_PROGRESS'].includes(r.status) && r.ownerUserId !== null && team.has(r.ownerUserId) && r.ownerUserId !== mgr);
+    let plan: S.PlanDetailWeb | null = null;
+    for (const r of mine) {
+      const d = await get(`/admin/plans/${r.id}`, S.planDetailWebSchema);
+      if (d.items.some((i) => i.itemType === 'VISIT' && i.state === 'PLANNED' && i.date !== null && i.date >= '2026-12-16')) {
+        plan = d;
+        break;
+      }
+    }
+    expect(plan, 'a running week of the team with planned work').toBeTruthy();
+    if (!plan) return;
+    const item = plan.items.find((i) => i.itemType === 'VISIT' && i.state === 'PLANNED' && i.date !== null && i.date >= '2026-12-16')!;
+    const to = [...team].find((u) => u !== plan.ownerUserId && u !== mgr)!;
+    expect(to, 'another person of the team').toBeTruthy();
+    const home = mockReportingChain('ten_nova', mgr)[0]!.nodeId;
+    const outside = mockTreeNodes('ten_nova', REPORTING_TREE).find((n) => n.status === 'ACTIVE' && !mockSubtreeNodeIds('ten_nova', home).has(n.id))!;
+    expect(outside, 'a node outside the manager’s part of the tree').toBeTruthy();
+    const back = mockReportingChain('ten_nova', to)[0]!.nodeId;
+    let moved = false;
+    mockSetMoveApprovalRule('ten_nova', true);
+    try {
+      caller = { tenantId: 'ten_nova', userId: mgr };
+      const res = await post(`/admin/plans/${plan.id}/items/move`, { version: plan.version, action: 'REASSIGN', itemIds: [item.id], userId: to, reason: R }, S.planItemsMoveResultSchema);
+      const row = res.moved[0];
+      expect(row).toMatchObject({ kind: 'PLANNED_MOVE', status: 'OPEN' });
+      caller = { tenantId: 'ten_nova', userId: admin };
+      await api.post(`/admin/employees/${to}/transfer`, { reporting: { toNodeId: outside.id }, reassignments: [], reason: R });
+      moved = true;
+      expect(mockVisibleUsers('ten_nova', mgr, 'exception.record.action') === 'ALL' || !(mockVisibleUsers('ten_nova', mgr, 'exception.record.action') as Set<string>).has(to)).toBe(true);
+      const req = (await api.get(`/approvals/requests/${row.approvalRequestId}`)).data as { version: number; steps: { approvers: { userId: string }[] }[] };
+      caller = { tenantId: 'ten_nova', userId: req.steps[0].approvers.find((x) => x.userId !== mgr)!.userId };
+      const refused = await fail(api.post(`/approvals/requests/${row.approvalRequestId}/actions`, { action: 'APPROVE', operationId: crypto.randomUUID(), version: req.version }));
+      expect(refused).toMatchObject({ status: 409, details: { reason: 'RECEIVER_NOT_AVAILABLE', userId: to, why: 'OUT_OF_SCOPE' } });
+      caller = { tenantId: 'ten_nova', userId: admin };
+      expect((await get(`/admin/plans/${plan.id}`, S.planDetailWebSchema)).items.find((i) => i.id === item.id)?.state).toBe('PLANNED');
+    } finally {
+      mockSetMoveApprovalRule('ten_nova', false);
+      caller = { tenantId: 'ten_nova', userId: admin };
+      // the later tests count on the tree as seeded
+      if (moved) await api.post(`/admin/employees/${to}/transfer`, { reporting: { toNodeId: back }, reassignments: [], reason: R });
+    }
+  });
   it('§11.10 B5: a plan request is Submit (Submitted → Approved), titled "<owner> · <ISO week>", with the period in its snapshot', async () => {
     const draft = (await plans('&kind=WEEK&status=DRAFT')).find((r) => r.itemCount > 0)!;
     const sub = await post(`/admin/plans/${draft.id}/transitions`, { action: 'submit', version: draft.version }, S.planDetailWebSchema);
@@ -814,7 +886,7 @@ describe('Phase 8 review additions (§11.9, mirrored ahead of the backend)', () 
 describe('§11.9 own daily plans (mock = server rules)', () => {
   const approverOf = (requestId: string) => mockPlanningState().tenants.ten_nova.approvals.find((a) => a.id === requestId)!.approverIds[0];
   const ownWaiting = async () => (await plans('&kind=DAY&status=SUBMITTED')).filter((r) => S.madeByOwner(r));
-  it('§11.9.6 seeded own plans wait in the manager\'s approvals inbox; approving there publishes at once; on the plan → APPROVAL_PENDING', async () => {
+  it("§11.9.6 seeded own plans wait in the manager's approvals inbox; approving there publishes at once; on the plan → APPROVAL_PENDING", async () => {
     caller = { tenantId: 'ten_nova', userId: admin };
     const waiting = await ownWaiting();
     expect(waiting.length).toBeGreaterThan(0);
@@ -917,12 +989,13 @@ describe('§11.9 own daily plans (mock = server rules)', () => {
     const res = (await api.post('/admin/planning/daily/publish', { date: d.periodStart, planIds: [w.id] })).data as { planIds: string[] };
     expect(res.planIds).not.toContain(w.id);
   });
-  it('§11.9.7 H1: approving a weekly plan closes the owner\'s own daily plans of that week (WEEK_PLAN_COVERS, request cancelled)', async () => {
+  it("§11.9.7 H1: approving a weekly plan closes the owner's own daily plans of that week (WEEK_PLAN_COVERS, request cancelled)", async () => {
     caller = { tenantId: 'ten_nova', userId: admin };
     const [w] = await ownWaiting();
     const own = await get(`/admin/plans/${w.id}`, S.planDetailWebSchema);
     let week = await post('/admin/plans', { kind: 'WEEK', date: own.periodStart, ownerUserId: own.ownerUserId }, S.planDetailWebSchema);
-    if (!week.items.length) week = await post(`/admin/plans/${week.id}/items`, { items: [{ itemType: 'VISIT', customerId: own.items[0].customerId, date: own.periodStart }], version: week.version }, S.planDetailWebSchema);
+    if (!week.items.length)
+      week = await post(`/admin/plans/${week.id}/items`, { items: [{ itemType: 'VISIT', customerId: own.items[0].customerId, date: own.periodStart }], version: week.version }, S.planDetailWebSchema);
     const sub = await post(`/admin/plans/${week.id}/transitions`, { action: 'submit', version: week.version }, S.planDetailWebSchema);
     if (sub.approvalRequestId) {
       caller = { tenantId: 'ten_nova', userId: approverOf(sub.approvalRequestId) };

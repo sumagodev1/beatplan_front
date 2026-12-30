@@ -75,6 +75,23 @@ const num = (v: unknown) => (typeof v === 'number' ? v : typeof v === 'string' &
 const grouped = (v: unknown) => (typeof v === 'number' ? v.toLocaleString('en-IN') : label(v));
 const label = (v: unknown) => (v === null ? t('p.unlimited') : v === undefined ? '—' : String(v));
 
+/**
+ * A plan period of an answer in words: "January 2027" for a whole calendar month, else "1 Jan 2027 – 15 Jan 2027"; null
+ * when the dates are missing or not dates.
+ */
+export function periodName(start: unknown, end: unknown): string | null {
+  const iso = /^\d{4}-\d{2}-\d{2}$/;
+  if (typeof start !== 'string' || typeof end !== 'string' || !iso.test(start) || !iso.test(end)) return null;
+  const last = new Date(Date.UTC(+start.slice(0, 4), +start.slice(5, 7), 0)).toISOString().slice(0, 10);
+  if (start.endsWith('-01') && end === last)
+    try {
+      return new Intl.DateTimeFormat(getLocale(), { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${start}T00:00:00Z`));
+    } catch {
+      /* an unknown locale: the dates below */
+    }
+  return `${fmtDate(start)} – ${fmtDate(end)}`;
+}
+
 export function isApiError(e: unknown, code?: string): e is ApiError {
   return e instanceof ApiError && (!code || e.code === code);
 }
@@ -326,6 +343,9 @@ export function platformErrorView(e: unknown): PlatformErrorView {
       // A half-day leave that clashes with the same half of another request names the day and the half (beatplan_back 3480b87).
       if (reason === 'OVERLAPPING_LEAVE' && (d.part === 'MORNING' || d.part === 'AFTERNOON') && typeof d.date === 'string')
         return { code: e.code, title: title(e.code), message: t(d.part === 'MORNING' ? 'err.CONFLICT.OVERLAPPING_LEAVE.MORNING' : 'err.CONFLICT.OVERLAPPING_LEAVE.AFTERNOON', { date: fmtDate(d.date) }) };
+      // P11-C65: approving a move whose receiver has left or is out of range ({ userId, why: INACTIVE | OUT_OF_SCOPE })
+      if (reason === 'RECEIVER_NOT_AVAILABLE' && (d.why === 'INACTIVE' || d.why === 'OUT_OF_SCOPE'))
+        return { code: e.code, title: title(e.code), message: t(d.why === 'INACTIVE' ? 'err.CONFLICT.RECEIVER_NOT_AVAILABLE.INACTIVE' : 'err.CONFLICT.RECEIVER_NOT_AVAILABLE.OUT_OF_SCOPE') };
       return { code: e.code, title: title(e.code), message: hasMessage(`err.CONFLICT.${reason}`) ? t(key(`err.CONFLICT.${reason}`)) : t('err.CONFLICT') };
     }
     // Phase 11 §6 / §13.B7b: the download of an export job.
@@ -347,12 +367,12 @@ export function platformErrorView(e: unknown): PlatformErrorView {
       // Phase 8 §11.0: `{ parentValue, allocated, remaining }` — say how much is left under the parent.
       const remaining = num(d.remaining);
       // §11.9: a weekly plan above an approved monthly commitment names the measure ({ metricCode, nodeId, parentValue, allocated, remaining }).
-      if (typeof d.metricCode === 'string' && remaining !== undefined && num(d.allocated) !== undefined && num(d.parentValue) !== undefined)
-        return {
-          code: e.code,
-          title: title(e.code),
-          message: t('err.EXCEEDS_PARENT.metric', { allocated: label(d.allocated), parent: label(d.parentValue), over: label(Math.max(0, -remaining)) }),
-        };
+      // P11-C75 (server 331a185): a week across a month end names the month it is about (`periodStart`, `periodEnd`)
+      if (typeof d.metricCode === 'string' && remaining !== undefined && num(d.allocated) !== undefined && num(d.parentValue) !== undefined) {
+        const vars = { allocated: label(d.allocated), parent: label(d.parentValue), over: label(Math.max(0, -remaining)) };
+        const month = periodName(d.periodStart, d.periodEnd);
+        return { code: e.code, title: title(e.code), message: month ? t('err.EXCEEDS_PARENT.metric.month', { ...vars, month }) : t('err.EXCEEDS_PARENT.metric', vars) };
+      }
       if (remaining !== undefined && num(d.parentValue) !== undefined)
         return { code: e.code, title: title(e.code), message: t('err.EXCEEDS_PARENT.detail', { parent: label(d.parentValue), remaining: label(Math.max(0, remaining)) }) };
       return { code: e.code, title: title(e.code), message: t('err.EXCEEDS_PARENT') };

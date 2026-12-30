@@ -6820,6 +6820,24 @@ export const SERVER_SEED: ServerSeed = {
         "hi": "अवधि के इतने हिस्से के बाद से जाँचें",
         "mr": "कालावधीच्या इतक्या भागानंतर तपासा"
       }
+    },
+    {
+      "path": "insights.factsRetentionMonths",
+      "section": "insights",
+      "kind": "number",
+      "options": [],
+      "min": 13,
+      "max": 60,
+      "integer": true,
+      "unit": "months",
+      "default": 25,
+      "orgOnly": true,
+      "future": false,
+      "labels": {
+        "en": "Keep daily KPI figures for",
+        "hi": "दैनिक KPI आँकड़े इतने समय तक रखें",
+        "mr": "दैनिक KPI आकडे इतका काळ ठेवा"
+      }
     }
   ],
   "demoRoles": [

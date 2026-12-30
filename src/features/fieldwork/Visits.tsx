@@ -5,6 +5,7 @@
  * submitted form, evidence files, participants, follow-ups and the carry-forward history of its plan item (where the
  * work started, every move since). Visits are executed on the phone; the web watches, it never checks in.
  */
+import { reasonText } from '@/features/handover/systemReason';
 import { usableDate } from '@/lib/dateEntry';
 import { useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
@@ -417,7 +418,7 @@ function VisitDetailBody({ v }: { v: VisitDetail }) {
                   ...origin.moves.map((m, i) => ({
                     id: `m${i}`,
                     title: `${codeWord('move', m.action)}${m.toDate ? ` → ${fmt.date(m.toDate)}` : ''}`,
-                    meta: [fmt.dateTime(m.at), m.reasonCode ? missed.label(m.reasonCode) : null, m.remark].filter(Boolean).join(' · '),
+                    meta: [fmt.dateTime(m.at), m.reasonCode ? missed.label(m.reasonCode) : null, reasonText(m.remark, m.systemReason)].filter(Boolean).join(' · '),
                     tone: 'amber' as const,
                   })),
                 ]}

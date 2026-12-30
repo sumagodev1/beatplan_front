@@ -31,6 +31,17 @@ describe('plan load warnings', () => {
     );
     expect(line).toMatch(/^On D\(2027-01-05\): 10 \S+, limit 8\. 2 of them were given by others: Om Traders, a \S+ you cannot see\.$/);
   });
+  it('EXCEEDS_PARENT (P11-C75): the month, its visits and the commitment; with and without visits given by others', () => {
+    const [none, given] = planWarningLines(
+      [
+        w({ code: 'EXCEEDS_PARENT', date: '2027-01-01', planned: 42, max: 40, customers: [] }),
+        w({ code: 'EXCEEDS_PARENT', date: '2027-02-01', planned: 41, max: 40, customers: [{ id: 'c1', name: 'Om Traders' }] }),
+      ],
+      fmt,
+    );
+    expect(none).toMatch(/^In January 2027: 42 \S+ where the approved monthly commitment allows 40\. This change did not add to that month\.$/);
+    expect(given).toMatch(/^In February 2027: 41 .* 1 of them was given by others: Om Traders\.$/);
+  });
   it('one visit given by others is said in the singular; many names are cut', () => {
     const one = planWarningLines([w({ code: 'CAPACITY_EXCEEDED', date: '2027-01-05', planned: 9, max: 8, customers: [{ id: 'c1', name: 'A' }] })], fmt)[0];
     expect(one).toContain('1 of them was given by others: A.');

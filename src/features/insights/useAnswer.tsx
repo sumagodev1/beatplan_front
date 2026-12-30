@@ -27,19 +27,39 @@ export type Answer<T> = {
   reload: () => void;
 };
 
-/** `question`: everything the answer depends on, as one string (e.g. JSON of the request). */
+type Got<T> = { question: string } & ({ ok: true; data: T } | { ok: false; error: unknown });
+
+/**
+ * `question`: everything the answer depends on, as one string (e.g. JSON of the request). An error belongs to its
+ * question too: under another question it is not shown (review MM7), and Retry asks the present question.
+ */
 export function useAnswer<T>(fn: (() => Promise<T>) | null, question: string): Answer<T> {
-  const res = useAsync(fn ? () => fn().then((data) => ({ data, question })) : null, [question, Boolean(fn)]);
-  const data = res.data?.data;
-  const stale = res.data !== undefined && res.data.question !== question;
-  return { data, current: stale ? undefined : data, stale, error: res.error, loading: res.loading, reload: res.reload };
+  const res = useAsync<Got<T>>(
+    fn
+      ? () =>
+          fn().then(
+            (data) => ({ ok: true as const, data, question }),
+            (error: unknown) => ({ ok: false as const, error, question }),
+          )
+      : null,
+    [question, Boolean(fn)],
+  );
+  const got = res.data;
+  const ofThis = got?.question === question;
+  const data = got?.ok ? got.data : undefined;
+  const stale = got?.ok === true && !ofThis;
+  const error = got && !got.ok && ofThis ? got.error : null;
+  return { data, current: stale ? undefined : data, stale, error, loading: res.loading, reload: res.reload };
 }
 
-/** An answer that may be outdated: dimmed, inert and announced while the new one loads. */
-export function Outdated({ stale, children, className, testId }: { stale: boolean; children: ReactNode; className?: string; testId?: string }) {
+/**
+ * An answer that may be outdated: dimmed, inert and announced while the new one loads. `quiet`: a second part of the
+ * same answer (e.g. a table below its tiles) is dimmed and inert too but does not announce it again.
+ */
+export function Outdated({ stale, children, className, testId, quiet }: { stale: boolean; children: ReactNode; className?: string; testId?: string; quiet?: boolean }) {
   return (
     <div className={className} aria-busy={stale || undefined} data-outdated={stale || undefined} data-testid={testId}>
-      {stale && (
+      {stale && !quiet && (
         <p role="status" className="mb-2 inline-flex items-center gap-2 rounded-lg bg-mint px-2.5 py-1 text-xs font-medium text-ink-2" data-testid="answer-outdated">
           <Loader2 size={12} className="animate-spin" aria-hidden />
           {t('insights.outdated')}

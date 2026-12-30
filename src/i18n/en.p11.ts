@@ -136,6 +136,7 @@ export const enP11 = {
   'insights.offlineTeam': 'Team figures need internet',
   'insights.openReports': 'Reports and exports are on the web',
   'insights.calculating': 'Calculating the figures…',
+  'insights.outdated': 'Loading the figures for your new choice… Until then, what you see belongs to the previous choice.',
   'insights.definitionChanged': 'The rules of this figure changed on {date}; the whole period is counted with version {version}.',
   'insights.notForChoice': 'This card has no figures for this choice',
   'insights.moduleOff': 'Figures of this kind are not part of your organization’s subscription. Ask your administrator.',

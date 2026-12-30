@@ -79,15 +79,20 @@ export function Segmented<K extends string>({
   onChange,
   className,
   size = 'md',
+  ariaLabel,
+  testId,
 }: {
   options: { key: K; label: ReactNode; icon?: LucideIcon }[];
   value: K;
   onChange: (k: K) => void;
   className?: string;
   size?: 'sm' | 'md';
+  /** The name of the group for a screen reader. */
+  ariaLabel?: string;
+  testId?: string;
 }) {
   return (
-    <div className={cn('inline-flex shrink-0 rounded-xl bg-mint p-1 ring-1 ring-mint-strong ring-inset', className)} role="radiogroup">
+    <div className={cn('inline-flex shrink-0 rounded-xl bg-mint p-1 ring-1 ring-mint-strong ring-inset', className)} role="radiogroup" aria-label={ariaLabel} data-testid={testId}>
       {options.map((o) => {
         const active = o.key === value;
         return (

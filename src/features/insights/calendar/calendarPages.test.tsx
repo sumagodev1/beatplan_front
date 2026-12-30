@@ -172,6 +172,21 @@ describe('CalendarPage', () => {
     expect(calls.calendar.mock.calls.some(([q]) => q.userId === 'gone')).toBe(false);
   });
 
+  it('week view from the organization’s first weekday, day view with its panel; the view and date are in the address', async () => {
+    calls.calendar.mockResolvedValue(calendarOf());
+    show(<CalendarPage scope="MINE" />, '/me/calendar?view=week&date=2027-01-06');
+    await screen.findByTestId('cal-grid');
+    expect(calls.calendar).toHaveBeenLastCalledWith(expect.objectContaining({ from: '2027-01-04', to: '2027-01-10' }));
+    expect(screen.getByTestId('cal-month')).toHaveTextContent('04');
+    fireEvent.click(screen.getByLabelText('Next week'));
+    await waitFor(() => expect(calls.calendar).toHaveBeenLastCalledWith(expect.objectContaining({ from: '2027-01-11', to: '2027-01-17' })));
+    fireEvent.click(within(screen.getByTestId('cal-view')).getByRole('radio', { name: 'Day' }));
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('view=day'));
+    await waitFor(() => expect(calls.calendar).toHaveBeenLastCalledWith(expect.objectContaining({ from: '2027-01-11', to: '2027-01-11' })));
+    expect(await screen.findByTestId('cal-day-panel')).toBeInTheDocument();
+    expect(screen.queryByTestId('cal-grid')).toBeNull();
+  });
+
   it('no layer chosen: says so and asks nothing; an error can be retried', async () => {
     show(<CalendarPage scope="MINE" />, '/me/calendar?layers=none');
     expect(await screen.findByText('Nothing selected')).toBeInTheDocument();
@@ -235,6 +250,14 @@ describe('MapPage', () => {
     await screen.findByTestId('map');
     expect(screen.getByTestId('map-notes').querySelector('[data-note="truncated"]')).toHaveTextContent('Too many to draw here: Territories.');
     expect(screen.getByTestId('map-without-beats-why')).toHaveTextContent('you may not see');
+  });
+
+  it('"Show this area" belongs to its choice: another unit shows everything again', async () => {
+    calls.map.mockResolvedValue(answer);
+    show(<MapPage scope="ORG" />, '/org/map?date=2027-01-06');
+    await screen.findByTestId('map');
+    expect(calls.map).toHaveBeenLastCalledWith(expect.not.objectContaining({ bbox: expect.anything() }));
+    expect(screen.getByTestId('map-list')).toHaveTextContent('Sharma Stores');
   });
 
   it('a layer switched on is kept in the URL and asked for', async () => {

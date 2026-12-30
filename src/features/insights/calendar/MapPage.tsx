@@ -12,7 +12,7 @@ import { Info, Map as MapIcon, ScanSearch } from 'lucide-react';
 import { formatList, t } from '@/i18n';
 import { orgDayOf } from '@/lib/time';
 import { useAsync } from '@/auth/hooks';
-import { Button, Checkbox, EmptyState, Field, Input, PageHeader, Panel } from '@/components/ui';
+import { Button, Checkbox, EmptyState, Field, PageHeader, Panel, UrlDateFilter } from '@/components/ui';
 import { MapLegend, SimulatedMap, type LegendItem, type MapCircle, type MapMarker, type MapPath, type MapPolygon } from '@/components/domain/SimulatedMap';
 import type { MapBounds, MapCluster } from '@/components/domain/map/types';
 import { ErrorState, LoadingState } from '@/features/platform/ui';
@@ -21,6 +21,7 @@ import { calendarApi } from './api';
 import { mapObjectLink } from './links';
 import { MAP_LAYERS, type MapAnswer, type MapLayer, type MapShape } from './types';
 import { SubjectPickers } from './SubjectPickers';
+import { stateText } from './stateText';
 import { useLayerSubject } from './useLayerSubject';
 
 /** One colour per layer, in the fixed order of the layers (never by rank). */
@@ -58,12 +59,12 @@ export function MapPage({ scope }: { scope: 'ORG' | 'TEAM' }) {
   const paths = useP9Paths();
   const navigate = useNavigate();
   const subject = useLayerSubject();
+  // absent = the default layers, `none` = none chosen
   const shown = useMemo(() => {
     const raw = search.get('layers');
-    return raw ? MAP_LAYERS.filter((l) => raw.split(',').includes(l)) : DEFAULT_LAYERS;
+    return raw === null ? DEFAULT_LAYERS : MAP_LAYERS.filter((l) => raw.split(',').includes(l));
   }, [search]);
-  const date = /^\d{4}-\d{2}-\d{2}$/.test(search.get('date') ?? '') ? search.get('date')! : orgDayOf();
-  const [bbox, setBbox] = useState<[number, number, number, number] | null>(null);
+  const date = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(search.get('date') ?? '') ? search.get('date')! : orgDayOf();
   const seen = useRef<MapBounds | null>(null);
   const set = (patch: Record<string, string | null>) =>
     setSearch(
@@ -77,17 +78,26 @@ export function MapPage({ scope }: { scope: 'ORG' | 'TEAM' }) {
       { replace: true },
     );
   const ready = subject.ready && shown.length > 0;
-  const key = JSON.stringify([shown, date, subject.node, subject.userId, bbox]);
-  const res = useAsync(
-    ready ? () => calendarApi.map({ layers: shown, date, ...(subject.node ? { nodeId: subject.node } : subject.userId ? { userId: subject.userId } : {}), ...(bbox ? { bbox } : {}) }) : null,
-    [key, ready],
-  );
-  const a = res.data;
   // the view is fitted to the first answer of a choice only, so asking for an area never moves the map by itself
   const fitKey = JSON.stringify([shown, date, subject.node, subject.userId]);
+  // "Show this area" belongs to the choice it was asked for: another subject, day or layers shows everything again
+  const [area, setArea] = useState<{ of: string; box: [number, number, number, number] } | null>(null);
+  const bbox = area?.of === fitKey ? area.box : null;
+  const setBbox = (box: [number, number, number, number] | null) => setArea(box ? { of: fitKey, box } : null);
+  const key = JSON.stringify([fitKey, bbox]);
+  const res = useAsync(
+    ready
+      ? () =>
+          calendarApi
+            .map({ layers: shown, date, ...(subject.node ? { nodeId: subject.node } : subject.userId ? { userId: subject.userId } : {}), ...(bbox ? { bbox } : {}) })
+            .then((answer) => ({ answer, of: fitKey }))
+      : null,
+    [key, ready],
+  );
+  const a = res.data?.answer;
   const fitted = useRef<{ key: string; points: { lat: number; lng: number }[] } | null>(null);
   const drawn = useMemo(() => (a ? draw(a, paths, navigate) : null), [a, paths, navigate]);
-  if (a && drawn && fitted.current?.key !== fitKey) fitted.current = { key: fitKey, points: drawn.fit };
+  if (res.data && drawn && fitted.current?.key !== res.data.of) fitted.current = { key: res.data.of, points: drawn.fit };
   const title = t(scope === 'ORG' ? 'insights.nav.map' : 'insights.nav.teamMap');
 
   return (
@@ -95,7 +105,7 @@ export function MapPage({ scope }: { scope: 'ORG' | 'TEAM' }) {
       <PageHeader title={title} icon={MapIcon} />
       <div className="mb-3 flex flex-wrap items-end gap-3">
         <Field label={t('insights.map.date')} htmlFor="map-date" className="w-44">
-          <Input id="map-date" type="date" value={date} onChange={(e) => set({ date: e.target.value || null })} data-testid="map-date" />
+          <UrlDateFilter id="map-date" value={date} onChange={(v) => set({ date: v || null })} data-testid="map-date" />
         </Field>
         <SubjectPickers screen="MAP" prefix="map" subject={subject} />
       </div>
@@ -107,7 +117,7 @@ export function MapPage({ scope }: { scope: 'ORG' | 'TEAM' }) {
             data-testid={`map-layer-${l}`}
             checked={shown.includes(l)}
             label={layerLabel(l)}
-            onChange={(on) => set({ layers: (on ? MAP_LAYERS.filter((x) => x === l || shown.includes(x)) : shown.filter((x) => x !== l)).join(',') })}
+            onChange={(on) => set({ layers: (on ? MAP_LAYERS.filter((x) => x === l || shown.includes(x)) : shown.filter((x) => x !== l)).join(',') || 'none' })}
           />
         ))}
       </fieldset>
@@ -159,9 +169,12 @@ export function MapPage({ scope }: { scope: 'ORG' | 'TEAM' }) {
               )}
             </div>
           </div>
-          <Panel title={t('insights.map.withoutPosition')} bodyClassName="p-3">
-            <WithoutPosition answer={a} paths={paths} />
-          </Panel>
+          <div className="space-y-4">
+            <ObjectList answer={a} paths={paths} />
+            <Panel title={t('insights.map.withoutPosition')} bodyClassName="p-3">
+              <WithoutPosition answer={a} paths={paths} />
+            </Panel>
+          </div>
         </div>
       )}
     </>
@@ -236,6 +249,46 @@ function MapNotes({ answer: a }: { answer: MapAnswer }) {
   );
 }
 
+/** The objects of the map as a list (§7.2: keyboard, screen reader, simulated map). */
+function ObjectList({ answer: a, paths }: { answer: MapAnswer; paths: ReturnType<typeof useP9Paths> }) {
+  return (
+    <div className="max-h-[520px] overflow-y-auto" data-testid="map-list" role="region" aria-label={t('insights.map.list')} tabIndex={0}>
+      {a.layers.map((l) => (
+        <section key={l.layer} className="mb-3">
+          <h3 className="mb-1 text-xs font-semibold text-ink-2">
+            {layerLabel(l.layer)} · {l.total}
+          </h3>
+          <ul className="space-y-0.5 text-sm">
+            {[...(l.points ?? []), ...(l.shapes ?? []), ...(l.paths ?? [])].map((o) => {
+              const href = mapObjectLink(o.link, paths);
+              const at = 'at' in o && o.at ? ` · ${t(o.at === 'CUSTOMER' ? 'insights.map.atCustomer' : 'insights.map.atCheckIn')}` : '';
+              const state = 'state' in o ? stateText(o.state, o.stateLabel) : null;
+              return (
+                <li key={o.id}>
+                  {href ? (
+                    <Link to={href} className="text-brand-700 hover:underline">
+                      {o.title}
+                    </Link>
+                  ) : (
+                    o.title
+                  )}
+                  {state && ` · ${state}`}
+                  {at}
+                </li>
+              );
+            })}
+            {l.clusters?.length ? (
+              <li className="text-xs text-ink-3" data-testid={`map-list-${l.layer}-grouped`}>
+                {t('insights.map.inGroups', { n: l.clusters.reduce((n, c) => n + c.count, 0) })}
+              </li>
+            ) : null}
+          </ul>
+        </section>
+      ))}
+    </div>
+  );
+}
+
 function WithoutPosition({ answer: a, paths }: { answer: MapAnswer; paths: ReturnType<typeof useP9Paths> }) {
   const layers = a.layers.filter((l) => l.withoutPosition.count > 0);
   if (!layers.length) return <p className="text-xs text-ink-3">{t('insights.map.allPlaced')}</p>;
@@ -263,6 +316,7 @@ function WithoutPosition({ answer: a, paths }: { answer: MapAnswer; paths: Retur
                   ) : (
                     it.title
                   )}
+                  {stateText(it.state) && ` · ${stateText(it.state)}`}
                 </li>
               );
             })}

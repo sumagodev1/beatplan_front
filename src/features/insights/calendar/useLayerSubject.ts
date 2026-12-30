@@ -34,6 +34,7 @@ export function useLayerSubject() {
           const next = new URLSearchParams(s);
           for (const p of PARAMS) next.delete(p);
           next.delete('day');
+          for (const k of [...next.keys()]) if (k.startsWith('p_')) next.delete(k);
           if (id) next.set(param, id);
           return next;
         },

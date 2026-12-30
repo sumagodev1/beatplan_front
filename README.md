@@ -100,6 +100,15 @@ E2E_LIVE=1 E2E_API_URL=http://localhost:3000 E2E_ORG_CODE=DEMO E2E_ORG_IDENTIFIE
   npx playwright test --project=live --workers=1 e2e/live/fieldwork.live.spec.ts
 ```
 
+## User guide
+
+The "?" button in the top bar lists clickable guides for the open portal (Super Admin, Organization, Manager, Employee). A guide highlights the real buttons and fields step by step; the person types and saves, the guide itself never saves, sends or deletes anything.
+
+- **Code**: `src/features/guide/`. Guides are data in `guides.ts`; texts are in `src/i18n/en.guide.ts` and use the organization's own terms.
+- **Who sees what**: a guide is offered when its first screen is in the side menu and the person has the guide's permission. Read-only platform roles get none.
+- **"Done"** is remembered in this browser only.
+- **Every new screen or changed flow brings its guide along**, in the same change: add or change the guide, its texts and its walk in `e2e/user-guide.spec.ts`. `guide.test.ts` looks for every part in the files of its own screen (`SCREEN_FILES`) and fails when it is gone or there twice, so a renamed `data-testid` must be renamed in the guide too. It also refuses a fixed word for something an organization can rename: write `{task}`, not "task".
+
 ## Web changes for the phone app (Phase 10)
 
 Rules: `../docs/generated/PHASE10_CONTRACT.md` §8 and §11.

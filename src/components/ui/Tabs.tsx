@@ -51,6 +51,7 @@ export function Tabs<K extends string>({ items, value, onChange, className, size
                 key={it.key}
                 type="button"
                 role="tab"
+                data-tab={it.key}
                 aria-selected={active}
                 onClick={() => onChange(it.key)}
                 className={cn(

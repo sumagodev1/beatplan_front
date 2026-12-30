@@ -2,6 +2,7 @@ import { CalendarRange } from 'lucide-react';
 import { Input, Segmented } from '@/components/ui';
 import { todayISO } from '@/lib/time';
 import { cn } from '@/lib/utils';
+import { t } from '@/i18n';
 import { rangeState, type RangePreset, type RangeState } from './range';
 
 const OPTIONS: { key: RangePreset; label: string }[] = [
@@ -17,7 +18,7 @@ export function RangePicker({ value, onChange, disabled, presets, className }: {
   const opts = presets ? OPTIONS.filter((o) => presets.includes(o.key)) : OPTIONS;
   return (
     <div className={cn('flex flex-wrap items-center gap-2', disabled && 'pointer-events-none opacity-50', className)} aria-disabled={disabled}>
-      <Segmented
+      <Segmented ariaLabel={t('insights.period.label')}
         size="sm"
         value={value.preset}
         onChange={(k) => (k === 'custom' ? onChange({ ...value, preset: 'custom' }) : onChange(rangeState(k as Exclude<RangePreset, 'custom'>)))}

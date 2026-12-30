@@ -3167,7 +3167,8 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
   };
   const achievementOf = (c: Caller, per: MPeriod, typeCode: string, people: Set<string>, target: number | null, nodeId?: string | null) => {
     const k = kpiOf(c, per, typeCode, people, target);
-    return { typeCode, type: typeOf(c.tenantId, typeCode)!, ...k, ...(k.planned === null && nodeId ? committedOf(c, per, typeCode, nodeId) : {}) };
+    // a figure with a reason of its own (COVERAGE without customers: NO_BASE) never falls back to a commitment (server)
+    return { typeCode, type: typeOf(c.tenantId, typeCode)!, ...k, ...(k.planned === null && !('reason' in k) && nodeId ? committedOf(c, per, typeCode, nodeId) : {}) };
   };
   const rootNode = (tenantId: string) => mockTreeNodes(tenantId, REPORTING_TREE).find((n) => n.parentId === null && n.status === 'ACTIVE')?.id ?? null;
   const nodeName = (tenantId: string, id: string | null) => (id ? (mockTreeNodes(tenantId, REPORTING_TREE).find((n) => n.id === id)?.name ?? null) : null);

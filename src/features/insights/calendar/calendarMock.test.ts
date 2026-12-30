@@ -1,5 +1,5 @@
 /**
- * Phase 11 W7: the calendar and map mock answers B9's shapes (SERVER-PENDING) by B9's rules — counts and items from the
+ * Phase 11 W7: the calendar and map mock answers B9's shapes by B9's rules — counts and items from the
  * same records, days after today NO_BASE (except planned visits and tasks), layers without a key omitted, ids outside
  * the scope 404, the days off named by whose calendar they are, a completed visit never at a check-in the caller may not see.
  */
@@ -146,5 +146,18 @@ describe('calendar and map mock (B9 shapes)', () => {
       expect(b.omitted).toEqual([{ layer: 'geofences', reason: 'PERMISSION' }]);
       expect(b.layers).toEqual([]);
     }
+  });
+
+  it('a territory is a subject too (B9 PLACE_KINDS): offered for CALENDAR and MAP, its calendar names it; ids that are not ids are 400', async () => {
+    const territory = await insights.filterOptions({ for: 'CALENDAR', kind: 'TERRITORY_NODE', pageSize: 1 });
+    expect(territory.available).toBe(true);
+    const node = territory.items[0]!;
+    const a = await api.calendar({ from: addDays(today, -3), to: today, nodeId: node.id, layers: ['completed_visits'] });
+    expect(a.subject).toMatchObject({ kind: 'NODE', id: node.id, name: node.name });
+    expect((await api.map({ layers: ['customers'], nodeId: node.id })).layers[0]?.layer).toBe('customers');
+    expect((await insights.filterOptions({ for: 'MAP', kind: 'TERRITORY_NODE', pageSize: 1 })).available).toBe(true);
+    const bad = await err(api.calendar({ from: today, to: today, nodeId: 'abc' }));
+    expect(bad.code).toBe('VALIDATION_FAILED');
+    expect((await err(api.map({ userId: 'abc' }))).code).toBe('VALIDATION_FAILED');
   });
 });

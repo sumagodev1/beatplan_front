@@ -95,7 +95,7 @@ export function IntegrationHistoryTab() {
           </Button>
         }
       >
-        <Segmented
+        <Segmented ariaLabel="Show"
           size="sm"
           value={view}
           onChange={setView}

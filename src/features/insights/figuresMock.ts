@@ -274,7 +274,7 @@ export function installFiguresMock(server: MockServer, auth: { tenantCaller(req:
       const { today, kpis } = mockKpiViews(c.tenantId);
       const surfaces = SURFACE_KEYS.filter((k) => perms.has(k));
       const mods = mockEnabledModules(c.tenantId);
-      // B9 (SERVER-PENDING): a calendar or a map has one set per layer, its key
+      // B9: a calendar or a map has one set per layer, its key
       const layerKeys = req.query.get('for') === 'CALENDAR' ? CALENDAR_LAYER_KEYS : req.query.get('for') === 'MAP' ? MAP_LAYER_KEYS : null;
       if (req.query.get('for') === 'REPORT') return reportFilterOptions(c, req.query);
       if (layerKeys) {

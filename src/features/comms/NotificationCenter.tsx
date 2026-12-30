@@ -133,7 +133,7 @@ export function NotificationCenter() {
         }
       >
         {canAll && (
-          <Segmented
+          <Segmented ariaLabel="Whose notifications"
             size="sm"
             value={view}
             onChange={setView}

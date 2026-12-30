@@ -8493,7 +8493,7 @@ export interface components {
         };
         ErrorBody: {
             /** @enum {string} */
-            code: "UNAUTHENTICATED" | "TOKEN_EXPIRED" | "FORBIDDEN" | "CHANNEL_NOT_ALLOWED" | "SCOPE_VIOLATION" | "TENANT_SUSPENDED" | "SUBSCRIPTION_EXPIRED" | "ENTITLEMENT_NOT_AVAILABLE" | "MODULE_NOT_ENABLED" | "FEATURE_NOT_INCLUDED" | "USER_LIMIT_EXCEEDED" | "HIERARCHY_LIMIT_EXCEEDED" | "QUOTA_EXCEEDED" | "STORAGE_LIMIT_EXCEEDED" | "VALIDATION_FAILED" | "INVALID_TRANSITION" | "EVIDENCE_REQUIRED" | "CONFLICT" | "DUPLICATE" | "NOT_FOUND" | "RATE_LIMITED" | "FORCE_UPDATE_REQUIRED" | "MAINTENANCE_BLOCKED" | "DEVICE_NOT_ALLOWED" | "DEVICE_REVOKED" | "INTERNAL_ERROR" | "INVALID_CREDENTIALS" | "ACCOUNT_INACTIVE" | "ACCOUNT_LOCKED" | "DEVICE_LIMIT_REACHED" | "PASSWORD_POLICY_FAILED" | "DUPLICATE_SUSPECTED" | "IMPACT_CONFIRMATION_REQUIRED" | "EXCEEDS_PARENT" | "CONSENT_REQUIRED" | "INSUFFICIENT_BALANCE" | "EXPORT_NOT_READY" | "EXPORT_EXPIRED" | "EXPORT_SCOPE_CHANGED" | "REPORT_TIMEOUT";
+            code: "UNAUTHENTICATED" | "TOKEN_EXPIRED" | "FORBIDDEN" | "CHANNEL_NOT_ALLOWED" | "SCOPE_VIOLATION" | "TENANT_SUSPENDED" | "SUBSCRIPTION_EXPIRED" | "ENTITLEMENT_NOT_AVAILABLE" | "MODULE_NOT_ENABLED" | "FEATURE_NOT_INCLUDED" | "USER_LIMIT_EXCEEDED" | "HIERARCHY_LIMIT_EXCEEDED" | "QUOTA_EXCEEDED" | "STORAGE_LIMIT_EXCEEDED" | "VALIDATION_FAILED" | "INVALID_TRANSITION" | "EVIDENCE_REQUIRED" | "CONFLICT" | "DUPLICATE" | "NOT_FOUND" | "RATE_LIMITED" | "FORCE_UPDATE_REQUIRED" | "MAINTENANCE_BLOCKED" | "DEVICE_NOT_ALLOWED" | "DEVICE_REVOKED" | "INTERNAL_ERROR" | "INVALID_CREDENTIALS" | "ACCOUNT_INACTIVE" | "ACCOUNT_LOCKED" | "DEVICE_LIMIT_REACHED" | "PASSWORD_POLICY_FAILED" | "DUPLICATE_SUSPECTED" | "IMPACT_CONFIRMATION_REQUIRED" | "EXCEEDS_PARENT" | "CONSENT_REQUIRED" | "INSUFFICIENT_BALANCE" | "EXPORT_NOT_READY" | "EXPORT_EXPIRED" | "EXPORT_SCOPE_CHANGED" | "REPORT_TIMEOUT" | "REPORT_BUILDING";
             message: string;
             details?: unknown;
             retryable: boolean;
@@ -14744,6 +14744,8 @@ export interface components {
                 correctionPending: boolean;
                 leaveTypeCode: string | null;
                 fieldWorkStartedAt?: string | null;
+                /** @enum {string|null} */
+                leavePart?: "MORNING" | "AFTERNOON" | null;
             }[];
             totals: {
                 /** @description Days whose status kinds include PRESENT (not late, early exit or half day). Not the number of days attended: see `attended`. */
@@ -14768,8 +14770,10 @@ export interface components {
                 workedOnOffDay: number;
                 /** @description The `leave` days counted in days: a full-day leave without a check-in is 1, a half-day leave without a check-in is 0.5. Show this as the leave total; `leave` stays the number of such days. */
                 leaveDays: number;
-                /** @description How many of the `leave` days were a half-day leave without a check-in (each 0.5 in `leaveDays`). The other half of such a day was not worked and is not in `absent`. */
+                /** @description How many of the `leave` days were a half-day leave without a check-in (each 0.5 in `leaveDays`). The other half of such a day was not worked: 0.5 in `absentDays` (not in `absent`, which counts days). */
                 halfDayLeaveNotWorked: number;
+                /** @description Absence counted in days, as Attendance % counts it: an `absent` day is 1, or its share when it has approved leave (a half day 0.5, the other 0.5 in `leaveDays`); a half-day leave without a check-in adds 0.5. A day closed ABSENT counts only in `absent`, also when it was worked (never in present, late, early exit, half day or on duty). An ABSENT row on a day that is no working day of the person (weekly off, holiday, before the first or after the last day) is in no total. */
+                absentDays?: number;
             };
         };
         MyAttendanceDay: {
@@ -14785,6 +14789,8 @@ export interface components {
             flags: string[];
             correctionPending: boolean;
             leaveTypeCode: string | null;
+            /** @enum {string|null} */
+            leavePart?: "MORNING" | "AFTERNOON" | null;
             nonWorking: {
                 /** @enum {string} */
                 kind: "HOLIDAY" | "WEEKLY_OFF";
@@ -14828,8 +14834,10 @@ export interface components {
                 workedOnOffDay: number;
                 /** @description The `leave` days counted in days: a full-day leave without a check-in is 1, a half-day leave without a check-in is 0.5. Show this as the leave total; `leave` stays the number of such days. */
                 leaveDays: number;
-                /** @description How many of the `leave` days were a half-day leave without a check-in (each 0.5 in `leaveDays`). The other half of such a day was not worked and is not in `absent`. */
+                /** @description How many of the `leave` days were a half-day leave without a check-in (each 0.5 in `leaveDays`). The other half of such a day was not worked: 0.5 in `absentDays` (not in `absent`, which counts days). */
                 halfDayLeaveNotWorked: number;
+                /** @description Absence counted in days, as Attendance % counts it: an `absent` day is 1, or its share when it has approved leave (a half day 0.5, the other 0.5 in `leaveDays`); a half-day leave without a check-in adds 0.5. A day closed ABSENT counts only in `absent`, also when it was worked (never in present, late, early exit, half day or on duty). An ABSENT row on a day that is no working day of the person (weekly off, holiday, before the first or after the last day) is in no total. */
+                absentDays?: number;
             };
         };
         AttendanceTeamToday: {
@@ -15645,6 +15653,14 @@ export interface components {
             actual: number | null;
             gap: number | null;
             achievementPct: number | null;
+            /** @enum {string} */
+            reason?: "NO_BASE" | "RETENTION" | "BUILDING" | "SCOPE" | "PARTIAL" | "NOT_OPEN";
+            /** @enum {boolean} */
+            hiddenPeople?: true;
+            /** @enum {boolean} */
+            closedValueAvailable?: false;
+            /** @enum {string} */
+            plannedReason?: "NO_BASE";
         };
         TargetAllocation: {
             id: string;
@@ -16266,6 +16282,7 @@ export interface components {
             totals: {
                 employees: number;
                 planned: number;
+                plannedToDate: number;
                 completed: number;
                 missed: number;
                 pending: number;
@@ -16285,6 +16302,7 @@ export interface components {
             nodes: {
                 employees: number;
                 planned: number;
+                plannedToDate: number;
                 completed: number;
                 missed: number;
                 pending: number;
@@ -16306,6 +16324,7 @@ export interface components {
             employees: {
                 employees: number;
                 planned: number;
+                plannedToDate: number;
                 completed: number;
                 missed: number;
                 pending: number;
@@ -18432,6 +18451,10 @@ export interface components {
             node: string | null;
             /** @enum {boolean} */
             inactive?: true;
+        } | {
+            id: string;
+            code: string | null;
+            name: string;
         };
         ReportList: {
             reports: {
@@ -18457,11 +18480,13 @@ export interface components {
                 code: string;
                 label: string;
             };
+            /** @enum {string} */
+            subject: "PERSON" | "CUSTOMER" | "GROUP" | "RECORD";
             columns: {
                 key: string;
                 label: string;
                 /** @enum {string} */
-                type: "TEXT" | "COUNT" | "NUMBER" | "MONEY" | "PERCENT" | "DISTANCE" | "DURATION" | "DATE" | "DATETIME" | "BOOLEAN" | "LABEL" | "LABELS" | "PERSON";
+                type: "TEXT" | "COUNT" | "NUMBER" | "MONEY" | "PERCENT" | "DISTANCE" | "DURATION" | "DATE" | "DATETIME" | "BOOLEAN" | "LABEL" | "LABELS" | "PERSON" | "CUSTOMER";
                 sortable: boolean;
                 total: boolean;
                 helpText: string | null;
@@ -18477,8 +18502,9 @@ export interface components {
             defaultPeriod: "TODAY" | "YESTERDAY" | "THIS_WEEK" | "LAST_WEEK" | "THIS_MONTH" | "LAST_MONTH" | "LAST_7_DAYS" | "LAST_30_DAYS";
             maxDays: number;
             fileMaxDays: number;
-            pickers: ("NODE" | "TERRITORY_NODE" | "TEAM" | "EMPLOYEE" | "CUSTOMER")[];
+            pickers: ("NODE" | "TERRITORY_NODE" | "TEAM" | "EMPLOYEE" | "CUSTOMER" | "BEAT")[];
             includeInactive: boolean;
+            exportNarrower?: boolean;
             filters: {
                 key: string;
                 label: string;
@@ -18488,10 +18514,30 @@ export interface components {
                     value: string;
                     label: string;
                 }[];
+                /** @enum {boolean} */
+                single?: true;
                 min?: number;
                 max?: number;
             }[];
             pageSizes: number[];
+            detail: {
+                columns: {
+                    key: string;
+                    label: string;
+                    /** @enum {string} */
+                    type: "TEXT" | "COUNT" | "NUMBER" | "MONEY" | "PERCENT" | "DISTANCE" | "DURATION" | "DATE" | "DATETIME" | "BOOLEAN" | "LABEL" | "LABELS" | "PERSON" | "CUSTOMER";
+                    sortable: boolean;
+                    total: boolean;
+                    helpText: string | null;
+                }[];
+                defaultColumns: string[];
+                defaultSort: {
+                    key: string;
+                    /** @enum {string} */
+                    dir: "ASC" | "DESC";
+                };
+                hiddenFields: string[];
+            } | null;
         };
         ReportRunFilters: {
             period?: components["schemas"]["FigurePeriod"];
@@ -18503,6 +18549,10 @@ export interface components {
             teamId?: string;
             /** Format: uuid */
             userId?: string;
+            /** Format: uuid */
+            customerId?: string;
+            /** Format: uuid */
+            beatId?: string;
             includeInactive?: boolean;
         } & {
             [key: string]: boolean | number | string | string[];
@@ -18517,6 +18567,7 @@ export interface components {
                 dir: "ASC" | "DESC";
             };
             q?: string;
+            groupKey?: string;
             /** @default 1 */
             page: number;
             /** @default 25 */
@@ -18525,6 +18576,8 @@ export interface components {
         ReportResult: {
             code: string;
             title: string;
+            /** @enum {string} */
+            subject: "PERSON" | "CUSTOMER" | "GROUP" | "RECORD";
             period: {
                 from: string;
                 to: string;
@@ -18534,7 +18587,7 @@ export interface components {
                 key: string;
                 label: string;
                 /** @enum {string} */
-                type: "TEXT" | "COUNT" | "NUMBER" | "MONEY" | "PERCENT" | "DISTANCE" | "DURATION" | "DATE" | "DATETIME" | "BOOLEAN" | "LABEL" | "LABELS" | "PERSON";
+                type: "TEXT" | "COUNT" | "NUMBER" | "MONEY" | "PERCENT" | "DISTANCE" | "DURATION" | "DATE" | "DATETIME" | "BOOLEAN" | "LABEL" | "LABELS" | "PERSON" | "CUSTOMER";
                 sortable: boolean;
                 total: boolean;
                 helpText: string | null;
@@ -18547,6 +18600,8 @@ export interface components {
                 reasons?: {
                     [key: string]: "SCOPE" | "BUILDING" | "RETENTION" | "NO_BASE";
                 };
+                /** @enum {boolean} */
+                changedSinceClosure?: true;
             }[];
             totals: {
                 cells: {
@@ -18555,8 +18610,11 @@ export interface components {
                 reasons?: {
                     [key: string]: "SCOPE" | "BUILDING" | "RETENTION" | "NO_BASE";
                 };
+                /** @enum {boolean} */
+                changedSinceClosure?: true;
             };
             tiles: components["schemas"]["KpiValue"][];
+            tilesIgnore?: string[];
             chart: {
                 /** @enum {string} */
                 kind: "BAR" | "LINE" | "SHARE";
@@ -18564,7 +18622,7 @@ export interface components {
                     key: string;
                     label: string;
                     /** @enum {string} */
-                    type: "TEXT" | "COUNT" | "NUMBER" | "MONEY" | "PERCENT" | "DISTANCE" | "DURATION" | "DATE" | "DATETIME" | "BOOLEAN" | "LABEL" | "LABELS" | "PERSON";
+                    type: "TEXT" | "COUNT" | "NUMBER" | "MONEY" | "PERCENT" | "DISTANCE" | "DURATION" | "DATE" | "DATETIME" | "BOOLEAN" | "LABEL" | "LABELS" | "PERSON" | "CUSTOMER";
                 }[];
                 points: {
                     key: string;
@@ -18583,6 +18641,8 @@ export interface components {
             hiddenPeople?: true;
             hiddenPeopleWhy?: ("LEFT" | "NOT_VISIBLE")[];
             hiddenFields?: string[];
+            /** @enum {boolean} */
+            structureChangedSinceClosure?: true;
             /** @enum {string} */
             incomplete?: "BUILDING" | "RETENTION";
         };
@@ -39977,7 +40037,7 @@ export interface operations {
             query: {
                 for: "KPI" | "DASHBOARD" | "REPORT" | "DATASET" | "CALENDAR" | "MAP";
                 key?: string;
-                kind: "NODE" | "TERRITORY_NODE" | "TEAM" | "EMPLOYEE" | "CUSTOMER";
+                kind: "NODE" | "TERRITORY_NODE" | "TEAM" | "EMPLOYEE" | "CUSTOMER" | "BEAT";
                 q?: string;
                 ids?: string;
                 includeInactive?: "true" | "false";
@@ -40019,7 +40079,7 @@ export interface operations {
             query: {
                 for: "KPI" | "DASHBOARD" | "REPORT" | "DATASET" | "CALENDAR" | "MAP";
                 key?: string;
-                kind: "NODE" | "TERRITORY_NODE" | "TEAM" | "EMPLOYEE" | "CUSTOMER";
+                kind: "NODE" | "TERRITORY_NODE" | "TEAM" | "EMPLOYEE" | "CUSTOMER" | "BEAT";
                 q?: string;
                 ids?: string;
                 includeInactive?: "true" | "false";

@@ -27,12 +27,29 @@ export type Answer<T> = {
   reload: () => void;
 };
 
-/** `question`: everything the answer depends on, as one string (e.g. JSON of the request). */
+type Got<T> = { question: string } & ({ ok: true; data: T } | { ok: false; error: unknown });
+
+/**
+ * `question`: everything the answer depends on, as one string (e.g. JSON of the request). An error belongs to its
+ * question too: under another question it is not shown (review MM7), and Retry asks the present question.
+ */
 export function useAnswer<T>(fn: (() => Promise<T>) | null, question: string): Answer<T> {
-  const res = useAsync(fn ? () => fn().then((data) => ({ data, question })) : null, [question, Boolean(fn)]);
-  const data = res.data?.data;
-  const stale = res.data !== undefined && res.data.question !== question;
-  return { data, current: stale ? undefined : data, stale, error: res.error, loading: res.loading, reload: res.reload };
+  const res = useAsync<Got<T>>(
+    fn
+      ? () =>
+          fn().then(
+            (data) => ({ ok: true as const, data, question }),
+            (error: unknown) => ({ ok: false as const, error, question }),
+          )
+      : null,
+    [question, Boolean(fn)],
+  );
+  const got = res.data;
+  const ofThis = got?.question === question;
+  const data = got?.ok ? got.data : undefined;
+  const stale = got?.ok === true && !ofThis;
+  const error = got && !got.ok && ofThis ? got.error : null;
+  return { data, current: stale ? undefined : data, stale, error, loading: res.loading, reload: res.reload };
 }
 
 /**

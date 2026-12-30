@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -79,23 +79,40 @@ export function Segmented<K extends string>({
   onChange,
   className,
   size = 'md',
+  ariaLabel,
+  testId,
 }: {
   options: { key: K; label: ReactNode; icon?: LucideIcon }[];
   value: K;
   onChange: (k: K) => void;
   className?: string;
   size?: 'sm' | 'md';
+  /** The name of the group for a screen reader (required: a radio group without a name is not announced). */
+  ariaLabel: string;
+  testId?: string;
 }) {
   return (
-    <div className={cn('inline-flex shrink-0 rounded-xl bg-mint p-1 ring-1 ring-mint-strong ring-inset', className)} role="radiogroup">
-      {options.map((o) => {
+    <div className={cn('inline-flex shrink-0 rounded-xl bg-mint p-1 ring-1 ring-mint-strong ring-inset', className)} role="radiogroup" aria-label={ariaLabel} data-testid={testId}>
+      {options.map((o, i) => {
         const active = o.key === value;
+        // a radio group: one stop for Tab (the chosen one, else the first). Arrows only move the focus, Space or Enter
+        // chooses: most choices load data, reset part of a form or change a value at once
+        const stop = active || (i === 0 && !options.some((x) => x.key === value));
+        const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
+          const by = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+          if (!by || e.altKey || e.ctrlKey || e.metaKey) return; // Alt / Cmd + arrow: the browser's Back
+          e.preventDefault();
+          const n = (i + by + options.length) % options.length;
+          (e.currentTarget.parentElement?.children[n] as HTMLElement | undefined)?.focus();
+        };
         return (
           <button
             key={o.key}
             type="button"
             role="radio"
             aria-checked={active}
+            tabIndex={stop ? 0 : -1}
+            onKeyDown={onKeyDown}
             onClick={() => onChange(o.key)}
             className={cn(
               'inline-flex items-center gap-1.5 rounded-lg font-medium whitespace-nowrap transition-colors',

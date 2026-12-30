@@ -234,7 +234,7 @@ export default function OrgLogin() {
           {/* The method switch sits on its own row, under "Change organization". */}
           {methods.length > 1 && (
             <div>
-            <Segmented
+            <Segmented ariaLabel={t('auth.org.method')}
               size="sm"
               value={method}
               onChange={(m) => {

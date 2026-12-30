@@ -108,7 +108,7 @@ export function TerminologyTab({ ws, tenant, block }: { ws: Workspace; tenant: T
               icon={PanelLeft}
               description="How navigation reads with the draft terms"
               actions={
-                <Segmented
+                <Segmented ariaLabel="Menu of"
                   size="sm"
                   options={[
                     { key: 'ORG', label: 'Admin' },

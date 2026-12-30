@@ -70,7 +70,7 @@ export function DailySummary({ employees, date, onDateChange, onOpenRecord }: { 
         </Panel>
         <Panel
           title={groupBy === 'team' ? 'By team' : 'By territory'}
-          actions={<Segmented size="sm" value={groupBy} onChange={setGroupBy} options={[{ key: 'team', label: 'Team' }, { key: 'territory', label: 'Territory' }]} />}
+          actions={<Segmented ariaLabel="Group by" size="sm" value={groupBy} onChange={setGroupBy} options={[{ key: 'team', label: 'Team' }, { key: 'territory', label: 'Territory' }]} />}
         >
           <DataTable
             rows={groups}
@@ -503,12 +503,12 @@ export function LeavePanel({ employeeIds }: { employeeIds: Set<string> }) {
     <>
       <Panel
         title="Leave management"
-        actions={<Segmented size="sm" value={view} onChange={setView} options={[{ key: 'requests', label: 'Requests' }, { key: 'balances', label: 'Balances' }, { key: 'types', label: 'Leave types' }]} />}
+        actions={<Segmented ariaLabel="Show" size="sm" value={view} onChange={setView} options={[{ key: 'requests', label: 'Requests' }, { key: 'balances', label: 'Balances' }, { key: 'types', label: 'Leave types' }]} />}
       >
         {view === 'requests' && (
           <>
             <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3">
-              <Segmented size="sm" value={status} onChange={setStatus} options={[{ key: 'PENDING', label: 'Pending' }, { key: 'APPROVED', label: 'Approved' }, { key: 'REJECTED', label: 'Rejected' }, { key: 'CANCELLED', label: 'Cancelled' }, { key: '', label: 'All' }]} />
+              <Segmented ariaLabel="Status" size="sm" value={status} onChange={setStatus} options={[{ key: 'PENDING', label: 'Pending' }, { key: 'APPROVED', label: 'Approved' }, { key: 'REJECTED', label: 'Rejected' }, { key: 'CANCELLED', label: 'Cancelled' }, { key: '', label: 'All' }]} />
               <SearchInput value={q} onChange={setQ} placeholder={t('p10.term.searchPerson')} className="w-48" />
               <span className="ml-auto text-xs text-ink-3">Routed by approval rules “Short leave (≤ 3 days)” / “Long leave (&gt; 3 days)”</span>
             </div>
@@ -612,7 +612,7 @@ export function CorrectionsPanel({ employeeIds }: { employeeIds: Set<string> }) 
       <Panel
         title="Missed-punch corrections"
         description={`Employees can request a correction within ${pol.correctionWindowDays} days. Approval updates the attendance record (source: correction).`}
-        actions={<Segmented size="sm" value={status} onChange={setStatus} options={[{ key: 'PENDING', label: 'Pending' }, { key: 'APPROVED', label: 'Approved' }, { key: 'REJECTED', label: 'Rejected' }, { key: '', label: 'All' }]} />}
+        actions={<Segmented ariaLabel="Status" size="sm" value={status} onChange={setStatus} options={[{ key: 'PENDING', label: 'Pending' }, { key: 'APPROVED', label: 'Approved' }, { key: 'REJECTED', label: 'Rejected' }, { key: '', label: 'All' }]} />}
       >
         <DataTable rows={rows} columns={columns} rowKey={(c) => c.id} onRowClick={(c) => setSel(c.id)} initialSort={{ key: 'applied', dir: 'desc' }} emptyTitle="No correction requests" />
       </Panel>

@@ -127,11 +127,11 @@ export function offeredIds(tenantId: string, userId: string, keys: readonly stri
   return new Set((optionsOf({ tenantId, userId, today, surfaces }, kind, true) ?? []).map((o) => o.id));
 }
 
-/** The kinds a calendar or a map is filtered by (B9: a node or a person). */
-const LAYER_KINDS: readonly FilterKind[] = ['NODE', 'EMPLOYEE'];
+/** The kinds a calendar or a map is filtered by (B9 PLACE_KINDS: a node of either tree, or a person). */
+const LAYER_KINDS: readonly FilterKind[] = ['NODE', 'TERRITORY_NODE', 'EMPLOYEE'];
 
 /**
- * GET /insights/filter-options for=CALENDAR | MAP (B9, SERVER-PENDING): one set per layer, its key; no `key`. The
+ * GET /insights/filter-options for=CALENDAR | MAP (B9): one set per layer, its key; no `key`. The
  * caller's held layer keys are passed in `c.surfaces`; none → 403.
  */
 export function mockLayerFilterOptions(c: Ctx, q: URLSearchParams): FilterOptions {

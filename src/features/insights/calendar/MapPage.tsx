@@ -1,5 +1,5 @@
 /**
- * Phase 11 W7: the map of the organization and of the team (B9 `GET /insights/map`, SERVER-PENDING), drawn by the map
+ * Phase 11 W7: the map of the organization and of the team (B9 `GET /insights/map`), drawn by the map
  * every web screen uses (Google with a key, else the simulated map; Roads stays off). Layers, date and subject are kept
  * in the URL. A completed visit sits at its check-in only where the server allows it; otherwise at the customer
  * (`at: CUSTOMER`) and the map says so, so nobody reads the customer's place as where the person was. More than the
@@ -8,21 +8,22 @@
  */
 import { useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import { Info, Map as MapIcon, ScanSearch } from 'lucide-react';
+import { Info, Loader2, Map as MapIcon, ScanSearch } from 'lucide-react';
 import { formatList, t } from '@/i18n';
 import { orgDayOf } from '@/lib/time';
-import { useAsync } from '@/auth/hooks';
-import { Button, Checkbox, EmptyState, Field, Input, PageHeader, Panel } from '@/components/ui';
+import { Outdated, useAnswer } from '../useAnswer';
+import { Button, Checkbox, EmptyState, Field, PageHeader, Panel, UrlDateFilter } from '@/components/ui';
 import { MapLegend, SimulatedMap, type LegendItem, type MapCircle, type MapMarker, type MapPath, type MapPolygon } from '@/components/domain/SimulatedMap';
 import type { MapBounds, MapCluster } from '@/components/domain/map/types';
 import { ErrorState, LoadingState } from '@/features/platform/ui';
 import { useP9Paths } from '@/features/fieldwork/ui';
-import { insightsApi } from '../api';
-import { FilterPicker } from '../FilterPicker';
 import { calendarApi } from './api';
 import { mapObjectLink } from './links';
 import { MAP_LAYERS, type MapAnswer, type MapLayer, type MapShape } from './types';
+import { SubjectPickers } from './SubjectPickers';
+import { stateText } from './stateText';
 import { useLayerSubject } from './useLayerSubject';
+import { isDate } from './dates';
 
 /** One colour per layer, in the fixed order of the layers (never by rank). */
 const LAYER_COLOR: Record<MapLayer, string> = {
@@ -59,12 +60,13 @@ export function MapPage({ scope }: { scope: 'ORG' | 'TEAM' }) {
   const paths = useP9Paths();
   const navigate = useNavigate();
   const subject = useLayerSubject();
+  // absent = the default layers, `none` = none chosen
   const shown = useMemo(() => {
     const raw = search.get('layers');
-    return raw ? MAP_LAYERS.filter((l) => raw.split(',').includes(l)) : DEFAULT_LAYERS;
+    return raw === null ? DEFAULT_LAYERS : MAP_LAYERS.filter((l) => raw.split(',').includes(l));
   }, [search]);
-  const date = /^\d{4}-\d{2}-\d{2}$/.test(search.get('date') ?? '') ? search.get('date')! : orgDayOf();
-  const [bbox, setBbox] = useState<[number, number, number, number] | null>(null);
+  const rawDate = search.get('date');
+  const date = isDate(rawDate) ? rawDate : orgDayOf();
   const seen = useRef<MapBounds | null>(null);
   const set = (patch: Record<string, string | null>) =>
     setSearch(
@@ -78,17 +80,30 @@ export function MapPage({ scope }: { scope: 'ORG' | 'TEAM' }) {
       { replace: true },
     );
   const ready = subject.ready && shown.length > 0;
-  const key = JSON.stringify([shown, date, subject.nodeId, subject.userId, bbox]);
-  const res = useAsync(
-    ready ? () => calendarApi.map({ layers: shown, date, ...(subject.nodeId ? { nodeId: subject.nodeId } : subject.userId ? { userId: subject.userId } : {}), ...(bbox ? { bbox } : {}) }) : null,
-    [key, ready],
-  );
-  const a = res.data;
   // the view is fitted to the first answer of a choice only, so asking for an area never moves the map by itself
-  const fitKey = JSON.stringify([shown, date, subject.nodeId, subject.userId]);
+  const fitKey = JSON.stringify([shown, date, subject.node, subject.userId]);
+  // "Show this area" belongs to the choice it was asked for: another subject, day or layers shows everything again
+  const [area, setArea] = useState<{ of: string; box: [number, number, number, number] } | null>(null);
+  const bbox = area?.of === fitKey ? area.box : null;
+  const setBbox = (box: [number, number, number, number] | null) => setArea(box ? { of: fitKey, box } : null);
+  const key = JSON.stringify([fitKey, bbox]);
+  // a point belongs to its day and place: when the question changes, the old points go at once (useAnswer `current`)
+  const res = useAnswer(
+    ready
+      ? () =>
+          calendarApi
+            .map({ layers: shown, date, ...(subject.node ? { nodeId: subject.node } : subject.userId ? { userId: subject.userId } : {}), ...(bbox ? { bbox } : {}) })
+            .then((answer) => ({ answer, of: fitKey }))
+      : null,
+    `${key}|${ready}`,
+  );
+  // the map goes only with another choice (day, subject, layers); another area keeps it where the person put it, with
+  // the points of the area asked before until the new ones come (review MM5: "Show this area" must keep the zoom)
+  const a = res.data?.of === fitKey ? res.data.answer : undefined;
+  const areaLoading = res.stale && !!a;
   const fitted = useRef<{ key: string; points: { lat: number; lng: number }[] } | null>(null);
   const drawn = useMemo(() => (a ? draw(a, paths, navigate) : null), [a, paths, navigate]);
-  if (a && drawn && fitted.current?.key !== fitKey) fitted.current = { key: fitKey, points: drawn.fit };
+  if (res.data && drawn && fitted.current?.key !== res.data.of) fitted.current = { key: res.data.of, points: drawn.fit };
   const title = t(scope === 'ORG' ? 'insights.nav.map' : 'insights.nav.teamMap');
 
   return (
@@ -96,30 +111,9 @@ export function MapPage({ scope }: { scope: 'ORG' | 'TEAM' }) {
       <PageHeader title={title} icon={MapIcon} />
       <div className="mb-3 flex flex-wrap items-end gap-3">
         <Field label={t('insights.map.date')} htmlFor="map-date" className="w-44">
-          <Input id="map-date" type="date" value={date} onChange={(e) => set({ date: e.target.value || null })} data-testid="map-date" />
+          <UrlDateFilter id="map-date" value={date} onChange={(v) => set({ date: v || null })} data-testid="map-date" />
         </Field>
-        <FilterPicker
-          id="map-node"
-          className="w-56"
-          label={t('insights.filters.node')}
-          for="MAP"
-          kind="NODE"
-          value={subject.nodeId}
-          onChange={(id) => subject.choose('nodeId', id)}
-          onChecked={(c) => subject.onChecked('nodeId', c)}
-          fetchOptions={insightsApi.filterOptions}
-        />
-        <FilterPicker
-          id="map-person"
-          className="w-56"
-          label={t('insights.filters.employee')}
-          for="MAP"
-          kind="EMPLOYEE"
-          value={subject.userId}
-          onChange={(id) => subject.choose('userId', id)}
-          onChecked={(c) => subject.onChecked('userId', c)}
-          fetchOptions={insightsApi.filterOptions}
-        />
+        <SubjectPickers screen="MAP" prefix="map" subject={subject} />
       </div>
       <fieldset className="mb-3 flex flex-wrap gap-x-4 gap-y-1" data-testid="map-layers">
         <legend className="sr-only">{t('insights.map.layers')}</legend>
@@ -129,7 +123,7 @@ export function MapPage({ scope }: { scope: 'ORG' | 'TEAM' }) {
             data-testid={`map-layer-${l}`}
             checked={shown.includes(l)}
             label={layerLabel(l)}
-            onChange={(on) => set({ layers: (on ? MAP_LAYERS.filter((x) => x === l || shown.includes(x)) : shown.filter((x) => x !== l)).join(',') })}
+            onChange={(on) => set({ layers: (on ? MAP_LAYERS.filter((x) => x === l || shown.includes(x)) : shown.filter((x) => x !== l)).join(',') || 'none' })}
           />
         ))}
       </fieldset>
@@ -179,11 +173,20 @@ export function MapPage({ scope }: { scope: 'ORG' | 'TEAM' }) {
                   {t('insights.map.allAreas')}
                 </Button>
               )}
+              {areaLoading && (
+                <p role="status" className="inline-flex items-center gap-2 text-xs text-ink-3" data-testid="map-area-loading">
+                  <Loader2 size={12} className="animate-spin" aria-hidden />
+                  {t('insights.map.areaLoading')}
+                </p>
+              )}
             </div>
           </div>
-          <Panel title={t('insights.map.withoutPosition')} bodyClassName="p-3">
-            <WithoutPosition answer={a} paths={paths} />
-          </Panel>
+          <Outdated stale={res.stale} quiet className="space-y-4">
+            <ObjectList answer={a} paths={paths} />
+            <Panel title={t('insights.map.withoutPosition')} bodyClassName="p-3">
+              <WithoutPosition answer={a} paths={paths} />
+            </Panel>
+          </Outdated>
         </div>
       )}
     </>
@@ -241,6 +244,8 @@ function MapNotes({ answer: a }: { answer: MapAnswer }) {
   const notes: { key: string; text: string }[] = [];
   if (a.layers.some((l) => l.points?.some((p) => p.at === 'CUSTOMER'))) notes.push({ key: 'atCustomer', text: t('insights.map.atCustomerNote') });
   if (a.layers.some((l) => l.clusters?.length)) notes.push({ key: 'clusters', text: t('insights.map.clustered') });
+  const cut = a.layers.filter((l) => l.truncated);
+  if (cut.length) notes.push({ key: 'truncated', text: t('insights.map.truncated', { list: formatList(cut.map((l) => layerLabel(l.layer))) }) });
   if (a.omitted.length) notes.push({ key: 'omitted', text: t('insights.cal.omitted', { list: formatList(a.omitted.map((o) => `${layerLabel(o.layer)} (${omitLabel(o.reason)})`)) }) });
   if (a.bbox) notes.push({ key: 'area', text: t('insights.map.areaOnly') });
   if (!notes.length) return null;
@@ -256,6 +261,64 @@ function MapNotes({ answer: a }: { answer: MapAnswer }) {
   );
 }
 
+/** The objects of the map as a list (§7.2: keyboard, screen reader, simulated map). */
+function ObjectList({ answer: a, paths }: { answer: MapAnswer; paths: ReturnType<typeof useP9Paths> }) {
+  return (
+    <div className="max-h-[520px] overflow-y-auto" data-testid="map-list" role="region" aria-label={t('insights.map.list')} tabIndex={0}>
+      {a.layers.map((l) => (
+        <LayerList key={l.layer} layer={l} paths={paths} />
+      ))}
+    </div>
+  );
+}
+
+/** The rows of one layer: the first {@link LIST_STEP}, then more on request (a layer can bring up to 2,000 points). */
+export const LIST_STEP = 100;
+function LayerList({ layer: l, paths }: { layer: MapAnswer['layers'][number]; paths: ReturnType<typeof useP9Paths> }) {
+  const [limit, setLimit] = useState(LIST_STEP);
+  const all = [...(l.points ?? []), ...(l.shapes ?? []), ...(l.paths ?? [])];
+  return (
+    <section className="mb-3" data-testid={`map-list-${l.layer}`}>
+      <h3 className="mb-1 text-xs font-semibold text-ink-2">
+        {layerLabel(l.layer)} · {l.total}
+      </h3>
+      <ul className="space-y-0.5 text-sm">
+        {all.slice(0, limit).map((o) => {
+          const href = mapObjectLink(o.link, paths);
+          const at = 'at' in o && o.at ? ` · ${t(o.at === 'CUSTOMER' ? 'insights.map.atCustomer' : 'insights.map.atCheckIn')}` : '';
+          const state = 'state' in o ? stateText(o.state, o.stateLabel) : null;
+          const name = o.title?.trim() || layerLabel(l.layer); // never a link without text
+          return (
+            <li key={o.id}>
+              {href ? (
+                <Link to={href} className="text-brand-700 hover:underline">
+                  {name}
+                </Link>
+              ) : (
+                name
+              )}
+              {state && ` · ${state}`}
+              {at}
+            </li>
+          );
+        })}
+        {all.length > limit && (
+          <li>
+            <Button size="sm" variant="ghost" onClick={() => setLimit((n) => n + LIST_STEP)} data-testid={`map-list-${l.layer}-more`}>
+              {t('insights.map.showMore', { n: Math.min(LIST_STEP, all.length - limit), left: all.length - limit })}
+            </Button>
+          </li>
+        )}
+        {l.clusters?.length ? (
+          <li className="text-xs text-ink-3" data-testid={`map-list-${l.layer}-grouped`}>
+            {t('insights.map.inGroups', { n: l.clusters.reduce((n, c) => n + c.count, 0) })}
+          </li>
+        ) : null}
+      </ul>
+    </section>
+  );
+}
+
 function WithoutPosition({ answer: a, paths }: { answer: MapAnswer; paths: ReturnType<typeof useP9Paths> }) {
   const layers = a.layers.filter((l) => l.withoutPosition.count > 0);
   if (!layers.length) return <p className="text-xs text-ink-3">{t('insights.map.allPlaced')}</p>;
@@ -266,18 +329,26 @@ function WithoutPosition({ answer: a, paths }: { answer: MapAnswer; paths: Retur
           <h3 className="mb-1 text-xs font-semibold text-ink-2">
             {layerLabel(l.layer)} · {l.withoutPosition.count}
           </h3>
+          {l.stopsHidden && (
+            <p className="mb-1 text-xs text-ink-3" data-testid={`map-without-${l.layer}-why`}>
+              {t('insights.map.stopsHidden')}
+            </p>
+          )}
           <ul className="space-y-0.5 text-sm">
             {l.withoutPosition.items.map((it) => {
               const href = mapObjectLink(it.link, paths);
+              const name = it.title?.trim() || layerLabel(l.layer);
+              const state = stateText(it.state);
               return (
                 <li key={it.id} className="truncate">
                   {href ? (
                     <Link to={href} className="text-brand-700 hover:underline">
-                      {it.title}
+                      {name}
                     </Link>
                   ) : (
-                    it.title
+                    name
                   )}
+                  {state && ` · ${state}`}
                 </li>
               );
             })}

@@ -50,7 +50,7 @@ export function DelegationsWorkspace() {
     <Gate allowed={canManage} permission="approval.delegation.manage">
       <PageHeader icon={UserRoundCheck} title={t('ad.title')} description={t('ad.subtitle')} actions={<Button icon={Plus} onClick={() => create.open(true)} data-testid="ad-new">{t('ad.new')}</Button>} />
       {isRuleManager && (
-        <Segmented options={[{ key: 'mine' as const, label: t('ad.who.mine') }, { key: 'all' as const, label: t('ad.who.all') }]} value={who} onChange={setWho} className="mb-3" />
+        <Segmented ariaLabel={t('ad.who.label')} options={[{ key: 'mine' as const, label: t('ad.who.mine') }, { key: 'all' as const, label: t('ad.who.all') }]} value={who} onChange={setWho} className="mb-3" />
       )}
       {list.error && !list.data ? (
         <ErrorState error={list.error} onRetry={() => setEpoch((x) => x + 1)} />

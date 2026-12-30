@@ -25,16 +25,13 @@ const NEW = [
   ['/mgr', MANAGER_ROUTES, MGR_NAV, 'map', 'mgr-map'],
   ['/me', EMPLOYEE_ROUTES, EMP_NAV, 'calendar', 'me-calendar'],
 ] as const;
-/** SERVER-PENDING (B9): these screens are built and stay hidden in live mode until the server has their routes. */
-const B9_PENDING: readonly string[] = ['org-calendar-view', 'org-map', 'mgr-calendar', 'mgr-map', 'me-calendar'];
 type SeedNav = { key: string; route: string | null; permissionKeys: string[]; moduleKey: string | null };
 const seedNav = SERVER_SEED.navigation as unknown as SeedNav[];
 
 describe('§13.B1 menu entries without a screen yet', () => {
   it.each(NEW.map((n) => [`${n[0]}/${n[3]}`, n] as const))('%s: live route with its navKey; the built-in item gates like the server item', (_p, [base, routes, nav, path, key]) => {
     const route = routes.find((r) => r.path === path);
-    // calendar and map wait for the server's B9 routes: built, but not live yet (P11-W82)
-    expect(route).toMatchObject({ navKey: key, live: !B9_PENDING.includes(key) });
+    expect(route).toMatchObject({ navKey: key, live: true });
     const item = nav.flatMap((g) => g.items).find((i) => i.key === key)!;
     const server = seedNav.find((n) => n.key === key)!;
     expect(item.to).toBe(server.route);
@@ -83,12 +80,8 @@ describe('npm run check:release', () => {
     const res = spawnSync(process.execPath, [script], { encoding: 'utf8', timeout: 120_000 });
     expect(res.status).toBe(1);
     expect(res.stderr).toContain("ORG_ROUTES 'settings/dashboards' still shows NotAvailableYet");
-    // calendar and map have their screens; they are not live until the server has B9's routes (P11-W82)
-    for (const p of ["ORG_ROUTES 'calendar'", "ORG_ROUTES 'map'", "MANAGER_ROUTES 'calendar'", "MANAGER_ROUTES 'map'", "EMPLOYEE_ROUTES 'calendar'"]) {
-      expect(res.stderr).toContain(`${p} is an insights route that is not live`);
-      expect(res.stderr).not.toContain(`${p} still shows NotAvailableYet`);
-    }
-    // W5: the standard reports read the server only (B6a)
+    // W7: calendar and map have their screens (B9); W5: the standard reports read the server only (B6a)
+    for (const p of ["'calendar'", "'map'"]) expect(res.stderr).not.toContain(p);
     for (const p of ["ORG_ROUTES 'reports'", "ORG_ROUTES 'reports/view/:reportCode'", "MANAGER_ROUTES 'reports'", "MANAGER_ROUTES 'reports/view/:reportCode'"])
       expect(res.stderr).not.toContain(`${p} `);
     // W2: the four dashboards and Performance read the server only
@@ -96,7 +89,7 @@ describe('npm run check:release', () => {
     // organization settings, devices and profile read the server only since the second review of eeab479
     for (const p of ["ORG_ROUTES 'settings'", "ORG_ROUTES 'devices'", "'profile'", "'employees/:employeeId'"]) expect(res.stderr).not.toContain(p);
     expect(res.stderr).not.toContain('reads sample data');
-    expect(res.stdout).toContain('checked 135 routes (126 live) in 4 portals');
+    expect(res.stdout).toContain('checked 135 routes (131 live) in 4 portals');
     expect(res.stderr).not.toContain("'settings/kpis'");
   }, 130_000);
 });

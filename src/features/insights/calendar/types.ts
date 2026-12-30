@@ -1,8 +1,9 @@
 /**
- * Phase 11 W7: the calendar and map answers of B9 (`GET /insights/calendar`, `/insights/calendar/day`, `/insights/map`),
- * written from the shapes the B9 builder sent (adb75f06, 2026-12-29) until they are in docs/openapi.json; then the
- * generated types take their place here. SERVER-PENDING (B9): every route of this file.
+ * Phase 11 W7: the calendar and map answers of B9 (`GET /insights/calendar`, `/insights/calendar/day`, `/insights/map`;
+ * docs/openapi.json since backend e5ba368). Written out here because the generated types leave a shape's GeoJSON as
+ * `unknown` and the layers as plain strings; the checks at the end fail the build when the server's types stop fitting.
  */
+import type { components } from '@/api/generated/schema';
 
 export const CALENDAR_LAYERS = ['planned_visits', 'completed_visits', 'pending_visits', 'tasks', 'leave', 'attendance'] as const;
 export type CalendarLayer = (typeof CALENDAR_LAYERS)[number];
@@ -27,7 +28,7 @@ export interface CalendarItem {
   title: string;
   time: string | null;
   state: string;
-  stateLabel: string;
+  stateLabel?: string;
   link: { kind: 'VISIT' | 'PLAN_ITEM' | 'TASK' | 'LEAVE' | 'ATTENDANCE'; id: string; date: string };
 }
 
@@ -133,6 +134,10 @@ export interface MapLayerAnswer {
   shapes?: MapShape[];
   paths?: { id: string; title: string; link: { kind: MapLinkKind; id: string }; stops: { id: string; lat: number; lng: number; title: string }[] }[];
   withoutPosition: { count: number; items: { id: string; title: string; state?: string; link: { kind: MapLinkKind; id: string } }[] };
+  /** Territories, geofences or beats over the limit in the box: only the first ones by name; `total` is the true number. */
+  truncated?: true;
+  /** Beats: the caller may not see customers, so no beat has stops (each is "without a position" for that reason). */
+  stopsHidden?: true;
 }
 export interface MapAnswer {
   date: string;
@@ -140,3 +145,9 @@ export interface MapAnswer {
   omitted: { layer: MapLayer; reason: LayerOmitReason }[];
   layers: MapLayerAnswer[];
 }
+
+/* The server's answers (generated) fit these types; GeoJSON is checked by the map, not by the type. */
+type Gen = components['schemas'];
+type Fits<A, B> = [A] extends [B] ? true : never;
+type NoGeometry<T> = Omit<T, 'layers'> & { layers: (Omit<MapLayerAnswer, 'shapes'> & { shapes?: Omit<MapShape, 'geometry'>[] })[] };
+export const B9_TYPES_FIT: [Fits<Gen['CalendarAnswer'], CalendarAnswer>, Fits<Gen['CalendarDayPeople'], CalendarDayAnswer>, Fits<Gen['MapAnswer'], NoGeometry<MapAnswer>>] = [true, true, true];

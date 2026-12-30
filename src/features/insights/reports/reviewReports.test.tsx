@@ -114,6 +114,19 @@ describe('W5 review: answers, order, pages, search, chart', () => {
     // the search and the columns stay usable
     expect(screen.getByLabelText('Search in this report').closest('[inert]')).toBeNull();
   });
+  it('another page: the rows are outdated, the pager stays usable (the focus stays on it)', async () => {
+    let n = 0;
+    const run = vi.fn(async () => (++n === 1 ? answer({ pagination: { page: 1, pageSize: 25, total: 60 } }) : never()));
+    renderPage({ definition: async () => DEF, run });
+    await screen.findByText('Asha');
+    const next = within(screen.getByTestId('report-pager')).getByRole('button', { name: /Next/ });
+    next.focus();
+    fireEvent.click(next);
+    await waitFor(() => expect(run).toHaveBeenLastCalledWith('RPT-01', expect.objectContaining({ page: 2 })));
+    expect(screen.getByText('Asha').closest('[inert]')).not.toBeNull();
+    expect(next.closest('[inert]')).toBeNull();
+    expect(document.activeElement).toBe(next);
+  });
   it('a refresh of the same question keeps the answer as it is', async () => {
     const run = vi.fn(async () => answer());
     renderPage({ definition: async () => DEF, run });

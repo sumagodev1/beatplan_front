@@ -21,6 +21,7 @@ import { useAsync } from '@/auth/hooks';
 import { Outdated, useAnswer } from '../useAnswer';
 import { formatList, t, tn } from '@/i18n';
 import { orgDayOf } from '@/lib/time';
+import { cn } from '@/lib/utils';
 import { BarChartX, ChartCard, DonutChart, LineChartX, SERIES } from '@/components/charts';
 import { Badge, Button, Callout, Checkbox, DataTable, EmptyState, Field, Input, MultiSelect, PageHeader, Popover, SearchInput, Select, Switch, type Column } from '@/components/ui';
 import { Pager } from '@/features/platform/ui';
@@ -382,26 +383,21 @@ function RunAnswer({
                 />
               )}
               <HiddenPeople a={a} def={def} s={s} />
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line">
-                <Pager
-                  page={a.pagination.page}
-                  pageSize={a.pagination.pageSize}
-                  total={a.pagination.total}
-                  hasMore={a.pagination.page * a.pagination.pageSize < a.pagination.total}
-                  onPage={s.setPage}
-                />
-                <label className="flex items-center gap-2 px-4 py-2 text-xs text-ink-3">
-                  {t('insights.reports.pageSize')}
-                  <Select
-                    selectSize="sm"
-                    value={String(s.pageSize)}
-                    onChange={(v) => s.setPageSize(Number(v))}
-                    options={def.pageSizes.map((n) => ({ value: String(n), label: String(n) }))}
-                    className="w-20"
-                  />
-                </label>
-              </div>
             </Outdated>
+            {/* the pager stays usable while the next page loads (the focus stays on it); its count is dimmed */}
+            <div className={cn('flex flex-wrap items-center justify-between gap-2 border-t border-line', res.stale && 'opacity-60')} data-testid="report-pager">
+              <Pager page={a.pagination.page} pageSize={a.pagination.pageSize} total={a.pagination.total} hasMore={a.pagination.page * a.pagination.pageSize < a.pagination.total} onPage={s.setPage} />
+              <label className="flex items-center gap-2 px-4 py-2 text-xs text-ink-3">
+                {t('insights.reports.pageSize')}
+                <Select
+                  selectSize="sm"
+                  value={String(s.pageSize)}
+                  onChange={(v) => s.setPageSize(Number(v))}
+                  options={def.pageSizes.map((n) => ({ value: String(n), label: String(n) }))}
+                  className="w-20"
+                />
+              </label>
+            </div>
           </section>
         </div>
       )}

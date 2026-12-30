@@ -665,4 +665,7 @@ export const enP11 = {
   'p11.work.openVisit': 'Open the {visit}',
   'ap.cancel.HANDED_OVER': 'The work was handed over to somebody else, so this request was cancelled.',
   'ap.cancel.WORK_NOT_CURRENT': 'The work had meanwhile been moved, handed over, done or cancelled, so this request was closed.',
+  // B5: steps of figures that are calculated on the spot
+  'err.field.CALCULATED_RANGE_TOO_LONG': 'These figures can be shown in steps for at most {maxDays} days. Choose a shorter period, fewer KPIs or no comparison.',
+  'err.field.CALCULATED_RANGE_TOO_LONG.none': 'These figures cannot be shown in steps with this comparison. Choose fewer KPIs, no comparison or no steps.',
 } as const;

@@ -3,6 +3,8 @@
  * by the shape its `widget` says, the phone's answer with a failed card, the settings of the organization.
  */
 import { describe, expect, it } from 'vitest';
+import { ApiError } from '@/api';
+import { platformErrorView } from '@/features/platform/errors';
 import { dashboardLayoutSchema, mobileDashboardSchema, templateSchema, widgetDataSchema } from './api';
 
 const head = (widget: string, data: unknown) => ({ id: 'w1', widget, generatedAt: '2027-01-06T09:00:00Z', filterIgnored: [], data });
@@ -90,5 +92,18 @@ describe('dashboard answers', () => {
       maxWidgets: 20,
     });
     expect(t.maxWidgets).toBe(20);
+  });
+});
+
+describe('CALCULATED_RANGE_TOO_LONG (B5 73e4a64)', () => {
+  const view = (params?: Record<string, unknown>) =>
+    platformErrorView(new ApiError({ code: 'VALIDATION_FAILED', status: 400, message: 'x', details: [{ path: 'bucket', code: 'CALCULATED_RANGE_TOO_LONG', ...(params ? { params } : {}) }] }));
+  it('names the longest period that fits', () => {
+    expect(view({ maxDays: 120 }).message).toBe('These figures can be shown in steps for at most 120 days. Choose a shorter period, fewer KPIs or no comparison.');
+  });
+  it('without maxDays no length fits: a text without a number', () => {
+    const m = view().message;
+    expect(m).toBe('These figures cannot be shown in steps with this comparison. Choose fewer KPIs, no comparison or no steps.');
+    expect(m).not.toMatch(/\d/);
   });
 });

@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router';
 import type { MapMarker } from '@/components/domain/SimulatedMap';
-import type { CalendarAnswer, CalendarDayAnswer, MapAnswer } from './types';
+import type { CalendarAnswer, MapAnswer } from './types';
 import type { FilterOptions, FilterOptionsQuery } from '../types';
 
 const calls = vi.hoisted(() => ({ calendar: vi.fn(), day: vi.fn(), map: vi.fn(), options: vi.fn(), markers: [] as unknown[] }));

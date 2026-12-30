@@ -166,6 +166,7 @@ export function CalendarPage({ scope }: { scope: CalendarScope }) {
       <PageHeader title={title} icon={CalendarDays} description={a ? a.subject.name : undefined} />
       <div className="mb-3 flex flex-wrap items-end gap-3">
         <Segmented
+          arrowsChoose
           size="sm"
           ariaLabel={t('insights.cal.view')}
           testId="cal-view"

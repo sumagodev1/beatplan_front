@@ -323,6 +323,9 @@ export function platformErrorView(e: unknown): PlatformErrorView {
       // A half-day leave that clashes with the same half of another request names the day and the half (beatplan_back 3480b87).
       if (reason === 'OVERLAPPING_LEAVE' && (d.part === 'MORNING' || d.part === 'AFTERNOON') && typeof d.date === 'string')
         return { code: e.code, title: title(e.code), message: t(d.part === 'MORNING' ? 'err.CONFLICT.OVERLAPPING_LEAVE.MORNING' : 'err.CONFLICT.OVERLAPPING_LEAVE.AFTERNOON', { date: fmtDate(d.date) }) };
+      // P11-C65: approving a move whose receiver has left or is out of range ({ userId, why: INACTIVE | OUT_OF_SCOPE })
+      if (reason === 'RECEIVER_NOT_AVAILABLE' && (d.why === 'INACTIVE' || d.why === 'OUT_OF_SCOPE'))
+        return { code: e.code, title: title(e.code), message: t(d.why === 'INACTIVE' ? 'err.CONFLICT.RECEIVER_NOT_AVAILABLE.INACTIVE' : 'err.CONFLICT.RECEIVER_NOT_AVAILABLE.OUT_OF_SCOPE') };
       return { code: e.code, title: title(e.code), message: hasMessage(`err.CONFLICT.${reason}`) ? t(key(`err.CONFLICT.${reason}`)) : t('err.CONFLICT') };
     }
     // Phase 11 §6 / §13.B7b: the download of an export job.

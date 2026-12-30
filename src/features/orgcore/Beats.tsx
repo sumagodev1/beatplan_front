@@ -7,6 +7,7 @@
  * server's impact preview first (future visits, plan items) and is sent only after confirmation, with a reason. A
  * pending order survives tab switches and leaving the page asks first. History is kept on the beat.
  */
+import { reasonText } from '@/features/handover/systemReason';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useBlocker, useNavigate, useParams, useSearchParams } from 'react-router';
 import { AlertTriangle, ArrowDown, ArrowUp, GripVertical, ListOrdered, Pencil, Plus, Route, Save, Upload, UserMinus, UserPlus, X } from 'lucide-react';
@@ -486,7 +487,7 @@ function BeatWorkspace({ beat, canEdit, canAssign }: { beat: BeatDetail; canEdit
                 id: h.id,
                 title: beatActionLabel(h.action),
                 meta: [fmt.dateTime(h.at), h.actorName, t('p7.beat.versionN', { v: h.version })].filter(Boolean).join(' · '),
-                body: [beatChangesText(h.changes), h.reason].filter(Boolean).join(' · ') || undefined,
+                body: [beatChangesText(h.changes), reasonText(h.reason, h.systemReason)].filter(Boolean).join(' · ') || undefined,
               }))}
             />
           ) : (
@@ -969,6 +970,7 @@ function AssignmentsTab({ beat, canEdit, start }: { beat: BeatDetail; canEdit: b
                   <span className="font-medium text-ink-1">{a.name ?? t('p7.beat.unknownTarget')}</span>
                   <span className="text-xs text-ink-3">{t('p7.dates', { from: fmt.date(a.effectiveFrom), to: a.effectiveTo ? fmt.date(a.effectiveTo) : t('p7.open') })}</span>
                   {ended && <Badge>{t('p7.ended')}</Badge>}
+                  {reasonText(a.reason, a.systemReason) && <span className="text-xs text-ink-3">{reasonText(a.reason, a.systemReason)}</span>}
                   {canEdit && !ended && (
                     <Button
                       size="xs"

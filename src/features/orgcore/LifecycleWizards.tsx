@@ -19,6 +19,7 @@ import { toast } from '@/store/toast';
 import { employeesApi, teamsApi, type EmployeeExit, type EmployeeTransfer, type Reassignment } from './api';
 import { isReassignMode, type Coded, type EmployeeDependent, type EmployeeDetail, type EmployeeMoveResult, type MoveSnapshot, type ReassignMode } from './schemas';
 import { MasterSelect, PersonSelect, TerritorySelect, todayIso } from './ui';
+import { HANDOVER_WARNINGS, PhoneContactBlock, handoverWarningIds, handoverWarningLine, type UnsentAfter } from '@/features/handover/moveTexts';
 
 type Mode = 'TRANSFER' | 'EXIT';
 /** §11.8.5: dependent groups that change hands immediately (a future `effectiveFrom` is refused for them). */
@@ -42,12 +43,16 @@ const numOf = (v: unknown) => (typeof v === 'number' ? v : Number(v) || 0);
  * and DUPLICATE_VISIT { toUserId, date, count, customerIds }, one per day. Per person and code: up to three days one
  * line each, more as one line with the first and last day; every other warning as `moveWarning`.
  */
-export function moveWarningLines(ws: readonly Coded[], nameOf: (id: string) => string | undefined, done = false): string[] {
+export function moveWarningLines(ws: readonly Coded[], nameOf: (id: string) => string | undefined, done = false, after?: UnsentAfter): string[] {
   // review of 83b947a S9: the preview says what would happen, the answer after the change what is so now
   const k = (key: string) => (done ? `${key}.done` : key) as MessageKey;
   const out: string[] = [];
   const groups = new Map<string, Coded[]>();
   for (const w of ws) {
+    if (HANDOVER_WARNINGS.has(w.code)) {
+      out.push(handoverWarningLine(w, nameOf, done, after));
+      continue;
+    }
     if (!LOAD_CODES.has(w.code)) {
       out.push(moveWarning(w));
       continue;
@@ -362,7 +367,7 @@ export function LifecycleWizard({ mode, employee, onClose, onDone }: { mode: Mod
 
 /** The server's preview (or commit) of a move: before → after, work handed over, approvals, sessions, warnings. */
 export function MoveSummary({ r }: { r: EmployeeMoveResult }) {
-  const names = useUserNames(r.warnings.map((w) => (typeof w.params.toUserId === 'string' ? w.params.toUserId : '')).filter(Boolean));
+  const names = useUserNames([...r.warnings.map((w) => (typeof w.params.toUserId === 'string' ? w.params.toUserId : '')).filter(Boolean), ...handoverWarningIds(r.warnings)]);
   return (
     <div className="space-y-2 text-sm" data-testid="p7-life-summary">
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
@@ -392,12 +397,13 @@ export function MoveSummary({ r }: { r: EmployeeMoveResult }) {
       {r.warnings.length > 0 && (
         <Callout tone="warning">
           <ul className="space-y-0.5" data-testid="p7-life-warnings">
-            {moveWarningLines(r.warnings, (id) => names.get(id), !r.preview).map((line, i) => (
+            {moveWarningLines(r.warnings, (id) => names.get(id), !r.preview, r.contact?.unsentAfter).map((line, i) => (
               <li key={i}>{line}</li>
             ))}
           </ul>
         </Callout>
       )}
+      {r.contact && <PhoneContactBlock contact={r.contact} />}
     </div>
   );
 }

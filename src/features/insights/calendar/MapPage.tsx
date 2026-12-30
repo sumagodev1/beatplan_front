@@ -113,7 +113,9 @@ export function MapPage({ scope }: { scope: 'ORG' | 'TEAM' }) {
         <Field label={t('insights.map.date')} htmlFor="map-date" className="w-44">
           <UrlDateFilter id="map-date" value={date} onChange={(v) => set({ date: v || null })} data-testid="map-date" />
         </Field>
-        <SubjectPickers screen="MAP" prefix="map" subject={subject} />
+        <div className="flex flex-wrap items-end gap-3" data-testid="map-subject">
+          <SubjectPickers screen="MAP" prefix="map" subject={subject} />
+        </div>
       </div>
       <fieldset className="mb-3 flex flex-wrap gap-x-4 gap-y-1" data-testid="map-layers">
         <legend className="sr-only">{t('insights.map.layers')}</legend>

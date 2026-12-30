@@ -51,6 +51,8 @@ const SCREEN_FILES: Record<string, string[]> = {
   attendance: ['features/fieldwork/Attendance'],
   leave: ['features/fieldwork/Leave'],
   expenses: ['features/fieldwork/Expenses'],
+  calendar: ['features/insights/calendar/CalendarPage'],
+  map: ['features/insights/calendar/MapPage'],
 };
 const SCREEN_CODE = Object.fromEntries(Object.entries(SCREEN_FILES).map(([screen, names]) => [screen, names.map(source).join('\n')]));
 
@@ -142,24 +144,34 @@ describe('guide definitions', () => {
 describe('who gets which guide', () => {
   it('offers all of a portal to someone who may do everything, and none without permissions', () => {
     expect(offered('SUPER_ADMIN')).toEqual(['tenant', 'saPlan', 'platformUser', 'maintenance']);
-    expect(offered('ORG')).toEqual(['orgSetup', 'employee', 'role', 'customer', 'beat', 'plan']);
-    expect(offered('MANAGER')).toEqual(['approval', 'plan', 'daily', 'missed', 'task']);
-    expect(offered('EMPLOYEE')).toEqual(['myPlan', 'myTask', 'correction', 'leave', 'claim']);
+    expect(offered('ORG')).toEqual(['orgSetup', 'employee', 'role', 'customer', 'beat', 'plan', 'calendar', 'map']);
+    expect(offered('MANAGER')).toEqual(['approval', 'plan', 'daily', 'missed', 'task', 'calendar', 'map']);
+    expect(offered('EMPLOYEE')).toEqual(['myPlan', 'myTask', 'correction', 'leave', 'claim', 'calendar']);
     for (const p of portals) expect(offered(p, () => false)).toEqual([]);
   });
 
-  it('hides a guide when only viewing is allowed', () => {
-    const view = new Set(['employee.record.view', 'customer.record.view', 'role.record.view']);
+  it('hides a guide when only viewing is allowed, except the guides that only read (calendar, map)', () => {
+    const view = new Set(['employee.record.view', 'role.record.view']);
     expect(offered('ORG', (p) => view.has(p))).toEqual([]);
     view.add('employee.record.create');
     expect(offered('ORG', (p) => view.has(p))).toEqual(['employee']);
-    expect(offered('MANAGER', (p) => ['approval.inbox.view', 'task.record.view', 'exception.record.view'].includes(p))).toEqual([]);
+    view.add('customer.record.view');
+    expect(offered('ORG', (p) => view.has(p))).toEqual(['employee', 'map']);
+    expect(offered('MANAGER', (p) => ['approval.inbox.view', 'exception.record.view'].includes(p))).toEqual([]);
+    expect(offered('MANAGER', (p) => ['approval.inbox.view', 'task.record.view', 'exception.record.view'].includes(p))).toEqual(['calendar']);
+  });
+
+  it('asks the own calendar for no choice of whom, and the team calendar for it', () => {
+    const keys = (portal: GuidePortal) => GUIDES[portal].find((g) => g.id === 'calendar')!.steps.map((s) => s.key);
+    expect(keys('EMPLOYEE')).toEqual(['view', 'layers', 'day']);
+    expect(keys('MANAGER')).toEqual(['view', 'who', 'layers', 'day']);
+    expect(offered('EMPLOYEE', (p) => p === 'leave.request.create')).toEqual(['leave', 'calendar']);
   });
 
   it('hides the guides of a screen that is not in the menu', () => {
     const off = (m: string) => m !== 'beat_planning';
-    expect(offered('ORG', all, off)).toEqual(['orgSetup', 'employee', 'role', 'customer']);
-    expect(offered('MANAGER', all, off)).toEqual(['approval', 'task']);
+    expect(offered('ORG', all, off)).toEqual(['orgSetup', 'employee', 'role', 'customer', 'calendar', 'map']);
+    expect(offered('MANAGER', all, off)).toEqual(['approval', 'task', 'calendar', 'map']);
     expect(guidesFor('ORG', all, new Set())).toEqual([]);
   });
 

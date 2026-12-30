@@ -7,9 +7,29 @@
  * `src/i18n/en.guide.ts`, and walk it in `e2e/user-guide.spec.ts`. `guide.test.ts` fails when a part is gone.
  */
 import type { LucideIcon } from 'lucide-react';
-import { AlertTriangle, Building2, CalendarCheck, CalendarOff, Clock3, Construction, Inbox, Layers, ListTodo, Receipt, Route, Send, Settings2, ShieldCheck, Store, UserPlus } from 'lucide-react';
+import {
+  AlertTriangle,
+  Building2,
+  Calendar,
+  CalendarCheck,
+  CalendarOff,
+  Clock3,
+  Construction,
+  Inbox,
+  Layers,
+  ListTodo,
+  Map as MapIcon,
+  Receipt,
+  Route,
+  Send,
+  Settings2,
+  ShieldCheck,
+  Store,
+  UserPlus,
+} from 'lucide-react';
 import type { MessageKey } from '@/i18n';
 import type { PortalKey } from '@/store/session';
+import { CALENDAR_KEYS, MAP_KEYS } from '@/app/nav';
 import { PERMS9 } from '@/features/fieldwork/perms';
 import { PERMS7 } from '@/features/orgcore/perms';
 import { PERMS8 } from '@/features/planning/perms';
@@ -62,6 +82,34 @@ const planGuide = (base: string, screen: string): Guide => ({
     { key: 'fill', screen: `${screen}/:planId`, targets: [id('p8-candidates'), id('p8-activities')] },
     { key: 'save', screen: `${screen}/:planId`, targets: [id('p8-builder-save')], labels: { save: 'p8.builder.save' } },
     { key: 'submit', screen: `${screen}/:planId`, targets: [id('p8-builder-submit')] },
+  ],
+});
+
+/**
+ * Phase 11 W7: the calendar and the map read the same pages in the Organization and the Manager portal; the own calendar
+ * of a person has no choice of whom. Both only look, so viewing is enough.
+ */
+const calendarGuide = (base: string, own = false): Guide => ({
+  id: 'calendar',
+  icon: Calendar,
+  // the own calendar needs no key (§13.B1): any of the person's own work opens it
+  perm: own ? [...CALENDAR_KEYS, ...PERMS8.planView, ...PERMS9.taskView, ...PERMS9.leaveRequest] : CALENDAR_KEYS,
+  steps: [
+    { key: 'view', screen: 'calendar', to: `${base}/calendar?view=month`, targets: [id('cal-view'), id('cal-month')], labels: { today: 'insights.cal.today' } },
+    ...(own ? [] : [{ key: 'who', screen: 'calendar', targets: [id('cal-subject')] }]),
+    { key: 'layers', screen: 'calendar', targets: [id('cal-layers')] },
+    { key: 'day', screen: 'calendar', targets: [id('cal-grid')] },
+  ],
+});
+const mapGuide = (base: string): Guide => ({
+  id: 'map',
+  icon: MapIcon,
+  perm: MAP_KEYS,
+  steps: [
+    { key: 'day', screen: 'map', to: `${base}/map`, targets: [id('map-date'), id('map-subject')] },
+    { key: 'layers', screen: 'map', targets: [id('map-layers')] },
+    { key: 'area', screen: 'map', targets: [id('map-area')], labels: { area: 'insights.map.thisArea' } },
+    { key: 'list', screen: 'map', targets: [id('map-list')] },
   ],
 });
 
@@ -139,6 +187,8 @@ const ORG_GUIDES: readonly Guide[] = [
     ],
   },
   planGuide('/org', 'beat-plans'),
+  calendarGuide('/org'),
+  mapGuide('/org'),
 ];
 
 /** Stands for the platform roles that may change things (`canWritePlatform`); the others get no guides. */
@@ -243,6 +293,8 @@ const MANAGER_GUIDES: readonly Guide[] = [
       { key: 'track', screen: 'tasks', targets: [tab('created')], labels: { mine: 'p9.task.createdByMe' } },
     ],
   },
+  calendarGuide('/mgr'),
+  mapGuide('/mgr'),
 ];
 
 const EMPLOYEE_GUIDES: readonly Guide[] = [
@@ -302,6 +354,7 @@ const EMPLOYEE_GUIDES: readonly Guide[] = [
       { key: 'look', screen: 'expenses', targets: [id('p9-claim-detail')] },
     ],
   },
+  calendarGuide('/me', true),
 ];
 
 export const GUIDES: Record<GuidePortal, readonly Guide[]> = {

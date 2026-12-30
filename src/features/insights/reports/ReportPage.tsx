@@ -219,16 +219,21 @@ function RunAnswer({
   labelOfFilter: (k: string) => string;
 }) {
   const [q, setQ] = useState(s.q);
-  // the address changed the search (Back, a link): the box shows it, so the timer below never writes the old one back
+  // the address changed the search (Back, a link): the box shows it, so the timer below never writes the old one back.
+  // A change that is the box's own search coming back is not taken over: a letter typed meanwhile stays (review RR5).
   const [seenQ, setSeenQ] = useState(s.q);
+  const [sentQ, setSentQ] = useState<string | null>(null);
   if (seenQ !== s.q) {
     setSeenQ(s.q);
-    if (q.trim() !== s.q) setQ(s.q);
+    if (s.q !== sentQ && q.trim() !== s.q) setQ(s.q);
   }
   // the search is sent a moment after typing stops
   useEffect(() => {
     if (q.trim() === s.q) return;
-    const id = setTimeout(() => s.setQ(q), 350);
+    const id = setTimeout(() => {
+      setSentQ(q.trim().slice(0, 80));
+      s.setQ(q);
+    }, 350);
     return () => clearTimeout(id);
   }, [q, s]);
   // 429 TOO_MANY_RUNNING: this person runs `max` already (PERSON, e.g. other tabs) or the server is busy (SERVER); any
@@ -239,6 +244,8 @@ function RunAnswer({
   const fieldRefused = isCode(res.error, 'FORBIDDEN') && detailReason((res.error as ApiError).details) === 'FIELD_NOT_ALLOWED';
   const lost = isCode(res.error, 'NOT_FOUND');
   const a = res.data;
+  // a page past the end (rows gone since the address was made): said so, with the way to the last page
+  const pastEnd = !!a && a.rows.length === 0 && a.pagination.total > 0 && a.pagination.page > 1;
   const helpOf = (key: string) => shownColumns.find((c) => c.key === key)?.helpText ?? def.columns.find((c) => c.key === key)?.helpText ?? null;
   const rows: Row[] = a
     ? [
@@ -353,7 +360,7 @@ function RunAnswer({
           <section aria-label={a.title} className="rounded-2xl border border-line" data-testid="report-table">
             <div className="border-b border-line p-3">{toolbar}</div>
             <Outdated stale={res.stale} quiet>
-              {a.rows.length === 0 && a.pagination.total > 0 && a.pagination.page > 1 ? (
+              {pastEnd ? (
                 <EmptyState
                   compact
                   title={t('insights.reports.pastEnd')}
@@ -386,7 +393,12 @@ function RunAnswer({
             </Outdated>
             {/* the pager stays usable while the next page loads (the focus stays on it); its count is dimmed */}
             <div className={cn('flex flex-wrap items-center justify-between gap-2 border-t border-line', res.stale && 'opacity-60')} data-testid="report-pager">
-              <Pager page={a.pagination.page} pageSize={a.pagination.pageSize} total={a.pagination.total} hasMore={a.pagination.page * a.pagination.pageSize < a.pagination.total} onPage={s.setPage} />
+              {/* past the end the pager would name rows that do not exist ("201–2 of 2"); the note above leads back */}
+              {pastEnd ? (
+                <span />
+              ) : (
+                <Pager page={a.pagination.page} pageSize={a.pagination.pageSize} total={a.pagination.total} hasMore={a.pagination.page * a.pagination.pageSize < a.pagination.total} onPage={s.setPage} />
+              )}
               <label className="flex items-center gap-2 px-4 py-2 text-xs text-ink-3">
                 {t('insights.reports.pageSize')}
                 <Select

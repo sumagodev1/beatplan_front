@@ -100,6 +100,8 @@ export function useReportState(def: ReportDefinition) {
       const start = new URLSearchParams(searchRef.current);
       const next = change(start) ?? start;
       if (!opts.keepPage) next.delete('page');
+      // the same address again (a double click on Next before the page was drawn) adds nothing to the history
+      if (next.toString() === new URLSearchParams(searchRef.current).toString()) return;
       searchRef.current = next;
       setSearch(next, { replace: !opts.push });
     },

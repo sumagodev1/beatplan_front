@@ -20,6 +20,8 @@ import { apiConfig } from '@/api';
 import { PORTAL_BASE, PORTAL_LABEL, allPersonasOf, permissionView, personasOf, resolveLink, switchTenant, switchUser, useMe, usePerms, useTenant, useTerm } from '@/hooks';
 import { filterNav, recordsGateGroup, navGroupLabel, navItemForPath, navLabel, PORTAL_ACCESS_PERM, PORTAL_NAV, type NavGroup } from '@/app/nav';
 import { isLivePath, routeGate } from '@/app/routeGate';
+import { useGuideMenu } from '@/features/guide/store';
+import { UserGuide } from '@/features/guide/UserGuide';
 import { NotificationInbox, useUnreadCount } from '@/features/fieldwork/Notifications';
 import { Avatar, Badge, Button, Callout, EmptyState, IconButton, Menu, Popover, StatusBadge } from '@/components/ui';
 import { useAsync } from '@/auth/hooks';
@@ -195,6 +197,7 @@ function Sidebar({ portal, collapsed, drawer, onNavigate }: { portal: WebPortal;
   const tenant = useTenant();
   const term = useTerm();
   const { groups: nav, error: navError, reload: reloadNav } = useNav(portal);
+  useGuideMenu(nav);
   const badges = useBadges(portal, nav);
   const isSA = portal === 'SUPER_ADMIN';
   const location = useLocation();
@@ -298,6 +301,7 @@ function Topbar({ portal, menuOpen, onMenu }: { portal: WebPortal; menuOpen: boo
       <div className="flex shrink-0 items-center gap-0.5 sm:gap-1.5">
         <PortalSwitcher portal={portal} />
         {!isSA && isMockMode && <PersonaSwitcher portal={portal} />}
+        <UserGuide portal={portal} />
         {isSA ? <PlatformAlerts /> : <NotificationBell portal={portal} />}
         <UserMenu portal={portal} />
       </div>

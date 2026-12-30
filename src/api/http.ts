@@ -14,7 +14,7 @@
  * Not wired into screens yet: the prototype still reads local zustand state.
  */
 import type { ZodType } from 'zod';
-import { ApiError, codeForStatus, isAlreadySaved, isResultUnknown, isServerBusy, markMayHaveBeenSaved, mayHaveBeenSaved } from './errors';
+import { ApiError, codeForStatus, isAlreadySaved, isResultUnknown, isServerBusy, isTooManyRunning, markMayHaveBeenSaved, mayHaveBeenSaved } from './errors';
 import { forgetKey, forgetScope, openKeyFor } from './keyMemory';
 import { emitSaveEvent } from './saveEvents';
 import { envelopeSchema, type ApiMeta, type Page, type Pagination } from './envelope';
@@ -303,6 +303,9 @@ export class HttpClient {
     // Review of 7a045ee: a write that may have been saved (a gateway's 5xx page) is repeated only when the repeat is
     // answered from the first attempt — the caller's key for a route that honours it, or an operation id in the body.
     if (MUTATING.has(method) && mayHaveBeenSaved(err) && !isResultUnknown(err) && !replaySafe) return null;
+    // P11-K81: too much of this person's (or the server's) figures runs at once — one more try after the wait, then the
+    // person decides (a card says so with Try again); more repeats would only queue up behind the same work.
+    if (isTooManyRunning(err) && attempt >= 1) return null;
     const after = err.retryAfterSeconds;
     if (after === undefined) return this.backoff(attempt);
     const ms = after * 1000;

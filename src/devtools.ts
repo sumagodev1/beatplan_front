@@ -78,6 +78,10 @@ export function installDevtools() {
     mockBusy(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, times: number, retryAfterSeconds?: number) {
       mockServer.busy(method, path, times, retryAfterSeconds);
     },
+    /** Mock only: the next `times` requests `METHOD path` answer 429 TOO_MANY_RUNNING (P11-K81) with Retry-After (default 1 s). */
+    mockTooManyRunning(method: 'GET' | 'POST', path: string, times: number, opts?: { scope?: 'PERSON' | 'SERVER'; retryAfterSeconds?: number }) {
+      mockServer.tooManyRunning(method, path, times, opts);
+    },
     /** Mock only: the Idempotency-Key of every request answered busy. */
     mockBusyKeys: () => [...mockServer.busyKeys],
     /** Mock only: the next `times` writes `method path` end LOST / RESULT_UNKNOWN / IN_PROGRESS (src/api/mock.ts `outcome`). */

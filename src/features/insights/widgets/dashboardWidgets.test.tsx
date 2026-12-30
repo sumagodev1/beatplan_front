@@ -105,3 +105,44 @@ describe('Ranking', () => {
     expect(screen.queryByRole('button', { name: /retry/i })).toBeNull();
   });
 });
+
+describe('too much at once (429 TOO_MANY_RUNNING, P11-K81)', () => {
+  const tooMany = (scope: 'PERSON' | 'SERVER' | null) =>
+    new ApiError({ code: 'RATE_LIMITED', message: 'Too many figures are being calculated. Please wait a moment', status: 429, details: scope ? { reason: 'TOO_MANY_RUNNING', scope, max: 4, retryAfterSeconds: 1 } : {} });
+  const trend = (): KpiValues => ({ ...head, items: [{ ...kv('planned_visits', '9.00'), trend: trendOf(['4.00', '5.00', null]) }] });
+  const ranking = (): KpiBreakdown => ({
+    ...head,
+    columns: [{ code: 'visit_adherence_pct', label: 'Visit adherence %', unit: 'PERCENT', direction: 'UP' }],
+    rows: [{ key: { kind: 'USER', id: 'u1', code: 'E1', name: 'Asha' }, values: [kv('visit_adherence_pct', '92.31', { unit: 'PERCENT', numerator: '12.00', denominator: '13.00' })] }],
+    totals: [kv('visit_adherence_pct', '92.31', { unit: 'PERCENT' })],
+    pagination: { page: 1, pageSize: 5, total: 1 },
+  });
+
+  it('only the refused card says so calmly with Try again; the card beside it stays, and Try again asks again', async () => {
+    const fetchValues = vi.fn(async () => trend());
+    const fetchBreakdown = vi.fn<() => Promise<KpiBreakdown>>().mockRejectedValueOnce(tooMany('PERSON')).mockResolvedValueOnce(ranking());
+    render(
+      <>
+        <VisitTrend testId="tr" title="Visits per day" codes={['planned_visits']} period={{ preset: 'THIS_WEEK' }} oneDay={false} fetchValues={fetchValues} />
+        <Ranking testId="rk" title="Ranking" code="visit_adherence_pct" length={5} subject={{ kind: 'ORG' }} period={{ preset: 'THIS_WEEK' }} fetchBreakdown={fetchBreakdown} />
+      </>,
+    );
+    const refused = await screen.findByTestId('insight-error');
+    expect(refused).toHaveTextContent('You have several figures being calculated at the same time. Try again in a moment.');
+    expect(refused).not.toHaveTextContent(/429|RATE_LIMITED|TOO_MANY/);
+    expect(screen.getByText('Visits per day')).toBeInTheDocument();
+    expect(screen.getAllByTestId('insight-error')).toHaveLength(1);
+    fireEvent.click(within(refused).getByRole('button', { name: 'Try again' }));
+    expect(await screen.findAllByTestId('rk-row')).toHaveLength(1);
+    expect(screen.queryByTestId('insight-error')).toBeNull();
+    expect(fetchValues).toHaveBeenCalledTimes(1);
+  });
+
+  it('the server being full has its own words; a 429 for another reason keeps the usual ones', async () => {
+    const { unmount } = render(<Ranking testId="rk" title="Ranking" code="visit_adherence_pct" length={5} subject={{ kind: 'ORG' }} period={{ preset: 'THIS_WEEK' }} fetchBreakdown={vi.fn(async () => Promise.reject(tooMany('SERVER')))} />);
+    expect(await screen.findByTestId('insight-error')).toHaveTextContent('Many figures are being calculated right now. Try again in a moment.');
+    unmount();
+    render(<Ranking testId="rk" title="Ranking" code="visit_adherence_pct" length={5} subject={{ kind: 'ORG' }} period={{ preset: 'THIS_WEEK' }} fetchBreakdown={vi.fn(async () => Promise.reject(tooMany(null)))} />);
+    expect(await screen.findByTestId('insight-error')).toHaveTextContent('Too many requests. Wait a moment and try again.');
+  });
+});

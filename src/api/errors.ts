@@ -119,6 +119,15 @@ export class ApiError extends Error {
 }
 
 /**
+ * beatplan_back P11-K81 (and the report gate of §13.B6a): 429 RATE_LIMITED `details.reason: TOO_MANY_RUNNING` — too many
+ * cards, KPI answers, calendars, maps or reports of this person (`scope: PERSON`) or of the server (`SERVER`) run at
+ * once. Nothing was done; the client tries once more after `Retry-After`, then leaves it to the person.
+ */
+export function isTooManyRunning(e: unknown): e is ApiError {
+  return e instanceof ApiError && e.code === 'RATE_LIMITED' && (e.details as { reason?: unknown } | null | undefined)?.reason === 'TOO_MANY_RUNNING';
+}
+
+/**
  * Phase 11 (beatplan_back P11-K13): the database had no connection or time for the request — 503 `INTERNAL_ERROR` with
  * `details.reason: SERVER_BUSY` and `Retry-After`. Nothing of the request was saved (P11-K27), so it may be sent again.
  */

@@ -17,10 +17,14 @@ export function screenOf(portal: GuidePortal, pathname: string): string | null {
   return routes.find((r) => matchPath({ path: r.path ? `${base}/${r.path}` : base, end: true }, pathname))?.path ?? null;
 }
 
-/** The guides this person can finish: the first screen is in their menu, and they hold the guide's own permission. */
-export function guidesFor(portal: GuidePortal, has: (perm: string) => boolean, menu: ReadonlySet<string>): Guide[] {
+/**
+ * The guides this person can finish: the first screen is in their menu, and they hold the guide's own permission (with
+ * its module on, where the guide names one).
+ */
+export function guidesFor(portal: GuidePortal, has: (perm: string) => boolean, menu: ReadonlySet<string>, moduleOn: (module: string) => boolean = () => true): Guide[] {
+  const holds = (g: Guide, p: string) => has(p) && (!g.modules?.[p] || moduleOn(g.modules[p]!));
   return GUIDES[portal]
-    .filter((g) => menu.has(g.steps[0].to!.split('?')[0]) && g.perm.some(has))
+    .filter((g) => menu.has(g.steps[0].to!.split('?')[0]) && g.perm.some((p) => holds(g, p)))
     .map((g) => ({ ...g, steps: g.steps.filter((s) => !s.perm || s.perm.some(has)) }));
 }
 

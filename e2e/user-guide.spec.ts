@@ -444,13 +444,38 @@ test('employee plan and claims: opening a plan moves the guide on', async ({ pag
   await atStep(page, 'pick', id('p9-claims'));
 });
 
+/** The calendar and the map only read: every step finds its part, and the own calendar asks for no one. */
+const READING: { portal: Portal; guide: string; steps: [string, string][] }[] = [
+  { portal: 'ORG', guide: 'calendar', steps: [['view', id('cal-view')], ['who', id('cal-subject')], ['layers', id('cal-layers')], ['day', id('cal-grid')]] },
+  { portal: 'MANAGER', guide: 'map', steps: [['day', id('map-date')], ['layers', id('map-layers')], ['area', id('map-area')], ['list', id('map-list')]] },
+  { portal: 'EMPLOYEE', guide: 'myCalendar', steps: [['view', id('cal-view')], ['layers', id('cal-layers')], ['day', id('cal-grid')]] },
+];
+for (const f of READING) {
+  test(`${f.portal} ${f.guide}: every step finds its part on the real page`, async ({ page }, info) => {
+    const errors = trackErrors(page);
+    await start(page, f.guide, HOME[f.portal], f.portal);
+    for (const [i, [step, target]] of f.steps.entries()) {
+      await atStep(page, step, target);
+      if (i === 0) {
+        await reviewShot(page, info, `guide-${f.portal}-${f.guide}`);
+        expect(await axeScan(page)).toEqual([]);
+      }
+      if (i < f.steps.length - 1) await next(page);
+    }
+    if (f.portal === 'EMPLOYEE') await expect(page.getByTestId('cal-subject')).toHaveCount(0);
+    await next(page);
+    await expect(card(page)).toHaveCount(0);
+    expect(errors()).toEqual([]);
+  });
+}
+
 test('each portal has its own guides, and only those the person may finish', async ({ page }, info) => {
   await actAs(page, 'ORG');
   await page.goto('/org/beats');
   await expectScreenReady(page);
   await page.getByTestId('guide-button').click();
   const panel = page.getByTestId('guide-panel');
-  await expect(panel.getByRole('button')).toHaveCount(6);
+  await expect(panel.getByRole('button')).toHaveCount(8);
   await expect(panel.getByRole('heading', { name: 'On this page' })).toBeVisible();
   expect(await axeScan(page)).toEqual([]);
   await reviewShot(page, info, 'guide-panel');

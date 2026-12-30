@@ -194,9 +194,9 @@ export function CalendarPage({ scope }: { scope: CalendarScope }) {
           </Button>
         </div>
         {!mine && (
-          <>
+          <div className="flex flex-wrap items-end gap-3" data-testid="cal-subject">
             <SubjectPickers screen="CALENDAR" prefix="cal" subject={subject} />
-          </>
+          </div>
         )}
       </div>
       <fieldset className="mb-3 flex flex-wrap gap-x-4 gap-y-1" data-testid="cal-layers">

@@ -7,9 +7,29 @@
  * `src/i18n/en.guide.ts`, and walk it in `e2e/user-guide.spec.ts`. `guide.test.ts` fails when a part is gone.
  */
 import type { LucideIcon } from 'lucide-react';
-import { AlertTriangle, Building2, CalendarCheck, CalendarOff, Clock3, Construction, Inbox, Layers, ListTodo, Receipt, Route, Send, Settings2, ShieldCheck, Store, UserPlus } from 'lucide-react';
+import {
+  AlertTriangle,
+  Building2,
+  Calendar,
+  CalendarCheck,
+  CalendarOff,
+  Clock3,
+  Construction,
+  Inbox,
+  Layers,
+  ListTodo,
+  Map as MapIcon,
+  Receipt,
+  Route,
+  Send,
+  Settings2,
+  ShieldCheck,
+  Store,
+  UserPlus,
+} from 'lucide-react';
 import type { MessageKey } from '@/i18n';
 import type { PortalKey } from '@/store/session';
+import { CALENDAR_LAYER_KEYS, MAP_LAYER_KEYS } from '@/features/insights/calendar/layerKeys';
 import { PERMS9 } from '@/features/fieldwork/perms';
 import { PERMS7 } from '@/features/orgcore/perms';
 import { PERMS8 } from '@/features/planning/perms';
@@ -42,6 +62,8 @@ export interface Guide {
   icon: LucideIcon;
   /** Any of these permissions, on top of what the first screen itself asks for. */
   perm: readonly string[];
+  /** A permission of `perm` counts only while this module is on (a page whose parts each need a key and a module). */
+  modules?: Readonly<Record<string, string | null>>;
   steps: readonly GuideStep[];
 }
 
@@ -62,6 +84,41 @@ const planGuide = (base: string, screen: string): Guide => ({
     { key: 'fill', screen: `${screen}/:planId`, targets: [id('p8-candidates'), id('p8-activities')] },
     { key: 'save', screen: `${screen}/:planId`, targets: [id('p8-builder-save')], labels: { save: 'p8.builder.save' } },
     { key: 'submit', screen: `${screen}/:planId`, targets: [id('p8-builder-submit')] },
+  ],
+});
+
+/**
+ * Phase 11 W7: the calendar and the map read the same pages in the Organization and the Manager portal; the own calendar
+ * of a person has no choice of whom. Both only look, so viewing is enough — the key of a layer with its module on (§B9),
+ * so that the page has something to show for every step.
+ */
+const keysOf = (table: Record<string, { key: string; module: string | null }>) => Object.fromEntries(Object.values(table).map((x) => [x.key, x.module]));
+const CALENDAR_NEEDS = keysOf(CALENDAR_LAYER_KEYS);
+const MAP_NEEDS = keysOf(MAP_LAYER_KEYS);
+const calendarGuide = (base: string, own = false): Guide => ({
+  // the own calendar has its own words (mine, not the team's)
+  id: own ? 'myCalendar' : 'calendar',
+  icon: Calendar,
+  // the own calendar needs no key (§13.B1): any of the person's own work opens it
+  perm: own ? [...Object.keys(CALENDAR_NEEDS), ...PERMS9.leaveRequest] : Object.keys(CALENDAR_NEEDS),
+  modules: CALENDAR_NEEDS,
+  steps: [
+    { key: 'view', screen: 'calendar', to: `${base}/calendar?view=month`, targets: [id('cal-view'), id('cal-month')], labels: { today: 'insights.cal.today' } },
+    ...(own ? [] : [{ key: 'who', screen: 'calendar', targets: [id('cal-subject')] }]),
+    { key: 'layers', screen: 'calendar', targets: [id('cal-layers')] },
+    { key: 'day', screen: 'calendar', targets: [id('cal-grid')] },
+  ],
+});
+const mapGuide = (base: string): Guide => ({
+  id: 'map',
+  icon: MapIcon,
+  perm: Object.keys(MAP_NEEDS),
+  modules: MAP_NEEDS,
+  steps: [
+    { key: 'day', screen: 'map', to: `${base}/map`, targets: [id('map-date'), id('map-subject')] },
+    { key: 'layers', screen: 'map', targets: [id('map-layers')] },
+    { key: 'area', screen: 'map', targets: [id('map-area')], labels: { area: 'insights.map.thisArea' } },
+    { key: 'list', screen: 'map', targets: [id('map-list')] },
   ],
 });
 
@@ -139,6 +196,8 @@ const ORG_GUIDES: readonly Guide[] = [
     ],
   },
   planGuide('/org', 'beat-plans'),
+  calendarGuide('/org'),
+  mapGuide('/org'),
 ];
 
 /** Stands for the platform roles that may change things (`canWritePlatform`); the others get no guides. */
@@ -243,6 +302,8 @@ const MANAGER_GUIDES: readonly Guide[] = [
       { key: 'track', screen: 'tasks', targets: [tab('created')], labels: { mine: 'p9.task.createdByMe' } },
     ],
   },
+  calendarGuide('/mgr'),
+  mapGuide('/mgr'),
 ];
 
 const EMPLOYEE_GUIDES: readonly Guide[] = [
@@ -302,6 +363,7 @@ const EMPLOYEE_GUIDES: readonly Guide[] = [
       { key: 'look', screen: 'expenses', targets: [id('p9-claim-detail')] },
     ],
   },
+  calendarGuide('/me', true),
 ];
 
 export const GUIDES: Record<GuidePortal, readonly Guide[]> = {

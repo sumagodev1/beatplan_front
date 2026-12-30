@@ -461,6 +461,7 @@ export const enRecords = {
   'ad.none': 'No delegations',
   'ad.noneBody': 'Delegations you give or receive appear here.',
   'ad.who.mine': 'Mine',
+  'ad.who.label': 'Whose delegations',
   'ad.who.all': 'Whole organization',
   'ad.col.from': 'From',
   'ad.col.to': 'To',

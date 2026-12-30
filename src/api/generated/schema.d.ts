@@ -7599,6 +7599,108 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/insights/calendar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Calendar of a person (mine=1 or userId) or a node (nodeId), at most 42 days: per day and layer the KPI of that day (§2.4 measures), for a person the items behind it, holidays and weekly offs always. Each layer needs its own view key and module (one left out is in `omitted`); my own calendar needs no key */
+        get: operations["CalendarController_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/insights/calendar/day": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The people of one cell of a node’s calendar, by person, paged; access as for the calendar */
+        get: operations["CalendarController_day"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mobile/calendar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** As /insights/calendar, for the phone */
+        get: operations["MobileCalendarController_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mobile/calendar/day": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** As /insights/calendar/day, for the phone */
+        get: operations["MobileCalendarController_day"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/insights/map": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Map layers in a box (bbox=minLng,minLat,maxLng,maxLat) for a day, of a node or a person: points up to 2 000, above that grid clusters; territories and geofences as shapes; beats as their customers in order; objects without a position for the list. Each layer needs its own view key and module (one left out is in `omitted`). Check-in positions of other people are logged (location access) */
+        get: operations["MapController_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mobile/map": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** As /insights/map, for the phone */
+        get: operations["MobileMapController_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/app-config": {
         parameters: {
             query?: never;
@@ -18321,6 +18423,196 @@ export interface components {
                 used: number;
                 limit: number | null;
             };
+        };
+        CalendarItem: {
+            id: string;
+            title: string;
+            time: string | null;
+            state: string;
+            stateLabel?: string;
+            link: {
+                /** @enum {string} */
+                kind: "VISIT" | "PLAN_ITEM" | "TASK" | "LEAVE" | "ATTENDANCE";
+                id: string;
+                date: string;
+            };
+        };
+        CalendarCell: {
+            /** @enum {string} */
+            layer: "planned_visits" | "completed_visits" | "pending_visits" | "tasks" | "leave" | "attendance";
+            count: string | null;
+            /** @enum {string} */
+            reason?: "NO_BASE" | "BUILDING" | "RETENTION";
+            movedOn?: string;
+            missed?: string;
+            items?: components["schemas"]["CalendarItem"][];
+            more?: number;
+        };
+        CalendarAnswer: {
+            subject: {
+                /** @enum {string} */
+                kind: "ME" | "USER" | "NODE";
+                id: string;
+                code: string | null;
+                name: string;
+            };
+            from: string;
+            to: string;
+            today: string;
+            weekStart: number;
+            /** @enum {string} */
+            calendarBasis: "PERSON" | "ORG_DEFAULT";
+            mixed: boolean;
+            layers: ("planned_visits" | "completed_visits" | "pending_visits" | "tasks" | "leave" | "attendance")[];
+            omitted: {
+                /** @enum {string} */
+                layer: "planned_visits" | "completed_visits" | "pending_visits" | "tasks" | "leave" | "attendance";
+                /** @enum {string} */
+                reason: "PERMISSION" | "MODULE" | "SCOPE";
+            }[];
+            asOf: string;
+            /** @enum {boolean} */
+            hiddenPeople?: true;
+            days: {
+                date: string;
+                off: {
+                    /** @enum {string} */
+                    kind: "WEEKLY_OFF" | "HOLIDAY";
+                    name: string | null;
+                    half: boolean;
+                    optional: boolean;
+                }[];
+                cells: components["schemas"]["CalendarCell"][];
+            }[];
+        };
+        CalendarDayPeople: {
+            date: string;
+            /** @enum {string} */
+            layer: "planned_visits" | "completed_visits" | "pending_visits" | "tasks" | "leave" | "attendance";
+            node: {
+                id: string;
+                code: string | null;
+                name: string;
+            };
+            rows: {
+                user: {
+                    id: string;
+                    code: string | null;
+                    name: string;
+                    /** @enum {boolean} */
+                    inactive?: true;
+                };
+                count: string | null;
+                /** @enum {string} */
+                reason?: "NO_BASE" | "BUILDING" | "RETENTION";
+                movedOn?: string;
+                missed?: string;
+            }[];
+            total: {
+                count: string | null;
+                /** @enum {string} */
+                reason?: "NO_BASE" | "BUILDING" | "RETENTION";
+                movedOn?: string;
+                missed?: string;
+            };
+            pagination: {
+                page: number;
+                pageSize: number;
+                total: number;
+            };
+            /** @enum {boolean} */
+            hiddenPeople?: true;
+        };
+        MapPoint: {
+            id: string;
+            lat: number;
+            lng: number;
+            title: string;
+            state?: string;
+            stateLabel?: string;
+            /** @enum {string} */
+            at?: "CHECK_IN" | "CUSTOMER";
+            link: {
+                /** @enum {string} */
+                kind: "CUSTOMER" | "VISIT" | "PLAN_ITEM" | "TERRITORY" | "BEAT" | "GEOFENCE";
+                id: string;
+            };
+        };
+        MapShape: {
+            id: string;
+            title: string;
+            link: {
+                /** @enum {string} */
+                kind: "CUSTOMER" | "VISIT" | "PLAN_ITEM" | "TERRITORY" | "BEAT" | "GEOFENCE";
+                id: string;
+            };
+            /** @enum {string} */
+            kind: "POLYGON" | "CIRCLE";
+            geometry?: unknown;
+            center?: {
+                lat: number;
+                lng: number;
+            };
+            radiusM?: number;
+        };
+        MapAnswer: {
+            date: string;
+            bbox: {
+                minLat: number;
+                minLng: number;
+                maxLat: number;
+                maxLng: number;
+            } | null;
+            omitted: {
+                /** @enum {string} */
+                layer: "customers" | "visits_planned" | "visits_completed" | "visits_pending" | "territories" | "beats" | "geofences";
+                /** @enum {string} */
+                reason: "PERMISSION" | "MODULE" | "SCOPE";
+            }[];
+            layers: {
+                /** @enum {string} */
+                layer: "customers" | "visits_planned" | "visits_completed" | "visits_pending" | "territories" | "beats" | "geofences";
+                total: number;
+                points?: components["schemas"]["MapPoint"][];
+                clusters?: {
+                    lat: number;
+                    lng: number;
+                    count: number;
+                }[];
+                shapes?: components["schemas"]["MapShape"][];
+                paths?: {
+                    id: string;
+                    title: string;
+                    link: {
+                        /** @enum {string} */
+                        kind: "CUSTOMER" | "VISIT" | "PLAN_ITEM" | "TERRITORY" | "BEAT" | "GEOFENCE";
+                        id: string;
+                    };
+                    stops: {
+                        id: string;
+                        lat: number;
+                        lng: number;
+                        title: string;
+                    }[];
+                }[];
+                /** @enum {boolean} */
+                truncated?: true;
+                /** @enum {boolean} */
+                stopsHidden?: true;
+                withoutPosition: {
+                    count: number;
+                    items: {
+                        id: string;
+                        title: string;
+                        state?: string;
+                        link: {
+                            /** @enum {string} */
+                            kind: "CUSTOMER" | "VISIT" | "PLAN_ITEM" | "TERRITORY" | "BEAT" | "GEOFENCE";
+                            id: string;
+                        };
+                    }[];
+                };
+            }[];
         };
         LeaveRequestCreate: {
             /** Format: uuid */
@@ -39475,6 +39767,242 @@ export interface operations {
                         /** @enum {boolean} */
                         success: true;
                         data: components["schemas"]["FilterOptions"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    CalendarController_get: {
+        parameters: {
+            query: {
+                from: string;
+                to: string;
+                userId?: string;
+                nodeId?: string;
+                mine?: "1" | "true";
+                layers?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["CalendarAnswer"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    CalendarController_day: {
+        parameters: {
+            query: {
+                date: string;
+                nodeId: string;
+                layer: "planned_visits" | "completed_visits" | "pending_visits" | "tasks" | "leave" | "attendance";
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["CalendarDayPeople"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    MobileCalendarController_get: {
+        parameters: {
+            query: {
+                from: string;
+                to: string;
+                userId?: string;
+                nodeId?: string;
+                mine?: "1" | "true";
+                layers?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["CalendarAnswer"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    MobileCalendarController_day: {
+        parameters: {
+            query: {
+                date: string;
+                nodeId: string;
+                layer: "planned_visits" | "completed_visits" | "pending_visits" | "tasks" | "leave" | "attendance";
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["CalendarDayPeople"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    MapController_get: {
+        parameters: {
+            query?: {
+                layers?: string;
+                bbox?: string;
+                date?: string;
+                nodeId?: string;
+                userId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["MapAnswer"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    MobileMapController_get: {
+        parameters: {
+            query?: {
+                layers?: string;
+                bbox?: string;
+                date?: string;
+                nodeId?: string;
+                userId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["MapAnswer"];
                         meta: components["schemas"]["ResponseMeta"];
                     };
                 };

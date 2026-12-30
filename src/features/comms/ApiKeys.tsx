@@ -135,7 +135,7 @@ export function ApiKeysTab() {
         description="Server-to-server access to the tenant REST API. Keys are scoped, can expire, and are shown in full only once."
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <Segmented
+            <Segmented ariaLabel="Show keys"
               size="sm"
               value={showRevoked ? 'all' : 'active'}
               onChange={(k) => setShowRevoked(k === 'all')}
@@ -250,7 +250,7 @@ function CreateKeyDialog({ onClose, onCreated }: { onClose: () => void; onCreate
             <Input value={name} onChange={(e) => setName(e.target.value)} />
           </Field>
           <Field label="Environment">
-            <Segmented
+            <Segmented ariaLabel="Environment"
               value={env}
               onChange={setEnv}
               options={[

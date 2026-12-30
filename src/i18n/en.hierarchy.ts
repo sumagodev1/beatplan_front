@@ -72,6 +72,8 @@ export const enHierarchy = {
   'h.tab.unplaced': 'Unplaced people',
   'h.tab.history': 'History',
   'h.view.outline': 'Outline',
+  'h.viewChoice': 'How the structure is shown',
+  'h.treeChoice': 'Structure',
   'h.view.chart': 'Chart',
   'h.breadcrumb': 'Path to the selected node',
   'h.level.short': 'L{n}',

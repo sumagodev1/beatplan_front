@@ -124,7 +124,7 @@ export default function LeavePage() {
         <Panel
           title="My leave requests"
           actions={
-            <Segmented
+            <Segmented ariaLabel="Status"
               size="sm"
               value={status}
               onChange={setStatus}

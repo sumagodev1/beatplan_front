@@ -725,7 +725,7 @@ function OptionsEditor({ f, sources, onPatch, testId }: { f: Field; sources: Des
   const setOpt = (i: number, patch: Partial<FieldOption>) => onPatch({ options: opts.map((o, k) => (k === i ? { ...o, ...patch } : o)) });
   return (
     <div className="space-y-2" data-testid={`${testId}-options`}>
-      <Segmented
+      <Segmented ariaLabel={t('fd.optionsSource')}
         size="sm"
         value={fromMaster ? 'master' : 'static'}
         onChange={(m) => onPatch({ options: m === 'master' ? `master:${sources.masters[0]?.key ?? ''}` : [{ value: 'OPTION_1', labels: { en: t('fd.option', { n: 1 }) } }] })}
@@ -829,7 +829,7 @@ function Preview({ schema, loadOptions, testId }: { schema: FormSchema; loadOpti
   return (
     <div className="mt-3" data-testid={`${testId}-preview`}>
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <Segmented size="sm" value={frame} onChange={setFrame} options={[{ key: 'web', label: t('fd.web'), icon: Monitor }, { key: 'phone', label: t('fd.phone'), icon: Smartphone }]} />
+        <Segmented ariaLabel={t('fd.previewOn')} size="sm" value={frame} onChange={setFrame} options={[{ key: 'web', label: t('fd.web'), icon: Monitor }, { key: 'phone', label: t('fd.phone'), icon: Smartphone }]} />
         {usesRoles && (
           <Select selectSize="sm" aria-label={t('fd.previewRole')} value={asRole} onChange={setAsRole} options={[{ value: '', label: t('fd.previewAsMe') }, ...roleOpts]} className="w-48" data-testid={`${testId}-preview-role`} />
         )}

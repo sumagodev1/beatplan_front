@@ -58,8 +58,8 @@ export function GeofenceAlerts({ employeeIds, onSelect }: { employeeIds: Set<str
       description={`Enter/exit events for ${term.customer.toLowerCase()}, ${term.territory.toLowerCase()} and office fences${alerts ? ` · ${alerts} out-of-${term.territory.toLowerCase()} alert${alerts > 1 ? 's' : ''}` : ''}`}
       actions={
         <div className="flex flex-wrap items-center gap-2">
-          <Segmented size="sm" value={period} onChange={setPeriod} options={[{ key: 'today', label: 'Today' }, { key: '7d', label: '7 days' }]} />
-          <Segmented size="sm" value={type} onChange={setType} options={[{ key: 'ALL', label: 'All' }, { key: 'ENTER', label: 'Enter' }, { key: 'EXIT', label: 'Exit' }]} />
+          <Segmented ariaLabel="Period" size="sm" value={period} onChange={setPeriod} options={[{ key: 'today', label: 'Today' }, { key: '7d', label: '7 days' }]} />
+          <Segmented ariaLabel="Event" size="sm" value={type} onChange={setType} options={[{ key: 'ALL', label: 'All' }, { key: 'ENTER', label: 'Enter' }, { key: 'EXIT', label: 'Exit' }]} />
           <Select selectSize="sm" value={target} onChange={setTarget} placeholder="All fences" options={[{ value: 'CUSTOMER', label: term.customers }, { value: 'TERRITORY', label: term.territories }, { value: 'OFFICE', label: 'Office' }]} className="w-36" />
           <SearchInput value={q} onChange={setQ} placeholder="Search" className="w-40" />
         </div>

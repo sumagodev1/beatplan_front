@@ -179,7 +179,7 @@ export default function MyVisitsPage() {
         {tab === 'history' && (
           <>
             <FilterBar className="border-b border-line px-4 py-3">
-              <Segmented size="sm" value={range} onChange={setRange} options={[{ key: '7d', label: '7 days' }, { key: '30d', label: '30 days' }, { key: '90d', label: '90 days' }]} />
+              <Segmented ariaLabel="Period" size="sm" value={range} onChange={setRange} options={[{ key: '7d', label: '7 days' }, { key: '30d', label: '30 days' }, { key: '90d', label: '90 days' }]} />
               <Select selectSize="sm" value={status} onChange={setStatus} placeholder="Any status" options={['SCHEDULED', 'IN_PROGRESS', 'COMPLETED', 'MISSED', 'CANCELLED'].map((s) => ({ value: s, label: s.replace('_', ' ').toLowerCase() }))} className="w-36" />
             </FilterBar>
             <VisitsTable ws={ws} rows={history} onOpen={(v) => setParam('id', v.id)} showEmployee={false} emptyTitle={`No ${term.visits.toLowerCase()} in this period`} />

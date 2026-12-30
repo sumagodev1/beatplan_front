@@ -316,7 +316,7 @@ export function CalendarTab({ ws, block, policyBlock }: { ws: Workspace; block: 
           </span>
         }
         description={`${yearHolidays.length} holiday${yearHolidays.length === 1 ? '' : 's'} in ${year}. Holidays are excluded from attendance, beat-plan days and SLA timers.`}
-        actions={<Segmented size="sm" options={years.map((y) => ({ key: y, label: y }))} value={year} onChange={setYear} />}
+        actions={<Segmented ariaLabel="Year" size="sm" options={years.map((y) => ({ key: y, label: y }))} value={year} onChange={setYear} />}
         bodyClassName="p-0"
       >
         <div className="flex flex-wrap items-end gap-2 border-b border-line px-4 py-3">

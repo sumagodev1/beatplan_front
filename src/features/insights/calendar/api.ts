@@ -1,6 +1,6 @@
 /**
  * Phase 11 W7: the calendar and map API of the web (B9). Answers are checked on arrival and loose, so a field the server
- * adds later does not break a page. SERVER-PENDING (B9): the routes are not in docs/openapi.json yet.
+ * adds later does not break a page. B9 routes, in docs/openapi.json since backend e5ba368.
  */
 import { z } from 'zod';
 import type { HttpClient } from '@/api';
@@ -23,7 +23,7 @@ const calendarItem = z
     title: z.string(),
     time: z.string().nullable(),
     state: z.string(),
-    stateLabel: z.string(),
+    stateLabel: z.string().optional(),
     link: z.object({ kind: z.enum(['VISIT', 'PLAN_ITEM', 'TASK', 'LEAVE', 'ATTENDANCE']), id: z.string(), date: isoDate }).loose(),
   })
   .loose();
@@ -117,6 +117,8 @@ export const mapSchema: z.ZodType<MapAnswer> = z
             .array(z.object({ id: z.string(), title: z.string(), link: mapLink, stops: z.array(z.object({ id: z.string(), lat: z.number(), lng: z.number(), title: z.string() }).loose()) }).loose())
             .optional(),
           withoutPosition: z.object({ count: z.number().int(), items: z.array(z.object({ id: z.string(), title: z.string(), state: z.string().optional(), link: mapLink }).loose()) }).loose(),
+          truncated: z.literal(true).optional(),
+          stopsHidden: z.literal(true).optional(),
         })
         .loose(),
     ),

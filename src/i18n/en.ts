@@ -66,6 +66,7 @@ const base = {
   'auth.org.change': 'Change organization',
   'auth.org.methodPassword': 'Password',
   'auth.org.methodOtp': 'One-time code',
+  'auth.org.method': 'Sign-in method',
   'auth.org.identifierLabel': 'Mobile number, employee code or e-mail',
   'auth.org.identifierPlaceholder': '10-digit mobile, code or e-mail',
   'auth.org.passwordLabel': 'Password',

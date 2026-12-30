@@ -1,5 +1,5 @@
 /**
- * Phase 11 W7: the calendar and map routes of the in-browser mock, from the shapes of B9 (SERVER-PENDING). Counts and
+ * Phase 11 W7: the calendar and map routes of the in-browser mock, by the shapes of B9 (docs/openapi.json since e5ba368). Counts and
  * items come from the same seeded records (field work: attendance days, leave, visits, tasks; org core: customers,
  * beats, territories, geofences, calendars), so a day's count and its items agree. Rules kept from the contract:
  *
@@ -23,7 +23,7 @@ import { mockFieldRecords } from '@/features/fieldwork/mock';
 import { mockKpiViews } from '../mock';
 import { idShapeIssues, offeredIds } from '../filtersMock';
 import { CALENDAR_LAYERS, MAP_LAYERS } from './types';
-import type { CalendarAnswer, CalendarCell, CalendarDayAnswer, CalendarItem, CalendarLayer, CalendarOff, LayerOmitReason, MapAnswer, MapLayer, MapLayerAnswer, MapPoint } from './types';
+import type { CalendarAnswer, CalendarCell, CalendarDayAnswer, CalendarItem, CalendarLayer, CalendarOff, LayerOmitReason, MapAnswer, MapLayer, MapLayerAnswer, MapPoint, MapShape } from './types';
 
 type Caller = { tenantId: string; userId: string };
 const MAX_DAYS = 42;
@@ -103,11 +103,22 @@ function layersOf<L extends string>(raw: string | null, all: readonly L[]): L[] 
 }
 
 /** The people a node holds today (primary place in the node or below). */
+/** The tree a node is in: B9 takes a node of either tree as `nodeId` (filter-options offer NODE and TERRITORY_NODE). */
+function treeOf(tenantId: string, nodeId: string): typeof REPORTING_TREE | typeof TERRITORY_TREE | null {
+  if (mockTreeNodes(tenantId, REPORTING_TREE).some((n) => n.id === nodeId)) return REPORTING_TREE;
+  return mockTreeNodes(tenantId, TERRITORY_TREE).some((n) => n.id === nodeId) ? TERRITORY_TREE : null;
+}
+/** A node is offered when either of its kinds offers it. */
+function nodeOffered(tenantId: string, userId: string, keys: readonly string[], nodeId: string, today: string): boolean {
+  return offeredIds(tenantId, userId, keys, 'NODE', today).has(nodeId) || offeredIds(tenantId, userId, keys, 'TERRITORY_NODE', today).has(nodeId);
+}
+
 function membersOf(tenantId: string, nodeId: string, today: string): string[] {
   const sub = mockSubtreeNodeIds(tenantId, nodeId);
+  const tree = treeOf(tenantId, nodeId) ?? REPORTING_TREE;
   return mockTenantUsers(tenantId)
     .filter((u) => {
-      const home = mockPrimaryNodeOf(tenantId, u.id, REPORTING_TREE, today);
+      const home = mockPrimaryNodeOf(tenantId, u.id, tree, today);
       return !!home && sub.has(home);
     })
     .map((u) => u.id);
@@ -154,8 +165,8 @@ function whoOf(c: Caller, q: URLSearchParams, keys: string[], today: string): Wh
     if (userId !== c.userId && !offeredIds(c.tenantId, c.userId, keys, 'EMPLOYEE', today).has(userId)) throw notFound();
     return { own: userId === c.userId, userIds: [userId], subject: { kind: 'USER', id: u.id, code: u.employeeCode ?? null, name: u.name }, person: true, nodeId: null };
   }
-  if (!offeredIds(c.tenantId, c.userId, keys, 'NODE', today).has(nodeId!)) throw notFound();
-  const node = mockTreeNodes(c.tenantId, REPORTING_TREE).find((n) => n.id === nodeId)!;
+  if (!nodeOffered(c.tenantId, c.userId, keys, nodeId!, today)) throw notFound();
+  const node = mockTreeNodes(c.tenantId, treeOf(c.tenantId, nodeId!)!).find((n) => n.id === nodeId)!;
   // a node lists the people the caller may see in it (the rest leave `hiddenPeople`)
   const seen = new Set<string>();
   for (const k of keys) {
@@ -316,14 +327,15 @@ export function installCalendarMock(server: MockServer, auth: { tenantCaller(req
       const bad = idShapeIssues([...(userId ? [['userId', userId] as [string, string]] : []), ...(nodeId ? [['nodeId', nodeId] as [string, string]] : [])]);
       if (bad.length) throw invalid(bad);
       if (userId && userId !== c.userId && !offeredIds(c.tenantId, c.userId, keys, 'EMPLOYEE', today).has(userId)) throw notFound();
-      if (nodeId && !offeredIds(c.tenantId, c.userId, keys, 'NODE', today).has(nodeId)) throw notFound();
+      if (nodeId && !nodeOffered(c.tenantId, c.userId, keys, nodeId, today)) throw notFound();
       const { layers, omitted, perms } = layerAccess(c, MAP_LAYER_KEYS, asked, false);
       const auth8 = authzOf(c.tenantId, c.userId).scopesByPermission;
       const visible = (key: string) => {
         const v = mockVisibleUsers(c.tenantId, c.userId, key);
         return (id: string | null) => !!id && (id === c.userId || v === 'ALL' || v.has(id));
       };
-      const narrow = userId ? new Set([userId]) : nodeId ? new Set(membersOf(c.tenantId, nodeId, today)) : null;
+      // P11-C63(b): the structure of the day asked for, never today's
+      const narrow = userId ? new Set([userId]) : nodeId ? new Set(membersOf(c.tenantId, nodeId, date)) : null;
       const inFilter = (id: string | null) => !narrow || (!!id && narrow.has(id));
       const org = mockOrgCoreTenant(c.tenantId);
       const customers = org.customers.filter((x) => x.status !== 'DELETED');
@@ -334,6 +346,15 @@ export function installCalendarMock(server: MockServer, auth: { tenantCaller(req
       const gpsSees = perms.has(GPS_KEY) ? visible(GPS_KEY) : () => false;
       const checkInShown = (uid: string) => uid === c.userId || gpsOrg || (perms.has('visit.record.view') && visible('visit.record.view')(uid) && gpsSees(uid));
 
+      // B9 5828ac4: territories, geofences and beats over the limit: the first ones by name, `total` the true number
+      const cap = <T extends { title: string; id: string }>(list: T[]) => {
+        const sorted = [...list].sort((a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
+        return { total: list.length, truncated: list.length > MAX_POINTS, items: sorted.slice(0, MAX_POINTS) };
+      };
+      const capped = (layer: MapLayer, list: MapShape[]): MapLayerAnswer => {
+        const { total, truncated, items } = cap(list);
+        return { layer, total, shapes: items, ...(truncated ? { truncated: true as const } : {}), withoutPosition: { count: 0, items: [] } };
+      };
       const answerLayer = (layer: MapLayer): MapLayerAnswer => {
         const { key } = MAP_LAYER_KEYS[layer];
         const sees = visible(key);
@@ -369,7 +390,7 @@ export function installCalendarMock(server: MockServer, auth: { tenantCaller(req
           const shapes = Object.entries(org.boundaries)
             .filter(([id]) => nodes.has(id) && (!open || open.has(id)))
             .map(([id, b]) => ({ id, title: nodes.get(id)!.name, link: { kind: 'TERRITORY' as const, id }, kind: 'POLYGON' as const, geometry: b.geometry }));
-          return { layer, total: shapes.length, shapes, withoutPosition: { count: 0, items: [] } };
+          return capped(layer, shapes);
         }
         if (layer === 'geofences') {
           const shapes = org.geofences
@@ -379,10 +400,14 @@ export function installCalendarMock(server: MockServer, auth: { tenantCaller(req
                 ? { id: g.id, title: g.name, link: { kind: 'GEOFENCE' as const, id: g.id }, kind: 'CIRCLE' as const, center: { lat: g.centerLat, lng: g.centerLng }, radiusM: g.radiusM ?? 0 }
                 : { id: g.id, title: g.name, link: { kind: 'GEOFENCE' as const, id: g.id }, kind: 'POLYGON' as const, ...(g.geometry ? { geometry: g.geometry } : {}) },
             );
-          return { layer, total: shapes.length, shapes, withoutPosition: { count: 0, items: [] } };
+          return capped(layer, shapes);
         }
         if (layer === 'beats') {
-          const paths = org.beats
+          // B9 5828ac4: without customer.record.view or the customers' module no beat has stops; all of them are then
+          // without a position for that reason (`stopsHidden`), not because their customers have none
+          const mods = mockEnabledModules(c.tenantId);
+          const stopsHidden = !perms.has(MAP_LAYER_KEYS.customers.key) || (!!mods && !mods.has(MAP_LAYER_KEYS.customers.module!));
+          const all = org.beats
             .filter((b) => b.active)
             .map((b) => ({
               id: b.id,
@@ -395,8 +420,18 @@ export function installCalendarMock(server: MockServer, auth: { tenantCaller(req
                 .filter((x): x is NonNullable<typeof x> => !!x && x.lat !== null && x.lng !== null && (orgScope || sees(x.assignedUserId)))
                 .map((x) => ({ id: x.id, lat: x.lat!, lng: x.lng!, title: x.name })),
             }))
-            .filter((p) => p.stops.length > 0 && p.stops.some((s) => inBox(s.lat, s.lng)));
-          return { layer, total: paths.length, paths, withoutPosition: { count: 0, items: [] } };
+            .map((p) => (stopsHidden ? { ...p, stops: [] } : p));
+          const placed = all.filter((p) => p.stops.length > 0 && p.stops.some((s) => inBox(s.lat, s.lng)));
+          const unplaced = all.filter((p) => p.stops.length === 0).map((p) => ({ id: p.id, title: p.title, link: p.link }));
+          const { total, truncated, items } = cap(placed);
+          return {
+            layer,
+            total,
+            paths: items,
+            ...(truncated ? { truncated: true as const } : {}),
+            ...(stopsHidden ? { stopsHidden: true as const } : {}),
+            withoutPosition: { count: unplaced.length, items: unplaced.slice(0, 200) },
+          };
         }
         const total = points.length;
         const withoutPosition = { count: without.length, items: without.slice(0, 200) };

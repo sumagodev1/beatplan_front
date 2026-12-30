@@ -90,7 +90,7 @@ export function HierarchyWorkspace({ fixedTree, title, description, icon = Netwo
       {header}
       <div className="mb-4 flex flex-wrap items-center gap-3">
         {!fixedTree && trees.data.length > 1 && (
-          <Segmented<string> value={tree.key} onChange={(k) => set({ tree: k, node: null })} options={trees.data.map((x) => ({ key: x.key, label: treeName(x) }))} />
+          <Segmented<string> ariaLabel={t('h.treeChoice')} value={tree.key} onChange={(k) => set({ tree: k, node: null })} options={trees.data.map((x) => ({ key: x.key, label: treeName(x) }))} />
         )}
         <span className="text-[12px] text-ink-3" data-testid="tree-meta">
           {t('h.treeMeta', { levels: tn('h.count.levels', tree.levelCount), nodes: tn('h.count.nodes', tree.nodeCount), version: tree.version })}
@@ -218,7 +218,7 @@ function TreeTab({ treeKey, treeLabel, view, asOf, selected, set }: { treeKey: s
     <div className="space-y-3">
       <div className="flex flex-wrap items-end gap-3">
         <NodeSearch treeKey={treeKey} asOf={asOf} localNodes={lazyTree.nodes} levels={levels} onPick={(ancestors, id) => void goTo(ancestors, id)} />
-        <Segmented<View>
+        <Segmented<View> ariaLabel={t('h.viewChoice')}
           value={view}
           onChange={(v) => set({ view: v === 'outline' ? null : v })}
           options={[

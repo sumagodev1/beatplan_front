@@ -261,7 +261,7 @@ export function ConditionEditor({ value, onChange, vars: rawVars, label, testId,
       {hint && <p className="-mt-1 mb-2 text-xs text-ink-3">{hint}</p>}
       <div className="mb-2 flex items-center justify-between gap-2">
         {parsed ? (
-          <Segmented
+          <Segmented ariaLabel={t('cond.mode')}
             size="sm"
             value={mode}
             onChange={(m) => setMode(m)}

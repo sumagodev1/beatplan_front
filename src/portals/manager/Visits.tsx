@@ -229,7 +229,7 @@ function AllVisits({ ws, visits, team, pendingIds, onOpen }: { ws: Workspace; vi
   return (
     <>
       <FilterBar className="border-b border-line px-4 py-3">
-        <Segmented size="sm" value={range} onChange={setRange} options={[{ key: 'today', label: 'Today' }, { key: '7d', label: '7 days' }, { key: '30d', label: '30 days' }]} />
+        <Segmented ariaLabel="Period" size="sm" value={range} onChange={setRange} options={[{ key: 'today', label: 'Today' }, { key: '7d', label: '7 days' }, { key: '30d', label: '30 days' }]} />
         <SearchInput value={q} onChange={setQ} placeholder={`${term.customer} or code…`} className="w-full sm:w-52" />
         <Select selectSize="sm" value={emp} onChange={setEmp} placeholder="Whole team" options={team.map((e) => ({ value: e.id, label: e.fullName }))} className="w-44" />
         <Select selectSize="sm" value={status} onChange={setStatus} placeholder="Any status" options={['SCHEDULED', 'IN_PROGRESS', 'COMPLETED', 'MISSED', 'CANCELLED'].map((s) => ({ value: s, label: s.replace('_', ' ').toLowerCase() }))} className="w-36" />

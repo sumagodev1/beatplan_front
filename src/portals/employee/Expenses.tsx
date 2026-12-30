@@ -146,7 +146,7 @@ export default function MyExpensesPage() {
       <Panel
         title="My claims"
         actions={
-          <Segmented
+          <Segmented ariaLabel="Show"
             size="sm"
             value={view}
             onChange={setView}

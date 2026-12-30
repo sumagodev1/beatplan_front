@@ -8,7 +8,7 @@
 import { useMemo } from 'react';
 import { t } from '@/i18n';
 import { cn } from '@/lib/utils';
-import { useAsync } from '@/auth/hooks';
+import { Outdated, useAnswer } from '../useAnswer';
 import { insightsApi } from '../api';
 import { InsightAnswer, InsightNotes } from '../InsightAnswer';
 import { KpiTile } from '../KpiTile';
@@ -35,7 +35,8 @@ export interface KpiRowProps {
 export function KpiRow({ codes, subject, period, filters, title, compare = true, fetchValues = insightsApi.values, testId, className }: KpiRowProps) {
   const fmt = useInsightFormat();
   const key = JSON.stringify([codes, subject, period, filters ?? null, compare]);
-  const res = useAsync(
+  // another question: the old tiles are dimmed and inert at once until the new ones come (useAnswer, Outdated)
+  const res = useAnswer(
     () =>
       fetchValues({
         codes: [...codes],
@@ -44,7 +45,7 @@ export function KpiRow({ codes, subject, period, filters, title, compare = true,
         ...(filters && Object.keys(filters).length ? { filters } : {}),
         ...(compare ? { compare: 'PREVIOUS' as const } : {}),
       }),
-    [key],
+    key,
   );
   const a = res.data;
   const shown = useMemo(() => (a ? a.items.filter((i) => !a.omitted.some((o) => o.code === i.code)) : []), [a]);
@@ -53,7 +54,7 @@ export function KpiRow({ codes, subject, period, filters, title, compare = true,
     <section data-testid={testId} className={cn('mb-4', className)} aria-busy={res.loading}>
       <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-sm font-semibold text-ink">{title}</h2>
-        {days && !res.loading && (
+        {days && !res.stale && (
           <span className="flex flex-wrap gap-x-3 text-xs text-ink-3">
             {!subject && a?.subject.name && (
               <span className="font-medium text-ink-2" data-testid={`${testId}-subject`}>
@@ -66,9 +67,9 @@ export function KpiRow({ codes, subject, period, filters, title, compare = true,
       </div>
       <InsightAnswer
         card
-        loading={res.loading}
+        loading={res.loading && !a}
         error={res.error}
-        empty={!!a && shown.length === 0}
+        empty={!res.stale && !!a && shown.length === 0}
         onRetry={res.reload}
         emptyTitle={t('insights.kpiRow.empty')}
         emptyHint={t('insights.kpiRow.emptyHint')}
@@ -81,14 +82,14 @@ export function KpiRow({ codes, subject, period, filters, title, compare = true,
         }
       >
         {a && (
-          <>
+          <Outdated stale={res.stale}>
             <InsightNotes answer={a} className="mb-2" />
             <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
               {shown.map((v) => (
                 <KpiTile key={v.code} value={v} currency={a.currency} />
               ))}
             </div>
-          </>
+          </Outdated>
         )}
       </InsightAnswer>
     </section>

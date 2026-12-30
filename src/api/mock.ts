@@ -210,8 +210,11 @@ export function createMockServer(opts: { baseUrl?: string; latencyMs?: number } 
       const planned = outcomes.get(`${method} ${path}`);
       if (planned && --planned.times <= 0) outcomes.delete(`${method} ${path}`);
 
-      for (const r of routes) {
-        if (r.method !== method) continue;
+      // A fixed segment wins over a parameter (`/reports/exports` before `/reports/:code`), as on the server: the
+      // features install their routes in whatever order their modules load, so the order must not decide.
+      const matching = routes.filter((r) => r.method === method && r.pattern.test(path));
+      const fewest = Math.min(...matching.map((r) => r.keys.length));
+      for (const r of matching.filter((x) => x.keys.length === fewest)) {
         const m = r.pattern.exec(path);
         if (!m) continue;
         const params = Object.fromEntries(r.keys.map((k, i) => [k, decodeURIComponent(m[i + 1])]));

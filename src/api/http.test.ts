@@ -428,6 +428,13 @@ describe('mock server (VITE_API_MODE=mock)', () => {
     await expect(c.get('/nothing')).rejects.toMatchObject({ code: 'MOCK_NOT_IMPLEMENTED', status: 501 });
   });
 
+  it('a fixed path wins over a parameter whatever the order the routes were added in', async () => {
+    const server = createMockServer().on('GET', '/reports/:code', ({ params }) => `report ${params.code}`).on('GET', '/reports/exports', () => 'exports');
+    const read = async (p: string) => ((await (await server.fetch(new URL(`http://x/api/v1${p}`))).json()) as { data: unknown }).data;
+    expect(await read('/reports/exports')).toBe('exports');
+    expect(await read('/reports/RPT-05')).toBe('report RPT-05');
+  });
+
   it('supports artificial latency and URL inputs', async () => {
     const server = createMockServer({ latencyMs: 1 }).on('GET', '/ping', () => 'pong');
     const res = await server.fetch(new URL('http://x/api/v1/ping'));

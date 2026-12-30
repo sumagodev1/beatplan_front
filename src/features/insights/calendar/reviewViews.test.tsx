@@ -1,7 +1,7 @@
 /**
  * Phase 11 W7 (review of dba0fde, reviewer's spec): month, week and day views keep the place when the view changes,
  * a week across the end of the year, the organization's first weekday, an address without a view, an impossible date,
- * arrows in the view choice, focus kept after a step and on an opened day.
+ * arrows and Enter in the view choice, focus kept after a step and on an opened day.
  */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -249,7 +249,11 @@ it('D9 keyboard: arrows move in the view choice; focus stays on the arrow after 
   expect(document.activeElement).toBe(next);
   const w = within(screen.getByTestId('cal-view')).getByRole('radio', { name: 'Week' });
   w.focus();
+  // arrows move the focus only; Enter (a click on the focused button) chooses
   fireEvent.keyDown(w, { key: 'ArrowRight' });
+  expect(where().get('view')).toBe('week');
+  expect(document.activeElement).toBe(within(screen.getByTestId('cal-view')).getByRole('radio', { name: 'Day' }));
+  fireEvent.click(document.activeElement!);
   expect(where().get('view')).toBe('day');
 });
 it('D10 focus stays on a day that was opened', async () => {

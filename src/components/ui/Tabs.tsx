@@ -81,7 +81,6 @@ export function Segmented<K extends string>({
   size = 'md',
   ariaLabel,
   testId,
-  arrowsChoose = false,
 }: {
   options: { key: K; label: ReactNode; icon?: LucideIcon }[];
   value: K;
@@ -91,24 +90,19 @@ export function Segmented<K extends string>({
   /** The name of the group for a screen reader. */
   ariaLabel?: string;
   testId?: string;
-  /**
-   * Arrow keys choose the next option at once (the radio group's own way). Off by default: most choices load data,
-   * reset a form or change a value, so the arrows only move the focus and Space or Enter chooses.
-   */
-  arrowsChoose?: boolean;
 }) {
   return (
     <div className={cn('inline-flex shrink-0 rounded-xl bg-mint p-1 ring-1 ring-mint-strong ring-inset', className)} role="radiogroup" aria-label={ariaLabel} data-testid={testId}>
       {options.map((o, i) => {
         const active = o.key === value;
-        // a radio group: one stop for Tab (the chosen one, else the first); arrows move to the next or previous one
+        // a radio group: one stop for Tab (the chosen one, else the first). Arrows only move the focus, Space or Enter
+        // chooses: most choices load data, reset part of a form or change a value at once
         const stop = active || (i === 0 && !options.some((x) => x.key === value));
         const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
           const by = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
           if (!by) return;
           e.preventDefault();
           const n = (i + by + options.length) % options.length;
-          if (arrowsChoose) onChange(options[n]!.key);
           (e.currentTarget.parentElement?.children[n] as HTMLElement | undefined)?.focus();
         };
         return (

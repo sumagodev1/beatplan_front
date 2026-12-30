@@ -27,6 +27,8 @@ export function allowedBuckets(kpis: readonly KpiGrain[], days: number): KpiBuck
 /** The ways a screen may split these KPIs for this subject. */
 export function allowedBreakdowns(kpis: readonly KpiGrain[], subject: KpiSubject['kind']): BreakdownBy[] {
   const out: BreakdownBy[] = [];
+  // a person (USER or ME) has only days: the server refuses rows of nodes or people for them (`by` NOT_ALLOWED)
+  if (subject === 'USER' || subject === 'ME') return hasPeriodMeasures(kpis) ? [] : ['DAY'];
   if (subject === 'ORG' || subject === 'NODE') out.push('CHILD_NODES');
   out.push('PEOPLE');
   if (!hasPeriodMeasures(kpis)) out.push('DAY');
@@ -37,7 +39,8 @@ function common(req: Pick<KpiValuesRequest, 'codes' | 'period' | 'subject' | 'fi
   const out: RequestIssue[] = [];
   if (req.codes.length < 1 || req.codes.length > maxCodes) out.push({ path: 'codes', code: 'OUT_OF_RANGE' });
   else if (new Set(req.codes).size !== req.codes.length) out.push({ path: 'codes', code: 'NOT_ALLOWED' });
-  if (req.filters && Object.keys(req.filters).length && (req.subject?.kind === 'USER' || req.subject?.kind === 'ME')) out.push({ path: 'filters', code: 'NOT_ALLOWED' });
+  if (req.filters && Object.keys(req.filters).length && (req.subject?.kind === 'USER' || req.subject?.kind === 'ME'))
+    out.push(...Object.keys(req.filters).map((k): RequestIssue => ({ path: `filters.${k}`, code: 'NOT_ALLOWED' })));
   if ('from' in req.period && req.period.from > req.period.to) out.push({ path: 'period.to', code: 'WRONG_ORDER' });
   return out;
 }
@@ -52,6 +55,9 @@ export function breakdownRequestIssues(req: KpiBreakdownRequest): RequestIssue[]
     if (!req.sort.code) out.push({ path: 'sort.code', code: 'REQUIRED' });
     else if (!req.codes.includes(req.sort.code)) out.push({ path: 'sort.code', code: 'NOT_ALLOWED' });
   }
+  // the server: page ≥ 1, pageSize 1–100 (z.number().int().min(1), .max(100))
+  if (req.page !== undefined && !(Number.isInteger(req.page) && req.page >= 1)) out.push({ path: 'page', code: 'OUT_OF_RANGE' });
+  if (req.pageSize !== undefined && !(Number.isInteger(req.pageSize) && req.pageSize >= 1 && req.pageSize <= 100)) out.push({ path: 'pageSize', code: 'OUT_OF_RANGE' });
   if (req.q !== undefined) {
     if (req.by === 'DAY') out.push({ path: 'q', code: 'NOT_ALLOWED' });
     else if (req.q.length < 1 || req.q.length > LIMITS.q) out.push({ path: 'q', code: 'OUT_OF_RANGE' });

@@ -4,6 +4,7 @@
  * with exactly these shapes.
  */
 import { z } from 'zod';
+import { systemReasonSchema } from '@/features/handover/systemReason';
 import { deviceLimitSchema } from '@/auth/schemas';
 
 const n = z.number();
@@ -261,9 +262,24 @@ export const moveSnapshotSchema = z
   .loose();
 export type MoveSnapshot = z.infer<typeof moveSnapshotSchema>;
 /** Warnings this web words; any other code is shown with a general sentence (`moveWarning`). */
-export const MOVE_WARNINGS = ['WORK_LEFT_WITH_PERSON', 'DATED_END_KEPT', 'SAME_REPORTING_NODE', 'NO_PERMISSION_TO_MOVE', 'CAPACITY_EXCEEDED', 'DUPLICATE_VISIT'] as const;
+export const MOVE_WARNINGS = ['WORK_LEFT_WITH_PERSON', 'DATED_END_KEPT', 'SAME_REPORTING_NODE', 'NO_PERMISSION_TO_MOVE', 'CAPACITY_EXCEEDED', 'DUPLICATE_VISIT', 'MOVES_WAITING_FOR_PERSON', 'UNSENT_WORK', 'NO_CONTACT_SINCE_WORKING_DAY'] as const;
 const codedSchema = z.object({ code: s, params: z.record(s, z.unknown()).nullish().transform((v) => v ?? {}) }).loose();
 export type Coded = z.infer<typeof codedSchema>;
+/**
+ * P11-C51 PhoneContact: the person's phones and what may still be on them, numbers only. `unsent: null` = not known (an
+ * older app), never 0; drafts that were never queued are not counted, so 0 never means that nothing is left on the phone.
+ */
+const unsentSchema = z.object({ operations: n, files: n, oldestAt: opt(s), reportedAt: s }).loose();
+export const phoneContactSchema = z
+  .object({
+    lastContactAt: opt(s),
+    lastWorkReceivedAt: opt(s),
+    lastWorkingDay: opt(date),
+    devices: z.array(z.object({ id: s, platform: s, model: opt(s), status: s, lastSeenAt: opt(s), unsent: unsentSchema.nullish().transform((v) => v ?? null) }).loose()),
+    unsentAfter: z.enum(['CANNOT_BE_SENT', 'STILL_ACCEPTED']).nullish().catch(null),
+  })
+  .loose();
+export type PhoneContact = z.infer<typeof phoneContactSchema>;
 /** §11.3 EmployeeMoveResult (preview and commit). */
 export const employeeMoveResultSchema = z
   .object({
@@ -279,6 +295,8 @@ export const employeeMoveResultSchema = z
     revokedDevices: n,
     warnings: z.array(codedSchema),
     historyId: opt(s),
+    /** P11-C51: as it was before the move; missing on older servers (then nothing is said about the phones) */
+    contact: phoneContactSchema.optional().catch(undefined),
   })
   .loose();
 export type EmployeeMoveResult = z.infer<typeof employeeMoveResultSchema>;
@@ -554,7 +572,7 @@ export type DuplicateReview = z.infer<typeof duplicateReviewSchema>;
 export const visitLiteSchema = z.object({ id, date, status: s, employeeId: s, employeeName: opt(s), outcome: opt(s) }).loose();
 export type VisitLite = z.infer<typeof visitLiteSchema>;
 export const customerAssignmentEntrySchema = z
-  .object({ id, userId: opt(s), userName: opt(s), territoryNodeId: opt(s), territoryName: opt(s), validFrom: date, validTo: opt(date), reason: opt(s) })
+  .object({ id, userId: opt(s), userName: opt(s), territoryNodeId: opt(s), territoryName: opt(s), validFrom: date, validTo: opt(date), reason: opt(s), systemReason: systemReasonSchema })
   .loose();
 export type CustomerAssignmentEntry = z.infer<typeof customerAssignmentEntrySchema>;
 /** §11.9.6 an append-only note on a customer. */
@@ -568,7 +586,7 @@ export const customer360Schema = z
     assignments: z.array(customerAssignmentEntrySchema),
     /** §11.9.6 latest 20 notes. */
     notes: z.array(customerNoteSchema),
-    timeline: z.array(z.object({ id: s, at: s, kind: z.enum(['HISTORY', 'VISIT', 'NOTE']), title: s, actorName: opt(s), detail: opt(s) }).loose()),
+    timeline: z.array(z.object({ id: s, at: s, kind: z.enum(['HISTORY', 'VISIT', 'NOTE']), title: s, actorName: opt(s), detail: opt(s), systemReason: systemReasonSchema }).loose()),
     modules: z.object({ orders: z.boolean(), collections: z.boolean() }).loose(),
     /** PHASE9 §11.7: open tasks about this customer (in the caller's task scope). */
     tasks: z.array(z.object({ id: s, title: s, status: s, categoryCode: s, dueAt: s, overdue: z.boolean(), assigneeId: s, assigneeName: opt(s) }).loose()),
@@ -583,6 +601,7 @@ export const customerHistoryEntrySchema = z
     action: s,
     changes: z.array(z.object({ field: s, from: z.unknown(), to: z.unknown() }).loose()),
     reason: opt(s),
+    systemReason: systemReasonSchema,
     source: s,
     actorUserId: opt(s),
     actorName: opt(s),
@@ -608,7 +627,7 @@ export const bulkResultSchema = z.object({ updated: n, skipped: n }).loose();
 
 /* ---------------- §11.6 beats ---------------- */
 export const beatAssigneeSchema = z
-  .object({ id, kind: z.enum(['USER', 'TEAM']), targetId: s, name: opt(s), effectiveFrom: date, effectiveTo: opt(date), reason: opt(s) })
+  .object({ id, kind: z.enum(['USER', 'TEAM']), targetId: s, name: opt(s), effectiveFrom: date, effectiveTo: opt(date), reason: opt(s), systemReason: systemReasonSchema })
   .loose();
 export type BeatAssignee = z.infer<typeof beatAssigneeSchema>;
 export const beatRowSchema = z
@@ -640,7 +659,7 @@ export const beatCustomerSchema = z
 /** §11.8.6: a member outside the caller's scope is `{customerId, sequence, outOfScope: true}` with the rest null. */
 export type BeatCustomer = z.infer<typeof beatCustomerSchema>;
 export const beatHistoryEntrySchema = z
-  .object({ id, at: s, version: n, action: s, changes: z.record(s, z.unknown()), reason: opt(s), actorUserId: opt(s), actorName: opt(s) })
+  .object({ id, at: s, version: n, action: s, changes: z.record(s, z.unknown()), reason: opt(s), systemReason: systemReasonSchema, actorUserId: opt(s), actorName: opt(s) })
   .loose();
 export type BeatHistoryEntry = z.infer<typeof beatHistoryEntrySchema>;
 export const beatDetailSchema = beatRowSchema

@@ -109,7 +109,12 @@ export function InsightNotes({
 }) {
   const fmt = useInsightFormat();
   const notes: { key: string; node: ReactNode }[] = [];
-  if (answer.asOf !== answer.generatedAt) notes.push({ key: 'asOf', node: t('insights.asOf', { time: fmt.dateTime(answer.asOf) }) });
+  // asOf older than generatedAt: open marks are waiting, so these figures can still change (e.g. an organization that
+  // just started, whose facts are not built yet — its zeros are not final)
+  if (answer.asOf !== answer.generatedAt) {
+    notes.push({ key: 'asOf', node: t('insights.asOf', { time: fmt.dateTime(answer.asOf) }) });
+    notes.push({ key: 'calculating', node: t('insights.stillCalculating') });
+  }
   if (answer.building) notes.push({ key: 'building', node: t('insights.building') });
   if (answer.restated) notes.push({ key: 'restated', node: t('insights.restated', { date: fmt.date(answer.restated.on) }) });
   if (answer.period?.closed && answer.period.kind === 'WEEK') notes.push({ key: 'closedWeek', node: t('insights.closedWeek') });

@@ -2,7 +2,7 @@
  * Phase 11 §3.4 / §13.B3a: the KPI editor's model — a draft the screen edits, the formula in plain words, and the
  * PATCH body with only what the person changed. No formula language anywhere: parts are measures with a weight.
  */
-import { t, getLocale, type MessageKey } from '@/i18n';
+import { formatList, t, getLocale, type MessageKey } from '@/i18n';
 import { pickLabel } from '@/features/platform/errors';
 import { KPI_SEED } from '@/api/generated/kpi-seed';
 import type { KpiCreateBody, KpiDefinition, KpiDirection, KpiFormula, KpiThresholds, KpiUpdateBody, KpiVersion, MeasureCatalogue } from './schemas';
@@ -260,10 +260,21 @@ const signed = (n: number) => new Intl.NumberFormat(getLocale(), { maximumFracti
 /** A sum of several parts inside a longer sentence is put in brackets, so "a − b divided by c + d" is not misread. */
 const grouped = (w: Record<string, number> | undefined, name: MeasureNames) => {
   const text = sumWords(w, name);
-  return Object.keys(w ?? {}).length > 1 ? t('insights.kpi.words.group', { text }) : text;
+  return counted(w).length > 1 ? t('insights.kpi.words.group', { text }) : text;
 };
+/** The parts that count: a part with weight 0 is said once after the formula instead of as "0 × …". */
+const counted = (w: Record<string, number> | undefined) => {
+  const all = Object.entries(w ?? {});
+  const some = all.filter(([, weight]) => weight !== 0);
+  return some.length ? some : all;
+};
+const zeroParts = (f: KpiFormula) =>
+  [f.numerator, f.denominator].flatMap((w) => {
+    const all = Object.entries(w ?? {});
+    return all.some(([, weight]) => weight !== 0) ? all.filter(([, weight]) => weight === 0).map(([key]) => key) : [];
+  });
 function sumWords(w: Record<string, number> | undefined, name: MeasureNames): string {
-  const entries = Object.entries(w ?? {});
+  const entries = counted(w);
   return entries
     .map(([key, weight], i) => {
       const part = Math.abs(weight) === 1 ? name(key) : t('insights.kpi.words.times', { n: num(weight), name: name(key) });
@@ -273,8 +284,35 @@ function sumWords(w: Record<string, number> | undefined, name: MeasureNames): st
     .join(' ');
 }
 
-/** The formula in plain words, e.g. "Completed visits as a share of planned visits". */
+/**
+ * The formula in plain words, e.g. "Completed visits as a share of planned visits". A part with weight 0 is not read
+ * out as "0 × …" but said after the formula ("…; X not taken into account"); the half-day correction of attended days
+ * says what a half day counts. The editor keeps every part with its weight.
+ */
 export function formulaWords(f: KpiFormula | null, unit: string, name: MeasureNames, kpiName: (code: string) => string): string {
+  // §2.3 attendance_pct: attended days already count a half day as 1; half days is only the correction of it, so its
+  // weight is said as what a half day counts (0 → a full day, −0.5 → half, −1 → nothing), never as "0 × Half days".
+  const half = f && f.kind !== 'COMPOSITE' ? halfDayWeight(f) : null;
+  const g = half === null || !f ? f : { ...f, numerator: Object.fromEntries(Object.entries(f.numerator ?? {}).filter(([k]) => k !== HALF_DAYS.correction)) };
+  const text = formulaCore(g, unit, name, kpiName);
+  const zero = g && g.kind !== 'COMPOSITE' ? [...new Set(zeroParts(g))] : [];
+  const withZero = zero.length ? t('insights.kpi.words.notCounted', { text, parts: formatList(zero.map(name)) }) : text;
+  return half === null ? withZero : t('insights.kpi.words.withHalfDay', { text: withZero, half: halfDayWords(half) });
+}
+
+/** The measure pair of §2.3: days attended (a half day as 1) and its half-day correction. */
+const HALF_DAYS = { attended: 'attended_days', correction: 'half_days' } as const;
+function halfDayWeight(f: KpiFormula): number | null {
+  const n = f.numerator ?? {};
+  return Object.hasOwn(n, HALF_DAYS.attended) && Object.hasOwn(n, HALF_DAYS.correction) ? n[HALF_DAYS.correction] : null;
+}
+function halfDayWords(w: number): string {
+  if (w === 0) return t('insights.kpi.words.halfDay.full');
+  if (w === -0.5) return t('insights.kpi.words.halfDay.half');
+  if (w === -1) return t('insights.kpi.words.halfDay.none');
+  return t('insights.kpi.words.halfDay.share', { n: signed(1 + w) });
+}
+function formulaCore(f: KpiFormula | null, unit: string, name: MeasureNames, kpiName: (code: string) => string): string {
   if (!f) return t('insights.kpi.words.none');
   if (f.kind === 'COMPOSITE')
     return t('insights.kpi.words.composite', {

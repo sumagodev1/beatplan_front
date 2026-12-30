@@ -36,7 +36,23 @@ describe('KpiTile', () => {
   });
 
   it('a fall where lower is better is good; a change of null shows only the figure before', () => {
-    const { rerender } = render(<KpiTile value={{ ...adherence, code: 'travel', unit: 'DURATION', direction: 'DOWN', value: '105.00', changePct: '-12.50', changePoints: undefined, previous: '120.00', level: undefined, numerator: undefined, denominator: undefined }} />);
+    const { rerender } = render(
+      <KpiTile
+        value={{
+          ...adherence,
+          code: 'travel',
+          unit: 'DURATION',
+          direction: 'DOWN',
+          value: '105.00',
+          changePct: '-12.50',
+          changePoints: undefined,
+          previous: '120.00',
+          level: undefined,
+          numerator: undefined,
+          denominator: undefined,
+        }}
+      />,
+    );
     expect(screen.getByTestId('kpi-tile-travel')).toHaveTextContent('1 h 45 min');
     expect(screen.getByTestId('kpi-tile-change')).toHaveTextContent('-12.5%');
     expect(screen.getByTestId('kpi-tile-change').className).toContain('emerald');
@@ -87,7 +103,9 @@ describe('KpiTile', () => {
   });
 
   it('currency in the organization currency, not shortened', () => {
-    render(<KpiTile currency="INR" value={{ ...adherence, code: 'order_value', unit: 'CURRENCY', value: '2400.75', changePct: '25.00', changePoints: undefined, previous: '1920.60', level: 'GOOD' }} />);
+    render(
+      <KpiTile currency="INR" value={{ ...adherence, code: 'order_value', unit: 'CURRENCY', value: '2400.75', changePct: '25.00', changePoints: undefined, previous: '1920.60', level: 'GOOD' }} />,
+    );
     expect(screen.getByTestId('kpi-tile-order_value')).toHaveTextContent('₹2,400.75');
     expect(screen.getByTestId('kpi-tile-previous')).toHaveTextContent('Before: ₹1,920.60');
     expect(screen.getByText('Good')).toBeInTheDocument();
@@ -102,11 +120,15 @@ describe('InsightNotes — once per answer', () => {
   });
 
   it('as of (only when it differs), building and restated', () => {
-    render(<InsightNotes answer={{ asOf: '2027-01-11T04:00:00.000Z', generatedAt: head.generatedAt, building: { from: '2026-10-01' }, restated: { on: '2027-01-06', codes: ['visit_adherence_pct'] } }} />);
+    render(
+      <InsightNotes answer={{ asOf: '2027-01-11T04:00:00.000Z', generatedAt: head.generatedAt, building: { from: '2026-10-01' }, restated: { on: '2027-01-06', codes: ['visit_adherence_pct'] } }} />,
+    );
     const notes = screen.getByTestId('insight-notes');
     expect(notes.querySelector('[data-note="asOf"]')).toHaveTextContent(/^Figures as of /);
     expect(notes.querySelector('[data-note="building"]')).toHaveTextContent('Older figures are still being prepared');
     expect(notes.querySelector('[data-note="restated"]')).toHaveTextContent(/^Calculated again with the new rules on /);
-    expect(notes.querySelectorAll('li')).toHaveLength(3);
+    // asOf older than generatedAt: marks are open, so the figures can still change (an organization that just started)
+    expect(notes.querySelector('[data-note="calculating"]')).toHaveTextContent('Some figures are still being calculated and can change.');
+    expect(notes.querySelectorAll('li')).toHaveLength(4);
   });
 });

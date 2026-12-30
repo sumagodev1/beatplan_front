@@ -200,12 +200,26 @@ export const KPI_SEED: KpiSeedData = `;
   console.log(`[gen:api] Wrote ${resolve(genDir, 'kpi-seed.ts')}`);
 }
 
+/*
+ * Phase 11 §2.10a: the server's answers for KPI-FIX (beatplan_back docs/generated/kpi-fix.json, written by B4a's
+ * `npm run kpi-fixture`) → src/api/generated/kpi-fix.json; only mocks and tests import it. Override the source with
+ * KPI_FIXTURE=path. Kept when the backend has no fixture file yet.
+ */
+const kpiFixture = resolve(root, process.env.KPI_FIXTURE ?? '../beatplan_back/docs/generated/kpi-fix.json');
+if (!existsSync(kpiFixture)) {
+  console.log(`[gen:api] ${kpiFixture} not found; kept kpi-fix.json`);
+} else {
+  // parsed and written again, so the copy is the same bytes whatever the source's line endings
+  writeFileSync(resolve(genDir, 'kpi-fix.json'), `${JSON.stringify(JSON.parse(readFileSync(kpiFixture, 'utf8')), null, 2)}\n`);
+  console.log(`[gen:api] Wrote ${resolve(genDir, 'kpi-fix.json')}`);
+}
+
 if (check) {
   if (engineDrift) {
     console.error('[gen:api] DRIFT: src/generated/form-engine differs from beatplan_back/packages/form-engine — run `npm run gen:api` and commit.');
     process.exit(1);
   }
-  const drift = ['schema.d.ts', 'rbac-seed.ts', 'masters-seed.ts', 'kpi-seed.ts'].filter((f) => {
+  const drift = ['schema.d.ts', 'rbac-seed.ts', 'masters-seed.ts', 'kpi-seed.ts', 'kpi-fix.json'].filter((f) => {
     const fresh = resolve(genDir, f);
     if (!existsSync(fresh)) return false;
     return readFileSync(fresh, 'utf8') !== readFileSync(resolve(committedDir, f), 'utf8');

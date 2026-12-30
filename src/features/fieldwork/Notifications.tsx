@@ -160,6 +160,10 @@ export function linkTarget(n: Pick<NotificationItem, 'link'> & { templateKey?: s
       return org ? '/org/targets' : mgr ? '/mgr/targets' : '/me/targets';
     case 'customer':
       return org ? (id('customerId') ? `/org/customers/${id('customerId')}` : '/org/customers') : null;
+    case 'roles':
+      // `role.permissions_not_added` (server a4df908): `{ id }` opens the role, `{}` the list; roles live in the
+      // organization portal only
+      return org ? (id('roleId') ? `/org/roles/${id('roleId')}` : '/org/roles') : null;
     case 'notifications':
       return paths.notifications;
     case 'record': {

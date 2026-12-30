@@ -11,7 +11,7 @@ import { seedPlatform } from '@/data/seed/platform';
 import { usePlatform } from '@/store/platform';
 import { useSession } from '@/store/session';
 import { getWs } from '@/store/workspaces';
-import { installRbacMock } from '@/features/rbac/mock';
+import { authzOf, installRbacMock } from '@/features/rbac/mock';
 import { installPlatformMock, mockTenantUsers } from '@/features/platform/mock';
 import { installHierarchyMock, mockTreeNodes } from '@/features/hierarchy/mock';
 import { installStudioMock } from '@/features/studio/mock';
@@ -23,6 +23,7 @@ import {
   boundarySaveResultSchema,
   calendarSchema,
   customer360Schema,
+  customerHistoryEntrySchema,
   customerDetailSchema,
   customerImpactSchema,
   customerNoteSchema,
@@ -207,6 +208,28 @@ describe('employees (§2)', () => {
     expect(hist[0].after?.reporting?.nodeId).toBe(node.id);
     const c360 = customer360Schema.parse((await api.get(`/admin/customers/${owned.id}/360`)).data);
     expect(c360.assignments[0]).toMatchObject({ userId: other.id, validTo: null });
+    // P11-C65: the typed reason stays with the office; the work's histories get the neutral code and no text
+    expect(c360.assignments[0]).toMatchObject({ reason: null, systemReason: 'HANDED_OVER' });
+    const custHist = z.array(customerHistoryEntrySchema).parse((await api.get(`/admin/customers/${owned.id}/history`)).data);
+    expect(custHist[0]).toMatchObject({ action: 'REASSIGNED', reason: null, systemReason: 'HANDED_OVER' });
+    expect(JSON.stringify(c360)).not.toContain(R);
+    expect(hist[0].reason).toBe(R);
+    // server 48a4dd4: the reason in the person's history is for the office only (employee.record.edit or hierarchy.assignment.manage)
+    const office = caller;
+    const viewer = getWs('ten_nova').employees.find((e) => {
+      const p = authzOf('ten_nova', e.id).permissions;
+      return p.includes('employee.record.view') && !p.includes('employee.record.edit') && !p.includes('hierarchy.assignment.manage') && authzOf('ten_nova', e.id).scopesByPermission['employee.record.view']?.dataScope === 'ORG';
+    });
+    expect(viewer).toBeTruthy();
+    if (viewer) {
+      caller = { tenantId: 'ten_nova', userId: viewer.id };
+      const seen = z.array(employeeHistoryEntrySchema).parse((await api.get(`/admin/employees/${person}/history`)).data);
+      expect(seen[0]).toMatchObject({ id: res.historyId, reason: null });
+      caller = office;
+    }
+    // P11-C51: the phones as before the move; a transfer leaves the app usable
+    expect(res.contact).toMatchObject({ unsentAfter: 'STILL_ACCEPTED' });
+    for (const d of res.contact!.devices) expect(d.unsent).toBeNull();
   });
 
   it('exit (§11.3): EXIT ends placements, the person becomes EXITED; own account and future dates are refused', async () => {
@@ -217,7 +240,7 @@ describe('employees (§2)', () => {
     expect(await fail(api.post(`/admin/employees/${person.id}/exit`, { kind: 'EXIT', lastWorkingDay: tomorrow, reassignments: [], reason: R }))).toMatchObject({ details: [{ path: 'lastWorkingDay', code: 'IN_FUTURE' }] });
     expect(await fail(api.post(`/admin/employees/${person.id}/exit`, { kind: 'EXIT', exitReasonCode: 'NOPE', reassignments: [], reason: R }))).toMatchObject({ details: [{ path: 'exitReasonCode', code: 'NOT_IN_LIST' }] });
     const res = employeeMoveResultSchema.parse((await api.post(`/admin/employees/${person.id}/exit`, { kind: 'EXIT', exitReasonCode: 'RESIGNED', reassignments: [], reason: R })).data);
-    expect(res).toMatchObject({ kind: 'EXIT', after: { status: 'EXITED', reporting: null } });
+    expect(res).toMatchObject({ kind: 'EXIT', after: { status: 'EXITED', reporting: null }, contact: { unsentAfter: 'CANNOT_BE_SENT' } });
     const hist = z.array(employeeHistoryEntrySchema).parse((await api.get(`/admin/employees/${person.id}/history`)).data);
     // As on the server: a STATUS row (ACTIVE → EXITED) and an EXIT row (before / after snapshots).
     expect(hist.find((h) => h.type === 'STATUS')).toMatchObject({ toStatus: 'EXITED' });

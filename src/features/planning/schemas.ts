@@ -6,6 +6,7 @@
  * break the screens; the in-browser mock (./mock) answers with exactly these shapes.
  */
 import { z } from 'zod';
+import { systemReasonSchema } from '@/features/handover/systemReason';
 
 const n = z.number();
 const s = z.string();
@@ -99,7 +100,7 @@ export type PlanRow = z.infer<typeof planRowSchema>;
 /** The plan's workflow state as a badge reads it. */
 export const planState = (p: Pick<PlanRow, 'status' | 'statusLabels' | 'statusCategory'>): WfState => ({ key: p.status, labels: p.statusLabels, category: p.statusCategory });
 
-export const originMoveSchema = z.object({ action: s, fromDate: opt(s), toDate: opt(s), fromUserId: opt(s), toUserId: opt(s), reasonCode: opt(s), remark: opt(s), at: s }).loose();
+export const originMoveSchema = z.object({ action: s, fromDate: opt(s), toDate: opt(s), fromUserId: opt(s), toUserId: opt(s), reasonCode: opt(s), remark: opt(s), systemReason: systemReasonSchema, at: s }).loose();
 export type OriginMove = z.infer<typeof originMoveSchema>;
 /** Where a carried / pending / reassigned item started, and every move since (§11.1). */
 export const planItemOriginSchema = z
@@ -566,6 +567,8 @@ export const carryRecordSchema = z
     newWeek: opt(s),
     reasonCode: opt(s),
     remark: opt(s),
+    /** P11-C65: HANDED_OVER beside an empty remark */
+    systemReason: systemReasonSchema,
     chainCount: n,
     actorUserId: opt(s),
     /** PHASE9 §11.11: a reassignment waiting in the approvals inbox, and what it will do once approved. */

@@ -1603,6 +1603,13 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       if (b.version !== a.version) throw err('CONFLICT', 'The request changed. Reload and try again.', 409, { reason: 'REQUEST_CHANGED', currentVersion: a.version });
       const comment = str(b.comment) || null;
       if (action === 'REJECT' && !comment) throw err('VALIDATION_FAILED', 'Add a reason', 400, [{ path: 'comment', code: 'REQUIRED' }]);
+      // P11-C65: the receiver of a waiting move is checked again; refused, nothing changes and the request stays open
+      if (action === 'APPROVE' && a.kind === 'MOVE') {
+        const e = c.t.exceptions.find((x) => x.id === a.subjectId);
+        const to = str((e?.pendingAction ?? {}).userId);
+        if (e && to && to !== e.userId && !users(c.tenantId).some((u) => u.id === to))
+          throw err('CONFLICT', 'This person cannot take over the work any more. Reject the request and choose again.', 409, { reason: 'RECEIVER_NOT_AVAILABLE', userId: to, why: 'INACTIVE' });
+      }
       a.status = action === 'APPROVE' ? 'APPROVED' : 'REJECTED';
       a.version++;
       a.comment = comment;

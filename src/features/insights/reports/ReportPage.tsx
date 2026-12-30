@@ -18,6 +18,7 @@ import { Link } from 'react-router';
 import { CalendarClock, Columns3, FileBarChart, FileQuestion, RefreshCcw, RotateCcw, Timer, Undo2 } from 'lucide-react';
 import { ApiError } from '@/api';
 import { useAsync } from '@/auth/hooks';
+import { Outdated, useAnswer } from '../useAnswer';
 import { formatList, t, tn } from '@/i18n';
 import { orgDayOf } from '@/lib/time';
 import { BarChartX, ChartCard, DonutChart, LineChartX, SERIES } from '@/components/charts';
@@ -100,7 +101,8 @@ function ReportRun({ def, api, fetchOptions }: { def: ReportDefinition; api: Api
   const tooLong = days !== null && days > def.maxDays;
   const request = useMemo(() => runRequestOf(s), [s]);
   const key = JSON.stringify(request);
-  const res = useAsync(ready && !tooLong ? () => api.run(def.code, request) : null, [key, ready, tooLong]);
+  // the answer belongs to its request: other filters, order or page dim the old one at once (useAnswer, Outdated)
+  const res = useAnswer(ready && !tooLong ? () => api.run(def.code, request) : null, key);
   const serverMax = maxDaysOf(res.error);
   const shownColumns = res.data?.columns ?? def.columns.filter((c) => (s.columns ?? def.defaultColumns).includes(c.key));
   const f: CellFormat = { date: fmt.date, dateTime: fmt.dateTime, currency: res.data?.currency };
@@ -209,13 +211,19 @@ function RunAnswer({
 }: {
   def: ReportDefinition;
   s: ReportState;
-  res: { data: ReportResult | undefined; error: unknown; loading: boolean; reload: () => void };
+  res: { data: ReportResult | undefined; stale: boolean; error: unknown; loading: boolean; reload: () => void };
   ready: boolean;
   f: CellFormat;
   shownColumns: ReportColumn[];
   labelOfFilter: (k: string) => string;
 }) {
   const [q, setQ] = useState(s.q);
+  // the address changed the search (Back, a link): the box shows it, so the timer below never writes the old one back
+  const [seenQ, setSeenQ] = useState(s.q);
+  if (seenQ !== s.q) {
+    setSeenQ(s.q);
+    if (q.trim() !== s.q) setQ(s.q);
+  }
   // the search is sent a moment after typing stops
   useEffect(() => {
     if (q.trim() === s.q) return;
@@ -323,56 +331,77 @@ function RunAnswer({
   return (
     <InsightAnswer loading={res.loading && !a} error={res.error} onRetry={res.reload} skeleton={<div className="h-64 animate-pulse rounded-2xl bg-mint" aria-hidden />}>
       {a && (
-        <div className="space-y-4" aria-busy={res.loading}>
-          <InsightNotes answer={{ asOf: a.asOf, generatedAt: a.generatedAt }} />
-          {a.incomplete && (
-            <div data-testid="report-incomplete" data-incomplete={a.incomplete}>
-              <Callout tone="info" icon={CalendarClock}>
-                {t(a.incomplete === 'RETENTION' ? 'insights.reports.incomplete.RETENTION' : 'insights.reports.incomplete.BUILDING')}
-              </Callout>
-            </div>
-          )}
-          <Tiles a={a} labelOfFilter={labelOfFilter} />
-          <ReportChart a={a} f={f} />
-          {a.hiddenFields?.length ? (
-            <p className="text-xs text-ink-3" data-testid="report-hidden-fields">
-              {t('insights.reports.hiddenFields', { list: formatList(a.hiddenFields) })}
-            </p>
-          ) : null}
+        <div className="space-y-4">
+          <Outdated stale={res.stale} className="space-y-4" testId="report-answer">
+            <InsightNotes answer={{ asOf: a.asOf, generatedAt: a.generatedAt }} />
+            {a.incomplete && (
+              <div data-testid="report-incomplete" data-incomplete={a.incomplete}>
+                <Callout tone="info" icon={CalendarClock}>
+                  {t(a.incomplete === 'RETENTION' ? 'insights.reports.incomplete.RETENTION' : 'insights.reports.incomplete.BUILDING')}
+                </Callout>
+              </div>
+            )}
+            <Tiles a={a} labelOfFilter={labelOfFilter} />
+            <ReportChart a={a} f={f} />
+            {a.hiddenFields?.length ? (
+              <p className="text-xs text-ink-3" data-testid="report-hidden-fields">
+                {t('insights.reports.hiddenFields', { list: formatList(a.hiddenFields) })}
+              </p>
+            ) : null}
+          </Outdated>
           <section aria-label={a.title} className="rounded-2xl border border-line" data-testid="report-table">
             <div className="border-b border-line p-3">{toolbar}</div>
-            {a.rows.length === 0 ? (
-              <EmptyState compact title={t('insights.reports.noRows')} description={t('insights.reports.noRowsHint')} />
-            ) : (
-              <DataTable
-                rows={rows}
-                columns={columns}
-                rowKey={(r) => r.key}
-                sortMode="server"
-                sort={s.sort ? { key: s.sort.key, dir: s.sort.dir === 'ASC' ? 'asc' : 'desc' } : null}
-                onSortChange={(x) => s.setSort(x ? { key: x.key, dir: x.dir === 'asc' ? 'ASC' : 'DESC' } : null)}
-                onRowClick={def.detail && !s.groupKey ? (r) => !r.total && s.setGroup(r.key) : undefined}
-                rowLabel={
-                  def.detail && !s.groupKey ? (r) => t('insights.reports.openGroup', { row: cellText(r.cells[a.columns[0]?.key ?? ''], a.columns[0] ?? { type: 'TEXT' }, f) ?? r.key }) : undefined
-                }
-                rowClassName={(r) => (r.total ? 'bg-mint/60' : undefined)}
-                pageSize={1000}
-              />
-            )}
-            <HiddenPeople a={a} def={def} s={s} />
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line">
-              <Pager page={a.pagination.page} pageSize={a.pagination.pageSize} total={a.pagination.total} hasMore={a.pagination.page * a.pagination.pageSize < a.pagination.total} onPage={s.setPage} />
-              <label className="flex items-center gap-2 px-4 py-2 text-xs text-ink-3">
-                {t('insights.reports.pageSize')}
-                <Select
-                  selectSize="sm"
-                  value={String(s.pageSize)}
-                  onChange={(v) => s.setPageSize(Number(v))}
-                  options={def.pageSizes.map((n) => ({ value: String(n), label: String(n) }))}
-                  className="w-20"
+            <Outdated stale={res.stale} quiet>
+              {a.rows.length === 0 && a.pagination.total > 0 && a.pagination.page > 1 ? (
+                <EmptyState
+                  compact
+                  title={t('insights.reports.pastEnd')}
+                  description={tn('insights.reports.pastEndHint', a.pagination.total)}
+                  action={
+                    <Button size="sm" onClick={() => s.setPage(Math.max(1, Math.ceil(a.pagination.total / a.pagination.pageSize)))} data-testid="report-last-page">
+                      {t('insights.reports.lastPage')}
+                    </Button>
+                  }
                 />
-              </label>
-            </div>
+              ) : a.rows.length === 0 ? (
+                <EmptyState compact title={t('insights.reports.noRows')} description={t('insights.reports.noRowsHint')} />
+              ) : (
+                <DataTable
+                  rows={rows}
+                  columns={columns}
+                  rowKey={(r) => r.key}
+                  sortMode="server"
+                  sort={s.sort ? { key: s.sort.key, dir: s.sort.dir === 'ASC' ? 'asc' : 'desc' } : null}
+                  onSortChange={(x) => s.setSort(x ? { key: x.key, dir: x.dir === 'asc' ? 'ASC' : 'DESC' } : null)}
+                  onRowClick={def.detail && !s.groupKey ? (r) => !r.total && s.setGroup(r.key) : undefined}
+                  rowLabel={
+                    def.detail && !s.groupKey ? (r) => t('insights.reports.openGroup', { row: cellText(r.cells[a.columns[0]?.key ?? ''], a.columns[0] ?? { type: 'TEXT' }, f) ?? r.key }) : undefined
+                  }
+                  rowClassName={(r) => (r.total ? 'bg-mint/60' : undefined)}
+                  pageSize={1000}
+                />
+              )}
+              <HiddenPeople a={a} def={def} s={s} />
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line">
+                <Pager
+                  page={a.pagination.page}
+                  pageSize={a.pagination.pageSize}
+                  total={a.pagination.total}
+                  hasMore={a.pagination.page * a.pagination.pageSize < a.pagination.total}
+                  onPage={s.setPage}
+                />
+                <label className="flex items-center gap-2 px-4 py-2 text-xs text-ink-3">
+                  {t('insights.reports.pageSize')}
+                  <Select
+                    selectSize="sm"
+                    value={String(s.pageSize)}
+                    onChange={(v) => s.setPageSize(Number(v))}
+                    options={def.pageSizes.map((n) => ({ value: String(n), label: String(n) }))}
+                    className="w-20"
+                  />
+                </label>
+              </div>
+            </Outdated>
           </section>
         </div>
       )}
@@ -421,23 +450,44 @@ function Tiles({ a, labelOfFilter }: { a: ReportResult; labelOfFilter: (k: strin
 }
 
 const plotted = (v: string | null) => (v === null ? null : +v);
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+/** A point named by a day (yyyy-mm-dd) is shown as the organization writes dates. */
+const pointLabel = (label: string, f: CellFormat) => (ISO_DAY.test(label) ? f.date(label) : label);
 
 function ReportChart({ a, f }: { a: ReportResult; f: CellFormat }) {
   const c = a.chart;
   if (!c || !c.points.length || !c.series.length) return null;
   const table = {
     columns: ['', ...c.series.map((x) => x.label)],
-    rows: c.points.map((p) => [p.label, ...c.series.map((x, i) => cellText(p.values[i] ?? null, x, f) ?? '—')]),
+    rows: c.points.map((p) => [pointLabel(p.label, f), ...c.series.map((x, i) => cellText(p.values[i] ?? null, x, f) ?? '—')]),
   };
   const series = c.series.map((x, i) => ({ key: x.key, label: x.label, color: SERIES[i % SERIES.length] }));
-  const data = c.points.map((p) => ({ x: p.label, ...Object.fromEntries(c.series.map((x, i) => [x.key, plotted(p.values[i] ?? null)])) }));
-  const share = c.points.map((p, i) => ({ key: p.key, label: p.label, value: plotted(p.values[0] ?? null) ?? 0, color: SERIES[i % SERIES.length] }));
+  const data = c.points.map((p) => ({ x: pointLabel(p.label, f), ...Object.fromEntries(c.series.map((x, i) => [x.key, plotted(p.values[i] ?? null)])) }));
+  // a share is drawn only of the parts that have a value; a part without one is named, never drawn as 0
+  const share = c.points.flatMap((p, i) => {
+    const value = plotted(p.values[0] ?? null);
+    return value === null ? [] : [{ key: p.key, label: pointLabel(p.label, f), value, color: SERIES[i % SERIES.length] }];
+  });
+  const noValue = c.kind === 'SHARE' ? c.points.filter((p) => plotted(p.values[0] ?? null) === null).map((p) => pointLabel(p.label, f)) : [];
   // a kind this web does not know is drawn as bars
   const chart: ReactNode =
-    c.kind === 'SHARE' ? <DonutChart data={share} /> : c.kind === 'LINE' ? <LineChartX data={data} xKey="x" series={series} /> : <BarChartX data={data} xKey="x" series={series} />;
+    c.kind === 'SHARE' ? (
+      share.length ? (
+        <DonutChart data={share} />
+      ) : null
+    ) : c.kind === 'LINE' ? (
+      <LineChartX data={data} xKey="x" series={series} />
+    ) : (
+      <BarChartX data={data} xKey="x" series={series} />
+    );
   return (
     <ChartCard title={a.title} table={table}>
       {chart}
+      {noValue.length > 0 && (
+        <p className="mt-2 text-xs text-ink-3" data-testid="report-chart-no-value">
+          {t('insights.reports.chartNoValue', { list: formatList(noValue) })}
+        </p>
+      )}
     </ChartCard>
   );
 }

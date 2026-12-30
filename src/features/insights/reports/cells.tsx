@@ -94,9 +94,9 @@ export function ReportCellView({ value, column, reason, f }: { value: unknown; c
   if ((value === null || value === undefined) && reason) {
     const why = cellReasonText(reason);
     return (
-      <span className="text-ink-3" data-reason={reason} title={why}>
+      <span className="inline-flex items-baseline gap-1 text-ink-3" data-reason={reason}>
         <span aria-hidden>—</span>
-        <span className="sr-only">{why}</span>
+        <span className="text-xs">{why}</span>
       </span>
     );
   }

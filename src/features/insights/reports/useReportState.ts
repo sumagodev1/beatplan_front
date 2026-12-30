@@ -125,6 +125,7 @@ export function useReportState(def: ReportDefinition) {
       /** A column closed to me (403 FIELD_NOT_ALLOWED, e.g. an old saved address): no sort, filter or choice of it. */
       forget: (field: string) =>
         update((n) => {
+          const before = n.toString();
           if (n.get('sort')?.split(':')[0] === field) n.delete('sort');
           n.delete(ownParam(field));
           const cols = n
@@ -133,10 +134,19 @@ export function useReportState(def: ReportDefinition) {
             .filter((c) => c && c !== field);
           if (cols?.length) n.set('cols', cols.join(','));
           else n.delete('cols');
+          if (n.toString() !== before) return;
+          // the server names the column, and a filter of it may have another key (e.g. column `compliance`, filter
+          // `below`): without a link in the definition, the report's own filters and the chosen order go
+          for (const k of [...n.keys()]) if (k.startsWith('f.')) n.delete(k);
+          n.delete('sort');
+          if (n.toString() !== before) return;
+          // nothing chosen at all: the report's usual order is the closed column; another column that may be sorted
+          const other = def.columns.find((c) => c.sortable && c.key !== field);
+          if (other) n.set('sort', `${other.key}:ASC`);
         }),
       setGroup: (g: string | null) => update((n) => void (g ? n.set('group', g) : n.delete('group')), { push: true }),
     }),
-    [update],
+    [update, def],
   );
   return { ...state, pickers, own, ...actions };
 }

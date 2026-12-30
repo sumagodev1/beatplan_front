@@ -35,11 +35,14 @@ export function useAnswer<T>(fn: (() => Promise<T>) | null, question: string): A
   return { data, current: stale ? undefined : data, stale, error: res.error, loading: res.loading, reload: res.reload };
 }
 
-/** An answer that may be outdated: dimmed, inert and announced while the new one loads. */
-export function Outdated({ stale, children, className, testId }: { stale: boolean; children: ReactNode; className?: string; testId?: string }) {
+/**
+ * An answer that may be outdated: dimmed, inert and announced while the new one loads. `quiet`: a second part of the
+ * same answer (e.g. a table below its tiles) is dimmed and inert too but does not announce it again.
+ */
+export function Outdated({ stale, children, className, testId, quiet }: { stale: boolean; children: ReactNode; className?: string; testId?: string; quiet?: boolean }) {
   return (
     <div className={className} aria-busy={stale || undefined} data-outdated={stale || undefined} data-testid={testId}>
-      {stale && (
+      {stale && !quiet && (
         <p role="status" className="mb-2 inline-flex items-center gap-2 rounded-lg bg-mint px-2.5 py-1 text-xs font-medium text-ink-2" data-testid="answer-outdated">
           <Loader2 size={12} className="animate-spin" aria-hidden />
           {t('insights.outdated')}

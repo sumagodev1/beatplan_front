@@ -61,7 +61,20 @@ export function InsightAnswer({ loading, error, empty, onRetry, skeleton, emptyT
     case 'timeout':
       return (
         <div data-testid="insight-timeout">
-          <EmptyState compact={compact} icon={Timer} title={t('insights.timeout.title')} description={t('insights.timeout.body')} action={exportAction} />
+          <EmptyState
+            compact={compact}
+            icon={Timer}
+            title={t('insights.timeout.title')}
+            description={t(exportAction ? 'insights.timeout.body' : 'insights.timeout.bodyNoExport')}
+            action={
+              exportAction ??
+              (onRetry && (
+                <Button size="sm" icon={RefreshCcw} onClick={onRetry} data-testid="insight-timeout-retry">
+                  {t('common.retry')}
+                </Button>
+              ))
+            }
+          />
         </div>
       );
     case 'notForChoice':
@@ -100,13 +113,7 @@ export function InsightAnswer({ loading, error, empty, onRetry, skeleton, emptyT
 }
 
 /** The notes of one answer, said once above its figures (never on every tile). */
-export function InsightNotes({
-  answer,
-  className,
-}: {
-  answer: Pick<KpiAnswerHead, 'asOf' | 'generatedAt' | 'building' | 'restated'> & { period?: KpiAnswerHead['period'] };
-  className?: string;
-}) {
+export function InsightNotes({ answer, className }: { answer: Pick<KpiAnswerHead, 'asOf' | 'generatedAt' | 'building' | 'restated'> & { period?: KpiAnswerHead['period'] }; className?: string }) {
   const fmt = useInsightFormat();
   const notes: { key: string; node: ReactNode }[] = [];
   // asOf older than generatedAt: open marks are waiting, so these figures can still change (e.g. an organization that

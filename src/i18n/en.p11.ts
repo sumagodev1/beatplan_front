@@ -86,6 +86,7 @@ export const enP11 = {
   'insights.trend.visitsMonth': '{Visits} per month',
   'insights.trend.mineWeek': 'My {visits} per week',
   'insights.trend.mineMonth': 'My {visits} per month',
+  'insights.period.order': '“To” is before “From”. Change one of the dates; the period was not changed.',
   'insights.period.tooLong': 'A period can be at most {n} days and cannot end more than {n} days from today. The period was not changed.',
   'insights.trend.step': 'Days',
   'insights.trend.tooLong': 'A trend covers at most a year. Choose a shorter period.',

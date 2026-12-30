@@ -7599,6 +7599,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Reports I may open, in the order to show, with their headings */
+        get: operations["ReportsController_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Columns, filters, order and default period of a report. 404: unknown, not available or hidden by the organization; 403 FORBIDDEN or MODULE_NOT_ENABLED: a key or module is missing */
+        get: operations["ReportsController_definition"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/{code}/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** One page of a report with totals of all its rows, figures above it and a chart. Errors as the definition; an id out of my scope 404; 503 REPORT_TIMEOUT: narrow the filters or export it; 429 RATE_LIMITED TOO_MANY_RUNNING: wait for the other runs */
+        post: operations["ReportsController_run"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** All reports of the platform with the settings of the organization, hidden ones too */
+        get: operations["ReportSettingsController_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/reports/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Hide a report, or change its default columns and period (null = as the platform). 409 CONFLICT on version */
+        patch: operations["ReportSettingsController_update"];
+        trace?: never;
+    };
     "/api/v1/app-config": {
         parameters: {
             query?: never;
@@ -8306,7 +8391,7 @@ export interface components {
         };
         ErrorBody: {
             /** @enum {string} */
-            code: "UNAUTHENTICATED" | "TOKEN_EXPIRED" | "FORBIDDEN" | "CHANNEL_NOT_ALLOWED" | "SCOPE_VIOLATION" | "TENANT_SUSPENDED" | "SUBSCRIPTION_EXPIRED" | "ENTITLEMENT_NOT_AVAILABLE" | "MODULE_NOT_ENABLED" | "FEATURE_NOT_INCLUDED" | "USER_LIMIT_EXCEEDED" | "HIERARCHY_LIMIT_EXCEEDED" | "QUOTA_EXCEEDED" | "STORAGE_LIMIT_EXCEEDED" | "VALIDATION_FAILED" | "INVALID_TRANSITION" | "EVIDENCE_REQUIRED" | "CONFLICT" | "DUPLICATE" | "NOT_FOUND" | "RATE_LIMITED" | "FORCE_UPDATE_REQUIRED" | "MAINTENANCE_BLOCKED" | "DEVICE_NOT_ALLOWED" | "DEVICE_REVOKED" | "INTERNAL_ERROR" | "INVALID_CREDENTIALS" | "ACCOUNT_INACTIVE" | "ACCOUNT_LOCKED" | "DEVICE_LIMIT_REACHED" | "PASSWORD_POLICY_FAILED" | "DUPLICATE_SUSPECTED" | "IMPACT_CONFIRMATION_REQUIRED" | "EXCEEDS_PARENT" | "CONSENT_REQUIRED" | "INSUFFICIENT_BALANCE" | "EXPORT_NOT_READY" | "EXPORT_EXPIRED" | "EXPORT_SCOPE_CHANGED";
+            code: "UNAUTHENTICATED" | "TOKEN_EXPIRED" | "FORBIDDEN" | "CHANNEL_NOT_ALLOWED" | "SCOPE_VIOLATION" | "TENANT_SUSPENDED" | "SUBSCRIPTION_EXPIRED" | "ENTITLEMENT_NOT_AVAILABLE" | "MODULE_NOT_ENABLED" | "FEATURE_NOT_INCLUDED" | "USER_LIMIT_EXCEEDED" | "HIERARCHY_LIMIT_EXCEEDED" | "QUOTA_EXCEEDED" | "STORAGE_LIMIT_EXCEEDED" | "VALIDATION_FAILED" | "INVALID_TRANSITION" | "EVIDENCE_REQUIRED" | "CONFLICT" | "DUPLICATE" | "NOT_FOUND" | "RATE_LIMITED" | "FORCE_UPDATE_REQUIRED" | "MAINTENANCE_BLOCKED" | "DEVICE_NOT_ALLOWED" | "DEVICE_REVOKED" | "INTERNAL_ERROR" | "INVALID_CREDENTIALS" | "ACCOUNT_INACTIVE" | "ACCOUNT_LOCKED" | "DEVICE_LIMIT_REACHED" | "PASSWORD_POLICY_FAILED" | "DUPLICATE_SUSPECTED" | "IMPACT_CONFIRMATION_REQUIRED" | "EXCEEDS_PARENT" | "CONSENT_REQUIRED" | "INSUFFICIENT_BALANCE" | "EXPORT_NOT_READY" | "EXPORT_EXPIRED" | "EXPORT_SCOPE_CHANGED" | "REPORT_TIMEOUT";
             message: string;
             details?: unknown;
             retryable: boolean;
@@ -18232,6 +18317,194 @@ export interface components {
             page: number;
             hasMore: boolean;
         };
+        ReportCell: string | boolean | (null) | {
+            code: string;
+            label: string;
+        } | {
+            code: string;
+            label: string;
+        }[] | {
+            id: string;
+            code: string | null;
+            name: string;
+            node: string | null;
+            /** @enum {boolean} */
+            inactive?: true;
+        };
+        ReportList: {
+            reports: {
+                code: string;
+                title: string;
+                description: string | null;
+                group: {
+                    code: string;
+                    label: string;
+                };
+            }[];
+            views: {
+                id: string;
+                name: string;
+                report: string | null;
+            }[];
+        };
+        ReportDefinition: {
+            code: string;
+            title: string;
+            description: string | null;
+            group: {
+                code: string;
+                label: string;
+            };
+            columns: {
+                key: string;
+                label: string;
+                /** @enum {string} */
+                type: "TEXT" | "COUNT" | "NUMBER" | "MONEY" | "PERCENT" | "DISTANCE" | "DURATION" | "DATE" | "DATETIME" | "BOOLEAN" | "LABEL" | "LABELS" | "PERSON";
+                sortable: boolean;
+                total: boolean;
+                helpText: string | null;
+            }[];
+            defaultColumns: string[];
+            hiddenFields: string[];
+            defaultSort: {
+                key: string;
+                /** @enum {string} */
+                dir: "ASC" | "DESC";
+            };
+            /** @enum {string} */
+            defaultPeriod: "TODAY" | "YESTERDAY" | "THIS_WEEK" | "LAST_WEEK" | "THIS_MONTH" | "LAST_MONTH" | "LAST_7_DAYS" | "LAST_30_DAYS";
+            maxDays: number;
+            pickers: ("NODE" | "TERRITORY_NODE" | "TEAM" | "EMPLOYEE" | "CUSTOMER")[];
+            includeInactive: boolean;
+            filters: {
+                key: string;
+                label: string;
+                /** @enum {string} */
+                kind: "SELECT" | "NUMBER" | "BOOLEAN";
+                options?: {
+                    value: string;
+                    label: string;
+                }[];
+                min?: number;
+                max?: number;
+            }[];
+            pageSizes: number[];
+        };
+        ReportRunFilters: {
+            period?: components["schemas"]["FigurePeriod"];
+            /** Format: uuid */
+            nodeId?: string;
+            /** Format: uuid */
+            territoryNodeId?: string;
+            /** Format: uuid */
+            teamId?: string;
+            /** Format: uuid */
+            userId?: string;
+            includeInactive?: boolean;
+        } & {
+            [key: string]: boolean | number | string | string[];
+        };
+        ReportRunRequest: {
+            /** @default {} */
+            filters: components["schemas"]["ReportRunFilters"];
+            columns?: string[];
+            sort?: {
+                key: string;
+                /** @enum {string} */
+                dir: "ASC" | "DESC";
+            };
+            q?: string;
+            /** @default 1 */
+            page: number;
+            /** @default 25 */
+            pageSize: 25 | 50 | 100;
+        };
+        ReportResult: {
+            code: string;
+            title: string;
+            period: {
+                from: string;
+                to: string;
+            };
+            currency: string;
+            columns: {
+                key: string;
+                label: string;
+                /** @enum {string} */
+                type: "TEXT" | "COUNT" | "NUMBER" | "MONEY" | "PERCENT" | "DISTANCE" | "DURATION" | "DATE" | "DATETIME" | "BOOLEAN" | "LABEL" | "LABELS" | "PERSON";
+                sortable: boolean;
+                total: boolean;
+                helpText: string | null;
+            }[];
+            rows: {
+                key: string;
+                cells: {
+                    [key: string]: components["schemas"]["ReportCell"];
+                };
+                reasons?: {
+                    [key: string]: "SCOPE" | "BUILDING" | "RETENTION" | "NO_BASE";
+                };
+            }[];
+            totals: {
+                cells: {
+                    [key: string]: components["schemas"]["ReportCell"];
+                };
+                reasons?: {
+                    [key: string]: "SCOPE" | "BUILDING" | "RETENTION" | "NO_BASE";
+                };
+            };
+            tiles: components["schemas"]["KpiValue"][];
+            chart: {
+                /** @enum {string} */
+                kind: "BAR" | "LINE" | "SHARE";
+                series: {
+                    key: string;
+                    label: string;
+                    /** @enum {string} */
+                    type: "TEXT" | "COUNT" | "NUMBER" | "MONEY" | "PERCENT" | "DISTANCE" | "DURATION" | "DATE" | "DATETIME" | "BOOLEAN" | "LABEL" | "LABELS" | "PERSON";
+                }[];
+                points: {
+                    key: string;
+                    label: string;
+                    values: (string | null)[];
+                }[];
+            } | null;
+            pagination: {
+                page: number;
+                pageSize: number;
+                total: number;
+            };
+            generatedAt: string;
+            asOf: string;
+            /** @enum {boolean} */
+            hiddenPeople?: true;
+            hiddenPeopleWhy?: ("LEFT" | "NOT_VISIBLE")[];
+            hiddenFields?: string[];
+            /** @enum {string} */
+            incomplete?: "BUILDING" | "RETENTION";
+        };
+        ReportSettingsRequest: {
+            version: number;
+            hidden?: boolean;
+            defaultColumns?: string[] | null;
+            /** @enum {string|null} */
+            defaultPeriod?: "TODAY" | "YESTERDAY" | "THIS_WEEK" | "LAST_WEEK" | "THIS_MONTH" | "LAST_MONTH" | "LAST_7_DAYS" | "LAST_30_DAYS" | null;
+        };
+        ReportSettings: {
+            code: string;
+            title: string;
+            hidden: boolean;
+            columns: {
+                key: string;
+                label: string;
+            }[];
+            defaultColumns: string[];
+            /** @enum {string} */
+            defaultPeriod: "TODAY" | "YESTERDAY" | "THIS_WEEK" | "LAST_WEEK" | "THIS_MONTH" | "LAST_MONTH" | "LAST_7_DAYS" | "LAST_30_DAYS";
+            changed: boolean;
+            version: number;
+        };
+        ReportSettingsList: components["schemas"]["ReportSettings"][];
         ExportSourceRef: {
             /** @enum {string} */
             list: "CUSTOMERS";
@@ -39475,6 +39748,187 @@ export interface operations {
                         /** @enum {boolean} */
                         success: true;
                         data: components["schemas"]["FilterOptions"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ReportsController_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["ReportList"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ReportsController_definition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["ReportDefinition"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ReportsController_run: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportRunRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["ReportResult"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ReportSettingsController_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["ReportSettingsList"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ReportSettingsController_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportSettingsRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["ReportSettings"];
                         meta: components["schemas"]["ResponseMeta"];
                     };
                 };

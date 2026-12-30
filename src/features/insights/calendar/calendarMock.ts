@@ -23,6 +23,7 @@ import { mockFieldRecords } from '@/features/fieldwork/mock';
 import { mockKpiViews } from '../mock';
 import { idShapeIssues, offeredIds } from '../filtersMock';
 import { CALENDAR_LAYERS, MAP_LAYERS } from './types';
+import { CALENDAR_LAYER_KEYS, MAP_LAYER_KEYS } from './layerKeys';
 import type { CalendarAnswer, CalendarCell, CalendarDayAnswer, CalendarItem, CalendarLayer, CalendarOff, LayerOmitReason, MapAnswer, MapLayer, MapLayerAnswer, MapPoint, MapShape } from './types';
 
 type Caller = { tenantId: string; userId: string };
@@ -30,25 +31,6 @@ const MAX_DAYS = 42;
 const MAX_ITEMS = 50;
 const MAX_POINTS = 2000;
 const GPS_KEY = 'gps.timeline.view';
-
-/** §B9: the key and module of each layer (the module key as the subscription names it). */
-export const CALENDAR_LAYER_KEYS: Record<CalendarLayer, { key: string; module: string }> = {
-  planned_visits: { key: 'plan.record.view', module: 'beat_planning' },
-  completed_visits: { key: 'visit.record.view', module: 'visits' },
-  pending_visits: { key: 'plan.record.view', module: 'beat_planning' },
-  tasks: { key: 'task.record.view', module: 'tasks' },
-  leave: { key: 'att.record.view', module: 'attendance' },
-  attendance: { key: 'att.record.view', module: 'attendance' },
-};
-export const MAP_LAYER_KEYS: Record<MapLayer, { key: string; module: string | null }> = {
-  customers: { key: 'customer.record.view', module: 'customers' },
-  visits_planned: { key: 'plan.record.view', module: 'beat_planning' },
-  visits_completed: { key: 'visit.record.view', module: 'visits' },
-  visits_pending: { key: 'plan.record.view', module: 'beat_planning' },
-  territories: { key: 'territory.node.view', module: null },
-  beats: { key: 'beat.record.view', module: 'beat_planning' },
-  geofences: { key: 'geofence.record.view', module: null },
-};
 
 const invalid = (issues: { path: string; code: string; params?: Record<string, unknown> }[]) =>
   new ApiError({ code: 'VALIDATION_FAILED', message: 'Request validation failed', status: 400, details: issues });

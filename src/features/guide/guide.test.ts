@@ -13,7 +13,7 @@ const guides = portals.flatMap((portal) => GUIDES[portal].map((guide) => ({ port
 const steps = guides.flatMap(({ portal, guide }) => guide.steps.map((step) => ({ portal, guide, step, name: `${portal} ${guide.id}.${step.key}` })));
 const all = () => true;
 const menuOf = (portal: GuidePortal, has: (p: string) => boolean = all, moduleOn: (m: string) => boolean = all) => new Set(filterNav(PORTAL_NAV[portal], has, moduleOn).flatMap((g) => g.items.map((i) => i.to)));
-const offered = (portal: GuidePortal, has: (p: string) => boolean = all, moduleOn: (m: string) => boolean = all) => guidesFor(portal, has, menuOf(portal, has, moduleOn)).map((g) => g.id);
+const offered = (portal: GuidePortal, has: (p: string) => boolean = all, moduleOn: (m: string) => boolean = all) => guidesFor(portal, has, menuOf(portal, has, moduleOn), moduleOn).map((g) => g.id);
 
 const files = import.meta.glob(['/src/**/*.tsx', '!/src/**/*.test.tsx', '!/src/features/guide/**'], { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
 const source = (name: string): string => {
@@ -146,7 +146,7 @@ describe('who gets which guide', () => {
     expect(offered('SUPER_ADMIN')).toEqual(['tenant', 'saPlan', 'platformUser', 'maintenance']);
     expect(offered('ORG')).toEqual(['orgSetup', 'employee', 'role', 'customer', 'beat', 'plan', 'calendar', 'map']);
     expect(offered('MANAGER')).toEqual(['approval', 'plan', 'daily', 'missed', 'task', 'calendar', 'map']);
-    expect(offered('EMPLOYEE')).toEqual(['myPlan', 'myTask', 'correction', 'leave', 'claim', 'calendar']);
+    expect(offered('EMPLOYEE')).toEqual(['myPlan', 'myTask', 'correction', 'leave', 'claim', 'myCalendar']);
     for (const p of portals) expect(offered(p, () => false)).toEqual([]);
   });
 
@@ -162,10 +162,19 @@ describe('who gets which guide', () => {
   });
 
   it('asks the own calendar for no choice of whom, and the team calendar for it', () => {
-    const keys = (portal: GuidePortal) => GUIDES[portal].find((g) => g.id === 'calendar')!.steps.map((s) => s.key);
-    expect(keys('EMPLOYEE')).toEqual(['view', 'layers', 'day']);
-    expect(keys('MANAGER')).toEqual(['view', 'who', 'layers', 'day']);
-    expect(offered('EMPLOYEE', (p) => p === 'leave.request.create')).toEqual(['leave', 'calendar']);
+    const keys = (portal: GuidePortal, id: string) => GUIDES[portal].find((g) => g.id === id)!.steps.map((s) => s.key);
+    expect(keys('EMPLOYEE', 'myCalendar')).toEqual(['view', 'layers', 'day']);
+    expect(keys('MANAGER', 'calendar')).toEqual(['view', 'who', 'layers', 'day']);
+    expect(offered('EMPLOYEE', (p) => p === 'leave.request.create')).toEqual(['leave', 'myCalendar']);
+  });
+
+  it('offers the map and the calendar only for a layer the person may see: its key with its module on', () => {
+    const only = (key: string) => (p: string) => p === key;
+    expect(offered('ORG', only('territory.node.view'))).toEqual(['map']);
+    expect(offered('ORG', only('gps.live.view'))).toEqual([]);
+    expect(offered('ORG', only('beat.record.view'), (m) => m !== 'beat_planning')).toEqual([]);
+    expect(offered('MANAGER', only('task.record.view'), (m) => m !== 'tasks')).toEqual([]);
+    expect(offered('MANAGER', only('task.record.view'))).toEqual(['calendar']);
   });
 
   it('hides the guides of a screen that is not in the menu', () => {

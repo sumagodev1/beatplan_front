@@ -19,9 +19,9 @@ import { PERMS8 } from '@/features/planning/perms';
 import { PERMS9 } from '@/features/fieldwork/perms';
 
 /** Phase 11 §13.B1: any of these opens the calendar entries (each layer still checks its own key). */
-export const CALENDAR_KEYS = ['plan.record.view', 'visit.record.view', 'task.record.view', 'att.record.view'];
+const CALENDAR_KEYS = ['plan.record.view', 'visit.record.view', 'task.record.view', 'att.record.view'];
 /** Phase 11 §13.B1: any of these opens the map entries (each layer still checks its own key). */
-export const MAP_KEYS = ['customer.record.view', 'visit.record.view', 'plan.record.view', 'territory.node.view', 'beat.record.view', 'geofence.record.view', 'gps.live.view'];
+const MAP_KEYS = ['customer.record.view', 'visit.record.view', 'plan.record.view', 'territory.node.view', 'beat.record.view', 'geofence.record.view', 'gps.live.view'];
 
 export interface NavItem {
   key: string;

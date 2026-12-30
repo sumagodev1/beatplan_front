@@ -25,7 +25,7 @@ import type { AnswerPeriod, BreakdownRowKey, KpiAnswerHead, KpiBreakdownRequest,
 import { PERIOD_PRESETS } from './types';
 import { mockKpiViews } from './mock';
 import { checkFigureFilters, mockFilterOptions, mockLayerFilterOptions } from './filtersMock';
-import { CALENDAR_LAYER_KEYS, MAP_LAYER_KEYS } from './calendar/calendarMock';
+import { CALENDAR_LAYER_KEYS, MAP_LAYER_KEYS } from './calendar/layerKeys';
 import { FIX_SUBJECT_PARTS, fixHasValue, fixSum, fixTarget, milsToDecimal, ratioToDecimal, type FixPart, type FixSubject } from './kpiFixture';
 
 type Caller = { tenantId: string; userId: string };

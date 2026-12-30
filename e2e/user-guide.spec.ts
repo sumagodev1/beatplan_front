@@ -448,7 +448,7 @@ test('employee plan and claims: opening a plan moves the guide on', async ({ pag
 const READING: { portal: Portal; guide: string; steps: [string, string][] }[] = [
   { portal: 'ORG', guide: 'calendar', steps: [['view', id('cal-view')], ['who', id('cal-subject')], ['layers', id('cal-layers')], ['day', id('cal-grid')]] },
   { portal: 'MANAGER', guide: 'map', steps: [['day', id('map-date')], ['layers', id('map-layers')], ['area', id('map-area')], ['list', id('map-list')]] },
-  { portal: 'EMPLOYEE', guide: 'calendar', steps: [['view', id('cal-view')], ['layers', id('cal-layers')], ['day', id('cal-grid')]] },
+  { portal: 'EMPLOYEE', guide: 'myCalendar', steps: [['view', id('cal-view')], ['layers', id('cal-layers')], ['day', id('cal-grid')]] },
 ];
 for (const f of READING) {
   test(`${f.portal} ${f.guide}: every step finds its part on the real page`, async ({ page }, info) => {

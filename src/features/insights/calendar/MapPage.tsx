@@ -20,6 +20,9 @@ import { useP9Paths } from '@/features/fieldwork/ui';
 import { calendarApi } from './api';
 import { mapObjectLink } from './links';
 import { MAP_LAYERS, type MapAnswer, type MapLayer, type MapShape } from './types';
+import { MAP_LAYER_KEYS } from './layerKeys';
+import { usePerms } from '@/hooks';
+import { moduleEnabled, useOrgEntitlements } from '@/features/platform/orgEntitlements';
 import { SubjectPickers } from './SubjectPickers';
 import { stateText } from './stateText';
 import { useLayerSubject } from './useLayerSubject';
@@ -48,6 +51,17 @@ const layerLabel = (l: MapLayer) => t(`insights.map.layer.${l}`);
 const omitLabel = (r: string) => t(r === 'MODULE' ? 'insights.cal.omit.MODULE' : r === 'SCOPE' ? 'insights.cal.omit.SCOPE' : 'insights.cal.omit.PERMISSION');
 const DEFAULT_LAYERS: MapLayer[] = ['customers', 'visits_completed', 'visits_pending'];
 
+/**
+ * The layers the page opens with: the usual ones, or — when the person may see none of them (key and module, §B9) —
+ * every layer they may see, so somebody with only territories or geofences gets a map and not "nothing open to you".
+ */
+export function openingLayers(has: (key: string) => boolean, moduleOn: (module: string) => boolean): MapLayer[] {
+  const open = (l: MapLayer) => has(MAP_LAYER_KEYS[l].key) && (MAP_LAYER_KEYS[l].module === null || moduleOn(MAP_LAYER_KEYS[l].module!));
+  if (DEFAULT_LAYERS.some(open)) return DEFAULT_LAYERS;
+  const mine = MAP_LAYERS.filter(open);
+  return mine.length ? mine : DEFAULT_LAYERS;
+}
+
 /** GeoJSON rings ([lng, lat]) as the map's points; every polygon of a MultiPolygon by its outer ring. */
 function ringsOf(s: MapShape): { lat: number; lng: number }[][] {
   if (!s.geometry) return [];
@@ -60,11 +74,14 @@ export function MapPage({ scope }: { scope: 'ORG' | 'TEAM' }) {
   const paths = useP9Paths();
   const navigate = useNavigate();
   const subject = useLayerSubject();
-  // absent = the default layers, `none` = none chosen
+  const perms = usePerms();
+  const modules = useOrgEntitlements((s) => s.modules);
+  const opening = useMemo(() => openingLayers(perms.has, (m) => moduleEnabled(modules, m)), [perms, modules]);
+  // absent = the layers it opens with, `none` = none chosen
   const shown = useMemo(() => {
     const raw = search.get('layers');
-    return raw === null ? DEFAULT_LAYERS : MAP_LAYERS.filter((l) => raw.split(',').includes(l));
-  }, [search]);
+    return raw === null ? opening : MAP_LAYERS.filter((l) => raw.split(',').includes(l));
+  }, [search, opening]);
   const rawDate = search.get('date');
   const date = isDate(rawDate) ? rawDate : orgDayOf();
   const seen = useRef<MapBounds | null>(null);
